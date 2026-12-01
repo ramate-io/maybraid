@@ -1824,104 +1824,21 @@ mod integration_regressions {
 		);
 	}
 
-	/// Test (c): Out-of-range player gets no attack.
-	///
-	/// Uses real LodScene, assembly, spotting, acquisition and attack driver.
-	///
-	/// Frame timing at 60 FPS (DT = 1/60s):
-	/// - Attack range is 40m, spotting range is 50m
-	/// - Player at 60m is outside both ranges
-	/// - Run 30 frames to confirm no attack (even if somehow spotted)
+	/// The live actor cannot spot or attack a player beyond its patrol and sight radii.
 	#[test]
 	fn boss_does_not_attack_out_of_range_player() {
 		let mut app = full_encounter_app();
-
-		// Spawn encounter scene at nonzero world position
-		let boss_position = Vec3::new(1000.0, 100.0 + encounter_hull_offset(), 2000.0);
-		let terrain_y = 100.0;
-		let encounter = crate::generation::BikanwardaBossEncounter::chained_at_with_terrain(
-			boss_position,
-			terrain_y,
-		);
-
-		let anchor_transform = Transform::from_translation(Vec3::ZERO);
-		let anchor = app.world_mut().spawn(anchor_transform).id();
-
-		let scene = encounter.scene_with_level(
-			&lod::lod_ref::LodRef {
-				entity: anchor,
-				previous_transform: &anchor_transform,
-				current_transform: &anchor_transform,
-				bounds: &bevy::shape::Aabb3d::from_min_max(Vec3::splat(-100.0), Vec3::splat(100.0)),
-			},
-			lod::scene::LodSceneLevel::High,
-		);
-		let host_entity =
-			app.world_mut().spawn_scene(scene).expect("spawn_scene should succeed").id();
-
-		// Run assembly to create actor and initialize combat
-		for _ in 0..5 {
+		let site = Vec3::new(1000.0, 100.0 + encounter_hull_offset(), 2000.0);
+		let (_, actor, _) = spawn_production_encounter(&mut app, site, 100.0);
+		let distance = crate::boss_spotting_range() + crate::BOSS_TETHER_RADIUS + 15.0;
+		let player = spawn_visible_player(&mut app, (site + Vec3::X * distance).with_y(100.8));
+		let mut cursor = bevy::ecs::message::MessageCursor::<BeginAttack>::default();
+		for _ in 0..120 {
 			app.update();
+			assert!(cursor
+				.read(app.world().resource::<Messages<BeginAttack>>())
+				.all(|attack| attack.owner != actor || attack.target != Some(player)));
 		}
-
-		// Spawn player out of range (attack range is 40m, spotting range is 50m)
-		assert!(app.world().entity(host_entity).contains::<BossActor>());
-		// Player at 60m should not be spotted (outside spotting range)
-		let player_pos = boss_position + Vec3::new(60.0, 0.0, 0.0); // 60m away, outside both ranges
-		let player = app
-			.world_mut()
-			.spawn((
-				Name::new("distant-player"),
-				Transform::from_translation(player_pos),
-				GlobalTransform::from_translation(player_pos),
-				spotting_intelligence::SpotSubject::new(
-					spotting_intelligence::InterestLayers::CHARACTER,
-					spotting_intelligence::SpotBounds::capsule(0.4, 1.8),
-				),
-				avian3d::prelude::RigidBody::Kinematic,
-				avian3d::prelude::Collider::capsule(0.4, 1.8),
-				// CRITICAL: Must have Animated collision layer for spotting discovery
-				lod_avian::PhysicsInteractionLayer::animated_layers(),
-				// ThreatSubject so threat intelligence can discover them as a threat
-				threat_intelligence::ThreatSubject::new(threat_intelligence::ThreatId(3)),
-				// Player affiliations: member of PLAYER_GROUP (like controlled world players)
-				{
-					let mut affiliations = threat_intelligence::Affiliations::default();
-					const PLAYER_GROUP: threat_intelligence::ThreatGroupId =
-						threat_intelligence::ThreatGroupId::group(29);
-					affiliations.join(
-						PLAYER_GROUP,
-						threat_intelligence::AffiliationStrength::permanent(1.0),
-					);
-					affiliations
-				},
-			))
-			.id();
-
-		// No manual targeting insertion - threat intelligence will grant ENEMYSHIP sources
-
-		// Run updates - player should not be spotted (out of spotting range)
-		// and should not be attacked (out of attack range)
-		// 30 frames at 60 FPS = 0.5s = 2.5 discovery cycles
-		let mut attacks_seen = Vec::new();
-		for _ in 0..30 {
-			app.update();
-
-			// Check for attack messages after each update
-			let frame_attacks: Vec<BeginAttack> = app.world_mut()
-				.run_system_once(|mut messages: bevy::ecs::message::MessageReader<BeginAttack>| -> Vec<BeginAttack> {
-					messages.read().cloned().collect()
-				})
-				.expect("Failed to read BeginAttack messages");
-
-			attacks_seen.extend(frame_attacks);
-		}
-
-		// Verify no attack was targeted at the out-of-range player
-		assert!(
-			attacks_seen.iter().all(|attack| attack.target != Some(player)),
-			"Boss should not attack out-of-range player"
-		);
 	}
 
 	/// Test (d): Neutral character (non-PLAYER_GROUP) in range and visible gets no attack.
@@ -2877,12 +2794,12 @@ mod integration_regressions {
 		);
 	}
 
-	/// Native Metal play at Area 1746 had a 100 HP player at XZ (1746.8, 1002.9),
-	/// outside the encounter's spotting range. FFA Combat from that distant threat froze
-	/// meander even though spotting never made a combat contact.
+	/// A semantic enemy behind cover must not steal the supported idle patrol.
 	#[test]
 	fn idle_patrol_walks_with_a_distant_player_and_no_combat_contact() {
 		use crate::locomotion::PATROL_PIN_COUNT;
+		use avian3d::prelude::{Collider, RigidBody};
+		use lod_avian::PhysicsInteractionLayer;
 		use meandering_intelligence::MeanderingIntelligenceUser;
 		use poi_intelligence::PoiKnowledge;
 		use threat_intelligence::ThreatKnowledge;
@@ -2891,20 +2808,16 @@ mod integration_regressions {
 		let mut app = full_encounter_app();
 		let terrain_y = 0.0;
 		let spawn_xz = Vec2::new(1746.8, 1025.9);
-		let player_xz =
-			spawn_xz - Vec2::Y * (crate::boss_spotting_range() + crate::BOSS_TETHER_RADIUS + 4.0);
+		let player_xz = spawn_xz - Vec2::Y * 70.0;
 		let boss_position = Vec3::new(spawn_xz.x, terrain_y + encounter_hull_offset(), spawn_xz.y);
 		let (_host, actor, column) = spawn_production_encounter(&mut app, boss_position, terrain_y);
-		let player =
-			spawn_visible_player(&mut app, Vec3::new(player_xz.x, terrain_y + 1.0, player_xz.y));
-		let player_range = xz(
-			actor_translation(&app, actor),
-			app.world().get::<GlobalTransform>(player).unwrap().translation(),
-		);
-		assert!(
-			player_range > crate::boss_spotting_range(),
-			"player must start outside spotting range, got {player_range:.3} m"
-		);
+		app.world_mut().spawn((
+			Transform::from_xyz(spawn_xz.x, terrain_y + 5.0, spawn_xz.y - 35.0),
+			RigidBody::Static,
+			Collider::cuboid(68.0, 20.0, 0.7),
+			PhysicsInteractionLayer::fixed_layers(),
+		));
+		spawn_visible_player(&mut app, Vec3::new(player_xz.x, terrain_y + 1.0, player_xz.y));
 
 		let mut pins = 0usize;
 		for _ in 0..90 {
