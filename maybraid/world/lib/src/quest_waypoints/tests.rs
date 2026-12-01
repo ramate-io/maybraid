@@ -113,6 +113,68 @@ fn rollout_quest_is_available_before_discovery_and_tracking_is_opt_in() -> anyho
 }
 
 #[test]
+fn rollout_site_presents_a_boss_on_the_discovery_near_stream() -> anyhow::Result<()> {
+	use bevy::scene::ScenePlugin;
+	use bevy::state::app::StatesPlugin;
+	use bikanwarda_encounter::{
+		BikanwardaBossEncounter, BossAssemblyPlugin, BossEncounterPresentationPlugin,
+	};
+	use durham::{Durham, NearStream, StreamRing};
+	use layer_stack::ActiveGenerationMode;
+	use lod::hcsg::{hcsg_hosts, HcsgBoundsPlugin, SettlePresentation};
+	use maybraid_game_mode_discover::{Discovery, InDiscovery};
+	use terrain_layer_model::TerrainStreaming;
+
+	type NearDiscovery = InDiscovery<StreamRing<NearStream>>;
+
+	let directory = tempfile::tempdir()?;
+	let mut app = quest_app(&SaveRoot::at(directory.path()));
+	app.add_plugins((AssetPlugin::default(), ScenePlugin, StatesPlugin, TransformPlugin))
+		.insert_state(ActiveGenerationMode::of::<Discovery>())
+		.insert_resource(TerrainStreaming::<Durham>::new(false))
+		.add_plugins((
+			HcsgBoundsPlugin::<NearDiscovery>::default(),
+			BossEncounterPresentationPlugin::<NearDiscovery>::default(),
+			BossAssemblyPlugin,
+		));
+
+	let site = ROLLOUT_BIKANWARDA_QUEST.site.position();
+	let viewer = app.world_mut().spawn((lod::LodViewer, Transform::from_translation(site))).id();
+	let owner = CharacterId(1);
+	app.insert_resource(QuestWaypointOwner(Some(owner)));
+	app.update();
+	assert!(hcsg_hosts::<BikanwardaBossEncounter>(&mut app).is_empty());
+
+	install_character(&mut app, owner);
+	app.world_mut().resource_mut::<TerrainStreaming<Durham>>().enabled = true;
+	let settle = SettlePresentation::layer_integration(std::time::Duration::from_secs(10));
+	let ready = |app: &mut App| {
+		app.world_mut()
+			.query_filtered::<Entity, With<BikanwardaEncounter>>()
+			.iter(app.world())
+			.count() == 1
+	};
+	settle.wait_until(&mut app, 24, ready)?;
+	assert_eq!(hcsg_hosts::<BikanwardaBossEncounter>(&mut app).len(), 1);
+	assert_eq!(target(&mut app)?, None, "tracking is independent of presentation");
+	toggle(&mut app)?;
+	let (_, first) = target(&mut app)?.ok_or_else(|| anyhow::anyhow!("waypoint unavailable"))?;
+	let first =
+		first.ok_or_else(|| anyhow::anyhow!("waypoint did not bind to the streamed boss"))?;
+
+	app.world_mut().get_mut::<Transform>(viewer).unwrap().translation = site + Vec3::X * 3600.0;
+	settle.settle(&mut app)?;
+	assert!(hcsg_hosts::<BikanwardaBossEncounter>(&mut app).is_empty());
+	assert_eq!(target(&mut app)?, Some((site, None)));
+
+	app.world_mut().get_mut::<Transform>(viewer).unwrap().translation = site;
+	settle.wait_until(&mut app, 24, ready)?;
+	let (_, second) = target(&mut app)?.ok_or_else(|| anyhow::anyhow!("waypoint unavailable"))?;
+	assert!(second.is_some_and(|body| body != first), "return must bind a new streamed body");
+	Ok(())
+}
+
+#[test]
 fn quest_waypoint_restores_site_and_rebinds_without_reseeding_on_tracking_or_retirement(
 ) -> anyhow::Result<()> {
 	let directory = tempfile::tempdir()?;
