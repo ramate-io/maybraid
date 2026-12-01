@@ -8,20 +8,23 @@
 use std::collections::HashMap;
 use std::f32::consts::TAU;
 
-use avian3d::prelude::{CollisionLayers, SpatialQuery, SpatialQueryFilter};
+use avian3d::prelude::{CollisionLayers, Position, SpatialQuery, SpatialQueryFilter};
 use bevy::prelude::*;
 use bevy::transform::TransformSystems;
 use bikanwarda_character::{
 	encounter_meters, hit_complex_collider, BikanwardaActorRecipe, BikanwardaAnchors,
 	BikanwardaChainAnchor, BikanwardaRoot, BikanwardaSpec,
 };
-use characters::{CharacterHeading, CharacterRecipe, CharacterRoot, LocomotionCapsule};
+use characters::{
+	CharacterHeading, CharacterLocomotion, CharacterRecipe, CharacterRoot, LocomotionCapsule,
+};
 use combat_targeting::CombatTargeting;
 use firearm_intelligence::{
 	FirearmEngagement, FirearmIntelligence, FirearmIntelligencePlugin, FirearmIntelligenceSystems,
 	FirearmMovementIntelligence, FirearmMovementIntelligenceSettings, FirearmTargeting,
 };
 use lod_avian::PhysicsInteractionLayer;
+use maybraid_spawns_support::{probe_search_with_locomotion, PlacementSearch, SupportProbeOutcome};
 use meandering_intelligence::{MeanderingIntelligencePlugin, MeanderingIntelligenceUser};
 use movement_intelligence::{
 	MovementIntelligence, MovementIntelligencePlugin, MovementLocation, MovementObjective,
@@ -96,10 +99,8 @@ impl Plugin for BossEncounterLocomotionPlugin {
 				align_boss_chain_anchors.after(PlayerSystems::Locomotion),
 			),
 		);
-		// Plant pins from the live pillar's propagated world pose. `Added<BossActor>`
-		// is written at the end of Update (assembly commands); reading column
-		// GlobalTransform in that same Update sees the child's local offset and
-		// plants goals around the origin instead of Area 1746.
+		// Assembly binds its actor in Update. Wait for the host's scene transform
+		// before probing world support and converting the accepted pose back to local space.
 		app.add_systems(PostUpdate, initialize_boss_locomotion.after(TransformSystems::Propagate));
 		app.add_systems(Update, snap_boss_patrol_pins_to_fixed_ground.before(PoiSystems::Select));
 	}
@@ -280,28 +281,51 @@ fn snap_boss_patrol_pins_to_fixed_ground(
 
 pub fn initialize_boss_locomotion(
 	mut commands: Commands,
-	new_bindings: Query<
-		(Entity, &BossActor, &GlobalTransform, &Children),
-		(Added<BossActor>, With<BossEncounterRoot>),
+	spatial: Option<SpatialQuery>,
+	locomotion: Option<Res<CharacterLocomotion>>,
+	bindings: Query<(Entity, Ref<BossActor>, &GlobalTransform, &Children), With<BossEncounterRoot>>,
+	columns: Query<Entity, With<BossColumn>>,
+	mut actors: Query<
+		(&BikanwardaSpec, &ChildOf, &mut Transform),
+		(With<BikanwardaRoot>, Without<player::CharacterController>),
 	>,
-	columns: Query<(Entity, &GlobalTransform), With<BossColumn>>,
-	specs: Query<&BikanwardaSpec, With<BikanwardaRoot>>,
-	already_motor: Query<(), With<player::CharacterController>>,
 	visuals: Query<(Entity, &ChildOf), With<CharacterRoot>>,
 ) {
-	for (host, actor_ref, host_global, children) in &new_bindings {
-		if already_motor.contains(actor_ref.0) {
+	let Some(spatial) = spatial else { return };
+	let locomotion = locomotion.as_deref().copied().unwrap_or_default();
+	for (host, actor_ref, host_global, children) in &bindings {
+		let Ok((spec, parent, mut actor_transform)) = actors.get_mut(actor_ref.0) else {
+			continue;
+		};
+		if parent.parent() != host {
 			continue;
 		}
-		let Some((column_entity, _column_global)) =
-			children.iter().find_map(|child| columns.get(child).ok())
-		else {
-			warn!("Could not find column child for locomotion host {:?}", host);
+		let Some(column_entity) = children.iter().find(|&child| columns.contains(child)) else {
+			if actor_ref.is_added() {
+				warn!("Could not find column child for locomotion host {:?}", host);
+			}
 			continue;
 		};
 
-		let spec = specs.get(actor_ref.0).cloned().unwrap_or_else(|_| BikanwardaSpec::encounter());
-		let hull = BikanwardaActorRecipe::from_spec(spec).components().scaled_locomotion_capsule();
+		let hull = BikanwardaActorRecipe::from_spec(spec.clone())
+			.components()
+			.scaled_locomotion_capsule();
+		let center = host_global.transform_point(actor_transform.translation);
+		let search =
+			PlacementSearch::outdoor_hint(center.xz(), center.y - hull.spawn_height(), hull);
+		let filter = PhysicsInteractionLayer::Fixed
+			.query_filter()
+			.with_excluded_entities([actor_ref.0]);
+		// The HCSG host and assembly can arrive before the near terrain collider.
+		// Leave the actor static at its authored site until the standing pose is supported.
+		let SupportProbeOutcome::Ready { pose, .. } =
+			probe_search_with_locomotion(&spatial, &filter, search, &locomotion)
+		else {
+			continue;
+		};
+		actor_transform.translation =
+			host_global.affine().inverse().transform_point3(pose.position);
+		commands.entity(actor_ref.0).insert(Position(pose.position));
 		apply_character_controller(&mut commands, actor_ref.0, hull);
 		apply_character_mobility(&mut commands, actor_ref.0, 1.0, 1.0);
 		bind_hurtbox_host(&mut commands, actor_ref.0, host);
@@ -330,7 +354,7 @@ pub fn initialize_boss_locomotion(
 		install_tether(&mut commands, actor_ref.0, tether);
 
 		let mut movement = MovementIntelligence::new(MovementObjective::Reach(
-			MovementLocation::new(host_global.translation(), hull.radius.max(0.4)),
+			MovementLocation::new(pose.position, hull.radius.max(0.4)),
 		));
 		movement.ability.agent_radius = hull.radius.max(0.4);
 		movement.ability.feet_below_origin = hull.half_height();
