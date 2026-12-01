@@ -43,7 +43,7 @@ struct CombatCredits {
 }
 
 impl BikanwardaCombatWeights {
-	pub fn credits_for(self, class: BikanwardaVictimClass, hit: DamageApplied) -> CombatCredits {
+	fn credits_for(self, class: BikanwardaVictimClass, hit: DamageApplied) -> CombatCredits {
 		if hit.is_zero_effect() || class == BikanwardaVictimClass::Neutral {
 			return CombatCredits::default();
 		}

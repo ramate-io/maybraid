@@ -15,8 +15,7 @@ use damage::Health;
 use lubikans::{
 	fixtures::{install_gameplay, install_interface, spawn_self_owner},
 	LubikanActivationRequest, LubikanBodyOf, LubikanCatalog, LubikanChargeChanged,
-	LubikanChargeReason, LubikanHealingEnabled, LubikanInterfacePlugin, LubikanLedger,
-	LubikanOwner, LubikanSelfHeal,
+	LubikanChargeReason, LubikanHealingEnabled, LubikanInterfacePlugin, LubikanLedger, LubikanSelfHeal,
 };
 use menu_components::{hud_glass_fill, hud_glass_stroke, HUD_GLASS_BORDER, HUD_GLASS_RADIUS};
 use player::Player;

@@ -7877,6 +7877,7 @@ dependencies = [
  "character-ui-menu",
  "game-commands",
  "item-icons",
+ "maybraid-audio",
  "maybraid-character-ui-menu-renderer",
  "maybraid-menu-controller",
  "maybraid-virtual-pad-controller",

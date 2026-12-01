@@ -384,6 +384,7 @@ fn advance_quest(
 
 pub(crate) struct QuestWaypointTarget {
 	pub position: Vec3,
+	#[cfg(any(test, feature = "debug-commands"))]
 	pub body: Option<Entity>,
 }
 
@@ -406,7 +407,11 @@ impl QuestWaypointTargets<'_, '_> {
 		if !self.context.matches_world(self.quests.owner) {
 			return None;
 		}
-		let fallback = QuestWaypointTarget { position: quest.site.position(), body: None };
+		let fallback = QuestWaypointTarget {
+			position: quest.site.position(),
+			#[cfg(any(test, feature = "debug-commands"))]
+			body: None,
+		};
 		if self.installed.site != self.quests.installed_site() {
 			return Some(fallback);
 		}
@@ -423,7 +428,11 @@ impl QuestWaypointTargets<'_, '_> {
 				(parent.parent() == host
 					&& quest.site.matches(transform.translation())
 					&& position.is_finite())
-				.then_some(QuestWaypointTarget { position, body: Some(actor.0) })
+				.then_some(QuestWaypointTarget {
+					position,
+					#[cfg(any(test, feature = "debug-commands"))]
+					body: Some(actor.0),
+				})
 			});
 		body.or(Some(fallback))
 	}

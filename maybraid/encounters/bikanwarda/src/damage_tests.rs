@@ -6,7 +6,7 @@ use bevy::prelude::*;
 use bevy::time::TimeUpdateStrategy;
 use bikanwarda_character::{
 	hit_complex_collider, leg_aim_point, outer_body_aim_point, spawn_bikanwarda_encounter,
-	spawn_bikanwarda_ward, BikanwardaActorRecipe, BikanwardaSpec,
+	BikanwardaActorRecipe, BikanwardaSpec,
 };
 use characters::CharacterRecipe;
 use damage::{DamageApplied, Health, HitPayload};
@@ -108,26 +108,23 @@ fn player_projectile_damages_boss() -> Result<()> {
 	let cap_transform =
 		Transform::from_translation(start_pos).looking_to(muzzle_to_target, Vec3::Y);
 
-	let projectile = app
-		.world_mut()
-		.spawn((
-			Name::new("test-bullet"),
-			cap_transform,
-			GlobalTransform::from(cap_transform),
-			RigidBody::Dynamic,
-			MassPropertiesBundle::from_shape(&collider, 1.0),
-			collider,
-			Sensor,
-			PhysicsInteractionLayer::projectile_layers(),
-			LockedAxes::ROTATION_LOCKED,
-			LinearVelocity(velocity),
-			GravityScale(gravity),
-			Restitution::ZERO,
-			Flight::spawn(start_pos, spec.max_range, spec.penetration, spec.max_age),
-			ProjectileSource(player),
-			HitPayload { amount: 50.0 },
-		))
-		.id();
+	app.world_mut().spawn((
+		Name::new("test-bullet"),
+		cap_transform,
+		GlobalTransform::from(cap_transform),
+		RigidBody::Dynamic,
+		MassPropertiesBundle::from_shape(&collider, 1.0),
+		collider,
+		Sensor,
+		PhysicsInteractionLayer::projectile_layers(),
+		LockedAxes::ROTATION_LOCKED,
+		LinearVelocity(velocity),
+		GravityScale(gravity),
+		Restitution::ZERO,
+		Flight::spawn(start_pos, spec.max_range, spec.penetration, spec.max_age),
+		ProjectileSource(player),
+		HitPayload { amount: 50.0 },
+	));
 
 	// Record initial host health
 	let initial_health =
@@ -740,7 +737,6 @@ fn mouth_socket_world_transform_matches_visible_position() -> Result<()> {
 	// Test 4a: Parented Encounter (host at translated position)
 	let host_position = Vec3::new(100.0, 50.0, 200.0);
 	let encounter_spec = BikanwardaSpec::encounter();
-	let encounter_scale = encounter_spec.uniform_scale();
 
 	// Spawn encounter actor at host position
 	let encounter_actor = {
@@ -804,7 +800,6 @@ fn mouth_socket_world_transform_matches_visible_position() -> Result<()> {
 	// Test 4b: Unparented Ward (no host, just translated root)
 	let ward_position = Vec3::new(300.0, 75.0, 400.0);
 	let ward_spec = BikanwardaSpec::ward();
-	let ward_scale = ward_spec.uniform_scale();
 
 	let ward_actor = {
 		let mut commands = app.world_mut().commands();
