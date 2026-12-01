@@ -13,7 +13,7 @@ use bevy::prelude::*;
 use damage::Health;
 use encounters::EncounterSignal;
 
-use super::motion::{ChainAnchor, ChainEndpoint, ChainMotion, ChainRoot, ReleasedChain};
+use super::motion::{ChainRoot, ReleasedChain};
 
 /// Tracks which chain roots have already emitted a ChainBroken signal.
 ///
@@ -135,6 +135,7 @@ pub fn durability_fraction(health: &Health) -> f32 {
 
 #[cfg(test)]
 mod tests {
+	use crate::chains::motion::{ChainAnchor, ChainEndpoint, ChainMotion};
 	use super::*;
 	use super::super::collision::ChainLinkId;
 	use anyhow::Result;

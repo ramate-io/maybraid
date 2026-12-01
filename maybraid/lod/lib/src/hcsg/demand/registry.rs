@@ -317,8 +317,6 @@ impl HcsgDemand {
 	/// discovered by already-running subscriptions.
 	pub fn invalidate_intersecting(&self, bounds: Aabb3d) {
 		let mut state = self.lock();
-		let mut invalidated = 0;
-		let total = state.subscriptions.len();
 		for subscription in state.subscriptions.values_mut() {
 			let intersects = subscription.regions.iter().any(|region| region.intersects(&bounds));
 			if intersects && (subscription.discovered.is_some() || subscription.done) {
@@ -327,7 +325,6 @@ impl HcsgDemand {
 				subscription.cursor = 0;
 				subscription.published.clear();
 				subscription.done = false;
-				invalidated += 1;
 			}
 		}
 		self.0.wake.notify_all();
