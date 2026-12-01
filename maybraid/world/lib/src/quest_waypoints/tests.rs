@@ -25,7 +25,19 @@ fn quest_app(root: &SaveRoot) -> App {
 }
 
 fn write_known_site(root: &SaveRoot, id: CharacterId, tracked: bool) -> Result<(), PersistError> {
-	write_quest_file(root, id, Some(BikanwardaQuest { site: SITE, tracked, completed: false }))
+	write_progress_file(
+		root,
+		&CharacterProgressFile {
+			version: FILE_VERSION,
+			id,
+			bikanwarda: Some(BikanwardaQuest { site: SITE, tracked, completed: false }),
+			owned_lubikans: Vec::new(),
+		},
+	)
+}
+
+fn load_bikanwarda(root: &SaveRoot, id: CharacterId) -> Option<BikanwardaQuest> {
+	load_character_progress(root, id).and_then(|file| file.bikanwarda)
 }
 
 fn install_character(app: &mut App, id: CharacterId) {
@@ -339,5 +351,133 @@ fn quest_waypoint_sidecar_checks_its_owner_and_is_deleted_with_the_character() -
 	root.delete(a)?;
 	assert!(!root.quest_path(a).exists());
 	assert!(root.quest_path(b).exists());
+	Ok(())
+}
+
+fn install_lubikan_ledger(app: &mut App) -> (Entity, Entity) {
+	let mut catalog = LubikanCatalog::default();
+	catalog.register(bikanwarda_lubikans::enraged_definition());
+	catalog.register(bikanwarda_lubikans::ward_definition());
+	app.insert_resource(catalog);
+	let holder = app.world_mut().spawn(LubikanLedger::default()).id();
+	let player = app.world_mut().spawn((Player, LubikanBodyOf(holder))).id();
+	(player, holder)
+}
+
+#[test]
+fn completion_and_newly_earned_account_restore_together_without_charge() -> anyhow::Result<()> {
+	let tmp = tempfile::tempdir()?;
+	let root = SaveRoot::at(tmp.path());
+	let character = CharacterId::new();
+	let definition = bikanwarda_lubikans::ward_definition();
+	let mut app = quest_app(&root);
+	write_known_site(&root, character, true)?;
+	install_character(&mut app, character);
+	let (player, holder) = install_lubikan_ledger(&mut app);
+	host(&mut app, SITE.position());
+	app.update();
+	let award = {
+		let mut ledger = app
+			.world_mut()
+			.get_mut::<LubikanLedger>(holder)
+			.ok_or_else(|| anyhow::anyhow!("live player ledger"))?;
+		let id = ledger.ensure_owned(definition);
+		ledger.apply_to(id, 30.0);
+		assert!(ledger.select(Some(id)));
+		id
+	};
+	app.world_mut()
+		.write_message(EncounterSignal::chain_broken(chained_encounter_id(), Some(player)));
+	app.update();
+	let progress = load_character_progress(&root, character)
+		.ok_or_else(|| anyhow::anyhow!("atomic progress save"))?;
+	assert!(progress.bikanwarda.is_some_and(|quest| quest.completed && !quest.tracked));
+	assert_eq!(progress.owned_lubikans, [award.to_bits()]);
+	drop(app);
+
+	let mut restarted = quest_app(&root);
+	install_character(&mut restarted, character);
+	let (_, holder) = install_lubikan_ledger(&mut restarted);
+	restarted.update();
+	let ledger = restarted
+		.world()
+		.get::<LubikanLedger>(holder)
+		.ok_or_else(|| anyhow::anyhow!("restored player ledger"))?;
+	assert_eq!(ledger.account(award).map(|entry| entry.charge().current()), Some(0.0));
+	assert!(ledger.selection().resolved().is_self());
+	assert!(restarted
+		.world()
+		.resource::<QuestWaypoints>()
+		.iter()
+		.any(|quest| quest.completed));
+	Ok(())
+}
+
+#[test]
+fn character_switch_reconciles_reused_holder_and_preserves_unknown_saved_ids() -> anyhow::Result<()>
+{
+	let tmp = tempfile::tempdir()?;
+	let root = SaveRoot::at(tmp.path());
+	let a = CharacterId::new();
+	let b = CharacterId::new();
+	let ward = bikanwarda_lubikans::ward_definition();
+	let known_id = LubikanAccountId::unique(ward.id);
+	let unknown_id = LubikanAccountId::new(lubikans::LubikanDefinitionId::from_raw(999), 7);
+	let mut app = quest_app(&root);
+	write_progress_file(
+		&root,
+		&CharacterProgressFile {
+			version: FILE_VERSION,
+			id: a,
+			bikanwarda: None,
+			owned_lubikans: vec![unknown_id.to_bits()],
+		},
+	)?;
+	install_character(&mut app, a);
+	let (_, holder) = install_lubikan_ledger(&mut app);
+	app.update();
+	let ledger = app
+		.world()
+		.get::<LubikanLedger>(holder)
+		.ok_or_else(|| anyhow::anyhow!("no initial ledger"))?;
+	assert!(!ledger.contains(unknown_id));
+	{
+		let mut ledger = app
+			.world_mut()
+			.get_mut::<LubikanLedger>(holder)
+			.ok_or_else(|| anyhow::anyhow!("no live ledger"))?;
+		assert_eq!(ledger.ensure_owned(ward), known_id);
+		ledger.apply_to(known_id, 30.0);
+		ledger.apply_to(LubikanAccountId::SELF, 100.0);
+		assert!(ledger.select(Some(known_id)));
+	}
+	app.update();
+	app.update();
+	let ledger = app
+		.world()
+		.get::<LubikanLedger>(holder)
+		.ok_or_else(|| anyhow::anyhow!("no retained ledger"))?;
+	assert_eq!(ledger.account(known_id).map(|entry| entry.charge().current()), Some(30.0));
+	install_character(&mut app, b);
+	app.update();
+	let ledger = app
+		.world()
+		.get::<LubikanLedger>(holder)
+		.ok_or_else(|| anyhow::anyhow!("no switched ledger"))?;
+	assert!(!ledger.contains(known_id));
+	assert!(ledger.selection().resolved().is_self());
+	assert_eq!(ledger.self_account().charge().current(), 0.0);
+	assert!(load_character_progress(&root, b).is_none());
+	install_character(&mut app, a);
+	app.update();
+	let ledger = app
+		.world()
+		.get::<LubikanLedger>(holder)
+		.ok_or_else(|| anyhow::anyhow!("no returned ledger"))?;
+	assert_eq!(ledger.account(known_id).map(|entry| entry.charge().current()), Some(0.0));
+	assert!(!ledger.contains(unknown_id));
+	let progress =
+		load_character_progress(&root, a).ok_or_else(|| anyhow::anyhow!("no saved owned IDs"))?;
+	assert_eq!(progress.owned_lubikans, [known_id.to_bits(), unknown_id.to_bits()]);
 	Ok(())
 }

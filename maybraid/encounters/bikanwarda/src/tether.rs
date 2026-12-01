@@ -9,8 +9,8 @@ use damage::Health;
 use doric_column::placeholder::DoricColumnPlaceholderPlugin;
 use material_ref::MaterialRefRoot;
 use world_materials::chain::{
-	mythical_chain_ref_with, skinned_tube_mesh_with_joints, ChainHalo, ContinuousTubeSpec,
-	MythicalChainScalars, OwnedChainMaterial, DEFAULT_SEED,
+	mythical_chain_ref_with, skinned_tube_mesh_with_joints, ChainFlowStyle, ChainHalo,
+	ContinuousTubeSpec, MythicalChainScalars, OwnedChainMaterial, DEFAULT_SEED,
 };
 
 use crate::chains::{
@@ -124,7 +124,17 @@ pub fn spawn_tether_chain(
 			};
 			let (mesh, inverses) = skinned_tube_mesh_with_joints(spec, LINK_COUNT);
 			let material = mythical_chain_ref_with(
-				MythicalChainScalars::default().with_link_count(f32::from(LINK_COUNT)),
+				MythicalChainScalars::default()
+					.with_link_count(f32::from(LINK_COUNT))
+					.with_spiritual()
+					.with_flow(ChainFlowStyle {
+						speed_mps: 4.5,
+						wavelength_m: 4.7,
+						baseline: 0.62,
+						peak: 1.45,
+						halo_width_m: 0.062,
+						halo_gain: 1.06,
+					}),
 				DEFAULT_SEED,
 			);
 			commands.spawn((

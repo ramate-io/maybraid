@@ -1,5 +1,6 @@
 //! Reusable combat feedback for player health, outgoing hits, and incoming damage.
 
+mod acquisition;
 mod continuous_health;
 mod cycle_cue;
 mod lubikan_charge;
@@ -25,6 +26,7 @@ use player::Player;
 use score::{ingest_combat_score, spawn_combat_score, sync_combat_score};
 use vitals::{spawn_player_vitals, sync_player_vitals, vitals_fonts};
 
+pub use acquisition::LubikanAcquired;
 pub use continuous_health::{HealthFill, HealthTrail};
 pub use cycle_cue::{
 	idle_cycle_outline, CombatHudCyclePanel, CombatHudInventoryCycleCategory, CYCLE_ACTIVE_TEAL,
@@ -124,6 +126,7 @@ impl Plugin for CombatHudPlugin {
 		}
 		if self.lubikan_charge {
 			configure_lubikan_charge(app);
+			acquisition::configure(app);
 		}
 		if self.lubikan_point_feedback {
 			configure_lubikan_point_feedback(app);

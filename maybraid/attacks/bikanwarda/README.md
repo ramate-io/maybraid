@@ -28,11 +28,12 @@ Self-free.
 
 ## Attack tuning
 
-The chained encounter cycles Bray, Parade, and God Beam with no overlap
-between top-level moves. Bray travels 26 m from the animated mouth. Parade
-starts on the ground below the moving head and covers 24.5 m with eight
-successive blasts. God Beam locks its warning footprint before a 2.8 s
-lightning column strikes.
+The chained encounter chooses among ready moves and avoids repeating the last
+move when another is available. Bikanwarda rears and plants its forelimbs before
+Bray travels 26 m from the animated mouth. Parade starts below the moving head
+and covers 24.5 m with eight successive blasts, each with a 7.65 m radius and
+damage falloff to the edge. God Beam locks its warning footprint before a
+2.8 s lightning column strikes.
 
 [`BikanwardaAttackParams`](src/params.rs) defines the encounter and compact
 summon profiles. The reusable attacks runtime owns interruption and damage.

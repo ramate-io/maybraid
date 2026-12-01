@@ -40,6 +40,7 @@ impl Plugin for BikanwardaEncounterPlugin {
 			register_unlocks(&mut app.world_mut().resource_mut::<LubikanCatalog>(), &config);
 		}
 		outcomes::configure(app);
+		crate::sleep::configure(app);
 		app.add_plugins(crate::BossEncounterCombatPlugin);
 		app.add_plugins(crate::BossEncounterLocomotionPlugin);
 		app.add_plugins(crate::chains::BikanwardaChainPhysicsPlugin);

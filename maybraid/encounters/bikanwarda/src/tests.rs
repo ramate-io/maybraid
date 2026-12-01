@@ -2071,6 +2071,10 @@ mod integration_regressions {
 			.get::<BossActor>()
 			.expect("Host should have BossActor")
 			.0;
+		// Fix the selector seed so the first real visible contact exercises Bray.
+		if let Some(mut cooldown) = app.world_mut().get_mut::<BossAttackCooldown>(host_entity) {
+			cooldown.seed = 2;
+		}
 
 		// Verify mouth socket exists and has GlobalTransform
 		let mouth_socket_count = app
@@ -2325,6 +2329,10 @@ mod integration_regressions {
 			.get::<BossActor>()
 			.expect("Host should have BossActor")
 			.0;
+		// Fix the selector seed so the first real visible contact exercises Bray.
+		if let Some(mut cooldown) = app.world_mut().get_mut::<BossAttackCooldown>(host_entity) {
+			cooldown.seed = 2;
+		}
 
 		let visual = app
 			.world_mut()
@@ -2888,6 +2896,175 @@ mod integration_regressions {
 		assert_eq!(actor_translation(&app, host), site);
 		let supported = actor_translation(&app, actor);
 		assert!((supported.y - site.y).abs() < 0.25, "supported pose {supported:?} at {site:?}");
+		Ok(())
+	}
+
+	#[test]
+	fn low_health_holds_the_live_body_on_its_sleep_clip_and_restores_combat() -> anyhow::Result<()>
+	{
+		use attacks::{AttackInstance, AttackSuspended, BeginAttack};
+		use characters::{ActorBodyRig, AnimId, AnimRefRoot};
+		use encounters::{EncounterPhase, EncounterProgressStore};
+		use player::MoveWish;
+
+		let mut app = full_encounter_app();
+		let site = Vec3::Y * encounter_hull_offset();
+		let (host, actor, _) = spawn_production_encounter(&mut app, site, 0.0);
+		let rig = app.world_mut().spawn((AnimRefRoot::default(), ChildOf(actor))).id();
+		app.world_mut().entity_mut(actor).insert(ActorBodyRig::of(rig));
+		for _ in 0..12 {
+			app.update();
+		}
+
+		app.world_mut().write_message(
+			BeginAttack::new(actor, bikanwarda_attacks::BRAY).with_emission(site + Vec3::Y),
+		);
+		app.update();
+		let mut attacks = app.world_mut().query::<&AttackInstance>();
+		assert!(attacks.iter(app.world()).any(|attack| attack.owner == actor));
+		let max = app
+			.world()
+			.get::<Health>(host)
+			.ok_or_else(|| anyhow::anyhow!("boss health"))?
+			.max;
+		app.world_mut().write_message(damage::Hit {
+			target: host,
+			source: None,
+			amount: max * 0.81,
+			point: site,
+			allow_self: false,
+		});
+		app.update();
+		assert!(app.world().get::<AttackSuspended>(actor).is_some());
+		assert_eq!(
+			app.world().get::<AnimRefRoot>(rig).map(|root| root.0.clip.id()),
+			Some(AnimId::EpiphantSleepEnter)
+		);
+		app.update();
+		assert!(attacks.iter(app.world()).all(|attack| attack.owner != actor));
+		for _ in 0..110 {
+			app.update();
+		}
+		assert!(app.world().get::<MoveWish>(actor).is_some_and(|wish| wish.0 == Vec3::ZERO));
+		assert_eq!(
+			app.world().get::<AnimRefRoot>(rig).map(|root| root.0.clip.id()),
+			Some(AnimId::EpiphantSleepHold)
+		);
+		let mut woke = false;
+		for _ in 0..960 {
+			app.update();
+			woke |= app
+				.world()
+				.get::<AnimRefRoot>(rig)
+				.is_some_and(|root| root.0.clip.id() == AnimId::EpiphantWake);
+			if app.world().get::<AttackSuspended>(actor).is_none() {
+				break;
+			}
+		}
+		assert!(woke);
+		assert!(app.world().get::<AttackSuspended>(actor).is_none());
+		let record = app
+			.world()
+			.resource::<EncounterProgressStore>()
+			.get(chained_encounter_id())
+			.ok_or_else(|| anyhow::anyhow!("encounter progress"))?;
+		assert_eq!(record.phase, EncounterPhase::Combat);
+		assert!(app
+			.world()
+			.get::<Health>(host)
+			.is_some_and(|health| (health.fraction() - 0.5).abs() < 0.001));
+		Ok(())
+	}
+
+	#[test]
+	fn freeing_a_sleeping_boss_unlinks_tether_then_wakes_and_runs_before_retirement(
+	) -> anyhow::Result<()> {
+		use attacks::{AttackRetired, AttackSuspended};
+		use encounters::EncounterProgressStore;
+		use movement_intelligence::{MovementIntelligence, MovementObjective};
+
+		let mut app = full_encounter_app();
+		let site = Vec3::Y * encounter_hull_offset();
+		let (host, actor, column) = spawn_production_encounter(&mut app, site, 0.0);
+		let player = app.world_mut().spawn(LubikanOwner).id();
+		for _ in 0..12 {
+			app.update();
+		}
+		let mut health = app
+			.world_mut()
+			.get_mut::<Health>(host)
+			.ok_or_else(|| anyhow::anyhow!("boss health"))?;
+		health.current = health.max * 0.19;
+		app.update();
+		assert!(app.world().get::<AttackSuspended>(actor).is_some());
+		let start = actor_translation(&app, actor);
+		let anchor = actor_translation(&app, column);
+		let chain = app
+			.world()
+			.get::<Children>(host)
+			.and_then(|children| {
+				children
+					.iter()
+					.find(|&child| app.world().get::<BossTetherChain>(child).is_some())
+			})
+			.ok_or_else(|| anyhow::anyhow!("live tether"))?;
+		let durability = app
+			.world()
+			.get::<Health>(chain)
+			.ok_or_else(|| anyhow::anyhow!("tether durability"))?
+			.current;
+		app.world_mut().write_message(Hit {
+			target: chain,
+			source: Some(player),
+			amount: durability,
+			point: anchor,
+			allow_self: false,
+		});
+		app.update();
+
+		assert!(app
+			.world()
+			.resource::<EncounterProgressStore>()
+			.get(chained_encounter_id())
+			.is_some_and(|record| record.is_finished()));
+		assert!(app.world().entities().contains(actor));
+		assert!(app.world().get::<AttackRetired>(actor).is_some());
+		let holder = app
+			.world()
+			.get::<LubikanBodyOf>(player)
+			.ok_or_else(|| anyhow::anyhow!("player ledger holder"))?
+			.character();
+		assert!(app
+			.world()
+			.get::<lubikans::LubikanLedger>(holder)
+			.is_some_and(|ledger| ledger.contains(LubikanAccountId::unique(WARD_DEFINITION_ID))));
+		assert!(app.world().get::<tether_intelligence::TetherIntelligenceUser>(actor).is_none());
+		assert!(app
+			.world()
+			.get::<MovementIntelligence>(actor)
+			.is_some_and(|brain| matches!(brain.objective, MovementObjective::FleeFrom(_))));
+		assert!(app.world().get::<Children>(host).is_some_and(|children| {
+			children
+				.iter()
+				.all(|child| app.world().get::<crate::BossTetherChain>(child).is_none())
+		}));
+		let mut moved_outward = 0.0_f32;
+		for _ in 0..600 {
+			app.update();
+			if !app.world().entities().contains(actor) {
+				break;
+			}
+			assert!(app.world().get::<npc_intelligence::NpcIntelligence>(actor).is_none());
+			moved_outward =
+				moved_outward.max(xz(actor_translation(&app, actor), anchor) - xz(start, anchor));
+		}
+		assert!(
+			moved_outward > 3.0,
+			"shared motor should run the freed actor away, moved {moved_outward}"
+		);
+		assert!(!app.world().entities().contains(actor));
+		assert!(app.world().entities().contains(host));
+		assert!(app.world().get::<BossActor>(host).is_none());
 		Ok(())
 	}
 

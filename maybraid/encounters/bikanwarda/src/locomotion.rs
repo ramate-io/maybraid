@@ -285,13 +285,18 @@ fn snap_boss_patrol_pins_to_fixed_ground(
 	}
 }
 
-pub fn initialize_boss_locomotion(
+fn initialize_boss_locomotion(
 	mut commands: Commands,
 	bindings: Query<(Entity, &BossActor, &Children), With<BossEncounterRoot>>,
 	columns: Query<Entity, With<BossColumn>>,
 	actors: Query<
 		(&LocomotionCapsule, &GlobalTransform, &ChildOf),
-		(With<BikanwardaRoot>, Without<PendingActorSupport>, Without<NpcIntelligence>),
+		(
+			With<BikanwardaRoot>,
+			Without<PendingActorSupport>,
+			Without<NpcIntelligence>,
+			Without<crate::outcomes::BossEscape>,
+		),
 	>,
 	visuals: Query<(Entity, &ChildOf), With<CharacterRoot>>,
 ) {
@@ -393,7 +398,10 @@ pub fn initialize_boss_locomotion(
 /// existing spotting bridge — no new visibility.
 fn orient_boss_toward_spotted_target(
 	time: Res<Time>,
-	actors: Query<(&CombatTargeting, &GlobalTransform), With<BikanwardaRoot>>,
+	actors: Query<
+		(&CombatTargeting, &GlobalTransform),
+		(With<BikanwardaRoot>, Without<crate::sleep::BossRest>),
+	>,
 	targets: Query<&GlobalTransform>,
 	mut visuals: Query<
 		(&ChildOf, &mut Transform, &mut CharacterHeading, Option<&mut PlayerYawOwner>),

@@ -35,6 +35,7 @@ mod item_icons;
 mod map_view;
 mod occupancy;
 pub mod world_lubikan;
+mod encounter_reward;
 pub mod world_encounter;
 
 #[cfg(feature = "debug-commands")]
@@ -256,6 +257,7 @@ impl Plugin for WorldPlugin {
 			.add_plugins(world_lubikan::WorldLubikanPlugin);
 		quest_waypoints::configure(app);
 		app.add_plugins(world_encounter::WorldEncounterPlugin);
+		encounter_reward::configure(app);
 		
 		// Install attacks plugin for boss combat
 		if !app.is_plugin_added::<attacks::AttacksPlugin>() {

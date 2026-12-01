@@ -100,6 +100,7 @@ impl LubikanAccountId {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LubikanDefinition {
 	pub id: LubikanDefinitionId,
+	pub label: Option<&'static str>,
 	pub capacity: f32,
 	pub activation_cost: f32,
 	/// Banked-activation cap. Defaults to `1`; sanitized to at least `1`.
@@ -119,6 +120,7 @@ impl LubikanDefinition {
 	) -> Self {
 		Self {
 			id,
+			label: None,
 			capacity: sanitize_capacity(capacity),
 			activation_cost: sanitize_cost(activation_cost),
 			max_stock: sanitize_stock(max_stock),
@@ -131,6 +133,10 @@ impl LubikanDefinition {
 
 	pub fn with_max_stock(self, max_stock: u32) -> Self {
 		Self { max_stock: sanitize_stock(max_stock), ..self }
+	}
+
+	pub fn with_label(self, label: &'static str) -> Self {
+		Self { label: Some(label), ..self }
 	}
 
 	pub fn is_self(self) -> bool {

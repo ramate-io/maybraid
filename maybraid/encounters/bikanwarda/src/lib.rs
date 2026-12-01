@@ -16,6 +16,7 @@ mod outcomes;
 mod plugin;
 mod presentation;
 mod scripted;
+mod sleep;
 mod tether;
 mod unlocks;
 
@@ -30,10 +31,7 @@ pub use identity::{
 	ENRAGED_DEFINITION_ID, PLACEHOLDER_ENRAGED_CAPACITY, PLACEHOLDER_ENRAGED_COST,
 	PLACEHOLDER_WARD_CAPACITY, PLACEHOLDER_WARD_COST, WARD_DEFINITION_ID,
 };
-pub use locomotion::{
-	add_player_motor_plugins, initialize_boss_locomotion, BossEncounterLocomotionPlugin,
-	BOSS_TETHER_RADIUS,
-};
+pub use locomotion::{add_player_motor_plugins, BossEncounterLocomotionPlugin, BOSS_TETHER_RADIUS};
 pub use outcomes::{BikanwardaDeparted, BikanwardaDeparture, EncounterUnlockAwarded};
 pub use plugin::BikanwardaEncounterPlugin;
 pub use presentation::{

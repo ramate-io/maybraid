@@ -5,7 +5,7 @@
 //! This avoids hand-writing visibility checks and reuses the existing perception system.
 
 use attacks::{
-	AttackCatalog, AttackEndReason, AttackEnded, AttackInstance, AttackSystems, AttackUser,
+	AttackCatalog, AttackId, AttackInstance, AttackSuspended, AttackSystems, AttackUser,
 	BeginAttack, CancelAttacks,
 };
 use bevy::prelude::*;
@@ -32,7 +32,8 @@ pub struct BossInCombat;
 #[derive(Component, Clone, Debug)]
 pub struct BossAttackCooldown {
 	pub timer: Timer,
-	next_attack: usize,
+	last_attack: Option<AttackId>,
+	pub(crate) seed: u64,
 }
 
 impl Default for BossAttackCooldown {
@@ -40,8 +41,27 @@ impl Default for BossAttackCooldown {
 		Self {
 			// Start ready to attack (elapsed)
 			timer: Timer::from_seconds(0.0, TimerMode::Once),
-			next_attack: AUTHORED_ATTACKS.len() - 1,
+			last_attack: None,
+			seed: 1,
 		}
+	}
+}
+
+impl BossAttackCooldown {
+	fn choose(&mut self, mut ready: impl FnMut(AttackId) -> bool) -> Option<AttackId> {
+		let mut choices = [None; AUTHORED_ATTACKS.len()];
+		let mut count = 0;
+		for attack in AUTHORED_ATTACKS {
+			if Some(attack) != self.last_attack && ready(attack) {
+				choices[count] = Some(attack);
+				count += 1;
+			}
+		}
+		if count == 0 {
+			return self.last_attack.filter(|&attack| ready(attack));
+		}
+		self.seed = poi_intelligence::mix_seed(self.seed.wrapping_add(1));
+		choices[(self.seed % count as u64) as usize]
 	}
 }
 
@@ -62,7 +82,7 @@ pub fn boss_combat_driver(
 	>,
 	actors: Query<
 		(&GlobalTransform, &CombatTargeting, &Children, &AttackUser),
-		(With<BikanwardaRoot>, Without<PendingActorSupport>),
+		(With<BikanwardaRoot>, Without<PendingActorSupport>, Without<AttackSuspended>),
 	>,
 	instances: Query<&AttackInstance>,
 	mouth_sockets: Query<Entity, With<BikanwardaMouthSocket>>,
@@ -90,9 +110,7 @@ pub fn boss_combat_driver(
 		};
 
 		cooldown.timer.tick(time.delta());
-		let definition = AUTHORED_ATTACKS[cooldown.next_attack];
 		if !cooldown.timer.is_finished()
-			|| !user.ready(definition)
 			|| instances.iter().any(|instance| instance.owner == actor_ref.0)
 		{
 			continue;
@@ -116,6 +134,11 @@ pub fn boss_combat_driver(
 			continue;
 		}
 
+		let Some(definition) =
+			cooldown.choose(|attack| catalog.get(attack).is_some() && user.ready(attack))
+		else {
+			continue;
+		};
 		let Some(attack) = catalog.get(definition) else {
 			continue;
 		};
@@ -125,26 +148,8 @@ pub fn boss_combat_driver(
 		}
 		debug!(?definition, actor = ?actor_ref.0, target = ?contact.subject, "queued encounter attack");
 		attacks.write(begin);
+		cooldown.last_attack = Some(definition);
 		cooldown.timer = Timer::from_seconds(attack.timing.cooldown, TimerMode::Once);
-	}
-}
-
-/// Advance on actual completion, including the runtime's recovery stage.
-fn advance_boss_rotation(
-	mut ended: MessageReader<AttackEnded>,
-	mut hosts: Query<(&BossActor, &mut BossAttackCooldown), With<BossEncounterRoot>>,
-) {
-	for event in ended.read() {
-		if event.reason != AttackEndReason::Completed {
-			continue;
-		}
-		for (actor, mut cooldown) in &mut hosts {
-			if actor.0 == event.owner && AUTHORED_ATTACKS[cooldown.next_attack] == event.definition
-			{
-				cooldown.next_attack = (cooldown.next_attack + 1) % AUTHORED_ATTACKS.len();
-				break;
-			}
-		}
 	}
 }
 
@@ -154,6 +159,7 @@ fn advance_boss_rotation(
 /// The actor gets spotting/targeting/combat systems; the host gets cooldown (checked with Health).
 pub fn initialize_boss_combat(
 	mut commands: Commands,
+	time: Res<Time>,
 	new_bindings: Query<(Entity, &BossActor), (Added<BossActor>, With<BossEncounterRoot>)>,
 ) {
 	for (host_entity, actor_ref) in &new_bindings {
@@ -180,7 +186,8 @@ pub fn initialize_boss_combat(
 		));
 
 		// Add BossAttackCooldown to the HOST (checked alongside Health)
-		commands.entity(host_entity).insert(BossAttackCooldown::default());
+		let seed = actor_ref.0.to_bits() ^ time.elapsed_secs_f64().to_bits();
+		commands.entity(host_entity).insert(BossAttackCooldown { seed, ..default() });
 
 		info!("Initialized combat state: host {:?} → actor {:?}", host_entity, actor_ref.0);
 	}
@@ -220,7 +227,6 @@ impl Plugin for BossEncounterCombatPlugin {
 					.after(TransformSystems::Propagate)
 					.after(combat_targeting::CombatTargetingSystems::Rank)
 					.before(AttackSystems::Command),
-				advance_boss_rotation.after(AttackSystems::Advance),
 			),
 		);
 	}
@@ -247,7 +253,7 @@ mod tests {
 		use attacks::{AttackPresentationEvent, AttackPresentationKind, AttackStage};
 		use bevy::ecs::message::MessageCursor;
 		use bevy::time::TimeUpdateStrategy;
-		use bikanwarda_attacks::{BikanwardaAttackParams, BikanwardaAttacksPlugin, GOD_BEAM};
+		use bikanwarda_attacks::{BikanwardaAttackParams, BikanwardaAttacksPlugin};
 		use combat_targeting::CombatContact;
 		use std::time::Duration;
 
@@ -265,8 +271,10 @@ mod tests {
 			.spawn((BikanwardaRoot, AttackUser::default(), Transform::IDENTITY))
 			.id();
 		app.world_mut().spawn((ChildOf(actor), Transform::IDENTITY));
-		app.world_mut()
-			.spawn((BossEncounterRoot, BossActor(actor), Health::from_max(1000.0)));
+		let host = app
+			.world_mut()
+			.spawn((BossEncounterRoot, BossActor(actor), Health::from_max(1000.0)))
+			.id();
 		let position = Vec3::new(0.0, 0.0, -25.0);
 		let target = app.world_mut().spawn(Transform::from_translation(position)).id();
 		let id = ThreatId(target.to_bits());
@@ -276,11 +284,16 @@ mod tests {
 			.entity_mut(target)
 			.insert((ThreatSubject::new(id), affiliations));
 		app.update();
+		let mut cooldown = app
+			.world_mut()
+			.get_mut::<BossAttackCooldown>(host)
+			.ok_or_else(|| anyhow::anyhow!("boss cooldown"))?;
+		cooldown.seed = 0x9472;
 		let mut reader = MessageCursor::<AttackPresentationEvent>::default();
 		let mut instances = app.world_mut().query::<&AttackInstance>();
 		let mut executed = Vec::new();
 		let mut launches = Vec::new();
-		for _ in 0..145 {
+		for _ in 0..580 {
 			let now = app.world().resource::<Time>().elapsed_secs();
 			// Supply sight samples while real affiliation discovery grants the tactic.
 			app.world_mut()
@@ -318,16 +331,25 @@ mod tests {
 					_ => {}
 				}
 			}
-			if executed.len() == 4 {
+			if executed.len() == 14 {
 				break;
 			}
 		}
-		assert_eq!(executed, [BRAY, PARADE, GOD_BEAM, BRAY]);
+		assert_eq!(executed.len(), 14);
+		assert!(AUTHORED_ATTACKS.iter().all(|attack| executed.contains(attack)));
 		assert_eq!(launches.iter().map(|&(id, _)| id).collect::<Vec<_>>(), executed);
+		assert!(executed.windows(2).all(|pair| pair[0] != pair[1]));
+		assert!(
+			executed.windows(4).any(|window| window[0] != window[3]),
+			"selection repeated a fixed rotation"
+		);
+		let catalog = app.world().resource::<AttackCatalog>();
 		for pair in launches.windows(2) {
 			let elapsed = pair[1].1 - pair[0].1;
-			let expected = if pair[0].0 == GOD_BEAM { 4.1 } else { 3.2 };
-			assert!((elapsed - expected).abs() <= 0.25, "unexpected launch interval {elapsed}");
+			let timing =
+				catalog.get(pair[0].0).ok_or_else(|| anyhow::anyhow!("catalog attack"))?.timing;
+			let expected = timing.cooldown.max(timing.windup + timing.execution + timing.recovery);
+			assert!((elapsed - expected).abs() <= 0.35, "unexpected launch interval {elapsed}");
 		}
 		Ok(())
 	}

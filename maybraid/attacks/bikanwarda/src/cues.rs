@@ -193,7 +193,8 @@ pub fn cue_plugin(app: &mut App) {
 			Update,
 			(arm_bray_impact, fire_bray_impact, impact_to_spatial_rumble)
 				.chain()
-				.after(AttackSystems::Advance),
+				.after(AttackSystems::Advance)
+				.before(crate::BikanwardaPresentationSystems::Consume),
 		);
 }
 

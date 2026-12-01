@@ -82,6 +82,9 @@ fn bray_animation_consumer_plays_epiphant_bray_clip() -> anyhow::Result<()> {
 	if anim.0.clip.id() != AnimClip::epiphant_bray().id() {
 		return Err(anyhow!("consumer must drive Epiphant Bray clip on the bound body rig"));
 	}
+	let catalog = app.world().resource::<attacks::AttackCatalog>();
+	let windup = catalog.get(BRAY).ok_or_else(|| anyhow!("Bray definition"))?.timing.windup;
+	assert!((anim.0.speed * windup - character_motion::SONIC_EMIT_NORM).abs() < 1e-6);
 	Ok(())
 }
 
@@ -123,6 +126,33 @@ fn bray_animation_consumer_restores_prior_clip_on_the_bound_rig() -> anyhow::Res
 			restored.0.clip.id()
 		));
 	}
+	Ok(())
+}
+
+#[test]
+fn bray_cancellation_does_not_overwrite_a_sleep_clip() -> anyhow::Result<()> {
+	use crate::{BrayAnimationCue, BrayAnimationPhase};
+	use attacks::AttackInstanceId;
+
+	let mut app = consumer_app();
+	let (owner, rig) =
+		spawn_actor_with_body_rig(&mut app, Vec3::ZERO, AnimRef::new(AnimClip::quadruped_run()));
+	let instance = AttackInstanceId(7);
+	app.world_mut().write_message(BrayAnimationCue {
+		instance,
+		owner,
+		phase: BrayAnimationPhase::Windup,
+	});
+	app.update();
+	let sleep = AnimRef::new(AnimClip::epiphant_sleep_enter());
+	app.world_mut().entity_mut(rig).insert(AnimRefRoot(sleep));
+	app.world_mut().write_message(BrayAnimationCue {
+		instance,
+		owner,
+		phase: BrayAnimationPhase::Cancelled,
+	});
+	app.update();
+	assert_eq!(app.world().get::<AnimRefRoot>(rig).map(|root| root.0), Some(sleep));
 	Ok(())
 }
 

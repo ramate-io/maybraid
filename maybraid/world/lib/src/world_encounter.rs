@@ -6,12 +6,8 @@
 
 use bevy::prelude::*;
 use bikanwarda_encounter::{BikanwardaEncounterPlugin, BossAssemblyPlugin};
-use character_motion::{AnimClip, AnimRef, AnimRefRoot};
 use damage::Died;
-use encounters::{
-	EncounterInstance, EncounterPhase, EncounterProgressStore, EncounterSignal,
-	EncounterSignalKind, EncounterSystems, EncounterTimeEnabled,
-};
+use encounters::{EncounterSignal, EncounterSignalKind, EncounterSystems, EncounterTimeEnabled};
 use lubikans::{LubikanOwnerLifetime, LubikanOwnerLifetimeKind};
 use world_player::Player;
 
@@ -32,13 +28,13 @@ impl Plugin for WorldEncounterPlugin {
 		// Register boss assembly (gameplay logic)
 		// Boss presentation (HCSG generation) is in WorldLayersPlugin
 		app.add_plugins(BossAssemblyPlugin);
-		
+
 		// Register boss spawn debug command system (debug-commands feature only)
 		#[cfg(feature = "debug-commands")]
 		{
 			app.add_plugins(crate::boss_spawn::BossSpawnPlugin);
 		}
-		
+
 		configure(app);
 	}
 }
@@ -54,7 +50,6 @@ pub fn configure(app: &mut App) {
 			forward_player_deaths
 				.after(damage::DamageSystems::Down)
 				.before(EncounterSystems::Resolve),
-			drive_sleep_clips.after(EncounterSystems::Phase),
 		),
 	);
 }
@@ -114,39 +109,6 @@ fn forward_player_deaths(
 	));
 }
 
-/// Map explicit sleep phase to [#1141](https://github.com/ramate-io/maybraid/pull/1141) clips.
-/// Missing `AnimRefRoot` is fine — fixtures have no presentation.
-pub(crate) fn sleep_clip(phase: EncounterPhase) -> Option<AnimClip> {
-	match phase {
-		EncounterPhase::Sleep(sleep) if sleep.elapsed_secs <= 0.0 => {
-			Some(AnimClip::epiphant_sleep_enter())
-		}
-		EncounterPhase::Sleep(_) => Some(AnimClip::epiphant_sleep_hold()),
-		EncounterPhase::Waking => Some(AnimClip::epiphant_wake()),
-		_ => None,
-	}
-}
-
-fn drive_sleep_clips(
-	store: Res<EncounterProgressStore>,
-	mut clips: Query<(Entity, &EncounterInstance, &mut AnimRefRoot)>,
-) {
-	for (entity, instance, mut root) in &mut clips {
-		if store.get(instance.id).is_none_or(|record| record.instance != Some(entity)) {
-			continue;
-		}
-		let Some(record) = store.get(instance.id) else {
-			continue;
-		};
-		let Some(clip) = sleep_clip(record.phase) else {
-			continue;
-		};
-		if root.0.clip.id() != clip.id() {
-			root.0 = AnimRef::new(clip);
-		}
-	}
-}
-
 #[cfg(test)]
 mod tests {
 	use super::*;
@@ -201,27 +163,5 @@ mod tests {
 			.ok_or_else(|| anyhow::anyhow!("signal"))?;
 		assert_eq!(kind, EncounterSignalKind::BodyReplaced);
 		Ok(())
-	}
-
-	#[test]
-	fn sleep_phase_maps_to_epiphant_clips() {
-		use encounters::EncounterSleep;
-		assert_eq!(
-			sleep_clip(EncounterPhase::Sleep(EncounterSleep::new(20.0))).map(|clip| clip.id()),
-			Some(characters::AnimId::EpiphantSleepEnter)
-		);
-		assert_eq!(
-			sleep_clip(EncounterPhase::Sleep(EncounterSleep {
-				elapsed_secs: 1.0,
-				health_at_enter: 20.0,
-			}))
-			.map(|clip| clip.id()),
-			Some(characters::AnimId::EpiphantSleepHold)
-		);
-		assert_eq!(
-			sleep_clip(EncounterPhase::Waking).map(|clip| clip.id()),
-			Some(characters::AnimId::EpiphantWake)
-		);
-		assert_eq!(sleep_clip(EncounterPhase::Combat).map(|clip| clip.id()), None);
 	}
 }

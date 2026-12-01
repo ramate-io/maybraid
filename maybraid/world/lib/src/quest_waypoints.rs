@@ -12,8 +12,10 @@ use bikanwarda_encounter::{
 use character_persist::{CharacterId, PersistError, SaveRoot};
 use encounters::{EncounterOutcome, EncounterProgressStore, EncounterResolved, EncounterSystems};
 use lod::hcsg::{register_session_seed, universal_bounds, HcsgRestartRequest, HcsgStorage};
+use lubikans::{LubikanAccountId, LubikanBodyOf, LubikanCatalog, LubikanLedger, LubikanSystems};
 use maybraid_session::{SessionCapabilities, WorldPlaySessionEnded};
 use serde::{Deserialize, Serialize};
+use world_player::Player;
 
 use crate::WorldPlayerLoadout;
 
@@ -79,6 +81,8 @@ pub enum QuestWaypointSystems {
 pub struct QuestWaypoints {
 	owner: Option<CharacterId>,
 	bikanwarda: Option<BikanwardaQuest>,
+	owned_lubikans: Vec<u64>,
+	loaded_ledger: Option<Entity>,
 	dirty: bool,
 }
 
@@ -142,10 +146,12 @@ struct BikanwardaQuest {
 }
 
 #[derive(Serialize, Deserialize)]
-struct QuestFile {
+struct CharacterProgressFile {
 	version: u32,
 	id: CharacterId,
 	bikanwarda: Option<BikanwardaQuest>,
+	#[serde(default, skip_serializing_if = "Vec::is_empty")]
+	owned_lubikans: Vec<u64>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -199,6 +205,12 @@ pub(crate) fn configure(app: &mut App) {
 				.chain()
 				.in_set(QuestWaypointSystems::Load),
 		)
+		.add_systems(
+			PreUpdate,
+			restore_owned_lubikans
+				.after(QuestWaypointSystems::Load)
+				.after(LubikanSystems::Owner),
+		)
 		.add_systems(Update, toggle_tracking.in_set(QuestWaypointSystems::Track))
 		.add_systems(
 			PostUpdate,
@@ -212,7 +224,7 @@ pub(crate) fn configure(app: &mut App) {
 					.after(bevy::transform::TransformSystems::Propagate),
 			),
 		)
-		.add_systems(Last, save_changed_quests);
+		.add_systems(Last, (record_owned_lubikans, save_changed_quests).chain());
 	register_session_seed(app, seed_boss_site);
 }
 
@@ -241,12 +253,66 @@ fn load_character_quests(
 	if let Some(root) = root.as_deref() {
 		save_quests_if_dirty(root, &mut quests);
 	}
-	let bikanwarda = owner.map(|id| {
-		root.as_deref()
-			.and_then(|root| load_bikanwarda(root, id))
+	let file = owner
+		.zip(root.as_deref())
+		.and_then(|(id, root)| load_character_progress(root, id));
+	let bikanwarda = owner.map(|_| {
+		file.as_ref()
+			.and_then(|file| file.bikanwarda)
 			.unwrap_or(ROLLOUT_BIKANWARDA_QUEST)
 	});
-	*quests = QuestWaypoints { owner, bikanwarda, dirty: false };
+	let owned_lubikans = file.map(|file| file.owned_lubikans).unwrap_or_default();
+	*quests = QuestWaypoints { owner, bikanwarda, owned_lubikans, ..default() };
+}
+
+fn restore_owned_lubikans(
+	context: QuestOwnerContext,
+	catalog: Option<Res<LubikanCatalog>>,
+	players: Query<&LubikanBodyOf, With<Player>>,
+	mut ledgers: Query<&mut LubikanLedger>,
+	mut progress: ResMut<QuestWaypoints>,
+) {
+	let Some(catalog) = catalog else { return };
+	if progress.owner.is_none() || !context.matches_world(progress.owner) {
+		return;
+	}
+	let Ok(body_of) = players.single() else { return };
+	let holder = body_of.character();
+	if progress.loaded_ledger == Some(holder) {
+		return;
+	}
+	let Ok(mut ledger) = ledgers.get_mut(holder) else { return };
+	ledger.restore_owned_accounts(
+		&catalog,
+		progress.owned_lubikans.iter().copied().map(LubikanAccountId::from_bits),
+	);
+	progress.loaded_ledger = Some(holder);
+}
+
+fn record_owned_lubikans(
+	context: QuestOwnerContext,
+	players: Query<&LubikanBodyOf, With<Player>>,
+	ledgers: Query<&LubikanLedger>,
+	mut progress: ResMut<QuestWaypoints>,
+) {
+	if progress.owner.is_none() || !context.matches_world(progress.owner) {
+		return;
+	}
+	let Ok(body_of) = players.single() else { return };
+	let holder = body_of.character();
+	if progress.loaded_ledger != Some(holder) {
+		return;
+	}
+	let Ok(ledger) = ledgers.get(holder) else { return };
+	// Saved entitlements are permanent. Keep future catalog IDs parked on disk
+	// even though this build cannot materialize them in the live ledger.
+	for account in ledger.iter().filter(|account| !account.id().definition().is_self()) {
+		let bits = account.id().to_bits();
+		if let Err(index) = progress.owned_lubikans.binary_search(&bits) {
+			progress.owned_lubikans.insert(index, bits);
+			progress.dirty = true;
+		}
+	}
 }
 
 /// Restore genuine authored content through the normal session reseed. A
@@ -438,7 +504,7 @@ impl QuestWaypointTargets<'_, '_> {
 	}
 }
 
-fn load_bikanwarda(root: &SaveRoot, id: CharacterId) -> Option<BikanwardaQuest> {
+fn load_character_progress(root: &SaveRoot, id: CharacterId) -> Option<CharacterProgressFile> {
 	let path = root.quest_path(id);
 	let json = match fs::read(&path) {
 		Ok(json) => json,
@@ -448,23 +514,27 @@ fn load_bikanwarda(root: &SaveRoot, id: CharacterId) -> Option<BikanwardaQuest> 
 			return None;
 		}
 	};
-	let file = match serde_json::from_slice::<QuestFile>(&json) {
+	let mut file = match serde_json::from_slice::<CharacterProgressFile>(&json) {
 		Ok(file) if file.id == id && file.version == FILE_VERSION => file,
 		_ => {
 			warn!("ignoring invalid quests for {}", id.to_hex());
 			return None;
 		}
 	};
-	file.bikanwarda
-		.filter(|quest| quest.site.valid())
-		.map(|quest| BikanwardaQuest { tracked: quest.tracked && !quest.completed, ..quest })
+	file.owned_lubikans.sort_unstable();
+	file.owned_lubikans.dedup();
+	Some(CharacterProgressFile {
+		bikanwarda: file
+			.bikanwarda
+			.filter(|quest| quest.site.valid())
+			.map(|quest| BikanwardaQuest { tracked: quest.tracked && !quest.completed, ..quest }),
+		..file
+	})
 }
 
 fn save_changed_quests(root: Option<Res<SaveRoot>>, mut quests: ResMut<QuestWaypoints>) {
-	if quests.is_changed() {
-		if let Some(root) = root.as_deref() {
-			save_quests_if_dirty(root, &mut quests);
-		}
+	if let Some(root) = root.as_deref() {
+		save_quests_if_dirty(root, &mut quests);
 	}
 }
 
@@ -473,23 +543,24 @@ fn save_quests_if_dirty(root: &SaveRoot, quests: &mut ResMut<QuestWaypoints>) {
 		return;
 	};
 	let quests = quests.bypass_change_detection();
-	if let Err(error) = write_quest_file(root, id, quests.bikanwarda) {
-		warn!("failed to save quests for {}: {error}", id.to_hex());
+	let file = CharacterProgressFile {
+		version: FILE_VERSION,
+		id,
+		bikanwarda: quests.bikanwarda,
+		owned_lubikans: quests.owned_lubikans.clone(),
+	};
+	if let Err(error) = write_progress_file(root, &file) {
+		warn!("failed to save character progress for {}: {error}", id.to_hex());
 	} else {
 		quests.dirty = false;
 	}
 }
 
-fn write_quest_file(
-	root: &SaveRoot,
-	id: CharacterId,
-	bikanwarda: Option<BikanwardaQuest>,
-) -> Result<(), PersistError> {
-	let file = QuestFile { version: FILE_VERSION, id, bikanwarda };
-	let bytes = serde_json::to_vec_pretty(&file)?;
+fn write_progress_file(root: &SaveRoot, file: &CharacterProgressFile) -> Result<(), PersistError> {
+	let bytes = serde_json::to_vec_pretty(file)?;
 	fs::create_dir_all(root.quests_dir())?;
 	let temp = root.quests_dir().join(format!(".{}.tmp", CharacterId::new().to_hex()));
-	let result = fs::write(&temp, bytes).and_then(|()| fs::rename(&temp, root.quest_path(id)));
+	let result = fs::write(&temp, bytes).and_then(|()| fs::rename(&temp, root.quest_path(file.id)));
 	if result.is_err() {
 		let _ = fs::remove_file(&temp);
 	}

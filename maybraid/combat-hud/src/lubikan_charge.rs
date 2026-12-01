@@ -346,7 +346,7 @@ pub(crate) fn sync_lubikan_charge(
 	let heal = self_heal_for_owner(owner, self_heal.as_deref(), heal_channels.get(owner).ok());
 	let finished = pulse.as_deref().and_then(|pulse| pulse.active_label(time.elapsed_secs()));
 	let amount = format_charge(row.charge.current());
-	let name = charge_name(&row);
+	let name = charge_name(&row, catalog.label(row.account.definition()));
 	let status = charge_status(&row, heal, finished);
 	let fraction = charge_fill_fraction(&row);
 	let fill_color = charge_bar_color(&row);
@@ -428,17 +428,13 @@ pub(crate) fn charge_bar_color(row: &LubikanHudRow) -> Color {
 	}
 }
 
-fn account_label(account: LubikanAccountId) -> String {
-	account
-		.definition()
-		.well_known_label()
-		.map(str::to_string)
-		.unwrap_or_else(|| format!("Lubikan {}", account.definition().raw()))
-}
-
 /// Name plus banked-activation count when the definition can stock more than one.
-pub(crate) fn charge_name(row: &LubikanHudRow) -> String {
-	let name = account_label(row.account);
+pub(crate) fn charge_name(row: &LubikanHudRow, label: Option<&str>) -> String {
+	let definition = row.account.definition();
+	let name = label
+		.or_else(|| definition.well_known_label())
+		.map(str::to_owned)
+		.unwrap_or_else(|| format!("Lubikan {}", definition.raw()));
 	if row.max_stock > 1 {
 		format!("{name}  {}/{}", row.banked_activations(), row.max_stock)
 	} else {
@@ -504,7 +500,7 @@ mod tests {
 			activation: LubikanActivation::idle(LubikanAccountId::SELF),
 			max_stock: 1,
 		};
-		assert_eq!(charge_name(&single), "Self");
+		assert_eq!(charge_name(&single, None), "Self");
 		let stacked = LubikanHudRow {
 			charge: LubikanCharge::new(50.0, 75.0),
 			readiness: LubikanReadiness::from_charge(
@@ -517,7 +513,8 @@ mod tests {
 			..single
 		};
 		assert_eq!(stacked.banked_activations(), 2);
-		assert_eq!(charge_name(&stacked), "Self  2/3");
+		assert_eq!(charge_name(&stacked, None), "Self  2/3");
+		assert_eq!(charge_name(&stacked, Some("Bikanwarda Enraged")), "Bikanwarda Enraged  2/3");
 		assert!((charge_fill_fraction(&stacked) - (50.0 / 75.0)).abs() < 1e-5);
 	}
 }

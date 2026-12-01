@@ -7,7 +7,8 @@ use bevy::{audio::SpatialListener, prelude::*};
 use maybraid_audio::{Audio, AudioBus, AudioClip, Mixer, SpatialOneShot};
 
 use crate::{
-	canonical_attack_id, BikanwardaPresentationSystems, BRAY, GOD_BEAM, PARADE, PARADE_BLAST,
+	canonical_attack_id, BikanwardaPresentationSystems, ImpactCue, BRAY, GOD_BEAM, PARADE,
+	PARADE_BLAST,
 };
 
 #[derive(Resource)]
@@ -15,6 +16,7 @@ struct AttackClips {
 	bray: Handle<AudioClip>,
 	charge: Handle<AudioClip>,
 	beam: Handle<AudioClip>,
+	crack: Handle<AudioClip>,
 	parade: Handle<AudioClip>,
 	blast: Handle<AudioClip>,
 }
@@ -22,8 +24,10 @@ struct AttackClips {
 #[derive(Clone, Copy)]
 enum AttackSound {
 	Bray,
+	Landing,
 	BeamCharge,
 	Beam,
+	BeamCrack,
 	Parade,
 	Blast,
 }
@@ -63,18 +67,24 @@ impl AttackSound {
 		position: Vec3,
 	) -> (&Handle<AudioClip>, SpatialOneShot, &'static str) {
 		let (clip, radius, gain, rate, bus, name) = match self {
-			Self::Bray => (&clips.bray, 27.0, 1.2, 0.78, AudioBus::Voices, "bikanwarda-bray"),
+			Self::Bray => (&clips.bray, 45.0, 1.95, 0.73, AudioBus::Voices, "bikanwarda-bray"),
+			Self::Landing => {
+				(&clips.blast, 34.0, 0.44, 0.57, AudioBus::Impacts, "bikanwarda-bray-stomp")
+			}
 			Self::BeamCharge => {
-				(&clips.charge, 18.0, 0.8, 0.70, AudioBus::Weapons, "bikanwarda-beam-charge")
+				(&clips.charge, 35.0, 1.9, 0.66, AudioBus::Weapons, "bikanwarda-beam-charge")
 			}
 			Self::Beam => {
-				(&clips.beam, 24.0, 1.0, 0.69, AudioBus::Impacts, "bikanwarda-beam-strike")
+				(&clips.beam, 44.0, 0.88, 0.60, AudioBus::Impacts, "bikanwarda-beam-strike")
+			}
+			Self::BeamCrack => {
+				(&clips.crack, 38.0, 0.22, 0.78, AudioBus::Impacts, "bikanwarda-beam-crack")
 			}
 			Self::Parade => {
-				(&clips.parade, 20.0, 0.75, 1.1, AudioBus::Weapons, "bikanwarda-parade-warning")
+				(&clips.parade, 39.0, 1.48, 0.94, AudioBus::Weapons, "bikanwarda-parade-warning")
 			}
 			Self::Blast => {
-				(&clips.blast, 19.0, 0.86, 0.74, AudioBus::Impacts, "bikanwarda-parade-blast")
+				(&clips.blast, 38.0, 0.80, 0.84, AudioBus::Impacts, "bikanwarda-parade-blast")
 			}
 		};
 		(
@@ -106,6 +116,7 @@ fn load_clips(
 		bray: server.load("sound-effects/character/ambient/herd_wail_001.wav"),
 		charge: server.load("sound-effects/weapons/firearms/fizz__lazer_001.wav"),
 		beam: server.load("sound-effects/environment/explosions/rumble_001.wav"),
+		crack: server.load("sound-effects/weapons/firearms/hammer__lazer_001.wav"),
 		parade: server.load("sound-effects/environment/explosions/spread_001.wav"),
 		blast: server.load("sound-effects/environment/explosions/impact_001.wav"),
 	});
@@ -114,6 +125,7 @@ fn load_clips(
 #[allow(clippy::too_many_arguments)]
 fn play_attack_sounds(
 	mut events: MessageReader<AttackPresentationEvent>,
+	mut impacts: MessageReader<ImpactCue>,
 	audio: Option<Res<Audio>>,
 	clips: Option<Res<Assets<AudioClip>>>,
 	handles: Option<Res<AttackClips>>,
@@ -126,25 +138,38 @@ fn play_attack_sounds(
 		(audio, clips, handles, mixer.as_deref_mut(), listeners.single())
 	else {
 		events.clear();
+		impacts.clear();
 		return;
 	};
-	for event in events.read() {
-		let Some((sound, position)) = AttackSound::from_event(event) else {
-			continue;
-		};
-		let (handle, spec, name) = sound.playback(&handles, position);
-		let Some(clip) = clips.get(handle) else {
-			continue;
-		};
+	let attack_cues = events.read().filter_map(|event| {
+		let (sound, position) = AttackSound::from_event(event)?;
+		Some((sound, position, event.instance, event.owner))
+	});
+	let landing_cues = impacts
+		.read()
+		.map(|impact| (AttackSound::Landing, impact.origin, impact.instance, impact.owner));
+	for (sound, position, id, owner) in attack_cues.chain(landing_cues) {
 		// Blast clips outlive their short damage pulses, but share the parent Parade's lifetime.
 		let lifetime = instances.iter().find(|(_, instance)| match sound {
 			AttackSound::Blast => {
-				instance.owner == event.owner && canonical_attack_id(instance.definition) == PARADE
+				instance.owner == owner && canonical_attack_id(instance.definition) == PARADE
 			}
-			_ => instance.id == event.instance,
+			_ => instance.id == id,
 		});
-		if let Some((lifetime, _)) = lifetime {
-			audio.play_attached(&mut commands, lifetime, clip, spec, mixer, listener, name);
+		let Some((lifetime, _)) = lifetime else {
+			continue;
+		};
+		if matches!(sound, AttackSound::Bray | AttackSound::Beam | AttackSound::Parade)
+			&& position.distance_squared(listener.translation()) < 36.0_f32.powi(2)
+		{
+			mixer.duck(AudioBus::Ambience, -5.0, 0.48);
+		}
+		let transient = matches!(sound, AttackSound::Beam).then_some(AttackSound::BeamCrack);
+		for layer in std::iter::once(sound).chain(transient) {
+			let (handle, spec, name) = layer.playback(&handles, position);
+			if let Some(clip) = clips.get(handle) {
+				audio.play_attached(&mut commands, lifetime, clip, spec, mixer, listener, name);
+			}
 		}
 	}
 }

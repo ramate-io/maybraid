@@ -35,12 +35,12 @@ impl BikanwardaAttackParams {
 			interval: 0.20,
 			first_distance: 0.0,
 			spacing: 3.5,
-			blast_radius: 2.55,
+			blast_radius: 7.65,
 			blast_execute: 0.15,
-			line_half_width: 2.55,
+			line_half_width: 7.65,
 			blast_height: 0.5,
 			blast_damage: 28.0,
-			blast_falloff: Some(3.6),
+			blast_falloff: Some(7.65),
 		},
 		god_beam: GodBeamParams {
 			windup: 0.85,
@@ -54,7 +54,7 @@ impl BikanwardaAttackParams {
 			..GodBeamParams::PLACEHOLDER
 		},
 		bray: BrayParams {
-			windup: 0.65,
+			windup: 1.20,
 			recovery: 0.45,
 			cooldown: 3.2,
 			radius: 2.65,
@@ -253,7 +253,7 @@ impl GodBeamParams {
 /// Mouth-emitted constant-size rings plus presentation cues.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BrayParams {
-	/// PLACEHOLDER head-flick / telegraph hold.
+	/// Time from rear anticipation to forelimb touchdown.
 	pub windup: f32,
 	/// PLACEHOLDER recovery after the last ring retires.
 	pub recovery: f32,
@@ -304,7 +304,7 @@ impl BrayParams {
 		telegraph_half_width: 0.5,
 		damage: AttackDefaults::AUTHORED.damage,
 		head_flick_pitch: 0.55,
-		impact_delay: 0.12,
+		impact_delay: 0.0,
 		rumble_radius: 24.0,
 		rumble_secs: 0.35,
 		rumble_intensity: 0.72,
