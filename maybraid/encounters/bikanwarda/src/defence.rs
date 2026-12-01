@@ -31,12 +31,19 @@ const PRESSURE_SECS: f32 = 5.0;
 pub(crate) struct BossDefence {
 	rearm: Timer,
 	pressure: Timer,
+	chain_pressure: Option<(Vec3, f32)>,
 }
 
 impl BossDefence {
 	pub(crate) fn tick(&mut self, dt: std::time::Duration) {
 		self.rearm.tick(dt);
 		self.pressure.tick(dt);
+	}
+
+	pub(crate) fn chain_pressure(&self, now: f32) -> Option<Vec3> {
+		self.chain_pressure
+			.filter(|(_, recorded)| now - recorded <= PRESSURE_SECS)
+			.map(|(position, _)| position)
 	}
 
 	pub(crate) fn requested(&self) -> bool {
@@ -97,6 +104,7 @@ pub(crate) fn active_host(
 }
 
 fn record_pressure(
+	time: Res<Time>,
 	mut applied: MessageReader<DamageApplied>,
 	poses: Query<&GlobalTransform>,
 	tethers: Query<&ChildOf, (With<BossTetherChain>, With<ChainRoot>)>,
@@ -105,7 +113,8 @@ fn record_pressure(
 ) {
 	for hit in applied.read().filter(|hit| !hit.is_zero_effect()) {
 		let Some(source) = hit.source else { continue };
-		let host = tethers.get(hit.target).map_or(hit.target, ChildOf::parent);
+		let chain = tethers.get(hit.target).ok();
+		let host = chain.map_or(hit.target, ChildOf::parent);
 		let Ok((actor, health)) = hosts.get(host) else { continue };
 		if health.is_dead() || source == actor.0 || source == host {
 			continue;
@@ -113,12 +122,16 @@ fn record_pressure(
 		let Ok([source_pose, boss_pose]) = poses.get_many([source, actor.0]) else {
 			continue;
 		};
-		if source_pose.translation().distance_squared(boss_pose.translation()) > RADIUS * RADIUS {
-			if let Ok(mut defence) = actors.get_mut(actor.0) {
-				if defence.ready() {
-					defence.pressure = Timer::from_seconds(PRESSURE_SECS, TimerMode::Once);
-				}
-			}
+		let Ok(mut defence) = actors.get_mut(actor.0) else { continue };
+		let source = source_pose.translation();
+		if chain.is_some() {
+			defence.chain_pressure = Some((source, time.elapsed_secs()));
+		}
+		if defence.ready()
+			&& (chain.is_some()
+				|| source.distance_squared(boss_pose.translation()) > RADIUS * RADIUS)
+		{
+			defence.pressure = Timer::from_seconds(PRESSURE_SECS, TimerMode::Once);
 		}
 	}
 }

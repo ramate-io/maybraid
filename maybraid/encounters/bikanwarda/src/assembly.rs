@@ -14,7 +14,7 @@ use maybraid_spawns_support::{register_actor_support, PendingActorSupport, Place
 use mob_characters::materialize_mob_body;
 use mob_intelligence::RosterRef;
 use mob_scenes::{register_member_scene_recipe, MemberPlacement, MemberSceneRecipe};
-use spotting_intelligence::{InterestLayers, SpotDirective, SpottingUser};
+use spotting_intelligence::{InterestLayers, SpotDirective, SpottingSettings, SpottingUser};
 
 use crate::locomotion::actor_spawn_offset;
 use crate::presentation::{BossActor, BossEncounterRoot, RequestBossAssembly};
@@ -89,7 +89,11 @@ impl MemberSceneRecipe for RequestBossAssembly {
 			SpottingUser::new(
 				boss_eye_offset(),
 				[SpotDirective::new(InterestLayers::CHARACTER, boss_spotting_range())],
-			),
+			)
+			.with_settings(SpottingSettings {
+				memory_secs: crate::combat::BOSS_CONTACT_MEMORY_SECS,
+				..default()
+			}),
 		));
 
 		let anchors = BikanwardaAnchors::for_capsule(hull);

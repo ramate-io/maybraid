@@ -5,8 +5,8 @@
 //! This avoids hand-writing visibility checks and reuses the existing perception system.
 
 use attacks::{
-	AttackCatalog, AttackId, AttackInstance, AttackRetired, AttackSuspended, AttackSystems,
-	AttackUser, BeginAttack, CancelAttacks,
+	AttackCatalog, AttackId, AttackInstance, AttackRetired, AttackStage, AttackSuspended,
+	AttackSystems, AttackUser, BeginAttack, CancelAttacks,
 };
 use bevy::prelude::*;
 use bevy::transform::TransformSystems;
@@ -27,6 +27,15 @@ use crate::assembly::{boss_eye_offset, boss_spotting_range};
 use crate::defence::{active_host, BossDefence};
 use crate::presentation::{BossActor, BossEncounterRoot};
 
+pub(crate) const BOSS_CONTACT_MEMORY_SECS: f32 = 14.0;
+
+pub(crate) fn has_current_sight(spotting: &SpottingUser, target: Entity, now: f32) -> bool {
+	spotting
+		.contacts
+		.get(&target)
+		.is_some_and(|sight| sight.consecutive_failures == 0 && sight.is_fresh(now, 0.35))
+}
+
 /// Marker for bosses currently in combat.
 #[derive(Component, Clone, Copy, Debug, Default)]
 pub struct BossInCombat;
@@ -36,6 +45,7 @@ pub struct BossInCombat;
 pub struct BossAttackCooldown {
 	pub timer: Timer,
 	last_attack: Option<AttackId>,
+	last_aim: Option<Entity>,
 	pub(crate) seed: u64,
 }
 
@@ -45,6 +55,7 @@ impl Default for BossAttackCooldown {
 			// Start ready to attack (elapsed)
 			timer: Timer::from_seconds(0.0, TimerMode::Once),
 			last_attack: None,
+			last_aim: None,
 			seed: 1,
 		}
 	}
@@ -70,8 +81,8 @@ impl BossAttackCooldown {
 
 /// System to manage boss combat state and trigger attacks.
 ///
-/// Offensive attacks use ranked observed contacts. Distant damage can also
-/// prompt a defensive Bray, even without a sighting.
+/// Offensive attacks use ranked observed contacts. Damage from afar or to
+/// the tether can prompt a defensive Bray, even without a sighting.
 ///
 /// Queries the host (BossEncounterRoot with Health) to check death state, then
 /// uses BossActor to find the actor entity that owns the attack and targeting systems.
@@ -90,7 +101,7 @@ fn boss_combat_driver(
 			&CombatTargeting,
 			&Children,
 			&AttackUser,
-			Option<&SpottingUser>,
+			&SpottingUser,
 			&mut BossDefence,
 		),
 		(
@@ -106,7 +117,6 @@ fn boss_combat_driver(
 	mut cancels: MessageWriter<CancelAttacks>,
 ) {
 	const CLOSE_RANGE: f32 = 29.0;
-	const RECENT_SIGHT_SECS: f32 = 0.35;
 
 	if enabled.as_ref().is_some_and(|enabled| !enabled.0) {
 		return;
@@ -128,29 +138,37 @@ fn boss_combat_driver(
 
 		cooldown.timer.tick(time.delta());
 		defence.tick(time.delta());
-		if !cooldown.timer.is_finished()
-			|| instances.iter().any(|instance| instance.owner == actor_ref.0)
-		{
+		if let Some(instance) = instances.iter().find(|instance| instance.owner == actor_ref.0) {
+			if instance.stage == AttackStage::Windup
+				&& Some(instance.definition) == cooldown.last_attack
+				&& cooldown.last_aim.is_some_and(|target| {
+					spotting
+						.contacts
+						.get(&target)
+						.is_none_or(|sight| sight.consecutive_failures > 0)
+				}) {
+				cancels.write(CancelAttacks::all(actor_ref.0));
+			}
+			continue;
+		}
+		cooldown.last_aim = None;
+		if !cooldown.timer.is_finished() {
 			continue;
 		}
 
 		let ready = |attack| catalog.get(attack).is_some() && user.ready(attack);
 		let contact = targeting.best_contact();
-		let definition = if defence.requested() && ready(BRAY) {
+		let seen = contact
+			.filter(|contact| has_current_sight(spotting, contact.subject, time.elapsed_secs()));
+		let bray_defence = defence.requested() && ready(BRAY);
+		let definition = if bray_defence {
 			defence.clear_request();
 			Some(BRAY)
-		} else if let Some(contact) = contact {
-			let position = actor_transform.translation();
-			let close = position.distance_squared(contact.position) <= CLOSE_RANGE * CLOSE_RANGE;
-			let long = !close
-				&& spotting.is_some_and(|spotting| {
-					let eye = actor_transform.transform_point(boss_eye_offset());
-					eye.distance_squared(contact.visible_point) <= boss_spotting_range().powi(2)
-						&& spotting.contacts.get(&contact.subject).is_some_and(|sight| {
-							sight.consecutive_failures == 0
-								&& sight.is_fresh(time.elapsed_secs(), RECENT_SIGHT_SECS)
-						})
-				});
+		} else if let Some(contact) = seen {
+			let close = actor_transform.translation().distance_squared(contact.position)
+				<= CLOSE_RANGE * CLOSE_RANGE;
+			let eye = actor_transform.transform_point(boss_eye_offset());
+			let long = eye.distance_squared(contact.visible_point) <= boss_spotting_range().powi(2);
 			cooldown.choose(|attack| ready(attack) && (close || (long && attack == GOD_BEAM)))
 		} else {
 			None
@@ -159,8 +177,12 @@ fn boss_combat_driver(
 		let Some(attack) = catalog.get(definition) else {
 			continue;
 		};
-		let mut begin = BeginAttack::new(actor_ref.0, definition);
-		begin.target = contact.map(|contact| contact.subject);
+		let begin = BeginAttack::new(actor_ref.0, definition);
+		let mut begin = match seen {
+			Some(contact) => begin.with_target(contact.subject),
+			None => begin.without_target_tracking(),
+		};
+		cooldown.last_aim = begin.target;
 		if matches!(definition, BRAY | PARADE) {
 			begin.emission_socket = children.iter().find(|&child| mouth_sockets.contains(child));
 		}
@@ -194,7 +216,7 @@ pub fn initialize_boss_combat(
 		commands.entity(actor_ref.0).insert((
 			BossInCombat,
 			CombatTargeting::default(),
-			SpottingTargetingSettings { memory_secs: 3.0, continuity: 0.0 },
+			SpottingTargetingSettings { memory_secs: BOSS_CONTACT_MEMORY_SECS, continuity: 0.0 },
 			// Threat intelligence: boss is both a threat discoverer and a discoverable threat
 			ThreatSubject::new(actor_id),
 			ThreatIntelligenceUser::new(ThreatDiscoveryPolicy {
@@ -244,6 +266,7 @@ impl Plugin for BossEncounterCombatPlugin {
 				// Use shared spotting→targeting bridge (no firearm-specific logic needed)
 				combat_targeting::sync_spotted_to_combat_targeting
 					.after(TransformSystems::Propagate)
+					.after(spotting_intelligence::SpottingSystems::Observe)
 					.before(combat_targeting::CombatTargetingSystems::Rank),
 				// Combat driver runs after targeting is ranked
 				boss_combat_driver
@@ -277,7 +300,7 @@ mod tests {
 		use bevy::ecs::message::MessageCursor;
 		use bevy::time::TimeUpdateStrategy;
 		use bikanwarda_attacks::{BikanwardaAttackParams, BikanwardaAttacksPlugin};
-		use combat_targeting::CombatContact;
+		use spotting_intelligence::SpottedContact;
 		use std::time::Duration;
 
 		let mut app = App::new();
@@ -291,7 +314,12 @@ mod tests {
 			.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(100)));
 		let actor = app
 			.world_mut()
-			.spawn((BikanwardaRoot, AttackUser::default(), Transform::IDENTITY))
+			.spawn((
+				BikanwardaRoot,
+				AttackUser::default(),
+				SpottingUser::default(),
+				Transform::IDENTITY,
+			))
 			.id();
 		app.world_mut().spawn((ChildOf(actor), Transform::IDENTITY));
 		let host = app
@@ -320,16 +348,13 @@ mod tests {
 			let now = app.world().resource::<Time>().elapsed_secs();
 			// Supply sight samples while real affiliation discovery grants the tactic.
 			app.world_mut()
-				.get_mut::<CombatTargeting>(actor)
-				.ok_or_else(|| anyhow::anyhow!("combat targeting"))?
-				.upsert_contact(CombatContact {
-					subject: target,
-					position,
-					movement_vector: Vec3::ZERO,
-					visible_point: position,
-					visible_head: None,
-					last_spotted_at: now,
-				});
+				.get_mut::<SpottingUser>(actor)
+				.ok_or_else(|| anyhow::anyhow!("boss spotting"))?
+				.contacts
+				.insert(
+					target,
+					SpottedContact::new(target, position, Vec3::ZERO, position, None, now, 0.1),
+				);
 			app.update();
 			assert!(
 				instances

@@ -1435,14 +1435,8 @@ mod integration_regressions {
 		app.update();
 
 		// Manually trigger attack (simulating what combat_driver would do)
-		app.world_mut().write_message(BeginAttack {
-			owner: actor,
-			definition: bikanwarda_attacks::BRAY,
-			target: Some(player),
-			allies: Vec::new(),
-			emission: None,
-			emission_socket: None,
-		});
+		app.world_mut()
+			.write_message(BeginAttack::new(actor, bikanwarda_attacks::BRAY).with_target(player));
 
 		app.update();
 
@@ -2644,6 +2638,52 @@ mod integration_regressions {
 		assert!(!active(&app, &mut barriers), "an inactive owner kept its shield");
 	}
 
+	#[test]
+	fn nearby_chain_damage_raises_an_untargeted_bray_shield() -> anyhow::Result<()> {
+		use attacks::AttackInstance;
+		use bikanwarda_attacks::BRAY;
+		use projectiles::ProjectileBarrier;
+
+		let mut app = full_encounter_app();
+		let (host, actor, _) =
+			spawn_production_encounter(&mut app, Vec3::Y * encounter_hull_offset(), 0.0);
+		let chain = app
+			.world()
+			.get::<Children>(host)
+			.and_then(|children| {
+				children
+					.iter()
+					.find(|&child| app.world().get::<BossTetherChain>(child).is_some())
+			})
+			.ok_or_else(|| anyhow::anyhow!("live tether"))?;
+		let origin = actor_translation(&app, actor);
+		let source =
+			app.world_mut().spawn(Transform::from_translation(origin + Vec3::Z * 15.0)).id();
+		app.update();
+		app.world_mut().write_message(damage::Hit {
+			target: chain,
+			source: Some(source),
+			amount: 1.0,
+			point: origin,
+			allow_self: false,
+		});
+
+		let mut attacks = app.world_mut().query::<&AttackInstance>();
+		let mut barriers = app.world_mut().query::<&ProjectileBarrier>();
+		for _ in 0..200 {
+			app.update();
+			let world = app.world();
+			if let Some(attack) = attacks.iter(world).find(|attack| attack.owner == actor) {
+				assert_eq!(attack.definition, BRAY);
+				assert!(attack.snapshot.target.is_none());
+			}
+			if barriers.iter(world).any(|barrier| barrier.owner == actor) {
+				return Ok(());
+			}
+		}
+		Err(anyhow::anyhow!("the nearby tether hit never raised a shield"))
+	}
+
 	/// Production assembly: the actor's GlobalTransform must translate and yaw
 	/// must change while the shared motor/tether stack patrols.
 	#[test]
@@ -3066,8 +3106,8 @@ mod integration_regressions {
 	fn freeing_a_sleeping_boss_unlinks_tether_then_wakes_and_runs_before_retirement(
 	) -> anyhow::Result<()> {
 		use attacks::{AttackRetired, AttackSuspended};
+		use avian3d::prelude::LinearVelocity;
 		use encounters::EncounterProgressStore;
-		use movement_intelligence::{MovementIntelligence, MovementObjective};
 
 		let mut app = full_encounter_app();
 		let site = Vec3::Y * encounter_hull_offset();
@@ -3125,29 +3165,31 @@ mod integration_regressions {
 			.get::<lubikans::LubikanLedger>(holder)
 			.is_some_and(|ledger| ledger.contains(LubikanAccountId::unique(WARD_DEFINITION_ID))));
 		assert!(app.world().get::<tether_intelligence::TetherIntelligenceUser>(actor).is_none());
-		assert!(app
-			.world()
-			.get::<MovementIntelligence>(actor)
-			.is_some_and(|brain| matches!(brain.objective, MovementObjective::FleeFrom(_))));
+		assert!(app.world().get::<crate::sleep::BossRest>(actor).is_some());
+		assert!(app.world().get::<crate::outcomes::BossEscape>(actor).is_some());
 		assert!(app.world().get::<Children>(host).is_some_and(|children| {
 			children
 				.iter()
 				.all(|child| app.world().get::<crate::BossTetherChain>(child).is_none())
 		}));
 		let mut moved_outward = 0.0_f32;
-		for _ in 0..600 {
+		let mut max_speed = 0.0_f32;
+		for _ in 0..1200 {
 			app.update();
 			if !app.world().entities().contains(actor) {
 				break;
 			}
 			assert!(app.world().get::<npc_intelligence::NpcIntelligence>(actor).is_none());
-			moved_outward =
-				moved_outward.max(xz(actor_translation(&app, actor), anchor) - xz(start, anchor));
+			moved_outward = moved_outward.max(xz(actor_translation(&app, actor), start));
+			if let Some(velocity) = app.world().get::<LinearVelocity>(actor) {
+				max_speed = max_speed.max(velocity.0.xz().length());
+			}
 		}
 		assert!(
-			moved_outward > 3.0,
+			moved_outward >= crate::outcomes::ESCAPE_DISTANCE - 1.5,
 			"shared motor should run the freed actor away, moved {moved_outward}"
 		);
+		assert!(max_speed > 8.0, "release should sprint, peaked at {max_speed}");
 		assert!(!app.world().entities().contains(actor));
 		assert!(app.world().entities().contains(host));
 		assert!(app.world().get::<BossActor>(host).is_none());
@@ -3407,6 +3449,98 @@ mod integration_regressions {
 			.insert(GlobalTransform::from_translation(world));
 	}
 
+	#[test]
+	fn occluded_player_keeps_last_seen_pursuit_without_new_aimed_casts() -> anyhow::Result<()> {
+		use attacks::{AttackPresentationEvent, AttackPresentationKind, AttackStage};
+		use avian3d::prelude::{Collider, RigidBody};
+		use bevy::ecs::message::MessageCursor;
+		use combat_targeting::CombatTargeting;
+		use movement_intelligence::{MovementIntelligence, MovementObjective};
+		use spotting_intelligence::SpottingUser;
+
+		let mut app = full_encounter_app();
+		let site = Vec3::Y * encounter_hull_offset();
+		let (_, actor, column) = spawn_production_encounter(&mut app, site, 0.0);
+		let center = actor_translation(&app, actor);
+		let anchor = actor_translation(&app, column);
+		let visible_at = (center - Vec3::Z * 10.0).with_y(1.2);
+		let player = spawn_visible_player(&mut app, visible_at);
+		for _ in 0..100 {
+			app.update();
+			if app
+				.world()
+				.get::<SpottingUser>(actor)
+				.is_some_and(|spotting| spotting.contacts.contains_key(&player))
+			{
+				break;
+			}
+		}
+		assert!(app
+			.world()
+			.get::<SpottingUser>(actor)
+			.is_some_and(|spotting| spotting.contacts.contains_key(&player)));
+		let hidden_at = visible_at - Vec3::Z * 7.0;
+		app.world_mut().spawn((
+			Transform::from_translation((center - Vec3::Z * 6.0).with_y(6.0)),
+			RigidBody::Static,
+			Collider::cuboid(100.0, 20.0, 0.8),
+			lod_avian::PhysicsInteractionLayer::fixed_layers(),
+		));
+		app.world_mut().entity_mut(player).insert((
+			Transform::from_translation(hidden_at),
+			GlobalTransform::from_translation(hidden_at),
+		));
+
+		let mut attacks = MessageCursor::<AttackPresentationEvent>::default();
+		let mut saw_cover = false;
+		let mut failed_at = 0.0;
+		for _ in 0..420 {
+			app.update();
+			let world = app.world();
+			let sight =
+				world.get::<SpottingUser>(actor).and_then(|user| user.contacts.get(&player));
+			if !saw_cover && sight.is_some_and(|sight| sight.consecutive_failures > 0) {
+				saw_cover = true;
+				failed_at = world.resource::<Time>().elapsed_secs();
+			}
+			for event in attacks.read(world.resource::<Messages<AttackPresentationEvent>>()) {
+				if saw_cover && event.owner == actor {
+					assert!(
+						!matches!(
+							event.kind,
+							AttackPresentationKind::Stage { to: AttackStage::Windup, .. }
+						),
+						"memory alone must not start an aimed attack"
+					);
+				}
+			}
+			let position = actor_translation(&app, actor);
+			assert!(xz(position, anchor) <= crate::BOSS_TETHER_RADIUS + 0.8);
+			if saw_cover && world.resource::<Time>().elapsed_secs() - failed_at > 4.0 {
+				let memory = world
+					.get::<CombatTargeting>(actor)
+					.and_then(CombatTargeting::best_contact)
+					.ok_or_else(|| anyhow::anyhow!("last seen contact must survive briefly"))?;
+				assert_eq!(memory.subject, player);
+				assert!(
+					xz(memory.position, visible_at) < 0.75,
+					"covered move must not update memory"
+				);
+				let objective = world
+					.get::<MovementIntelligence>(actor)
+					.ok_or_else(|| anyhow::anyhow!("missing movement intelligence"))?
+					.objective;
+				assert!(matches!(objective, MovementObjective::Reach(_)));
+				assert!(
+					xz(objective.location().point, visible_at) <= 10.0,
+					"search should remain near the last seen point: {objective:?}"
+				);
+				return Ok(());
+			}
+		}
+		Err(anyhow::anyhow!("expected over four seconds of continuously occluded pursuit"))
+	}
+
 	/// Pursuing a spotted player at the edge must not leave the pillar radius.
 	///
 	/// Production spawn plants the actor on the 8 m patrol ring, so this test
@@ -3422,7 +3556,7 @@ mod integration_regressions {
 		let (_host, actor, column) = spawn_production_encounter(&mut app, boss_position, terrain_y);
 		let pillar = app.world().get::<GlobalTransform>(column).expect("pillar").translation();
 		let edge = Vec3::new(
-			pillar.x + crate::BOSS_TETHER_RADIUS - bikanwarda_character::encounter_meters(4.0),
+			pillar.x + crate::BOSS_TETHER_RADIUS - 4.0,
 			actor_translation(&app, actor).y,
 			pillar.z,
 		);
@@ -3436,7 +3570,7 @@ mod integration_regressions {
 
 		let start = actor_translation(&app, actor);
 		assert!(
-			(xz(start, pillar) - (crate::BOSS_TETHER_RADIUS - bikanwarda_character::encounter_meters(4.0))).abs() < 0.5,
+			(xz(start, pillar) - (crate::BOSS_TETHER_RADIUS - 4.0)).abs() < 0.5,
 			"pursuit must start near the tether edge, start={start:?} pillar={pillar:?} leash={:.3}",
 			xz(start, pillar)
 		);
@@ -3485,31 +3619,24 @@ mod integration_regressions {
 		);
 	}
 
-	/// Production cadence: firearm movement at 125 ms, tether write at 250 ms.
-	/// Reclaim must still keep the origin inside the pillar leash.
+	/// Reclaim must keep the origin inside the pillar leash even with a
+	/// slower primary tether-write cadence than encounter pursuit.
 	#[test]
 	fn real_boss_stays_leashed_when_pursuit_ticks_between_tether_writes() {
 		use std::time::Duration;
 
 		use bevy::time::common_conditions::on_timer;
 		use combat_targeting::CombatTargeting;
-		use firearm_intelligence::FirearmIntelligenceSystems;
 		use tether_intelligence::TetherSystems;
 
 		let mut app = full_encounter_app();
-		app.configure_sets(
-			Update,
-			FirearmIntelligenceSystems::Movement.run_if(on_timer(Duration::from_millis(125))),
-		);
 		app.configure_sets(
 			Update,
 			TetherSystems::Write.run_if(on_timer(Duration::from_millis(250))),
 		);
 		app.configure_sets(
 			Update,
-			TetherSystems::Reclaim
-				.after(FirearmIntelligenceSystems::Movement)
-				.run_if(on_timer(Duration::from_millis(125))),
+			TetherSystems::Reclaim.run_if(on_timer(Duration::from_millis(125))),
 		);
 
 		let terrain_y = 0.0;
