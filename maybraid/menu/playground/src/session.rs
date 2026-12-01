@@ -234,7 +234,7 @@ fn load_active_character(mut commands: Commands, save_root: Res<SaveRoot>) {
 	set_active_character(&mut commands, &save_root, id);
 }
 
-fn sync_gallery_lineup_roster(
+pub(crate) fn sync_gallery_lineup_roster(
 	screens: Query<Entity, With<GalleryScreen>>,
 	save_root: Res<SaveRoot>,
 	figures: Query<(Entity, &crate::GalleryLineupFigure)>,
