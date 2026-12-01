@@ -448,6 +448,7 @@ impl InGameSettingsChoice {
 		let row = TextCursorRow::new(self.label(), self);
 		match self {
 			Self::VisualStyle => row.with_subtext(settings.state_label(self)).stepper(),
+			Self::Waypoints => row,
 			Self::MobWaypoints => row.with_checkbox(settings.waypoints.mobs),
 			Self::EncounterWaypoints => row.with_checkbox(settings.waypoints.encounters),
 			_ => row.with_subtext(settings.state_label(self)),
@@ -509,8 +510,14 @@ impl InGameSettingsScreen {
 			Box::new(menu.scene()),
 			Box::new(MenuInfoBox::scene(settings_info_copy(selected, readout))),
 		];
-		let panel =
-			Node { max_height: Val::Percent(94.0), ..menu_list_panel_node(AlignItems::Center) };
+		let mut panel = menu_list_panel_node(AlignItems::Center);
+		if screen == Self::Settings {
+			// Give the list a definite height to scroll within, with room for
+			// the top brand and bottom Back control on short windows.
+			panel.height = Val::Vh(75.0);
+			panel.max_height = Val::Px(780.0);
+			panel.justify_content = JustifyContent::Center;
+		}
 		let children: Vec<Box<dyn Scene>> = vec![
 			Box::new(bsn! {
 				~{panel}
