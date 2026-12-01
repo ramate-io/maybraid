@@ -60,7 +60,10 @@ pub(crate) fn begin_spirit_materialize(
 	}
 	let mut remaining = MAX_ACTIVE_ARRIVALS
 		.saturating_sub(effects.iter().filter(|kind| matches!(kind, CombatEffect::Spirit)).count());
-	for (body, children, player) in &bodies {
+	// The player's own arrival takes precedence over stream-in effects nearby.
+	let players = bodies.iter().filter(|(_, _, player)| *player);
+	let npcs = bodies.iter().filter(|(_, _, player)| !*player);
+	for (body, children, player) in players.chain(npcs) {
 		let Some((visual, pose)) = children
 			.iter()
 			.find_map(|visual| visuals.get(visual).ok().map(|pose| (visual, pose)))
@@ -68,12 +71,15 @@ pub(crate) fn begin_spirit_materialize(
 			continue;
 		};
 		let origin = pose.translation();
+		if !origin.is_finite() || (player && remaining == 0) {
+			continue;
+		}
 		commands.entity(body).try_insert(SpiritSpawnPlayed);
 		let near = player
 			|| viewers.iter().any(|viewer| {
 				viewer.translation().distance_squared(origin) <= ARRIVAL_VISIBILITY_RADIUS.powi(2)
 			});
-		if !origin.is_finite() || !near || remaining == 0 {
+		if !near || remaining == 0 {
 			continue;
 		}
 		let effect = commands.spawn_vfx(
@@ -109,6 +115,39 @@ pub(crate) fn finish_spirit_materialize(
 mod tests {
 	use super::*;
 	use crate::impact::tests::stub_library;
+
+	fn ready_actor(app: &mut App, marker: impl Component) -> (Entity, Entity) {
+		let body = app.world_mut().spawn((marker, Transform::IDENTITY)).id();
+		let visual =
+			app.world_mut().spawn((CharacterRoot, ChildOf(body), Transform::IDENTITY)).id();
+		let rig = app.world_mut().spawn(ChildOf(visual)).id();
+		app.world_mut().entity_mut(body).insert(ActorBodyRig::of(rig));
+		(body, visual)
+	}
+
+	#[test]
+	fn player_waits_for_a_slot_then_takes_priority_over_npc_arrivals() -> anyhow::Result<()> {
+		let mut app = App::new();
+		app.add_plugins((MinimalPlugins, TransformPlugin))
+			.insert_resource(stub_library())
+			.add_systems(PostUpdate, begin_spirit_materialize);
+		let effects: Vec<_> = (0..MAX_ACTIVE_ARRIVALS)
+			.map(|_| app.world_mut().spawn(CombatEffect::Spirit).id())
+			.collect();
+		let (player, player_visual) = ready_actor(&mut app, Player);
+		app.update();
+		assert!(app.world().get::<SpiritSpawnPlayed>(player).is_none());
+		assert!(app.world().get::<SpiritMaterialize>(player_visual).is_none());
+
+		let (npc, npc_visual) = ready_actor(&mut app, Npc);
+		let effect = effects.first().ok_or_else(|| anyhow::anyhow!("active arrival"))?;
+		app.world_mut().despawn(*effect);
+		app.update();
+		assert!(app.world().get::<SpiritMaterialize>(player_visual).is_some());
+		assert!(app.world().get::<SpiritMaterialize>(npc_visual).is_none());
+		assert!(app.world().get::<SpiritSpawnPlayed>(npc).is_some());
+		Ok(())
+	}
 
 	#[test]
 	fn waits_for_a_bound_ready_actor_then_plays_once_without_hiding_it() -> anyhow::Result<()> {

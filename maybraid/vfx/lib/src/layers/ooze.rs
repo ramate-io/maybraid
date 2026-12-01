@@ -24,7 +24,7 @@ pub const OOZE_DROPLETS_COUNT: f32 = 96.0;
 pub const OOZE_DROPLETS_CAPACITY: u32 = 128;
 pub const OOZE_DROPLET_LIFE_MIN: f32 = 0.7;
 pub const OOZE_DROPLET_LIFE_MAX: f32 = 1.35;
-pub const OOZE_DROPLET_SIZE_START: Vec3 = Vec3::splat(0.16);
+pub const OOZE_DROPLET_SIZE_START: Vec3 = Vec3::splat(0.115);
 pub const OOZE_DROPLET_SIZE_END: Vec3 = Vec3::splat(0.05);
 
 pub const OOZE_DRIP_COUNT: f32 = 22.0;
@@ -32,7 +32,7 @@ pub const OOZE_DRIP_CAPACITY: u32 = 32;
 pub const OOZE_DRIP_LIFE_MIN: f32 = 0.55;
 pub const OOZE_DRIP_LIFE_MAX: f32 = 1.15;
 pub const OOZE_DRIP_DELAY: f32 = 0.05;
-pub const OOZE_DRIP_SIZE_START: Vec3 = Vec3::splat(0.09);
+pub const OOZE_DRIP_SIZE_START: Vec3 = Vec3::splat(0.075);
 pub const OOZE_DRIP_SIZE_END: Vec3 = Vec3::splat(0.03);
 
 pub const OOZE_MIST_COUNT: f32 = 22.0;

@@ -36,13 +36,13 @@ pub fn paint_ooze_blob() -> Image {
 		for x in 0..W {
 			let u = (x as f32 + 0.5) / W as f32;
 			let v = (y as f32 + 0.5) / H as f32;
-			let dx = (u - 0.5) * 2.0;
-			let dy = (v - 0.5) * 2.4;
-			let r = (dx * dx + dy * dy).sqrt();
-			let core = (1.0 - (r / 0.86).clamp(0.0, 1.0)).powf(1.25);
-			let tail =
-				(1.0 - ((u - 0.68).max(0.0) * 2.8)).clamp(0.0, 1.0) * (1.0 - r * 0.4).max(0.0);
-			let alpha = (core * 0.98 + tail * 0.22).clamp(0.0, 1.0) * edge_margin(u, v);
+			// A rounded body and a tapered shoulder, both fully inside the
+			// sprite. A padded transparent border also survives linear sampling.
+			let body = Vec2::new((u - 0.48) / 0.29, (v - 0.56) / 0.25).length();
+			let tail = Vec2::new((u - 0.58) / 0.13, (v - 0.37) / 0.19).length();
+			let core_coverage = ((1.0 - body) * 3.0).clamp(0.0, 1.0);
+			let tail_coverage = ((1.0 - tail) * 2.6).clamp(0.0, 1.0) * 0.84;
+			let alpha = core_coverage.max(tail_coverage);
 			let i = ((y * W + x) * 4) as usize;
 			data[i..i + 4].copy_from_slice(&value(1.0, alpha));
 		}
@@ -213,6 +213,23 @@ mod tests {
 		assert_eq!(center[0], center[2]);
 		assert!(center[3] > 40, "{center:?}");
 		assert_eq!(smoke_cell(0.02, 0.02, 1.0)[3], 0);
+	}
+
+	#[test]
+	fn ooze_droplet_has_a_solid_body_and_transparent_padding() -> Result<(), &'static str> {
+		let image = paint_ooze_blob();
+		let data = image.data.as_ref().ok_or("droplet bytes")?;
+		let size = image.texture_descriptor.size;
+		let alpha = |x, y| data[((y * size.width + x) * 4 + 3) as usize];
+		assert!(alpha(size.width / 2, size.height / 2) > 230);
+		for y in 0..size.height {
+			for x in 0..size.width {
+				if x < 4 || x >= size.width - 4 || y < 4 || y >= size.height - 4 {
+					assert_eq!(alpha(x, y), 0, "visible border pixel at ({x}, {y})");
+				}
+			}
+		}
+		Ok(())
 	}
 
 	#[test]
