@@ -3,6 +3,7 @@
 use bevy::prelude::*;
 use bikanwarda_character::{BikanwardaActorRecipe, BikanwardaForm};
 use bikanwarda_lubikan::BikanwardaSummonForm;
+use bikanwarda_lubikans::{BIKANWARDA_ENRAGED_CAPTURE_ID, BIKANWARDA_WARD_CAPTURE_ID};
 use character_inventory_user::InventoryUser;
 use character_items::Inventory;
 use characters::{spawn_fixed_character_assembly, CharacterRecipe};
@@ -11,7 +12,6 @@ use item_icons::{
 	ItemCaptureSubjects, ItemIconCache, ItemIconDiscovery, ItemIconPlugin as ItemIconsCorePlugin,
 	ItemIconSystems, PoseCaptureSubjects,
 };
-use lubikans::LubikanDefinitionId;
 use screen_capture::{
 	CaptureFraming, CaptureHostRoot, CaptureId, CaptureLighting, CaptureMode, CaptureRequest,
 	CaptureResolution, CaptureRevision, CaptureScene, CaptureView,
@@ -45,8 +45,8 @@ impl Plugin for ItemIconPlugin {
 
 fn captured_icon_label(form: BikanwardaSummonForm) -> &'static str {
 	match form {
-		BikanwardaSummonForm::Ward => "bikanwarda-ward",
-		BikanwardaSummonForm::Enraged => "bikanwarda-enraged",
+		BikanwardaSummonForm::Ward => BIKANWARDA_WARD_CAPTURE_ID,
+		BikanwardaSummonForm::Enraged => BIKANWARDA_ENRAGED_CAPTURE_ID,
 	}
 }
 
@@ -55,13 +55,13 @@ fn captured_lubikan_icon_request(form: BikanwardaSummonForm) -> CaptureRequest {
 	CaptureRequest {
 		id: CaptureId::new(label),
 		scene: CaptureScene::host(HOST_CAPTURED_BIKANWARDA, label),
-		view: CaptureView::look_at(Vec3::new(2.0, 0.9, 12.0), Vec3::ZERO),
-		mode: CaptureMode::Shaded,
+		view: CaptureView::look_at(Vec3::new(12.0, 0.6, 3.0), Vec3::ZERO).orthographic(1.0),
+		mode: CaptureMode::Silhouette,
 		resolution: CaptureResolution::ICON,
 		lighting: CaptureLighting::studio(),
 		revision: CaptureRevision::CURRENT,
 		file_stem: label.into(),
-		framing: CaptureFraming::ICON,
+		framing: CaptureFraming::FitExtents { padding: 0.15 },
 	}
 }
 
@@ -99,14 +99,6 @@ fn realize_captured_lubikan_icons(
 		commands.entity(visual).try_insert(ChildOf(entity));
 		commands.entity(entity).try_insert(CaptureHostRealized);
 	}
-}
-
-pub(crate) fn captured_lubikan_icon(
-	cache: &ItemIconCache,
-	definition: LubikanDefinitionId,
-) -> Option<Handle<Image>> {
-	let form = BikanwardaSummonForm::from_definition(definition)?;
-	cache.shaded(&CaptureId::new(captured_icon_label(form)))
 }
 
 fn discover_loadout_items(
@@ -164,14 +156,12 @@ mod tests {
 
 	#[test]
 	fn captured_lubikan_icons_use_distinct_form_keys() {
-		let mut cache = ItemIconCache::default();
-		let mut images = Assets::<Image>::default();
-		for form in CAPTURED_FORMS {
-			assert!(captured_lubikan_icon(&cache, form.definition_id()).is_none());
-			let image = images.add(Image::default());
+		let definitions =
+			[bikanwarda_lubikans::ward_definition(), bikanwarda_lubikans::enraged_definition()];
+		for (form, definition) in CAPTURED_FORMS.into_iter().zip(definitions) {
 			let request = captured_lubikan_icon_request(form);
-			cache.insert_shaded(request.id, image.clone());
-			assert_eq!(captured_lubikan_icon(&cache, form.definition_id()), Some(image));
+			assert_eq!(definition.silhouette, Some(request.id.as_str()));
+			assert_eq!(request.mode, CaptureMode::Silhouette);
 		}
 	}
 }

@@ -100,8 +100,10 @@ mod tests {
 		app.world_mut().spawn((CombatHudRoot, Node::default()));
 		let mut images = Assets::<Image>::default();
 		let icon = images.add(Image::default());
-		app.world_mut()
-			.write_message(LubikanAcquired { label: "Bikanwarda Ward", icon: Some(icon.clone()) });
+		app.world_mut().write_message(LubikanAcquired {
+			label: "Bikanwarda (Ward)",
+			icon: Some(icon.clone()),
+		});
 		app.update();
 
 		let world = app.world_mut();
@@ -111,7 +113,7 @@ mod tests {
 		let parent = parent.parent();
 		let mut labels = world.query::<(&Text, &ChildOf)>();
 		assert!(labels.iter(world).any(|(text, card)| {
-			card.parent() == parent && text.as_str() == "Acquired Bikanwarda Ward"
+			card.parent() == parent && text.as_str() == "Acquired Bikanwarda (Ward)"
 		}));
 	}
 }

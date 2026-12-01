@@ -8,14 +8,12 @@ use bikanwarda_encounter::EncounterUnlockAwarded;
 use combat_hud::LubikanAcquired;
 use damage::Health;
 use encounters::EncounterOutcome;
-use item_icons::ItemIconCache;
+use item_icons::{CaptureId, ItemIconCache};
 use lod_avian::PhysicsInteractionLayer;
 use lubikans::LubikanCatalog;
 use maybraid_session::{SessionCapabilities, WorldPlaySessionEnded};
 use maybraid_sky::SkyLightingPulse;
 use world_player::Player;
-
-use crate::item_icons::captured_lubikan_icon;
 
 const SPIRIT_COUNT: u16 = 144;
 const NEAR_SPIRIT_COUNT: u16 = 30;
@@ -107,10 +105,12 @@ fn present_reward(
 	else {
 		return;
 	};
-	let Some(label) = catalog.label(award.account.definition()) else { return };
-	let icon = icons
-		.as_deref()
-		.and_then(|cache| captured_lubikan_icon(cache, award.account.definition()));
+	let definition = award.account.definition();
+	let Some(label) = catalog.label(definition) else { return };
+	let icon = catalog
+		.get(definition)
+		.and_then(|entry| entry.silhouette)
+		.and_then(|id| icons.as_deref()?.silhouette(&CaptureId::new(id)));
 	popup.write(LubikanAcquired { label, icon });
 	for spirit in &spirits {
 		commands.entity(spirit).try_despawn();
@@ -373,7 +373,7 @@ mod tests {
 			.read(app.world().resource::<Messages<LubikanAcquired>>())
 			.map(|notice| notice.label)
 			.collect();
-		assert_eq!(notices, ["Bikanwarda Ward"]);
+		assert_eq!(notices, ["Bikanwarda (Ward)"]);
 		assert!(app.world().resource::<SkyLightingPulse>().is_active());
 		let mut particles = app.world_mut().query::<&RewardSpirit>();
 		assert_eq!(particles.iter(app.world()).count(), usize::from(SPIRIT_COUNT));

@@ -1,6 +1,7 @@
 //! Active Lubikan charge plate stacked above player vitals.
 
 use bevy::prelude::*;
+use item_icons::{CaptureId, ItemIconCache};
 use lubikans::{
 	LubikanAccountId, LubikanActivation, LubikanActivationFinished, LubikanActivationOutcome,
 	LubikanActivationPhase, LubikanBodyOf, LubikanCatalog, LubikanCharge, LubikanLedger,
@@ -122,6 +123,9 @@ pub(crate) struct LubikanChargeFill;
 pub(crate) struct LubikanChargeIcon;
 
 #[derive(Component)]
+pub(crate) struct LubikanChargePlus;
+
+#[derive(Component)]
 pub(crate) struct LubikanCategoryCue;
 
 /// Read-only snapshot for presentation and tests.
@@ -144,14 +148,6 @@ impl LubikanHudRow {
 			activation: equipped.activation(),
 			max_stock: catalog.max_stock(equipped.id().definition()),
 		}
-	}
-
-	pub fn banked_activations(self) -> u32 {
-		let cost = self.readiness.activation_cost;
-		if cost <= 0.0 {
-			return 0;
-		}
-		((self.charge.current() / cost).floor() as u32).min(self.max_stock.max(1))
 	}
 }
 
@@ -187,7 +183,7 @@ pub(crate) fn spawn_lubikan_charge(
 				},
 				Pickable::IGNORE,
 			));
-			spawn_self_icon(plate);
+			spawn_charge_icon(plate);
 			spawn_ui_meter_row(plate, config, LubikanChargeFill, LubikanChargeAmount);
 			plate.spawn((
 				LubikanChargeFlyTarget,
@@ -237,10 +233,9 @@ pub(crate) fn spawn_lubikan_charge(
 	);
 }
 
-fn spawn_self_icon(parent: &mut ChildSpawnerCommands) {
+fn spawn_charge_icon(parent: &mut ChildSpawnerCommands) {
 	parent
 		.spawn((
-			LubikanChargeIcon,
 			Node {
 				width: Val::Px(CROSS_PX),
 				height: Val::Px(CROSS_PX),
@@ -250,8 +245,16 @@ fn spawn_self_icon(parent: &mut ChildSpawnerCommands) {
 			},
 			Pickable::IGNORE,
 		))
-		.with_children(|plus| {
-			plus.spawn((
+		.with_children(|icon| {
+			icon.spawn((
+				LubikanChargeIcon,
+				ImageNode::new(Handle::default()),
+				Node { width: Val::Percent(100.0), height: Val::Percent(100.0), ..default() },
+				Visibility::Hidden,
+				Pickable::IGNORE,
+			));
+			icon.spawn((
+				LubikanChargePlus,
 				Node {
 					width: Val::Px(CROSS_PX),
 					height: Val::Px(CROSS_ARM),
@@ -264,7 +267,8 @@ fn spawn_self_icon(parent: &mut ChildSpawnerCommands) {
 				BackgroundColor(TEXT_YELLOW),
 				Pickable::IGNORE,
 			));
-			plus.spawn((
+			icon.spawn((
+				LubikanChargePlus,
 				Node {
 					width: Val::Px(CROSS_ARM),
 					height: Val::Px(CROSS_PX),
@@ -305,6 +309,7 @@ pub(crate) fn sync_lubikan_charge(
 	time: Res<Time>,
 	hud: Res<CombatHudVisible>,
 	catalog: Option<Res<LubikanCatalog>>,
+	icons: Option<Res<ItemIconCache>>,
 	category: Option<Res<CombatHudInventoryCycleCategory>>,
 	self_heal: Option<Res<LubikanSelfHeal>>,
 	pulse: Option<Res<LubikanActivationFinishedHudPulse>>,
@@ -318,6 +323,10 @@ pub(crate) fn sync_lubikan_charge(
 		Query<(&mut Node, &mut BackgroundColor), With<LubikanChargeFill>>,
 		Query<&mut Visibility, With<LubikanCategoryCue>>,
 		Query<&mut Text, With<LubikanChargeName>>,
+		Query<
+			(&mut Visibility, Option<&mut ImageNode>),
+			Or<(With<LubikanChargeIcon>, With<LubikanChargePlus>)>,
+		>,
 	)>,
 ) {
 	let mut hide = || {
@@ -346,7 +355,12 @@ pub(crate) fn sync_lubikan_charge(
 	let heal = self_heal_for_owner(owner, self_heal.as_deref(), heal_channels.get(owner).ok());
 	let finished = pulse.as_deref().and_then(|pulse| pulse.active_label(time.elapsed_secs()));
 	let amount = format_charge(row.charge.current());
-	let name = charge_name(&row, catalog.label(row.account.definition()));
+	let definition = row.account.definition();
+	let name = definition.display_name(catalog.label(definition));
+	let silhouette = catalog
+		.get(definition)
+		.and_then(|entry| entry.silhouette)
+		.and_then(|id| icons.as_deref()?.silhouette(&CaptureId::new(id)));
 	let status = charge_status(&row, heal, finished);
 	let fraction = charge_fill_fraction(&row);
 	let fill_color = charge_bar_color(&row);
@@ -377,6 +391,18 @@ pub(crate) fn sync_lubikan_charge(
 	for mut text in widgets.p5().iter_mut() {
 		if text.0 != name {
 			text.0 = name.clone();
+		}
+	}
+	for (mut visibility, image) in &mut widgets.p6() {
+		if let Some(mut image) = image {
+			*visibility = gameplay_hud_visibility(silhouette.is_some());
+			if let Some(handle) = &silhouette
+				&& image.image != *handle
+			{
+				image.image = handle.clone();
+			}
+		} else {
+			*visibility = gameplay_hud_visibility(row.account.is_self());
 		}
 	}
 }
@@ -428,20 +454,6 @@ pub(crate) fn charge_bar_color(row: &LubikanHudRow) -> Color {
 	}
 }
 
-/// Name plus banked-activation count when the definition can stock more than one.
-pub(crate) fn charge_name(row: &LubikanHudRow, label: Option<&str>) -> String {
-	let definition = row.account.definition();
-	let name = label
-		.or_else(|| definition.well_known_label())
-		.map(str::to_owned)
-		.unwrap_or_else(|| format!("Lubikan {}", definition.raw()));
-	if row.max_stock > 1 {
-		format!("{name}  {}/{}", row.banked_activations(), row.max_stock)
-	} else {
-		name
-	}
-}
-
 fn format_charge(value: f32) -> String {
 	if value.fract().abs() < 0.05 {
 		format!("{:.0}", value)
@@ -487,7 +499,7 @@ mod tests {
 	}
 
 	#[test]
-	fn charge_name_shows_banked_count_only_when_stock_exceeds_one() {
+	fn charge_fill_uses_full_stock_capacity() {
 		let single = LubikanHudRow {
 			account: LubikanAccountId::SELF,
 			charge: LubikanCharge::new(25.0, 25.0),
@@ -500,7 +512,6 @@ mod tests {
 			activation: LubikanActivation::idle(LubikanAccountId::SELF),
 			max_stock: 1,
 		};
-		assert_eq!(charge_name(&single, None), "Self");
 		let stacked = LubikanHudRow {
 			charge: LubikanCharge::new(50.0, 75.0),
 			readiness: LubikanReadiness::from_charge(
@@ -512,9 +523,6 @@ mod tests {
 			max_stock: 3,
 			..single
 		};
-		assert_eq!(stacked.banked_activations(), 2);
-		assert_eq!(charge_name(&stacked, None), "Self  2/3");
-		assert_eq!(charge_name(&stacked, Some("Bikanwarda Enraged")), "Bikanwarda Enraged  2/3");
 		assert!((charge_fill_fraction(&stacked) - (50.0 / 75.0)).abs() < 1e-5);
 	}
 }

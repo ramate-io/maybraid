@@ -3382,6 +3382,7 @@ dependencies = [
  "anyhow",
  "bevy",
  "damage",
+ "item-icons",
  "lubikans",
  "menu-components",
  "player",

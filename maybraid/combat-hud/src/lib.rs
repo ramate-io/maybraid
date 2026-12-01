@@ -1025,7 +1025,7 @@ mod tests {
 	}
 
 	#[test]
-	fn lubikan_charge_shows_banked_count_when_stock_exceeds_one() -> anyhow::Result<()> {
+	fn lubikan_charge_shows_name_and_numeric_amount_for_multi_stock() -> anyhow::Result<()> {
 		let mut app = lubikan_app();
 		app.update();
 		let owner = lubikans::fixtures::spawn_self_owner(app.world_mut());
@@ -1035,7 +1035,13 @@ mod tests {
 			25.0,
 			25.0,
 		)
-		.with_max_stock(3);
+		.with_max_stock(3)
+		.with_label("Bikanwarda (Enraged)")
+		.with_silhouette("fixture-enraged");
+		let icon = Assets::<Image>::default().add(Image::default());
+		let mut icons = item_icons::ItemIconCache::default();
+		icons.insert_silhouette(item_icons::CaptureId::new("fixture-enraged"), icon.clone());
+		app.insert_resource(icons);
 		{
 			app.world_mut().resource_mut::<lubikans::LubikanCatalog>().register(extra);
 			let mut ledger = lubikans::LubikanBodyOf::ledger_mut(app.world_mut(), owner)
@@ -1049,10 +1055,18 @@ mod tests {
 		app.world_mut().insert_resource(CombatHudVisible(true));
 		app.update();
 		let world = app.world_mut();
-		assert!(
-			world.query::<&Text>().iter(world).any(|text| text.0 == "Lubikan 9  2/3"),
-			"multi-stock charge row must show banked / max"
-		);
+		assert!(world
+			.query_filtered::<&Text, With<lubikan_charge::LubikanChargeName>>()
+			.iter(world)
+			.any(|text| text.0 == "Bikanwarda (Enraged)"));
+		assert!(world
+			.query_filtered::<&Text, With<lubikan_charge::LubikanChargeAmount>>()
+			.iter(world)
+			.any(|text| text.0 == "50"));
+		assert!(world
+			.query_filtered::<(&ImageNode, &Visibility), With<lubikan_charge::LubikanChargeIcon>>()
+			.iter(world)
+			.any(|(art, visibility)| art.image == icon && *visibility == Visibility::Inherited));
 		assert_eq!(
 			lubikans::LubikanBodyOf::ledger(world, owner)
 				.map(|ledger| ledger.equipped().charge().current()),

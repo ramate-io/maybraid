@@ -39,6 +39,14 @@ impl LubikanDefinitionId {
 			None
 		}
 	}
+
+	/// Resolve a player-facing name from registered content or the built-in fallback.
+	pub fn display_name(self, catalog_label: Option<&str>) -> String {
+		catalog_label
+			.or_else(|| self.well_known_label())
+			.map(str::to_owned)
+			.unwrap_or_else(|| format!("Lubikan {}", self.raw()))
+	}
 }
 
 /// One owned charge account. Distinct from [`LubikanDefinitionId`] so two
@@ -101,6 +109,8 @@ impl LubikanAccountId {
 pub struct LubikanDefinition {
 	pub id: LubikanDefinitionId,
 	pub label: Option<&'static str>,
+	/// Scene-captured silhouette ID for UI presentation.
+	pub silhouette: Option<&'static str>,
 	pub capacity: f32,
 	pub activation_cost: f32,
 	/// Banked-activation cap. Defaults to `1`; sanitized to at least `1`.
@@ -121,6 +131,7 @@ impl LubikanDefinition {
 		Self {
 			id,
 			label: None,
+			silhouette: None,
 			capacity: sanitize_capacity(capacity),
 			activation_cost: sanitize_cost(activation_cost),
 			max_stock: sanitize_stock(max_stock),
@@ -137,6 +148,10 @@ impl LubikanDefinition {
 
 	pub fn with_label(self, label: &'static str) -> Self {
 		Self { label: Some(label), ..self }
+	}
+
+	pub fn with_silhouette(self, capture_id: &'static str) -> Self {
+		Self { silhouette: Some(capture_id), ..self }
 	}
 
 	pub fn is_self(self) -> bool {
