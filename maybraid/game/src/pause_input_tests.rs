@@ -8,7 +8,8 @@ use maybraid_character_controller::{
 use maybraid_controllers_core::{CaptureResolveSystems, InputRouter, InputSource, UiTarget};
 use maybraid_menu_controller::{MenuController, MenuControllerPlugin, MenuStartPolicy};
 use maybraid_virtual_pad_controller::{
-	PadButton, PadDevices, PrimaryVirtualPad, VirtualPad, VirtualPadController, VirtualPadSystems,
+	PadButton, PadDevices, PadHidPolicy, PrimaryVirtualPad, VirtualPad, VirtualPadController,
+	VirtualPadSystems,
 };
 use menu_components::TextMenu;
 use menu_screens::{
@@ -45,6 +46,7 @@ fn record_intent(event: On<ActorIntentEvent>, mut seen: ResMut<SeenIntents>) {
 
 fn paused_menu_app(scene: impl Scene + 'static) -> anyhow::Result<(App, Entity, Entity, Entity)> {
 	let mut app = App::new();
+	app.insert_resource(PadHidPolicy::External);
 	app.add_plugins((
 		MinimalPlugins,
 		InputPlugin,
@@ -220,11 +222,11 @@ fn waypoint_checklist_toggles_and_back_returns_to_its_parent() -> anyhow::Result
 	app.add_observer(crate::shell_menu_back);
 	let navigate = |app: &mut App, button| {
 		send_pad_frame(app, source, pad_frame(&[button], Vec2::ZERO, 0.0));
+		send_pad_frame(app, source, pad_frame(&[], Vec2::ZERO, 0.0));
 	};
 
 	navigate(&mut app, PadButton::A);
 	assert_waypoint_checkboxes(&mut app, false, false)?;
-	send_pad_frame(&mut app, source, pad_frame(&[], Vec2::ZERO, 0.0));
 	navigate(&mut app, PadButton::A);
 	assert_waypoint_checkboxes(&mut app, true, false)?;
 	navigate(&mut app, PadButton::DpadDown);
@@ -268,7 +270,13 @@ fn assert_waypoint_checkboxes(app: &mut App, mobs: bool, encounters: bool) -> an
 		.map(|(&choice, checked)| (choice, checked))
 		.collect();
 	assert_eq!(checkboxes.len(), 2);
-	assert!(checkboxes.contains(&(InGameSettingsChoice::MobWaypoints, mobs)));
-	assert!(checkboxes.contains(&(InGameSettingsChoice::EncounterWaypoints, encounters)));
+	assert!(
+		checkboxes.contains(&(InGameSettingsChoice::MobWaypoints, mobs)),
+		"expected Mobs checked = {mobs}, got {checkboxes:?}"
+	);
+	assert!(
+		checkboxes.contains(&(InGameSettingsChoice::EncounterWaypoints, encounters)),
+		"expected Encounters checked = {encounters}, got {checkboxes:?}"
+	);
 	Ok(())
 }
