@@ -1,9 +1,12 @@
 //! Kill → Enraged, free → Ward. One occurrence, one drop.
 
+use attacks::CancelAttacks;
 use bevy::prelude::*;
 use encounters::{EncounterOutcome, EncounterResolved, EncounterSystems};
 use lubikans::{LubikanAccountId, LubikanBodyOf, LubikanCatalog, LubikanLedger};
 
+use crate::presentation::{BossActor, BossEncounterRoot};
+use crate::tether::BossTetherChain;
 use crate::unlocks::BikanwardaUnlockConfig;
 
 /// Awarded unlock for one resolved occurrence. `first_grant` is false on repeats.
@@ -15,7 +18,7 @@ pub struct EncounterUnlockAwarded {
 	pub outcome: EncounterOutcome,
 }
 
-/// Placeholder departure. Freed glows and transcends; killed uses ordinary death.
+/// Encounter-owned body and tether end with the resolved occurrence.
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BikanwardaDeparted {
 	pub instance: Option<Entity>,
@@ -33,7 +36,9 @@ pub(crate) fn configure(app: &mut App) {
 		.add_message::<BikanwardaDeparted>()
 		.add_systems(
 			PostUpdate,
-			(award_unlocks, announce_departure).chain().after(EncounterSystems::Resolve),
+			(award_unlocks, announce_departure, retire_departed_actor)
+				.chain()
+				.after(EncounterSystems::Resolve),
 		);
 }
 
@@ -82,9 +87,54 @@ fn announce_departure(
 	}
 }
 
+fn retire_departed_actor(
+	mut commands: Commands,
+	mut departed: MessageReader<BikanwardaDeparted>,
+	mut cancel: MessageWriter<CancelAttacks>,
+	hosts: Query<(&BossActor, &Children), With<BossEncounterRoot>>,
+	chains: Query<(), With<BossTetherChain>>,
+) {
+	for event in departed.read() {
+		let Some(host) = event.instance else { continue };
+		let Ok((actor, children)) = hosts.get(host) else { continue };
+		cancel.write(CancelAttacks::all(actor.0));
+		commands.entity(actor.0).try_despawn();
+		for child in children.iter().filter(|child| chains.contains(*child)) {
+			commands.entity(child).try_despawn();
+		}
+		// Quest observers still use the encounter host and its authored pose.
+		commands.entity(host).remove::<BossActor>();
+	}
+}
+
 #[cfg(test)]
 mod tests {
+	use super::*;
 	use crate::identity::{ENRAGED_DEFINITION_ID, WARD_DEFINITION_ID};
+	use bevy::ecs::system::RunSystemOnce;
+
+	#[test]
+	fn departed_actor_and_tether_retire_while_the_encounter_host_remains() -> anyhow::Result<()> {
+		let mut world = World::new();
+		world.init_resource::<Messages<BikanwardaDeparted>>();
+		world.init_resource::<Messages<CancelAttacks>>();
+		let host = world.spawn(BossEncounterRoot).id();
+		let actor = world.spawn(ChildOf(host)).id();
+		let chain = world.spawn((ChildOf(host), BossTetherChain)).id();
+		world.entity_mut(host).insert(BossActor(actor));
+		world.write_message(BikanwardaDeparted {
+			instance: Some(host),
+			kind: BikanwardaDeparture::Transcend,
+		});
+		world
+			.run_system_once(retire_departed_actor)
+			.map_err(|error| anyhow::anyhow!("retire departed body: {error}"))?;
+		assert!(world.get::<BossEncounterRoot>(host).is_some());
+		assert!(world.get::<BossActor>(host).is_none());
+		assert!(!world.entities().contains(actor));
+		assert!(!world.entities().contains(chain));
+		Ok(())
+	}
 
 	#[test]
 	fn kill_maps_to_enraged_and_free_to_ward() {

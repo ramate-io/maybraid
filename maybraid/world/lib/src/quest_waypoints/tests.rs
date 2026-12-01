@@ -171,6 +171,30 @@ fn rollout_site_presents_a_boss_on_the_discovery_near_stream() -> anyhow::Result
 	settle.wait_until(&mut app, 24, ready)?;
 	let (_, second) = target(&mut app)?.ok_or_else(|| anyhow::anyhow!("waypoint unavailable"))?;
 	assert!(second.is_some_and(|body| body != first), "return must bind a new streamed body");
+
+	app.world_mut()
+		.write_message(EncounterSignal::chain_broken(chained_encounter_id(), None));
+	app.update();
+	assert_eq!(target(&mut app)?, None);
+	assert!(app
+		.world()
+		.resource::<EncounterProgressStore>()
+		.get(chained_encounter_id())
+		.is_some_and(|record| record.outcome == Some(EncounterOutcome::Freed)));
+
+	app.world_mut()
+		.get_mut::<Transform>(viewer)
+		.ok_or_else(|| anyhow::anyhow!("stream viewer"))?
+		.translation = site + Vec3::X * 3600.0;
+	settle.settle(&mut app)?;
+	app.world_mut()
+		.get_mut::<Transform>(viewer)
+		.ok_or_else(|| anyhow::anyhow!("stream viewer"))?
+		.translation = site;
+	settle.settle(&mut app)?;
+	let mut actors = app.world_mut().query_filtered::<(), With<BikanwardaEncounter>>();
+	assert_eq!(actors.iter(app.world()).count(), 0, "finished occurrence must not present again");
+	assert_eq!(target(&mut app)?, None);
 	Ok(())
 }
 

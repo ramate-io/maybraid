@@ -32,6 +32,10 @@ fn encounter_hull_offset() -> f32 {
 }
 
 fn gameplay() -> App {
+	gameplay_with(|_| {})
+}
+
+fn gameplay_with(extra: impl FnOnce(&mut App)) -> App {
 	let mut app = App::new();
 	app.add_plugins(MinimalPlugins)
 		.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f32(DT)));
@@ -46,6 +50,7 @@ fn gameplay() -> App {
 	// Add projectile messages for chain physics
 	app.add_message::<projectiles::ProjectileContact>();
 	app.add_plugins(BikanwardaEncounterPlugin);
+	extra(&mut app);
 	// Add damage systems for health/death mechanics
 	app.add_systems(Update, (damage::apply_hits, damage::mark_downed, damage::down_zero_health));
 	app.world_mut()
@@ -139,6 +144,145 @@ fn chain_break_awards_ward_and_transcends() -> Result<()> {
 	assert!(!owned(&app, owner, ENRAGED_DEFINITION_ID)?);
 	let departures = drain_departures(&mut app);
 	assert_eq!(departures[0].kind, BikanwardaDeparture::Transcend);
+	Ok(())
+}
+
+#[test]
+fn resolved_encounter_forms_equip_charge_summon_and_retire() -> Result<()> {
+	use avian3d::prelude::{Collider, PhysicsPlugins, RigidBody};
+	use bikanwarda_character::{BikanwardaEnraged, BikanwardaRoot, BikanwardaWard};
+	use bikanwarda_lubikan::{BikanwardaLubikanPlugin, BikanwardaSummonBodiesPlugin};
+	use bikanwarda_lubikans::{BikanwardaLubikansPlugin, RAIDER_GROUP};
+	use damage::DamageApplied;
+	use lubikans::{
+		LubikanActivationRequest, LubikanSummon, LubikanSummonDeparture,
+		LubikanSummonDepartureReason,
+	};
+	use threat_intelligence::{AffiliationStrength, Affiliations};
+
+	for outcome in [EncounterOutcome::Freed, EncounterOutcome::Killed] {
+		let mut app = gameplay_with(|app| {
+			app.add_plugins((
+				TransformPlugin,
+				AssetPlugin::default(),
+				bevy::mesh::MeshPlugin,
+				PhysicsPlugins::default(),
+				BikanwardaLubikansPlugin { extend_occupancy: false },
+				BikanwardaLubikanPlugin,
+				BikanwardaSummonBodiesPlugin,
+			));
+		});
+		let owner = spawn_owner(&mut app);
+		let origin = Vec3::new(1700.0, -350.0, 1000.0);
+		app.world_mut()
+			.entity_mut(owner)
+			.insert(Transform::from_translation(origin + Vec3::Y));
+		let boss = spawn_boss(&mut app);
+		let (definition, ward) = match outcome {
+			EncounterOutcome::Freed => {
+				app.world_mut().write_message(EncounterSignal::chain_broken(
+					chained_encounter_id(),
+					Some(owner),
+				));
+				(WARD_DEFINITION_ID, true)
+			}
+			EncounterOutcome::Killed => {
+				app.world_mut().write_message(Died {
+					entity: boss,
+					source: Some(owner),
+					point: origin,
+				});
+				(ENRAGED_DEFINITION_ID, false)
+			}
+		};
+		app.update();
+		let awards = drain_awards(&mut app);
+		anyhow::ensure!(awards.len() == 1, "one encounter unlock");
+		let account = LubikanAccountId::unique(definition);
+		assert_eq!(awards[0].account, account);
+		{
+			let mut ledger = LubikanBodyOf::ledger_mut(app.world_mut(), owner)
+				.ok_or_else(|| anyhow!("owner ledger"))?;
+			assert!(ledger.select(Some(account)));
+		}
+		let mut affiliations = Affiliations::default();
+		affiliations.join(RAIDER_GROUP, AffiliationStrength::permanent(1.0));
+		let raider = app.world_mut().spawn(affiliations).id();
+		app.world_mut().write_message(DamageApplied {
+			target: raider,
+			source: Some(owner),
+			amount: 20.0,
+			applied: 20.0,
+			remaining: 0.0,
+			point: origin,
+		});
+		for _ in 0..3 {
+			app.update();
+		}
+		let charge = |app: &App| -> Result<f32> {
+			LubikanBodyOf::ledger(app.world(), owner)
+				.and_then(|ledger| ledger.account(account))
+				.map(|entry| entry.charge().current())
+				.ok_or_else(|| anyhow!("earned account charge"))
+		};
+		assert_eq!(charge(&app)?, 30.0);
+
+		// A first cast over missing support refunds rather than hiding the spend.
+		let mut departures = bevy::ecs::message::MessageCursor::<LubikanSummonDeparture>::default();
+		let mut rejected = Vec::new();
+		app.world_mut().write_message(LubikanActivationRequest::equipped(owner));
+		for _ in 0..140 {
+			app.update();
+			rejected.extend(
+				departures
+					.read(app.world().resource::<Messages<LubikanSummonDeparture>>())
+					.map(|notice| notice.reason),
+			);
+		}
+		assert_eq!(charge(&app)?, 30.0);
+		assert_eq!(rejected, [LubikanSummonDepartureReason::InvalidPlacement]);
+
+		app.world_mut().spawn((
+			RigidBody::Static,
+			Collider::cuboid(30.0, 2.0, 30.0),
+			Transform::from_translation(origin - Vec3::Y),
+			lod_avian::PhysicsInteractionLayer::fixed_layers(),
+		));
+		for _ in 0..4 {
+			app.update();
+		}
+		app.world_mut().write_message(LubikanActivationRequest::equipped(owner));
+		for _ in 0..8 {
+			app.update();
+		}
+
+		let mut summons = app.world_mut().query::<(Entity, &LubikanSummon)>();
+		let (body, live) = summons
+			.iter(app.world())
+			.next()
+			.ok_or_else(|| anyhow!("materialized {:?} summon", outcome))?;
+		assert_eq!(summons.iter(app.world()).count(), 1);
+		assert_eq!(live.owner, owner);
+		assert_eq!(live.definition, definition);
+		assert!(app.world().get::<BikanwardaRoot>(body).is_some());
+		assert_eq!(app.world().get::<BikanwardaWard>(body).is_some(), ward);
+		assert_eq!(app.world().get::<BikanwardaEnraged>(body).is_some(), !ward);
+		assert_eq!(app.world().get::<RigidBody>(body), Some(&RigidBody::Static));
+		let position = app
+			.world()
+			.get::<Transform>(body)
+			.ok_or_else(|| anyhow!("grounded summon transform"))?
+			.translation;
+		assert!(position.xz().distance(origin.xz() - Vec2::Y * 2.0) < 0.01);
+		assert!(position.y > origin.y + 1.0);
+
+		assert!(app.world().get::<Children>(body).is_some());
+		assert_eq!(charge(&app)?, 5.0);
+
+		app.world_mut().entity_mut(owner).despawn();
+		app.update();
+		assert!(app.world().get_entity(body).is_err());
+	}
 	Ok(())
 }
 
@@ -2142,9 +2286,7 @@ mod integration_regressions {
 		let mut app = full_encounter_app_with(|app| {
 			app.add_systems(PreUpdate, bind_actor_body_rigs);
 			app.add_plugins(SpatialRumblePlugin);
-			app.add_plugins(BikanwardaPresentationConsumersPlugin {
-				placeholder_driven_vfx: false,
-			});
+			app.add_plugins(BikanwardaPresentationConsumersPlugin { god_beam: false });
 		});
 
 		let terrain_y = 0.0;
@@ -2674,9 +2816,11 @@ mod integration_regressions {
 	}
 
 	#[test]
-	fn cold_encounter_holds_its_actor_until_late_support_is_live() {
-		use avian3d::prelude::{Collider, RigidBody};
+	fn cold_encounter_holds_its_actor_until_late_support_is_live() -> anyhow::Result<()> {
+		use avian3d::prelude::{Collider, GravityScale, LinearVelocity, RigidBody};
 		use lod_avian::PhysicsInteractionLayer;
+		use maybraid_spawns_support::PendingActorSupport;
+		use npc_intelligence::NpcIntelligence;
 
 		let mut app = full_encounter_app_with(|app| {
 			app.insert_resource(TestEncounterGround::None);
@@ -2684,15 +2828,22 @@ mod integration_regressions {
 		let terrain_y = -352.06537;
 		let site = Vec3::new(1746.8, terrain_y + encounter_hull_offset(), 1002.9);
 		let (host, actor, _) = spawn_production_encounter(&mut app, site, terrain_y);
-		app.world_mut().get_mut::<Transform>(host).unwrap().rotation =
-			Quat::from_rotation_y(std::f32::consts::FRAC_PI_4);
+		app.world_mut()
+			.get_mut::<Transform>(host)
+			.ok_or_else(|| anyhow::anyhow!("encounter host transform"))?
+			.rotation = Quat::from_rotation_y(std::f32::consts::FRAC_PI_4);
 		for _ in 0..90 {
 			app.update();
 		}
 		let held = actor_translation(&app, actor);
 		assert!(held.distance(site) < 0.01, "awaiting terrain moved {site:?} to {held:?}");
-		assert_eq!(app.world().get::<RigidBody>(actor), Some(&RigidBody::Static));
-		assert!(app.world().get::<player::CharacterController>(actor).is_none());
+		assert!(app.world().get::<PendingActorSupport>(actor).is_some());
+		assert_eq!(app.world().get::<GravityScale>(actor).map(|scale| scale.0), Some(0.0));
+		assert_eq!(
+			app.world().get::<LinearVelocity>(actor).map(|velocity| velocity.0),
+			Some(Vec3::ZERO)
+		);
+		assert!(app.world().get::<NpcIntelligence>(actor).is_none());
 
 		app.world_mut().spawn((
 			RigidBody::Static,
@@ -2704,11 +2855,14 @@ mod integration_regressions {
 			app.update();
 		}
 		assert_eq!(app.world().get::<RigidBody>(actor), Some(&RigidBody::Dynamic));
-		assert_eq!(app.world().get::<BossActor>(host).unwrap().0, actor);
-		assert!(app.world().get::<player::CharacterController>(actor).is_some());
+		assert_eq!(app.world().get::<BossActor>(host).map(|binding| binding.0), Some(actor));
+		assert!(app.world().get::<PendingActorSupport>(actor).is_none());
+		assert_eq!(app.world().get::<GravityScale>(actor).map(|scale| scale.0), Some(1.25));
+		assert!(app.world().get::<NpcIntelligence>(actor).is_some());
 		assert_eq!(actor_translation(&app, host), site);
 		let supported = actor_translation(&app, actor);
 		assert!((supported.y - site.y).abs() < 0.25, "supported pose {supported:?} at {site:?}");
+		Ok(())
 	}
 
 	fn wait_for_snap_attempts(app: &mut App, actor: Entity, frames: u32) -> u32 {
@@ -2736,7 +2890,7 @@ mod integration_regressions {
 			.id();
 		for _ in 0..12 {
 			app.update();
-			if app.world().get::<player::CharacterController>(actor).is_some() {
+			if app.world().get::<npc_intelligence::NpcIntelligence>(actor).is_some() {
 				// Remove the spawn floor before the first patrol probe and keep the
 				// actor afloat so only the deliberately placed patrol pads can qualify.
 				app.world_mut().despawn(floor);

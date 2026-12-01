@@ -263,6 +263,13 @@ impl Plugin for WorldPlugin {
 		}
 		app.add_plugins(bikanwarda_attacks::BikanwardaAttacksPlugin { placeholders: false });
 		app.add_plugins(bikanwarda_attacks::BikanwardaPresentationConsumersPlugin::default());
+		// Captured forms use the same attack presentation as the encounter, with
+		// their own ownership, target policy, charge rules, and summon lifetime.
+		app.add_plugins((
+			bikanwarda_lubikans::BikanwardaLubikansPlugin::default(),
+			bikanwarda_lubikan::BikanwardaLubikanPlugin,
+			bikanwarda_lubikan::BikanwardaSummonBodiesPlugin,
+		));
 		
 		app.insert_resource(maybraid_skill_map::SkillMapEnabled(false))
 			.add_plugins(WorldPoiPlugin)

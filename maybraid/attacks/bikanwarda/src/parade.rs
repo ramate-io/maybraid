@@ -2,9 +2,13 @@
 //! explosion is a concurrent [`crate::PARADE_BLAST`] on [`attacks::HazardOrigin::Emission`].
 
 use attacks::{AttackInstance, AttackStage, AttackSystems, BeginAttack};
+use avian3d::prelude::{Sensor, SpatialQuery};
+use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
+use damage::Health;
+use lod_avian::PhysicsInteractionLayer;
 
-use crate::{BikanwardaAttackParams, PARADE, PARADE_BLAST};
+use crate::{BikanwardaAttackParams, ParadeParams, PARADE, PARADE_BLAST};
 
 /// How far the parent Parade has walked its authored blast list.
 #[derive(Component, Clone, Copy, Debug)]
@@ -32,6 +36,7 @@ fn attach_parade_clocks(
 
 fn emit_parade_blasts(
 	params: Res<BikanwardaAttackParams>,
+	ground: ParadeGround,
 	mut clocks: Query<(&AttackInstance, &mut ParadeClock)>,
 	mut begins: MessageWriter<BeginAttack>,
 ) {
@@ -45,10 +50,12 @@ fn emit_parade_blasts(
 			if instance.stage_age + 1e-4 < due {
 				break;
 			}
-			let point = parade.blast_point(
+			let point = ground.blast_position(
+				parade,
 				instance.snapshot.origin,
 				instance.snapshot.direction,
 				clock.next_index,
+				instance.owner,
 			);
 			let mut begin = BeginAttack::new(instance.owner, PARADE_BLAST)
 				.with_allies(instance.allies.clone())
@@ -59,5 +66,49 @@ fn emit_parade_blasts(
 			begins.write(begin);
 			clock.next_index = clock.next_index.saturating_add(1);
 		}
+	}
+}
+
+/// Use the same presented terrain for each warning and its actual blast.
+#[derive(SystemParam)]
+pub(crate) struct ParadeGround<'w, 's> {
+	spatial: Option<SpatialQuery<'w, 's>>,
+	excluded: Query<'w, 's, (), Or<(With<Sensor>, With<Health>)>>,
+}
+
+impl ParadeGround<'_, '_> {
+	pub(crate) fn blast_position(
+		&self,
+		parade: ParadeParams,
+		origin: Vec3,
+		direction: Vec3,
+		index: u8,
+		owner: Entity,
+	) -> Vec3 {
+		let mut point = parade.blast_point(origin, direction, index);
+		point.y = self
+			.floor(point, owner)
+			.or_else(|| self.floor(origin, owner))
+			.unwrap_or(point.y)
+			+ parade.blast_height;
+		point
+	}
+
+	/// Only live Fixed support in a bounded column around the caster's height.
+	fn floor(&self, point: Vec3, owner: Entity) -> Option<f32> {
+		const ABOVE: f32 = 4.0;
+		const BELOW: f32 = 12.0;
+		let filter = PhysicsInteractionLayer::Fixed.query_filter().with_excluded_entities([owner]);
+		self.spatial
+			.as_ref()?
+			.cast_ray_predicate(
+				point + Vec3::Y * ABOVE,
+				Dir3::NEG_Y,
+				ABOVE + BELOW,
+				true,
+				&filter,
+				&|entity| !self.excluded.contains(entity),
+			)
+			.map(|hit| point.y + ABOVE - hit.distance)
 	}
 }

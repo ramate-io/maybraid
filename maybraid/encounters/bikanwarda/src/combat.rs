@@ -4,13 +4,18 @@
 //! then bridges spotted contacts to `CombatTargeting` via the shared bridge.
 //! This avoids hand-writing visibility checks and reuses the existing perception system.
 
-use attacks::{AttackCatalog, BeginAttack};
+use attacks::{
+	AttackCatalog, AttackEndReason, AttackEnded, AttackInstance, AttackSystems, AttackUser,
+	BeginAttack, CancelAttacks,
+};
 use bevy::prelude::*;
 use bevy::transform::TransformSystems;
-use bikanwarda_attacks::{BikanwardaMouthSocket, BRAY};
+use bikanwarda_attacks::{BikanwardaMouthSocket, AUTHORED_ATTACKS, BRAY};
 use bikanwarda_character::{encounter_meters, BikanwardaRoot};
 use combat_targeting::{CombatTargeting, SpottingTargetingSettings};
 use damage::Health;
+use encounters::{EncounterInstance, EncounterProgressStore};
+use maybraid_spawns_support::PendingActorSupport;
 use threat_intelligence::{
 	AffiliationStrength, Affiliations, ThreatGroupId, ThreatId, ThreatIntelligenceUser,
 	ThreatKnowledge, ThreatSubject,
@@ -27,6 +32,7 @@ pub struct BossInCombat;
 #[derive(Component, Clone, Debug)]
 pub struct BossAttackCooldown {
 	pub timer: Timer,
+	next_attack: usize,
 }
 
 impl Default for BossAttackCooldown {
@@ -34,6 +40,7 @@ impl Default for BossAttackCooldown {
 		Self {
 			// Start ready to attack (elapsed)
 			timer: Timer::from_seconds(0.0, TimerMode::Once),
+			next_attack: AUTHORED_ATTACKS.len() - 1,
 		}
 	}
 }
@@ -48,31 +55,45 @@ impl Default for BossAttackCooldown {
 pub fn boss_combat_driver(
 	time: Res<Time>,
 	catalog: Res<AttackCatalog>,
-	mut hosts: Query<(&BossActor, &Health, &mut BossAttackCooldown), With<BossEncounterRoot>>,
-	actors: Query<(&GlobalTransform, &CombatTargeting, &Children), With<BikanwardaRoot>>,
+	progress: Option<Res<EncounterProgressStore>>,
+	mut hosts: Query<
+		(Entity, &BossActor, &Health, &mut BossAttackCooldown, Option<&EncounterInstance>),
+		With<BossEncounterRoot>,
+	>,
+	actors: Query<
+		(&GlobalTransform, &CombatTargeting, &Children, &AttackUser),
+		(With<BikanwardaRoot>, Without<PendingActorSupport>),
+	>,
+	instances: Query<&AttackInstance>,
 	mouth_sockets: Query<Entity, With<BikanwardaMouthSocket>>,
 	targets: Query<&GlobalTransform>,
 	mut attacks: MessageWriter<BeginAttack>,
+	mut cancels: MessageWriter<CancelAttacks>,
 ) {
 	const ATTACK_RANGE: f32 = encounter_meters(40.0);
 
-	for (actor_ref, health, mut cooldown) in &mut hosts {
-		// Gate: skip if host health is dead
-		if health.is_dead() {
+	for (host, actor_ref, health, mut cooldown, instance) in &mut hosts {
+		let inactive = progress.as_ref().zip(instance).is_some_and(|(progress, instance)| {
+			progress
+				.get(instance.id)
+				.is_none_or(|record| record.instance != Some(host) || record.is_finished())
+		});
+		if health.is_dead() || inactive {
+			if instances.iter().any(|instance| instance.owner == actor_ref.0) {
+				cancels.write(CancelAttacks::all(actor_ref.0));
+			}
 			continue;
 		}
 
-		let Ok((actor_transform, targeting, children)) = actors.get(actor_ref.0) else {
+		let Ok((actor_transform, targeting, children, user)) = actors.get(actor_ref.0) else {
 			continue;
 		};
 
-		// Find the mouth socket among the actor's children
-		let mouth_socket = children.iter().find(|&child| mouth_sockets.contains(child));
-
-		// Tick cooldown
 		cooldown.timer.tick(time.delta());
-		if !cooldown.timer.just_finished()
-			&& cooldown.timer.elapsed_secs() < cooldown.timer.duration().as_secs_f32()
+		let definition = AUTHORED_ATTACKS[cooldown.next_attack];
+		if !cooldown.timer.is_finished()
+			|| !user.ready(definition)
+			|| instances.iter().any(|instance| instance.owner == actor_ref.0)
 		{
 			continue;
 		}
@@ -95,32 +116,35 @@ pub fn boss_combat_driver(
 			continue;
 		}
 
-		// Get Bray attack definition from catalog
-		let Some(bray_def) = catalog.get(BRAY) else {
-			warn!("Bray attack not found in catalog");
+		let Some(attack) = catalog.get(definition) else {
 			continue;
 		};
+		let mut begin = BeginAttack::new(actor_ref.0, definition).with_target(contact.subject);
+		if definition == BRAY {
+			begin.emission_socket = children.iter().find(|&child| mouth_sockets.contains(child));
+		}
+		debug!(?definition, actor = ?actor_ref.0, target = ?contact.subject, "queued encounter attack");
+		attacks.write(begin);
+		cooldown.timer = Timer::from_seconds(attack.timing.cooldown, TimerMode::Once);
+	}
+}
 
-		// Trigger Bray attack with real target
-		// Owner is the ACTOR entity (BikanwardaRoot), which has AttackUser
-		// Emit from mouth socket if available
-		attacks.write(BeginAttack {
-			owner: actor_ref.0,
-			definition: BRAY,
-			target: Some(contact.subject),
-			allies: Vec::new(),
-			emission: None,
-			emission_socket: mouth_socket,
-		});
-
-		// Reset cooldown based on attack definition
-		let cooldown_secs = bray_def.timing.cooldown;
-		cooldown.timer = Timer::from_seconds(cooldown_secs, TimerMode::Once);
-
-		debug!(
-			"Boss actor {:?} triggered Bray attack on {:?} at {:.1}m with cooldown {:.1}s",
-			actor_ref.0, contact.subject, distance, cooldown_secs
-		);
+/// Advance on actual completion, including the runtime's recovery stage.
+fn advance_boss_rotation(
+	mut ended: MessageReader<AttackEnded>,
+	mut hosts: Query<(&BossActor, &mut BossAttackCooldown), With<BossEncounterRoot>>,
+) {
+	for event in ended.read() {
+		if event.reason != AttackEndReason::Completed {
+			continue;
+		}
+		for (actor, mut cooldown) in &mut hosts {
+			if actor.0 == event.owner && AUTHORED_ATTACKS[cooldown.next_attack] == event.definition
+			{
+				cooldown.next_attack = (cooldown.next_attack + 1) % AUTHORED_ATTACKS.len();
+				break;
+			}
+		}
 	}
 }
 
@@ -194,7 +218,9 @@ impl Plugin for BossEncounterCombatPlugin {
 				// Combat driver runs after targeting is ranked
 				boss_combat_driver
 					.after(TransformSystems::Propagate)
-					.after(combat_targeting::CombatTargetingSystems::Rank),
+					.after(combat_targeting::CombatTargetingSystems::Rank)
+					.before(AttackSystems::Command),
+				advance_boss_rotation.after(AttackSystems::Advance),
 			),
 		);
 	}
@@ -215,5 +241,84 @@ mod tests {
 		let mut cooldown = BossAttackCooldown::default();
 		cooldown.timer = Timer::from_seconds(5.0, TimerMode::Once);
 		assert!(cooldown.timer.duration().as_secs_f32() > 0.0);
+	}
+	#[test]
+	fn observed_enemy_triggers_all_three_encounter_moves_without_overlap() -> anyhow::Result<()> {
+		use attacks::{AttackPresentationEvent, AttackPresentationKind, AttackStage};
+		use bevy::ecs::message::MessageCursor;
+		use bevy::time::TimeUpdateStrategy;
+		use bikanwarda_attacks::{BikanwardaAttacksPlugin, GOD_BEAM, PARADE};
+		use combat_targeting::CombatContact;
+		use std::time::Duration;
+
+		let mut app = App::new();
+		app.add_plugins((
+			MinimalPlugins,
+			TransformPlugin,
+			BossEncounterCombatPlugin,
+			BikanwardaAttacksPlugin::default(),
+		));
+		app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(100)));
+		let actor = app
+			.world_mut()
+			.spawn((BikanwardaRoot, AttackUser::default(), Transform::IDENTITY))
+			.id();
+		app.world_mut().spawn((ChildOf(actor), Transform::IDENTITY));
+		app.world_mut()
+			.spawn((BossEncounterRoot, BossActor(actor), Health::from_max(1000.0)));
+		let position = Vec3::new(0.0, 0.0, -4.0);
+		let target = app.world_mut().spawn(Transform::from_translation(position)).id();
+		let id = ThreatId(target.to_bits());
+		let mut affiliations = Affiliations::with_self(id);
+		affiliations.join(ThreatGroupId::group(29), AffiliationStrength::permanent(1.0));
+		app.world_mut()
+			.entity_mut(target)
+			.insert((ThreatSubject::new(id), affiliations));
+		app.update();
+		let mut reader = MessageCursor::<AttackPresentationEvent>::default();
+		let mut instances = app.world_mut().query::<&AttackInstance>();
+		let mut executed = Vec::new();
+		for _ in 0..250 {
+			let now = app.world().resource::<Time>().elapsed_secs();
+			// Supply sight samples while real affiliation discovery grants the tactic.
+			app.world_mut()
+				.get_mut::<CombatTargeting>(actor)
+				.ok_or_else(|| anyhow::anyhow!("combat targeting"))?
+				.upsert_contact(CombatContact {
+					subject: target,
+					position,
+					movement_vector: Vec3::ZERO,
+					visible_point: position,
+					visible_head: None,
+					last_spotted_at: now,
+				});
+			app.update();
+			assert!(
+				instances
+					.iter(app.world())
+					.filter(|instance| {
+						instance.owner == actor && AUTHORED_ATTACKS.contains(&instance.definition)
+					})
+					.count() <= 1
+			);
+			executed.extend(
+				reader
+					.read(app.world().resource::<Messages<AttackPresentationEvent>>())
+					.filter_map(|event| match event.kind {
+						AttackPresentationKind::Stage { to: AttackStage::Execute, .. }
+							if event.owner == actor
+								&& AUTHORED_ATTACKS.contains(&event.definition) =>
+						{
+							Some(event.definition)
+						}
+						_ => None,
+					}),
+			);
+			if executed.len() >= AUTHORED_ATTACKS.len() {
+				break;
+			}
+		}
+		assert_eq!(executed, [BRAY, PARADE, GOD_BEAM]);
+		Ok(())
 	}
 }

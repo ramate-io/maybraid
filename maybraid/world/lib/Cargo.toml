@@ -26,6 +26,8 @@ encounters = { workspace = true }
 bikanwarda-encounter = { workspace = true }
 bikanwarda-character = { workspace = true }
 bikanwarda-attacks = { workspace = true }
+bikanwarda-lubikan = { workspace = true }
+bikanwarda-lubikans = { workspace = true }
 attacks = { workspace = true }
 layer-stack = { workspace = true }
 avian3d = { workspace = true }

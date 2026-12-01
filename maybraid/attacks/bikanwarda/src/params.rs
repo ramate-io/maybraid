@@ -78,7 +78,7 @@ pub struct ParadeParams {
 	pub blast_execute: f32,
 	/// PLACEHOLDER telegraph half-width.
 	pub line_half_width: f32,
-	/// PLACEHOLDER world Y for blast centers (ground-hugging stand-in).
+	/// Height of the blast center above its local support.
 	pub blast_height: f32,
 	/// PLACEHOLDER once-per-blast damage. Copies [`AttackDefaults::AUTHORED`].
 	pub blast_damage: f32,
@@ -128,7 +128,7 @@ impl ParadeParams {
 	pub fn blast_point(self, origin: Vec3, direction: Vec3, index: u8) -> Vec3 {
 		let heading = flatten(direction);
 		let distance = self.first_distance.max(0.0) + f32::from(index) * self.spacing.max(0.0);
-		origin + heading * distance + Vec3::Y * (self.blast_height - origin.y)
+		origin + heading * distance
 	}
 }
 

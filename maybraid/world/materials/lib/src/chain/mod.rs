@@ -65,8 +65,8 @@ pub use skinned::{
 	SkinnedChainData,
 };
 pub use string::{
-	bent_centerline, continuous_tube_mesh, rest_centerline, skinned_tube_mesh, spawn_skinned_tube,
-	ContinuousTubeSpec, SKINNED_TUBE_JOINTS,
+	bent_centerline, continuous_tube_mesh, rest_centerline, skinned_tube_mesh,
+	skinned_tube_mesh_with_joints, spawn_skinned_tube, ContinuousTubeSpec, SKINNED_TUBE_JOINTS,
 };
 
 /// Domain shader plugin used by [`ChainMaterialLib`].

@@ -14,7 +14,7 @@ use crate::cues::{
 	SonicWaveVfxCue, SonicWaveVfxKind, SpatialRumbleCue,
 };
 use crate::lanes::{configure_presentation_sets, BikanwardaPresentationSystems};
-use crate::{BikanwardaAttackParams, BRAY, GOD_BEAM, PARADE_BLAST};
+use crate::{BikanwardaAttackParams, AUTHORED_ATTACKS, BRAY, GOD_BEAM, PARADE_BLAST};
 
 pub fn presentation_adapter_plugin(app: &mut App) {
 	configure_presentation_sets(app);
@@ -142,6 +142,12 @@ fn adapt_attack_presentation(
 				});
 			}
 			AttackPresentationKind::Stage { to, .. } => {
+				if AUTHORED_ATTACKS.contains(&event.definition) {
+					debug!(
+						attack = event.definition.as_str(), owner = ?event.owner, stage = ?to,
+						"bikanwarda attack stage",
+					);
+				}
 				if event.definition == GOD_BEAM && *to == AttackStage::Windup {
 					glow.write(EyeGlowCue::god_beam_warning(event.instance, event.owner));
 				}

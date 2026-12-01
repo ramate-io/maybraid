@@ -43,7 +43,7 @@ listed as an open question on the PR.
 ## Presentation adapter
 
 [`presentation_adapter_plugin`](src/adapter.rs) maps [`AttackPresentationEvent`](../src/presentation.rs)
-to stable cues. Sibling lanes wire these without this crate depending on them:
+to stable cues. The consumer modules connect these cues to the installed presentation providers:
 
 | Cue | Consumer |
 | --- | --- |
@@ -51,10 +51,11 @@ to stable cues. Sibling lanes wire these without this crate depending on them:
 | [`SpatialRumbleCue`](src/cues.rs) / [`ImpactCue`](src/cues.rs) | [`maybraid-spatial-rumble`](../../spatial-rumble/lib) via [`consumers::rumble`](src/consumers/rumble.rs) |
 | [`BrayAnimationCue`](src/cues.rs) | `AnimClip::epiphant_bray` via [`consumers::bray_animation`](src/consumers/bray_animation.rs) ([#1141](https://github.com/ramate-io/maybraid/pull/1141)) |
 | mouth / [`BikanwardaMouthSocket`](src/presentation.rs) | [`sample_bray_mouth_emit`](../../world/layers/mobs/characters/motion/src/mouth_emit.rs) via [`consumers::mouth_emit`](src/consumers/mouth_emit.rs) |
-| [`GodBeamVfxCue`](src/cues.rs) / [`SonicWaveVfxCue`](src/cues.rs) | **PLACEHOLDER** meshes until `vfx-driven` + [#1150](https://github.com/ramate-io/maybraid/pull/1150) |
+| [`GodBeamVfxCue`](src/cues.rs) / [`SonicWaveVfxCue`](src/cues.rs) | Ground warning, active God Beam column, and expanding sonic wave trail via [`consumers::driven_vfx`](src/consumers/driven_vfx.rs) |
+| Attack phases and Parade strikes | Spatial clips via [`consumers::sound`](src/consumers/sound.rs) |
 | [`EyeGlowCue`](src/cues.rs) | [`PendingEyeGlow`](src/consumers/eye_glow.rs) until `eye-glow` + [#1152](https://github.com/ramate-io/maybraid/pull/1152) |
 
-Enable [`BikanwardaPresentationConsumersPlugin`](src/consumers/mod.rs) (on by default via `presentation-consumers` feature). Gameplay does not need combat HUD.
+Enable [`BikanwardaPresentationConsumersPlugin`](src/consumers.rs) (on by default via `presentation-consumers` feature). Gameplay does not need combat HUD.
 
 [`placeholder_presentation_plugin`](src/presentation.rs) (eye spheres, head flick) is
 **opt-in** via `BikanwardaAttacksPlugin { placeholders: true }`.
@@ -71,12 +72,10 @@ cargo build -p bikanwarda-attacks-playground
 xvfb-run -a -s "-screen 0 1280x720x24" maybraid/attacks/bikanwarda/preview/capture.sh
 ```
 
-### Reconciled provider availability
+### Live attack presentation
 
-The landed Bray clip, mouth sampling, fiery explosion and spatial rumble providers
-are connected. `vfx-driven` and `eye-glow` remain compatibility feature names:
-current main has neither the driven God Beam / sonic provider nor
-`characters::EyeGlowControl`. Enabling those features therefore retains the
-labeled placeholder beam/rings and `PendingEyeGlow` tracking. It does not disable
-the placeholder or reference an unavailable provider. Final assets and the Bray
-Recover/restore policy remain open.
+Bray follows the animated mouth socket and leaves a traveling sonic trail. Parade
+fits its blast line to collision support near the encounter and emits each blast's
+sound at the strike position. God Beam shows its ground warning before activating
+its column. Spatial cues follow the attacks' lifetime. Eye-glow requests retain
+`PendingEyeGlow` until an eye-glow provider is installed.

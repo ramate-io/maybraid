@@ -20,9 +20,12 @@ pub use damage::{
 	detect_and_signal_broken_chains, durability_fraction, update_chain_durability_fraction,
 	BrokenChain, ChainBrokenHistory,
 };
-pub use damage_coalesce::{cleanup_despawned_projectiles, coalesce_chain_contacts, ChainDamageHistory, ChainHitProjectiles};
+pub use damage_coalesce::{
+	cleanup_despawned_projectiles, coalesce_chain_contacts, ChainDamageHistory, ChainHitProjectiles,
+};
+pub(crate) use motion::update_chain_joints;
 pub use motion::{
-	compute_joint_positions, deactivate_released_chains, update_chain_joints, ChainAnchor,
-	ChainEndpoint, ChainMotion, ChainRoot, ChainTensionMode, ReleasedChain,
+	compute_joint_positions, deactivate_released_chains, ChainAnchor, ChainEndpoint, ChainMotion,
+	ChainRoot, ChainTensionMode, ReleasedChain,
 };
 pub use plugin::BikanwardaChainPhysicsPlugin;

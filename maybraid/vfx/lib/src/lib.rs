@@ -36,6 +36,7 @@ pub use library::{canonicalize_effect_name, VfxLibrary};
 pub use names::{DUST, FIERY_EXPLOSION, FIREBALL, FLASH, SMOKE, SOUNDWAVE, SPARKS};
 pub use palette::ExplosionPalette;
 pub use parts::flipbook_card::{DustMaterial, DustPlugin, VfxDust};
+pub use parts::god_beam::GodBeamAssets;
 pub use parts::lobe::{LobeMaterial, LobeMaterialPlugin};
 pub use parts::packaged::{PackagedFlipbook, PackagedVfxPlugin, StaticVolume};
 pub use parts::particle::{FlipbookAsset, VfxFlipbooks};

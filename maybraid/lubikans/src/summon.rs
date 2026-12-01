@@ -22,7 +22,6 @@ use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use damage::{Died, Downed, Health, ResponsibleOwner};
 
-use crate::LubikanSystems;
 use crate::activation::{
 	LubikanActivationFinished, LubikanActivationOutcome, LubikanActivationPhase,
 	LubikanActivationReport, LubikanActivationSession, LubikanActivationSessionId,
@@ -32,6 +31,7 @@ use crate::identity::{LubikanAccountId, LubikanDefinition, LubikanDefinitionId};
 use crate::ledger::{LubikanAccountBinding, LubikanOwner};
 use crate::lifetime::{LubikanOwnerLifetime, LubikanOwnerLifetimeKind};
 use crate::plugin::LubikanActivationAccess;
+use crate::LubikanSystems;
 
 mod fixture;
 
@@ -190,6 +190,8 @@ pub enum LubikanSummonPresentation {
 	/// - treat departure glow / fade as [#1138](https://github.com/ramate-io/maybraid/issues/1138)
 	/// - omit authored `.blend` files from this crate
 	PlaceholderCapsule,
+	/// The definition's world plugin supplies an assembly on the existing summon entity.
+	ProvidedByDefinition,
 }
 
 /// How a recipe chooses the spawned instance's timeout.
@@ -253,7 +255,11 @@ impl LubikanSummonRecipe {
 	}
 
 	pub fn health(self) -> f32 {
-		if self.health.is_finite() { self.health.max(1.0) } else { PLACEHOLDER_SUMMON_HEALTH }
+		if self.health.is_finite() {
+			self.health.max(1.0)
+		} else {
+			PLACEHOLDER_SUMMON_HEALTH
+		}
 	}
 
 	pub fn resolve_lifetime(self, default: Option<Duration>) -> Option<Duration> {
@@ -466,6 +472,10 @@ impl LubikanSummonDeparture {
 	}
 }
 
+/// A definition's body provider found no valid placement for this live summon.
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LubikanSummonPlacementRejected(pub Entity);
+
 /// HUD-readable snapshot of live summons. Presentation does not mutate charge.
 #[derive(Resource, Clone, Debug, Default, PartialEq)]
 pub struct LubikanSummons {
@@ -486,6 +496,11 @@ struct SummonClose<'w, 's> {
 impl SummonClose<'_, '_> {
 	fn reject(&mut self, session: LubikanActivationSession, reason: LubikanSummonDepartureReason) {
 		self.cancel_session(session);
+		self.refund_rejected_placement(session);
+		self.departures.write(LubikanSummonDeparture::rejected(session, reason));
+	}
+
+	fn refund_rejected_placement(&mut self, session: LubikanActivationSession) {
 		if self.config.invalid_placement == LubikanSummonInvalidPlacement::RefundAndCancel {
 			let refund = session.refund_amount();
 			if refund > 0.0 {
@@ -498,7 +513,6 @@ impl SummonClose<'_, '_> {
 				));
 			}
 		}
-		self.departures.write(LubikanSummonDeparture::rejected(session, reason));
 	}
 
 	fn retire(
@@ -553,14 +567,21 @@ pub(crate) fn configure(app: &mut App) {
 	if app.world().get_resource::<Messages<LubikanSummonDeparture>>().is_none() {
 		app.add_message::<LubikanSummonDeparture>();
 	}
-	app.init_resource::<LubikanSummonConfig>()
+	app.add_message::<LubikanSummonPlacementRejected>()
+		.init_resource::<LubikanSummonConfig>()
 		.init_resource::<LubikanSummonEnabled>()
 		.init_resource::<LubikanSummonCatalog>()
 		.init_resource::<LubikanSummons>()
 		.configure_sets(Update, LubikanSystems::Summon.after(LubikanSystems::Activate))
 		.add_systems(
 			Update,
-			(accept_summon_sessions, retire_summons, tick_summons, publish_summon_count)
+			(
+				accept_summon_sessions,
+				reject_summon_placements,
+				retire_summons,
+				tick_summons,
+				publish_summon_count,
+			)
 				.chain()
 				.in_set(LubikanSystems::Summon),
 		);
@@ -650,6 +671,23 @@ fn accept_summon_sessions(mut close: SummonClose, mut accept: SummonAccept) {
 	}
 }
 
+fn reject_summon_placements(
+	mut rejected: MessageReader<LubikanSummonPlacementRejected>,
+	summons: Query<&LubikanSummon>,
+	mut close: SummonClose,
+) {
+	let mut processed = bevy::ecs::entity::EntityHashSet::default();
+	for &LubikanSummonPlacementRejected(entity) in rejected.read() {
+		let Ok(&live) = summons.get(entity) else {
+			continue;
+		};
+		if processed.insert(entity) {
+			close.refund_rejected_placement(live.session_ref());
+			close.retire(entity, live, LubikanSummonDepartureReason::InvalidPlacement);
+		}
+	}
+}
+
 fn retire_summons(
 	mut close: SummonClose,
 	summons: Query<(Entity, &LubikanSummon)>,
@@ -727,15 +765,15 @@ fn placement_from(owner: &Transform, offset: f32) -> Option<Transform> {
 #[cfg(test)]
 mod tests {
 	use super::*;
-	use crate::LubikanSystems;
 	use crate::activation::{LubikanActivationDenied, LubikanActivationPhase};
 	use crate::catalog::LubikanCatalog;
 	use crate::plugin::LubikansPlugin;
+	use crate::LubikanSystems;
 	use crate::{
 		LubikanActivationFinished, LubikanActivationRefused, LubikanActivationReport,
 		LubikanActivationRequest, LubikanChargeChanged,
 	};
-	use anyhow::{Result, anyhow};
+	use anyhow::{anyhow, Result};
 	use bevy::time::{TimeUpdateStrategy, Virtual};
 	use damage::DamagePlugin;
 

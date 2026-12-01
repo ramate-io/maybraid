@@ -8,8 +8,8 @@ on combat-hud.
 
 | Outcome | Unlock |
 |---------|--------|
-| Kill | Enraged (`LubikanDefinitionId` 1) |
-| Chain break / free | Ward (`LubikanDefinitionId` 2) |
+| Kill | Enraged (`LubikanDefinitionId` 2) |
+| Chain break / free | Ward (`LubikanDefinitionId` 1) |
 
 One occurrence awards exactly one of them. Duplicate signals do not add a
 second ledger account. Separate occurrences can award the other, so the

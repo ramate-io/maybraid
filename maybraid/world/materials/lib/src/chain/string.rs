@@ -119,9 +119,18 @@ pub const SKINNED_TUBE_JOINTS: u32 = 4;
 /// Skinned continuous tube. Weights blend between adjacent rest-length joints.
 /// A04 owns real chain skinning; this only proves the halo copies `SkinnedMesh`.
 pub fn skinned_tube_mesh(spec: ContinuousTubeSpec) -> (Mesh, Vec<Mat4>) {
+	skinned_tube_mesh_with_joints(spec, SKINNED_TUBE_JOINTS as u16)
+}
+
+/// Build a continuous tube for an ordered chain skeleton. Vertex colors
+/// identify the nearest damage link, the same index as the driving joint.
+pub fn skinned_tube_mesh_with_joints(
+	spec: ContinuousTubeSpec,
+	joint_count: u16,
+) -> (Mesh, Vec<Mat4>) {
 	let bind_spec = ContinuousTubeSpec { bend_amplitude: 0.0, ..spec };
 	let mut mesh = continuous_tube_mesh(bind_spec);
-	let joints = SKINNED_TUBE_JOINTS.max(2);
+	let joints = joint_count.max(2);
 	let Some(bevy::mesh::VertexAttributeValues::Float32x2(flow)) =
 		mesh.attribute(Mesh::ATTRIBUTE_UV_1)
 	else {
@@ -129,16 +138,19 @@ pub fn skinned_tube_mesh(spec: ContinuousTubeSpec) -> (Mesh, Vec<Mat4>) {
 	};
 	let mut indices = Vec::with_capacity(flow.len());
 	let mut weights = Vec::with_capacity(flow.len());
+	let mut colors = Vec::with_capacity(flow.len());
 	for uv1 in flow {
-		let t = (uv1[0] / spec.length.max(1e-4)).clamp(0.0, 0.999);
+		let t = (uv1[0] / spec.length.max(1e-4)).clamp(0.0, 1.0);
 		let scaled = t * (joints - 1) as f32;
 		let a = scaled.floor() as u16;
 		let f = scaled.fract();
-		indices.push([a, a + 1, 0, 0]);
+		indices.push([a, (a + 1).min(joints - 1), 0, 0]);
 		weights.push([1.0 - f, f, 0.0, 0.0]);
+		colors.push([scaled.round(), 0.0, 0.0, 1.0]);
 	}
 	mesh.insert_attribute(Mesh::ATTRIBUTE_JOINT_INDEX, VertexAttributeValues::Uint16x4(indices));
 	mesh.insert_attribute(Mesh::ATTRIBUTE_JOINT_WEIGHT, weights);
+	mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, colors);
 	let bind = (0..joints)
 		.map(|i| {
 			let s = spec.length * (i as f32) / (joints - 1) as f32;

@@ -58,9 +58,7 @@ pub(crate) fn attack_app() -> App {
 	attack_app_with_extra_plugins(|_| {})
 }
 
-pub(crate) fn attack_app_with_extra_plugins(
-	extra: impl FnOnce(&mut App),
-) -> App {
+pub(crate) fn attack_app_with_extra_plugins(extra: impl FnOnce(&mut App)) -> App {
 	let mut app = App::new();
 	app.insert_resource(test_params());
 	app.add_plugins((
@@ -248,9 +246,7 @@ fn god_beam_adapter_emits_vfx_and_eye_glow_cues() -> Result<()> {
 	step(&mut app, 0.2);
 	let beams: Vec<GodBeamVfxCue> =
 		app.world_mut().resource_mut::<Messages<GodBeamVfxCue>>().drain().collect();
-	let beam = beams
-		.last()
-		.ok_or_else(|| anyhow!("execute must emit GodBeamVfxCue"))?;
+	let beam = beams.last().ok_or_else(|| anyhow!("execute must emit GodBeamVfxCue"))?;
 	if (beam.diameter - 7.0).abs() >= 1e-3 {
 		return Err(anyhow!("expected 7 m diameter, got {}", beam.diameter));
 	}
@@ -451,4 +447,39 @@ fn summoned_owner_reuses_the_same_ids() -> Result<()> {
 	assert_eq!(instance.definition, GOD_BEAM);
 	assert!(instance.allies.contains(&encounter));
 	Ok(())
+}
+
+#[test]
+fn parade_uses_presented_support_at_a_translated_negative_height_site() {
+	use avian3d::prelude::RigidBody;
+
+	let mut app = attack_app();
+	let site = Vec3::new(1730.0, -351.0, 1025.0);
+	let owner = spawn_owner(&mut app, site + Vec3::Y * 3.5);
+	let victim = site + Vec3::new(0.0, 1.0, -2.0);
+	let target = spawn_target(&mut app, victim, 200.0);
+	app.world_mut().spawn((
+		RigidBody::Static,
+		Collider::cuboid(24.0, 2.0, 24.0),
+		Transform::from_translation(site - Vec3::Y),
+		PhysicsInteractionLayer::fixed_layers(),
+	));
+	app.world_mut().spawn((
+		RigidBody::Static,
+		Collider::cuboid(24.0, 2.0, 24.0),
+		Transform::from_translation(site + Vec3::Y * 2.0),
+		PhysicsInteractionLayer::fixed_layers(),
+		Sensor,
+	));
+	step(&mut app, 0.05);
+	cast(&mut app, owner, PARADE, target, victim);
+	step(&mut app, 0.05);
+	step(&mut app, 0.2);
+	step(&mut app, 0.05);
+	step(&mut app, 0.15);
+
+	let cues: Vec<_> =
+		app.world_mut().resource_mut::<Messages<ParadeExplosionCue>>().drain().collect();
+	assert!(cues.iter().any(|cue| cue.position.distance(victim) < 0.01));
+	assert!(app.world().get::<Health>(target).is_some_and(|health| health.current < 200.0));
 }
