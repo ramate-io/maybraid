@@ -5,23 +5,26 @@
 //! This avoids hand-writing visibility checks and reuses the existing perception system.
 
 use attacks::{
-	AttackCatalog, AttackId, AttackInstance, AttackSuspended, AttackSystems, AttackUser,
-	BeginAttack, CancelAttacks,
+	AttackCatalog, AttackId, AttackInstance, AttackRetired, AttackSuspended, AttackSystems,
+	AttackUser, BeginAttack, CancelAttacks,
 };
 use bevy::prelude::*;
 use bevy::transform::TransformSystems;
-use bikanwarda_attacks::{BikanwardaMouthSocket, AUTHORED_ATTACKS, BRAY, PARADE};
+use bikanwarda_attacks::{BikanwardaMouthSocket, AUTHORED_ATTACKS, BRAY, GOD_BEAM, PARADE};
 use bikanwarda_character::BikanwardaRoot;
 use combat_targeting::{CombatTargeting, SpottingTargetingSettings};
 use damage::Health;
-use encounters::{EncounterInstance, EncounterProgressStore};
+use encounters::{EncounterInstance, EncounterProgressStore, EncounterTimeEnabled};
 use maybraid_spawns_support::PendingActorSupport;
+use spotting_intelligence::SpottingUser;
 use threat_intelligence::{
-	AffiliationStrength, Affiliations, ThreatGroupId, ThreatId, ThreatIntelligenceUser,
-	ThreatKnowledge, ThreatSubject,
+	AffiliationStrength, Affiliations, ThreatDiscoveryPolicy, ThreatGroupId, ThreatId,
+	ThreatIntelligenceUser, ThreatKnowledge, ThreatSubject,
 };
 use threat_management_intelligence::ThreatManagementIntelligence;
 
+use crate::assembly::{boss_eye_offset, boss_spotting_range};
+use crate::defence::{active_host, BossDefence};
 use crate::presentation::{BossActor, BossEncounterRoot};
 
 /// Marker for bosses currently in combat.
@@ -67,86 +70,101 @@ impl BossAttackCooldown {
 
 /// System to manage boss combat state and trigger attacks.
 ///
-/// Uses best-ranked target from CombatTargeting. Attacks only fire when a real
-/// target exists and is in range. Otherwise stays idle (no cooldown-only firing).
+/// Offensive attacks use ranked observed contacts. Distant damage can also
+/// prompt a defensive Bray, even without a sighting.
 ///
 /// Queries the host (BossEncounterRoot with Health) to check death state, then
 /// uses BossActor to find the actor entity that owns the attack and targeting systems.
-pub fn boss_combat_driver(
+fn boss_combat_driver(
 	time: Res<Time>,
+	enabled: Option<Res<EncounterTimeEnabled>>,
 	catalog: Res<AttackCatalog>,
 	progress: Option<Res<EncounterProgressStore>>,
 	mut hosts: Query<
 		(Entity, &BossActor, &Health, &mut BossAttackCooldown, Option<&EncounterInstance>),
 		With<BossEncounterRoot>,
 	>,
-	actors: Query<
-		(&GlobalTransform, &CombatTargeting, &Children, &AttackUser),
-		(With<BikanwardaRoot>, Without<PendingActorSupport>, Without<AttackSuspended>),
+	mut actors: Query<
+		(
+			&GlobalTransform,
+			&CombatTargeting,
+			&Children,
+			&AttackUser,
+			Option<&SpottingUser>,
+			&mut BossDefence,
+		),
+		(
+			With<BikanwardaRoot>,
+			Without<PendingActorSupport>,
+			Without<AttackSuspended>,
+			Without<AttackRetired>,
+		),
 	>,
 	instances: Query<&AttackInstance>,
 	mouth_sockets: Query<Entity, With<BikanwardaMouthSocket>>,
-	targets: Query<&GlobalTransform>,
 	mut attacks: MessageWriter<BeginAttack>,
 	mut cancels: MessageWriter<CancelAttacks>,
 ) {
-	const ATTACK_RANGE: f32 = 29.0;
+	const CLOSE_RANGE: f32 = 29.0;
+	const RECENT_SIGHT_SECS: f32 = 0.35;
 
+	if enabled.as_ref().is_some_and(|enabled| !enabled.0) {
+		return;
+	}
 	for (host, actor_ref, health, mut cooldown, instance) in &mut hosts {
-		let inactive = progress.as_ref().zip(instance).is_some_and(|(progress, instance)| {
-			progress
-				.get(instance.id)
-				.is_none_or(|record| record.instance != Some(host) || record.is_finished())
-		});
-		if health.is_dead() || inactive {
+		let inactive = !active_host(host, health, instance, progress.as_deref());
+		if inactive {
 			if instances.iter().any(|instance| instance.owner == actor_ref.0) {
 				cancels.write(CancelAttacks::all(actor_ref.0));
 			}
 			continue;
 		}
 
-		let Ok((actor_transform, targeting, children, user)) = actors.get(actor_ref.0) else {
+		let Ok((actor_transform, targeting, children, user, spotting, mut defence)) =
+			actors.get_mut(actor_ref.0)
+		else {
 			continue;
 		};
 
 		cooldown.timer.tick(time.delta());
+		defence.tick(time.delta());
 		if !cooldown.timer.is_finished()
 			|| instances.iter().any(|instance| instance.owner == actor_ref.0)
 		{
 			continue;
 		}
 
-		// Get best target from existing targeting system (reuses ranking)
-		// Use best_contact() to require spotting memory (real visibility), not just threat intelligence
-		let Some(contact) = targeting.best_contact() else {
-			// No visible target - stay idle (no cooldown-only firing)
-			continue;
+		let ready = |attack| catalog.get(attack).is_some() && user.ready(attack);
+		let contact = targeting.best_contact();
+		let definition = if defence.requested() && ready(BRAY) {
+			defence.clear_request();
+			Some(BRAY)
+		} else if let Some(contact) = contact {
+			let position = actor_transform.translation();
+			let close = position.distance_squared(contact.position) <= CLOSE_RANGE * CLOSE_RANGE;
+			let long = !close
+				&& spotting.is_some_and(|spotting| {
+					let eye = actor_transform.transform_point(boss_eye_offset());
+					eye.distance_squared(contact.visible_point) <= boss_spotting_range().powi(2)
+						&& spotting.contacts.get(&contact.subject).is_some_and(|sight| {
+							sight.consecutive_failures == 0
+								&& sight.is_fresh(time.elapsed_secs(), RECENT_SIGHT_SECS)
+						})
+				});
+			cooldown.choose(|attack| ready(attack) && (close || (long && attack == GOD_BEAM)))
+		} else {
+			None
 		};
-
-		// Verify target is in range
-		let Ok(target_transform) = targets.get(contact.subject) else {
-			continue;
-		};
-
-		let distance = actor_transform.translation().distance(target_transform.translation());
-		if distance > ATTACK_RANGE {
-			// Out of range - stay idle
-			continue;
-		}
-
-		let Some(definition) =
-			cooldown.choose(|attack| catalog.get(attack).is_some() && user.ready(attack))
-		else {
-			continue;
-		};
+		let Some(definition) = definition else { continue };
 		let Some(attack) = catalog.get(definition) else {
 			continue;
 		};
-		let mut begin = BeginAttack::new(actor_ref.0, definition).with_target(contact.subject);
+		let mut begin = BeginAttack::new(actor_ref.0, definition);
+		begin.target = contact.map(|contact| contact.subject);
 		if matches!(definition, BRAY | PARADE) {
 			begin.emission_socket = children.iter().find(|&child| mouth_sockets.contains(child));
 		}
-		debug!(?definition, actor = ?actor_ref.0, target = ?contact.subject, "queued encounter attack");
+		debug!(?definition, actor = ?actor_ref.0, target = ?begin.target, "queued encounter attack");
 		attacks.write(begin);
 		cooldown.last_attack = Some(definition);
 		cooldown.timer = Timer::from_seconds(attack.timing.cooldown, TimerMode::Once);
@@ -179,10 +197,15 @@ pub fn initialize_boss_combat(
 			SpottingTargetingSettings { memory_secs: 3.0, continuity: 0.0 },
 			// Threat intelligence: boss is both a threat discoverer and a discoverable threat
 			ThreatSubject::new(actor_id),
-			ThreatIntelligenceUser::default(),
+			ThreatIntelligenceUser::new(ThreatDiscoveryPolicy {
+				radius: boss_spotting_range(),
+				alert_radius: boss_spotting_range(),
+				..default()
+			}),
 			ThreatKnowledge::default(),
 			affiliations,
 			ThreatManagementIntelligence::ffa(),
+			BossDefence::default(),
 		));
 
 		// Add BossAttackCooldown to the HOST (checked alongside Health)

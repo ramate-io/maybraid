@@ -44,6 +44,7 @@ impl Plugin for BikanwardaEncounterPlugin {
 		app.add_plugins(crate::BossEncounterCombatPlugin);
 		app.add_plugins(crate::BossEncounterLocomotionPlugin);
 		app.add_plugins(crate::chains::BikanwardaChainPhysicsPlugin);
+		crate::defence::configure(app);
 		app.add_plugins(crate::BossTetherPlugin);
 	}
 }

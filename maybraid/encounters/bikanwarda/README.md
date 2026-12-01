@@ -14,6 +14,18 @@ quadruped body to turn beside the pillar. Supported patrol pins sit around the
 pillar, within its 20.1 m horizontal leash. The shootable spiritual tether
 runs from the base of the pillar to the boss's rear leg.
 
+### Ranged combat and defence
+
+Clear sightings within about 100 m can trigger a God Beam at the last
+observed point. The beam announces that point before striking. Bray and
+Parade keep their shorter attack ranges.
+
+A Bray can raise a 70 m forcefield for five gameplay seconds. Incoming
+bullets, bolts, and firearm lasers stop at its surface. Players inside
+can still shoot the boss and tether. A successful hit from outside can
+prompt a defensive Bray even before the boss spots the shooter. The
+field can rise again 12 seconds after the previous activation.
+
 ### Outcomes
 
 | Outcome | Unlock |

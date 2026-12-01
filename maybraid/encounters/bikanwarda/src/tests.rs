@@ -2571,6 +2571,135 @@ mod integration_regressions {
 			.id()
 	}
 
+	#[test]
+	fn distant_god_beam_requires_a_clear_sighting_and_reaches_the_spotted_point(
+	) -> anyhow::Result<()> {
+		use attacks::{AttackPresentationEvent, AttackPresentationKind, AttackStage};
+		use avian3d::prelude::{Collider, RigidBody};
+		use bevy::ecs::message::MessageCursor;
+		use bikanwarda_attacks::GOD_BEAM;
+		use lod_avian::PhysicsInteractionLayer;
+
+		let mut app = full_encounter_app();
+		let (_, actor, _) =
+			spawn_production_encounter(&mut app, Vec3::Y * encounter_hull_offset(), 0.0);
+		let center = actor_translation(&app, actor);
+		let position = (center + Vec3::X * 97.0).with_y(0.8);
+		let player = spawn_visible_player(&mut app, position);
+		let cover = app
+			.world_mut()
+			.spawn((
+				Transform::from_translation((center + Vec3::X * 48.0).with_y(5.0)),
+				RigidBody::Static,
+				Collider::cuboid(0.7, 20.0, 30.0),
+				PhysicsInteractionLayer::fixed_layers(),
+			))
+			.id();
+		let mut events = MessageCursor::<AttackPresentationEvent>::default();
+		let mut started = Vec::new();
+		let mut collect =
+			|app: &App| {
+				events
+					.read(app.world().resource::<Messages<AttackPresentationEvent>>())
+					.filter_map(|event| match event.kind {
+						AttackPresentationKind::Stage {
+							to: AttackStage::Windup, snapshot, ..
+						} if event.owner == actor => Some((event.definition, snapshot)),
+						_ => None,
+					})
+					.collect::<Vec<_>>()
+			};
+		for _ in 0..120 {
+			app.update();
+			started.extend(collect(&app));
+		}
+		assert!(started.is_empty(), "the boss attacked through cover without a sighting");
+
+		app.world_mut().despawn(cover);
+		for _ in 0..220 {
+			app.update();
+			started.extend(collect(&app));
+			if app.world().get::<Health>(player).is_some_and(|health| health.current < 100.0) {
+				break;
+			}
+		}
+		assert!(!started.is_empty(), "clear long sight did not admit God Beam");
+		assert!(
+			started.iter().all(|(attack, snapshot)| {
+				*attack == GOD_BEAM && snapshot.aim_point.distance(position) < 2.5
+			}),
+			"long-range attack was not locked to the observed point: {started:?}"
+		);
+		let player_health = app
+			.world()
+			.get::<Health>(player)
+			.ok_or_else(|| anyhow::anyhow!("player Health"))?;
+		assert!(player_health.current < 100.0, "the long beam did not reach the player");
+		Ok(())
+	}
+
+	#[test]
+	fn distant_damage_calls_bray_and_rearms_the_forcefield_between_five_second_windows() {
+		use attacks::AttackSuspended;
+		use projectiles::ProjectileBarrier;
+
+		let mut app = full_encounter_app();
+		let (host, actor, _) =
+			spawn_production_encounter(&mut app, Vec3::Y * encounter_hull_offset(), 0.0);
+		let source = app.world_mut().spawn(Transform::from_xyz(120.0, 0.0, 0.0)).id();
+		let mut barriers = app.world_mut().query::<(&ProjectileBarrier, &ChildOf)>();
+		let active = |app: &App, barriers: &mut QueryState<(&ProjectileBarrier, &ChildOf)>| {
+			barriers.iter(app.world()).any(|(barrier, parent)| {
+				assert_eq!(barrier.radius, 70.0);
+				barrier.owner == actor && parent.parent() == actor
+			})
+		};
+		let fire = |app: &mut App| {
+			let point = actor_translation(app, actor);
+			app.world_mut().write_message(damage::Hit {
+				target: host,
+				source: Some(source),
+				amount: 1.0,
+				point,
+				allow_self: false,
+			});
+		};
+		fire(&mut app);
+		for _ in 0..200 {
+			app.update();
+			if active(&app, &mut barriers) {
+				break;
+			}
+		}
+		assert!(active(&app, &mut barriers), "the accepted distant hit did not raise a shield");
+		let raised_at = app.world().resource::<Time>().elapsed_secs();
+		let mut elapsed = 0.0;
+		while elapsed < 5.5 && active(&app, &mut barriers) {
+			app.update();
+			elapsed = app.world().resource::<Time>().elapsed_secs() - raised_at;
+		}
+		assert!((4.96..=5.05).contains(&elapsed), "shield duration was {elapsed}");
+		assert!(!active(&app, &mut barriers));
+
+		fire(&mut app);
+		while elapsed < 12.2 {
+			app.update();
+			assert!(!active(&app, &mut barriers), "shield rearmed before a fresh threat");
+			elapsed = app.world().resource::<Time>().elapsed_secs() - raised_at;
+		}
+		fire(&mut app);
+		for _ in 0..200 {
+			app.update();
+			if active(&app, &mut barriers) {
+				break;
+			}
+		}
+		assert!(active(&app, &mut barriers), "shield remained on cooldown");
+		app.world_mut().entity_mut(actor).insert(AttackSuspended);
+		app.update();
+		assert!(!active(&app, &mut barriers), "an inactive owner kept its shield");
+	}
+
 	/// Production assembly: the actor's GlobalTransform must translate and yaw
 	/// must change while the shared motor/tether stack patrols.
 	#[test]

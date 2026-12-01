@@ -9,6 +9,7 @@ mod assembly;
 pub mod chains;
 mod combat;
 mod contract;
+mod defence;
 mod generation;
 mod identity;
 mod locomotion;

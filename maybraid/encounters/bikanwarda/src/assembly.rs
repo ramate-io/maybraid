@@ -30,9 +30,9 @@ pub fn boss_eye_offset() -> Vec3 {
 	Vec3::Y * encounter_meters(15.0)
 }
 
-/// Spotting range matching the scaled arena (authored 50 m on the 20 m boss).
-pub fn boss_spotting_range() -> f32 {
-	36.0
+/// Hostile sight radius. A clear probe still has to earn a combat contact.
+pub const fn boss_spotting_range() -> f32 {
+	100.0
 }
 
 /// Queue one member for an accepted encounter host. Generic encounter progress
