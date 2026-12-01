@@ -51,9 +51,11 @@ fn host(app: &mut App, position: Vec3) -> (Entity, Entity) {
 }
 
 fn target(app: &mut App) -> anyhow::Result<Option<(Vec3, Option<Entity>)>> {
-	Ok(app.world_mut().run_system_once(|targets: QuestWaypointTargets| {
-		targets.bikanwarda().map(|target| (target.position, target.body))
-	})?)
+	app.world_mut()
+		.run_system_once(|targets: QuestWaypointTargets| {
+			targets.bikanwarda().map(|target| (target.position, target.body))
+		})
+		.map_err(|error| anyhow::anyhow!("{error:?}"))
 }
 
 fn toggle(app: &mut App) -> anyhow::Result<()> {
