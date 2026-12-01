@@ -672,9 +672,10 @@ mod tests {
 		let node = world.get::<Node>(footer).ok_or_else(|| anyhow::anyhow!("footer layout"))?;
 		assert_eq!(node.position_type, PositionType::Absolute);
 		assert_eq!(node.bottom, Val::Px(0.0));
+		let footer_height = node.height;
 		let screen = world.query_filtered::<&Node, With<SpinRevealScreen>>().single(&world)?;
 		assert_eq!(screen.height, Val::Vh(100.0));
-		assert_eq!(screen.padding.bottom, node.height);
+		assert_eq!(screen.padding.bottom, footer_height);
 		Ok(())
 	}
 
