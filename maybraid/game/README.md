@@ -10,12 +10,24 @@ Starts on the home screen ([`HomeMenuChoice`](../menu/screens/src/home.rs)):
 | **Characters** | Opens the character screen. Shows **Start here** when the roster is empty. |
 | **Reliquary** | Shown as **Coming soon** (locked). The executable route is still unimplemented. |
 | **Training Ground** | Shown as **Temporarily removed** (locked) while it is rebuilt. |
-| **Settings** | Opens the shared in-game settings overlay (shadows, render scale, mob HUD). **Back** / **Escape** / **B** returns to the home screen. |
+| **Settings** | Opens the shared in-game settings overlay (shadows, visual style, and gameplay waypoints). **Back** / **Escape** / **B** returns to the home screen. |
 
 In world, **Start** (**Enter** on keyboard) toggles the in-game pause menu.
 **Start** again resumes play. **Leave** on that menu returns home. **Settings**
 there opens the same overlay; **Back** dismisses back to the pause menu (or the
 character screen when opened from pause).
+
+Open **Settings → Waypoints** to turn on **Mobs** for the current session or
+pick individual objectives under **Active Quests**. Tracked quests show the
+same marker at the known site when the target streams out, and follow the live
+target when it returns. The selected character's quest progress and tracking
+choices are saved.
+
+During the rollout, Bikanwarda is available in Active Quests for every selected
+character until they complete it. New quest entries start with HUD tracking
+off. Discovery streams the encounter at the rollout site or a previously saved
+site. Freeing or killing Bikanwarda completes the quest and clears the marker.
+The temporary grant is tracked in [#1667](https://github.com/ramate-io/maybraid/issues/1667).
 
 ```bash
 cargo run -p maybraid

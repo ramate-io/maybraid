@@ -908,6 +908,7 @@ mod integration_regressions {
 
 	fn full_encounter_app_with(extra: impl FnOnce(&mut App)) -> App {
 		let mut app = App::new();
+		app.insert_resource(maybraid_virtual_pad_controller::PadHidPolicy::External);
 		app.add_plugins((
 			MinimalPlugins,
 			TransformPlugin,
@@ -993,7 +994,9 @@ mod integration_regressions {
 				TestEncounterGround::OnlyPin(keep) => {
 					let column = Vec3::new(t.x + COLUMN_OFFSET_XZ.x, t.y, t.z + COLUMN_OFFSET_XZ.y);
 					let pin = patrol_pin_world(column, t.y, keep);
-					let center = Vec3::new(pin.x, terrain_y - 1.0, pin.z);
+					// A slightly raised pad is within the standing actor's bounded
+					// probe band even when it has not fallen from the authored pose.
+					let center = Vec3::new(pin.x, terrain_y, pin.z);
 					commands.spawn((
 						Name::new(format!("test-encounter-ground-pin-{keep}")),
 						RigidBody::Static,
@@ -2694,6 +2697,44 @@ mod integration_regressions {
 		);
 	}
 
+	#[test]
+	fn cold_encounter_holds_its_actor_until_late_support_is_live() {
+		use avian3d::prelude::{Collider, RigidBody};
+		use lod_avian::PhysicsInteractionLayer;
+
+		let mut app = full_encounter_app_with(|app| {
+			app.insert_resource(TestEncounterGround::None);
+		});
+		let terrain_y = -352.06537;
+		let site = Vec3::new(1746.8, terrain_y + encounter_hull_offset(), 1002.9);
+		let (host, actor, _) = spawn_production_encounter(&mut app, site, terrain_y);
+		app.world_mut().get_mut::<Transform>(host).unwrap().rotation =
+			Quat::from_rotation_y(std::f32::consts::FRAC_PI_4);
+		for _ in 0..90 {
+			app.update();
+		}
+		let held = actor_translation(&app, actor);
+		assert!(held.distance(site) < 0.01, "awaiting terrain moved {site:?} to {held:?}");
+		assert_eq!(app.world().get::<RigidBody>(actor), Some(&RigidBody::Static));
+		assert!(app.world().get::<player::CharacterController>(actor).is_none());
+
+		app.world_mut().spawn((
+			RigidBody::Static,
+			Collider::cuboid(100.0, 2.0, 100.0),
+			Transform::from_xyz(site.x, terrain_y - 1.0, site.z),
+			PhysicsInteractionLayer::fixed_layers(),
+		));
+		for _ in 0..30 {
+			app.update();
+		}
+		assert_eq!(app.world().get::<RigidBody>(actor), Some(&RigidBody::Dynamic));
+		assert_eq!(app.world().get::<BossActor>(host).unwrap().0, actor);
+		assert!(app.world().get::<player::CharacterController>(actor).is_some());
+		assert_eq!(actor_translation(&app, host), site);
+		let supported = actor_translation(&app, actor);
+		assert!((supported.y - site.y).abs() < 0.25, "supported pose {supported:?} at {site:?}");
+	}
+
 	fn wait_for_snap_attempts(app: &mut App, actor: Entity, frames: u32) -> u32 {
 		use crate::locomotion::PatrolPinSnapState;
 		for _ in 0..frames {
@@ -2703,6 +2744,31 @@ mod integration_regressions {
 			.get::<PatrolPinSnapState>(actor)
 			.map(|state| state.attempts)
 			.unwrap_or(0)
+	}
+
+	fn start_patrol_without_spawn_floor(app: &mut App, actor: Entity, site: Vec3, terrain_y: f32) {
+		use avian3d::prelude::{Collider, GravityScale, RigidBody};
+
+		let floor = app
+			.world_mut()
+			.spawn((
+				RigidBody::Static,
+				Collider::cuboid(2.0, 2.0, 2.0),
+				Transform::from_xyz(site.x, terrain_y - 1.0, site.z),
+				lod_avian::PhysicsInteractionLayer::fixed_layers(),
+			))
+			.id();
+		for _ in 0..12 {
+			app.update();
+			if app.world().get::<player::CharacterController>(actor).is_some() {
+				// Remove the spawn floor before the first patrol probe and keep the
+				// actor afloat so only the deliberately placed patrol pads can qualify.
+				app.world_mut().despawn(floor);
+				app.world_mut().entity_mut(actor).insert(GravityScale(0.0));
+				return;
+			}
+		}
+		panic!("patrol fixture did not acquire spawn support");
 	}
 
 	/// Unsnapped geometric seeds must not become goals, and missing Fixed
@@ -2720,6 +2786,7 @@ mod integration_regressions {
 		let boss_position = Vec3::new(spawn_xz.x, terrain_y + encounter_hull_offset(), spawn_xz.y);
 		let (_host, actor, _column) =
 			spawn_production_encounter(&mut app, boss_position, terrain_y);
+		start_patrol_without_spawn_floor(&mut app, actor, boss_position, terrain_y);
 
 		let frames = 90u32;
 		let attempts = wait_for_snap_attempts(&mut app, actor, frames);
@@ -2748,6 +2815,7 @@ mod integration_regressions {
 		});
 		let (_host, actor, _column) =
 			spawn_production_encounter(&mut app, boss_position, terrain_y);
+		start_patrol_without_spawn_floor(&mut app, actor, boss_position, terrain_y);
 		let mut known_ids = Vec::new();
 		for _ in 0..90 {
 			known_ids = app

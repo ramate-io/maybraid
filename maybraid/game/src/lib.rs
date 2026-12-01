@@ -50,9 +50,10 @@ use maybraid_skill_map::{SkillMapFocusEnabled, SkillMapOverlayEnabled};
 use maybraid_virtual_pad_controller::PrimaryVirtualPad;
 use maybraid_world::{
 	AdapterKind, AgentDrive, DEVICE_TIER_ENV, Durham, InventoryEditCameraFollow,
-	PlayerPhysicsEnabled, PlayerSpawnXz, TerrainStreaming, VISUAL_STYLE_ENV, VisualStyle,
-	VisualStyleSetting, VisualStyleSignals, WorldMenuShell, WorldMobHudEnabled, WorldPlayerLoadout,
-	WorldPlugin, WorldSceneryVisible, WorldSurfaceReady, WorldSurfaceSet, host_memory_bytes,
+	PlayerPhysicsEnabled, PlayerSpawnXz, QuestWaypointOwner, QuestWaypointSystems,
+	TerrainStreaming, VISUAL_STYLE_ENV, VisualStyle,
+	VisualStyleSetting, VisualStyleSignals, WorldMenuShell, WorldPlayerLoadout, WorldPlugin,
+	WorldSceneryVisible, WorldSurfaceReady, WorldSurfaceSet, WorldWaypoints, host_memory_bytes,
 	parse_device_tier_env, parse_visual_style_env, reset_first_spawn_offer,
 	resume_discovery_from_saved_waypoints,
 };
@@ -77,6 +78,12 @@ impl Plugin for GamePlugin {
 	fn build(&self, app: &mut App) {
 		app.add_plugins(WorldPlugin::game())
 			.add_plugins(GameplayPlugin)
+			.init_resource::<QuestWaypointOwner>()
+			.add_systems(PreUpdate, sync_quest_waypoint_owner.before(QuestWaypointSystems::Load))
+			.configure_sets(
+				Update,
+				QuestWaypointSystems::Track.after(InGameSettingsSystems::ApplyChoice),
+			)
 			.insert_resource(WorldGameplayEnabled(false))
 			.insert_resource(SessionCapabilities::default())
 			.insert_resource(WorldMenuShell(true))
@@ -193,7 +200,7 @@ impl Plugin for GamePlugin {
 						.after(TextMenuSystems::Navigate)
 						.run_if(in_state(WorldPause::Menu)),
 					persist_changed_player_inventory,
-					sync_world_mob_hud,
+					sync_world_waypoints.after(InGameSettingsSystems::ApplyChoice),
 					sync_skill_map_overlay_settings,
 					sync_world_shadows,
 					(
@@ -432,9 +439,17 @@ fn sync_world_loadout_from_editor(
 	);
 }
 
-fn sync_world_mob_hud(settings: Res<InGameSettings>, mut hud: ResMut<WorldMobHudEnabled>) {
-	if hud.0 != settings.mob_hud {
-		hud.0 = settings.mob_hud;
+fn sync_world_waypoints(settings: Res<InGameSettings>, mut waypoints: ResMut<WorldWaypoints>) {
+	waypoints.set_if_neq(WorldWaypoints { mobs: settings.waypoints.mobs });
+}
+
+fn sync_quest_waypoint_owner(
+	active: Option<Res<ActiveCharacter>>,
+	mut owner: ResMut<QuestWaypointOwner>,
+) {
+	let active = active.as_ref().map(|active| active.id);
+	if owner.0 != active {
+		owner.0 = active;
 	}
 }
 
@@ -592,17 +607,20 @@ fn shell_menu_back(
 	{
 		return;
 	}
-	let (settings, spin, gallery) = (settings.is_some(), spin.is_some(), gallery.is_some());
+	let (settings, spin, gallery) = (settings.copied(), spin.is_some(), gallery.is_some());
 	event.propagate(false);
 	event.queue(&mut commands, move |world| {
 		if !world.entities().contains(root) {
 			return;
 		}
+		if settings.is_some_and(|screen| screen.request_parent(&mut world.commands())) {
+			return;
+		}
 		let flow = world.get_resource::<State<GameFlow>>().map(|flow| *flow.get());
 		match flow {
-			Some(GameFlow::Home) if settings => request_show_home(&mut world.commands()),
+			Some(GameFlow::Home) if settings.is_some() => request_show_home(&mut world.commands()),
 			Some(GameFlow::World)
-				if settings
+				if settings.is_some()
 					&& world
 						.get_resource::<State<WorldPause>>()
 						.is_some_and(|pause| *pause.get() == WorldPause::Menu) =>
@@ -1017,7 +1035,7 @@ mod tests {
 	fn pause_settings_copy_onto_skill_map_overlay() -> anyhow::Result<()> {
 		let mut world = World::new();
 		world.insert_resource(InGameSettings {
-			mob_hud: false,
+			waypoints: Default::default(),
 			map_overlay: false,
 			map_focus: false,
 			shadows: InGameShadowQuality::Off,
@@ -1037,7 +1055,7 @@ mod tests {
 	fn pause_settings_copy_onto_the_sky_sun() -> anyhow::Result<()> {
 		let mut world = World::new();
 		world.insert_resource(InGameSettings {
-			mob_hud: false,
+			waypoints: Default::default(),
 			map_overlay: true,
 			map_focus: true,
 			shadows: InGameShadowQuality::Low,
@@ -1108,7 +1126,7 @@ mod tests {
 		use maybraid_world::{AdapterKind, VisualStyleAutoReason, VisualStyleSignals};
 
 		let mut settings = InGameSettings {
-			mob_hud: false,
+			waypoints: Default::default(),
 			map_overlay: true,
 			map_focus: true,
 			shadows: InGameShadowQuality::Off,

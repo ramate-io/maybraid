@@ -72,8 +72,12 @@ pub(crate) fn publish_agent_menu_shell(
 			"character"
 		} else if in_game.is_some() {
 			"in_game"
-		} else if settings.is_some() {
-			"settings"
+		} else if let Some(settings) = settings {
+			match settings {
+				InGameSettingsScreen::Settings => "settings",
+				InGameSettingsScreen::Waypoints => "waypoints",
+				InGameSettingsScreen::ActiveQuests => "active_quests",
+			}
 		} else if loading.is_some() {
 			"loading"
 		} else if screen_count > 0 {
