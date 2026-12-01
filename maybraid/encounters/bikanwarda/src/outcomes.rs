@@ -4,11 +4,11 @@ use attacks::{AttackRetired, CancelAttacks};
 use bevy::prelude::*;
 use damage::ResponsibleOwner;
 use encounters::{EncounterOutcome, EncounterResolved, EncounterSystems, EncounterTimeEnabled};
-use lubikans::{LubikanAccountId, LubikanBodyOf, LubikanCatalog, LubikanLedger};
+use lubikans::{LubikanAccountId, LubikanBodyOf, LubikanLedger};
 
 use crate::presentation::{BossActor, BossColumn, BossEncounterRoot};
 use crate::tether::BossTetherChain;
-use crate::unlocks::BikanwardaUnlockConfig;
+use crate::unlocks::{sync_unlocks, BikanwardaUnlockConfig};
 use movement_intelligence::{
 	MovementIntelligence, MovementLocation, MovementObjective, ReplanMovement,
 };
@@ -41,7 +41,7 @@ pub(crate) fn configure(app: &mut App) {
 		.add_message::<BikanwardaDeparted>()
 		.add_systems(
 			PostUpdate,
-			(award_unlocks, announce_departure, begin_departures, finish_departures)
+			(sync_unlocks, award_unlocks, announce_departure, begin_departures, finish_departures)
 				.chain()
 				.after(EncounterSystems::Resolve),
 		);
@@ -53,12 +53,10 @@ fn award_unlocks(
 	body_of: Query<&LubikanBodyOf>,
 	responsible: Query<&ResponsibleOwner>,
 	config: Res<BikanwardaUnlockConfig>,
-	mut catalog: ResMut<LubikanCatalog>,
 	hosts: Query<(&GlobalTransform, Option<&BossActor>), With<BossEncounterRoot>>,
 	poses: Query<&GlobalTransform>,
 	mut awarded: MessageWriter<EncounterUnlockAwarded>,
 ) {
-	crate::unlocks::register_unlocks(&mut catalog, &config);
 	for event in resolved.read().filter(|event| event.id == crate::chained_encounter_id()) {
 		let definition = match event.outcome {
 			EncounterOutcome::Killed => config.enraged(),

@@ -109,6 +109,33 @@ fn catalog_registers_ward_and_enraged_without_hud() -> Result<()> {
 }
 
 #[test]
+fn unlock_catalog_marks_changes_only_when_definitions_need_updating() -> Result<()> {
+	let mut app = gameplay();
+	let changed_at = |app: &App| app.world().resource_ref::<LubikanCatalog>().last_changed();
+	let initial = changed_at(&app);
+	for _ in 0..3 {
+		app.update();
+		assert_eq!(changed_at(&app), initial);
+	}
+
+	app.world_mut().resource_mut::<crate::BikanwardaUnlockConfig>().ward_cost = 17.0;
+	app.update();
+	let updated = changed_at(&app);
+	assert_ne!(updated, initial);
+	let catalog = app.world().resource::<LubikanCatalog>();
+	assert_eq!(catalog.activation_cost(WARD_DEFINITION_ID), 17.0);
+
+	app.update();
+	assert_eq!(changed_at(&app), updated);
+	app.world_mut().insert_resource(LubikanCatalog::default());
+	app.update();
+	let catalog = app.world().resource::<LubikanCatalog>();
+	assert_eq!(catalog.activation_cost(WARD_DEFINITION_ID), 17.0);
+	anyhow::ensure!(catalog.get(ENRAGED_DEFINITION_ID).is_some(), "missing Enraged");
+	Ok(())
+}
+
+#[test]
 fn kill_awards_enraged_once() -> Result<()> {
 	let mut app = gameplay();
 	let owner = spawn_owner(&mut app);
