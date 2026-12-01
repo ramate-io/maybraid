@@ -34,6 +34,15 @@ accounts are credited here.
 not rendered trees). The form must be equipped at the award tick. Leaving the cell resets
 the timer, and overlapping qualifying areas do not stack.
 
+## Encounter pillar
+
+Within 30 meters of the loaded Bikanwarda pillar, every five seconds of
+active play adds up to 25 charge to each owned form. Both forms can refill
+regardless of which is equipped, up to their normal 100-point stock cap.
+The pillar remains a charge source after the fight while its scene is
+loaded. Leaving the radius or streaming the pillar out resets progress
+through the current five-second interval. Pausing freezes that progress.
+
 ## Registration
 
 ```rust
