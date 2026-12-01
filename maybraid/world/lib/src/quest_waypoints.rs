@@ -20,7 +20,7 @@ use crate::WorldPlayerLoadout;
 const FILE_VERSION: u32 = 1;
 
 /// Temporary rollout site with terrain-fit placement verified in Discovery.
-/// Remove the default quest grant with https://github.com/ramate-io/maybraid/issues/1667.
+/// Remove the default quest grant with the [rollout cleanup](https://github.com/ramate-io/maybraid/issues/1667).
 const ROLLOUT_BIKANWARDA_QUEST: BikanwardaQuest = BikanwardaQuest {
 	site: QuestSite { position: [1746.8, -348.56537, 1002.9], terrain_y: -352.06537 },
 	tracked: false,
