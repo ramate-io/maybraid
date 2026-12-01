@@ -334,7 +334,7 @@ fn quest_waypoint_isolated_from_a_previous_character_at_the_same_site() -> anyho
 		.world()
 		.resource::<EncounterProgressStore>()
 		.get(chained_encounter_id())
-		.is_none());
+		.is_some_and(|row| row.is_finished() && row.completed_once && row.instance.is_none()));
 	Ok(())
 }
 
@@ -366,6 +366,10 @@ fn install_lubikan_ledger(app: &mut App) -> (Entity, Entity) {
 
 #[test]
 fn completion_and_newly_earned_account_restore_together_without_charge() -> anyhow::Result<()> {
+	use bevy::time::{TimeUpdateStrategy, Virtual};
+	use encounters::EncounterLifetimePolicy;
+	use std::time::Duration;
+
 	let tmp = tempfile::tempdir()?;
 	let root = SaveRoot::at(tmp.path());
 	let character = CharacterId::new();
@@ -386,9 +390,13 @@ fn completion_and_newly_earned_account_restore_together_without_charge() -> anyh
 		assert!(ledger.select(Some(id)));
 		id
 	};
+	let reseeds_before_award = app.world().resource::<Reseeds>().0;
 	app.world_mut()
 		.write_message(EncounterSignal::chain_broken(chained_encounter_id(), Some(player)));
 	app.update();
+	app.update();
+	// Finishing during play leaves the existing host intact for departure.
+	assert_eq!(app.world().resource::<Reseeds>().0, reseeds_before_award);
 	let progress = load_character_progress(&root, character)
 		.ok_or_else(|| anyhow::anyhow!("atomic progress save"))?;
 	assert!(progress.bikanwarda.is_some_and(|quest| quest.completed && !quest.tracked));
@@ -396,6 +404,8 @@ fn completion_and_newly_earned_account_restore_together_without_charge() -> anyh
 	drop(app);
 
 	let mut restarted = quest_app(&root);
+	let policy = EncounterLifetimePolicy::bikanwarda();
+	restarted.insert_resource(policy);
 	install_character(&mut restarted, character);
 	let (_, holder) = install_lubikan_ledger(&mut restarted);
 	restarted.update();
@@ -410,6 +420,47 @@ fn completion_and_newly_earned_account_restore_together_without_charge() -> anyh
 		.resource::<QuestWaypoints>()
 		.iter()
 		.any(|quest| quest.completed));
+	let authored = restarted
+		.world()
+		.resource::<HcsgStorage>()
+		.try_entry::<AuthoredBossSpawns>(Id::Universal)
+		.map_err(|_| anyhow::anyhow!("authored storage unavailable"))?
+		.ok_or_else(|| anyhow::anyhow!("restart did not seed encounter storage"))?;
+	assert_eq!(authored.value.position, Some(SITE.position()));
+	assert_eq!(authored.value.terrain_y, Some(SITE.terrain_y));
+	let id = chained_encounter_id();
+	let (immediate, _) = host(&mut restarted, SITE.position());
+	restarted.update();
+	assert!(!restarted.world().entities().contains(immediate));
+	let progress = restarted.world().resource::<EncounterProgressStore>();
+	assert!(progress.get(id).is_some_and(|row| row.completed_once && row.is_finished()));
+
+	let qualifying = (1..256)
+		.map(|minute| minute * 60)
+		.find(|&seconds| progress.should_present(id, seconds as f32, &policy))
+		.ok_or_else(|| anyhow::anyhow!("no available rare reentry slot"))?;
+	let elapsed = Duration::from_secs(qualifying);
+	restarted.world_mut().resource_mut::<Time<Virtual>>().set_max_delta(elapsed);
+	restarted.insert_resource(TimeUpdateStrategy::ManualDuration(elapsed));
+	let (rare_return, _) = host(&mut restarted, SITE.position());
+	restarted.update();
+	assert!(restarted
+		.world()
+		.resource::<EncounterProgressStore>()
+		.get(id)
+		.is_some_and(|row| row.completed_once && row.instance == Some(rare_return)));
+
+	// A new character may take the regular first encounter at the same site.
+	install_character(&mut restarted, CharacterId::new());
+	restarted.update();
+	assert!(restarted.world().resource::<EncounterProgressStore>().get(id).is_none());
+	install_character(&mut restarted, character);
+	restarted.update();
+	assert!(restarted
+		.world()
+		.resource::<EncounterProgressStore>()
+		.get(id)
+		.is_some_and(|row| row.is_finished() && row.instance.is_none()));
 	Ok(())
 }
 

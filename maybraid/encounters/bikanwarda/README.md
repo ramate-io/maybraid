@@ -30,6 +30,11 @@ leaves using the shared movement planner. The world shows the first acquisition
 and saves ownership alongside the character's completed objective. Charge and
 live summon state remain session-local.
 
+Reopening a completed character restores the scene's completion flag before
+presentation. The authored site stays registered for the existing rare-return
+policy. Returning in an eligible minute can start another occurrence while the
+journal objective stays complete.
+
 Unlocks go through [`LubikanLedger::ensure_owned`](../../lubikans/src/ledger.rs)
 on the signal source. They do **not** clone [`LubikanSessionStore`](../../lubikans/src/plugin.rs).
 

@@ -320,7 +320,7 @@ fn record_owned_lubikans(
 fn restore_boss_site(
 	context: QuestOwnerContext,
 	quests: Res<QuestWaypoints>,
-	progress: Res<EncounterProgressStore>,
+	mut progress: ResMut<EncounterProgressStore>,
 	mut installed: ResMut<ActiveQuestSite>,
 	mut restart: ResMut<HcsgRestartRequest>,
 ) {
@@ -341,6 +341,12 @@ fn restore_boss_site(
 	}
 	let site = quests.installed_site();
 	if installed.site != site {
+		if installed.site.and_then(|site| site.owner) != quests.owner {
+			// Carry only this owner's completion flag into a newly bound world.
+			// The encounter's own scene admission still selects rare returns.
+			let completed = quests.bikanwarda.is_some_and(|quest| quest.completed);
+			progress.restore_site_completion(chained_encounter_id(), completed);
+		}
 		installed.site = site;
 		installed.previous_host = previous_host;
 		restart.request();
