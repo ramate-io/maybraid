@@ -15,20 +15,22 @@ use maybraid_character_ui_menu_renderer::{
 	fill_inventory_loading, fill_inventory_screen, spawn_starter_kit_shell, CloseOverlaySelect,
 	InventoryMenuSession, MenuThumbnailContext,
 };
-use maybraid_menu_controller::MenuController;
+use maybraid_menu_controller::{MenuController, MenuStartPolicy};
 use menu_components::InputPromptDevice;
 use menu_components::{
 	spawn_hud_action, spawn_hud_text, HudFonts, HudMenu, HudMenuItem, HudOverlayMenu,
 	HudScrollViewport, KeyboardMenuNav, MenuComponentsPlugin, ScreenBack, TextMenuInputLock,
 	MENU_CLEAR, TEXT_YELLOW,
 };
-use menu_components::{MenuNav, MenuNavImpulse};
+use menu_components::{MenuAction, MenuActionImpulse, MenuNav, MenuNavImpulse};
 use std::time::Duration;
 use tanz_user::request_inventory_tanz_icons;
 
 use crate::input::add_menu_input;
 use crate::show::{add_menu_show_systems, MenuScreens, MenuShowRequest};
 use crate::MenuScreen;
+
+mod celebration;
 
 /// Queue a Starter Kit spawn. Pair with [`SpinRevealItems`].
 #[derive(Component, Debug, Clone, Copy)]
@@ -123,6 +125,7 @@ impl Plugin for SpinRevealScreenPlugin {
 			.add_message::<SpinRevealFinished>()
 			.add_observer(click_starter_kit_continue)
 			.add_observer(select_starter_kit_continue)
+			.add_observer(advance_starter_kit)
 			.add_systems(
 				Update,
 				(
@@ -137,6 +140,7 @@ impl Plugin for SpinRevealScreenPlugin {
 					.in_set(SpinRevealSystems::Apply),
 			);
 		add_menu_show_systems(app, apply_show_spin_reveal);
+		celebration::configure(app);
 	}
 }
 
@@ -190,11 +194,13 @@ fn spawn_starter_kit(
 	let layout = InventoryLayout::starter_kit(items.0.clone());
 	let mut viewport = Entity::PLACEHOLDER;
 	let mut continue_parent = Entity::PLACEHOLDER;
+	let mut controller = MenuController::default();
+	controller.start = MenuStartPolicy::Continue;
 	commands
 		.spawn((
 			SpinRevealScreen,
 			MenuScreen,
-			MenuController::default(),
+			controller,
 			BackgroundColor(MENU_CLEAR),
 			Node {
 				width: Val::Percent(100.0),
@@ -315,6 +321,8 @@ fn reveal_starter_kit_icons(
 	sessions: Query<&InventoryMenuSession, With<StarterKitViewport>>,
 	continues: Query<Entity, With<StarterKitContinue>>,
 	loading_backs: Query<Entity, With<StarterKitLoadingBack>>,
+	screens: Query<Entity, With<SpinRevealScreen>>,
+	mut celebrations: MessageWriter<celebration::StarterKitRevealed>,
 ) {
 	let Some(mut wait) = wait else {
 		return;
@@ -364,6 +372,9 @@ fn reveal_starter_kit_icons(
 	}
 	wait.revealed = true;
 	commands.insert_resource(SpinRevealCurrent { items: current.items.clone(), revealed: true });
+	if let Ok(screen) = screens.single() {
+		celebrations.write(celebration::StarterKitRevealed(screen));
+	}
 }
 
 fn sync_starter_kit_inventory(
@@ -535,6 +546,24 @@ fn select_starter_kit_continue(
 	}
 }
 
+fn advance_starter_kit(
+	action: On<MenuActionImpulse>,
+	lock: Res<TextMenuInputLock>,
+	screens: Query<(), With<SpinRevealScreen>>,
+	parents: Query<&ChildOf>,
+	mut choices: MessageWriter<SpinRevealChoice>,
+) {
+	if lock.0 || action.action != MenuAction::Continue {
+		return;
+	}
+	if std::iter::once(action.entity)
+		.chain(parents.iter_ancestors(action.entity))
+		.any(|entity| screens.contains(entity))
+	{
+		choices.write(SpinRevealChoice::Advance);
+	}
+}
+
 fn enter_starter_kit_continue(
 	keyboard: Res<ButtonInput<KeyCode>>,
 	keyboard_nav: Res<KeyboardMenuNav>,
@@ -562,13 +591,14 @@ fn finish_spin_reveal(
 	mut finished: MessageWriter<SpinRevealFinished>,
 	items: Option<Res<SpinRevealItems>>,
 ) {
-	if !choices.read().any(|choice| *choice == SpinRevealChoice::Advance) {
+	if choices.read().last() != Some(&SpinRevealChoice::Advance) {
 		return;
 	}
 	let Some(items) = items else {
 		return;
 	};
 	finished.write(SpinRevealFinished { items: items.0.clone() });
+	commands.remove_resource::<SpinRevealItems>();
 	commands.remove_resource::<SpinRevealCurrent>();
 	commands.remove_resource::<StarterKitIconWait>();
 }
@@ -642,6 +672,7 @@ mod tests {
 		world
 			.run_system_once(|mut writer: MessageWriter<SpinRevealChoice>| {
 				writer.write(SpinRevealChoice::Advance);
+				writer.write(SpinRevealChoice::Advance);
 			})
 			.map_err(|error| format!("{error:?}"))?;
 		world
@@ -656,6 +687,60 @@ mod tests {
 		if got.as_ref() != Some(&items) {
 			return Err("finished items must be the whole grant".into());
 		}
+		assert!(world.get_resource::<SpinRevealItems>().is_none());
+		world.write_message(SpinRevealChoice::Advance);
+		world
+			.run_system_once(finish_spin_reveal)
+			.map_err(|error| format!("{error:?}"))?;
+		assert_eq!(world.resource_mut::<Messages<SpinRevealFinished>>().drain().count(), 1);
+		Ok(())
+	}
+
+	#[test]
+	fn start_advances_from_an_item_and_pointer_still_activates_continue() -> anyhow::Result<()> {
+		use bevy::camera::NormalizedRenderTarget;
+		use bevy::picking::{
+			backend::HitData,
+			pointer::{Location, PointerButton, PointerId},
+		};
+		use menu_components::{
+			HudMenu, HudMenuItem, HudOverlayMenu, MenuAction, MenuActionImpulse,
+		};
+
+		let mut world = continue_world(false, false);
+		world.add_observer(super::advance_starter_kit);
+		world.add_observer(super::click_starter_kit_continue);
+		let screen = world.spawn(SpinRevealScreen).id();
+		let menu = world.query_filtered::<Entity, With<StarterKitViewport>>().single(&world)?;
+		world
+			.entity_mut(menu)
+			.insert((ChildOf(screen), HudMenu::new(3), HudOverlayMenu));
+		let footer = world.query_filtered::<Entity, With<StarterKitContinue>>().single(&world)?;
+		assert_ne!(
+			world.get::<HudMenu>(menu).map(|menu| menu.selected),
+			world.get::<HudMenuItem>(footer).map(|item| item.index)
+		);
+
+		let unrelated = world.spawn_empty().id();
+		world.trigger(MenuActionImpulse::new(unrelated, MenuAction::Continue));
+		assert_eq!(continue_choices(&mut world), 0);
+		world.trigger(MenuActionImpulse::new(menu, MenuAction::Continue));
+		assert_eq!(continue_choices(&mut world), 1);
+		world.trigger(PointerClick {
+			entity: footer,
+			pointer: Pointer::new(
+				PointerId::Mouse,
+				Location {
+					target: NormalizedRenderTarget::None { width: 800, height: 600 },
+					position: Vec2::ZERO,
+				},
+			),
+			button: PointerButton::Primary,
+			hit: HitData::new(Entity::PLACEHOLDER, 0.0, None, None),
+			duration: std::time::Duration::ZERO,
+			count: 1,
+		});
+		assert_eq!(continue_choices(&mut world), 1);
 		Ok(())
 	}
 

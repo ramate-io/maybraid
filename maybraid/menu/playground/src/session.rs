@@ -368,7 +368,7 @@ fn open_gallery_context_action(
 		MenuAction::Create => {
 			choices.write(GalleryChoice::New);
 		}
-		MenuAction::Unequip => {}
+		MenuAction::Unequip | MenuAction::Continue => {}
 	}
 }
 
