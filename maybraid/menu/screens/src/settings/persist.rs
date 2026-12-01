@@ -255,6 +255,7 @@ mod tests {
 	use crate::settings::catalog::{DeviceClass, Shadows, VisualStylePref};
 	use crate::settings::{
 		InGameSettings, InGameShadowQuality, InGameVisualStyle, VisualStyleProvenance,
+		WaypointSettings,
 	};
 
 	fn write_fields(root: &SaveRoot, json: &str) {
@@ -273,39 +274,39 @@ mod tests {
 		let settings = load_machine_settings(&root, DeviceClass::Modest);
 		assert_eq!(settings.shadows, InGameShadowQuality::Off);
 		assert_eq!(settings.visual_style, InGameVisualStyle::Native);
-		assert!(!settings.mob_hud);
+		assert_eq!(settings.waypoints, WaypointSettings::default());
 		assert!(settings.map_overlay);
 		assert!(settings.map_focus);
 	}
 
 	#[test]
-	fn round_trip_machine_drops_session() {
-		let dir = tempfile::tempdir().expect("tempdir");
+	fn round_trip_machine_drops_session() -> anyhow::Result<()> {
+		let dir = tempfile::tempdir()?;
 		let root = SaveRoot::at(dir.path());
 		save_machine_settings(
 			&root,
 			&InGameSettings {
 				shadows: InGameShadowQuality::Low,
-				mob_hud: true,
+				waypoints: WaypointSettings { mobs: true, encounters: true },
 				map_overlay: false,
 				map_focus: false,
 				visual_style: InGameVisualStyle::Retro,
 			},
-		)
-		.expect("save");
+		)?;
 		let loaded = load_machine_settings(&root, DeviceClass::Modest);
 		assert_eq!(loaded.shadows, InGameShadowQuality::Low);
 		assert_eq!(loaded.visual_style, InGameVisualStyle::Retro);
-		assert!(!loaded.mob_hud);
+		assert_eq!(loaded.waypoints, WaypointSettings::default());
 		assert!(!loaded.map_overlay);
 		assert!(!loaded.map_focus);
 
 		write_fields(&root, r#"{ "version": 1, "fields": { "shadows": "low", "mob_hud": true } }"#);
 		let loaded = load_machine_settings(&root, DeviceClass::Modest);
 		assert_eq!(loaded.shadows, InGameShadowQuality::Low);
-		assert!(!loaded.mob_hud);
+		assert_eq!(loaded.waypoints, WaypointSettings::default());
 		assert!(loaded.map_overlay);
 		assert!(loaded.map_focus);
+		Ok(())
 	}
 
 	#[test]
@@ -315,7 +316,7 @@ mod tests {
 		write_fields(&root, r#"{ "version": 1, "fields": { "shadows": "high", "bloom": true } }"#);
 		let loaded = load_machine_settings(&root, DeviceClass::Modest);
 		assert_eq!(loaded.shadows, InGameShadowQuality::High);
-		assert!(!loaded.mob_hud);
+		assert_eq!(loaded.waypoints, WaypointSettings::default());
 	}
 
 	#[test]
@@ -326,7 +327,7 @@ mod tests {
 			&root,
 			&InGameSettings {
 				shadows: InGameShadowQuality::Off,
-				mob_hud: false,
+				waypoints: WaypointSettings::default(),
 				map_overlay: true,
 				map_focus: true,
 				visual_style: InGameVisualStyle::Impressionist,
@@ -380,7 +381,7 @@ mod tests {
 			&root,
 			&InGameSettings {
 				shadows: InGameShadowQuality::Off,
-				mob_hud: false,
+				waypoints: WaypointSettings::default(),
 				map_overlay: true,
 				map_focus: true,
 				visual_style: InGameVisualStyle::PrePostModern,
@@ -513,7 +514,7 @@ mod tests {
 			&root,
 			&InGameSettings {
 				shadows: InGameShadowQuality::Off,
-				mob_hud: false,
+				waypoints: WaypointSettings::default(),
 				map_overlay: true,
 				map_focus: true,
 				visual_style: InGameVisualStyle::Sharp,
@@ -538,7 +539,7 @@ mod tests {
 			&root,
 			&InGameSettings {
 				shadows: InGameShadowQuality::Off,
-				mob_hud: false,
+				waypoints: WaypointSettings::default(),
 				map_overlay: true,
 				map_focus: true,
 				visual_style: InGameVisualStyle::Sharp,
@@ -611,7 +612,7 @@ mod tests {
 
 		let mut settings = InGameSettings {
 			shadows: InGameShadowQuality::Off,
-			mob_hud: false,
+			waypoints: WaypointSettings::default(),
 			map_overlay: true,
 			map_focus: true,
 			visual_style: InGameVisualStyle::Native,

@@ -348,13 +348,17 @@ fn settings_info_copy(choice: InGameSettingsChoice, readout: RenderScaleReadout)
 	}
 }
 
-/// Live pause-menu bag. Quality the player owns ([`Self::shadows`]) sits next to
-/// session chrome ([`Self::mob_hud`]). Persistence is a catalog projection, not
-/// this resource as-is. The game copies shadows onto the sky sun, HUD onto
-/// the world overlay, and map overlay / focus onto the skill-map resources.
+/// Waypoint categories visible on the HUD for the current session.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct WaypointSettings {
+	pub mobs: bool,
+	pub encounters: bool,
+}
+
+/// Live settings combine machine preferences and session-only waypoint visibility.
 #[derive(Resource, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct InGameSettings {
-	pub mob_hud: bool,
+	pub waypoints: WaypointSettings,
 	pub map_overlay: bool,
 	pub map_focus: bool,
 	pub shadows: InGameShadowQuality,
@@ -376,17 +380,18 @@ impl InGameSettings {
 		}
 	}
 
-	pub fn mob_hud_state_label(self) -> &'static str {
-		Self::on_off_label(self.mob_hud)
-	}
-
 	pub fn state_label(self, choice: InGameSettingsChoice) -> String {
 		match choice {
 			InGameSettingsChoice::Shadows => self.shadows.label().to_string(),
 			InGameSettingsChoice::VisualStyle => self.visual_style.subtext(),
 			InGameSettingsChoice::MapOverlay => Self::on_off_label(self.map_overlay).to_string(),
 			InGameSettingsChoice::MapFocus => Self::on_off_label(self.map_focus).to_string(),
-			InGameSettingsChoice::MobHud => self.mob_hud_state_label().to_string(),
+			InGameSettingsChoice::MobWaypoints => {
+				Self::on_off_label(self.waypoints.mobs).to_string()
+			}
+			InGameSettingsChoice::EncounterWaypoints => {
+				Self::on_off_label(self.waypoints.encounters).to_string()
+			}
 		}
 	}
 }
@@ -420,12 +425,19 @@ pub enum InGameSettingsChoice {
 	VisualStyle,
 	MapOverlay,
 	MapFocus,
-	MobHud,
+	MobWaypoints,
+	EncounterWaypoints,
 }
 
 impl InGameSettingsChoice {
-	pub const ALL: [Self; 5] =
-		[Self::Shadows, Self::VisualStyle, Self::MapOverlay, Self::MapFocus, Self::MobHud];
+	pub const ALL: [Self; 6] = [
+		Self::Shadows,
+		Self::VisualStyle,
+		Self::MapOverlay,
+		Self::MapFocus,
+		Self::MobWaypoints,
+		Self::EncounterWaypoints,
+	];
 
 	pub fn label(self) -> &'static str {
 		match self {
@@ -433,7 +445,8 @@ impl InGameSettingsChoice {
 			Self::VisualStyle => "Visual Style",
 			Self::MapOverlay => "Map Overlay",
 			Self::MapFocus => "Map Focus",
-			Self::MobHud => "Mob HUD",
+			Self::MobWaypoints => "Mob Waypoints",
+			Self::EncounterWaypoints => "Encounter Waypoints",
 		}
 	}
 
@@ -448,12 +461,9 @@ impl InGameSettingsChoice {
 			Self::MapOverlay => {
 				"Full-screen stained-glass skill map while holding RB. Off keeps the map in the corner."
 			}
-			Self::MapFocus => {
-				"Tunnel-vision blur and HUD hide while the map overlay is up."
-			}
-			Self::MobHud => {
-				"Pins and colored poles on presented mob hosts. Use this to find where groups should stand."
-			}
+			Self::MapFocus => "Tunnel-vision blur and HUD hide while the map overlay is up.",
+			Self::MobWaypoints => "Show waypoints for nearby mob groups.",
+			Self::EncounterWaypoints => "Show waypoints for known encounters, including Bikanwarda.",
 		}
 	}
 }
@@ -486,13 +496,16 @@ impl InGameSettingsScreen {
 				.anchored(TextColumnAnchor::Center)
 				.aligned(TextColumnAlign::Center)
 				.with_selected(selected_index)
+				.scrollable()
 				.scene(),
 			),
 			Box::new(MenuInfoBox::scene(settings_info_copy(selected, readout))),
 		];
+		let panel =
+			Node { max_height: Val::Percent(94.0), ..menu_list_panel_node(AlignItems::Center) };
 		let children: Vec<Box<dyn Scene>> = vec![
 			Box::new(bsn! {
-				~{menu_list_panel_node(AlignItems::Center)}
+				~{panel}
 				BackgroundColor(menu_region_wash())
 				Pickable::IGNORE
 				Children [ {column} ]
@@ -622,7 +635,10 @@ fn apply_in_game_settings_choice(
 				save_root.as_deref(),
 			);
 		}
-		InGameSettingsChoice::MobHud => settings.mob_hud = !settings.mob_hud,
+		InGameSettingsChoice::MobWaypoints => settings.waypoints.mobs = !settings.waypoints.mobs,
+		InGameSettingsChoice::EncounterWaypoints => {
+			settings.waypoints.encounters = !settings.waypoints.encounters;
+		}
 	}
 	request_show_in_game_settings_at(&mut commands, choice);
 }
@@ -705,14 +721,14 @@ fn sync_settings_description(
 
 #[cfg(test)]
 mod tests {
-	use bevy::prelude::UVec2;
+	use bevy::prelude::{App, UVec2, Update};
 
 	use menu_components::TextCursorRow;
 
 	use super::{
-		apply_settings_step, format_visual_style_info, persist, InGameSettings,
-		InGameSettingsChoice, InGameShadowQuality, InGameVisualStyle, RenderScaleReadout,
-		SettingsStep, VisualStyleProvenance,
+		apply_in_game_settings_choice, apply_settings_step, format_visual_style_info, persist,
+		InGameSettings, InGameSettingsChoice, InGameShadowQuality, InGameVisualStyle,
+		RenderScaleReadout, SettingsStep, VisualStyleProvenance, WaypointSettings,
 	};
 
 	#[test]
@@ -741,36 +757,41 @@ mod tests {
 		assert!(!rows[2].stepper);
 		assert!(!rows[3].stepper);
 		assert!(!rows[4].stepper);
+		assert!(!rows[5].stepper);
 		assert_eq!(rows[1].action, InGameSettingsChoice::VisualStyle);
 		assert_eq!(rows[2].action, InGameSettingsChoice::MapOverlay);
 		assert_eq!(rows[3].action, InGameSettingsChoice::MapFocus);
 	}
 
 	#[test]
-	fn mob_hud_starts_off() {
-		assert!(!InGameSettings::default().mob_hud);
-		assert_eq!(
-			InGameSettings {
-				mob_hud: false,
-				map_overlay: true,
-				map_focus: true,
-				shadows: InGameShadowQuality::High,
-				visual_style: InGameVisualStyle::Impressionist,
-			}
-			.mob_hud_state_label(),
-			"Off"
-		);
-		assert_eq!(
-			InGameSettings {
-				mob_hud: true,
-				map_overlay: true,
-				map_focus: true,
-				shadows: InGameShadowQuality::High,
-				visual_style: InGameVisualStyle::Impressionist,
-			}
-			.mob_hud_state_label(),
-			"On"
-		);
+	fn waypoint_choices_toggle_independently() {
+		let mut app = App::new();
+		app.init_resource::<InGameSettings>()
+			.init_resource::<persist::MachineSettings>()
+			.init_resource::<VisualStyleProvenance>()
+			.add_message::<InGameSettingsChoice>()
+			.add_message::<SettingsStep>()
+			.add_systems(Update, apply_in_game_settings_choice);
+
+		let mob = InGameSettingsChoice::MobWaypoints;
+		let encounter = InGameSettingsChoice::EncounterWaypoints;
+		let initial = app.world().resource::<InGameSettings>();
+		assert_eq!(initial.state_label(mob), "Off");
+		assert_eq!(initial.state_label(encounter), "Off");
+
+		for (choice, mob_label, encounter_label) in [
+			(mob, "On", "Off"),
+			(encounter, "On", "On"),
+			(mob, "Off", "On"),
+			(encounter, "Off", "Off"),
+		] {
+			app.world_mut().write_message(choice);
+			app.update();
+
+			let settings = app.world().resource::<InGameSettings>();
+			assert_eq!(settings.state_label(mob), mob_label);
+			assert_eq!(settings.state_label(encounter), encounter_label);
+		}
 	}
 
 	#[test]
@@ -785,7 +806,7 @@ mod tests {
 	#[test]
 	fn left_right_step_updates_the_preference() {
 		let mut settings = InGameSettings {
-			mob_hud: false,
+			waypoints: WaypointSettings::default(),
 			map_overlay: true,
 			map_focus: true,
 			shadows: InGameShadowQuality::Off,

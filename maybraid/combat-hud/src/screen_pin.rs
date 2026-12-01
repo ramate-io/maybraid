@@ -60,6 +60,45 @@ impl ScreenPin {
 		Some((screen, on_screen))
 	}
 
+	/// Projects onto a UI viewport in its own layout units. The viewport may be
+	/// a different size from the camera's render target. Returns a direction
+	/// when the target lies outside the view, including behind the camera.
+	pub fn project_waypoint(
+		camera: &Camera,
+		camera_transform: &GlobalTransform,
+		world: Vec3,
+		viewport: Vec2,
+		inset: Vec2,
+	) -> Option<(Vec2, Option<Vec2>)> {
+		let half = viewport * 0.5;
+		if !half.is_finite() || half.cmplt(inset).any() {
+			return None;
+		}
+		let view = camera_transform.affine().inverse().transform_point3(world);
+		let clip = camera.clip_from_view() * view.extend(1.0);
+		if !clip.is_finite() || view == Vec3::ZERO {
+			return None;
+		}
+
+		let bearing = Vec2::new(clip.x, -clip.y) * half;
+		let inset_max = viewport - inset;
+		if view.z < 0.0 && clip.w > 0.0 {
+			let offset = bearing / clip.w;
+			if offset.abs().cmple(half).all() {
+				let point = (half + offset).clamp(inset, inset_max);
+				return Some((point, None));
+			}
+		}
+
+		// Favor the bottom edge as the target passes behind the camera.
+		let direction = (bearing + Vec2::Y * view.z.max(0.0) * half.y)
+			.try_normalize()
+			.unwrap_or(Vec2::Y);
+		let point =
+			Self::clamp_to_rect(half, half + direction * viewport.length(), inset, inset_max);
+		Some((point, Some(direction)))
+	}
+
 	/// Maps a logical viewport point from `from` into `to` (scale + origin).
 	///
 	/// Used when the gameplay camera's render target is not the UI camera's
@@ -123,6 +162,58 @@ mod tests {
 			ScreenPin::map_between_viewports(Vec2::new(100.0, 40.0), window, window),
 			Vec2::new(100.0, 40.0)
 		);
+	}
+
+	fn waypoint_camera() -> Camera {
+		let mut camera = Camera::default();
+		camera.computed.clip_from_view =
+			Mat4::perspective_infinite_reverse_rh(std::f32::consts::FRAC_PI_2, 2.0, 0.1);
+		camera
+	}
+
+	#[test]
+	fn waypoint_uses_ui_viewport_and_keeps_forward_bearings() -> anyhow::Result<()> {
+		let camera = waypoint_camera();
+		let transform = GlobalTransform::default();
+		let viewport = Vec2::new(800.0, 400.0);
+		let inset = Vec2::new(80.0, 20.0);
+		let (point, direction) = ScreenPin::project_waypoint(
+			&camera,
+			&transform,
+			Vec3::new(1.0, 0.0, -2.0),
+			viewport,
+			inset,
+		)
+		.ok_or_else(|| anyhow::anyhow!("missing forward waypoint"))?;
+		assert!(point.abs_diff_eq(Vec2::new(500.0, 200.0), 1e-3));
+		assert_eq!(direction, None);
+		// Clipping on the near plane must not flip a forward target to the left.
+		let (point, direction) = ScreenPin::project_waypoint(
+			&camera,
+			&transform,
+			Vec3::new(1.0, 0.0, -0.01),
+			viewport,
+			inset,
+		)
+		.ok_or_else(|| anyhow::anyhow!("missing near waypoint"))?;
+		assert!(point.abs_diff_eq(Vec2::new(720.0, 200.0), 1e-3));
+		assert_eq!(direction, Some(Vec2::X));
+		Ok(())
+	}
+
+	#[test]
+	fn waypoint_directly_behind_has_an_edge_arrow() -> anyhow::Result<()> {
+		let view = GlobalTransform::default();
+		let camera = waypoint_camera();
+		let viewport = Vec2::new(800.0, 400.0);
+		let inset = Vec2::new(80.0, 20.0);
+		let (point, direction) =
+			ScreenPin::project_waypoint(&camera, &view, Vec3::Z, viewport, inset)
+				.ok_or_else(|| anyhow::anyhow!("missing rear waypoint"))?;
+		assert!(point.abs_diff_eq(Vec2::new(400.0, 380.0), 1e-3));
+		assert_eq!(direction, Some(Vec2::Y));
+		assert!(ScreenPin::project_waypoint(&camera, &view, Vec3::NAN, viewport, inset).is_none());
+		Ok(())
 	}
 
 	#[test]

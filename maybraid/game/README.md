@@ -10,7 +10,7 @@ Starts on the home screen ([`HomeMenuChoice`](../menu/screens/src/home.rs)):
 | **Characters** | Opens the character screen. Shows **Start here** when the roster is empty. |
 | **Reliquary** | Shown as **Coming soon** (locked). The executable route is still unimplemented. |
 | **Training Ground** | Shown as **Temporarily removed** (locked) while it is rebuilt. |
-| **Settings** | Opens the shared in-game settings overlay (shadows, render scale, mob HUD). **Back** / **Escape** / **B** returns to the home screen. |
+| **Settings** | Opens the shared in-game settings overlay (shadows, visual style, and gameplay waypoints). **Back** / **Escape** / **B** returns to the home screen. |
 
 In world, **Start** (**Enter** on keyboard) toggles the in-game pause menu.
 **Start** again resumes play. **Leave** on that menu returns home. **Settings**

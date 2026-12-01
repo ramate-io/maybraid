@@ -219,8 +219,8 @@ impl<E: Component + Copy + Default + Unpin + Send + Sync + 'static> TextCursorCo
 		self
 	}
 
-	/// Pin the column between the top inset and the footer band and scroll
-	/// overflow so a long roster stays reachable.
+	/// Scroll the rows below the header so every focused item stays reachable.
+	/// A centered column takes its height limit from its parent panel.
 	pub fn scrollable(mut self) -> Self {
 		self.scrollable = true;
 		self
@@ -248,11 +248,13 @@ impl<E: Component + Copy + Default + Unpin + Send + Sync + 'static> TextCursorCo
 		}
 		let mut node = self.anchor.node(self.align);
 		if self.scrollable {
-			node.bottom = Val::Px(COLUMN_BOTTOM);
-			node.max_width = Val::Percent(DESCRIPTION_PANE_LEFT_PERCENT);
+			if self.anchor != TextColumnAnchor::Center {
+				node.bottom = Val::Px(COLUMN_BOTTOM);
+				node.max_width = Val::Percent(DESCRIPTION_PANE_LEFT_PERCENT);
+			}
 			node.min_height = Val::Px(0.0);
 			let scroll_node = Node {
-				width: Val::Percent(100.0),
+				align_self: AlignSelf::Stretch,
 				flex_grow: 1.0,
 				flex_shrink: 1.0,
 				min_height: Val::Px(0.0),
