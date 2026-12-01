@@ -646,9 +646,6 @@ fn rotary_caption_scene(
 		Pickable::IGNORE
 		Children [ {texts} ]
 	})];
-	if let Some(checked) = checked {
-		children.insert(0, Box::new(checkbox_scene(checked)));
-	}
 	if let Some(kind) = objective {
 		let marker_visibility =
 			if objective_visible { Visibility::Inherited } else { Visibility::Hidden };
@@ -732,6 +729,9 @@ where
 		focused,
 		locked,
 	))];
+	if let Some(checked) = checked {
+		children.insert(0, Box::new(checkbox_scene(checked)));
+	}
 	if let Some(kind) = objective {
 		let marker_visibility =
 			if objective_visible { Visibility::Inherited } else { Visibility::Hidden };
@@ -745,14 +745,14 @@ where
 	let locked = locked.then(|| bsn! { MenuItemLocked });
 	let stepper = stepper.then(|| bsn! { MenuStepper });
 	Box::new(bsn! {
-		~{button}
-		~{checkbox}
-		~{checked}
+		@{button}
+		@{checkbox}
+		@{checked}
 		~{bevy::picking::hover::Hovered::default()}
 		~{item}
 		~{action}
-		~{locked}
-		~{stepper}
+		@{locked}
+		@{stepper}
 		Node {
 			padding: UiRect::axes(px(0.0), px(2.0)),
 			flex_direction: FlexDirection::Row,
@@ -776,11 +776,14 @@ fn checkbox_scene(checked: bool) -> impl Scene + 'static {
 					border: UiRect {
 						left: px(3.0),
 						bottom: px(3.0),
-						..default()
+						..UiRect::default()
 					},
 				}
 				BorderColor::all(TEXT_DEEP_BLUE)
-				UiTransform { rotation: Rot2::radians(-std::f32::consts::FRAC_PI_4), ..default() }
+				UiTransform {
+					rotation: Rot2::radians(-std::f32::consts::FRAC_PI_4),
+					..UiTransform::default()
+				}
 				Pickable::IGNORE
 			}) as Box<dyn Scene>
 		})
