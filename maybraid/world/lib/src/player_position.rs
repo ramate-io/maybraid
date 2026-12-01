@@ -35,9 +35,7 @@ pub struct PlayerPositionWaypoints {
 	/// True after a character's file is read. The leftover body from the
 	/// previous character must not be written back onto this trail.
 	pub(crate) just_loaded: bool,
-	/// True while a loaded trail is waiting for the leftover body to arrive.
-	/// Retain and the first-life picker honor this even if `just_loaded` was
-	/// cleared by a same-frame write.
+	/// True until a live body consumes the requested saved pose.
 	pub(crate) resume_pending: bool,
 }
 
@@ -324,6 +322,7 @@ fn apply_resume_pose(
 		// snap. Same-character resume from the default spawn already has this
 		// marker from startup; a character switch does not.
 		commands.entity(player).insert(AwaitingTerrainSurface);
+		waypoints.resume_pending = false;
 	}
 	let player_at = player_tf.translation;
 	drop((player_tf, player_global, body, velocity));
@@ -1011,6 +1010,24 @@ mod tests {
 			.ok_or_else(|| anyhow::anyhow!("player transform"))?;
 		assert_eq!(transform.translation.xz(), saved.xz());
 		assert!(world.get::<AwaitingTerrainSurface>(player).is_some());
+		assert!(!world.resource::<PlayerPositionWaypoints>().resume_pending);
+		assert!(world.resource::<PlayerPositionWaypoints>().just_loaded);
+
+		// The near wave can delay trail retention for several seconds.
+		// Resume must already be consumed while physics advances the body.
+		let stepped = saved + Vec3::X;
+		let moving = LinearVelocity(Vec3::X * 4.0);
+		world.entity_mut(player).insert((Transform::from_translation(stepped), moving));
+		for _ in 0..3 {
+			world
+				.run_system_once(apply_pending_resume)
+				.map_err(|error| anyhow::anyhow!("{error:?}"))?;
+		}
+		let transform = world
+			.get::<Transform>(player)
+			.ok_or_else(|| anyhow::anyhow!("player transform after the next frame"))?;
+		assert_eq!(transform.translation, stepped);
+		assert_eq!(world.get::<LinearVelocity>(player), Some(&moving));
 		Ok(())
 	}
 
