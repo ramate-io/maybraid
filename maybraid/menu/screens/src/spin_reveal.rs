@@ -32,6 +32,8 @@ use crate::MenuScreen;
 
 mod celebration;
 
+const STARTER_KIT_FOOTER_HEIGHT: f32 = 56.0;
+
 /// Queue a Starter Kit spawn. Pair with [`SpinRevealItems`].
 #[derive(Component, Debug, Clone, Copy)]
 #[require(MenuShowRequest = MenuShowRequest::next())]
@@ -199,9 +201,15 @@ fn spawn_starter_kit(
 			controller,
 			BackgroundColor(MENU_CLEAR),
 			Node {
+				position_type: PositionType::Absolute,
+				left: Val::Px(0.0),
+				top: Val::Px(0.0),
 				width: Val::Percent(100.0),
-				height: Val::Percent(100.0),
+				height: Val::Vh(100.0),
+				min_height: Val::Px(0.0),
 				flex_direction: FlexDirection::Column,
+				padding: UiRect::bottom(Val::Px(STARTER_KIT_FOOTER_HEIGHT)),
+				overflow: Overflow::clip(),
 				..default()
 			},
 			Pickable::IGNORE,
@@ -216,14 +224,16 @@ fn spawn_starter_kit(
 			);
 			let mut footer = root.spawn((
 				Node {
-					width: Val::Percent(100.0),
-					height: Val::Px(56.0),
-					min_height: Val::Px(56.0),
-					flex_shrink: 0.0,
+					position_type: PositionType::Absolute,
+					left: Val::Px(0.0),
+					right: Val::Px(0.0),
+					bottom: Val::Px(0.0),
+					height: Val::Px(STARTER_KIT_FOOTER_HEIGHT),
 					align_items: AlignItems::Center,
 					justify_content: JustifyContent::Center,
 					..default()
 				},
+				ZIndex(2),
 				Pickable::IGNORE,
 			));
 			continue_parent = footer.id();
@@ -660,8 +670,11 @@ mod tests {
 			world.query_filtered::<&ChildOf, With<StarterKitContinue>>().single(&world)?;
 		assert_eq!(advance.parent(), footer);
 		let node = world.get::<Node>(footer).ok_or_else(|| anyhow::anyhow!("footer layout"))?;
-		assert_eq!(node.flex_shrink, 0.0);
-		assert!(matches!(node.min_height, Val::Px(height) if height > 24.0));
+		assert_eq!(node.position_type, PositionType::Absolute);
+		assert_eq!(node.bottom, Val::Px(0.0));
+		let screen = world.query_filtered::<&Node, With<SpinRevealScreen>>().single(&world)?;
+		assert_eq!(screen.height, Val::Vh(100.0));
+		assert_eq!(screen.padding.bottom, node.height);
 		Ok(())
 	}
 
