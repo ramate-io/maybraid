@@ -41,31 +41,50 @@ use tether_intelligence::{
 };
 
 use crate::presentation::{
-	BossActor, BossColumn, BossEncounterRoot, BossPedestal, PEDESTAL_RADIUS,
+	BossActor, BossColumn, BossEncounterRoot, BossPedestal, COLUMN_OFFSET_XZ, PEDESTAL_RADIUS,
 };
 
-/// Horizontal leash around the pillar. Patrol pins sit on the authored 8 m ring,
-/// scaled with the shared encounter form.
-pub const BOSS_TETHER_RADIUS: f32 = encounter_meters(24.0);
+/// Horizontal leash around the pillar, extended to 2.5 times its original reach.
+pub const BOSS_TETHER_RADIUS: f32 = encounter_meters(24.0) * 2.5;
 
 const PATROL_KIND: PoiKind = PoiKind::new("bikanwarda/patrol");
-pub(crate) const PATROL_RING_M: f32 = encounter_meters(8.0);
 pub(crate) const PATROL_PIN_COUNT: u32 = 4;
 const PATROL_ARRIVAL_RADIUS: f32 = encounter_meters(5.0);
 /// Retry cadence once SpatialQuery is present but some pins still lack Fixed support.
 pub(crate) const PATROL_SNAP_RETRY_SECS: f32 = 0.25;
 
-/// World-space patrol pin on the scaled ring around the live pillar.
+/// Give the quadruped room to turn without its fore or aft silhouette sweeping the pedestal.
+pub(crate) fn column_clearance(hull: LocomotionCapsule) -> f32 {
+	let turning_radius = hull
+		.hit_capsule()
+		.map_or(hull.radius, |hit| hit.along.abs() + hit.length * 0.5 + hit.radius);
+	PEDESTAL_RADIUS + turning_radius + encounter_meters(1.0)
+}
+
+pub(crate) fn actor_spawn_offset(hull: LocomotionCapsule) -> Vec3 {
+	let offset = COLUMN_OFFSET_XZ - COLUMN_OFFSET_XZ.normalize() * column_clearance(hull);
+	Vec3::new(offset.x, 0.0, offset.y)
+}
+
+fn patrol_ring_radius(hull: LocomotionCapsule) -> f32 {
+	// Reserve arrival tolerance so the chord between adjacent pins clears the
+	// column even when the previous goal was completed at the near edge.
+	(column_clearance(hull) + PATROL_ARRIVAL_RADIUS) / (TAU / (2.0 * PATROL_PIN_COUNT as f32)).cos()
+}
+
+/// World-space patrol pin on the ring around the live pillar.
 ///
 /// Half-step rotation keeps the spawn pose (column offset along +X) off the
 /// pins so `not_already_there` does not skip the first reachable goal.
-/// Production observes snapped ground, not these geometric seeds; tests still
-/// place pads and assert the live ring from this helper.
-#[cfg_attr(not(test), allow(dead_code))]
-pub(crate) fn patrol_pin_world(column_world: Vec3, actor_y: f32, index: u32) -> Vec3 {
+pub(crate) fn patrol_pin_world(
+	column_world: Vec3,
+	actor_y: f32,
+	index: u32,
+	hull: LocomotionCapsule,
+) -> Vec3 {
 	let angle = TAU * (index as f32 + 0.5) / PATROL_PIN_COUNT as f32;
 	Vec3::new(column_world.x, actor_y, column_world.z)
-		+ Vec3::new(angle.cos(), 0.0, angle.sin()) * PATROL_RING_M
+		+ Vec3::new(angle.cos(), 0.0, angle.sin()) * patrol_ring_radius(hull)
 }
 
 pub struct BossEncounterLocomotionPlugin;
@@ -142,10 +161,6 @@ pub(crate) fn patrol_pin_id(index: u32) -> PoiId {
 	PoiId(0xB1A1_0001 + u64::from(index))
 }
 
-fn xz_distance(a: Vec3, b: Vec3) -> f32 {
-	Vec2::new(a.x, a.z).distance(Vec2::new(b.x, b.z))
-}
-
 fn snap_xz_to_fixed(
 	spatial: &SpatialQuery,
 	filter: &SpatialQueryFilter,
@@ -172,35 +187,27 @@ fn reachable_patrol_pin(
 	index: u32,
 	blocked: &[Entity],
 ) -> Option<Vec3> {
-	let min_radial = PEDESTAL_RADIUS + hull.radius.max(0.4) + 0.15;
-	let max_radial = (BOSS_TETHER_RADIUS - hull.radius.max(0.4)).max(min_radial + 0.35);
-	let rings = [PATROL_RING_M, (PATROL_RING_M * 1.5).min(max_radial), max_radial];
-	let mut angles = vec![TAU * (index as f32 + 0.5) / PATROL_PIN_COUNT as f32];
-	for extra in 0..4u32 {
-		angles.push(angles[0] + TAU * extra as f32 / 8.0);
-	}
+	let min_radial = patrol_ring_radius(*hull);
+	let max_radial = BOSS_TETHER_RADIUS - hull.radius.max(0.4);
+	let seed = patrol_pin_world(column, actor_y, index, *hull);
+	let direction = (seed.xz() - column.xz()).normalize_or_zero();
+	let rings = [min_radial, (min_radial + max_radial) * 0.5, max_radial];
 	for radius in rings {
 		if radius < min_radial || radius > max_radial {
 			continue;
 		}
-		for angle in &angles {
-			let xz = Vec2::new(column.x + angle.cos() * radius, column.z + angle.sin() * radius);
-			let Some((snapped, hit)) = snap_xz_to_fixed(
-				spatial,
-				filter,
-				xz,
-				actor_y,
-				hull.half_height(),
-				hull.radius.max(0.4) + encounter_meters(1.2),
-			) else {
-				continue;
-			};
-			if blocked.contains(&hit) {
-				continue;
-			}
-			if xz_distance(snapped, column) < min_radial {
-				continue;
-			}
+		let xz = column.xz() + direction * radius;
+		let Some((snapped, hit)) = snap_xz_to_fixed(
+			spatial,
+			filter,
+			xz,
+			actor_y,
+			hull.half_height(),
+			hull.radius.max(0.4) + encounter_meters(1.2),
+		) else {
+			continue;
+		};
+		if !blocked.contains(&hit) {
 			return Some(snapped);
 		}
 	}

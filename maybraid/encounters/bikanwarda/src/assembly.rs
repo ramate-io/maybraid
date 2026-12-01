@@ -8,7 +8,7 @@ use bikanwarda_attacks::BikanwardaMouthSocket;
 use bikanwarda_character::{
 	encounter_meters, spawn_bikanwarda_encounter, BikanwardaActorRecipe, BikanwardaAnchors,
 };
-use characters::CharacterRecipe;
+use characters::{CharacterRecipe, LocomotionCapsule};
 use encounters::{EncounterInstance, EncounterProgressStore, EncounterSystems};
 use maybraid_spawns_support::{register_actor_support, PendingActorSupport, PlacementSearch};
 use mob_characters::materialize_mob_body;
@@ -16,7 +16,14 @@ use mob_intelligence::RosterRef;
 use mob_scenes::{register_member_scene_recipe, MemberPlacement, MemberSceneRecipe};
 use spotting_intelligence::{InterestLayers, SpotDirective, SpottingUser};
 
+use crate::locomotion::actor_spawn_offset;
 use crate::presentation::{BossActor, BossEncounterRoot, RequestBossAssembly};
+
+fn body_hull(recipe: &RequestBossAssembly) -> LocomotionCapsule {
+	BikanwardaActorRecipe::from_spec(recipe.spec.clone())
+		.components()
+		.scaled_locomotion_capsule()
+}
 
 /// Eye height on the scaled encounter hull (authored 15 m on the 20 m boss).
 pub fn boss_eye_offset() -> Vec3 {
@@ -50,7 +57,7 @@ pub fn spawn_boss_assemblies(
 		commands.spawn((
 			Name::new("boss-roster-slot"),
 			ChildOf(host),
-			RosterRef::new(Arc::new(recipe.clone()), 0, Vec3::ZERO),
+			RosterRef::new(Arc::new(recipe.clone()), 0, actor_spawn_offset(body_hull(recipe))),
 		));
 		commands.entity(host).remove::<RequestBossAssembly>();
 	}
@@ -66,9 +73,7 @@ impl MemberSceneRecipe for RequestBossAssembly {
 			&self.spec,
 			Transform::from_translation(at.local_offset),
 		);
-		let hull = BikanwardaActorRecipe::from_spec(self.spec.clone())
-			.components()
-			.scaled_locomotion_capsule();
+		let hull = body_hull(self);
 		let center = at.world_position;
 		let mut support = PendingActorSupport::new(center, hull, None);
 		support.observe_search(Some(PlacementSearch::outdoor_hint(
@@ -133,14 +138,10 @@ mod tests {
 		let site = Vec3::new(1746.8, -348.56537, 1002.9);
 		let transform = Transform::from_translation(site)
 			.with_rotation(Quat::from_rotation_y(std::f32::consts::FRAC_PI_4));
-		let host = app
-			.world_mut()
-			.spawn((
-				BossEncounterRoot,
-				RequestBossAssembly { spec: BikanwardaSpec::encounter() },
-				transform,
-			))
-			.id();
+		let recipe = RequestBossAssembly { spec: BikanwardaSpec::encounter() };
+		let offset = actor_spawn_offset(body_hull(&recipe));
+		let body_world = transform.transform_point(offset);
+		let host = app.world_mut().spawn((BossEncounterRoot, recipe, transform)).id();
 		register_member_scene_recipe::<CharacterSceneRecipe>(&mut app);
 		let generated_host = app
 			.world_mut()
@@ -174,10 +175,10 @@ mod tests {
 		assert_eq!(world.get::<ChildOf>(body).map(ChildOf::parent), Some(host));
 		assert!(world
 			.get::<Transform>(body)
-			.is_some_and(|pose| pose.translation.length() < 0.001));
+			.is_some_and(|pose| pose.translation.distance(offset) < 0.001));
 		assert!(world
 			.get::<GlobalTransform>(body)
-			.is_some_and(|pose| pose.translation().distance(site) < 0.001));
+			.is_some_and(|pose| pose.translation().distance(body_world) < 0.001));
 		assert!(world.get::<PendingActorSupport>(body).is_some());
 		assert!(world.get::<RequestBossAssembly>(host).is_none());
 		let mut sockets = world.query_filtered::<&ChildOf, With<BikanwardaMouthSocket>>();

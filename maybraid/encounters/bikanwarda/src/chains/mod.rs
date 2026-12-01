@@ -12,9 +12,10 @@ mod integration_tests;
 mod motion;
 mod plugin;
 
+#[cfg(test)]
+pub(crate) use collision::sync_chain_colliders;
 pub use collision::{
-	retire_chain_colliders, spawn_chain_colliders, sync_chain_colliders, ChainColliderConfig,
-	ChainLinkId,
+	retire_chain_colliders, spawn_chain_colliders, ChainColliderConfig, ChainLinkId,
 };
 pub use damage::{
 	detect_and_signal_broken_chains, durability_fraction, update_chain_durability_fraction,

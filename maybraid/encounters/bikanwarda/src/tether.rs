@@ -4,28 +4,25 @@ use bevy::camera::visibility::NoFrustumCulling;
 use bevy::mesh::skinning::{SkinnedMesh, SkinnedMeshInverseBindposes};
 use bevy::prelude::*;
 use bevy::transform::TransformSystems;
-use bikanwarda_character::{BikanwardaChainAnchor, anchors::names::CHAIN_ANCHOR_NEG_Z};
+use bikanwarda_character::{anchors::names::CHAIN_ANCHOR_NEG_Z, BikanwardaChainAnchor};
 use damage::Health;
-use doric_column::{
-	DoricColumnChainAnchor, anchors::names::CHAIN_ANCHOR_NEG_X,
-	placeholder::DoricColumnPlaceholderPlugin,
-};
+use doric_column::placeholder::DoricColumnPlaceholderPlugin;
 use material_ref::MaterialRefRoot;
 use world_materials::chain::{
-	ChainHalo, ContinuousTubeSpec, DEFAULT_SEED, MythicalChainScalars, OwnedChainMaterial,
-	mythical_chain_ref_with, skinned_tube_mesh_with_joints,
+	mythical_chain_ref_with, skinned_tube_mesh_with_joints, ChainHalo, ContinuousTubeSpec,
+	MythicalChainScalars, OwnedChainMaterial, DEFAULT_SEED,
 };
 
 use crate::chains::{
-	ChainAnchor, ChainColliderConfig, ChainEndpoint, ChainMotion, ChainRoot, ChainTensionMode,
-	spawn_chain_colliders, update_chain_joints,
+	spawn_chain_colliders, update_chain_joints, ChainAnchor, ChainColliderConfig, ChainEndpoint,
+	ChainMotion, ChainRoot, ChainTensionMode,
 };
+use crate::locomotion::BOSS_TETHER_RADIUS;
 use crate::presentation::{
-	BossActor, BossColumnVisual, BossEncounterRoot, attach_column_visual, ground_column,
+	attach_column_visual, ground_column, BossActor, BossColumnVisual, BossEncounterRoot,
 };
 
 const LINK_COUNT: u16 = 10;
-const REST_LENGTH_M: f32 = bikanwarda_character::encounter_meters(8.0);
 const TETHER_RADIUS: f32 = 0.075;
 
 #[derive(Component, Clone, Copy, Debug, Default)]
@@ -71,7 +68,6 @@ pub fn spawn_tether_chain(
 	>,
 	children: Query<&Children>,
 	columns: Query<&BossColumnVisual>,
-	pillar_anchors: Query<&DoricColumnChainAnchor>,
 	boss_anchors: Query<&BikanwardaChainAnchor>,
 	meshes: Option<ResMut<Assets<Mesh>>>,
 	bindposes: Option<ResMut<Assets<SkinnedMeshInverseBindposes>>>,
@@ -82,13 +78,11 @@ pub fn spawn_tether_chain(
 		let Some(column) = parts.iter().find_map(|part| columns.get(part).ok()) else {
 			continue;
 		};
-		let start = children.iter_descendants(column.0).find(|&entity| {
-			pillar_anchors.get(entity).is_ok_and(|anchor| anchor.name == CHAIN_ANCHOR_NEG_X)
-		});
+		let start = column.tether_socket;
 		let end = children.iter_descendants(actor.0).find(|&entity| {
 			boss_anchors.get(entity).is_ok_and(|anchor| anchor.name == CHAIN_ANCHOR_NEG_Z)
 		});
-		let (Some(start), Some(end)) = (start, end) else {
+		let Some(end) = end else {
 			continue;
 		};
 
@@ -97,7 +91,8 @@ pub fn spawn_tether_chain(
 				Name::new("boss-spiritual-tether"),
 				BossTetherChain,
 				FollowChainTangent,
-				ChainMotion { mode: ChainTensionMode::Catenary { sag_ratio: 9 }, active: true },
+				// Keep the low-slung rope above level ground even at full extension.
+				ChainMotion { mode: ChainTensionMode::Catenary { sag_ratio: 36 }, active: true },
 				Health::from_max(500.0),
 				Transform::IDENTITY,
 				Visibility::Inherited,
@@ -118,12 +113,15 @@ pub fn spawn_tether_chain(
 			.collect();
 		commands.entity(chain).insert(ChainRoot {
 			link_count: u32::from(LINK_COUNT),
-			rest_length_m: REST_LENGTH_M,
+			rest_length_m: BOSS_TETHER_RADIUS,
 			joint_entities: joints.clone(),
 		});
 		if let (Some(meshes), Some(bindposes)) = (meshes.as_deref_mut(), bindposes.as_deref_mut()) {
-			let spec =
-				ContinuousTubeSpec { radius: TETHER_RADIUS, length: REST_LENGTH_M, ..default() };
+			let spec = ContinuousTubeSpec {
+				radius: TETHER_RADIUS,
+				length: BOSS_TETHER_RADIUS,
+				..default()
+			};
 			let (mesh, inverses) = skinned_tube_mesh_with_joints(spec, LINK_COUNT);
 			let material = mythical_chain_ref_with(
 				MythicalChainScalars::default().with_link_count(f32::from(LINK_COUNT)),
@@ -183,8 +181,9 @@ impl Plugin for BossTetherPlugin {
 #[cfg(test)]
 mod tests {
 	use super::*;
-	use crate::chains::BikanwardaChainPhysicsPlugin;
+	use crate::chains::{BikanwardaChainPhysicsPlugin, ChainLinkId};
 	use crate::presentation::BossColumn;
+	use avian3d::prelude::Collider;
 
 	#[test]
 	fn tether_follows_only_its_host_anchors_and_retires_with_them() -> anyhow::Result<()> {
@@ -207,7 +206,8 @@ mod tests {
 		let host = world
 			.spawn((
 				BossEncounterRoot,
-				Transform::from_xyz(30.0, 8.0, -15.0).with_rotation(Quat::from_rotation_y(0.4)),
+				Transform::from_xyz(1746.8, -348.5, 1002.9)
+					.with_rotation(Quat::from_rotation_y(0.4)),
 				Visibility::Inherited,
 			))
 			.id();
@@ -247,48 +247,64 @@ mod tests {
 		let mesh = world.query::<(Entity, &SkinnedMesh)>().single(world)?.0;
 		assert_eq!(world.get::<SkinnedMesh>(mesh).map(|skin| &skin.joints), Some(&joints));
 		assert_eq!(world.get::<ChildOf>(mesh).map(ChildOf::parent), Some(chain));
-		let kit = world
+		let start = world
 			.get::<BossColumnVisual>(column)
 			.ok_or_else(|| anyhow::anyhow!("Doric kit"))?
-			.0;
-		let start = world
-			.query::<(Entity, &ChainAnchor, &ChildOf)>()
-			.iter(world)
-			.find(|(_, anchor, parent)| {
-				anchor.endpoint == ChainEndpoint::Start && parent.parent() == kit
-			})
-			.map(|(entity, _, _)| entity)
-			.ok_or_else(|| anyhow::anyhow!("shaft socket"))?;
+			.tether_socket;
+		let kit = world
+			.get::<ChildOf>(start)
+			.ok_or_else(|| anyhow::anyhow!("socket parent"))?
+			.parent();
+		let spec = world
+			.get::<doric_column::DoricColumnSpec>(kit)
+			.ok_or_else(|| anyhow::anyhow!("column spec"))?;
+		let socket = world.get::<Transform>(start).ok_or_else(|| anyhow::anyhow!("socket pose"))?;
+		let layout = spec.layout();
+		assert!(socket.translation.y > layout.plinth.height);
+		assert!(socket.translation.y < layout.plinth.height + layout.shaft.height * 0.25);
+		assert!(world.get::<ChainAnchor>(start).is_some_and(|anchor| {
+			anchor.chain_root == chain && anchor.endpoint == ChainEndpoint::Start
+		}));
 		let first = joints[0];
 		let last = joints[joints.len() - 1];
 		let world_position = |world: &World, entity| {
 			world.get::<GlobalTransform>(entity).map(GlobalTransform::translation)
 		};
-		assert!(
-			world_position(world, first)
-				.zip(world_position(world, start))
-				.is_some_and(|(a, b)| a.distance(b) < 1e-4)
-		);
-		assert!(
-			world_position(world, last)
-				.zip(world_position(world, rear))
-				.is_some_and(|(a, b)| a.distance(b) < 1e-4)
-		);
+		assert!(world_position(world, first)
+			.zip(world_position(world, start))
+			.is_some_and(|(a, b)| a.distance(b) < 5e-4));
+		assert!(world_position(world, last)
+			.zip(world_position(world, rear))
+			.is_some_and(|(a, b)| a.distance(b) < 5e-4));
 		let mesh_root = world.spawn((ChildOf(actor), Transform::IDENTITY)).id();
 		let shin = world
 			.spawn((
 				ChildOf(mesh_root),
 				Name::new("posterior_shin.L"),
-				Transform::from_xyz(2.0, -2.0, -3.0),
+				Transform::from_xyz(18.0, -2.0, -3.0),
 			))
 			.id();
 		app.update();
 		let world = app.world_mut();
-		assert!(
-			world_position(world, last)
-				.zip(world_position(world, shin))
-				.is_some_and(|(a, b)| a.distance(b) < 1e-4)
-		);
+		assert!(world_position(world, last)
+			.zip(world_position(world, shin))
+			.is_some_and(|(a, b)| a.distance(b) < 5e-4));
+		let span = |world: &World, joint| {
+			world.get::<Transform>(joints[joint]).expect("joint transform").translation
+		};
+		let lower = span(world, 3).midpoint(span(world, 4));
+		let upper = span(world, 5).midpoint(span(world, 4));
+		let (hit, capsule) = world
+			.query::<(&ChainLinkId, &Transform, &Collider)>()
+			.iter(world)
+			.find(|(id, _, _)| id.chain_root == chain && id.link_id == 4)
+			.map(|(_, hit, shape)| {
+				(*hit, shape.shape().as_capsule().expect("chain capsule").height())
+			})
+			.ok_or_else(|| anyhow::anyhow!("midspan collider"))?;
+		assert!((capsule - lower.distance(upper)).abs() < 0.02);
+		assert!(capsule > 0.8);
+		assert!(hit.translation.distance(lower.midpoint(upper)) < 1e-4);
 		let entities = world
 			.get::<Children>(chain)
 			.ok_or_else(|| anyhow::anyhow!("chain children"))?

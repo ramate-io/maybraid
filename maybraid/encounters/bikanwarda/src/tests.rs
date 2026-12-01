@@ -22,13 +22,16 @@ use crate::presentation::{
 // Deterministic 60 FPS timestep for gameplay tests
 const DT: f32 = 1.0 / 60.0; // ~16.67ms per frame
 
-fn encounter_hull_offset() -> f32 {
+fn encounter_hull() -> characters::LocomotionCapsule {
 	use bikanwarda_character::{BikanwardaActorRecipe, BikanwardaSpec};
 	use characters::CharacterRecipe;
 	BikanwardaActorRecipe::from_spec(BikanwardaSpec::encounter())
 		.components()
 		.scaled_locomotion_capsule()
-		.spawn_height()
+}
+
+fn encounter_hull_offset() -> f32 {
+	encounter_hull().spawn_height()
 }
 
 fn gameplay() -> App {
@@ -1112,15 +1115,11 @@ mod integration_regressions {
 	) {
 		use crate::locomotion::patrol_pin_world;
 		use avian3d::prelude::{Collider, RigidBody};
-		use bikanwarda_character::{BikanwardaActorRecipe, BikanwardaSpec};
-		use characters::CharacterRecipe;
 
 		let kind = kind.map(|kind| *kind).unwrap_or_default();
 		for gt in &hosts {
 			let t = gt.translation();
-			let hull = BikanwardaActorRecipe::from_spec(BikanwardaSpec::encounter())
-				.components()
-				.scaled_locomotion_capsule();
+			let hull = encounter_hull();
 			let terrain_y = t.y - hull.spawn_height();
 			match kind {
 				TestEncounterGround::None => {}
@@ -1137,7 +1136,7 @@ mod integration_regressions {
 				}
 				TestEncounterGround::OnlyPin(keep) => {
 					let column = Vec3::new(t.x + COLUMN_OFFSET_XZ.x, t.y, t.z + COLUMN_OFFSET_XZ.y);
-					let pin = patrol_pin_world(column, t.y, keep);
+					let pin = patrol_pin_world(column, t.y, keep, hull);
 					// A slightly raised pad is within the standing actor's bounded
 					// probe band even when it has not fallen from the authored pose.
 					let center = Vec3::new(pin.x, terrain_y, pin.z);
@@ -1248,9 +1247,16 @@ mod integration_regressions {
 			.expect("Actor GlobalTransform")
 			.clone();
 
-		// Actor should be at approximately the same position as host (local identity)
-		let distance = (host_global.translation() - actor_global.translation()).length();
-		assert!(distance < 1.0, "Actor near host position (distance: {})", distance);
+		assert_eq!(host_global.translation(), boss_position);
+		let hull = encounter_hull();
+		let expected = host_global.translation() + crate::locomotion::actor_spawn_offset(hull);
+		assert!(actor_global.translation().xz().distance(expected.xz()) < 0.01);
+		let column_global = actor_translation(&app, column_entity);
+		assert!(
+			actor_global.translation().xz().distance(column_global.xz())
+				>= crate::locomotion::column_clearance(hull) - 0.01,
+			"authored body must clear the pedestal throughout a turn"
+		);
 	}
 
 	#[test]
@@ -2095,9 +2101,11 @@ mod integration_regressions {
 		const PLAYER_CAPSULE_HEIGHT: f32 = 1.8;
 		let player_ground_offset = PLAYER_CAPSULE_HEIGHT / 2.0 + PLAYER_CAPSULE_RADIUS; // 1.3m
 
-		// Spawn player at production ground height, 15m horizontally from boss (within 40m range)
+		// Keep the player 15 m from the assembled body, with a clear line past the pillar.
 		let horizontal_distance = 15.0;
-		let player_pos = Vec3::new(horizontal_distance, terrain_y + player_ground_offset, 0.0);
+		let from = actor_translation(&app, actor_entity);
+		let player_pos =
+			Vec3::new(from.x, terrain_y + player_ground_offset, from.z + horizontal_distance);
 		let player = app
 			.world_mut()
 			.spawn((
@@ -2370,7 +2378,8 @@ mod integration_regressions {
 		const PLAYER_CAPSULE_RADIUS: f32 = 0.4;
 		const PLAYER_CAPSULE_HEIGHT: f32 = 1.8;
 		let player_ground_offset = PLAYER_CAPSULE_HEIGHT / 2.0 + PLAYER_CAPSULE_RADIUS;
-		let player_pos = Vec3::new(15.0, terrain_y + player_ground_offset, 0.0);
+		let from = actor_translation(&app, actor_entity);
+		let player_pos = Vec3::new(from.x, terrain_y + player_ground_offset, from.z + 15.0);
 		let _player = app
 			.world_mut()
 			.spawn((
@@ -2595,8 +2604,10 @@ mod integration_regressions {
 	/// meaningful XZ distance with no player and no combat contact.
 	#[test]
 	fn idle_patrol_walks_the_live_pillar_ring_without_a_combat_target() {
-		use crate::locomotion::{patrol_pin_world, PATROL_PIN_COUNT, PATROL_RING_M};
-		use poi_intelligence::PoiKnowledge;
+		use crate::locomotion::{
+			column_clearance, patrol_pin_id, patrol_pin_world, PATROL_PIN_COUNT,
+		};
+		use poi_intelligence::{PoiGoal, PoiKnowledge};
 
 		let mut app = full_encounter_app();
 		let terrain_y = 0.0;
@@ -2640,8 +2651,9 @@ mod integration_regressions {
 			"expected support-validated patrol pins on the live pillar ring"
 		);
 		let actor_y = actor_translation(&app, actor).y;
+		let hull = encounter_hull();
 		for (index, pin) in pins.iter().enumerate() {
-			let expected = patrol_pin_world(pillar, actor_y, index as u32);
+			let expected = patrol_pin_world(pillar, actor_y, index as u32, hull);
 			assert!(
 				xz(*pin, expected) < 0.15,
 				"pin {index} {pin:?} should sit on the live pillar ring, expected {expected:?} pillar={pillar:?}"
@@ -2649,11 +2661,6 @@ mod integration_regressions {
 			assert!(
 				(pin.x - spawn_xz.x).abs() < 20.0 && (pin.z - spawn_xz.y).abs() < 20.0,
 				"pin {index} {pin:?} must be around Area 1746, not world origin"
-			);
-			assert!(
-				(xz(*pin, pillar) - PATROL_RING_M).abs() < 0.15,
-				"pin {index} radial {:.3} should match the scaled 8 m ring",
-				xz(*pin, pillar)
 			);
 		}
 
@@ -2671,10 +2678,29 @@ mod integration_regressions {
 
 		let mut max_horizontal = 0.0_f32;
 		let mut saw_combat = false;
-		for _ in 0..360 {
+		let mut last_pin = None;
+		let mut adjacent_transitions = 0;
+		for _ in 0..1200 {
 			app.update();
 			let now = actor_translation(&app, actor);
 			max_horizontal = max_horizontal.max(xz(settle_xz, now));
+			if let Some(pin) = app.world().get::<PoiGoal>(actor).and_then(|goal| {
+				(0..PATROL_PIN_COUNT).find(|&pin| patrol_pin_id(pin) == goal.target)
+			}) {
+				if let Some(previous) = last_pin.filter(|&previous| previous != pin) {
+					assert_ne!(
+						pin.abs_diff(previous),
+						PATROL_PIN_COUNT / 2,
+						"patrol skipped across the pillar"
+					);
+					adjacent_transitions += 1;
+				}
+				last_pin = Some(pin);
+			}
+			assert!(
+				xz(now, pillar) >= column_clearance(hull) - 0.05,
+				"idle patrol turned into the pedestal: actor={now:?} pillar={pillar:?}"
+			);
 			assert!(
 				xz(now, pillar)
 					<= crate::BOSS_TETHER_RADIUS + bikanwarda_character::encounter_meters(2.5),
@@ -2695,6 +2721,7 @@ mod integration_regressions {
 			spawn_xz.x, spawn_xz.y
 		);
 		assert!(!saw_combat, "idle patrol must not acquire a combat target");
+		assert!(adjacent_transitions > 0, "idle patrol should progress to another pin");
 		assert!(
 			max_horizontal > 1.5,
 			"idle patrol should walk horizontally after settling, moved {max_horizontal:.3} m from {settle_xz:?}"
@@ -2838,7 +2865,8 @@ mod integration_regressions {
 			app.update();
 		}
 		let held = actor_translation(&app, actor);
-		assert!(held.distance(site) < 0.01, "awaiting terrain moved {site:?} to {held:?}");
+		let authored = site + crate::locomotion::actor_spawn_offset(encounter_hull());
+		assert!(held.distance(authored) < 0.01, "awaiting terrain moved {authored:?} to {held:?}");
 		assert!(app.world().get::<PendingActorSupport>(actor).is_some());
 		assert_eq!(app.world().get::<GravityScale>(actor).map(|scale| scale.0), Some(0.0));
 		assert_eq!(
@@ -2878,9 +2906,10 @@ mod integration_regressions {
 			.unwrap_or(0)
 	}
 
-	fn start_patrol_without_spawn_floor(app: &mut App, actor: Entity, site: Vec3, terrain_y: f32) {
+	fn start_patrol_without_spawn_floor(app: &mut App, actor: Entity, terrain_y: f32) {
 		use avian3d::prelude::{Collider, GravityScale, RigidBody};
 
+		let site = actor_translation(app, actor);
 		let floor = app
 			.world_mut()
 			.spawn((
@@ -2918,7 +2947,7 @@ mod integration_regressions {
 		let boss_position = Vec3::new(spawn_xz.x, terrain_y + encounter_hull_offset(), spawn_xz.y);
 		let (_host, actor, _column) =
 			spawn_production_encounter(&mut app, boss_position, terrain_y);
-		start_patrol_without_spawn_floor(&mut app, actor, boss_position, terrain_y);
+		start_patrol_without_spawn_floor(&mut app, actor, terrain_y);
 
 		let frames = 90u32;
 		let attempts = wait_for_snap_attempts(&mut app, actor, frames);
@@ -2947,7 +2976,7 @@ mod integration_regressions {
 		});
 		let (_host, actor, _column) =
 			spawn_production_encounter(&mut app, boss_position, terrain_y);
-		start_patrol_without_spawn_floor(&mut app, actor, boss_position, terrain_y);
+		start_patrol_without_spawn_floor(&mut app, actor, terrain_y);
 		let mut known_ids = Vec::new();
 		for _ in 0..90 {
 			known_ids = app
@@ -3036,12 +3065,26 @@ mod integration_regressions {
 	#[test]
 	fn real_boss_stays_within_tether_when_pushed() {
 		use avian3d::prelude::LinearVelocity;
+		use tether_intelligence::{TetherIntelligenceUser, TetherObjective};
 
 		let mut app = full_encounter_app();
 		let terrain_y = 0.0;
 		let boss_position = Vec3::new(12.0, terrain_y + encounter_hull_offset(), 8.0);
 		let (_host, actor, column) = spawn_production_encounter(&mut app, boss_position, terrain_y);
 		let pillar = app.world().get::<GlobalTransform>(column).expect("pillar").translation();
+		for _ in 0..12 {
+			if app.world().get::<TetherIntelligenceUser>(actor).is_some() {
+				break;
+			}
+			app.update();
+		}
+		assert_eq!(
+			app.world().get::<TetherIntelligenceUser>(actor).map(|user| user.objective),
+			Some(TetherObjective::Tether(
+				column,
+				bikanwarda_character::encounter_meters(24.0) * 2.5
+			))
+		);
 
 		let outside = Vec3::new(
 			pillar.x + crate::BOSS_TETHER_RADIUS + bikanwarda_character::encounter_meters(10.0),
@@ -3481,7 +3524,7 @@ mod integration_regressions {
 		let mut app = fire_path_app();
 		let terrain_y = 0.0;
 		let boss_position = Vec3::new(8.0, terrain_y + encounter_hull_offset(), -6.0);
-		let (host, actor, _column) = spawn_production_encounter(&mut app, boss_position, terrain_y);
+		let (host, actor, column) = spawn_production_encounter(&mut app, boss_position, terrain_y);
 		observe_host_damage(&mut app, host);
 		let player = spawn_visible_player(&mut app, boss_position + Vec3::new(-30.0, 1.3, 0.0));
 
@@ -3508,7 +3551,10 @@ mod integration_regressions {
 		);
 
 		let along_x = volume_at.rotation * Vec3::X;
-		fire_player_bolt(&mut app, player, aim + along_x * 16.0, -along_x);
+		// The intact pillar is valid cover. Shoot the body sensor from the open broadside.
+		let from_pillar = aim - actor_translation(&app, column);
+		let open_side = if from_pillar.dot(along_x) >= 0.0 { along_x } else { -along_x };
+		fire_player_bolt(&mut app, player, aim + open_side * 16.0, -open_side);
 		for _ in 0..24 {
 			app.update();
 		}

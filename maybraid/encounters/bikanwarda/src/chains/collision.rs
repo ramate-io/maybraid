@@ -8,6 +8,8 @@ use avian3d::prelude::*;
 use bevy::prelude::*;
 use lod_avian::PhysicsInteractionLayer;
 
+use crate::tether::FollowChainTangent;
+
 use super::motion::ChainRoot;
 
 /// Stable per-link collision identity.
@@ -82,28 +84,38 @@ pub fn spawn_chain_colliders(
 	collider_entities
 }
 
-/// Sync capsule collider positions to their corresponding joint transforms.
-///
-/// This runs after joint transforms have been updated by the motion system.
-pub fn sync_chain_colliders(
-	chains: Query<(Entity, &ChainRoot)>,
+/// Match the collision links to the driving joints after chain motion.
+pub(crate) fn sync_chain_colliders(
+	chains: Query<(&ChainRoot, Has<FollowChainTangent>)>,
 	joints: Query<&Transform, Without<ChainLinkId>>,
-	mut colliders: Query<(&ChainLinkId, &mut Transform)>,
+	mut colliders: Query<(&ChainLinkId, &mut Transform, Option<&mut Collider>)>,
 ) {
-	for (root_entity, root) in &chains {
-		// Use the ordered joint_entities from ChainRoot
-		for (link_id, &joint_entity) in root.joint_entities.iter().enumerate() {
-			let Ok(joint_transform) = joints.get(joint_entity) else {
-				continue;
-			};
+	for (id, mut transform, collider) in &mut colliders {
+		let Ok((root, follows_span)) = chains.get(id.chain_root) else { continue };
+		let i = usize::from(id.link_id);
+		let Some(&joint) = root.joint_entities.get(i) else { continue };
+		let Ok(joint) = joints.get(joint) else { continue };
+		if !follows_span {
+			transform.translation = joint.translation;
+			transform.rotation = joint.rotation;
+			continue;
+		}
 
-			// Find the collider for this link on this chain
-			for (collider_id, mut collider_transform) in &mut colliders {
-				if collider_id.link_id == link_id as u8 && collider_id.chain_root == root_entity {
-					collider_transform.translation = joint_transform.translation;
-					collider_transform.rotation = joint_transform.rotation;
-					break;
-				}
+		// The tube assigns each link the half-spans on either side of its joint.
+		let previous = root.joint_entities[i.saturating_sub(1)];
+		let next = root.joint_entities[(i + 1).min(root.joint_entities.len() - 1)];
+		let Ok([previous, next]) = joints.get_many([previous, next]) else { continue };
+		let start = joint.translation.midpoint(previous.translation);
+		let end = joint.translation.midpoint(next.translation);
+		let axis = end - start;
+		let length = axis.length();
+		transform.translation = start.midpoint(end);
+		transform.rotation =
+			Quat::from_rotation_arc(Vec3::Y, axis.normalize_or(joint.rotation * Vec3::Y));
+		let Some(mut collider) = collider else { continue };
+		if let Some(capsule) = collider.shape().as_capsule() {
+			if (capsule.height() - length).abs() > 0.02 {
+				*collider = Collider::capsule(capsule.radius, length.max(0.01));
 			}
 		}
 	}

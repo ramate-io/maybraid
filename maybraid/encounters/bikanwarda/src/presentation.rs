@@ -9,11 +9,11 @@ use std::marker::PhantomData;
 
 use avian3d::prelude::{Collider, Position, RigidBody, Sensor, SpatialQuery};
 use bevy::prelude::*;
-use bikanwarda_character::{BikanwardaSpec, encounter_meters};
+use bikanwarda_character::{encounter_meters, BikanwardaSpec};
 use damage::Health;
 use doric_column::{
-	DoricColumnSpec, DoricColumnTerrainPlacement, spawn::DoricColumnCoverShapes,
-	spawn_doric_column_encounter,
+	spawn::DoricColumnCoverShapes, spawn_doric_column_encounter, DoricColumnSpec,
+	DoricColumnTerrainPlacement,
 };
 use encounters::EncounterInstance;
 use lod::hcsg::PresentationPlugin;
@@ -64,7 +64,9 @@ pub const COLUMN_RADIUS: f32 = encounter_meters(1.0);
 pub const COLUMN_HEIGHT: f32 = encounter_meters(15.0);
 
 #[derive(Component)]
-pub(crate) struct BossColumnVisual(pub Entity);
+pub(crate) struct BossColumnVisual {
+	pub tether_socket: Entity,
+}
 
 #[derive(Component)]
 pub(crate) struct BossColumnGrounded;
@@ -84,7 +86,22 @@ pub(crate) fn attach_column_visual(
 			.entity(kit)
 			.insert(ChildOf(column))
 			.remove::<(DoricColumnCoverShapes, DoricColumnTerrainPlacement)>();
-		commands.entity(column).insert(BossColumnVisual(kit));
+		let layout = spec.layout();
+		let above_plinth = encounter_meters(1.0);
+		let taper = layout.shaft.radius_top - layout.shaft.radius_bottom;
+		let shaft_radius = layout.shaft.radius_bottom + taper * above_plinth / layout.shaft.height;
+		let tether_socket = commands
+			.spawn((
+				Name::new("lower-pillar-tether-socket"),
+				Transform::from_xyz(
+					-shaft_radius - layout.chain_anchor_outset,
+					layout.plinth.height + above_plinth,
+					0.0,
+				),
+				ChildOf(kit),
+			))
+			.id();
+		commands.entity(column).insert(BossColumnVisual { tether_socket });
 	}
 }
 

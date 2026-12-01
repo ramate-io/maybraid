@@ -6,6 +6,16 @@ Maps the chained Bikanwarda identity onto Lubikan unlocks. Progress lives in
 [#1117](https://github.com/ramate-io/maybraid/issues/1117)) and does not depend
 on combat-hud.
 
+### Placement and tether
+
+The journal site identifies the encounter host. The boss uses the shared mob
+member placement and support path at an offset that leaves room for its full
+quadruped body to turn beside the pillar. Supported patrol pins sit around the
+pillar, within its 20.1 m horizontal leash. The shootable spiritual tether
+runs from the base of the pillar to the boss's rear leg.
+
+### Outcomes
+
 | Outcome | Unlock |
 |---------|--------|
 | Kill | Enraged (`LubikanDefinitionId` 2) |
