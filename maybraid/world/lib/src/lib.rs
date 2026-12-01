@@ -139,6 +139,7 @@ use bevy::prelude::*;
 use character_ragdoll::{CharacterRagdollPlugin, CharacterRagdollTargets};
 use characters::{CharacterMotionSystems, DrawTerrainPitchProbes};
 use combat_hud::CombatHudPlugin;
+use combat_vfx::CombatVfxPlugin;
 use durham::TerrainFrictionConfig;
 use firearms::EnergyMaterialPlugin;
 use fisticuffs_user::FisticuffsSensorDebug;
@@ -222,6 +223,24 @@ impl WorldPlugin {
 	}
 }
 
+// Boss damage belongs to the encounter host, while its ready NPC body owns
+// the pose and art. Only this damage proxy is organic, not the tether or props.
+fn mark_encounter_ooze_targets(
+	mut commands: Commands,
+	hosts: Query<
+		Entity,
+		(
+			With<bikanwarda_encounter::BossEncounterRoot>,
+			Added<bikanwarda_encounter::BossActor>,
+			Without<combat_vfx::CombatOozeTint>,
+		),
+	>,
+) {
+	for host in &hosts {
+		commands.entity(host).try_insert(combat_vfx::CombatOozeTint::default());
+	}
+}
+
 impl Plugin for WorldPlugin {
 	fn build(&self, app: &mut App) {
 		register_motor_traction_physics(app);
@@ -238,6 +257,8 @@ impl Plugin for WorldPlugin {
 			.add_plugins(EnergyMaterialPlugin)
 			.add_plugins(ChainShadersPlugin)
 			.add_plugins(VfxPlugin)
+			.add_plugins(CombatVfxPlugin)
+			.add_systems(Update, mark_encounter_ooze_targets)
 			.add_plugins(VirtualPadPlugin::new(VirtualPadConfig {
 				debug_overlay: self.input_debug_enabled,
 				..default()
