@@ -318,7 +318,7 @@ mod tests {
 	fn catalog_projection_writes_machine_keys_only() {
 		let fields = InGameSettings {
 			shadows: InGameShadowQuality::Low,
-			waypoints: WaypointSettings { mobs: true, encounters: true },
+			waypoints: WaypointSettings { mobs: true },
 			map_overlay: false,
 			map_focus: false,
 			visual_style: InGameVisualStyle::Native,

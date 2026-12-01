@@ -8,12 +8,14 @@ use bevy::scene::prelude::{bsn, Scene};
 use character_persist::SaveRoot;
 use maybraid_menu_controller::MenuController;
 use maybraid_world::render_scale::{VisualStyle, VisualStyleAutoReason, VisualStyleIdentity};
+use maybraid_world::{QuestWaypoint, QuestWaypointId, QuestWaypoints, ToggleQuestWaypoint};
 use menu_components::single_select::republish_menu_activate;
 use menu_components::single_select::text_cursor::TextCursorColumn;
 use menu_components::{
 	menu_list_panel_node, menu_region_wash, screen_back_scene, set_brand_mode_title,
 	set_info_box_for_menu, BrandModeLine, BrandModeTitle, MenuFocus, MenuInfoBox, MenuInfoBoxLabel,
-	MenuStep, TextColumnAlign, TextColumnAnchor, TextCursorRow, TextMenuPlugin, TextMenuSystems,
+	MenuStep, TextColumnAlign, TextColumnAnchor, TextCursorRow, TextMenu, TextMenuItem,
+	TextMenuPlugin, TextMenuSystems,
 };
 use serde::{Deserialize, Serialize};
 
@@ -34,6 +36,7 @@ pub use persist::{
 #[derive(Component, Debug, Default, Clone, Copy)]
 #[require(MenuShowRequest = MenuShowRequest::next())]
 pub struct RequestShowInGameSettings {
+	pub screen: InGameSettingsScreen,
 	pub selected: Option<InGameSettingsChoice>,
 }
 
@@ -43,14 +46,17 @@ pub enum InGameSettingsScreen {
 	#[default]
 	Settings,
 	Waypoints,
+	ActiveQuests,
 }
 
 impl InGameSettingsScreen {
 	pub fn request_parent(self, commands: &mut Commands) -> bool {
-		if self != Self::Waypoints {
-			return false;
-		}
-		request_show_in_game_settings_at(commands, InGameSettingsChoice::Waypoints);
+		let selected = match self {
+			Self::Settings => return false,
+			Self::Waypoints => InGameSettingsChoice::Waypoints,
+			Self::ActiveQuests => InGameSettingsChoice::ActiveQuests,
+		};
+		request_show_in_game_settings_at(commands, selected);
 		true
 	}
 }
@@ -366,7 +372,6 @@ fn settings_info_copy(choice: InGameSettingsChoice, readout: RenderScaleReadout)
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct WaypointSettings {
 	pub mobs: bool,
-	pub encounters: bool,
 }
 
 /// Live settings combine machine preferences and session-only waypoint visibility.
@@ -436,21 +441,29 @@ pub enum InGameSettingsChoice {
 	MapFocus,
 	Waypoints,
 	MobWaypoints,
-	EncounterWaypoints,
+	ActiveQuests,
+	Quest(QuestWaypointId),
 }
 
 impl InGameSettingsChoice {
 	pub const ALL: [Self; 5] =
 		[Self::Shadows, Self::VisualStyle, Self::MapOverlay, Self::MapFocus, Self::Waypoints];
-	const WAYPOINTS: [Self; 2] = [Self::MobWaypoints, Self::EncounterWaypoints];
+	const WAYPOINTS: [Self; 2] = [Self::MobWaypoints, Self::ActiveQuests];
+
+	fn screen(self) -> InGameSettingsScreen {
+		match self {
+			Self::MobWaypoints | Self::ActiveQuests => InGameSettingsScreen::Waypoints,
+			Self::Quest(_) => InGameSettingsScreen::ActiveQuests,
+			_ => InGameSettingsScreen::Settings,
+		}
+	}
 
 	fn row(self, settings: InGameSettings) -> TextCursorRow<Self> {
 		let row = TextCursorRow::new(self.label(), self);
 		match self {
 			Self::VisualStyle => row.with_subtext(settings.state_label(self)).stepper(),
-			Self::Waypoints => row,
+			Self::Waypoints | Self::ActiveQuests => row,
 			Self::MobWaypoints => row.with_checkbox(settings.waypoints.mobs),
-			Self::EncounterWaypoints => row.with_checkbox(settings.waypoints.encounters),
 			_ => row.with_subtext(settings.state_label(self)),
 		}
 	}
@@ -463,7 +476,8 @@ impl InGameSettingsChoice {
 			Self::MapFocus => "Map Focus",
 			Self::Waypoints => "Waypoints",
 			Self::MobWaypoints => "Mobs",
-			Self::EncounterWaypoints => "Encounters",
+			Self::ActiveQuests => "Active Quests",
+			Self::Quest(id) => id.label(),
 		}
 	}
 
@@ -481,7 +495,8 @@ impl InGameSettingsChoice {
 			Self::MapFocus => "Tunnel-vision blur and HUD hide while the map overlay is up.",
 			Self::Waypoints => "Choose which waypoints appear on the HUD.",
 			Self::MobWaypoints => "Show waypoints for nearby mob groups.",
-			Self::EncounterWaypoints => "Show waypoints for known encounters, including Bikanwarda.",
+			Self::ActiveQuests => "Choose which active quests to track on the HUD.",
+			Self::Quest(_) => "Track on HUD",
 		}
 	}
 }
@@ -493,25 +508,69 @@ impl InGameSettingsScreen {
 		readout: RenderScaleReadout,
 		selected: InGameSettingsChoice,
 	) -> impl Scene + 'static {
-		let (screen, title, choices, align): (_, _, &[_], _) = if InGameSettingsChoice::WAYPOINTS
-			.contains(&selected)
-		{
-			(Self::Waypoints, "Waypoints", &InGameSettingsChoice::WAYPOINTS, TextColumnAlign::Start)
-		} else {
-			(Self::Settings, "Settings", &InGameSettingsChoice::ALL, TextColumnAlign::Center)
+		selected.screen().scene_with_quests(mode, settings, readout, Some(selected), [])
+	}
+
+	fn scene_with_quests(
+		self,
+		mode: &GameMode,
+		settings: InGameSettings,
+		readout: RenderScaleReadout,
+		selected: Option<InGameSettingsChoice>,
+		quests: impl IntoIterator<Item = QuestWaypoint>,
+	) -> impl Scene + 'static {
+		let (title, align, rows) = match self {
+			Self::Settings => (
+				"Settings",
+				TextColumnAlign::Center,
+				InGameSettingsChoice::ALL
+					.into_iter()
+					.map(|choice| choice.row(settings))
+					.collect(),
+			),
+			Self::Waypoints => (
+				"Waypoints",
+				TextColumnAlign::Start,
+				InGameSettingsChoice::WAYPOINTS
+					.into_iter()
+					.map(|choice| choice.row(settings))
+					.collect(),
+			),
+			Self::ActiveQuests => (
+				"Active Quests",
+				TextColumnAlign::Start,
+				quests
+					.into_iter()
+					.filter(|quest| !quest.completed)
+					.map(|quest| {
+						let choice = InGameSettingsChoice::Quest(quest.id);
+						TextCursorRow::new(choice.label(), choice)
+							.with_checkbox(quest.tracked)
+							.with_subtext(choice.description())
+					})
+					.collect::<Vec<_>>(),
+			),
 		};
-		let selected_index = choices.iter().position(|&choice| choice == selected).unwrap_or(0);
-		let menu = TextCursorColumn::rows(title, choices.iter().map(|choice| choice.row(settings)))
+		let selected_index = selected
+			.and_then(|choice| rows.iter().position(|row| row.action == choice))
+			.unwrap_or(0);
+		let description = match self {
+			Self::ActiveQuests if rows.is_empty() => Some(String::from("No active quests.")),
+			Self::ActiveQuests => None,
+			_ => rows.get(selected_index).map(|row| settings_info_copy(row.action, readout)),
+		};
+		let scrollable = self == Self::Settings || rows.len() > 2;
+		let menu = TextCursorColumn::rows(title, rows)
 			.anchored(TextColumnAnchor::Center)
 			.aligned(align)
 			.with_selected(selected_index);
-		let menu = if screen == Self::Settings { menu.scrollable() } else { menu };
-		let column: Vec<Box<dyn Scene>> = vec![
-			Box::new(menu.scene()),
-			Box::new(MenuInfoBox::scene(settings_info_copy(selected, readout))),
-		];
+		let menu = if scrollable { menu.scrollable() } else { menu };
+		let mut column: Vec<Box<dyn Scene>> = vec![Box::new(menu.scene())];
+		if let Some(description) = description {
+			column.push(Box::new(MenuInfoBox::scene(description)));
+		}
 		let mut panel = menu_list_panel_node(AlignItems::Center);
-		if screen == Self::Settings {
+		if scrollable {
 			// Give the list a definite height to scroll within, with room for
 			// the top brand and bottom Back control on short windows.
 			panel.height = Val::Vh(75.0);
@@ -529,7 +588,7 @@ impl InGameSettingsScreen {
 			Box::new(screen_back_scene()),
 		];
 		bsn! {
-			~{screen}
+			~{self}
 			MenuScreen
 			MenuController::default()
 			Node {
@@ -548,11 +607,12 @@ impl InGameSettingsScreen {
 }
 
 pub fn request_show_in_game_settings(commands: &mut Commands) {
-	commands.spawn(RequestShowInGameSettings { selected: None });
+	commands.spawn(RequestShowInGameSettings::default());
 }
 
 fn request_show_in_game_settings_at(commands: &mut Commands, selected: InGameSettingsChoice) {
-	commands.spawn(RequestShowInGameSettings { selected: Some(selected) });
+	commands
+		.spawn(RequestShowInGameSettings { screen: selected.screen(), selected: Some(selected) });
 }
 
 pub struct InGameSettingsPlugin;
@@ -594,6 +654,8 @@ fn apply_in_game_settings_choice(
 	mut machine: ResMut<persist::MachineSettings>,
 	mut provenance: ResMut<VisualStyleProvenance>,
 	save_root: Option<Res<SaveRoot>>,
+	quests: Option<Res<QuestWaypoints>>,
+	mut tracking: Option<ResMut<Messages<ToggleQuestWaypoint>>>,
 	mut commands: Commands,
 ) {
 	let step = steps.read().last().copied();
@@ -655,8 +717,20 @@ fn apply_in_game_settings_choice(
 			return;
 		}
 		InGameSettingsChoice::MobWaypoints => settings.waypoints.mobs = !settings.waypoints.mobs,
-		InGameSettingsChoice::EncounterWaypoints => {
-			settings.waypoints.encounters = !settings.waypoints.encounters;
+		InGameSettingsChoice::ActiveQuests => {
+			commands.spawn(RequestShowInGameSettings {
+				screen: InGameSettingsScreen::ActiveQuests,
+				selected: None,
+			});
+			return;
+		}
+		InGameSettingsChoice::Quest(id) => {
+			if let (Some(request), Some(tracking)) =
+				(quests.and_then(|quests| quests.toggle_request(id)), tracking.as_deref_mut())
+			{
+				tracking.write(request);
+			}
+			return;
 		}
 	}
 	request_show_in_game_settings_at(&mut commands, choice);
@@ -696,16 +770,37 @@ fn apply_show_in_game_settings(
 	mode: Res<GameMode>,
 	settings: Res<InGameSettings>,
 	readout: Res<RenderScaleReadout>,
+	quests: Option<Res<QuestWaypoints>>,
+	active: Query<(Entity, &InGameSettingsScreen, &MenuController)>,
+	menus: Query<&TextMenu>,
+	items: Query<(Entity, &TextMenuItem, &InGameSettingsChoice, &ChildOf)>,
+	parents: Query<&ChildOf>,
 ) {
-	let Some(request) = screens.take(&mut commands, &requests) else {
+	let (screen, selected) = if let Some(request) = screens.take(&mut commands, &requests) {
+		let Ok(request) = requests.get(request) else {
+			return;
+		};
+		(request.screen, request.selected)
+	} else if screens.newest_request().is_none()
+		&& quests.as_ref().is_some_and(|quests| quests.is_changed())
+	{
+		let Ok((root, &InGameSettingsScreen::ActiveQuests, controller)) = active.single() else {
+			return;
+		};
+		let selected = controller
+			.focused_entity()
+			.and_then(|entity| menus.get(entity).ok()?.selected_action(entity, &items, &parents));
+		commands.entity(root).try_despawn();
+		(InGameSettingsScreen::ActiveQuests, selected)
+	} else {
 		return;
 	};
-	let selected = requests.get(request).ok().and_then(|request| request.selected);
-	commands.spawn_scene(InGameSettingsScreen::scene(
+	commands.spawn_scene(screen.scene_with_quests(
 		&mode,
 		*settings,
 		*readout,
-		selected.unwrap_or(InGameSettingsChoice::Shadows),
+		selected,
+		quests.as_deref().into_iter().flat_map(QuestWaypoints::iter),
 	));
 }
 
@@ -765,7 +860,7 @@ mod tests {
 	}
 
 	#[test]
-	fn waypoint_choices_toggle_independently() {
+	fn mob_waypoints_toggle_for_the_current_session() {
 		let mut app = App::new();
 		app.init_resource::<InGameSettings>()
 			.init_resource::<persist::MachineSettings>()
@@ -774,24 +869,51 @@ mod tests {
 			.add_message::<SettingsStep>()
 			.add_systems(Update, apply_in_game_settings_choice);
 
-		let mob = InGameSettingsChoice::MobWaypoints;
-		let encounter = InGameSettingsChoice::EncounterWaypoints;
-		let initial = app.world().resource::<InGameSettings>();
-		assert!(!initial.waypoints.mobs);
-		assert!(!initial.waypoints.encounters);
-
-		for (choice, mobs, encounters) in [
-			(mob, true, false),
-			(encounter, true, true),
-			(mob, false, true),
-			(encounter, false, false),
-		] {
-			app.world_mut().write_message(choice);
+		assert!(!app.world().resource::<InGameSettings>().waypoints.mobs);
+		for mobs in [true, false] {
+			app.world_mut().write_message(InGameSettingsChoice::MobWaypoints);
 			app.update();
-
-			let settings = app.world().resource::<InGameSettings>();
-			assert_eq!(settings.waypoints, WaypointSettings { mobs, encounters });
+			assert_eq!(app.world().resource::<InGameSettings>().waypoints.mobs, mobs);
 		}
+	}
+
+	#[test]
+	fn quest_rows_reflect_tracking_and_hide_completed_quests() -> anyhow::Result<()> {
+		use bevy::prelude::{AssetApp, AssetPlugin, Font, Has, Image, MinimalPlugins, With};
+		use bevy::scene::{ScenePlugin, WorldSceneExt};
+		use bevy::ui::Checked;
+		use bevy::ui_widgets::Checkbox;
+		use maybraid_world::{QuestWaypoint, QuestWaypointId};
+
+		let mut app = App::new();
+		app.add_plugins((MinimalPlugins, AssetPlugin::default(), ScenePlugin));
+		app.init_asset::<Font>().init_asset::<Image>();
+		let id = QuestWaypointId::Bikanwarda;
+		for (tracked, completed, expected) in
+			[(false, false, Some(false)), (true, false, Some(true)), (false, true, None)]
+		{
+			let scene = super::InGameSettingsScreen::ActiveQuests.scene_with_quests(
+				&crate::GameMode::default(),
+				InGameSettings::default(),
+				RenderScaleReadout::default(),
+				Some(InGameSettingsChoice::Quest(id)),
+				[QuestWaypoint { id, tracked, completed }],
+			);
+			let world = app.world_mut();
+			let root = world.spawn_scene(scene)?.id();
+			let rows: Vec<_> = world
+				.query_filtered::<(&InGameSettingsChoice, Has<Checked>), With<Checkbox>>()
+				.iter(world)
+				.map(|(&choice, checked)| (choice, checked))
+				.collect();
+			let expected: Vec<_> = expected
+				.into_iter()
+				.map(|checked| (InGameSettingsChoice::Quest(id), checked))
+				.collect();
+			assert_eq!(rows, expected);
+			world.entity_mut(root).despawn();
+		}
+		Ok(())
 	}
 
 	#[test]

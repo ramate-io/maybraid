@@ -45,6 +45,7 @@ mod pitch;
 mod player_lifecycle;
 mod player_position;
 mod poi;
+mod quest_waypoints;
 pub mod render_scale;
 mod screenshot;
 mod spawn_picker;
@@ -99,6 +100,10 @@ pub use player_position::{
 pub use poi::{
 	GrovePois, PlacePois, UrbanPois, WorldPoiDiscoveryBudget, WorldPoiPlugin, WorldPoiSystems,
 	WorldPoiTiles,
+};
+pub use quest_waypoints::{
+	QuestWaypoint, QuestWaypointId, QuestWaypointOwner, QuestWaypointSystems, QuestWaypoints,
+	ToggleQuestWaypoint,
 };
 pub use render_scale::{
 	host_memory_bytes, map_render_to_window, map_window_to_render, parse_device_tier_env,
@@ -248,8 +253,9 @@ impl Plugin for WorldPlugin {
 			.add_plugins(WorldIntelligencePlugin)
 			.add_plugins(crate::spawn_surface::SpawnSurfacePlugin)
 			.add_plugins(WeatherPlugin)
-			.add_plugins(world_lubikan::WorldLubikanPlugin)
-			.add_plugins(world_encounter::WorldEncounterPlugin);
+			.add_plugins(world_lubikan::WorldLubikanPlugin);
+		quest_waypoints::configure(app);
+		app.add_plugins(world_encounter::WorldEncounterPlugin);
 		
 		// Install attacks plugin for boss combat
 		if !app.is_plugin_added::<attacks::AttacksPlugin>() {

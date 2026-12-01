@@ -76,6 +76,7 @@ pub(crate) fn publish_agent_menu_shell(
 			match settings {
 				InGameSettingsScreen::Settings => "settings",
 				InGameSettingsScreen::Waypoints => "waypoints",
+				InGameSettingsScreen::ActiveQuests => "active_quests",
 			}
 		} else if loading.is_some() {
 			"loading"

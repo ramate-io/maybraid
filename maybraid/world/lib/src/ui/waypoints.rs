@@ -10,18 +10,14 @@ use bevy::prelude::*;
 use bevy::text::FontSize;
 use bevy::transform::TransformSystems;
 use bevy::ui::{DefaultUiCamera, UiSystems};
-use bikanwarda_character::BikanwardaEncounter;
-use bikanwarda_encounter::{
-	chained_encounter_id, AuthoredBossSpawns, BossActor, BossEncounterRoot,
-};
 use combat_hud::{CombatHudVisible, ScreenPin};
 use damage::Downed;
-use encounters::{EncounterProgressStore, EncounterSystems};
-use lod::{gen::Id, hcsg::HcsgStorage};
 use menu_components::{GameplayHud, GameplayHudLayer};
 use mob_scenes::{MobKind, MobScene};
 use player_camera::FollowCamera;
 use world_player::Player;
+
+use crate::quest_waypoints::{QuestWaypointId, QuestWaypointSystems, QuestWaypointTargets};
 
 const PIN_COUNT: usize = 8;
 const PIN_SIZE: Vec2 = Vec2::new(182.0, 24.0);
@@ -31,12 +27,11 @@ const MOB_ANCHOR_HEIGHT: f32 = 4.0;
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct WorldWaypoints {
 	pub mobs: bool,
-	pub encounters: bool,
 }
 
 impl WorldWaypoints {
 	pub(crate) fn from_debug_chrome(enabled: bool) -> Self {
-		Self { mobs: enabled, encounters: enabled }
+		Self { mobs: enabled }
 	}
 }
 
@@ -47,7 +42,7 @@ pub(crate) fn configure(app: &mut App, debug_chrome: bool) {
 			sync_waypoints
 				.after(TransformSystems::Propagate)
 				.after(CameraUpdateSystems)
-				.after(EncounterSystems::Resolve)
+				.after(QuestWaypointSystems::Progress)
 				.before(VisibilitySystems::VisibilityPropagate)
 				.before(UiSystems::Prepare),
 		);
@@ -56,14 +51,13 @@ pub(crate) fn configure(app: &mut App, debug_chrome: bool) {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum WaypointKey {
 	Mob(Entity),
-	Bikanwarda,
+	Quest(QuestWaypointId),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum WaypointKind {
 	Mob(MobKind),
-	Bikanwarda,
-	BikanwardaSite,
+	Quest(QuestWaypointId),
 }
 
 impl WaypointKind {
@@ -76,15 +70,14 @@ impl WaypointKind {
 			Self::Mob(MobKind::Pleb) => "Pleb",
 			Self::Mob(MobKind::Rambles) => "Rambles",
 			Self::Mob(MobKind::Brawler) => "Brawler",
-			Self::Bikanwarda => "Bikanwarda",
-			Self::BikanwardaSite => "Bikanwarda site",
+			Self::Quest(id) => id.label(),
 		}
 	}
 
 	fn color(self) -> Color {
 		match self {
 			Self::Mob(kind) => crate::ui::kind_color(kind),
-			Self::Bikanwarda | Self::BikanwardaSite => Color::srgb(1.0, 0.78, 0.42),
+			Self::Quest(_) => Color::srgb(1.0, 0.78, 0.42),
 		}
 	}
 }
@@ -116,46 +109,6 @@ impl Waypoint {
 			nearest[index..].rotate_right(1);
 			nearest[index] = Some(self);
 		}
-	}
-}
-
-#[derive(SystemParam)]
-struct EncounterWaypoint<'w, 's> {
-	progress: Res<'w, EncounterProgressStore>,
-	storage: Option<Res<'w, HcsgStorage>>,
-	hosts: Query<
-		'w,
-		's,
-		(&'static GlobalTransform, Option<&'static BossActor>),
-		With<BossEncounterRoot>,
-	>,
-	actors: Query<'w, 's, &'static GlobalTransform, With<BikanwardaEncounter>>,
-}
-
-impl EncounterWaypoint<'_, '_> {
-	fn target(&self, player_xz: Vec2) -> Option<Waypoint> {
-		let record = self.progress.get(chained_encounter_id());
-		if record.is_some_and(|record| record.is_finished()) {
-			return None;
-		}
-		let host = record.and_then(|record| record.instance).and_then(|id| self.hosts.get(id).ok());
-		let actor = host
-			.and_then(|(_, actor)| actor)
-			.and_then(|actor| self.actors.get(actor.0).ok());
-		let (kind, anchor) = if let Some(actor) = actor {
-			(WaypointKind::Bikanwarda, actor.translation())
-		} else {
-			let position = host.map(|(transform, _)| transform.translation()).or_else(|| {
-				self.storage
-					.as_ref()?
-					.try_entry::<AuthoredBossSpawns>(Id::Universal)
-					.ok()??
-					.value
-					.position
-			})?;
-			(WaypointKind::BikanwardaSite, position)
-		};
-		Waypoint::new(WaypointKey::Bikanwarda, kind, anchor, player_xz)
 	}
 }
 
@@ -297,14 +250,15 @@ fn sync_waypoints(
 	visible: Res<CombatHudVisible>,
 	view: View,
 	mobs: Query<(Entity, &MobScene, &GlobalTransform)>,
-	encounter: EncounterWaypoint,
+	quests: QuestWaypointTargets,
 	layer: Query<Entity, With<GameplayHudLayer>>,
 	mut hud: Query<(&mut WaypointHud, &mut Visibility)>,
 	mut labels: Query<LabelParts<'_>, LabelFilter>,
 	mut arrows: Query<ArrowParts<'_>, ArrowFilter>,
 ) {
 	let mut hud = hud.single_mut().ok();
-	let active = (settings.mobs || settings.encounters) && visible.0;
+	let quest = visible.0.then(|| quests.bikanwarda()).flatten();
+	let active = (settings.mobs || quest.is_some()) && visible.0;
 	let Some((camera, transform, player_xz, viewport)) = active.then(|| view.current()).flatten()
 	else {
 		if let Some((_, visibility)) = &mut hud {
@@ -314,8 +268,14 @@ fn sync_waypoints(
 	};
 
 	let mut targets = [None; PIN_COUNT];
-	if settings.encounters {
-		targets[0] = encounter.target(player_xz);
+	if let Some(quest) = quest {
+		let id = QuestWaypointId::Bikanwarda;
+		targets[0] = Waypoint::new(
+			WaypointKey::Quest(id),
+			WaypointKind::Quest(id),
+			quest.position,
+			player_xz,
+		);
 	}
 	if settings.mobs {
 		let offset = usize::from(targets[0].is_some());
@@ -371,7 +331,7 @@ fn sync_waypoints(
 			text.0.clear();
 			let _ = write!(text.0, "{} {meters} m", target.kind.label());
 			border.set_if_neq(BorderColor::all(target.kind.color()));
-			z_index.set_if_neq(ZIndex(i32::from(target.key == WaypointKey::Bikanwarda)));
+			z_index.set_if_neq(ZIndex(i32::from(matches!(target.key, WaypointKey::Quest(_)))));
 			slot.caption = Some(caption);
 		}
 		label_visible.set_if_neq(Visibility::Inherited);
@@ -393,118 +353,6 @@ fn sync_waypoints(
 #[cfg(test)]
 mod tests {
 	use super::*;
-	use bevy::camera::{CameraProjection, RenderTargetInfo, Viewport};
-	use bevy::ecs::entity_disabling::Disabled;
-	use encounters::{EncounterInstance, EncounterSignal, EncountersPlugin};
-
-	fn waypoint_app() -> App {
-		let mut app = App::new();
-		app.add_plugins((MinimalPlugins, EncountersPlugin))
-			.init_resource::<HcsgStorage>()
-			.init_resource::<CombatHudVisible>()
-			.insert_resource(UiScale(1.25));
-		configure(&mut app, false);
-		let mut camera = Camera::default();
-		camera.computed.clip_from_view = PerspectiveProjection {
-			fov: std::f32::consts::FRAC_PI_2,
-			aspect_ratio: 2.0,
-			near: 0.1,
-			..default()
-		}
-		.get_clip_from_view();
-		camera.computed.target_info =
-			Some(RenderTargetInfo { physical_size: UVec2::new(640, 320), scale_factor: 1.0 });
-		let mut ui = Camera::default();
-		ui.computed.target_info =
-			Some(RenderTargetInfo { physical_size: UVec2::new(2048, 1080), scale_factor: 2.0 });
-		ui.viewport = Some(Viewport {
-			physical_position: UVec2::new(48, 40),
-			physical_size: UVec2::new(2000, 1000),
-			..default()
-		});
-		app.world_mut().spawn((Camera3d::default(), camera, FollowCamera::default()));
-		app.world_mut().spawn((Camera2d, ui, IsDefaultUiCamera));
-		app.world_mut().spawn((Player, GlobalTransform::default()));
-		app
-	}
-
-	fn hud_visibility(app: &mut App) -> Option<Visibility> {
-		let world = app.world_mut();
-		world
-			.query_filtered::<&Visibility, With<WaypointHud>>()
-			.single(world)
-			.ok()
-			.copied()
-	}
-
-	fn caption(app: &mut App) -> Option<(String, Val, Val)> {
-		let world = app.world_mut();
-		world
-			.query_filtered::<(&Text, &Node, &Visibility), With<WaypointLabel>>()
-			.iter(world)
-			.find(|(_, _, visibility)| **visibility == Visibility::Inherited)
-			.map(|(text, node, _)| (text.0.clone(), node.left, node.top))
-	}
-
-	#[test]
-	fn encounter_waypoint_uses_published_site_then_live_body_and_hides_on_resolution() {
-		let mut app = waypoint_app();
-		app.world().resource::<HcsgStorage>().seed(
-			AuthoredBossSpawns { position: Some(Vec3::new(0.0, 0.0, -100.0)), terrain_y: None },
-			lod::hcsg::universal_bounds(),
-		);
-		app.update();
-		assert_eq!(hud_visibility(&mut app), None);
-
-		app.world_mut().resource_mut::<WorldWaypoints>().encounters = true;
-		app.update();
-		app.update();
-		assert_eq!(
-			caption(&mut app),
-			Some(("Bikanwarda site 100 m".into(), Val::Px(309.0), Val::Px(188.0)))
-		);
-
-		let actor = app
-			.world_mut()
-			.spawn((
-				BikanwardaEncounter,
-				GlobalTransform::from_translation(Vec3::new(0.0, 0.0, -50.0)),
-			))
-			.id();
-		let host = app
-			.world_mut()
-			.spawn((
-				BossEncounterRoot,
-				BossActor(actor),
-				EncounterInstance::new(chained_encounter_id()),
-				GlobalTransform::from_translation(Vec3::new(0.0, 0.0, -80.0)),
-			))
-			.id();
-		app.update();
-		assert_eq!(caption(&mut app).map(|caption| caption.0), Some("Bikanwarda 50 m".into()));
-
-		app.world_mut().resource_mut::<CombatHudVisible>().0 = false;
-		app.update();
-		assert_eq!(hud_visibility(&mut app), Some(Visibility::Hidden));
-		app.world_mut().resource_mut::<CombatHudVisible>().0 = true;
-		app.world_mut().despawn(actor);
-		app.update();
-		assert_eq!(caption(&mut app).map(|caption| caption.0), Some("Bikanwarda site 80 m".into()));
-
-		app.world_mut().entity_mut(host).insert(Disabled);
-		app.update();
-		assert_eq!(
-			caption(&mut app).map(|caption| caption.0),
-			Some("Bikanwarda site 100 m".into())
-		);
-
-		app.world_mut().entity_mut(host).remove::<Disabled>();
-		app.world_mut()
-			.write_message(EncounterSignal::chain_broken(chained_encounter_id(), None));
-		app.update();
-		assert_eq!(hud_visibility(&mut app), Some(Visibility::Hidden));
-	}
-
 	#[test]
 	fn mob_selection_keeps_only_the_nearest_in_remaining_slots() {
 		let mut nearest = [None; 2];

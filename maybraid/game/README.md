@@ -17,11 +17,16 @@ In world, **Start** (**Enter** on keyboard) toggles the in-game pause menu.
 there opens the same overlay; **Back** dismisses back to the pause menu (or the
 character screen when opened from pause).
 
-Open **Waypoints** in Settings to turn on **Mobs** or **Encounters**. Both
-checkboxes start cleared and apply for the current session. Waypoints show
-distance and direction to nearby mob groups and known encounters. Bikanwarda
-appears once her site is published. The current world registers that site
-through the debug build's `/boss spawn` command.
+Open **Settings → Waypoints** to turn on **Mobs** for the current session or
+pick individual objectives under **Active Quests**. Tracked quests show the
+same marker at the known site when the target streams out, and follow the live
+target when it returns. The selected character's quest progress and tracking
+choices are saved.
+
+Bikanwarda becomes an active quest once her authored site is registered. The
+current world uses the debug build's `/boss spawn` command to register that site.
+Entering Discovery restores that known location through the regular encounter
+stream. Freeing or killing Bikanwarda completes the quest and clears the marker.
 
 ```bash
 cargo run -p maybraid

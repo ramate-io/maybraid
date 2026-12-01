@@ -287,7 +287,7 @@ mod tests {
 			&root,
 			&InGameSettings {
 				shadows: InGameShadowQuality::Low,
-				waypoints: WaypointSettings { mobs: true, encounters: true },
+				waypoints: WaypointSettings { mobs: true },
 				map_overlay: false,
 				map_focus: false,
 				visual_style: InGameVisualStyle::Retro,

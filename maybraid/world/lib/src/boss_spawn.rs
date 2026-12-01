@@ -21,12 +21,16 @@
 
 use bevy::prelude::*;
 use bikanwarda_encounter::{AuthoredBossSpawns, BikanwardaBossEncounter};
+use character_persist::CharacterId;
+use encounters::EncounterProgressStore;
 use lod::hcsg::{register_session_seed, universal_bounds, HcsgStorage};
 use lod::gen::Bytes;
 use player::Player;
 use std::sync::Arc;
 
 use crate::terrain_query::PublishedTerrainHeight;
+use crate::quest_waypoints::{record_authored_boss_site, ActiveQuestSite, QuestOwnerContext};
+use crate::QuestWaypoints;
 
 /// Request to spawn a boss encounter at a specific location.
 #[derive(Component, Clone, Debug)]
@@ -45,6 +49,7 @@ pub struct PendingBossSpawn {
 	pub xz: Vec2,
 	/// How many updates we've waited for terrain.
 	pub wait_ticks: u32,
+	quest_owner: Option<CharacterId>,
 }
 
 /// Persistent boss spawn configuration that survives HCSG session restarts.
@@ -111,10 +116,11 @@ pub fn boss_spawn_height_offset() -> f32 {
 /// 
 /// Consumes RequestSpawnBoss and creates PendingBossSpawn, which waits for
 /// published terrain before finalizing the Y coordinate.
-pub fn process_boss_spawn_requests(
+fn process_boss_spawn_requests(
 	mut commands: Commands,
 	requests: Query<(Entity, &RequestSpawnBoss)>,
 	player: Query<&Transform, With<Player>>,
+	quest_context: QuestOwnerContext,
 ) {
 	for (entity, request) in &requests {
 		commands.entity(entity).despawn();
@@ -136,7 +142,7 @@ pub fn process_boss_spawn_requests(
 		);
 		
 		// Create pending spawn that waits for terrain readiness
-		commands.spawn(PendingBossSpawn { xz, wait_ticks: 0 });
+		commands.spawn(PendingBossSpawn { xz, wait_ticks: 0, quest_owner: quest_context.selected() });
 	}
 }
 
@@ -145,14 +151,22 @@ pub fn process_boss_spawn_requests(
 /// This system implements the terrain readiness contract: wait for
 /// published terrain height instead of consuming the holding elevation as final position.
 /// If the provider is missing, bosses remain pending until it's installed.
-pub fn poll_pending_boss_spawns(
+fn poll_pending_boss_spawns(
 	mut commands: Commands,
 	mut pending: Query<(Entity, &mut PendingBossSpawn)>,
 	terrain_provider: Option<Res<PublishedTerrainHeight>>,
 	storage: Option<Res<HcsgStorage>>,
 	mut config: ResMut<BossSpawnConfig>,
+	quest_context: QuestOwnerContext,
+	mut quests: Option<ResMut<QuestWaypoints>>,
+	mut installed_site: Option<ResMut<ActiveQuestSite>>,
+	progress: Option<Res<EncounterProgressStore>>,
 ) {
 	for (entity, mut pending_spawn) in &mut pending {
+		if !quest_context.matches_world(pending_spawn.quest_owner) {
+			commands.entity(entity).despawn();
+			continue;
+		}
 		pending_spawn.wait_ticks += 1;
 		
 		// Try to get published terrain height (terrain/pad with collider acceptance)
@@ -192,6 +206,17 @@ pub fn poll_pending_boss_spawns(
 				bikanwarda_encounter::chained_encounter_id().as_bytes()
 			));
 			storage.as_ref().unwrap().publish(id, Arc::new(encounter.clone()), encounter.bounds);
+			if let (Some(quests), Some(installed_site)) = (&mut quests, &mut installed_site) {
+				record_authored_boss_site(
+					&quest_context,
+					pending_spawn.quest_owner,
+					quests,
+					installed_site,
+					progress.as_deref(),
+					position,
+					terrain_y,
+				);
+			}
 			
 			commands.entity(entity).despawn();
 		} else if pending_spawn.wait_ticks % 60 == 0 {
@@ -217,6 +242,8 @@ impl Plugin for BossSpawnPlugin {
 					poll_pending_boss_spawns,
 				).chain(),
 			);
-		register_session_seed(app, seed_boss_encounter);
+		if !app.world().contains_resource::<QuestWaypoints>() {
+			register_session_seed(app, seed_boss_encounter);
+		}
 	}
 }
