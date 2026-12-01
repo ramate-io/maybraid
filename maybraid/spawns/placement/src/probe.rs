@@ -11,7 +11,7 @@ use maybraid_spawns_support::{
 	probe_search_with_locomotion, terrain_height_at, SupportProbeFailure, SupportProbeOutcome,
 };
 
-use crate::{PlacementWork, SupportReadiness};
+use crate::PlacementWork;
 
 #[derive(Resource, Default)]
 struct PlacementPhysics;
@@ -39,7 +39,7 @@ pub fn observe_placement_physics(
 ) {
 	let Some(spatial) = spatial else {
 		for pending in work.pending_mut() {
-			pending.observe(SupportReadiness::waiting());
+			pending.wait_for("spatial query");
 		}
 		return;
 	};
@@ -51,14 +51,16 @@ pub fn observe_placement_physics(
 				terrain_height_at(surface, storage.as_deref(), pending.search.xz)
 			});
 			let Some(height) = height else {
-				pending.observe(SupportReadiness::waiting());
+				pending.wait_for("terrain publication");
 				continue;
 			};
 			pending.search =
 				crate::PlacementSearch::outdoor_hint(pending.search.xz, height, pending.hull);
 		}
-		match probe_search_with_locomotion(&spatial, &filter, pending.search, &locomotion) {
-			SupportProbeOutcome::Waiting => pending.observe(SupportReadiness::waiting()),
+		let probe = |search| probe_search_with_locomotion(&spatial, &filter, search, &locomotion);
+		let outcome = probe_poi_radius(pending.search, pending.poi_radius, probe);
+		match outcome {
+			SupportProbeOutcome::Waiting => pending.wait_for("collision presentation"),
 			SupportProbeOutcome::Ready { pose, support } => pending.accept(pose, support),
 			SupportProbeOutcome::Failed(reason) => pending.fail(match reason {
 				SupportProbeFailure::InvalidBounds => SpawnFailureReason::InvalidBounds,
@@ -68,6 +70,39 @@ pub fn observe_placement_physics(
 			}),
 		}
 	}
+}
+
+fn probe_poi_radius(
+	center: crate::PlacementSearch,
+	radius: f32,
+	probe: impl Fn(crate::PlacementSearch) -> SupportProbeOutcome,
+) -> SupportProbeOutcome {
+	let first = probe(center);
+	if radius <= 0.0
+		|| !matches!(
+			first,
+			SupportProbeOutcome::Failed(
+				SupportProbeFailure::Clearance | SupportProbeFailure::NoEligibleSupport
+			)
+		) {
+		return first;
+	}
+
+	// Only a definite geometry rejection starts a bounded local search. Keep
+	// the selected POI's floor band and the original attempt for every column.
+	for fraction in [0.45, 0.9] {
+		for direction in [Vec2::X, Vec2::Y, Vec2::NEG_X, Vec2::NEG_Y] {
+			let search = crate::PlacementSearch {
+				xz: center.xz + direction * (radius * fraction),
+				..center
+			};
+			let outcome = probe(search);
+			if matches!(outcome, SupportProbeOutcome::Ready { .. }) {
+				return outcome;
+			}
+		}
+	}
+	first
 }
 
 #[cfg(test)]
@@ -162,6 +197,61 @@ mod tests {
 		assert!(ready.is_empty());
 		assert!(failed.is_empty());
 		assert_eq!(app.world().resource::<PlacementWork>().len(), 1);
+	}
+
+	#[test]
+	fn a_poi_retries_inside_its_radius_only_after_geometric_rejection() {
+		let center = Vec3::new(0.0, -350.0, 0.0);
+		let radius = 4.0;
+		for (width, should_spawn) in [(0.9, true), (20.0, false)] {
+			let mut app = physics_app();
+			spawn_fixed(
+				&mut app,
+				Transform::from_translation(center - Vec3::Y * 0.5),
+				Collider::cuboid(20.0, 1.0, 20.0),
+			);
+			spawn_fixed(
+				&mut app,
+				Transform::from_translation(center + Vec3::Y),
+				Collider::cuboid(width, 2.3, width),
+			);
+			app.world_mut().resource_mut::<PlacementWork>().insert(
+				PendingPlacement::new(
+					identity(),
+					attempt(),
+					ArrivalDestination::Poi(poi_intelligence::PoiId(1)),
+					PlacementSearch::interior_at(center, LocomotionCapsule::HUMANOID),
+				)
+				.with_poi_radius(radius),
+			);
+			let (ready, failed) = drain_outcomes(&mut app);
+			if should_spawn {
+				assert!(failed.is_empty(), "{failed:?}");
+				assert_eq!(ready.len(), 1);
+				let accepted = ready[0];
+				let offset = accepted.position.xz().distance(center.xz());
+				assert!(offset > 0.0 && offset <= radius, "{offset}");
+				let standing_y = center.y + LocomotionCapsule::HUMANOID.spawn_height();
+				assert!((accepted.position.y - standing_y).abs() < 0.1);
+				assert!(accepted.matches_attempt(identity(), attempt()));
+			} else {
+				assert!(ready.is_empty(), "{ready:?}");
+				assert_eq!(failed.len(), 1);
+				assert_eq!(failed[0].reason, SpawnFailureReason::Clearance);
+			}
+		}
+	}
+
+	#[test]
+	fn a_poi_with_incomplete_collision_does_not_probe_offsets() {
+		let center = PlacementSearch::interior_at(Vec3::ZERO, LocomotionCapsule::HUMANOID);
+		let calls = std::cell::Cell::new(0);
+		let outcome = probe_poi_radius(center, 4.0, |_| {
+			calls.set(calls.get() + 1);
+			SupportProbeOutcome::Waiting
+		});
+		assert_eq!(outcome, SupportProbeOutcome::Waiting);
+		assert_eq!(calls.get(), 1);
 	}
 
 	#[test]

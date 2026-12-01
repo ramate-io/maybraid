@@ -21,6 +21,8 @@ pub struct PendingPlacement {
 	pub destination: ArrivalDestination,
 	pub search: PlacementSearch,
 	refresh_terrain: bool,
+	pub(crate) poi_radius: f32,
+	reported_wait: Option<&'static str>,
 	pub accepted: Option<PlacementPose>,
 	pub support: Option<PlacementSupportHit>,
 	pub policy: PlacementPolicy,
@@ -44,6 +46,8 @@ impl PendingPlacement {
 			hull: search.hull,
 			search,
 			refresh_terrain: false,
+			poi_radius: 0.0,
+			reported_wait: None,
 			accepted: None,
 			support: None,
 			readiness: SupportReadiness::default(),
@@ -58,6 +62,14 @@ impl PendingPlacement {
 		self
 	}
 
+	pub(crate) fn with_poi_radius(mut self, radius: f32) -> Self {
+		// Probe nearby cover rather than spanning a whole grove on each choice.
+		if radius.is_finite() {
+			self.poi_radius = radius.clamp(0.0, 8.0);
+		}
+		self
+	}
+
 	pub const fn refreshes_terrain(&self) -> bool {
 		self.refresh_terrain
 	}
@@ -68,6 +80,22 @@ impl PendingPlacement {
 
 	pub fn observe(&mut self, readiness: SupportReadiness) {
 		self.readiness = readiness;
+	}
+
+	pub(crate) fn wait_for(&mut self, stage: &'static str) {
+		self.observe(SupportReadiness::waiting());
+		let Some(poi) = self.destination.poi() else { return };
+		if self.reported_wait == Some(stage) {
+			return;
+		}
+		self.reported_wait = Some(stage);
+		info!(
+			target: "world.spawn",
+			request = self.identity.request.raw(), attempt = self.attempt.raw(),
+			poi = poi.0, stage, xz = ?self.search.xz,
+			floor_min_y = self.search.min_surface_y, floor_max_y = self.search.max_surface_y,
+			"spawn placement waiting for support"
+		);
 	}
 
 	pub fn accept(&mut self, pose: PlacementPose, support: Option<PlacementSupportHit>) {

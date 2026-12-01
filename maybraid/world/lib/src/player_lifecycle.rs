@@ -32,7 +32,7 @@ use lod::{hcsg::HcsgDemand, LodJobCounter};
 use maybraid_session::{ActorRetired, SessionLifecycleSystems, WorldGameplayEnabled};
 
 use crate::control::strip_world_player_motor;
-use crate::map_view::WorldMapView;
+use crate::map_view::{MapPresentation, WorldMapView};
 use crate::weapon::WorldPlayerAppearanceRequested;
 use crate::{FirstWave, PlayerPositionWaypoints, WorldPlayerLoadout};
 
@@ -370,6 +370,7 @@ fn respawn_world_player(
 	live_player: Query<&ActorControlStatus, With<VegetationPlayer>>,
 	mut state: ResMut<WorldPlayerRespawnState>,
 	mut map: ResMut<WorldMapView>,
+	presentation: Option<Res<MapPresentation>>,
 	mut commands: Commands,
 ) {
 	let now = mode.as_deref().and_then(|mode| mode.get().mode_id());
@@ -470,6 +471,24 @@ fn respawn_world_player(
 	let Some(attempt) = state.begin_placement(identity) else {
 		return;
 	};
+	if let Some(id) = destination.poi() {
+		if let Some(record) = registry.get(id) {
+			let label = presentation
+				.as_deref()
+				.and_then(|presentation| presentation.poi_label(id))
+				.unwrap_or_else(|| record.kind.name());
+			info!(
+				target: "world.spawn",
+				request = identity.request.raw(), attempt = attempt.raw(), poi = id.0,
+				%label, kind = record.kind.name(), point = ?record.position,
+				radius = record.arrival_radius, support = ?record.support,
+				"selected spawn POI"
+			);
+		} else {
+			info!(target: "world.spawn", request = identity.request.raw(), attempt = attempt.raw(),
+				poi = id.0, "selected POI is no longer in the registry");
+		}
+	}
 	let request = maybraid_spawns_placement::ResolvePlacement::humanoid(
 		choice.identity,
 		attempt,
@@ -490,6 +509,7 @@ fn respawn_world_player(
 			});
 		}
 		Err(failed) => {
+			log_placement_rejection(&failed);
 			let _ = state.note_placement_failed(identity);
 			commands.queue(move |world: &mut World| {
 				if let Some(mut messages) =
@@ -502,6 +522,14 @@ fn respawn_world_player(
 	}
 }
 
+fn log_placement_rejection(failed: &maybraid_spawns_placement::PlacementFailed) {
+	info!(
+		target: "world.spawn",
+		request = failed.identity.request.raw(), attempt = failed.attempt.raw(),
+		reason = ?failed.reason, "spawn point rejected"
+	);
+}
+
 fn apply_placement_outcomes(
 	loadout: Option<Res<WorldPlayerLoadout>>,
 	mode: Option<Res<State<ActiveGenerationMode>>>,
@@ -512,7 +540,10 @@ fn apply_placement_outcomes(
 ) {
 	let now = mode.as_deref().and_then(|mode| mode.get().mode_id());
 	for failed in failed.read() {
-		let _ = state.note_placement_failed(failed.identity);
+		if state.accepts_placement(failed.identity, failed.attempt) {
+			log_placement_rejection(failed);
+			let _ = state.note_placement_failed(failed.identity);
+		}
 	}
 	for ready in ready.read() {
 		if !ready.support_ready || !state.accepts_identity(ready.identity) {
@@ -524,6 +555,11 @@ fn apply_placement_outcomes(
 		let Some(pending) = state.pending.as_ref() else {
 			continue;
 		};
+		info!(
+			target: "world.spawn",
+			request = ready.identity.request.raw(), attempt = ready.attempt.raw(),
+			position = ?ready.position, policy = ?ready.policy, "validated spawn point"
+		);
 		spawn.write(request_world_actor(
 			loadout.as_deref(),
 			pending.origin,
@@ -2096,7 +2132,7 @@ mod tests {
 			.resource::<WorldPlayerRespawnState>()
 			.pending
 			.as_ref()
-			.is_some_and(|pending| pending.phase.is_choosing()));
+			.is_some_and(|pending| pending.phase.is_choosing() && pending.placement_failed()));
 		world
 			.resource_mut::<Messages<maybraid_spawns_placement::PlacementFailed>>()
 			.clear();
