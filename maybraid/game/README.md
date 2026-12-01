@@ -23,10 +23,11 @@ same marker at the known site when the target streams out, and follow the live
 target when it returns. The selected character's quest progress and tracking
 choices are saved.
 
-Bikanwarda becomes an active quest once her authored site is registered. The
-current world uses the debug build's `/boss spawn` command to register that site.
-Entering Discovery restores that known location through the regular encounter
-stream. Freeing or killing Bikanwarda completes the quest and clears the marker.
+During the rollout, Bikanwarda is available in Active Quests for every selected
+character until they complete it. New quest entries start with HUD tracking
+off. Discovery streams the encounter at the rollout site or a previously saved
+site. Freeing or killing Bikanwarda completes the quest and clears the marker.
+The temporary grant is tracked in [#1667](https://github.com/ramate-io/maybraid/issues/1667).
 
 ```bash
 cargo run -p maybraid
