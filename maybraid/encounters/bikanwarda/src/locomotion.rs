@@ -444,10 +444,11 @@ pub(crate) fn drive_boss_pursuit(
 		let direction = radial.try_normalize().or_else(|| here.try_normalize()).unwrap_or(Vec2::X);
 		let limit = BOSS_TETHER_RADIUS - hull.radius.max(0.4) - 0.2;
 		let clearance = column_clearance(*hull);
-		if here.length() > BOSS_TETHER_RADIUS - hull.radius.max(0.4) {
+		if tether.enabled && tether.remaining_work(position, anchor) > tether.added_radius {
 			// Let the tether regain its clearance before offering another path.
 			continue;
 		}
+		let entering_search = seen.is_none() && pursuit.search.is_none();
 		let offset = if let Some(seen) = seen {
 			pursuit.search = None;
 			let approach = (seen.position.xz() - position.xz()).normalize_or_zero();
@@ -464,13 +465,15 @@ pub(crate) fn drive_boss_pursuit(
 		} else {
 			let old = pursuit.search;
 			let owns_route = pursuit.objective == Some(movement.objective);
+			// The planner's final step can have a wider arrival disk or use
+			// an offset endpoint. Exhausting that owned plan completes this leg.
+			let completed = movement.at_plan_end() && !movement.plan.is_empty();
 			let (point, attempt) = pursuit.search.get_or_insert((lead, 0));
 			if point.xz().distance_squared(lead.xz()) > 4.0 {
 				(*point, *attempt) = (lead, 0);
 			} else if old.is_some()
 				&& owns_route
-				&& (movement.plan_failures_exhausted()
-					|| movement.objective.location().contains_xz(position))
+				&& (completed || movement.plan_failures_exhausted())
 			{
 				*attempt = (*attempt + 1) % SEARCH_ANGLES.len();
 			}
@@ -486,7 +489,8 @@ pub(crate) fn drive_boss_pursuit(
 			Vec3::new(point.x, position.y, point.y),
 			0.3,
 		));
-		if pursuit.objective.is_none()
+		if entering_search
+			|| pursuit.objective.is_none()
 			|| movement.objective.needs_replan(
 				next,
 				ReplanThreshold {
@@ -495,7 +499,12 @@ pub(crate) fn drive_boss_pursuit(
 					check_vantage_weights: false,
 				},
 			) {
-			if pursuit.objective.is_none() || next.location().contains_xz(position) {
+			if seen.is_none()
+				|| pursuit.objective.is_none()
+				|| next.location().contains_xz(position)
+			{
+				// A newly selected search leg cannot inherit an older route's
+				// completion while it waits for a supported path.
 				movement.adopt_plan(Vec::new());
 			}
 			movement.objective = next;

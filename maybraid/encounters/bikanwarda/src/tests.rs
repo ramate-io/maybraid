@@ -3461,27 +3461,36 @@ mod integration_regressions {
 		let mut app = full_encounter_app();
 		let site = Vec3::Y * encounter_hull_offset();
 		let (_, actor, column) = spawn_production_encounter(&mut app, site, 0.0);
-		let center = actor_translation(&app, actor);
 		let anchor = actor_translation(&app, column);
-		let visible_at = (center - Vec3::Z * 10.0).with_y(1.2);
+		let rim = crate::BOSS_TETHER_RADIUS - encounter_hull().radius.max(0.4);
+		let start = (anchor - Vec3::Z * (rim - 1.1)).with_y(actor_translation(&app, actor).y);
+		place_actor_at(&mut app, actor, start);
+		let visible_at = (anchor - Vec3::Z * (crate::BOSS_TETHER_RADIUS + 4.0)).with_y(1.2);
 		let player = spawn_visible_player(&mut app, visible_at);
-		for _ in 0..100 {
-			app.update();
-			if app
-				.world()
-				.get::<SpottingUser>(actor)
-				.is_some_and(|spotting| spotting.contacts.contains_key(&player))
-			{
-				break;
-			}
-		}
-		assert!(app
-			.world()
-			.get::<SpottingUser>(actor)
-			.is_some_and(|spotting| spotting.contacts.contains_key(&player)));
+		let settled_at = (0..100)
+			.find_map(|_| {
+				app.update();
+				let world = app.world();
+				let spotted = world
+					.get::<SpottingUser>(actor)
+					.is_some_and(|spotting| spotting.contacts.contains_key(&player));
+				let position = actor_translation(&app, actor);
+				let on_goal = world.get::<MovementIntelligence>(actor).is_some_and(|movement| {
+					movement.at_plan_end()
+						&& !movement.plan.is_empty()
+						&& !movement.objective.location().contains_xz(position)
+						&& xz(movement.objective.location().point, anchor) >= rim - 0.4
+				});
+				(spotted && on_goal).then_some(position)
+			})
+			.ok_or_else(|| {
+				anyhow::anyhow!("expected a completed plan outside its raw goal disk")
+			})?;
 		let hidden_at = visible_at - Vec3::Z * 7.0;
 		app.world_mut().spawn((
-			Transform::from_translation((center - Vec3::Z * 6.0).with_y(6.0)),
+			Transform::from_translation(
+				(anchor - Vec3::Z * (crate::BOSS_TETHER_RADIUS + 1.0)).with_y(6.0),
+			),
 			RigidBody::Static,
 			Collider::cuboid(100.0, 20.0, 0.8),
 			lod_avian::PhysicsInteractionLayer::fixed_layers(),
@@ -3494,6 +3503,7 @@ mod integration_regressions {
 		let mut attacks = MessageCursor::<AttackPresentationEvent>::default();
 		let mut saw_cover = false;
 		let mut failed_at = 0.0;
+		let mut lateral_travel = 0.0_f32;
 		for _ in 0..420 {
 			app.update();
 			let world = app.world();
@@ -3516,6 +3526,9 @@ mod integration_regressions {
 			}
 			let position = actor_translation(&app, actor);
 			assert!(xz(position, anchor) <= crate::BOSS_TETHER_RADIUS + 0.8);
+			if saw_cover {
+				lateral_travel = lateral_travel.max((position.x - settled_at.x).abs());
+			}
 			if saw_cover && world.resource::<Time>().elapsed_secs() - failed_at > 4.0 {
 				let memory = world
 					.get::<CombatTargeting>(actor)
@@ -3532,9 +3545,11 @@ mod integration_regressions {
 					.objective;
 				assert!(matches!(objective, MovementObjective::Reach(_)));
 				assert!(
-					xz(objective.location().point, visible_at) <= 10.0,
-					"search should remain near the last seen point: {objective:?}"
+					xz(objective.location().point, anchor) <= rim,
+					"search should remain inside the tether: {objective:?}"
 				);
+				assert!(lateral_travel > 3.0,
+					"expected lateral search after arrival while player remained hidden, traveled {lateral_travel:.2}m");
 				return Ok(());
 			}
 		}
@@ -3556,7 +3571,7 @@ mod integration_regressions {
 		let (_host, actor, column) = spawn_production_encounter(&mut app, boss_position, terrain_y);
 		let pillar = app.world().get::<GlobalTransform>(column).expect("pillar").translation();
 		let edge = Vec3::new(
-			pillar.x + crate::BOSS_TETHER_RADIUS - 4.0,
+			pillar.x + crate::BOSS_TETHER_RADIUS - bikanwarda_character::encounter_meters(4.0),
 			actor_translation(&app, actor).y,
 			pillar.z,
 		);
@@ -3564,13 +3579,13 @@ mod integration_regressions {
 		let player_pos = Vec3::new(
 			pillar.x + crate::BOSS_TETHER_RADIUS + bikanwarda_character::encounter_meters(18.0),
 			terrain_y + 1.3,
-			pillar.z,
+			pillar.z + 5.0,
 		);
 		let player = spawn_visible_player(&mut app, player_pos);
 
 		let start = actor_translation(&app, actor);
 		assert!(
-			(xz(start, pillar) - (crate::BOSS_TETHER_RADIUS - 4.0)).abs() < 0.5,
+			(xz(start, pillar) - (crate::BOSS_TETHER_RADIUS - bikanwarda_character::encounter_meters(4.0))).abs() < 0.5,
 			"pursuit must start near the tether edge, start={start:?} pillar={pillar:?} leash={:.3}",
 			xz(start, pillar)
 		);
@@ -3592,7 +3607,7 @@ mod integration_regressions {
 			let now = actor_translation(&app, actor);
 			let leash = xz(now, pillar);
 			max_leash = max_leash.max(leash);
-			max_toward_player = max_toward_player.max(now.x - start.x);
+			max_toward_player = max_toward_player.max(now.z - start.z);
 			assert!(
 				leash <= crate::BOSS_TETHER_RADIUS + bikanwarda_character::encounter_meters(2.5),
 				"boss left the tether while pursuing: leash={leash:.3} pos={now:?} pillar={pillar:?}"
@@ -3611,7 +3626,7 @@ mod integration_regressions {
 		assert!(saw_turn, "boss should turn toward the spotted player at the tether edge");
 		assert!(
 			max_toward_player > bikanwarda_character::encounter_meters(1.0),
-			"boss should walk toward the spotted player while remaining leashed, moved {max_toward_player:.3} m"
+			"boss should follow a lateral target while remaining leashed, moved {max_toward_player:.3} m"
 		);
 		assert!(
 			max_leash <= crate::BOSS_TETHER_RADIUS + bikanwarda_character::encounter_meters(2.5),
