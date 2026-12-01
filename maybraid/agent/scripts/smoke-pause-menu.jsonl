@@ -1,6 +1,6 @@
 # Script API 7. Full-game smoke: pause/settings/resume, then close and reopen
 # the map before pausing and navigating a row. The runner adds --start-at.
-# In Settings, confirm both waypoint toggles and check that each row retains focus.
+# Open the Waypoints checklist, toggle both categories, and check Back returns through Settings.
 
 {"cmd":"wait_for","flow":"world","pause":"playing","timeout":90}
 {"cmd":"wait","secs":0.4}
@@ -27,17 +27,22 @@
 {"cmd":"press","button":"dpad_down"}
 {"cmd":"wait","secs":0.2}
 {"cmd":"press","button":"dpad_down"}
-{"cmd":"wait_for","screen":"settings","pause":"menu","focus_label":"Mob Waypoints","timeout":5}
-{"cmd":"expect","screen":"settings","pause":"menu","focus_label":"Mob Waypoints"}
+{"cmd":"wait_for","screen":"settings","pause":"menu","focus_label":"Waypoints","timeout":5}
 {"cmd":"press","button":"confirm"}
-{"cmd":"wait","secs":0.3}
-{"cmd":"expect","screen":"settings","pause":"menu","focus_label":"Mob Waypoints"}
-{"cmd":"press","button":"dpad_down"}
-{"cmd":"wait_for","screen":"settings","pause":"menu","focus_label":"Encounter Waypoints","timeout":5}
+{"cmd":"wait_for","screen":"waypoints","pause":"menu","focus_label":"Mobs","timeout":5}
 {"cmd":"wait","secs":0.2}
 {"cmd":"press","button":"confirm"}
 {"cmd":"wait","secs":0.3}
-{"cmd":"expect","screen":"settings","pause":"menu","focus_label":"Encounter Waypoints"}
+{"cmd":"expect","screen":"waypoints","pause":"menu","focus_label":"Mobs"}
+{"cmd":"press","button":"dpad_down"}
+{"cmd":"wait_for","screen":"waypoints","pause":"menu","focus_label":"Encounters","timeout":5}
+{"cmd":"wait","secs":0.2}
+{"cmd":"press","button":"confirm"}
+{"cmd":"wait","secs":0.3}
+{"cmd":"expect","screen":"waypoints","pause":"menu","focus_label":"Encounters"}
+{"cmd":"press","button":"back"}
+{"cmd":"wait_for","screen":"settings","pause":"menu","focus_label":"Waypoints","timeout":5}
+{"cmd":"wait","secs":0.2}
 {"cmd":"press","button":"back"}
 {"cmd":"wait_for","screen":"in_game","pause":"menu","focus_label":"Character","timeout":10}
 {"cmd":"expect","screen":"in_game","pause":"menu","focus_label":"Character"}

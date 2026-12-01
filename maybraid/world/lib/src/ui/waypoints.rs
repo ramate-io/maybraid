@@ -393,7 +393,8 @@ fn sync_waypoints(
 #[cfg(test)]
 mod tests {
 	use super::*;
-	use bevy::camera::{RenderTargetInfo, Viewport};
+	use bevy::camera::{CameraProjection, RenderTargetInfo, Viewport};
+	use bevy::ecs::entity_disabling::Disabled;
 	use encounters::{EncounterInstance, EncounterSignal, EncountersPlugin};
 
 	fn waypoint_app() -> App {
@@ -404,8 +405,13 @@ mod tests {
 			.insert_resource(UiScale(1.25));
 		configure(&mut app, false);
 		let mut camera = Camera::default();
-		camera.computed.clip_from_view =
-			Mat4::perspective_infinite_reverse_rh(std::f32::consts::FRAC_PI_2, 2.0, 0.1);
+		camera.computed.clip_from_view = PerspectiveProjection {
+			fov: std::f32::consts::FRAC_PI_2,
+			aspect_ratio: 2.0,
+			near: 0.1,
+			..default()
+		}
+		.get_clip_from_view();
 		camera.computed.target_info =
 			Some(RenderTargetInfo { physical_size: UVec2::new(640, 320), scale_factor: 1.0 });
 		let mut ui = Camera::default();
@@ -465,12 +471,15 @@ mod tests {
 				GlobalTransform::from_translation(Vec3::new(0.0, 0.0, -50.0)),
 			))
 			.id();
-		app.world_mut().spawn((
-			BossEncounterRoot,
-			BossActor(actor),
-			EncounterInstance::new(chained_encounter_id()),
-			GlobalTransform::from_translation(Vec3::new(0.0, 0.0, -100.0)),
-		));
+		let host = app
+			.world_mut()
+			.spawn((
+				BossEncounterRoot,
+				BossActor(actor),
+				EncounterInstance::new(chained_encounter_id()),
+				GlobalTransform::from_translation(Vec3::new(0.0, 0.0, -80.0)),
+			))
+			.id();
 		app.update();
 		assert_eq!(caption(&mut app).map(|caption| caption.0), Some("Bikanwarda 50 m".into()));
 
@@ -480,11 +489,16 @@ mod tests {
 		app.world_mut().resource_mut::<CombatHudVisible>().0 = true;
 		app.world_mut().despawn(actor);
 		app.update();
+		assert_eq!(caption(&mut app).map(|caption| caption.0), Some("Bikanwarda site 80 m".into()));
+
+		app.world_mut().entity_mut(host).insert(Disabled);
+		app.update();
 		assert_eq!(
 			caption(&mut app).map(|caption| caption.0),
 			Some("Bikanwarda site 100 m".into())
 		);
 
+		app.world_mut().entity_mut(host).remove::<Disabled>();
 		app.world_mut()
 			.write_message(EncounterSignal::chain_broken(chained_encounter_id(), None));
 		app.update();

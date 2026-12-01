@@ -37,9 +37,23 @@ pub struct RequestShowInGameSettings {
 	pub selected: Option<InGameSettingsChoice>,
 }
 
-/// Marker on the spawned in-game settings root.
-#[derive(Component, Debug, Default, Clone, Copy)]
-pub struct InGameSettingsScreen;
+/// The current page of the in-game settings screen.
+#[derive(Component, Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum InGameSettingsScreen {
+	#[default]
+	Settings,
+	Waypoints,
+}
+
+impl InGameSettingsScreen {
+	pub fn request_parent(self, commands: &mut Commands) -> bool {
+		if self != Self::Waypoints {
+			return false;
+		}
+		request_show_in_game_settings_at(commands, InGameSettingsChoice::Waypoints);
+		true
+	}
+}
 
 /// Sun cascade quality. The game copies this onto the sky sun
 /// (`maybraid_sky::ShadowQuality`) without a sky dependency here.
@@ -386,12 +400,7 @@ impl InGameSettings {
 			InGameSettingsChoice::VisualStyle => self.visual_style.subtext(),
 			InGameSettingsChoice::MapOverlay => Self::on_off_label(self.map_overlay).to_string(),
 			InGameSettingsChoice::MapFocus => Self::on_off_label(self.map_focus).to_string(),
-			InGameSettingsChoice::MobWaypoints => {
-				Self::on_off_label(self.waypoints.mobs).to_string()
-			}
-			InGameSettingsChoice::EncounterWaypoints => {
-				Self::on_off_label(self.waypoints.encounters).to_string()
-			}
+			_ => String::new(),
 		}
 	}
 }
@@ -425,19 +434,25 @@ pub enum InGameSettingsChoice {
 	VisualStyle,
 	MapOverlay,
 	MapFocus,
+	Waypoints,
 	MobWaypoints,
 	EncounterWaypoints,
 }
 
 impl InGameSettingsChoice {
-	pub const ALL: [Self; 6] = [
-		Self::Shadows,
-		Self::VisualStyle,
-		Self::MapOverlay,
-		Self::MapFocus,
-		Self::MobWaypoints,
-		Self::EncounterWaypoints,
-	];
+	pub const ALL: [Self; 5] =
+		[Self::Shadows, Self::VisualStyle, Self::MapOverlay, Self::MapFocus, Self::Waypoints];
+	const WAYPOINTS: [Self; 2] = [Self::MobWaypoints, Self::EncounterWaypoints];
+
+	fn row(self, settings: InGameSettings) -> TextCursorRow<Self> {
+		let row = TextCursorRow::new(self.label(), self);
+		match self {
+			Self::VisualStyle => row.with_subtext(settings.state_label(self)).stepper(),
+			Self::MobWaypoints => row.with_checkbox(settings.waypoints.mobs),
+			Self::EncounterWaypoints => row.with_checkbox(settings.waypoints.encounters),
+			_ => row.with_subtext(settings.state_label(self)),
+		}
+	}
 
 	pub fn label(self) -> &'static str {
 		match self {
@@ -445,8 +460,9 @@ impl InGameSettingsChoice {
 			Self::VisualStyle => "Visual Style",
 			Self::MapOverlay => "Map Overlay",
 			Self::MapFocus => "Map Focus",
-			Self::MobWaypoints => "Mob Waypoints",
-			Self::EncounterWaypoints => "Encounter Waypoints",
+			Self::Waypoints => "Waypoints",
+			Self::MobWaypoints => "Mobs",
+			Self::EncounterWaypoints => "Encounters",
 		}
 	}
 
@@ -462,6 +478,7 @@ impl InGameSettingsChoice {
 				"Full-screen stained-glass skill map while holding RB. Off keeps the map in the corner."
 			}
 			Self::MapFocus => "Tunnel-vision blur and HUD hide while the map overlay is up.",
+			Self::Waypoints => "Choose which waypoints appear on the HUD.",
 			Self::MobWaypoints => "Show waypoints for nearby mob groups.",
 			Self::EncounterWaypoints => "Show waypoints for known encounters, including Bikanwarda.",
 		}
@@ -475,30 +492,21 @@ impl InGameSettingsScreen {
 		readout: RenderScaleReadout,
 		selected: InGameSettingsChoice,
 	) -> impl Scene + 'static {
-		let selected_index = InGameSettingsChoice::ALL
-			.iter()
-			.position(|&choice| choice == selected)
-			.unwrap_or(0);
+		let (screen, title, choices, align): (_, _, &[_], _) = if InGameSettingsChoice::WAYPOINTS
+			.contains(&selected)
+		{
+			(Self::Waypoints, "Waypoints", &InGameSettingsChoice::WAYPOINTS, TextColumnAlign::Start)
+		} else {
+			(Self::Settings, "Settings", &InGameSettingsChoice::ALL, TextColumnAlign::Center)
+		};
+		let selected_index = choices.iter().position(|&choice| choice == selected).unwrap_or(0);
+		let menu = TextCursorColumn::rows(title, choices.iter().map(|choice| choice.row(settings)))
+			.anchored(TextColumnAnchor::Center)
+			.aligned(align)
+			.with_selected(selected_index);
+		let menu = if screen == Self::Settings { menu.scrollable() } else { menu };
 		let column: Vec<Box<dyn Scene>> = vec![
-			Box::new(
-				TextCursorColumn::rows(
-					"Settings",
-					InGameSettingsChoice::ALL.into_iter().map(|choice| {
-						let row = TextCursorRow::new(choice.label(), choice)
-							.with_subtext(settings.state_label(choice));
-						if choice == InGameSettingsChoice::VisualStyle {
-							row.stepper()
-						} else {
-							row
-						}
-					}),
-				)
-				.anchored(TextColumnAnchor::Center)
-				.aligned(TextColumnAlign::Center)
-				.with_selected(selected_index)
-				.scrollable()
-				.scene(),
-			),
+			Box::new(menu.scene()),
 			Box::new(MenuInfoBox::scene(settings_info_copy(selected, readout))),
 		];
 		let panel =
@@ -514,7 +522,7 @@ impl InGameSettingsScreen {
 			Box::new(screen_back_scene()),
 		];
 		bsn! {
-			InGameSettingsScreen
+			~{screen}
 			MenuScreen
 			MenuController::default()
 			Node {
@@ -635,6 +643,10 @@ fn apply_in_game_settings_choice(
 				save_root.as_deref(),
 			);
 		}
+		InGameSettingsChoice::Waypoints => {
+			request_show_in_game_settings_at(&mut commands, InGameSettingsChoice::MobWaypoints);
+			return;
+		}
 		InGameSettingsChoice::MobWaypoints => settings.waypoints.mobs = !settings.waypoints.mobs,
 		InGameSettingsChoice::EncounterWaypoints => {
 			settings.waypoints.encounters = !settings.waypoints.encounters;
@@ -723,8 +735,6 @@ fn sync_settings_description(
 mod tests {
 	use bevy::prelude::{App, UVec2, Update};
 
-	use menu_components::TextCursorRow;
-
 	use super::{
 		apply_in_game_settings_choice, apply_settings_step, format_visual_style_info, persist,
 		InGameSettings, InGameSettingsChoice, InGameShadowQuality, InGameVisualStyle,
@@ -740,27 +750,11 @@ mod tests {
 	}
 
 	#[test]
-	fn visual_style_row_is_a_stepper() {
-		let rows: Vec<_> = InGameSettingsChoice::ALL
-			.into_iter()
-			.map(|choice| {
-				let row = TextCursorRow::new(choice.label(), choice);
-				if choice == InGameSettingsChoice::VisualStyle {
-					row.stepper()
-				} else {
-					row
-				}
-			})
-			.collect();
-		assert!(!rows[0].stepper);
-		assert!(rows[1].stepper);
-		assert!(!rows[2].stepper);
-		assert!(!rows[3].stepper);
-		assert!(!rows[4].stepper);
-		assert!(!rows[5].stepper);
-		assert_eq!(rows[1].action, InGameSettingsChoice::VisualStyle);
-		assert_eq!(rows[2].action, InGameSettingsChoice::MapOverlay);
-		assert_eq!(rows[3].action, InGameSettingsChoice::MapFocus);
+	fn only_visual_style_has_a_stepper_on_the_settings_page() {
+		let settings = InGameSettings::default();
+		for choice in InGameSettingsChoice::ALL {
+			assert_eq!(choice.row(settings).stepper, choice == InGameSettingsChoice::VisualStyle);
+		}
 	}
 
 	#[test]
@@ -776,21 +770,20 @@ mod tests {
 		let mob = InGameSettingsChoice::MobWaypoints;
 		let encounter = InGameSettingsChoice::EncounterWaypoints;
 		let initial = app.world().resource::<InGameSettings>();
-		assert_eq!(initial.state_label(mob), "Off");
-		assert_eq!(initial.state_label(encounter), "Off");
+		assert!(!initial.waypoints.mobs);
+		assert!(!initial.waypoints.encounters);
 
-		for (choice, mob_label, encounter_label) in [
-			(mob, "On", "Off"),
-			(encounter, "On", "On"),
-			(mob, "Off", "On"),
-			(encounter, "Off", "Off"),
+		for (choice, mobs, encounters) in [
+			(mob, true, false),
+			(encounter, true, true),
+			(mob, false, true),
+			(encounter, false, false),
 		] {
 			app.world_mut().write_message(choice);
 			app.update();
 
 			let settings = app.world().resource::<InGameSettings>();
-			assert_eq!(settings.state_label(mob), mob_label);
-			assert_eq!(settings.state_label(encounter), encounter_label);
+			assert_eq!(settings.waypoints, WaypointSettings { mobs, encounters });
 		}
 	}
 

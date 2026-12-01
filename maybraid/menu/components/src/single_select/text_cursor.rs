@@ -1,9 +1,11 @@
 //! Text menu whose active row inverts to a navy-on-yellow tag.
 
+use bevy::math::Rot2;
 use bevy::prelude::*;
 use bevy::scene::prelude::{bsn, Scene};
 use bevy::text::{FontSourceTemplate, Justify};
-use bevy::ui_widgets::Button;
+use bevy::ui::Checked;
+use bevy::ui_widgets::{Button, Checkbox};
 
 use super::text_menu::{
 	MenuItemLocked, MenuStepper, TextColumnAlign, TextColumnAnchor, TextMenu, TextMenuHeader,
@@ -22,8 +24,8 @@ use crate::theme::{
 	DESCRIPTION_FONT_SIZE, DESCRIPTION_PANE_LEFT_PERCENT, FOCUS_TAG_GAP, FOCUS_TAG_PAD_X,
 	FOCUS_TAG_PAD_Y, FOCUS_TAG_RADIUS, ITEM_FONT_SIZE, ITEM_ROW_GAP, OBJECTIVE_MARKER_BORDER,
 	OBJECTIVE_MARKER_FONT_SIZE, OBJECTIVE_MARKER_OFFSET_Y, OBJECTIVE_MARKER_PAD_X,
-	OBJECTIVE_MARKER_PAD_Y, OBJECTIVE_MARKER_RADIUS, TEXT_LIME, TEXT_PURPLE, TEXT_SALMON,
-	TEXT_YELLOW, TEXT_YELLOW_FAINT, TILE_FOCUS_PAD,
+	OBJECTIVE_MARKER_PAD_Y, OBJECTIVE_MARKER_RADIUS, TEXT_DEEP_BLUE, TEXT_LIME, TEXT_PURPLE,
+	TEXT_SALMON, TEXT_YELLOW, TEXT_YELLOW_FAINT, TILE_FOCUS_PAD,
 };
 
 /// Marker on a text-cursor column. Shares [`TextMenu`] selection with the plain column.
@@ -88,6 +90,7 @@ pub struct TextCursorRow<E> {
 	pub locked: bool,
 	/// Left/right change this row's value instead of moving the cursor.
 	pub stepper: bool,
+	checked: Option<bool>,
 }
 
 impl<E> TextCursorRow<E> {
@@ -100,12 +103,19 @@ impl<E> TextCursorRow<E> {
 			objective_visible: true,
 			locked: false,
 			stepper: false,
+			checked: None,
 		}
 	}
 
 	pub fn with_subtext(mut self, subtext: impl Into<String>) -> Self {
 		let subtext = subtext.into();
 		self.subtext = (!subtext.is_empty()).then_some(subtext);
+		self
+	}
+
+	/// Present this action as a checkbox with the given state.
+	pub fn with_checkbox(mut self, checked: bool) -> Self {
+		self.checked = Some(checked);
 		self
 	}
 
@@ -412,14 +422,9 @@ impl<E: Component + Copy + Default + Unpin + Send + Sync + 'static> ButtonWithSu
 		let children: Vec<Box<dyn Scene>> = vec![
 			cursor_item_scene(
 				TextMenuItem::yellow(0),
-				self.label,
-				self.action,
+				TextCursorRow::new(self.label, self.action),
 				TextColumnAlign::Start,
 				0,
-				false,
-				false,
-				None,
-				true,
 			),
 			Box::new(subtext_caption_scene(self.subtext, TextColumnAlign::Start)),
 		];
@@ -531,18 +536,10 @@ fn cursor_row_scene<E>(
 where
 	E: Component + Copy + Default + Unpin + Send + Sync + 'static,
 {
-	let mut children: Vec<Box<dyn Scene>> = vec![cursor_item_scene(
-		item,
-		row.label,
-		row.action,
-		align,
-		selected,
-		row.locked,
-		row.stepper,
-		row.objective,
-		row.objective_visible,
-	)];
-	if let Some(subtext) = row.subtext {
+	let mut row = row;
+	let subtext = row.subtext.take();
+	let mut children = vec![cursor_item_scene(item, row, align, selected)];
+	if let Some(subtext) = subtext {
 		children.push(Box::new(subtext_caption_scene(subtext, align)));
 	}
 	let align_items = align.items();
@@ -649,6 +646,9 @@ fn rotary_caption_scene(
 		Pickable::IGNORE
 		Children [ {texts} ]
 	})];
+	if let Some(checked) = checked {
+		children.insert(0, Box::new(checkbox_scene(checked)));
+	}
 	if let Some(kind) = objective {
 		let marker_visibility =
 			if objective_visible { Visibility::Inherited } else { Visibility::Hidden };
@@ -714,18 +714,16 @@ fn subtext_caption_scene(subtext: String, align: TextColumnAlign) -> impl Scene 
 
 fn cursor_item_scene<E>(
 	item: TextMenuItem,
-	label: String,
-	action: E,
+	row: TextCursorRow<E>,
 	align: TextColumnAlign,
 	selected: usize,
-	locked: bool,
-	stepper: bool,
-	objective: Option<MenuObjectiveKind>,
-	objective_visible: bool,
 ) -> Box<dyn Scene>
 where
 	E: Component + Copy + Default + Unpin + Send + Sync + 'static,
 {
+	let TextCursorRow {
+		label, action, locked, stepper, objective, objective_visible, checked, ..
+	} = row;
 	let focused = item.index == selected;
 	let face = FocusTag::text(focused, locked, item.idle);
 	let mut children: Vec<Box<dyn Scene>> = vec![Box::new(focus_tag_scene(
@@ -741,56 +739,67 @@ where
 	}
 	let column_gap = Val::Px(FOCUS_TAG_GAP);
 	let justify_content = align.justify_content();
-	if locked {
-		Box::new(bsn! {
-			Button
-			~{bevy::picking::hover::Hovered::default()}
-			~{item}
-			~{action}
-			MenuItemLocked
-			Node {
-				padding: UiRect::axes(px(0.0), px(2.0)),
-				flex_direction: FlexDirection::Row,
-				justify_content: justify_content,
-				align_items: AlignItems::Center,
-				column_gap: column_gap,
-			}
-			BackgroundColor(Color::NONE)
-			Children [ {children} ]
+	let button = checked.is_none().then(|| bsn! { Button });
+	let checkbox = checked.is_some().then(|| bsn! { Checkbox });
+	let checked = (checked == Some(true)).then(|| bsn! { Checked });
+	let locked = locked.then(|| bsn! { MenuItemLocked });
+	let stepper = stepper.then(|| bsn! { MenuStepper });
+	Box::new(bsn! {
+		~{button}
+		~{checkbox}
+		~{checked}
+		~{bevy::picking::hover::Hovered::default()}
+		~{item}
+		~{action}
+		~{locked}
+		~{stepper}
+		Node {
+			padding: UiRect::axes(px(0.0), px(2.0)),
+			flex_direction: FlexDirection::Row,
+			justify_content: justify_content,
+			align_items: AlignItems::Center,
+			column_gap: column_gap,
+		}
+		BackgroundColor(Color::NONE)
+		Children [ {children} ]
+	})
+}
+
+fn checkbox_scene(checked: bool) -> impl Scene + 'static {
+	let fill = if checked { TEXT_YELLOW } else { Color::NONE };
+	let mark: Vec<Box<dyn Scene>> = checked
+		.then(|| {
+			Box::new(bsn! {
+				Node {
+					width: px(15.0),
+					height: px(8.0),
+					border: UiRect {
+						left: px(3.0),
+						bottom: px(3.0),
+						..default()
+					},
+				}
+				BorderColor::all(TEXT_DEEP_BLUE)
+				UiTransform { rotation: Rot2::radians(-std::f32::consts::FRAC_PI_4), ..default() }
+				Pickable::IGNORE
+			}) as Box<dyn Scene>
 		})
-	} else if stepper {
-		Box::new(bsn! {
-			Button
-			~{bevy::picking::hover::Hovered::default()}
-			~{item}
-			~{action}
-			MenuStepper
-			Node {
-				padding: UiRect::axes(px(0.0), px(2.0)),
-				flex_direction: FlexDirection::Row,
-				justify_content: justify_content,
-				align_items: AlignItems::Center,
-				column_gap: column_gap,
-			}
-			BackgroundColor(Color::NONE)
-			Children [ {children} ]
-		})
-	} else {
-		Box::new(bsn! {
-			Button
-			~{bevy::picking::hover::Hovered::default()}
-			~{item}
-			~{action}
-			Node {
-				padding: UiRect::axes(px(0.0), px(2.0)),
-				flex_direction: FlexDirection::Row,
-				justify_content: justify_content,
-				align_items: AlignItems::Center,
-				column_gap: column_gap,
-			}
-			BackgroundColor(Color::NONE)
-			Children [ {children} ]
-		})
+		.into_iter()
+		.collect();
+	bsn! {
+		Node {
+			width: px(26.0),
+			height: px(26.0),
+			border: UiRect::all(px(2.0)),
+			border_radius: BorderRadius::all(px(4.0)),
+			justify_content: JustifyContent::Center,
+			align_items: AlignItems::Center,
+			flex_shrink: 0.0,
+		}
+		BorderColor::all(TEXT_YELLOW)
+		BackgroundColor(fill)
+		Pickable::IGNORE
+		Children [ {mark} ]
 	}
 }
 

@@ -207,3 +207,68 @@ fn start_on_the_real_pause_settings_screen_selects_and_keeps_pause_active() -> a
 	assert!(app.world().resource::<SeenIntents>().0.is_empty());
 	Ok(())
 }
+
+#[test]
+fn waypoint_checklist_toggles_and_back_returns_to_its_parent() -> anyhow::Result<()> {
+	let scene = InGameSettingsScreen::scene(
+		&GameMode::default(),
+		InGameSettings::default(),
+		RenderScaleReadout::default(),
+		InGameSettingsChoice::Waypoints,
+	);
+	let (mut app, _, _, source) = paused_menu_app(scene)?;
+	app.add_observer(crate::shell_menu_back);
+	let navigate = |app: &mut App, button| {
+		send_pad_frame(app, source, pad_frame(&[button], Vec2::ZERO, 0.0));
+	};
+
+	navigate(&mut app, PadButton::A);
+	assert_waypoint_checkboxes(&mut app, false, false)?;
+	send_pad_frame(&mut app, source, pad_frame(&[], Vec2::ZERO, 0.0));
+	navigate(&mut app, PadButton::A);
+	assert_waypoint_checkboxes(&mut app, true, false)?;
+	navigate(&mut app, PadButton::DpadDown);
+	navigate(&mut app, PadButton::Start);
+	assert_waypoint_checkboxes(&mut app, true, true)?;
+	assert!(matches!(app.world().resource::<NextState<crate::WorldPause>>(), NextState::Unchanged));
+
+	navigate(&mut app, PadButton::B);
+	let screen = *app.world_mut().query::<&InGameSettingsScreen>().single(app.world())?;
+	assert_eq!(screen, InGameSettingsScreen::Settings);
+	let menu = text_menu_entity(&mut app)?;
+	let choice = app
+		.world()
+		.get::<TextMenu>(menu)
+		.map(|menu| InGameSettingsChoice::ALL[menu.selected]);
+	assert_eq!(choice, Some(InGameSettingsChoice::Waypoints));
+
+	// The pointer Back event from the parent must still reach the pause screen.
+	let back = app
+		.world_mut()
+		.query_filtered::<Entity, With<menu_components::ScreenBack>>()
+		.single(app.world())?;
+	app.world_mut().trigger(menu_components::MenuBackRequested::new(back, None));
+	app.update();
+	assert!(app.world_mut().query::<&InGameScreen>().single(app.world()).is_ok());
+	Ok(())
+}
+
+fn assert_waypoint_checkboxes(app: &mut App, mobs: bool, encounters: bool) -> anyhow::Result<()> {
+	use bevy::ui::Checked;
+	use bevy::ui_widgets::Checkbox;
+
+	let world = app.world_mut();
+	assert_eq!(
+		*world.query::<&InGameSettingsScreen>().single(world)?,
+		InGameSettingsScreen::Waypoints
+	);
+	let checkboxes: Vec<_> = world
+		.query_filtered::<(&InGameSettingsChoice, Has<Checked>), With<Checkbox>>()
+		.iter(world)
+		.map(|(&choice, checked)| (choice, checked))
+		.collect();
+	assert_eq!(checkboxes.len(), 2);
+	assert!(checkboxes.contains(&(InGameSettingsChoice::MobWaypoints, mobs)));
+	assert!(checkboxes.contains(&(InGameSettingsChoice::EncounterWaypoints, encounters)));
+	Ok(())
+}

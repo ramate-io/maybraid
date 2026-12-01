@@ -593,17 +593,20 @@ fn shell_menu_back(
 	{
 		return;
 	}
-	let (settings, spin, gallery) = (settings.is_some(), spin.is_some(), gallery.is_some());
+	let (settings, spin, gallery) = (settings.copied(), spin.is_some(), gallery.is_some());
 	event.propagate(false);
 	event.queue(&mut commands, move |world| {
 		if !world.entities().contains(root) {
 			return;
 		}
+		if settings.is_some_and(|screen| screen.request_parent(&mut world.commands())) {
+			return;
+		}
 		let flow = world.get_resource::<State<GameFlow>>().map(|flow| *flow.get());
 		match flow {
-			Some(GameFlow::Home) if settings => request_show_home(&mut world.commands()),
+			Some(GameFlow::Home) if settings.is_some() => request_show_home(&mut world.commands()),
 			Some(GameFlow::World)
-				if settings
+				if settings.is_some()
 					&& world
 						.get_resource::<State<WorldPause>>()
 						.is_some_and(|pause| *pause.get() == WorldPause::Menu) =>

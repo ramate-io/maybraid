@@ -17,6 +17,12 @@ In world, **Start** (**Enter** on keyboard) toggles the in-game pause menu.
 there opens the same overlay; **Back** dismisses back to the pause menu (or the
 character screen when opened from pause).
 
+Open **Waypoints** in Settings to turn on **Mobs** or **Encounters**. Both
+checkboxes start cleared and apply for the current session. Waypoints show
+distance and direction to nearby mob groups and known encounters. Bikanwarda
+appears once her site is published. The current world registers that site
+through the debug build's `/boss spawn` command.
+
 ```bash
 cargo run -p maybraid
 ```

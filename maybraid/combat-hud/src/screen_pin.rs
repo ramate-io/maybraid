@@ -126,6 +126,7 @@ impl ScreenPin {
 #[cfg(test)]
 mod tests {
 	use super::*;
+	use bevy::camera::CameraProjection;
 	use bevy::math::Affine2;
 
 	#[test]
@@ -166,8 +167,13 @@ mod tests {
 
 	fn waypoint_camera() -> Camera {
 		let mut camera = Camera::default();
-		camera.computed.clip_from_view =
-			Mat4::perspective_infinite_reverse_rh(std::f32::consts::FRAC_PI_2, 2.0, 0.1);
+		camera.computed.clip_from_view = PerspectiveProjection {
+			fov: std::f32::consts::FRAC_PI_2,
+			aspect_ratio: 2.0,
+			near: 0.1,
+			..default()
+		}
+		.get_clip_from_view();
 		camera
 	}
 
