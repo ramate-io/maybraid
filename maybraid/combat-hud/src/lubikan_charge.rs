@@ -396,9 +396,7 @@ pub(crate) fn sync_lubikan_charge(
 	for (mut visibility, image) in &mut widgets.p6() {
 		if let Some(mut image) = image {
 			*visibility = gameplay_hud_visibility(silhouette.is_some());
-			if let Some(handle) = &silhouette
-				&& image.image != *handle
-			{
+			if let Some(handle) = silhouette.as_ref().filter(|handle| image.image != **handle) {
 				image.image = handle.clone();
 			}
 		} else {
