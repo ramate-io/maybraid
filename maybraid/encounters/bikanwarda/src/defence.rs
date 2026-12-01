@@ -18,6 +18,10 @@ use crate::chains::ChainRoot;
 use crate::presentation::{BossActor, BossEncounterRoot};
 use crate::tether::BossTetherChain;
 
+mod material;
+
+use self::material::ForcefieldMaterial;
+
 const RADIUS: f32 = 70.0;
 const DURATION_SECS: f32 = 5.0;
 const REARM_SECS: f32 = 12.0;
@@ -63,11 +67,11 @@ struct Forcefield {
 struct ForcefieldVisual {
 	mesh: Handle<Mesh>,
 	rim: Handle<Mesh>,
-	surface: Handle<StandardMaterial>,
 	edge: Handle<StandardMaterial>,
 }
 
 pub(crate) fn configure(app: &mut App) {
+	material::configure(app);
 	app.add_systems(Update, (expire, raise_on_bray).chain().after(AttackSystems::Advance))
 		.add_systems(PostUpdate, record_pressure.after(DamageSystems::Apply))
 		.add_systems(
@@ -136,10 +140,11 @@ fn raise_on_bray(
 	>,
 	meshes: Option<ResMut<Assets<Mesh>>>,
 	materials: Option<ResMut<Assets<StandardMaterial>>>,
+	field_materials: Option<ResMut<Assets<ForcefieldMaterial>>>,
 	mut visual: Local<Option<ForcefieldVisual>>,
 	mut commands: Commands,
 ) {
-	let mut assets = meshes.zip(materials);
+	let mut assets = meshes.zip(materials).zip(field_materials);
 	for event in presented.read().filter(|event| {
 		event.definition == BRAY
 			&& matches!(event.kind, AttackPresentationKind::Stage { to: AttackStage::Execute, .. })
@@ -163,17 +168,10 @@ fn raise_on_bray(
 			Transform::IDENTITY,
 			Visibility::Inherited,
 		));
-		if let Some((meshes, materials)) = assets.as_mut() {
+		if let Some(((meshes, materials), field_materials)) = assets.as_mut() {
 			let visual = visual.get_or_insert_with(|| ForcefieldVisual {
 				mesh: meshes.add(Sphere::new(RADIUS).mesh().uv(64, 32)),
 				rim: meshes.add(Torus::new(RADIUS - 0.16, RADIUS + 0.16)),
-				surface: materials.add(StandardMaterial {
-					base_color: Color::srgba(0.24, 0.91, 0.72, 0.12),
-					alpha_mode: AlphaMode::Blend,
-					unlit: true,
-					cull_mode: None,
-					..default()
-				}),
 				edge: materials.add(StandardMaterial {
 					base_color: Color::srgba(0.38, 1.0, 0.80, 0.7),
 					alpha_mode: AlphaMode::Add,
@@ -184,7 +182,7 @@ fn raise_on_bray(
 			let field = field
 				.insert((
 					Mesh3d(visual.mesh.clone()),
-					MeshMaterial3d(visual.surface.clone()),
+					MeshMaterial3d(field_materials.add(ForcefieldMaterial::new(DURATION_SECS))),
 					NotShadowCaster,
 				))
 				.id();
@@ -202,15 +200,23 @@ fn raise_on_bray(
 fn expire(
 	time: Res<Time>,
 	enabled: Option<Res<EncounterTimeEnabled>>,
-	mut fields: Query<(Entity, &mut Forcefield)>,
+	mut fields: Query<(Entity, &mut Forcefield, Option<&MeshMaterial3d<ForcefieldMaterial>>)>,
+	mut materials: Option<ResMut<Assets<ForcefieldMaterial>>>,
 	mut commands: Commands,
 ) {
 	if enabled.as_ref().is_some_and(|enabled| !enabled.0) {
 		return;
 	}
-	for (entity, mut field) in &mut fields {
+	for (entity, mut field, material) in &mut fields {
 		if field.timer.tick(time.delta()).is_finished() {
 			commands.entity(entity).try_despawn();
+			continue;
+		}
+		let material = material
+			.zip(materials.as_deref_mut())
+			.and_then(|(handle, materials)| materials.get_mut(&handle.0));
+		if let Some(mut material) = material {
+			material.set_age(field.timer.elapsed_secs());
 		}
 	}
 }
