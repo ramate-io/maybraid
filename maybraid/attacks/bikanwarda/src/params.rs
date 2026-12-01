@@ -5,7 +5,7 @@
 //! Agreed facts stay next to the field. Callers copy [`Self::PLACEHOLDER`] and
 //! override; the runtime never invents a missing number.
 
-use attacks::{AttackDefaults, DamageFalloff, DamageSpec};
+use attacks::{AttackDefaults, AttackId, DamageFalloff, DamageSpec};
 use bevy::prelude::*;
 
 /// Tunable Parade / God Beam / Bray recipe. Register into [`AttackCatalog`](attacks::AttackCatalog)
@@ -25,8 +25,63 @@ impl BikanwardaAttackParams {
 		bray: BrayParams::PLACEHOLDER,
 	};
 
+	/// World-meter tuning for the chained encounter at its live size.
+	pub const ENCOUNTER: Self = Self {
+		parade: ParadeParams {
+			windup: 0.70,
+			recovery: 0.45,
+			cooldown: 3.2,
+			blast_count: 8,
+			interval: 0.20,
+			first_distance: 0.0,
+			spacing: 3.5,
+			blast_radius: 2.55,
+			blast_execute: 0.15,
+			line_half_width: 2.55,
+			blast_height: 0.5,
+			blast_damage: 28.0,
+			blast_falloff: Some(3.6),
+		},
+		god_beam: GodBeamParams {
+			windup: 0.85,
+			execution: 2.8,
+			recovery: 0.45,
+			cooldown: 3.2,
+			column_width: 5.5,
+			column_height: 13.0,
+			damage: 24.0,
+			cadence: 0.65,
+			..GodBeamParams::PLACEHOLDER
+		},
+		bray: BrayParams {
+			windup: 0.65,
+			recovery: 0.45,
+			cooldown: 3.2,
+			radius: 2.65,
+			speed: 23.0,
+			range: 26.0,
+			interval: 0.31,
+			half_depth: 0.38,
+			telegraph_half_width: 2.65,
+			damage: 24.0,
+			rumble_radius: 28.0,
+			..BrayParams::PLACEHOLDER
+		},
+	};
+
+	/// Preserve captured Ward and Enraged's existing compact attack profile.
+	pub const SUMMON: Self = Self::PLACEHOLDER.scaled_linear(0.335);
+
+	pub fn for_attack(&self, id: AttackId) -> &Self {
+		if crate::canonical_attack_id(id) == id {
+			self
+		} else {
+			&Self::SUMMON
+		}
+	}
+
 	/// Scale authored meter fields with the encounter form (20 m hull → live height).
-	pub fn scaled_linear(mut self, scale: f32) -> Self {
+	pub const fn scaled_linear(mut self, scale: f32) -> Self {
 		self.parade.first_distance *= scale;
 		self.parade.spacing *= scale;
 		self.parade.blast_radius *= scale;
@@ -68,7 +123,7 @@ pub struct ParadeParams {
 	pub blast_count: u8,
 	/// PLACEHOLDER seconds between successive blasts.
 	pub interval: f32,
-	/// PLACEHOLDER meters from the owner to the first explosion center.
+	/// Metres from the grounded emission point to the first explosion center.
 	pub first_distance: f32,
 	/// PLACEHOLDER meters between successive explosion centers.
 	pub spacing: f32,
@@ -135,7 +190,7 @@ impl ParadeParams {
 /// Heavenly column on the observed aim point.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct GodBeamParams {
-	/// Agreed: warning, then a 10 s active column
+	/// Time from impact to dissipation. The original authored baseline is 10 s
 	/// ([#1119](https://github.com/ramate-io/maybraid/issues/1119),
 	/// [#1104](https://github.com/ramate-io/maybraid/issues/1104)).
 	pub execution: f32,

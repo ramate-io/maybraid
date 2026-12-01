@@ -14,7 +14,9 @@ use crate::cues::{
 	SonicWaveVfxCue, SonicWaveVfxKind, SpatialRumbleCue,
 };
 use crate::lanes::{configure_presentation_sets, BikanwardaPresentationSystems};
-use crate::{BikanwardaAttackParams, AUTHORED_ATTACKS, BRAY, GOD_BEAM, PARADE_BLAST};
+use crate::{
+	canonical_attack_id, BikanwardaAttackParams, AUTHORED_ATTACKS, BRAY, GOD_BEAM, PARADE_BLAST,
+};
 
 pub fn presentation_adapter_plugin(app: &mut App) {
 	configure_presentation_sets(app);
@@ -38,9 +40,11 @@ fn adapt_attack_presentation(
 	mut sonic_spawned: Local<std::collections::HashSet<attacks::AttackInstanceId>>,
 ) {
 	for event in events.read() {
+		let move_id = canonical_attack_id(event.definition);
+		let params = params.for_attack(event.definition);
 		match &event.kind {
 			AttackPresentationKind::Hazard { index, phase, pose, shape, wave } => {
-				if event.definition == PARADE_BLAST && *phase == PresentationPhase::Spawned {
+				if move_id == PARADE_BLAST && *phase == PresentationPhase::Spawned {
 					explosions.write(ParadeExplosionCue {
 						instance: event.instance,
 						owner: event.owner,
@@ -48,7 +52,7 @@ fn adapt_attack_presentation(
 						radius: params.parade.blast_radius,
 					});
 				}
-				if event.definition == GOD_BEAM {
+				if move_id == GOD_BEAM {
 					if let HazardShape::Cylinder { radius, height } = shape {
 						let diameter = radius.max(0.0) * 2.0;
 						if matches!(
@@ -70,7 +74,7 @@ fn adapt_attack_presentation(
 						}
 					}
 				}
-				if event.definition == BRAY {
+				if move_id == BRAY {
 					match phase {
 						PresentationPhase::Spawned => {
 							if sonic_spawned.insert(event.instance) {
@@ -133,7 +137,7 @@ fn adapt_attack_presentation(
 				}
 			}
 			AttackPresentationKind::Telegraph { phase: PresentationPhase::Spawned, .. }
-				if event.definition == BRAY =>
+				if move_id == BRAY =>
 			{
 				bray_anim.write(BrayAnimationCue {
 					instance: event.instance,
@@ -142,16 +146,16 @@ fn adapt_attack_presentation(
 				});
 			}
 			AttackPresentationKind::Stage { to, .. } => {
-				if AUTHORED_ATTACKS.contains(&event.definition) {
+				if AUTHORED_ATTACKS.contains(&move_id) {
 					debug!(
 						attack = event.definition.as_str(), owner = ?event.owner, stage = ?to,
 						"bikanwarda attack stage",
 					);
 				}
-				if event.definition == GOD_BEAM && *to == AttackStage::Windup {
+				if move_id == GOD_BEAM && *to == AttackStage::Windup {
 					glow.write(EyeGlowCue::god_beam_warning(event.instance, event.owner));
 				}
-				if event.definition == BRAY {
+				if move_id == BRAY {
 					let phase = match *to {
 						AttackStage::Windup => BrayAnimationPhase::Windup,
 						AttackStage::Execute => BrayAnimationPhase::Execute,
@@ -165,10 +169,10 @@ fn adapt_attack_presentation(
 				}
 			}
 			AttackPresentationKind::Ended { .. } => {
-				if event.definition == GOD_BEAM {
+				if move_id == GOD_BEAM {
 					glow.write(EyeGlowCue::off(event.instance, event.owner));
 				}
-				if event.definition == BRAY {
+				if move_id == BRAY {
 					sonic_spawned.remove(&event.instance);
 					bray_anim.write(BrayAnimationCue {
 						instance: event.instance,

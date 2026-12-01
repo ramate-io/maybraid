@@ -8,7 +8,10 @@ use bevy::prelude::*;
 use damage::Health;
 use lod_avian::PhysicsInteractionLayer;
 
-use crate::{BikanwardaAttackParams, ParadeParams, PARADE, PARADE_BLAST};
+use crate::{
+	canonical_attack_id, summon_attack_id, BikanwardaAttackParams, ParadeParams, PARADE,
+	PARADE_BLAST,
+};
 
 /// How far the parent Parade has walked its authored blast list.
 #[derive(Component, Clone, Copy, Debug)]
@@ -28,7 +31,9 @@ fn attach_parade_clocks(
 	mut commands: Commands,
 ) {
 	for (entity, instance) in &instances {
-		if instance.definition == PARADE && instance.stage == AttackStage::Execute {
+		if canonical_attack_id(instance.definition) == PARADE
+			&& instance.stage == AttackStage::Execute
+		{
 			commands.entity(entity).insert(ParadeClock { next_index: 0 });
 		}
 	}
@@ -41,10 +46,17 @@ fn emit_parade_blasts(
 	mut begins: MessageWriter<BeginAttack>,
 ) {
 	for (instance, mut clock) in &mut clocks {
-		if instance.definition != PARADE || instance.stage != AttackStage::Execute {
+		if canonical_attack_id(instance.definition) != PARADE
+			|| instance.stage != AttackStage::Execute
+		{
 			continue;
 		}
-		let parade = params.parade;
+		let parade = params.for_attack(instance.definition).parade;
+		let blast = if instance.definition == PARADE {
+			PARADE_BLAST
+		} else {
+			summon_attack_id(PARADE_BLAST)
+		};
 		while clock.next_index < parade.blast_count {
 			let due = f32::from(clock.next_index) * parade.interval.max(0.0);
 			if instance.stage_age + 1e-4 < due {
@@ -52,12 +64,12 @@ fn emit_parade_blasts(
 			}
 			let point = ground.blast_position(
 				parade,
-				instance.snapshot.origin,
+				instance.snapshot.emission,
 				instance.snapshot.direction,
 				clock.next_index,
 				instance.owner,
 			);
-			let mut begin = BeginAttack::new(instance.owner, PARADE_BLAST)
+			let mut begin = BeginAttack::new(instance.owner, blast)
 				.with_allies(instance.allies.clone())
 				.with_emission(point);
 			if let Some(target) = instance.live_target {

@@ -7,7 +7,7 @@ use attacks::{
 };
 use bevy::prelude::*;
 
-use crate::{BikanwardaAttackParams, BRAY, GOD_BEAM, PARADE, PARADE_BLAST};
+use crate::{canonical_attack_id, BikanwardaAttackParams, BRAY, GOD_BEAM, PARADE, PARADE_BLAST};
 
 /// Fiery-explosion request. Playground / world maps this onto `maybraid-vfx`.
 #[derive(Message, Clone, Copy, Debug, PartialEq)]
@@ -203,10 +203,13 @@ fn arm_bray_impact(
 	mut commands: Commands,
 ) {
 	for (entity, instance) in &instances {
-		if instance.definition == BRAY && instance.stage == AttackStage::Execute {
+		if canonical_attack_id(instance.definition) == BRAY
+			&& instance.stage == AttackStage::Execute
+		{
+			let bray = params.for_attack(instance.definition).bray;
 			commands
 				.entity(entity)
-				.insert(BrayImpactArmed { due: params.bray.impact_delay.max(0.0) });
+				.insert(BrayImpactArmed { due: bray.impact_delay.max(0.0) });
 		}
 	}
 }
@@ -251,5 +254,5 @@ pub(crate) fn entity_seed(entity: Entity) -> u64 {
 }
 
 pub fn is_bikanwarda_attack(id: AttackId) -> bool {
-	id == PARADE || id == PARADE_BLAST || id == GOD_BEAM || id == BRAY
+	matches!(canonical_attack_id(id), PARADE | PARADE_BLAST | GOD_BEAM | BRAY)
 }

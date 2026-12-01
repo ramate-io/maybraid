@@ -32,7 +32,7 @@ pub fn boss_eye_offset() -> Vec3 {
 
 /// Spotting range matching the scaled arena (authored 50 m on the 20 m boss).
 pub fn boss_spotting_range() -> f32 {
-	encounter_meters(50.0)
+	36.0
 }
 
 /// Queue one member for an accepted encounter host. Generic encounter progress

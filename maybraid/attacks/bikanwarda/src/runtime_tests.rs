@@ -456,7 +456,7 @@ fn parade_uses_presented_support_at_a_translated_negative_height_site() {
 	let mut app = attack_app();
 	let site = Vec3::new(1730.0, -351.0, 1025.0);
 	let owner = spawn_owner(&mut app, site + Vec3::Y * 3.5);
-	let victim = site + Vec3::new(0.0, 1.0, -2.0);
+	let victim = site + Vec3::new(0.0, 1.0, -2.4);
 	let target = spawn_target(&mut app, victim, 200.0);
 	app.world_mut().spawn((
 		RigidBody::Static,
@@ -482,4 +482,113 @@ fn parade_uses_presented_support_at_a_translated_negative_height_site() {
 		app.world_mut().resource_mut::<Messages<ParadeExplosionCue>>().drain().collect();
 	assert!(cues.iter().any(|cue| cue.position.distance(victim) < 0.01));
 	assert!(app.world().get::<Health>(target).is_some_and(|health| health.current < 200.0));
+}
+
+#[test]
+fn encounter_parade_warns_and_reaches_from_the_moving_head_at_negative_elevation() -> Result<()> {
+	use attacks::{AttackPresentationEvent, AttackPresentationKind, PresentationPhase};
+	use avian3d::prelude::RigidBody;
+	use bevy::ecs::message::MessageCursor;
+
+	let mut app = attack_app_with_extra_plugins(|app| {
+		app.insert_resource(BikanwardaAttackParams::ENCOUNTER);
+	});
+	let floor = Vec3::new(1730.0, -351.0, 1025.0);
+	app.world_mut().spawn((
+		RigidBody::Static,
+		Collider::cuboid(80.0, 2.0, 80.0),
+		Transform::from_translation(floor - Vec3::Y),
+		PhysicsInteractionLayer::fixed_layers(),
+	));
+	let owner = spawn_owner(&mut app, floor + Vec3::Y * 3.5);
+	let socket = mouth(&mut app, owner)?;
+	let head = floor + Vec3::new(0.0, 5.1, -2.0);
+	let last_point = floor + Vec3::new(0.0, 0.5, -26.5);
+	let target = spawn_target(&mut app, last_point, 200.0);
+	step(&mut app, 0.05);
+	cast(&mut app, owner, PARADE, target, last_point);
+	for _ in 0..4 {
+		step(&mut app, 0.05);
+	}
+	app.world_mut().entity_mut(socket).insert(Transform::from_xyz(0.0, 1.6, -2.0));
+	for _ in 0..4 {
+		step(&mut app, 0.05);
+	}
+	let mut events = MessageCursor::<AttackPresentationEvent>::default();
+	assert!(events.read(app.world().resource::<Messages<AttackPresentationEvent>>()).any(
+		|event| {
+			event.definition == PARADE
+				&& matches!(event.kind, AttackPresentationKind::Telegraph {
+			phase: PresentationPhase::Updated, pose, ..
+		} if pose.origin.distance(head) < 0.02)
+		}
+	));
+	assert_eq!(app.world().get::<Health>(target).map(|health| health.current), Some(200.0));
+	let mut blasts = Vec::new();
+	let mut cues = MessageCursor::<ParadeExplosionCue>::default();
+	for _ in 0..52 {
+		step(&mut app, 0.05);
+		blasts.extend(cues.read(app.world().resource::<Messages<ParadeExplosionCue>>()).copied());
+	}
+	assert_eq!(blasts.len(), 8);
+	assert!(blasts[0].position.distance(floor + Vec3::new(0.0, 0.5, -2.0)) < 0.02);
+	assert!(blasts[7].position.distance(last_point) < 0.02);
+	assert!(app.world().get::<Health>(target).is_some_and(|health| health.current < 200.0));
+	Ok(())
+}
+
+#[test]
+fn encounter_bray_reaches_a_ground_target_at_twenty_five_metres() {
+	let mut app = attack_app_with_extra_plugins(|app| {
+		app.insert_resource(BikanwardaAttackParams::ENCOUNTER);
+	});
+	let at = Vec3::new(1730.0, -347.5, 1025.0);
+	let owner = spawn_owner(&mut app, at);
+	let aim = at + Vec3::new(0.0, -2.3, -25.0);
+	let target = spawn_target(&mut app, aim, 200.0);
+	cast(&mut app, owner, BRAY, target, aim);
+	for _ in 0..10 {
+		step(&mut app, 0.05);
+	}
+	assert_eq!(app.world().get::<Health>(target).map(|health| health.current), Some(200.0));
+	for _ in 0..52 {
+		step(&mut app, 0.05);
+	}
+	assert_eq!(app.world().get::<Health>(target).map(|health| health.current), Some(128.0));
+}
+
+#[test]
+fn captured_parade_uses_compact_child_blasts_with_encounter_catalog_present() {
+	use crate::summon_attack_id;
+	use avian3d::prelude::RigidBody;
+	use bevy::ecs::message::MessageCursor;
+
+	let mut app = attack_app_with_extra_plugins(|app| {
+		app.insert_resource(BikanwardaAttackParams::ENCOUNTER);
+	});
+	app.world_mut().spawn((
+		RigidBody::Static,
+		Collider::cuboid(70.0, 2.0, 70.0),
+		Transform::from_translation(-Vec3::Y),
+		PhysicsInteractionLayer::fixed_layers(),
+	));
+	let owner = spawn_owner(&mut app, Vec3::ZERO);
+	let near_point = Vec3::new(0.0, 0.1675, -7.1);
+	let near = spawn_target(&mut app, near_point, 200.0);
+	let far = spawn_target(&mut app, Vec3::new(0.0, 0.1675, -24.9), 200.0);
+	step(&mut app, 0.05);
+	cast(&mut app, owner, summon_attack_id(PARADE), near, near_point);
+	let mut cues = MessageCursor::<ParadeExplosionCue>::default();
+	let mut blasts = Vec::new();
+	for _ in 0..75 {
+		step(&mut app, 0.05);
+		blasts.extend(cues.read(app.world().resource::<Messages<ParadeExplosionCue>>()).copied());
+	}
+	let parade = BikanwardaAttackParams::SUMMON.parade;
+	assert_eq!(blasts.len(), usize::from(parade.blast_count));
+	assert!(blasts
+		.iter()
+		.all(|blast| { blast.radius == parade.blast_radius && blast.position.z.abs() < 8.0 }));
+	assert!(app.world().get::<Health>(near).is_some_and(|health| health.current < 200.0));
+	assert_eq!(app.world().get::<Health>(far).map(|health| health.current), Some(200.0));
 }

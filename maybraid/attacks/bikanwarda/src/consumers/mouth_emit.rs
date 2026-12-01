@@ -1,15 +1,15 @@
-//! Live Bray mouth pose for gameplay emission sockets ([#1141](https://github.com/ramate-io/maybraid/pull/1141)).
+//! Live mouth pose for gameplay emission sockets ([#1141](https://github.com/ramate-io/maybraid/pull/1141)).
 //!
 //! Samples [`character_motion::sample_bray_mouth_emit`] from descendant [`BoneMap`]s and
 //! drives [`crate::BikanwardaMouthSocket`] children so `BeginAttack::emission_socket`
-//! tracks the animated nose during Bray.
+//! tracks the animated nose during Bray and the head footprint during Parade.
 
 use attacks::{AttackInstance, AttackSystems};
 use bevy::prelude::*;
 use character_motion::{sample_bray_mouth_emit, BoneMap};
 
 use crate::lanes::BikanwardaPresentationSystems;
-use crate::{BikanwardaMouthSocket, BRAY};
+use crate::{canonical_attack_id, BikanwardaMouthSocket, BRAY, PARADE};
 
 pub fn plugin(app: &mut App) {
 	app.add_systems(
@@ -42,7 +42,8 @@ fn sync_bray_mouth_sockets(
 	for (parent, mut socket_transform) in &mut sockets {
 		let owner = parent.parent();
 		let live = instances.iter().any(|instance| {
-			instance.owner == owner && instance.definition == BRAY
+			instance.owner == owner
+				&& matches!(canonical_attack_id(instance.definition), BRAY | PARADE)
 		});
 		if !live {
 			continue;

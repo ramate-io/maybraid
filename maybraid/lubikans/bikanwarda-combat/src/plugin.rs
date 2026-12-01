@@ -7,7 +7,10 @@ use attacks::{
 	AttacksPlugin, BeginAttack, CancelAttacks,
 };
 use bevy::prelude::*;
-use bikanwarda_attacks::{BikanwardaAttacksPlugin, BikanwardaMouthSocket, BRAY};
+use bikanwarda_attacks::{
+	canonical_attack_id, summon_attack_id, BikanwardaAttacksPlugin, BikanwardaMouthSocket, BRAY,
+	PARADE,
+};
 use bikanwarda_character::BikanwardaRoot;
 use combat_targeting::{
 	CombatContact, CombatTargeting, CombatTargetingPlugin, CombatTargetingSystems,
@@ -217,7 +220,9 @@ fn drive_summon_attacks(
 		if (bodies.is_some() && !ready_body) || policy.selected.is_none() {
 			continue;
 		}
-		if !user.ready(policy.next_attack) {
+		let definition =
+			if ready_body { summon_attack_id(policy.next_attack) } else { policy.next_attack };
+		if !user.ready(definition) {
 			continue;
 		}
 		if exclusive_busy(summon, &instances, &catalog) {
@@ -228,12 +233,12 @@ fn drive_summon_attacks(
 		}) {
 			continue;
 		}
-		let mut begin = BeginAttack::new(summon, policy.next_attack)
-			.with_allies(policy.excluded_victims.clone());
+		let mut begin =
+			BeginAttack::new(summon, definition).with_allies(policy.excluded_victims.clone());
 		if let Some(target) = policy.selected {
 			begin = begin.with_target(target);
 		}
-		if policy.next_attack == BRAY {
+		if matches!(policy.next_attack, BRAY | PARADE) {
 			begin.emission_socket =
 				children.and_then(|children| children.iter().find(|&child| mouths.contains(child)));
 		}
@@ -281,7 +286,7 @@ fn advance_rotation_on_complete(
 		let Ok(mut policy) = policies.get_mut(event.owner) else {
 			continue;
 		};
-		if event.definition == policy.next_attack {
+		if canonical_attack_id(event.definition) == policy.next_attack {
 			policy.advance_attack();
 		}
 	}

@@ -2029,7 +2029,7 @@ mod integration_regressions {
 	/// - Bray duration: ~2s = 120 frames
 	/// - Run ~200 frames to allow: discovery (36) + targeting (10) + attack start (1) + Bray animation (120) + damage (1)
 	/// Test that Bray wavefronts hit ground-level targets with real production geometry.
-	/// Bray fires 3 waves from mouth socket at Y~16.2m. Each wave should hit the player standing
+	/// Bray fires three waves from the mouth socket. Each wave should hit the player standing
 	/// on the ground (Y~1.3m) exactly once, for a total of 3 hits.
 	#[test]
 	fn real_bray_waves_hit_ground_player_15m() {
@@ -2251,13 +2251,15 @@ mod integration_regressions {
 			EXPECTED_BRAY_WAVES, damage_events
 		);
 
-		// Each wave should deal 20 HP damage
-		let expected_total_damage = 20.0 * EXPECTED_BRAY_WAVES as f32;
+		let damage_per_wave =
+			app.world().resource::<bikanwarda_attacks::BikanwardaAttackParams>().bray.damage;
+		let expected_total_damage = damage_per_wave * EXPECTED_BRAY_WAVES as f32;
 		let actual_damage = initial_health - final_health;
 		assert!(
 			(actual_damage - expected_total_damage).abs() < 0.1,
-			"Total damage should be {}×20 HP = {:.1} HP (got {:.1} HP)",
+			"Total damage should be {}×{} HP = {:.1} HP (got {:.1} HP)",
 			EXPECTED_BRAY_WAVES,
+			damage_per_wave,
 			expected_total_damage,
 			actual_damage
 		);
@@ -2268,13 +2270,6 @@ mod integration_regressions {
 			initial_health,
 			final_health
 		);
-	}
-
-	/// Test that Bray wavefronts hit ground-level targets at longer range (30m).
-	/// Same setup as 15m test but with player further away, still within the 28m Bray range.
-	#[test]
-	fn real_bray_waves_hit_ground_player_30m() {
-		// TODO: Add 30m distance test case
 	}
 
 	/// Regression for [#1619](https://github.com/ramate-io/maybraid/pull/1619) comment
@@ -2729,7 +2724,7 @@ mod integration_regressions {
 	}
 
 	/// Native Metal play at Area 1746 had a 100 HP player at XZ (1746.8, 1002.9),
-	/// 23 m south of the encounter. FFA Combat from that distant threat froze
+	/// outside the encounter's spotting range. FFA Combat from that distant threat froze
 	/// meander even though spotting never made a combat contact.
 	#[test]
 	fn idle_patrol_walks_with_a_distant_player_and_no_combat_contact() {
@@ -2742,7 +2737,8 @@ mod integration_regressions {
 		let mut app = full_encounter_app();
 		let terrain_y = 0.0;
 		let spawn_xz = Vec2::new(1746.8, 1025.9);
-		let player_xz = Vec2::new(1746.8, 1002.9);
+		let player_xz =
+			spawn_xz - Vec2::Y * (crate::boss_spotting_range() + crate::BOSS_TETHER_RADIUS + 4.0);
 		let boss_position = Vec3::new(spawn_xz.x, terrain_y + encounter_hull_offset(), spawn_xz.y);
 		let (_host, actor, column) = spawn_production_encounter(&mut app, boss_position, terrain_y);
 		let player =

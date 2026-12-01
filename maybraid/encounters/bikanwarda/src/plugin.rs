@@ -2,7 +2,6 @@
 
 use bevy::prelude::*;
 use bikanwarda_attacks::BikanwardaAttackParams;
-use bikanwarda_character::ENCOUNTER_LINEAR_SCALE;
 use encounters::{EncounterLifetimePolicy, EncounterSleepPolicy, EncountersPlugin};
 use lubikans::{LubikanCatalog, LubikanInterfacePlugin, LubikansPlugin};
 
@@ -31,9 +30,7 @@ impl Plugin for BikanwardaEncounterPlugin {
 		// for boss perception to work. Not installed here to avoid test dependencies.
 		app.insert_resource(EncounterLifetimePolicy::bikanwarda())
 			.insert_resource(EncounterSleepPolicy::bikanwarda())
-			.insert_resource(
-				BikanwardaAttackParams::PLACEHOLDER.scaled_linear(ENCOUNTER_LINEAR_SCALE),
-			);
+			.insert_resource(BikanwardaAttackParams::ENCOUNTER);
 		app.init_resource::<BikanwardaUnlockConfig>();
 		if app.world().get_resource::<LubikanCatalog>().is_none() {
 			app.init_resource::<LubikanCatalog>();

@@ -27,7 +27,9 @@ pub use cues::{
 	GodBeamVfxCue, ImpactCue, ParadeExplosionCue, SonicWaveVfxCue, SonicWaveVfxKind,
 	SpatialRumbleCue, SpatialRumblePreset,
 };
-pub use ids::{AUTHORED_ATTACKS, BRAY, GOD_BEAM, PARADE, PARADE_BLAST};
+pub use ids::{
+	canonical_attack_id, summon_attack_id, AUTHORED_ATTACKS, BRAY, GOD_BEAM, PARADE, PARADE_BLAST,
+};
 pub use lanes::BikanwardaPresentationSystems;
 pub use parade::{parade_plugin, ParadeClock};
 pub use params::{BikanwardaAttackParams, BrayParams, GodBeamParams, ParadeParams};

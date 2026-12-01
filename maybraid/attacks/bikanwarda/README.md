@@ -20,25 +20,22 @@ attacks runtime          this crate
 ```
 
 Summoned Ward / Enraged forms ([#1106](https://github.com/ramate-io/maybraid/issues/1106),
-[#1137](https://github.com/ramate-io/maybraid/issues/1137)) invoke the same
-`AttackId`s. Victim policy is `BeginAttack::allies` plus the authored
-`FriendlyFire::ExcludeOwnerAndAllies`. Copy a definition only if a summon
-needs a different `FriendlyFire`. Form selection / ally lists live in
+ [#1137](https://github.com/ramate-io/maybraid/issues/1137)) use compact catalog
+definitions for the same moves. Victim policy is `BeginAttack::allies` plus the
+authored `FriendlyFire::ExcludeOwnerAndAllies`. Form selection and ally lists live in
 [`bikanwarda-lubikan`](../../lubikans/bikanwarda/README.md); this crate stays
 Self-free.
 
-## Agreed vs placeholder
+## Attack tuning
 
-| Fact | Source |
-|---|---|
-| God Beam active 10 s, 7 m column | [#1119](https://github.com/ramate-io/maybraid/issues/1119), [#1104](https://github.com/ramate-io/maybraid/issues/1104) |
-| Column sits on `HazardOrigin::AimPoint` | [#1147](https://github.com/ramate-io/maybraid/pull/1147) |
-| Bray rings leave the mouth at constant size, travel horizontally | [#1147](https://github.com/ramate-io/maybraid/pull/1147) |
-| Parade: line toward the player, then sequential explosions | [#1119](https://github.com/ramate-io/maybraid/issues/1119) |
-| Shared damage / cadence / cooldown / interruption / friendly fire | `AttackDefaults::AUTHORED` |
+The chained encounter cycles Bray, Parade, and God Beam with no overlap
+between top-level moves. Bray travels 26 m from the animated mouth. Parade
+starts on the ground below the moving head and covers 24.5 m with eight
+successive blasts. God Beam locks its warning footprint before a 2.8 s
+lightning column strikes.
 
-Everything else is [`BikanwardaAttackParams::PLACEHOLDER`](src/params.rs) and is
-listed as an open question on the PR.
+[`BikanwardaAttackParams`](src/params.rs) defines the encounter and compact
+summon profiles. The reusable attacks runtime owns interruption and damage.
 
 ## Presentation adapter
 
@@ -77,5 +74,5 @@ xvfb-run -a -s "-screen 0 1280x720x24" maybraid/attacks/bikanwarda/preview/captu
 Bray follows the animated mouth socket and leaves a traveling sonic trail. Parade
 fits its blast line to collision support near the encounter and emits each blast's
 sound at the strike position. God Beam shows its ground warning before activating
-its column. Spatial cues follow the attacks' lifetime. Eye-glow requests retain
+its pulsing lightning column. Spatial cues follow the attacks' lifetime. Eye-glow requests retain
 `PendingEyeGlow` until an eye-glow provider is installed.

@@ -20,7 +20,8 @@ use maybraid_vfx::{
 use crate::consumers::BikanwardaPresentationSystems;
 use crate::parade::ParadeGround;
 use crate::{
-	BikanwardaAttackParams, GodBeamVfxCue, SonicWaveVfxCue, SonicWaveVfxKind, GOD_BEAM, PARADE,
+	canonical_attack_id, BikanwardaAttackParams, GodBeamVfxCue, SonicWaveVfxCue, SonicWaveVfxKind,
+	GOD_BEAM, PARADE,
 };
 
 #[derive(Resource, Default)]
@@ -60,7 +61,8 @@ pub fn plugin(app: &mut App, god_beam: bool) {
 		.add_systems(Startup, seed_soundwave_assets)
 		.add_systems(Update, consume_sonic_wave.in_set(BikanwardaPresentationSystems::Consume));
 	if god_beam {
-		app.add_systems(Startup, GodBeamAssets::setup).add_systems(
+		GodBeamAssets::install(app);
+		app.add_systems(
 			Update,
 			(consume_god_beam, consume_god_beam_warning, consume_parade_warning)
 				.in_set(BikanwardaPresentationSystems::Consume),
@@ -123,7 +125,7 @@ fn consume_god_beam_warning(
 	mut bindings: ResMut<DrivenBindings>,
 	mut commands: Commands,
 ) {
-	for event in events.read().filter(|event| event.definition == GOD_BEAM) {
+	for event in events.read().filter(|event| canonical_attack_id(event.definition) == GOD_BEAM) {
 		match event.kind {
 			AttackPresentationKind::Telegraph {
 				phase: PresentationPhase::Spawned,
@@ -157,9 +159,9 @@ fn consume_parade_warning(
 	mut transforms: Query<&mut Transform>,
 	mut commands: Commands,
 ) {
-	let parade = params.parade;
-	let diameter = 2.0 * parade.blast_radius;
-	for event in events.read().filter(|event| event.definition == PARADE) {
+	for event in events.read().filter(|event| canonical_attack_id(event.definition) == PARADE) {
+		let parade = params.for_attack(event.definition).parade;
+		let diameter = 2.0 * parade.blast_radius;
 		match event.kind {
 			AttackPresentationKind::Telegraph {
 				phase: PresentationPhase::Spawned | PresentationPhase::Updated,

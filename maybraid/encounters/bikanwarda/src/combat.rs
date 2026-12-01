@@ -10,8 +10,8 @@ use attacks::{
 };
 use bevy::prelude::*;
 use bevy::transform::TransformSystems;
-use bikanwarda_attacks::{BikanwardaMouthSocket, AUTHORED_ATTACKS, BRAY};
-use bikanwarda_character::{encounter_meters, BikanwardaRoot};
+use bikanwarda_attacks::{BikanwardaMouthSocket, AUTHORED_ATTACKS, BRAY, PARADE};
+use bikanwarda_character::BikanwardaRoot;
 use combat_targeting::{CombatTargeting, SpottingTargetingSettings};
 use damage::Health;
 use encounters::{EncounterInstance, EncounterProgressStore};
@@ -70,7 +70,7 @@ pub fn boss_combat_driver(
 	mut attacks: MessageWriter<BeginAttack>,
 	mut cancels: MessageWriter<CancelAttacks>,
 ) {
-	const ATTACK_RANGE: f32 = encounter_meters(40.0);
+	const ATTACK_RANGE: f32 = 29.0;
 
 	for (host, actor_ref, health, mut cooldown, instance) in &mut hosts {
 		let inactive = progress.as_ref().zip(instance).is_some_and(|(progress, instance)| {
@@ -120,7 +120,7 @@ pub fn boss_combat_driver(
 			continue;
 		};
 		let mut begin = BeginAttack::new(actor_ref.0, definition).with_target(contact.subject);
-		if definition == BRAY {
+		if matches!(definition, BRAY | PARADE) {
 			begin.emission_socket = children.iter().find(|&child| mouth_sockets.contains(child));
 		}
 		debug!(?definition, actor = ?actor_ref.0, target = ?contact.subject, "queued encounter attack");
@@ -247,7 +247,7 @@ mod tests {
 		use attacks::{AttackPresentationEvent, AttackPresentationKind, AttackStage};
 		use bevy::ecs::message::MessageCursor;
 		use bevy::time::TimeUpdateStrategy;
-		use bikanwarda_attacks::{BikanwardaAttacksPlugin, GOD_BEAM, PARADE};
+		use bikanwarda_attacks::{BikanwardaAttackParams, BikanwardaAttacksPlugin, GOD_BEAM};
 		use combat_targeting::CombatContact;
 		use std::time::Duration;
 
@@ -258,7 +258,8 @@ mod tests {
 			BossEncounterCombatPlugin,
 			BikanwardaAttacksPlugin::default(),
 		));
-		app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(100)));
+		app.insert_resource(BikanwardaAttackParams::ENCOUNTER)
+			.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(100)));
 		let actor = app
 			.world_mut()
 			.spawn((BikanwardaRoot, AttackUser::default(), Transform::IDENTITY))
@@ -266,7 +267,7 @@ mod tests {
 		app.world_mut().spawn((ChildOf(actor), Transform::IDENTITY));
 		app.world_mut()
 			.spawn((BossEncounterRoot, BossActor(actor), Health::from_max(1000.0)));
-		let position = Vec3::new(0.0, 0.0, -4.0);
+		let position = Vec3::new(0.0, 0.0, -25.0);
 		let target = app.world_mut().spawn(Transform::from_translation(position)).id();
 		let id = ThreatId(target.to_bits());
 		let mut affiliations = Affiliations::with_self(id);
@@ -278,7 +279,8 @@ mod tests {
 		let mut reader = MessageCursor::<AttackPresentationEvent>::default();
 		let mut instances = app.world_mut().query::<&AttackInstance>();
 		let mut executed = Vec::new();
-		for _ in 0..250 {
+		let mut launches = Vec::new();
+		for _ in 0..145 {
 			let now = app.world().resource::<Time>().elapsed_secs();
 			// Supply sight samples while real affiliation discovery grants the tactic.
 			app.world_mut()
@@ -301,24 +303,32 @@ mod tests {
 					})
 					.count() <= 1
 			);
-			executed.extend(
-				reader
-					.read(app.world().resource::<Messages<AttackPresentationEvent>>())
-					.filter_map(|event| match event.kind {
-						AttackPresentationKind::Stage { to: AttackStage::Execute, .. }
-							if event.owner == actor
-								&& AUTHORED_ATTACKS.contains(&event.definition) =>
-						{
-							Some(event.definition)
-						}
-						_ => None,
-					}),
-			);
-			if executed.len() >= AUTHORED_ATTACKS.len() {
+			let now = app.world().resource::<Time>().elapsed_secs();
+			for event in reader.read(app.world().resource::<Messages<AttackPresentationEvent>>()) {
+				if event.owner != actor || !AUTHORED_ATTACKS.contains(&event.definition) {
+					continue;
+				}
+				match event.kind {
+					AttackPresentationKind::Stage { to: AttackStage::Windup, .. } => {
+						launches.push((event.definition, now))
+					}
+					AttackPresentationKind::Stage { to: AttackStage::Execute, .. } => {
+						executed.push(event.definition)
+					}
+					_ => {}
+				}
+			}
+			if executed.len() == 4 {
 				break;
 			}
 		}
-		assert_eq!(executed, [BRAY, PARADE, GOD_BEAM]);
+		assert_eq!(executed, [BRAY, PARADE, GOD_BEAM, BRAY]);
+		assert_eq!(launches.iter().map(|&(id, _)| id).collect::<Vec<_>>(), executed);
+		for pair in launches.windows(2) {
+			let elapsed = pair[1].1 - pair[0].1;
+			let expected = if pair[0].0 == GOD_BEAM { 4.1 } else { 3.2 };
+			assert!((elapsed - expected).abs() <= 0.25, "unexpected launch interval {elapsed}");
+		}
 		Ok(())
 	}
 }

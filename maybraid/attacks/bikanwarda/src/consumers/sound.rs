@@ -6,7 +6,9 @@ use attacks::{
 use bevy::{audio::SpatialListener, prelude::*};
 use maybraid_audio::{Audio, AudioBus, AudioClip, Mixer, SpatialOneShot};
 
-use crate::{BikanwardaPresentationSystems, BRAY, GOD_BEAM, PARADE, PARADE_BLAST};
+use crate::{
+	canonical_attack_id, BikanwardaPresentationSystems, BRAY, GOD_BEAM, PARADE, PARADE_BLAST,
+};
 
 #[derive(Resource)]
 struct AttackClips {
@@ -28,7 +30,7 @@ enum AttackSound {
 
 impl AttackSound {
 	fn from_event(event: &AttackPresentationEvent) -> Option<(Self, Vec3)> {
-		match (&event.kind, event.definition) {
+		match (&event.kind, canonical_attack_id(event.definition)) {
 			(AttackPresentationKind::Stage { to: AttackStage::Windup, snapshot, .. }, GOD_BEAM) => {
 				Some((Self::BeamCharge, snapshot.origin))
 			}
@@ -136,7 +138,9 @@ fn play_attack_sounds(
 		};
 		// Blast clips outlive their short damage pulses, but share the parent Parade's lifetime.
 		let lifetime = instances.iter().find(|(_, instance)| match sound {
-			AttackSound::Blast => instance.owner == event.owner && instance.definition == PARADE,
+			AttackSound::Blast => {
+				instance.owner == event.owner && canonical_attack_id(instance.definition) == PARADE
+			}
 			_ => instance.id == event.instance,
 		});
 		if let Some((lifetime, _)) = lifetime {
