@@ -12,8 +12,8 @@ use item_icons::{
 	ItemIconPlugin, PoseCaptureSubjects,
 };
 use maybraid_character_ui_menu_renderer::{
-	fill_inventory_loading, fill_inventory_screen, spawn_starter_kit_shell, CloseOverlaySelect,
-	InventoryMenuSession, MenuThumbnailContext,
+	fill_inventory_loading, fill_inventory_screen, spawn_starter_kit_shell, InventoryMenuSession,
+	MenuThumbnailContext,
 };
 use maybraid_menu_controller::{MenuController, MenuStartPolicy};
 use menu_components::InputPromptDevice;
@@ -70,9 +70,6 @@ impl StarterKitViewport {
 /// Continue footer. Activate finishes the grant.
 #[derive(Component, Debug, Default, Clone, Copy)]
 pub struct StarterKitContinue;
-
-#[derive(Component, Debug, Default, Clone, Copy)]
-struct StarterKitLoadingBack;
 
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 struct StarterKitRenderedView {
@@ -134,7 +131,6 @@ impl Plugin for SpinRevealScreenPlugin {
 					drop_stale_gallery,
 					reveal_starter_kit_icons,
 					sync_starter_kit_inventory,
-					replace_starter_kit_overlay_back,
 				)
 					.chain()
 					.in_set(SpinRevealSystems::Apply),
@@ -218,38 +214,41 @@ fn spawn_starter_kit(
 				TEXT_YELLOW,
 				(StarterKitViewport, StarterKitViewport::initial_session()),
 			);
-			continue_parent = root
-				.spawn((
-					Node {
-						width: Val::Percent(100.0),
-						flex_direction: FlexDirection::Column,
-						align_items: AlignItems::Center,
-						padding: UiRect::bottom(Val::Px(24.0)),
-						..default()
-					},
-					Pickable::IGNORE,
-				))
-				.id();
-			root.spawn((
-				Button,
-				bevy::picking::hover::Hovered::default(),
-				ScreenBack,
-				StarterKitLoadingBack,
+			let mut footer = root.spawn((
 				Node {
-					position_type: PositionType::Absolute,
-					left: Val::Px(16.0),
-					bottom: Val::Px(16.0),
+					width: Val::Percent(100.0),
+					height: Val::Px(56.0),
+					min_height: Val::Px(56.0),
+					flex_shrink: 0.0,
+					align_items: AlignItems::Center,
+					justify_content: JustifyContent::Center,
 					..default()
 				},
-			))
-			.with_children(|back| {
-				spawn_hud_text(
-					back,
-					fonts.item(22.0),
-					"Back",
-					TEXT_YELLOW,
-					bevy::text::Justify::Left,
-				);
+				Pickable::IGNORE,
+			));
+			continue_parent = footer.id();
+			footer.with_children(|footer| {
+				footer
+					.spawn((
+						Button,
+						bevy::picking::hover::Hovered::default(),
+						ScreenBack,
+						Node {
+							position_type: PositionType::Absolute,
+							left: Val::Px(24.0),
+							padding: UiRect::all(Val::Px(6.0)),
+							..default()
+						},
+					))
+					.with_children(|back| {
+						spawn_hud_text(
+							back,
+							fonts.item(22.0),
+							"Back",
+							TEXT_YELLOW,
+							bevy::text::Justify::Left,
+						);
+					});
 			});
 		});
 	fill_inventory_loading(commands, viewport, fonts);
@@ -320,7 +319,6 @@ fn reveal_starter_kit_icons(
 	viewports: Query<Entity, With<StarterKitViewport>>,
 	sessions: Query<&InventoryMenuSession, With<StarterKitViewport>>,
 	continues: Query<Entity, With<StarterKitContinue>>,
-	loading_backs: Query<Entity, With<StarterKitLoadingBack>>,
 	screens: Query<Entity, With<SpinRevealScreen>>,
 	mut celebrations: MessageWriter<celebration::StarterKitRevealed>,
 ) {
@@ -367,9 +365,6 @@ fn reveal_starter_kit_icons(
 		icons,
 		&continues,
 	);
-	for entity in &loading_backs {
-		commands.entity(entity).try_despawn();
-	}
 	wait.revealed = true;
 	commands.insert_resource(SpinRevealCurrent { items: current.items.clone(), revealed: true });
 	if let Ok(screen) = screens.single() {
@@ -497,21 +492,6 @@ fn populate_starter_kit_preview(commands: &mut Commands, preview: Entity, fonts:
 				);
 			});
 	});
-}
-
-fn replace_starter_kit_overlay_back(
-	mut commands: Commands,
-	backs: Query<Entity, (With<CloseOverlaySelect>, Added<CloseOverlaySelect>)>,
-	parents: Query<&ChildOf>,
-	viewports: Query<(), With<StarterKitViewport>>,
-) {
-	for entity in &backs {
-		let in_starter_kit =
-			parents.iter_ancestors(entity).any(|parent| viewports.contains(parent));
-		if in_starter_kit {
-			commands.entity(entity).remove::<CloseOverlaySelect>().insert(ScreenBack);
-		}
-	}
 }
 
 fn click_starter_kit_continue(
@@ -652,6 +632,36 @@ mod tests {
 		if world.get_resource::<SpinRevealCurrent>().is_none() {
 			return Err("a live gallery must keep its current binding".into());
 		}
+		Ok(())
+	}
+
+	#[test]
+	fn starter_kit_back_and_continue_share_the_reserved_footer() -> anyhow::Result<()> {
+		let mut world = World::new();
+		world
+			.run_system_once(|mut commands: Commands| {
+				let fonts = super::HudFonts {
+					black: Handle::default(),
+					semibold: Handle::default(),
+					regular: Handle::default(),
+					logo: Handle::default(),
+				};
+				super::spawn_starter_kit(
+					&mut commands,
+					&SpinRevealItems(vec![pants()]),
+					&fonts,
+					std::time::Duration::ZERO,
+				);
+			})
+			.map_err(|error| anyhow::anyhow!("{error}"))?;
+		let back = world.query_filtered::<&ChildOf, With<super::ScreenBack>>().single(&world)?;
+		let footer = back.parent();
+		let advance =
+			world.query_filtered::<&ChildOf, With<StarterKitContinue>>().single(&world)?;
+		assert_eq!(advance.parent(), footer);
+		let node = world.get::<Node>(footer).ok_or_else(|| anyhow::anyhow!("footer layout"))?;
+		assert_eq!(node.flex_shrink, 0.0);
+		assert!(matches!(node.min_height, Val::Px(height) if height > 24.0));
 		Ok(())
 	}
 

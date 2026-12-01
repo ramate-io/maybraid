@@ -193,6 +193,19 @@ impl InventoryItemMetrics {
 			+ self.gallery_row_gap * self.gallery_visible_rows.saturating_sub(1) as f32
 	}
 
+	pub(crate) fn visible_gallery_rows(self, viewport: Option<&ComputedNode>) -> usize {
+		if self.drawer_grows {
+			if let Some(viewport) = viewport {
+				let height = viewport.size().y * viewport.inverse_scale_factor();
+				if height > 0.0 {
+					let rows = (height + self.gallery_row_gap) / self.gallery_row_step();
+					return rows.floor().max(1.0) as usize;
+				}
+			}
+		}
+		self.gallery_visible_rows
+	}
+
 	pub const fn drawer_height(self, drawer: InventoryDrawerMode) -> f32 {
 		match drawer {
 			InventoryDrawerMode::Rotary => self.rotary_drawer_height,
@@ -213,8 +226,8 @@ impl InventoryItemMetrics {
 		Node {
 			display: if visible { Display::Flex } else { Display::None },
 			width: Val::Percent(100.0),
-			height: if self.drawer_grows { Val::Auto } else { Val::Px(height) },
-			min_height: Val::Px(height),
+			height: Val::Px(height),
+			min_height: Val::Px(if self.drawer_grows { 0.0 } else { height }),
 			flex_grow: if self.drawer_grows { 1.0 } else { 0.0 },
 			flex_shrink: if self.drawer_grows { 1.0 } else { 0.0 },
 			flex_direction: FlexDirection::Column,
@@ -228,8 +241,8 @@ impl InventoryItemMetrics {
 		let height = self.gallery_viewport_height();
 		Node {
 			width: Val::Percent(100.0),
-			height: if self.drawer_grows { Val::Auto } else { Val::Px(height) },
-			min_height: Val::Px(height),
+			height: Val::Px(height),
+			min_height: Val::Px(if self.drawer_grows { 0.0 } else { height }),
 			flex_grow: if self.drawer_grows { 1.0 } else { 0.0 },
 			flex_shrink: if self.drawer_grows { 1.0 } else { 0.0 },
 			overflow: Overflow::scroll_y(),
@@ -584,7 +597,9 @@ pub fn fill_inventory_screen<E: Copy + Send + Sync + 'static, C: MenuThumbnailCo
 					});
 				});
 			});
-			spawn_inventory_footer_row(screen, fonts, assets, device, interactive, metrics);
+			if interactive {
+				spawn_inventory_footer_row(screen, fonts, assets, device, metrics);
+			}
 		});
 	});
 	slots
@@ -815,7 +830,6 @@ fn spawn_inventory_footer_row(
 	fonts: &HudFonts,
 	assets: &AssetServer,
 	device: InputPromptDevice,
-	interactive: bool,
 	metrics: InventoryItemMetrics,
 ) {
 	parent
@@ -844,11 +858,9 @@ fn spawn_inventory_footer_row(
 				align_items: AlignItems::Center,
 				..default()
 			});
-			if interactive {
-				actions.with_children(|actions| {
-					spawn_inventory_action_prompts(actions, fonts, assets, device);
-				});
-			}
+			actions.with_children(|actions| {
+				spawn_inventory_action_prompts(actions, fonts, assets, device);
+			});
 		});
 }
 
@@ -1885,6 +1897,23 @@ mod tests {
 		}
 		sizes.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
 		sizes
+	}
+
+	#[test]
+	fn compact_starter_kit_gallery_counts_visible_rows_at_ui_scale() {
+		let compact =
+			ComputedNode { size: Vec2::new(800.0, 496.0), inverse_scale_factor: 0.5, ..default() };
+		let grant = InventoryItemMetrics::CHARACTER_CREATION;
+		assert_eq!(grant.visible_gallery_rows(Some(&compact)), 1);
+		assert_eq!(grant.visible_gallery_rows(None), 3);
+		assert_eq!(InventoryItemMetrics::PLAY.visible_gallery_rows(Some(&compact)), 2);
+		for mode in [InventoryDrawerMode::Rotary, InventoryDrawerMode::Gallery] {
+			assert_eq!(grant.drawer_node(mode, true).min_height, Val::Px(0.0));
+			assert_eq!(
+				InventoryItemMetrics::PLAY.drawer_node(mode, true).min_height,
+				Val::Px(InventoryItemMetrics::PLAY.drawer_height(mode))
+			);
+		}
 	}
 
 	#[test]

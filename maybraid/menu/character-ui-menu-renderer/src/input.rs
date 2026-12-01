@@ -449,6 +449,7 @@ pub fn navigate_inventory_menu(
 	)>,
 	mut sessions: Query<&mut InventoryMenuSession>,
 	metrics: Query<&crate::inventory::InventoryItemMetrics>,
+	viewport_sizes: Query<&ComputedNode>,
 	stack: Res<menu_components::MenuModalStack>,
 	mut commands: Commands,
 ) {
@@ -579,7 +580,7 @@ pub fn navigate_inventory_menu(
 	{
 		let rows = count.div_ceil(gallery.gallery_columns);
 		let selected_row = next / gallery.gallery_columns;
-		let visible_rows = gallery.gallery_visible_rows;
+		let visible_rows = gallery.visible_gallery_rows(viewport_sizes.get(impulse.entity).ok());
 		let max_scroll = rows.saturating_sub(visible_rows);
 		if selected_row < memory.gallery_scroll {
 			memory.gallery_scroll = selected_row;
