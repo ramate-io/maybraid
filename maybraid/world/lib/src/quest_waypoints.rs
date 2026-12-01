@@ -19,6 +19,14 @@ use crate::WorldPlayerLoadout;
 
 const FILE_VERSION: u32 = 1;
 
+/// Temporary rollout site with terrain-fit placement verified in Discovery.
+/// Remove the default quest grant with https://github.com/ramate-io/maybraid/issues/1667.
+const ROLLOUT_BIKANWARDA_QUEST: BikanwardaQuest = BikanwardaQuest {
+	site: QuestSite { position: [1746.8, -348.56537, 1002.9], terrain_y: -352.06537 },
+	tracked: false,
+	completed: false,
+};
+
 /// Stable identity of a quest's current waypoint objective.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum QuestWaypointId {
@@ -233,7 +241,11 @@ fn load_character_quests(
 	if let Some(root) = root.as_deref() {
 		save_quests_if_dirty(root, &mut quests);
 	}
-	let bikanwarda = owner.zip(root.as_deref()).and_then(|(id, root)| load_bikanwarda(root, id));
+	let bikanwarda = owner.map(|id| {
+		root.as_deref()
+			.and_then(|root| load_bikanwarda(root, id))
+			.unwrap_or(ROLLOUT_BIKANWARDA_QUEST)
+	});
 	*quests = QuestWaypoints { owner, bikanwarda, dirty: false };
 }
 

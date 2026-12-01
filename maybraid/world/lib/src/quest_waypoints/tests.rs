@@ -70,6 +70,49 @@ fn toggle(app: &mut App) -> anyhow::Result<()> {
 }
 
 #[test]
+fn rollout_quest_is_available_before_discovery_and_tracking_is_opt_in() -> anyhow::Result<()> {
+	let directory = tempfile::tempdir()?;
+	let root = SaveRoot::at(directory.path());
+	let owner = CharacterId(1);
+	let mut app = quest_app(&root);
+	app.update();
+	assert_eq!(app.world().resource::<QuestWaypoints>().iter().count(), 0);
+
+	// A selected character in the Home menu has no world body or loadout yet.
+	app.insert_resource(QuestWaypointOwner(Some(owner)));
+	app.update();
+	let available = app.world().resource::<QuestWaypoints>().iter().next();
+	assert_eq!(
+		available,
+		Some(QuestWaypoint { id: QuestWaypointId::Bikanwarda, tracked: false, completed: false }),
+	);
+	assert_eq!(target(&mut app)?, None);
+	assert!(app.world().resource::<ActiveQuestSite>().site.is_none());
+	assert!(!root.quest_path(owner).exists());
+	toggle(&mut app)?;
+	assert!(load_bikanwarda(&root, owner).is_some_and(|quest| quest.tracked));
+	assert!(app.world().resource::<ActiveQuestSite>().site.is_none());
+
+	install_character(&mut app, owner);
+	app.update();
+	let site = ROLLOUT_BIKANWARDA_QUEST.site;
+	assert_eq!(target(&mut app)?, Some((site.position(), None)));
+	let reseeds = app.world().resource::<Reseeds>().0;
+	toggle(&mut app)?;
+	assert_eq!(target(&mut app)?, None);
+	assert_eq!(app.world().resource::<Reseeds>().0, reseeds);
+	let authored = app
+		.world()
+		.resource::<HcsgStorage>()
+		.try_entry::<AuthoredBossSpawns>(Id::Universal)
+		.map_err(|_| anyhow::anyhow!("authored storage unavailable"))?
+		.ok_or_else(|| anyhow::anyhow!("rollout placement missing"))?;
+	assert_eq!(authored.value.position, Some(site.position()));
+	assert_eq!(authored.value.terrain_y, Some(site.terrain_y));
+	Ok(())
+}
+
+#[test]
 fn quest_waypoint_restores_site_and_rebinds_without_reseeding_on_tracking_or_retirement(
 ) -> anyhow::Result<()> {
 	let directory = tempfile::tempdir()?;
@@ -184,6 +227,11 @@ fn quest_waypoint_isolated_from_a_previous_character_at_the_same_site() -> anyho
 		.resource::<QuestWaypoints>()
 		.iter()
 		.any(|quest| quest.completed));
+	assert!(reopened
+		.world()
+		.resource::<QuestWaypoints>()
+		.toggle_request(QuestWaypointId::Bikanwarda)
+		.is_none());
 	assert!(reopened
 		.world()
 		.resource::<EncounterProgressStore>()
