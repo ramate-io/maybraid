@@ -8,7 +8,7 @@ use bevy::prelude::*;
 use bevy::time::common_conditions::on_timer;
 use character_persist::{CharacterId, PersistError, SaveRoot};
 use durham::{Durham, TerrainCellLayout, WorldBaseTerrain};
-use maybraid_spawns_player::WorldPlayerRespawnState;
+use maybraid_spawns_player::{PlayerArrivalCompleted, PlayerLifeSet, WorldPlayerRespawnState};
 use maybraid_spawns_support::PendingActorSupport;
 use player_camera::FollowCamera;
 use serde::{Deserialize, Serialize};
@@ -41,7 +41,7 @@ pub struct PlayerPositionWaypoints {
 
 impl PlayerPositionWaypoints {
 	/// True when the file has a sample that is not the layout-center spawn.
-	/// Those characters resume; they must not get a first-life picker.
+	/// An explicit recovery can use that sample to resume directly.
 	pub fn has_resume_trail(&self, default_spawn: Vec3) -> bool {
 		self.positions
 			.iter()
@@ -63,18 +63,21 @@ impl Plugin for PlayerPositionPlugin {
 		if !app.world().contains_resource::<SaveRoot>() {
 			app.insert_resource(SaveRoot::workspace());
 		}
-		app.init_resource::<PlayerPositionWaypoints>().add_systems(
-			Update,
-			(
-				sync_waypoints_for_character,
-				apply_pending_resume,
-				retain_player_waypoints,
-				log_player_position
-					.run_if(terrain_streaming::<Durham>)
-					.run_if(on_timer(LOG_INTERVAL)),
-			)
-				.chain(),
-		);
+		app.init_resource::<PlayerPositionWaypoints>()
+			.add_message::<PlayerArrivalCompleted>()
+			.add_systems(
+				Update,
+				(
+					sync_waypoints_for_character,
+					apply_pending_resume,
+					record_first_arrival.after(PlayerLifeSet::Resolve),
+					retain_player_waypoints,
+					log_player_position
+						.run_if(terrain_streaming::<Durham>)
+						.run_if(on_timer(LOG_INTERVAL)),
+				)
+					.chain(),
+			);
 	}
 }
 
@@ -107,7 +110,7 @@ fn sync_waypoints_for_character(
 	}
 }
 
-/// Place Discovery on the character's saved trail before the first streaming frame.
+/// Use the saved trail to stage entry or resume before the first streaming frame.
 ///
 /// [`WorldPlayerLoadout`] arrives on the loading-screen transition, which is after
 /// [`PreUpdate`] and before [`Update`]. Terrain fill reads the camera that same
@@ -297,7 +300,7 @@ fn apply_resume_pose(
 	if let Some(at) = resume_at {
 		info!(
 			target: "world.player",
-			"resumed discovery at ({:.1}, {:.1}, {:.1})",
+			"staged Discovery at ({:.1}, {:.1}, {:.1})",
 			at.x,
 			at.y,
 			at.z
@@ -434,7 +437,7 @@ fn retain_player_waypoints(
 		&& arrival.is_some_and(|arrival| !arrival.first_spawn_offered || arrival.pending.is_some())
 	{
 		// The provisional body exists while Discovery streams behind the load screen.
-		// It is not an arrival and must not create a trail that skips the picker.
+		// Record only after the chosen arrival has an actual supported body.
 		return;
 	}
 	let Ok((transform, awaiting_terrain, awaiting_support)) = players.single() else {
@@ -476,6 +479,60 @@ fn retain_player_waypoints(
 	);
 }
 
+/// Keep the selected first arrival as the next resume and picker anchor,
+/// even when it is nearer than the distance for samples gathered in play.
+fn record_first_arrival(
+	mut completed: MessageReader<PlayerArrivalCompleted>,
+	arrival: Option<Res<WorldPlayerRespawnState>>,
+	save_root: Res<SaveRoot>,
+	loadout: Option<Res<WorldPlayerLoadout>>,
+	mode: Option<Res<State<ActiveGenerationMode>>>,
+	policies: Option<Res<ModePlayerPolicies>>,
+	players: Query<&Transform, With<Player>>,
+	mut waypoints: ResMut<PlayerPositionWaypoints>,
+) {
+	let active = arrival.as_deref().and_then(WorldPlayerRespawnState::last_activated);
+	let Some(completed) = completed
+		.read()
+		.find(|completed| completed.first_life && active == Some(completed.identity))
+	else {
+		return;
+	};
+	if !mode_keeps_waypoints(mode.as_deref(), policies.as_deref()) {
+		return;
+	}
+	let Some(id) =
+		current_character_id(loadout.as_deref()).filter(|id| waypoints.owner == Some(*id))
+	else {
+		return;
+	};
+	let Ok(transform) = players.get(completed.actor) else { return };
+	let at = transform.translation;
+	if !at.is_finite() {
+		return;
+	}
+	waypoints.just_loaded = false;
+	waypoints.resume_pending = false;
+	if let Some(last) = waypoints
+		.positions
+		.last_mut()
+		.filter(|last| last.xz().distance(at.xz()) <= SAME_PLACE_M)
+	{
+		if *last == at {
+			return;
+		}
+		*last = at;
+	} else {
+		push_waypoint(&mut waypoints.positions, at);
+	}
+	if let Err(error) = save_waypoints(&save_root, id, &waypoints.positions) {
+		warn!(target: "world.player", "failed to persist selected spawn: {error}");
+		return;
+	}
+	info!(target: "world.spawn", request = completed.identity.request.raw(), position = ?at,
+		"recorded selected first spawn");
+}
+
 /// Push `at` when it is the first sample or more than [`WAYPOINT_GAP_M`] from the last.
 /// Returns whether the list changed.
 pub fn record_waypoint(positions: &mut Vec<Vec3>, at: Vec3) -> bool {
@@ -484,11 +541,15 @@ pub fn record_waypoint(positions: &mut Vec<Vec3>, at: Vec3) -> bool {
 			return false;
 		}
 	}
+	push_waypoint(positions, at);
+	true
+}
+
+fn push_waypoint(positions: &mut Vec<Vec3>, at: Vec3) {
 	positions.push(at);
 	while positions.len() > WAYPOINT_CAP {
 		positions.remove(0);
 	}
-	true
 }
 
 fn format_waypoints(positions: &[Vec3]) -> String {
@@ -1028,6 +1089,63 @@ mod tests {
 			.ok_or_else(|| anyhow::anyhow!("player transform after the next frame"))?;
 		assert_eq!(transform.translation, stepped);
 		assert_eq!(world.get::<LinearVelocity>(player), Some(&moving));
+		Ok(())
+	}
+
+	#[test]
+	fn selected_first_arrival_records_a_nearby_point_after_matching_activation(
+	) -> anyhow::Result<()> {
+		use maybraid_spawns_player::{ActivatePlayerArrival, ArrivalReason};
+		use world_player::RespawnOrigin;
+
+		let dir = tempfile::tempdir()?;
+		let root = SaveRoot::at(dir.path());
+		let id = CharacterId(13);
+		let saved = Vec3::new(1712.9, -351.0, 935.1);
+		let picked = saved + Vec3::new(48.0, 5.0, 0.0);
+		save_waypoints(&root, id, &[saved])?;
+		let (mut world, provisional) = resume_world(
+			root.clone(),
+			id,
+			PlayerPositionWaypoints {
+				owner: Some(id),
+				positions: vec![saved],
+				just_loaded: true,
+				..default()
+			},
+			saved,
+		);
+		world.init_resource::<Messages<PlayerArrivalCompleted>>();
+		let mut state = WorldPlayerRespawnState::default();
+		let identity = state.begin_arrival(
+			ArrivalReason::FirstSpawn { at: saved },
+			RespawnOrigin::began(None, false),
+			0.0,
+		);
+		let attempt = state
+			.begin_placement(identity)
+			.ok_or_else(|| anyhow::anyhow!("placement attempt"))?;
+		world.insert_resource(state);
+		world
+			.run_system_once(record_first_arrival)
+			.map_err(|error| anyhow::anyhow!("{error:?}"))?;
+		assert_eq!(load_waypoints(&root, id, None).positions, vec![saved]);
+
+		world.despawn(provisional);
+		let actor = world.spawn((Player, Transform::from_translation(picked))).id();
+		let activation = ActivatePlayerArrival::from_constructed(
+			identity,
+			attempt,
+			actor,
+			&mut world.resource_mut::<WorldPlayerRespawnState>(),
+		)
+		.ok_or_else(|| anyhow::anyhow!("matching first arrival activation"))?;
+		world.write_message(PlayerArrivalCompleted::from_activation(activation));
+		world
+			.run_system_once(record_first_arrival)
+			.map_err(|error| anyhow::anyhow!("{error:?}"))?;
+		assert_eq!(load_waypoints(&root, id, None).positions, vec![saved, picked]);
+		assert!(!world.resource::<PlayerPositionWaypoints>().just_loaded);
 		Ok(())
 	}
 

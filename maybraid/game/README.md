@@ -6,7 +6,7 @@ Starts on the home screen ([`HomeMenuChoice`](../menu/screens/src/home.rs)):
 
 | Row | Behavior |
 | --- | --- |
-| **Discovery** | Enters the streamed world (`PlaySession::Discovery`). Locked until the save has at least one character. |
+| **Discovery** | Opens spawn selection in the streamed world, including for characters with a saved trail. Locked until the save has at least one character. |
 | **Characters** | Opens the character screen. Shows **Start here** when the roster is empty. |
 | **Reliquary** | Shown as **Coming soon** (locked). The executable route is still unimplemented. |
 | **Training Ground** | Shown as **Temporarily removed** (locked) while it is rebuilt. |
