@@ -51,6 +51,8 @@ fn gameplay_with(extra: impl FnOnce(&mut App)) -> App {
 	app.add_message::<projectiles::ProjectileContact>();
 	app.add_plugins(BikanwardaEncounterPlugin);
 	extra(&mut app);
+	app.finish();
+	app.cleanup();
 	// Add damage systems for health/death mechanics
 	app.add_systems(Update, (damage::apply_hits, damage::mark_downed, damage::down_zero_health));
 	app.world_mut()

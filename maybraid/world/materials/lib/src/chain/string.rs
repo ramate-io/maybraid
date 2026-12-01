@@ -96,7 +96,7 @@ pub fn continuous_tube_mesh(spec: ContinuousTubeSpec) -> Mesh {
 			let b = next + j;
 			let c = next + j + 1;
 			let d = row + j + 1;
-			indices.extend_from_slice(&[a, b, c, a, c, d]);
+			indices.extend_from_slice(&[a, c, b, a, d, c]);
 		}
 	}
 
@@ -240,6 +240,34 @@ mod tests {
 		assert_eq!(a.len(), b.len());
 		for (p, q) in a.iter().zip(b.iter()) {
 			assert!((p[0] - q[0]).abs() < 1e-5);
+		}
+		Ok(())
+	}
+
+	#[test]
+	fn straight_tube_winds_and_shades_outward() -> anyhow::Result<()> {
+		let (mesh, _) = skinned_tube_mesh(ContinuousTubeSpec::default().bent(0.0));
+		let Some(VertexAttributeValues::Float32x3(positions)) =
+			mesh.attribute(Mesh::ATTRIBUTE_POSITION)
+		else {
+			anyhow::bail!("missing tube positions");
+		};
+		let Some(VertexAttributeValues::Float32x3(normals)) =
+			mesh.attribute(Mesh::ATTRIBUTE_NORMAL)
+		else {
+			anyhow::bail!("missing tube normals");
+		};
+		let Some(Indices::U32(indices)) = mesh.indices() else {
+			anyhow::bail!("missing indexed tube faces");
+		};
+		for face in indices.chunks_exact(3) {
+			let [a, b, c] =
+				[face[0], face[1], face[2]].map(|index| Vec3::from(positions[index as usize]));
+			let radial = (a + b + c).with_y(0.0);
+			assert!((b - a).cross(c - a).dot(radial) > 0.0);
+		}
+		for (&position, &normal) in positions.iter().zip(normals) {
+			assert!(Vec3::from(normal).dot(Vec3::from(position).with_y(0.0)) > 0.0);
 		}
 		Ok(())
 	}

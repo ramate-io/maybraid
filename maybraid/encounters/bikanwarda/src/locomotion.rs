@@ -37,7 +37,7 @@ use poi_intelligence::{
 	PoiObservation, PoiSource, PoiSystems, PoiVisitState,
 };
 use tether_intelligence::{
-	install_tether, Tether, TetherIntelligenceUser, TetherObjective, TetherPlugin,
+	install_tether, Tether, TetherIntelligenceUser, TetherObjective, TetherPlugin, TetherSystems,
 };
 
 use crate::presentation::{
@@ -97,6 +97,10 @@ impl Plugin for BossEncounterLocomotionPlugin {
 		// Encounter behavior starts after the shared actor settles on support.
 		// The propagated pose is used for the first movement objective.
 		app.add_systems(PostUpdate, initialize_boss_locomotion.after(TransformSystems::Propagate));
+		app.configure_sets(
+			Update,
+			TetherSystems::Reclaim.after(FirearmIntelligenceSystems::Movement),
+		);
 		app.add_systems(Update, snap_boss_patrol_pins_to_fixed_ground.before(PoiSystems::Select));
 	}
 }
@@ -309,8 +313,8 @@ pub fn initialize_boss_locomotion(
 
 		let objective = TetherObjective::Tether(column_entity, BOSS_TETHER_RADIUS);
 		// Default added_radius/stuck_timeout let the motor walk ~2 m past the
-		// leash before the brain writes a pull. Zero both so pursuit at the rim
-		// cannot outrun the scaled objective.
+		// leash before the brain writes a pull. Reclaim before the hull reaches
+		// it so a grounded motor has room to brake between pursuit ticks.
 		let mut tether = TetherIntelligenceUser::new(objective)
 			.with_added_radius(0.0)
 			.with_stuck_timeout(0.0)
