@@ -182,16 +182,14 @@ mod tests {
 		app.finish();
 		app.update();
 
-		let mut world = app.world_mut();
+		let world = app.world_mut();
 
 		let spec = BikanwardaSpec::encounter();
-		let host = world
-			.spawn((
-				RequestBossAssembly { spec: spec.clone() },
-				Transform::default(),
-				GlobalTransform::default(),
-			))
-			.id();
+		world.spawn((
+			RequestBossAssembly { spec: spec.clone() },
+			Transform::default(),
+			GlobalTransform::default(),
+		));
 
 		// Run the assembly system manually with command flushing
 		let requests: Vec<_> = world
@@ -266,7 +264,6 @@ mod tests {
 			.get(bikanwarda_character::anchors::names::MOUTH_EMIT)
 			.map(|t| t.translation)
 			.unwrap_or(Vec3::Y * 1.5);
-		let expected_world_y = expected_local.y; // Root is unit-scale, so local=world here
 
 		// Get socket's world-space transform
 		let socket_local = world

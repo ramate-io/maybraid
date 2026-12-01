@@ -288,7 +288,6 @@ mod placement {
 
 #[test]
 fn column_and_pedestal_spawn_as_separate_entities() {
-	use crate::generation::BikanwardaBossEncounter;
 	use crate::identity::chained_encounter_id;
 	use crate::presentation::{BossColumn, BossEncounterRoot, BossPedestal};
 	use bevy::prelude::*;
@@ -885,7 +884,6 @@ mod integration_regressions {
 	use crate::{BossAssemblyPlugin, BossTetherChain};
 	use attacks::{AttackInstance, BeginAttack};
 	use bevy::ecs::system::RunSystemOnce;
-	use bevy::prelude::*;
 	use bevy::scene::WorldSceneExt;
 	use bikanwarda_character::BikanwardaRoot;
 	use combat_targeting::CombatTargeting;
@@ -1086,9 +1084,6 @@ mod integration_regressions {
 		let pedestal = app.world().entity(pedestal_entity);
 		assert!(pedestal.contains::<avian3d::prelude::Collider>(), "Pedestal has Collider");
 
-		// Drop host reference before calling app.update()
-		drop(host);
-
 		// Verify global transforms are computed
 		app.update();
 		let host_global = app
@@ -1219,17 +1214,14 @@ mod integration_regressions {
 			.id();
 
 		// Spawn host
-		let host = app
-			.world_mut()
-			.spawn((
-				BossEncounterRoot::default(),
-				BossActor(actor),
-				Health::from_max(1000.0),
-				crate::combat::BossAttackCooldown::default(),
-				Transform::default(),
-				GlobalTransform::default(),
-			))
-			.id();
+		app.world_mut().spawn((
+			BossEncounterRoot::default(),
+			BossActor(actor),
+			Health::from_max(1000.0),
+			crate::combat::BossAttackCooldown::default(),
+			Transform::default(),
+			GlobalTransform::default(),
+		));
 
 		// Spawn player nearby
 		let player = app
@@ -1447,15 +1439,8 @@ mod integration_regressions {
 			app.update();
 		}
 
-		// Get actor entity from host
-		let actor_entity = app
-			.world()
-			.entity(host_entity)
-			.get::<BossActor>()
-			.expect("Host should have BossActor")
-			.0;
-
 		// Spawn player in range (within 40m attack range, within 50m spotting range) and visible
+		assert!(app.world().entity(host_entity).contains::<BossActor>());
 		let player_pos =
 			boss_position + Vec3::new(bikanwarda_character::encounter_meters(20.0), 0.0, 0.0);
 		let player = app
@@ -1707,15 +1692,8 @@ mod integration_regressions {
 			app.update();
 		}
 
-		// Get actor entity from host
-		let actor_entity = app
-			.world()
-			.entity(host_entity)
-			.get::<BossActor>()
-			.expect("Host should have BossActor")
-			.0;
-
 		// Spawn player out of range (attack range is 40m, spotting range is 50m)
+		assert!(app.world().entity(host_entity).contains::<BossActor>());
 		// Player at 60m should not be spotted (outside spotting range)
 		let player_pos = boss_position + Vec3::new(60.0, 0.0, 0.0); // 60m away, outside both ranges
 		let player = app
@@ -2019,7 +1997,6 @@ mod integration_regressions {
 		let mut final_health = initial_health;
 		let mut damage_events = 0;
 		let mut bray_started = false;
-		let mut first_emission_origin: Option<Vec3> = None;
 		let mut hit_messages_seen = 0;
 
 		// Bray fires 3 waves, expect 3 hits (one per wave)
@@ -2049,9 +2026,8 @@ mod integration_regressions {
 						attack.emission, attack.emission_socket
 					);
 
-					// Capture first emission origin if available
+					// Log first emission origin if available.
 					if let Some(emission) = attack.emission {
-						first_emission_origin = Some(emission);
 						eprintln!("Frame {}: First Bray emission origin: {:?}", frame, emission);
 					}
 				}
