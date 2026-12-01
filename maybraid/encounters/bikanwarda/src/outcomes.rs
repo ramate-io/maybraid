@@ -2,6 +2,7 @@
 
 use attacks::{AttackRetired, CancelAttacks};
 use bevy::prelude::*;
+use damage::ResponsibleOwner;
 use encounters::{EncounterOutcome, EncounterResolved, EncounterSystems, EncounterTimeEnabled};
 use lubikans::{LubikanAccountId, LubikanBodyOf, LubikanCatalog, LubikanLedger};
 
@@ -50,6 +51,7 @@ fn award_unlocks(
 	mut resolved: MessageReader<EncounterResolved>,
 	mut ledgers: Query<&mut LubikanLedger>,
 	body_of: Query<&LubikanBodyOf>,
+	responsible: Query<&ResponsibleOwner>,
 	config: Res<BikanwardaUnlockConfig>,
 	mut catalog: ResMut<LubikanCatalog>,
 	hosts: Query<(&GlobalTransform, Option<&BossActor>), With<BossEncounterRoot>>,
@@ -62,9 +64,10 @@ fn award_unlocks(
 			EncounterOutcome::Killed => config.enraged(),
 			EncounterOutcome::Freed => config.ward(),
 		};
-		let Some(recipient) = event.source else {
+		let Some(source) = event.source else {
 			continue;
 		};
+		let recipient = responsible.get(source).map_or(source, |owner| owner.actor);
 		let holder = body_of.get(recipient).map(LubikanBodyOf::character).unwrap_or(recipient);
 		let Ok(mut ledger) = ledgers.get_mut(holder) else {
 			continue;

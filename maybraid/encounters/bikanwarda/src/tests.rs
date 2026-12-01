@@ -135,6 +135,23 @@ fn kill_awards_enraged_once() -> Result<()> {
 }
 
 #[test]
+fn summoned_finishing_hit_credits_the_owning_player() -> Result<()> {
+	let mut app = gameplay();
+	let owner = spawn_owner(&mut app);
+	let boss = spawn_boss(&mut app);
+	let attacker = app.world_mut().spawn(damage::ResponsibleOwner::new(owner)).id();
+	app.world_mut()
+		.write_message(Died { entity: boss, source: Some(attacker), point: Vec3::ZERO });
+	app.update();
+	let awards = drain_awards(&mut app);
+	assert_eq!(awards.len(), 1);
+	assert_eq!(awards[0].recipient, owner);
+	assert_eq!(awards[0].account, LubikanAccountId::unique(ENRAGED_DEFINITION_ID));
+	assert!(owned(&app, owner, ENRAGED_DEFINITION_ID)?);
+	Ok(())
+}
+
+#[test]
 fn chain_break_awards_ward_and_transcends() -> Result<()> {
 	let mut app = gameplay();
 	let owner = spawn_owner(&mut app);
