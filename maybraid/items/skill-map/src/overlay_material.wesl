@@ -33,11 +33,8 @@ const OVERLAY_FRINGE_SCALE: f32 = 0.0025;
 const OVERLAY_PANE_MIX: f32 = 0.50;
 const OVERLAY_CAME_MIX: f32 = 0.28;
 // Keep paint / came / mark constants in sync with overlay.rs OVERLAY_*.
-const OVERLAY_CAME_ALPHA: f32 = 0.084;
-const OVERLAY_PAINT_FLOOR: f32 = 0.24;
-const OVERLAY_PAINT_GAIN: f32 = 0.42;
-const OVERLAY_PAINT_CHROMA: f32 = 2.6;
-const OVERLAY_PAINT_LUMA: f32 = 0.45;
+const OVERLAY_CAME_ALPHA: f32 = 0.04;
+const OVERLAY_PAINT_FLOOR: f32 = 0.84;
 const OVERLAY_PAINT_RECOVER: f32 = 0.08;
 const OVERLAY_PAINT_SATURATION: f32 = 1.45;
 const OVERLAY_MARK_ALPHA_LO: f32 = 0.60;
@@ -102,12 +99,6 @@ fn glass_cell(uv: vec2<f32>) -> vec3<f32> {
 
 fn unpremultiply(color: vec3<f32>, alpha: f32) -> vec3<f32> {
     return color / max(alpha, OVERLAY_PAINT_RECOVER);
-}
-
-fn paint_ink(pigment: vec3<f32>) -> f32 {
-    let luma = dot(pigment, vec3<f32>(0.30, 0.59, 0.11));
-    let chroma = length(pigment - vec3<f32>(luma));
-    return saturate(chroma * OVERLAY_PAINT_CHROMA + luma * OVERLAY_PAINT_LUMA);
 }
 
 fn glass_tint(seed: f32) -> vec3<f32> {
@@ -371,11 +362,10 @@ fn fragment(in: UiVertexOutput) -> @location(0) vec4<f32> {
     color = mix(color, mix(color, pane, OVERLAY_PANE_MIX), glass_amt);
     color = mix(color, vec3<f32>(0.06, 0.04, 0.05), came * glass_amt * OVERLAY_CAME_MIX);
     let lead = 0.22 + 0.18 * n;
-    let paint = OVERLAY_PAINT_FLOOR
-        + paint_ink(pigment) * OVERLAY_PAINT_GAIN
-        + came * lead * OVERLAY_CAME_ALPHA;
+    // Every map has the same exterior backing. Pigment only colors the glass.
+    let paint = OVERLAY_PAINT_FLOOR + came * lead * OVERLAY_CAME_ALPHA;
     let keep = smoothstep(OVERLAY_MARK_ALPHA_LO, OVERLAY_MARK_ALPHA_HI, sample.a);
-    let treated = mix(paint, sample.a, keep);
+    let treated = mix(paint, max(paint, sample.a), keep);
     let field = mix(sample.a, treated, amount * (1.0 - lens));
     // Interior is a hole: the 3D world shows through. Land stays outside.
     var alpha = field * (1.0 - lens);

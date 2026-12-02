@@ -45,15 +45,10 @@ pub const OVERLAY_CLEAR_ALPHA: f32 = 0.024;
 /// Expanded frame fill alpha (collapsed chrome still uses a fixed 0.12).
 pub const OVERLAY_FRAME_FILL_ALPHA: f32 = 0.010;
 /// Keep in sync with `overlay_material.wesl`. Land uses paint, not sample×bias coverage.
-pub const OVERLAY_COMPOSITOR_CAME_ALPHA: f32 = 0.084;
-pub const OVERLAY_PAINT_FLOOR: f32 = 0.24;
-pub const OVERLAY_PAINT_GAIN: f32 = 0.42;
-pub const OVERLAY_PAINT_CHROMA: f32 = 2.6;
-pub const OVERLAY_PAINT_LUMA: f32 = 0.45;
-pub const OVERLAY_PAINT_RECOVER: f32 = 0.08;
+pub const OVERLAY_COMPOSITOR_CAME_ALPHA: f32 = 0.04;
+/// Shared backing opacity for all expanded maps outside the lens.
+pub const OVERLAY_PAINT_FLOOR: f32 = 0.84;
 pub const OVERLAY_PAINT_SATURATION: f32 = 1.45;
-/// Typical mosaic pigment for CPU paint regression (amber-ruby land).
-pub const OVERLAY_LAND_PIGMENT: Vec3 = Vec3::new(0.58, 0.28, 0.16);
 pub const OVERLAY_MARK_ALPHA_LO: f32 = 0.60;
 pub const OVERLAY_MARK_ALPHA_HI: f32 = 0.90;
 /// Stricter keep on the lens interior so land veil (~0.27) cannot fill the hole.
@@ -267,43 +262,10 @@ impl SkillMapOverlay {
 		}
 	}
 
-	/// Tile overlay α then compositor paint α for typical mosaic land.
+	/// Exterior coverage after the compositor treats the translucent land tiles.
 	pub fn pane_alpha(self, tile_base_alpha: f32) -> f32 {
-		self.pane_alpha_for_pigment(OVERLAY_LAND_PIGMENT, tile_base_alpha)
-	}
-
-	pub fn pane_alpha_for_pigment(self, pigment: Vec3, tile_base_alpha: f32) -> f32 {
-		self.pane_alpha_with(pigment, tile_base_alpha, 0.0, 0.5)
-	}
-
-	pub fn pane_alpha_with(
-		self,
-		pigment: Vec3,
-		tile_base_alpha: f32,
-		came: f32,
-		noise: f32,
-	) -> f32 {
-		self.pane_alpha_at(Vec2::ZERO, Vec2::ONE, pigment, tile_base_alpha, came, noise)
-	}
-
-	pub fn pane_alpha_at(
-		self,
-		uv: Vec2,
-		size: Vec2,
-		pigment: Vec3,
-		tile_base_alpha: f32,
-		came: f32,
-		noise: f32,
-	) -> f32 {
 		let sample = SkillMapTileMaterial::overlay_alpha(tile_base_alpha, self.tile_amount());
-		OverlayParams::from_overlay(self).paint_alpha_at(
-			uv,
-			size,
-			pigment * sample,
-			sample,
-			came,
-			noise,
-		)
+		OverlayParams::from_overlay(self).composited_alpha(sample, 0.0, 0.5)
 	}
 
 	/// Arrows, power tiles, and the cursor after the compositor (full map-RT alpha).
@@ -369,55 +331,30 @@ impl OverlayParams {
 		Self::from_overlay_lens(overlay, SkillMapOverlayLens::default())
 	}
 
-	/// CPU mirror of `overlay_material.wesl` fragment alpha (`lead = 0.22 + 0.18 * noise`).
-	/// High sample alpha (arrows / marks) is kept; land uses mosaic-ink paint, not a sheet.
-	/// Corner UV (outside the lens) — stained-glass field.
+	/// CPU mirror of the exterior compositor alpha in `overlay_material.wesl`.
 	pub fn composited_alpha(self, sample_alpha: f32, came: f32, noise: f32) -> f32 {
-		self.paint_alpha_at(
-			Vec2::ZERO,
-			Vec2::ONE,
-			Vec3::splat(sample_alpha.max(OVERLAY_PAINT_RECOVER)),
-			sample_alpha,
-			came,
-			noise,
-		)
+		self.composited_alpha_at(Vec2::ZERO, Vec2::ONE, sample_alpha, came, noise)
 	}
 
-	pub fn paint_alpha(self, sample_rgb: Vec3, sample_alpha: f32, came: f32, noise: f32) -> f32 {
-		self.paint_alpha_at(Vec2::ZERO, Vec2::ONE, sample_rgb, sample_alpha, came, noise)
-	}
-
-	/// `uv` / `size` select the clear lens interior vs the stained-glass field.
-	/// High-alpha marks (feed arrows, hit line, power icons) stay on the window.
-	pub fn paint_alpha_at(
+	/// Sample the exterior backing or clear lens at an overlay position.
+	pub fn composited_alpha_at(
 		self,
 		uv: Vec2,
 		size: Vec2,
-		sample_rgb: Vec3,
 		sample_alpha: f32,
 		came: f32,
 		noise: f32,
 	) -> f32 {
 		let amount = self.amount.clamp(0.0, 1.0);
-		let pigment = sample_rgb / sample_alpha.max(OVERLAY_PAINT_RECOVER);
-		let ink = Self::paint_ink(pigment);
 		let lead = 0.22 + 0.18 * noise;
-		let paint = OVERLAY_PAINT_FLOOR
-			+ ink * OVERLAY_PAINT_GAIN
-			+ came * lead * OVERLAY_COMPOSITOR_CAME_ALPHA;
+		let paint = OVERLAY_PAINT_FLOOR + came * lead * OVERLAY_COMPOSITOR_CAME_ALPHA;
 		let keep = Self::mark_keep(sample_alpha);
-		let treated = paint * (1.0 - keep) + sample_alpha * keep;
+		let treated = paint * (1.0 - keep) + sample_alpha.max(paint) * keep;
 		let lens = self.lens_mask(uv, size);
 		let glass_amt = amount * (1.0 - lens);
 		let field = sample_alpha * (1.0 - glass_amt) + treated * glass_amt;
 		let marks = Self::lens_mark_keep(sample_alpha) * sample_alpha * amount * lens;
 		field * (1.0 - lens) + marks
-	}
-
-	pub fn paint_ink(pigment: Vec3) -> f32 {
-		let luma = pigment.dot(Vec3::new(0.30, 0.59, 0.11));
-		let chroma = (pigment - Vec3::splat(luma)).length();
-		(chroma * OVERLAY_PAINT_CHROMA + luma * OVERLAY_PAINT_LUMA).clamp(0.0, 1.0)
 	}
 
 	pub fn mark_keep(sample_alpha: f32) -> f32 {
@@ -689,7 +626,6 @@ mod tests {
 	use crate::viewport::SkillMapCollapsedChrome;
 	use crate::SkillMapEnabled;
 	use bevy::ecs::system::RunSystemOnce;
-	use bevy::prelude::Vec3;
 	use bevy::time::TimeUpdateStrategy;
 	use maybraid_character_controller::{
 		register_character_controller, ActorTarget, CharacterControlSystems, OrdinaryLocomotion,
@@ -1174,15 +1110,12 @@ mod tests {
 	}
 
 	#[test]
-	fn overlay_veil_is_a_light_hint() {
+	fn overlay_refraction_is_a_light_hint() {
 		assert!((OVERLAY_GLASS - 0.11).abs() < 1e-6);
 		assert!((OVERLAY_TILE_AMOUNT - 1.0).abs() < 1e-6);
 		assert!((OVERLAY_CLEAR_ALPHA - 0.024).abs() < 1e-6);
 		assert!((OVERLAY_FRAME_FILL_ALPHA - 0.010).abs() < 1e-6);
 		assert!((OVERLAY_WARP - 0.28).abs() < 1e-6);
-		assert!((OVERLAY_PAINT_FLOOR - 0.24).abs() < 1e-6);
-		assert!((OVERLAY_PAINT_GAIN - 0.42).abs() < 1e-6);
-		assert!((OVERLAY_PAINT_LUMA - 0.45).abs() < 1e-6);
 		assert!((OVERLAY_PAINT_SATURATION - 1.45).abs() < 1e-6);
 	}
 
@@ -1205,17 +1138,17 @@ mod tests {
 	}
 
 	#[test]
-	fn expanded_overlay_paints_mosaic_without_a_coverage_sheet() {
-		let mosaic = SkillMapOverlay::Expanded.pane_alpha(1.0);
-		let flat = SkillMapOverlay::Expanded.pane_alpha_for_pigment(Vec3::splat(0.42), 1.0);
-		assert!(flat >= 0.28, "earthy land must still stamp, not vanish, got {flat}");
-		assert!(flat <= 0.40, "low-chroma land must leave world geometry readable, got {flat}");
-		assert!(
-			mosaic > flat + 0.12,
-			"mosaic ink must paint harder than a flat wash ({mosaic} vs {flat})"
-		);
-		assert!(mosaic <= 0.72, "even saturated land must leave the world visible, got {mosaic}");
-		assert!((SkillMapOverlay::Collapsed.pane_alpha(1.0) - 1.0).abs() < 1e-5);
+	fn expanded_exterior_has_the_same_backing_for_clear_and_painted_map_texels() {
+		let expanded = OverlayParams::from_overlay(SkillMapOverlay::Expanded);
+		let land_alpha = SkillMapTileMaterial::overlay_alpha(1.0, OVERLAY_TILE_AMOUNT);
+		for sample in [OVERLAY_CLEAR_ALPHA, land_alpha, 0.70] {
+			assert!((expanded.composited_alpha(sample, 0.0, 0.5) - 0.84).abs() < 1e-5);
+			let lead = expanded.composited_alpha(sample, 1.0, 1.0);
+			assert!((0.84..=0.86).contains(&lead));
+		}
+		let collapsed = OverlayParams::collapsed();
+		assert_eq!(collapsed.composited_alpha(land_alpha, 0.0, 0.5), land_alpha);
+		assert_eq!(collapsed.composited_alpha(OVERLAY_CLEAR_ALPHA, 0.0, 0.5), OVERLAY_CLEAR_ALPHA);
 	}
 
 	#[test]
@@ -1227,7 +1160,7 @@ mod tests {
 			expanded.mark_alpha(1.0)
 		);
 		assert!(
-			expanded.mark_alpha(1.0) > expanded.pane_alpha(1.0) + 0.3,
+			expanded.mark_alpha(1.0) > expanded.pane_alpha(1.0) + 0.12,
 			"marks must sit well above the land paint"
 		);
 		assert!(!SkillMapTileMaterial::overlay_veils_kind(crate::tile_material::TILE_KIND_FIRE));
@@ -1258,19 +1191,13 @@ mod tests {
 	fn expanded_lens_interior_is_not_tinted() {
 		let expanded = SkillMapOverlay::Expanded;
 		let size = Vec2::ONE;
-		let interior =
-			expanded.pane_alpha_at(Vec2::splat(0.5), size, OVERLAY_LAND_PIGMENT, 1.0, 0.0, 0.5);
+		let land = SkillMapTileMaterial::overlay_alpha(1.0, OVERLAY_TILE_AMOUNT);
+		let material = OverlayParams::from_overlay(expanded);
+		let interior = material.composited_alpha_at(Vec2::splat(0.5), size, land, 0.0, 0.5);
 		let field = expanded.pane_alpha(1.0);
 		assert!(interior < 0.08, "clear lens must not keep mosaic paint, got {interior}");
 		assert!(field > interior + 0.15, "stained glass stays outside the ring");
-		let marks = OverlayParams::from_overlay(expanded).paint_alpha_at(
-			Vec2::splat(0.5),
-			size,
-			Vec3::ONE,
-			1.0,
-			0.0,
-			0.5,
-		);
+		let marks = material.composited_alpha_at(Vec2::splat(0.5), size, 1.0, 0.0, 0.5);
 		assert!(
 			marks >= OVERLAY_MARK_ALPHA_MIN,
 			"feed arrows / hit line ride on top of the world window, got {marks}"
@@ -1280,14 +1207,7 @@ mod tests {
 			"veiled land must not count as a lens mark"
 		);
 		assert!(OverlayParams::lens_mark_keep(1.0) > 0.99);
-		let field_marks = OverlayParams::from_overlay(expanded).paint_alpha_at(
-			Vec2::ZERO,
-			size,
-			Vec3::ONE,
-			1.0,
-			0.0,
-			0.5,
-		);
+		let field_marks = material.composited_alpha_at(Vec2::ZERO, size, 1.0, 0.0, 0.5);
 		assert!(
 			field_marks >= OVERLAY_MARK_ALPHA_MIN,
 			"marks stay readable on the skill map outside the ring, got {field_marks}"

@@ -872,15 +872,8 @@ mod tests {
 	fn lens_keeps_high_alpha_marks_over_the_world_window() -> anyhow::Result<()> {
 		let params = idle_params();
 		let size = square();
-		let land = params.paint_alpha_at(
-			Vec2::splat(0.5),
-			size,
-			crate::overlay::OVERLAY_LAND_PIGMENT,
-			0.20,
-			0.0,
-			0.5,
-		);
-		let marks = params.paint_alpha_at(Vec2::splat(0.5), size, Vec3::ONE, 1.0, 0.0, 0.5);
+		let land = params.composited_alpha_at(Vec2::splat(0.5), size, 0.20, 0.0, 0.5);
+		let marks = params.composited_alpha_at(Vec2::splat(0.5), size, 1.0, 0.0, 0.5);
 		assert!(land < 0.08, "land paint must not tint the lens, got {land}");
 		assert!(marks > 0.80, "arrows and the hit line stay on the glass, got {marks}");
 		Ok(())
