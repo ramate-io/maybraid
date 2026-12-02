@@ -2007,9 +2007,11 @@ mod tests {
 				.world()
 				.get::<Node>(grant_drawer)
 				.ok_or_else(|| anyhow::anyhow!("grant drawer node"))?;
+			// Prefer the authored height, with room to shrink above the Starter Kit footer.
+			assert_eq!(grant_drawer_node.height, Val::Px(grant.drawer_height(drawer)));
+			assert_eq!(grant_drawer_node.min_height, Val::Px(0.0));
 			assert_eq!(grant_drawer_node.flex_grow, 1.0);
-			assert_eq!(grant_drawer_node.height, Val::Auto);
-			assert_eq!(grant_drawer_node.min_height, Val::Px(grant.drawer_height(drawer)));
+			assert_eq!(grant_drawer_node.flex_shrink, 1.0);
 
 			let grant_aiop = grant_app
 				.world_mut()
