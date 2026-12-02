@@ -14,7 +14,7 @@ struct OverlayParams {
     film: f32,
     braid_turns: f32,
     flare: f32,
-    _pad0: f32,
+    energy_phase: f32,
     _pad1: f32,
     _pad2: f32,
 }
@@ -50,6 +50,7 @@ const BRAID_STROKE_FRAC: f32 = 0.038;
 const LENS_RING_THICKNESS_FRAC: f32 = 0.055;
 const LENS_EDGE_FRAC: f32 = 0.012;
 const BRAID_STRANDS: i32 = 3;
+const TAU: f32 = 6.28318530718;
 
 fn hash12(p: vec2<f32>) -> f32 {
     let p3 = fract(vec3<f32>(p.x, p.y, p.x) * vec3<f32>(0.1031, 0.1030, 0.0973));
@@ -130,11 +131,11 @@ fn glass_tint(seed: f32) -> vec3<f32> {
 
 fn braid_strand_color(i: i32) -> vec3<f32> {
     if i == 0 {
-        return vec3<f32>(0.82, 0.22, 0.18);
+        return vec3<f32>(0.31, 0.10, 0.70);
     } else if i == 1 {
-        return vec3<f32>(0.86, 0.68, 0.18);
+        return vec3<f32>(0.95, 0.48, 0.08);
     }
-    return vec3<f32>(0.22, 0.52, 0.86);
+    return vec3<f32>(0.05, 0.63, 0.62);
 }
 
 fn pixel_from_center(uv: vec2<f32>, size: vec2<f32>) -> vec2<f32> {
@@ -161,13 +162,13 @@ fn sphere_ring(uv: vec2<f32>, size: vec2<f32>, amount: f32) -> vec4<f32> {
     let band = 1.0 - smoothstep(thick * 0.35, thick, d);
     let x = clamp((r - radius) / thick, -1.0, 1.0);
     let nz = sqrt(max(0.0, 1.0 - x * x));
-    let nxy = select(vec2<f32>(0.0, 0.0), normalize(p) * x, r > 1e-4);
+    let nxy = p / max(r, 1e-4) * x;
     let light = saturate(dot(vec3<f32>(nxy.x, nxy.y, nz), normalize(vec3<f32>(-0.35, 0.70, 0.55))));
     let spec = pow(light, 24.0);
-    var col = mix(vec3<f32>(0.14, 0.11, 0.16), vec3<f32>(0.78, 0.86, 0.95), light * 0.70);
-    col += vec3<f32>(0.95, 0.97, 1.0) * spec * 0.50;
+    let col = mix(vec3<f32>(0.022, 0.028, 0.055), vec3<f32>(0.08, 0.24, 0.30), light * 0.70)
+        + vec3<f32>(0.23, 0.45, 0.48) * spec * 0.45;
     let plait = pow(saturate(params.curl), 1.6);
-    return vec4<f32>(col, band * amount * 0.94 * plait);
+    return vec4<f32>(col, band * amount * 0.87 * plait);
 }
 
 fn wrap_pi(a: f32) -> f32 {
@@ -215,37 +216,76 @@ fn braid_strand_radial(
     return mix(idle_r, loose_r, park_amt);
 }
 
+// The central view stays clear. Fine offshoots live just outside the weave
+// and flicker in short, tapered spans using a periodic angular coordinate.
+fn filament_wisp(theta: f32, across: f32, i: i32, time: f32) -> f32 {
+    let lane = fract(theta / TAU + 0.5) * 48.0;
+    let seed = hash12(vec2<f32>(floor(lane), f32(i)));
+    let sweep = fract(lane);
+    let tip = sin(sweep * 3.14159265);
+    let flutter = sin(time * 3.0 + seed * TAU);
+    let path = 0.87 + (0.85 + seed) * tip + 0.13 * sin(sweep * TAU * 2.0 + seed * TAU);
+    let thin = 1.0 - smoothstep(0.035, 0.16, abs(across - path));
+    return thin * tip * smoothstep(0.64, 0.88, seed) * smoothstep(-0.15, 0.85, flutter);
+}
+
 fn braid_color(uv: vec2<f32>, size: vec2<f32>, amount: f32) -> vec4<f32> {
     if amount <= 0.0 {
         return vec4<f32>(0.0);
     }
     let p = pixel_from_center(uv, size);
     let r = length(p);
-    let theta = atan2(p.y, p.x);
     let radius = lens_radius_px(size);
     let ring_thick = max(radius * LENS_RING_THICKNESS_FRAC, 1.0);
     let amp = radius * BRAID_AMP_FRAC;
     let loosen = 1.0 - saturate(params.curl);
     let stroke = max(radius * BRAID_STROKE_FRAC, 1.0) * (1.0 + 0.22 * loosen);
     let braid_radius = radius + ring_thick * 0.65;
+    let closed_outer = braid_radius + amp + 3.0 * stroke;
+    let loose_outer = min(size.x, size.y) * 0.5 + 2.0 * stroke;
+    if r < max(1e-4, braid_radius - amp - stroke) || r > select(closed_outer, max(closed_outer, loose_outer), loosen > 0.01) {
+        return vec4<f32>(0.0);
+    }
+    let theta = atan2(p.y, p.x);
+    let time = params.energy_phase * TAU;
+    let outside = smoothstep(radius, radius + max(1.0, radius * LENS_EDGE_FRAC), r);
+    let from_break = abs(wrap_pi(theta - braid_break()));
+    let taper = 1.0 - 0.54 * loosen * (1.0 - smoothstep(0.0, 0.58, from_break));
     var alphas = array<f32, 3>(0.0, 0.0, 0.0);
     var colors = array<vec3<f32>, 3>(vec3<f32>(0.0), vec3<f32>(0.0), vec3<f32>(0.0));
     var depths = array<f32, 3>(-2.0, -2.0, -2.0);
+    var aura_rgb = vec3<f32>(0.0);
+    var aura_alpha = 0.0;
     for (var i = 0; i < BRAID_STRANDS; i++) {
-        let offset = 6.28318530718 * f32(i) / f32(BRAID_STRANDS);
+        let offset = TAU * f32(i) / f32(BRAID_STRANDS);
         let phase = params.braid_turns * theta + offset;
         let radial = braid_strand_radial(theta, i, radius, amp, braid_radius, size, stroke);
-        let dist = abs(r - radial);
-        let body = 1.0 - smoothstep(stroke * 0.42, stroke, dist);
-        let tube = 0.62 + 0.38 * (1.0 - saturate(dist / max(stroke, 1e-4)));
-        let alpha = body * amount;
-        if alpha > 0.01 {
-            let core = braid_strand_color(i);
-            let body_col = core * tube;
-            let flash_add = (core * 1.20 + vec3<f32>(1.0, 0.95, 0.78)) * params.flash * 0.90;
-            alphas[i] = alpha;
-            colors[i] = body_col + flash_add;
-            depths[i] = cos(phase);
+        // Taper the exposed loose bends without clipping the far arc. Near the
+        // break the narrow core and offshoots still show where the tips are.
+        let across = (r - radial) / (stroke * taper);
+        let dist = abs(across);
+        let base = braid_strand_color(i);
+        let current = 0.5 + 0.5 * cos(3.0 * theta - time * 2.0 + offset);
+        let pulse = current * current * current;
+        if outside > 0.0 && dist < 3.0 {
+            let halo = (1.0 - smoothstep(0.49, 2.48, dist)) * (0.08 + 0.20 * pulse);
+            let wisps = filament_wisp(theta, across, i, time) * (0.46 + 0.26 * loosen);
+            let glow = (halo + wisps) * amount * outside;
+            aura_rgb += mix(base, vec3<f32>(0.67, 1.0, 0.89), pulse * 0.34) * glow;
+            aura_alpha += glow;
+        }
+        let body = 1.0 - smoothstep(0.66, 1.0, dist);
+        if body > 0.0 {
+            let depth = cos(phase);
+            let cut = 0.54 + 0.46 * (1.0 - smoothstep(0.20, 0.96, dist));
+            let bend = 0.23 * sin(theta * 71.0 - time * 5.0 + offset);
+            let filament = 1.0 - smoothstep(0.05, 0.23, abs(across - bend));
+            let glint = filament * (0.18 + 0.67 * pulse) * (0.77 + 0.23 * depth);
+            let essence = mix(base, vec3<f32>(0.86, 0.99, 0.92), glint);
+            let flash_add = (base * 1.20 + vec3<f32>(1.0, 0.95, 0.78)) * params.flash * 0.90;
+            alphas[i] = body * amount;
+            colors[i] = essence * cut + flash_add;
+            depths[i] = depth;
         }
     }
     // Back-to-front so each strand's over/under (cos phase) actually stacks.
@@ -264,16 +304,16 @@ fn braid_color(uv: vec2<f32>, size: vec2<f32>, amount: f32) -> vec4<f32> {
             }
         }
     }
-    var out_rgb = vec3<f32>(0.0);
-    var out_a = 0.0;
+    var out_rgb = aura_rgb / max(aura_alpha, 1.0);
+    var out_a = saturate(aura_alpha);
     for (var i = 0; i < BRAID_STRANDS; i++) {
         let src_a = alphas[i];
-        if src_a > 0.01 {
+        if src_a > 0.0 {
             out_rgb = mix(out_rgb, colors[i], src_a);
             out_a = src_a + out_a * (1.0 - src_a);
         }
     }
-    return vec4<f32>(out_rgb, out_a);
+    return vec4<f32>(out_rgb / max(out_a, 1e-4), out_a);
 }
 
 fn mark_keep_at(uv: vec2<f32>) -> f32 {

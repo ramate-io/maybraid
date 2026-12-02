@@ -358,6 +358,7 @@ fn rebuild_map(
 }
 
 fn drive_lens(
+	time: Res<Time>,
 	shots: Res<CaptureShots>,
 	capture: Res<OverlayCapture>,
 	mut overlays: ResMut<Assets<SkillMapOverlayMaterial>>,
@@ -367,6 +368,7 @@ fn drive_lens(
 	};
 	if let Some(mut material) = overlays.get_mut(&capture.material) {
 		material.params = OverlayParams::from_overlay_lens(SkillMapOverlay::Expanded, pose.lens());
+		material.params.set_energy_time(time.elapsed_secs_f64());
 	}
 }
 

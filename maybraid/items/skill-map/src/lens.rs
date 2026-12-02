@@ -46,9 +46,9 @@ pub const LENS_RECURL_SECS: f32 = 0.46;
 pub const LENS_POCKET_SCALE: f32 = 0.75;
 const BRAID_STRANDS: u32 = 3;
 const BRAID_COLORS: [Vec3; 3] =
-	[Vec3::new(0.82, 0.22, 0.18), Vec3::new(0.86, 0.68, 0.18), Vec3::new(0.22, 0.52, 0.86)];
-const RING_BASE: Vec3 = Vec3::new(0.14, 0.11, 0.16);
-const RING_LIT: Vec3 = Vec3::new(0.78, 0.86, 0.95);
+	[Vec3::new(0.31, 0.10, 0.70), Vec3::new(0.95, 0.48, 0.08), Vec3::new(0.05, 0.63, 0.62)];
+const RING_BASE: Vec3 = Vec3::new(0.022, 0.028, 0.055);
+const RING_LIT: Vec3 = Vec3::new(0.08, 0.24, 0.30);
 const FILM_TINT: Vec3 = Vec3::new(1.0, 0.95, 0.78);
 /// 12 o'clock in overlay pixel space (Y grows down). Unravel starts here.
 const BRAID_BREAK: f32 = -std::f32::consts::FRAC_PI_2;
@@ -229,10 +229,16 @@ impl OverlayParams {
 			film: lens.film(),
 			braid_turns: SkillMapOverlayLens::braid_turns(),
 			flare: lens.flare(),
-			_pad0: 0.0,
+			energy_phase: 0.0,
 			_pad1: 0.0,
 			_pad2: 0.0,
 		}
+	}
+
+	/// Eight-second repeating clock, shared by gameplay and the capture example.
+	pub fn set_energy_time(&mut self, elapsed_secs: f64) {
+		self.energy_phase =
+			if self.amount > 0.0 { (elapsed_secs.rem_euclid(8.0) / 8.0) as f32 } else { 0.0 };
 	}
 
 	/// Pixel offset from the pane centre. A circle in this space is circular
@@ -348,7 +354,7 @@ impl OverlayParams {
 		let d = (r - radius).abs();
 		let span = (thick * 0.65).max(1e-4);
 		let t = ((d - thick * 0.35) / span).clamp(0.0, 1.0);
-		(1.0 - t * t * (3.0 - 2.0 * t)) * self.amount * self.curl.clamp(0.0, 1.0).powf(1.6)
+		(1.0 - t * t * (3.0 - 2.0 * t)) * self.amount * 0.87 * self.curl.clamp(0.0, 1.0).powf(1.6)
 	}
 
 	pub fn braid_sample(self, uv: Vec2, size: Vec2) -> OverlayBraidSample {
@@ -356,6 +362,7 @@ impl OverlayParams {
 			return OverlayBraidSample::default();
 		}
 		let (r, theta) = self.polar(uv, size);
+		let time = self.energy_phase * std::f32::consts::TAU;
 		let radius = self.lens_radius_px(size);
 		let ring_thick = (radius * LENS_RING_THICKNESS_FRAC).max(1.0);
 		let amp = radius * BRAID_AMP_FRAC;
@@ -363,19 +370,27 @@ impl OverlayParams {
 		let stroke = (radius * BRAID_STROKE_FRAC).max(1.0) * (1.0 + 0.22 * loosen);
 		let braid_radius = radius + ring_thick * 0.65;
 		let mut hits = [(0.0_f32, Vec3::ZERO, -2.0_f32); 3];
+		let from_break = Self::wrap_pi(theta - BRAID_BREAK).abs();
+		let taper = 1.0 - 0.54 * loosen * (1.0 - Self::smoothstep(0.0, 0.58, from_break));
 		for i in 0..BRAID_STRANDS {
 			let offset = std::f32::consts::TAU * i as f32 / BRAID_STRANDS as f32;
 			let phase = self.braid_turns * theta + offset;
 			let radial = self.strand_radial(theta, i, radius, amp, braid_radius, size);
-			let dist = (r - radial).abs();
-			let body = 1.0 - Self::smoothstep(stroke * 0.42, stroke, dist);
-			let tube = 0.62 + 0.38 * (1.0 - (dist / stroke.max(1e-4)).clamp(0.0, 1.0));
+			let across = (r - radial) / (stroke * taper);
+			let dist = across.abs();
+			let body = 1.0 - Self::smoothstep(0.66, 1.0, dist);
 			let alpha = body * self.amount;
 			if alpha > 0.01 {
-				let core = BRAID_COLORS[i as usize];
-				let body_col = core * tube;
-				let flash_add = (core * 1.20 + FILM_TINT) * self.flash * 0.90;
-				hits[i as usize] = (alpha, body_col + flash_add, phase.cos());
+				let base = BRAID_COLORS[i as usize];
+				let current = 0.5 + 0.5 * (3.0 * theta - time * 2.0 + offset).cos();
+				let cut = 0.54 + 0.46 * (1.0 - Self::smoothstep(0.20, 0.96, dist));
+				let bend = 0.23 * (theta * 71.0 - time * 5.0 + offset).sin();
+				let filament = 1.0 - Self::smoothstep(0.05, 0.23, (across - bend).abs());
+				let depth = phase.cos();
+				let glint = filament * (0.18 + 0.67 * current.powi(3)) * (0.77 + 0.23 * depth);
+				let essence = base.lerp(Vec3::new(0.86, 0.99, 0.92), glint);
+				let flash_add = (base * 1.20 + FILM_TINT) * self.flash * 0.90;
+				hits[i as usize] = (alpha, essence * cut + flash_add, depth);
 			}
 		}
 		hits.sort_by(|a, b| a.2.partial_cmp(&b.2).unwrap_or(std::cmp::Ordering::Equal));
@@ -389,7 +404,7 @@ impl OverlayParams {
 				front = depth;
 			}
 		}
-		OverlayBraidSample { alpha: out_a, color: rgb, front }
+		OverlayBraidSample { alpha: out_a, color: rgb / out_a.max(1e-4), front }
 	}
 
 	pub fn film_alpha(self, uv: Vec2, size: Vec2) -> f32 {
@@ -450,7 +465,8 @@ impl OverlayParams {
 			let n = p.normalize_or_zero();
 			let light = (n.dot(Vec2::new(-0.35, 0.72)) * 0.5 + 0.5).clamp(0.0, 1.0);
 			let spec = light.powf(18.0);
-			let rim = RING_BASE.lerp(RING_LIT, light * 0.7) + Vec3::splat(spec * 0.45);
+			let rim =
+				RING_BASE.lerp(RING_LIT, light * 0.7) + Vec3::new(0.23, 0.45, 0.48) * spec * 0.45;
 			rgb = rgb.lerp(rim, ring);
 		}
 		let braid = self.braid_sample(uv, size);
@@ -532,6 +548,7 @@ pub(crate) fn tick_overlay_lens(time: Res<Time>, mut lenses: Query<&mut SkillMap
 }
 
 pub(crate) fn apply_overlay_lens_material(
+	time: Res<Time>,
 	users: Query<(&SkillMapUser, &SkillMapOverlay, &SkillMapOverlayLens)>,
 	panes: Query<(&SkillMapMember, &SkillMapOverlayPane)>,
 	mut overlay_materials: Option<ResMut<Assets<SkillMapOverlayMaterial>>>,
@@ -546,6 +563,7 @@ pub(crate) fn apply_overlay_lens_material(
 			}
 			if let Some(mut material) = materials.get_mut(&pane.material) {
 				material.set_overlay_lens(*overlay, *lens);
+				material.params.set_energy_time(time.elapsed_secs_f64());
 			}
 		}
 	}
@@ -679,10 +697,26 @@ mod tests {
 	}
 
 	#[test]
+	fn strand_highlight_moves_without_changing_lens_coverage() -> anyhow::Result<()> {
+		let mut params = idle_params();
+		let size = square();
+		let point = params.rim_uv(0.0, size);
+		let bright = params.braid_sample(point, size);
+		params.set_energy_time(2.0);
+		let dim = params.braid_sample(point, size);
+		assert!((bright.color - dim.color).length() > 0.20);
+		assert_eq!(bright.alpha, dim.alpha);
+		assert_eq!(params.braid_sample(Vec2::splat(0.5), size).alpha, 0.0);
+		params.set_energy_time(8.0);
+		assert_eq!(bright, params.braid_sample(point, size));
+		Ok(())
+	}
+
+	#[test]
 	fn over_under_puts_the_front_strand_on_top() -> anyhow::Result<()> {
 		let params = idle_params();
 		let size = square();
-		// Gold (1) crosses blue (2) at the same radius; gold's cos is in front.
+		// Gold (1) crosses teal (2) at the same radius; gold's cos is in front.
 		let theta = -std::f32::consts::FRAC_PI_2 / params.braid_turns;
 		assert_eq!(params.braid_front_strand(theta), 1);
 		let radius = params.lens_radius_px(size);
@@ -693,7 +727,7 @@ mod tests {
 		assert!(sample.alpha > 0.2, "crossing at {theta} should hit the braid");
 		assert!(
 			sample.color.y > 0.40,
-			"gold (strand 1) must sit over red when it is in front, color={}",
+			"gold (strand 1) must sit over teal when it is in front, color={}",
 			sample.color
 		);
 		Ok(())

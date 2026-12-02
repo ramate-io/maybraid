@@ -354,7 +354,8 @@ pub struct OverlayParams {
 	pub film: f32,
 	pub braid_turns: f32,
 	pub flare: f32,
-	pub _pad0: f32,
+	/// Normalized phase of the repeating strand animation.
+	pub energy_phase: f32,
 	pub _pad1: f32,
 	pub _pad2: f32,
 }

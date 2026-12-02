@@ -37,23 +37,20 @@ off keeps the map in the corner. Focus off skips tunnel vision and HUD hide.
 While focus is on and the overlay is up, the rest of the HUD hides and a
 vignette-style edge blur (`TUNNEL_VISION_STRENGTH` / `TUNNEL_VISION_RADIUS` /
 `TUNNEL_VISION_DARKEN`) fades in on the 3D camera so the centre stays sharp
-enough to navigate. The stained-glass field leaves a circular lens in the
-centre — sized from the spawn-clearing (no-debraid) pocket times
-`LENS_POCKET_SCALE` (0.75), not a magic UV number — with a 2D braid around
-the rim (apa-kan tile-rim weave: opposite
-sines, integer twists, true over/under stacking). Inside the ring is a clear
-window onto the live 3D world (the little centre cursor is replaced); outside
-is the skill map as before. Feed arrows and the hit line stay drawn on top of
-that window, with a dark outline so they read against the world; the lens
-itself is not tinted, and the hit line is trimmed to sit inside the braid
-ring. Skill activation flashes the braid and sends a
-bright sheen sweeping across the lens glass; a water Debraid unravels the
-strands from the top of the ring into loose curling ribbons (kept on-screen,
-outside the lens — not flattened dashed bands hugging the rim) while the
-flat grey rim fades with the uncurl and returns on re-plait. Releasing RB restores the HUD and fades the blur out. The expand edge plays
-the authored `change_item` clip on the UI bus; releasing RB is silent. The clock pauses when skill-map input is inactive or gameplay
-is suspended. Changing the equipped map starts a fresh feed on the next RB
-hold.
+enough to navigate. The stained-glass field leaves a circular lens centred
+on the spawn-clearing pocket and scaled by `LENS_POCKET_SCALE`. Three
+over-under strands carry moving violet, amber, and mint highlights.
+Small wisps follow the outside of the weave, leaving the live world and
+outlined Feed marks clear in the centre.
+
+Claim sends a gold sheen across the glass and brightens the braid. Debraid
+unravels the strands from the top and tapers the loose bends. The dark rim fades
+with the uncurl and returns as the strands re-plait. Releasing RB restores the
+HUD and fades out the blur. The expand edge plays the authored `change_item`
+clip on the UI bus. Releasing RB is silent. The feed clock pauses when
+skill-map input is inactive or gameplay is suspended. Changing the equipped map
+starts a fresh feed on the next RB hold.
+
 Timing and sequence definitions live in `src/feed.rs`; presentation lives in
 `src/feed_view.rs`. Rhythm maps draw only the chevrons and the hit line — no
 lane slots — at [`TANZ_CALLOUT_ICON_PX`], with the four lanes occupying a
