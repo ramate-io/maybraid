@@ -1628,7 +1628,7 @@ mod tests {
 	#[test]
 	fn epiphant_bray_flicks_then_recovers_on_quadruped() {
 		let mut rig = QuadrupedV0Rig::for_clip_test();
-		sample_quadruped(AnimClip::epiphant_bray(), &mut rig, 0.34, true, true);
+		sample_quadruped(AnimClip::epiphant_bray(), &mut rig, crate::SONIC_EMIT_NORM, true, true);
 		let peak = rig.rotation("neck") * Vec3::Y;
 		sample_quadruped(AnimClip::epiphant_bray(), &mut rig, 1.0, true, true);
 		let end = rig.rotation("neck") * Vec3::Y;

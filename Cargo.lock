@@ -2324,6 +2324,7 @@ dependencies = [
  "combat-targeting",
  "damage",
  "lod-avian",
+ "maybraid-audio",
  "maybraid-spatial-rumble",
  "maybraid-vfx",
 ]
@@ -2369,21 +2370,27 @@ dependencies = [
  "bevy",
  "bikanwarda-attacks",
  "bikanwarda-character",
+ "bikanwarda-lubikan",
  "bikanwarda-lubikans",
  "characters",
  "combat-targeting",
  "damage",
+ "doric-column",
  "encounters",
  "firearm-intelligence",
  "firearms",
  "lod",
  "lod-avian",
  "lubikans",
+ "material-ref",
  "maybraid-audio",
  "maybraid-spatial-rumble",
  "maybraid-spawns-support",
  "maybraid-virtual-pad-controller",
  "meandering-intelligence",
+ "mob-characters",
+ "mob-intelligence",
+ "mob-scenes",
  "movement-intelligence",
  "movement-intelligence-avian",
  "movement-realization",
@@ -2409,11 +2416,15 @@ dependencies = [
  "avian3d",
  "bevy",
  "bikanwarda-attacks",
+ "bikanwarda-character",
  "bikanwarda-lubikans",
+ "characters",
  "combat-targeting",
  "damage",
  "lod-avian",
  "lubikans",
+ "maybraid-spawns-support",
+ "spotting-intelligence",
  "threat-intelligence",
 ]
 
@@ -3371,6 +3382,7 @@ dependencies = [
  "anyhow",
  "bevy",
  "damage",
+ "item-icons",
  "lubikans",
  "menu-components",
  "player",
@@ -3396,6 +3408,38 @@ dependencies = [
  "anyhow",
  "bevy",
  "spotting-intelligence",
+]
+
+[[package]]
+name = "combat-vfx"
+version = "0.1.5"
+dependencies = [
+ "anyhow",
+ "bevy",
+ "bevy_hanabi",
+ "character-ragdoll",
+ "characters",
+ "damage",
+ "maybraid-session",
+ "maybraid-spawns-support",
+ "maybraid-vfx",
+ "player",
+ "world-player",
+]
+
+[[package]]
+name = "combat-vfx-playground"
+version = "0.1.5"
+dependencies = [
+ "bevy",
+ "character-rigs",
+ "characters",
+ "characters-playground",
+ "combat-vfx",
+ "damage",
+ "game-commands",
+ "maybraid-vfx",
+ "player",
 ]
 
 [[package]]
@@ -7670,6 +7714,8 @@ dependencies = [
  "bikanwarda-attacks",
  "bikanwarda-character",
  "bikanwarda-encounter",
+ "bikanwarda-lubikan",
+ "bikanwarda-lubikans",
  "building-physics",
  "character-inventory-user",
  "character-items",
@@ -7681,6 +7727,7 @@ dependencies = [
  "clap",
  "combat-hud",
  "combat-targeting",
+ "combat-vfx",
  "damage",
  "durham",
  "encounters",

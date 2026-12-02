@@ -5,7 +5,7 @@
 //! Agreed facts stay next to the field. Callers copy [`Self::PLACEHOLDER`] and
 //! override; the runtime never invents a missing number.
 
-use attacks::{AttackDefaults, DamageFalloff, DamageSpec};
+use attacks::{AttackDefaults, AttackId, DamageFalloff, DamageSpec};
 use bevy::prelude::*;
 
 /// Tunable Parade / God Beam / Bray recipe. Register into [`AttackCatalog`](attacks::AttackCatalog)
@@ -25,8 +25,63 @@ impl BikanwardaAttackParams {
 		bray: BrayParams::PLACEHOLDER,
 	};
 
+	/// World-meter tuning for the chained encounter at its live size.
+	pub const ENCOUNTER: Self = Self {
+		parade: ParadeParams {
+			windup: 0.70,
+			recovery: 0.45,
+			cooldown: 3.2,
+			blast_count: 8,
+			interval: 0.20,
+			first_distance: 0.0,
+			spacing: 3.5,
+			blast_radius: 7.65,
+			blast_execute: 0.15,
+			line_half_width: 7.65,
+			blast_height: 0.5,
+			blast_damage: 28.0,
+			blast_falloff: Some(7.65),
+		},
+		god_beam: GodBeamParams {
+			windup: 0.85,
+			execution: 2.8,
+			recovery: 0.45,
+			cooldown: 3.2,
+			column_width: 5.5,
+			column_height: 13.0,
+			damage: 24.0,
+			cadence: 0.65,
+			..GodBeamParams::PLACEHOLDER
+		},
+		bray: BrayParams {
+			windup: 1.20,
+			recovery: 0.45,
+			cooldown: 3.2,
+			radius: 2.65,
+			speed: 23.0,
+			range: 26.0,
+			interval: 0.31,
+			half_depth: 0.38,
+			telegraph_half_width: 2.65,
+			damage: 24.0,
+			rumble_radius: 28.0,
+			..BrayParams::PLACEHOLDER
+		},
+	};
+
+	/// Preserve captured Ward and Enraged's existing compact attack profile.
+	pub const SUMMON: Self = Self::PLACEHOLDER.scaled_linear(0.335);
+
+	pub fn for_attack(&self, id: AttackId) -> &Self {
+		if crate::canonical_attack_id(id) == id {
+			self
+		} else {
+			&Self::SUMMON
+		}
+	}
+
 	/// Scale authored meter fields with the encounter form (20 m hull → live height).
-	pub fn scaled_linear(mut self, scale: f32) -> Self {
+	pub const fn scaled_linear(mut self, scale: f32) -> Self {
 		self.parade.first_distance *= scale;
 		self.parade.spacing *= scale;
 		self.parade.blast_radius *= scale;
@@ -68,7 +123,7 @@ pub struct ParadeParams {
 	pub blast_count: u8,
 	/// PLACEHOLDER seconds between successive blasts.
 	pub interval: f32,
-	/// PLACEHOLDER meters from the owner to the first explosion center.
+	/// Metres from the grounded emission point to the first explosion center.
 	pub first_distance: f32,
 	/// PLACEHOLDER meters between successive explosion centers.
 	pub spacing: f32,
@@ -78,7 +133,7 @@ pub struct ParadeParams {
 	pub blast_execute: f32,
 	/// PLACEHOLDER telegraph half-width.
 	pub line_half_width: f32,
-	/// PLACEHOLDER world Y for blast centers (ground-hugging stand-in).
+	/// Height of the blast center above its local support.
 	pub blast_height: f32,
 	/// PLACEHOLDER once-per-blast damage. Copies [`AttackDefaults::AUTHORED`].
 	pub blast_damage: f32,
@@ -128,14 +183,14 @@ impl ParadeParams {
 	pub fn blast_point(self, origin: Vec3, direction: Vec3, index: u8) -> Vec3 {
 		let heading = flatten(direction);
 		let distance = self.first_distance.max(0.0) + f32::from(index) * self.spacing.max(0.0);
-		origin + heading * distance + Vec3::Y * (self.blast_height - origin.y)
+		origin + heading * distance
 	}
 }
 
 /// Heavenly column on the observed aim point.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct GodBeamParams {
-	/// Agreed: warning, then a 10 s active column
+	/// Time from impact to dissipation. The original authored baseline is 10 s
 	/// ([#1119](https://github.com/ramate-io/maybraid/issues/1119),
 	/// [#1104](https://github.com/ramate-io/maybraid/issues/1104)).
 	pub execution: f32,
@@ -198,7 +253,7 @@ impl GodBeamParams {
 /// Mouth-emitted constant-size rings plus presentation cues.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BrayParams {
-	/// PLACEHOLDER head-flick / telegraph hold.
+	/// Time from rear anticipation to forelimb touchdown.
 	pub windup: f32,
 	/// PLACEHOLDER recovery after the last ring retires.
 	pub recovery: f32,
@@ -249,7 +304,7 @@ impl BrayParams {
 		telegraph_half_width: 0.5,
 		damage: AttackDefaults::AUTHORED.damage,
 		head_flick_pitch: 0.55,
-		impact_delay: 0.12,
+		impact_delay: 0.0,
 		rumble_radius: 24.0,
 		rumble_secs: 0.35,
 		rumble_intensity: 0.72,

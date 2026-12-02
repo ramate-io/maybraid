@@ -1,7 +1,6 @@
 //! Authored Bikanwarda identity and Lubikan catalog ids.
 
 use encounters::EncounterId;
-use lubikans::LubikanDefinition;
 
 /// Stable slug. Future HCSG hosts should reuse this as `Id::Bytes`.
 pub const BIKANWARDA_CHAINED_SLUG: &str = "bikanwarda.chained.v0";
@@ -20,23 +19,9 @@ pub fn chained_encounter_id() -> EncounterId {
 	EncounterId::from_slug(BIKANWARDA_CHAINED_SLUG)
 }
 
-pub fn enraged_definition(capacity: f32, cost: f32) -> LubikanDefinition {
-	LubikanDefinition::with_stock(
-		ENRAGED_DEFINITION_ID,
-		capacity,
-		cost,
-		bikanwarda_lubikans::PLACEHOLDER_BIKANWARDA_MAX_STOCK,
-	)
-}
-
-pub fn ward_definition(capacity: f32, cost: f32) -> LubikanDefinition {
-	LubikanDefinition::with_stock(
-		WARD_DEFINITION_ID,
-		capacity,
-		cost,
-		bikanwarda_lubikans::PLACEHOLDER_BIKANWARDA_MAX_STOCK,
-	)
-}
+pub use bikanwarda_lubikans::{
+	enraged_with_limits as enraged_definition, ward_with_limits as ward_definition,
+};
 
 #[cfg(test)]
 mod tests {

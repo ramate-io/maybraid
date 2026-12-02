@@ -1,6 +1,7 @@
 //! Spawned primitives: packaged assets, flipbook cards, mesh lobes, and particles.
 
 pub mod flipbook_card;
+pub mod god_beam;
 pub mod lobe;
 pub mod packaged;
 pub mod particle;

@@ -22,16 +22,23 @@ use crate::presentation::{
 // Deterministic 60 FPS timestep for gameplay tests
 const DT: f32 = 1.0 / 60.0; // ~16.67ms per frame
 
-fn encounter_hull_offset() -> f32 {
+fn encounter_hull() -> characters::LocomotionCapsule {
 	use bikanwarda_character::{BikanwardaActorRecipe, BikanwardaSpec};
 	use characters::CharacterRecipe;
 	BikanwardaActorRecipe::from_spec(BikanwardaSpec::encounter())
 		.components()
 		.scaled_locomotion_capsule()
-		.spawn_height()
+}
+
+fn encounter_hull_offset() -> f32 {
+	encounter_hull().spawn_height()
 }
 
 fn gameplay() -> App {
+	gameplay_with(|_| {})
+}
+
+fn gameplay_with(extra: impl FnOnce(&mut App)) -> App {
 	let mut app = App::new();
 	app.add_plugins(MinimalPlugins)
 		.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f32(DT)));
@@ -46,6 +53,9 @@ fn gameplay() -> App {
 	// Add projectile messages for chain physics
 	app.add_message::<projectiles::ProjectileContact>();
 	app.add_plugins(BikanwardaEncounterPlugin);
+	extra(&mut app);
+	app.finish();
+	app.cleanup();
 	// Add damage systems for health/death mechanics
 	app.add_systems(Update, (damage::apply_hits, damage::mark_downed, damage::down_zero_health));
 	app.world_mut()
@@ -99,6 +109,33 @@ fn catalog_registers_ward_and_enraged_without_hud() -> Result<()> {
 }
 
 #[test]
+fn unlock_catalog_marks_changes_only_when_definitions_need_updating() -> Result<()> {
+	let mut app = gameplay();
+	let changed_at = |app: &App| app.world().resource_ref::<LubikanCatalog>().last_changed();
+	let initial = changed_at(&app);
+	for _ in 0..3 {
+		app.update();
+		assert_eq!(changed_at(&app), initial);
+	}
+
+	app.world_mut().resource_mut::<crate::BikanwardaUnlockConfig>().ward_cost = 17.0;
+	app.update();
+	let updated = changed_at(&app);
+	assert_ne!(updated, initial);
+	let catalog = app.world().resource::<LubikanCatalog>();
+	assert_eq!(catalog.activation_cost(WARD_DEFINITION_ID), 17.0);
+
+	app.update();
+	assert_eq!(changed_at(&app), updated);
+	app.world_mut().insert_resource(LubikanCatalog::default());
+	app.update();
+	let catalog = app.world().resource::<LubikanCatalog>();
+	assert_eq!(catalog.activation_cost(WARD_DEFINITION_ID), 17.0);
+	anyhow::ensure!(catalog.get(ENRAGED_DEFINITION_ID).is_some(), "missing Enraged");
+	Ok(())
+}
+
+#[test]
 fn kill_awards_enraged_once() -> Result<()> {
 	let mut app = gameplay();
 	let owner = spawn_owner(&mut app);
@@ -125,6 +162,23 @@ fn kill_awards_enraged_once() -> Result<()> {
 }
 
 #[test]
+fn summoned_finishing_hit_credits_the_owning_player() -> Result<()> {
+	let mut app = gameplay();
+	let owner = spawn_owner(&mut app);
+	let boss = spawn_boss(&mut app);
+	let attacker = app.world_mut().spawn(damage::ResponsibleOwner::new(owner)).id();
+	app.world_mut()
+		.write_message(Died { entity: boss, source: Some(attacker), point: Vec3::ZERO });
+	app.update();
+	let awards = drain_awards(&mut app);
+	assert_eq!(awards.len(), 1);
+	assert_eq!(awards[0].recipient, owner);
+	assert_eq!(awards[0].account, LubikanAccountId::unique(ENRAGED_DEFINITION_ID));
+	assert!(owned(&app, owner, ENRAGED_DEFINITION_ID)?);
+	Ok(())
+}
+
+#[test]
 fn chain_break_awards_ward_and_transcends() -> Result<()> {
 	let mut app = gameplay();
 	let owner = spawn_owner(&mut app);
@@ -139,6 +193,145 @@ fn chain_break_awards_ward_and_transcends() -> Result<()> {
 	assert!(!owned(&app, owner, ENRAGED_DEFINITION_ID)?);
 	let departures = drain_departures(&mut app);
 	assert_eq!(departures[0].kind, BikanwardaDeparture::Transcend);
+	Ok(())
+}
+
+#[test]
+fn resolved_encounter_forms_equip_charge_summon_and_retire() -> Result<()> {
+	use avian3d::prelude::{Collider, PhysicsPlugins, RigidBody};
+	use bikanwarda_character::{BikanwardaEnraged, BikanwardaRoot, BikanwardaWard};
+	use bikanwarda_lubikan::{BikanwardaLubikanPlugin, BikanwardaSummonBodiesPlugin};
+	use bikanwarda_lubikans::{BikanwardaLubikansPlugin, RAIDER_GROUP};
+	use damage::DamageApplied;
+	use lubikans::{
+		LubikanActivationRequest, LubikanSummon, LubikanSummonDeparture,
+		LubikanSummonDepartureReason,
+	};
+	use threat_intelligence::{AffiliationStrength, Affiliations};
+
+	for outcome in [EncounterOutcome::Freed, EncounterOutcome::Killed] {
+		let mut app = gameplay_with(|app| {
+			app.add_plugins((
+				TransformPlugin,
+				AssetPlugin::default(),
+				bevy::mesh::MeshPlugin,
+				PhysicsPlugins::default(),
+				BikanwardaLubikansPlugin { extend_occupancy: false },
+				BikanwardaLubikanPlugin,
+				BikanwardaSummonBodiesPlugin,
+			));
+		});
+		let owner = spawn_owner(&mut app);
+		let origin = Vec3::new(1700.0, -350.0, 1000.0);
+		app.world_mut()
+			.entity_mut(owner)
+			.insert(Transform::from_translation(origin + Vec3::Y));
+		let boss = spawn_boss(&mut app);
+		let (definition, ward) = match outcome {
+			EncounterOutcome::Freed => {
+				app.world_mut().write_message(EncounterSignal::chain_broken(
+					chained_encounter_id(),
+					Some(owner),
+				));
+				(WARD_DEFINITION_ID, true)
+			}
+			EncounterOutcome::Killed => {
+				app.world_mut().write_message(Died {
+					entity: boss,
+					source: Some(owner),
+					point: origin,
+				});
+				(ENRAGED_DEFINITION_ID, false)
+			}
+		};
+		app.update();
+		let awards = drain_awards(&mut app);
+		anyhow::ensure!(awards.len() == 1, "one encounter unlock");
+		let account = LubikanAccountId::unique(definition);
+		assert_eq!(awards[0].account, account);
+		{
+			let mut ledger = LubikanBodyOf::ledger_mut(app.world_mut(), owner)
+				.ok_or_else(|| anyhow!("owner ledger"))?;
+			assert!(ledger.select(Some(account)));
+		}
+		let mut affiliations = Affiliations::default();
+		affiliations.join(RAIDER_GROUP, AffiliationStrength::permanent(1.0));
+		let raider = app.world_mut().spawn(affiliations).id();
+		app.world_mut().write_message(DamageApplied {
+			target: raider,
+			source: Some(owner),
+			amount: 20.0,
+			applied: 20.0,
+			remaining: 0.0,
+			point: origin,
+		});
+		for _ in 0..3 {
+			app.update();
+		}
+		let charge = |app: &App| -> Result<f32> {
+			LubikanBodyOf::ledger(app.world(), owner)
+				.and_then(|ledger| ledger.account(account))
+				.map(|entry| entry.charge().current())
+				.ok_or_else(|| anyhow!("earned account charge"))
+		};
+		assert_eq!(charge(&app)?, 30.0);
+
+		// A first cast over missing support refunds rather than hiding the spend.
+		let mut departures = bevy::ecs::message::MessageCursor::<LubikanSummonDeparture>::default();
+		let mut rejected = Vec::new();
+		app.world_mut().write_message(LubikanActivationRequest::equipped(owner));
+		for _ in 0..140 {
+			app.update();
+			rejected.extend(
+				departures
+					.read(app.world().resource::<Messages<LubikanSummonDeparture>>())
+					.map(|notice| notice.reason),
+			);
+		}
+		assert_eq!(charge(&app)?, 30.0);
+		assert_eq!(rejected, [LubikanSummonDepartureReason::InvalidPlacement]);
+
+		app.world_mut().spawn((
+			RigidBody::Static,
+			Collider::cuboid(30.0, 2.0, 30.0),
+			Transform::from_translation(origin - Vec3::Y),
+			lod_avian::PhysicsInteractionLayer::fixed_layers(),
+		));
+		for _ in 0..4 {
+			app.update();
+		}
+		app.world_mut().write_message(LubikanActivationRequest::equipped(owner));
+		for _ in 0..8 {
+			app.update();
+		}
+
+		let mut summons = app.world_mut().query::<(Entity, &LubikanSummon)>();
+		let (body, live) = summons
+			.iter(app.world())
+			.next()
+			.ok_or_else(|| anyhow!("materialized {:?} summon", outcome))?;
+		assert_eq!(summons.iter(app.world()).count(), 1);
+		assert_eq!(live.owner, owner);
+		assert_eq!(live.definition, definition);
+		assert!(app.world().get::<BikanwardaRoot>(body).is_some());
+		assert_eq!(app.world().get::<BikanwardaWard>(body).is_some(), ward);
+		assert_eq!(app.world().get::<BikanwardaEnraged>(body).is_some(), !ward);
+		assert_eq!(app.world().get::<RigidBody>(body), Some(&RigidBody::Static));
+		let position = app
+			.world()
+			.get::<Transform>(body)
+			.ok_or_else(|| anyhow!("grounded summon transform"))?
+			.translation;
+		assert!(position.xz().distance(origin.xz() - Vec2::Y * 2.0) < 0.01);
+		assert!(position.y > origin.y + 1.0);
+
+		assert!(app.world().get::<Children>(body).is_some());
+		assert_eq!(charge(&app)?, 5.0);
+
+		app.world_mut().entity_mut(owner).despawn();
+		app.update();
+		assert!(app.world().get_entity(body).is_err());
+	}
 	Ok(())
 }
 
@@ -966,15 +1159,11 @@ mod integration_regressions {
 	) {
 		use crate::locomotion::patrol_pin_world;
 		use avian3d::prelude::{Collider, RigidBody};
-		use bikanwarda_character::{BikanwardaActorRecipe, BikanwardaSpec};
-		use characters::CharacterRecipe;
 
 		let kind = kind.map(|kind| *kind).unwrap_or_default();
 		for gt in &hosts {
 			let t = gt.translation();
-			let hull = BikanwardaActorRecipe::from_spec(BikanwardaSpec::encounter())
-				.components()
-				.scaled_locomotion_capsule();
+			let hull = encounter_hull();
 			let terrain_y = t.y - hull.spawn_height();
 			match kind {
 				TestEncounterGround::None => {}
@@ -991,7 +1180,7 @@ mod integration_regressions {
 				}
 				TestEncounterGround::OnlyPin(keep) => {
 					let column = Vec3::new(t.x + COLUMN_OFFSET_XZ.x, t.y, t.z + COLUMN_OFFSET_XZ.y);
-					let pin = patrol_pin_world(column, t.y, keep);
+					let pin = patrol_pin_world(column, t.y, keep, hull);
 					// A slightly raised pad is within the standing actor's bounded
 					// probe band even when it has not fallen from the authored pose.
 					let center = Vec3::new(pin.x, terrain_y, pin.z);
@@ -1102,9 +1291,16 @@ mod integration_regressions {
 			.expect("Actor GlobalTransform")
 			.clone();
 
-		// Actor should be at approximately the same position as host (local identity)
-		let distance = (host_global.translation() - actor_global.translation()).length();
-		assert!(distance < 1.0, "Actor near host position (distance: {})", distance);
+		assert_eq!(host_global.translation(), boss_position);
+		let hull = encounter_hull();
+		let expected = host_global.translation() + crate::locomotion::actor_spawn_offset(hull);
+		assert!(actor_global.translation().xz().distance(expected.xz()) < 0.01);
+		let column_global = actor_translation(&app, column_entity);
+		assert!(
+			actor_global.translation().xz().distance(column_global.xz())
+				>= crate::locomotion::column_clearance(hull) - 0.01,
+			"authored body must clear the pedestal throughout a turn"
+		);
 	}
 
 	#[test]
@@ -1239,14 +1435,8 @@ mod integration_regressions {
 		app.update();
 
 		// Manually trigger attack (simulating what combat_driver would do)
-		app.world_mut().write_message(BeginAttack {
-			owner: actor,
-			definition: bikanwarda_attacks::BRAY,
-			target: Some(player),
-			allies: Vec::new(),
-			emission: None,
-			emission_socket: None,
-		});
+		app.world_mut()
+			.write_message(BeginAttack::new(actor, bikanwarda_attacks::BRAY).with_target(player));
 
 		app.update();
 
@@ -1655,104 +1845,21 @@ mod integration_regressions {
 		);
 	}
 
-	/// Test (c): Out-of-range player gets no attack.
-	///
-	/// Uses real LodScene, assembly, spotting, acquisition and attack driver.
-	///
-	/// Frame timing at 60 FPS (DT = 1/60s):
-	/// - Attack range is 40m, spotting range is 50m
-	/// - Player at 60m is outside both ranges
-	/// - Run 30 frames to confirm no attack (even if somehow spotted)
+	/// The live actor cannot spot or attack a player beyond its patrol and sight radii.
 	#[test]
 	fn boss_does_not_attack_out_of_range_player() {
 		let mut app = full_encounter_app();
-
-		// Spawn encounter scene at nonzero world position
-		let boss_position = Vec3::new(1000.0, 100.0 + encounter_hull_offset(), 2000.0);
-		let terrain_y = 100.0;
-		let encounter = crate::generation::BikanwardaBossEncounter::chained_at_with_terrain(
-			boss_position,
-			terrain_y,
-		);
-
-		let anchor_transform = Transform::from_translation(Vec3::ZERO);
-		let anchor = app.world_mut().spawn(anchor_transform).id();
-
-		let scene = encounter.scene_with_level(
-			&lod::lod_ref::LodRef {
-				entity: anchor,
-				previous_transform: &anchor_transform,
-				current_transform: &anchor_transform,
-				bounds: &bevy::shape::Aabb3d::from_min_max(Vec3::splat(-100.0), Vec3::splat(100.0)),
-			},
-			lod::scene::LodSceneLevel::High,
-		);
-		let host_entity =
-			app.world_mut().spawn_scene(scene).expect("spawn_scene should succeed").id();
-
-		// Run assembly to create actor and initialize combat
-		for _ in 0..5 {
+		let site = Vec3::new(1000.0, 100.0 + encounter_hull_offset(), 2000.0);
+		let (_, actor, _) = spawn_production_encounter(&mut app, site, 100.0);
+		let distance = crate::boss_spotting_range() + crate::BOSS_TETHER_RADIUS + 15.0;
+		let player = spawn_visible_player(&mut app, (site + Vec3::X * distance).with_y(100.8));
+		let mut cursor = bevy::ecs::message::MessageCursor::<BeginAttack>::default();
+		for _ in 0..120 {
 			app.update();
+			assert!(cursor
+				.read(app.world().resource::<Messages<BeginAttack>>())
+				.all(|attack| attack.owner != actor || attack.target != Some(player)));
 		}
-
-		// Spawn player out of range (attack range is 40m, spotting range is 50m)
-		assert!(app.world().entity(host_entity).contains::<BossActor>());
-		// Player at 60m should not be spotted (outside spotting range)
-		let player_pos = boss_position + Vec3::new(60.0, 0.0, 0.0); // 60m away, outside both ranges
-		let player = app
-			.world_mut()
-			.spawn((
-				Name::new("distant-player"),
-				Transform::from_translation(player_pos),
-				GlobalTransform::from_translation(player_pos),
-				spotting_intelligence::SpotSubject::new(
-					spotting_intelligence::InterestLayers::CHARACTER,
-					spotting_intelligence::SpotBounds::capsule(0.4, 1.8),
-				),
-				avian3d::prelude::RigidBody::Kinematic,
-				avian3d::prelude::Collider::capsule(0.4, 1.8),
-				// CRITICAL: Must have Animated collision layer for spotting discovery
-				lod_avian::PhysicsInteractionLayer::animated_layers(),
-				// ThreatSubject so threat intelligence can discover them as a threat
-				threat_intelligence::ThreatSubject::new(threat_intelligence::ThreatId(3)),
-				// Player affiliations: member of PLAYER_GROUP (like controlled world players)
-				{
-					let mut affiliations = threat_intelligence::Affiliations::default();
-					const PLAYER_GROUP: threat_intelligence::ThreatGroupId =
-						threat_intelligence::ThreatGroupId::group(29);
-					affiliations.join(
-						PLAYER_GROUP,
-						threat_intelligence::AffiliationStrength::permanent(1.0),
-					);
-					affiliations
-				},
-			))
-			.id();
-
-		// No manual targeting insertion - threat intelligence will grant ENEMYSHIP sources
-
-		// Run updates - player should not be spotted (out of spotting range)
-		// and should not be attacked (out of attack range)
-		// 30 frames at 60 FPS = 0.5s = 2.5 discovery cycles
-		let mut attacks_seen = Vec::new();
-		for _ in 0..30 {
-			app.update();
-
-			// Check for attack messages after each update
-			let frame_attacks: Vec<BeginAttack> = app.world_mut()
-				.run_system_once(|mut messages: bevy::ecs::message::MessageReader<BeginAttack>| -> Vec<BeginAttack> {
-					messages.read().cloned().collect()
-				})
-				.expect("Failed to read BeginAttack messages");
-
-			attacks_seen.extend(frame_attacks);
-		}
-
-		// Verify no attack was targeted at the out-of-range player
-		assert!(
-			attacks_seen.iter().all(|attack| attack.target != Some(player)),
-			"Boss should not attack out-of-range player"
-		);
 	}
 
 	/// Test (d): Neutral character (non-PLAYER_GROUP) in range and visible gets no attack.
@@ -1877,7 +1984,7 @@ mod integration_regressions {
 	/// - Bray duration: ~2s = 120 frames
 	/// - Run ~200 frames to allow: discovery (36) + targeting (10) + attack start (1) + Bray animation (120) + damage (1)
 	/// Test that Bray wavefronts hit ground-level targets with real production geometry.
-	/// Bray fires 3 waves from mouth socket at Y~16.2m. Each wave should hit the player standing
+	/// Bray fires three waves from the mouth socket. Each wave should hit the player standing
 	/// on the ground (Y~1.3m) exactly once, for a total of 3 hits.
 	#[test]
 	fn real_bray_waves_hit_ground_player_15m() {
@@ -1919,6 +2026,10 @@ mod integration_regressions {
 			.get::<BossActor>()
 			.expect("Host should have BossActor")
 			.0;
+		// Fix the selector seed so the first real visible contact exercises Bray.
+		if let Some(mut cooldown) = app.world_mut().get_mut::<BossAttackCooldown>(host_entity) {
+			cooldown.seed = 2;
+		}
 
 		// Verify mouth socket exists and has GlobalTransform
 		let mouth_socket_count = app
@@ -1949,9 +2060,11 @@ mod integration_regressions {
 		const PLAYER_CAPSULE_HEIGHT: f32 = 1.8;
 		let player_ground_offset = PLAYER_CAPSULE_HEIGHT / 2.0 + PLAYER_CAPSULE_RADIUS; // 1.3m
 
-		// Spawn player at production ground height, 15m horizontally from boss (within 40m range)
+		// Keep the player 15 m from the assembled body, with a clear line past the pillar.
 		let horizontal_distance = 15.0;
-		let player_pos = Vec3::new(horizontal_distance, terrain_y + player_ground_offset, 0.0);
+		let from = actor_translation(&app, actor_entity);
+		let player_pos =
+			Vec3::new(from.x, terrain_y + player_ground_offset, from.z + horizontal_distance);
 		let player = app
 			.world_mut()
 			.spawn((
@@ -2097,13 +2210,15 @@ mod integration_regressions {
 			EXPECTED_BRAY_WAVES, damage_events
 		);
 
-		// Each wave should deal 20 HP damage
-		let expected_total_damage = 20.0 * EXPECTED_BRAY_WAVES as f32;
+		let damage_per_wave =
+			app.world().resource::<bikanwarda_attacks::BikanwardaAttackParams>().bray.damage;
+		let expected_total_damage = damage_per_wave * EXPECTED_BRAY_WAVES as f32;
 		let actual_damage = initial_health - final_health;
 		assert!(
 			(actual_damage - expected_total_damage).abs() < 0.1,
-			"Total damage should be {}×20 HP = {:.1} HP (got {:.1} HP)",
+			"Total damage should be {}×{} HP = {:.1} HP (got {:.1} HP)",
 			EXPECTED_BRAY_WAVES,
+			damage_per_wave,
 			expected_total_damage,
 			actual_damage
 		);
@@ -2114,13 +2229,6 @@ mod integration_regressions {
 			initial_health,
 			final_health
 		);
-	}
-
-	/// Test that Bray wavefronts hit ground-level targets at longer range (30m).
-	/// Same setup as 15m test but with player further away, still within the 28m Bray range.
-	#[test]
-	fn real_bray_waves_hit_ground_player_30m() {
-		// TODO: Add 30m distance test case
 	}
 
 	/// Regression for [#1619](https://github.com/ramate-io/maybraid/pull/1619) comment
@@ -2142,9 +2250,7 @@ mod integration_regressions {
 		let mut app = full_encounter_app_with(|app| {
 			app.add_systems(PreUpdate, bind_actor_body_rigs);
 			app.add_plugins(SpatialRumblePlugin);
-			app.add_plugins(BikanwardaPresentationConsumersPlugin {
-				placeholder_driven_vfx: false,
-			});
+			app.add_plugins(BikanwardaPresentationConsumersPlugin { god_beam: false });
 		});
 
 		let terrain_y = 0.0;
@@ -2178,6 +2284,10 @@ mod integration_regressions {
 			.get::<BossActor>()
 			.expect("Host should have BossActor")
 			.0;
+		// Fix the selector seed so the first real visible contact exercises Bray.
+		if let Some(mut cooldown) = app.world_mut().get_mut::<BossAttackCooldown>(host_entity) {
+			cooldown.seed = 2;
+		}
 
 		let visual = app
 			.world_mut()
@@ -2226,7 +2336,8 @@ mod integration_regressions {
 		const PLAYER_CAPSULE_RADIUS: f32 = 0.4;
 		const PLAYER_CAPSULE_HEIGHT: f32 = 1.8;
 		let player_ground_offset = PLAYER_CAPSULE_HEIGHT / 2.0 + PLAYER_CAPSULE_RADIUS;
-		let player_pos = Vec3::new(15.0, terrain_y + player_ground_offset, 0.0);
+		let from = actor_translation(&app, actor_entity);
+		let player_pos = Vec3::new(from.x, terrain_y + player_ground_offset, from.z + 15.0);
 		let _player = app
 			.world_mut()
 			.spawn((
@@ -2398,6 +2509,181 @@ mod integration_regressions {
 			.id()
 	}
 
+	#[test]
+	fn distant_god_beam_requires_a_clear_sighting_and_reaches_the_spotted_point(
+	) -> anyhow::Result<()> {
+		use attacks::{AttackPresentationEvent, AttackPresentationKind, AttackStage};
+		use avian3d::prelude::{Collider, RigidBody};
+		use bevy::ecs::message::MessageCursor;
+		use bikanwarda_attacks::GOD_BEAM;
+		use lod_avian::PhysicsInteractionLayer;
+
+		let mut app = full_encounter_app();
+		let (_, actor, _) =
+			spawn_production_encounter(&mut app, Vec3::Y * encounter_hull_offset(), 0.0);
+		let center = actor_translation(&app, actor);
+		let position = (center + Vec3::X * 97.0).with_y(0.8);
+		let player = spawn_visible_player(&mut app, position);
+		let cover = app
+			.world_mut()
+			.spawn((
+				Transform::from_translation((center + Vec3::X * 48.0).with_y(5.0)),
+				RigidBody::Static,
+				Collider::cuboid(0.7, 20.0, 30.0),
+				PhysicsInteractionLayer::fixed_layers(),
+			))
+			.id();
+		let mut events = MessageCursor::<AttackPresentationEvent>::default();
+		let mut started = Vec::new();
+		let mut collect =
+			|app: &App| {
+				events
+					.read(app.world().resource::<Messages<AttackPresentationEvent>>())
+					.filter_map(|event| match event.kind {
+						AttackPresentationKind::Stage {
+							to: AttackStage::Windup, snapshot, ..
+						} if event.owner == actor => Some((event.definition, snapshot)),
+						_ => None,
+					})
+					.collect::<Vec<_>>()
+			};
+		for _ in 0..120 {
+			app.update();
+			started.extend(collect(&app));
+		}
+		assert!(started.is_empty(), "the boss attacked through cover without a sighting");
+
+		app.world_mut().despawn(cover);
+		for _ in 0..220 {
+			app.update();
+			started.extend(collect(&app));
+			if app.world().get::<Health>(player).is_some_and(|health| health.current < 100.0) {
+				break;
+			}
+		}
+		assert!(!started.is_empty(), "clear long sight did not admit God Beam");
+		assert!(
+			started.iter().all(|(attack, snapshot)| {
+				*attack == GOD_BEAM && snapshot.aim_point.distance(position) < 2.5
+			}),
+			"long-range attack was not locked to the observed point: {started:?}"
+		);
+		let player_health = app
+			.world()
+			.get::<Health>(player)
+			.ok_or_else(|| anyhow::anyhow!("player Health"))?;
+		assert!(player_health.current < 100.0, "the long beam did not reach the player");
+		Ok(())
+	}
+
+	#[test]
+	fn distant_damage_calls_bray_and_rearms_the_forcefield_between_five_second_windows() {
+		use attacks::AttackSuspended;
+		use projectiles::ProjectileBarrier;
+
+		let mut app = full_encounter_app();
+		let (host, actor, _) =
+			spawn_production_encounter(&mut app, Vec3::Y * encounter_hull_offset(), 0.0);
+		let source = app.world_mut().spawn(Transform::from_xyz(120.0, 0.0, 0.0)).id();
+		let mut barriers = app.world_mut().query::<(&ProjectileBarrier, &ChildOf)>();
+		let active = |app: &App, barriers: &mut QueryState<(&ProjectileBarrier, &ChildOf)>| {
+			barriers.iter(app.world()).any(|(barrier, parent)| {
+				assert_eq!(barrier.radius, 70.0);
+				barrier.owner == actor && parent.parent() == actor
+			})
+		};
+		let fire = |app: &mut App| {
+			let point = actor_translation(app, actor);
+			app.world_mut().write_message(damage::Hit {
+				target: host,
+				source: Some(source),
+				amount: 1.0,
+				point,
+				allow_self: false,
+			});
+		};
+		fire(&mut app);
+		for _ in 0..200 {
+			app.update();
+			if active(&app, &mut barriers) {
+				break;
+			}
+		}
+		assert!(active(&app, &mut barriers), "the accepted distant hit did not raise a shield");
+		let raised_at = app.world().resource::<Time>().elapsed_secs();
+		let mut elapsed = 0.0;
+		while elapsed < 5.5 && active(&app, &mut barriers) {
+			app.update();
+			elapsed = app.world().resource::<Time>().elapsed_secs() - raised_at;
+		}
+		assert!((4.96..=5.05).contains(&elapsed), "shield duration was {elapsed}");
+		assert!(!active(&app, &mut barriers));
+
+		fire(&mut app);
+		while elapsed < 12.2 {
+			app.update();
+			assert!(!active(&app, &mut barriers), "shield rearmed before a fresh threat");
+			elapsed = app.world().resource::<Time>().elapsed_secs() - raised_at;
+		}
+		fire(&mut app);
+		for _ in 0..200 {
+			app.update();
+			if active(&app, &mut barriers) {
+				break;
+			}
+		}
+		assert!(active(&app, &mut barriers), "shield remained on cooldown");
+		app.world_mut().entity_mut(actor).insert(AttackSuspended);
+		app.update();
+		assert!(!active(&app, &mut barriers), "an inactive owner kept its shield");
+	}
+
+	#[test]
+	fn nearby_chain_damage_raises_an_untargeted_bray_shield() -> anyhow::Result<()> {
+		use attacks::AttackInstance;
+		use bikanwarda_attacks::BRAY;
+		use projectiles::ProjectileBarrier;
+
+		let mut app = full_encounter_app();
+		let (host, actor, _) =
+			spawn_production_encounter(&mut app, Vec3::Y * encounter_hull_offset(), 0.0);
+		let chain = app
+			.world()
+			.get::<Children>(host)
+			.and_then(|children| {
+				children
+					.iter()
+					.find(|&child| app.world().get::<BossTetherChain>(child).is_some())
+			})
+			.ok_or_else(|| anyhow::anyhow!("live tether"))?;
+		let origin = actor_translation(&app, actor);
+		let source =
+			app.world_mut().spawn(Transform::from_translation(origin + Vec3::Z * 15.0)).id();
+		app.update();
+		app.world_mut().write_message(damage::Hit {
+			target: chain,
+			source: Some(source),
+			amount: 1.0,
+			point: origin,
+			allow_self: false,
+		});
+
+		let mut attacks = app.world_mut().query::<&AttackInstance>();
+		let mut barriers = app.world_mut().query::<&ProjectileBarrier>();
+		for _ in 0..200 {
+			app.update();
+			let world = app.world();
+			if let Some(attack) = attacks.iter(world).find(|attack| attack.owner == actor) {
+				assert_eq!(attack.definition, BRAY);
+				assert!(attack.snapshot.target.is_none());
+			}
+			if barriers.iter(world).any(|barrier| barrier.owner == actor) {
+				return Ok(());
+			}
+		}
+		Err(anyhow::anyhow!("the nearby tether hit never raised a shield"))
+	}
+
 	/// Production assembly: the actor's GlobalTransform must translate and yaw
 	/// must change while the shared motor/tether stack patrols.
 	#[test]
@@ -2451,8 +2737,10 @@ mod integration_regressions {
 	/// meaningful XZ distance with no player and no combat contact.
 	#[test]
 	fn idle_patrol_walks_the_live_pillar_ring_without_a_combat_target() {
-		use crate::locomotion::{patrol_pin_world, PATROL_PIN_COUNT, PATROL_RING_M};
-		use poi_intelligence::PoiKnowledge;
+		use crate::locomotion::{
+			column_clearance, patrol_pin_id, patrol_pin_world, PATROL_PIN_COUNT,
+		};
+		use poi_intelligence::{PoiGoal, PoiKnowledge};
 
 		let mut app = full_encounter_app();
 		let terrain_y = 0.0;
@@ -2496,8 +2784,9 @@ mod integration_regressions {
 			"expected support-validated patrol pins on the live pillar ring"
 		);
 		let actor_y = actor_translation(&app, actor).y;
+		let hull = encounter_hull();
 		for (index, pin) in pins.iter().enumerate() {
-			let expected = patrol_pin_world(pillar, actor_y, index as u32);
+			let expected = patrol_pin_world(pillar, actor_y, index as u32, hull);
 			assert!(
 				xz(*pin, expected) < 0.15,
 				"pin {index} {pin:?} should sit on the live pillar ring, expected {expected:?} pillar={pillar:?}"
@@ -2505,11 +2794,6 @@ mod integration_regressions {
 			assert!(
 				(pin.x - spawn_xz.x).abs() < 20.0 && (pin.z - spawn_xz.y).abs() < 20.0,
 				"pin {index} {pin:?} must be around Area 1746, not world origin"
-			);
-			assert!(
-				(xz(*pin, pillar) - PATROL_RING_M).abs() < 0.15,
-				"pin {index} radial {:.3} should match the scaled 8 m ring",
-				xz(*pin, pillar)
 			);
 		}
 
@@ -2527,10 +2811,29 @@ mod integration_regressions {
 
 		let mut max_horizontal = 0.0_f32;
 		let mut saw_combat = false;
-		for _ in 0..360 {
+		let mut last_pin = None;
+		let mut adjacent_transitions = 0;
+		for _ in 0..1200 {
 			app.update();
 			let now = actor_translation(&app, actor);
 			max_horizontal = max_horizontal.max(xz(settle_xz, now));
+			if let Some(pin) = app.world().get::<PoiGoal>(actor).and_then(|goal| {
+				(0..PATROL_PIN_COUNT).find(|&pin| patrol_pin_id(pin) == goal.target)
+			}) {
+				if let Some(previous) = last_pin.filter(|&previous| previous != pin) {
+					assert_ne!(
+						pin.abs_diff(previous),
+						PATROL_PIN_COUNT / 2,
+						"patrol skipped across the pillar"
+					);
+					adjacent_transitions += 1;
+				}
+				last_pin = Some(pin);
+			}
+			assert!(
+				xz(now, pillar) >= column_clearance(hull) - 0.05,
+				"idle patrol turned into the pedestal: actor={now:?} pillar={pillar:?}"
+			);
 			assert!(
 				xz(now, pillar)
 					<= crate::BOSS_TETHER_RADIUS + bikanwarda_character::encounter_meters(2.5),
@@ -2551,18 +2854,19 @@ mod integration_regressions {
 			spawn_xz.x, spawn_xz.y
 		);
 		assert!(!saw_combat, "idle patrol must not acquire a combat target");
+		assert!(adjacent_transitions > 0, "idle patrol should progress to another pin");
 		assert!(
 			max_horizontal > 1.5,
 			"idle patrol should walk horizontally after settling, moved {max_horizontal:.3} m from {settle_xz:?}"
 		);
 	}
 
-	/// Native Metal play at Area 1746 had a 100 HP player at XZ (1746.8, 1002.9),
-	/// 23 m south of the encounter. FFA Combat from that distant threat froze
-	/// meander even though spotting never made a combat contact.
+	/// A semantic enemy behind cover must not steal the supported idle patrol.
 	#[test]
 	fn idle_patrol_walks_with_a_distant_player_and_no_combat_contact() {
 		use crate::locomotion::PATROL_PIN_COUNT;
+		use avian3d::prelude::{Collider, RigidBody};
+		use lod_avian::PhysicsInteractionLayer;
 		use meandering_intelligence::MeanderingIntelligenceUser;
 		use poi_intelligence::PoiKnowledge;
 		use threat_intelligence::ThreatKnowledge;
@@ -2571,19 +2875,16 @@ mod integration_regressions {
 		let mut app = full_encounter_app();
 		let terrain_y = 0.0;
 		let spawn_xz = Vec2::new(1746.8, 1025.9);
-		let player_xz = Vec2::new(1746.8, 1002.9);
+		let player_xz = spawn_xz - Vec2::Y * 70.0;
 		let boss_position = Vec3::new(spawn_xz.x, terrain_y + encounter_hull_offset(), spawn_xz.y);
 		let (_host, actor, column) = spawn_production_encounter(&mut app, boss_position, terrain_y);
-		let player =
-			spawn_visible_player(&mut app, Vec3::new(player_xz.x, terrain_y + 1.0, player_xz.y));
-		let player_range = xz(
-			actor_translation(&app, actor),
-			app.world().get::<GlobalTransform>(player).unwrap().translation(),
-		);
-		assert!(
-			player_range > crate::boss_spotting_range(),
-			"player must start outside spotting range, got {player_range:.3} m"
-		);
+		app.world_mut().spawn((
+			Transform::from_xyz(spawn_xz.x, terrain_y + 5.0, spawn_xz.y - 35.0),
+			RigidBody::Static,
+			Collider::cuboid(68.0, 20.0, 0.7),
+			PhysicsInteractionLayer::fixed_layers(),
+		));
+		spawn_visible_player(&mut app, Vec3::new(player_xz.x, terrain_y + 1.0, player_xz.y));
 
 		let mut pins = 0usize;
 		for _ in 0..90 {
@@ -2674,9 +2975,11 @@ mod integration_regressions {
 	}
 
 	#[test]
-	fn cold_encounter_holds_its_actor_until_late_support_is_live() {
-		use avian3d::prelude::{Collider, RigidBody};
+	fn cold_encounter_holds_its_actor_until_late_support_is_live() -> anyhow::Result<()> {
+		use avian3d::prelude::{Collider, GravityScale, LinearVelocity, RigidBody};
 		use lod_avian::PhysicsInteractionLayer;
+		use maybraid_spawns_support::PendingActorSupport;
+		use npc_intelligence::NpcIntelligence;
 
 		let mut app = full_encounter_app_with(|app| {
 			app.insert_resource(TestEncounterGround::None);
@@ -2684,15 +2987,23 @@ mod integration_regressions {
 		let terrain_y = -352.06537;
 		let site = Vec3::new(1746.8, terrain_y + encounter_hull_offset(), 1002.9);
 		let (host, actor, _) = spawn_production_encounter(&mut app, site, terrain_y);
-		app.world_mut().get_mut::<Transform>(host).unwrap().rotation =
-			Quat::from_rotation_y(std::f32::consts::FRAC_PI_4);
+		app.world_mut()
+			.get_mut::<Transform>(host)
+			.ok_or_else(|| anyhow::anyhow!("encounter host transform"))?
+			.rotation = Quat::from_rotation_y(std::f32::consts::FRAC_PI_4);
 		for _ in 0..90 {
 			app.update();
 		}
 		let held = actor_translation(&app, actor);
-		assert!(held.distance(site) < 0.01, "awaiting terrain moved {site:?} to {held:?}");
-		assert_eq!(app.world().get::<RigidBody>(actor), Some(&RigidBody::Static));
-		assert!(app.world().get::<player::CharacterController>(actor).is_none());
+		let authored = site + crate::locomotion::actor_spawn_offset(encounter_hull());
+		assert!(held.distance(authored) < 0.01, "awaiting terrain moved {authored:?} to {held:?}");
+		assert!(app.world().get::<PendingActorSupport>(actor).is_some());
+		assert_eq!(app.world().get::<GravityScale>(actor).map(|scale| scale.0), Some(0.0));
+		assert_eq!(
+			app.world().get::<LinearVelocity>(actor).map(|velocity| velocity.0),
+			Some(Vec3::ZERO)
+		);
+		assert!(app.world().get::<NpcIntelligence>(actor).is_none());
 
 		app.world_mut().spawn((
 			RigidBody::Static,
@@ -2704,11 +3015,185 @@ mod integration_regressions {
 			app.update();
 		}
 		assert_eq!(app.world().get::<RigidBody>(actor), Some(&RigidBody::Dynamic));
-		assert_eq!(app.world().get::<BossActor>(host).unwrap().0, actor);
-		assert!(app.world().get::<player::CharacterController>(actor).is_some());
+		assert_eq!(app.world().get::<BossActor>(host).map(|binding| binding.0), Some(actor));
+		assert!(app.world().get::<PendingActorSupport>(actor).is_none());
+		assert_eq!(app.world().get::<GravityScale>(actor).map(|scale| scale.0), Some(1.25));
+		assert!(app.world().get::<NpcIntelligence>(actor).is_some());
 		assert_eq!(actor_translation(&app, host), site);
 		let supported = actor_translation(&app, actor);
 		assert!((supported.y - site.y).abs() < 0.25, "supported pose {supported:?} at {site:?}");
+		Ok(())
+	}
+
+	#[test]
+	fn low_health_holds_the_live_body_on_its_sleep_clip_and_restores_combat() -> anyhow::Result<()>
+	{
+		use attacks::{AttackInstance, AttackSuspended, BeginAttack};
+		use characters::{ActorBodyRig, AnimId, AnimRefRoot};
+		use encounters::{EncounterPhase, EncounterProgressStore};
+		use player::MoveWish;
+
+		let mut app = full_encounter_app();
+		let site = Vec3::Y * encounter_hull_offset();
+		let (host, actor, _) = spawn_production_encounter(&mut app, site, 0.0);
+		let rig = app.world_mut().spawn((AnimRefRoot::default(), ChildOf(actor))).id();
+		app.world_mut().entity_mut(actor).insert(ActorBodyRig::of(rig));
+		for _ in 0..12 {
+			app.update();
+		}
+
+		app.world_mut().write_message(
+			BeginAttack::new(actor, bikanwarda_attacks::BRAY).with_emission(site + Vec3::Y),
+		);
+		app.update();
+		let mut attacks = app.world_mut().query::<&AttackInstance>();
+		assert!(attacks.iter(app.world()).any(|attack| attack.owner == actor));
+		let max = app
+			.world()
+			.get::<Health>(host)
+			.ok_or_else(|| anyhow::anyhow!("boss health"))?
+			.max;
+		app.world_mut().write_message(damage::Hit {
+			target: host,
+			source: None,
+			amount: max * 0.81,
+			point: site,
+			allow_self: false,
+		});
+		app.update();
+		assert!(app.world().get::<AttackSuspended>(actor).is_some());
+		assert_eq!(
+			app.world().get::<AnimRefRoot>(rig).map(|root| root.0.clip.id()),
+			Some(AnimId::EpiphantSleepEnter)
+		);
+		app.update();
+		assert!(attacks.iter(app.world()).all(|attack| attack.owner != actor));
+		for _ in 0..110 {
+			app.update();
+		}
+		assert!(app.world().get::<MoveWish>(actor).is_some_and(|wish| wish.0 == Vec3::ZERO));
+		assert_eq!(
+			app.world().get::<AnimRefRoot>(rig).map(|root| root.0.clip.id()),
+			Some(AnimId::EpiphantSleepHold)
+		);
+		let mut woke = false;
+		for _ in 0..960 {
+			app.update();
+			woke |= app
+				.world()
+				.get::<AnimRefRoot>(rig)
+				.is_some_and(|root| root.0.clip.id() == AnimId::EpiphantWake);
+			if app.world().get::<AttackSuspended>(actor).is_none() {
+				break;
+			}
+		}
+		assert!(woke);
+		assert!(app.world().get::<AttackSuspended>(actor).is_none());
+		let record = app
+			.world()
+			.resource::<EncounterProgressStore>()
+			.get(chained_encounter_id())
+			.ok_or_else(|| anyhow::anyhow!("encounter progress"))?;
+		assert_eq!(record.phase, EncounterPhase::Combat);
+		assert!(app
+			.world()
+			.get::<Health>(host)
+			.is_some_and(|health| (health.fraction() - 0.5).abs() < 0.001));
+		Ok(())
+	}
+
+	#[test]
+	fn freeing_a_sleeping_boss_unlinks_tether_then_wakes_and_runs_before_retirement(
+	) -> anyhow::Result<()> {
+		use attacks::{AttackRetired, AttackSuspended};
+		use avian3d::prelude::LinearVelocity;
+		use encounters::EncounterProgressStore;
+
+		let mut app = full_encounter_app();
+		let site = Vec3::Y * encounter_hull_offset();
+		let (host, actor, column) = spawn_production_encounter(&mut app, site, 0.0);
+		let player = app.world_mut().spawn(LubikanOwner).id();
+		for _ in 0..12 {
+			app.update();
+		}
+		let mut health = app
+			.world_mut()
+			.get_mut::<Health>(host)
+			.ok_or_else(|| anyhow::anyhow!("boss health"))?;
+		health.current = health.max * 0.19;
+		app.update();
+		assert!(app.world().get::<AttackSuspended>(actor).is_some());
+		let start = actor_translation(&app, actor);
+		let anchor = actor_translation(&app, column);
+		let chain = app
+			.world()
+			.get::<Children>(host)
+			.and_then(|children| {
+				children
+					.iter()
+					.find(|&child| app.world().get::<BossTetherChain>(child).is_some())
+			})
+			.ok_or_else(|| anyhow::anyhow!("live tether"))?;
+		let durability = app
+			.world()
+			.get::<Health>(chain)
+			.ok_or_else(|| anyhow::anyhow!("tether durability"))?
+			.current;
+		app.world_mut().write_message(Hit {
+			target: chain,
+			source: Some(player),
+			amount: durability,
+			point: anchor,
+			allow_self: false,
+		});
+		app.update();
+
+		assert!(app
+			.world()
+			.resource::<EncounterProgressStore>()
+			.get(chained_encounter_id())
+			.is_some_and(|record| record.is_finished()));
+		assert!(app.world().entities().contains(actor));
+		assert!(app.world().get::<AttackRetired>(actor).is_some());
+		let holder = app
+			.world()
+			.get::<LubikanBodyOf>(player)
+			.ok_or_else(|| anyhow::anyhow!("player ledger holder"))?
+			.character();
+		assert!(app
+			.world()
+			.get::<lubikans::LubikanLedger>(holder)
+			.is_some_and(|ledger| ledger.contains(LubikanAccountId::unique(WARD_DEFINITION_ID))));
+		assert!(app.world().get::<tether_intelligence::TetherIntelligenceUser>(actor).is_none());
+		assert!(app.world().get::<crate::sleep::BossRest>(actor).is_some());
+		assert!(app.world().get::<crate::outcomes::BossEscape>(actor).is_some());
+		assert!(app.world().get::<Children>(host).is_some_and(|children| {
+			children
+				.iter()
+				.all(|child| app.world().get::<crate::BossTetherChain>(child).is_none())
+		}));
+		let mut moved_outward = 0.0_f32;
+		let mut max_speed = 0.0_f32;
+		for _ in 0..1200 {
+			app.update();
+			if !app.world().entities().contains(actor) {
+				break;
+			}
+			assert!(app.world().get::<npc_intelligence::NpcIntelligence>(actor).is_none());
+			moved_outward = moved_outward.max(xz(actor_translation(&app, actor), start));
+			if let Some(velocity) = app.world().get::<LinearVelocity>(actor) {
+				max_speed = max_speed.max(velocity.0.xz().length());
+			}
+		}
+		assert!(
+			moved_outward >= crate::outcomes::ESCAPE_DISTANCE - 1.5,
+			"shared motor should run the freed actor away, moved {moved_outward}"
+		);
+		assert!(max_speed > 8.0, "release should sprint, peaked at {max_speed}");
+		assert!(!app.world().entities().contains(actor));
+		assert!(app.world().entities().contains(host));
+		assert!(app.world().get::<BossActor>(host).is_none());
+		Ok(())
 	}
 
 	fn wait_for_snap_attempts(app: &mut App, actor: Entity, frames: u32) -> u32 {
@@ -2722,9 +3207,10 @@ mod integration_regressions {
 			.unwrap_or(0)
 	}
 
-	fn start_patrol_without_spawn_floor(app: &mut App, actor: Entity, site: Vec3, terrain_y: f32) {
+	fn start_patrol_without_spawn_floor(app: &mut App, actor: Entity, terrain_y: f32) {
 		use avian3d::prelude::{Collider, GravityScale, RigidBody};
 
+		let site = actor_translation(app, actor);
 		let floor = app
 			.world_mut()
 			.spawn((
@@ -2736,7 +3222,7 @@ mod integration_regressions {
 			.id();
 		for _ in 0..12 {
 			app.update();
-			if app.world().get::<player::CharacterController>(actor).is_some() {
+			if app.world().get::<npc_intelligence::NpcIntelligence>(actor).is_some() {
 				// Remove the spawn floor before the first patrol probe and keep the
 				// actor afloat so only the deliberately placed patrol pads can qualify.
 				app.world_mut().despawn(floor);
@@ -2762,7 +3248,7 @@ mod integration_regressions {
 		let boss_position = Vec3::new(spawn_xz.x, terrain_y + encounter_hull_offset(), spawn_xz.y);
 		let (_host, actor, _column) =
 			spawn_production_encounter(&mut app, boss_position, terrain_y);
-		start_patrol_without_spawn_floor(&mut app, actor, boss_position, terrain_y);
+		start_patrol_without_spawn_floor(&mut app, actor, terrain_y);
 
 		let frames = 90u32;
 		let attempts = wait_for_snap_attempts(&mut app, actor, frames);
@@ -2791,7 +3277,7 @@ mod integration_regressions {
 		});
 		let (_host, actor, _column) =
 			spawn_production_encounter(&mut app, boss_position, terrain_y);
-		start_patrol_without_spawn_floor(&mut app, actor, boss_position, terrain_y);
+		start_patrol_without_spawn_floor(&mut app, actor, terrain_y);
 		let mut known_ids = Vec::new();
 		for _ in 0..90 {
 			known_ids = app
@@ -2880,12 +3366,26 @@ mod integration_regressions {
 	#[test]
 	fn real_boss_stays_within_tether_when_pushed() {
 		use avian3d::prelude::LinearVelocity;
+		use tether_intelligence::{TetherIntelligenceUser, TetherObjective};
 
 		let mut app = full_encounter_app();
 		let terrain_y = 0.0;
 		let boss_position = Vec3::new(12.0, terrain_y + encounter_hull_offset(), 8.0);
 		let (_host, actor, column) = spawn_production_encounter(&mut app, boss_position, terrain_y);
 		let pillar = app.world().get::<GlobalTransform>(column).expect("pillar").translation();
+		for _ in 0..12 {
+			if app.world().get::<TetherIntelligenceUser>(actor).is_some() {
+				break;
+			}
+			app.update();
+		}
+		assert_eq!(
+			app.world().get::<TetherIntelligenceUser>(actor).map(|user| user.objective),
+			Some(TetherObjective::Tether(
+				column,
+				bikanwarda_character::encounter_meters(24.0) * 2.5
+			))
+		);
 
 		let outside = Vec3::new(
 			pillar.x + crate::BOSS_TETHER_RADIUS + bikanwarda_character::encounter_meters(10.0),
@@ -2949,6 +3449,113 @@ mod integration_regressions {
 			.insert(GlobalTransform::from_translation(world));
 	}
 
+	#[test]
+	fn occluded_player_keeps_last_seen_pursuit_without_new_aimed_casts() -> anyhow::Result<()> {
+		use attacks::{AttackPresentationEvent, AttackPresentationKind, AttackStage};
+		use avian3d::prelude::{Collider, RigidBody};
+		use bevy::ecs::message::MessageCursor;
+		use combat_targeting::CombatTargeting;
+		use movement_intelligence::{MovementIntelligence, MovementObjective};
+		use spotting_intelligence::SpottingUser;
+
+		let mut app = full_encounter_app();
+		let site = Vec3::Y * encounter_hull_offset();
+		let (_, actor, column) = spawn_production_encounter(&mut app, site, 0.0);
+		let anchor = actor_translation(&app, column);
+		let rim = crate::BOSS_TETHER_RADIUS - encounter_hull().radius.max(0.4);
+		let start = (anchor - Vec3::Z * (rim - 1.1)).with_y(actor_translation(&app, actor).y);
+		place_actor_at(&mut app, actor, start);
+		let visible_at = (anchor - Vec3::Z * (crate::BOSS_TETHER_RADIUS + 4.0)).with_y(1.2);
+		let player = spawn_visible_player(&mut app, visible_at);
+		let settled_at = (0..100)
+			.find_map(|_| {
+				app.update();
+				let world = app.world();
+				let spotted = world
+					.get::<SpottingUser>(actor)
+					.is_some_and(|spotting| spotting.contacts.contains_key(&player));
+				let position = actor_translation(&app, actor);
+				let on_goal = world.get::<MovementIntelligence>(actor).is_some_and(|movement| {
+					movement.at_plan_end()
+						&& !movement.plan.is_empty()
+						&& !movement.objective.location().contains_xz(position)
+						&& xz(movement.objective.location().point, anchor) >= rim - 0.4
+				});
+				(spotted && on_goal).then_some(position)
+			})
+			.ok_or_else(|| {
+				anyhow::anyhow!("expected a completed plan outside its raw goal disk")
+			})?;
+		let hidden_at = visible_at - Vec3::Z * 7.0;
+		app.world_mut().spawn((
+			Transform::from_translation(
+				(anchor - Vec3::Z * (crate::BOSS_TETHER_RADIUS + 1.0)).with_y(6.0),
+			),
+			RigidBody::Static,
+			Collider::cuboid(100.0, 20.0, 0.8),
+			lod_avian::PhysicsInteractionLayer::fixed_layers(),
+		));
+		app.world_mut().entity_mut(player).insert((
+			Transform::from_translation(hidden_at),
+			GlobalTransform::from_translation(hidden_at),
+		));
+
+		let mut attacks = MessageCursor::<AttackPresentationEvent>::default();
+		let mut saw_cover = false;
+		let mut failed_at = 0.0;
+		let mut lateral_travel = 0.0_f32;
+		for _ in 0..420 {
+			app.update();
+			let world = app.world();
+			let sight =
+				world.get::<SpottingUser>(actor).and_then(|user| user.contacts.get(&player));
+			if !saw_cover && sight.is_some_and(|sight| sight.consecutive_failures > 0) {
+				saw_cover = true;
+				failed_at = world.resource::<Time>().elapsed_secs();
+			}
+			for event in attacks.read(world.resource::<Messages<AttackPresentationEvent>>()) {
+				if saw_cover && event.owner == actor {
+					assert!(
+						!matches!(
+							event.kind,
+							AttackPresentationKind::Stage { to: AttackStage::Windup, .. }
+						),
+						"memory alone must not start an aimed attack"
+					);
+				}
+			}
+			let position = actor_translation(&app, actor);
+			assert!(xz(position, anchor) <= crate::BOSS_TETHER_RADIUS + 0.8);
+			if saw_cover {
+				lateral_travel = lateral_travel.max((position.x - settled_at.x).abs());
+			}
+			if saw_cover && world.resource::<Time>().elapsed_secs() - failed_at > 4.0 {
+				let memory = world
+					.get::<CombatTargeting>(actor)
+					.and_then(CombatTargeting::best_contact)
+					.ok_or_else(|| anyhow::anyhow!("last seen contact must survive briefly"))?;
+				assert_eq!(memory.subject, player);
+				assert!(
+					xz(memory.position, visible_at) < 0.75,
+					"covered move must not update memory"
+				);
+				let objective = world
+					.get::<MovementIntelligence>(actor)
+					.ok_or_else(|| anyhow::anyhow!("missing movement intelligence"))?
+					.objective;
+				assert!(matches!(objective, MovementObjective::Reach(_)));
+				assert!(
+					xz(objective.location().point, anchor) <= rim,
+					"search should remain inside the tether: {objective:?}"
+				);
+				assert!(lateral_travel > 3.0,
+					"expected lateral search after arrival while player remained hidden, traveled {lateral_travel:.2}m");
+				return Ok(());
+			}
+		}
+		Err(anyhow::anyhow!("expected over four seconds of continuously occluded pursuit"))
+	}
+
 	/// Pursuing a spotted player at the edge must not leave the pillar radius.
 	///
 	/// Production spawn plants the actor on the 8 m patrol ring, so this test
@@ -2972,7 +3579,7 @@ mod integration_regressions {
 		let player_pos = Vec3::new(
 			pillar.x + crate::BOSS_TETHER_RADIUS + bikanwarda_character::encounter_meters(18.0),
 			terrain_y + 1.3,
-			pillar.z,
+			pillar.z + 5.0,
 		);
 		let player = spawn_visible_player(&mut app, player_pos);
 
@@ -3000,7 +3607,7 @@ mod integration_regressions {
 			let now = actor_translation(&app, actor);
 			let leash = xz(now, pillar);
 			max_leash = max_leash.max(leash);
-			max_toward_player = max_toward_player.max(now.x - start.x);
+			max_toward_player = max_toward_player.max(now.z - start.z);
 			assert!(
 				leash <= crate::BOSS_TETHER_RADIUS + bikanwarda_character::encounter_meters(2.5),
 				"boss left the tether while pursuing: leash={leash:.3} pos={now:?} pillar={pillar:?}"
@@ -3019,7 +3626,7 @@ mod integration_regressions {
 		assert!(saw_turn, "boss should turn toward the spotted player at the tether edge");
 		assert!(
 			max_toward_player > bikanwarda_character::encounter_meters(1.0),
-			"boss should walk toward the spotted player while remaining leashed, moved {max_toward_player:.3} m"
+			"boss should follow a lateral target while remaining leashed, moved {max_toward_player:.3} m"
 		);
 		assert!(
 			max_leash <= crate::BOSS_TETHER_RADIUS + bikanwarda_character::encounter_meters(2.5),
@@ -3027,31 +3634,24 @@ mod integration_regressions {
 		);
 	}
 
-	/// Production cadence: firearm movement at 125 ms, tether write at 250 ms.
-	/// Reclaim must still keep the origin inside the pillar leash.
+	/// Reclaim must keep the origin inside the pillar leash even with a
+	/// slower primary tether-write cadence than encounter pursuit.
 	#[test]
 	fn real_boss_stays_leashed_when_pursuit_ticks_between_tether_writes() {
 		use std::time::Duration;
 
 		use bevy::time::common_conditions::on_timer;
 		use combat_targeting::CombatTargeting;
-		use firearm_intelligence::FirearmIntelligenceSystems;
 		use tether_intelligence::TetherSystems;
 
 		let mut app = full_encounter_app();
-		app.configure_sets(
-			Update,
-			FirearmIntelligenceSystems::Movement.run_if(on_timer(Duration::from_millis(125))),
-		);
 		app.configure_sets(
 			Update,
 			TetherSystems::Write.run_if(on_timer(Duration::from_millis(250))),
 		);
 		app.configure_sets(
 			Update,
-			TetherSystems::Reclaim
-				.after(FirearmIntelligenceSystems::Movement)
-				.run_if(on_timer(Duration::from_millis(125))),
+			TetherSystems::Reclaim.run_if(on_timer(Duration::from_millis(125))),
 		);
 
 		let terrain_y = 0.0;
@@ -3325,7 +3925,7 @@ mod integration_regressions {
 		let mut app = fire_path_app();
 		let terrain_y = 0.0;
 		let boss_position = Vec3::new(8.0, terrain_y + encounter_hull_offset(), -6.0);
-		let (host, actor, _column) = spawn_production_encounter(&mut app, boss_position, terrain_y);
+		let (host, actor, column) = spawn_production_encounter(&mut app, boss_position, terrain_y);
 		observe_host_damage(&mut app, host);
 		let player = spawn_visible_player(&mut app, boss_position + Vec3::new(-30.0, 1.3, 0.0));
 
@@ -3352,7 +3952,10 @@ mod integration_regressions {
 		);
 
 		let along_x = volume_at.rotation * Vec3::X;
-		fire_player_bolt(&mut app, player, aim + along_x * 16.0, -along_x);
+		// The intact pillar is valid cover. Shoot the body sensor from the open broadside.
+		let from_pillar = aim - actor_translation(&app, column);
+		let open_side = if from_pillar.dot(along_x) >= 0.0 { along_x } else { -along_x };
+		fire_player_bolt(&mut app, player, aim + open_side * 16.0, -open_side);
 		for _ in 0..24 {
 			app.update();
 		}

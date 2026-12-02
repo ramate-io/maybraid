@@ -18,7 +18,7 @@ use material_ref::{
 
 use crate::chain::flow::ChainFlowStyle;
 use crate::chain::params::{
-	is_mythical_chain_recipe, mythical_chain_palette, RECIPE_MYTHICAL_CHAIN,
+	is_mythical_chain_recipe, mythical_chain_palette, RECIPE_MYTHICAL_CHAIN, SCALAR_SPIRITUAL,
 };
 
 const SCALAR_VEC4S: usize = MATERIAL_SCALAR_FLOATS / 4;
@@ -123,6 +123,10 @@ impl ChainMaterialUniform {
 			halo: Vec4::new(0.0, ChainFlowStyle::DEFAULT_HALO_WIDTH_M, 0.0, 0.0),
 			link_damage: [Vec4::ZERO; LINK_DAMAGE_VEC4S],
 		}
+	}
+
+	pub(crate) fn is_spiritual(&self) -> bool {
+		self.scalars[SCALAR_SPIRITUAL / 4][SCALAR_SPIRITUAL % 4] > 0.5
 	}
 
 	pub fn intact(&self) -> f32 {

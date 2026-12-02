@@ -261,6 +261,26 @@ impl LubikanLedger {
 		}
 	}
 
+	/// Replace a character's owned non-Self accounts after loading durable
+	/// identifiers. Charge and activation state are intentionally session-local.
+	pub fn restore_owned_accounts(
+		&mut self,
+		catalog: &LubikanCatalog,
+		ids: impl IntoIterator<Item = LubikanAccountId>,
+	) {
+		self.accounts.retain(|account| account.id().is_self());
+		self.reset_charges();
+		self.selection.clear_to_self();
+		for id in ids {
+			if id.definition().is_self() || self.contains(id) {
+				continue;
+			}
+			if let Some(definition) = catalog.get(id.definition()) {
+				self.accounts.push(LubikanAccount::with_id(id, definition));
+			}
+		}
+	}
+
 	pub fn apply_to(&mut self, id: LubikanAccountId, delta: f32) -> Option<LubikanChargeMutation> {
 		self.account_mut(id).map(|account| account.charge.apply(delta))
 	}
@@ -490,7 +510,7 @@ impl Default for LubikanLedger {
 mod tests {
 	use super::*;
 	use crate::activation::LubikanActivationPhase;
-	use anyhow::{Result, anyhow};
+	use anyhow::{anyhow, Result};
 
 	fn extra(capacity: f32) -> LubikanDefinition {
 		LubikanDefinition::new(LubikanDefinitionId::from_raw(7), capacity, 4.0)

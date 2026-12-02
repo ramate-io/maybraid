@@ -81,7 +81,10 @@ pub fn begin_attacks(
 			continue;
 		}
 		let targeting = targeting.get(begin.owner).ok();
-		let contact = resolve_aim_contact(begin.target, targeting);
+		let contact = begin
+			.track_target
+			.then(|| resolve_aim_contact(begin.target, targeting))
+			.flatten();
 		let live_target = contact.map(|contact| contact.subject);
 		let Ok((owner_transform, owner_global)) = transforms.get(begin.owner) else {
 			continue;
@@ -110,8 +113,10 @@ pub fn begin_attacks(
 			}
 		}
 		let id = ids.next();
-		let instance = AttackInstance::new(id, &definition, begin.owner, snapshot, live_target, allies)
-			.with_emission_socket(begin.emission_socket);
+		let mut instance =
+			AttackInstance::new(id, &definition, begin.owner, snapshot, live_target, allies)
+				.with_emission_socket(begin.emission_socket);
+		instance.track_target = begin.track_target;
 		for kind in instance.begin_events(&definition) {
 			presented.write(AttackPresentationEvent::with_kind(
 				id,
@@ -161,15 +166,17 @@ pub fn tick_attacks(
 			}
 		}
 		if let Ok((owner_transform, owner_global)) = transforms.get(instance.owner) {
-			let origin = owner_point(owner_transform, owner_global);
-			let target_point = targeting.get(instance.owner).ok().and_then(|targeting| {
-				instance
-					.live_target
-					.and_then(|target| targeting.contact(target))
-					.or_else(|| targeting.best_contact())
-					.map(|contact| contact.aim_point(false))
-			});
-			instance.refresh_aim(target_point, origin);
+			if instance.track_target {
+				let origin = owner_point(owner_transform, owner_global);
+				let target_point = targeting.get(instance.owner).ok().and_then(|targeting| {
+					instance
+						.live_target
+						.and_then(|target| targeting.contact(target))
+						.or_else(|| targeting.best_contact())
+						.map(|contact| contact.aim_point(false))
+				});
+				instance.refresh_aim(target_point, origin);
+			}
 			if let Some(socket) = instance.emission_socket {
 				if let Ok((socket_transform, socket_global)) = transforms.get(socket) {
 					instance.refresh_emission(owner_point(socket_transform, socket_global));

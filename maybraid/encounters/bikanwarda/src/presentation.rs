@@ -3,20 +3,23 @@
 //! Presents generated boss encounters within channel regions. Each boss gets
 //! a unique host with its own presentation lifecycle.
 //!
-//! Column and pedestal are invisible collision placeholders grounded at published
-//! terrain Y. They provide spatial structure for future chain tether attachment.
-//! Visual meshes are TODO. Chain attachment is deferred to #1617.
+//! The encounter owns its Doric column, cover, and spiritual tether.
 
 use std::marker::PhantomData;
 
-use avian3d::prelude::{Collider, RigidBody};
+use avian3d::prelude::{Collider, Position, RigidBody, Sensor, SpatialQuery};
 use bevy::prelude::*;
 use bikanwarda_character::{encounter_meters, BikanwardaSpec};
 use damage::Health;
+use doric_column::{
+	spawn::DoricColumnCoverShapes, spawn_doric_column_encounter, DoricColumnSpec,
+	DoricColumnTerrainPlacement,
+};
 use encounters::EncounterInstance;
 use lod::hcsg::PresentationPlugin;
 use lod::lod_ref::LodRef;
 use lod::scene::{LodScene, LodSceneLevel, LodSceneStatus};
+use lod_avian::PhysicsInteractionLayer;
 
 use crate::generation::BikanwardaBossEncounter;
 use crate::identity::chained_encounter_id;
@@ -45,17 +48,11 @@ pub struct RequestBossAssembly {
 #[derive(Component, Clone, Copy, Debug)]
 pub struct BossActor(pub Entity);
 
-/// Invisible collision placeholder for chain tether column.
-///
-/// Scaled from the authored 15 m × 1 m cylinder, grounded at terrain Y on the
-/// pedestal. Visual mesh TODO. Chain attachment depends on #1617.
+/// The encounter's column collider and parent of the Doric visual kit.
 #[derive(Component, Clone, Copy, Debug, Default)]
 pub struct BossColumn;
 
-/// Invisible collision placeholder for pedestal at column base.
-///
-/// Scaled from the authored 3 m × 2 m cylinder, grounded at terrain Y.
-/// Visual mesh TODO.
+/// The cover collider at the base of the column.
 #[derive(Component, Clone, Copy, Debug, Default)]
 pub struct BossPedestal;
 
@@ -66,10 +63,103 @@ pub const PEDESTAL_HEIGHT: f32 = encounter_meters(3.0);
 pub const COLUMN_RADIUS: f32 = encounter_meters(1.0);
 pub const COLUMN_HEIGHT: f32 = encounter_meters(15.0);
 
+#[derive(Component)]
+pub(crate) struct BossColumnVisual {
+	pub tether_socket: Entity,
+}
+
+#[derive(Component)]
+pub(crate) struct BossColumnGrounded;
+
+/// Reuse the column kit's part geometry, materials, and shaft sockets. The
+/// encounter already supplies cover colliders at its authored dimensions.
+pub(crate) fn attach_column_visual(
+	mut commands: Commands,
+	columns: Query<Entity, (With<BossColumn>, Without<BossColumnVisual>)>,
+) {
+	for column in &columns {
+		let mut spec = DoricColumnSpec::default();
+		spec.scale = Vec3::splat((COLUMN_HEIGHT + PEDESTAL_HEIGHT) / spec.dims.total_height());
+		let ground = Transform::from_xyz(0.0, -PEDESTAL_HEIGHT - COLUMN_HEIGHT * 0.5, 0.0);
+		let kit = spawn_doric_column_encounter(&mut commands, &spec, ground, false);
+		commands
+			.entity(kit)
+			.insert(ChildOf(column))
+			.remove::<(DoricColumnCoverShapes, DoricColumnTerrainPlacement)>();
+		let layout = spec.layout();
+		let above_plinth = encounter_meters(1.0);
+		let taper = layout.shaft.radius_top - layout.shaft.radius_bottom;
+		let shaft_radius = layout.shaft.radius_bottom + taper * above_plinth / layout.shaft.height;
+		let tether_socket = commands
+			.spawn((
+				Name::new("lower-pillar-tether-socket"),
+				Transform::from_xyz(
+					-shaft_radius - layout.chain_anchor_outset,
+					layout.plinth.height + above_plinth,
+					0.0,
+				),
+				ChildOf(kit),
+			))
+			.id();
+		commands.entity(column).insert(BossColumnVisual { tether_socket });
+	}
+}
+
+/// Fit both prop colliders at their own footprint when fixed ground streams in.
+pub(crate) fn ground_column(
+	mut commands: Commands,
+	spatial: Option<SpatialQuery>,
+	hosts: Query<(&GlobalTransform, &Children, Option<&BossActor>), With<BossEncounterRoot>>,
+	columns: Query<(), With<BossColumn>>,
+	pedestals: Query<(), (With<BossPedestal>, Without<BossColumnGrounded>)>,
+	sensors: Query<(), With<Sensor>>,
+	mut transforms: Query<&mut Transform, Or<(With<BossColumn>, With<BossPedestal>)>>,
+) {
+	let Some(spatial) = spatial else { return };
+	for (host, children, actor) in &hosts {
+		let Some(pedestal) = children.iter().find(|&entity| pedestals.contains(entity)) else {
+			continue;
+		};
+		let Some(column) = children.iter().find(|&entity| columns.contains(entity)) else {
+			continue;
+		};
+		let Ok([mut base, mut pillar]) = transforms.get_many_mut([pedestal, column]) else {
+			continue;
+		};
+		let hint = host.transform_point(base.translation - Vec3::Y * PEDESTAL_HEIGHT * 0.5);
+		let origin = hint + Vec3::Y * COLUMN_HEIGHT;
+		let mut filter = PhysicsInteractionLayer::Fixed
+			.query_filter()
+			.with_excluded_entities([pedestal, column]);
+		if let Some(actor) = actor {
+			filter.excluded_entities.insert(actor.0);
+		}
+		let Some(hit) = spatial.cast_ray_predicate(
+			origin,
+			Dir3::NEG_Y,
+			COLUMN_HEIGHT * 3.0,
+			false,
+			&filter,
+			&|entity| !sensors.contains(entity),
+		) else {
+			continue;
+		};
+		let ground = origin - Vec3::Y * hit.distance;
+		let delta = host.affine().inverse().transform_vector3(ground - hint);
+		base.translation += delta;
+		pillar.translation += delta;
+		commands
+			.entity(pedestal)
+			.insert((Position(host.transform_point(base.translation)), BossColumnGrounded));
+		commands
+			.entity(column)
+			.insert(Position(host.transform_point(pillar.translation)));
+	}
+}
+
 /// One LOD level: boss character with physics and presentation.
 ///
-/// Includes boss assembly, placeholder column, and pedestal geometry.
-/// Column and pedestal are aligned to terrain; chain attachment is deferred to #1617.
+/// The prop cover starts at authored height and settles to its own terrain contact.
 impl LodScene for BikanwardaBossEncounter {
 	fn scene_lod_status(&self, _lod_ref: &LodRef) -> LodSceneStatus {
 		LodSceneStatus::Unchanged
@@ -104,6 +194,7 @@ impl LodScene for BikanwardaBossEncounter {
 				Visibility::default()
 				Collider::cylinder(PEDESTAL_RADIUS, PEDESTAL_HEIGHT)
 				RigidBody::Static
+				PhysicsInteractionLayer::fixed_layers()
 			}),
 			Box::new(bsn! {
 				Name::new("boss-column")
@@ -112,6 +203,7 @@ impl LodScene for BikanwardaBossEncounter {
 				Visibility::default()
 				Collider::cylinder(COLUMN_RADIUS, COLUMN_HEIGHT)
 				RigidBody::Static
+				PhysicsInteractionLayer::fixed_layers()
 			}),
 		];
 
@@ -153,7 +245,9 @@ impl<C: Send + Sync + 'static> Plugin for BossEncounterPresentationPlugin<C> {
 #[cfg(test)]
 mod tests {
 	use super::*;
+	use avian3d::prelude::PhysicsPlugins;
 	use bevy::app::App;
+	use bevy::time::TimeUpdateStrategy;
 	use lod::hcsg::{HcsgBoundsPlugin, HcsgClass, ViewerHcsgBounds};
 
 	struct TestChannel;
@@ -174,5 +268,65 @@ mod tests {
 			HcsgBoundsPlugin::<TestChannel>::default(),
 			BossEncounterPresentationPlugin::<TestChannel>::default(),
 		));
+	}
+
+	#[test]
+	fn column_uses_ground_at_the_pedestal_footprint() -> anyhow::Result<()> {
+		let mut app = App::new();
+		app.add_plugins((
+			MinimalPlugins,
+			TransformPlugin,
+			AssetPlugin::default(),
+			bevy::mesh::MeshPlugin,
+			PhysicsPlugins::default(),
+		))
+		.insert_resource(TimeUpdateStrategy::ManualDuration(std::time::Duration::from_millis(20)))
+		.add_systems(PostUpdate, ground_column.after(bevy::transform::TransformSystems::Propagate));
+		let world = app.world_mut();
+		let host = world.spawn((BossEncounterRoot, Transform::from_xyz(20.0, 0.0, -30.0))).id();
+		let base = world
+			.spawn((
+				ChildOf(host),
+				BossPedestal,
+				Transform::from_xyz(3.0, PEDESTAL_HEIGHT * 0.5, 0.0),
+				RigidBody::Static,
+				Collider::cylinder(PEDESTAL_RADIUS, PEDESTAL_HEIGHT),
+				PhysicsInteractionLayer::fixed_layers(),
+			))
+			.id();
+		let column = world
+			.spawn((
+				ChildOf(host),
+				BossColumn,
+				Transform::from_xyz(3.0, PEDESTAL_HEIGHT + COLUMN_HEIGHT * 0.5, 0.0),
+				RigidBody::Static,
+				Collider::cylinder(COLUMN_RADIUS, COLUMN_HEIGHT),
+				PhysicsInteractionLayer::fixed_layers(),
+			))
+			.id();
+		world.spawn((
+			Transform::from_xyz(23.0, 1.8, -30.0),
+			RigidBody::Static,
+			Collider::cuboid(2.0, 0.4, 2.0),
+			PhysicsInteractionLayer::fixed_layers(),
+		));
+		app.finish();
+		app.cleanup();
+		for _ in 0..8 {
+			app.update();
+		}
+		let world = app.world();
+		assert!(world.get::<BossColumnGrounded>(base).is_some());
+		let at = world
+			.get::<GlobalTransform>(base)
+			.ok_or_else(|| anyhow::anyhow!("base pose"))?
+			.translation();
+		assert!(at.distance(Vec3::new(23.0, 2.0 + PEDESTAL_HEIGHT * 0.5, -30.0)) < 0.01, "{at:?}");
+		let shaft = world
+			.get::<GlobalTransform>(column)
+			.ok_or_else(|| anyhow::anyhow!("column pose"))?
+			.translation();
+		assert!((shaft.y - (2.0 + PEDESTAL_HEIGHT + COLUMN_HEIGHT * 0.5)).abs() < 0.01);
+		Ok(())
 	}
 }

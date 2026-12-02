@@ -18,12 +18,13 @@ pub use fixtures::{
 	unlock_bikanwarda_accounts,
 };
 pub use identity::{
-	BIKANWARDA_ENRAGED_ACCOUNT, BIKANWARDA_ENRAGED_DEFINITION, BIKANWARDA_WARD_ACCOUNT,
+	enraged_definition, enraged_with_limits, is_bikanwarda_account, is_bikanwarda_definition,
+	ward_definition, ward_with_limits, BIKANWARDA_ENRAGED_ACCOUNT, BIKANWARDA_ENRAGED_CAPTURE_ID,
+	BIKANWARDA_ENRAGED_DEFINITION, BIKANWARDA_WARD_ACCOUNT, BIKANWARDA_WARD_CAPTURE_ID,
 	BIKANWARDA_WARD_DEFINITION, PLACEHOLDER_BIKANWARDA_ACTIVATION_COST,
-	PLACEHOLDER_BIKANWARDA_CAPACITY, PLACEHOLDER_BIKANWARDA_MAX_STOCK, enraged_definition,
-	is_bikanwarda_account, is_bikanwarda_definition, ward_definition,
+	PLACEHOLDER_BIKANWARDA_CAPACITY, PLACEHOLDER_BIKANWARDA_MAX_STOCK,
 };
-pub use occupancy::{BIKANWARDA_FOREST_BANYAN_RULE, extend_occupancy_rules, forest_banyan_rule};
+pub use occupancy::{extend_occupancy_rules, forest_banyan_rule, BIKANWARDA_FOREST_BANYAN_RULE};
 pub use plugin::BikanwardaLubikansPlugin;
 pub use snapshot::BikanwardaVictimSnapshot;
 

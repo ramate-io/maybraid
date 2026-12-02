@@ -50,7 +50,7 @@ use maybraid_skill_map::{SkillMapFocusEnabled, SkillMapOverlayEnabled};
 use maybraid_virtual_pad_controller::PrimaryVirtualPad;
 use maybraid_world::{
 	AdapterKind, AgentDrive, DEVICE_TIER_ENV, Durham, InventoryEditCameraFollow,
-	PlayerPhysicsEnabled, PlayerSpawnXz, QuestWaypointOwner, QuestWaypointSystems,
+	PlayerArrivalIntent, PlayerPhysicsEnabled, PlayerSpawnXz, QuestWaypointOwner, QuestWaypointSystems,
 	TerrainStreaming, VISUAL_STYLE_ENV, VisualStyle,
 	VisualStyleSetting, VisualStyleSignals, WorldMenuShell, WorldPlayerLoadout, WorldPlugin,
 	WorldSceneryVisible, WorldSurfaceReady, WorldSurfaceSet, WorldWaypoints, host_memory_bytes,
@@ -242,6 +242,7 @@ fn boot_shell(
 	{
 		mode.label = String::from("Discovery");
 		commands.insert_resource(PlaySession::Discovery);
+		commands.insert_resource(PlayerArrivalIntent::ResumeSaved);
 		commands.insert_resource(crate::recovery::RecoveryToast::restarted_to_world());
 		enter_loading_world(commands, screens);
 		route.enter(GameFlow::LoadingWorld);
@@ -321,6 +322,7 @@ fn route_home_choice(
 	match HomeRoute::from_choice(choice) {
 		HomeRoute::World { session } => {
 			commands.insert_resource(session);
+			commands.insert_resource(PlayerArrivalIntent::Choose);
 			mode.label = String::from(session.label());
 			route.enter(GameFlow::LoadingWorld);
 		}
@@ -755,6 +757,10 @@ mod tests {
 			NextState::Pending(GameFlow::LoadingWorld)
 		));
 		assert_eq!(*world.resource::<PlaySession>(), PlaySession::Discovery);
+		assert_eq!(
+			*world.resource::<crate::PlayerArrivalIntent>(),
+			crate::PlayerArrivalIntent::ResumeSaved
+		);
 		anyhow::ensure!(world.get_resource::<crate::recovery::RecoveryToast>().is_some());
 		Ok(())
 	}
@@ -800,6 +806,31 @@ mod tests {
 		assert_eq!(loadout.key, id.to_hex());
 		assert_eq!(loadout.inventory.items, vec![InventoryItem::Fisticuffs]);
 		assert!(loadout.inventory.weapons.is_empty());
+		Ok(())
+	}
+
+	#[test]
+	fn home_discovery_requests_spawn_selection_even_after_recovery() -> anyhow::Result<()> {
+		let mut world = World::new();
+		world.init_resource::<Messages<HomeMenuChoice>>();
+		world.write_message(HomeMenuChoice::Discovery);
+		world.insert_resource(NextState::<GameFlow>::Unchanged);
+		world.insert_resource(NextState::<layer_stack::ActiveGenerationMode>::Unchanged);
+		world.insert_resource(GameMode::default());
+		world.insert_resource(PlaySession::None);
+		world.insert_resource(crate::PlayerArrivalIntent::ResumeSaved);
+		world
+			.run_system_once(route_home_choice)
+			.map_err(|error| anyhow::anyhow!("{error:?}"))?;
+		assert_eq!(*world.resource::<PlaySession>(), PlaySession::Discovery);
+		assert_eq!(
+			*world.resource::<crate::PlayerArrivalIntent>(),
+			crate::PlayerArrivalIntent::Choose
+		);
+		assert!(matches!(
+			world.resource::<NextState<GameFlow>>(),
+			NextState::Pending(GameFlow::LoadingWorld)
+		));
 		Ok(())
 	}
 
@@ -983,7 +1014,9 @@ mod tests {
 	#[test]
 	fn live_lubikan_reorder_and_discard_preserve_charge_and_selected_identity() -> anyhow::Result<()>
 	{
-		use lubikans::{LubikanBodyOf, LubikanDefinition, LubikanDefinitionId, LubikanLedger, LubikanOrder};
+		use lubikans::{
+			LubikanBodyOf, LubikanDefinition, LubikanDefinitionId, LubikanLedger, LubikanOrder,
+		};
 		use maybraid_controllers_core::{ActorTarget, InputSource};
 		let mut ledger = LubikanLedger::default();
 		let extra = ledger.ensure_owned(LubikanDefinition::new(
@@ -1162,7 +1195,7 @@ mod tests {
 
 	#[test]
 	fn start_closes_pause_only_from_the_pause_root() {
-		use crate::{WorldPause, start_pause_target};
+		use crate::{start_pause_target, WorldPause};
 
 		assert_eq!(start_pause_target(WorldPause::Playing, false), Some(WorldPause::Menu));
 		assert_eq!(start_pause_target(WorldPause::Playing, true), Some(WorldPause::Menu));

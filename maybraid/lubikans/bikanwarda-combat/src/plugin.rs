@@ -7,12 +7,21 @@ use attacks::{
 	AttacksPlugin, BeginAttack, CancelAttacks,
 };
 use bevy::prelude::*;
-use bikanwarda_attacks::BikanwardaAttacksPlugin;
-use combat_targeting::{CombatTargeting, CombatTargetingPlugin, CombatTargetingSystems};
+use bikanwarda_attacks::{
+	canonical_attack_id, summon_attack_id, BikanwardaAttacksPlugin, BikanwardaMouthSocket, BRAY,
+	PARADE,
+};
+use bikanwarda_character::BikanwardaRoot;
+use combat_targeting::{
+	CombatContact, CombatTargeting, CombatTargetingPlugin, CombatTargetingSystems,
+};
 use lubikans::{
 	LubikanCatalog, LubikanSummon, LubikanSummonCatalog, LubikanSummonDeparture, LubikanSystems,
 };
+use spotting_intelligence::SpottingUser;
 use threat_intelligence::Affiliations;
+
+use crate::body::SummonBodies;
 
 use crate::catalog::register_bikanwarda_summons;
 use crate::policy::{
@@ -106,18 +115,22 @@ pub(crate) fn attach_summon_policy(world: &mut World) {
 #[allow(clippy::type_complexity)]
 fn sync_summon_policy(
 	time: Res<Time>,
-	mut summons: Query<(Entity, &LubikanSummon, &mut BikanwardaSummonPolicy, &mut CombatTargeting)>,
+	mut summons: Query<(
+		Entity,
+		&LubikanSummon,
+		&mut BikanwardaSummonPolicy,
+		&mut CombatTargeting,
+		Option<&SpottingUser>,
+	)>,
 	owners: Query<&CombatTargeting, Without<BikanwardaSummonPolicy>>,
 	affiliations: Query<&Affiliations>,
 	live: Query<Entity>,
 	mut cancels: MessageWriter<CancelAttacks>,
-	mut commands: Commands,
 ) {
 	let now = time.elapsed_secs();
-	for (summon, live_summon, mut policy, mut targeting) in &mut summons {
+	for (summon, live_summon, mut policy, mut targeting, spotting) in &mut summons {
 		if policy.owner != live_summon.owner {
 			cancels.write(CancelAttacks::all(summon));
-			commands.entity(summon).insert(AttackRetired);
 			*policy = BikanwardaSummonPolicy::new(policy.form, live_summon.owner);
 			targeting.memory.clear();
 			targeting.active.clear();
@@ -134,6 +147,27 @@ fn sync_summon_policy(
 			exists,
 			now,
 		);
+		// The Enraged form can act on its own real sightings, including its
+		// summoner. Ward still requires hostility from the owner policy.
+		if let Some(spotting) = spotting {
+			for contact in spotting.contacts.values().filter(|contact| exists(contact.subject)) {
+				let existing = targeting.contact(contact.subject);
+				if existing
+					.is_some_and(|existing| existing.last_spotted_at > contact.last_success_at)
+				{
+					continue;
+				}
+				targeting.upsert_contact(CombatContact {
+					subject: contact.subject,
+					position: contact.position,
+					movement_vector: contact.velocity,
+					visible_point: contact.visible_point,
+					visible_head: contact.visible_head,
+					last_spotted_at: contact.last_success_at,
+				});
+			}
+			targeting.rebalance(now);
+		}
 		let candidate_affiliations: Vec<_> = targeting
 			.active
 			.keys()
@@ -165,7 +199,16 @@ fn sync_summon_policy(
 #[allow(clippy::type_complexity)]
 fn drive_summon_attacks(
 	config: Res<BikanwardaSummonConfig>,
-	summons: Query<(Entity, &BikanwardaSummonPolicy, &AttackUser, Option<&CombatTargeting>)>,
+	bodies: Option<Res<SummonBodies>>,
+	summons: Query<(
+		Entity,
+		&BikanwardaSummonPolicy,
+		&AttackUser,
+		Option<&CombatTargeting>,
+		Option<&Children>,
+		Has<BikanwardaRoot>,
+	)>,
+	mouths: Query<(), With<BikanwardaMouthSocket>>,
 	instances: Query<&AttackInstance>,
 	catalog: Res<attacks::AttackCatalog>,
 	mut begins: MessageWriter<BeginAttack>,
@@ -173,11 +216,13 @@ fn drive_summon_attacks(
 	if !config.auto_cast {
 		return;
 	}
-	for (summon, policy, user, targeting) in &summons {
-		if policy.selected.is_none() {
+	for (summon, policy, user, targeting, children, ready_body) in &summons {
+		if (bodies.is_some() && !ready_body) || policy.selected.is_none() {
 			continue;
 		}
-		if !user.ready(policy.next_attack) {
+		let definition =
+			if ready_body { summon_attack_id(policy.next_attack) } else { policy.next_attack };
+		if !user.ready(definition) {
 			continue;
 		}
 		if exclusive_busy(summon, &instances, &catalog) {
@@ -188,10 +233,14 @@ fn drive_summon_attacks(
 		}) {
 			continue;
 		}
-		let mut begin = BeginAttack::new(summon, policy.next_attack)
-			.with_allies(policy.excluded_victims.clone());
+		let mut begin =
+			BeginAttack::new(summon, definition).with_allies(policy.excluded_victims.clone());
 		if let Some(target) = policy.selected {
 			begin = begin.with_target(target);
+		}
+		if matches!(policy.next_attack, BRAY | PARADE) {
+			begin.emission_socket =
+				children.and_then(|children| children.iter().find(|&child| mouths.contains(child)));
 		}
 		begins.write(begin);
 	}
@@ -237,7 +286,7 @@ fn advance_rotation_on_complete(
 		let Ok(mut policy) = policies.get_mut(event.owner) else {
 			continue;
 		};
-		if event.definition == policy.next_attack {
+		if canonical_attack_id(event.definition) == policy.next_attack {
 			policy.advance_attack();
 		}
 	}

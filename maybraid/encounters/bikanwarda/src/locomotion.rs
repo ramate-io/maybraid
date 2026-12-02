@@ -2,75 +2,90 @@
 //!
 //! The pillar stays a static [`BossColumn`]. The child physics actor uses
 //! [`player::apply_character_controller`], a [`tether_intelligence`] leash around
-//! that pillar, meandering patrol pins, and firearm movement toward spotted
+//! that pillar, meandering patrol pins, and shared movement toward spotted
 //! combat contacts. Gait comes from [`player::drive_player_locomotion`].
 
 use std::collections::HashMap;
 use std::f32::consts::TAU;
 
-use avian3d::prelude::{CollisionLayers, Position, SpatialQuery, SpatialQueryFilter};
+use avian3d::prelude::{CollisionLayers, SpatialQuery, SpatialQueryFilter};
 use bevy::prelude::*;
 use bevy::transform::TransformSystems;
 use bikanwarda_character::{
-	encounter_meters, hit_complex_collider, BikanwardaActorRecipe, BikanwardaAnchors,
-	BikanwardaChainAnchor, BikanwardaRoot, BikanwardaSpec,
+	encounter_meters, hit_complex_collider, BikanwardaAnchors, BikanwardaChainAnchor,
+	BikanwardaRoot,
 };
-use characters::{
-	CharacterHeading, CharacterLocomotion, CharacterRecipe, CharacterRoot, LocomotionCapsule,
-};
+use characters::{CharacterHeading, CharacterRoot, LocomotionCapsule};
 use combat_targeting::CombatTargeting;
-use firearm_intelligence::{
-	FirearmEngagement, FirearmIntelligence, FirearmIntelligencePlugin, FirearmIntelligenceSystems,
-	FirearmMovementIntelligence, FirearmMovementIntelligenceSettings, FirearmTargeting,
-};
+use encounters::EncounterTimeEnabled;
+use firearm_intelligence::FirearmIntelligencePlugin;
 use lod_avian::PhysicsInteractionLayer;
-use maybraid_spawns_support::{probe_search_with_locomotion, PlacementSearch, SupportProbeOutcome};
+use maybraid_spawns_support::PendingActorSupport;
 use meandering_intelligence::{MeanderingIntelligencePlugin, MeanderingIntelligenceUser};
 use movement_intelligence::{
-	MovementIntelligence, MovementIntelligencePlugin, MovementLocation, MovementObjective,
-	ReplanMovement, VantageStandoffs,
+	MovementIntelligence, MovementIntelligencePlugin, MovementIntelligenceSystems,
+	MovementLocation, MovementObjective, ReplanMovement, ReplanThreshold,
 };
 use movement_intelligence_avian::AvianMovementSurface;
 use movement_realization::MovementRealizationPlugin;
 use npc_intelligence::{NpcIntelligence, NpcIntelligencePlugin};
-use player::{
-	apply_character_controller, apply_character_mobility, bind_hurtbox_host, HitVolumeCollider,
-	Npc, PlayerLook, PlayerPlugin, PlayerSystems, PlayerYawOwner,
-};
+use player::{bind_hurtbox_host, HitVolumeCollider, PlayerPlugin, PlayerSystems, PlayerYawOwner};
 use poi_intelligence::{
 	PoiId, PoiIntelligencePlugin, PoiIntelligenceUser, PoiInterests, PoiKind, PoiKnowledge,
 	PoiObservation, PoiSource, PoiSystems, PoiVisitState,
 };
+use spotting_intelligence::SpottingUser;
 use tether_intelligence::{
-	install_tether, Tether, TetherIntelligenceUser, TetherObjective, TetherPlugin,
+	install_tether, Tether, TetherIntelligenceUser, TetherObjective, TetherPlugin, TetherSystems,
 };
 
+use crate::combat::has_current_sight;
+use crate::defence::BossDefence;
 use crate::presentation::{
-	BossActor, BossColumn, BossEncounterRoot, BossPedestal, PEDESTAL_RADIUS,
+	BossActor, BossColumn, BossEncounterRoot, BossPedestal, COLUMN_OFFSET_XZ, PEDESTAL_RADIUS,
 };
 
-/// Horizontal leash around the pillar. Patrol pins sit on the authored 8 m ring,
-/// scaled with the shared encounter form.
-pub const BOSS_TETHER_RADIUS: f32 = encounter_meters(24.0);
+/// Horizontal leash around the pillar, extended to 2.5 times its original reach.
+pub const BOSS_TETHER_RADIUS: f32 = encounter_meters(24.0) * 2.5;
 
 const PATROL_KIND: PoiKind = PoiKind::new("bikanwarda/patrol");
-pub(crate) const PATROL_RING_M: f32 = encounter_meters(8.0);
 pub(crate) const PATROL_PIN_COUNT: u32 = 4;
 const PATROL_ARRIVAL_RADIUS: f32 = encounter_meters(5.0);
 /// Retry cadence once SpatialQuery is present but some pins still lack Fixed support.
 pub(crate) const PATROL_SNAP_RETRY_SECS: f32 = 0.25;
 
-/// World-space patrol pin on the scaled ring around the live pillar.
+/// Give the quadruped room to turn without its fore or aft silhouette sweeping the pedestal.
+pub(crate) fn column_clearance(hull: LocomotionCapsule) -> f32 {
+	let turning_radius = hull
+		.hit_capsule()
+		.map_or(hull.radius, |hit| hit.along.abs() + hit.length * 0.5 + hit.radius);
+	PEDESTAL_RADIUS + turning_radius + encounter_meters(1.0)
+}
+
+pub(crate) fn actor_spawn_offset(hull: LocomotionCapsule) -> Vec3 {
+	let offset = COLUMN_OFFSET_XZ - COLUMN_OFFSET_XZ.normalize() * column_clearance(hull);
+	Vec3::new(offset.x, 0.0, offset.y)
+}
+
+fn patrol_ring_radius(hull: LocomotionCapsule) -> f32 {
+	// Reserve arrival tolerance so the chord between adjacent pins clears the
+	// column even when the previous goal was completed at the near edge.
+	(column_clearance(hull) + PATROL_ARRIVAL_RADIUS) / (TAU / (2.0 * PATROL_PIN_COUNT as f32)).cos()
+}
+
+/// World-space patrol pin on the ring around the live pillar.
 ///
 /// Half-step rotation keeps the spawn pose (column offset along +X) off the
 /// pins so `not_already_there` does not skip the first reachable goal.
-/// Production observes snapped ground, not these geometric seeds; tests still
-/// place pads and assert the live ring from this helper.
-#[cfg_attr(not(test), allow(dead_code))]
-pub(crate) fn patrol_pin_world(column_world: Vec3, actor_y: f32, index: u32) -> Vec3 {
+pub(crate) fn patrol_pin_world(
+	column_world: Vec3,
+	actor_y: f32,
+	index: u32,
+	hull: LocomotionCapsule,
+) -> Vec3 {
 	let angle = TAU * (index as f32 + 0.5) / PATROL_PIN_COUNT as f32;
 	Vec3::new(column_world.x, actor_y, column_world.z)
-		+ Vec3::new(angle.cos(), 0.0, angle.sin()) * PATROL_RING_M
+		+ Vec3::new(angle.cos(), 0.0, angle.sin()) * patrol_ring_radius(hull)
 }
 
 pub struct BossEncounterLocomotionPlugin;
@@ -94,13 +109,18 @@ impl Plugin for BossEncounterLocomotionPlugin {
 			(
 				orient_boss_toward_spotted_target
 					.after(combat_targeting::CombatTargetingSystems::Rank)
-					.after(FirearmIntelligenceSystems::Orient)
 					.before(PlayerSystems::Locomotion),
+				drive_boss_pursuit
+					.after(combat_targeting::CombatTargetingSystems::Rank)
+					.after(PoiSystems::Drive)
+					.before(TetherSystems::Write)
+					.before(TetherSystems::Reclaim)
+					.before(MovementIntelligenceSystems::Replan),
 				align_boss_chain_anchors.after(PlayerSystems::Locomotion),
 			),
 		);
-		// Assembly binds its actor in Update. Wait for the host's scene transform
-		// before probing world support and converting the accepted pose back to local space.
+		// Encounter behavior starts after the shared actor settles on support.
+		// The propagated pose is used for the first movement objective.
 		app.add_systems(PostUpdate, initialize_boss_locomotion.after(TransformSystems::Propagate));
 		app.add_systems(Update, snap_boss_patrol_pins_to_fixed_ground.before(PoiSystems::Select));
 	}
@@ -143,10 +163,6 @@ pub(crate) fn patrol_pin_id(index: u32) -> PoiId {
 	PoiId(0xB1A1_0001 + u64::from(index))
 }
 
-fn xz_distance(a: Vec3, b: Vec3) -> f32 {
-	Vec2::new(a.x, a.z).distance(Vec2::new(b.x, b.z))
-}
-
 fn snap_xz_to_fixed(
 	spatial: &SpatialQuery,
 	filter: &SpatialQueryFilter,
@@ -173,35 +189,27 @@ fn reachable_patrol_pin(
 	index: u32,
 	blocked: &[Entity],
 ) -> Option<Vec3> {
-	let min_radial = PEDESTAL_RADIUS + hull.radius.max(0.4) + 0.15;
-	let max_radial = (BOSS_TETHER_RADIUS - hull.radius.max(0.4)).max(min_radial + 0.35);
-	let rings = [PATROL_RING_M, (PATROL_RING_M * 1.5).min(max_radial), max_radial];
-	let mut angles = vec![TAU * (index as f32 + 0.5) / PATROL_PIN_COUNT as f32];
-	for extra in 0..4u32 {
-		angles.push(angles[0] + TAU * extra as f32 / 8.0);
-	}
+	let min_radial = patrol_ring_radius(*hull);
+	let max_radial = BOSS_TETHER_RADIUS - hull.radius.max(0.4);
+	let seed = patrol_pin_world(column, actor_y, index, *hull);
+	let direction = (seed.xz() - column.xz()).normalize_or_zero();
+	let rings = [min_radial, (min_radial + max_radial) * 0.5, max_radial];
 	for radius in rings {
 		if radius < min_radial || radius > max_radial {
 			continue;
 		}
-		for angle in &angles {
-			let xz = Vec2::new(column.x + angle.cos() * radius, column.z + angle.sin() * radius);
-			let Some((snapped, hit)) = snap_xz_to_fixed(
-				spatial,
-				filter,
-				xz,
-				actor_y,
-				hull.half_height(),
-				hull.radius.max(0.4) + encounter_meters(1.2),
-			) else {
-				continue;
-			};
-			if blocked.contains(&hit) {
-				continue;
-			}
-			if xz_distance(snapped, column) < min_radial {
-				continue;
-			}
+		let xz = column.xz() + direction * radius;
+		let Some((snapped, hit)) = snap_xz_to_fixed(
+			spatial,
+			filter,
+			xz,
+			actor_y,
+			hull.half_height(),
+			hull.radius.max(0.4) + encounter_meters(1.2),
+		) else {
+			continue;
+		};
+		if !blocked.contains(&hit) {
 			return Some(snapped);
 		}
 	}
@@ -279,60 +287,35 @@ fn snap_boss_patrol_pins_to_fixed_ground(
 	}
 }
 
-pub fn initialize_boss_locomotion(
+fn initialize_boss_locomotion(
 	mut commands: Commands,
-	spatial: Option<SpatialQuery>,
-	locomotion: Option<Res<CharacterLocomotion>>,
-	bindings: Query<(Entity, Ref<BossActor>, &GlobalTransform, &Children), With<BossEncounterRoot>>,
+	bindings: Query<(Entity, &BossActor, &Children), With<BossEncounterRoot>>,
 	columns: Query<Entity, With<BossColumn>>,
-	mut actors: Query<
-		(&BikanwardaSpec, &ChildOf, &mut Transform),
-		(With<BikanwardaRoot>, Without<player::CharacterController>),
+	actors: Query<
+		(&LocomotionCapsule, &GlobalTransform, &ChildOf),
+		(
+			With<BikanwardaRoot>,
+			Without<PendingActorSupport>,
+			Without<NpcIntelligence>,
+			Without<crate::outcomes::BossEscape>,
+		),
 	>,
 	visuals: Query<(Entity, &ChildOf), With<CharacterRoot>>,
 ) {
-	let Some(spatial) = spatial else { return };
-	let locomotion = locomotion.as_deref().copied().unwrap_or_default();
-	for (host, actor_ref, host_global, children) in &bindings {
-		let Ok((spec, parent, mut actor_transform)) = actors.get_mut(actor_ref.0) else {
+	for (host, actor_ref, children) in &bindings {
+		let Ok((&hull, pose, parent)) = actors.get(actor_ref.0) else {
 			continue;
 		};
 		if parent.parent() != host {
 			continue;
 		}
 		let Some(column_entity) = children.iter().find(|&child| columns.contains(child)) else {
-			if actor_ref.is_added() {
-				warn!("Could not find column child for locomotion host {:?}", host);
-			}
 			continue;
 		};
 
-		let hull = BikanwardaActorRecipe::from_spec(spec.clone())
-			.components()
-			.scaled_locomotion_capsule();
-		let center = host_global.transform_point(actor_transform.translation);
-		let search =
-			PlacementSearch::outdoor_hint(center.xz(), center.y - hull.spawn_height(), hull);
-		let filter = PhysicsInteractionLayer::Fixed
-			.query_filter()
-			.with_excluded_entities([actor_ref.0]);
-		// The HCSG host and assembly can arrive before the near terrain collider.
-		// Leave the actor static at its authored site until the standing pose is supported.
-		let SupportProbeOutcome::Ready { pose, .. } =
-			probe_search_with_locomotion(&spatial, &filter, search, &locomotion)
-		else {
-			continue;
-		};
-		actor_transform.translation =
-			host_global.affine().inverse().transform_point3(pose.position);
-		commands.entity(actor_ref.0).insert(Position(pose.position));
-		apply_character_controller(&mut commands, actor_ref.0, hull);
-		apply_character_mobility(&mut commands, actor_ref.0, 1.0, 1.0);
 		bind_hurtbox_host(&mut commands, actor_ref.0, host);
 		commands.entity(actor_ref.0).insert((
 			HitVolumeCollider(hit_complex_collider(hull)),
-			Npc,
-			PlayerLook::default(),
 			CollisionLayers::new(
 				[PhysicsInteractionLayer::Fixed, PhysicsInteractionLayer::Animated],
 				[PhysicsInteractionLayer::Fixed, PhysicsInteractionLayer::Animated],
@@ -344,8 +327,8 @@ pub fn initialize_boss_locomotion(
 
 		let objective = TetherObjective::Tether(column_entity, BOSS_TETHER_RADIUS);
 		// Default added_radius/stuck_timeout let the motor walk ~2 m past the
-		// leash before the brain writes a pull. Zero both so pursuit at the rim
-		// cannot outrun the scaled objective.
+		// leash before the brain writes a pull. Reclaim before the hull reaches
+		// it so a grounded motor has room to brake between pursuit ticks.
 		let mut tether = TetherIntelligenceUser::new(objective)
 			.with_added_radius(0.0)
 			.with_stuck_timeout(0.0)
@@ -353,23 +336,7 @@ pub fn initialize_boss_locomotion(
 		tether.enabled = true;
 		install_tether(&mut commands, actor_ref.0, tether);
 
-		let mut movement = MovementIntelligence::new(MovementObjective::Reach(
-			MovementLocation::new(pose.position, hull.radius.max(0.4)),
-		));
-		movement.ability.agent_radius = hull.radius.max(0.4);
-		movement.ability.feet_below_origin = hull.half_height();
-		movement.ability.eye_height = (hull.length + 2.0 * hull.radius) * 0.8;
-		movement.ability.path_segment = (hull.radius * 2.0).max(encounter_meters(4.0));
-		movement.ability.max_step = hull.radius.max(0.4);
-		movement.ability.max_fall = hull.half_height().max(encounter_meters(1.2));
-		movement.ability.candidate_budget.max_candidates = 8;
-		movement.ability.candidate_budget.horizon = encounter_meters(30.0);
-		movement.ability.vantage_standoffs = VantageStandoffs::from_radii(&[
-			encounter_meters(8.0),
-			encounter_meters(12.0),
-			encounter_meters(16.0),
-		]);
-		movement.ability.vantage_azimuths = 4;
+		let movement = boss_movement(hull, pose.translation());
 
 		let knowledge = PoiKnowledge::default();
 
@@ -377,14 +344,6 @@ pub fn initialize_boss_locomotion(
 		meandering.linger_secs = 1.5;
 		meandering.selection_interval = 0.25;
 		meandering.enabled = true;
-
-		let mut firearm_movement = FirearmMovementIntelligence::new();
-		firearm_movement.settings = FirearmMovementIntelligenceSettings {
-			range: (encounter_meters(14.0), encounter_meters(1.0)),
-			cover: 0.0,
-			flee: (0.0, encounter_meters(8.0)),
-			vantage: (0.0, 1.0),
-		};
 
 		commands.entity(actor_ref.0).insert((
 			NpcIntelligence {
@@ -398,10 +357,7 @@ pub fn initialize_boss_locomotion(
 			knowledge,
 			PatrolPinSnapState::new(),
 			PoiVisitState::default(),
-			FirearmIntelligence::new(),
-			firearm_movement,
-			FirearmTargeting::default(),
-			FirearmEngagement::hold(),
+			BossPursuit::default(),
 		));
 
 		// Spotted-facing and wish-facing both read [`PlayerYawOwner`] on the visual.
@@ -413,12 +369,159 @@ pub fn initialize_boss_locomotion(
 	}
 }
 
+pub(crate) fn boss_movement(hull: LocomotionCapsule, position: Vec3) -> MovementIntelligence {
+	let mut movement = MovementIntelligence::new(MovementObjective::Reach(MovementLocation::new(
+		position,
+		hull.radius.max(0.4),
+	)));
+	movement.ability.agent_radius = hull.radius.max(0.4);
+	movement.ability.feet_below_origin = hull.half_height();
+	movement.ability.eye_height = (hull.length + 2.0 * hull.radius) * 0.8;
+	movement.ability.path_segment = (hull.radius * 2.0).max(encounter_meters(4.0));
+	movement.ability.max_step = hull.radius.max(0.4);
+	movement.ability.max_fall = hull.half_height().max(encounter_meters(1.2));
+	movement.ability.candidate_budget.max_candidates = 8;
+	movement.ability.candidate_budget.horizon = BOSS_TETHER_RADIUS * 2.0;
+	movement
+}
+
+#[derive(Component, Default)]
+pub(crate) struct BossPursuit {
+	search: Option<(Vec3, usize)>,
+	objective: Option<MovementObjective>,
+}
+
+/// Pursue actual sightings and investigate where sight or chain damage was
+/// last encountered. The shared planner routes around cover and the tether
+/// can reclaim movement even when perception and movement run at different rates.
+pub(crate) fn drive_boss_pursuit(
+	time: Res<Time>,
+	enabled: Option<Res<EncounterTimeEnabled>>,
+	mut actors: Query<
+		(
+			Entity,
+			&GlobalTransform,
+			&LocomotionCapsule,
+			&SpottingUser,
+			&CombatTargeting,
+			&BossDefence,
+			&TetherIntelligenceUser,
+			&mut MovementIntelligence,
+			&mut BossPursuit,
+		),
+		(Without<crate::sleep::BossRest>, Without<attacks::AttackRetired>),
+	>,
+	columns: Query<&GlobalTransform, With<BossColumn>>,
+	mut commands: Commands,
+) {
+	const SEARCH_ANGLES: [f32; 5] = [0.0, 0.45, -0.45, 0.9, -0.9];
+	let now = time.elapsed_secs();
+	if enabled.as_ref().is_some_and(|enabled| !enabled.0) {
+		return;
+	}
+	for (actor, pose, hull, spotting, targeting, defence, tether, mut movement, mut pursuit) in
+		&mut actors
+	{
+		let Ok(column) = columns.get(tether.objective.subject()) else { continue };
+		let anchor = column.translation();
+		let position = pose.translation();
+		let contact = targeting.best_contact();
+		let seen = contact.filter(|contact| has_current_sight(spotting, contact.subject, now));
+		let lead = seen
+			.map(|contact| contact.position)
+			.or_else(|| defence.chain_pressure(now))
+			.or_else(|| contact.map(|contact| contact.position));
+		let Some(lead) = lead else {
+			if pursuit.objective.take() == Some(movement.objective) {
+				movement.adopt_plan(Vec::new());
+			}
+			pursuit.search = None;
+			continue;
+		};
+
+		let radial = lead.xz() - anchor.xz();
+		let here = position.xz() - anchor.xz();
+		let direction = radial.try_normalize().or_else(|| here.try_normalize()).unwrap_or(Vec2::X);
+		let limit = BOSS_TETHER_RADIUS - hull.radius.max(0.4) - 0.2;
+		let clearance = column_clearance(*hull);
+		if tether.enabled && tether.remaining_work(position, anchor) > tether.added_radius {
+			// Let the tether regain its clearance before offering another path.
+			continue;
+		}
+		let entering_search = seen.is_none() && pursuit.search.is_none();
+		let offset = if let Some(seen) = seen {
+			pursuit.search = None;
+			let approach = (seen.position.xz() - position.xz()).normalize_or_zero();
+			let standoff = seen.position.xz() - approach * encounter_meters(10.0);
+			if seen.position.xz().distance(position.xz()) <= encounter_meters(10.0)
+				&& here.length() <= limit
+			{
+				here
+			} else {
+				let radial = standoff - anchor.xz();
+				radial.try_normalize().unwrap_or(direction)
+					* radial.length().clamp(clearance, limit)
+			}
+		} else {
+			let old = pursuit.search;
+			let owns_route = pursuit.objective == Some(movement.objective);
+			// The planner's final step can have a wider arrival disk or use
+			// an offset endpoint. Exhausting that owned plan completes this leg.
+			let completed = movement.at_plan_end() && !movement.plan.is_empty();
+			let (point, attempt) = pursuit.search.get_or_insert((lead, 0));
+			if point.xz().distance_squared(lead.xz()) > 4.0 {
+				(*point, *attempt) = (lead, 0);
+			} else if old.is_some()
+				&& owns_route
+				&& (completed || movement.plan_failures_exhausted())
+			{
+				*attempt = (*attempt + 1) % SEARCH_ANGLES.len();
+			}
+			let radial = point.xz() - anchor.xz();
+			let search_dir = radial.try_normalize().unwrap_or(direction);
+			Vec2::from_angle(SEARCH_ANGLES[*attempt]).rotate(search_dir)
+				* radial.length().clamp(clearance, limit)
+		};
+		let point = anchor.xz() + offset;
+		// The last observation or impact may be elevated above the ground.
+		// Seed the shared support probe in the mover's existing height band.
+		let next = MovementObjective::Reach(MovementLocation::new(
+			Vec3::new(point.x, position.y, point.y),
+			0.3,
+		));
+		if entering_search
+			|| pursuit.objective.is_none()
+			|| movement.objective.needs_replan(
+				next,
+				ReplanThreshold {
+					refresh_distance: 0.65,
+					check_radius: true,
+					check_vantage_weights: false,
+				},
+			) {
+			if seen.is_none()
+				|| pursuit.objective.is_none()
+				|| next.location().contains_xz(position)
+			{
+				// A newly selected search leg cannot inherit an older route's
+				// completion while it waits for a supported path.
+				movement.adopt_plan(Vec::new());
+			}
+			movement.objective = next;
+			pursuit.objective = Some(next);
+			commands.entity(actor).try_insert(ReplanMovement);
+		}
+	}
+}
+
 /// Face the spotted combat contact. Uses [`CombatTargeting`] filled by the
 /// existing spotting bridge — no new visibility.
 fn orient_boss_toward_spotted_target(
 	time: Res<Time>,
-	actors: Query<(&CombatTargeting, &GlobalTransform), With<BikanwardaRoot>>,
-	targets: Query<&GlobalTransform>,
+	actors: Query<
+		(Option<&CombatTargeting>, &SpottingUser, &GlobalTransform),
+		(With<BikanwardaRoot>, Without<crate::sleep::BossRest>),
+	>,
 	mut visuals: Query<
 		(&ChildOf, &mut Transform, &mut CharacterHeading, Option<&mut PlayerYawOwner>),
 		With<CharacterRoot>,
@@ -426,10 +529,13 @@ fn orient_boss_toward_spotted_target(
 ) {
 	let amount = (time.delta_secs() * 5.0).clamp(0.0, 1.0);
 	for (child_of, mut visual, mut heading, yaw_owner) in &mut visuals {
-		let Ok((targeting, actor_gt)) = actors.get(child_of.parent()) else {
+		let Ok((targeting, spotting, actor_gt)) = actors.get(child_of.parent()) else {
 			continue;
 		};
-		let Some(contact) = targeting.best_contact() else {
+		let Some(contact) = targeting
+			.and_then(CombatTargeting::best_contact)
+			.filter(|contact| has_current_sight(spotting, contact.subject, time.elapsed_secs()))
+		else {
 			if let Some(mut yaw_owner) = yaw_owner {
 				if *yaw_owner != PlayerYawOwner::Wish {
 					*yaw_owner = PlayerYawOwner::Wish;
@@ -437,15 +543,12 @@ fn orient_boss_toward_spotted_target(
 			}
 			continue;
 		};
-		let Ok(target_gt) = targets.get(contact.subject) else {
-			continue;
-		};
 		if let Some(mut yaw_owner) = yaw_owner {
 			if *yaw_owner != PlayerYawOwner::Look {
 				*yaw_owner = PlayerYawOwner::Look;
 			}
 		}
-		let to = target_gt.translation() - actor_gt.translation();
+		let to = contact.position - actor_gt.translation();
 		let forward = Vec3::new(to.x, 0.0, to.z);
 		if forward.length_squared() < 1e-4 {
 			continue;

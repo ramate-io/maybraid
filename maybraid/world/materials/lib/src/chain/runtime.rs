@@ -161,7 +161,8 @@ pub struct ChainDurabilityFraction(pub f32);
 
 /// Update chain material appearance based on durability fraction.
 ///
-/// Maps durability fraction to MythicalChainState intact thresholds:
+/// Spirit filaments grow irregular cuts continuously. Metal links preserve
+/// the MythicalChainState intact thresholds:
 /// - 100-67%: Intact (1.0)
 /// - 67-36%: Damaged (0.5)
 /// - 36-11%: NearBreaking (0.22)
@@ -176,9 +177,11 @@ fn sync_chain_durability_to_material(
 		};
 
 		let durability = frac.0;
-		
+
 		// Map durability to intact scalar for visual deterioration
-		let intact = if durability >= 0.67 {
+		let intact = if material.params.is_spiritual() {
+			durability.clamp(0.0, 1.0)
+		} else if durability >= 0.67 {
 			1.0 // Intact
 		} else if durability >= 0.36 {
 			0.5 // Damaged
