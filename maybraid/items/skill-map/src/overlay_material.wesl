@@ -310,6 +310,14 @@ fn braid_color(uv: vec2<f32>, size: vec2<f32>, amount: f32) -> vec4<f32> {
         let src_a = alphas[i];
         if src_a > 0.0 {
             out_rgb = mix(out_rgb, colors[i], src_a);
+            if i > 0 {
+                // Loose paths can overlap when their depth is nearly tied.
+                // Blend the two stack orders across the tie to soften the swap.
+                let previous = i - 1;
+                let tie = (1.0 - smoothstep(0.0, 0.32, depths[i] - depths[previous]))
+                    * smoothstep(0.0, 0.20, loosen);
+                out_rgb += (colors[previous] - colors[i]) * (0.5 * tie * src_a * alphas[previous]);
+            }
             out_a = src_a + out_a * (1.0 - src_a);
         }
     }

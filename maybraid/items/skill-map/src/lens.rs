@@ -397,9 +397,15 @@ impl OverlayParams {
 		let mut rgb = Vec3::ZERO;
 		let mut out_a = 0.0;
 		let mut front = -2.0;
-		for (alpha, color, depth) in hits {
+		for (i, (alpha, color, depth)) in hits.iter().copied().enumerate() {
 			if alpha > 0.01 {
 				rgb = rgb.lerp(color, alpha.clamp(0.0, 1.0));
+				if i > 0 {
+					let (previous_alpha, previous_color, previous_depth) = hits[i - 1];
+					let tie = (1.0 - Self::smoothstep(0.0, 0.32, depth - previous_depth))
+						* Self::smoothstep(0.0, 0.20, loosen);
+					rgb += (previous_color - color) * (0.5 * tie * alpha * previous_alpha);
+				}
 				out_a = alpha + out_a * (1.0 - alpha);
 				front = depth;
 			}
@@ -792,6 +798,27 @@ mod tests {
 			curl_travel > stroke * 0.35,
 			"unravelled tips must curl, not sit on a constant-r band, travel={curl_travel} stroke={stroke}"
 		);
+		Ok(())
+	}
+
+	#[test]
+	fn overlapping_unravelled_strands_blend_across_depth_ties() -> anyhow::Result<()> {
+		let params = OverlayParams::from_overlay_lens(
+			SkillMapOverlay::Expanded,
+			SkillMapOverlayLens::mid_uncurl(),
+		);
+		let size = Vec2::new(1920.0, 937.0);
+		let radius = params.lens_radius_px(size);
+		let braid_radius = radius + radius * LENS_RING_THICKNESS_FRAC * 0.65;
+		let amp = radius * BRAID_AMP_FRAC;
+		let theta = std::f32::consts::PI;
+		let radial = (params.strand_radial(theta, 1, radius, amp, braid_radius, size)
+			+ params.strand_radial(theta, 2, radius, amp, braid_radius, size))
+			* 0.5;
+		let before = params.braid_sample(params.uv_at_polar(theta - 0.0002, radial, size), size);
+		let after = params.braid_sample(params.uv_at_polar(theta + 0.0002, radial, size), size);
+		assert!(before.alpha > 0.7 && after.alpha > 0.7);
+		assert!((before.color - after.color).length() < 0.05);
 		Ok(())
 	}
 
