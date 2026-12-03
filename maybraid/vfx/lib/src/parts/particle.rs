@@ -2,6 +2,7 @@
 
 pub mod assets;
 pub mod atlas;
+pub mod burst;
 pub mod flipbook;
 
 pub use assets::{FlipbookAsset, VfxFlipbooks};

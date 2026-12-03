@@ -4,7 +4,7 @@ use bevy::prelude::*;
 use bevy_hanabi::prelude::{CompiledParticleEffect, EffectSpawner, EffectSystems, SpawnerSettings};
 
 use crate::membership::{VfxInstanceMembers, VfxMemberOf};
-use crate::parts::flipbook_card::{resolve_flipbooks, tick_dust, VfxDust};
+use crate::parts::flipbook_card::{resolve_flipbooks, tick_dust};
 use crate::parts::lobe::{stamp_lobe_materials, tick_lobes};
 use crate::parts::particle::sync_particle_scale;
 use crate::parts::soundwave::{
@@ -37,7 +37,7 @@ pub fn gate_vfx_instances(
 	emitters: Query<(&VfxEmitter, Has<VfxEmitterArmed>, Has<VfxEmitterBurst>)>,
 	mut spawners: Query<Option<&mut EffectSpawner>, With<VfxEmitter>>,
 	mut instances: Query<(Entity, &mut VfxInstance, &VfxInstanceMembers)>,
-	asset_layers: Query<&VfxLayerLife, Or<(With<VfxDust>, With<crate::VfxVolumeFlipbook>)>>,
+	asset_layers: Query<&VfxLayerLife>,
 ) {
 	for (_entity, mut instance, members) in &mut instances {
 		if !instance.armed {
@@ -167,6 +167,8 @@ pub fn vfx_lifecycle_plugin(app: &mut App) {
 			stamp_lobe_materials,
 			stamp_soundwave_materials,
 			resolve_flipbooks,
+			crate::parts::lobe::resolve_meshes,
+			crate::parts::particle::burst::resolve_bursts,
 			tick_dust,
 			crate::parts::volume_flipbook::resolve_volumes,
 			crate::parts::volume_flipbook::tick_volumes,

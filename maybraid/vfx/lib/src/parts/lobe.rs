@@ -42,6 +42,36 @@ impl MeshPart {
 				NotShadowCaster,
 			))
 			.id();
+		commands.entity(cluster).insert((
+			VfxPendingMesh { part: self.clone(), spawn: spawn.clone(), handle: None },
+			VfxLayerLife {
+				age: 0.0,
+				duration: self.duration,
+				playback: spawn.clamped_playback(),
+				waiting_for_emitter: true,
+			},
+		));
+		cluster
+	}
+}
+
+/// Waiting layer host; descendants are allocated only after geometry is available.
+#[derive(Component)]
+pub struct VfxPendingMesh {
+	pub part: MeshPart,
+	spawn: VfxSpawn,
+	handle: Option<Handle<Mesh>>,
+}
+
+impl MeshPart {
+	fn spawn_lobes(
+		&self,
+		commands: &mut Commands,
+		cluster: Entity,
+		parent: Entity,
+		mesh: &Handle<Mesh>,
+		spawn: &VfxSpawn,
+	) {
 		let layer_id = seed_layer(self.kind);
 		for (index, spec) in self.lobes.iter().copied().enumerate() {
 			let spec = vary_lobe(spec, spawn.resolved_seed(), layer_id, index as u32);
@@ -57,7 +87,7 @@ impl MeshPart {
 				Name::new(format!("vfx-lobe-{}-{index}", self.name)),
 				ChildOf(cluster),
 				VfxMemberOf(parent),
-				Mesh3d(self.mesh.clone()),
+				Mesh3d(mesh.clone()),
 				lobe_transform(&spec, 0.0),
 				Visibility::Hidden,
 				VfxLobe { age: 0.0, spec, playback: spawn.clamped_playback() },
@@ -71,7 +101,49 @@ impl MeshPart {
 				LobeMaterialSlot(material),
 			));
 		}
-		cluster
+	}
+}
+
+pub(crate) fn resolve_meshes(
+	mut commands: Commands,
+	server: Res<AssetServer>,
+	meshes: Res<Assets<Mesh>>,
+	instances: Query<&VfxInstance>,
+	mut failures: MessageWriter<crate::VfxLoadFailure>,
+	mut pending: Query<(Entity, &mut VfxPendingMesh, &VfxMemberOf, Option<&crate::VfxLayerInfo>)>,
+) {
+	for (entity, mut pending, member, info) in &mut pending {
+		if pending.handle.is_none() {
+			pending.handle = Some(pending.part.mesh.load(&server));
+		}
+		let Some(handle) = pending.handle.as_ref() else { continue };
+		let error = match server.get_load_states(handle.id()) {
+			Some((bevy::asset::LoadState::Failed(error), _, _)) => Some(error.to_string()),
+			Some((_, _, bevy::asset::RecursiveDependencyLoadState::Failed(error))) => {
+				Some(error.to_string())
+			}
+			_ => None,
+		};
+		if let Some(error) = error {
+			failures.write(crate::VfxLoadFailure {
+				root: member.root(),
+				effect: instances.get(member.root()).map(|i| i.name.clone()).unwrap_or_default(),
+				layer: info
+					.map(|i| format!("{} ({})", i.index, i.label))
+					.unwrap_or_else(|| pending.part.name.clone()),
+				path: pending.part.mesh.label(),
+				error,
+			});
+			commands.entity(member.root()).try_despawn();
+			continue;
+		}
+		if !meshes.contains(handle.id()) {
+			continue;
+		}
+		pending
+			.part
+			.spawn_lobes(&mut commands, entity, member.root(), handle, &pending.spawn);
+		commands.entity(entity).remove::<(VfxPendingMesh, VfxLayerLife)>();
 	}
 }
 
@@ -216,5 +288,75 @@ mod tests {
 		let late = lobe_transform(&spec, 0.8);
 		assert!(early.rotation.angle_between(late.rotation) > 0.2);
 		assert!((early.scale.x - early.scale.y).abs() > 0.05);
+	}
+}
+
+#[cfg(test)]
+mod deferred_tests {
+	use crate::parts::lobe::{resolve_meshes, VfxLobe, VfxPendingMesh};
+	use crate::{
+		EffectDefinition, EffectLayer, LobeKind, LobeSpec, MeshPart, MeshRef, VfxInstance,
+		VfxLoadFailure, VfxSpawn,
+	};
+	use bevy::prelude::*;
+
+	fn app() -> App {
+		let mut app = App::new();
+		app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+			.init_asset::<Mesh>()
+			.add_message::<VfxLoadFailure>()
+			.add_systems(Update, resolve_meshes)
+			.add_systems(PostUpdate, crate::lifecycle::gate_vfx_instances);
+		app
+	}
+
+	#[test]
+	fn waits_for_geometry_before_arming_and_shares_loaded_handle(
+	) -> Result<(), Box<dyn std::error::Error>> {
+		let mut app = app();
+		let handle = app.world_mut().resource_mut::<Assets<Mesh>>().reserve_handle();
+		let mesh = MeshPart::duration_from_lobes(
+			"deferred",
+			handle.clone(),
+			LobeKind::Smoke,
+			vec![LobeSpec::new(Vec3::ZERO, Vec3::ONE)],
+		);
+		let definition = EffectDefinition::new("deferred", [EffectLayer::mesh(mesh)]);
+		let root =
+			crate::spawn_vfx(&mut app.world_mut().commands(), &definition, VfxSpawn::default());
+		app.world_mut().flush();
+		app.update();
+		assert!(!app.world().get::<VfxInstance>(root).ok_or("root missing")?.armed);
+		assert_eq!(app.world_mut().query::<&VfxLobe>().iter(app.world()).count(), 0);
+		app.world_mut()
+			.resource_mut::<Assets<Mesh>>()
+			.insert(handle.id(), Sphere::new(0.5).mesh().uv(8, 8))?;
+		app.update();
+		assert!(app.world().get::<VfxInstance>(root).ok_or("root missing")?.armed);
+		let mesh =
+			app.world_mut().query_filtered::<&Mesh3d, With<VfxLobe>>().single(app.world())?;
+		assert_eq!(mesh.0, handle);
+		Ok(())
+	}
+
+	#[test]
+	fn cancelled_waiting_mesh_never_creates_descendants() {
+		let mut app = app();
+		let definition = EffectDefinition::new(
+			"cancel",
+			[EffectLayer::mesh(MeshPart::path(
+				"missing.glb#Mesh0/Primitive0",
+				LobeKind::Smoke,
+				vec![LobeSpec::new(Vec3::ZERO, Vec3::ONE)],
+			))],
+		);
+		let root =
+			crate::spawn_vfx(&mut app.world_mut().commands(), &definition, VfxSpawn::default());
+		app.world_mut().flush();
+		app.world_mut().entity_mut(root).despawn();
+		app.update();
+		assert_eq!(app.world_mut().query::<&VfxPendingMesh>().iter(app.world()).count(), 0);
+		assert_eq!(app.world_mut().query::<&VfxLobe>().iter(app.world()).count(), 0);
+		assert!(matches!(MeshRef::path("geometry.glb#Mesh0/Primitive0"), MeshRef::Path(_)));
 	}
 }

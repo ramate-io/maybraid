@@ -18,6 +18,7 @@ pub mod layers;
 pub mod library;
 pub mod lifecycle;
 pub mod membership;
+pub mod mesh_ref;
 pub mod names;
 pub mod palette;
 pub mod parts;
@@ -43,6 +44,7 @@ pub use layers::soundwave::{
 	attach_soundwave_trail, fade_trail, SOUNDWAVE_STREAK_NAME, SOUNDWAVE_WISP_NAME,
 };
 pub use library::{canonicalize_effect_name, VfxLibrary};
+pub use mesh_ref::MeshRef;
 pub use names::{DUST, FIERY_EXPLOSION, FIREBALL, FLASH, SMOKE, SOUNDWAVE, SPARKS};
 pub use palette::ExplosionPalette;
 pub use parts::flipbook_card::{DustMaterial, DustPlugin, VfxDust};
@@ -51,6 +53,7 @@ pub use parts::packaged::{
 	PackagedFlipbook, PackagedVfxPlugin, PackagedVolumeFlipbook, StaticVolume,
 	VolumeFlipbookManifest,
 };
+pub use parts::particle::burst::ParticleBurst;
 pub use parts::particle::{FlipbookAsset, VfxFlipbooks};
 pub use parts::soundwave::{
 	soundwave_torus_mesh, soundwave_trail_transform, soundwave_transform, soundwave_wake_mesh,
@@ -92,6 +95,7 @@ impl Plugin for VfxPlugin {
 		if !app.is_plugin_added::<SoundwaveMaterialPlugin>() {
 			app.add_plugins(SoundwaveMaterialPlugin);
 		}
+		app.init_resource::<parts::particle::burst::BurstAssets>();
 		app.add_systems(Startup, setup_vfx_library);
 		vfx_lifecycle_plugin(app);
 	}
