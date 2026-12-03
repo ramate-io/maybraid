@@ -164,3 +164,68 @@ that ray marching has substantial cost, not a hardware frame-rate expectation.
 Hardware GPU profiling and a production quality/performance budget remain necessary
 before widespread use. The probe exited successfully; GPU-readback captures were
 reviewed for parallax, opaque intersection, top views, and inside-volume rendering.
+
+## Optional per-volume appearance
+
+Recipes may configure each volume independently, while instance tint still
+multiplies the result in linear color space:
+
+```rust
+EffectLayer::volume_flipbook(
+    VolumeFlipbookPart::new("vfx/surrealist_dust/surrealist.volume_flipbook.json")
+        .with_tint(Color::linear_rgb(0.65, 0.44, 0.25))
+        .with_illumination(Vec3::new(-3.8, 5.5, 3.0), 0.9),
+)
+```
+
+This adapts the appearance extension from
+[mosb2bls's #1664](https://github.com/ramate-io/maybraid/pull/1664), independently
+of its baked assets and assembled recipe. Default white tint and zero illumination
+preserve the unlit path. The direction is in authored **local space**, so it rotates
+with the volume. Contrast must be positive and finite; invalid or zero directions
+disable shading. Public configuration fields are sanitized again at realization.
+These settings are applied when the part is spawned; changing a recipe does not
+hot-update an existing material.
+
+The shading samples density at three points toward the configured direction and
+uses their accumulated optical depth to darken the volume. It is an artistic
+approximation, not scene-light integration, shadow-map sampling, multiple
+scattering, or obstacle-driven simulation. Opaque depth clipping remains unchanged.
+
+Each active ray step adds three interpolated probes (six texture samples) to the
+existing two samples. At 96 steps, the upper bound rises from **192 to 768**
+trilinear samples per covered pixel before early termination. Texture memory is
+unchanged. Tint alone does not enable these probes.
+
+```sh
+cargo run -p vfx-playground --example volume_appearance_probe -- /tmp/volume-appearance-probe
+```
+
+The probe compares an empty baseline, an unlit volume, and the same shaded volume
+at age 1.0 s, 960×540, with VSync disabled and an opaque pillar. It waits for asset
+readiness, warms up after stepping, captures screenshots, and reports wall-clock
+frame intervals. These include CPU and presentation cost and are not GPU timestamps.
+A software rendering run verifies the shader path but cannot establish target GPU
+performance. Record adapter, build profile, sample counts, median and p95 when
+using the probe; compare captures to confirm equal placement and visible shading.
+
+### Appearance probe development run
+
+2026-12-03: debug build, Vulkan llvmpipe forced with Mesa's `lvp_icd.json`,
+Xvfb display, 960×540, one 48-frame 128×64×128 R16Float sequence, 96 steps,
+paused at 1.0 s. The UI was hidden and VSync disabled. A two-second sample window
+followed four seconds of warmup after readiness/stepping.
+
+| Mode | Samples | Median frame interval | p95 |
+| --- | ---: | ---: | ---: |
+| Empty baseline | 23 | 50.029 ms | 102.626 ms |
+| Unlit | 7 | 288.781 ms | 308.241 ms |
+| Directional shading | 7 | 310.395 ms | 360.600 ms |
+
+The shaded median was about 22 ms above unlit in this short software-only run.
+Seven samples are insufficient for a stable performance budget; this does not
+predict hardware GPU cost. Both captures were inspected: placement and silhouette
+match, the shaded volume has additional internal contrast, and the opaque pillar
+intersects the density. No shader validation errors were reported. The command
+above reproduces the comparison and writes captures/loggable intervals outside
+Git; hardware profiling remains outstanding.
