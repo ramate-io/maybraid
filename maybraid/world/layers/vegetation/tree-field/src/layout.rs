@@ -67,8 +67,13 @@ pub const TREE_LOD_FAR: u32 = 2;
 pub const TREE_LOD_COUNT: usize = 3;
 
 pub const PLANT_DESCRIPTOR_STRIDE: u64 = 96;
-pub const BRANCH_DESCRIPTOR_STRIDE: u64 = 80;
-pub const LEAF_DESCRIPTOR_STRIDE: u64 = 64;
+pub const BRANCH_DESCRIPTOR_STRIDE: u64 = 96;
+pub const LEAF_DESCRIPTOR_STRIDE: u64 = 128;
+
+pub const LEAF_GEOMETRY_BALL: u32 = 1;
+pub const LEAF_GEOMETRY_FROND_SEGMENT: u32 = 2;
+pub const LEAF_GEOMETRY_FROND_TIP: u32 = 3;
+pub const LEAF_GEOMETRY_LAYERED_BALL: u32 = 4;
 
 /// CPU-owned patch slice into the persistent plant buffer.
 #[derive(Clone, Copy, Debug, ShaderType, PartialEq)]
@@ -118,6 +123,18 @@ pub struct PlantDescriptor {
 
 impl PlantDescriptor {
 	pub const FLAG_ACTIVE: u32 = 1 << 0;
+	/// Authoritative posed structure. Its controls are world-space and do not
+	/// require the experimental generator's bounded parent-frame traversal.
+	pub const FLAG_AUTHORED: u32 = 1 << 3;
+
+	pub fn with_authored_geometry(mut self) -> Self {
+		self.flags |= Self::FLAG_AUTHORED;
+		self
+	}
+
+	pub fn is_authored(self) -> bool {
+		self.flags & Self::FLAG_AUTHORED != 0
+	}
 	/// Packed into `flags` bits 8..=31 so layout stride stays 96 bytes.
 	pub const GROVE_SHIFT: u32 = 8;
 
@@ -229,6 +246,9 @@ pub struct BranchDescriptor {
 	pub depth: u32,
 	pub branch_id: u32,
 	pub major_parent: u32,
+	/// Linear RGB from the original part's material.
+	pub palette: Vec3,
+	pub _padding: f32,
 }
 
 impl Default for BranchDescriptor {
@@ -248,6 +268,8 @@ impl Default for BranchDescriptor {
 			depth: 0,
 			branch_id: 0,
 			major_parent: PARENT_NONE,
+			palette: Vec3::new(0.34, 0.22, 0.11),
+			_padding: 0.0,
 		}
 	}
 }
@@ -289,6 +311,8 @@ impl BranchDescriptor {
 		pack_u32(&mut out, 68, self.depth);
 		pack_u32(&mut out, 72, self.branch_id);
 		pack_u32(&mut out, 76, self.major_parent);
+		pack_vec3(&mut out, 80, self.palette);
+		pack_f32(&mut out, 92, self._padding);
 		out
 	}
 }
@@ -308,6 +332,15 @@ pub struct LeafDescriptor {
 	pub leaf_id: u32,
 	pub palette: Vec3,
 	pub shape: f32,
+	/// Exact authored placement; geometry zero retains the procedural card path.
+	pub origin: Vec3,
+	pub geometry: u32,
+	pub axis_x: Vec3,
+	pub _pad_x: f32,
+	pub axis_y: Vec3,
+	pub _pad_y: f32,
+	pub axis_z: Vec3,
+	pub _pad_z: f32,
 }
 
 impl Default for LeafDescriptor {
@@ -325,11 +358,69 @@ impl Default for LeafDescriptor {
 			leaf_id: 0,
 			palette: Vec3::ZERO,
 			shape: 0.0,
+			origin: Vec3::ZERO,
+			geometry: 0,
+			axis_x: Vec3::X,
+			_pad_x: 0.0,
+			axis_y: Vec3::Y,
+			_pad_y: 0.0,
+			axis_z: Vec3::Z,
+			_pad_z: 0.0,
 		}
 	}
 }
 
 impl LeafDescriptor {
+	/// Preserve a foliage kit's pose without expanding a CPU render mesh.
+	pub fn authored(
+		plant_index: u32,
+		parent_branch: u32,
+		leaf_id: u32,
+		geometry: u32,
+		origin: Vec3,
+		axis_x: Vec3,
+		axis_y: Vec3,
+		axis_z: Vec3,
+		palette: Vec3,
+	) -> Self {
+		Self {
+			plant_index,
+			parent_branch,
+			leaf_id,
+			geometry,
+			origin,
+			axis_x,
+			axis_y,
+			axis_z,
+			palette,
+			size_m: axis_x.length().max(axis_y.length()).max(axis_z.length()),
+			..Default::default()
+		}
+	}
+
+	pub fn is_authored(self) -> bool {
+		self.geometry != 0
+	}
+
+	/// Transform one immutable kit vertex, matching GPU surface expansion.
+	pub fn world_kit_vertex(self, lod: WoodLod, index: u32) -> Vec3 {
+		let (local, _) = crate::foliage_kits::foliage_kit(self.geometry, lod.bucket(), index);
+		self.origin + self.axis_x * local.x + self.axis_y * local.y + self.axis_z * local.z
+	}
+
+	/// Conservative bounds over all three authored kit detail bands.
+	pub fn world_kit_bounds(self) -> (Vec3, Vec3) {
+		let (min, max) = crate::foliage_kits::foliage_kit_bounds(self.geometry);
+		let center = (min + max) * 0.5;
+		let extent = (max - min) * 0.5;
+		let center =
+			self.origin + self.axis_x * center.x + self.axis_y * center.y + self.axis_z * center.z;
+		let extent = self.axis_x.abs() * extent.x
+			+ self.axis_y.abs() * extent.y
+			+ self.axis_z.abs() * extent.z;
+		(center - extent, center + extent)
+	}
+
 	/// Willow hanging strips use `shape >= 1.5`.
 	pub fn is_drape(self) -> bool {
 		self.shape >= 1.5
@@ -357,6 +448,14 @@ impl LeafDescriptor {
 		pack_u32(&mut out, 44, self.leaf_id);
 		pack_vec3(&mut out, 48, self.palette);
 		pack_f32(&mut out, 60, self.shape);
+		pack_vec3(&mut out, 64, self.origin);
+		pack_u32(&mut out, 76, self.geometry);
+		pack_vec3(&mut out, 80, self.axis_x);
+		pack_f32(&mut out, 92, self._pad_x);
+		pack_vec3(&mut out, 96, self.axis_y);
+		pack_f32(&mut out, 108, self._pad_y);
+		pack_vec3(&mut out, 112, self.axis_z);
+		pack_f32(&mut out, 124, self._pad_z);
 		out
 	}
 }
@@ -478,8 +577,9 @@ mod tests {
 			depth: 0,
 			branch_id: 1,
 			major_parent: PARENT_NONE,
+			..Default::default()
 		};
-		assert_eq!(branch.to_std430_bytes().len(), 80);
+		assert_eq!(branch.to_std430_bytes().len(), BRANCH_DESCRIPTOR_STRIDE as usize);
 		Ok(())
 	}
 
@@ -498,6 +598,7 @@ mod tests {
 			leaf_id: 1,
 			palette: Vec3::ONE,
 			shape: 0.0,
+			..Default::default()
 		};
 		assert_eq!(leaf.layer_shell(), 0);
 		leaf.shape = 0.5;

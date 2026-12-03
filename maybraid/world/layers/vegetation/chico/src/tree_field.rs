@@ -1,26 +1,7 @@
-//! GPU forest visuals: every grove kind becomes trees, bushes, or grass.
-//!
-//! World-route kit spawners (grep, 2026-11-22):
-//!
-//! Converted — `GrownGrove` → [`crate::ChicoGroveHost`] (`hcsg.rs`) is the only forest
-//! present path. Every [`crate::ForestGroveKind`] claims a GPU field from existing
-//! roots. GPU CPU [`lod::scene::LodScene`] is a single High band that only culls
-//! leftover Mid/Low/far roots. Realizing High admits one catalog entry
-//! (`TreeGrove` / `BushPatch` / `GrassPatch`); leaving High retires it. Kit
-//! chunks stay empty, so nested `StickNode` / `FoliageNode` kit meshes never
-//! spawn on the GPU arm. Stream in/out is still the 1 km
-//! [`crate::GROVE_PRESENT_RADIUS_M`] present ring.
-//!
-//! Intentionally out of scope — not grove tiles, so they keep their own meshes:
-//! - `BumpOutPresentationPlugin` `CanopyBumpOut` / `MediumCanopyBumpOut`
-//!   (1–5 km cheap-ball proxies in the grove-fill hole)
-//! - Isolated `/show` `flattened_plant_host!` plants
-//! - Typed grove `LodScene` hosts (`gimme_host!(Orchard)` and siblings) used by
-//!   `/show orchard`, not hopscotch streaming
-//! - Terrain turf / POM ground cover
+//! Species pilot: three explicit grove recipes share their authored CPU structure
+//! with one High-resident GPU catalog per logical grove. Other groves keep kits.
 
-#[cfg(test)]
-mod authored;
+pub mod authored;
 #[cfg(test)]
 mod far_bands;
 #[cfg(test)]
@@ -31,9 +12,9 @@ use bevy::prelude::*;
 use vegetation_bush_field::BushFieldPlugin;
 use vegetation_grass_field::GrassFieldPlugin;
 use vegetation_groves::temperate_lower_massives::{
-	StorybookFieldArea, configure_storybook_field_area, scout_storybook_field_tile,
+	configure_storybook_field_area, scout_storybook_field_tile, StorybookFieldArea,
 };
-use vegetation_tree_field::{TreeFieldPlugin, TreeFieldSettings, requested_world_tree_mode};
+use vegetation_tree_field::{requested_world_tree_mode, TreeFieldPlugin, TreeFieldSettings};
 
 use crate::{ForestGroveTile, ForestLayer};
 
@@ -41,7 +22,7 @@ pub use visuals::{GpuFieldKind, GroveGpuVisuals};
 
 const OWNER_DESCRIPTOR_CAPACITY: u32 = 262_144;
 
-fn owner_settings() -> TreeFieldSettings {
+pub(crate) fn owner_settings() -> TreeFieldSettings {
 	TreeFieldSettings {
 		max_plants: 512,
 		max_branches: OWNER_DESCRIPTOR_CAPACITY,
@@ -106,7 +87,10 @@ pub(super) fn register_world_tree_field(app: &mut App) {
 	// main-world RenderAdapter at Startup (that resource lives in RenderApp).
 	GroveGpuVisuals::admit(true);
 	if let Some(tile) = tile {
-		let _ = configure_storybook_field_area(tile, area, true);
+		// The pilot wrapper owns complete replacement. Keep the older per-tree
+		// Storybook experiment in inventory-only mode so a capacity rejection
+		// (or a typed /show grove) still renders every legacy plant.
+		let _ = configure_storybook_field_area(tile, area, false);
 	}
 	app.add_plugins(TreeFieldPlugin)
 		.add_plugins(BushFieldPlugin)
@@ -129,7 +113,7 @@ fn apply_owner_forest_settings(
 	info!(
 		target: "maybraid.tree_field",
 		tile = ?trial.tile, area = ?trial.area, capacity = settings.max_plants,
-		"GPU forest catalogs admitted for every grove kind"
+		"GPU visual pilot admitted for Palm Shade, Jungle Massives, and Temperate Lower Massives"
 	);
 }
 
@@ -162,11 +146,10 @@ mod tests {
 		assert!(!GroveGpuVisuals::admitted());
 		assert!(app.world().get_resource::<vegetation_tree_field::TreeGroveCatalog>().is_none());
 		assert!(app.world().get_resource::<vegetation_bush_field::BushGroveCatalog>().is_none());
-		assert!(
-			app.world()
-				.get_resource::<vegetation_grass_field::GrassGroveCatalog>()
-				.is_none()
-		);
+		assert!(app
+			.world()
+			.get_resource::<vegetation_grass_field::GrassGroveCatalog>()
+			.is_none());
 		unsafe {
 			match previous_mode {
 				Some(value) => std::env::set_var("MAYBRAID_EXPERIMENT_TREE_FIELD", value),
@@ -225,11 +208,10 @@ mod tests {
 		assert!(app.world().get_resource::<GroveRetainPolicy>().is_some());
 		assert!(app.world().get_resource::<vegetation_tree_field::TreeGroveCatalog>().is_some());
 		assert!(app.world().get_resource::<vegetation_bush_field::BushGroveCatalog>().is_some());
-		assert!(
-			app.world()
-				.get_resource::<vegetation_grass_field::GrassGroveCatalog>()
-				.is_some()
-		);
+		assert!(app
+			.world()
+			.get_resource::<vegetation_grass_field::GrassGroveCatalog>()
+			.is_some());
 	}
 
 	#[test]
@@ -306,166 +288,75 @@ mod tests {
 		});
 		with_lod(Vec3::new(0.0, 20.0, crate::GROVE_PRESENT_RADIUS_M + 500.0), |lod_ref| {
 			assert_eq!(host.scene_lod_level(lod_ref), LodSceneLevel::High);
-			assert!(
-				!host
-					.scene_lod_culls(lod_ref, LodSceneLevel::High)
-					.should_cull(LodSceneLevel::High)
-			);
-			assert!(
-				host.scene_lod_culls(lod_ref, LodSceneLevel::High)
-					.should_cull(LodSceneLevel::UltraLow)
-			);
+			assert!(!host
+				.scene_lod_culls(lod_ref, LodSceneLevel::High)
+				.should_cull(LodSceneLevel::High));
+			assert!(host
+				.scene_lod_culls(lod_ref, LodSceneLevel::High)
+				.should_cull(LodSceneLevel::UltraLow));
 		});
 	}
 
 	#[test]
-	fn gpu_claim_swaps_every_grove_kind_and_drops_kit_chunks() {
-		use crate::ChicoGroveHost;
-		use lod::scene::LodSceneLevel;
-
+	fn gpu_claim_only_swaps_three_allowlisted_groves() {
 		let _lock = GroveGpuVisuals::lock_admission();
 		GroveGpuVisuals::admit(true);
-		assert_eq!(ForestGroveKind::ALL.len(), 41);
-
-		let mut swapped = 0usize;
-		let mut empty = 0usize;
+		let mut swapped = 0;
 		for kind in ForestGroveKind::ALL {
 			let tile = grow(*kind);
-			let sites = tile.plant_sites();
-			let layer = kind.gpu_layer();
-			let visuals = GroveGpuVisuals::claim(&tile, layer, &owner_settings());
-			if sites.is_empty() {
-				empty += 1;
-				assert!(!visuals.replaces_kits(), "{kind:?} with no sites must keep kits");
-				continue;
+			let expected = matches!(
+				kind,
+				ForestGroveKind::PalmShade
+					| ForestGroveKind::JungleMassives
+					| ForestGroveKind::TemperateLowerMassives
+			);
+			assert_eq!(GroveGpuVisuals::allows(&tile), expected, "{kind:?}");
+			let host = crate::ChicoGroveHost::new(tile, kind.gpu_layer());
+			assert_eq!(host.gpu_visuals().replaces_kits(), expected, "{kind:?}");
+			if expected {
+				assert_empty_kit_chunks(&host);
+				assert!(host.gpu_visuals().bushes.is_none());
+				assert!(host.gpu_visuals().grass.is_none());
+				swapped += 1;
 			}
-			assert!(visuals.replaces_kits(), "{kind:?} on {layer:?} must swap");
-			match GroveGpuVisuals::field_kind(&tile, layer) {
-				GpuFieldKind::Tree => {
-					assert_eq!(
-						visuals.trees.as_ref().map(|grove| grove.0.plants.len()).unwrap_or(0),
-						sites.len().min(owner_settings().max_plants as usize),
-						"{kind:?} tree count"
-					);
-					assert!(visuals.bushes.is_none());
-					assert!(visuals.grass.is_none());
-				}
-				GpuFieldKind::Bush => {
-					assert_eq!(
-						visuals.bushes.as_ref().map(|patch| patch.samples.len()).unwrap_or(0),
-						sites.len().min(4_096),
-						"{kind:?} bush count"
-					);
-					assert!(visuals.trees.is_none());
-				}
-				GpuFieldKind::Grass => {
-					assert_eq!(
-						visuals.grass.as_ref().map(|patch| patch.samples.len()).unwrap_or(0),
-						sites.len(),
-						"{kind:?} grass count"
-					);
-					assert!(visuals.trees.is_none());
-				}
-			}
-			let host = ChicoGroveHost::new(tile, layer);
-			assert!(host.gpu_visuals().replaces_kits(), "{kind:?} host");
-			assert_empty_kit_chunks(&host);
-			swapped += 1;
 		}
-		assert!(
-			swapped >= 35,
-			"expected most grove kinds to place plants, swapped={swapped} empty={empty}"
-		);
-
-		let trees = grow(ForestGroveKind::TemperateLowerMassives);
-		let tree_sites = trees.plant_sites();
-		assert!(tree_sites.len() > 1, "TLM should place oak, storybook, and rory");
-		let heights: Vec<f32> = tree_sites.iter().map(|site| site.height_m).collect();
-		assert!(
-			heights.iter().copied().max_by(f32::total_cmp).unwrap()
-				- heights.iter().copied().min_by(f32::total_cmp).unwrap()
-				> 1.0,
-			"storybook scales should vary with authored heights, got {heights:?}"
-		);
-
+		assert_eq!(swapped, 3);
 		GroveGpuVisuals::admit(false);
-		assert!(
-			!GroveGpuVisuals::claim(&trees, ForestLayer::LowerCanopy, &owner_settings())
-				.replaces_kits()
-		);
-		with_lod(Vec3::new(0.0, 20.0, 40.0), |lod_ref| {
-			assert!(trees.scene_chunks_with_level(lod_ref, LodSceneLevel::High).total_weight() > 1);
-		});
 	}
 
 	#[test]
-	fn world_route_neighborhood_has_no_kit_chunks_on_gpu() {
-		use crate::ChicoGroveHost;
-		use lod::scene::LodScene;
-		use lod::scene::LodSceneLevel;
-		use vegetation_groves::GroveExtent;
-
+	fn pilot_admission_never_truncates_to_fit_capacity() {
 		let _lock = GroveGpuVisuals::lock_admission();
 		GroveGpuVisuals::admit(true);
-		let anchor = Vec3::new(-4950.0, 0.0, 3150.0);
-		let stacked = [
-			(ForestGroveKind::TallGrass, ForestLayer::Tufts),
-			(ForestGroveKind::LowBush, ForestLayer::Understory),
-			(ForestGroveKind::TemperateLowerMassives, ForestLayer::LowerCanopy),
+		let tile = grow(ForestGroveKind::PalmShade);
+		let settings = TreeFieldSettings { max_plants: 0, ..owner_settings() };
+		assert!(!GroveGpuVisuals::claim(&tile, ForestLayer::UpperCanopy, &settings).replaces_kits());
+		GroveGpuVisuals::admit(false);
+		assert!(!GroveGpuVisuals::claim(&tile, ForestLayer::UpperCanopy, &owner_settings())
+			.replaces_kits());
+	}
+
+	#[test]
+	fn mixed_grove_has_one_pilot_owner_and_keeps_nonselected_presentations() {
+		let _lock = GroveGpuVisuals::lock_admission();
+		GroveGpuVisuals::admit(true);
+		let tiles = [
+			grow(ForestGroveKind::PalmShade),
+			grow(ForestGroveKind::JungleMassives),
+			grow(ForestGroveKind::Orchard),
 		];
-		let mut hosts = 0usize;
-		let mut trees = 0usize;
-		let mut bushes = 0usize;
-		let mut grass = 0usize;
-		let mut kit_high = 0u32;
-		for x in -1..=1 {
-			for z in -1..=1 {
-				let origin = anchor + Vec3::new(x as f32 * 100.0, 0.0, z as f32 * 100.0);
-				let extent = GroveExtent::new(origin, origin + Vec3::new(100.0, 1.0, 100.0));
-				for (kind, layer) in stacked {
-					let tile =
-						ForestGroveRecipe::uniform(kind, extent).grow(&forest_world_sample());
-					let host = ChicoGroveHost::new(tile, layer);
-					assert!(
-						host.gpu_visuals().replaces_kits() || host.tile.plant_sites().is_empty(),
-						"{kind:?} at {origin}"
-					);
-					if host.gpu_visuals().replaces_kits() {
-						assert_empty_kit_chunks(&host);
-					}
-					hosts += 1;
-					trees += host
-						.gpu_visuals()
-						.trees
-						.as_ref()
-						.map(|grove| grove.0.plants.len())
-						.unwrap_or(0);
-					bushes += host
-						.gpu_visuals()
-						.bushes
-						.as_ref()
-						.map(|patch| patch.samples.len())
-						.unwrap_or(0);
-					grass += host
-						.gpu_visuals()
-						.grass
-						.as_ref()
-						.map(|patch| patch.samples.len())
-						.unwrap_or(0);
-					kit_high += with_lod(origin + Vec3::new(50.0, 20.0, 80.0), |lod_ref| {
-						host.scene_chunks_with_level(lod_ref, LodSceneLevel::High).total_weight()
-					});
-				}
-			}
-		}
-		assert_eq!(hosts, 27);
-		assert!(trees > 0, "world-route canopy must admit storybook trees");
-		assert!(bushes > 0, "world-route understory must admit bushes");
-		assert!(grass > 0, "world-route tufts must admit grass");
-		assert_eq!(kit_high, hosts as u32, "each GPU host High band is one catalog primitive");
-		eprintln!(
-			"world-route GPU census: hosts={hosts} trees={trees} bushes={bushes} grass={grass} kit_high_weight={kit_high}"
-		);
+		let expected = tiles[..2].iter().map(|tile| tile.plant_sites().len()).sum::<usize>();
+		let hosts = crate::ChicoGroveHost::for_tiles(&tiles, ForestLayer::UpperCanopy);
+		assert_eq!(hosts.len(), 2);
+		assert_eq!(hosts.iter().filter(|host| host.gpu_visuals().replaces_kits()).count(), 1);
+		assert!(hosts.iter().any(|host| matches!(host.tile, ForestGroveTile::Orchard(_))
+			&& !host.gpu_visuals().replaces_kits()));
+		let plants = hosts
+			.iter()
+			.filter_map(|host| host.gpu_visuals().trees.as_ref())
+			.map(|grove| grove.0.plants.len())
+			.sum::<usize>();
+		assert_eq!(plants, expected);
 		GroveGpuVisuals::admit(false);
 	}
 }

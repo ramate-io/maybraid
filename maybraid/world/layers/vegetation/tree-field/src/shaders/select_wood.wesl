@@ -121,12 +121,12 @@ fn select(
     if (bucket > 2u) {
         return;
     }
-    if (branch.depth > max_depth_for(bucket)) {
+    if ((plant.flags & 8u) == 0u && branch.depth > max_depth_for(bucket)) {
         return;
     }
     let capacity = u32(view.counts.y);
     let keep_fraction = min(1.0, f32(capacity) / max(f32(branch_count), 1.0));
-    if (branch.keep_rank >= keep_fraction && branch.parent_index != PARENT_NONE) {
+    if ((plant.flags & 8u) == 0u && branch.keep_rank >= keep_fraction && branch.parent_index != PARENT_NONE) {
         return;
     }
     append_list(bucket, branch_index, capacity);

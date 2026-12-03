@@ -18,7 +18,7 @@ use vegetation_grass_field::{
 use vegetation_shaders::VegetationWeslPlugin;
 
 use crate::catalog::{TreeCatalogOp, TreeCatalogOps, TreeGroveCatalog};
-use crate::diagnostics::TreeFieldStats;
+use crate::diagnostics::{TreeFieldStats, TreeGpuDiagnostics};
 use crate::field::{TreeField, TreeFieldSettings};
 use crate::gpu::{requested_world_tree_mode, TreeGpuPlugin};
 use crate::patch::TreePatch;
@@ -65,6 +65,7 @@ impl Plugin for TreeFieldPlugin {
 		app.insert_resource(TreeFieldSettings::from_env());
 		app.init_resource::<TreeField>();
 		app.init_resource::<TreeFieldStats>();
+		app.init_resource::<TreeGpuDiagnostics>();
 		app.init_resource::<TreeGroveCatalog>();
 		app.init_resource::<TreeCatalogOps>();
 		app.init_resource::<GrassGpuCapability>();
@@ -85,9 +86,11 @@ impl Plugin for TreeFieldPlugin {
 				.chain(),
 		);
 		app.add_plugins(TreeGpuPlugin);
+		let diagnostics = app.world().resource::<TreeGpuDiagnostics>().clone();
 		if let Some(render_app) = app.get_sub_app_mut(RenderApp) {
 			render_app
 				.init_resource::<TreeCatalogOps>()
+				.insert_resource(diagnostics)
 				.add_systems(ExtractSchedule, extract_catalog_ops);
 		}
 	}
@@ -122,6 +125,7 @@ pub fn collect_catalog_ops(
 	mut ops: ResMut<TreeCatalogOps>,
 	mut catalog: ResMut<TreeGroveCatalog>,
 ) {
+	let started = settings.diagnostics.then(std::time::Instant::now);
 	let mut fresh = Vec::new();
 	for id in removed_patches.read() {
 		fresh.push(TreeCatalogOp::Retire { id: GroveId::from_entity(id) });
@@ -152,6 +156,12 @@ pub fn collect_catalog_ops(
 	let CatalogApply { applied, leftover } = catalog.apply(batch, ADMISSION_BUDGET);
 	ops.ops.extend(applied);
 	catalog.pending = leftover;
+	if let Some(started) = started {
+		let elapsed = started.elapsed().as_secs_f64() * 1000.0;
+		catalog.admission_cpu_ms_total += elapsed;
+		catalog.admission_cpu_ms_max = catalog.admission_cpu_ms_max.max(elapsed);
+		catalog.admission_batches_total += 1;
+	}
 }
 
 fn admit_from_field(id: GroveId, field: TreeField, requested: usize) -> TreeCatalogOp {

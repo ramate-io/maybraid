@@ -15,6 +15,7 @@
 //! place until the source is culled.
 
 use std::collections::{HashSet, VecDeque};
+use std::sync::Arc;
 
 use avian3d::prelude::{Collider, RigidBody};
 use bevy::prelude::*;
@@ -90,6 +91,7 @@ impl Plugin for StickPhysicsPlugin {
 		app.init_resource::<StickPhysicsBudget>()
 			.init_resource::<StickPhysicsQueue>()
 			.add_observer(attach_stick_node_producer)
+			.add_observer(attach_gpu_grove_physics)
 			.add_systems(Update, sync_stick_colliders);
 	}
 }
@@ -115,6 +117,51 @@ where
 				.flat_map(|node| collider_poses(&node, level))
 				.collect()
 		}));
+	}
+}
+
+/// Physics-only tree source. This carries no render components or kit scene.
+/// The catalog is shared with the grove owner and survives catalog retirement
+/// until the host itself leaves the streamed neighborhood.
+#[derive(Component)]
+struct AuthoredTreePhysics {
+	catalog: Arc<crate::tree_field::authored::AuthoredGroveCatalog>,
+	plant_index: usize,
+}
+
+/// The exact legacy High-IR capsule policy, also used by paired review fixtures.
+/// Input nodes are already posed in world space by the authored grove adapter.
+pub fn authored_stick_collider_poses(sticks: &[StickNode]) -> Vec<(Transform, f32, f32)> {
+	sticks
+		.iter()
+		.flat_map(|node| collider_poses(node, LodSceneLevel::High))
+		.collect()
+}
+
+fn attach_gpu_grove_physics(
+	insert: On<Add<crate::ChicoGroveHost>>,
+	hosts: Query<&crate::ChicoGroveHost>,
+	mut commands: Commands,
+) {
+	let Ok(host) = hosts.get(insert.entity) else {
+		return;
+	};
+	let Some(catalog) = host.gpu_visuals().authored.as_ref() else {
+		return;
+	};
+	for plant_index in 0..catalog.plants.len() {
+		commands.spawn((
+			AuthoredTreePhysics { catalog: Arc::clone(catalog), plant_index },
+			ChildOf(insert.entity),
+			Transform::IDENTITY,
+			StickPhysicsProducer(|world, entity, _level| {
+				world
+					.get::<AuthoredTreePhysics>(entity)
+					.and_then(|source| source.catalog.plants.get(source.plant_index))
+					.map(|plant| authored_stick_collider_poses(&plant.sticks))
+					.unwrap_or_default()
+			}),
+		));
 	}
 }
 
@@ -320,6 +367,59 @@ mod tests {
 	use super::*;
 	use lod::LodSceneHost;
 	use vegetation_components::{StickCollection, StickGeometry, StickMember};
+
+	#[test]
+	fn pilot_physics_survives_visual_retirement_and_releases_with_host() -> anyhow::Result<()> {
+		use crate::{
+			ChicoGroveHost, ForestGroveKind, ForestGroveRecipe, ForestLayer, GroveGpuVisuals,
+		};
+		use vegetation_groves::GroveExtent;
+		let _lock = GroveGpuVisuals::lock_admission();
+		GroveGpuVisuals::admit(true);
+		let extent = GroveExtent::new(Vec3::ZERO, Vec3::new(100.0, 1.0, 100.0));
+		let tile = ForestGroveRecipe::uniform(ForestGroveKind::PalmShade, extent)
+			.grow(&crate::grove::forest_world_sample());
+		let host = ChicoGroveHost::new(tile, ForestLayer::UpperCanopy);
+		GroveGpuVisuals::admit(false);
+		let catalog = host
+			.gpu_visuals()
+			.authored
+			.as_ref()
+			.ok_or_else(|| anyhow::anyhow!("pilot did not admit"))?;
+		let plant_count = catalog.plants.len();
+		let expected_bodies = catalog
+			.plants
+			.iter()
+			.filter(|plant| !authored_stick_collider_poses(&plant.sticks).is_empty())
+			.count();
+		assert!(expected_bodies > 0);
+		let visual = host
+			.gpu_visuals()
+			.trees
+			.clone()
+			.ok_or_else(|| anyhow::anyhow!("missing visual field"))?;
+		let mut app = App::new();
+		app.add_plugins(StickPhysicsPlugin);
+		app.insert_resource(StickPhysicsBudget {
+			hosts_per_frame: u32::MAX,
+			inspect_per_frame: u32::MAX,
+		});
+		let owner = app.world_mut().spawn((host, LodSceneLevel::High, Transform::IDENTITY)).id();
+		let presentation = app.world_mut().spawn((visual, ChildOf(owner))).id();
+		app.update();
+		let mut sources = app.world_mut().query_filtered::<Entity, With<AuthoredTreePhysics>>();
+		assert_eq!(sources.iter(app.world()).count(), plant_count);
+		let mut bodies = app.world_mut().query_filtered::<Entity, With<StickPhysicsCompound>>();
+		assert_eq!(bodies.iter(app.world()).count(), expected_bodies);
+		app.world_mut().despawn(presentation);
+		app.update();
+		assert_eq!(bodies.iter(app.world()).count(), expected_bodies);
+		app.world_mut().despawn(owner);
+		app.update();
+		assert_eq!(sources.iter(app.world()).count(), 0);
+		assert_eq!(bodies.iter(app.world()).count(), 0);
+		Ok(())
+	}
 
 	#[test]
 	fn collection_keeps_trunks_and_drops_thin_twigs() {

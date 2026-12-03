@@ -2,8 +2,8 @@
 
 use bevy::math::{Vec2, Vec3};
 use vegetation_shaders::wesl::{
-	CurveSample, LocalFrame, attachment_frame, branch_rest_sample, deform_along_curve,
-	leaf_surface_vertex,
+	attachment_frame, branch_rest_sample, deform_along_curve, leaf_surface_vertex, CurveSample,
+	LocalFrame,
 };
 
 use crate::layout::{BranchDescriptor, LeafDescriptor, PlantDescriptor};
@@ -21,10 +21,13 @@ impl BranchDescriptor {
 	pub fn world_sample(
 		self,
 		branches: &[BranchDescriptor],
-		_plant: &PlantDescriptor,
+		plant: &PlantDescriptor,
 		t: f32,
 		wind_xz: Vec2,
 	) -> CurveSample {
+		if plant.is_authored() {
+			return self.rest_sample(t);
+		}
 		let mut chain = [self; 5];
 		let mut hops = 1u32;
 		let mut current = self;
@@ -72,6 +75,16 @@ impl LeafDescriptor {
 		plant: &PlantDescriptor,
 		wind_xz: Vec2,
 	) -> (Vec3, LocalFrame) {
+		if self.is_authored() {
+			return (
+				self.origin,
+				LocalFrame {
+					across: self.axis_x.normalize_or(Vec3::X),
+					along: self.axis_y.normalize_or(Vec3::Y),
+					facing: self.axis_z.normalize_or(Vec3::Z),
+				},
+			);
+		}
 		let Some(parent) = branches.get(self.parent_branch as usize).copied() else {
 			return (plant.root, LocalFrame::from_tangent(plant.up, Vec3::Y));
 		};
@@ -139,7 +152,52 @@ mod tests {
 	use crate::recipe::TreeRecipe;
 	use crate::topology::TreePlant;
 	use bevy::math::Vec3Swizzles;
-	use vegetation_shaders::wesl::{WindInputs, wind_field};
+	use vegetation_shaders::wesl::{wind_field, WindInputs};
+
+	#[test]
+	fn authored_kit_vertices_preserve_affine_pose_and_bounds() {
+		use crate::{
+			LeafTemplate, WoodLod, LEAF_GEOMETRY_BALL, LEAF_GEOMETRY_FROND_SEGMENT,
+			LEAF_GEOMETRY_FROND_TIP, LEAF_GEOMETRY_LAYERED_BALL,
+		};
+		let mut counts = Vec::new();
+		for geometry in [
+			LEAF_GEOMETRY_BALL,
+			LEAF_GEOMETRY_LAYERED_BALL,
+			LEAF_GEOMETRY_FROND_SEGMENT,
+			LEAF_GEOMETRY_FROND_TIP,
+		] {
+			let leaf = LeafDescriptor::authored(
+				0,
+				0,
+				12,
+				geometry,
+				Vec3::new(4.0, 11.0, -3.0),
+				Vec3::Z * 5.0,
+				Vec3::new(3.0, -2.0, 0.0),
+				Vec3::X,
+				Vec3::ONE,
+			);
+			let (min, max) = leaf.world_kit_bounds();
+			for lod in [WoodLod::Near, WoodLod::Mid, WoodLod::Far] {
+				for index in 0..LeafTemplate::index_count_for(lod) {
+					let (local, _) =
+						crate::foliage_kits::foliage_kit(geometry, lod.bucket(), index);
+					let actual = leaf.world_kit_vertex(lod, index);
+					let expected = leaf.origin
+						+ leaf.axis_x * local.x
+						+ leaf.axis_y * local.y
+						+ leaf.axis_z * local.z;
+					assert!((actual - expected).length() < 1e-5);
+					assert!(actual.cmpge(min - Vec3::splat(1e-5)).all());
+					assert!(actual.cmple(max + Vec3::splat(1e-5)).all());
+				}
+			}
+			counts.push(leaf.world_kit_vertex(WoodLod::Near, 4));
+		}
+		assert_ne!(counts[0], counts[1], "cheap and layered ball preserve distinct kits");
+		assert_ne!(counts[2], counts[3], "frond segment and tip preserve distinct silhouettes");
+	}
 
 	#[test]
 	fn imported_root_branch_keeps_its_authored_anchor() {

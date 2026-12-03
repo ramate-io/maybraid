@@ -60,6 +60,9 @@ fn deform_child(
 
 fn world_sample(branch: BranchDescriptor, t: f32, wind_xz: vec2<f32>) -> CurveSample {
     let plant = plants[branch.plant_index];
+    if ((plant.flags & 8u) != 0u) {
+        return branch_rest_sample(branch.p0, branch.p1, branch.p2, t);
+    }
     if (branch.parent_index == PARENT_NONE) {
         return deform_trunk(branch, branch.p0, t, wind_xz);
     }
@@ -103,7 +106,7 @@ fn vertex(vert: TemplateVertex, @builtin(instance_index) instance_index: u32) ->
     let sample = world_sample(branch, t, wind_now);
     var radius = branch_radius_at(branch.root_radius_m, branch.tip_radius_m, t);
     // Bounded junction collar: child tubes overlap the parent a little at t≈0.
-    if (branch.parent_index != PARENT_NONE) {
+    if (branch.parent_index != PARENT_NONE && (plant.flags & 8u) == 0u) {
         radius = radius * (1.0 + (1.0 - t) * 0.18);
     }
     if (radial < 0.0) {
@@ -116,6 +119,9 @@ fn vertex(vert: TemplateVertex, @builtin(instance_index) instance_index: u32) ->
     out.world_normal = n;
     out.t = t;
     out.albedo = wood_albedo(pal, t, branch.keep_rank);
+    if ((plant.flags & 8u) != 0u) {
+        out.albedo = branch.palette;
+    }
     return out;
 }
 

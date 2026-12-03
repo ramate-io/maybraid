@@ -72,29 +72,52 @@ pub struct LeafTemplate {
 }
 
 impl LeafTemplate {
-	/// Rounded teardrop card. `t` is `v` (base→tip), `radial` is `u` in `[-1, 1]`.
-	/// Width comes from shared [`vegetation_shaders::wesl::leaf_teardrop_width`].
-	pub const TEARDROP_INDEX_COUNT: u32 = 21;
+	/// Each vertex is a shared invocation slot. Authored foliage expands the
+	/// source kit in WESL; experimental cards retain their original fan UVs.
+	pub const TEARDROP_INDEX_COUNT: u32 = 90;
 
 	pub fn teardrop() -> Self {
-		Self {
-			vertices: vec![
-				TemplateVertex { t: 0.0, radial: 0.0 },
-				TemplateVertex { t: 0.12, radial: -1.0 },
-				TemplateVertex { t: 0.38, radial: -1.0 },
-				TemplateVertex { t: 0.68, radial: -1.0 },
-				TemplateVertex { t: 0.96, radial: -1.0 },
-				TemplateVertex { t: 0.96, radial: 1.0 },
-				TemplateVertex { t: 0.68, radial: 1.0 },
-				TemplateVertex { t: 0.38, radial: 1.0 },
-				TemplateVertex { t: 0.12, radial: 1.0 },
-			],
-			indices: vec![0, 1, 2, 0, 2, 3, 0, 3, 4, 0, 4, 5, 0, 5, 6, 0, 6, 7, 0, 7, 8],
+		Self::for_lod(WoodLod::Near)
+	}
+
+	pub fn index_count_for(lod: WoodLod) -> u32 {
+		match lod {
+			WoodLod::Near => 90,
+			WoodLod::Mid => 60,
+			WoodLod::Far => 48,
 		}
 	}
 
+	pub fn vertex_count_for(lod: WoodLod) -> u32 {
+		Self::index_count_for(lod)
+	}
+
+	pub fn for_lod(lod: WoodLod) -> Self {
+		let fan = [
+			(0.0, 0.0),
+			(0.12, -1.0),
+			(0.38, -1.0),
+			(0.68, -1.0),
+			(0.96, -1.0),
+			(0.96, 1.0),
+			(0.68, 1.0),
+			(0.38, 1.0),
+			(0.12, 1.0),
+		];
+		let fan_indices = [0, 1, 2, 0, 2, 3, 0, 3, 4, 0, 4, 5, 0, 5, 6, 0, 6, 7, 0, 7, 8];
+		let count = Self::index_count_for(lod);
+		let vertices = (0..count)
+			.map(|index| {
+				let (t, radial) = fan[fan_indices.get(index as usize).copied().unwrap_or(0)];
+				TemplateVertex { t, radial }
+			})
+			.collect();
+		Self { vertices, indices: (0..count).collect() }
+	}
+
 	pub fn vertex_bytes(&self) -> Vec<u8> {
-		let mut bytes = Vec::with_capacity(self.vertices.len() * WoodTemplate::VERTEX_STRIDE as usize);
+		let mut bytes =
+			Vec::with_capacity(self.vertices.len() * WoodTemplate::VERTEX_STRIDE as usize);
 		for vertex in &self.vertices {
 			bytes.extend_from_slice(&vertex.t.to_le_bytes());
 			bytes.extend_from_slice(&vertex.radial.to_le_bytes());
@@ -116,6 +139,19 @@ mod tests {
 	use super::*;
 
 	#[test]
+	fn foliage_tessellation_counts_match_gpu_indirect_arguments() {
+		let expected = [90, 60, 48];
+		for (lod, count) in [WoodLod::Near, WoodLod::Mid, WoodLod::Far].into_iter().zip(expected) {
+			let template = LeafTemplate::for_lod(lod);
+			assert_eq!(template.index_count(), count);
+			assert_eq!(template.index_count(), LeafTemplate::index_count_for(lod));
+			assert_eq!(template.vertices.len() as u32, LeafTemplate::vertex_count_for(lod));
+			assert!(template.indices.iter().all(|&index| index < template.vertices.len() as u32));
+		}
+		assert!(include_str!("shaders/finalize.wesl").contains("(90u, 60u, 48u)"));
+	}
+
+	#[test]
 	fn wood_templates_match_lod_counts() -> anyhow::Result<()> {
 		for lod in [WoodLod::Near, WoodLod::Mid, WoodLod::Far] {
 			let template = WoodTemplate::for_lod(lod);
@@ -127,10 +163,10 @@ mod tests {
 	}
 
 	#[test]
-	fn leaf_template_is_a_rounded_teardrop() -> anyhow::Result<()> {
+	fn foliage_slots_retain_the_legacy_card_fan() -> anyhow::Result<()> {
 		let leaf = LeafTemplate::teardrop();
 		assert_eq!(leaf.index_count(), LeafTemplate::TEARDROP_INDEX_COUNT);
-		assert_eq!(leaf.vertices.len(), 9);
+		assert_eq!(leaf.vertices.len(), 90);
 		let tip_u = leaf
 			.vertices
 			.iter()

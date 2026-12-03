@@ -132,6 +132,10 @@ fn select(
     if (bucket > 2u) {
         return;
     }
+    if (leaf.geometry != 0u) {
+        append_list(bucket, leaf_index, u32(view.counts.y));
+        return;
+    }
     var parent_index = leaf.parent_branch;
     var parent = branches[parent_index];
     var hops = 0u;

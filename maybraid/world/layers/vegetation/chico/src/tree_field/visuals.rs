@@ -1,4 +1,4 @@
-//! GPU forest recomposition: trees, bushes, and grass at existing grove roots.
+//! Allowlisted, authored GPU grove presentation. Other recipes keep their kits.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -7,10 +7,11 @@ use std::sync::{Mutex, MutexGuard};
 
 use bevy::prelude::*;
 use lod::scene::{LodSceneCull, LodSceneCulls, LodSceneLevel, LodSceneStatus};
-use vegetation_bush_field::{BushPatch, BushRecipe};
+use vegetation_bush_field::BushPatch;
 use vegetation_grass_field::GrassPatch;
-use vegetation_groves::GrovePlantSite;
-use vegetation_tree_field::{TreeField, TreeFieldSettings, TreeGrove, TreePatch, TreeRecipe};
+use vegetation_tree_field::{TreeFieldSettings, TreeGrove};
+
+use super::authored::AuthoredGroveCatalog;
 
 use crate::{ForestGroveTile, ForestLayer};
 
@@ -21,6 +22,8 @@ static ADMIT_LOCK: Mutex<()> = Mutex::new(());
 /// Persistent GPU visuals that replace grove kit meshes when the experiment is on.
 #[derive(Clone, Default)]
 pub struct GroveGpuVisuals {
+	/// The authoritative source remains alive for physics while the host is resident.
+	pub authored: Option<Arc<AuthoredGroveCatalog>>,
 	pub trees: Option<TreeGrove>,
 	pub bushes: Option<BushPatch>,
 	pub grass: Option<GrassPatch>,
@@ -69,38 +72,46 @@ impl GroveGpuVisuals {
 		.with_customs()
 	}
 
-	pub fn claim(tile: &ForestGroveTile, layer: ForestLayer, settings: &TreeFieldSettings) -> Self {
-		if !Self::admitted() {
+	pub fn allows(tile: &ForestGroveTile) -> bool {
+		matches!(
+			tile,
+			ForestGroveTile::PalmShade(_)
+				| ForestGroveTile::JungleMassives(_)
+				| ForestGroveTile::TemperateLowerMassives(_)
+		)
+	}
+
+	pub fn claim(
+		tile: &ForestGroveTile,
+		_layer: ForestLayer,
+		settings: &TreeFieldSettings,
+	) -> Self {
+		Self::claim_tiles(std::slice::from_ref(tile), settings)
+	}
+
+	pub fn claim_tiles(tiles: &[ForestGroveTile], settings: &TreeFieldSettings) -> Self {
+		if !Self::admitted() || tiles.is_empty() || tiles.iter().any(|tile| !Self::allows(tile)) {
 			return Self::default();
 		}
-		let sites = tile.plant_sites();
-		if sites.is_empty() {
-			return Self::default();
-		}
-		let seed = TreePatch::seed_from_origin(sites[0].root);
-		match Self::field_kind(tile, layer) {
-			GpuFieldKind::Tree => {
-				Self { trees: Self::tree_grove(&sites, seed, settings), ..Self::default() }
-			}
-			GpuFieldKind::Bush => {
-				Self { bushes: Some(Self::bush_patch(&sites, seed)), ..Self::default() }
-			}
-			GpuFieldKind::Grass => Self {
-				grass: Some(
-					GrassPatch::from_oriented_height_sites(
-						seed,
-						sites.iter().copied().map(GrovePlantSite::oriented_height),
-					)
-					.with_grove_residency(),
-				),
+		match AuthoredGroveCatalog::from_tiles(tiles, settings) {
+			Ok(catalog) => Self {
+				trees: Some(TreeGrove(Arc::clone(&catalog.field))),
+				authored: Some(Arc::new(catalog)),
 				..Self::default()
 			},
+			Err(reason) => {
+				warn!(target: "maybraid.tree_field", reason, "authored grove admission failed; retaining complete legacy presentation");
+				Self::default()
+			}
 		}
 	}
 
 	/// Tuft tiles are always grass. Other plants follow the stacked forest layer:
 	/// understory and leftover tuft-layer woody become bushes; canopy becomes trees.
 	pub fn field_kind(tile: &ForestGroveTile, layer: ForestLayer) -> GpuFieldKind {
+		if Self::allows(tile) {
+			return GpuFieldKind::Tree;
+		}
 		if tile.is_tuft() {
 			return GpuFieldKind::Grass;
 		}
@@ -108,40 +119,6 @@ impl GroveGpuVisuals {
 			ForestLayer::Tufts | ForestLayer::Understory => GpuFieldKind::Bush,
 			ForestLayer::LowerCanopy | ForestLayer::UpperCanopy => GpuFieldKind::Tree,
 		}
-	}
-
-	fn tree_grove(
-		sites: &[GrovePlantSite],
-		seed: u32,
-		settings: &TreeFieldSettings,
-	) -> Option<TreeGrove> {
-		let recipe = TreeRecipe::storybook().pin_authored_size();
-		let patch = TreePatch::from_oriented_height_sites(
-			seed,
-			&Self::capped_sites(sites, settings.max_plants),
-			recipe,
-		);
-		match TreeField::from_plants(patch.plants(), settings) {
-			Ok(field) => Some(TreeGrove(Arc::new(field))),
-			Err(reason) => {
-				warn!(target: "maybraid.tree_field", reason, "grove retained legacy visuals");
-				None
-			}
-		}
-	}
-
-	fn bush_patch(sites: &[GrovePlantSite], seed: u32) -> BushPatch {
-		let recipe = BushRecipe::small_scrub().pin_authored_size();
-		BushPatch::from_oriented_height_sites(seed, &Self::capped_sites(sites, 4_096), recipe)
-			.with_grove_residency()
-	}
-
-	fn capped_sites(sites: &[GrovePlantSite], max_plants: u32) -> Vec<(Vec3, Vec3, f32)> {
-		sites
-			.iter()
-			.take(max_plants as usize)
-			.map(|site| site.oriented_height())
-			.collect()
 	}
 }
 

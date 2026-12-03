@@ -39,7 +39,9 @@ impl CompactedTreeLists {
 		for lod in 0..TREE_LOD_COUNT {
 			let wood = WoodLod::from_bucket(lod as u32).map(|w| w.index_count() / 3).unwrap_or(0);
 			tris += wood * self.wood_count(lod);
-			tris += (LeafTemplate::TEARDROP_INDEX_COUNT / 3) * self.foliage_count(lod);
+			tris += (LeafTemplate::index_count_for(
+				WoodLod::from_bucket(lod as u32).unwrap_or(WoodLod::Far),
+			) / 3) * self.foliage_count(lod);
 		}
 		tris
 	}
@@ -60,14 +62,10 @@ impl CompactedTreeLists {
 	}
 
 	pub fn foliage_indirect_args(&self) -> [DrawIndexedIndirect; TREE_LOD_COUNT] {
-		[
-			DrawIndexedIndirect::empty(LeafTemplate::TEARDROP_INDEX_COUNT)
-				.with_instances(self.foliage_count(0)),
-			DrawIndexedIndirect::empty(LeafTemplate::TEARDROP_INDEX_COUNT)
-				.with_instances(self.foliage_count(1)),
-			DrawIndexedIndirect::empty(LeafTemplate::TEARDROP_INDEX_COUNT)
-				.with_instances(self.foliage_count(2)),
-		]
+		[WoodLod::Near, WoodLod::Mid, WoodLod::Far].map(|lod| {
+			DrawIndexedIndirect::empty(LeafTemplate::index_count_for(lod))
+				.with_instances(self.foliage_count(lod.bucket() as usize))
+		})
 	}
 }
 
@@ -194,13 +192,13 @@ impl TreeSelector {
 				continue;
 			};
 			let lod = WoodLod::from_bucket(bucket).unwrap_or(WoodLod::Far);
-			if branch.depth > lod.max_depth() {
+			if !plant.is_authored() && branch.depth > lod.max_depth() {
 				continue;
 			}
 			if !branch.parent_is_resolvable(branches.len() as u32) {
 				continue;
 			}
-			if branch.keep_rank >= wood_keep && !branch.is_trunk() {
+			if !plant.is_authored() && branch.keep_rank >= wood_keep && !branch.is_trunk() {
 				continue;
 			}
 			let slot = bucket as usize;
@@ -227,7 +225,7 @@ impl TreeSelector {
 					parent_index = PARENT_NONE;
 					break;
 				};
-				if parent.depth <= lod.max_depth() {
+				if leaf.is_authored() || parent.depth <= lod.max_depth() {
 					break;
 				}
 				if parent.major_parent == PARENT_NONE || hops >= 3 {
@@ -245,7 +243,7 @@ impl TreeSelector {
 				WoodLod::Mid => self.thresholds.mid_density,
 				WoodLod::Far => self.thresholds.card_density,
 			};
-			if !nested_keep(leaf.density_rank, density.min(leaf_keep)) {
+			if !leaf.is_authored() && !nested_keep(leaf.density_rank, density.min(leaf_keep)) {
 				continue;
 			}
 			let slot = bucket as usize;
@@ -286,13 +284,13 @@ impl TreeSelector {
 				continue;
 			};
 			let lod = WoodLod::from_bucket(bucket).unwrap_or(WoodLod::Far);
-			if branch.depth > lod.max_depth() {
+			if !plant.is_authored() && branch.depth > lod.max_depth() {
 				continue;
 			}
 			if !branch.parent_is_resolvable(branches.len() as u32) {
 				continue;
 			}
-			if branch.keep_rank >= wood_keep && !branch.is_trunk() {
+			if !plant.is_authored() && branch.keep_rank >= wood_keep && !branch.is_trunk() {
 				continue;
 			}
 			let slot = bucket as usize;
@@ -322,7 +320,7 @@ impl TreeSelector {
 					parent_index = PARENT_NONE;
 					break;
 				};
-				if parent.depth <= lod.max_depth() {
+				if leaf.is_authored() || parent.depth <= lod.max_depth() {
 					break;
 				}
 				if parent.major_parent == PARENT_NONE || hops >= 3 {
@@ -340,7 +338,7 @@ impl TreeSelector {
 				WoodLod::Mid => self.thresholds.mid_density,
 				WoodLod::Far => self.thresholds.card_density,
 			};
-			if !nested_keep(leaf.density_rank, density.min(leaf_keep)) {
+			if !leaf.is_authored() && !nested_keep(leaf.density_rank, density.min(leaf_keep)) {
 				continue;
 			}
 			let slot = bucket as usize;
@@ -566,6 +564,58 @@ mod tests {
 		assert_eq!(lists.considered_wood, 0);
 		assert_eq!(lists.considered_foliage, 0);
 		assert_eq!(lists.submitted(), 0);
+		Ok(())
+	}
+
+	#[test]
+	fn authored_catalog_retains_all_parts_across_bands_and_multiple_groves() -> anyhow::Result<()> {
+		use crate::{TreeCatalogOp, TreeGroveCatalog, TreePlant, TreeRecipe};
+		use std::sync::Arc;
+		use vegetation_grass_field::GroveId;
+		let mut source =
+			TreePlant::generate(7, 0, Vec3::ZERO, Vec3::Y, 1.0, &TreeRecipe::storybook());
+		source.descriptor = source.descriptor.with_authored_geometry();
+		for leaf in &mut source.leaves {
+			leaf.geometry = crate::LEAF_GEOMETRY_FROND_SEGMENT;
+			// Every segment must survive, even when generic density would drop it.
+			leaf.density_rank = 1.0;
+		}
+		let part_count = source.branches.len().max(source.leaves.len()) as u32;
+		let settings = TreeFieldSettings { max_per_lod: part_count, ..Default::default() };
+		let field =
+			Arc::new(TreeField::from_plants(vec![source], &settings).map_err(anyhow::Error::msg)?);
+		let mut catalog = TreeGroveCatalog::default();
+		catalog.apply(
+			(0..3).map(|id| TreeCatalogOp::Admit {
+				id: GroveId(id),
+				field: Arc::clone(&field),
+				truncated_plants: 0,
+			}),
+			3,
+		);
+		assert_eq!(catalog.live_grove_count(), 3);
+		for band in 0..3 {
+			let spans: Vec<_> = catalog
+				.live_records()
+				.map(|(_, record)| GroveVisibleSpan {
+					branch_off: record.branch_off,
+					branch_count: record.branch_count,
+					leaf_off: record.leaf_off,
+					leaf_count: record.leaf_count,
+					lod: band,
+				})
+				.collect();
+			let mut view = look_view(Vec3::new(6.0, 8.0, 14.0), Vec3::ZERO, 720.0);
+			// refresh_tree_view grows each list to all visible work, independently
+			// of the per-owner admission limit in TreeFieldSettings.
+			view.counts.y = (3 * part_count) as f32;
+			let lists =
+				TreeSelector::from_view(view, &settings).compact_catalog(&catalog, Some(&spans));
+			assert_eq!(lists.submitted_wood, 3 * field.branches.len() as u32);
+			assert_eq!(lists.submitted_foliage, 3 * field.leaves.len() as u32);
+			assert_eq!(lists.wood_overflow, [0; 3]);
+			assert_eq!(lists.foliage_overflow, [0; 3]);
+		}
 		Ok(())
 	}
 }

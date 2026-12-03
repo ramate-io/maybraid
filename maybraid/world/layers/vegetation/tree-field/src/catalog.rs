@@ -123,6 +123,10 @@ pub struct TreeGroveCatalog {
 	pub generation: u64,
 	pub last_write_bytes: u64,
 	pub last_writes: u32,
+	/// Opt-in CPU collection/admission timing, excluding upstream grove generation.
+	pub admission_cpu_ms_total: f64,
+	pub admission_cpu_ms_max: f64,
+	pub admission_batches_total: u64,
 	pub truncated_plants: u32,
 	pub clones: u32,
 	pub pending: Vec<TreeCatalogOp>,
@@ -158,6 +162,9 @@ impl TreeGroveCatalog {
 			generation: 0,
 			last_write_bytes: 0,
 			last_writes: 0,
+			admission_cpu_ms_total: 0.0,
+			admission_cpu_ms_max: 0.0,
+			admission_batches_total: 0,
 			truncated_plants: 0,
 			clones: 0,
 			pending: Vec::new(),
@@ -390,6 +397,30 @@ impl TreeGroveCatalog {
 		}
 	}
 
+	/// Host allocation and encoded source size; shared main/render Arcs count once.
+	pub fn resident_descriptor_memory(&self) -> crate::diagnostics::TreeDescriptorMemory {
+		let mut memory = crate::diagnostics::TreeDescriptorMemory::default();
+		let mut seen = std::collections::HashSet::new();
+		for live in self.live.values() {
+			if !seen.insert(Arc::as_ptr(&live.field)) {
+				continue;
+			}
+			let field = &live.field;
+			memory.encoded_source_bytes += field.upload_bytes();
+			memory.cpu_len_bytes +=
+				(field.plants.len() * std::mem::size_of::<crate::PlantDescriptor>()
+					+ field.branches.len() * std::mem::size_of::<crate::BranchDescriptor>()
+					+ field.leaves.len() * std::mem::size_of::<crate::LeafDescriptor>()) as u64;
+			memory.cpu_capacity_bytes += (field.plants.capacity()
+				* std::mem::size_of::<crate::PlantDescriptor>()
+				+ field.branches.capacity() * std::mem::size_of::<crate::BranchDescriptor>()
+				+ field.leaves.capacity() * std::mem::size_of::<crate::LeafDescriptor>())
+				as u64;
+		}
+		memory
+	}
+
+	/// Addressable descriptor span bytes, including holes; not allocated GPU memory.
 	pub fn upload_bytes(&self) -> u64 {
 		self.plant_slots() as u64 * PLANT_DESCRIPTOR_STRIDE
 			+ self.branch_slots() as u64 * BRANCH_DESCRIPTOR_STRIDE
@@ -408,6 +439,29 @@ mod tests {
 	fn grown(origin: Vec3) -> Arc<TreeField> {
 		let patch = TreePatch::isolated(1, origin, TreeRecipe::storybook());
 		Arc::new(TreeField::rebuild([&patch], &TreeFieldSettings::default()))
+	}
+
+	#[test]
+	fn resident_descriptor_memory_deduplicates_shared_source_allocations() {
+		let field = grown(Vec3::ZERO);
+		let expected_source_bytes = field.upload_bytes();
+		let mut catalog = TreeGroveCatalog::default();
+		catalog.apply(
+			[
+				TreeCatalogOp::Admit {
+					id: GroveId(1),
+					field: Arc::clone(&field),
+					truncated_plants: 0,
+				},
+				TreeCatalogOp::Admit { id: GroveId(2), field, truncated_plants: 0 },
+			],
+			ADMISSION_BUDGET,
+		);
+		let memory = catalog.resident_descriptor_memory();
+		assert_eq!(memory.encoded_source_bytes, expected_source_bytes);
+		assert!(memory.cpu_len_bytes > 0);
+		assert!(memory.cpu_capacity_bytes >= memory.cpu_len_bytes);
+		assert_eq!(catalog.upload_bytes(), expected_source_bytes * 2);
 	}
 
 	#[test]

@@ -19,12 +19,57 @@ pub struct ChicoGroveHost {
 	pub tile: ForestGroveTile,
 	pub layer: ForestLayer,
 	visuals: crate::tree_field::GroveGpuVisuals,
+	bounds: Aabb3d,
 }
 
 impl ChicoGroveHost {
 	pub fn new(tile: ForestGroveTile, layer: ForestLayer) -> Self {
 		let visuals = crate::GroveGpuVisuals::for_tile(&tile, layer);
-		Self { tile, layer, visuals }
+		let bounds = Self::presentation_bounds(tile.scene_bounds(), &visuals);
+		Self { tile, layer, visuals, bounds }
+	}
+
+	fn presentation_bounds(legacy: Aabb3d, visuals: &crate::GroveGpuVisuals) -> Aabb3d {
+		visuals
+			.trees
+			.as_ref()
+			.filter(|grove| !grove.0.bounds.is_empty())
+			.map_or(legacy, |grove| Aabb3d::from_min_max(grove.0.bounds.min, grove.0.bounds.max))
+	}
+
+	/// A blended HCSG grove has one GPU owner for all allowlisted contributions.
+	/// Nonselected contributions retain their original presentation independently.
+	pub fn for_tiles(tiles: &[ForestGroveTile], layer: ForestLayer) -> Vec<Self> {
+		if !crate::GroveGpuVisuals::admitted() {
+			return tiles.iter().cloned().map(|tile| Self::new(tile, layer)).collect();
+		}
+		let (selected, legacy): (Vec<_>, Vec<_>) =
+			tiles.iter().cloned().partition(crate::GroveGpuVisuals::allows);
+		let mut hosts: Vec<_> = legacy.into_iter().map(|tile| Self::new(tile, layer)).collect();
+		if let Some(tile) = selected.first() {
+			let visuals = crate::GroveGpuVisuals::claim_tiles(
+				&selected,
+				&crate::tree_field::owner_settings(),
+			);
+			if visuals.replaces_kits() {
+				let bounds = selected.iter().skip(1).fold(tile.scene_bounds(), |bounds, tile| {
+					let other = tile.scene_bounds();
+					Aabb3d::from_min_max(
+						Vec3::from(bounds.min).min(Vec3::from(other.min)),
+						Vec3::from(bounds.max).max(Vec3::from(other.max)),
+					)
+				});
+				let bounds = Self::presentation_bounds(bounds, &visuals);
+				hosts.push(Self { tile: tile.clone(), layer, visuals, bounds });
+			} else {
+				// Failed admission is atomic across all contributions: never drop a recipe.
+				hosts.extend(selected.into_iter().map(|tile| {
+					let bounds = tile.scene_bounds();
+					Self { tile, layer, visuals: Default::default(), bounds }
+				}));
+			}
+		}
+		hosts
 	}
 
 	pub fn drop_out(&self) -> LayerDropOut {
@@ -180,7 +225,7 @@ impl LodScene for ChicoGroveHost {
 	}
 
 	fn scene_bounds(&self) -> Aabb3d {
-		self.tile.scene_bounds()
+		self.bounds
 	}
 
 	fn scene_with_lod(&self, lod_ref: &LodRef) -> impl Scene + 'static {
@@ -269,6 +314,53 @@ mod tests {
 	}
 
 	#[test]
+	fn pilot_host_bounds_cover_authored_overhang_and_blended_contributions() -> anyhow::Result<()> {
+		use vegetation_groves::jungle_massives::JungleMassivesCell;
+		use vegetation_groves::{GroveCellVariant, JungleMassives};
+		let _lock = crate::GroveGpuVisuals::lock_admission();
+		crate::GroveGpuVisuals::admit(true);
+		let extent = GroveExtent::new(Vec3::ZERO, Vec3::new(100.0, 1.0, 100.0));
+		let tiles: Vec<_> = [-125.0, 225.0]
+			.into_iter()
+			.map(|x| {
+				ForestGroveTile::JungleMassives(JungleMassives::from_placements(
+					&[GroveCellVariant::new(
+						JungleMassivesCell::MassiveSopesBanyan,
+						Vec3::new(x, 0.0, 50.0),
+						0.9,
+					)],
+					Default::default(),
+					&extent,
+					4,
+				))
+			})
+			.collect();
+		for tile in &tiles {
+			let host = ChicoGroveHost::new(tile.clone(), ForestLayer::UpperCanopy);
+			let field = host
+				.gpu_visuals()
+				.trees
+				.as_ref()
+				.ok_or_else(|| anyhow::anyhow!("missing pilot field"))?;
+			let actual = host.scene_bounds();
+			assert_eq!(Vec3::from(actual.min), field.0.bounds.min);
+			assert_eq!(Vec3::from(actual.max), field.0.bounds.max);
+			assert!(
+				actual.min.x < 0.0 || actual.max.x > 100.0,
+				"authored overhang must exceed legacy footprint"
+			);
+		}
+		let hosts = ChicoGroveHost::for_tiles(&tiles, ForestLayer::UpperCanopy);
+		assert_eq!(hosts.len(), 1);
+		assert!(hosts[0].scene_bounds().min.x < -125.0);
+		assert!(hosts[0].scene_bounds().max.x > 225.0);
+		crate::GroveGpuVisuals::admit(false);
+		let legacy = ChicoGroveHost::new(tiles[0].clone(), ForestLayer::UpperCanopy);
+		assert_eq!(legacy.scene_bounds(), tiles[0].scene_bounds());
+		Ok(())
+	}
+
+	#[test]
 	fn tufts_drop_out_omits_medium() {
 		assert!(ForestLayer::Tufts.drop_out().omits(LodSceneLevel::Medium));
 		assert!(ForestLayer::Tufts.drop_out().omits(LodSceneLevel::Low));
@@ -299,14 +391,14 @@ mod tests {
 	}
 
 	#[test]
-	fn gpu_host_suppresses_kit_chunks_for_trees_bushes_and_grass() {
+	fn gpu_host_suppresses_kit_chunks_for_all_pilot_groves() {
 		let _lock = crate::GroveGpuVisuals::lock_admission();
 		crate::GroveGpuVisuals::admit(true);
 		let extent = GroveExtent::new(Vec3::ZERO, Vec3::new(100.0, 1.0, 100.0));
 		let stacked = [
 			(ForestGroveKind::TemperateLowerMassives, ForestLayer::LowerCanopy),
-			(ForestGroveKind::LowBush, ForestLayer::Understory),
-			(ForestGroveKind::TallGrass, ForestLayer::Tufts),
+			(ForestGroveKind::PalmShade, ForestLayer::UpperCanopy),
+			(ForestGroveKind::JungleMassives, ForestLayer::UpperCanopy),
 		];
 		for (kind, layer) in stacked {
 			let tile = ForestGroveRecipe::uniform(kind, extent).grow(&forest_world_sample());
@@ -326,8 +418,8 @@ mod tests {
 	fn stacked_gpu_kinds() -> [(ForestGroveKind, ForestLayer); 3] {
 		[
 			(ForestGroveKind::TemperateLowerMassives, ForestLayer::LowerCanopy),
-			(ForestGroveKind::LowBush, ForestLayer::Understory),
-			(ForestGroveKind::TallGrass, ForestLayer::Tufts),
+			(ForestGroveKind::PalmShade, ForestLayer::UpperCanopy),
+			(ForestGroveKind::JungleMassives, ForestLayer::UpperCanopy),
 		]
 	}
 
@@ -545,8 +637,8 @@ mod tests {
 		crate::GroveGpuVisuals::admit(true);
 		let stacked = [
 			(ForestGroveKind::TemperateLowerMassives, ForestLayer::LowerCanopy),
-			(ForestGroveKind::LowBush, ForestLayer::Understory),
-			(ForestGroveKind::TallGrass, ForestLayer::Tufts),
+			(ForestGroveKind::PalmShade, ForestLayer::UpperCanopy),
+			(ForestGroveKind::JungleMassives, ForestLayer::UpperCanopy),
 		];
 		for (kind, layer) in stacked {
 			let host = grow_host(kind, layer);
