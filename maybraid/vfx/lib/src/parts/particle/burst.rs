@@ -169,8 +169,12 @@ impl BurstAssets {
 		let pos = w.attr(Attribute::POSITION);
 		let radial = pos.clone() / pos.length().max(w.lit(1e-5));
 		let launch = w.prop(direction) + radial * w.prop(spread);
-		let velocity = (launch * w.prop(speed).x().uniform(w.prop(speed).y())
-			+ w.lit(Vec3::Y) * w.prop(upward).x().uniform(w.prop(upward).y()))
+		// Hanabi cannot infer uniform() operand types through property swizzles.
+		// Explicit scalar random samples keep ranges dynamic without that inference.
+		let velocity = (launch
+			* w.prop(speed).x().mix(w.prop(speed).y(), w.rand(ScalarType::Float))
+			+ w.lit(Vec3::Y)
+				* w.prop(upward).x().mix(w.prop(upward).y(), w.rand(ScalarType::Float)))
 			* instance.playback.clone();
 		let velocity = SetAttributeModifier::new(Attribute::VELOCITY, velocity.expr());
 		// Sample direction before applying radius so a point emitter still spreads.
@@ -181,13 +185,17 @@ impl BurstAssets {
 		let age = SetAttributeModifier::new(Attribute::AGE, w.lit(0.).expr());
 		let life = SetAttributeModifier::new(
 			Attribute::LIFETIME,
-			(w.prop(lifetime).x().uniform(w.prop(lifetime).y()) / instance.playback.clone()).expr(),
+			(w.prop(lifetime).x().mix(w.prop(lifetime).y(), w.rand(ScalarType::Float))
+				/ instance.playback.clone())
+			.expr(),
 		);
 		let color =
 			SetAttributeModifier::new(Attribute::HDR_COLOR, (w.prop(color) * instance.tint).expr());
 		let size = SetAttributeModifier::new(
 			Attribute::SIZE,
-			(w.prop(size).x().uniform(w.prop(size).y()) * instance.scale.clone()).expr(),
+			(w.prop(size).x().mix(w.prop(size).y(), w.rand(ScalarType::Float))
+				* instance.scale.clone())
+			.expr(),
 		);
 		let acceleration = AccelModifier::new(
 			(w.prop(gravity) * instance.scale * instance.playback.clone() * instance.playback)
@@ -267,6 +275,19 @@ mod tests {
 	use crate::spawn::VfxSpawn;
 	use bevy::prelude::*;
 	use bevy_hanabi::EffectAsset;
+
+	#[test]
+	fn shared_burst_generates_all_shader_stages_with_dynamic_ranges(
+	) -> Result<(), Box<dyn std::error::Error>> {
+		for capacity in [1, 32, ParticleBurst::MAX_COUNT] {
+			let asset = BurstAssets::build(capacity);
+			let sources = bevy_hanabi::EffectShaderSources::generate(&asset, None, 0)?;
+			assert!(!sources.init_shader_source.is_empty());
+			assert!(!sources.update_shader_source.is_empty());
+			assert!(!sources.render_shader_source.is_empty());
+		}
+		Ok(())
+	}
 
 	#[test]
 	fn changing_recipe_values_shares_program_but_not_properties() -> Result<(), String> {
