@@ -163,7 +163,7 @@ impl BurstAssets {
 		let color = w.add_property("burst_color", Vec4::ONE.into());
 		let position = SetPositionSphereModifier {
 			center: w.lit(Vec3::ZERO).expr(),
-			radius: w.prop(radius).expr(),
+			radius: w.lit(1.0).expr(),
 			dimension: ShapeDimension::Volume,
 		};
 		let pos = w.attr(Attribute::POSITION);
@@ -173,6 +173,11 @@ impl BurstAssets {
 			+ w.lit(Vec3::Y) * w.prop(upward).x().uniform(w.prop(upward).y()))
 			* instance.playback.clone();
 		let velocity = SetAttributeModifier::new(Attribute::VELOCITY, velocity.expr());
+		// Sample direction before applying radius so a point emitter still spreads.
+		let position_scale = SetAttributeModifier::new(
+			Attribute::POSITION,
+			(w.attr(Attribute::POSITION) * w.prop(radius)).expr(),
+		);
 		let age = SetAttributeModifier::new(Attribute::AGE, w.lit(0.).expr());
 		let life = SetAttributeModifier::new(
 			Attribute::LIFETIME,
@@ -194,6 +199,7 @@ impl BurstAssets {
 			.with_alpha_mode(bevy_hanabi::AlphaMode::Blend)
 			.init(position)
 			.init(velocity)
+			.init(position_scale)
 			.init(age)
 			.init(life)
 			.init(color)
@@ -211,6 +217,7 @@ pub(crate) fn resolve_bursts(
 	pending: Query<(Entity, &PendingBurst, &VfxMemberOf, Option<&crate::VfxLayerInfo>)>,
 	mut failures: MessageWriter<crate::VfxLoadFailure>,
 ) {
+	let mut failed_roots = std::collections::HashSet::new();
 	for (entity, pending, member, info) in &pending {
 		let config = &pending.config;
 		if let Err(error) = config.validate() {
@@ -223,7 +230,7 @@ pub(crate) fn resolve_bursts(
 				path: "Rust particle configuration".into(),
 				error,
 			});
-			commands.entity(member.root()).try_despawn();
+			failed_roots.insert(member.root());
 			continue;
 		}
 		if config.count == 0 {
@@ -247,6 +254,10 @@ pub(crate) fn resolve_bursts(
 			config.properties(&pending.spawn),
 			VfxEmitter { count: count as f32 },
 		));
+	}
+	// Cancel after sibling realization commands; never enqueue inserts after despawn.
+	for root in failed_roots {
+		commands.entity(root).try_despawn();
 	}
 }
 
@@ -323,6 +334,35 @@ mod tests {
 			2
 		);
 		Ok(())
+	}
+
+	#[test]
+	fn invalid_burst_cancels_ready_siblings_without_deferred_command_errors() {
+		for invalid_first in [true, false] {
+			let mut app = App::new();
+			app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+				.init_asset::<EffectAsset>()
+				.init_resource::<BurstAssets>()
+				.add_message::<crate::VfxLoadFailure>()
+				.add_systems(Update, crate::parts::particle::burst::resolve_bursts);
+			let invalid =
+				ParticleBurst { count: ParticleBurst::MAX_COUNT + 1, ..default() }.layer();
+			let valid = ParticleBurst::default().layer();
+			let layers = if invalid_first { [invalid, valid] } else { [valid, invalid] };
+			let definition = crate::EffectDefinition::new("mixed", layers);
+			let root =
+				crate::spawn_vfx(&mut app.world_mut().commands(), &definition, VfxSpawn::default());
+			app.world_mut().flush();
+			app.update();
+			assert!(app.world().get_entity(root).is_err());
+			assert_eq!(
+				app.world_mut()
+					.query::<&bevy_hanabi::ParticleEffect>()
+					.iter(app.world())
+					.count(),
+				0
+			);
+		}
 	}
 
 	#[test]

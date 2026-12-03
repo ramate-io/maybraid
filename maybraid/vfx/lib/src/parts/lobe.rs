@@ -112,6 +112,7 @@ pub(crate) fn resolve_meshes(
 	mut failures: MessageWriter<crate::VfxLoadFailure>,
 	mut pending: Query<(Entity, &mut VfxPendingMesh, &VfxMemberOf, Option<&crate::VfxLayerInfo>)>,
 ) {
+	let mut failed_roots = std::collections::HashSet::new();
 	for (entity, mut pending, member, info) in &mut pending {
 		if pending.handle.is_none() {
 			pending.handle = Some(pending.part.mesh.load(&server));
@@ -134,7 +135,7 @@ pub(crate) fn resolve_meshes(
 				path: pending.part.mesh.label(),
 				error,
 			});
-			commands.entity(member.root()).try_despawn();
+			failed_roots.insert(member.root());
 			continue;
 		}
 		if !meshes.contains(handle.id()) {
@@ -144,6 +145,10 @@ pub(crate) fn resolve_meshes(
 			.part
 			.spawn_lobes(&mut commands, entity, member.root(), handle, &pending.spawn);
 		commands.entity(entity).remove::<(VfxPendingMesh, VfxLayerLife)>();
+	}
+	// All sibling creation commands must precede root cancellation.
+	for root in failed_roots {
+		commands.entity(root).try_despawn();
 	}
 }
 
@@ -336,6 +341,80 @@ mod deferred_tests {
 		let mesh =
 			app.world_mut().query_filtered::<&Mesh3d, With<VfxLobe>>().single(app.world())?;
 		assert_eq!(mesh.0, handle);
+		Ok(())
+	}
+
+	#[derive(bevy::reflect::TypePath)]
+	struct FailingMeshLoader;
+	impl bevy::asset::AssetLoader for FailingMeshLoader {
+		type Asset = Mesh;
+		type Settings = ();
+		type Error = std::io::Error;
+		async fn load(
+			&self,
+			_: &mut dyn bevy::asset::io::Reader,
+			_: &(),
+			_: &mut bevy::asset::LoadContext<'_>,
+		) -> Result<Mesh, std::io::Error> {
+			Err(std::io::Error::other("invalid test geometry"))
+		}
+		fn extensions(&self) -> &[&str] {
+			&["testmesh"]
+		}
+	}
+
+	#[test]
+	fn failed_mesh_cancels_ready_siblings_without_deferred_command_errors(
+	) -> Result<(), Box<dyn std::error::Error>> {
+		for invalid_first in [true, false] {
+			let mut app = app();
+			app.register_asset_loader(FailingMeshLoader);
+			app.finish();
+			app.cleanup();
+			let failed: Handle<Mesh> =
+				app.world().resource::<AssetServer>().load("missing.testmesh");
+			let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+			while std::time::Instant::now() < deadline {
+				app.update();
+				if matches!(
+					app.world().resource::<AssetServer>().get_load_state(failed.id()),
+					Some(bevy::asset::LoadState::Failed(_))
+				) {
+					break;
+				}
+				std::thread::sleep(std::time::Duration::from_millis(1));
+			}
+			assert!(matches!(
+				app.world().resource::<AssetServer>().get_load_state(failed.id()),
+				Some(bevy::asset::LoadState::Failed(_))
+			));
+			let ready = app
+				.world_mut()
+				.resource_mut::<Assets<Mesh>>()
+				.add(Sphere::new(0.5).mesh().uv(8, 8));
+			let part = |handle| {
+				EffectLayer::mesh(MeshPart::duration_from_lobes(
+					"mesh",
+					handle,
+					LobeKind::Smoke,
+					vec![LobeSpec::new(Vec3::ZERO, Vec3::ONE)],
+				))
+			};
+			let layers = if invalid_first {
+				[part(failed), part(ready)]
+			} else {
+				[part(ready), part(failed)]
+			};
+			let root = crate::spawn_vfx(
+				&mut app.world_mut().commands(),
+				&EffectDefinition::new("mixed", layers),
+				VfxSpawn::default(),
+			);
+			app.world_mut().flush();
+			app.update();
+			assert!(app.world().get_entity(root).is_err());
+			assert_eq!(app.world_mut().query::<&VfxLobe>().iter(app.world()).count(), 0);
+		}
 		Ok(())
 	}
 

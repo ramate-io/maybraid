@@ -1,7 +1,9 @@
 //! Emitter readiness, instance clocks, animation, and cleanup.
 
 use bevy::prelude::*;
-use bevy_hanabi::prelude::{CompiledParticleEffect, EffectSpawner, EffectSystems, SpawnerSettings};
+use bevy_hanabi::prelude::{
+	CompiledParticleEffect, EffectSpawner, EffectSystems, ParticleEffect, SpawnerSettings,
+};
 
 use crate::membership::{VfxInstanceMembers, VfxMemberOf};
 use crate::parts::flipbook_card::{resolve_flipbooks, tick_dust};
@@ -36,6 +38,7 @@ pub fn gate_vfx_instances(
 	mut commands: Commands,
 	emitters: Query<(&VfxEmitter, Has<VfxEmitterArmed>, Has<VfxEmitterBurst>)>,
 	mut spawners: Query<Option<&mut EffectSpawner>, With<VfxEmitter>>,
+	mut particle_effects: Query<&mut ParticleEffect, With<VfxEmitter>>,
 	mut instances: Query<(Entity, &mut VfxInstance, &VfxInstanceMembers)>,
 	asset_layers: Query<&VfxLayerLife>,
 ) {
@@ -50,7 +53,13 @@ pub fn gate_vfx_instances(
 			instance.armed = true;
 			instance.age = 0.0;
 		}
-		burst_instance_emitters(members, &emitters, &mut spawners, &mut commands);
+		burst_instance_emitters(
+			members,
+			&emitters,
+			&mut spawners,
+			&mut particle_effects,
+			&mut commands,
+		);
 	}
 }
 
@@ -159,7 +168,8 @@ pub fn vfx_lifecycle_plugin(app: &mut App) {
 		PostUpdate,
 		(arm_vfx_emitters, gate_vfx_instances)
 			.chain()
-			.before(EffectSystems::TickSpawners),
+			.before(EffectSystems::TickSpawners)
+			.before(EffectSystems::CompileEffects),
 	)
 	.add_systems(
 		Update,
@@ -186,6 +196,7 @@ fn burst_instance_emitters(
 	members: &VfxInstanceMembers,
 	emitters: &Query<(&VfxEmitter, Has<VfxEmitterArmed>, Has<VfxEmitterBurst>)>,
 	spawners: &mut Query<Option<&mut EffectSpawner>, With<VfxEmitter>>,
+	particle_effects: &mut Query<&mut ParticleEffect, With<VfxEmitter>>,
 	commands: &mut Commands,
 ) {
 	for member in members.iter() {
@@ -194,6 +205,15 @@ fn burst_instance_emitters(
 		};
 		if !armed || burst {
 			continue;
+		}
+		// Hanabi advances its private compiled PRNG every frame, even while other
+		// layers hold this instance at the readiness gate. Its supported change
+		// path reloads the configured seed; do this once, before CompileEffects,
+		// on the same frame the burst is released. Cached shader handles are reused.
+		if let Ok(mut effect) = particle_effects.get_mut(member) {
+			if effect.prng_seed.is_some() {
+				effect.set_changed();
+			}
 		}
 		let settings = SpawnerSettings::once(emitter.count.into());
 		if let Ok(Some(mut spawner)) = spawners.get_mut(member) {
@@ -226,6 +246,69 @@ mod tests {
 				VfxPendingLayers { layers: Vec::new(), spawn: Default::default() },
 			))
 			.id()
+	}
+
+	#[derive(Resource, Default)]
+	struct SeedResets(Vec<u32>);
+
+	fn observe_compile_changes(
+		effects: Query<Ref<ParticleEffect>, With<VfxEmitterBurst>>,
+		mut resets: ResMut<SeedResets>,
+	) {
+		for effect in &effects {
+			if effect.is_changed() {
+				if let Some(seed) = effect.prng_seed {
+					resets.0.push(seed);
+				}
+			}
+		}
+	}
+
+	#[test]
+	fn seeded_emitter_restarts_at_actual_burst_after_variable_readiness_wait() -> Result<(), String>
+	{
+		for wait_frames in [1, 5, 50] {
+			let mut app = App::new();
+			app.add_plugins(MinimalPlugins)
+				.init_resource::<SeedResets>()
+				.add_systems(PostUpdate, gate_vfx_instances.before(EffectSystems::CompileEffects))
+				.add_systems(
+					PostUpdate,
+					observe_compile_changes.in_set(EffectSystems::CompileEffects),
+				);
+			let root = spawn_instance(app.world_mut());
+			let blocker = app
+				.world_mut()
+				.spawn((
+					ChildOf(root),
+					VfxMemberOf(root),
+					VfxLayerLife { age: 0., duration: 1., playback: 1., waiting_for_emitter: true },
+				))
+				.id();
+			app.world_mut().spawn((
+				ChildOf(root),
+				VfxMemberOf(root),
+				VfxEmitter { count: 4. },
+				VfxEmitterArmed,
+				ParticleEffect { prng_seed: Some(12345), ..default() },
+			));
+			for _ in 0..wait_frames {
+				app.update();
+			}
+			assert!(app.world().resource::<SeedResets>().0.is_empty());
+			app.world_mut()
+				.get_mut::<VfxLayerLife>(blocker)
+				.ok_or("missing blocker")?
+				.waiting_for_emitter = false;
+			app.update();
+			// A changed ParticleEffect is Hanabi's public route to reset the private
+			// compiled PRNG, and must be visible to CompileEffects on burst frame.
+			assert_eq!(app.world().resource::<SeedResets>().0, vec![12345]);
+			app.update();
+			app.update();
+			assert_eq!(app.world().resource::<SeedResets>().0, vec![12345]);
+		}
+		Ok(())
 	}
 
 	#[test]
