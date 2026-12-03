@@ -95,7 +95,25 @@ impl LobeSpec {
 	}
 }
 
-/// Shared mesh plus a lobe arrangement. Runtime animation stays in [`crate::parts::lobe`].
+/// Motion modes evaluated by the shared mesh runtime in [`crate::parts::lobe`].
+#[derive(Clone, Debug, Default)]
+pub enum MeshMotion {
+	/// Existing expansion/rise/roll, with one authored LobeSpec per body.
+	#[default]
+	Lobes,
+	/// Analytic seeded landing; each geometry layer selects one interchangeable variant.
+	/// All kit meshes must be ready before any variant starts, including delayed layers.
+	Landing { config: crate::LandingMotion, variant: usize, meshes: [crate::MeshRef; 3] },
+}
+
+#[derive(Clone, Debug, Default)]
+pub enum MeshSurface {
+	#[default]
+	Explosion,
+	Toon(crate::ToonDissolve),
+}
+
+/// Deferred geometry, motion configuration, and independent surface appearance.
 #[derive(Clone, Debug)]
 pub struct MeshPart {
 	pub name: String,
@@ -103,6 +121,8 @@ pub struct MeshPart {
 	pub kind: LobeKind,
 	pub lobes: Vec<LobeSpec>,
 	pub duration: f32,
+	pub motion: MeshMotion,
+	pub surface: MeshSurface,
 }
 
 impl MeshPart {
@@ -119,7 +139,32 @@ impl MeshPart {
 		lobes: Vec<LobeSpec>,
 	) -> Self {
 		let duration = lobes.iter().map(|lobe| lobe.duration).fold(0.0, f32::max);
-		Self { name: name.into(), mesh: mesh.into(), kind, lobes, duration }
+		Self {
+			name: name.into(),
+			mesh: mesh.into(),
+			kind,
+			lobes,
+			duration,
+			motion: MeshMotion::Lobes,
+			surface: MeshSurface::Explosion,
+		}
+	}
+
+	pub fn with_landing_motion(
+		mut self,
+		config: crate::LandingMotion,
+		variant: usize,
+		meshes: [crate::MeshRef; 3],
+	) -> Self {
+		let config = config.resolved();
+		self.duration = config.duration as f32;
+		self.motion = MeshMotion::Landing { config, variant, meshes };
+		self
+	}
+
+	pub fn with_toon_surface(mut self, surface: crate::ToonDissolve) -> Self {
+		self.surface = MeshSurface::Toon(surface);
+		self
 	}
 }
 

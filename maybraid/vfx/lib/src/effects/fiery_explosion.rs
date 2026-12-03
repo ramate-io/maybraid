@@ -71,6 +71,8 @@ mod tests {
 			kind,
 			lobes: Vec::new(),
 			duration: life,
+			motion: Default::default(),
+			surface: Default::default(),
 		}
 	}
 
