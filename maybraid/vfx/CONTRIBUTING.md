@@ -37,6 +37,7 @@ effect (named composite / recipe)
 | [`lib/src/layers.rs`](lib/src/layers.rs) | Standalone visual layers that can spawn alone | `DustLayer`, flash, fireball, smoke, sparks, soundwave |
 | [`lib/src/parts.rs`](lib/src/parts.rs) | Spawned primitives and their assets / renderers | flipbook card, packaged KTX, mesh lobe, Hanabi particle, soundwave torus |
 | [`lib/src/composition.rs`](lib/src/composition.rs) | Graph schema | `EffectDefinition`, `EffectLayer`, `EffectPart`, `EffectRecipe` |
+| [`lib/src/compositions.rs`](lib/src/compositions.rs) | Reusable parameterized Rust compositions | `LandingLobes::layers()` |
 
 Spawn typed recipes with `commands.spawn_scene(bsn! { Transform::from_translation(position) @{Effect::new(recipe)} })`, or
 the flattened `EffectDefinition` path through `VfxLibrary` and `spawn_vfx`.

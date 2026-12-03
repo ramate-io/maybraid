@@ -7,10 +7,12 @@ pub use material::{LobeMaterial, LobeMaterialPlugin};
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 
-use crate::composition::{LobeKind, LobeSpec, MeshPart};
+use crate::composition::{LobeKind, LobeSpec, MeshMotion, MeshPart, MeshSurface};
+use crate::compositions::landing_lobes::motion::Puff;
 use crate::membership::VfxMemberOf;
 use crate::seed::{self, signed_salted, stream};
 use crate::spawn::{VfxInstance, VfxLayerLife, VfxSpawn};
+use crate::{LandingMotion, ToonDissolveMaterial};
 
 /// Low-poly icosphere with vertex colors holding object-space positions.
 pub fn rounded_lobe_mesh() -> Mesh {
@@ -43,7 +45,12 @@ impl MeshPart {
 			))
 			.id();
 		commands.entity(cluster).insert((
-			VfxPendingMesh { part: self.clone(), spawn: spawn.clone(), handle: None },
+			VfxPendingMesh {
+				part: self.clone(),
+				spawn: spawn.clone(),
+				handle: None,
+				dependencies: Vec::new(),
+			},
 			VfxLayerLife {
 				age: 0.0,
 				duration: self.duration,
@@ -61,6 +68,7 @@ pub struct VfxPendingMesh {
 	pub part: MeshPart,
 	spawn: VfxSpawn,
 	handle: Option<Handle<Mesh>>,
+	dependencies: Vec<(crate::MeshRef, Handle<Mesh>)>,
 }
 
 impl MeshPart {
@@ -72,34 +80,98 @@ impl MeshPart {
 		mesh: &Handle<Mesh>,
 		spawn: &VfxSpawn,
 	) {
-		let layer_id = seed_layer(self.kind);
-		for (index, spec) in self.lobes.iter().copied().enumerate() {
-			let spec = vary_lobe(spec, spawn.resolved_seed(), layer_id, index as u32);
-			let material = LobeMaterial::new(
-				self.kind,
-				spec.duration,
-				seed::unit(seed::stream(spawn.resolved_seed(), layer_id, index as u32)),
-				&spawn.palette(),
-				spawn.tint_or_white(),
-				spawn.clamped_intensity(),
-			);
-			commands.spawn((
-				Name::new(format!("vfx-lobe-{}-{index}", self.name)),
-				ChildOf(cluster),
-				VfxMemberOf(parent),
-				Mesh3d(mesh.clone()),
-				lobe_transform(&spec, 0.0),
-				Visibility::Hidden,
-				VfxLobe { age: 0.0, spec, playback: spawn.clamped_playback() },
-				VfxLayerLife {
-					age: 0.0,
-					duration: spec.duration,
-					playback: spawn.clamped_playback(),
-					waiting_for_emitter: false,
-				},
-				NotShadowCaster,
-				LobeMaterialSlot(material),
-			));
+		match &self.motion {
+			MeshMotion::Lobes => {
+				let layer_id = seed_layer(self.kind);
+				for (index, spec) in self.lobes.iter().copied().enumerate() {
+					let spec = vary_lobe(spec, spawn.resolved_seed(), layer_id, index as u32);
+					let seed = seed::stream(spawn.resolved_seed(), layer_id, index as u32);
+					self.spawn_body(
+						commands,
+						cluster,
+						parent,
+						mesh,
+						spawn,
+						LobeAnimation::Expansion(spec),
+						seed as u32,
+						spec.duration,
+						index as u32,
+						seed::unit(seed),
+					);
+				}
+			}
+			MeshMotion::Landing { config, variant, .. } => {
+				let config = config.resolved();
+				for puff in config
+					.sample(spawn.resolved_seed())
+					.into_iter()
+					.filter(|p| p.variant == *variant)
+				{
+					let duration = config.lifetime(&puff);
+					let seed = puff.seed;
+					let id = puff.id;
+					self.spawn_body(
+						commands,
+						cluster,
+						parent,
+						mesh,
+						spawn,
+						LobeAnimation::Landing { puff, config: config.clone() },
+						seed,
+						duration,
+						id,
+						seed as f32 / u32::MAX as f32,
+					);
+				}
+			}
+		}
+	}
+
+	fn spawn_body(
+		&self,
+		commands: &mut Commands,
+		cluster: Entity,
+		parent: Entity,
+		mesh: &Handle<Mesh>,
+		spawn: &VfxSpawn,
+		motion: LobeAnimation,
+		seed: u32,
+		duration: f32,
+		index: u32,
+		lobe_seed: f32,
+	) {
+		let transform = motion.state(0.0).map(|s| s.0).unwrap_or_default();
+		let mut entity = commands.spawn((
+			Name::new(format!("vfx-lobe-{}-{index}", self.name)),
+			ChildOf(cluster),
+			VfxMemberOf(parent),
+			Mesh3d(mesh.clone()),
+			transform,
+			Visibility::Hidden,
+			VfxLobe { age: 0.0, motion, playback: spawn.clamped_playback() },
+			VfxLayerLife {
+				age: 0.0,
+				duration,
+				playback: spawn.clamped_playback(),
+				waiting_for_emitter: false,
+			},
+			NotShadowCaster,
+		));
+		match &self.surface {
+			MeshSurface::Explosion => {
+				entity.insert(LobeMaterialSlot(LobeMaterial::new(
+					self.kind,
+					duration,
+					lobe_seed,
+					&spawn.palette(),
+					spawn.tint_or_white(),
+					spawn.clamped_intensity(),
+				)));
+			}
+			MeshSurface::Toon(style) => {
+				entity
+					.insert(ToonMaterialSlot(ToonDissolveMaterial::from_spawn(style, seed, spawn)));
+			}
 		}
 	}
 }
@@ -116,29 +188,47 @@ pub(crate) fn resolve_meshes(
 	for (entity, mut pending, member, info) in &mut pending {
 		if pending.handle.is_none() {
 			pending.handle = Some(pending.part.mesh.load(&server));
+			if let MeshMotion::Landing { meshes, .. } = &pending.part.motion {
+				pending.dependencies = meshes
+					.iter()
+					.filter(|reference| *reference != &pending.part.mesh)
+					.map(|reference| (reference.clone(), reference.load(&server)))
+					.collect();
+			}
 		}
 		let Some(handle) = pending.handle.as_ref() else { continue };
-		let error = match server.get_load_states(handle.id()) {
-			Some((bevy::asset::LoadState::Failed(error), _, _)) => Some(error.to_string()),
-			Some((_, _, bevy::asset::RecursiveDependencyLoadState::Failed(error))) => {
-				Some(error.to_string())
+		let mut ready = true;
+		let mut error = None;
+		for (reference, dependency) in std::iter::once((&pending.part.mesh, handle))
+			.chain(pending.dependencies.iter().map(|(reference, handle)| (reference, handle)))
+		{
+			let failure = match server.get_load_states(dependency.id()) {
+				Some((bevy::asset::LoadState::Failed(error), _, _)) => Some(error.to_string()),
+				Some((_, _, bevy::asset::RecursiveDependencyLoadState::Failed(error))) => {
+					Some(error.to_string())
+				}
+				_ => None,
+			};
+			if let Some(failure) = failure {
+				error = Some((reference.label(), failure));
+				break;
 			}
-			_ => None,
-		};
-		if let Some(error) = error {
+			ready &= meshes.contains(dependency.id());
+		}
+		if let Some((path, error)) = error {
 			failures.write(crate::VfxLoadFailure {
 				root: member.root(),
 				effect: instances.get(member.root()).map(|i| i.name.clone()).unwrap_or_default(),
 				layer: info
 					.map(|i| format!("{} ({})", i.index, i.label))
 					.unwrap_or_else(|| pending.part.name.clone()),
-				path: pending.part.mesh.label(),
+				path,
 				error,
 			});
 			failed_roots.insert(member.root());
 			continue;
 		}
-		if !meshes.contains(handle.id()) {
+		if !ready {
 			continue;
 		}
 		pending
@@ -194,13 +284,33 @@ pub fn lobe_transform(spec: &LobeSpec, age: f32) -> Transform {
 	}
 }
 
-/// One animated mesh lobe. `spec` is the sampled instance, not the authored default.
+/// Sampled motion belongs to each body; assets and authored configuration remain immutable.
+#[derive(Debug)]
+enum LobeAnimation {
+	Expansion(LobeSpec),
+	Landing { puff: Puff, config: LandingMotion },
+}
+impl LobeAnimation {
+	fn state(&self, age: f64) -> Option<(Transform, Option<f32>)> {
+		match self {
+			Self::Expansion(spec) => Some((lobe_transform(spec, age as f32), None)),
+			Self::Landing { puff, config } => {
+				config.state(puff, age).map(|state| (state.transform, Some(state.threshold)))
+			}
+		}
+	}
+}
+
+/// One animated mesh body. Its clock only starts after the shared readiness gate.
 #[derive(Component, Debug)]
 pub struct VfxLobe {
-	pub age: f32,
-	pub spec: LobeSpec,
+	pub age: f64,
+	motion: LobeAnimation,
 	pub playback: f32,
 }
+
+#[derive(Component)]
+pub struct ToonMaterialSlot(pub ToonDissolveMaterial);
 
 /// Temporary holder so [`stamp_lobe_materials`] can add the asset after spawn.
 #[derive(Component)]
@@ -209,6 +319,8 @@ pub struct LobeMaterialSlot(pub LobeMaterial);
 pub fn stamp_lobe_materials(
 	mut commands: Commands,
 	mut materials: ResMut<Assets<LobeMaterial>>,
+	mut toon_materials: ResMut<Assets<ToonDissolveMaterial>>,
+	toon_pending: Query<(Entity, &ToonMaterialSlot)>,
 	pending: Query<(Entity, &LobeMaterialSlot)>,
 ) {
 	for (entity, slot) in &pending {
@@ -218,12 +330,20 @@ pub fn stamp_lobe_materials(
 			.insert(MeshMaterial3d(handle))
 			.remove::<LobeMaterialSlot>();
 	}
+	for (entity, slot) in &toon_pending {
+		let handle = toon_materials.add(slot.0.clone());
+		commands
+			.entity(entity)
+			.insert(MeshMaterial3d(handle))
+			.remove::<ToonMaterialSlot>();
+	}
 }
 
 pub(crate) fn tick_lobes(
 	time: Res<Time>,
 	instances: Query<&VfxInstance>,
 	mut materials: ResMut<Assets<LobeMaterial>>,
+	mut toon_materials: ResMut<Assets<ToonDissolveMaterial>>,
 	mut lobes: Query<(
 		Entity,
 		&VfxMemberOf,
@@ -231,24 +351,36 @@ pub(crate) fn tick_lobes(
 		&mut Transform,
 		&mut Visibility,
 		Option<&MeshMaterial3d<LobeMaterial>>,
+		Option<&MeshMaterial3d<ToonDissolveMaterial>>,
 		Option<&mut VfxLayerLife>,
 	)>,
 ) {
 	let dt = time.delta_secs();
-	for (_entity, member, mut lobe, mut transform, mut visibility, material, life) in &mut lobes {
+	for (_entity, member, mut lobe, mut transform, mut visibility, material, toon_material, life) in
+		&mut lobes
+	{
 		if !member.instance_armed(&instances) {
 			*visibility = Visibility::Hidden;
 			continue;
 		}
-		*visibility = Visibility::Inherited;
-		lobe.age += dt * lobe.playback;
+		lobe.age += (dt * lobe.playback) as f64;
 		if let Some(mut life) = life {
-			life.age = lobe.age;
+			life.age = lobe.age as f32;
 		}
-		*transform = lobe_transform(&lobe.spec, lobe.age);
+		let Some((pose, cutoff)) = lobe.motion.state(lobe.age) else {
+			*visibility = Visibility::Hidden;
+			continue;
+		};
+		*visibility = Visibility::Inherited;
+		*transform = pose;
+		if let (Some(handle), Some(cutoff)) = (toon_material, cutoff) {
+			if let Some(mut material) = toon_materials.get_mut(&handle.0) {
+				material.set_cutoff(cutoff);
+			}
+		}
 		if let Some(handle) = material {
 			if let Some(mut material) = materials.get_mut(&handle.0) {
-				material.set_age(lobe.age);
+				material.set_age(lobe.age as f32);
 			}
 		}
 	}
@@ -298,7 +430,7 @@ mod tests {
 
 #[cfg(test)]
 mod deferred_tests {
-	use crate::parts::lobe::{resolve_meshes, VfxLobe, VfxPendingMesh};
+	use crate::parts::lobe::{VfxLobe, VfxPendingMesh, resolve_meshes};
 	use crate::{
 		EffectDefinition, EffectLayer, LobeKind, LobeSpec, MeshPart, MeshRef, VfxInstance,
 		VfxLoadFailure, VfxSpawn,
@@ -316,8 +448,8 @@ mod deferred_tests {
 	}
 
 	#[test]
-	fn waits_for_geometry_before_arming_and_shares_loaded_handle(
-	) -> Result<(), Box<dyn std::error::Error>> {
+	fn waits_for_geometry_before_arming_and_shares_loaded_handle()
+	-> Result<(), Box<dyn std::error::Error>> {
 		let mut app = app();
 		let handle = app.world_mut().resource_mut::<Assets<Mesh>>().reserve_handle();
 		let mesh = MeshPart::duration_from_lobes(
@@ -364,8 +496,8 @@ mod deferred_tests {
 	}
 
 	#[test]
-	fn failed_mesh_cancels_ready_siblings_without_deferred_command_errors(
-	) -> Result<(), Box<dyn std::error::Error>> {
+	fn failed_mesh_cancels_ready_siblings_without_deferred_command_errors()
+	-> Result<(), Box<dyn std::error::Error>> {
 		for invalid_first in [true, false] {
 			let mut app = app();
 			app.register_asset_loader(FailingMeshLoader);
@@ -439,3 +571,6 @@ mod deferred_tests {
 		assert!(matches!(MeshRef::path("geometry.glb#Mesh0/Primitive0"), MeshRef::Path(_)));
 	}
 }
+
+#[cfg(test)]
+mod landing_tests;

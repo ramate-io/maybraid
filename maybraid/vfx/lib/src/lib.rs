@@ -11,6 +11,7 @@
 extern crate self as maybraid_vfx;
 
 pub mod composition;
+pub mod compositions;
 pub mod effects;
 pub mod flipbook_ref;
 pub mod inspection;
@@ -26,13 +27,14 @@ pub mod seed;
 pub mod spawn;
 pub mod volume_flipbook_ref;
 
+pub use compositions::{LandingLobes, LandingMotion};
 pub use maybraid_vfx_macros::EffectRecipe;
 
 pub use bevy_hanabi::prelude::EffectProperties;
 pub use composition::{
 	EffectDefinition, EffectLayer, EffectLayerGroup, EffectPart, EffectRecipe, FlipbookPart,
-	LightPulse, LobeKind, LobeSpec, MeshPart, ParticlePart, ParticleShade, SoundwavePart,
-	VolumeFlipbookPart,
+	LightPulse, LobeKind, LobeSpec, MeshMotion, MeshPart, MeshSurface, ParticlePart, ParticleShade,
+	SoundwavePart, VolumeFlipbookPart,
 };
 pub use effects::dust::Dust;
 pub use effects::fiery_explosion::FieryExplosion;
