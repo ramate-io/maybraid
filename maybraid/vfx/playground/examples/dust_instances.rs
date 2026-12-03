@@ -2,7 +2,7 @@
 //! Run with an output directory and optionally `surrealist-dust` (default: cartoon-dust).
 use bevy::{prelude::*, transform::TransformSystems};
 use maybraid_vfx::{ToonDissolveMaterial, VfxInstance};
-use std::path::PathBuf;
+use std::{path::PathBuf, time::Instant};
 use vfx_playground::{PlaygroundCommand, VfxPlaygroundPlugin};
 #[derive(Component)]
 struct Placed;
@@ -14,6 +14,8 @@ struct Probe {
 	other: Entity,
 	natural_seen: bool,
 	effect: String,
+	captured: bool,
+	settle_at: Instant,
 }
 fn main() -> Result<(), Box<dyn std::error::Error>> {
 	let dir = PathBuf::from(std::env::args().nth(1).ok_or("output required")?);
@@ -27,11 +29,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 	.add_plugins(VfxPlaygroundPlugin)
 	.insert_resource(game_commands::ui::GameCommandDrawerVisible(false));
 	let other = app.world_mut().spawn(Name::new("unrelated sentinel")).id();
-	app.insert_resource(Probe { stage: 0, frames: 0, dir, other, natural_seen: false, effect })
-		.add_systems(Startup, start)
-		.add_systems(Update, probe)
-		.add_systems(PostUpdate, place.before(TransformSystems::Propagate))
-		.run();
+	app.insert_resource(Probe {
+		stage: 0,
+		frames: 0,
+		dir,
+		other,
+		natural_seen: false,
+		effect,
+		captured: false,
+		settle_at: Instant::now(),
+	})
+	.add_systems(Startup, start)
+	.add_systems(Update, probe)
+	.add_systems(PostUpdate, place.before(TransformSystems::Propagate))
+	.run();
 	Ok(())
 }
 fn start(mut commands: Commands, probe: Res<Probe>) {
@@ -84,6 +95,7 @@ fn probe(
 			time.pause();
 			p.stage = 1;
 			p.frames = 0;
+			p.settle_at = Instant::now();
 		}
 		return;
 	}
@@ -101,28 +113,37 @@ fn probe(
 		}
 	}
 	p.frames += 1;
-	if p.frames < 20 {
+	if !p.captured {
+		if p.frames < 20 || p.settle_at.elapsed().as_secs_f32() < 3.0 {
+			return;
+		}
+		let state = format!(
+			"stage={} instances={} materials={} images={} volume_materials={} meshes={} ages={:?} transforms={:?}\n",
+			p.stage,
+			roots.iter().count(),
+			materials.len(),
+			images.len(),
+			volumes.len(),
+			meshes.len(),
+			roots.iter().map(|(_, i, _)| i.age).collect::<Vec<_>>(),
+			roots.iter().map(|(_, _, t)| t.to_matrix().to_cols_array()).collect::<Vec<_>>()
+		);
+		if let Err(e) = std::fs::write(p.dir.join(format!("state-{}.txt", p.stage)), state) {
+			eprintln!("{e}");
+			exit.write(AppExit::error());
+			return;
+		}
+		PlaygroundCommand::Screenshot { path: p.dir.join(format!("stage-{}.png", p.stage)) }
+			.react(&mut commands, &mut String::new());
+
+		// Readback must capture this state before any cancellation is queued.
+		p.captured = true;
+		p.frames = 0;
 		return;
 	}
-	p.frames = 0;
-	let state = format!(
-		"stage={} instances={} materials={} images={} volume_materials={} meshes={} ages={:?} transforms={:?}\n",
-		p.stage,
-		roots.iter().count(),
-		materials.len(),
-		images.len(),
-		volumes.len(),
-		meshes.len(),
-		roots.iter().map(|(_, i, _)| i.age).collect::<Vec<_>>(),
-		roots.iter().map(|(_, _, t)| t.to_matrix().to_cols_array()).collect::<Vec<_>>()
-	);
-	if let Err(e) = std::fs::write(p.dir.join(format!("state-{}.txt", p.stage)), state) {
-		eprintln!("{e}");
-		exit.write(AppExit::error());
+	if p.frames < 5 {
 		return;
 	}
-	PlaygroundCommand::Screenshot { path: p.dir.join(format!("stage-{}.png", p.stage)) }
-		.react(&mut commands, &mut String::new());
 	match p.stage {
 		1 => {
 			let ages: Vec<_> = roots.iter().map(|(_, i, _)| i.age).collect();
@@ -174,4 +195,7 @@ fn probe(
 		}
 	}
 	p.stage += 1;
+	p.frames = 0;
+	p.captured = false;
+	p.settle_at = Instant::now();
 }
