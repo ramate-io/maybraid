@@ -36,7 +36,10 @@ struct LeafVertexOutput {
     @location(1) uv: vec2<f32>,
     @location(2) albedo: vec3<f32>,
     @location(3) clump_out: vec3<f32>,
-    @location(4) pack: vec4<f32>,
+    // Per-leaf categorical data must not be perspective interpolated: rounding
+    // authored CheapBall's tag 3.0 below 3 sent alternating fragments through
+    // the experimental drape branch, producing a screen-grid artifact.
+    @location(4) @interpolate(flat) pack: vec4<f32>,
     @location(5) interior: vec3<f32>,
 }
 
