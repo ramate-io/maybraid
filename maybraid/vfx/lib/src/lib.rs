@@ -36,6 +36,7 @@ pub use composition::{
 	LightPulse, LobeKind, LobeSpec, MeshMotion, MeshPart, MeshSurface, ParticlePart, ParticleShade,
 	SoundwavePart, VolumeFlipbookPart,
 };
+pub use effects::cartoon_dust::CartoonDust;
 pub use effects::dust::Dust;
 pub use effects::fiery_explosion::FieryExplosion;
 pub use effects::soundwave::Soundwave;

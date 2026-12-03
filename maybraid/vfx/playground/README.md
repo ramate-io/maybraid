@@ -104,3 +104,16 @@ volume, and `view 2.4 1.6 3.2` to restore the default viewpoint. These commands 
 automatic orbit. `screenshot /tmp/volume.png` captures through the renderer.
 Volume layers participate in the existing selection, playback, reload, and failure
 workflows; the inspector also reports their interpolated frame pair and decoded size.
+
+## Procedural cartoon dust
+
+`show cartoon-dust --seed 13` uses existing body GLBs with Rust-authored
+`LandingLobes` motion and opaque toon dissolution. No mesh clip is loaded.
+The recipe exposes the composition directly; edit its motion and appearance
+parameters for a different performance. Per-instance placement/playback/seed,
+solo/mute, step, reset, reload, and cancellation use the shared preview controls.
+`register_vfx_preview_at(name, origin, factory)` sets preview placement without
+adding effect-specific cases to the host.
+
+`cargo run -p vfx-playground --example dust_instances -- /tmp/cartoon-instances`
+checks transformed instances, independent clocks, cancellation and natural cleanup.
