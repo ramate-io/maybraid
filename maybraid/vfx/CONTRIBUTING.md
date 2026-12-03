@@ -59,11 +59,16 @@ the primitive:
 | `flipbook_card` | `FlipbookPart` | Capture-plane renderer for packaged KTX |
 | `packaged` | assets for `FlipbookPart` | `.flipbook.json` / `.volume.json` loaders and manifests |
 | `lobe` | `MeshPart` | Overlapping mesh volumes and `LobeMaterial` |
+| `toon_dissolve` | material/configuration | Opaque toon bands and shared forward/prepass dissolution, independent of motion |
 | `particle` | `ParticlePart` | Hanabi instance properties, procedural sprite atlases, and spawn |
 | `soundwave` | `SoundwavePart` | Y-axle torus + `SoundwaveMaterial` for directional Bray fronts |
 
 `particle/flipbook.rs` is Hanabi `SPRITE_INDEX` over lifetime for wisp cards.
 That pipeline is not packaged KTX. Never merge it with `flipbook_card`.
+
+[`ToonDissolve`](TOON_DISSOLVE.md) is resource-free surface configuration.
+Its normalized `DissolveEnvelope` is separate from appearance. Realization owns
+the material handle, and an instance clock supplies cutoff updates.
 
 Do **not** put these in `parts/`:
 
