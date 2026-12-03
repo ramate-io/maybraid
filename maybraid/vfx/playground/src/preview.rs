@@ -12,6 +12,7 @@ type SpawnPreview = Box<dyn FnOnce(&mut Commands, EffectDefinition, Transform, V
 
 pub(crate) struct PreviewEffect {
 	pub definition: EffectDefinition,
+	origin: Vec3,
 	spawn: SpawnPreview,
 }
 
@@ -19,6 +20,7 @@ impl PreviewEffect {
 	pub fn typed<T: EffectRecipe + Component + Clone>(recipe: T) -> Self {
 		Self {
 			definition: recipe.effect_definition(),
+			origin: crate::show::SHOW_ORIGIN,
 			spawn: Box::new(move |commands, definition, transform, spawn| {
 				commands
 					.spawn_scene(bsn! {
@@ -33,6 +35,11 @@ impl PreviewEffect {
 
 	pub fn definition(definition: EffectDefinition) -> Self {
 		Self {
+			origin: if definition.name == maybraid_vfx::DUST {
+				Vec3::ZERO
+			} else {
+				crate::show::SHOW_ORIGIN
+			},
 			definition,
 			spawn: Box::new(|commands, definition, transform, spawn| {
 				commands.spawn_scene(bsn! { ~{transform} @{Vfx { definition, spawn }} }).id()
@@ -47,11 +54,7 @@ impl PreviewEffect {
 		selection: &PreviewSelection,
 		inspector: &mut PreviewInspector,
 	) -> (Entity, VfxSpawn) {
-		let origin = if self.definition.name == maybraid_vfx::DUST {
-			Vec3::ZERO
-		} else {
-			crate::show::SHOW_ORIGIN
-		};
+		let origin = self.origin;
 		let spawn = VfxSpawn {
 			intensity: request.intensity,
 			seed: request.seed,
@@ -93,6 +96,17 @@ impl PreviewRecipes {
 
 /// Register a typed preview with no command parser edits or per-recipe systems.
 pub trait VfxPreviewAppExt {
+	/// Place a preview explicitly, without adding per-effect cases to the host.
+	fn register_vfx_preview_at<T, F>(
+		&mut self,
+		name: impl Into<String>,
+		origin: Vec3,
+		factory: F,
+	) -> &mut Self
+	where
+		T: EffectRecipe + Component + Clone,
+		F: Fn() -> T + Send + Sync + 'static;
+
 	fn register_vfx_preview<T, F>(&mut self, name: impl Into<String>, factory: F) -> &mut Self
 	where
 		T: EffectRecipe + Component + Clone,
@@ -100,17 +114,34 @@ pub trait VfxPreviewAppExt {
 }
 
 impl VfxPreviewAppExt for App {
-	fn register_vfx_preview<T, F>(&mut self, name: impl Into<String>, factory: F) -> &mut Self
+	fn register_vfx_preview_at<T, F>(
+		&mut self,
+		name: impl Into<String>,
+		origin: Vec3,
+		factory: F,
+	) -> &mut Self
 	where
 		T: EffectRecipe + Component + Clone,
 		F: Fn() -> T + Send + Sync + 'static,
 	{
 		self.init_resource::<PreviewRecipes>();
-		self.world_mut()
-			.resource_mut::<PreviewRecipes>()
-			.0
-			.insert(name.into(), Box::new(move || PreviewEffect::typed(factory())));
+		self.world_mut().resource_mut::<PreviewRecipes>().0.insert(
+			name.into(),
+			Box::new(move || {
+				let mut preview = PreviewEffect::typed(factory());
+				preview.origin = origin;
+				preview
+			}),
+		);
 		self
+	}
+
+	fn register_vfx_preview<T, F>(&mut self, name: impl Into<String>, factory: F) -> &mut Self
+	where
+		T: EffectRecipe + Component + Clone,
+		F: Fn() -> T + Send + Sync + 'static,
+	{
+		self.register_vfx_preview_at(name, crate::show::SHOW_ORIGIN, factory)
 	}
 }
 

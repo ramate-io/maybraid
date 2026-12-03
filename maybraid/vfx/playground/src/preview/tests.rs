@@ -1,5 +1,5 @@
 use crate::commands::{LoopEnabled, VfxShowRequest};
-use crate::inspector::{inspect_preview, PreviewInspector};
+use crate::inspector::{PreviewInspector, inspect_preview};
 use crate::preview::{PreviewRecipes, PreviewSelection, PreviewStep, VfxPreviewAppExt};
 use bevy::prelude::*;
 use bevy::scene::ScenePlugin;
@@ -59,8 +59,8 @@ fn spawn(app: &mut App, selection: PreviewSelection) -> Result<Entity, Box<dyn s
 }
 
 #[test]
-fn custom_preview_keeps_typed_recipe_placement_seed_and_authored_indices(
-) -> Result<(), Box<dyn std::error::Error>> {
+fn custom_preview_keeps_typed_recipe_placement_seed_and_authored_indices()
+-> Result<(), Box<dyn std::error::Error>> {
 	let mut app = app();
 	let root = spawn(&mut app, PreviewSelection { solo: Some(1), ..default() })?;
 	assert_eq!(app.world().get::<TestImpact>(root).ok_or("missing recipe")?.brightness, 3.);
@@ -80,17 +80,19 @@ fn custom_preview_keeps_typed_recipe_placement_seed_and_authored_indices(
 }
 
 #[test]
-fn inspector_tracks_loading_playing_finished_and_retains_failure(
-) -> Result<(), Box<dyn std::error::Error>> {
+fn inspector_tracks_loading_playing_finished_and_retains_failure()
+-> Result<(), Box<dyn std::error::Error>> {
 	let mut app = app();
 	let root = spawn(&mut app, PreviewSelection::default())?;
 	app.update();
 	assert_eq!(app.world().resource::<PreviewInspector>().layers[0].status, "loading");
 	app.world_mut().get_mut::<VfxInstance>(root).ok_or("missing instance")?.armed = true;
 	app.update();
-	assert!(app.world().resource::<PreviewInspector>().layers[0]
-		.status
-		.starts_with("playing"));
+	assert!(
+		app.world().resource::<PreviewInspector>().layers[0]
+			.status
+			.starts_with("playing")
+	);
 	app.world_mut().despawn(root);
 	app.update();
 	assert_eq!(app.world().resource::<PreviewInspector>().layers[0].status, "finished");
@@ -105,11 +107,12 @@ fn inspector_tracks_loading_playing_finished_and_retains_failure(
 	app.world_mut().despawn(root);
 	app.update();
 	assert!(!app.world().resource::<LoopEnabled>().0);
-	assert!(app
-		.world()
-		.resource::<PreviewInspector>()
-		.summary()
-		.contains("missing image.ktx2"));
+	assert!(
+		app.world()
+			.resource::<PreviewInspector>()
+			.summary()
+			.contains("missing image.ktx2")
+	);
 	Ok(())
 }
 
@@ -128,4 +131,17 @@ fn explicit_step_advances_once_and_stays_paused() {
 	assert!(app.world().resource::<Time<Virtual>>().is_paused());
 	app.update();
 	assert_eq!(app.world().resource::<Time>().delta_secs(), 0.);
+}
+
+#[test]
+fn registered_origin_composes_with_request_distance() -> Result<(), Box<dyn std::error::Error>> {
+	let mut app = app();
+	app.register_vfx_preview_at("impact", Vec3::new(1.0, 0.0, 2.0), || TestImpact {
+		brightness: 3.0,
+	});
+	let root = spawn(&mut app, PreviewSelection::default())?;
+	let placement = app.world().get::<Transform>(root).ok_or("missing placement")?;
+	assert_eq!(placement.translation, Vec3::new(1.0, 0.0, 6.0));
+	assert_eq!(placement.scale, Vec3::splat(2.0));
+	Ok(())
 }
