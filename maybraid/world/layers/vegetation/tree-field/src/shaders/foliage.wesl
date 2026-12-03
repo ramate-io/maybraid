@@ -349,5 +349,8 @@ fn authored_fragment(in: LeafVertexOutput, front: bool) -> vec4<f32> {
         occ *= mix(0.68, 1.0, shade * shade);
     }
     occ = mix(occ, 1.0, saturate((in.pack.x - 32.0) / 48.0));
-    return vec4<f32>(leaf_painterly_lit(albedo, n, view.light_direction.xyz, 1.0) * occ, alpha);
+    // LeafMaterial is opaque after its discard tests. Fractional coverage here
+    // turns authored crowns into a screen-door pattern on the shared MSAA
+    // pipeline, which still supports alpha-to-coverage for experimental cards.
+    return vec4<f32>(leaf_painterly_lit(albedo, n, view.light_direction.xyz, 1.0) * occ, 1.0);
 }
