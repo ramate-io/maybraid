@@ -166,3 +166,11 @@ emitter. This primitive is ballistic playback, without collisions or flow sampli
 
 For existing direct `MeshPart` struct literals, wrap a mesh handle with `.into()`
 when assigning `mesh`. The existing constructor accepts handles unchanged.
+
+## Procedural dust compositions
+
+`CartoonDust` composes `LandingLobes`; `SurrealistDust` combines an animated density
+reference with `DustGrains`. Composition methods remain on these types, and the
+shared runtime owns mesh resolution, materials and Hanabi assets. See the
+[copyable migration guide](../DUST_RECIPES.md) for before/after authoring and the
+boundary between per-spawn controls and baked data.
