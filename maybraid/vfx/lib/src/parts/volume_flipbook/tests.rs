@@ -1,11 +1,11 @@
 use crate::lifecycle::{gate_vfx_instances, tick_vfx_instances};
 use crate::parts::volume_flipbook::{
-	resolve_volumes, sync_volume_placement, tick_volumes, ResolvedVolume, VolumeProxyMesh,
+	ResolvedVolume, VolumeProxyMesh, resolve_volumes, sync_volume_placement, tick_volumes,
 };
 use crate::spawn::VfxLayerLife;
 use crate::{
-	spawn_vfx, EffectDefinition, EffectLayer, PackagedVfxPlugin, PackagedVolumeFlipbook,
-	VfxInstance, VfxLoadFailure, VfxSpawn, VolumeFlipbookManifest, VolumeFlipbookMaterial,
+	EffectDefinition, EffectLayer, PackagedVfxPlugin, PackagedVolumeFlipbook, VfxInstance,
+	VfxLoadFailure, VfxSpawn, VolumeFlipbookManifest, VolumeFlipbookMaterial, spawn_vfx,
 };
 use bevy::prelude::*;
 use bevy::scene::ScenePlugin;
@@ -285,5 +285,68 @@ fn missing_frame_pixels_hold_the_entire_instance_at_zero_until_ready() -> TestRe
 	app.world_mut().resource_mut::<Assets<Image>>().insert(frame.id(), pixels)?;
 	wait(&mut app, |w| w.get::<Visibility>(layer) == Some(&Visibility::Inherited))?;
 	assert_eq!(app.world().get::<VfxLayerLife>(layer).ok_or("life")?.age, 0.);
+	Ok(())
+}
+
+#[test]
+fn volume_appearance_defaults_and_invalid_directions_are_unlit() {
+	use crate::VolumeFlipbookPart;
+	assert_eq!(VolumeFlipbookPart::new(PATH).illumination_uniform(), Vec4::ZERO);
+	for (direction, contrast) in
+		[(Vec3::ZERO, 1.0), (Vec3::splat(f32::NAN), 1.0), (Vec3::Y, f32::INFINITY), (Vec3::Y, -1.0)]
+	{
+		assert_eq!(
+			VolumeFlipbookPart::new(PATH)
+				.with_illumination(direction, contrast)
+				.illumination_uniform(),
+			Vec4::ZERO
+		);
+	}
+	let part = VolumeFlipbookPart::new(PATH).with_illumination(Vec3::Y * 7.0, 0.9);
+	assert_eq!(part.illumination_uniform(), Vec4::new(0.0, 1.0, 0.0, 0.9));
+}
+
+#[test]
+fn volume_appearance_is_per_instance_and_multiplies_linear_tints() -> TestResult {
+	use crate::VolumeFlipbookPart;
+	let mut app = app();
+	let definition = EffectDefinition::new(
+		"colored volume",
+		[EffectLayer::volume_flipbook(
+			VolumeFlipbookPart::new(PATH)
+				.with_tint(Color::linear_rgba(0.8, 0.5, 0.2, 0.6))
+				.with_illumination(Vec3::Y, 0.9),
+		)],
+	);
+	let root = spawn_vfx(
+		&mut app.world_mut().commands(),
+		&definition,
+		VfxSpawn { tint: Some(Color::linear_rgba(0.5, 0.4, 1.0, 0.5)), seed: Some(7), ..default() },
+	);
+	app.world_mut().flush();
+	let layer = child(&app, root)?;
+	wait(&mut app, |world| world.get::<MeshMaterial3d<VolumeFlipbookMaterial>>(layer).is_some())?;
+	let handle = app
+		.world()
+		.get::<MeshMaterial3d<VolumeFlipbookMaterial>>(layer)
+		.ok_or("missing colored material")?;
+	let material = app
+		.world()
+		.resource::<Assets<VolumeFlipbookMaterial>>()
+		.get(&handle.0)
+		.ok_or("missing material asset")?;
+	assert!((material.tint - Vec4::new(0.4, 0.2, 0.2, 0.3)).length() < 1e-6);
+	assert_eq!(material.illumination, Vec4::new(0.0, 1.0, 0.0, 0.9));
+	let plain = VolumeFlipbookMaterial::new(
+		app.world()
+			.resource::<Assets<PackagedVolumeFlipbook>>()
+			.iter()
+			.next()
+			.map(|(_, asset)| asset)
+			.ok_or("missing shared volume")?,
+		Color::WHITE,
+		1.0,
+	);
+	assert_eq!(plain.illumination, Vec4::ZERO);
 	Ok(())
 }

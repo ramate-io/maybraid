@@ -191,11 +191,39 @@ impl FlipbookPart {
 /// Deferred animated volume identity; renderer resources are supplied at realization.
 #[derive(Clone, Debug)]
 pub struct VolumeFlipbookPart {
+	pub tint: Color,
+	/// Local directional density probes; w=0 preserves unlit rendering.
+	pub illumination: Vec4,
 	pub flipbook: crate::VolumeFlipbookRef,
 }
 impl VolumeFlipbookPart {
 	pub fn new(flipbook: impl Into<crate::VolumeFlipbookRef>) -> Self {
-		Self { flipbook: flipbook.into() }
+		Self { flipbook: flipbook.into(), tint: Color::WHITE, illumination: Vec4::ZERO }
+	}
+
+	/// Per-layer color, multiplied by the root instance tint in linear space.
+	pub fn with_tint(mut self, tint: Color) -> Self {
+		self.tint = tint;
+		self
+	}
+
+	/// Optional artistic density shading in local space, independent of scene lights.
+	/// A zero direction or nonpositive/nonfinite contrast disables the probes.
+	pub fn with_illumination(mut self, direction: Vec3, contrast: f32) -> Self {
+		self.illumination = direction.extend(contrast);
+		self.illumination = self.illumination_uniform();
+		self
+	}
+
+	pub(crate) fn illumination_uniform(&self) -> Vec4 {
+		if !self.illumination.is_finite() || self.illumination.w <= 0.0 {
+			return Vec4::ZERO;
+		}
+		self.illumination
+			.truncate()
+			.try_normalize()
+			.map(|direction| direction.extend(self.illumination.w))
+			.unwrap_or(Vec4::ZERO)
 	}
 }
 
