@@ -27,7 +27,7 @@ pub mod seed;
 pub mod spawn;
 pub mod volume_flipbook_ref;
 
-pub use compositions::{LandingLobes, LandingMotion};
+pub use compositions::{DustGrains, LandingLobes, LandingMotion};
 pub use maybraid_vfx_macros::EffectRecipe;
 
 pub use bevy_hanabi::prelude::EffectProperties;
@@ -37,6 +37,7 @@ pub use composition::{
 	SoundwavePart, VolumeFlipbookPart,
 };
 pub use effects::cartoon_dust::CartoonDust;
+pub use effects::surrealist_dust::SurrealistDust;
 pub use effects::dust::Dust;
 pub use effects::fiery_explosion::FieryExplosion;
 pub use effects::soundwave::Soundwave;
