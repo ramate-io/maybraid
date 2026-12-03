@@ -177,3 +177,10 @@ same R16Float KTX2 layout as the static volumes above; all frames share one grid
 sequence and provenance in `maybraid/assets/vfx/fixtures/volume_puffs`. This command
 has no source artwork or network inputs and is separate from the pinned dust
 migration scripts.
+
+## Animated surrealist density reference
+
+See [SURREALIST_VOLUME.md](SURREALIST_VOLUME.md) for the density-only extraction,
+its 96 MiB decoded budget, validation, and source-specific rebake tools. The
+packer emits volume data and metadata; Rust recipes retain effect assembly and
+particle dynamics.
