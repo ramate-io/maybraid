@@ -117,3 +117,16 @@ adding effect-specific cases to the host.
 
 `cargo run -p vfx-playground --example dust_instances -- /tmp/cartoon-instances`
 checks transformed instances, independent clocks, cancellation and natural cleanup.
+
+## Surrealist dust with procedural grains
+
+`show surrealist-dust --seed 13` combines the baked rolling density with four
+Rust-configured grain bursts sharing the particle runtime. `SurrealistDust` owns
+the volume appearance and `DustGrains` composition; no world compilation or
+fixed grain tables are required. The density retains baked internal motion;
+changing grain launch parameters does not resimulate it.
+
+`cargo run -p vfx-playground --example dust_instances -- /tmp/surrealist-instances surrealist-dust`
+uses the same native instance/lifecycle probe. See the [copyable migration guide](../DUST_RECIPES.md)
+for recipe examples and parameter limits. The reference volume costs 96 MiB decoded;
+optional density shading has a separate [cost discussion](../VOLUME_FLIPBOOK.md).
