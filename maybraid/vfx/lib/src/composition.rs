@@ -99,21 +99,27 @@ impl LobeSpec {
 #[derive(Clone, Debug)]
 pub struct MeshPart {
 	pub name: String,
-	pub mesh: Handle<Mesh>,
+	pub mesh: crate::MeshRef,
 	pub kind: LobeKind,
 	pub lobes: Vec<LobeSpec>,
 	pub duration: f32,
 }
 
 impl MeshPart {
+	/// Deferred geometry; no asset server or world is needed while composing.
+	pub fn path(path: impl Into<String>, kind: LobeKind, lobes: Vec<LobeSpec>) -> Self {
+		let path = path.into();
+		Self::duration_from_lobes(path.clone(), crate::MeshRef::path(path), kind, lobes)
+	}
+
 	pub fn duration_from_lobes(
 		name: impl Into<String>,
-		mesh: Handle<Mesh>,
+		mesh: impl Into<crate::MeshRef>,
 		kind: LobeKind,
 		lobes: Vec<LobeSpec>,
 	) -> Self {
 		let duration = lobes.iter().map(|lobe| lobe.duration).fold(0.0, f32::max);
-		Self { name: name.into(), mesh, kind, lobes, duration }
+		Self { name: name.into(), mesh: mesh.into(), kind, lobes, duration }
 	}
 }
 
@@ -154,6 +160,7 @@ pub enum EffectPart {
 	VolumeFlipbook(VolumeFlipbookPart),
 	Flipbook(FlipbookPart),
 	Particle(ParticlePart),
+	ParticleBurst(crate::ParticleBurst),
 	Light(LightPulse),
 	Mesh(MeshPart),
 	Soundwave(SoundwavePart),
@@ -215,6 +222,7 @@ impl EffectLayer {
 			EffectPart::Flipbook(part) => &part.flipbook.path,
 			EffectPart::VolumeFlipbook(part) => &part.flipbook.path,
 			EffectPart::Particle(part) => &part.name,
+			EffectPart::ParticleBurst(_) => "particle burst",
 			EffectPart::Light(_) => "light",
 			EffectPart::Mesh(part) => &part.name,
 			EffectPart::Soundwave(part) => &part.name,
@@ -296,6 +304,7 @@ impl EffectLayer {
 			// Unknown until resolved; runtime layer life gates completion.
 			EffectPart::Flipbook(_) | EffectPart::VolumeFlipbook(_) => 0.0,
 			EffectPart::Particle(part) => part.max_lifetime,
+			EffectPart::ParticleBurst(part) => part.lifetime.y,
 			EffectPart::Light(pulse) => pulse.fade,
 			EffectPart::Mesh(part) => part.duration,
 			EffectPart::Soundwave(part) => part.duration,
