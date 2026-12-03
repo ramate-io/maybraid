@@ -112,7 +112,16 @@ impl TreeSelector {
 		let radius = plant.conservative_extent_m(self.view.wind.w);
 		let frustum = WorldFrustum::from_clip(self.view.clip_from_world);
 		let center = plant.root + plant.up * (plant.height_m * 0.5);
-		if !frustum.contains_sphere(center, radius) {
+		let visible = if self.view.resolution.w > 0.5 {
+			let clip = self.view.clip_from_world;
+			let p = clip * center.extend(1.0);
+			let slack = radius * clip.x_axis.truncate().length() + 0.05;
+			let w = p.w + slack;
+			w > 0.0 && p.x.abs() <= w && p.y.abs() <= w && p.z >= -slack
+		} else {
+			frustum.contains_sphere(center, radius)
+		};
+		if !visible {
 			return None;
 		}
 		let distance = camera.distance(plant.root);
@@ -502,6 +511,24 @@ mod tests {
 		assert!(far.wood_count(2) > 0);
 		assert!(far.foliage_count(2) > 0);
 		Ok(())
+	}
+
+	#[test]
+	fn directional_caster_beyond_near_plane_is_retained_but_side_planes_still_cull() {
+		let settings = TreeFieldSettings::default();
+		let mut view = look_view(Vec3::ZERO, Vec3::NEG_Z, 1024.0);
+		view.clip_from_world = bevy::math::Mat4::IDENTITY;
+		view.wind.w = 0.0;
+		let mut plant = PlantDescriptor::inactive().with_active();
+		plant.root = Vec3::new(0.0, 0.0, 10.0);
+		plant.up = Vec3::Y;
+		plant.height_m = 0.1;
+		plant.crown_radius_m = 0.1;
+		assert!(TreeSelector::from_view(view, &settings).plant_bucket(&plant).is_none());
+		view.resolution.w = 1.0;
+		assert!(TreeSelector::from_view(view, &settings).plant_bucket(&plant).is_some());
+		plant.root.x = 10.0;
+		assert!(TreeSelector::from_view(view, &settings).plant_bucket(&plant).is_none());
 	}
 
 	#[test]

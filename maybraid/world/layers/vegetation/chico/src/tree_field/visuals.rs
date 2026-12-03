@@ -1,21 +1,22 @@
 //! Allowlisted, authored GPU grove presentation. Other recipes keep their kits.
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
 #[cfg(test)]
-use std::sync::{Mutex, MutexGuard};
+use std::sync::MutexGuard;
+use std::sync::{Arc, Mutex};
 
 use bevy::prelude::*;
 use lod::scene::{LodSceneCull, LodSceneCulls, LodSceneLevel, LodSceneStatus};
 use vegetation_bush_field::BushPatch;
 use vegetation_grass_field::GrassPatch;
-use vegetation_tree_field::{TreeFieldSettings, TreeGrove};
+use vegetation_tree_field::{TreeFieldSettings, TreeGpuReadiness, TreeGrove};
 
 use super::authored::AuthoredGroveCatalog;
 
 use crate::{ForestGroveTile, ForestLayer};
 
 static GPU_FOREST_VISUALS: AtomicBool = AtomicBool::new(false);
+static GPU_FOREST_BACKEND: Mutex<Option<TreeGpuReadiness>> = Mutex::new(None);
 #[cfg(test)]
 static ADMIT_LOCK: Mutex<()> = Mutex::new(());
 
@@ -31,11 +32,23 @@ pub struct GroveGpuVisuals {
 
 impl GroveGpuVisuals {
 	pub fn admit(admitted: bool) {
+		if let Ok(mut backend) = GPU_FOREST_BACKEND.lock() {
+			*backend = None;
+		}
 		GPU_FOREST_VISUALS.store(admitted, Ordering::Relaxed);
+	}
+
+	pub(super) fn require_backend(readiness: TreeGpuReadiness) {
+		if let Ok(mut backend) = GPU_FOREST_BACKEND.lock() {
+			*backend = Some(readiness);
+		}
 	}
 
 	pub fn admitted() -> bool {
 		GPU_FOREST_VISUALS.load(Ordering::Relaxed)
+			&& GPU_FOREST_BACKEND.lock().is_ok_and(|backend| {
+				backend.as_ref().is_none_or(TreeGpuReadiness::supports_submission)
+			})
 	}
 
 	/// Hold this while flipping admission so parallel tests do not race.

@@ -173,7 +173,10 @@ mod tests {
 		assert_eq!(*recipe.stalk_radius_m.end(), authored.stalk_radius.end);
 		assert_eq!(recipe.form, TreeForm::Storybook);
 		assert_eq!(recipe.leaf_close_style, LeafCloseStyle::Smooth);
-		assert!((recipe.mid_height_m() - 0.5 * (authored.height.start + authored.height.end)).abs() < 1e-4);
+		assert!(
+			(recipe.mid_height_m() - 0.5 * (authored.height.start + authored.height.end)).abs()
+				< 1e-4
+		);
 		Ok(())
 	}
 

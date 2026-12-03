@@ -8,7 +8,7 @@ use chico::{
 	ChicoGroveHost, ForestGroveKind, ForestGroveRecipe, ForestGroveTile, ForestLayer,
 	GroveGpuVisuals,
 };
-use lod::{LodSceneLevel, lod_ref::LodRef};
+use lod::{lod_ref::LodRef, LodSceneLevel};
 use std::collections::BTreeMap;
 use vegetation_components::scene_children;
 use vegetation_groves::{AuthoredGrovePlant, FlatTerrainSample, GroveExtent};
@@ -59,6 +59,25 @@ pub fn authored_plants(tile: &ForestGroveTile) -> Vec<AuthoredGrovePlant> {
 	}
 }
 
+/// GPU capture metadata/colliders must not materialize legacy palm frond samples.
+/// Palms carry complete analytic frond controls and an empty sampled foliage IR.
+pub fn gpu_authored_plants(tile: &ForestGroveTile) -> Vec<AuthoredGrovePlant> {
+	match tile {
+		ForestGroveTile::PalmShade(g) => g.gpu_authored_plants(),
+		ForestGroveTile::JungleMassives(g) => g.gpu_authored_plants(),
+		ForestGroveTile::TemperateLowerMassives(g) => g.gpu_authored_plants(),
+		_ => Vec::new(),
+	}
+}
+
+fn capture_plants(tile: &ForestGroveTile, gpu: bool) -> Vec<AuthoredGrovePlant> {
+	if gpu {
+		gpu_authored_plants(tile)
+	} else {
+		authored_plants(tile)
+	}
+}
+
 #[derive(Resource, Default)]
 pub struct PilotInventory(pub String);
 
@@ -74,7 +93,7 @@ pub fn spawn(world: &mut World, kind: PilotGrove, gpu: bool) {
 		let tile = grown_tile(grove_kind, origin);
 		let generation_ms = generation_started.elapsed().as_secs_f64() * 1000.0;
 		let extraction_started = std::time::Instant::now();
-		let plants = authored_plants(&tile);
+		let plants = capture_plants(&tile, gpu);
 		let extraction_ms = extraction_started.elapsed().as_secs_f64() * 1000.0;
 		let mut species = BTreeMap::new();
 		for plant in &plants {
@@ -86,11 +105,13 @@ pub fn spawn(world: &mut World, kind: PilotGrove, gpu: bool) {
 		));
 		for (index, plant) in plants.iter().enumerate() {
 			inventory.push_str(&format!(
-				"  plant={index} species={} varietal={} placement={:?}\n",
+				"  plant={index} species={} varietal={} placement={:?} source_foliage_nodes={} analytic_frond_controls={}\n",
 				plant.species.label(),
 				plant.varietal,
-				plant.placement
-			));
+                plant.placement,
+                plant.foliage.len(),
+                plant.fronds.as_ref().map_or(0, Vec::len),
+            ));
 		}
 		let collider_started = std::time::Instant::now();
 		for plant in &plants {
@@ -170,9 +191,28 @@ pub(crate) fn spawn_legacy(world: &mut World, tile: &ForestGroveTile) {
 /// Edge, interior and far poses are fixed world coordinates shared by both arms.
 pub fn pose(shot: &CaptureShot) -> (Vec3, Vec3) {
 	let CaptureScene::Pilot(kind) = shot.scene else { return (shot.camera, shot.look_at) };
-	if !["-close-", "-mid-", "-far-", "-structure-"]
-		.iter()
-		.any(|part| shot.name.contains(part))
+	if kind == PilotGrove::Mixed && shot.review_lighting {
+		let tiles: Vec<_> = kind
+			.tiles()
+			.into_iter()
+			.filter(|(grove_kind, _)| !matches!(grove_kind, ForestGroveKind::Orchard))
+			.map(|(grove_kind, origin)| grown_tile(grove_kind, origin))
+			.collect();
+		if let Ok(catalog) = chico::AuthoredGroveCatalog::from_tiles(
+			&tiles,
+			&vegetation_tree_field::TreeFieldSettings::default(),
+		) {
+			let bounds = catalog.field.bounds;
+			let min = Vec3::new(bounds.min.x, bounds.min.y.max(0.0), bounds.min.z);
+			let center = (min + bounds.max) * 0.5;
+			let extent = (bounds.max - min).max_element().max(8.0);
+			return (center + Vec3::new(0.45, 0.3, 0.65) * extent, center);
+		}
+	}
+	if !shot.name.starts_with("shadow-")
+		&& !["-close-", "-mid-", "-far-", "-structure-", "-canopy-detail-"]
+			.iter()
+			.any(|part| shot.name.contains(part))
 	{
 		let offset = kind.tiles()[0].1;
 		return (shot.camera + offset, shot.look_at + offset);
@@ -200,6 +240,8 @@ pub fn pose(shot: &CaptureShot) -> (Vec3, Vec3) {
 	let selected = catalog.plants.iter().position(|plant| {
 		let label = plant.species.label().to_ascii_lowercase();
 		match kind {
+			PilotGrove::Palm if shot.name.contains("waialea") => label.contains("waialea"),
+			PilotGrove::Palm if shot.name.contains("date") => label.contains("date"),
 			PilotGrove::Palm => label.contains("palm"),
 			PilotGrove::Jungle => label.contains("sope"),
 			_ => true,
@@ -208,7 +250,46 @@ pub fn pose(shot: &CaptureShot) -> (Vec3, Vec3) {
 	let Some(plant) = selected.and_then(|index| catalog.field.plants.get(index)) else {
 		return (shot.camera + origin, shot.look_at + origin);
 	};
+	if shot.name.starts_with("shadow-") {
+		let height = (plant.aabb_max.y - plant.root.y).max(4.0);
+		let extent = (plant.aabb_max - plant.aabb_min).max_element().max(height);
+		return (
+			plant.root + Vec3::new(0.85, 0.8, 1.1) * extent,
+			plant.root + Vec3::Y * height * 0.2,
+		);
+	}
+	if shot.name.contains("-canopy-detail-") {
+		let leaves = &catalog.field.leaves
+			[plant.leaf_offset as usize..(plant.leaf_offset + plant.leaf_count) as usize];
+		let direction = Vec3::new(0.65, 0.0, 0.75);
+		let front = leaves
+			.iter()
+			.filter_map(|leaf| {
+				let (min, max) = leaf.world_kit_bounds();
+				let center = (min + max) * 0.5;
+				let extent = (max - min).max_element();
+				(center.y > plant.root.y && extent.is_finite()).then_some((center, extent))
+			})
+			.max_by(|(a, _), (b, _)| a.dot(direction).total_cmp(&b.dot(direction)));
+		if let Some((center, extent)) = front {
+			return (center + Vec3::new(0.9, 0.3, 1.1) * extent.max(4.0) * 1.2, center);
+		}
+	}
 	if shot.name.contains("-structure-") {
+		if shot.review_lighting {
+			// The original root-adjacent camera is inside Sope's immense crown.
+			// Look beneath it from outside its exact footprint so connected wood
+			// and groundward roots can be inspected without foreground leaf kits.
+			let width = plant.aabb_max.x - plant.aabb_min.x;
+			return (
+				Vec3::new(
+					plant.root.x + width * 0.2,
+					plant.root.y + 25.0,
+					plant.aabb_min.z - 100.0,
+				),
+				plant.root + Vec3::Y * 40.0,
+			);
+		}
 		return (plant.root + Vec3::new(50.0, 25.0, 60.0), plant.root + Vec3::new(0.0, 60.0, 0.0));
 	}
 	// The node LOD bounds are deliberately conservative cubes. Frame the exact
@@ -221,15 +302,152 @@ pub fn pose(shot: &CaptureShot) -> (Vec3, Vec3) {
 	let extent = (max - min).max_element().max(8.0);
 	let offset = if kind == PilotGrove::Jungle {
 		Vec3::new(0.45, 0.15, 0.65)
+	} else if shot.review_lighting {
+		Vec3::new(0.65, 0.2, 0.9)
 	} else {
 		Vec3::new(0.85, 0.2, 1.1)
 	};
 	(center + offset * extent, center)
 }
+/// Small isolated proof switch. The experimental world capability guard remains
+/// unchanged until actual GPU cast/receive captures are reviewed.
+pub fn apply_shadows(world: &mut World, enabled: bool) {
+	world.insert_resource(if enabled {
+		vegetation_components::CanopyShadowMode::Full
+	} else {
+		vegetation_components::CanopyShadowMode::Off
+	});
+	for mut sun in world
+		.query_filtered::<&mut DirectionalLight, With<crate::capture::KeySun>>()
+		.iter_mut(world)
+	{
+		sun.shadow_maps_enabled = enabled;
+	}
+	for mut fill in world
+		.query_filtered::<&mut DirectionalLight, With<crate::capture::FillSky>>()
+		.iter_mut(world)
+	{
+		fill.shadow_maps_enabled = false;
+	}
+}
+
+/// Identical staged lighting for both review arms. The GPU visual treatment is
+/// intentionally improved; this is a composition comparison, not pixel parity.
+pub fn apply_review_lighting(world: &mut World, review: bool) {
+	use std::f32::consts::PI;
+	for (mut light, mut pose) in world
+		.query_filtered::<(&mut DirectionalLight, &mut Transform), With<crate::capture::KeySun>>()
+		.iter_mut(world)
+	{
+		light.illuminance = if review { 18_000.0 } else { 12_000.0 };
+		light.color = Color::srgb(1.0, 0.94, if review { 0.86 } else { 0.82 });
+		pose.rotation = if review {
+			Quat::from_euler(EulerRot::XYZ, -PI / 4.0, -PI / 5.0, 0.0)
+		} else {
+			Quat::from_euler(EulerRot::XYZ, -PI / 3.2, PI / 5.0, 0.0)
+		};
+	}
+	for (mut light, mut pose) in world
+		.query_filtered::<(&mut DirectionalLight, &mut Transform), With<crate::capture::FillSky>>()
+		.iter_mut(world)
+	{
+		light.illuminance = if review { 6_000.0 } else { 3_200.0 };
+		light.color =
+			if review { Color::srgb(0.75, 0.85, 1.0) } else { Color::srgb(0.55, 0.70, 1.0) };
+		pose.rotation = Quat::from_euler(EulerRot::XYZ, PI / 5.0, -PI / 4.0, 0.0);
+	}
+	if let Some(mut ambient) = world.get_resource_mut::<GlobalAmbientLight>() {
+		ambient.brightness = if review { 320.0 } else { 280.0 };
+		ambient.color =
+			if review { Color::srgb(0.82, 0.87, 0.95) } else { Color::srgb(0.72, 0.82, 0.95) };
+	}
+	if let Some(mut clear) = world.get_resource_mut::<ClearColor>() {
+		clear.0 =
+			if review { Color::srgb(0.65, 0.77, 0.85) } else { Color::srgb(0.62, 0.78, 0.92) };
+	}
+	let ground: Vec<_> = world
+		.query::<(&Name, &MeshMaterial3d<StandardMaterial>)>()
+		.iter(world)
+		.filter(|(name, _)| name.as_str() == "world-forest-ground")
+		.map(|(_, material)| material.0.clone())
+		.collect();
+	if let Some(mut materials) = world.get_resource_mut::<Assets<StandardMaterial>>() {
+		for handle in ground {
+			if let Some(mut material) = materials.get_mut(&handle) {
+				material.base_color = if review {
+					Color::srgb(0.28, 0.34, 0.20)
+				} else {
+					Color::srgb(0.42, 0.52, 0.32)
+				};
+			}
+		}
+	}
+}
 
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn shadow_proof_resets_full_mode_and_key_light_for_the_next_shot() -> anyhow::Result<()> {
+		let mut world = World::new();
+		let sun = world.spawn((DirectionalLight::default(), crate::capture::KeySun)).id();
+		let fill = world.spawn((DirectionalLight::default(), crate::capture::FillSky)).id();
+		apply_shadows(&mut world, true);
+		assert_eq!(
+			*world.resource::<vegetation_components::CanopyShadowMode>(),
+			vegetation_components::CanopyShadowMode::Full
+		);
+		assert!(
+			world
+				.get::<DirectionalLight>(sun)
+				.ok_or_else(|| anyhow::anyhow!("missing key light"))?
+				.shadow_maps_enabled
+		);
+		assert!(
+			!world
+				.get::<DirectionalLight>(fill)
+				.ok_or_else(|| anyhow::anyhow!("missing fill light"))?
+				.shadow_maps_enabled
+		);
+		apply_shadows(&mut world, false);
+		assert_eq!(
+			*world.resource::<vegetation_components::CanopyShadowMode>(),
+			vegetation_components::CanopyShadowMode::Off
+		);
+		assert!(
+			!world
+				.get::<DirectionalLight>(sun)
+				.ok_or_else(|| anyhow::anyhow!("missing reset key"))?
+				.shadow_maps_enabled
+		);
+		Ok(())
+	}
+
+	#[test]
+	fn gpu_capture_inventory_and_colliders_do_not_sample_palm_fronds() -> anyhow::Result<()> {
+		let tile = grown_tile(ForestGroveKind::PalmShade, Vec3::ZERO);
+		let plants = capture_plants(&tile, true);
+		assert_eq!(plants.len(), 4);
+		for plant in &plants {
+			assert!(plant.foliage.is_empty(), "GPU capture generated sampled palm foliage");
+			assert!(plant.fronds.as_ref().is_some_and(|curves| !curves.is_empty()));
+			assert!(!plant.sticks.is_empty(), "collision source must remain available");
+		}
+		// Camera framing uses this same analytic catalog, even for paired legacy
+		// cameras; it does not ask for legacy foliage to determine its bounds.
+		let catalog = chico::AuthoredGroveCatalog::from_tile(
+			&tile,
+			&vegetation_tree_field::TreeFieldSettings::default(),
+		)
+		.map_err(anyhow::Error::msg)?;
+		assert!(catalog.plants.iter().all(|plant| plant.foliage.is_empty()));
+		assert_eq!(
+			catalog.plants.iter().map(AuthoredGrovePlant::stable_id).collect::<Vec<_>>(),
+			plants.iter().map(AuthoredGrovePlant::stable_id).collect::<Vec<_>>()
+		);
+		Ok(())
+	}
 
 	#[test]
 	#[ignore = "fixture discovery; pinned coordinates are checked separately"]

@@ -22,7 +22,7 @@ fn sphere_in_frustum(center: vec3<f32>, radius: f32, clip: mat4x4<f32>) -> bool 
     let p = clip * vec4<f32>(center, 1.0);
     let slack = radius * length(clip[0].xyz) + 0.05;
     let w = p.w + slack;
-    return w > 0.0 && abs(p.x) <= w && abs(p.y) <= w && p.z >= -slack && p.z <= w;
+    return w > 0.0 && abs(p.x) <= w && abs(p.y) <= w && p.z >= -slack && (view.resolution.w > 0.5 || p.z <= w);
 }
 
 fn plant_bucket(plant: PlantDescriptor) -> u32 {

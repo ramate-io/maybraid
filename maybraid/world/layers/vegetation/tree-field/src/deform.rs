@@ -11,6 +11,20 @@ use crate::layout::{BranchDescriptor, LeafDescriptor, PlantDescriptor};
 /// Bounded parent walk (max depth 3 + trunk). No recursive shader traversal.
 pub const MAX_ATTACH_HOPS: u32 = 5;
 
+impl PlantDescriptor {
+	pub fn authored_wind(self, rest: Vec3, wind: Vec2) -> Vec3 {
+		let h = ((rest.y - self.root.y) / (self.aabb_max.y - self.root.y).max(1.0)).clamp(0.0, 1.0);
+		let compliance = if self.species < 2.5 {
+			1.0
+		} else if self.species < 4.5 {
+			0.55
+		} else {
+			0.70
+		};
+		rest + Vec3::new(wind.x, -wind.length() * 0.08, wind.y) * (h * h * compliance)
+	}
+}
+
 impl BranchDescriptor {
 	/// Rest sample in the branch's authored space (world for a trunk, parent-local otherwise).
 	pub fn rest_sample(self, t: f32) -> CurveSample {
@@ -26,7 +40,48 @@ impl BranchDescriptor {
 		wind_xz: Vec2,
 	) -> CurveSample {
 		if plant.is_authored() {
-			return self.rest_sample(t);
+			let delta = self.p2 - self.p0;
+			let a = if self.tangent_start.length_squared() > 1e-12 {
+				self.tangent_start
+			} else {
+				delta
+			};
+			let b =
+				if self.tangent_end.length_squared() > 1e-12 { self.tangent_end } else { delta };
+			let sample = |t: f32| {
+				let t2 = t * t;
+				let t3 = t2 * t;
+				let rest = self.p0 * (2.0 * t3 - 3.0 * t2 + 1.0)
+					+ a * (t3 - 2.0 * t2 + t)
+					+ self.p2 * (-2.0 * t3 + 3.0 * t2)
+					+ b * (t3 - t2);
+				plant.authored_wind(rest, wind_xz)
+			};
+			let position = sample(t);
+			let mut tangent = self.p0 * (6.0 * t * t - 6.0 * t)
+				+ a * (3.0 * t * t - 4.0 * t + 1.0)
+				+ self.p2 * (-6.0 * t * t + 6.0 * t)
+				+ b * (3.0 * t * t - 2.0 * t);
+			let height = (plant.aabb_max.y - plant.root.y).max(1.0);
+			// Rest-space derivative of the same shared deformation field.
+			let rest = self.p0 * (2.0 * t * t * t - 3.0 * t * t + 1.0)
+				+ a * (t * t * t - 2.0 * t * t + t)
+				+ self.p2 * (-2.0 * t * t * t + 3.0 * t * t)
+				+ b * (t * t * t - t * t);
+			let h = (rest.y - plant.root.y) / height;
+			if h > 0.0 && h < 1.0 {
+				let compliance = if plant.species < 2.5 {
+					1.0
+				} else if plant.species < 4.5 {
+					0.55
+				} else {
+					0.70
+				};
+				tangent += Vec3::new(wind_xz.x, -wind_xz.length() * 0.08, wind_xz.y)
+					* (2.0 * h / height * compliance * tangent.y);
+			}
+			let frame = vegetation_shaders::wesl::stable_frame(tangent, Vec3::Y);
+			return CurveSample { position, tangent: frame.along, frame };
 		}
 		let mut chain = [self; 5];
 		let mut hops = 1u32;
@@ -149,6 +204,93 @@ fn deform_child(
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn connected_hermite_segments_share_endpoint_tangent_and_wind() {
+		let mut plant = PlantDescriptor::inactive().with_authored_geometry();
+		plant.aabb_max = Vec3::splat(12.0);
+		plant.species = 1.0;
+		let tangent = Vec3::new(3.0, 4.0, 0.0);
+		let a = BranchDescriptor {
+			p0: Vec3::ZERO,
+			p2: Vec3::new(0.0, 5.0, 0.0),
+			root_radius_m: 0.4,
+			tip_radius_m: 0.3,
+			..Default::default()
+		}
+		.with_tangents(Vec3::Y * 5.0, tangent);
+		let b = BranchDescriptor {
+			p0: a.p2,
+			p2: Vec3::new(5.0, 8.0, 0.0),
+			root_radius_m: 0.3,
+			tip_radius_m: 0.1,
+			..Default::default()
+		}
+		.with_tangents(tangent, Vec3::X * 5.0);
+		for wind in [Vec2::ZERO, Vec2::new(0.6, 0.2), Vec2::new(-0.4, -0.3)] {
+			let end = a.world_sample(&[], &plant, 1.0, wind);
+			let start = b.world_sample(&[], &plant, 0.0, wind);
+			assert!((end.position - start.position).length() < 1e-5);
+			assert!(end.tangent.dot(start.tangent) > 0.999);
+			assert_eq!(a.world_sample(&[], &plant, 0.0, wind).position, Vec3::ZERO);
+			for branch in [a, b] {
+				let (min, max) = branch.authored_bounds();
+				for i in 0..=100 {
+					let point = branch.world_sample(&[], &plant, i as f32 / 100.0, wind).position;
+					let pad = Vec3::splat(wind.length() * 1.2);
+					assert!(point.cmpge(min - pad).all() && point.cmple(max + pad).all());
+				}
+			}
+		}
+	}
+
+	#[test]
+	fn analytic_palm_endpoints_and_rotated_leaflet_envelope_are_bounded() {
+		use crate::{PalmFrondParameters, MAX_PALM_LEAFLET_PAIRS};
+		let p = PalmFrondParameters {
+			origin: Vec3::new(4.0, 9.0, 2.0),
+			axis_x: Vec3::new(2.0, 0.0, 1.0),
+			axis_y: Vec3::new(0.3, 1.0, 0.0),
+			axis_z: Vec3::new(0.5, 0.0, 3.0),
+			length: 6.0,
+			width: 0.8,
+			arch_lift: 2.0,
+			droop: 4.0,
+			twist: 2.0,
+			leaflet_count: 16,
+			leaflet_length_scale: 3.2,
+		};
+		let leaf = LeafDescriptor::palm_frond(0, 0, 7, p, Vec3::ONE);
+		assert!(p.leaflet_count <= MAX_PALM_LEAFLET_PAIRS);
+		assert_eq!(leaf.palm_spine(0.0), p.origin);
+		assert!(
+			(leaf.palm_spine(1.0) - (p.origin + p.axis_x * p.length - p.axis_y * p.droop)).length()
+				< 1e-5
+		);
+		let (min, max) = leaf.world_kit_bounds();
+		for i in 0..=100 {
+			let t = i as f32 / 100.0;
+			let right = p.axis_z * (p.twist * t).cos() + p.axis_y * (p.twist * t).sin();
+			let span = p.width * 0.5 * p.leaflet_length_scale * 1.1;
+			for side in [-1.0, 1.0] {
+				let blade =
+					right * (side * span) + p.axis_x * (span * 0.25) - p.axis_y * (span * 0.18);
+				for point in [
+					leaf.palm_spine(t) + blade,
+					leaf.palm_spine(t) + blade * 0.42
+						- p.axis_y * (span * 0.09)
+						- p.axis_x * (span * 0.15),
+					leaf.palm_spine(t) + blade * 0.42 - p.axis_y * (span * 0.09)
+						+ p.axis_x * (span * 0.15),
+				] {
+					assert!(
+						point.cmpge(min - Vec3::splat(1e-5)).all()
+							&& point.cmple(max + Vec3::splat(1e-5)).all()
+					);
+				}
+			}
+		}
+	}
 	use crate::recipe::TreeRecipe;
 	use crate::topology::TreePlant;
 	use bevy::math::Vec3Swizzles;

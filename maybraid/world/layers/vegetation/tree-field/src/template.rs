@@ -74,7 +74,7 @@ pub struct LeafTemplate {
 impl LeafTemplate {
 	/// Each vertex is a shared invocation slot. Authored foliage expands the
 	/// source kit in WESL; experimental cards retain their original fan UVs.
-	pub const TEARDROP_INDEX_COUNT: u32 = 90;
+	pub const TEARDROP_INDEX_COUNT: u32 = 432;
 
 	pub fn teardrop() -> Self {
 		Self::for_lod(WoodLod::Near)
@@ -82,9 +82,9 @@ impl LeafTemplate {
 
 	pub fn index_count_for(lod: WoodLod) -> u32 {
 		match lod {
-			WoodLod::Near => 90,
-			WoodLod::Mid => 60,
-			WoodLod::Far => 48,
+			WoodLod::Near => 432,
+			WoodLod::Mid => 228,
+			WoodLod::Far => 120,
 		}
 	}
 
@@ -140,7 +140,7 @@ mod tests {
 
 	#[test]
 	fn foliage_tessellation_counts_match_gpu_indirect_arguments() {
-		let expected = [90, 60, 48];
+		let expected = [432, 228, 120];
 		for (lod, count) in [WoodLod::Near, WoodLod::Mid, WoodLod::Far].into_iter().zip(expected) {
 			let template = LeafTemplate::for_lod(lod);
 			assert_eq!(template.index_count(), count);
@@ -148,7 +148,7 @@ mod tests {
 			assert_eq!(template.vertices.len() as u32, LeafTemplate::vertex_count_for(lod));
 			assert!(template.indices.iter().all(|&index| index < template.vertices.len() as u32));
 		}
-		assert!(include_str!("shaders/finalize.wesl").contains("(90u, 60u, 48u)"));
+		assert!(include_str!("shaders/finalize.wesl").contains("(432u, 228u, 120u)"));
 	}
 
 	#[test]
@@ -166,7 +166,7 @@ mod tests {
 	fn foliage_slots_retain_the_legacy_card_fan() -> anyhow::Result<()> {
 		let leaf = LeafTemplate::teardrop();
 		assert_eq!(leaf.index_count(), LeafTemplate::TEARDROP_INDEX_COUNT);
-		assert_eq!(leaf.vertices.len(), 90);
+		assert_eq!(leaf.vertices.len(), 432);
 		let tip_u = leaf
 			.vertices
 			.iter()

@@ -88,8 +88,20 @@ pub struct JungleMassives {
 }
 
 impl JungleMassives {
-	/// Existing generated High geometry and palette, shared by GPU visuals and physics.
+	/// Existing generated High geometry for the legacy comparison.
 	pub fn authored_plants(&self) -> Vec<crate::grove::authored::AuthoredGrovePlant> {
+		self.authored_plants_for_gpu(false)
+	}
+
+	/// Source graph and unsampled palm controls for GPU presentation.
+	pub fn gpu_authored_plants(&self) -> Vec<crate::grove::authored::AuthoredGrovePlant> {
+		self.authored_plants_for_gpu(true)
+	}
+
+	fn authored_plants_for_gpu(
+		&self,
+		gpu: bool,
+	) -> Vec<crate::grove::authored::AuthoredGrovePlant> {
 		use crate::grove::authored::{AuthoredGrovePlant, AuthoredSpecies};
 		self.plants
 			.iter()
@@ -103,6 +115,7 @@ impl JungleMassives {
 					&plant.stick_material,
 					&plant.ball_material,
 					&plant.frond_material,
+					gpu,
 				),
 				JungleMassivesKind::Sope(tree) => AuthoredGrovePlant::from_vegetation(
 					AuthoredSpecies::SopesBanyan,
@@ -113,6 +126,7 @@ impl JungleMassives {
 					&plant.stick_material,
 					&plant.ball_material,
 					&plant.frond_material,
+					gpu,
 				),
 				JungleMassivesKind::JungleStorybook(tree) => AuthoredGrovePlant::from_vegetation(
 					AuthoredSpecies::JungleStorybook,
@@ -123,6 +137,7 @@ impl JungleMassives {
 					&plant.stick_material,
 					&plant.ball_material,
 					&plant.frond_material,
+					gpu,
 				),
 			})
 			.collect()

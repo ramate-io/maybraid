@@ -277,12 +277,17 @@ impl TreeGroveCatalog {
 		self.last_write_bytes = 0;
 		self.last_writes = 0;
 		self.last_uploads.clear();
-		CatalogApply::budgeted_mut(ops, budget, |op| match op {
+		let grove_residency = self.grove_residency;
+		let result = CatalogApply::budgeted_mut(ops, budget, |op| match op {
 			TreeCatalogOp::Retire { id } => self.retire(*id),
 			TreeCatalogOp::Admit { id, field, truncated_plants } => {
 				self.admit(*id, Arc::clone(field), *truncated_plants);
 			}
-		})
+		});
+		// Replacing the last owner may transiently empty the catalog. Retire
+		// clears residency, but a replacement in this batch must retain it.
+		self.grove_residency = grove_residency && !self.is_empty();
+		result
 	}
 
 	fn admit(&mut self, id: GroveId, field: Arc<TreeField>, truncated_plants: u32) {
@@ -487,6 +492,20 @@ mod tests {
 		assert_eq!(catalog.last_writes, 1);
 		assert!(catalog.last_write_bytes >= plant_bytes);
 		assert_eq!(catalog.clones, 0);
+	}
+
+	#[test]
+	fn replacing_last_grove_keeps_residency_until_final_retirement() {
+		let mut catalog = TreeGroveCatalog::default();
+		catalog.apply([admit(1)], ADMISSION_BUDGET);
+		catalog.grove_residency = true;
+		catalog.apply([TreeCatalogOp::Retire { id: GroveId(1) }, admit(2)], ADMISSION_BUDGET);
+		assert!(catalog.grove_residency);
+		assert_eq!(catalog.live_grove_count(), 1);
+		catalog.apply([admit(2)], ADMISSION_BUDGET);
+		assert!(catalog.grove_residency, "same-id replacement also retires before admission");
+		catalog.apply([TreeCatalogOp::Retire { id: GroveId(2) }], ADMISSION_BUDGET);
+		assert!(!catalog.grove_residency);
 	}
 
 	#[test]

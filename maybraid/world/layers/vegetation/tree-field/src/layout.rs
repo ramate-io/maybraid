@@ -67,13 +67,30 @@ pub const TREE_LOD_FAR: u32 = 2;
 pub const TREE_LOD_COUNT: usize = 3;
 
 pub const PLANT_DESCRIPTOR_STRIDE: u64 = 96;
-pub const BRANCH_DESCRIPTOR_STRIDE: u64 = 96;
+pub const BRANCH_DESCRIPTOR_STRIDE: u64 = 128;
 pub const LEAF_DESCRIPTOR_STRIDE: u64 = 128;
 
 pub const LEAF_GEOMETRY_BALL: u32 = 1;
 pub const LEAF_GEOMETRY_FROND_SEGMENT: u32 = 2;
 pub const LEAF_GEOMETRY_FROND_TIP: u32 = 3;
 pub const LEAF_GEOMETRY_LAYERED_BALL: u32 = 4;
+pub const LEAF_GEOMETRY_PALM_FROND: u32 = 5;
+pub const MAX_PALM_LEAFLET_PAIRS: u32 = 32;
+
+#[derive(Clone, Copy, Debug)]
+pub struct PalmFrondParameters {
+	pub origin: Vec3,
+	pub axis_x: Vec3,
+	pub axis_y: Vec3,
+	pub axis_z: Vec3,
+	pub length: f32,
+	pub width: f32,
+	pub arch_lift: f32,
+	pub droop: f32,
+	pub twist: f32,
+	pub leaflet_count: u32,
+	pub leaflet_length_scale: f32,
+}
 
 /// CPU-owned patch slice into the persistent plant buffer.
 #[derive(Clone, Copy, Debug, ShaderType, PartialEq)]
@@ -249,6 +266,10 @@ pub struct BranchDescriptor {
 	/// Linear RGB from the original part's material.
 	pub palette: Vec3,
 	pub _padding: f32,
+	pub tangent_start: Vec3,
+	pub _pad_start: f32,
+	pub tangent_end: Vec3,
+	pub _pad_end: f32,
 }
 
 impl Default for BranchDescriptor {
@@ -270,11 +291,35 @@ impl Default for BranchDescriptor {
 			major_parent: PARENT_NONE,
 			palette: Vec3::new(0.34, 0.22, 0.11),
 			_padding: 0.0,
+			tangent_start: Vec3::ZERO,
+			_pad_start: 0.0,
+			tangent_end: Vec3::ZERO,
+			_pad_end: 0.0,
 		}
 	}
 }
 
 impl BranchDescriptor {
+	pub fn with_tangents(mut self, start: Vec3, end: Vec3) -> Self {
+		self.tangent_start = start;
+		self.tangent_end = end;
+		self
+	}
+	pub fn with_junction_blend(mut self, fraction: f32) -> Self {
+		self._padding = fraction.clamp(0.0, 0.2);
+		self
+	}
+
+	pub fn authored_bounds(self) -> (Vec3, Vec3) {
+		let delta = self.p2 - self.p0;
+		let a =
+			if self.tangent_start.length_squared() > 1e-12 { self.tangent_start } else { delta };
+		let b = if self.tangent_end.length_squared() > 1e-12 { self.tangent_end } else { delta };
+		let c1 = self.p0 + a / 3.0;
+		let c2 = self.p2 - b / 3.0;
+		let pad = Vec3::splat(self.max_radius_m().max(1e-4) * 1.2);
+		(self.p0.min(self.p2).min(c1).min(c2) - pad, self.p0.max(self.p2).max(c1).max(c2) + pad)
+	}
 	pub fn is_trunk(self) -> bool {
 		self.parent_index == PARENT_NONE
 	}
@@ -313,6 +358,10 @@ impl BranchDescriptor {
 		pack_u32(&mut out, 76, self.major_parent);
 		pack_vec3(&mut out, 80, self.palette);
 		pack_f32(&mut out, 92, self._padding);
+		pack_vec3(&mut out, 96, self.tangent_start);
+		pack_f32(&mut out, 108, self._pad_start);
+		pack_vec3(&mut out, 112, self.tangent_end);
+		pack_f32(&mut out, 124, self._pad_end);
 		out
 	}
 }
@@ -371,6 +420,40 @@ impl Default for LeafDescriptor {
 }
 
 impl LeafDescriptor {
+	pub fn palm_frond(
+		plant_index: u32,
+		parent_branch: u32,
+		leaf_id: u32,
+		p: PalmFrondParameters,
+		palette: Vec3,
+	) -> Self {
+		Self {
+			plant_index,
+			parent_branch,
+			leaf_id,
+			palette,
+			origin: p.origin,
+			axis_x: p.axis_x,
+			axis_y: p.axis_y,
+			axis_z: p.axis_z,
+			geometry: LEAF_GEOMETRY_PALM_FROND,
+			size_m: p.length,
+			fold: p.width,
+			shape: p.arch_lift,
+			flutter: p.droop,
+			twist: p.twist,
+			density_rank: p.leaflet_count as f32,
+			_pad_x: p.leaflet_length_scale,
+			..Default::default()
+		}
+	}
+	pub fn palm_spine(self, t: f32) -> Vec3 {
+		let t = t.clamp(0.0, 1.0);
+		self.origin
+			+ self.axis_x * (self.size_m * t)
+			+ self.axis_y * (4.0 * self.shape * t * (1.0 - t) - self.flutter * t * t)
+	}
+
 	/// Preserve a foliage kit's pose without expanding a CPU render mesh.
 	pub fn authored(
 		plant_index: u32,
@@ -410,6 +493,20 @@ impl LeafDescriptor {
 
 	/// Conservative bounds over all three authored kit detail bands.
 	pub fn world_kit_bounds(self) -> (Vec3, Vec3) {
+		if self.geometry == LEAF_GEOMETRY_PALM_FROND {
+			// Quadratic Bezier convex hull: exact analytical spine envelope, no CPU samples.
+			let p0 = self.origin;
+			let p1 =
+				self.origin + self.axis_x * (self.size_m * 0.5) + self.axis_y * (2.0 * self.shape);
+			let p2 = self.palm_spine(1.0);
+			// Includes maximum seeded blade length, sweep, folded width and droop.
+			let span = self.fold.abs() * 0.5 * self._pad_x.abs() * 1.1;
+			let right = self.axis_z.abs() + self.axis_y.abs();
+			let rachis = (self.fold.abs() * 0.035).max(self.size_m.abs() * 0.0015);
+			let pad = span * (right + self.axis_x.abs() * 0.35 + self.axis_y.abs() * 0.3)
+				+ right * rachis;
+			return (p0.min(p1).min(p2) - pad, p0.max(p1).max(p2) + pad);
+		}
 		let (min, max) = crate::foliage_kits::foliage_kit_bounds(self.geometry);
 		let center = (min + max) * 0.5;
 		let extent = (max - min) * 0.5;

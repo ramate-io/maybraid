@@ -6,7 +6,7 @@ use std::path::PathBuf;
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
-use bevy::render::view::screenshot::{Capturing, Screenshot, save_to_disk};
+use bevy::render::view::screenshot::{save_to_disk, Capturing, Screenshot};
 use vegetation_bush_field::BushGroveCatalog;
 use vegetation_grass_field::GrassGroveCatalog;
 use vegetation_shaders::wesl::WindInputs;
@@ -14,7 +14,7 @@ use vegetation_tree_field::{
 	LeafCloseStyle, TreeFieldSettings, TreeGpuDiagnostics, TreeGpuSnapshot, TreeGroveCatalog,
 };
 
-use crate::camera::{CameraController, yaw_pitch};
+use crate::camera::{yaw_pitch, CameraController};
 use crate::kit;
 use crate::scene;
 use crate::world;
@@ -78,6 +78,9 @@ pub struct CaptureShot {
 	pub scene: CaptureScene,
 	pub gust: bool,
 	pub leaf_style: Option<LeafCloseStyle>,
+	pub review_lighting: bool,
+	pub wind_time_s: Option<f32>,
+	pub shadows: bool,
 }
 
 impl CaptureShot {
@@ -90,6 +93,9 @@ impl CaptureShot {
 			scene,
 			gust: false,
 			leaf_style: None,
+			review_lighting: false,
+			wind_time_s: None,
+			shadows: false,
 		}
 	}
 
@@ -102,6 +108,9 @@ impl CaptureShot {
 			scene: CaptureScene::Close,
 			gust: false,
 			leaf_style: None,
+			review_lighting: false,
+			wind_time_s: None,
+			shadows: false,
 		}
 	}
 
@@ -114,7 +123,26 @@ impl CaptureShot {
 			scene: CaptureScene::Close,
 			gust: false,
 			leaf_style: None,
+			review_lighting: false,
+			wind_time_s: None,
+			shadows: false,
 		}
+	}
+
+	pub const fn with_shadows(mut self) -> Self {
+		self.shadows = true;
+		self
+	}
+
+	pub const fn with_review_lighting(mut self) -> Self {
+		self.review_lighting = true;
+		self
+	}
+
+	pub const fn at_wind_time(mut self, time_s: f32) -> Self {
+		self.review_lighting = true;
+		self.wind_time_s = Some(time_s);
+		self
 	}
 
 	pub const fn with_gust(mut self) -> Self {
@@ -134,22 +162,40 @@ impl CaptureShot {
 
 	pub fn apply_world(self, world: &mut World) {
 		kit::clear_kit(world);
+		crate::pilot::apply_shadows(world, self.shadows);
 		if let CaptureScene::Pilot(kind) = self.scene {
 			if self.name.contains("-retired-") {
 				crate::scene::clear_patches(world);
 			} else {
-				crate::pilot::spawn(world, kind, self.mode == CaptureMode::Gpu);
+				let retained = self.wind_time_s.is_some()
+					&& world
+						.get_resource::<RetainedWindFixture>()
+						.is_some_and(|fixture| fixture.0 == kind);
+				if !retained {
+					crate::pilot::spawn(world, kind, self.mode == CaptureMode::Gpu);
+				}
 			}
+			if self.wind_time_s.is_some() {
+				world.insert_resource(RetainedWindFixture(kind));
+			} else {
+				world.remove_resource::<RetainedWindFixture>();
+			}
+			crate::pilot::apply_review_lighting(world, self.review_lighting);
+			let time_s = self.wind_time_s.unwrap_or(0.0);
 			{
 				let mut clock = world.resource_mut::<Time<Virtual>>();
 				*clock = Time::<Virtual>::default();
+				clock.advance_by(std::time::Duration::from_secs_f32(time_s));
 				clock.pause();
 			}
 			let mut settings = world.resource_mut::<TreeFieldSettings>();
-			settings.wind = WindInputs { strength_m: 0.0, ..WindInputs::gentle_botw(0.0) };
+			settings.wind = WindInputs {
+				strength_m: if self.wind_time_s.is_some() { 0.6 } else { 0.0 },
+				..WindInputs::gentle_botw(time_s)
+			};
 			settings.max_per_lod = 262_144;
 			settings.lod = vegetation_shaders::wesl::LodThresholds::grove_tree();
-			settings.freeze_time_s = Some(0.0);
+			settings.freeze_time_s = Some(time_s);
 			settings.diagnostics = true;
 			return;
 		}
@@ -469,6 +515,174 @@ pub const TREE_CAPTURE_SHOTS: &[CaptureShot] = &[
 	CaptureShot::gpu("walk-end-gpu", world::WALK_END, CaptureScene::WorldWalk),
 ];
 
+/// Optional visual-upgrade review; selected only through MAYBRAID_CAPTURE_FILTER.
+pub const REVIEW_CAPTURE_SHOTS: &[CaptureShot] = &[
+	CaptureShot::kit("shadow-palm-edge-off-legacy", (Vec3::ZERO, Vec3::Y))
+		.with_scene(CaptureScene::Pilot(crate::pilot::PilotGrove::Palm))
+		.with_review_lighting(),
+	CaptureShot::gpu(
+		"shadow-palm-edge-off-gpu",
+		(Vec3::ZERO, Vec3::Y),
+		CaptureScene::Pilot(crate::pilot::PilotGrove::Palm),
+	)
+	.with_review_lighting(),
+	CaptureShot::kit("shadow-palm-edge-on-legacy", (Vec3::ZERO, Vec3::Y))
+		.with_scene(CaptureScene::Pilot(crate::pilot::PilotGrove::Palm))
+		.with_review_lighting()
+		.with_shadows(),
+	CaptureShot::gpu(
+		"shadow-palm-edge-on-gpu",
+		(Vec3::ZERO, Vec3::Y),
+		CaptureScene::Pilot(crate::pilot::PilotGrove::Palm),
+	)
+	.with_review_lighting()
+	.with_shadows(),
+	CaptureShot::kit("upgrade-waialea-close-legacy", (Vec3::ZERO, Vec3::Y))
+		.with_scene(CaptureScene::Pilot(crate::pilot::PilotGrove::Palm))
+		.with_review_lighting(),
+	CaptureShot::gpu(
+		"upgrade-waialea-close-gpu",
+		(Vec3::ZERO, Vec3::Y),
+		CaptureScene::Pilot(crate::pilot::PilotGrove::Palm),
+	)
+	.with_review_lighting(),
+	CaptureShot::kit("upgrade-date-close-legacy", (Vec3::ZERO, Vec3::Y))
+		.with_scene(CaptureScene::Pilot(crate::pilot::PilotGrove::Palm))
+		.with_review_lighting(),
+	CaptureShot::gpu(
+		"upgrade-date-close-gpu",
+		(Vec3::ZERO, Vec3::Y),
+		CaptureScene::Pilot(crate::pilot::PilotGrove::Palm),
+	)
+	.with_review_lighting(),
+	CaptureShot::kit("upgrade-jungle-close-legacy", (Vec3::ZERO, Vec3::Y))
+		.with_scene(CaptureScene::Pilot(crate::pilot::PilotGrove::Jungle))
+		.with_review_lighting(),
+	CaptureShot::gpu(
+		"upgrade-jungle-close-gpu",
+		(Vec3::ZERO, Vec3::Y),
+		CaptureScene::Pilot(crate::pilot::PilotGrove::Jungle),
+	)
+	.with_review_lighting(),
+	CaptureShot::kit("upgrade-jungle-structure-legacy", (Vec3::ZERO, Vec3::Y))
+		.with_scene(CaptureScene::Pilot(crate::pilot::PilotGrove::Jungle))
+		.with_review_lighting(),
+	CaptureShot::gpu(
+		"upgrade-jungle-structure-gpu",
+		(Vec3::ZERO, Vec3::Y),
+		CaptureScene::Pilot(crate::pilot::PilotGrove::Jungle),
+	)
+	.with_review_lighting(),
+	CaptureShot::kit("upgrade-jungle-canopy-detail-legacy", (Vec3::ZERO, Vec3::Y))
+		.with_scene(CaptureScene::Pilot(crate::pilot::PilotGrove::Jungle))
+		.with_review_lighting(),
+	CaptureShot::gpu(
+		"upgrade-jungle-canopy-detail-gpu",
+		(Vec3::ZERO, Vec3::Y),
+		CaptureScene::Pilot(crate::pilot::PilotGrove::Jungle),
+	)
+	.with_review_lighting(),
+	CaptureShot::kit(
+		"upgrade-mixed-scene-legacy",
+		(Vec3::new(-85.0, 55.0, -90.0), Vec3::new(100.0, 15.0, 100.0)),
+	)
+	.with_scene(CaptureScene::Pilot(crate::pilot::PilotGrove::Mixed))
+	.with_review_lighting(),
+	CaptureShot::gpu(
+		"upgrade-mixed-scene-gpu",
+		(Vec3::new(-85.0, 55.0, -90.0), Vec3::new(100.0, 15.0, 100.0)),
+		CaptureScene::Pilot(crate::pilot::PilotGrove::Mixed),
+	)
+	.with_review_lighting(),
+	CaptureShot::kit("upgrade-palm-mid-legacy", (Vec3::ZERO, Vec3::Y))
+		.with_scene(CaptureScene::Pilot(crate::pilot::PilotGrove::Palm))
+		.with_review_lighting(),
+	CaptureShot::gpu(
+		"upgrade-palm-mid-gpu",
+		(Vec3::ZERO, Vec3::Y),
+		CaptureScene::Pilot(crate::pilot::PilotGrove::Palm),
+	)
+	.with_review_lighting(),
+	CaptureShot::kit("upgrade-palm-far-legacy", (Vec3::ZERO, Vec3::Y))
+		.with_scene(CaptureScene::Pilot(crate::pilot::PilotGrove::Palm))
+		.with_review_lighting(),
+	CaptureShot::gpu(
+		"upgrade-palm-far-gpu",
+		(Vec3::ZERO, Vec3::Y),
+		CaptureScene::Pilot(crate::pilot::PilotGrove::Palm),
+	)
+	.with_review_lighting(),
+	CaptureShot::kit("upgrade-jungle-mid-legacy", (Vec3::ZERO, Vec3::Y))
+		.with_scene(CaptureScene::Pilot(crate::pilot::PilotGrove::Jungle))
+		.with_review_lighting(),
+	CaptureShot::gpu(
+		"upgrade-jungle-mid-gpu",
+		(Vec3::ZERO, Vec3::Y),
+		CaptureScene::Pilot(crate::pilot::PilotGrove::Jungle),
+	)
+	.with_review_lighting(),
+	CaptureShot::kit("upgrade-jungle-far-legacy", (Vec3::ZERO, Vec3::Y))
+		.with_scene(CaptureScene::Pilot(crate::pilot::PilotGrove::Jungle))
+		.with_review_lighting(),
+	CaptureShot::gpu(
+		"upgrade-jungle-far-gpu",
+		(Vec3::ZERO, Vec3::Y),
+		CaptureScene::Pilot(crate::pilot::PilotGrove::Jungle),
+	)
+	.with_review_lighting(),
+	CaptureShot::gpu(
+		"wind-waialea-close-00",
+		(Vec3::ZERO, Vec3::Y),
+		CaptureScene::Pilot(crate::pilot::PilotGrove::Palm),
+	)
+	.at_wind_time(0.0),
+	CaptureShot::gpu(
+		"wind-waialea-close-01",
+		(Vec3::ZERO, Vec3::Y),
+		CaptureScene::Pilot(crate::pilot::PilotGrove::Palm),
+	)
+	.at_wind_time(0.75),
+	CaptureShot::gpu(
+		"wind-waialea-close-02",
+		(Vec3::ZERO, Vec3::Y),
+		CaptureScene::Pilot(crate::pilot::PilotGrove::Palm),
+	)
+	.at_wind_time(1.5),
+	CaptureShot::gpu(
+		"wind-waialea-close-03",
+		(Vec3::ZERO, Vec3::Y),
+		CaptureScene::Pilot(crate::pilot::PilotGrove::Palm),
+	)
+	.at_wind_time(2.25),
+	CaptureShot::gpu(
+		"wind-jungle-canopy-detail-00",
+		(Vec3::ZERO, Vec3::Y),
+		CaptureScene::Pilot(crate::pilot::PilotGrove::Jungle),
+	)
+	.at_wind_time(0.0),
+	CaptureShot::gpu(
+		"wind-jungle-canopy-detail-01",
+		(Vec3::ZERO, Vec3::Y),
+		CaptureScene::Pilot(crate::pilot::PilotGrove::Jungle),
+	)
+	.at_wind_time(0.75),
+	CaptureShot::gpu(
+		"wind-jungle-canopy-detail-02",
+		(Vec3::ZERO, Vec3::Y),
+		CaptureScene::Pilot(crate::pilot::PilotGrove::Jungle),
+	)
+	.at_wind_time(1.5),
+	CaptureShot::gpu(
+		"wind-jungle-canopy-detail-03",
+		(Vec3::ZERO, Vec3::Y),
+		CaptureScene::Pilot(crate::pilot::PilotGrove::Jungle),
+	)
+	.at_wind_time(2.25),
+];
+
+#[derive(Resource)]
+struct RetainedWindFixture(crate::pilot::PilotGrove);
+
 #[derive(Resource, Debug)]
 pub struct CaptureSession {
 	pub dir: PathBuf,
@@ -661,6 +875,15 @@ pub(crate) fn tick_capture(
 				bushes.resident_plants(),
 				grass.resident_blades(),
 			);
+			stats.push_str(&format!(
+				"review_lighting={} wind_time_s={:?} wind_strength_m={} wind_catalog_reuse_enabled={} directional_shadow_maps={} canopy_shadow_mode={}\n",
+				shot.review_lighting,
+				shot.wind_time_s,
+				if shot.wind_time_s.is_some() { 0.6 } else { 0.0 },
+                shot.wind_time_s.is_some(),
+                shot.shadows,
+                if shot.shadows { "full" } else { "off" },
+            ));
 			stats.push_str(&readiness.memory_receipt(&trees, &session.metric_baseline));
 			if let Err(error) =
 				std::fs::write(session.dir.join(format!("{}.stats.txt", shot.name)), &stats)
@@ -671,7 +894,14 @@ pub(crate) fn tick_capture(
 				if matches!(shot.scene, CaptureScene::Pilot(_)) {
 					if let Err(error) = std::fs::write(
 						session.dir.join(format!("{}.inventory.txt", shot.name)),
-						&inventory.0,
+						format!(
+							"{}render_settings: directional_shadow_maps={} canopy_shadow_mode={} review_lighting={} wind_time_s={:?}\n",
+							inventory.0,
+							shot.shadows,
+							if shot.shadows { "full" } else { "off" },
+							shot.review_lighting,
+							shot.wind_time_s
+						),
 					) {
 						error!("tree capture: cannot write inventory: {error}");
 					}
@@ -714,8 +944,9 @@ impl CaptureReadiness<'_, '_> {
 		{
 			let _ = writeln!(
 				receipt,
-				"tree_gpu_generation={} tree_gpu_plants_allocated_B={} tree_gpu_branches_allocated_B={} tree_gpu_leaves_allocated_B={} tree_gpu_descriptors_allocated_B={} tree_gpu_views_allocated_B={} tree_gpu_named_buffers_allocated_B={} tree_gpu_views={} tree_descriptor_upload_staged_B={} tree_descriptor_upload_batches={} tree_descriptor_upload_cpu_ms={:.3} tree_descriptor_upload_cpu_ms_max_process={:.3}",
+				"tree_gpu_generation={} tree_gpu_grove_residency={} tree_gpu_plants_allocated_B={} tree_gpu_branches_allocated_B={} tree_gpu_leaves_allocated_B={} tree_gpu_descriptors_allocated_B={} tree_gpu_views_allocated_B={} tree_gpu_named_buffers_allocated_B={} tree_gpu_views={} tree_descriptor_upload_staged_B={} tree_descriptor_upload_batches={} tree_descriptor_upload_cpu_ms={:.3} tree_descriptor_upload_cpu_ms_max_process={:.3}",
 				gpu.generation,
+				gpu.grove_residency,
 				gpu.plants_bytes,
 				gpu.branches_bytes,
 				gpu.leaves_bytes,
@@ -745,8 +976,9 @@ impl CaptureReadiness<'_, '_> {
 				);
 				let _ = writeln!(
 					receipt,
-					"tree_gpu_view_{index}_subview={} visible_groves_by_lod={:?} branch_candidates_by_lod={:?} leaf_candidates_by_lod={:?} lod_scope=retained_CPU_visible_spans_sent_to_GPU_before_compaction",
+					"tree_gpu_view_{index}_subview={} is_shadow={} visible_groves_by_lod={:?} branch_candidates_by_lod={:?} leaf_candidates_by_lod={:?} lod_scope=retained_CPU_visible_spans_sent_to_GPU_before_compaction",
 					view.subview_index,
+					view.is_shadow,
 					view.grove_count_by_lod,
 					view.branch_candidates_by_lod,
 					view.leaf_candidates_by_lod,
@@ -780,6 +1012,7 @@ fn selected_shots() -> Vec<CaptureShot> {
 		return all.to_vec();
 	}
 	all.iter()
+		.chain(REVIEW_CAPTURE_SHOTS)
 		.copied()
 		.filter(|shot| {
 			names.iter().any(|name| {
@@ -945,6 +1178,76 @@ mod tests {
 			assert_eq!(gpu.gust, legacy.gust);
 			assert_eq!(gpu.leaf_style, legacy.leaf_style);
 		}
+		Ok(())
+	}
+
+	#[test]
+	fn visual_upgrade_pairs_keep_matching_composition_and_lighting() -> anyhow::Result<()> {
+		let upgrades: Vec<_> = REVIEW_CAPTURE_SHOTS
+			.iter()
+			.filter(|shot| shot.name.starts_with("upgrade-"))
+			.collect();
+		assert_eq!(upgrades.len(), 20);
+		for gpu in upgrades.iter().filter(|shot| shot.mode == CaptureMode::Gpu) {
+			let name = gpu.name.replace("-gpu", "-legacy");
+			let legacy = upgrades
+				.iter()
+				.find(|shot| shot.name == name)
+				.ok_or_else(|| anyhow::anyhow!("missing composition comparison {name}"))?;
+			assert_eq!(gpu.scene, legacy.scene);
+			assert_eq!(gpu.camera, legacy.camera);
+			assert_eq!(gpu.look_at, legacy.look_at);
+			assert!(gpu.review_lighting && legacy.review_lighting);
+			assert_eq!(gpu.wind_time_s, None);
+			assert_eq!(legacy.wind_time_s, None);
+		}
+		assert!(TREE_CAPTURE_SHOTS
+			.iter()
+			.all(|shot| !shot.review_lighting && shot.wind_time_s.is_none()));
+		Ok(())
+	}
+
+	#[test]
+	fn wind_series_keeps_its_camera_scene_and_amplitude_at_four_fixed_times() {
+		for prefix in ["wind-waialea-close-", "wind-jungle-canopy-detail-"] {
+			let shots: Vec<_> = REVIEW_CAPTURE_SHOTS
+				.iter()
+				.filter(|shot| shot.name.starts_with(prefix))
+				.collect();
+			assert_eq!(shots.len(), 4);
+			for (shot, expected_time) in shots.iter().zip([0.0, 0.75, 1.5, 2.25]) {
+				assert_eq!(shot.wind_time_s, Some(expected_time));
+				assert_eq!(shot.scene, shots[0].scene);
+				assert_eq!(shot.camera, shots[0].camera);
+				assert_eq!(shot.look_at, shots[0].look_at);
+				assert_eq!(shot.mode, CaptureMode::Gpu);
+				assert!(shot.review_lighting);
+			}
+		}
+	}
+
+	#[test]
+	fn shadow_proof_changes_only_casting_for_each_arm() -> anyhow::Result<()> {
+		let shadows: Vec<_> = REVIEW_CAPTURE_SHOTS
+			.iter()
+			.filter(|shot| shot.name.starts_with("shadow-"))
+			.collect();
+		assert_eq!(shadows.len(), 4);
+		for on in shadows.iter().filter(|shot| shot.shadows) {
+			let off_name = on.name.replace("-on-", "-off-");
+			let off = shadows
+				.iter()
+				.find(|shot| shot.name == off_name)
+				.ok_or_else(|| anyhow::anyhow!("missing shadow-off control {off_name}"))?;
+			assert!(!off.shadows);
+			assert_eq!(on.scene, off.scene);
+			assert_eq!(on.mode, off.mode);
+			assert_eq!(on.camera, off.camera);
+			assert_eq!(on.look_at, off.look_at);
+			assert_eq!(on.review_lighting, off.review_lighting);
+			assert_eq!(on.wind_time_s, off.wind_time_s);
+		}
+		assert!(TREE_CAPTURE_SHOTS.iter().all(|shot| !shot.shadows));
 		Ok(())
 	}
 

@@ -6,7 +6,8 @@
 use lod::scene::LodSceneLevel;
 use material_ref::MaterialRef;
 use vegetation_components::{
-	FoliageNode, PlacedVegetation, Placement, StickNode, VegetationComponents,
+	AnalyticFrond, FoliageNode, PlacedVegetation, Placement, StickNode, VegetationComponents,
+	WoodBranch,
 };
 
 /// Species identity is independent of ECS entities and GPU arena addresses.
@@ -45,7 +46,14 @@ pub struct AuthoredGrovePlant {
 	pub varietal: &'static str,
 	pub variant: u32,
 	pub placement: Placement,
+	/// Exact legacy High wood IR retained only for existing collision policy.
 	pub sticks: Vec<StickNode>,
+	/// True generated graph, with IDs distinct from vector indices.
+	pub wood: Option<Vec<WoodBranch>>,
+	/// Complete unsampled palms; when Some, GPU foliage bypasses High frond IR.
+	pub fronds: Option<Vec<AnalyticFrond>>,
+	pub stick_material: MaterialRef,
+	pub frond_material: MaterialRef,
 	pub foliage: Vec<FoliageNode>,
 }
 
@@ -59,7 +67,15 @@ impl AuthoredGrovePlant {
 		stick_material: &MaterialRef,
 		ball_material: &MaterialRef,
 		frond_material: &MaterialRef,
+		gpu: bool,
 	) -> Self {
+		let wood = gpu.then(|| vegetation.authored_wood()).flatten().map(|branches| {
+			branches.into_iter().map(|branch| branch.transformed(placement)).collect()
+		});
+		let fronds = gpu
+			.then(|| vegetation.analytic_fronds())
+			.flatten()
+			.map(|curves| curves.into_iter().map(|curve| curve.transformed(placement)).collect());
 		let posed = PlacedVegetation::new(
 			vegetation,
 			placement,
@@ -73,7 +89,15 @@ impl AuthoredGrovePlant {
 			variant,
 			placement,
 			sticks: posed.stick_nodes_for_level(LodSceneLevel::High).flatten(),
-			foliage: posed.foliage_nodes_for_level(LodSceneLevel::High).flatten(),
+			foliage: if fronds.is_some() {
+				Vec::new()
+			} else {
+				posed.foliage_nodes_for_level(LodSceneLevel::High).flatten()
+			},
+			wood,
+			fronds,
+			stick_material: stick_material.clone(),
+			frond_material: frond_material.clone(),
 		}
 	}
 
@@ -88,5 +112,48 @@ impl AuthoredGrovePlant {
 			id ^= id >> 13;
 		}
 		id
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+	use crate::palm_shade::PalmShadeCell;
+	use crate::{GroveCellVariant, GroveExtent, PalmShade};
+	use bevy_math::Vec3;
+
+	#[test]
+	fn gpu_palms_export_unsampled_controls_while_legacy_keeps_rachis_kits() -> anyhow::Result<()> {
+		let extent = GroveExtent::new(Vec3::ZERO, Vec3::new(100.0, 1.0, 100.0));
+		let placements = [
+			GroveCellVariant::new(PalmShadeCell::TowerWaialeaPalm, Vec3::new(10.0, 0.0, 20.0), 1.0),
+			GroveCellVariant::new(PalmShadeCell::ShadeDatePalm, Vec3::new(50.0, 0.0, 60.0), 0.9),
+		];
+		let grove = PalmShade::from_placements(&placements, Default::default(), &extent, 4);
+		let gpu = grove.gpu_authored_plants();
+		assert_eq!(gpu.len(), 2);
+		for plant in &gpu {
+			assert!(plant.foliage.is_empty());
+			assert!(!plant.sticks.is_empty());
+			assert!(!plant
+				.wood
+				.as_ref()
+				.ok_or_else(|| anyhow::anyhow!("missing wood source"))?
+				.is_empty());
+			let fronds =
+				plant.fronds.as_ref().ok_or_else(|| anyhow::anyhow!("missing palm controls"))?;
+			assert!(!fronds.is_empty());
+			assert!(fronds
+				.iter()
+				.all(|curve| curve.leaflet_count <= 32 && curve.origin.is_finite()));
+		}
+		let legacy = grove.authored_plants();
+		for (old, new) in legacy.iter().zip(&gpu) {
+			assert!(!old.foliage.is_empty());
+			assert!(old.fronds.is_none());
+			assert_eq!(old.sticks, new.sticks);
+			assert_eq!(old.stable_id(), new.stable_id());
+		}
+		Ok(())
 	}
 }

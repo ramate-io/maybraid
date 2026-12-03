@@ -10,6 +10,7 @@ mod visuals;
 
 use bevy::prelude::*;
 use vegetation_bush_field::BushFieldPlugin;
+use vegetation_components::CanopyShadowMode;
 use vegetation_grass_field::GrassFieldPlugin;
 use vegetation_groves::temperate_lower_massives::{
 	configure_storybook_field_area, scout_storybook_field_tile, StorybookFieldArea,
@@ -60,6 +61,14 @@ struct GpuForestTrial {
 	area: StorybookFieldArea,
 }
 
+impl GpuForestTrial {
+	/// Native directional casting is implemented for full geometry. The GPU
+	/// catalog does not yet emit the legacy canopy proxy geometry.
+	fn supports_shadows(shadows_enabled: bool, canopy: CanopyShadowMode) -> bool {
+		!shadows_enabled || matches!(canopy, CanopyShadowMode::Full | CanopyShadowMode::Off)
+	}
+}
+
 pub(super) fn register_world_tree_field(app: &mut App) {
 	let mode = requested_world_tree_mode();
 	if mode.is_none() && std::env::var("MAYBRAID_EXPERIMENT_TREE_FIELD_SCOUT").as_deref() == Ok("1")
@@ -78,8 +87,14 @@ pub(super) fn register_world_tree_field(app: &mut App) {
 		}
 		return;
 	}
-	if std::env::var("MAYBRAID_SHADOWS").as_deref() != Ok("off") {
-		warn!("GPU forest trial requires shadows off; keeping grove kits");
+	let shadows_enabled = std::env::var("MAYBRAID_SHADOWS").as_deref() != Ok("off");
+	let canopy = app
+		.world()
+		.get_resource::<CanopyShadowMode>()
+		.copied()
+		.unwrap_or_else(CanopyShadowMode::from_env);
+	if !GpuForestTrial::supports_shadows(shadows_enabled, canopy) {
+		warn!("GPU forest directional shadows require canopy full or off; proxy mode keeps grove kits");
 		return;
 	}
 	// Catalogs, presenters, and High Admit live on the main world. GPU encode
@@ -97,6 +112,11 @@ pub(super) fn register_world_tree_field(app: &mut App) {
 		.add_plugins(GrassFieldPlugin)
 		.insert_resource(GpuForestTrial { tile, area })
 		.add_systems(Startup, apply_owner_forest_settings);
+	if app.get_sub_app(bevy::render::RenderApp).is_some() {
+		GroveGpuVisuals::require_backend(
+			app.world().resource::<vegetation_tree_field::TreeGpuReadiness>().clone(),
+		);
+	}
 }
 
 fn parse_tile(raw: &str) -> Option<Vec2> {
@@ -123,6 +143,25 @@ mod tests {
 	use crate::grove::forest_world_sample;
 	use crate::{ForestGroveKind, ForestGroveRecipe, ForestLayer};
 	use vegetation_groves::GroveExtent;
+
+	#[test]
+	fn world_backend_pending_keeps_legacy_without_changing_direct_admission() {
+		let _lock = GroveGpuVisuals::lock_admission();
+		GroveGpuVisuals::admit(true);
+		GroveGpuVisuals::require_backend(vegetation_tree_field::TreeGpuReadiness::default());
+		assert!(!GroveGpuVisuals::admitted());
+		GroveGpuVisuals::admit(true);
+		assert!(GroveGpuVisuals::admitted());
+		GroveGpuVisuals::admit(false);
+	}
+
+	#[test]
+	fn directional_shadow_admission_keeps_unimplemented_proxy_mode_on_legacy() {
+		assert!(GpuForestTrial::supports_shadows(false, CanopyShadowMode::Proxy));
+		assert!(!GpuForestTrial::supports_shadows(true, CanopyShadowMode::Proxy));
+		assert!(GpuForestTrial::supports_shadows(true, CanopyShadowMode::Full));
+		assert!(GpuForestTrial::supports_shadows(true, CanopyShadowMode::Off));
+	}
 
 	#[test]
 	fn exact_finite_tile_coordinate_is_required() {

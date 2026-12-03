@@ -17,6 +17,7 @@ use vegetation_grass_field::{
 };
 use vegetation_shaders::VegetationWeslPlugin;
 
+use crate::backend::TreeGpuReadiness;
 use crate::catalog::{TreeCatalogOp, TreeCatalogOps, TreeGroveCatalog};
 use crate::diagnostics::{TreeFieldStats, TreeGpuDiagnostics};
 use crate::field::{TreeField, TreeFieldSettings};
@@ -66,6 +67,7 @@ impl Plugin for TreeFieldPlugin {
 		app.init_resource::<TreeField>();
 		app.init_resource::<TreeFieldStats>();
 		app.init_resource::<TreeGpuDiagnostics>();
+		app.init_resource::<TreeGpuReadiness>();
 		app.init_resource::<TreeGroveCatalog>();
 		app.init_resource::<TreeCatalogOps>();
 		app.init_resource::<GrassGpuCapability>();
@@ -87,10 +89,12 @@ impl Plugin for TreeFieldPlugin {
 		);
 		app.add_plugins(TreeGpuPlugin);
 		let diagnostics = app.world().resource::<TreeGpuDiagnostics>().clone();
+		let readiness = app.world().resource::<TreeGpuReadiness>().clone();
 		if let Some(render_app) = app.get_sub_app_mut(RenderApp) {
 			render_app
 				.init_resource::<TreeCatalogOps>()
 				.insert_resource(diagnostics)
+				.insert_resource(readiness)
 				.add_systems(ExtractSchedule, extract_catalog_ops);
 		}
 	}

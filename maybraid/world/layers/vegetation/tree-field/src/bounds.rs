@@ -26,10 +26,11 @@ impl TreeBounds {
 
 	pub fn from_plant(plant: &PlantDescriptor, wind_strength_m: f32) -> Self {
 		// Authored records already bound all source-kit LODs and structural wood.
-		// Their static surfaces need no generic crown/wind envelope; using total
+		// Bounded coherent motion needs only a metre-scale margin; using total
 		// height here also inflated banyan crowns by their below-ground roots.
 		if plant.is_authored() {
-			return Self { min: plant.aabb_min, max: plant.aabb_max };
+			let pad = Vec3::splat(wind_strength_m.abs() * 1.2);
+			return Self { min: plant.aabb_min - pad, max: plant.aabb_max + pad };
 		}
 		let pad = plant.conservative_extent_m(wind_strength_m);
 		Self {
@@ -84,8 +85,15 @@ mod tests {
 		plant.aabb_min = Vec3::new(1200.0, -780.0, 1450.0);
 		plant.aabb_max = Vec3::new(2100.0, 440.0, 2330.0);
 		assert_eq!(
-			TreeBounds::from_plant(&plant, 1.0),
+			TreeBounds::from_plant(&plant, 0.0),
 			TreeBounds { min: plant.aabb_min, max: plant.aabb_max }
+		);
+		assert_eq!(
+			TreeBounds::from_plant(&plant, 1.0),
+			TreeBounds {
+				min: plant.aabb_min - Vec3::splat(1.2),
+				max: plant.aabb_max + Vec3::splat(1.2),
+			}
 		);
 	}
 
