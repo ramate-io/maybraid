@@ -1,171 +1,554 @@
-//! One GPU grove patch from existing plant roots. One seed, one recipe.
+//! Adapt authoritative species wood graphs and decorative foliage into one GPU catalog.
+//!
+//! Wood endpoints, radii, and parent identities come from the generated skeleton.
+//! Shared tangents blend unambiguous corners without sampling a new CPU centerline.
+//! Palm leaves stay compact analytic fronds; legacy stick records remain separate
+//! for unchanged collision policy and never include decorative rachis geometry.
 
-use vegetation_tree_field::{TreePatch, TreeRecipe};
+use std::collections::{HashMap, VecDeque};
+use std::sync::Arc;
 
-/// Adapter so tests can build a [`TreePatch`] from extracted grove sites.
-pub(super) struct StorybookGrovePatch;
+use bevy::prelude::*;
+use vegetation_components::{FoliageGeometry, FrondKit, Placement};
+use vegetation_groves::AuthoredGrovePlant;
+use vegetation_tree_field::{
+	BranchDescriptor, LeafDescriptor, PalmFrondParameters, PlantDescriptor, TreeField,
+	TreeFieldSettings, TreePlant, LEAF_GEOMETRY_BALL, LEAF_GEOMETRY_FROND_SEGMENT,
+	LEAF_GEOMETRY_FROND_TIP, LEAF_GEOMETRY_LAYERED_BALL, PARENT_NONE,
+};
 
-impl StorybookGrovePatch {
-	pub(super) fn from_sites(seed: u32, sites: &[vegetation_groves::GrovePlantSite]) -> TreePatch {
-		let oriented: Vec<_> = sites.iter().copied().map(|site| site.oriented_height()).collect();
-		TreePatch::from_oriented_height_sites(seed, &oriented, TreeRecipe::storybook())
+use crate::ForestGroveTile;
+
+/// Shared source for a single logical grove's visual and legacy-equivalent physics consumers.
+#[derive(Clone, Debug)]
+pub struct AuthoredGroveCatalog {
+	pub field: Arc<TreeField>,
+	pub plants: Vec<AuthoredGrovePlant>,
+}
+
+impl AuthoredGroveCatalog {
+	pub fn from_tile(tile: &ForestGroveTile, settings: &TreeFieldSettings) -> Result<Self, String> {
+		Self::from_tiles(std::slice::from_ref(tile), settings)
+	}
+
+	pub fn from_tiles(
+		tiles: &[ForestGroveTile],
+		settings: &TreeFieldSettings,
+	) -> Result<Self, String> {
+		let mut plants = Vec::new();
+		for tile in tiles {
+			plants.extend(match tile {
+				ForestGroveTile::PalmShade(grove) => grove.gpu_authored_plants(),
+				ForestGroveTile::JungleMassives(grove) => grove.gpu_authored_plants(),
+				ForestGroveTile::TemperateLowerMassives(grove) => grove.gpu_authored_plants(),
+				_ => return Err("grove kind is outside the species pilot allowlist".into()),
+			});
+		}
+		let records = plants.iter().map(Self::plant).collect::<Result<Vec<_>, _>>()?;
+		let field = TreeField::from_plants(records, settings).map_err(str::to_owned)?;
+		Ok(Self { field: Arc::new(field), plants })
+	}
+
+	fn plant(source: &AuthoredGrovePlant) -> Result<TreePlant, String> {
+		let branches = Self::wood(source)?;
+		let mut leaves = Vec::new();
+		let root = source.placement.translation;
+		let mut min = root;
+		let mut max = root;
+		for branch in &branches {
+			let (wood_min, wood_max) = branch.authored_bounds();
+			min = min.min(wood_min);
+			max = max.max(wood_max);
+		}
+		if branches.is_empty()
+			&& (!source.foliage.is_empty()
+				|| source.fronds.as_ref().is_some_and(|fronds| !fronds.is_empty()))
+		{
+			return Err(format!(
+				"{} has foliage but no authoritative wood",
+				source.species.label()
+			));
+		}
+		for node in &source.foliage {
+			let palette = Self::palette(&node.material.palette);
+			let mut append = |placement: Mat4, geometry| {
+				let origin = placement.transform_point3(Vec3::ZERO);
+				let axis_x = placement.transform_vector3(Vec3::X);
+				let axis_y = placement.transform_vector3(Vec3::Y);
+				let axis_z = placement.transform_vector3(Vec3::Z);
+				let mut leaf = LeafDescriptor::authored(
+					0,
+					0,
+					leaves.len() as u32,
+					geometry,
+					origin,
+					axis_x,
+					axis_y,
+					axis_z,
+					palette,
+				);
+				let (leaf_min, leaf_max) = leaf.world_kit_bounds();
+				min = min.min(leaf_min);
+				max = max.max(leaf_max);
+				// Authored foliage has its complete world anchor/frame. The renderer
+				// does not use this reserved root reference to infer an attachment.
+				leaf.parent_branch = 0;
+				leaves.push(leaf);
+			};
+			match &node.geometry {
+				FoliageGeometry::CheapBall => {
+					append(Self::transform(node.placement), LEAF_GEOMETRY_BALL)
+				}
+				FoliageGeometry::LayeredBall => {
+					append(Self::transform(node.placement), LEAF_GEOMETRY_LAYERED_BALL)
+				}
+				FoliageGeometry::CheapBallCollection(collection) => {
+					for placement in &collection.placements {
+						append(
+							Self::transform(node.placement) * Self::transform(*placement),
+							LEAF_GEOMETRY_BALL,
+						);
+					}
+				}
+				FoliageGeometry::StraightFrond => {
+					append(Self::transform(node.placement), LEAF_GEOMETRY_FROND_TIP)
+				}
+				FoliageGeometry::StraightFrondSegment => {
+					append(Self::transform(node.placement), LEAF_GEOMETRY_FROND_SEGMENT)
+				}
+				FoliageGeometry::FrondCollection(collection) => {
+					for run in &collection.runs {
+						for segment in &run.segments {
+							append(
+								Self::transform(node.placement)
+									* Self::transform(segment.placement),
+								match segment.kit {
+									FrondKit::StraightFrond => LEAF_GEOMETRY_FROND_TIP,
+									FrondKit::StraightFrondSegment => LEAF_GEOMETRY_FROND_SEGMENT,
+								},
+							);
+						}
+					}
+				}
+			}
+		}
+		if let Some(fronds) = &source.fronds {
+			let palette = Self::palette(&source.frond_material.palette);
+			for frond in fronds {
+				if frond.leaflet_count > vegetation_tree_field::MAX_PALM_LEAFLET_PAIRS {
+					return Err(format!(
+						"{} frond exceeds 32 leaflet pairs",
+						source.species.label()
+					));
+				}
+				let leaf = LeafDescriptor::palm_frond(
+					0,
+					0,
+					frond.id,
+					PalmFrondParameters {
+						origin: frond.origin,
+						axis_x: frond.forward,
+						axis_y: frond.up,
+						axis_z: frond.right,
+						length: frond.length,
+						width: frond.width,
+						arch_lift: frond.arch_lift,
+						droop: frond.droop,
+						twist: frond.twist,
+						leaflet_count: frond.leaflet_count,
+						leaflet_length_scale: frond.leaflet_length_scale,
+					},
+					palette,
+				);
+				let (leaf_min, leaf_max) = leaf.world_kit_bounds();
+				min = min.min(leaf_min);
+				max = max.max(leaf_max);
+				leaves.push(leaf);
+			}
+		}
+
+		let mut descriptor = PlantDescriptor::inactive().with_active().with_authored_geometry();
+		descriptor.root = root;
+		descriptor.up = source.placement.rotation() * Vec3::Y;
+		descriptor.height_m = (max.y - min.y).max(0.01);
+		descriptor.crown_radius_m = (max - min).xz().max_element() * 0.5;
+		descriptor.plant_id = source.stable_id();
+		descriptor.seed = source.variant;
+		descriptor.species = source.species as u32 as f32;
+		descriptor.aabb_min = min;
+		descriptor.aabb_max = max;
+		descriptor.wood_stiffness = 1.0;
+		descriptor.foliage_density = 1.0;
+		Ok(TreePlant { descriptor, branches, leaves })
+	}
+
+	fn wood(source: &AuthoredGrovePlant) -> Result<Vec<BranchDescriptor>, String> {
+		let wood = source
+			.wood
+			.as_ref()
+			.ok_or_else(|| format!("{} has no authoritative wood graph", source.species.label()))?;
+		let mut by_id = HashMap::with_capacity(wood.len());
+		for (index, branch) in wood.iter().enumerate() {
+			if by_id.insert(branch.id, index).is_some() {
+				return Err("duplicate source branch identity".into());
+			}
+			if !branch.start.is_finite()
+				|| !branch.end.is_finite()
+				|| !branch.start_radius.is_finite()
+				|| !branch.end_radius.is_finite()
+				|| branch.start_radius < 0.0
+				|| branch.end_radius < 0.0
+			{
+				return Err("invalid source branch geometry".into());
+			}
+		}
+		let mut children = vec![Vec::new(); wood.len()];
+		let mut roots = VecDeque::new();
+		for (index, branch) in wood.iter().enumerate() {
+			if let Some(parent) = branch.parent {
+				let parent_index = *by_id.get(&parent).ok_or("missing source parent branch")?;
+				children[parent_index].push(index);
+			} else {
+				roots.push_back(index);
+			}
+		}
+		let mut tangent_start: Vec<_> =
+			wood.iter().map(|branch| branch.end - branch.start).collect();
+		let mut tangent_end = tangent_start.clone();
+		for (parent, next) in children.iter().enumerate() {
+			if let [child] = next.as_slice() {
+				let before = wood[parent].end - wood[parent].start;
+				let after = wood[*child].end - wood[*child].start;
+				let joined = wood[parent].end.distance_squared(wood[*child].start) < 1e-8;
+				if joined && before.length_squared() > 1e-12 && after.length_squared() > 1e-12 {
+					if let Some(direction) =
+						(before.normalize() + after.normalize()).try_normalize()
+					{
+						let tangent = direction * before.length().min(after.length());
+						tangent_end[parent] = tangent;
+						tangent_start[*child] = tangent;
+					}
+				}
+			}
+		}
+		let palette = Self::palette(&source.stick_material.palette);
+		let mut emitted = HashMap::<u32, u32>::with_capacity(wood.len());
+		let mut branches: Vec<BranchDescriptor> = Vec::with_capacity(wood.len());
+		while let Some(index) = roots.pop_front() {
+			let branch = &wood[index];
+			let parent = branch.parent.and_then(|id| emitted.get(&id).copied());
+			let depth = parent.map_or(0, |parent| branches[parent as usize].depth + 1);
+			let descriptor = BranchDescriptor {
+				p0: branch.start,
+				p1: (branch.start + branch.end) * 0.5,
+				p2: branch.end,
+				parent_index: parent.unwrap_or(PARENT_NONE),
+				parent_t: 1.0,
+				major_parent: parent.unwrap_or(PARENT_NONE),
+				depth,
+				root_radius_m: branch.start_radius,
+				tip_radius_m: branch.end_radius,
+				stiffness: 1.0,
+				keep_rank: 0.0,
+				branch_id: branch.id,
+				palette,
+				..Default::default()
+			}
+			.with_tangents(tangent_start[index], tangent_end[index])
+			.with_junction_blend(branch.parent.map_or(0.0, |id| {
+				let parent = by_id[&id];
+				if children[parent].len() > 1
+					&& wood[parent].end.distance_squared(branch.start) < 1e-8
+				{
+					0.18
+				} else {
+					0.0
+				}
+			}));
+			emitted.insert(branch.id, branches.len() as u32);
+			branches.push(descriptor);
+			roots.extend(children[index].iter().copied());
+		}
+		if branches.len() != wood.len() {
+			return Err("cyclic source branch graph".into());
+		}
+		Ok(branches)
+	}
+
+	fn transform(placement: Placement) -> Mat4 {
+		Mat4::from_scale_rotation_translation(
+			placement.scale,
+			placement.rotation(),
+			placement.translation,
+		)
+	}
+
+	fn palette(colors: &[Color]) -> Vec3 {
+		let color = colors.first().copied().unwrap_or(Color::WHITE).to_linear();
+		Vec3::new(color.red, color.green, color.blue)
 	}
 }
 
 #[cfg(test)]
 mod tests {
 	use super::*;
-	use bevy::prelude::*;
-	use vegetation_groves::GrovePlantSite;
+	use vegetation_groves::jungle_massives::JungleMassivesCell;
+	use vegetation_groves::palm_shade::PalmShadeCell;
+	use vegetation_groves::temperate_lower_massives::TemperateLowerMassivesCell;
+	use vegetation_groves::{
+		AuthoredSpecies, GroveCellVariant, GroveExtent, JungleMassives, PalmShade,
+		TemperateLowerMassives,
+	};
+
+	fn placements<T: Copy>(variants: &[T]) -> Vec<GroveCellVariant<T>> {
+		variants
+			.iter()
+			.enumerate()
+			.map(|(index, variant)| {
+				GroveCellVariant::new(*variant, Vec3::new(index as f32 * 25.0, 3.0, 20.0), 0.9)
+			})
+			.collect()
+	}
 
 	#[test]
-	fn patch_keeps_authored_roots_and_one_recipe() -> anyhow::Result<()> {
-		let sites = [
-			GrovePlantSite::from_root_height(Vec3::new(12.0, 3.0, -4.0), 15.0),
-			GrovePlantSite::from_root_height(Vec3::new(-8.0, 1.0, 6.0), 12.0),
+	fn every_pilot_varietal_preserves_authoritative_geometry_and_legacy_collisions(
+	) -> anyhow::Result<()> {
+		let extent = GroveExtent::new(Vec3::ZERO, Vec3::new(100.0, 1.0, 100.0));
+		let tiles = [
+			ForestGroveTile::PalmShade(PalmShade::from_placements(
+				&placements(&[
+					PalmShadeCell::TowerWaialeaPalm,
+					PalmShadeCell::LowerWaialeaPalm,
+					PalmShadeCell::ShadeDatePalm,
+					PalmShadeCell::ClusterDatePalm,
+				]),
+				Default::default(),
+				&extent,
+				4,
+			)),
+			ForestGroveTile::JungleMassives(JungleMassives::from_placements(
+				&placements(&[
+					JungleMassivesCell::MassiveJungleStorybook,
+					JungleMassivesCell::MassiveHonuBanyan,
+					JungleMassivesCell::MassiveSopesBanyan,
+				]),
+				Default::default(),
+				&extent,
+				4,
+			)),
+			ForestGroveTile::TemperateLowerMassives(TemperateLowerMassives::from_placements(
+				&placements(&[
+					TemperateLowerMassivesCell::LowerMassiveBraidOak,
+					TemperateLowerMassivesCell::LowerMassiveStorybook,
+					TemperateLowerMassivesCell::RareLowerMassiveRory,
+				]),
+				Default::default(),
+				&extent,
+				4,
+			)),
 		];
-		let patch = StorybookGrovePatch::from_sites(11, &sites);
-		assert_eq!(patch.seed, 11);
-		assert_eq!(patch.recipe, TreeRecipe::storybook());
-		assert_eq!(patch.samples.len(), 2);
-		assert_eq!(patch.samples[0].root, sites[0].root);
-		assert_eq!(patch.samples[1].root, sites[1].root);
-		assert_eq!(patch.samples[0].up, Vec3::Y);
-		let plants = patch.plants();
-		assert_eq!(plants.len(), 2);
-		assert!((plants[0].descriptor.root - sites[0].root).length() < 1e-4);
-		assert!(plants.iter().all(|plant| plant.attachment_is_bounded()));
-		let field =
-			vegetation_tree_field::TreeField::from_plants(plants, &super::super::owner_settings())
-				.map_err(anyhow::Error::msg)?;
-		assert_eq!(field.plants.len(), 2);
-		Ok(())
-	}
-
-	#[test]
-	fn all_plant_sites_in_nine_authored_tiles_fit_without_drops() -> anyhow::Result<()> {
-		use vegetation_groves::{GroveExtent, TemperateLowerMassivesParams};
-		let mut total = 0;
-		for x in -1..=1 {
-			for z in -1..=1 {
-				let origin = Vec3::new(x as f32 * 100.0, 0.0, z as f32 * 100.0);
-				let grove = TemperateLowerMassivesParams::default()
-					.with_extent(GroveExtent::new(origin, origin + Vec3::new(100.0, 1.0, 100.0)))
-					.build();
-				let sites = grove.plant_sites();
-				let patch =
-					StorybookGrovePatch::from_sites(TreePatch::seed_from_origin(origin), &sites);
-				let plants = patch.plants();
-				let field = vegetation_tree_field::TreeField::from_plants(
-					plants,
-					&super::super::owner_settings(),
-				)
-				.map_err(anyhow::Error::msg)?;
-				assert_eq!(field.plants.len(), sites.len());
-				for (plant, site) in field.plants.iter().zip(&sites) {
-					assert_eq!(plant.root, site.root);
-				}
-				assert!(patch.plants().iter().all(|plant| plant.attachment_is_bounded()));
-				total += field.plants.len();
+		let catalog = AuthoredGroveCatalog::from_tiles(&tiles, &super::super::owner_settings())
+			.map_err(anyhow::Error::msg)?;
+		assert_eq!(catalog.plants.len(), 10);
+		assert_eq!(catalog.field.plants.len(), 10);
+		let species: std::collections::BTreeSet<_> =
+			catalog.plants.iter().map(|p| p.species).collect();
+		assert_eq!(species.len(), 8);
+		assert!(species.contains(&AuthoredSpecies::SopesBanyan));
+		assert!(species.contains(&AuthoredSpecies::WaialeaPalm));
+		assert!(species.contains(&AuthoredSpecies::DatePalm));
+		for (source, descriptor) in catalog.plants.iter().zip(&catalog.field.plants) {
+			assert_eq!(descriptor.root, source.placement.translation);
+			assert_eq!(descriptor.plant_id, source.stable_id());
+			assert_eq!(descriptor.species, source.species as u32 as f32);
+			let wood_count = source
+				.wood
+				.as_ref()
+				.ok_or_else(|| anyhow::anyhow!("missing authoritative graph"))?
+				.len();
+			assert_eq!(descriptor.branch_count as usize, wood_count);
+			let leaf_count: usize = source
+				.foliage
+				.iter()
+				.map(|node| match &node.geometry {
+					FoliageGeometry::CheapBallCollection(c) => c.placements.len(),
+					FoliageGeometry::FrondCollection(c) => {
+						c.runs.iter().map(|run| run.segments.len()).sum()
+					}
+					_ => 1,
+				})
+				.sum::<usize>()
+				+ source.fronds.as_ref().map_or(0, Vec::len);
+			assert_eq!(descriptor.leaf_count as usize, leaf_count);
+			assert!(wood_count > 0);
+			assert!(leaf_count > 0);
+			if matches!(source.species, AuthoredSpecies::WaialeaPalm | AuthoredSpecies::DatePalm) {
+				assert!(source.foliage.is_empty(), "GPU palm must bypass sampled High foliage");
+				assert!(catalog.field.leaves
+					[descriptor.leaf_range().start as usize..descriptor.leaf_range().end as usize]
+					.iter()
+					.all(|leaf| leaf.geometry == vegetation_tree_field::LEAF_GEOMETRY_PALM_FROND));
 			}
 		}
-		assert!(total > 0);
+		let legacy: Vec<_> = tiles
+			.iter()
+			.flat_map(|tile| match tile {
+				ForestGroveTile::PalmShade(grove) => grove.authored_plants(),
+				ForestGroveTile::JungleMassives(grove) => grove.authored_plants(),
+				ForestGroveTile::TemperateLowerMassives(grove) => grove.authored_plants(),
+				_ => Vec::new(),
+			})
+			.collect();
+		for (gpu, legacy) in catalog.plants.iter().zip(&legacy) {
+			assert_eq!(gpu.stable_id(), legacy.stable_id());
+			assert_eq!(
+				crate::authored_stick_collider_poses(&gpu.sticks),
+				crate::authored_stick_collider_poses(&legacy.sticks),
+				"{} collision policy changed",
+				gpu.species.label()
+			);
+		}
+		let again = AuthoredGroveCatalog::from_tiles(&tiles, &super::super::owner_settings())
+			.map_err(anyhow::Error::msg)?;
+		assert_eq!(catalog.field.plants, again.field.plants);
+		assert_eq!(catalog.field.branches, again.field.branches);
+		assert_eq!(catalog.field.leaves, again.field.leaves);
+		let settings = TreeFieldSettings { max_plants: 1, ..super::super::owner_settings() };
+		assert!(AuthoredGroveCatalog::from_tiles(&tiles, &settings).is_err());
 		Ok(())
 	}
 
 	#[test]
-	fn nine_tile_swap_reports_legacy_and_gpu_work() -> anyhow::Result<()> {
-		use lod::scene::LodSceneLevel;
-		use std::time::Instant;
-		use vegetation_components::VegetationComponents;
-		use vegetation_groves::{GroveExtent, TemperateLowerMassivesParams};
-		use vegetation_tree_field::{
-			TreeField, TreeFieldSettings, TreeSelector, BRANCH_DESCRIPTOR_STRIDE,
-			LEAF_DESCRIPTOR_STRIDE, PLANT_DESCRIPTOR_STRIDE,
+	fn nested_rotated_nonuniform_foliage_keeps_its_affine_axes_and_palette() -> anyhow::Result<()> {
+		use vegetation_components::{CheapBallCollection, FoliageNode, StickNode};
+		let parent =
+			Placement::new(Vec3::new(5.0, 7.0, -3.0), 0.6).with_scale(Vec3::new(2.0, 3.0, 4.0));
+		let child =
+			Placement::new(Vec3::new(1.0, 2.0, 3.0), -0.3).with_scale(Vec3::new(0.5, 0.6, 0.7));
+		let mut leaf = FoliageNode::cheap_ball(parent);
+		leaf.geometry = FoliageGeometry::CheapBallCollection(CheapBallCollection::new([child]));
+		leaf.material.palette = vec![Color::srgb(0.2, 0.5, 0.1)];
+		let source = AuthoredGrovePlant {
+			species: AuthoredSpecies::Storybook,
+			varietal: "test",
+			variant: 2,
+			placement: parent,
+			sticks: vec![StickNode::trunk(parent)],
+			foliage: vec![leaf],
+			..graph_source(vec![wood_branch(10, None, Vec3::ZERO, Vec3::Y)])
 		};
-		let mut sites_n = 0usize;
-		let mut woody = 0usize;
-		let mut kit_sticks = 0usize;
-		let mut kit_foliage = 0usize;
-		let mut gpu_plants = 0usize;
-		let mut gpu_branches = 0usize;
-		let mut gpu_leaves = 0usize;
-		let mut upload = 0u64;
-		let mut select_ns = 0u128;
-		let mut compact_wood = 0u32;
-		let mut compact_foliage = 0u32;
-		for x in -1..=1 {
-			for z in -1..=1 {
-				let origin = Vec3::new(x as f32 * 100.0, 0.0, z as f32 * 100.0);
-				let grove = TemperateLowerMassivesParams::default()
-					.with_extent(GroveExtent::new(origin, origin + Vec3::new(100.0, 1.0, 100.0)))
-					.build();
-				woody += grove.plants.len();
-				let sites = grove.plant_sites();
-				sites_n += sites.len();
-				kit_sticks += grove.stick_nodes_for_level(LodSceneLevel::High).flatten().len();
-				kit_foliage += grove.foliage_nodes_for_level(LodSceneLevel::High).flatten().len();
-				let patch =
-					StorybookGrovePatch::from_sites(TreePatch::seed_from_origin(origin), &sites);
-				let field = TreeField::from_plants(patch.plants(), &TreeFieldSettings::default())
-					.map_err(anyhow::Error::msg)?;
-				assert_eq!(field.plants.len(), sites.len());
-				gpu_plants += field.plants.len();
-				gpu_branches += field.branches.len();
-				gpu_leaves += field.leaves.len();
-				upload += field.upload_bytes();
-				let started = Instant::now();
-				let lists = TreeSelector::from_view(
-					look_view(
-						origin + Vec3::new(50.0, 12.0, 80.0),
-						origin + Vec3::new(50.0, 8.0, 50.0),
-					),
-					&TreeFieldSettings::default(),
-				)
-				.compact(&field.plants, &field.branches, &field.leaves);
-				select_ns += started.elapsed().as_nanos();
-				compact_wood += lists.submitted_wood;
-				compact_foliage += lists.submitted_foliage;
-			}
-		}
-		assert!(sites_n > 0);
-		println!(
-			"legacy-vs-gpu nine-tile: woody={woody} sites={sites_n} kit_stick_nodes={kit_sticks} kit_foliage_nodes={kit_foliage} gpu_plants={gpu_plants} gpu_branches={gpu_branches} gpu_leaves={gpu_leaves} upload_B={upload} plant_stride={PLANT_DESCRIPTOR_STRIDE} branch_stride={BRANCH_DESCRIPTOR_STRIDE} leaf_stride={LEAF_DESCRIPTOR_STRIDE} cpu_select_ns={select_ns} submitted_wood={compact_wood} submitted_foliage={compact_foliage}"
+		let plant = AuthoredGroveCatalog::plant(&source).map_err(anyhow::Error::msg)?;
+		let leaf = plant
+			.leaves
+			.first()
+			.ok_or_else(|| anyhow::anyhow!("missing authored foliage"))?;
+		let transform =
+			AuthoredGroveCatalog::transform(parent) * AuthoredGroveCatalog::transform(child);
+		assert!((leaf.origin - transform.transform_point3(Vec3::ZERO)).length() < 1e-5);
+		assert!((leaf.axis_x - transform.transform_vector3(Vec3::X)).length() < 1e-5);
+		assert!((leaf.axis_y - transform.transform_vector3(Vec3::Y)).length() < 1e-5);
+		assert!((leaf.axis_z - transform.transform_vector3(Vec3::Z)).length() < 1e-5);
+		assert_eq!(
+			leaf.palette,
+			AuthoredGroveCatalog::palette(&source.foliage[0].material.palette)
 		);
-		assert_eq!(gpu_plants, sites_n);
-		assert!(upload > 0);
+		Ok(())
+	}
+	fn wood_branch(
+		id: u32,
+		parent: Option<u32>,
+		start: Vec3,
+		end: Vec3,
+	) -> vegetation_components::WoodBranch {
+		vegetation_components::WoodBranch {
+			id,
+			parent,
+			start,
+			end,
+			start_radius: 0.4,
+			end_radius: 0.2,
+		}
+	}
+
+	fn graph_source(wood: Vec<vegetation_components::WoodBranch>) -> AuthoredGrovePlant {
+		AuthoredGrovePlant {
+			species: AuthoredSpecies::Storybook,
+			varietal: "graph-test",
+			variant: 0,
+			placement: Placement::new(Vec3::ZERO, 0.0),
+			sticks: vec![],
+			foliage: vec![],
+			wood: Some(wood),
+			fronds: None,
+			stick_material: Default::default(),
+			frond_material: Default::default(),
+		}
+	}
+
+	#[test]
+	fn wood_remaps_true_sparse_parents_and_blends_connected_corners() -> anyhow::Result<()> {
+		let root = wood_branch(10, None, Vec3::ZERO, Vec3::Y);
+		let mut child = wood_branch(30, Some(10), Vec3::Y, Vec3::Y + Vec3::X);
+		child.start_radius = root.end_radius;
+		child.end_radius = 0.05;
+		// Nearby disconnected wood is not an inferred parent, and input order is immaterial.
+		let decoy = wood_branch(99, None, Vec3::Y, Vec3::Y + Vec3::Z);
+		let source = graph_source(vec![child, decoy, root]);
+		let branches = AuthoredGroveCatalog::wood(&source).map_err(anyhow::Error::msg)?;
+		let root_index = branches
+			.iter()
+			.position(|b| b.branch_id == 10)
+			.ok_or_else(|| anyhow::anyhow!("missing root"))?;
+		let root = &branches[root_index];
+		let child = branches
+			.iter()
+			.find(|b| b.branch_id == 30)
+			.ok_or_else(|| anyhow::anyhow!("missing child"))?;
+		assert_eq!(child.parent_index, root_index as u32);
+		assert_eq!(child.depth, root.depth + 1);
+		assert_eq!(root.p2, child.p0);
+		assert_eq!(root.tip_radius_m, child.root_radius_m);
+		assert_eq!(child.tip_radius_m, 0.05);
+		assert_eq!(root.tangent_end, child.tangent_start);
+		assert!((child.tangent_start - (Vec3::X + Vec3::Y).normalize()).length() < 1e-6);
+		assert_eq!(
+			branches
+				.iter()
+				.find(|b| b.branch_id == 99)
+				.ok_or_else(|| anyhow::anyhow!("missing decoy"))?
+				.parent_index,
+			PARENT_NONE
+		);
+		let plant = AuthoredGroveCatalog::plant(&source).map_err(anyhow::Error::msg)?;
+		for branch in &plant.branches {
+			for point in [
+				branch.p0,
+				branch.p0 + branch.tangent_start / 3.0,
+				branch.p2 - branch.tangent_end / 3.0,
+				branch.p2,
+			] {
+				let pad = Vec3::splat(branch.max_radius_m() * 1.2);
+				assert!((point - pad).cmpge(plant.descriptor.aabb_min).all());
+				assert!((point + pad).cmple(plant.descriptor.aabb_max).all());
+			}
+		}
 		Ok(())
 	}
 
-	fn look_view(origin: Vec3, target: Vec3) -> vegetation_tree_field::GrassViewUniform {
-		use bevy::camera::CameraProjection;
-		use bevy::prelude::PerspectiveProjection;
-		use vegetation_shaders::wesl::LodThresholds;
-		use vegetation_tree_field::GrassViewUniform;
-		let view_from_world = Transform::from_translation(origin)
-			.looking_at(target, Vec3::Y)
-			.to_matrix()
-			.inverse();
-		let projection = PerspectiveProjection {
-			fov: 1.0,
-			aspect_ratio: 16.0 / 9.0,
-			near: 0.1,
-			far: 400.0,
-			..Default::default()
-		};
-		let clip = projection.get_clip_from_view() * view_from_world;
-		let t = LodThresholds::tree_default();
-		GrassViewUniform {
-			clip_from_world: clip,
-			world_from_clip: clip.inverse(),
-			world_position: origin.extend(0.0),
-			prev_world_position: origin.extend(0.0),
-			resolution: Vec4::new(1280.0, 1080.0, 1.0, 0.0),
-			wind: Vec4::new(0.92, 0.38, 0.0, 0.22),
-			lod_distances: Vec4::new(0.85, t.near_m, t.mid_m, t.card_m),
-			lod_density: Vec4::new(t.near_density, t.mid_density, t.card_density, t.min_height_px),
-			counts: Vec4::new(0.0, 8192.0, 0.0, 0.0),
-			light_direction: Vec4::new(0.4, 0.8, 0.3, 0.0),
+	#[test]
+	fn invalid_wood_graphs_fail_without_spatial_fallback() {
+		for wood in [
+			vec![wood_branch(1, Some(7), Vec3::ZERO, Vec3::Y)],
+			vec![
+				wood_branch(1, Some(2), Vec3::ZERO, Vec3::Y),
+				wood_branch(2, Some(1), Vec3::Y, Vec3::X),
+			],
+			vec![
+				wood_branch(1, None, Vec3::ZERO, Vec3::Y),
+				wood_branch(1, None, Vec3::ZERO, Vec3::X),
+			],
+		] {
+			assert!(AuthoredGroveCatalog::wood(&graph_source(wood)).is_err());
 		}
 	}
 }

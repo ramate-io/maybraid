@@ -1,4 +1,5 @@
 //! Stalk and ball-stick trees for Chico vegetation.
+mod authored_wood;
 pub mod braid_oak_tree;
 mod conifer_canopy_apex;
 pub mod date_palm;

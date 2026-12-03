@@ -102,7 +102,7 @@ impl TreeField {
 		let mut field = Self::default();
 		for mut plant in plants {
 			for (index, branch) in plant.branches.iter().enumerate() {
-				if branch.depth > MAX_BRANCH_DEPTH {
+				if !plant.descriptor.is_authored() && branch.depth > MAX_BRANCH_DEPTH {
 					return Err("branch exceeds bounded attachment depth");
 				}
 				if (branch.parent_index != PARENT_NONE && branch.parent_index as usize >= index)

@@ -1,5 +1,9 @@
 //! Render-world compute compaction, indirect args, and opaque wood/foliage draws.
 
+mod shadows;
+
+use bevy::pbr::CORE_3D_SHADOW_MAP_FORMAT;
+
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
@@ -23,11 +27,11 @@ use bevy::render::render_resource::binding_types::{
 use bevy::render::render_resource::{
 	BindGroup, BindGroupEntries, BindGroupLayoutDescriptor, BindGroupLayoutEntries, Buffer,
 	BufferDescriptor, BufferInitDescriptor, BufferUsages, CachedComputePipelineId,
-	CachedPipelineState, Canonical, ColorTargetState, ColorWrites, CompareFunction,
-	ComputePassDescriptor, ComputePipelineDescriptor, DepthStencilState, DownlevelFlags,
-	FragmentState, IndexFormat, MultisampleState, PipelineCache, PrimitiveState, RenderPipeline,
-	RenderPipelineDescriptor, ShaderStages, Specializer, SpecializerKey, TextureFormat, Variants,
-	VertexAttribute, VertexFormat, VertexState, VertexStepMode,
+	CachedPipelineState, CachedRenderPipelineId, Canonical, ColorTargetState, ColorWrites,
+	CompareFunction, ComputePassDescriptor, ComputePipelineDescriptor, DepthStencilState,
+	DownlevelFlags, FragmentState, IndexFormat, MultisampleState, PipelineCache, PrimitiveState,
+	RenderPipeline, RenderPipelineDescriptor, ShaderStages, Specializer, SpecializerKey,
+	TextureFormat, Variants, VertexAttribute, VertexFormat, VertexState, VertexStepMode,
 };
 use bevy::render::renderer::{
 	RenderAdapter, RenderContext, RenderDevice, RenderGraph, RenderQueue,
@@ -50,7 +54,9 @@ use vegetation_shaders::wesl::{
 };
 
 use crate::catalog::{TreeCatalogOps, TreeGroveCatalog};
-use crate::diagnostics::TreeFieldStats;
+use crate::diagnostics::{
+	TreeFieldStats, TreeGpuDiagnostics, TreeGpuSnapshot, TreeViewBufferStats,
+};
 use crate::layout::{
 	WoodLod, BRANCH_DESCRIPTOR_STRIDE, LEAF_DESCRIPTOR_STRIDE, PLANT_DESCRIPTOR_STRIDE,
 	TREE_LOD_COUNT,
@@ -78,6 +84,8 @@ impl Plugin for TreeGpuPlugin {
 			.init_resource::<GroveEncodeStats>()
 			.add_render_command::<Opaque3d, DrawTreeWood>()
 			.add_render_command::<Opaque3d, DrawTreeFoliage>()
+			.add_render_command::<bevy::pbr::Shadow, shadows::DrawTreeWoodShadow>()
+			.add_render_command::<bevy::pbr::Shadow, shadows::DrawTreeFoliageShadow>()
 			.add_systems(
 				RenderStartup,
 				(
@@ -91,6 +99,8 @@ impl Plugin for TreeGpuPlugin {
 				(
 					prepare_tree_buffers.in_set(RenderSystems::PrepareResources),
 					queue_tree.in_set(RenderSystems::Queue),
+					shadows::queue_shadows.in_set(RenderSystems::Queue),
+					shadows::prepare_receive_bindings.in_set(RenderSystems::PrepareBindGroups),
 				),
 			)
 			.add_systems(RenderGraph, tree_compute.before(camera_driver));
@@ -136,15 +146,18 @@ pub fn requested_world_tree_mode() -> Option<GrassGpuMode> {
 
 fn detect_capability(
 	mut commands: Commands,
+	readiness: Res<crate::backend::TreeGpuReadiness>,
 	adapter: Res<RenderAdapter>,
 	device: Res<RenderDevice>,
 ) {
 	let mut capability = GrassGpuCapability::detect(&adapter);
 	if let Some(mode) = requested_world_tree_mode() {
 		if mode == GrassGpuMode::GpuDriven {
-			capability.mode = if StorybookFieldArea::from_env()
-				.is_some_and(|area| supports_world_tree_field(&adapter, &device, area))
-			{
+			capability.mode = if supports_world_tree_field(
+				&adapter,
+				&device,
+				StorybookFieldArea::from_env().unwrap_or(StorybookFieldArea::Neighborhood),
+			) {
 				GrassGpuMode::GpuDriven
 			} else {
 				GrassGpuMode::Unsupported
@@ -152,6 +165,7 @@ fn detect_capability(
 		}
 		info!(target: "maybraid.tree_field", ?mode, actual = ?capability.mode, "render backend selection");
 	}
+	readiness.report(capability.submits());
 	commands.insert_resource(capability);
 }
 
@@ -171,6 +185,9 @@ struct TreePipelines {
 	finalize: CachedComputePipelineId,
 	wood_variants: Variants<RenderPipeline, TreeDrawSpecializer>,
 	foliage_variants: Variants<RenderPipeline, TreeDrawSpecializer>,
+	shadow_receive_layout: BindGroupLayoutDescriptor,
+	wood_shadow: CachedRenderPipelineId,
+	foliage_shadow: CachedRenderPipelineId,
 }
 
 #[derive(Copy, Clone, PartialEq, Eq, Hash, SpecializerKey)]
@@ -193,6 +210,10 @@ impl Specializer<RenderPipeline> for TreeDrawSpecializer {
 		descriptor.multisample.count = key.msaa;
 		descriptor.multisample.alpha_to_coverage_enabled = key.alpha_to_coverage && key.msaa > 1;
 		if let Some(fragment) = descriptor.fragment.as_mut() {
+			fragment.shader_defs.push(bevy::shader::ShaderDefVal::Bool(
+				"TREE_HDR".into(),
+				key.format == TextureFormat::Rgba16Float,
+			));
 			if let Some(Some(target)) = fragment.targets.first_mut() {
 				target.format = key.format;
 			}
@@ -312,17 +333,28 @@ fn init_tree_pipelines(
 		..default()
 	});
 
+	let shadow_receive_layout = shadows::receive_layout();
 	let wood_shader = asset_server.load(WOOD_SHADER);
 	let foliage_shader = asset_server.load(FOLIAGE_SHADER);
-	let wood_descriptor =
-		opaque_descriptor("tree_wood", wood_shader, vec![wood_draw_layout.clone()]);
+	let wood_descriptor = opaque_descriptor(
+		"tree_wood",
+		wood_shader,
+		vec![wood_draw_layout.clone(), shadow_receive_layout.clone()],
+	);
 	let foliage_descriptor = foliage_pipeline_descriptor(
 		"tree_foliage",
 		foliage_shader,
-		vec![foliage_draw_layout.clone()],
+		vec![foliage_draw_layout.clone(), shadow_receive_layout.clone()],
 	);
+	let wood_shadow = pipeline_cache
+		.queue_render_pipeline(shadows::depth_pipeline(wood_descriptor.clone(), false));
+	let foliage_shadow = pipeline_cache
+		.queue_render_pipeline(shadows::depth_pipeline(foliage_descriptor.clone(), true));
 
 	commands.insert_resource(TreePipelines {
+		shadow_receive_layout,
+		wood_shadow,
+		foliage_shadow,
 		select_wood_layout,
 		select_foliage_layout,
 		finalize_layout,
@@ -347,6 +379,7 @@ fn opaque_descriptor(
 		vertex: VertexState { shader: shader.clone(), buffers: vec![vertex_layout()], ..default() },
 		fragment: Some(FragmentState {
 			shader,
+			entry_point: Some("fragment".into()),
 			targets: vec![Some(ColorTargetState {
 				format: TextureFormat::Rgba8UnormSrgb,
 				blend: None,
@@ -379,7 +412,7 @@ fn foliage_pipeline_descriptor(
 #[derive(Resource)]
 struct TreeTemplates {
 	wood: [GpuTemplate; TREE_LOD_COUNT],
-	leaf: GpuTemplate,
+	leaf: [GpuTemplate; TREE_LOD_COUNT],
 }
 
 struct GpuTemplate {
@@ -399,17 +432,17 @@ fn init_templates(mut commands: Commands, device: Res<RenderDevice>) {
 			"tree_wood_template",
 		)
 	});
-	let leaf = LeafTemplate::teardrop();
-	commands.insert_resource(TreeTemplates {
-		wood,
-		leaf: gpu_template(
+	let leaf = lods.map(|lod| {
+		let template = LeafTemplate::for_lod(lod);
+		gpu_template(
 			&device,
-			&leaf.vertex_bytes(),
-			&leaf.index_bytes(),
-			leaf.index_count(),
+			&template.vertex_bytes(),
+			&template.index_bytes(),
+			template.index_count(),
 			"tree_leaf_template",
-		),
+		)
 	});
+	commands.insert_resource(TreeTemplates { wood, leaf });
 }
 
 fn gpu_template(
@@ -452,6 +485,7 @@ struct TreeGpuState {
 }
 
 struct ViewWork {
+	is_shadow: bool,
 	view_uniform: Buffer,
 	counters: Buffer,
 	wood_lists: [Buffer; TREE_LOD_COUNT],
@@ -478,6 +512,54 @@ struct ViewWork {
 	list_capacity: u32,
 }
 
+impl TreeGpuState {
+	fn buffer_snapshot(&self, grove_residency: bool) -> TreeGpuSnapshot {
+		let mut views: Vec<_> = self
+			.views
+			.iter()
+			.map(|(id, work)| {
+				let mut snapshot = TreeViewBufferStats {
+					view: format!("{id:?}"),
+					subview_index: id.subview_index,
+					is_shadow: work.is_shadow,
+					wood_lists_bytes: work.wood_lists.iter().map(|buffer| buffer.size()).sum(),
+					foliage_lists_bytes: work
+						.foliage_lists
+						.iter()
+						.map(|buffer| buffer.size())
+						.sum(),
+					visible_spans_bytes: work.span_buffer.size(),
+					counters_bytes: work.counters.size(),
+					indirect_bytes: work.indirect.size(),
+					uniforms_bytes: work.view_uniform.size()
+						+ work.wood_params.iter().map(|buffer| buffer.size()).sum::<u64>()
+						+ work.foliage_params.iter().map(|buffer| buffer.size()).sum::<u64>(),
+					..Default::default()
+				};
+				for grove in &work.retained.groves {
+					let lod = grove.lod as usize;
+					if lod < TREE_LOD_COUNT {
+						snapshot.grove_count_by_lod[lod] += 1;
+						snapshot.branch_candidates_by_lod[lod] += grove.span.branch_count as u64;
+						snapshot.leaf_candidates_by_lod[lod] += grove.span.leaf_count as u64;
+					}
+				}
+				snapshot
+			})
+			.collect();
+		views.sort_by(|a, b| a.view.cmp(&b.view));
+		TreeGpuSnapshot {
+			grove_residency,
+			generation: self.generation,
+			plants_bytes: self.plants.as_ref().map_or(0, |buffer| buffer.size()),
+			branches_bytes: self.branches.as_ref().map_or(0, |buffer| buffer.size()),
+			leaves_bytes: self.leaves.as_ref().map_or(0, |buffer| buffer.size()),
+			views,
+			..Default::default()
+		}
+	}
+}
+
 fn prepare_tree_buffers(
 	extracted: Option<Res<ExtractedTreeField>>,
 	mut ops: ResMut<TreeCatalogOps>,
@@ -489,6 +571,7 @@ fn prepare_tree_buffers(
 	queue: Res<RenderQueue>,
 	views: Query<&ExtractedView>,
 	mut stats: Option<ResMut<TreeFieldStats>>,
+	diagnostics: Option<Res<TreeGpuDiagnostics>>,
 	mut encode: ResMut<GroveEncodeStats>,
 	mut state: ResMut<TreeGpuState>,
 	policy: Option<Res<GroveRetainPolicy>>,
@@ -513,9 +596,14 @@ fn prepare_tree_buffers(
 	encode.span_uploads = 0;
 	encode.retained_clean = 0;
 
+	let diagnostics = diagnostics.filter(|_| extracted.settings.diagnostics);
+	let mut upload = None;
 	let mut grew = false;
 	if catalog.last_writes > 0 {
-		grew = upload_catalog(&device, state.as_mut(), &catalog);
+		let started = diagnostics.as_ref().map(|_| std::time::Instant::now());
+		let (buffers_grew, bytes) = upload_catalog(&device, state.as_mut(), &catalog);
+		grew = buffers_grew;
+		upload = started.map(|start| (bytes, start.elapsed().as_secs_f64() * 1000.0));
 	}
 	if extracted.settings.diagnostics {
 		if let Some(stats) = stats.as_deref_mut() {
@@ -529,6 +617,9 @@ fn prepare_tree_buffers(
 	if catalog.is_empty() {
 		state.views.clear();
 		state.active_views.clear();
+		if let Some(diagnostics) = &diagnostics {
+			diagnostics.publish(state.buffer_snapshot(extracted.grove_residency), upload);
+		}
 		return;
 	}
 	let (Some(plants), Some(branches), Some(leaves)) =
@@ -611,8 +702,11 @@ fn prepare_tree_buffers(
 			views.iter(),
 			stats.as_deref_mut(),
 		);
-	} else if extracted.settings.diagnostics {
+	} else if extracted.settings.diagnostics && stats.is_some() {
 		record_cpu_stats(&extracted, &catalog, views.iter(), stats.as_deref_mut());
+	}
+	if let Some(diagnostics) = &diagnostics {
+		diagnostics.publish(state.buffer_snapshot(extracted.grove_residency), upload);
 	}
 }
 
@@ -620,7 +714,7 @@ fn upload_catalog(
 	device: &RenderDevice,
 	state: &mut TreeGpuState,
 	catalog: &TreeGroveCatalog,
-) -> bool {
+) -> (bool, u64) {
 	let plant_bytes =
 		(catalog.plant_slots() as u64 * PLANT_DESCRIPTOR_STRIDE).max(PLANT_DESCRIPTOR_STRIDE);
 	let branch_bytes =
@@ -649,8 +743,9 @@ fn upload_catalog(
 		"tree_leaves",
 		&mut state.pending_copies,
 	);
+	let mut upload_bytes = 0;
 	for upload in &catalog.last_uploads {
-		write_encoded_span(
+		upload_bytes += write_encoded_span(
 			device,
 			state.plants.as_ref(),
 			upload.plants,
@@ -658,7 +753,7 @@ fn upload_catalog(
 			&catalog.encode_plants(upload),
 			&mut state.pending_writes,
 		);
-		write_encoded_span(
+		upload_bytes += write_encoded_span(
 			device,
 			state.branches.as_ref(),
 			upload.branches,
@@ -666,7 +761,7 @@ fn upload_catalog(
 			&catalog.encode_branches(upload),
 			&mut state.pending_writes,
 		);
-		write_encoded_span(
+		upload_bytes += write_encoded_span(
 			device,
 			state.leaves.as_ref(),
 			upload.leaves,
@@ -681,7 +776,7 @@ fn upload_catalog(
 	state.leaf_count = catalog.leaf_slots();
 	state.draw_reported = Default::default();
 	state.compute_reported = OnceLock::new();
-	grew
+	(grew, upload_bytes)
 }
 
 fn write_encoded_span(
@@ -691,14 +786,15 @@ fn write_encoded_span(
 	stride: u64,
 	bytes: &[u8],
 	pending: &mut Vec<PendingBufferWrite>,
-) {
+) -> u64 {
 	if span.is_empty() || bytes.is_empty() {
-		return;
+		return 0;
 	}
 	let Some(buffer) = buffer else {
-		return;
+		return 0;
 	};
 	stage_buffer_write(device, buffer, span.offset as u64 * stride, bytes, pending);
+	bytes.len() as u64
 }
 
 fn make_view_uniform(
@@ -714,12 +810,25 @@ fn make_view_uniform(
 	let view_from_world = world_from_view.inverse();
 	let clip_from_world = view.clip_from_world.unwrap_or(view.clip_from_view * view_from_world);
 	let world_from_clip = clip_from_world.inverse();
-	let kind = if view.retained_view_entity.subview_index == 0 {
+	let kind = if view.target_format != CORE_3D_SHADOW_MAP_FORMAT {
 		GRASS_VIEW_KIND_CAMERA
 	} else {
 		GRASS_VIEW_KIND_SHADOW
 	};
-	let thresholds = if extracted.grove_residency {
+	let thresholds = if view.target_format == CORE_3D_SHADOW_MAP_FORMAT {
+		// A directional light camera has no useful world-space distance for
+		// plant LOD. Grove spans carry cascade LOD; isolated patches retain
+		// near geometry after light-frustum culling, regardless of light origin.
+		LodThresholds {
+			near_m: f32::MAX,
+			mid_m: f32::MAX,
+			card_m: f32::MAX,
+			near_density: 1.0,
+			mid_density: 1.0,
+			card_density: 1.0,
+			min_height_px: 0.0,
+		}
+	} else if extracted.grove_residency {
 		LodThresholds::grove_tree()
 	} else {
 		extracted.settings.lod
@@ -776,7 +885,7 @@ fn create_view_work(
 	plants: &Buffer,
 	branches: &Buffer,
 	leaves: &Buffer,
-	_view: &ExtractedView,
+	view: &ExtractedView,
 	_extracted: &ExtractedTreeField,
 	_catalog: &TreeGroveCatalog,
 ) -> ViewWork {
@@ -826,8 +935,15 @@ fn create_view_work(
 			WoodLod::from_bucket(lod).map(|w| w.vertex_count()).unwrap_or(0),
 		)
 	});
-	let foliage_params =
-		[0u32, 1, 2].map(|lod| params_buffer(device, lod, LeafTemplate::TEARDROP_INDEX_COUNT, 9));
+	let foliage_params = [0u32, 1, 2].map(|lod| {
+		let detail = WoodLod::from_bucket(lod).unwrap_or(WoodLod::Far);
+		params_buffer(
+			device,
+			lod,
+			LeafTemplate::index_count_for(detail),
+			LeafTemplate::vertex_count_for(detail),
+		)
+	});
 	let span_buffer = device.create_buffer(&BufferDescriptor {
 		label: Some("tree_visible_spans"),
 		size: GroveVisibleSpan::STRIDE * 256,
@@ -902,6 +1018,7 @@ fn create_view_work(
 	});
 
 	ViewWork {
+		is_shadow: view.target_format == CORE_3D_SHADOW_MAP_FORMAT,
 		view_uniform,
 		counters,
 		wood_lists,
@@ -957,13 +1074,15 @@ fn refresh_tree_view(
 		extracted.settings.lod
 	};
 	let uniform_probe = make_view_uniform(view, extracted, catalog, work.list_capacity, 0, 0, 0);
-	let groves = if extracted.grove_residency {
+	let groves = if extracted.grove_residency && view.target_format == CORE_3D_SHADOW_MAP_FORMAT {
+		shadows::visible_groves(view, &uniform_probe, catalog, extracted.settings.wind.strength_m)
+	} else if extracted.grove_residency {
 		cull_woody_groves(
 			&uniform_probe,
 			thresholds,
 			catalog.live_records(),
 			&|id| work.last_bands.get(&id).copied(),
-			extracted.settings.wind.strength_m,
+			extracted.settings.wind.strength_m.abs() * 1.2,
 		)
 	} else {
 		Vec::new()
@@ -1206,7 +1325,7 @@ fn record_lists(lists: &crate::select::CompactedTreeLists, stats: Option<&mut Tr
 }
 
 fn view_submits_tree(view: &ExtractedView, shadow_mode: CanopyShadowMode) -> bool {
-	view.retained_view_entity.subview_index == 0 || shadow_mode.canopy_casts()
+	view.target_format != CORE_3D_SHADOW_MAP_FORMAT || shadow_mode.canopy_casts()
 }
 
 fn tree_compute(
@@ -1414,8 +1533,8 @@ fn queue_tree(
 	}
 }
 
-type DrawTreeWood = (SetItemPipeline, DrawTreeWoodCommand);
-type DrawTreeFoliage = (SetItemPipeline, DrawTreeFoliageCommand);
+type DrawTreeWood = (SetItemPipeline, shadows::SetTreeShadowReceive, DrawTreeWoodCommand);
+type DrawTreeFoliage = (SetItemPipeline, shadows::SetTreeShadowReceive, DrawTreeFoliageCommand);
 
 struct DrawTreeWoodCommand;
 struct DrawTreeFoliageCommand;
@@ -1482,13 +1601,13 @@ impl<P: PhaseItem> RenderCommand<P> for DrawTreeFoliageCommand {
 		};
 		for lod in 0..TREE_LOD_COUNT {
 			pass.set_bind_group(0, &work.foliage_draw_bgs[lod], &[]);
-			pass.set_vertex_buffer(0, templates.leaf.vertices.slice(..));
-			pass.set_index_buffer(templates.leaf.indices.slice(..), IndexFormat::Uint32);
+			pass.set_vertex_buffer(0, templates.leaf[lod].vertices.slice(..));
+			pass.set_index_buffer(templates.leaf[lod].indices.slice(..), IndexFormat::Uint32);
 			draw_lod(
 				pass,
 				capability,
 				work,
-				templates.leaf.index_count,
+				templates.leaf[lod].index_count,
 				work.cpu_foliage_counts[lod],
 				lod + TREE_LOD_COUNT,
 			);

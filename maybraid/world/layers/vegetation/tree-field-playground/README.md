@@ -73,3 +73,12 @@ uses fewer leaves but larger size scale. Apple Silicon / M1-class GPU timers:
 **not measured here**. Leaf count approaches `MAX_LEAVES_PER_PLANT` (512) per
 tree; outer canopy shells are packed across every limb first so a clamp keeps
 the crown.
+
+## Species pilot
+
+See [PILOT.md](PILOT.md) for the authored Palm Shade / Jungle Massives / Temperate Lower Massives fixtures, actual species inventories, matched GLB/GPU captures, and measurement limits.
+
+The experimental world switch supports directional shadows with explicit
+`MAYBRAID_CANOPY_SHADOWS=full` or `off`; default/proxy retains legacy presentation.
+The isolated `shadow-palm-edge-*` captures compare casting off/on. Point and spot
+shadow maps are outside this custom path's current support.

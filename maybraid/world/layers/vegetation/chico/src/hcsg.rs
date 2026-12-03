@@ -320,8 +320,8 @@ impl<G: ForestGround> hcsg::GenerationScheme for GrownGrove<G> {
 	}
 }
 
-/// One level holding a nested [`ChicoGroveHost`] per tile; each tile keeps
-/// its own levels. GPU hosts are High-only inside that nested wrapper.
+/// One High-only GPU owner combines the allowlisted recipe contributions.
+/// Other recipe contributions keep their original nested host and LOD policy.
 impl<G: ForestGround> LodScene for GrownGrove<G> {
 	fn scene_lod_status(&self, _lod_ref: &LodRef) -> LodSceneStatus {
 		LodSceneStatus::Unchanged
@@ -329,12 +329,9 @@ impl<G: ForestGround> LodScene for GrownGrove<G> {
 
 	fn scene_with_level(&self, lod_ref: &LodRef, _level: LodSceneLevel) -> impl Scene + 'static {
 		scene_children(
-			self.tiles
-				.iter()
-				.map(|tile| {
-					let host = ChicoGroveHost::new(tile.clone(), self.layer);
-					Box::new(host.scene(lod_ref)) as Box<dyn Scene>
-				})
+			ChicoGroveHost::for_tiles(&self.tiles, self.layer)
+				.into_iter()
+				.map(|host| Box::new(host.scene(lod_ref)) as Box<dyn Scene>)
 				.collect(),
 		)
 	}
