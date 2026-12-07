@@ -42,7 +42,7 @@ struct Host {
 
 /// Per-system state for [`presentation`]: its subscription, how far it has
 /// read, and the hosts it spawned.
-pub struct Presented<T> {
+struct Presented<T> {
 	request: HcsgRequest,
 	cursor: usize,
 	hosts: HashMap<Id, Host>,

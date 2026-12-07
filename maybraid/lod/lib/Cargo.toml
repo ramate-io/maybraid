@@ -11,6 +11,8 @@ rust-version = { workspace = true }
 
 [features]
 default = []
+# Blocking [`HcsgDemand::wait_idle`] and `lod::hcsg` integration helpers for crates outside `lod`.
+test-support = []
 # Opt-in structured Tracy phases and completion accounting; no default logging.
 generation-tracing = ["dep:lod-generation-diagnostics"]
 # Opt-in scene refresh text telemetry; default-off per CONTRIBUTING.md.
@@ -29,6 +31,14 @@ tracing = { workspace = true }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
 anyhow = { workspace = true }
+
+[[test]]
+name = "generation_tracing"
+required-features = ["test-support"]
+
+[[example]]
+name = "generation_trace_fixture"
+required-features = ["test-support"]
 
 [lints]
 workspace = true

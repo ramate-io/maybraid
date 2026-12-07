@@ -3,7 +3,6 @@
 use std::f32::consts::PI;
 
 use bevy::asset::RenderAssetUsages;
-use bevy::audio::AudioPlugin;
 use bevy::camera::visibility::RenderLayers;
 use bevy::camera::{ClearColorConfig, RenderTarget, ScalingMode};
 use bevy::ecs::system::SystemParam;
@@ -136,7 +135,6 @@ pub fn window_plugins(config: &TitleSequenceConfig, assets: impl Into<String>) -
 			..default()
 		})
 		.set(AssetPlugin { file_path: assets.into(), ..default() })
-		.disable::<AudioPlugin>()
 }
 
 fn setup_title_scene(

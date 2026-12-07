@@ -28,7 +28,7 @@ use bevy_hanabi::Gradient;
 use damage::{Hit, HitPayload};
 use firearms_components::{BoneMap, FirearmMembers, FirearmRoot, RigRoot};
 use lod_avian::PhysicsInteractionLayer;
-use maybraid_audio::{Audio, AudioClip, Mixer};
+use maybraid_audio::{Audio, AudioClip, Mixer, SpatialListener};
 
 use crate::cadence::{
 	advance_shot_clock, catch_up_limit, idle_shot_clock, trigger_allows_fire, Cadence, FireControl,
