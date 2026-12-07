@@ -11,7 +11,6 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use avian3d::prelude::*;
-use bevy::audio::AudioPlugin;
 use bevy::prelude::*;
 use bevy::render::view::screenshot::{save_to_disk, Capturing, Screenshot};
 use bevy::transform::TransformSystems;
@@ -49,8 +48,7 @@ fn main() {
 					}),
 					..default()
 				})
-				.set(AssetPlugin { file_path: assets_path().to_string_lossy().into(), ..default() })
-				.disable::<AudioPlugin>(),
+				.set(AssetPlugin { file_path: assets_path().to_string_lossy().into(), ..default() }),
 		)
 		.add_plugins(PhysicsPlugins::default())
 		.add_plugins(DamagePlugin)
