@@ -42,7 +42,7 @@ pub enum ActorSupportSearchPolicy {
 }
 
 /// Holds one existing actor through placement and two validated physics ticks.
-/// Search updates never replace the original pose or gravity snapshot.
+/// Search updates never replace the original world pose or gravity snapshot.
 ///
 /// Ordinary downward-gravity ground arrivals require real floor contacts. Original
 /// zero/upward gravity or an elevated authored minimum instead requires two stable
@@ -301,16 +301,40 @@ pub fn register_actor_support(app: &mut App) {
 		);
 }
 
+type SupportParentFrames<'w, 's> =
+	Query<'w, 's, (&'static Transform, Option<&'static ChildOf>), Without<PendingActorSupport>>;
+
+fn local_support_translation(
+	position: Vec3,
+	parent: Option<&ChildOf>,
+	parents: &SupportParentFrames,
+) -> Option<Vec3> {
+	let Some(parent) = parent else { return Some(position) };
+	// Read current local transforms. The hold runs before propagation and an
+	// authored parent can move during the same frame.
+	let (local, mut ancestor) = parents.get(parent.parent()).ok()?;
+	let mut frame = local.compute_affine();
+	while let Some(parent) = ancestor {
+		let (local, next) = parents.get(parent.parent()).ok()?;
+		frame = local.compute_affine() * frame;
+		ancestor = next;
+	}
+	let local = frame.inverse().transform_point3(position);
+	local.is_finite().then_some(local)
+}
+
 fn resolve_actor_support(
 	mut commands: Commands,
 	spatial: Option<SpatialQuery>,
 	locomotion: Option<Res<CharacterLocomotion>>,
 	geometry: SupportGeometry,
+	parents: SupportParentFrames,
 	collider_names: Query<(Option<&Name>, Has<durham::TerrainTrimeshCollider>)>,
 	mut actors: Query<(
 		Entity,
 		&mut PendingActorSupport,
 		&mut Transform,
+		Option<&ChildOf>,
 		Option<&RigidBody>,
 		Option<&Collider>,
 		Option<&GravityScale>,
@@ -320,7 +344,7 @@ fn resolve_actor_support(
 	)>,
 ) {
 	let Some(spatial) = spatial else {
-		for (entity, mut pending, _, body, collider, _, _, _, _) in &mut actors {
+		for (entity, mut pending, _, _, body, collider, _, _, _, _) in &mut actors {
 			pending.diagnose(
 				entity,
 				SupportDiagnostic::MissingSpatialQuery,
@@ -332,8 +356,18 @@ fn resolve_actor_support(
 	};
 	let locomotion = locomotion.as_deref().copied().unwrap_or_default();
 	let filter = PhysicsInteractionLayer::Fixed.query_filter();
-	for (entity, mut pending, mut transform, body, collider, gravity, layers, velocity, angular) in
-		&mut actors
+	for (
+		entity,
+		mut pending,
+		mut transform,
+		parent,
+		body,
+		collider,
+		gravity,
+		layers,
+		velocity,
+		angular,
+	) in &mut actors
 	{
 		if body != Some(&RigidBody::Dynamic) || collider.is_none() {
 			pending.diagnose(
@@ -437,6 +471,9 @@ fn resolve_actor_support(
 					}
 				};
 				pose.position = position;
+				let Some(local) = local_support_translation(position, parent, &parents) else {
+					continue;
+				};
 				pending.failure = None;
 				if search.policy.waits_for_support() {
 					pending.settling = Some(SettlingSupport::new(
@@ -456,7 +493,7 @@ fn resolve_actor_support(
 					body.copied(),
 					true,
 				);
-				transform.translation = pose.position;
+				transform.translation = local;
 				if let Some(mut velocity) = velocity {
 					velocity.0 = Vec3::ZERO;
 				}
@@ -483,10 +520,12 @@ fn resolve_actor_support(
 
 fn hold_actor_support(
 	mut commands: Commands,
+	parents: SupportParentFrames,
 	mut actors: Query<(
 		Entity,
 		&mut PendingActorSupport,
 		&mut Transform,
+		Option<&ChildOf>,
 		Option<&mut Position>,
 		Option<&RigidBody>,
 		Option<&mut GravityScale>,
@@ -494,13 +533,15 @@ fn hold_actor_support(
 		Option<&mut AngularVelocity>,
 	)>,
 ) {
-	for (entity, mut pending, mut transform, position, body, gravity, velocity, angular) in
+	for (entity, mut pending, mut transform, parent, position, body, gravity, velocity, angular) in
 		&mut actors
 	{
 		if pending.settling.is_some() {
 			continue;
 		}
-		transform.translation = pending.held_position;
+		if let Some(local) = local_support_translation(pending.held_position, parent, &parents) {
+			transform.translation = local;
+		}
 		if let Some(mut position) = position {
 			position.0 = pending.held_position;
 		}

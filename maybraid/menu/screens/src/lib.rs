@@ -42,7 +42,7 @@ pub use settings::{
 	InGameRenderScale, InGameSettings, InGameSettingsChoice, InGameSettingsPlugin,
 	InGameSettingsScreen, InGameSettingsSystems, InGameShadowQuality, InGameVisualStyle,
 	PersistPolicy, Preference, QualitySeeded, RenderScaleReadout, RequestShowInGameSettings,
-	VisualStyleProvenance, ENV_RENDER_SCALE, ENV_SHADOWS,
+	VisualStyleProvenance, WaypointSettings, ENV_RENDER_SCALE, ENV_SHADOWS,
 };
 pub use show::{add_menu_show_systems, MenuScreenSystems, MenuScreens, MenuShowRequest};
 pub use spin_reveal::{

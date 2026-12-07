@@ -721,7 +721,6 @@ dependencies = [
  "layer-stack",
  "lod",
  "lod-gimme",
- "maybraid-session",
  "mob-characters",
  "mob-intelligence",
  "mob-layer-model",
@@ -776,7 +775,7 @@ dependencies = [
 [[package]]
 name = "bevy"
 version = "0.20.1"
-source = "git+https://github.com/ramate-io/bevy?rev=dda989e2b463e22f8c13dc86208be795177fe201#dda989e2b463e22f8c13dc86208be795177fe201"
+source = "git+https://github.com/ramate-io/bevy?rev=762e35373508278b9136ab21459d84895a368ba5#762e35373508278b9136ab21459d84895a368ba5"
 dependencies = [
  "bevy_internal",
  "tracing",
@@ -794,7 +793,7 @@ dependencies = [
 [[package]]
 name = "bevy_a11y"
 version = "0.20.1"
-source = "git+https://github.com/ramate-io/bevy?rev=dda989e2b463e22f8c13dc86208be795177fe201#dda989e2b463e22f8c13dc86208be795177fe201"
+source = "git+https://github.com/ramate-io/bevy?rev=762e35373508278b9136ab21459d84895a368ba5#762e35373508278b9136ab21459d84895a368ba5"
 dependencies = [
  "accesskit",
  "bevy_app",
@@ -807,7 +806,7 @@ dependencies = [
 [[package]]
 name = "bevy_android"
 version = "0.20.1"
-source = "git+https://github.com/ramate-io/bevy?rev=dda989e2b463e22f8c13dc86208be795177fe201#dda989e2b463e22f8c13dc86208be795177fe201"
+source = "git+https://github.com/ramate-io/bevy?rev=762e35373508278b9136ab21459d84895a368ba5#762e35373508278b9136ab21459d84895a368ba5"
 dependencies = [
  "android-activity",
 ]
@@ -815,7 +814,7 @@ dependencies = [
 [[package]]
 name = "bevy_animation"
 version = "0.20.1"
-source = "git+https://github.com/ramate-io/bevy?rev=dda989e2b463e22f8c13dc86208be795177fe201#dda989e2b463e22f8c13dc86208be795177fe201"
+source = "git+https://github.com/ramate-io/bevy?rev=762e35373508278b9136ab21459d84895a368ba5#762e35373508278b9136ab21459d84895a368ba5"
 dependencies = [
  "bevy_animation_macros",
  "bevy_app",
@@ -849,7 +848,7 @@ dependencies = [
 [[package]]
 name = "bevy_animation_macros"
 version = "0.20.1"
-source = "git+https://github.com/ramate-io/bevy?rev=dda989e2b463e22f8c13dc86208be795177fe201#dda989e2b463e22f8c13dc86208be795177fe201"
+source = "git+https://github.com/ramate-io/bevy?rev=762e35373508278b9136ab21459d84895a368ba5#762e35373508278b9136ab21459d84895a368ba5"
 dependencies = [
  "bevy_macro_utils",
  "quote",
@@ -859,7 +858,7 @@ dependencies = [
 [[package]]
 name = "bevy_anti_alias"
 version = "0.20.1"
-source = "git+https://github.com/ramate-io/bevy?rev=dda989e2b463e22f8c13dc86208be795177fe201#dda989e2b463e22f8c13dc86208be795177fe201"
+source = "git+https://github.com/ramate-io/bevy?rev=762e35373508278b9136ab21459d84895a368ba5#762e35373508278b9136ab21459d84895a368ba5"
 dependencies = [
  "bevy_app",
  "bevy_asset",
@@ -881,7 +880,7 @@ dependencies = [
 [[package]]
 name = "bevy_app"
 version = "0.20.1"
-source = "git+https://github.com/ramate-io/bevy?rev=dda989e2b463e22f8c13dc86208be795177fe201#dda989e2b463e22f8c13dc86208be795177fe201"
+source = "git+https://github.com/ramate-io/bevy?rev=762e35373508278b9136ab21459d84895a368ba5#762e35373508278b9136ab21459d84895a368ba5"
 dependencies = [
  "bevy_derive",
  "bevy_ecs",
@@ -903,7 +902,7 @@ dependencies = [
 [[package]]
 name = "bevy_asset"
 version = "0.20.1"
-source = "git+https://github.com/ramate-io/bevy?rev=dda989e2b463e22f8c13dc86208be795177fe201#dda989e2b463e22f8c13dc86208be795177fe201"
+source = "git+https://github.com/ramate-io/bevy?rev=762e35373508278b9136ab21459d84895a368ba5#762e35373508278b9136ab21459d84895a368ba5"
 dependencies = [
  "async-broadcast",
  "async-channel",
@@ -945,7 +944,7 @@ dependencies = [
 [[package]]
 name = "bevy_asset_macros"
 version = "0.20.1"
-source = "git+https://github.com/ramate-io/bevy?rev=dda989e2b463e22f8c13dc86208be795177fe201#dda989e2b463e22f8c13dc86208be795177fe201"
+source = "git+https://github.com/ramate-io/bevy?rev=762e35373508278b9136ab21459d84895a368ba5#762e35373508278b9136ab21459d84895a368ba5"
 dependencies = [
  "bevy_macro_utils",
  "proc-macro2",
@@ -956,7 +955,7 @@ dependencies = [
 [[package]]
 name = "bevy_audio"
 version = "0.20.1"
-source = "git+https://github.com/ramate-io/bevy?rev=dda989e2b463e22f8c13dc86208be795177fe201#dda989e2b463e22f8c13dc86208be795177fe201"
+source = "git+https://github.com/ramate-io/bevy?rev=762e35373508278b9136ab21459d84895a368ba5#762e35373508278b9136ab21459d84895a368ba5"
 dependencies = [
  "bevy_app",
  "bevy_asset",
@@ -971,7 +970,7 @@ dependencies = [
 [[package]]
 name = "bevy_camera"
 version = "0.20.1"
-source = "git+https://github.com/ramate-io/bevy?rev=dda989e2b463e22f8c13dc86208be795177fe201#dda989e2b463e22f8c13dc86208be795177fe201"
+source = "git+https://github.com/ramate-io/bevy?rev=762e35373508278b9136ab21459d84895a368ba5#762e35373508278b9136ab21459d84895a368ba5"
 dependencies = [
  "bevy_app",
  "bevy_asset",
@@ -997,7 +996,7 @@ dependencies = [
 [[package]]
 name = "bevy_clipboard"
 version = "0.20.1"
-source = "git+https://github.com/ramate-io/bevy?rev=dda989e2b463e22f8c13dc86208be795177fe201#dda989e2b463e22f8c13dc86208be795177fe201"
+source = "git+https://github.com/ramate-io/bevy?rev=762e35373508278b9136ab21459d84895a368ba5#762e35373508278b9136ab21459d84895a368ba5"
 dependencies = [
  "arboard",
  "bevy_app",
@@ -1012,7 +1011,7 @@ dependencies = [
 [[package]]
 name = "bevy_color"
 version = "0.20.1"
-source = "git+https://github.com/ramate-io/bevy?rev=dda989e2b463e22f8c13dc86208be795177fe201#dda989e2b463e22f8c13dc86208be795177fe201"
+source = "git+https://github.com/ramate-io/bevy?rev=762e35373508278b9136ab21459d84895a368ba5#762e35373508278b9136ab21459d84895a368ba5"
 dependencies = [
  "bevy_curve",
  "bevy_math",
@@ -1028,7 +1027,7 @@ dependencies = [
 [[package]]
 name = "bevy_core_pipeline"
 version = "0.20.1"
-source = "git+https://github.com/ramate-io/bevy?rev=dda989e2b463e22f8c13dc86208be795177fe201#dda989e2b463e22f8c13dc86208be795177fe201"
+source = "git+https://github.com/ramate-io/bevy?rev=762e35373508278b9136ab21459d84895a368ba5#762e35373508278b9136ab21459d84895a368ba5"
 dependencies = [
  "bevy_app",
  "bevy_asset",
@@ -1057,7 +1056,7 @@ dependencies = [
 [[package]]
 name = "bevy_curve"
 version = "0.20.1"
-source = "git+https://github.com/ramate-io/bevy?rev=dda989e2b463e22f8c13dc86208be795177fe201#dda989e2b463e22f8c13dc86208be795177fe201"
+source = "git+https://github.com/ramate-io/bevy?rev=762e35373508278b9136ab21459d84895a368ba5#762e35373508278b9136ab21459d84895a368ba5"
 dependencies = [
  "approx",
  "bevy_math",
@@ -1071,7 +1070,7 @@ dependencies = [
 [[package]]
 name = "bevy_derive"
 version = "0.20.1"
-source = "git+https://github.com/ramate-io/bevy?rev=dda989e2b463e22f8c13dc86208be795177fe201#dda989e2b463e22f8c13dc86208be795177fe201"
+source = "git+https://github.com/ramate-io/bevy?rev=762e35373508278b9136ab21459d84895a368ba5#762e35373508278b9136ab21459d84895a368ba5"
 dependencies = [
  "bevy_macro_utils",
  "quote",
@@ -1081,7 +1080,7 @@ dependencies = [
 [[package]]
 name = "bevy_dev_tools"
 version = "0.20.1"
-source = "git+https://github.com/ramate-io/bevy?rev=dda989e2b463e22f8c13dc86208be795177fe201#dda989e2b463e22f8c13dc86208be795177fe201"
+source = "git+https://github.com/ramate-io/bevy?rev=762e35373508278b9136ab21459d84895a368ba5#762e35373508278b9136ab21459d84895a368ba5"
 dependencies = [
  "bevy_animation",
  "bevy_app",
@@ -1119,7 +1118,7 @@ dependencies = [
 [[package]]
 name = "bevy_diagnostic"
 version = "0.20.1"
-source = "git+https://github.com/ramate-io/bevy?rev=dda989e2b463e22f8c13dc86208be795177fe201#dda989e2b463e22f8c13dc86208be795177fe201"
+source = "git+https://github.com/ramate-io/bevy?rev=762e35373508278b9136ab21459d84895a368ba5#762e35373508278b9136ab21459d84895a368ba5"
 dependencies = [
  "atomic-waker",
  "bevy_app",
@@ -1136,7 +1135,7 @@ dependencies = [
 [[package]]
 name = "bevy_ecs"
 version = "0.20.1"
-source = "git+https://github.com/ramate-io/bevy?rev=dda989e2b463e22f8c13dc86208be795177fe201#dda989e2b463e22f8c13dc86208be795177fe201"
+source = "git+https://github.com/ramate-io/bevy?rev=762e35373508278b9136ab21459d84895a368ba5#762e35373508278b9136ab21459d84895a368ba5"
 dependencies = [
  "arrayvec",
  "bevy_ecs_macros",
@@ -1165,7 +1164,7 @@ dependencies = [
 [[package]]
 name = "bevy_ecs_macro_logic"
 version = "0.20.1"
-source = "git+https://github.com/ramate-io/bevy?rev=dda989e2b463e22f8c13dc86208be795177fe201#dda989e2b463e22f8c13dc86208be795177fe201"
+source = "git+https://github.com/ramate-io/bevy?rev=762e35373508278b9136ab21459d84895a368ba5#762e35373508278b9136ab21459d84895a368ba5"
 dependencies = [
  "bevy_macro_utils",
  "proc-macro2",
@@ -1176,7 +1175,7 @@ dependencies = [
 [[package]]
 name = "bevy_ecs_macros"
 version = "0.20.1"
-source = "git+https://github.com/ramate-io/bevy?rev=dda989e2b463e22f8c13dc86208be795177fe201#dda989e2b463e22f8c13dc86208be795177fe201"
+source = "git+https://github.com/ramate-io/bevy?rev=762e35373508278b9136ab21459d84895a368ba5#762e35373508278b9136ab21459d84895a368ba5"
 dependencies = [
  "bevy_ecs_macro_logic",
  "bevy_macro_utils",
@@ -1188,7 +1187,7 @@ dependencies = [
 [[package]]
 name = "bevy_encase_derive"
 version = "0.20.1"
-source = "git+https://github.com/ramate-io/bevy?rev=dda989e2b463e22f8c13dc86208be795177fe201#dda989e2b463e22f8c13dc86208be795177fe201"
+source = "git+https://github.com/ramate-io/bevy?rev=762e35373508278b9136ab21459d84895a368ba5#762e35373508278b9136ab21459d84895a368ba5"
 dependencies = [
  "bevy_macro_utils",
  "encase_derive_impl",
@@ -1197,7 +1196,7 @@ dependencies = [
 [[package]]
 name = "bevy_extract"
 version = "0.20.1"
-source = "git+https://github.com/ramate-io/bevy?rev=dda989e2b463e22f8c13dc86208be795177fe201#dda989e2b463e22f8c13dc86208be795177fe201"
+source = "git+https://github.com/ramate-io/bevy?rev=762e35373508278b9136ab21459d84895a368ba5#762e35373508278b9136ab21459d84895a368ba5"
 dependencies = [
  "bevy_app",
  "bevy_camera",
@@ -1214,7 +1213,7 @@ dependencies = [
 [[package]]
 name = "bevy_extract_macros"
 version = "0.20.1"
-source = "git+https://github.com/ramate-io/bevy?rev=dda989e2b463e22f8c13dc86208be795177fe201#dda989e2b463e22f8c13dc86208be795177fe201"
+source = "git+https://github.com/ramate-io/bevy?rev=762e35373508278b9136ab21459d84895a368ba5#762e35373508278b9136ab21459d84895a368ba5"
 dependencies = [
  "bevy_macro_utils",
  "proc-macro2",
@@ -1225,7 +1224,7 @@ dependencies = [
 [[package]]
 name = "bevy_feathers"
 version = "0.20.1"
-source = "git+https://github.com/ramate-io/bevy?rev=dda989e2b463e22f8c13dc86208be795177fe201#dda989e2b463e22f8c13dc86208be795177fe201"
+source = "git+https://github.com/ramate-io/bevy?rev=762e35373508278b9136ab21459d84895a368ba5#762e35373508278b9136ab21459d84895a368ba5"
 dependencies = [
  "accesskit",
  "bevy_a11y",
@@ -1256,7 +1255,7 @@ dependencies = [
 [[package]]
 name = "bevy_gilrs"
 version = "0.20.1"
-source = "git+https://github.com/ramate-io/bevy?rev=dda989e2b463e22f8c13dc86208be795177fe201#dda989e2b463e22f8c13dc86208be795177fe201"
+source = "git+https://github.com/ramate-io/bevy?rev=762e35373508278b9136ab21459d84895a368ba5#762e35373508278b9136ab21459d84895a368ba5"
 dependencies = [
  "bevy_app",
  "bevy_ecs",
@@ -1271,7 +1270,7 @@ dependencies = [
 [[package]]
 name = "bevy_gizmos"
 version = "0.20.1"
-source = "git+https://github.com/ramate-io/bevy?rev=dda989e2b463e22f8c13dc86208be795177fe201#dda989e2b463e22f8c13dc86208be795177fe201"
+source = "git+https://github.com/ramate-io/bevy?rev=762e35373508278b9136ab21459d84895a368ba5#762e35373508278b9136ab21459d84895a368ba5"
 dependencies = [
  "bevy_app",
  "bevy_asset",
@@ -1295,7 +1294,7 @@ dependencies = [
 [[package]]
 name = "bevy_gizmos_macros"
 version = "0.20.1"
-source = "git+https://github.com/ramate-io/bevy?rev=dda989e2b463e22f8c13dc86208be795177fe201#dda989e2b463e22f8c13dc86208be795177fe201"
+source = "git+https://github.com/ramate-io/bevy?rev=762e35373508278b9136ab21459d84895a368ba5#762e35373508278b9136ab21459d84895a368ba5"
 dependencies = [
  "bevy_macro_utils",
  "quote",
@@ -1305,7 +1304,7 @@ dependencies = [
 [[package]]
 name = "bevy_gizmos_render"
 version = "0.20.1"
-source = "git+https://github.com/ramate-io/bevy?rev=dda989e2b463e22f8c13dc86208be795177fe201#dda989e2b463e22f8c13dc86208be795177fe201"
+source = "git+https://github.com/ramate-io/bevy?rev=762e35373508278b9136ab21459d84895a368ba5#762e35373508278b9136ab21459d84895a368ba5"
 dependencies = [
  "bevy_app",
  "bevy_asset",
@@ -1335,7 +1334,7 @@ dependencies = [
 [[package]]
 name = "bevy_gltf"
 version = "0.20.1"
-source = "git+https://github.com/ramate-io/bevy?rev=dda989e2b463e22f8c13dc86208be795177fe201#dda989e2b463e22f8c13dc86208be795177fe201"
+source = "git+https://github.com/ramate-io/bevy?rev=762e35373508278b9136ab21459d84895a368ba5#762e35373508278b9136ab21459d84895a368ba5"
 dependencies = [
  "async-lock",
  "base64 0.23.1",
@@ -1402,7 +1401,7 @@ dependencies = [
 [[package]]
 name = "bevy_image"
 version = "0.20.1"
-source = "git+https://github.com/ramate-io/bevy?rev=dda989e2b463e22f8c13dc86208be795177fe201#dda989e2b463e22f8c13dc86208be795177fe201"
+source = "git+https://github.com/ramate-io/bevy?rev=762e35373508278b9136ab21459d84895a368ba5#762e35373508278b9136ab21459d84895a368ba5"
 dependencies = [
  "basis-universal",
  "bevy_app",
@@ -1431,7 +1430,7 @@ dependencies = [
 [[package]]
 name = "bevy_input"
 version = "0.20.1"
-source = "git+https://github.com/ramate-io/bevy?rev=dda989e2b463e22f8c13dc86208be795177fe201#dda989e2b463e22f8c13dc86208be795177fe201"
+source = "git+https://github.com/ramate-io/bevy?rev=762e35373508278b9136ab21459d84895a368ba5#762e35373508278b9136ab21459d84895a368ba5"
 dependencies = [
  "bevy_app",
  "bevy_ecs",
@@ -1448,7 +1447,7 @@ dependencies = [
 [[package]]
 name = "bevy_input_focus"
 version = "0.20.1"
-source = "git+https://github.com/ramate-io/bevy?rev=dda989e2b463e22f8c13dc86208be795177fe201#dda989e2b463e22f8c13dc86208be795177fe201"
+source = "git+https://github.com/ramate-io/bevy?rev=762e35373508278b9136ab21459d84895a368ba5#762e35373508278b9136ab21459d84895a368ba5"
 dependencies = [
  "bevy_app",
  "bevy_camera",
@@ -1465,7 +1464,7 @@ dependencies = [
 [[package]]
 name = "bevy_internal"
 version = "0.20.1"
-source = "git+https://github.com/ramate-io/bevy?rev=dda989e2b463e22f8c13dc86208be795177fe201#dda989e2b463e22f8c13dc86208be795177fe201"
+source = "git+https://github.com/ramate-io/bevy?rev=762e35373508278b9136ab21459d84895a368ba5#762e35373508278b9136ab21459d84895a368ba5"
 dependencies = [
  "bevy_a11y",
  "bevy_android",
@@ -1473,7 +1472,6 @@ dependencies = [
  "bevy_anti_alias",
  "bevy_app",
  "bevy_asset",
- "bevy_audio",
  "bevy_camera",
  "bevy_clipboard",
  "bevy_color",
@@ -1526,7 +1524,7 @@ dependencies = [
 [[package]]
 name = "bevy_light"
 version = "0.20.1"
-source = "git+https://github.com/ramate-io/bevy?rev=dda989e2b463e22f8c13dc86208be795177fe201#dda989e2b463e22f8c13dc86208be795177fe201"
+source = "git+https://github.com/ramate-io/bevy?rev=762e35373508278b9136ab21459d84895a368ba5#762e35373508278b9136ab21459d84895a368ba5"
 dependencies = [
  "bevy_app",
  "bevy_asset",
@@ -1553,7 +1551,7 @@ dependencies = [
 [[package]]
 name = "bevy_log"
 version = "0.20.1"
-source = "git+https://github.com/ramate-io/bevy?rev=dda989e2b463e22f8c13dc86208be795177fe201#dda989e2b463e22f8c13dc86208be795177fe201"
+source = "git+https://github.com/ramate-io/bevy?rev=762e35373508278b9136ab21459d84895a368ba5#762e35373508278b9136ab21459d84895a368ba5"
 dependencies = [
  "android_log-sys",
  "bevy_app",
@@ -1571,7 +1569,7 @@ dependencies = [
 [[package]]
 name = "bevy_macro_utils"
 version = "0.20.1"
-source = "git+https://github.com/ramate-io/bevy?rev=dda989e2b463e22f8c13dc86208be795177fe201#dda989e2b463e22f8c13dc86208be795177fe201"
+source = "git+https://github.com/ramate-io/bevy?rev=762e35373508278b9136ab21459d84895a368ba5#762e35373508278b9136ab21459d84895a368ba5"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -1582,7 +1580,7 @@ dependencies = [
 [[package]]
 name = "bevy_material"
 version = "0.20.1"
-source = "git+https://github.com/ramate-io/bevy?rev=dda989e2b463e22f8c13dc86208be795177fe201#dda989e2b463e22f8c13dc86208be795177fe201"
+source = "git+https://github.com/ramate-io/bevy?rev=762e35373508278b9136ab21459d84895a368ba5#762e35373508278b9136ab21459d84895a368ba5"
 dependencies = [
  "bevy_asset",
  "bevy_derive",
@@ -1604,7 +1602,7 @@ dependencies = [
 [[package]]
 name = "bevy_material_macros"
 version = "0.20.1"
-source = "git+https://github.com/ramate-io/bevy?rev=dda989e2b463e22f8c13dc86208be795177fe201#dda989e2b463e22f8c13dc86208be795177fe201"
+source = "git+https://github.com/ramate-io/bevy?rev=762e35373508278b9136ab21459d84895a368ba5#762e35373508278b9136ab21459d84895a368ba5"
 dependencies = [
  "bevy_macro_utils",
  "quote",
@@ -1614,7 +1612,7 @@ dependencies = [
 [[package]]
 name = "bevy_math"
 version = "0.20.1"
-source = "git+https://github.com/ramate-io/bevy?rev=dda989e2b463e22f8c13dc86208be795177fe201#dda989e2b463e22f8c13dc86208be795177fe201"
+source = "git+https://github.com/ramate-io/bevy?rev=762e35373508278b9136ab21459d84895a368ba5#762e35373508278b9136ab21459d84895a368ba5"
 dependencies = [
  "approx",
  "bevy_reflect",
@@ -1630,7 +1628,7 @@ dependencies = [
 [[package]]
 name = "bevy_mesh"
 version = "0.20.1"
-source = "git+https://github.com/ramate-io/bevy?rev=dda989e2b463e22f8c13dc86208be795177fe201#dda989e2b463e22f8c13dc86208be795177fe201"
+source = "git+https://github.com/ramate-io/bevy?rev=762e35373508278b9136ab21459d84895a368ba5#762e35373508278b9136ab21459d84895a368ba5"
 dependencies = [
  "bevy_app",
  "bevy_asset",
@@ -1665,7 +1663,7 @@ checksum = "bff34eb29ff4b8a8688bc7299f14fb6b597461ca80fec03ed7d22939ab33e48f"
 [[package]]
 name = "bevy_pbr"
 version = "0.20.1"
-source = "git+https://github.com/ramate-io/bevy?rev=dda989e2b463e22f8c13dc86208be795177fe201#dda989e2b463e22f8c13dc86208be795177fe201"
+source = "git+https://github.com/ramate-io/bevy?rev=762e35373508278b9136ab21459d84895a368ba5#762e35373508278b9136ab21459d84895a368ba5"
 dependencies = [
  "arrayvec",
  "bevy_app",
@@ -1709,7 +1707,7 @@ dependencies = [
 [[package]]
 name = "bevy_picking"
 version = "0.20.1"
-source = "git+https://github.com/ramate-io/bevy?rev=dda989e2b463e22f8c13dc86208be795177fe201#dda989e2b463e22f8c13dc86208be795177fe201"
+source = "git+https://github.com/ramate-io/bevy?rev=762e35373508278b9136ab21459d84895a368ba5#762e35373508278b9136ab21459d84895a368ba5"
 dependencies = [
  "bevy_app",
  "bevy_asset",
@@ -1733,7 +1731,7 @@ dependencies = [
 [[package]]
 name = "bevy_platform"
 version = "0.20.1"
-source = "git+https://github.com/ramate-io/bevy?rev=dda989e2b463e22f8c13dc86208be795177fe201#dda989e2b463e22f8c13dc86208be795177fe201"
+source = "git+https://github.com/ramate-io/bevy?rev=762e35373508278b9136ab21459d84895a368ba5#762e35373508278b9136ab21459d84895a368ba5"
 dependencies = [
  "bytemuck",
  "critical-section",
@@ -1755,7 +1753,7 @@ dependencies = [
 [[package]]
 name = "bevy_post_process"
 version = "0.20.1"
-source = "git+https://github.com/ramate-io/bevy?rev=dda989e2b463e22f8c13dc86208be795177fe201#dda989e2b463e22f8c13dc86208be795177fe201"
+source = "git+https://github.com/ramate-io/bevy?rev=762e35373508278b9136ab21459d84895a368ba5#762e35373508278b9136ab21459d84895a368ba5"
 dependencies = [
  "bevy_app",
  "bevy_asset",
@@ -1781,12 +1779,12 @@ dependencies = [
 [[package]]
 name = "bevy_ptr"
 version = "0.20.1"
-source = "git+https://github.com/ramate-io/bevy?rev=dda989e2b463e22f8c13dc86208be795177fe201#dda989e2b463e22f8c13dc86208be795177fe201"
+source = "git+https://github.com/ramate-io/bevy?rev=762e35373508278b9136ab21459d84895a368ba5#762e35373508278b9136ab21459d84895a368ba5"
 
 [[package]]
 name = "bevy_reflect"
 version = "0.20.1"
-source = "git+https://github.com/ramate-io/bevy?rev=dda989e2b463e22f8c13dc86208be795177fe201#dda989e2b463e22f8c13dc86208be795177fe201"
+source = "git+https://github.com/ramate-io/bevy?rev=762e35373508278b9136ab21459d84895a368ba5#762e35373508278b9136ab21459d84895a368ba5"
 dependencies = [
  "assert_type_match",
  "bevy_platform",
@@ -1814,7 +1812,7 @@ dependencies = [
 [[package]]
 name = "bevy_reflect_derive"
 version = "0.20.1"
-source = "git+https://github.com/ramate-io/bevy?rev=dda989e2b463e22f8c13dc86208be795177fe201#dda989e2b463e22f8c13dc86208be795177fe201"
+source = "git+https://github.com/ramate-io/bevy?rev=762e35373508278b9136ab21459d84895a368ba5#762e35373508278b9136ab21459d84895a368ba5"
 dependencies = [
  "bevy_macro_utils",
  "indexmap 2.14.2",
@@ -1827,7 +1825,7 @@ dependencies = [
 [[package]]
 name = "bevy_render"
 version = "0.20.1"
-source = "git+https://github.com/ramate-io/bevy?rev=dda989e2b463e22f8c13dc86208be795177fe201#dda989e2b463e22f8c13dc86208be795177fe201"
+source = "git+https://github.com/ramate-io/bevy?rev=762e35373508278b9136ab21459d84895a368ba5#762e35373508278b9136ab21459d84895a368ba5"
 dependencies = [
  "async-channel",
  "bevy_app",
@@ -1885,7 +1883,7 @@ dependencies = [
 [[package]]
 name = "bevy_render_macros"
 version = "0.20.1"
-source = "git+https://github.com/ramate-io/bevy?rev=dda989e2b463e22f8c13dc86208be795177fe201#dda989e2b463e22f8c13dc86208be795177fe201"
+source = "git+https://github.com/ramate-io/bevy?rev=762e35373508278b9136ab21459d84895a368ba5#762e35373508278b9136ab21459d84895a368ba5"
 dependencies = [
  "bevy_extract_macros",
  "bevy_macro_utils",
@@ -1897,7 +1895,7 @@ dependencies = [
 [[package]]
 name = "bevy_scene"
 version = "0.20.1"
-source = "git+https://github.com/ramate-io/bevy?rev=dda989e2b463e22f8c13dc86208be795177fe201#dda989e2b463e22f8c13dc86208be795177fe201"
+source = "git+https://github.com/ramate-io/bevy?rev=762e35373508278b9136ab21459d84895a368ba5#762e35373508278b9136ab21459d84895a368ba5"
 dependencies = [
  "bevy_app",
  "bevy_asset",
@@ -1917,7 +1915,7 @@ dependencies = [
 [[package]]
 name = "bevy_scene_macros"
 version = "0.20.1"
-source = "git+https://github.com/ramate-io/bevy?rev=dda989e2b463e22f8c13dc86208be795177fe201#dda989e2b463e22f8c13dc86208be795177fe201"
+source = "git+https://github.com/ramate-io/bevy?rev=762e35373508278b9136ab21459d84895a368ba5#762e35373508278b9136ab21459d84895a368ba5"
 dependencies = [
  "bevy_ecs_macro_logic",
  "bevy_macro_utils",
@@ -1929,7 +1927,7 @@ dependencies = [
 [[package]]
 name = "bevy_shader"
 version = "0.20.1"
-source = "git+https://github.com/ramate-io/bevy?rev=dda989e2b463e22f8c13dc86208be795177fe201#dda989e2b463e22f8c13dc86208be795177fe201"
+source = "git+https://github.com/ramate-io/bevy?rev=762e35373508278b9136ab21459d84895a368ba5#762e35373508278b9136ab21459d84895a368ba5"
 dependencies = [
  "bevy_asset",
  "bevy_platform",
@@ -1945,7 +1943,7 @@ dependencies = [
 [[package]]
 name = "bevy_shape"
 version = "0.20.1"
-source = "git+https://github.com/ramate-io/bevy?rev=dda989e2b463e22f8c13dc86208be795177fe201#dda989e2b463e22f8c13dc86208be795177fe201"
+source = "git+https://github.com/ramate-io/bevy?rev=762e35373508278b9136ab21459d84895a368ba5#762e35373508278b9136ab21459d84895a368ba5"
 dependencies = [
  "approx",
  "arrayvec",
@@ -1961,7 +1959,7 @@ dependencies = [
 [[package]]
 name = "bevy_sprite"
 version = "0.20.1"
-source = "git+https://github.com/ramate-io/bevy?rev=dda989e2b463e22f8c13dc86208be795177fe201#dda989e2b463e22f8c13dc86208be795177fe201"
+source = "git+https://github.com/ramate-io/bevy?rev=762e35373508278b9136ab21459d84895a368ba5#762e35373508278b9136ab21459d84895a368ba5"
 dependencies = [
  "bevy_app",
  "bevy_asset",
@@ -1986,7 +1984,7 @@ dependencies = [
 [[package]]
 name = "bevy_sprite_render"
 version = "0.20.1"
-source = "git+https://github.com/ramate-io/bevy?rev=dda989e2b463e22f8c13dc86208be795177fe201#dda989e2b463e22f8c13dc86208be795177fe201"
+source = "git+https://github.com/ramate-io/bevy?rev=762e35373508278b9136ab21459d84895a368ba5#762e35373508278b9136ab21459d84895a368ba5"
 dependencies = [
  "bevy_app",
  "bevy_asset",
@@ -2022,7 +2020,7 @@ dependencies = [
 [[package]]
 name = "bevy_state"
 version = "0.20.1"
-source = "git+https://github.com/ramate-io/bevy?rev=dda989e2b463e22f8c13dc86208be795177fe201#dda989e2b463e22f8c13dc86208be795177fe201"
+source = "git+https://github.com/ramate-io/bevy?rev=762e35373508278b9136ab21459d84895a368ba5#762e35373508278b9136ab21459d84895a368ba5"
 dependencies = [
  "bevy_app",
  "bevy_ecs",
@@ -2037,7 +2035,7 @@ dependencies = [
 [[package]]
 name = "bevy_state_macros"
 version = "0.20.1"
-source = "git+https://github.com/ramate-io/bevy?rev=dda989e2b463e22f8c13dc86208be795177fe201#dda989e2b463e22f8c13dc86208be795177fe201"
+source = "git+https://github.com/ramate-io/bevy?rev=762e35373508278b9136ab21459d84895a368ba5#762e35373508278b9136ab21459d84895a368ba5"
 dependencies = [
  "bevy_macro_utils",
  "quote",
@@ -2047,7 +2045,7 @@ dependencies = [
 [[package]]
 name = "bevy_tasks"
 version = "0.20.1"
-source = "git+https://github.com/ramate-io/bevy?rev=dda989e2b463e22f8c13dc86208be795177fe201#dda989e2b463e22f8c13dc86208be795177fe201"
+source = "git+https://github.com/ramate-io/bevy?rev=762e35373508278b9136ab21459d84895a368ba5#762e35373508278b9136ab21459d84895a368ba5"
 dependencies = [
  "async-channel",
  "async-executor",
@@ -2065,7 +2063,7 @@ dependencies = [
 [[package]]
 name = "bevy_text"
 version = "0.20.1"
-source = "git+https://github.com/ramate-io/bevy?rev=dda989e2b463e22f8c13dc86208be795177fe201#dda989e2b463e22f8c13dc86208be795177fe201"
+source = "git+https://github.com/ramate-io/bevy?rev=762e35373508278b9136ab21459d84895a368ba5#762e35373508278b9136ab21459d84895a368ba5"
 dependencies = [
  "bevy_app",
  "bevy_asset",
@@ -2093,7 +2091,7 @@ dependencies = [
 [[package]]
 name = "bevy_time"
 version = "0.20.1"
-source = "git+https://github.com/ramate-io/bevy?rev=dda989e2b463e22f8c13dc86208be795177fe201#dda989e2b463e22f8c13dc86208be795177fe201"
+source = "git+https://github.com/ramate-io/bevy?rev=762e35373508278b9136ab21459d84895a368ba5#762e35373508278b9136ab21459d84895a368ba5"
 dependencies = [
  "bevy_app",
  "bevy_ecs",
@@ -2107,7 +2105,7 @@ dependencies = [
 [[package]]
 name = "bevy_transform"
 version = "0.20.1"
-source = "git+https://github.com/ramate-io/bevy?rev=dda989e2b463e22f8c13dc86208be795177fe201#dda989e2b463e22f8c13dc86208be795177fe201"
+source = "git+https://github.com/ramate-io/bevy?rev=762e35373508278b9136ab21459d84895a368ba5#762e35373508278b9136ab21459d84895a368ba5"
 dependencies = [
  "bevy_app",
  "bevy_ecs",
@@ -2133,7 +2131,7 @@ dependencies = [
 [[package]]
 name = "bevy_ui"
 version = "0.20.1"
-source = "git+https://github.com/ramate-io/bevy?rev=dda989e2b463e22f8c13dc86208be795177fe201#dda989e2b463e22f8c13dc86208be795177fe201"
+source = "git+https://github.com/ramate-io/bevy?rev=762e35373508278b9136ab21459d84895a368ba5#762e35373508278b9136ab21459d84895a368ba5"
 dependencies = [
  "accesskit",
  "bevy_a11y",
@@ -2171,7 +2169,7 @@ dependencies = [
 [[package]]
 name = "bevy_ui_render"
 version = "0.20.1"
-source = "git+https://github.com/ramate-io/bevy?rev=dda989e2b463e22f8c13dc86208be795177fe201#dda989e2b463e22f8c13dc86208be795177fe201"
+source = "git+https://github.com/ramate-io/bevy?rev=762e35373508278b9136ab21459d84895a368ba5#762e35373508278b9136ab21459d84895a368ba5"
 dependencies = [
  "bevy_a11y",
  "bevy_app",
@@ -2206,7 +2204,7 @@ dependencies = [
 [[package]]
 name = "bevy_ui_widgets"
 version = "0.20.1"
-source = "git+https://github.com/ramate-io/bevy?rev=dda989e2b463e22f8c13dc86208be795177fe201#dda989e2b463e22f8c13dc86208be795177fe201"
+source = "git+https://github.com/ramate-io/bevy?rev=762e35373508278b9136ab21459d84895a368ba5#762e35373508278b9136ab21459d84895a368ba5"
 dependencies = [
  "accesskit",
  "bevy_a11y",
@@ -2232,7 +2230,7 @@ dependencies = [
 [[package]]
 name = "bevy_utils"
 version = "0.20.1"
-source = "git+https://github.com/ramate-io/bevy?rev=dda989e2b463e22f8c13dc86208be795177fe201#dda989e2b463e22f8c13dc86208be795177fe201"
+source = "git+https://github.com/ramate-io/bevy?rev=762e35373508278b9136ab21459d84895a368ba5#762e35373508278b9136ab21459d84895a368ba5"
 dependencies = [
  "async-channel",
  "bevy_platform",
@@ -2245,7 +2243,7 @@ dependencies = [
 [[package]]
 name = "bevy_window"
 version = "0.20.1"
-source = "git+https://github.com/ramate-io/bevy?rev=dda989e2b463e22f8c13dc86208be795177fe201#dda989e2b463e22f8c13dc86208be795177fe201"
+source = "git+https://github.com/ramate-io/bevy?rev=762e35373508278b9136ab21459d84895a368ba5#762e35373508278b9136ab21459d84895a368ba5"
 dependencies = [
  "bevy_app",
  "bevy_asset",
@@ -2263,7 +2261,7 @@ dependencies = [
 [[package]]
 name = "bevy_winit"
 version = "0.20.1"
-source = "git+https://github.com/ramate-io/bevy?rev=dda989e2b463e22f8c13dc86208be795177fe201#dda989e2b463e22f8c13dc86208be795177fe201"
+source = "git+https://github.com/ramate-io/bevy?rev=762e35373508278b9136ab21459d84895a368ba5#762e35373508278b9136ab21459d84895a368ba5"
 dependencies = [
  "accesskit",
  "accesskit_winit",
@@ -2295,7 +2293,7 @@ dependencies = [
 [[package]]
 name = "bevy_world_serialization"
 version = "0.20.1"
-source = "git+https://github.com/ramate-io/bevy?rev=dda989e2b463e22f8c13dc86208be795177fe201#dda989e2b463e22f8c13dc86208be795177fe201"
+source = "git+https://github.com/ramate-io/bevy?rev=762e35373508278b9136ab21459d84895a368ba5#762e35373508278b9136ab21459d84895a368ba5"
 dependencies = [
  "bevy_app",
  "bevy_asset",
@@ -2325,6 +2323,7 @@ dependencies = [
  "combat-targeting",
  "damage",
  "lod-avian",
+ "maybraid-audio",
  "maybraid-spatial-rumble",
  "maybraid-vfx",
 ]
@@ -2358,6 +2357,89 @@ dependencies = [
  "lod",
  "lod-avian",
  "rigs",
+]
+
+[[package]]
+name = "bikanwarda-encounter"
+version = "0.1.5"
+dependencies = [
+ "anyhow",
+ "attacks",
+ "avian3d",
+ "bevy",
+ "bikanwarda-attacks",
+ "bikanwarda-character",
+ "bikanwarda-lubikan",
+ "bikanwarda-lubikans",
+ "characters",
+ "combat-targeting",
+ "damage",
+ "doric-column",
+ "encounters",
+ "firearm-intelligence",
+ "firearms",
+ "lod",
+ "lod-avian",
+ "lubikans",
+ "material-ref",
+ "maybraid-audio",
+ "maybraid-spatial-rumble",
+ "maybraid-spawns-support",
+ "maybraid-virtual-pad-controller",
+ "meandering-intelligence",
+ "mob-characters",
+ "mob-intelligence",
+ "mob-scenes",
+ "movement-intelligence",
+ "movement-intelligence-avian",
+ "movement-realization",
+ "npc-intelligence",
+ "player",
+ "poi-intelligence",
+ "projectiles",
+ "spotting-intelligence",
+ "spotting-intelligence-avian",
+ "tether-intelligence",
+ "threat-intelligence",
+ "threat-management-intelligence",
+ "world-materials",
+ "world-player",
+]
+
+[[package]]
+name = "bikanwarda-lubikan"
+version = "0.1.5"
+dependencies = [
+ "anyhow",
+ "attacks",
+ "avian3d",
+ "bevy",
+ "bikanwarda-attacks",
+ "bikanwarda-character",
+ "bikanwarda-lubikans",
+ "characters",
+ "combat-targeting",
+ "damage",
+ "lod-avian",
+ "lubikans",
+ "maybraid-spawns-support",
+ "spotting-intelligence",
+ "threat-intelligence",
+]
+
+[[package]]
+name = "bikanwarda-lubikans"
+version = "0.1.5"
+dependencies = [
+ "anyhow",
+ "bevy",
+ "chico",
+ "damage",
+ "lod",
+ "lubikans",
+ "occupancy-rewards",
+ "player",
+ "threat-intelligence",
 ]
 
 [[package]]
@@ -3299,6 +3381,7 @@ dependencies = [
  "anyhow",
  "bevy",
  "damage",
+ "item-icons",
  "lubikans",
  "menu-components",
  "player",
@@ -3323,6 +3406,39 @@ version = "0.1.5"
 dependencies = [
  "anyhow",
  "bevy",
+ "spotting-intelligence",
+]
+
+[[package]]
+name = "combat-vfx"
+version = "0.1.5"
+dependencies = [
+ "anyhow",
+ "bevy",
+ "bevy_hanabi",
+ "character-ragdoll",
+ "characters",
+ "damage",
+ "maybraid-session",
+ "maybraid-spawns-support",
+ "maybraid-vfx",
+ "player",
+ "world-player",
+]
+
+[[package]]
+name = "combat-vfx-playground"
+version = "0.1.5"
+dependencies = [
+ "bevy",
+ "character-rigs",
+ "characters",
+ "characters-playground",
+ "combat-vfx",
+ "damage",
+ "game-commands",
+ "maybraid-vfx",
+ "player",
 ]
 
 [[package]]
@@ -4417,6 +4533,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "fba3fe847045ecff794b9c138293a80db914678c453ad63fbf0c6a9eb6e00b22"
 dependencies = [
  "encoding_rs",
+]
+
+[[package]]
+name = "encounters"
+version = "0.1.5"
+dependencies = [
+ "anyhow",
+ "attacks",
+ "bevy",
+ "damage",
 ]
 
 [[package]]
@@ -6654,17 +6780,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "lewton"
-version = "0.10.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "777b48df9aaab155475a83a7df3070395ea1ac6902f5cd062b8f2b028075c030"
-dependencies = [
- "byteorder",
- "ogg",
- "tinyvec",
-]
-
-[[package]]
 name = "lexical"
 version = "7.0.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6894,6 +7009,7 @@ name = "lod-generation-diagnostics"
 version = "0.1.5"
 dependencies = [
  "anyhow",
+ "bevy",
  "tracing",
  "tracing-subscriber",
 ]
@@ -7571,6 +7687,7 @@ name = "maybraid-weather"
 version = "0.1.5"
 dependencies = [
  "bevy",
+ "bevy_hanabi",
  "maybraid-audio",
 ]
 
@@ -7579,12 +7696,19 @@ name = "maybraid-world"
 version = "0.1.5"
 dependencies = [
  "anyhow",
+ "attacks",
  "avian3d",
  "barking",
  "bevy",
+ "bikanwarda-attacks",
+ "bikanwarda-character",
+ "bikanwarda-encounter",
+ "bikanwarda-lubikan",
+ "bikanwarda-lubikans",
  "building-physics",
  "character-inventory-user",
  "character-items",
+ "character-motion",
  "character-persist",
  "character-ragdoll",
  "characters",
@@ -7592,8 +7716,10 @@ dependencies = [
  "clap",
  "combat-hud",
  "combat-targeting",
+ "combat-vfx",
  "damage",
  "durham",
+ "encounters",
  "evasion-intelligence",
  "firearm-intelligence",
  "firearm-user",
@@ -7652,6 +7778,7 @@ dependencies = [
  "player",
  "player-camera",
  "poi-intelligence",
+ "projectiles",
  "render-item",
  "richmond",
  "routing-intelligence",
@@ -7698,6 +7825,7 @@ version = "0.1.5"
 dependencies = [
  "anyhow",
  "bevy",
+ "movement-intelligence",
  "poi-intelligence",
 ]
 
@@ -7785,6 +7913,7 @@ dependencies = [
  "character-ui-menu",
  "game-commands",
  "item-icons",
+ "maybraid-audio",
  "maybraid-character-ui-menu-renderer",
  "maybraid-menu-controller",
  "maybraid-virtual-pad-controller",
@@ -9206,15 +9335,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "ogg"
-version = "0.8.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6951b4e8bf21c8193da321bcce9c9dd2e13c858fe078bf9054a288b419ae5d6e"
-dependencies = [
- "byteorder",
-]
-
-[[package]]
 name = "once_cell"
 version = "1.21.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -9624,6 +9744,7 @@ dependencies = [
  "maybraid-character-controller",
  "maybraid-controllers-core",
  "maybraid-virtual-pad-controller",
+ "projectiles",
 ]
 
 [[package]]
@@ -9634,6 +9755,7 @@ dependencies = [
  "bevy",
  "characters",
  "lod",
+ "maybraid-audio",
  "maybraid-character-controller",
  "maybraid-spatial-rumble",
  "maybraid-virtual-pad-controller",
@@ -10632,7 +10754,6 @@ checksum = "d0a536bb79db59098ef71a4dd4246c02eb87b316deceb1b68e0cde7167ec01eb"
 dependencies = [
  "cpal 0.17.1",
  "dasp_sample",
- "lewton",
  "num-rational",
  "thiserror 2.0.21",
  "tracing",
@@ -14538,6 +14659,7 @@ checksum = "99cdc77ac580700f64d314e2c30d2e8ec1c93ce981f66a62a894a671d1036af3"
 name = "world-materials"
 version = "0.1.5"
 dependencies = [
+ "anyhow",
  "bevy",
  "building-shaders",
  "character-shaders",
@@ -14546,6 +14668,7 @@ dependencies = [
  "firearms",
  "furniture-shaders",
  "material-ref",
+ "procedural-common",
  "vegetation-bumpout",
  "vegetation-shaders",
 ]
@@ -14554,12 +14677,19 @@ dependencies = [
 name = "world-materials-playground"
 version = "0.1.5"
 dependencies = [
+ "avian3d",
  "bevy",
+ "bikanwarda-encounter",
  "building-shaders",
  "clap",
+ "damage",
  "firearms",
  "game-commands",
+ "lod-avian",
  "material-ref",
+ "maybraid-world",
+ "player-camera",
+ "projectiles",
  "world-materials",
 ]
 

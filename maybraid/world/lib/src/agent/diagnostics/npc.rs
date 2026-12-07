@@ -3,22 +3,26 @@
 use avian3d::prelude::{GravityScale, LinearVelocity, ShapeHits};
 use bevy::{ecs::system::SystemParam, prelude::*};
 use combat_targeting::CombatTargeting;
+use damage::Health;
 use firearm_intelligence::FirearmTargeting;
 use firearm_user::FirearmUser;
 use firearms::{WeaponLaunchPose, WeaponTrigger};
+use lod::LodSceneLevel;
 use maybraid_agent::{
 	AgentDiagnosticActor, AgentEvent, AgentEventBody, AgentNpcCombat, AgentNpcGroundHit,
-	AgentNpcGroundHits, AgentNpcSelector, AgentNpcSnapshot, AgentNpcSpotContact, AgentNpcSupport,
-	AgentNpcTrajectory, AgentNpcWeapon,
+	AgentNpcGroundHits, AgentNpcMembership, AgentNpcSelector, AgentNpcSnapshot,
+	AgentNpcSpotContact, AgentNpcSupport, AgentNpcTrajectory, AgentNpcWeapon,
 };
 use maybraid_spawns_support::PendingActorSupport;
 use mob_characters::CharacterSceneRecipe;
+use mob_intelligence::{MemberOf, MobMemberBody};
+use mob_scenes::MobScene;
 use player::{CharacterController, Grounded, Player as MotorPlayer, WalkableGround};
 use spotting_intelligence::SpottingUser;
 use world_player::Player as VegetationPlayer;
 
-use super::{AgentDiagnostics, observe_shots};
-use crate::agent::{AgentRuntime, emit};
+use super::{observe_shots, AgentDiagnostics};
+use crate::agent::{emit, AgentRuntime};
 
 const MAX_ACTORS: usize = 8;
 const MAX_TRAJECTORIES: usize = 18;
@@ -26,14 +30,21 @@ const MAX_TRAJECTORIES: usize = 18;
 type Npcs<'w, 's> = Query<
 	'w,
 	's,
-	(Entity, Option<&'static Name>, Option<&'static Transform>),
-	(With<CharacterSceneRecipe>, Without<MotorPlayer>, Without<VegetationPlayer>),
+	(Entity, Option<&'static Name>),
+	(
+		Or<(With<CharacterSceneRecipe>, With<MobMemberBody>)>,
+		Without<MotorPlayer>,
+		Without<VegetationPlayer>,
+	),
 >;
 
 #[derive(SystemParam)]
 struct NpcSnapshotQueries<'w, 's> {
 	npcs: Npcs<'w, 's>,
-	positions: Query<'w, 's, &'static Transform>,
+	positions:
+		Query<'w, 's, (Option<&'static Transform>, Option<&'static GlobalTransform>, Has<ChildOf>)>,
+	lifetime: Query<'w, 's, (Option<&'static Health>, Option<&'static MemberOf>)>,
+	hosts: Query<'w, 's, (Option<&'static MobScene>, Option<&'static LodSceneLevel>)>,
 	physics: Query<
 		'w,
 		's,
@@ -61,6 +72,15 @@ struct NpcSnapshotQueries<'w, 's> {
 }
 
 impl NpcSnapshotQueries<'_, '_> {
+	fn position(&self, entity: Entity) -> Option<Vec3> {
+		let (local, global, parented) = self.positions.get(entity).ok()?;
+		if parented {
+			Some(global?.translation())
+		} else {
+			Some(local?.translation)
+		}
+	}
+
 	fn capture(
 		&self,
 		selector: &AgentNpcSelector,
@@ -70,17 +90,12 @@ impl NpcSnapshotQueries<'_, '_> {
 		let selected = match selector {
 			AgentNpcSelector::Nearest { radius } => {
 				let player = player.ok_or("no selected player")?;
-				let origin = self
-					.positions
-					.get(player)
-					.map_err(|_| "selected player is no longer live")?
-					.translation
-					.xz();
+				let origin = self.position(player).ok_or("selected player is no longer live")?.xz();
 				// Keep only eight candidates, including vertically displaced actors.
 				let mut nearest: Vec<(f32, u64, Entity)> = Vec::with_capacity(MAX_ACTORS + 1);
-				for (entity, _, transform) in &self.npcs {
-					let Some(transform) = transform else { continue };
-					let distance = transform.translation.xz().distance_squared(origin);
+				for (entity, _) in &self.npcs {
+					let Some(position) = self.position(entity) else { continue };
+					let distance = position.xz().distance_squared(origin);
 					if !distance.is_finite() || distance > radius * radius {
 						continue;
 					}
@@ -111,12 +126,12 @@ impl NpcSnapshotQueries<'_, '_> {
 		player: Option<Entity>,
 		now: f32,
 	) -> Result<AgentNpcSnapshot, String> {
-		let (_, name, transform) =
-			self.npcs.get(entity).map_err(|_| "NPC retired during snapshot")?;
+		let (_, name) = self.npcs.get(entity).map_err(|_| "NPC retired during snapshot")?;
 		let (velocity, gravity, motor, grounded, hits, plane, pending) =
 			self.physics.get(entity).map_err(|_| "NPC physics unavailable")?;
 		let (targeting, spotting, trajectories, user) =
 			self.combat.get(entity).map_err(|_| "NPC state unavailable")?;
+		let (health, member) = self.lifetime.get(entity).map_err(|_| "NPC lifetime unavailable")?;
 		let engaged = targeting.and_then(|targeting| targeting.engaged);
 		let mut targets = Vec::with_capacity(2);
 		for target in [engaged, player].into_iter().flatten() {
@@ -164,8 +179,23 @@ impl NpcSnapshotQueries<'_, '_> {
 				entity: entity.to_bits().to_string(),
 				player: false,
 				name: name.map(|name| name.as_str().to_owned()),
-				position: transform.map(|transform| transform.translation.to_array()),
+				position: self.position(entity).map(|position| position.to_array()),
 			},
+			health: health.map(|health| health.current),
+			max_health: health.map(|health| health.max),
+			membership: member.map(|member| {
+				let host = self.hosts.get(member.mob).ok();
+				AgentNpcMembership {
+					host: member.mob.to_bits().to_string(),
+					slot: member.slot,
+					host_center: host
+						.and_then(|(scene, _)| scene)
+						.map(|scene| scene.center.to_array()),
+					selected_level: host
+						.and_then(|(_, level)| level)
+						.map(|level| format!("{level:?}")),
+				}
+			}),
 			velocity: velocity.map(|velocity| velocity.0.to_array()),
 			gravity_scale: gravity.map(|gravity| gravity.0),
 			grounded: motor.then_some(grounded),
@@ -259,6 +289,49 @@ mod tests {
 	}
 
 	#[test]
+	fn lifetime_snapshot_preserves_damage_and_stale_host_identity() -> anyhow::Result<()> {
+		let mut world = World::new();
+		let center = Vec3::new(350.0, 12.0, -4.0);
+		let host = world.spawn((MobScene::default().at(center), LodSceneLevel::High)).id();
+		let health = Health { current: 37.0, max: 100.0 };
+		let actor = world
+			.spawn((CharacterSceneRecipe::default(), health, MemberOf { mob: host, slot: 7 }))
+			.id();
+		let selector = AgentNpcSelector::Entity { entity: actor.to_bits().to_string() };
+		let snapshots = capture(&mut world, selector.clone(), None)?;
+		let snapshot = snapshots.first().ok_or_else(|| anyhow::anyhow!("missing snapshot"))?;
+		assert_eq!(snapshot.health, Some(37.0));
+		assert_eq!(snapshot.max_health, Some(100.0));
+		let membership = snapshot
+			.membership
+			.as_ref()
+			.ok_or_else(|| anyhow::anyhow!("missing membership"))?;
+		assert_eq!(membership.host, host.to_bits().to_string());
+		assert_eq!(membership.slot, 7);
+		assert_eq!(membership.host_center, Some(center.to_array()));
+		assert_eq!(membership.selected_level.as_deref(), Some("High"));
+		assert_eq!(world.get::<Health>(actor), Some(&health));
+
+		// Optional host components do not invalidate a selected actor or invent a new identity.
+		world.entity_mut(host).despawn();
+		let snapshots = capture(&mut world, selector.clone(), None)?;
+		let membership = snapshots
+			.first()
+			.and_then(|snapshot| snapshot.membership.as_ref())
+			.ok_or_else(|| anyhow::anyhow!("missing stale membership"))?;
+		assert_eq!(membership.host, host.to_bits().to_string());
+		assert_eq!(membership.host_center, None);
+		assert_eq!(membership.selected_level, None);
+		world.entity_mut(actor).remove::<(Health, MemberOf)>();
+		let snapshots = capture(&mut world, selector, None)?;
+		let snapshot = snapshots.first().ok_or_else(|| anyhow::anyhow!("missing bare snapshot"))?;
+		assert_eq!(snapshot.health, None);
+		assert_eq!(snapshot.max_health, None);
+		assert_eq!(snapshot.membership, None);
+		Ok(())
+	}
+
+	#[test]
 	fn nearest_is_capped_stably_and_uses_xz_for_floating_actors() -> anyhow::Result<()> {
 		let mut world = World::new();
 		let player = world
@@ -303,14 +376,47 @@ mod tests {
 		assert_eq!(direct.len(), 1);
 		assert_eq!(direct[0].actor.entity, far.to_bits().to_string());
 		world.entity_mut(far).despawn();
-		assert!(
-			capture(
-				&mut world,
-				AgentNpcSelector::Entity { entity: far.to_bits().to_string() },
-				None
-			)
-			.is_err()
-		);
+		assert!(capture(
+			&mut world,
+			AgentNpcSelector::Entity { entity: far.to_bits().to_string() },
+			None
+		)
+		.is_err());
+		Ok(())
+	}
+
+	#[test]
+	fn authored_npc_is_selected_and_reported_in_world_space() -> anyhow::Result<()> {
+		let mut app = App::new();
+		app.add_plugins(TransformPlugin);
+		let parent_pose = Transform::from_xyz(120.0, -350.0, 72.0)
+			.with_rotation(Quat::from_rotation_y(std::f32::consts::FRAC_PI_2));
+		let local_pose = Transform::from_xyz(4.0, 1.0, 2.0);
+		let expected = parent_pose.transform_point(local_pose.translation);
+		let world = app.world_mut();
+		let parent = world.spawn(parent_pose).id();
+		let actor = world
+			.spawn((MobMemberBody::default(), local_pose, ChildOf(parent), Name::new("authored")))
+			.id();
+		let player = world
+			.spawn((
+				MotorPlayer,
+				MobMemberBody::default(),
+				Transform::from_translation(expected + Vec3::X),
+			))
+			.id();
+		app.update();
+		let world = app.world_mut();
+		let nearest = capture(world, AgentNpcSelector::Nearest { radius: 3.0 }, Some(player))?;
+		let direct =
+			capture(world, AgentNpcSelector::Entity { entity: actor.to_bits().to_string() }, None)?;
+		assert_eq!(nearest, direct);
+		assert_eq!(nearest.len(), 1);
+		let snapshot = nearest.first().ok_or_else(|| anyhow::anyhow!("missing authored NPC"))?;
+		assert_eq!(snapshot.actor.name.as_deref(), Some("authored"));
+		let position = snapshot.actor.position.map(Vec3::from_array);
+		assert!(position.is_some_and(|position| position.distance(expected) < 1e-4));
+		assert_eq!(world.get::<Transform>(actor), Some(&local_pose));
 		Ok(())
 	}
 
@@ -455,23 +561,19 @@ mod tests {
 		let actor = world.spawn(CharacterSceneRecipe::default()).id();
 		let selector = AgentNpcSelector::Entity { entity: actor.to_bits().to_string() };
 		world.insert_resource(AgentDiagnostics { enabled: false, player: None, pending_npc: None });
-		assert!(
-			world
-				.resource_mut::<AgentDiagnostics>()
-				.request_npc_snapshot(1, selector.clone())
-				.is_err()
-		);
+		assert!(world
+			.resource_mut::<AgentDiagnostics>()
+			.request_npc_snapshot(1, selector.clone())
+			.is_err());
 		world.resource_mut::<AgentDiagnostics>().enabled = true;
 		world
 			.resource_mut::<AgentDiagnostics>()
 			.request_npc_snapshot(2, selector.clone())
 			.map_err(anyhow::Error::msg)?;
-		assert!(
-			world
-				.resource_mut::<AgentDiagnostics>()
-				.request_npc_snapshot(3, selector.clone())
-				.is_err()
-		);
+		assert!(world
+			.resource_mut::<AgentDiagnostics>()
+			.request_npc_snapshot(3, selector.clone())
+			.is_err());
 		world
 			.run_system_once(snapshot_npcs)
 			.map_err(|error| anyhow::anyhow!("{error:?}"))?;

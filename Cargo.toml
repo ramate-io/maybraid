@@ -125,8 +125,12 @@ members = [
   "maybraid/agent",
   "maybraid/combat-hud",
   "maybraid/combat-hud/playground",
+  "maybraid/combat-vfx",
+  "maybraid/combat-vfx/playground",
   "maybraid/lubikans",
   "maybraid/lubikans/damage",
+  "maybraid/lubikans/bikanwarda-combat",
+  "maybraid/lubikans/bikanwarda",
   "maybraid/player/lib",
   "maybraid/player/camera",
   "maybraid/world/layers/mobs/characters/generated",
@@ -136,10 +140,12 @@ members = [
   "maybraid/projectiles",
   "maybraid/damage",
   "maybraid/occupancy-rewards",
+  "maybraid/encounters",
+  "maybraid/encounters/bikanwarda",
   "maybraid/attacks",
-  "maybraid/attacks/playground",
   "maybraid/attacks/bikanwarda",
   "maybraid/attacks/bikanwarda/playground",
+  "maybraid/attacks/playground",
   "maybraid/items/firearms-components",
   "maybraid/items/icons",
   "maybraid/items/firearms",
@@ -265,7 +271,8 @@ gloo-timers = { version = "0.2" }
 chrono = { version = "0.4.41" }
 reqwest = { version = "0.12", features = ["json"] }
 base64 = "0.22"
-bevy = { version = "0.20.1", features = ["native_binned_dirty_uploads"] }
+# Game audio is oddio + CPAL (`maybraid-audio`); skip Bevy's `audio` feature (rodio/vorbis).
+bevy = { version = "0.20.1", default-features = false, features = ["2d", "3d", "ui", "native_binned_dirty_uploads"] }
 # Hanabi's Bevy 0.20 port is upstream but not yet published to crates.io.
 bevy_hanabi = { git = "https://github.com/djeedai/bevy_hanabi", rev = "d277555d4a2350da6787245d15c56c62c739594d", default-features = false, features = ["3d"] }
 js-sys = "0.3"
@@ -413,18 +420,24 @@ maybraid-virtual-pad-controller = { path = "maybraid/controllers/virtual-pad" }
 maybraid-agent = { path = "maybraid/agent" }
 combat-hud = { path = "maybraid/combat-hud" }
 combat-hud-playground = { path = "maybraid/combat-hud/playground" }
+combat-vfx = { path = "maybraid/combat-vfx" }
+combat-vfx-playground = { path = "maybraid/combat-vfx/playground" }
 lubikans = { path = "maybraid/lubikans" }
 lubikans-damage = { path = "maybraid/lubikans/damage" }
+bikanwarda-lubikan = { path = "maybraid/lubikans/bikanwarda-combat" }
+bikanwarda-lubikans = { path = "maybraid/lubikans/bikanwarda" }
 player = { path = "maybraid/player/lib" }
 player-camera = { path = "maybraid/player/camera" }
 movement-realization = { path = "maybraid/movement/realization" }
 projectiles = { path = "maybraid/projectiles" }
 damage = { path = "maybraid/damage" }
 occupancy-rewards = { path = "maybraid/occupancy-rewards" }
+encounters = { path = "maybraid/encounters" }
+bikanwarda-encounter = { path = "maybraid/encounters/bikanwarda" }
 attacks = { path = "maybraid/attacks" }
-attacks-playground = { path = "maybraid/attacks/playground" }
 bikanwarda-attacks = { path = "maybraid/attacks/bikanwarda" }
 bikanwarda-attacks-playground = { path = "maybraid/attacks/bikanwarda/playground" }
+attacks-playground = { path = "maybraid/attacks/playground" }
 firearms-components = { path = "maybraid/items/firearms-components" }
 item-icons = { path = "maybraid/items/icons" }
 firearms = { path = "maybraid/items/firearms" }
@@ -506,76 +519,76 @@ lto = "thin"
 # All central Bevy packages share one source; see profiling/BEVY-FORK.md.
 [workspace.metadata.bevy-fork]
 git = "https://github.com/ramate-io/bevy"
-rev = "dda989e2b463e22f8c13dc86208be795177fe201"
+rev = "762e35373508278b9136ab21459d84895a368ba5"
 upstream-rev = "a0577b5c6a7b208719dd761c5c6a7a539e472a97"
 
 [patch.crates-io]
-bevy = { git = "https://github.com/ramate-io/bevy", rev = "dda989e2b463e22f8c13dc86208be795177fe201" }
-bevy_a11y = { git = "https://github.com/ramate-io/bevy", rev = "dda989e2b463e22f8c13dc86208be795177fe201" }
-bevy_android = { git = "https://github.com/ramate-io/bevy", rev = "dda989e2b463e22f8c13dc86208be795177fe201" }
-bevy_animation = { git = "https://github.com/ramate-io/bevy", rev = "dda989e2b463e22f8c13dc86208be795177fe201" }
-bevy_animation_macros = { git = "https://github.com/ramate-io/bevy", rev = "dda989e2b463e22f8c13dc86208be795177fe201" }
-bevy_anti_alias = { git = "https://github.com/ramate-io/bevy", rev = "dda989e2b463e22f8c13dc86208be795177fe201" }
-bevy_app = { git = "https://github.com/ramate-io/bevy", rev = "dda989e2b463e22f8c13dc86208be795177fe201" }
-bevy_asset = { git = "https://github.com/ramate-io/bevy", rev = "dda989e2b463e22f8c13dc86208be795177fe201" }
-bevy_asset_macros = { git = "https://github.com/ramate-io/bevy", rev = "dda989e2b463e22f8c13dc86208be795177fe201" }
-bevy_audio = { git = "https://github.com/ramate-io/bevy", rev = "dda989e2b463e22f8c13dc86208be795177fe201" }
-bevy_camera = { git = "https://github.com/ramate-io/bevy", rev = "dda989e2b463e22f8c13dc86208be795177fe201" }
-bevy_clipboard = { git = "https://github.com/ramate-io/bevy", rev = "dda989e2b463e22f8c13dc86208be795177fe201" }
-bevy_color = { git = "https://github.com/ramate-io/bevy", rev = "dda989e2b463e22f8c13dc86208be795177fe201" }
-bevy_core_pipeline = { git = "https://github.com/ramate-io/bevy", rev = "dda989e2b463e22f8c13dc86208be795177fe201" }
-bevy_curve = { git = "https://github.com/ramate-io/bevy", rev = "dda989e2b463e22f8c13dc86208be795177fe201" }
-bevy_derive = { git = "https://github.com/ramate-io/bevy", rev = "dda989e2b463e22f8c13dc86208be795177fe201" }
-bevy_dev_tools = { git = "https://github.com/ramate-io/bevy", rev = "dda989e2b463e22f8c13dc86208be795177fe201" }
-bevy_diagnostic = { git = "https://github.com/ramate-io/bevy", rev = "dda989e2b463e22f8c13dc86208be795177fe201" }
-bevy_ecs = { git = "https://github.com/ramate-io/bevy", rev = "dda989e2b463e22f8c13dc86208be795177fe201" }
-bevy_ecs_macro_logic = { git = "https://github.com/ramate-io/bevy", rev = "dda989e2b463e22f8c13dc86208be795177fe201" }
-bevy_ecs_macros = { git = "https://github.com/ramate-io/bevy", rev = "dda989e2b463e22f8c13dc86208be795177fe201" }
-bevy_encase_derive = { git = "https://github.com/ramate-io/bevy", rev = "dda989e2b463e22f8c13dc86208be795177fe201" }
-bevy_extract = { git = "https://github.com/ramate-io/bevy", rev = "dda989e2b463e22f8c13dc86208be795177fe201" }
-bevy_extract_macros = { git = "https://github.com/ramate-io/bevy", rev = "dda989e2b463e22f8c13dc86208be795177fe201" }
-bevy_feathers = { git = "https://github.com/ramate-io/bevy", rev = "dda989e2b463e22f8c13dc86208be795177fe201" }
-bevy_gilrs = { git = "https://github.com/ramate-io/bevy", rev = "dda989e2b463e22f8c13dc86208be795177fe201" }
-bevy_gizmos = { git = "https://github.com/ramate-io/bevy", rev = "dda989e2b463e22f8c13dc86208be795177fe201" }
-bevy_gizmos_macros = { git = "https://github.com/ramate-io/bevy", rev = "dda989e2b463e22f8c13dc86208be795177fe201" }
-bevy_gizmos_render = { git = "https://github.com/ramate-io/bevy", rev = "dda989e2b463e22f8c13dc86208be795177fe201" }
-bevy_gltf = { git = "https://github.com/ramate-io/bevy", rev = "dda989e2b463e22f8c13dc86208be795177fe201" }
-bevy_image = { git = "https://github.com/ramate-io/bevy", rev = "dda989e2b463e22f8c13dc86208be795177fe201" }
-bevy_input = { git = "https://github.com/ramate-io/bevy", rev = "dda989e2b463e22f8c13dc86208be795177fe201" }
-bevy_input_focus = { git = "https://github.com/ramate-io/bevy", rev = "dda989e2b463e22f8c13dc86208be795177fe201" }
-bevy_internal = { git = "https://github.com/ramate-io/bevy", rev = "dda989e2b463e22f8c13dc86208be795177fe201" }
-bevy_light = { git = "https://github.com/ramate-io/bevy", rev = "dda989e2b463e22f8c13dc86208be795177fe201" }
-bevy_log = { git = "https://github.com/ramate-io/bevy", rev = "dda989e2b463e22f8c13dc86208be795177fe201" }
-bevy_macro_utils = { git = "https://github.com/ramate-io/bevy", rev = "dda989e2b463e22f8c13dc86208be795177fe201" }
-bevy_material = { git = "https://github.com/ramate-io/bevy", rev = "dda989e2b463e22f8c13dc86208be795177fe201" }
-bevy_material_macros = { git = "https://github.com/ramate-io/bevy", rev = "dda989e2b463e22f8c13dc86208be795177fe201" }
-bevy_math = { git = "https://github.com/ramate-io/bevy", rev = "dda989e2b463e22f8c13dc86208be795177fe201" }
-bevy_mesh = { git = "https://github.com/ramate-io/bevy", rev = "dda989e2b463e22f8c13dc86208be795177fe201" }
-bevy_pbr = { git = "https://github.com/ramate-io/bevy", rev = "dda989e2b463e22f8c13dc86208be795177fe201" }
-bevy_picking = { git = "https://github.com/ramate-io/bevy", rev = "dda989e2b463e22f8c13dc86208be795177fe201" }
-bevy_platform = { git = "https://github.com/ramate-io/bevy", rev = "dda989e2b463e22f8c13dc86208be795177fe201" }
-bevy_post_process = { git = "https://github.com/ramate-io/bevy", rev = "dda989e2b463e22f8c13dc86208be795177fe201" }
-bevy_ptr = { git = "https://github.com/ramate-io/bevy", rev = "dda989e2b463e22f8c13dc86208be795177fe201" }
-bevy_reflect = { git = "https://github.com/ramate-io/bevy", rev = "dda989e2b463e22f8c13dc86208be795177fe201" }
-bevy_reflect_derive = { git = "https://github.com/ramate-io/bevy", rev = "dda989e2b463e22f8c13dc86208be795177fe201" }
-bevy_render = { git = "https://github.com/ramate-io/bevy", rev = "dda989e2b463e22f8c13dc86208be795177fe201" }
-bevy_render_macros = { git = "https://github.com/ramate-io/bevy", rev = "dda989e2b463e22f8c13dc86208be795177fe201" }
-bevy_scene = { git = "https://github.com/ramate-io/bevy", rev = "dda989e2b463e22f8c13dc86208be795177fe201" }
-bevy_scene_macros = { git = "https://github.com/ramate-io/bevy", rev = "dda989e2b463e22f8c13dc86208be795177fe201" }
-bevy_shader = { git = "https://github.com/ramate-io/bevy", rev = "dda989e2b463e22f8c13dc86208be795177fe201" }
-bevy_shape = { git = "https://github.com/ramate-io/bevy", rev = "dda989e2b463e22f8c13dc86208be795177fe201" }
-bevy_sprite = { git = "https://github.com/ramate-io/bevy", rev = "dda989e2b463e22f8c13dc86208be795177fe201" }
-bevy_sprite_render = { git = "https://github.com/ramate-io/bevy", rev = "dda989e2b463e22f8c13dc86208be795177fe201" }
-bevy_state = { git = "https://github.com/ramate-io/bevy", rev = "dda989e2b463e22f8c13dc86208be795177fe201" }
-bevy_state_macros = { git = "https://github.com/ramate-io/bevy", rev = "dda989e2b463e22f8c13dc86208be795177fe201" }
-bevy_tasks = { git = "https://github.com/ramate-io/bevy", rev = "dda989e2b463e22f8c13dc86208be795177fe201" }
-bevy_text = { git = "https://github.com/ramate-io/bevy", rev = "dda989e2b463e22f8c13dc86208be795177fe201" }
-bevy_time = { git = "https://github.com/ramate-io/bevy", rev = "dda989e2b463e22f8c13dc86208be795177fe201" }
-bevy_transform = { git = "https://github.com/ramate-io/bevy", rev = "dda989e2b463e22f8c13dc86208be795177fe201" }
-bevy_ui = { git = "https://github.com/ramate-io/bevy", rev = "dda989e2b463e22f8c13dc86208be795177fe201" }
-bevy_ui_render = { git = "https://github.com/ramate-io/bevy", rev = "dda989e2b463e22f8c13dc86208be795177fe201" }
-bevy_ui_widgets = { git = "https://github.com/ramate-io/bevy", rev = "dda989e2b463e22f8c13dc86208be795177fe201" }
-bevy_utils = { git = "https://github.com/ramate-io/bevy", rev = "dda989e2b463e22f8c13dc86208be795177fe201" }
-bevy_window = { git = "https://github.com/ramate-io/bevy", rev = "dda989e2b463e22f8c13dc86208be795177fe201" }
-bevy_winit = { git = "https://github.com/ramate-io/bevy", rev = "dda989e2b463e22f8c13dc86208be795177fe201" }
-bevy_world_serialization = { git = "https://github.com/ramate-io/bevy", rev = "dda989e2b463e22f8c13dc86208be795177fe201" }
+bevy = { git = "https://github.com/ramate-io/bevy", rev = "762e35373508278b9136ab21459d84895a368ba5" }
+bevy_a11y = { git = "https://github.com/ramate-io/bevy", rev = "762e35373508278b9136ab21459d84895a368ba5" }
+bevy_android = { git = "https://github.com/ramate-io/bevy", rev = "762e35373508278b9136ab21459d84895a368ba5" }
+bevy_animation = { git = "https://github.com/ramate-io/bevy", rev = "762e35373508278b9136ab21459d84895a368ba5" }
+bevy_animation_macros = { git = "https://github.com/ramate-io/bevy", rev = "762e35373508278b9136ab21459d84895a368ba5" }
+bevy_anti_alias = { git = "https://github.com/ramate-io/bevy", rev = "762e35373508278b9136ab21459d84895a368ba5" }
+bevy_app = { git = "https://github.com/ramate-io/bevy", rev = "762e35373508278b9136ab21459d84895a368ba5" }
+bevy_asset = { git = "https://github.com/ramate-io/bevy", rev = "762e35373508278b9136ab21459d84895a368ba5" }
+bevy_asset_macros = { git = "https://github.com/ramate-io/bevy", rev = "762e35373508278b9136ab21459d84895a368ba5" }
+bevy_audio = { git = "https://github.com/ramate-io/bevy", rev = "762e35373508278b9136ab21459d84895a368ba5" }
+bevy_camera = { git = "https://github.com/ramate-io/bevy", rev = "762e35373508278b9136ab21459d84895a368ba5" }
+bevy_clipboard = { git = "https://github.com/ramate-io/bevy", rev = "762e35373508278b9136ab21459d84895a368ba5" }
+bevy_color = { git = "https://github.com/ramate-io/bevy", rev = "762e35373508278b9136ab21459d84895a368ba5" }
+bevy_core_pipeline = { git = "https://github.com/ramate-io/bevy", rev = "762e35373508278b9136ab21459d84895a368ba5" }
+bevy_curve = { git = "https://github.com/ramate-io/bevy", rev = "762e35373508278b9136ab21459d84895a368ba5" }
+bevy_derive = { git = "https://github.com/ramate-io/bevy", rev = "762e35373508278b9136ab21459d84895a368ba5" }
+bevy_dev_tools = { git = "https://github.com/ramate-io/bevy", rev = "762e35373508278b9136ab21459d84895a368ba5" }
+bevy_diagnostic = { git = "https://github.com/ramate-io/bevy", rev = "762e35373508278b9136ab21459d84895a368ba5" }
+bevy_ecs = { git = "https://github.com/ramate-io/bevy", rev = "762e35373508278b9136ab21459d84895a368ba5" }
+bevy_ecs_macro_logic = { git = "https://github.com/ramate-io/bevy", rev = "762e35373508278b9136ab21459d84895a368ba5" }
+bevy_ecs_macros = { git = "https://github.com/ramate-io/bevy", rev = "762e35373508278b9136ab21459d84895a368ba5" }
+bevy_encase_derive = { git = "https://github.com/ramate-io/bevy", rev = "762e35373508278b9136ab21459d84895a368ba5" }
+bevy_extract = { git = "https://github.com/ramate-io/bevy", rev = "762e35373508278b9136ab21459d84895a368ba5" }
+bevy_extract_macros = { git = "https://github.com/ramate-io/bevy", rev = "762e35373508278b9136ab21459d84895a368ba5" }
+bevy_feathers = { git = "https://github.com/ramate-io/bevy", rev = "762e35373508278b9136ab21459d84895a368ba5" }
+bevy_gilrs = { git = "https://github.com/ramate-io/bevy", rev = "762e35373508278b9136ab21459d84895a368ba5" }
+bevy_gizmos = { git = "https://github.com/ramate-io/bevy", rev = "762e35373508278b9136ab21459d84895a368ba5" }
+bevy_gizmos_macros = { git = "https://github.com/ramate-io/bevy", rev = "762e35373508278b9136ab21459d84895a368ba5" }
+bevy_gizmos_render = { git = "https://github.com/ramate-io/bevy", rev = "762e35373508278b9136ab21459d84895a368ba5" }
+bevy_gltf = { git = "https://github.com/ramate-io/bevy", rev = "762e35373508278b9136ab21459d84895a368ba5" }
+bevy_image = { git = "https://github.com/ramate-io/bevy", rev = "762e35373508278b9136ab21459d84895a368ba5" }
+bevy_input = { git = "https://github.com/ramate-io/bevy", rev = "762e35373508278b9136ab21459d84895a368ba5" }
+bevy_input_focus = { git = "https://github.com/ramate-io/bevy", rev = "762e35373508278b9136ab21459d84895a368ba5" }
+bevy_internal = { git = "https://github.com/ramate-io/bevy", rev = "762e35373508278b9136ab21459d84895a368ba5" }
+bevy_light = { git = "https://github.com/ramate-io/bevy", rev = "762e35373508278b9136ab21459d84895a368ba5" }
+bevy_log = { git = "https://github.com/ramate-io/bevy", rev = "762e35373508278b9136ab21459d84895a368ba5" }
+bevy_macro_utils = { git = "https://github.com/ramate-io/bevy", rev = "762e35373508278b9136ab21459d84895a368ba5" }
+bevy_material = { git = "https://github.com/ramate-io/bevy", rev = "762e35373508278b9136ab21459d84895a368ba5" }
+bevy_material_macros = { git = "https://github.com/ramate-io/bevy", rev = "762e35373508278b9136ab21459d84895a368ba5" }
+bevy_math = { git = "https://github.com/ramate-io/bevy", rev = "762e35373508278b9136ab21459d84895a368ba5" }
+bevy_mesh = { git = "https://github.com/ramate-io/bevy", rev = "762e35373508278b9136ab21459d84895a368ba5" }
+bevy_pbr = { git = "https://github.com/ramate-io/bevy", rev = "762e35373508278b9136ab21459d84895a368ba5" }
+bevy_picking = { git = "https://github.com/ramate-io/bevy", rev = "762e35373508278b9136ab21459d84895a368ba5" }
+bevy_platform = { git = "https://github.com/ramate-io/bevy", rev = "762e35373508278b9136ab21459d84895a368ba5" }
+bevy_post_process = { git = "https://github.com/ramate-io/bevy", rev = "762e35373508278b9136ab21459d84895a368ba5" }
+bevy_ptr = { git = "https://github.com/ramate-io/bevy", rev = "762e35373508278b9136ab21459d84895a368ba5" }
+bevy_reflect = { git = "https://github.com/ramate-io/bevy", rev = "762e35373508278b9136ab21459d84895a368ba5" }
+bevy_reflect_derive = { git = "https://github.com/ramate-io/bevy", rev = "762e35373508278b9136ab21459d84895a368ba5" }
+bevy_render = { git = "https://github.com/ramate-io/bevy", rev = "762e35373508278b9136ab21459d84895a368ba5" }
+bevy_render_macros = { git = "https://github.com/ramate-io/bevy", rev = "762e35373508278b9136ab21459d84895a368ba5" }
+bevy_scene = { git = "https://github.com/ramate-io/bevy", rev = "762e35373508278b9136ab21459d84895a368ba5" }
+bevy_scene_macros = { git = "https://github.com/ramate-io/bevy", rev = "762e35373508278b9136ab21459d84895a368ba5" }
+bevy_shader = { git = "https://github.com/ramate-io/bevy", rev = "762e35373508278b9136ab21459d84895a368ba5" }
+bevy_shape = { git = "https://github.com/ramate-io/bevy", rev = "762e35373508278b9136ab21459d84895a368ba5" }
+bevy_sprite = { git = "https://github.com/ramate-io/bevy", rev = "762e35373508278b9136ab21459d84895a368ba5" }
+bevy_sprite_render = { git = "https://github.com/ramate-io/bevy", rev = "762e35373508278b9136ab21459d84895a368ba5" }
+bevy_state = { git = "https://github.com/ramate-io/bevy", rev = "762e35373508278b9136ab21459d84895a368ba5" }
+bevy_state_macros = { git = "https://github.com/ramate-io/bevy", rev = "762e35373508278b9136ab21459d84895a368ba5" }
+bevy_tasks = { git = "https://github.com/ramate-io/bevy", rev = "762e35373508278b9136ab21459d84895a368ba5" }
+bevy_text = { git = "https://github.com/ramate-io/bevy", rev = "762e35373508278b9136ab21459d84895a368ba5" }
+bevy_time = { git = "https://github.com/ramate-io/bevy", rev = "762e35373508278b9136ab21459d84895a368ba5" }
+bevy_transform = { git = "https://github.com/ramate-io/bevy", rev = "762e35373508278b9136ab21459d84895a368ba5" }
+bevy_ui = { git = "https://github.com/ramate-io/bevy", rev = "762e35373508278b9136ab21459d84895a368ba5" }
+bevy_ui_render = { git = "https://github.com/ramate-io/bevy", rev = "762e35373508278b9136ab21459d84895a368ba5" }
+bevy_ui_widgets = { git = "https://github.com/ramate-io/bevy", rev = "762e35373508278b9136ab21459d84895a368ba5" }
+bevy_utils = { git = "https://github.com/ramate-io/bevy", rev = "762e35373508278b9136ab21459d84895a368ba5" }
+bevy_window = { git = "https://github.com/ramate-io/bevy", rev = "762e35373508278b9136ab21459d84895a368ba5" }
+bevy_winit = { git = "https://github.com/ramate-io/bevy", rev = "762e35373508278b9136ab21459d84895a368ba5" }
+bevy_world_serialization = { git = "https://github.com/ramate-io/bevy", rev = "762e35373508278b9136ab21459d84895a368ba5" }

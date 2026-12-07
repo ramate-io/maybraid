@@ -1,7 +1,9 @@
+mod publish_invalidation;
+
 use std::any::TypeId;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use bevy::math::{DVec3, Vec3};
 use bevy::shape::Aabb3d;
@@ -54,6 +56,24 @@ fn yield_quantum(
 }
 
 const IDLE: Duration = Duration::from_secs(10);
+
+/// `try_read_published` uses `try_lock`. After `wait_idle` the worker can
+/// already hold that lock for the next sweep, so a single Busy must not look
+/// like a missing publication.
+fn published_ids(demand: &HcsgDemand, id: SubscriptionId) -> Option<Vec<Id>> {
+	let deadline = Instant::now() + IDLE;
+	loop {
+		match demand.try_read_published(id, 0) {
+			Ok(published) => return published,
+			Err(_) => {
+				if Instant::now() >= deadline {
+					return None;
+				}
+				std::thread::yield_now();
+			}
+		}
+	}
+}
 
 /// Session root every [`Ground`] reads.
 struct Root {
@@ -462,11 +482,11 @@ fn a_panicking_scheme_does_not_stop_the_worker() -> anyhow::Result<()> {
 
 	let panicky = subscribe::<Panicky>(&demand, None, vec![span(0.0, 1.0)], None);
 	assert!(demand.wait_idle(IDLE));
-	assert_eq!(demand.try_read_published(panicky, 0), Ok(Some(Vec::new())));
+	assert_eq!(published_ids(&demand, panicky), Some(Vec::new()));
 
 	let ground = subscribe::<Ground>(&demand, None, vec![span(0.0, 1.0)], None);
 	assert!(demand.wait_idle(IDLE));
-	assert_eq!(demand.try_read_published(ground, 0).ok().flatten().map(|ids| ids.len()), Some(1));
+	assert_eq!(published_ids(&demand, ground).map(|ids| ids.len()), Some(1));
 	Ok(())
 }
 
@@ -681,6 +701,35 @@ fn a_replaced_mid_quantum_keeps_types_that_quantum_reached() {
 		storage.contains::<Ground>(id),
 		"Ground first read in the replaced quantum must survive the sweep"
 	);
+}
+
+#[test]
+fn retention_sweep_dedupes_identical_regions_for_shared_reach() {
+	let storage = seeded();
+	let demand = HcsgDemand::default();
+	let region = vec![span(0.0, 2.0)];
+	let first = subscribe::<Cover>(&demand, None, region.clone(), None);
+	let second = subscribe::<Cover>(&demand, None, region, None);
+	let ground = TypeId::of::<Ground>();
+	for id in [first, second] {
+		demand.finish_quantum(
+			id,
+			QuantumProgress {
+				reached: HashSet::from([ground]),
+				..QuantumProgress::default()
+			},
+			None,
+		);
+	}
+	let plan = demand.try_sweep().expect("live set change requests a sweep");
+	let regions = plan.get(&ground).expect("Ground is in both subscriptions' reach");
+	assert_eq!(
+		regions.len(),
+		1,
+		"identical boxes from parallel subscriptions must collapse before eviction"
+	);
+	assert_eq!(regions[0], span(0.0, 2.0));
+	storage.retain_reached(&plan);
 }
 
 #[test]

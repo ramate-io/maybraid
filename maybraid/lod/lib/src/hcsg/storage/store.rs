@@ -89,6 +89,9 @@ pub(super) struct Registry {
 	pub evicted: Mutex<HashSet<(TypeId, Id)>>,
 	pub top_rebuilds: AtomicU64,
 	pub nested_rebuilds: AtomicU64,
+	/// Demand for invalidating subscriptions when publishing intersecting data.
+	/// Set by runtime initialization, None in tests without demand.
+	pub demand: std::sync::RwLock<Option<super::super::demand::HcsgDemand>>,
 }
 
 impl Registry {
@@ -299,7 +302,17 @@ impl HcsgStorage {
 	}
 
 	/// How many values of `T` are stored, including `Id::Universal`.
+	#[cfg(not(any(test, feature = "test-support")))]
+	pub(crate) fn len<T: HcsgValue>(&self) -> usize {
+		self.store_len::<T>()
+	}
+
+	#[cfg(any(test, feature = "test-support"))]
 	pub fn len<T: HcsgValue>(&self) -> usize {
+		self.store_len::<T>()
+	}
+
+	fn store_len<T: HcsgValue>(&self) -> usize {
 		self.store::<T>().map_or(0, |store| store.read().len())
 	}
 }

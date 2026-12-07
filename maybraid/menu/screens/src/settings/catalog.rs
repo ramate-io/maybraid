@@ -7,7 +7,9 @@ use serde::de::DeserializeOwned;
 use serde::Serialize;
 use serde_json::Value;
 
-use super::{InGameRenderScale, InGameSettings, InGameShadowQuality, InGameVisualStyle};
+use crate::settings::{
+	InGameRenderScale, InGameSettings, InGameShadowQuality, InGameVisualStyle, WaypointSettings,
+};
 
 /// Host class used to seed catalog defaults.
 ///
@@ -145,27 +147,6 @@ impl Preference for MapFocus {
 	}
 }
 
-/// Mob HUD pins. Session chrome; omitted from load and save.
-pub struct MobHud;
-
-impl Preference for MobHud {
-	const KEY: &'static str = "mob_hud";
-	const PERSIST: PersistPolicy = PersistPolicy::Session;
-	type Value = bool;
-
-	fn get(settings: &InGameSettings) -> Self::Value {
-		settings.mob_hud
-	}
-
-	fn set(settings: &mut InGameSettings, value: Self::Value) {
-		settings.mob_hud = value;
-	}
-
-	fn device_default(_class: DeviceClass) -> Self::Value {
-		false
-	}
-}
-
 /// Visual style presentation mode. Machine-scoped.
 pub struct VisualStylePref;
 
@@ -214,21 +195,20 @@ impl InGameSettings {
 	pub fn from_device(class: DeviceClass) -> Self {
 		Self {
 			shadows: Shadows::device_default(class),
-			mob_hud: MobHud::device_default(class),
+			waypoints: WaypointSettings::default(),
 			map_overlay: MapOverlay::device_default(class),
 			map_focus: MapFocus::device_default(class),
 			visual_style: VisualStylePref::device_default(class),
 		}
 	}
 
-	/// Machine keys only. Session chrome such as Mob HUD is omitted.
+	/// Project the machine preferences that are saved to disk.
 	pub fn persisted_fields(&self) -> BTreeMap<String, Value> {
 		let mut fields = BTreeMap::new();
 		write_machine_field::<Shadows>(&mut fields, self);
 		write_machine_field::<VisualStylePref>(&mut fields, self);
 		write_machine_field::<MapOverlay>(&mut fields, self);
 		write_machine_field::<MapFocus>(&mut fields, self);
-		write_machine_field::<MobHud>(&mut fields, self);
 		fields
 	}
 }
@@ -241,7 +221,6 @@ pub(super) fn overlay_machine_fields(
 	overlay_machine_field::<VisualStylePref>(settings, fields);
 	overlay_machine_field::<MapOverlay>(settings, fields);
 	overlay_machine_field::<MapFocus>(settings, fields);
-	overlay_machine_field::<MobHud>(settings, fields);
 
 	// Migration: if visual_style is missing but render_scale exists, migrate.
 	// Legacy `auto` stays unsaved so the host heuristic can still pick.
@@ -309,7 +288,7 @@ mod tests {
 	use super::{
 		classify_host, seed_device_class, visual_style_choice_is_saved, DeviceClass, DeviceType,
 		HostProbe, InGameSettings, InGameShadowQuality, InGameVisualStyle, MapFocus, MapOverlay,
-		MobHud, Preference, Shadows, VisualStylePref,
+		Preference, Shadows, VisualStylePref, WaypointSettings,
 	};
 
 	#[test]
@@ -333,14 +312,13 @@ mod tests {
 		});
 		assert_eq!(class, DeviceClass::Modest);
 		assert_eq!(Shadows::device_default(class), InGameShadowQuality::Off);
-		assert!(!MobHud::device_default(class));
 	}
 
 	#[test]
 	fn catalog_projection_writes_machine_keys_only() {
 		let fields = InGameSettings {
 			shadows: InGameShadowQuality::Low,
-			mob_hud: true,
+			waypoints: WaypointSettings { mobs: true },
 			map_overlay: false,
 			map_focus: false,
 			visual_style: InGameVisualStyle::Native,
@@ -350,7 +328,7 @@ mod tests {
 		assert_eq!(fields.get("visual_style"), Some(&serde_json::json!("native")));
 		assert_eq!(fields.get("map_overlay"), Some(&serde_json::json!(false)));
 		assert_eq!(fields.get("map_focus"), Some(&serde_json::json!(false)));
-		assert!(!fields.contains_key("mob_hud"));
+		assert!(!fields.contains_key("waypoints"));
 		assert_eq!(fields.len(), 4);
 	}
 

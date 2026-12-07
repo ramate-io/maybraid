@@ -212,7 +212,7 @@ mod tests {
 		advance_anim_clip_cues(&mut cues, AnimClip::quadruped_run(), 0.95);
 		assert!(!cues.sonic_emit_crossed());
 
-		advance_anim_clip_cues(&mut cues, bray, 0.34);
+		advance_anim_clip_cues(&mut cues, bray, SONIC_EMIT_NORM + 0.02);
 		assert!(
 			cues.sonic_emit_crossed(),
 			"first bray sample past SONIC_EMIT_NORM should fire after clip change"
@@ -224,12 +224,12 @@ mod tests {
 		let bray = AnimClip::epiphant_bray();
 		let mut cues = AnimClipCues::default();
 		advance_anim_clip_cues(&mut cues, bray, 0.25);
-		advance_anim_clip_cues(&mut cues, bray, 0.40);
+		advance_anim_clip_cues(&mut cues, bray, SONIC_EMIT_NORM + 0.02);
 		assert!(cues.sonic_emit_crossed());
 		advance_anim_clip_cues(&mut cues, bray, 0.90);
 		assert!(!cues.sonic_emit_crossed());
 
-		advance_anim_clip_cues(&mut cues, bray, 0.34);
+		advance_anim_clip_cues(&mut cues, bray, SONIC_EMIT_NORM + 0.02);
 		assert!(
 			cues.sonic_emit_crossed(),
 			"restarted bray sample past SONIC_EMIT_NORM should fire"

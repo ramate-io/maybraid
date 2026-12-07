@@ -8,7 +8,8 @@ use maybraid_character_controller::{
 use maybraid_controllers_core::{CaptureResolveSystems, InputRouter, InputSource, UiTarget};
 use maybraid_menu_controller::{MenuController, MenuControllerPlugin, MenuStartPolicy};
 use maybraid_virtual_pad_controller::{
-	PadButton, PadDevices, PrimaryVirtualPad, VirtualPad, VirtualPadController, VirtualPadSystems,
+	PadButton, PadDevices, PadHidPolicy, PrimaryVirtualPad, VirtualPad, VirtualPadController,
+	VirtualPadSystems,
 };
 use menu_components::TextMenu;
 use menu_screens::{
@@ -45,6 +46,7 @@ fn record_intent(event: On<ActorIntentEvent>, mut seen: ResMut<SeenIntents>) {
 
 fn paused_menu_app(scene: impl Scene + 'static) -> anyhow::Result<(App, Entity, Entity, Entity)> {
 	let mut app = App::new();
+	app.insert_resource(PadHidPolicy::External);
 	app.add_plugins((
 		MinimalPlugins,
 		InputPlugin,
@@ -205,5 +207,75 @@ fn start_on_the_real_pause_settings_screen_selects_and_keeps_pause_active() -> a
 	assert_eq!(app.world().get::<TextMenu>(menu).map(|menu| menu.selected), Some(0));
 	assert!(matches!(app.world().resource::<NextState<crate::WorldPause>>(), NextState::Unchanged));
 	assert!(app.world().resource::<SeenIntents>().0.is_empty());
+	Ok(())
+}
+
+#[test]
+fn waypoint_mob_checkbox_and_active_quests_preserve_back_focus() -> anyhow::Result<()> {
+	let scene = InGameSettingsScreen::scene(
+		&GameMode::default(),
+		InGameSettings::default(),
+		RenderScaleReadout::default(),
+		InGameSettingsChoice::Waypoints,
+	);
+	let (mut app, _, _, source) = paused_menu_app(scene)?;
+	app.add_observer(crate::shell_menu_back);
+	let navigate = |app: &mut App, button| {
+		send_pad_frame(app, source, pad_frame(&[button], Vec2::ZERO, 0.0));
+		send_pad_frame(app, source, pad_frame(&[], Vec2::ZERO, 0.0));
+	};
+
+	navigate(&mut app, PadButton::A);
+	assert_mob_waypoint_checkbox(&mut app, false)?;
+	navigate(&mut app, PadButton::A);
+	assert_mob_waypoint_checkbox(&mut app, true)?;
+	navigate(&mut app, PadButton::DpadDown);
+	navigate(&mut app, PadButton::Start);
+	let screen = *app.world_mut().query::<&InGameSettingsScreen>().single(app.world())?;
+	assert_eq!(screen, InGameSettingsScreen::ActiveQuests);
+	let menu = text_menu_entity(&mut app)?;
+	assert_eq!(app.world().get::<TextMenu>(menu).map(|menu| menu.item_count), Some(0));
+	assert!(matches!(app.world().resource::<NextState<crate::WorldPause>>(), NextState::Unchanged));
+
+	navigate(&mut app, PadButton::B);
+	let screen = *app.world_mut().query::<&InGameSettingsScreen>().single(app.world())?;
+	assert_eq!(screen, InGameSettingsScreen::Waypoints);
+	let menu = text_menu_entity(&mut app)?;
+	assert_eq!(app.world().get::<TextMenu>(menu).map(|menu| menu.selected), Some(1));
+
+	navigate(&mut app, PadButton::B);
+	let screen = *app.world_mut().query::<&InGameSettingsScreen>().single(app.world())?;
+	assert_eq!(screen, InGameSettingsScreen::Settings);
+	let menu = text_menu_entity(&mut app)?;
+	let choice = app
+		.world()
+		.get::<TextMenu>(menu)
+		.and_then(|menu| InGameSettingsChoice::ALL.get(menu.selected).copied());
+	assert_eq!(choice, Some(InGameSettingsChoice::Waypoints));
+
+	// The pointer Back event from the parent must still reach the pause screen.
+	let back = app
+		.world_mut()
+		.query_filtered::<Entity, With<menu_components::ScreenBack>>()
+		.single(app.world())?;
+	app.world_mut().trigger(menu_components::MenuBackRequested::new(back, None));
+	app.update();
+	assert!(app.world_mut().query::<&InGameScreen>().single(app.world()).is_ok());
+	Ok(())
+}
+
+fn assert_mob_waypoint_checkbox(app: &mut App, mobs: bool) -> anyhow::Result<()> {
+	use bevy::ui::Checked;
+	use bevy::ui_widgets::Checkbox;
+
+	let world = app.world_mut();
+	assert_eq!(
+		*world.query::<&InGameSettingsScreen>().single(world)?,
+		InGameSettingsScreen::Waypoints
+	);
+	let (choice, checked) = world
+		.query_filtered::<(&InGameSettingsChoice, Has<Checked>), With<Checkbox>>()
+		.single(world)?;
+	assert_eq!((*choice, checked), (InGameSettingsChoice::MobWaypoints, mobs));
 	Ok(())
 }

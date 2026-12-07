@@ -19,6 +19,8 @@ fn test_app() -> App {
 	app.add_plugins(MinimalPlugins)
 		.add_plugins(bevy::transform::TransformPlugin)
 		.add_plugins(HomeostaticMobsPlugin::<TestPlayer>::default());
+	// Install the actual shared late-retirement runtime without assembling terrain.
+	lod::hcsg::register_session_seed(&mut app, || {});
 	app
 }
 
@@ -40,10 +42,7 @@ fn deterministic_flagging_hits_target_fraction() {
 	let actual_fraction = flagged_count as f64 / sample_size as f64;
 	let error = (actual_fraction - target_fraction).abs();
 
-	assert!(
-		error < 0.02,
-		"expected ~{target_fraction}, got {actual_fraction} (error {error})"
-	);
+	assert!(error < 0.02, "expected ~{target_fraction}, got {actual_fraction} (error {error})");
 }
 
 #[test]
@@ -57,7 +56,7 @@ fn deterministic_flagging_is_stable() {
 // NOTE: player_cell_resource_tracks_movement removed - needs full mob infrastructure
 
 #[test]
-fn mob_enters_retreat_near_boundary() {
+fn mob_enters_retreat_near_boundary() -> anyhow::Result<()> {
 	let mut app = test_app();
 	let config = app.world().resource::<HomeostaticMobConfig>().clone();
 
@@ -86,7 +85,7 @@ fn mob_enters_retreat_near_boundary() {
 	app.world_mut()
 		.entity_mut(mob)
 		.get_mut::<HomeostaticMob>()
-		.unwrap()
+		.ok_or_else(|| anyhow::anyhow!("missing test component"))?
 		.mob_entity = mob;
 
 	app.update();
@@ -102,7 +101,7 @@ fn mob_enters_retreat_near_boundary() {
 	app.world_mut()
 		.entity_mut(player)
 		.get_mut::<Transform>()
-		.unwrap()
+		.ok_or_else(|| anyhow::anyhow!("missing test component"))?
 		.translation = edge_position;
 
 	app.update();
@@ -111,10 +110,14 @@ fn mob_enters_retreat_near_boundary() {
 	let retreat = app
 		.world()
 		.get::<HomeostaticRetreat>(mob)
-		.expect("mob should be in retreat");
+		.ok_or_else(|| anyhow::anyhow!("mob should be in retreat"))?;
 
 	// Check retreat target is reasonable (toward home, away from player edge)
-	let mob_pos = app.world().get::<Transform>(mob).unwrap().translation;
+	let mob_pos = app
+		.world()
+		.get::<Transform>(mob)
+		.ok_or_else(|| anyhow::anyhow!("missing test component"))?
+		.translation;
 	let to_home = home_center - mob_pos;
 	let to_retreat = retreat.target - mob_pos;
 
@@ -131,14 +134,13 @@ fn mob_enters_retreat_near_boundary() {
 
 	// Check that a POI goal was set for retreat
 	let has_poi_goal = app.world().get::<poi_intelligence::PoiGoal>(mob).is_some();
-	assert!(
-		has_poi_goal,
-		"retreating mob should have POI goal to drive movement"
-	);
+	assert!(has_poi_goal, "retreating mob should have POI goal to drive movement");
+
+	Ok(())
 }
 
 #[test]
-fn mob_despawns_outside_neighborhood() {
+fn mob_despawns_outside_neighborhood() -> anyhow::Result<()> {
 	let mut app = test_app();
 	let config = app.world().resource::<HomeostaticMobConfig>().clone();
 
@@ -165,7 +167,7 @@ fn mob_despawns_outside_neighborhood() {
 	app.world_mut()
 		.entity_mut(mob)
 		.get_mut::<HomeostaticMob>()
-		.unwrap()
+		.ok_or_else(|| anyhow::anyhow!("missing test component"))?
 		.mob_entity = mob;
 
 	app.update();
@@ -178,7 +180,7 @@ fn mob_despawns_outside_neighborhood() {
 	app.world_mut()
 		.entity_mut(player)
 		.get_mut::<Transform>()
-		.unwrap()
+		.ok_or_else(|| anyhow::anyhow!("missing test component"))?
 		.translation = far_away;
 
 	app.update();
@@ -188,10 +190,12 @@ fn mob_despawns_outside_neighborhood() {
 		app.world().get_entity(mob).is_err(),
 		"mob should despawn when player leaves 3×3 neighborhood"
 	);
+
+	Ok(())
 }
 
 #[test]
-fn mob_persists_while_player_in_neighborhood() {
+fn mob_persists_while_player_in_neighborhood() -> anyhow::Result<()> {
 	let mut app = test_app();
 	let config = app.world().resource::<HomeostaticMobConfig>().clone();
 
@@ -218,7 +222,7 @@ fn mob_persists_while_player_in_neighborhood() {
 	app.world_mut()
 		.entity_mut(mob)
 		.get_mut::<HomeostaticMob>()
-		.unwrap()
+		.ok_or_else(|| anyhow::anyhow!("missing test component"))?
 		.mob_entity = mob;
 
 	app.update();
@@ -230,7 +234,7 @@ fn mob_persists_while_player_in_neighborhood() {
 	app.world_mut()
 		.entity_mut(player)
 		.get_mut::<Transform>()
-		.unwrap()
+		.ok_or_else(|| anyhow::anyhow!("missing test component"))?
 		.translation = neighbor_center;
 
 	app.update();
@@ -240,10 +244,12 @@ fn mob_persists_while_player_in_neighborhood() {
 		app.world().get_entity(mob).is_ok(),
 		"mob should persist when player moves within 3×3 neighborhood"
 	);
+
+	Ok(())
 }
 
 #[test]
-fn retreat_moves_toward_home_and_away_from_player() {
+fn retreat_moves_toward_home_and_away_from_player() -> anyhow::Result<()> {
 	let mut app = test_app();
 	let config = app.world().resource::<HomeostaticMobConfig>().clone();
 
@@ -252,8 +258,7 @@ fn retreat_moves_toward_home_and_away_from_player() {
 
 	// Spawn player approaching from the right (positive x)
 	let player_pos = home_center + Vec3::new(config.cell_size * 1.4, 0.0, 0.0);
-	app.world_mut()
-		.spawn((TestPlayer, Transform::from_translation(player_pos)));
+	app.world_mut().spawn((TestPlayer, Transform::from_translation(player_pos)));
 
 	// Spawn mob between home center and player
 	let generation = app.world().resource::<PlayerHomeostaticCell>().generation;
@@ -271,7 +276,7 @@ fn retreat_moves_toward_home_and_away_from_player() {
 	app.world_mut()
 		.entity_mut(mob)
 		.get_mut::<HomeostaticMob>()
-		.unwrap()
+		.ok_or_else(|| anyhow::anyhow!("missing test component"))?
 		.mob_entity = mob;
 
 	// Trigger retreat
@@ -280,7 +285,7 @@ fn retreat_moves_toward_home_and_away_from_player() {
 	let retreat = app
 		.world()
 		.get::<HomeostaticRetreat>(mob)
-		.expect("mob should be in retreat");
+		.ok_or_else(|| anyhow::anyhow!("mob should be in retreat"))?;
 
 	// Retreat target should be left of mob (toward home, away from player)
 	assert!(
@@ -295,80 +300,50 @@ fn retreat_moves_toward_home_and_away_from_player() {
 	let retreat_dir = (retreat.target - mob_start).normalize_or_zero();
 	let dot = home_dir.dot(retreat_dir);
 
-	assert!(
-		dot > 0.5,
-		"retreat should be strongly toward home (dot = {dot})"
-	);
+	assert!(dot > 0.5, "retreat should be strongly toward home (dot = {dot})");
+
+	Ok(())
 }
 
 // NOTE: generation_increments_when_changing_cells and generation_does_not_increment_within_same_cell
 // removed - need full mob infrastructure for track_player_homeostatic_cell system
 
 #[test]
-fn pursuit_suppression_filter_excludes_retreating_hosts() {
-	// Integration contract for #838: pursuit grants MUST use Without<HomeostaticRetreat>
-	// to exclude hosts actively retreating. This test verifies the filter works correctly.
+fn retreat_assignment_owns_the_matching_shared_goal_hold() -> anyhow::Result<()> {
 	let mut app = test_app();
-
 	let home_cell = HomeostaticCellIndex(0, 0);
-	let home_center = home_cell.center(200.0);
-
-	// Spawn two mobs: one normal, one in retreat
-	let generation = 1;
-	let normal_mob = app
+	let generation = app.world().resource::<PlayerHomeostaticCell>().generation;
+	app.world_mut().spawn((TestPlayer, Transform::from_xyz(280.0, 0.0, 0.0)));
+	let host = app
 		.world_mut()
 		.spawn((
-			HomeostaticMob {
-				home_cell,
-				generation,
-				mob_entity: Entity::PLACEHOLDER,
-			},
-			Transform::from_translation(home_center),
-			GlobalTransform::from_translation(home_center),
+			HomeostaticMob { home_cell, generation, mob_entity: Entity::PLACEHOLDER },
+			Transform::from_xyz(50.0, 0.0, 0.0),
+			GlobalTransform::from_translation(Vec3::X * 50.0),
 		))
 		.id();
-
-	let retreating_mob = app
-		.world_mut()
-		.spawn((
-			HomeostaticMob {
-				home_cell,
-				generation,
-				mob_entity: Entity::PLACEHOLDER,
-			},
-			HomeostaticRetreat {
-				target: home_center,
-			},
-			Transform::from_translation(home_center + Vec3::X * 50.0),
-			GlobalTransform::from_translation(home_center + Vec3::X * 50.0),
-		))
-		.id();
-
-	// Simulate pursuit grant query: With<HomeostaticMob>, Without<HomeostaticRetreat>
-	let pursuit_candidates = app
-		.world_mut()
-		.query_filtered::<Entity, (With<HomeostaticMob>, Without<HomeostaticRetreat>)>()
-		.iter(app.world())
-		.collect::<Vec<_>>();
-
-	// Only the normal mob should be eligible for pursuit
-	assert_eq!(
-		pursuit_candidates.len(),
-		1,
-		"only non-retreating mobs should be pursuit candidates"
-	);
-	assert_eq!(
-		pursuit_candidates[0], normal_mob,
-		"normal mob should be eligible for pursuit"
-	);
-	assert!(
-		!pursuit_candidates.contains(&retreating_mob),
-		"retreating mob should be excluded from pursuit"
-	);
+	app.update();
+	let goal = app
+		.world()
+		.get::<poi_intelligence::PoiGoal>(host)
+		.ok_or_else(|| anyhow::anyhow!("retreat did not assign a shared goal"))?;
+	let hold = app
+		.world()
+		.get::<poi_intelligence::PoiGoalHold>(host)
+		.ok_or_else(|| anyhow::anyhow!("retreat did not hold its objective"))?;
+	let retreat = app
+		.world()
+		.get::<HomeostaticRetreat>(host)
+		.ok_or_else(|| anyhow::anyhow!("retreat assignment missing"))?;
+	assert!(hold.matches(goal));
+	assert_eq!(retreat.goal, Some(*hold));
+	// Actual pursuit suppression and travel run in shared mob-intelligence tests,
+	// with no dependency from generic pursuit back to this population layer.
+	Ok(())
 }
 
 #[test]
-fn retreat_replaces_existing_poi_goal() {
+fn retreat_replaces_existing_poi_goal() -> anyhow::Result<()> {
 	let mut app = test_app();
 	let config = app.world().resource::<HomeostaticMobConfig>().clone();
 
@@ -377,13 +352,12 @@ fn retreat_replaces_existing_poi_goal() {
 
 	// Spawn player near the edge to trigger retreat
 	let edge_position = home_center + Vec3::new(config.cell_size * 1.4, 0.0, 0.0);
-	app.world_mut()
-		.spawn((TestPlayer, Transform::from_translation(edge_position)));
+	app.world_mut().spawn((TestPlayer, Transform::from_translation(edge_position)));
 
 	// Spawn mob with an existing PoiGoal (simulating a journey)
 	let generation = app.world().resource::<PlayerHomeostaticCell>().generation;
 	let mob_start = home_center + Vec3::new(config.cell_size * 0.5, 0.0, 0.0);
-	
+
 	let original_goal = poi_intelligence::PoiGoal::new(
 		1,
 		poi_intelligence::PoiId(999),
@@ -394,7 +368,7 @@ fn retreat_replaces_existing_poi_goal() {
 		0.0,
 		0.0,
 	);
-	
+
 	let mob_entity = Entity::PLACEHOLDER;
 	let mob = app
 		.world_mut()
@@ -409,34 +383,33 @@ fn retreat_replaces_existing_poi_goal() {
 	app.world_mut()
 		.entity_mut(mob)
 		.get_mut::<HomeostaticMob>()
-		.unwrap()
+		.ok_or_else(|| anyhow::anyhow!("missing test component"))?
 		.mob_entity = mob;
 
 	app.update();
 
 	// Mob should now have HomeostaticRetreat
-	assert!(
-		app.world().get::<HomeostaticRetreat>(mob).is_some(),
-		"mob should be in retreat"
-	);
+	assert!(app.world().get::<HomeostaticRetreat>(mob).is_some(), "mob should be in retreat");
 
 	// The PoiGoal should be replaced with a retreat goal
 	let poi_goal = app
 		.world()
 		.get::<poi_intelligence::PoiGoal>(mob)
-		.expect("mob should have a POI goal");
+		.ok_or_else(|| anyhow::anyhow!("mob should have a POI goal"))?;
 
 	assert_eq!(
 		poi_goal.kind,
 		poi_intelligence::PoiKind::new("homeostatic-retreat"),
 		"POI goal should be replaced with retreat goal"
 	);
+
+	Ok(())
 }
 
 #[test]
-fn retreat_can_be_triggered_and_marked() {
+fn retreat_can_be_triggered_and_marked() -> anyhow::Result<()> {
 	// Simplified test: verify retreat can be triggered and the marker added.
-	// Full automatic release is tested in integration tests with real routing.
+	// Shared mob tests exercise actual routing/travel; this case checks the assignment.
 	let mut app = test_app();
 	let config = app.world().resource::<HomeostaticMobConfig>().clone();
 
@@ -466,7 +439,7 @@ fn retreat_can_be_triggered_and_marked() {
 	app.world_mut()
 		.entity_mut(mob)
 		.get_mut::<HomeostaticMob>()
-		.unwrap()
+		.ok_or_else(|| anyhow::anyhow!("missing test component"))?
 		.mob_entity = mob;
 
 	// Before update, no retreat
@@ -477,7 +450,7 @@ fn retreat_can_be_triggered_and_marked() {
 
 	// Trigger retreat
 	app.update();
-	
+
 	// After update, should be in retreat
 	assert!(
 		app.world().get::<HomeostaticRetreat>(mob).is_some(),
@@ -485,15 +458,20 @@ fn retreat_can_be_triggered_and_marked() {
 	);
 
 	// Verify retreat target is toward home
-	let retreat = app.world().get::<HomeostaticRetreat>(mob).unwrap();
+	let retreat = app
+		.world()
+		.get::<HomeostaticRetreat>(mob)
+		.ok_or_else(|| anyhow::anyhow!("missing test component"))?;
 	assert!(
 		retreat.target.xz().distance(home_center.xz()) < 10.0,
 		"retreat target should be near home center"
 	);
+
+	Ok(())
 }
 
 #[test]
-fn hysteresis_prevents_boundary_flips() {
+fn hysteresis_prevents_boundary_flips() -> anyhow::Result<()> {
 	let mut app = test_app();
 	let config = app.world().resource::<HomeostaticMobConfig>().clone();
 
@@ -524,24 +502,21 @@ fn hysteresis_prevents_boundary_flips() {
 	app.world_mut()
 		.entity_mut(mob)
 		.get_mut::<HomeostaticMob>()
-		.unwrap()
+		.ok_or_else(|| anyhow::anyhow!("missing test component"))?
 		.mob_entity = mob;
 
 	app.update();
 
 	// Should enter retreat
-	assert!(
-		app.world().get::<HomeostaticRetreat>(mob).is_some(),
-		"mob should enter retreat"
-	);
+	assert!(app.world().get::<HomeostaticRetreat>(mob).is_some(), "mob should enter retreat");
 
 	// Move player slightly back (but not past hysteresis)
-	let slightly_inside = home_center
-		+ Vec3::new(config.cell_size * 1.5 - config.retreat_margin - 5.0, 0.0, 0.0);
+	let slightly_inside =
+		home_center + Vec3::new(config.cell_size * 1.5 - config.retreat_margin - 5.0, 0.0, 0.0);
 	app.world_mut()
 		.entity_mut(player)
 		.get_mut::<Transform>()
-		.unwrap()
+		.ok_or_else(|| anyhow::anyhow!("missing test component"))?
 		.translation = slightly_inside;
 
 	app.update();
@@ -553,15 +528,16 @@ fn hysteresis_prevents_boundary_flips() {
 	);
 
 	// Move player well inside (past hysteresis margin)
-	let well_inside = home_center + Vec3::new(
-		config.cell_size * 1.5 - config.retreat_margin - config.hysteresis_margin - 5.0,
-		0.0,
-		0.0,
-	);
+	let well_inside = home_center
+		+ Vec3::new(
+			config.cell_size * 1.5 - config.retreat_margin - config.retreat_margin - 5.0,
+			0.0,
+			0.0,
+		);
 	app.world_mut()
 		.entity_mut(player)
 		.get_mut::<Transform>()
-		.unwrap()
+		.ok_or_else(|| anyhow::anyhow!("missing test component"))?
 		.translation = well_inside;
 
 	app.update();
@@ -571,4 +547,6 @@ fn hysteresis_prevents_boundary_flips() {
 		app.world().get::<HomeostaticRetreat>(mob).is_none(),
 		"retreat should be released when player moves well inside"
 	);
+
+	Ok(())
 }

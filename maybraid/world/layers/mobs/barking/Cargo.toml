@@ -15,7 +15,6 @@ chico = { workspace = true }
 layer-stack = { workspace = true }
 lod = { workspace = true }
 lod-gimme = { workspace = true }
-maybraid-session = { workspace = true }
 mob-characters = { workspace = true }
 mob-intelligence = { workspace = true }
 mob-layer-model = { workspace = true }
@@ -30,7 +29,7 @@ vegetation-layer-model = { workspace = true }
 
 [dev-dependencies]
 anyhow = { workspace = true }
-bevy = { workspace = true, features = ["bevy_debug_stepping"] }
+lod = { workspace = true, features = ["test-support"] }
 durham = { workspace = true }
 mob-intelligence = { workspace = true }
 

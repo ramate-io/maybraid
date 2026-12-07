@@ -58,6 +58,12 @@ impl LubikanCatalog {
 		self.entries.iter().copied().find(|entry| entry.id == id)
 	}
 
+	pub fn label(&self, id: LubikanDefinitionId) -> Option<&'static str> {
+		self.get(id)
+			.and_then(|definition| definition.label)
+			.or_else(|| id.well_known_label())
+	}
+
 	pub fn self_definition(&self) -> LubikanDefinition {
 		self.get(LubikanDefinitionId::SELF)
 			.unwrap_or_else(|| LubikanSelfConfig::default().self_definition())

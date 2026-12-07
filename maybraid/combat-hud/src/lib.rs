@@ -1,5 +1,6 @@
 //! Reusable combat feedback for player health, outgoing hits, and incoming damage.
 
+mod acquisition;
 mod continuous_health;
 mod cycle_cue;
 mod lubikan_charge;
@@ -25,6 +26,7 @@ use player::Player;
 use score::{ingest_combat_score, spawn_combat_score, sync_combat_score};
 use vitals::{spawn_player_vitals, sync_player_vitals, vitals_fonts};
 
+pub use acquisition::LubikanAcquired;
 pub use continuous_health::{HealthFill, HealthTrail};
 pub use cycle_cue::{
 	idle_cycle_outline, CombatHudCyclePanel, CombatHudInventoryCycleCategory, CYCLE_ACTIVE_TEAL,
@@ -124,6 +126,7 @@ impl Plugin for CombatHudPlugin {
 		}
 		if self.lubikan_charge {
 			configure_lubikan_charge(app);
+			acquisition::configure(app);
 		}
 		if self.lubikan_point_feedback {
 			configure_lubikan_point_feedback(app);
@@ -974,17 +977,14 @@ mod tests {
 		let owner = lubikans::fixtures::spawn_self_owner(app.world_mut());
 		app.world_mut().entity_mut(owner).insert((Player, Health::default()));
 		{
-			let mut ledger = app
-				.world_mut()
-				.get_mut::<lubikans::LubikanLedger>(owner)
+			let mut ledger = lubikans::LubikanBodyOf::ledger_mut(app.world_mut(), owner)
 				.ok_or_else(|| anyhow::anyhow!("ledger"))?;
 			ledger.apply_to_equipped(80.0);
 		}
 		app.world_mut().insert_resource(CombatHudVisible(true));
 		app.update();
 		let world = app.world_mut();
-		let stored = world
-			.get::<lubikans::LubikanLedger>(owner)
+		let stored = lubikans::LubikanBodyOf::ledger(world, owner)
 			.map(|ledger| ledger.equipped().charge().current());
 		assert_eq!(stored, Some(80.0));
 		assert!(world.query::<&Text>().iter(world).any(|text| text.0 == "80"));
@@ -998,18 +998,14 @@ mod tests {
 		let owner = lubikans::fixtures::spawn_self_owner(app.world_mut());
 		app.world_mut().entity_mut(owner).insert((Player, Health::default()));
 		{
-			let mut ledger = app
-				.world_mut()
-				.get_mut::<lubikans::LubikanLedger>(owner)
+			let mut ledger = lubikans::LubikanBodyOf::ledger_mut(app.world_mut(), owner)
 				.ok_or_else(|| anyhow::anyhow!("ledger"))?;
 			ledger.apply_to_equipped(12.0);
 		}
 		app.world_mut().insert_resource(CombatHudVisible(false));
 		app.update();
 		{
-			let mut ledger = app
-				.world_mut()
-				.get_mut::<lubikans::LubikanLedger>(owner)
+			let mut ledger = lubikans::LubikanBodyOf::ledger_mut(app.world_mut(), owner)
 				.ok_or_else(|| anyhow::anyhow!("ledger"))?;
 			ledger.apply_to_equipped(33.0);
 		}
@@ -1017,8 +1013,7 @@ mod tests {
 		app.update();
 		let world = app.world_mut();
 		assert_eq!(
-			world
-				.get::<lubikans::LubikanLedger>(owner)
+			lubikans::LubikanBodyOf::ledger(world, owner)
 				.map(|ledger| ledger.equipped().charge().current()),
 			Some(45.0)
 		);
@@ -1030,7 +1025,7 @@ mod tests {
 	}
 
 	#[test]
-	fn lubikan_charge_shows_banked_count_when_stock_exceeds_one() -> anyhow::Result<()> {
+	fn lubikan_charge_shows_name_and_numeric_amount_for_multi_stock() -> anyhow::Result<()> {
 		let mut app = lubikan_app();
 		app.update();
 		let owner = lubikans::fixtures::spawn_self_owner(app.world_mut());
@@ -1040,12 +1035,16 @@ mod tests {
 			25.0,
 			25.0,
 		)
-		.with_max_stock(3);
+		.with_max_stock(3)
+		.with_label("Bikanwarda (Enraged)")
+		.with_silhouette("fixture-enraged");
+		let icon = Assets::<Image>::default().add(Image::default());
+		let mut icons = item_icons::ItemIconCache::default();
+		icons.insert_silhouette(item_icons::CaptureId::new("fixture-enraged"), icon.clone());
+		app.insert_resource(icons);
 		{
 			app.world_mut().resource_mut::<lubikans::LubikanCatalog>().register(extra);
-			let mut ledger = app
-				.world_mut()
-				.get_mut::<lubikans::LubikanLedger>(owner)
+			let mut ledger = lubikans::LubikanBodyOf::ledger_mut(app.world_mut(), owner)
 				.ok_or_else(|| anyhow::anyhow!("ledger"))?;
 			let other = ledger.ensure_owned(extra);
 			ledger.apply_to(other, 50.0);
@@ -1056,13 +1055,20 @@ mod tests {
 		app.world_mut().insert_resource(CombatHudVisible(true));
 		app.update();
 		let world = app.world_mut();
-		assert!(
-			world.query::<&Text>().iter(world).any(|text| text.0 == "Lubikan 9  2/3"),
-			"multi-stock charge row must show banked / max"
-		);
+		assert!(world
+			.query_filtered::<&Text, With<lubikan_charge::LubikanChargeName>>()
+			.iter(world)
+			.any(|text| text.0 == "Bikanwarda (Enraged)"));
+		assert!(world
+			.query_filtered::<&Text, With<lubikan_charge::LubikanChargeAmount>>()
+			.iter(world)
+			.any(|text| text.0 == "50"));
+		assert!(world
+			.query_filtered::<(&ImageNode, &Visibility), With<lubikan_charge::LubikanChargeIcon>>()
+			.iter(world)
+			.any(|(art, visibility)| art.image == icon && *visibility == Visibility::Inherited));
 		assert_eq!(
-			world
-				.get::<lubikans::LubikanLedger>(owner)
+			lubikans::LubikanBodyOf::ledger(world, owner)
 				.map(|ledger| ledger.equipped().charge().current()),
 			Some(50.0),
 			"HUD must not award or clamp charge"

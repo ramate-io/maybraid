@@ -14,11 +14,21 @@ rust-version = { workspace = true }
 test-support = []
 # Debug commands for preview evidence capture (grant-points, take-damage, spawn-npc).
 debug-commands = []
+# Local visual review fixture; never installed in ordinary/debug-only gameplay.
+chain-review = ["debug-commands", "dep:projectiles"]
 memory-census = ["dep:maybraid-memory-census", "dep:render-item"]
 
 [dependencies]
 maybraid-memory-census = { path = "../../diagnostics/memory-census", optional = true }
 render-item = { workspace = true, optional = true }
+character-motion = { workspace = true }
+encounters = { workspace = true }
+bikanwarda-encounter = { workspace = true }
+bikanwarda-character = { workspace = true }
+bikanwarda-attacks = { workspace = true }
+bikanwarda-lubikan = { workspace = true }
+bikanwarda-lubikans = { workspace = true }
+attacks = { workspace = true }
 layer-stack = { workspace = true }
 avian3d = { workspace = true }
 bevy = { workspace = true }
@@ -27,6 +37,7 @@ chico = { workspace = true }
 vegetation-components = { workspace = true }
 clap = { workspace = true }
 combat-hud = { workspace = true }
+combat-vfx = { workspace = true }
 combat-targeting = { workspace = true }
 lubikans = { workspace = true }
 lubikans-damage = { workspace = true }
@@ -78,6 +89,7 @@ maybraid-vfx = { workspace = true }
 maybraid-sky = { workspace = true }
 maybraid-weather = { workspace = true }
 mob-scenes = { workspace = true }
+projectiles = { workspace = true, optional = true }
 player = { workspace = true }
 player-camera = { workspace = true }
 mob-characters = { workspace = true }
@@ -109,7 +121,9 @@ urbanization-layer-model = { workspace = true }
 vegetation-layer-model = { workspace = true }
 
 [dev-dependencies]
+encounters = { workspace = true, features = ["test-support"] }
 anyhow = { workspace = true }
+lod = { workspace = true, features = ["test-support"] }
 lubikans = { workspace = true, features = ["test-support"] }
 maybraid-audio = { workspace = true }
 maybraid-gameplay = { workspace = true }

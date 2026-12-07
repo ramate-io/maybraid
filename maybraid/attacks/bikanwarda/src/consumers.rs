@@ -6,7 +6,8 @@
 //! | [`SpatialRumbleCue`] | `maybraid-spatial-rumble` | wired |
 //! | [`BrayAnimationCue`] | `character-motion` `AnimClip::epiphant_bray` | wired ([#1141](https://github.com/ramate-io/maybraid/pull/1141)) |
 //! | mouth / [`BikanwardaMouthSocket`] | `character_motion::sample_bray_mouth_emit` | wired |
-//! | [`GodBeamVfxCue`] / [`SonicWaveVfxCue`] | `maybraid-vfx` `god_beam` / `sonic_wave` | **PLACEHOLDER** until [#1150](https://github.com/ramate-io/maybraid/pull/1150) (`vfx-driven` feature) |
+//! | [`GodBeamVfxCue`] | `maybraid-vfx` God Beam column | wired |
+//! | [`SonicWaveVfxCue`] | `maybraid-vfx` `soundwave` | wired (directional compression-edge shader) |
 //! | [`EyeGlowCue`] | `characters::EyeGlowControl` | **pending** [#1152](https://github.com/ramate-io/maybraid/pull/1152) (`eye-glow` feature) |
 
 mod bray_animation;
@@ -15,6 +16,7 @@ mod eye_glow;
 mod mouth_emit;
 mod parade_vfx;
 mod rumble;
+mod sound;
 
 use bevy::prelude::*;
 
@@ -26,14 +28,13 @@ pub use eye_glow::PendingEyeGlow;
 /// Requires `presentation-consumers` (default). Gameplay and the cue adapter stay
 /// available without this plugin — encounters can subscribe manually.
 pub struct BikanwardaPresentationConsumersPlugin {
-	/// When true, [`driven_vfx`] draws labeled PLACEHOLDER meshes for God Beam / sonic
-	/// waves until a driven VFX provider lands ([#1150](https://github.com/ramate-io/maybraid/pull/1150)).
-	pub placeholder_driven_vfx: bool,
+	/// Present God Beam windup and the live damage column.
+	pub god_beam: bool,
 }
 
 impl Default for BikanwardaPresentationConsumersPlugin {
 	fn default() -> Self {
-		Self { placeholder_driven_vfx: true }
+		Self { god_beam: true }
 	}
 }
 
@@ -41,9 +42,10 @@ impl Plugin for BikanwardaPresentationConsumersPlugin {
 	fn build(&self, app: &mut App) {
 		parade_vfx::plugin(app);
 		rumble::plugin(app);
+		sound::plugin(app);
 		bray_animation::plugin(app);
 		mouth_emit::plugin(app);
 		eye_glow::plugin(app);
-		driven_vfx::plugin(app, self.placeholder_driven_vfx);
+		driven_vfx::plugin(app, self.god_beam);
 	}
 }
