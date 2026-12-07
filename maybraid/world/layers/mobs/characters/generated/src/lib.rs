@@ -19,7 +19,9 @@ pub use build::CharacterBuild;
 pub use firearm_user::GeneratedFirearm;
 pub use inventory::CharacterInventory;
 pub use number::FromMobNumber;
-pub use scene::{CharacterSceneRecipe, CharacterSceneSystems, CharacterStats, MobCharacter};
+pub use scene::{
+	materialize_mob_body, CharacterSceneRecipe, CharacterSceneSystems, CharacterStats, MobCharacter,
+};
 pub use species::CharacterSpecies;
 
 /// Registers nested character/firearm hosts and materializes scene plants.

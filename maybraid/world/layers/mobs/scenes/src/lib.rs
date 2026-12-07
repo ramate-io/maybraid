@@ -16,4 +16,5 @@ pub use mob_intelligence::{
 };
 pub use plugin::{MobLodRefreshMode, MobSceneSystems, MobScenesPlugin};
 pub use roster::{MobMemberRecipe, MobRosterRecipe};
+pub use roster_ref::{register_member_scene_recipe, MemberPlacement, MemberSceneRecipe};
 pub use scene::{Mob, MobScene, DEFAULT_MOB_HIGH_RADIUS, DEFAULT_MOB_RETAIN_RADIUS};

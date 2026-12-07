@@ -3,9 +3,15 @@
 
 use std::collections::HashMap;
 
+use avian3d::parry::{
+	math::Pose,
+	query::ShapeCastOptions,
+	shape::{Ball, Shape},
+};
 use avian3d::prelude::*;
 use avian3d::schedule::PhysicsSchedulePlugin;
 use bevy::ecs::entity::EntityHashMap;
+use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use lod_avian::PhysicsInteractionLayer;
 
@@ -121,6 +127,81 @@ struct ExpiredFlight;
 /// Entity responsible for spawning a projectile.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ProjectileSource(pub Entity);
+
+/// A spherical barrier that stops incoming projectile sweeps at its surface.
+///
+/// Shots starting inside can cross outward. The owner is exempt. This is
+/// deliberately separate from physics colliders so it cannot occlude sight,
+/// obstruct movement, or count as solid penetration.
+#[derive(Component, Debug, Clone, Copy)]
+pub struct ProjectileBarrier {
+	pub radius: f32,
+	pub owner: Entity,
+}
+
+type BarrierPoseQuery<'w, 's> =
+	Query<'w, 's, (&'static ProjectileBarrier, &'static GlobalTransform)>;
+
+/// Shared spherical boundary tests for flight sweeps and immediate weapon rays.
+#[derive(SystemParam)]
+pub struct ProjectileBarriers<'w, 's> {
+	poses: BarrierPoseQuery<'w, 's>,
+}
+
+impl ProjectileBarriers<'_, '_> {
+	/// Cap a weapon ray at the first incoming boundary crossing.
+	pub fn ray_range(
+		&self,
+		start: Vec3,
+		direction: Vec3,
+		range: f32,
+		source: Option<Entity>,
+	) -> f32 {
+		let step = direction * range;
+		let pose = Pose::from_translation(start);
+		let shape = Ball::new(0.0);
+		self.poses
+			.iter()
+			.filter(|(barrier, _)| source != Some(barrier.owner))
+			.filter_map(|(barrier, center)| {
+				barrier_entry(pose, step, &shape, center.translation(), barrier.radius)
+			})
+			.min_by(f32::total_cmp)
+			.map_or(range, |entry| range * entry)
+	}
+}
+
+fn barrier_entry(
+	pose: Pose,
+	step: Vec3,
+	shape: &dyn Shape,
+	center: Vec3,
+	radius: f32,
+) -> Option<f32> {
+	let offset = pose.translation - center;
+	if !radius.is_finite()
+		|| radius <= 0.0
+		|| !offset.is_finite()
+		|| !step.is_finite()
+		|| offset.length_squared() < radius * radius
+		|| offset.dot(step) >= 0.0
+	{
+		return None;
+	}
+	// Compare the same swept shape as terrain/target contact, including its
+	// leading radius. A center-only cast leaks hits immediately inside the shell.
+	avian3d::parry::query::cast_shapes(
+		&Pose::from_parts(offset, pose.rotation),
+		step,
+		shape,
+		&Pose::IDENTITY,
+		Vec3::ZERO,
+		&Ball::new(radius),
+		ShapeCastOptions::with_max_time_of_impact(1.0),
+	)
+	.ok()?
+	.map(|hit| hit.time_of_impact)
+}
 
 /// One distinct collider crossed by a flight. Impacts listen; flights do not spawn VFX.
 #[derive(Message, Clone, Copy, Debug)]
@@ -640,6 +721,7 @@ impl SweepScratch {
 		collider: &Collider,
 		source: Option<Entity>,
 		dt: f32,
+		barriers: &[(ProjectileBarrier, Vec3)],
 	) -> bool {
 		let pos = transform.translation;
 		let rotation = transform.rotation;
@@ -647,9 +729,20 @@ impl SweepScratch {
 		let delta = pos - flight.last;
 		let ds = delta.length();
 		let allowed = allowed_step_distance(flight, ds, dt);
-		let end = if ds <= 1e-5 { flight.last } else { flight.last + delta / ds * allowed };
+		let step = if ds <= 1e-5 { Vec3::ZERO } else { delta / ds * allowed };
+		let pose = Pose::from_parts(flight.last, rotation);
+		let shape = collider.shape_scaled().as_ref();
+		let entry = barriers
+			.iter()
+			.filter(|(barrier, _)| source != Some(barrier.owner))
+			.filter_map(|(barrier, center)| {
+				barrier_entry(pose, step, shape, *center, barrier.radius)
+			})
+			.min_by(f32::total_cmp);
+		let fraction = entry.unwrap_or(1.0);
+		let end = flight.last + step * fraction;
 		flight.age = (flight.age + dt).min(flight.max_age);
-		flight.path += allowed;
+		flight.path += allowed * fraction;
 		let mut budget_exhausted = false;
 		visit_sweep_segments(flight.last, end, MAX_SWEEP_METERS, |start, end| {
 			if budget_exhausted {
@@ -679,8 +772,11 @@ impl SweepScratch {
 			flight.through += penetration_at(&self.spans, segment_length);
 			budget_exhausted = flight.through > flight.max_through;
 		});
+		if entry.is_some() && !budget_exhausted {
+			debug!(projectile = ?entity, ?source, point = ?end, "incoming projectile stopped by barrier");
+		}
 		flight.last = pos;
-		budget_exhausted || allowed < ds - 1e-5
+		budget_exhausted || entry.is_some() || allowed < ds - 1e-5
 	}
 }
 
@@ -843,8 +939,13 @@ fn tick_flights(
 	mut commands: Commands,
 	mut flights: Query<(Entity, &mut Flight, &Transform, &Collider, Option<&ProjectileSource>)>,
 	mut scratch: Local<SweepScratch>,
+	barriers: ProjectileBarriers,
+	mut barrier_poses: Local<Vec<(ProjectileBarrier, Vec3)>>,
 ) {
 	let dt = time.delta_secs();
+	barrier_poses.clear();
+	barrier_poses
+		.extend(barriers.poses.iter().map(|(barrier, pose)| (*barrier, pose.translation())));
 	for (entity, mut flight, transform, collider, source) in &mut flights {
 		let source = source.map(|source| source.0);
 		if scratch.sweep_flight(
@@ -858,6 +959,7 @@ fn tick_flights(
 			collider,
 			source,
 			dt,
+			&barrier_poses,
 		) || flight.exhausted()
 		{
 			commands.entity(entity).insert(ExpiredFlight);
@@ -1123,6 +1225,54 @@ mod tests {
 	}
 
 	#[test]
+	fn barrier_stops_fast_entries_after_nearer_cover_but_allows_inside_and_owner_shots() {
+		let mut app = sweep_app();
+		let cover = spawn_wall(&mut app, -80.0);
+		let inner_edge = spawn_wall(&mut app, -69.8);
+		let protected = spawn_wall(&mut app, -2.0);
+		let outside = spawn_wall(&mut app, 80.0);
+		let owner = app.world_mut().spawn_empty().id();
+		app.world_mut()
+			.spawn((Transform::IDENTITY, ProjectileBarrier { radius: 70.0, owner }));
+		app.update();
+
+		// Step completely through the shell in one tick without landing inside.
+		let incoming = spawn_flight_along(&mut app, Vec3::NEG_X * 90.0, Vec3::X * 90.0, 10.0);
+		app.world_mut().entity_mut(incoming).insert((
+			Flight::spawn(Vec3::NEG_X * 90.0, 200.0, 10.0, 10.0),
+			Transform::from_translation(Vec3::X * 90.0)
+				.with_rotation(Quat::from_rotation_z(-std::f32::consts::FRAC_PI_2)),
+			Collider::capsule(0.05, 1.0),
+		));
+		app.update();
+		let contacts = drain_contacts(&mut app);
+		assert_eq!(contacts.iter().map(|contact| contact.target).collect::<Vec<_>>(), [cover]);
+		assert!(app.world().get_entity(incoming).is_err());
+
+		let outbound = spawn_flight_along(&mut app, Vec3::NEG_X * 4.0, Vec3::X * 90.0, 10.0);
+		let owner_shot = spawn_flight_along(&mut app, Vec3::NEG_X * 90.0, Vec3::ZERO, 10.0);
+		app.world_mut().entity_mut(owner_shot).insert(ProjectileSource(owner));
+		app.update();
+		let contacts = drain_contacts(&mut app);
+		assert_eq!(
+			contacts
+				.iter()
+				.filter(|hit| hit.projectile == outbound)
+				.map(|hit| hit.target)
+				.collect::<Vec<_>>(),
+			[protected, outside],
+		);
+		assert_eq!(
+			contacts
+				.iter()
+				.filter(|hit| hit.projectile == owner_shot)
+				.map(|hit| hit.target)
+				.collect::<Vec<_>>(),
+			[cover, inner_edge, protected],
+		);
+	}
+
+	#[test]
 	fn tick_flights_reports_each_target_once() -> anyhow::Result<()> {
 		let mut app = sweep_app();
 		let wall = spawn_wall(&mut app, 2.0);
@@ -1252,6 +1402,7 @@ mod tests {
 								collider,
 								source.map(|source| source.0),
 								1.0 / 60.0,
+								&[],
 							);
 						}
 					},
@@ -1334,6 +1485,7 @@ mod tests {
 						collider,
 						source.map(|source| source.0),
 						1.0 / 60.0,
+						&[],
 					);
 					through.0 += flight.through;
 				}

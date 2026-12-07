@@ -1,65 +1,71 @@
+use bevy::prelude::*;
 use character_rigs::authoring::QuadrupedPose;
 use character_rigs::rigs::quadruped_v0::QuadrupedV0Rig;
 use character_rigs::Side;
 
 use crate::animations::EpiphantBray;
-use crate::rigs::quadruped::apply::{apply_front_leg, apply_hind_leg, apply_neck_axes, apply_spine};
-use crate::{Animation, Progress};
+use crate::rigs::quadruped::apply::{apply_front_leg, apply_hind_leg, apply_neck_axes};
+use crate::{Animation, ArmatureOffset, Effects, Progress};
 
 impl Animation<QuadrupedV0Rig> for EpiphantBray {
 	fn apply_for(&self, rig: &mut QuadrupedV0Rig, progress: f32) {
 		let t = Progress(progress).clamp();
 		let mut pose = QuadrupedPose::default();
-		let gather = self.spine_gather(t);
-		apply_spine(&mut pose, gather * 0.2, gather);
 		apply_neck_axes(&mut pose, self.neck_turn(t), 0.0, self.neck_nod(t));
 
-		let brace = EpiphantBray::flick_weight(progress) * 0.12;
+		let tuck = EpiphantBray::forelimb_tuck(t);
+		let brace = EpiphantBray::anticipation_weight(t) + EpiphantBray::landing_weight(t);
 		for side in [Side::Left, Side::Right] {
-			apply_front_leg(&mut pose, side, 0.0, 0.0, -brace, brace * 0.6);
-			apply_hind_leg(&mut pose, side, 0.0, 0.0, brace * 0.4, brace * 0.35);
+			apply_front_leg(&mut pose, side, 0.0, 0.0, -0.48 * tuck, 1.02 * tuck + 0.15 * brace);
+			apply_hind_leg(&mut pose, side, 0.0, 0.0, -0.14 * brace, 0.20 * brace);
 		}
 		rig.write_pose(&pose);
+	}
+
+	fn effects_for(&self, rig: &QuadrupedV0Rig, progress: f32) -> Effects {
+		// In the Epiphant bind, the hind feet sit three quarter leg lengths
+		// behind and one-and-a-quarter lengths below the armature origin.
+		let leg = rig.segment_lengths.upper + rig.segment_lengths.lower;
+		let rear_support = Vec3::new(0.0, -1.25 * leg, -0.75 * leg);
+		let rotation = Quat::from_rotation_x(-0.62 * Self::rear_weight(progress));
+		let compress =
+			0.065 * leg * (Self::anticipation_weight(progress) + Self::landing_weight(progress));
+		ArmatureOffset(
+			Transform::from_translation(
+				rear_support - rotation * rear_support - Vec3::Y * compress,
+			)
+			.with_rotation(rotation),
+		)
 	}
 }
 
 #[cfg(test)]
 mod tests {
-	use bevy::prelude::*;
-
 	use super::*;
+	use crate::animations::SONIC_EMIT_NORM;
+	use crate::rigs::quadruped::production_fixture::{point, rig as epiphant_rig};
 
 	#[test]
-	fn phase_boundaries_keep_imported_neck_pose_continuous() {
+	fn bray_rears_over_hind_support_and_plants_both_forefeet_at_emission() -> anyhow::Result<()> {
 		let bray = EpiphantBray::default();
-		let mut rig = QuadrupedV0Rig::for_clip_test();
-		for boundary in [0.22_f32, 0.42] {
-			let eps = 1e-4;
-			bray.apply_for(&mut rig, boundary - eps);
-			let before = rig.rotation("neck") * Vec3::Y;
-			bray.apply_for(&mut rig, boundary + eps);
-			let after = rig.rotation("neck") * Vec3::Y;
-			assert!(
-				(after - before).length() < 0.04,
-				"neck pop at {boundary}: {before:?} -> {after:?}"
-			);
+		let rest = epiphant_rig()?;
+		let mut rig = epiphant_rig()?;
+		let rear_fx = bray.apply(&mut rig, 0.378).0;
+		let lift = |name| -> anyhow::Result<f32> {
+			let foot = Vec3::Y * 0.5;
+			Ok(rear_fx.transform_point(point(&rig, name, foot)?).y - point(&rest, name, foot)?.y)
+		};
+		assert!(lift("anterior_shin.L")? > 0.65);
+		assert!(lift("anterior_shin.R")? > 0.65);
+		assert!(lift("posterior_shin.L")?.abs() < 0.10);
+		assert!(lift("posterior_shin.R")?.abs() < 0.10);
+
+		let touchdown = bray.apply(&mut rig, SONIC_EMIT_NORM);
+		assert!(touchdown.is_identity());
+		for name in ["anterior_shin.L", "anterior_shin.R"] {
+			let foot = Vec3::Y * 0.5;
+			assert!(point(&rig, name, foot)?.distance(point(&rest, name, foot)?) < 1e-5);
 		}
-	}
-
-	#[test]
-	fn flick_moves_the_neck_on_the_imported_rig() {
-		let bray = EpiphantBray::default();
-		let mut rig = QuadrupedV0Rig::for_clip_test();
-		bray.apply_for(&mut rig, 0.34);
-		let neck = rig.rotation("neck") * Vec3::Y;
-		assert!(neck.x.abs() > 0.08, "flick should turn the neck, got {neck:?}");
-		assert!(neck.z > 0.05, "flick should nod up, got {neck:?}");
-
-		bray.apply_for(&mut rig, 1.0);
-		let rest = rig.rotation("neck") * Vec3::Y;
-		assert!(
-			(rest - Vec3::Y).length() < 0.12,
-			"recovery should return near rest, got {rest:?}"
-		);
+		Ok(())
 	}
 }

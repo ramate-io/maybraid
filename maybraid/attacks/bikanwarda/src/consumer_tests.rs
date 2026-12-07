@@ -16,7 +16,7 @@ use crate::{
 fn consumer_app() -> App {
 	attack_app_with_extra_plugins(|app| {
 		app.add_plugins(SpatialRumblePlugin);
-		app.add_plugins(BikanwardaPresentationConsumersPlugin { placeholder_driven_vfx: false });
+		app.add_plugins(BikanwardaPresentationConsumersPlugin { god_beam: false });
 	})
 }
 
@@ -82,6 +82,9 @@ fn bray_animation_consumer_plays_epiphant_bray_clip() -> anyhow::Result<()> {
 	if anim.0.clip.id() != AnimClip::epiphant_bray().id() {
 		return Err(anyhow!("consumer must drive Epiphant Bray clip on the bound body rig"));
 	}
+	let catalog = app.world().resource::<attacks::AttackCatalog>();
+	let windup = catalog.get(BRAY).ok_or_else(|| anyhow!("Bray definition"))?.timing.windup;
+	assert!((anim.0.speed * windup - character_motion::SONIC_EMIT_NORM).abs() < 1e-6);
 	Ok(())
 }
 
@@ -123,6 +126,33 @@ fn bray_animation_consumer_restores_prior_clip_on_the_bound_rig() -> anyhow::Res
 			restored.0.clip.id()
 		));
 	}
+	Ok(())
+}
+
+#[test]
+fn bray_cancellation_does_not_overwrite_a_sleep_clip() -> anyhow::Result<()> {
+	use crate::{BrayAnimationCue, BrayAnimationPhase};
+	use attacks::AttackInstanceId;
+
+	let mut app = consumer_app();
+	let (owner, rig) =
+		spawn_actor_with_body_rig(&mut app, Vec3::ZERO, AnimRef::new(AnimClip::quadruped_run()));
+	let instance = AttackInstanceId(7);
+	app.world_mut().write_message(BrayAnimationCue {
+		instance,
+		owner,
+		phase: BrayAnimationPhase::Windup,
+	});
+	app.update();
+	let sleep = AnimRef::new(AnimClip::epiphant_sleep_enter());
+	app.world_mut().entity_mut(rig).insert(AnimRefRoot(sleep));
+	app.world_mut().write_message(BrayAnimationCue {
+		instance,
+		owner,
+		phase: BrayAnimationPhase::Cancelled,
+	});
+	app.update();
+	assert_eq!(app.world().get::<AnimRefRoot>(rig).map(|root| root.0), Some(sleep));
 	Ok(())
 }
 
@@ -317,4 +347,41 @@ fn eye_glow_consumer_tracks_pending_owners() -> anyhow::Result<()> {
 		return Err(anyhow!("God Beam windup must register pending eye glow"));
 	}
 	Ok(())
+}
+
+#[test]
+fn god_beam_warning_replaces_with_live_column_and_cleans_on_cancel() {
+	use attacks::{AttackPresentationBinding, AttackPresentationBindingKind, CancelAttacks};
+
+	let mut app = attack_app_with_extra_plugins(|app| {
+		app.init_asset::<StandardMaterial>();
+		app.add_plugins(SpatialRumblePlugin);
+		app.add_plugins(BikanwardaPresentationConsumersPlugin::default());
+	});
+	let owner = spawn_owner(&mut app, Vec3::ZERO);
+	let base = Vec3::new(0.0, -3.0, -4.0);
+	let target = spawn_target(&mut app, base, 200.0);
+	cast(&mut app, owner, GOD_BEAM, target, base);
+	step(&mut app, 0.05);
+
+	let mut nodes = app.world_mut().query::<(&Name, &Transform, &AttackPresentationBinding)>();
+	assert!(nodes.iter(app.world()).any(|(name, pose, binding)| {
+		name.as_str() == "vfx-god-beam-warning"
+			&& binding.kind == AttackPresentationBindingKind::Telegraph
+			&& pose.translation.xz() == base.xz()
+	}));
+	step(&mut app, 0.2);
+
+	let height = app.world().resource::<BikanwardaAttackParams>().god_beam.column_height;
+	assert!(nodes.iter(app.world()).any(|(name, pose, _)| {
+		name.as_str() == "vfx-god-beam"
+			&& pose.translation.distance(base + Vec3::Y * height * 0.5) < 0.01
+			&& pose.scale.y == height
+	}));
+	assert!(!nodes
+		.iter(app.world())
+		.any(|(name, _, _)| name.as_str() == "vfx-god-beam-warning"));
+	app.world_mut().write_message(CancelAttacks::all(owner));
+	step(&mut app, 0.05);
+	assert_eq!(nodes.iter(app.world()).count(), 0);
 }

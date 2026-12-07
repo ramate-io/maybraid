@@ -787,10 +787,18 @@ struct PresentedMapPin {
 }
 
 #[derive(Resource, Default)]
-struct MapPresentation {
+pub(crate) struct MapPresentation {
 	open: bool,
 	highlighted: Option<PoiId>,
 	pins: Vec<PresentedMapPin>,
+}
+
+impl MapPresentation {
+	pub(crate) fn poi_label(&self, id: PoiId) -> Option<&str> {
+		self.pins.iter().find_map(|pin| {
+			(pin.wanted.id == MapPinTarget::Poi(id)).then_some(pin.wanted.label.as_str())
+		})
+	}
 }
 
 fn map_pin_targets(
@@ -1639,10 +1647,21 @@ fn pending_is_first_life(pending: Option<&WorldPlayerRespawnState>) -> bool {
 fn sync_respawn_picker_title(
 	map: Res<WorldMapView>,
 	gameplay: Res<WorldGameplayEnabled>,
-	mut titles: Query<&mut Visibility, With<RespawnPickerTitle>>,
+	state: Option<Res<WorldPlayerRespawnState>>,
+	mut titles: Query<(&mut Text, &mut Visibility), With<RespawnPickerTitle>>,
 ) {
 	let visible = picker_prompt_visible(&map, gameplay.0);
-	for mut visibility in &mut titles {
+	let pending = state.as_deref().and_then(|state| state.pending.as_ref());
+	let title = match pending {
+		Some(pending) if pending.placement_failed() => "No safe foothold. Choose another point.",
+		Some(pending) if pending.phase.awaiting_support() => "Finding a safe foothold…",
+		Some(pending) if pending.first_life => "Pick First Spawn Point",
+		_ => PICKER_TITLE,
+	};
+	for (mut text, mut visibility) in &mut titles {
+		if visible && text.0 != title {
+			title.clone_into(&mut text.0);
+		}
 		*visibility = if visible { Visibility::Visible } else { Visibility::Hidden };
 	}
 }

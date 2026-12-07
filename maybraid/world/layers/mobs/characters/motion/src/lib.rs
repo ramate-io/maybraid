@@ -25,6 +25,8 @@ pub mod rig;
 pub mod shown;
 pub mod sync;
 
+pub use character_animations::animations::SONIC_EMIT_NORM;
+
 pub use actor_rig::{bind_actor_body_rigs, ActorBodyRig, BodyRigOf};
 pub use clip::{
 	AnimClip, AnimId, AnimRef, AnimRefRoot, JabParams, JumpParams, PowerStrafeParams,

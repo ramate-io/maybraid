@@ -1,7 +1,7 @@
 use bevy::prelude::*;
 use movement_intelligence::{
-	MovementIntelligence, MovementIntelligenceSystems, MovementLocation, MovementObjective,
-	ReplanMovement, ReplanThreshold,
+	MovementDrive, MovementIntelligence, MovementIntelligenceSystems, MovementLocation,
+	MovementObjective, ReplanMovement, ReplanThreshold,
 };
 use routing_intelligence::{RoutingIntelligenceUser, RoutingSystems};
 
@@ -217,8 +217,25 @@ fn apply_action(
 			if let Some(routing) = routing.as_deref_mut() {
 				routing.clear_destination();
 			}
-			if movement.objective.needs_replan(next, REPLAN_THRESHOLD) {
+			// A failed or budget-deferred replan normally keeps the previous route.
+			// Once the leash pulls, an old route ending farther outside would
+			// keep driving the actor away from the anchor while it waits.
+			let outward_plan = if let MovementObjective::Reach(leash) = next {
+				!movement.at_plan_end()
+					&& movement.plan.last().and_then(MovementDrive::drive_target).is_some_and(
+						|destination| {
+							leash.point.xz().distance_squared(destination.point.xz())
+								> leash.point.xz().distance_squared(at.xz())
+						},
+					)
+			} else {
+				false
+			};
+			if outward_plan || movement.objective.needs_replan(next, REPLAN_THRESHOLD) {
 				movement.objective = next;
+				if outward_plan {
+					movement.adopt_plan(Vec::new());
+				}
 				commands.entity(entity).insert(ReplanMovement);
 			}
 		}

@@ -11,8 +11,8 @@ use firearms::WeaponTrigger;
 use grenade_user::GrenadeUserSystems;
 use maybraid_character_controller::ActorControlStatus;
 use maybraid_spawns_player::{
-	ActivatePlayerArrival, ArrivalReason, PlayerArrivalCompleted, PlayerArrivalPolicy,
-	PlayerHandoffSystems,
+	ActivatePlayerArrival, ArrivalReason, PlayerArrivalCompleted, PlayerArrivalIntent,
+	PlayerArrivalPolicy, PlayerHandoffSystems,
 };
 use maybraid_virtual_pad_controller::PrimaryVirtualPad;
 use mob_characters::{LOCAL_POI, SALOON_POI, URBAN_POI, VEGETATION_POI};
@@ -32,7 +32,7 @@ use lod::{hcsg::HcsgDemand, LodJobCounter};
 use maybraid_session::{ActorRetired, SessionLifecycleSystems, WorldGameplayEnabled};
 
 use crate::control::strip_world_player_motor;
-use crate::map_view::WorldMapView;
+use crate::map_view::{MapPresentation, WorldMapView};
 use crate::weapon::WorldPlayerAppearanceRequested;
 use crate::{FirstWave, PlayerPositionWaypoints, WorldPlayerLoadout};
 
@@ -220,6 +220,7 @@ fn queue_downed_world_player(
 fn queue_first_spawn_picker(
 	gameplay: Res<WorldGameplayEnabled>,
 	spawn: Res<PlayerSpawnXz>,
+	entry: Option<Res<PlayerArrivalIntent>>,
 	mode: Option<Res<State<ActiveGenerationMode>>>,
 	policies: Option<Res<ModePlayerPolicies>>,
 	wave: Option<Res<FirstWave>>,
@@ -246,14 +247,21 @@ fn queue_first_spawn_picker(
 	if !gameplay.0 || state.first_spawn_offered || state.pending.is_some() {
 		return;
 	}
-	// Latch before first-wave. Resume clears `resume_pending` once the body
-	// is on the trail; waiting for HCSG would re-offer the picker ~30 s later.
-	if PlayerArrivalPolicy::skip_first_offer(
-		spawn.0.is_some(),
-		waypoints.as_deref().is_some_and(|waypoints| waypoints.resume_pending),
-		character_has_resume_trail(waypoints.as_deref(), layout.as_deref(), base.as_deref()),
-	) {
+	let entry = entry.as_deref().copied().unwrap_or_default();
+	// Explicit recovery can restore a genuine trail without opening the picker.
+	// Normal entry only uses the saved pose as the initial streaming center.
+	let saved_resume = entry == PlayerArrivalIntent::ResumeSaved
+		&& (waypoints.as_deref().is_some_and(|waypoints| waypoints.resume_pending)
+			|| character_has_resume_trail(
+				waypoints.as_deref(),
+				layout.as_deref(),
+				base.as_deref(),
+			));
+	if PlayerArrivalPolicy::skip_first_offer(spawn.0.is_some(), entry, saved_resume) {
 		state.first_spawn_offered = true;
+		return;
+	}
+	if waypoints.as_deref().is_some_and(|waypoints| waypoints.resume_pending) {
 		return;
 	}
 	let ready = wave.as_deref().map(FirstWave::ready).unwrap_or_else(|| {
@@ -281,11 +289,13 @@ fn queue_first_spawn_picker(
 		return;
 	};
 	state.first_spawn_offered = true;
-	state.begin_arrival(
+	let identity = state.begin_arrival(
 		ArrivalReason::FirstSpawn { at: transform.translation },
 		RespawnOrigin::began(now, false),
 		0.0,
 	);
+	info!(target: "world.spawn", request = identity.request.raw(),
+		center = ?transform.translation, "opened first spawn selection");
 	retire_startup_player(&mut commands, player, firearm, inventory, &mut triggers);
 }
 
@@ -370,6 +380,7 @@ fn respawn_world_player(
 	live_player: Query<&ActorControlStatus, With<VegetationPlayer>>,
 	mut state: ResMut<WorldPlayerRespawnState>,
 	mut map: ResMut<WorldMapView>,
+	presentation: Option<Res<MapPresentation>>,
 	mut commands: Commands,
 ) {
 	let now = mode.as_deref().and_then(|mode| mode.get().mode_id());
@@ -470,6 +481,24 @@ fn respawn_world_player(
 	let Some(attempt) = state.begin_placement(identity) else {
 		return;
 	};
+	if let Some(id) = destination.poi() {
+		if let Some(record) = registry.get(id) {
+			let label = presentation
+				.as_deref()
+				.and_then(|presentation| presentation.poi_label(id))
+				.unwrap_or_else(|| record.kind.name());
+			info!(
+				target: "world.spawn",
+				request = identity.request.raw(), attempt = attempt.raw(), poi = id.0,
+				%label, kind = record.kind.name(), point = ?record.position,
+				radius = record.arrival_radius, support = ?record.support,
+				"selected spawn POI"
+			);
+		} else {
+			info!(target: "world.spawn", request = identity.request.raw(), attempt = attempt.raw(),
+				poi = id.0, "selected POI is no longer in the registry");
+		}
+	}
 	let request = maybraid_spawns_placement::ResolvePlacement::humanoid(
 		choice.identity,
 		attempt,
@@ -490,6 +519,7 @@ fn respawn_world_player(
 			});
 		}
 		Err(failed) => {
+			log_placement_rejection(&failed);
 			let _ = state.note_placement_failed(identity);
 			commands.queue(move |world: &mut World| {
 				if let Some(mut messages) =
@@ -502,6 +532,14 @@ fn respawn_world_player(
 	}
 }
 
+fn log_placement_rejection(failed: &maybraid_spawns_placement::PlacementFailed) {
+	info!(
+		target: "world.spawn",
+		request = failed.identity.request.raw(), attempt = failed.attempt.raw(),
+		reason = ?failed.reason, "spawn point rejected"
+	);
+}
+
 fn apply_placement_outcomes(
 	loadout: Option<Res<WorldPlayerLoadout>>,
 	mode: Option<Res<State<ActiveGenerationMode>>>,
@@ -512,7 +550,10 @@ fn apply_placement_outcomes(
 ) {
 	let now = mode.as_deref().and_then(|mode| mode.get().mode_id());
 	for failed in failed.read() {
-		let _ = state.note_placement_failed(failed.identity);
+		if state.accepts_placement(failed.identity, failed.attempt) {
+			log_placement_rejection(failed);
+			let _ = state.note_placement_failed(failed.identity);
+		}
 	}
 	for ready in ready.read() {
 		if !ready.support_ready || !state.accepts_identity(ready.identity) {
@@ -524,6 +565,11 @@ fn apply_placement_outcomes(
 		let Some(pending) = state.pending.as_ref() else {
 			continue;
 		};
+		info!(
+			target: "world.spawn",
+			request = ready.identity.request.raw(), attempt = ready.attempt.raw(),
+			position = ?ready.position, policy = ?ready.policy, "validated spawn point"
+		);
 		spawn.write(request_world_actor(
 			loadout.as_deref(),
 			pending.origin,
@@ -2096,7 +2142,7 @@ mod tests {
 			.resource::<WorldPlayerRespawnState>()
 			.pending
 			.as_ref()
-			.is_some_and(|pending| pending.phase.is_choosing()));
+			.is_some_and(|pending| pending.phase.is_choosing() && pending.placement_failed()));
 		world
 			.resource_mut::<Messages<maybraid_spawns_placement::PlacementFailed>>()
 			.clear();
@@ -2330,8 +2376,9 @@ mod tests {
 	}
 
 	#[test]
-	fn first_spawn_picker_latches_a_saved_trail_before_first_wave() -> anyhow::Result<()> {
+	fn recovery_skips_the_picker_with_a_saved_trail_before_first_wave() -> anyhow::Result<()> {
 		let mut world = first_spawn_world(true, None);
+		world.insert_resource(PlayerArrivalIntent::ResumeSaved);
 		world.insert_resource(FirstWave { undiscovered: 1, remaining: 40, passed: false });
 		world.insert_resource(TerrainCellLayout::default());
 		world.insert_resource(WorldBaseTerrain(durham::BaseTerrainNoise::from_config(
@@ -2356,25 +2403,54 @@ mod tests {
 	}
 
 	#[test]
-	fn first_spawn_picker_skips_a_character_with_a_saved_trail() -> anyhow::Result<()> {
+	fn manual_entry_offers_the_picker_at_the_saved_trail_on_every_session() -> anyhow::Result<()> {
 		let mut world = first_spawn_world(true, None);
+		world.insert_resource(PlayerArrivalIntent::Choose);
 		world.insert_resource(TerrainCellLayout::default());
 		world.insert_resource(WorldBaseTerrain(durham::BaseTerrainNoise::from_config(
 			&durham::TerrainConfig::new(42),
 		)));
-		world.insert_resource(PlayerPositionWaypoints {
-			positions: vec![Vec3::new(2178.3, 36.6, 1383.6)],
-			resume_pending: true,
-			..default()
-		});
+		let saved = Vec3::new(1712.9, -351.0, 935.1);
+		world.insert_resource(PlayerPositionWaypoints { positions: vec![saved], ..default() });
+		let mut previous = None;
+		for _ in 0..2 {
+			world
+				.run_system_once(reset_first_spawn_offer)
+				.map_err(|error| anyhow::anyhow!("{error:?}"))?;
+			let player = world.spawn((VegetationPlayer, Transform::from_translation(saved))).id();
+			mark_primary(&mut world, player);
+			world
+				.run_system_once(queue_first_spawn_picker)
+				.map_err(|error| anyhow::anyhow!("{error:?}"))?;
+			assert!(!world.entities().contains(player));
+			let state = world.resource::<WorldPlayerRespawnState>();
+			let pending = state
+				.pending
+				.as_ref()
+				.ok_or_else(|| anyhow::anyhow!("first spawn missing for manual entry"))?;
+			assert_eq!(pending.reason, ArrivalReason::FirstSpawn { at: saved });
+			assert_ne!(Some(pending.identity()), previous);
+			previous = Some(pending.identity());
+			assert_eq!(world.resource::<PlayerPositionWaypoints>().positions, vec![saved]);
+		}
+		Ok(())
+	}
+
+	#[test]
+	fn recovery_without_a_saved_trail_offers_the_picker() -> anyhow::Result<()> {
+		let mut world = first_spawn_world(true, None);
+		world.insert_resource(PlayerArrivalIntent::ResumeSaved);
 		let player = world.spawn((VegetationPlayer, Transform::from_xyz(-49.7, 78.3, 50.0))).id();
 		mark_primary(&mut world, player);
 		world
 			.run_system_once(queue_first_spawn_picker)
 			.map_err(|error| anyhow::anyhow!("{error:?}"))?;
-		assert!(world.entities().contains(player));
-		assert!(world.resource::<WorldPlayerRespawnState>().pending.is_none());
-		assert!(world.resource::<WorldPlayerRespawnState>().first_spawn_offered);
+		assert!(!world.entities().contains(player));
+		assert!(world
+			.resource::<WorldPlayerRespawnState>()
+			.pending
+			.as_ref()
+			.is_some_and(|pending| pending.first_life));
 		Ok(())
 	}
 
