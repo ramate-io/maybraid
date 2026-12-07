@@ -47,6 +47,28 @@ composition therefore keeps its variants synchronized even when geometry loads
 at different times after the root's clock has started. Materials are realized
 before the first motion update.
 
+## Reference art tuning
+
+The private [`tuning.rs`](lib/src/compositions/landing_lobes/tuning.rs) keeps the
+reference artwork's values together: `CentralPuff` controls the compact impact
+center, `RingPuff` controls the outward bodies, and `TrailingPuff` controls their
+smaller followers. `Variation { base, span }` means `base + span * random`, not
+minimum/maximum endpoints. Distances use unscaled local mesh units; scale values
+are dimensionless, and angles use radians except the explicit `yaw_offset_pi`.
+Birth and lifetime tuning are fractions of the reference effect's 1.05 seconds.
+
+`AgeEnvelope` describes animation within each body's own lifetime: travel,
+growth, height recovery, curl, yaw, and dissolution. Its times are normalized
+fractions, not seconds. `LandingMotion::duration` stretches the reference clock;
+`radius` scales both geometry and placement afterward. Recipe-facing controls
+remain the small `LandingMotion` type above.
+
+Hash salts, mixer coefficients, random-channel slots, and virtual sampling IDs
+in [`motion.rs`](lib/src/compositions/landing_lobes/motion.rs) define seeded
+compatibility rather than art direction. Keep those identities and f64 arithmetic
+ordering stable when editing the profiles. The smoothstep and cubic ease-out
+coefficients are interpolation formulas, not additional tuning parameters.
+
 ## Provenance and review
 
 The default 16-body motion preserves the analytic formulas from

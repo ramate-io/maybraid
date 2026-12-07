@@ -1,6 +1,7 @@
 //! Seeded landing arrangement and analytic motion; geometry is the only baked input.
 
 pub(crate) mod motion;
+mod tuning;
 
 use bevy::prelude::*;
 
@@ -75,7 +76,7 @@ impl LandingMotion {
 
 	pub(crate) fn state(&self, puff: &Puff, age: f64) -> Option<State> {
 		let mut state = puff.state(age * Puff::DURATION / self.duration)?;
-		let t = (state.age / puff.lifetime / 0.84).clamp(0.0, 1.0) as f32;
+		let t = (state.age / puff.lifetime / Puff::TRAVEL_END).clamp(0.0, 1.0) as f32;
 		let travel = 1.0 - (1.0 - t).powi(3);
 		state.transform.translation =
 			(state.transform.translation + self.direction * self.strength * travel) * self.radius;
