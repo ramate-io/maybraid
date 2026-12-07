@@ -6,7 +6,7 @@
 use bevy::prelude::*;
 use maybraid_audio::{
 	Audio, AudioBus, AudioClip, AudioPlugin, AudioSystems, FlinchProfile, FlinchSounds,
-	FlinchState, Mixer, SpatialOneShot,
+	FlinchState, Mixer, SpatialListener, SpatialOneShot,
 };
 
 use crate::{FisticuffsImpact, FisticuffsStrike, FisticuffsUser};

@@ -6,6 +6,7 @@ mod look;
 use bevy::prelude::*;
 use bevy::window::WindowFocused;
 use characters::CharacterPoseSystems;
+use maybraid_audio::SpatialListener;
 use maybraid_character_controller::InputSource;
 use maybraid_character_controller::{CharacterControlSystems, InputRouter};
 use maybraid_spatial_rumble::{SpatialRumbleListener, SpatialRumblePlugin, SpatialRumbleSystems};
