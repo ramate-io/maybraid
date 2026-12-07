@@ -332,7 +332,9 @@ fn retreat_replaces_journey_with_a_held_homeward_goal() -> anyhow::Result<()> {
 	if app.world().get::<mob_intelligence::MobTravel>(mob_entity).is_none() {
 		// Guard/Brawler hosts omit travel. Install the real travel component so
 		// displacement still goes through travel_mobs, not a hand-written Transform.
-		app.world_mut().entity_mut(mob_entity).insert(mob_intelligence::MobTravel::new(4.0));
+		app.world_mut()
+			.entity_mut(mob_entity)
+			.insert(mob_intelligence::MobTravel::new(4.0));
 	}
 
 	// Spawn jitter can land on the home pin. Offset the host once so retreat
@@ -438,8 +440,8 @@ fn retreat_replaces_journey_with_a_held_homeward_goal() -> anyhow::Result<()> {
 		}
 		final_distance = Some(distance);
 	}
-	let initial_distance = initial_distance
-		.ok_or_else(|| anyhow::anyhow!("missing initial retreat distance"))?;
+	let initial_distance =
+		initial_distance.ok_or_else(|| anyhow::anyhow!("missing initial retreat distance"))?;
 	let final_distance =
 		final_distance.ok_or_else(|| anyhow::anyhow!("missing final retreat distance"))?;
 	assert!(
@@ -449,7 +451,9 @@ fn retreat_replaces_journey_with_a_held_homeward_goal() -> anyhow::Result<()> {
 		final_distance
 	);
 	assert!(
-		app.world().get::<poi_intelligence::PoiGoalHold>(mob_entity).is_some_and(|live| *live == hold),
+		app.world()
+			.get::<poi_intelligence::PoiGoalHold>(mob_entity)
+			.is_some_and(|live| *live == hold),
 		"retreat must keep its shared hold while traveling home"
 	);
 	Ok(())

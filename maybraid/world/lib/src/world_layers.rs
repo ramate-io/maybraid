@@ -143,8 +143,9 @@ fn sync_homeostatic_lifetime(
 #[cfg(test)]
 mod tests {
 	use super::*;
-	use barking::homeostatic::reset_homeostatic_mobs;
-	use barking::{HomeostaticCellIndex, HomeostaticMob, PlayerHomeostaticCell};
+	use barking::{
+		reset_homeostatic_mobs, HomeostaticCellIndex, HomeostaticMob, PlayerHomeostaticCell,
+	};
 	use damage::Health;
 	use maybraid_controllers_core::InputRouter;
 	use maybraid_session::WorldGameplayEnabled;
