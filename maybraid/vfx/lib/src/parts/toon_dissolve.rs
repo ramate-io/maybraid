@@ -2,6 +2,8 @@
 //!
 //! Adapted from the mesh-clip surface in PR #1663. Recipes own the style and
 //! animation envelope; the material owns only the current appearance.
+//! This material renders mesh geometry. Flipbook cards and density volumes use
+//! their existing materials; neither routes through this procedural coverage field.
 
 use bevy::{
 	asset::embedded_asset, prelude::*, render::render_resource::AsBindGroup, shader::ShaderRef,
@@ -73,8 +75,10 @@ impl DissolveEnvelope {
 
 #[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
 pub struct ToonDissolveMaterial {
+	/// Threshold into the seeded mesh-rest field, not a flipbook frame or opacity.
 	#[uniform(0)]
 	cutoff: Vec4,
+	/// Fixed per body; moving the mesh or advancing its clock does not resample noise.
 	#[uniform(1)]
 	seed: UVec4,
 	#[uniform(2)]
