@@ -181,7 +181,7 @@ fn swirl_effect(kind: WeatherKind) -> EffectAsset {
 	// World-space lift only; directional spray is baked at spawn from the emitter pose.
 	let update_accel = AccelModifier::new(writer.lit(Vec3::new(0.0, 0.55, 0.0)).expr());
 	let update_drag = LinearDragModifier::new(writer.lit(drag).expr());
-	let texture_slot = writer.lit(0u32).expr();
+	let texture_slot = 0;
 
 	let mut color = Gradient::new();
 	color.add_key(0.0, Vec4::new(0.98, 0.99, 1.0, 0.42));
@@ -193,7 +193,7 @@ fn swirl_effect(kind: WeatherKind) -> EffectAsset {
 	size_gradient.add_key(1.0, size.2);
 
 	let mut module = writer.finish();
-	module.add_texture_slot("puff");
+	module.add_texture_slot("puff", bevy_hanabi::SlotDimension::D2);
 
 	EffectAsset::new(capacity, SpawnerSettings::rate(rate.into()), module)
 		.with_name(name)

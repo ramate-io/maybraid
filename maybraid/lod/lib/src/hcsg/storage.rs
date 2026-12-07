@@ -35,12 +35,12 @@ pub struct Busy;
 /// or eviction sweep holds a store lock.
 ///
 /// Blocking reads ([`Self::get`], [`Self::entry`], [`Self::overlapping`],
-/// [`Self::membership_revision`], [`Self::contains`]) are for the generation
-/// worker and for tests that drive storage directly. Production frame code
-/// should still prefer the `try_*` methods. [`Self::clear`] and
-/// [`Self::remove`] are test and setup helpers; production clears stores
-/// through session restart ([`Self::clear_derived`]); the worker evicts
-/// through internal sweeps.
+/// [`Self::membership_revision`], [`Self::contains`], [`Self::len`]) are for
+/// the generation worker (via [`GenerationContext`](super::context::GenerationContext))
+/// and for tests that drive storage directly. Production frame code should
+/// still prefer the `try_*` methods. [`Self::clear`] and [`Self::remove`] are
+/// test and setup helpers; production clears stores through session restart
+/// ([`Self::clear_derived`]); the worker evicts through internal sweeps.
 #[derive(Resource, Clone, Default)]
 pub struct HcsgStorage(Arc<Registry>);
 
