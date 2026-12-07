@@ -119,33 +119,8 @@ impl EpiphantTextureSlot {
 	}
 
 	/// Asset path of this component's painted mesh.
-	const fn painted_mesh_path(self) -> &'static str {
-		match self {
-			Self::Body => {
-				"characters/epiphant/default/epiphant_default_preview.glb#Mesh0/Primitive0"
-			}
-			Self::Head => {
-				"characters/epiphant/default/epiphant_default_preview.glb#Mesh1/Primitive0"
-			}
-			Self::EarLeft => {
-				"characters/epiphant/default/epiphant_default_preview.glb#Mesh2/Primitive0"
-			}
-			Self::EarRight => {
-				"characters/epiphant/default/epiphant_default_preview.glb#Mesh3/Primitive0"
-			}
-			Self::EyeLeft => {
-				"characters/epiphant/default/epiphant_default_preview.glb#Mesh4/Primitive0"
-			}
-			Self::EyeRight => {
-				"characters/epiphant/default/epiphant_default_preview.glb#Mesh5/Primitive0"
-			}
-			Self::Nose => {
-				"characters/epiphant/default/epiphant_default_preview.glb#Mesh6/Primitive0"
-			}
-			Self::Tail => {
-				"characters/epiphant/default/epiphant_default_preview.glb#Mesh7/Primitive0"
-			}
-		}
+	fn painted_mesh_path(self) -> String {
+		format!("{PREVIEW_GLB}#Mesh{}/Primitive0", self.painted_mesh_index())
 	}
 
 	const fn color_path(self) -> &'static str {
