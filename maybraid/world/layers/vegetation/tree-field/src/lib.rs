@@ -33,7 +33,7 @@ pub use deform::MAX_ATTACH_HOPS;
 pub use diagnostics::{
 	TreeDescriptorMemory, TreeFieldStats, TreeGpuDiagnostics, TreeGpuSnapshot, TreeViewBufferStats,
 };
-pub use field::{TreeField, TreeFieldSettings};
+pub use field::{TreeField, TreeFieldSettings, TreeGroveLodOverride};
 pub use gpu::{requested_world_tree_mode, supports_world_tree_field};
 pub use host::TreePatchLod;
 pub use layout::{

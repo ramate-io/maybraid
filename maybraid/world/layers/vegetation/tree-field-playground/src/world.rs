@@ -6,8 +6,8 @@
 
 use bevy::prelude::*;
 use chico::{
-	select_layering, ChicoGroveHost, ForestExtent, ForestGroveKind, ForestGroveRecipe, ForestLayer,
-	ForestSelection, GroveGpuVisuals, LayeringKind, SelectedLayers,
+	ChicoGroveHost, ForestExtent, ForestGroveKind, ForestGroveRecipe, ForestLayer, ForestSelection,
+	GroveGpuVisuals, LayeringKind, SelectedLayers, select_layering,
 };
 use vegetation_groves::{FlatTerrainSample, GroveExtent};
 
@@ -313,6 +313,11 @@ mod tests {
 
 /// Flat review stage; no procedural ground cover contaminates species comparison.
 pub(crate) fn prepare_pilot_ground(world: &mut World, center: Vec3) {
+	prepare_pilot_ground_sized(world, center, Vec2::splat(4000.0));
+}
+
+/// Review patches may span crowns much wider than their source tile footprint.
+pub(crate) fn prepare_pilot_ground_sized(world: &mut World, center: Vec3, size: Vec2) {
 	hide_default_cover(world, true);
 	let cover: Vec<_> = world
 		.query::<(Entity, &Name)>()
@@ -323,9 +328,5 @@ pub(crate) fn prepare_pilot_ground(world: &mut World, center: Vec3) {
 	for entity in cover {
 		world.entity_mut(entity).despawn();
 	}
-	ensure_forest_ground_sized(
-		world,
-		Vec2::new(4000.0, 4000.0),
-		center + Vec3::new(0.0, -0.05, 0.0),
-	);
+	ensure_forest_ground_sized(world, size, center + Vec3::new(0.0, -0.05, 0.0));
 }

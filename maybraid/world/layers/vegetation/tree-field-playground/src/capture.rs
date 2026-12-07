@@ -1,12 +1,16 @@
 //! Env-gated playground captures (`MAYBRAID_CAPTURE_DIR`).
 //!
-//! Still size is 960×540.
+//! Standard stills are 960×540; opt-in patch reviews are 1600×900.
 
 use std::path::PathBuf;
+use std::sync::{
+	Arc,
+	atomic::{AtomicUsize, Ordering},
+};
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
-use bevy::render::view::screenshot::{save_to_disk, Capturing, Screenshot};
+use bevy::render::view::screenshot::{Capturing, Screenshot, save_to_disk};
 use vegetation_bush_field::BushGroveCatalog;
 use vegetation_grass_field::GrassGroveCatalog;
 use vegetation_shaders::wesl::WindInputs;
@@ -14,7 +18,7 @@ use vegetation_tree_field::{
 	LeafCloseStyle, TreeFieldSettings, TreeGpuDiagnostics, TreeGpuSnapshot, TreeGroveCatalog,
 };
 
-use crate::camera::{yaw_pitch, CameraController};
+use crate::camera::{CameraController, yaw_pitch};
 use crate::kit;
 use crate::scene;
 use crate::world;
@@ -22,6 +26,10 @@ use crate::world;
 pub const CAPTURE_DIR_ENV: &str = "MAYBRAID_CAPTURE_DIR";
 pub const CAPTURE_WIDTH: u32 = 960;
 pub const CAPTURE_HEIGHT: u32 = 540;
+const PATCH_WIDTH: u32 = 1600;
+const PATCH_HEIGHT: u32 = 900;
+const PATCH_WARMUP_FRAMES: u32 = 24;
+const PATCH_READY_FRAMES: u32 = 8;
 const WARMUP_FRAMES: u32 = 160;
 const SETTLE_FRAMES: u32 = 48;
 const SETTLE_SKIP_FRAMES: u32 = 12;
@@ -84,6 +92,14 @@ pub struct CaptureShot {
 }
 
 impl CaptureShot {
+	pub const fn is_patch(self) -> bool {
+		matches!(self.scene, CaptureScene::Pilot(kind) if kind.is_patch())
+	}
+
+	pub const fn resolution(self) -> (u32, u32) {
+		if self.is_patch() { (PATCH_WIDTH, PATCH_HEIGHT) } else { (CAPTURE_WIDTH, CAPTURE_HEIGHT) }
+	}
+
 	pub const fn gpu(name: &'static str, pose: (Vec3, Vec3), scene: CaptureScene) -> Self {
 		Self {
 			name,
@@ -161,7 +177,19 @@ impl CaptureShot {
 	}
 
 	pub fn apply_world(self, world: &mut World) {
-		kit::clear_kit(world);
+		world.remove_resource::<vegetation_tree_field::TreeGroveLodOverride>();
+		let retained_patch = matches!(self.scene, CaptureScene::Pilot(kind)
+			if kind.is_patch() && world.get_resource::<crate::pilot::PatchFixture>().is_some_and(|fixture| fixture.kind == kind));
+		if !retained_patch {
+			kit::clear_kit(world);
+		}
+		let (width, height) = self.resolution();
+		for mut window in world
+			.query_filtered::<&mut Window, With<bevy::window::PrimaryWindow>>()
+			.iter_mut(world)
+		{
+			window.resolution.set(width as f32, height as f32);
+		}
 		crate::pilot::apply_shadows(world, self.shadows);
 		if let CaptureScene::Pilot(kind) = self.scene {
 			if self.name.contains("-retired-") {
@@ -171,7 +199,7 @@ impl CaptureShot {
 					&& world
 						.get_resource::<RetainedWindFixture>()
 						.is_some_and(|fixture| fixture.0 == kind);
-				if !retained {
+				if !retained && !retained_patch {
 					crate::pilot::spawn(world, kind, self.mode == CaptureMode::Gpu);
 				}
 			}
@@ -197,8 +225,42 @@ impl CaptureShot {
 			settings.lod = vegetation_shaders::wesl::LodThresholds::grove_tree();
 			settings.freeze_time_s = Some(time_s);
 			settings.diagnostics = true;
+			if kind.is_patch() {
+				// Bounds only exist after this shot's source has been spawned. Never
+				// frame a patch using the previous scene or regrow it for the camera.
+				let fixture = world.get_resource::<crate::pilot::PatchFixture>().copied();
+				if let Some(fixture) = fixture {
+					let drop_distance = fixture.drop_distance();
+					let mut settings = world.resource_mut::<TreeFieldSettings>();
+					settings.lod.near_m = 400.0;
+					settings.lod.mid_m = 1200.0;
+					settings.lod.card_m = drop_distance;
+					let preview_lod = settings.lod;
+					world.insert_resource(vegetation_tree_field::TreeGroveLodOverride(preview_lod));
+					let (camera, look_at) = fixture.pose(self.name.contains("-edge-"));
+					for (mut transform, mut controller, mut projection) in world
+						.query_filtered::<(&mut Transform, &mut CameraController, &mut Projection), With<Camera3d>>(
+						)
+						.iter_mut(world)
+					{
+						*transform =
+							Transform::from_translation(camera).looking_at(look_at, Vec3::Y);
+						let (yaw, pitch) = yaw_pitch(transform.rotation);
+						controller.yaw = yaw;
+						controller.pitch = pitch;
+						if let Projection::Perspective(perspective) = projection.as_mut() {
+							perspective.far = drop_distance;
+						}
+					}
+				} else {
+					error!("patch source had no admitted bounds; capture cannot be framed");
+				}
+			} else {
+				world.remove_resource::<crate::pilot::PatchFixture>();
+			}
 			return;
 		}
+		world.remove_resource::<crate::pilot::PatchFixture>();
 		match self.mode {
 			CaptureMode::Gpu => match self.scene {
 				CaptureScene::Close => scene::spawn_close_only(world),
@@ -680,6 +742,93 @@ pub const REVIEW_CAPTURE_SHOTS: &[CaptureShot] = &[
 	.at_wind_time(2.25),
 ];
 
+/// Larger visual-review fixtures are opt-in and never run in the original set.
+pub const PATCH_CAPTURE_SHOTS: &[CaptureShot] = &[
+	CaptureShot::gpu(
+		"patch-palm-overall-gpu",
+		(Vec3::ZERO, Vec3::Y),
+		CaptureScene::Pilot(crate::pilot::PilotGrove::PatchPalm),
+	)
+	.with_review_lighting(),
+	CaptureShot::gpu(
+		"patch-palm-edge-gpu",
+		(Vec3::ZERO, Vec3::Y),
+		CaptureScene::Pilot(crate::pilot::PilotGrove::PatchPalm),
+	)
+	.with_review_lighting(),
+	CaptureShot::gpu(
+		"patch-temperate-overall-gpu",
+		(Vec3::ZERO, Vec3::Y),
+		CaptureScene::Pilot(crate::pilot::PilotGrove::PatchTemperate),
+	)
+	.with_review_lighting(),
+	CaptureShot::gpu(
+		"patch-temperate-edge-gpu",
+		(Vec3::ZERO, Vec3::Y),
+		CaptureScene::Pilot(crate::pilot::PilotGrove::PatchTemperate),
+	)
+	.with_review_lighting(),
+	CaptureShot::gpu(
+		"patch-jungle-overall-gpu",
+		(Vec3::ZERO, Vec3::Y),
+		CaptureScene::Pilot(crate::pilot::PilotGrove::PatchJungle),
+	)
+	.with_review_lighting(),
+	CaptureShot::gpu(
+		"patch-jungle-edge-gpu",
+		(Vec3::ZERO, Vec3::Y),
+		CaptureScene::Pilot(crate::pilot::PilotGrove::PatchJungle),
+	)
+	.with_review_lighting(),
+	CaptureShot::gpu(
+		"patch-mixed-overall-gpu",
+		(Vec3::ZERO, Vec3::Y),
+		CaptureScene::Pilot(crate::pilot::PilotGrove::PatchMixed),
+	)
+	.with_review_lighting(),
+	CaptureShot::gpu(
+		"patch-mixed-edge-gpu",
+		(Vec3::ZERO, Vec3::Y),
+		CaptureScene::Pilot(crate::pilot::PilotGrove::PatchMixed),
+	)
+	.with_review_lighting(),
+];
+
+/// Shared render/main-world readiness signal: zero means no render observation yet,
+/// otherwise it is one plus the number of pending or failed pipelines.
+#[derive(Resource, Clone, Default)]
+pub struct CapturePipelineReadiness(Arc<AtomicUsize>);
+
+impl CapturePipelineReadiness {
+	fn ready(&self) -> bool {
+		self.0.load(Ordering::Acquire) == 1
+	}
+}
+
+pub fn install_pipeline_readiness(app: &mut App) {
+	use bevy::render::{Render, RenderApp, RenderSystems};
+	let bridge = CapturePipelineReadiness::default();
+	app.insert_resource(bridge.clone());
+	app.sub_app_mut(RenderApp).insert_resource(bridge).add_systems(
+		Render,
+		(|cache: Res<bevy::render::render_resource::PipelineCache>,
+		  bridge: Res<CapturePipelineReadiness>| {
+			let non_ready = cache
+				.pipelines()
+				.filter(|pipeline| {
+					!matches!(
+						pipeline.state,
+						bevy::render::render_resource::CachedPipelineState::Ok(_)
+					)
+				})
+				.count();
+			let observed = cache.pipelines().next().is_some();
+			bridge.0.store(if observed { non_ready + 1 } else { 0 }, Ordering::Release);
+		})
+		.in_set(RenderSystems::Cleanup),
+	);
+}
+
 #[derive(Resource)]
 struct RetainedWindFixture(crate::pilot::PilotGrove);
 
@@ -691,9 +840,23 @@ pub struct CaptureSession {
 	dt_ms: Vec<f32>,
 	loading_frames: u32,
 	metric_baseline: CaptureMetricBaseline,
+	screenshot_requested_at: Option<std::time::SystemTime>,
 }
 
 impl CaptureSession {
+	fn selection_ready(snapshot: &TreeGpuSnapshot) -> bool {
+		snapshot.views.iter().any(|view| {
+			view.subview_index == 0
+				&& !view.is_shadow
+				&& !view.selection_pending
+				&& view.selection_submissions > 0
+		})
+	}
+
+	pub fn has_patch_shots(&self) -> bool {
+		self.shots.iter().any(|shot| shot.is_patch())
+	}
+
 	fn record_frame(&mut self, dt_secs: f32) {
 		self.dt_ms.push(dt_secs * 1000.0);
 	}
@@ -750,11 +913,14 @@ impl CaptureSession {
 			dt_ms: Vec::new(),
 			loading_frames: 0,
 			metric_baseline: CaptureMetricBaseline::default(),
+			screenshot_requested_at: None,
 		})
 	}
 
 	pub fn window_resolution() -> (u32, u32) {
-		(CAPTURE_WIDTH, CAPTURE_HEIGHT)
+		selected_shots()
+			.first()
+			.map_or((CAPTURE_WIDTH, CAPTURE_HEIGHT), |shot| shot.resolution())
 	}
 }
 
@@ -771,6 +937,9 @@ pub(crate) struct CaptureView<'w, 's> {
 #[derive(SystemParam)]
 pub(crate) struct CaptureReadiness<'w, 's> {
 	diagnostics: Option<Res<'w, TreeGpuDiagnostics>>,
+	pipelines: Option<Res<'w, CapturePipelineReadiness>>,
+	patch: Option<Res<'w, crate::pilot::PatchFixture>>,
+	camera_transforms: Query<'w, 's, &'static GlobalTransform, With<Camera3d>>,
 	pending: Query<
 		'w,
 		's,
@@ -807,13 +976,18 @@ pub(crate) fn tick_capture(
 				let shot = session.shots[0];
 				commands.queue(move |world: &mut World| shot.apply_world(world));
 			}
-			if frames + 1 >= WARMUP_FRAMES {
+			if frames + 1
+				>= if session.shots[0].is_patch() { PATCH_WARMUP_FRAMES } else { WARMUP_FRAMES }
+			{
 				session.phase = CapturePhase::Settle { index: 0, frames: 0 };
 			} else {
 				session.phase = CapturePhase::Warmup { frames: frames + 1 };
 			}
 		}
 		CapturePhase::Settle { index, frames } => {
+			let patch = session.shots[index].is_patch();
+			let skip = if patch { 1 } else { SETTLE_SKIP_FRAMES };
+			let settle = if patch { PATCH_READY_FRAMES + 1 } else { SETTLE_FRAMES };
 			if frames == 0 {
 				session.reset_frames();
 				session.metric_baseline = CaptureMetricBaseline {
@@ -829,19 +1003,31 @@ pub(crate) fn tick_capture(
 					view.apply_camera(&shot);
 					commands.queue(move |world: &mut World| shot.apply_world(world));
 				}
-			} else if readiness.pending.iter().next().is_some() || trees.last_write_bytes > 0 {
+			} else if readiness.pending.iter().next().is_some()
+				|| trees.last_write_bytes > 0
+				|| (patch
+					&& (!readiness.pipelines.as_ref().is_some_and(|p| p.ready())
+						|| !readiness
+							.diagnostics
+							.as_ref()
+							.and_then(|d| d.snapshot())
+							.is_some_and(|gpu| CaptureSession::selection_ready(&gpu))
+						|| readiness.patch.as_ref().is_none_or(|fixture| {
+							trees.resident_plants() != fixture.expected_gpu_plants
+								|| trees.live_grove_count() != fixture.expected_gpu_catalogs
+						}))) {
 				session.dt_ms.clear();
 				session.loading_frames += 1;
 				if session.loading_frames > 600 {
 					error!("capture did not finish loading its authored assets/catalog");
 					exit.write(AppExit::from_code(2));
 				}
-				session.phase = CapturePhase::Settle { index, frames: SETTLE_SKIP_FRAMES - 1 };
+				session.phase = CapturePhase::Settle { index, frames: skip.max(2) - 1 };
 				return;
-			} else if frames >= SETTLE_SKIP_FRAMES {
+			} else if !patch && frames >= skip {
 				session.record_frame(time.delta_secs());
 			}
-			if frames + 1 >= SETTLE_FRAMES {
+			if frames + 1 >= settle {
 				session.phase = CapturePhase::Snap { index };
 			} else {
 				session.phase = CapturePhase::Settle { index, frames: frames + 1 };
@@ -884,6 +1070,19 @@ pub(crate) fn tick_capture(
                 shot.shadows,
                 if shot.shadows { "full" } else { "off" },
             ));
+			if shot.is_patch() {
+				if let Some(fixture) = &readiness.patch {
+					let (camera, target) = fixture.pose(shot.name.contains("-edge-"));
+					stats.push_str(&format!("capture_purpose=visual_review non_benchmark=true resolution=1600x900 sample_frames=0 pipeline_queue_ready={} ready_frames=8 camera={camera:?} target={target:?} bounds={:?} footprint_m=600 tiles=36 preview_lod_near_m=400 preview_lod_mid_m=1200 preview_drop_m={} expected_gpu_plants={} expected_gpu_catalogs={} resident_gpu_catalogs={}\n", readiness.pipelines.as_ref().is_some_and(|p| p.ready()), fixture.bounds, fixture.drop_distance(), fixture.expected_gpu_plants, fixture.expected_gpu_catalogs, trees.live_grove_count()));
+					if let Ok(actual) = readiness.camera_transforms.single() {
+						stats.push_str(&format!(
+							"camera_actual_world={:?} camera_actual_forward={:?}\n",
+							actual.translation(),
+							actual.forward()
+						));
+					}
+				}
+			}
 			stats.push_str(&readiness.memory_receipt(&trees, &session.metric_baseline));
 			if let Err(error) =
 				std::fs::write(session.dir.join(format!("{}.stats.txt", shot.name)), &stats)
@@ -909,11 +1108,27 @@ pub(crate) fn tick_capture(
 			}
 			let path = session.dir.join(format!("{}.png", shot.name));
 			info!("tree capture: {}", path.display());
+			session.screenshot_requested_at = Some(std::time::SystemTime::now());
 			commands.spawn(Screenshot::primary_window()).observe(save_to_disk(path));
 			session.phase = CapturePhase::WaitSave { index, frames: 0 };
 		}
 		CapturePhase::WaitSave { index, frames } => {
-			if (capturing.iter().next().is_none() && frames >= 2) || frames + 1 >= SAVE_FRAMES {
+			let shot = session.shots[index];
+			let done = if shot.is_patch() {
+				// Do not exit a large software-rendered readback on a frame budget.
+				capturing.iter().next().is_none()
+					&& frames >= 2 && session
+					.dir
+					.join(format!("{}.png", shot.name))
+					.metadata()
+					.ok()
+					.and_then(|metadata| metadata.modified().ok())
+					.zip(session.screenshot_requested_at)
+					.is_some_and(|(modified, requested)| modified >= requested)
+			} else {
+				(capturing.iter().next().is_none() && frames >= 2) || frames + 1 >= SAVE_FRAMES
+			};
+			if done {
 				let next = index + 1;
 				if next >= session.shots.len() {
 					exit.write(AppExit::Success);
@@ -976,9 +1191,11 @@ impl CaptureReadiness<'_, '_> {
 				);
 				let _ = writeln!(
 					receipt,
-					"tree_gpu_view_{index}_subview={} is_shadow={} visible_groves_by_lod={:?} branch_candidates_by_lod={:?} leaf_candidates_by_lod={:?} lod_scope=retained_CPU_visible_spans_sent_to_GPU_before_compaction",
+					"tree_gpu_view_{index}_subview={} is_shadow={} selection_pending={} selection_submissions={} visible_groves_by_lod={:?} branch_candidates_by_lod={:?} leaf_candidates_by_lod={:?} lod_scope=retained_CPU_visible_spans_sent_to_GPU_before_compaction",
 					view.subview_index,
 					view.is_shadow,
+					view.selection_pending,
+					view.selection_submissions,
 					view.grove_count_by_lod,
 					view.branch_candidates_by_lod,
 					view.leaf_candidates_by_lod,
@@ -1013,6 +1230,7 @@ fn selected_shots() -> Vec<CaptureShot> {
 	}
 	all.iter()
 		.chain(REVIEW_CAPTURE_SHOTS)
+		.chain(PATCH_CAPTURE_SHOTS)
 		.copied()
 		.filter(|shot| {
 			names.iter().any(|name| {
@@ -1025,6 +1243,9 @@ fn selected_shots() -> Vec<CaptureShot> {
 
 impl CaptureView<'_, '_> {
 	fn apply_camera(&mut self, shot: &CaptureShot) {
+		if shot.is_patch() {
+			return;
+		} // Deferred apply_world frames cached bounds after spawn.
 		if let Ok((mut transform, mut controller, mut projection)) = self.cameras.single_mut() {
 			let (camera, look_at) = crate::pilot::pose(shot);
 			*transform = Transform::from_translation(camera).looking_at(look_at, Vec3::Y);
@@ -1045,6 +1266,40 @@ impl CaptureView<'_, '_> {
 
 #[cfg(test)]
 mod tests {
+	#[test]
+	fn patch_capture_waits_for_completed_main_view_selection() {
+		let mut snapshot = TreeGpuSnapshot::default();
+		assert!(!CaptureSession::selection_ready(&snapshot));
+		snapshot.views.push(vegetation_tree_field::TreeViewBufferStats::default());
+		assert!(!CaptureSession::selection_ready(&snapshot));
+		snapshot.views[0].selection_submissions = 1;
+		snapshot.views[0].selection_pending = true;
+		assert!(!CaptureSession::selection_ready(&snapshot));
+		snapshot.views[0].selection_pending = false;
+		snapshot.views[0].is_shadow = true;
+		assert!(!CaptureSession::selection_ready(&snapshot));
+		snapshot.views[0].is_shadow = false;
+		snapshot.views[0].subview_index = 1;
+		assert!(!CaptureSession::selection_ready(&snapshot));
+		snapshot.views[0].subview_index = 0;
+		assert!(CaptureSession::selection_ready(&snapshot));
+	}
+
+	#[test]
+	fn patch_review_is_opt_in_high_resolution_without_changing_existing_shots() {
+		assert_eq!(PATCH_CAPTURE_SHOTS.len(), 8);
+		assert!(
+			PATCH_CAPTURE_SHOTS
+				.iter()
+				.all(|shot| shot.is_patch() && shot.resolution() == (1600, 900))
+		);
+		assert!(
+			TREE_CAPTURE_SHOTS
+				.iter()
+				.chain(REVIEW_CAPTURE_SHOTS)
+				.all(|shot| !shot.is_patch() && shot.resolution() == (960, 540))
+		);
+	}
 	use super::*;
 
 	#[test]
@@ -1201,9 +1456,11 @@ mod tests {
 			assert_eq!(gpu.wind_time_s, None);
 			assert_eq!(legacy.wind_time_s, None);
 		}
-		assert!(TREE_CAPTURE_SHOTS
-			.iter()
-			.all(|shot| !shot.review_lighting && shot.wind_time_s.is_none()));
+		assert!(
+			TREE_CAPTURE_SHOTS
+				.iter()
+				.all(|shot| !shot.review_lighting && shot.wind_time_s.is_none())
+		);
 		Ok(())
 	}
 
@@ -1260,6 +1517,7 @@ mod tests {
 			dt_ms: Vec::new(),
 			loading_frames: 0,
 			metric_baseline: CaptureMetricBaseline::default(),
+			screenshot_requested_at: None,
 		};
 		assert_eq!(session.frame_summary(), (0, 0.0, 0.0, 0.0, 0.0, 0.0));
 		for dt in [0.010, 0.012, 0.011, 0.020] {

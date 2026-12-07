@@ -281,3 +281,64 @@ still retains legacy presentation. The original 40 pilot shots, all `upgrade-*`
 static comparisons, and wind sequences remain shadow-free. This is directional
 PCF support only; it does not establish point/spot shadows or performance on a
 native GPU.
+
+## Larger grove patches
+
+The opt-in `patch-*` fixtures grow **36 adjacent 100 m tiles**, covering a
+**600 × 600 m** footprint per scene. These are distinct recipe evaluations at
+original world coordinates, not copied plants, rescaled trees, or enlarged
+single-tile screenshots. The enormous authored Jungle crowns may extend well
+outside their generation footprint and overlap neighboring crowns.
+
+| Patch | Tile-grid anchor (x, y, z) | Recipes |
+| --- | --- | --- |
+| palm | (0, 0, 0) | 36 Palm Shade tiles |
+| temperate | (0, 0, 0) | 36 Temperate Lower Massives tiles |
+| jungle | (1400, 0, 1600) | 36 Jungle Massives tiles |
+| mixed | (1400, 0, 1600) | Four contiguous 300 m quadrants: 9 Jungle, 9 Palm, 9 Temperate, 9 legacy Orchard tiles |
+
+The source inventory test records **116 palms**, **280 temperate trees**, and
+**22 Jungle trees** (including four Sope's Banyans). The mixed patch contains
+**119 selected trees plus 688 legacy Orchard plants**. These are actual grown
+counts, not recipe possibilities; each capture records its own full inventory.
+
+Each patch has `patch-<kind>-overall-gpu` and `patch-<kind>-edge-gpu` views.
+The overall camera fits the actual combined above-ground crown bounds from an
+elevated position using all eight corners, a 55° vertical FOV, 16:9 aspect ratio,
+and 8% framing margin; the lower edge camera stands outside the nearest crown
+boundary and looks into the grove. Both views retain the same generated catalog,
+colliders, and any legacy Orchard entities. Bounds are cached after spawning,
+so framing does not regenerate or sample the plants. Ground size, camera far
+clip, and the preview-only drop distance grow with the actual bounds. Near/mid
+thresholds are 400/1200 m; the drop distance is at least 4000 m. These settings
+apply only to the patch review, not production residency or the original shots.
+
+```sh
+cargo test -p vegetation-tree-field-playground large_patch_sources_report_actual_inventory_and_bounds -- --nocapture
+MAYBRAID_CAPTURE_DIR=/tmp/grove-large-patches \
+MAYBRAID_CAPTURE_FILTER='patch-*' \
+MAYBRAID_SHADOWS=off \
+  target/debug/vegetation-tree-field-playground
+```
+
+Patch images use **1600 × 900** pixels and the existing upgraded review lighting.
+They are explicitly **visual review, not benchmarks**: 24 initial warmup frames,
+then 8 consecutive ready frames and no timing samples. Readiness checks actual
+render-pipeline states, pending authored assets, descriptor writes, and the exact
+expected selected-plant/catalog residency. The main nonshadow view must also
+report at least one selection submission and no pending selection rebuild;
+pipeline compilation alone does not prove indirect lists have been populated.
+These submission counters are CPU encode receipts, not GPU execution readbacks.
+Screenshot completion waits for GPU readback and a newly written file, so an old
+PNG cannot satisfy the save gate. The original 72 pilot/upgrade/wind/shadow shots keep
+their original 960 × 540 resolution and timing behavior.
+
+Each inventory retains one row per actual tile plus every selected plant's
+species, varietal and placement. Its `patch_summary` records all plant sites,
+selected-species totals, expected GPU plant/catalog counts, exact crown bounds,
+and draw distance. Orchard remains legacy and is included in the total site
+count, not GPU residency. Stats add the actual camera/target, resolution,
+readiness and `non_benchmark=true`; zero timing samples must not be interpreted
+as zero rendering cost. The focused inventory test prints actual growth counts
+and rejects duplicate tile origins, tiny populations and cameras inside the
+crown boundary. Capture inspection remains necessary to judge the rendered grove.

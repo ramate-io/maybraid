@@ -8,7 +8,7 @@ use chico::{
 	ChicoGroveHost, ForestGroveKind, ForestGroveRecipe, ForestGroveTile, ForestLayer,
 	GroveGpuVisuals,
 };
-use lod::{lod_ref::LodRef, LodSceneLevel};
+use lod::{LodSceneLevel, lod_ref::LodRef};
 use std::collections::BTreeMap;
 use vegetation_components::scene_children;
 use vegetation_groves::{AuthoredGrovePlant, FlatTerrainSample, GroveExtent};
@@ -24,14 +24,54 @@ pub enum PilotGrove {
 	Jungle,
 	Temperate,
 	Mixed,
+	PatchPalm,
+	PatchJungle,
+	PatchTemperate,
+	PatchMixed,
 }
 
 impl PilotGrove {
+	pub const fn is_patch(self) -> bool {
+		matches!(
+			self,
+			Self::PatchPalm | Self::PatchJungle | Self::PatchTemperate | Self::PatchMixed
+		)
+	}
+
 	pub fn tiles(self) -> Vec<(ForestGroveKind, Vec3)> {
+		if self.is_patch() {
+			let anchor = if matches!(self, Self::PatchJungle | Self::PatchMixed) {
+				Vec3::new(1400.0, 0.0, 1600.0)
+			} else {
+				Vec3::ZERO
+			};
+			return (0..6)
+				.flat_map(|z| {
+					(0..6).map(move |x| {
+						let kind = match self {
+							Self::PatchPalm => ForestGroveKind::PalmShade,
+							Self::PatchJungle => ForestGroveKind::JungleMassives,
+							Self::PatchTemperate => ForestGroveKind::TemperateLowerMassives,
+							// Four contiguous 300m quadrants retain their original recipe density.
+							_ => match (x < 3, z < 3) {
+								(true, true) => ForestGroveKind::JungleMassives,
+								(false, true) => ForestGroveKind::PalmShade,
+								(true, false) => ForestGroveKind::TemperateLowerMassives,
+								(false, false) => ForestGroveKind::Orchard,
+							},
+						};
+						(kind, anchor + Vec3::new(x as f32 * 100.0, 0.0, z as f32 * 100.0))
+					})
+				})
+				.collect();
+		}
 		match self {
 			Self::Palm => vec![(ForestGroveKind::PalmShade, Vec3::ZERO)],
 			Self::Jungle => vec![(ForestGroveKind::JungleMassives, Vec3::new(1600.0, 0.0, 1800.0))],
 			Self::Temperate => vec![(ForestGroveKind::TemperateLowerMassives, Vec3::ZERO)],
+			Self::PatchPalm | Self::PatchJungle | Self::PatchTemperate | Self::PatchMixed => {
+				unreachable!("patch handled above")
+			}
 			Self::Mixed => vec![
 				(ForestGroveKind::JungleMassives, Vec3::new(1600.0, 0.0, 1800.0)),
 				(ForestGroveKind::PalmShade, Vec3::new(1700.0, 0.0, 1800.0)),
@@ -71,20 +111,89 @@ pub fn gpu_authored_plants(tile: &ForestGroveTile) -> Vec<AuthoredGrovePlant> {
 }
 
 fn capture_plants(tile: &ForestGroveTile, gpu: bool) -> Vec<AuthoredGrovePlant> {
-	if gpu {
-		gpu_authored_plants(tile)
-	} else {
-		authored_plants(tile)
-	}
+	if gpu { gpu_authored_plants(tile) } else { authored_plants(tile) }
 }
 
 #[derive(Resource, Default)]
 pub struct PilotInventory(pub String);
 
+/// Cached after spawning; switching between patch views does not regrow plants.
+#[derive(Resource, Clone, Copy, Debug)]
+pub struct PatchFixture {
+	pub kind: PilotGrove,
+	pub bounds: vegetation_tree_field::TreeBounds,
+	pub expected_gpu_plants: usize,
+	pub expected_gpu_catalogs: usize,
+}
+
+impl PatchFixture {
+	fn above_ground_corners(self) -> [Vec3; 8] {
+		let min = Vec3::new(self.bounds.min.x, self.bounds.min.y.max(0.0), self.bounds.min.z);
+		let max = self.bounds.max;
+		std::array::from_fn(|index| {
+			Vec3::new(
+				if index & 1 == 0 { min.x } else { max.x },
+				if index & 2 == 0 { min.y } else { max.y },
+				if index & 4 == 0 { min.z } else { max.z },
+			)
+		})
+	}
+
+	pub fn pose(self, edge: bool) -> (Vec3, Vec3) {
+		let min = Vec3::new(self.bounds.min.x, self.bounds.min.y.max(0.0), self.bounds.min.z);
+		let max = self.bounds.max;
+		let center = (min + max) * 0.5;
+		let span = max - min;
+		if edge {
+			let margin = (span.x * 0.16).clamp(75.0, 220.0);
+			let height = (span.y * 0.10).clamp(8.0, 35.0);
+			return (
+				Vec3::new(center.x, min.y + height, min.z - margin),
+				Vec3::new(center.x, min.y + (span.y * 0.26).max(12.0), center.z),
+			);
+		}
+		// Fit all eight corners in the actual view axes, including perspective
+		// depth. A sphere fit wastes most of the image for broad, low groves.
+		let direction = Vec3::new(0.22, 0.58, -1.0).normalize();
+		let forward = -direction;
+		let right = forward.cross(Vec3::Y).normalize();
+		let up = right.cross(forward);
+		let tan_vertical = (55.0_f32.to_radians() * 0.5).tan();
+		let tan_horizontal = tan_vertical * (16.0 / 9.0);
+		let distance = self
+			.above_ground_corners()
+			.into_iter()
+			.map(|corner| {
+				let point = corner - center;
+				point.dot(direction)
+					+ 1.08
+						* (point.dot(right).abs() / tan_horizontal)
+							.max(point.dot(up).abs() / tan_vertical)
+			})
+			.fold(1.0_f32, f32::max);
+		(center + direction * distance, center)
+	}
+
+	pub fn drop_distance(self) -> f32 {
+		let (camera, _) = self.pose(false);
+		(camera.distance(self.bounds.min).max(camera.distance(self.bounds.max))
+			+ (self.bounds.max - self.bounds.min).length()
+			+ 1000.0)
+			.max(4000.0)
+	}
+}
+
 pub fn spawn(world: &mut World, kind: PilotGrove, gpu: bool) {
 	crate::scene::clear_patches(world);
-	crate::world::prepare_pilot_ground(world, kind.tiles()[0].1 + Vec3::new(50.0, 0.0, 50.0));
+	if !kind.is_patch() {
+		crate::world::prepare_pilot_ground(world, kind.tiles()[0].1 + Vec3::new(50.0, 0.0, 50.0));
+	}
 	GroveGpuVisuals::admit(gpu);
+	let mut bounds = vegetation_tree_field::TreeBounds::empty();
+	let mut total_plants = 0usize;
+	let mut expected_gpu_plants = 0usize;
+	let mut expected_gpu_catalogs = 0usize;
+	let mut total_species = BTreeMap::new();
 	let mut inventory = String::from(
 		"Recipe: ForestGroveRecipe::uniform; flat terrain; default cellular grove seed 1337; WORLD_FOREST_TREE_VARIANTS=32; 100m tiles.\n",
 	);
@@ -94,10 +203,13 @@ pub fn spawn(world: &mut World, kind: PilotGrove, gpu: bool) {
 		let generation_ms = generation_started.elapsed().as_secs_f64() * 1000.0;
 		let extraction_started = std::time::Instant::now();
 		let plants = capture_plants(&tile, gpu);
+		total_plants += tile.plant_sites().len();
+		expected_gpu_plants += plants.len();
 		let extraction_ms = extraction_started.elapsed().as_secs_f64() * 1000.0;
 		let mut species = BTreeMap::new();
 		for plant in &plants {
 			*species.entry((plant.species.label(), plant.varietal)).or_insert(0usize) += 1;
+			*total_species.entry((plant.species.label(), plant.varietal)).or_insert(0usize) += 1;
 		}
 		inventory.push_str(&format!(
 			"{grove_kind:?} origin={origin:?} total={} inventory={species:?}\n",
@@ -142,6 +254,8 @@ pub fn spawn(world: &mut World, kind: PilotGrove, gpu: bool) {
 		if gpu && host.gpu_visuals().replaces_kits() {
 			if let Some(grove) = host.gpu_visuals().trees.clone() {
 				let field = &grove.0;
+				bounds = bounds.union(field.bounds);
+				expected_gpu_catalogs += 1;
 				let allocated = field.plants.capacity()
 					* std::mem::size_of::<vegetation_tree_field::PlantDescriptor>()
 					+ field.branches.capacity()
@@ -160,6 +274,26 @@ pub fn spawn(world: &mut World, kind: PilotGrove, gpu: bool) {
 		}
 	}
 	GroveGpuVisuals::admit(false);
+	if kind.is_patch() && !bounds.is_empty() {
+		// Include the entire authored tile footprint, including the legacy Orchard quadrant.
+		for (_, origin) in kind.tiles() {
+			bounds.min = bounds.min.min(origin);
+			bounds.max = bounds.max.max(origin + Vec3::new(100.0, 0.0, 100.0));
+		}
+		let fixture = PatchFixture { kind, bounds, expected_gpu_plants, expected_gpu_catalogs };
+		let drop = fixture.drop_distance();
+		let center = (bounds.min + bounds.max) * 0.5;
+		crate::world::prepare_pilot_ground_sized(
+			world,
+			Vec3::new(center.x, 0.0, center.z),
+			Vec2::new(bounds.max.x - bounds.min.x, bounds.max.z - bounds.min.z)
+				+ Vec2::splat(drop * 2.0),
+		);
+		inventory.push_str(&format!("patch_summary: tiles={} footprint_m=600 total_plants={total_plants} selected_species={total_species:?} expected_gpu_plants={expected_gpu_plants} expected_gpu_catalogs={expected_gpu_catalogs} bounds={bounds:?} preview_drop_m={drop} non_benchmark=true\n", kind.tiles().len()));
+		world.insert_resource(fixture);
+	} else {
+		world.remove_resource::<PatchFixture>();
+	}
 	world.insert_resource(PilotInventory(inventory));
 }
 
@@ -386,6 +520,103 @@ pub fn apply_review_lighting(world: &mut World, review: bool) {
 
 #[cfg(test)]
 mod tests {
+
+	#[test]
+	fn large_patch_sources_report_actual_inventory_and_bounds() -> anyhow::Result<()> {
+		use std::collections::BTreeSet;
+		for kind in [
+			PilotGrove::PatchPalm,
+			PilotGrove::PatchTemperate,
+			PilotGrove::PatchJungle,
+			PilotGrove::PatchMixed,
+		] {
+			let tiles = kind.tiles();
+			assert_eq!(tiles.len(), 36);
+			let origins: BTreeSet<_> =
+				tiles.iter().map(|(_, origin)| (origin.x as i32, origin.z as i32)).collect();
+			assert_eq!(origins.len(), 36);
+			assert_eq!(
+				origins
+					.iter()
+					.map(|p| p.0)
+					.max()
+					.zip(origins.iter().map(|p| p.0).min())
+					.map(|(max, min)| max - min),
+				Some(500)
+			);
+			assert_eq!(
+				origins
+					.iter()
+					.map(|p| p.1)
+					.max()
+					.zip(origins.iter().map(|p| p.1).min())
+					.map(|(max, min)| max - min),
+				Some(500)
+			);
+			let mut bounds = vegetation_tree_field::TreeBounds::empty();
+			let mut total = 0;
+			let mut selected = 0;
+			let mut branches = 0;
+			let mut leaves = 0;
+			let mut species = BTreeMap::new();
+			for (grove_kind, origin) in tiles {
+				let tile = grown_tile(grove_kind, origin);
+				total += tile.plant_sites().len();
+				if grove_kind == ForestGroveKind::Orchard {
+					continue;
+				}
+				let catalog = chico::AuthoredGroveCatalog::from_tile(
+					&tile,
+					&vegetation_tree_field::TreeFieldSettings::default(),
+				)
+				.map_err(anyhow::Error::msg)?;
+				selected += catalog.plants.len();
+				branches += catalog.field.branches.len();
+				leaves += catalog.field.leaves.len();
+				bounds = bounds.union(catalog.field.bounds);
+				for plant in &catalog.plants {
+					*species.entry((plant.species.label(), plant.varietal)).or_insert(0usize) += 1;
+				}
+			}
+			assert!(selected > 20, "large fixture must have many actual selected plants");
+			assert!(!bounds.is_empty());
+			let fixture = PatchFixture {
+				kind,
+				bounds,
+				expected_gpu_plants: selected,
+				expected_gpu_catalogs: 0,
+			};
+			for edge in [false, true] {
+				let (camera, target) = fixture.pose(edge);
+				assert!(camera.y > 0.0 && target.y > 0.0);
+				assert!(camera.z < bounds.min.z, "camera must be outside the crown footprint");
+				assert!(camera.distance(bounds.max) < fixture.drop_distance());
+				if !edge {
+					let forward = (target - camera).normalize();
+					let right = forward.cross(Vec3::Y).normalize();
+					let up = right.cross(forward);
+					let tan_vertical = (55.0_f32.to_radians() * 0.5).tan();
+					for corner in fixture.above_ground_corners() {
+						let point = corner - camera;
+						let depth = point.dot(forward);
+						assert!(depth > 0.0);
+						assert!(point.dot(up).abs() / (depth * tan_vertical) <= 1.0 / 1.08 + 1e-5);
+						assert!(
+							point.dot(right).abs() / (depth * tan_vertical * (16.0 / 9.0))
+								<= 1.0 / 1.08 + 1e-5
+						);
+					}
+				}
+			}
+			println!(
+				"PATCH {kind:?} tiles=36 total={total} selected={selected} branches={branches} leaves={leaves} inventory={species:?} bounds={bounds:?} overall={:?} edge={:?} drop_m={}",
+				fixture.pose(false),
+				fixture.pose(true),
+				fixture.drop_distance()
+			);
+		}
+		Ok(())
+	}
 	use super::*;
 
 	#[test]

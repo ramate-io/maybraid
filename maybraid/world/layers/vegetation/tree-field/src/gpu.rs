@@ -484,6 +484,24 @@ struct TreeGpuState {
 	views: HashMap<RetainedViewEntity, ViewWork>,
 }
 
+/// Keep invalidation pending until list selection has actually been encoded.
+/// Pipeline compilation can defer submission across otherwise clean frames.
+#[derive(Default)]
+struct TreeSelectionState {
+	pending: bool,
+	submissions: u64,
+}
+
+impl TreeSelectionState {
+	fn invalidate(&mut self, changed: bool) {
+		self.pending |= changed;
+	}
+	fn submitted(&mut self) {
+		self.pending = false;
+		self.submissions += 1;
+	}
+}
+
 struct ViewWork {
 	is_shadow: bool,
 	view_uniform: Buffer,
@@ -503,7 +521,7 @@ struct ViewWork {
 	cpu_wood_counts: [u32; TREE_LOD_COUNT],
 	cpu_foliage_counts: [u32; TREE_LOD_COUNT],
 	span_buffer: Buffer,
-	dirty: bool,
+	selection: TreeSelectionState,
 	retained: RetainedGroveFrame,
 	last_bands: HashMap<GroveId, u32>,
 	visible_branches: u32,
@@ -522,6 +540,8 @@ impl TreeGpuState {
 					view: format!("{id:?}"),
 					subview_index: id.subview_index,
 					is_shadow: work.is_shadow,
+					selection_pending: work.selection.pending,
+					selection_submissions: work.selection.submissions,
 					wood_lists_bytes: work.wood_lists.iter().map(|buffer| buffer.size()).sum(),
 					foliage_lists_bytes: work
 						.foliage_lists
@@ -828,10 +848,8 @@ fn make_view_uniform(
 			card_density: 1.0,
 			min_height_px: 0.0,
 		}
-	} else if extracted.grove_residency {
-		LodThresholds::grove_tree()
 	} else {
-		extracted.settings.lod
+		extracted.selection_lod()
 	};
 	GrassViewUniform {
 		clip_from_world,
@@ -1034,7 +1052,7 @@ fn create_view_work(
 		cpu_wood_counts: [0; TREE_LOD_COUNT],
 		cpu_foliage_counts: [0; TREE_LOD_COUNT],
 		span_buffer,
-		dirty: true,
+		selection: TreeSelectionState { pending: true, ..Default::default() },
 		retained: RetainedGroveFrame::default(),
 		last_bands: HashMap::new(),
 		visible_branches: 0,
@@ -1068,11 +1086,7 @@ fn refresh_tree_view(
 	force_rebuild: bool,
 	pending_copies: &mut Vec<PendingBufferCopy>,
 ) -> (bool, bool) {
-	let thresholds = if extracted.grove_residency {
-		LodThresholds::grove_tree()
-	} else {
-		extracted.settings.lod
-	};
+	let thresholds = extracted.selection_lod();
 	let uniform_probe = make_view_uniform(view, extracted, catalog, work.list_capacity, 0, 0, 0);
 	let groves = if extracted.grove_residency && view.target_format == CORE_3D_SHADOW_MAP_FORMAT {
 		shadows::visible_groves(view, &uniform_probe, catalog, extracted.settings.wind.strength_m)
@@ -1111,7 +1125,7 @@ fn refresh_tree_view(
 			upload_visible_spans(device, queue, span_buffer, groves, "tree_visible_spans")
 		})
 	};
-	work.dirty = stamped.dirty;
+	work.selection.invalidate(stamped.dirty);
 	work.visible_branches = stamped.work_branches;
 	work.visible_leaves = stamped.work_leaves;
 	work.span_count = stamped.span_count;
@@ -1222,7 +1236,7 @@ fn cpu_fill_lists<'a>(
 		let Some(work) = state.views.get_mut(&view.retained_view_entity) else {
 			continue;
 		};
-		if !work.dirty {
+		if !work.selection.pending {
 			continue;
 		}
 		let uniform = make_view_uniform(
@@ -1266,6 +1280,7 @@ fn cpu_fill_lists<'a>(
 			work.cpu_wood_counts[lod] = lists.wood[lod].len() as u32;
 			work.cpu_foliage_counts[lod] = lists.foliage[lod].len() as u32;
 		}
+		work.selection.submitted();
 		if extracted.settings.diagnostics
 			&& !recorded
 			&& view.retained_view_entity.subview_index == 0
@@ -1347,7 +1362,7 @@ fn tree_compute(
 	let Some(pipelines) = pipelines else {
 		return;
 	};
-	let Some(state) = state.as_deref() else {
+	let Some(state) = state.as_deref_mut() else {
 		return;
 	};
 	let Some(capability) = capability else {
@@ -1383,11 +1398,11 @@ fn tree_compute(
 		);
 		let _ = state.compute_reported.set(());
 	}
-	for (view, work) in &state.views {
+	for (view, work) in &mut state.views {
 		if !state.active_views.contains(view) {
 			continue;
 		}
-		if !work.dirty {
+		if !work.selection.pending {
 			continue;
 		}
 		let wood = select_dispatch_size(work.visible_branches, SELECT_WORKGROUP, max_dim);
@@ -1413,6 +1428,7 @@ fn tree_compute(
 			pass.set_pipeline(finalize);
 			pass.dispatch_workgroups(1, 1, 1);
 		}
+		work.selection.submitted();
 		if let Some(encode) = encode.as_deref_mut() {
 			GroveSubmit::record_select(
 				encode,
@@ -1679,6 +1695,24 @@ mod tests {
 	use crate::field::{TreeField, TreeFieldSettings};
 	use crate::patch::TreePatch;
 	use crate::recipe::TreeRecipe;
+
+	#[test]
+	fn selection_survives_clean_prepares_until_a_delayed_pipeline_submits() {
+		let mut selection = TreeSelectionState::default();
+		selection.invalidate(true);
+		for _ in 0..8 {
+			// The view is retained and clean while pipeline compilation blocks dispatch.
+			selection.invalidate(false);
+			assert!(selection.pending);
+			assert_eq!(selection.submissions, 0);
+		}
+		selection.submitted();
+		selection.invalidate(false);
+		assert!(!selection.pending);
+		assert_eq!(selection.submissions, 1);
+		selection.invalidate(true);
+		assert!(selection.pending, "a later catalog/view change requires fresh selection");
+	}
 
 	#[test]
 	fn cpu_experiment_keeps_cpu_select_when_compute_is_available() {

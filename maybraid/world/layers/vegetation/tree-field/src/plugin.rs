@@ -20,7 +20,7 @@ use vegetation_shaders::VegetationWeslPlugin;
 use crate::backend::TreeGpuReadiness;
 use crate::catalog::{TreeCatalogOp, TreeCatalogOps, TreeGroveCatalog};
 use crate::diagnostics::{TreeFieldStats, TreeGpuDiagnostics};
-use crate::field::{TreeField, TreeFieldSettings};
+use crate::field::{TreeField, TreeFieldSettings, TreeGroveLodOverride};
 use crate::gpu::{requested_world_tree_mode, TreeGpuPlugin};
 use crate::patch::TreePatch;
 use crate::shaders::TreeShadersPlugin;
@@ -52,6 +52,19 @@ pub struct ExtractedTreeField {
 	pub branch_count: u32,
 	pub leaf_count: u32,
 	pub grove_residency: bool,
+	pub grove_lod_override: Option<vegetation_shaders::wesl::LodThresholds>,
+}
+
+impl ExtractedTreeField {
+	/// Keep CPU grove culling and the GPU selector on the same explicit policy.
+	pub(crate) fn selection_lod(&self) -> vegetation_shaders::wesl::LodThresholds {
+		if self.grove_residency {
+			self.grove_lod_override
+				.unwrap_or_else(vegetation_shaders::wesl::LodThresholds::grove_tree)
+		} else {
+			self.settings.lod
+		}
+	}
 }
 
 /// Registers GPU tree-canopy field rendering. Existing kit trees stay available.
@@ -213,6 +226,7 @@ fn snapshot_extracted_frame(
 	mut prev: ResMut<PrevTreeTime>,
 	lights: Query<&GlobalTransform, With<DirectionalLight>>,
 	shadow_mode: Option<Res<CanopyShadowMode>>,
+	grove_lod_override: Option<Res<TreeGroveLodOverride>>,
 ) {
 	let time_s = settings.freeze_time_s.unwrap_or(time.elapsed_secs());
 	let prev_time_s = settings.freeze_time_s.unwrap_or(prev.0);
@@ -231,6 +245,7 @@ fn snapshot_extracted_frame(
 	extracted.branch_count = catalog.resident_branches() as u32;
 	extracted.leaf_count = catalog.resident_leaves() as u32;
 	extracted.grove_residency = catalog.grove_residency;
+	extracted.grove_lod_override = grove_lod_override.map(|lod| lod.0);
 	if requested_world_tree_mode().is_some() && catalog.is_changed() {
 		info!(
 			target: "maybraid.tree_field",
@@ -269,6 +284,23 @@ mod tests {
 	use super::*;
 	use crate::patch::TreePatch;
 	use crate::recipe::TreeRecipe;
+
+	#[test]
+	fn grove_preview_policy_is_explicit_and_does_not_change_world_or_patch_defaults() {
+		use vegetation_shaders::wesl::LodThresholds;
+		let mut extracted = ExtractedTreeField { grove_residency: true, ..Default::default() };
+		let world = LodThresholds::grove_tree();
+		assert_eq!(extracted.selection_lod().card_m, world.card_m);
+		let preview = LodThresholds { near_m: 400.0, mid_m: 1200.0, card_m: 4000.0, ..world };
+		extracted.grove_lod_override = Some(preview);
+		assert_eq!(extracted.selection_lod().mid_m, 1200.0);
+		assert_eq!(extracted.selection_lod().card_m, 4000.0);
+		extracted.grove_residency = false;
+		assert_eq!(extracted.selection_lod().card_m, extracted.settings.lod.card_m);
+		extracted.grove_residency = true;
+		extracted.grove_lod_override = None;
+		assert_eq!(extracted.selection_lod().card_m, world.card_m);
+	}
 
 	#[test]
 	fn wood_and_foliage_have_separate_presenter_entities() -> anyhow::Result<()> {

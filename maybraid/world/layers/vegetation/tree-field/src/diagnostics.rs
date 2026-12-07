@@ -56,6 +56,8 @@ pub struct TreeViewBufferStats {
 	pub view: String,
 	pub subview_index: u32,
 	pub is_shadow: bool,
+	pub selection_pending: bool,
+	pub selection_submissions: u64,
 	/// Retained CPU-visible spans submitted to GPU, before descriptor compaction.
 	pub grove_count_by_lod: [u32; crate::TREE_LOD_COUNT],
 	pub branch_candidates_by_lod: [u64; crate::TREE_LOD_COUNT],

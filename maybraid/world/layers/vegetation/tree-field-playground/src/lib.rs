@@ -10,7 +10,7 @@ mod scene;
 mod ui;
 mod world;
 
-pub use commands::{PlaygroundCommand, PLAYGROUND_CLI_NAME};
+pub use commands::{PLAYGROUND_CLI_NAME, PlaygroundCommand};
 pub use game_commands::command::PendingStartupCommand;
 
 use bevy::prelude::*;
@@ -90,6 +90,9 @@ pub fn run() {
 		),
 	);
 	if let Some(session) = capturing {
+		if session.has_patch_shots() {
+			capture::install_pipeline_readiness(&mut app);
+		}
 		app.insert_resource(session).add_systems(Update, capture::tick_capture);
 	}
 	app.run();
