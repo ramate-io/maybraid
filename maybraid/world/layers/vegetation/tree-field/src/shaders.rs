@@ -20,6 +20,11 @@ pub struct TreeShadersPlugin;
 impl Plugin for TreeShadersPlugin {
 	fn build(&self, app: &mut App) {
 		load_shader_library!(app, "shaders/layout.wesl");
+		load_shader_library!(app, "shaders/shadows.wesl");
+		load_shader_library!(app, "shaders/lighting.wesl");
+		load_shader_library!(app, "shaders/authored.wesl");
+		load_shader_library!(app, "shaders/palm.wesl");
+		load_shader_library!(app, "shaders/foliage_kits.wesl");
 		embedded_asset!(app, "shaders/select_wood.wesl");
 		embedded_asset!(app, "shaders/select_foliage.wesl");
 		embedded_asset!(app, "shaders/finalize.wesl");
@@ -34,10 +39,7 @@ mod tests {
 
 	#[test]
 	fn shader_refs_match_embedded_layout() -> anyhow::Result<()> {
-		assert_eq!(
-			SELECT_WOOD_SHADER,
-			"embedded://vegetation_tree_field/shaders/select_wood.wesl"
-		);
+		assert_eq!(SELECT_WOOD_SHADER, "embedded://vegetation_tree_field/shaders/select_wood.wesl");
 		assert_eq!(WOOD_SHADER, "embedded://vegetation_tree_field/shaders/wood.wesl");
 		assert_eq!(FOLIAGE_SHADER, "embedded://vegetation_tree_field/shaders/foliage.wesl");
 		Ok(())

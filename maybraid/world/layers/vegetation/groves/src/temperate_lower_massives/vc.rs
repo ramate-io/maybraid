@@ -129,6 +129,8 @@ enum TemperateLowerMassivesKind {
 
 #[derive(Clone)]
 pub struct TemperateLowerMassivesPlant {
+	varietal: &'static str,
+	variant: u32,
 	pub placement: Placement,
 	kind: TemperateLowerMassivesKind,
 	stick_material: MaterialRef,
@@ -145,6 +147,61 @@ pub struct TemperateLowerMassives {
 }
 
 impl TemperateLowerMassives {
+	/// Existing generated High geometry for the legacy comparison.
+	pub fn authored_plants(&self) -> Vec<crate::grove::authored::AuthoredGrovePlant> {
+		self.authored_plants_for_gpu(false)
+	}
+
+	/// Source graph and unsampled palm controls for GPU presentation.
+	pub fn gpu_authored_plants(&self) -> Vec<crate::grove::authored::AuthoredGrovePlant> {
+		self.authored_plants_for_gpu(true)
+	}
+
+	fn authored_plants_for_gpu(
+		&self,
+		gpu: bool,
+	) -> Vec<crate::grove::authored::AuthoredGrovePlant> {
+		use crate::grove::authored::{AuthoredGrovePlant, AuthoredSpecies};
+		self.plants
+			.iter()
+			.map(|plant| match &plant.kind {
+				TemperateLowerMassivesKind::Oak(tree) => AuthoredGrovePlant::from_vegetation(
+					AuthoredSpecies::BraidOak,
+					plant.varietal,
+					plant.variant,
+					Arc::clone(tree),
+					plant.placement,
+					&plant.stick_material,
+					&plant.ball_material,
+					&plant.frond_material,
+					gpu,
+				),
+				TemperateLowerMassivesKind::Storybook(tree) => AuthoredGrovePlant::from_vegetation(
+					AuthoredSpecies::Storybook,
+					plant.varietal,
+					plant.variant,
+					Arc::clone(tree),
+					plant.placement,
+					&plant.stick_material,
+					&plant.ball_material,
+					&plant.frond_material,
+					gpu,
+				),
+				TemperateLowerMassivesKind::Rory(tree) => AuthoredGrovePlant::from_vegetation(
+					AuthoredSpecies::RorysHeadTrained,
+					plant.varietal,
+					plant.variant,
+					Arc::clone(tree),
+					plant.placement,
+					&plant.stick_material,
+					&plant.ball_material,
+					&plant.frond_material,
+					gpu,
+				),
+			})
+			.collect()
+	}
+
 	pub fn from_placements(
 		placements: &[GroveCellVariant<TemperateLowerMassivesCell>],
 		grove_noise: NoiseParams,
@@ -347,6 +404,11 @@ fn grow_plant(
 	tree_variants: u32,
 ) -> TemperateLowerMassivesPlant {
 	let variant = patch_variant_index(placed.position, tree_variants);
+	let varietal = match placed.variant {
+		TemperateLowerMassivesCell::LowerMassiveBraidOak => "LowerMassiveBraidOak",
+		TemperateLowerMassivesCell::LowerMassiveStorybook => "LowerMassiveStorybook",
+		TemperateLowerMassivesCell::RareLowerMassiveRory => "RareLowerMassiveRory",
+	};
 	let build_noise = variant_noise(grove_noise, variant);
 	let palette_noise = placement_noise(grove_noise, placed.position);
 	let stick_seed = palette_noise.seed;
@@ -362,6 +424,8 @@ fn grow_plant(
 		TemperateLowerMassivesItem::BraidOak(oak) => {
 			let world_size = oak.build_with_noise(build_noise).height();
 			TemperateLowerMassivesPlant {
+				varietal,
+				variant,
 				placement: Placement::new(placed.position, 0.0)
 					.with_scale(Vec3::splat((placed.scale * world_size).max(1e-4))),
 				kind: TemperateLowerMassivesKind::Oak(BraidOakTree::grow_num(variant).0),
@@ -373,6 +437,8 @@ fn grow_plant(
 		TemperateLowerMassivesItem::Storybook(_) => {
 			let (tree, world_size) = LowerMassiveStorybook::grow_num(variant);
 			TemperateLowerMassivesPlant {
+				varietal,
+				variant,
 				placement: Placement::new(placed.position, 0.0)
 					.with_scale(Vec3::splat((placed.scale * world_size).max(1e-4))),
 				kind: TemperateLowerMassivesKind::Storybook(tree),
@@ -384,6 +450,8 @@ fn grow_plant(
 		TemperateLowerMassivesItem::Rory(_) => {
 			let (tree, world_size) = RareLowerMassiveRory::grow_num(variant);
 			TemperateLowerMassivesPlant {
+				varietal,
+				variant,
 				placement: Placement::new(placed.position, 0.0)
 					.with_scale(Vec3::splat((placed.scale * world_size).max(1e-4))),
 				kind: TemperateLowerMassivesKind::Rory(tree),

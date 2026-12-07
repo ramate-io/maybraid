@@ -5,11 +5,12 @@ mod capture;
 mod commands;
 mod ground;
 mod kit;
+mod pilot;
 mod scene;
 mod ui;
 mod world;
 
-pub use commands::{PlaygroundCommand, PLAYGROUND_CLI_NAME};
+pub use commands::{PLAYGROUND_CLI_NAME, PlaygroundCommand};
 pub use game_commands::command::PendingStartupCommand;
 
 use bevy::prelude::*;
@@ -32,15 +33,20 @@ pub fn run() {
 		WindowResolution::new(1280, 720)
 	};
 	let mut app = App::new();
-	app.add_plugins(DefaultPlugins.set(WindowPlugin {
-		primary_window: Some(Window {
-			title: "vegetation-tree-field-playground".into(),
-			resolution,
-			present_mode: PresentMode::AutoNoVsync,
-			..default()
-		}),
-		..default()
-	}))
+	let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../assets");
+	app.add_plugins(
+		DefaultPlugins
+			.set(AssetPlugin { file_path: assets.to_string_lossy().into_owned(), ..default() })
+			.set(WindowPlugin {
+				primary_window: Some(Window {
+					title: "vegetation-tree-field-playground".into(),
+					resolution,
+					present_mode: PresentMode::AutoNoVsync,
+					..default()
+				}),
+				..default()
+			}),
+	)
 	.insert_resource(ClearColor(Color::srgb(0.62, 0.78, 0.92)))
 	.insert_resource(if capturing.is_some() {
 		CanopyShadowMode::Off
@@ -48,6 +54,13 @@ pub fn run() {
 		CanopyShadowMode::Full
 	})
 	.add_plugins(TerrainShaderPlugin)
+	.add_plugins(vegetation_shaders::VegetationShadersPlugin)
+	.add_plugins(vegetation_shaders::VegetationMaterialRefPlugin)
+	.add_plugins(material_ref::MaterialRefPlugin::<
+		vegetation_shaders::StandaloneVegetationMaterialLib<'_>,
+	>::default())
+	.add_plugins(scene_ref::SceneRefPlugin)
+	.add_plugins(vegetation_components::VegetationProceduralPlugin)
 	.add_plugins(GrassFieldPlugin)
 	.add_plugins(BushFieldPlugin)
 	.add_plugins(TreeFieldPlugin)
@@ -62,7 +75,12 @@ pub fn run() {
 	)
 	.add_systems(
 		Startup,
-		(setup_lighting, camera::setup_camera, ground::setup_ground, scene::spawn_default_scene),
+		(
+			setup_lighting,
+			camera::setup_camera,
+			ground::setup_ground,
+			scene::spawn_default_scene.run_if(not(resource_exists::<CaptureSession>)),
+		),
 	)
 	.add_systems(
 		Update,
@@ -72,6 +90,9 @@ pub fn run() {
 		),
 	);
 	if let Some(session) = capturing {
+		if session.has_patch_shots() {
+			capture::install_pipeline_readiness(&mut app);
+		}
 		app.insert_resource(session).add_systems(Update, capture::tick_capture);
 	}
 	app.run();

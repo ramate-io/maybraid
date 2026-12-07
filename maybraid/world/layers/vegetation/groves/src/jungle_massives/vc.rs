@@ -70,6 +70,8 @@ enum JungleMassivesKind {
 
 #[derive(Clone)]
 pub struct JungleMassivesPlant {
+	varietal: &'static str,
+	variant: u32,
 	pub placement: Placement,
 	kind: JungleMassivesKind,
 	stick_material: MaterialRef,
@@ -86,6 +88,61 @@ pub struct JungleMassives {
 }
 
 impl JungleMassives {
+	/// Existing generated High geometry for the legacy comparison.
+	pub fn authored_plants(&self) -> Vec<crate::grove::authored::AuthoredGrovePlant> {
+		self.authored_plants_for_gpu(false)
+	}
+
+	/// Source graph and unsampled palm controls for GPU presentation.
+	pub fn gpu_authored_plants(&self) -> Vec<crate::grove::authored::AuthoredGrovePlant> {
+		self.authored_plants_for_gpu(true)
+	}
+
+	fn authored_plants_for_gpu(
+		&self,
+		gpu: bool,
+	) -> Vec<crate::grove::authored::AuthoredGrovePlant> {
+		use crate::grove::authored::{AuthoredGrovePlant, AuthoredSpecies};
+		self.plants
+			.iter()
+			.map(|plant| match &plant.kind {
+				JungleMassivesKind::Honu(tree) => AuthoredGrovePlant::from_vegetation(
+					AuthoredSpecies::HonuBanyan,
+					plant.varietal,
+					plant.variant,
+					Arc::clone(tree),
+					plant.placement,
+					&plant.stick_material,
+					&plant.ball_material,
+					&plant.frond_material,
+					gpu,
+				),
+				JungleMassivesKind::Sope(tree) => AuthoredGrovePlant::from_vegetation(
+					AuthoredSpecies::SopesBanyan,
+					plant.varietal,
+					plant.variant,
+					Arc::clone(tree),
+					plant.placement,
+					&plant.stick_material,
+					&plant.ball_material,
+					&plant.frond_material,
+					gpu,
+				),
+				JungleMassivesKind::JungleStorybook(tree) => AuthoredGrovePlant::from_vegetation(
+					AuthoredSpecies::JungleStorybook,
+					plant.varietal,
+					plant.variant,
+					Arc::clone(tree),
+					plant.placement,
+					&plant.stick_material,
+					&plant.ball_material,
+					&plant.frond_material,
+					gpu,
+				),
+			})
+			.collect()
+	}
+
 	pub fn from_placements(
 		placements: &[GroveCellVariant<JungleMassivesCell>],
 		grove_noise: NoiseParams,
@@ -158,6 +215,11 @@ fn grow_plant(
 	tree_variants: u32,
 ) -> JungleMassivesPlant {
 	let variant = patch_variant_index(placed.position, tree_variants);
+	let varietal = match placed.variant {
+		JungleMassivesCell::MassiveJungleStorybook => "MassiveJungleStorybook",
+		JungleMassivesCell::MassiveHonuBanyan => "MassiveHonuBanyan",
+		JungleMassivesCell::MassiveSopesBanyan => "MassiveSopesBanyan",
+	};
 	let build_noise = variant_noise(grove_noise, variant);
 	let palette_noise = placement_noise(grove_noise, placed.position);
 	let stick_seed = palette_noise.seed;
@@ -177,6 +239,8 @@ fn grow_plant(
 					.scale
 					.tree_height;
 			JungleMassivesPlant {
+				varietal,
+				variant,
 				placement: Placement::new(placed.position, 0.0)
 					.with_scale(Vec3::splat((placed.scale * world_size).max(1e-4))),
 				kind: JungleMassivesKind::Honu(HonuBanyan::grow_num(variant).0),
@@ -192,6 +256,8 @@ fn grow_plant(
 					.scale
 					.stalk_height;
 			JungleMassivesPlant {
+				varietal,
+				variant,
 				placement: Placement::new(placed.position, 0.0)
 					.with_scale(Vec3::splat((placed.scale * world_size).max(1e-4))),
 				kind: JungleMassivesKind::Sope(SopesBanyan::grow_num(variant).0),
@@ -203,6 +269,8 @@ fn grow_plant(
 		JungleMassivesItem::JungleStorybook(jungle) => {
 			let world_size = jungle.build_with_noise(build_noise).geometry.height();
 			JungleMassivesPlant {
+				varietal,
+				variant,
 				placement: Placement::new(placed.position, 0.0)
 					.with_scale(Vec3::splat((placed.scale * world_size).max(1e-4))),
 				kind: JungleMassivesKind::JungleStorybook(JungleStorybookTree::grow_num(variant).0),

@@ -10,6 +10,12 @@ use crate::layout::{
 use crate::patch::TreePatch;
 use crate::topology::{MAX_BRANCHES_PER_PLANT, MAX_BRANCH_DEPTH, MAX_LEAVES_PER_PLANT};
 
+/// Optional preview policy for grove-resident fields. Normal world rendering
+/// retains its fixed grove policy when this resource is absent. Isolated patch
+/// selection continues to use [`TreeFieldSettings::lod`].
+#[derive(Resource, Clone, Copy, Debug)]
+pub struct TreeGroveLodOverride(pub LodThresholds);
+
 /// Tunables for GPU list capacities and wind. Authoring budgets live here, not in WESL.
 #[derive(Resource, Clone, Debug)]
 pub struct TreeFieldSettings {
@@ -102,7 +108,7 @@ impl TreeField {
 		let mut field = Self::default();
 		for mut plant in plants {
 			for (index, branch) in plant.branches.iter().enumerate() {
-				if branch.depth > MAX_BRANCH_DEPTH {
+				if !plant.descriptor.is_authored() && branch.depth > MAX_BRANCH_DEPTH {
 					return Err("branch exceeds bounded attachment depth");
 				}
 				if (branch.parent_index != PARENT_NONE && branch.parent_index as usize >= index)
