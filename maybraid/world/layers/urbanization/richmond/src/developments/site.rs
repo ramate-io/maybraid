@@ -198,12 +198,12 @@ impl DevelopmentSite {
 	}
 
 	/// Session roots every [`DevelopmentSite`] fill reads.
-	fn session(cx: &mut GenerationContext) -> Option<(Arc<DevelopmentConfig>, AuthoredDevelopments)> {
+	fn session(
+		cx: &mut GenerationContext,
+	) -> Option<(Arc<DevelopmentConfig>, Arc<AuthoredDevelopments>)> {
 		Some((
 			cx.get::<DevelopmentConfig>(Id::Universal)?,
-			cx.get::<AuthoredDevelopments>(Id::Universal)
-				.map(|authored| (*authored).clone())
-				.unwrap_or_default(),
+			cx.get::<AuthoredDevelopments>(Id::Universal).unwrap_or_default(),
 		))
 	}
 }
