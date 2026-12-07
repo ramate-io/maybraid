@@ -187,10 +187,40 @@ disable shading. Public configuration fields are sanitized again at realization.
 These settings are applied when the part is spawned; changing a recipe does not
 hot-update an existing material.
 
-The shading samples density at three points toward the configured direction and
-uses their accumulated optical depth to darken the volume. It is an artistic
-approximation, not scene-light integration, shadow-map sampling, multiple
-scattering, or obstacle-driven simulation. Opaque depth clipping remains unchanged.
+The shading integrates toward the configured direction **up to the texture-grid
+boundary** using three equal-width midpoint samples. The sample distances and
+weights therefore come from the current point's distance to that boundary, not
+fixed distances chosen for one dust asset. `local_to_texture` includes voxel
+spacing, dimensions, and the grid transform. Transforming a unit local direction
+without renormalizing it in texture space keeps the ray parameter and each
+integration weight in local-length units, even for rotated or noncubic grids.
+Changing voxel resolution while preserving the represented field and local bounds
+does not change the intended integral.
+
+For a segment of local length `L`, the sample offsets are `L/6`, `L/2`, and
+`5L/6`, each weighted by `L/3`. Constant density `rho` therefore gives exactly
+`rho * L`; a linear field is also integrated exactly in the mathematical model.
+The GPU samples a trilinearly reconstructed, temporally interpolated field, so
+voxel discretization and edge clamping still affect the result. Three samples are
+a deliberate cost limit: they can miss narrow features and are not a general
+accuracy guarantee. A scene-light or high-quality self-shadowing solution would
+need a separate quality/cost decision.
+
+The density integral is multiplied by the manifest extinction coefficient and
+instance intensity (`settings.z`, per local unit), then by the dimensionless
+contrast before `exp(-optical_depth)`. The artistic remapping keeps an ambient
+floor of **0.28** and a directional gain of **0.90**, allowing an unattenuated
+value of **1.18**. These preserve the original tone convention; they are not
+quadrature weights or physically calibrated lighting coefficients.
+
+This remains an artistic approximation, not scene-light integration, shadow-map
+sampling, multiple scattering, or obstacle-driven simulation. It samples only
+this volume's density; opaque geometry clips the camera ray but does not cast
+shadows along the light ray. Root scaling stretches the authored effect without
+rescaling its local extinction. Opaque depth clipping remains unchanged. The
+corrected integration can change shaded appearance: the former three offsets
+(0.06, 0.18, 0.40 local units) and weights (0.12, 0.24, 0.35) neither covered the
+actual ray segment nor adjusted to its length. The unlit path is unchanged.
 
 Each active ray step adds three interpolated probes (six texture samples) to the
 existing two samples. At 96 steps, the upper bound rises from **192 to 768**
@@ -209,7 +239,11 @@ A software rendering run verifies the shader path but cannot establish target GP
 performance. Record adapter, build profile, sample counts, median and p95 when
 using the probe; compare captures to confirm equal placement and visible shading.
 
-### Appearance probe development run
+### Historical appearance probe development run
+
+These measurements use the former fixed-distance probe heuristic, before the
+bounds-aware midpoint integration. They are not measurements of the corrected
+sampler; rerun `volume_appearance_probe` to assess its appearance and cost.
 
 2026-12-03: debug build, Vulkan llvmpipe forced with Mesa's `lvp_icd.json`,
 Xvfb display, 960×540, one 48-frame 128×64×128 R16Float sequence, 96 steps,

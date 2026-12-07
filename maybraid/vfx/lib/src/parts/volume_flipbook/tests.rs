@@ -350,3 +350,67 @@ fn volume_appearance_is_per_instance_and_multiplies_linear_tints() -> TestResult
 	assert_eq!(plain.illumination, Vec4::ZERO);
 	Ok(())
 }
+
+/// CPU reference for the secondary-ray quadrature contract, not WGSL execution.
+/// The native appearance probe separately checks the shader/rendering path.
+#[test]
+fn secondary_light_quadrature_uses_local_length_across_grid_layouts() -> TestResult {
+	for extent in [Vec3::splat(0.01), Vec3::ONE, Vec3::new(4.0, 0.2, 2.0)] {
+		for dimensions in [[8, 8, 8], [128, 2, 64]] {
+			for rotation in [Quat::IDENTITY, Quat::from_rotation_y(0.7)] {
+				let grid_to_local =
+					Mat4::from_rotation_translation(rotation, Vec3::new(0.3, -0.2, 0.1));
+				let spacing = extent / Vec3::from_array(dimensions.map(|n| n as f32));
+				let mut manifest = manifest()?;
+				manifest.dimensions = dimensions;
+				manifest.index_to_local = (grid_to_local
+					* Mat4::from_scale(spacing)
+					* Mat4::from_translation(Vec3::splat(0.5)))
+				.to_cols_array();
+				let mut lo = Vec3::splat(f32::INFINITY);
+				let mut hi = Vec3::splat(f32::NEG_INFINITY);
+				for corner in 0..8 {
+					let p = grid_to_local.transform_point3(Vec3::new(
+						if corner & 1 == 0 { 0.0 } else { extent.x },
+						if corner & 2 == 0 { 0.0 } else { extent.y },
+						if corner & 4 == 0 { 0.0 } else { extent.z },
+					));
+					lo = lo.min(p);
+					hi = hi.max(p);
+				}
+				manifest.bounds =
+					crate::parts::packaged::Bounds3 { min: lo.to_array(), max: hi.to_array() };
+				manifest.validate()?;
+				let asset = PackagedVolumeFlipbook { manifest, frames: vec![Handle::default(); 8] };
+				let material = VolumeFlipbookMaterial::new(&asset, Color::WHITE, 1.0);
+				let point = grid_to_local.transform_point3(extent * Vec3::new(0.25, 0.4, 0.6));
+				let light = rotation * Vec3::X;
+				let uv = material.local_to_texture.transform_point3(point);
+				let direction = material.local_to_texture.transform_vector3(light);
+				let mut exit = f32::INFINITY;
+				for axis in 0..3 {
+					if direction[axis].abs() > 1e-10 {
+						let boundary = if direction[axis] > 0.0 { 1.0 } else { 0.0 };
+						exit = exit.min((boundary - uv[axis]) / direction[axis]);
+					}
+				}
+				let length = extent.x * 0.75;
+				assert!((exit - length).abs() < length * 2e-4);
+				let step = exit / 3.0;
+				let texture_to_local = material.local_to_texture.inverse();
+				let mut constant_integral = 0.0;
+				let mut linear_integral = 0.0;
+				for probe in 0..3 {
+					let sample = texture_to_local
+						.transform_point3(uv + direction * (probe as f32 + 0.5) * step);
+					let distance = (sample - point).dot(light);
+					constant_integral += 1.3 * step;
+					linear_integral += (1.0 + 0.2 * distance) * step;
+				}
+				assert!((constant_integral - 1.3 * length).abs() < length * 3e-4);
+				assert!((linear_integral - (length + 0.1 * length * length)).abs() < length * 3e-4);
+			}
+		}
+	}
+	Ok(())
+}

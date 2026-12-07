@@ -63,6 +63,32 @@ fn sample_density(uv: vec3<f32>) -> f32 {
     return mix(textureSampleLevel(frame_a, density_sampler, uv, 0.0).r,
                textureSampleLevel(frame_b, density_sampler, uv, 0.0).r, settings.x);
 }
+// Three secondary samples keep the optional path at six extra texture reads per
+// primary step (each density sample interpolates two frames). This is a coarse
+// midpoint quadrature, not a guarantee of resolving every voxel or thin feature.
+const LIGHT_PROBE_COUNT: u32 = 3u;
+// Artistic remapping: retain some ambient light in dense regions and permit a
+// slightly brighter key-lit edge (0.28 + 0.90 = 1.18). These are not sample weights.
+const AMBIENT_LIGHT_FLOOR: f32 = 0.28;
+const DIRECTIONAL_LIGHT_GAIN: f32 = 0.90;
+
+fn directional_light(uv: vec3<f32>, light_direction_texture: vec3<f32>) -> f32 {
+    // The direction started as a unit LOCAL vector. Transform it as a vector,
+    // without renormalizing in texture space: the box intersection parameter then
+    // remains a distance in authored local units, including on anisotropic grids.
+    let interval = intersect_box(uv, light_direction_texture);
+    let step_local = max(interval.y - interval.x, 0.0) / f32(LIGHT_PROBE_COUNT);
+    var density_integral = 0.0;
+    for (var probe = 0u; probe < LIGHT_PROBE_COUNT; probe += 1u) {
+        let distance_local = interval.x + (f32(probe) + 0.5) * step_local;
+        density_integral += sample_density(uv + light_direction_texture * distance_local) * step_local;
+    }
+    // Beer-Lambert attenuation: density integral has local-length units;
+    // settings.z is extinction per local unit, and illumination.w is contrast.
+    let optical_depth = density_integral * settings.z;
+    return AMBIENT_LIGHT_FLOOR + DIRECTIONAL_LIGHT_GAIN * exp(-illumination.w * optical_depth);
+}
+
 @fragment
 fn fragment(input: VolumeVertex) -> @location(0) vec4<f32> {
     let ndc = frag_coord_to_ndc(input.position);
@@ -96,11 +122,8 @@ fn fragment(input: VolumeVertex) -> @location(0) vec4<f32> {
             transmission *= exp(-density * settings.z * step_local);
             // Optional artistic attenuation in authored local units, not scene lighting.
             if illumination.w > 0.0 && density > 0.00001 {
-                let key = (local_to_texture * vec4(normalize(illumination.xyz), 0.0)).xyz;
-                let tau = sample_density(uv + key * 0.06) * 0.12
-                        + sample_density(uv + key * 0.18) * 0.24
-                        + sample_density(uv + key * 0.40) * 0.35;
-                let light = 0.28 + 0.90 * exp(-illumination.w * tau * settings.z);
+                let light_direction_texture = (local_to_texture * vec4(normalize(illumination.xyz), 0.0)).xyz;
+                let light = directional_light(uv, light_direction_texture);
                 lit_color += (before - transmission) * tint.rgb * light;
             }
         }
