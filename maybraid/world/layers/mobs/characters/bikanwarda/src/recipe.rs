@@ -104,8 +104,8 @@ impl CharacterComponents for BikanwardaActor {
 		// painted slot only swaps its material here; [`crate::textures`] swaps the
 		// part's runtime mesh for the re-bound painted mesh (same skin, new UVs).
 		self.epiphant.part_nodes_for_level(level).map(|part| {
-			match crate::textures::material_ref_for_slot(part.slot, &self.presentation) {
-				Some(material) => part.with_material(material),
+			match crate::textures::EpiphantTextureSlot::from_part(part.slot) {
+				Some(slot) => part.with_material(slot.material_ref(&self.presentation)),
 				None => part,
 			}
 		})

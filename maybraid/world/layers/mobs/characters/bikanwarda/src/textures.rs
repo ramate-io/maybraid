@@ -32,15 +32,12 @@ use material_ref::{
 
 use crate::presentation::BikanwardaPresentation;
 
-/// Authored preview maps, relative to `maybraid/assets`.
-pub const EPIPHANT_DEFAULT_TEXTURE_DIR: &str = "characters/epiphant/default";
-
 /// Painted meshes re-bound to the runtime parts (`#Mesh{i}/Primitive0`, i = [`EpiphantTextureSlot::painted_mesh_index`]).
-pub const PREVIEW_GLB: &str = "characters/epiphant/default/epiphant_default_preview.glb";
+const PREVIEW_GLB: &str = "characters/epiphant/default/epiphant_default_preview.glb";
 
 /// One painted component of the Epiphant default preview.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum EpiphantTextureSlot {
+pub(crate) enum EpiphantTextureSlot {
 	Body,
 	Head,
 	EarLeft,
@@ -52,7 +49,7 @@ pub enum EpiphantTextureSlot {
 }
 
 impl EpiphantTextureSlot {
-	pub const ALL: &'static [Self] = &[
+	pub(crate) const ALL: &'static [Self] = &[
 		Self::Body,
 		Self::Head,
 		Self::EarLeft,
@@ -63,7 +60,7 @@ impl EpiphantTextureSlot {
 		Self::Tail,
 	];
 
-	pub const fn recipe_name(self) -> &'static str {
+	pub(crate) const fn recipe_name(self) -> &'static str {
 		match self {
 			Self::Body => "body_mat",
 			Self::Head => "head_mat",
@@ -76,7 +73,7 @@ impl EpiphantTextureSlot {
 		}
 	}
 
-	pub const fn part_slot(self) -> CharacterPartSlot {
+	pub(crate) const fn part_slot(self) -> CharacterPartSlot {
 		match self {
 			Self::Body => CharacterPartSlot::BodyMesh,
 			Self::Head => CharacterPartSlot::HeadMesh,
@@ -89,12 +86,12 @@ impl EpiphantTextureSlot {
 		}
 	}
 
-	pub const fn is_eye(self) -> bool {
+	const fn is_eye(self) -> bool {
 		matches!(self, Self::EyeLeft | Self::EyeRight)
 	}
 
 	/// `o` name in the #1589 OBJ and glTF mesh name.
-	pub const fn object_name(self) -> &'static str {
+	const fn object_name(self) -> &'static str {
 		match self {
 			Self::Body => "body",
 			Self::Head => "head",
@@ -108,7 +105,7 @@ impl EpiphantTextureSlot {
 	}
 
 	/// glTF mesh index in [`PREVIEW_GLB`] (exporter `PAINTED_MESH_ORDER`).
-	pub const fn painted_mesh_index(self) -> usize {
+	const fn painted_mesh_index(self) -> usize {
 		match self {
 			Self::Body => 0,
 			Self::Head => 1,
@@ -122,7 +119,7 @@ impl EpiphantTextureSlot {
 	}
 
 	/// Asset path of this component's painted mesh.
-	pub const fn painted_mesh_path(self) -> &'static str {
+	const fn painted_mesh_path(self) -> &'static str {
 		match self {
 			Self::Body => {
 				"characters/epiphant/default/epiphant_default_preview.glb#Mesh0/Primitive0"
@@ -151,7 +148,7 @@ impl EpiphantTextureSlot {
 		}
 	}
 
-	pub const fn color_path(self) -> &'static str {
+	const fn color_path(self) -> &'static str {
 		match self {
 			Self::Body => "characters/epiphant/default/body_mat-Color.png",
 			Self::Head => "characters/epiphant/default/head_mat-Color.png",
@@ -165,7 +162,7 @@ impl EpiphantTextureSlot {
 	}
 
 	/// Packed linear metallic-roughness (G = roughness, B = metallic).
-	pub const fn metallic_roughness_path(self) -> &'static str {
+	const fn metallic_roughness_path(self) -> &'static str {
 		match self {
 			Self::Body => "characters/epiphant/default/body_mat-MetallicRoughness.png",
 			Self::Head => "characters/epiphant/default/head_mat-MetallicRoughness.png",
@@ -178,38 +175,61 @@ impl EpiphantTextureSlot {
 		}
 	}
 
-	pub fn from_part(slot: CharacterPartSlot) -> Option<Self> {
+	pub(crate) fn from_part(slot: CharacterPartSlot) -> Option<Self> {
 		Self::ALL.iter().copied().find(|item| item.part_slot() == slot)
 	}
 
-	pub fn from_recipe_name(name: &str) -> Option<Self> {
+	fn from_recipe_name(name: &str) -> Option<Self> {
 		Self::ALL.iter().copied().find(|item| item.recipe_name() == name)
 	}
 
-	pub fn from_material_id(id: &MaterialId) -> Option<Self> {
+	fn from_material_id(id: &MaterialId) -> Option<Self> {
 		match id {
 			MaterialId::Name(name) => Self::from_recipe_name(name),
 			MaterialId::Default => None,
 		}
 	}
-}
 
-/// Recipe stamp for a Bikanwarda part. Eyes keep the form emissive tint in palette[0].
-pub fn material_ref_for_slot(
-	slot: CharacterPartSlot,
-	presentation: &BikanwardaPresentation,
-) -> Option<MaterialRef> {
-	let texture_slot = EpiphantTextureSlot::from_part(slot)?;
-	let material = MaterialRef::named(texture_slot.recipe_name());
-	if texture_slot.is_eye() {
-		Some(material.with_palette([presentation.eye_tint()]))
-	} else {
-		Some(material)
+	/// Recipe stamp for a Bikanwarda part. Eyes keep the form emissive tint in palette[0].
+	pub(crate) fn material_ref(self, presentation: &BikanwardaPresentation) -> MaterialRef {
+		let material = MaterialRef::named(self.recipe_name());
+		if self.is_eye() {
+			material.with_palette([presentation.eye_tint()])
+		} else {
+			material
+		}
+	}
+
+	fn standard_material(
+		self,
+		asset_server: &AssetServer,
+		material_ref: &MaterialRef,
+	) -> StandardMaterial {
+		let emissive = if self.is_eye() {
+			material_ref.palette.first().copied().unwrap_or(Color::BLACK).into()
+		} else {
+			LinearRgba::BLACK
+		};
+		StandardMaterial {
+			base_color: Color::WHITE,
+			base_color_texture: Some(load_image(asset_server, self.color_path(), true)),
+			metallic_roughness_texture: Some(load_image(
+				asset_server,
+				self.metallic_roughness_path(),
+				false,
+			)),
+			// Maps fully control the sample: G = roughness, B = metallic.
+			metallic: 1.0,
+			perceptual_roughness: 1.0,
+			emissive,
+			cull_mode: None,
+			..default()
+		}
 	}
 }
 
 /// Cache of textured [`StandardMaterial`] handles (not the untextured Name fallback).
-pub type EpiphantTextureRefCache = MaterialRefCache<StandardMaterial>;
+type EpiphantTextureRefCache = MaterialRefCache<StandardMaterial>;
 
 /// Loads Color (sRGB) + packed metallic-roughness (linear) by slot name and swaps
 /// each painted part onto its re-bound painted mesh.
@@ -261,7 +281,7 @@ fn textured_handle(
 	if let Some(handle) = cache.get(&key) {
 		return handle;
 	}
-	let handle = materials.add(standard_material_for_slot(asset_server, slot, material_ref));
+	let handle = materials.add(slot.standard_material(asset_server, material_ref));
 	cache.insert(key, handle.clone());
 	handle
 }
@@ -273,33 +293,6 @@ fn load_image(asset_server: &AssetServer, path: &'static str, srgb: bool) -> Han
 			settings.is_srgb = srgb;
 		})
 		.load(path)
-}
-
-fn standard_material_for_slot(
-	asset_server: &AssetServer,
-	slot: EpiphantTextureSlot,
-	material_ref: &MaterialRef,
-) -> StandardMaterial {
-	let emissive = if slot.is_eye() {
-		material_ref.palette.first().copied().unwrap_or(Color::BLACK).into()
-	} else {
-		LinearRgba::BLACK
-	};
-	StandardMaterial {
-		base_color: Color::WHITE,
-		base_color_texture: Some(load_image(asset_server, slot.color_path(), true)),
-		metallic_roughness_texture: Some(load_image(
-			asset_server,
-			slot.metallic_roughness_path(),
-			false,
-		)),
-		// Maps fully control the sample: G = roughness, B = metallic.
-		metallic: 1.0,
-		perceptual_roughness: 1.0,
-		emissive,
-		cull_mode: None,
-		..default()
-	}
 }
 
 fn stamp_textured_material(
@@ -326,14 +319,49 @@ fn stamp_textured_material(
 /// Marks a part mesh entity that now draws its painted mesh (`bound`) or that was
 /// left on the original mesh because the painted mesh did not fit it.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
-pub struct PaintedEpiphantMesh {
-	pub slot: EpiphantTextureSlot,
-	pub bound: bool,
+struct PaintedEpiphantMesh {
+	slot: EpiphantTextureSlot,
+	bound: bool,
+}
+
+impl PaintedEpiphantMesh {
+	/// The painted mesh must live in the same local space as the mesh it replaces
+	/// (same bounds) and carry joints exactly when the entity is skinned.
+	fn fits(painted: &Mesh, source: &Mesh, skin: Option<&SkinnedMesh>) -> Result<(), String> {
+		let joints = painted.attribute(Mesh::ATTRIBUTE_JOINT_INDEX);
+		match (skin, joints) {
+			(Some(skin), Some(VertexAttributeValues::Uint16x4(joints))) => {
+				let max = joints.iter().flatten().copied().max().unwrap_or(0) as usize;
+				if max >= skin.joints.len() {
+					return Err(format!("joint {max} out of {} skin joints", skin.joints.len()));
+				}
+				if painted.attribute(Mesh::ATTRIBUTE_JOINT_WEIGHT).is_none() {
+					return Err("joints without weights".into());
+				}
+			}
+			(Some(_), _) => return Err("part is skinned but painted mesh has no JOINTS_0".into()),
+			(None, Some(_)) => return Err("painted mesh is skinned but part is rigid".into()),
+			(None, None) => {}
+		}
+		let (Some(a), Some(b)) = (painted.get_aabb(), source.get_aabb()) else {
+			return Err("missing positions".into());
+		};
+		let extent = Vec3::from(b.half_extents).max_element().max(1e-3);
+		let tolerance = extent * 2e-3;
+		let center = Vec3::from(a.center).distance(Vec3::from(b.center));
+		let size = (Vec3::from(a.half_extents) - Vec3::from(b.half_extents)).abs().max_element();
+		if center > tolerance || size > tolerance {
+			return Err(format!(
+				"bounds differ (center {center:.4}, extent {size:.4}, tolerance {tolerance:.4})"
+			));
+		}
+		Ok(())
+	}
 }
 
 /// Painted mesh handle per slot (loaded on first use).
 #[derive(Resource, Default)]
-pub struct PaintedMeshHandles(pub HashMap<EpiphantTextureSlot, Handle<Mesh>>);
+struct PaintedMeshHandles(HashMap<EpiphantTextureSlot, Handle<Mesh>>);
 
 impl PaintedMeshHandles {
 	fn get_or_load(
@@ -396,9 +424,9 @@ fn bind_painted_meshes(
 		let Some(source) = meshes.get(&source_handle.0) else {
 			continue;
 		};
-		match painted_mesh_fits(painted, source, skin) {
+		match PaintedEpiphantMesh::fits(painted, source, skin) {
 			Ok(()) => {
-				info!(
+				debug!(
 					"Bikanwarda {}: painted mesh bound (skinned={})",
 					slot.object_name(),
 					skin.is_some()
@@ -443,43 +471,6 @@ fn primary_part_mesh(
 		}
 	}
 	skinned.or(rigid).map(|(entity, _)| entity)
-}
-
-/// The painted mesh must live in the same local space as the mesh it replaces
-/// (same bounds) and carry joints exactly when the entity is skinned.
-pub fn painted_mesh_fits(
-	painted: &Mesh,
-	source: &Mesh,
-	skin: Option<&SkinnedMesh>,
-) -> Result<(), String> {
-	let joints = painted.attribute(Mesh::ATTRIBUTE_JOINT_INDEX);
-	match (skin, joints) {
-		(Some(skin), Some(VertexAttributeValues::Uint16x4(joints))) => {
-			let max = joints.iter().flatten().copied().max().unwrap_or(0) as usize;
-			if max >= skin.joints.len() {
-				return Err(format!("joint {max} out of {} skin joints", skin.joints.len()));
-			}
-			if painted.attribute(Mesh::ATTRIBUTE_JOINT_WEIGHT).is_none() {
-				return Err("joints without weights".into());
-			}
-		}
-		(Some(_), _) => return Err("part is skinned but painted mesh has no JOINTS_0".into()),
-		(None, Some(_)) => return Err("painted mesh is skinned but part is rigid".into()),
-		(None, None) => {}
-	}
-	let (Some(a), Some(b)) = (painted.get_aabb(), source.get_aabb()) else {
-		return Err("missing positions".into());
-	};
-	let extent = Vec3::from(b.half_extents).max_element().max(1e-3);
-	let tolerance = extent * 2e-3;
-	let center = Vec3::from(a.center).distance(Vec3::from(b.center));
-	let size = (Vec3::from(a.half_extents) - Vec3::from(b.half_extents)).abs().max_element();
-	if center > tolerance || size > tolerance {
-		return Err(format!(
-			"bounds differ (center {center:.4}, extent {size:.4}, tolerance {tolerance:.4})"
-		));
-	}
-	Ok(())
 }
 
 #[cfg(test)]

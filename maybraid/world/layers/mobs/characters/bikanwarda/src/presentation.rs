@@ -1,8 +1,7 @@
 //! Form-specific material intent.
 //!
-//! Slot-named Color / metallic-roughness maps live in [`crate::textures`].
-//! Bikanwarda visuals use the #1589 export GLB; palette colors remain a fallback
-//! for slots without a bound map.
+//! Slot-named Color / metallic-roughness maps live in [`crate::textures`]. Palette
+//! colors remain a fallback for slots without a bound map.
 
 use bevy::prelude::Color;
 use characters::species::epiphant::{EpiphantColor, EpiphantColors};

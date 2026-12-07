@@ -134,7 +134,7 @@ pub fn capture_camera_frame_fallback(encounter_scale: f32) -> (Vec3, Vec3) {
 	capture_camera_frame_fallback_with_distance(encounter_scale, 1.0)
 }
 
-pub fn capture_camera_frame_fallback_with_distance(
+fn capture_camera_frame_fallback_with_distance(
 	encounter_scale: f32,
 	camera_distance_scale: f32,
 ) -> (Vec3, Vec3) {
