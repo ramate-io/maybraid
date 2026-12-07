@@ -123,6 +123,7 @@ vegetation-layer-model = { workspace = true }
 [dev-dependencies]
 encounters = { workspace = true, features = ["test-support"] }
 anyhow = { workspace = true }
+lod = { workspace = true, features = ["test-support"] }
 lubikans = { workspace = true, features = ["test-support"] }
 maybraid-audio = { workspace = true }
 maybraid-gameplay = { workspace = true }
