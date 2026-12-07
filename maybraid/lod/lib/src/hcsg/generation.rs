@@ -11,7 +11,7 @@ use super::request::HcsgRequest;
 use super::runtime::{ensure_runtime, HcsgSystems};
 
 /// Per-system request state for [`generation`].
-pub struct Generated<T> {
+struct Generated<T> {
 	request: HcsgRequest,
 	_t: PhantomData<fn() -> T>,
 }

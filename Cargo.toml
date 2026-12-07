@@ -126,6 +126,8 @@ members = [
   "maybraid/agent",
   "maybraid/combat-hud",
   "maybraid/combat-hud/playground",
+  "maybraid/combat-vfx",
+  "maybraid/combat-vfx/playground",
   "maybraid/lubikans",
   "maybraid/lubikans/damage",
   "maybraid/lubikans/bikanwarda-combat",
@@ -270,7 +272,8 @@ gloo-timers = { version = "0.2" }
 chrono = { version = "0.4.41" }
 reqwest = { version = "0.12", features = ["json"] }
 base64 = "0.22"
-bevy = { version = "0.20.1", features = ["native_binned_dirty_uploads"] }
+# Game audio is oddio + CPAL (`maybraid-audio`); skip Bevy's `audio` feature (rodio/vorbis).
+bevy = { version = "0.20.1", default-features = false, features = ["2d", "3d", "ui", "native_binned_dirty_uploads"] }
 # Hanabi's Bevy 0.20 port is upstream but not yet published to crates.io.
 bevy_hanabi = { git = "https://github.com/djeedai/bevy_hanabi", rev = "d277555d4a2350da6787245d15c56c62c739594d", default-features = false, features = ["3d"] }
 js-sys = "0.3"
@@ -419,6 +422,8 @@ maybraid-virtual-pad-controller = { path = "maybraid/controllers/virtual-pad" }
 maybraid-agent = { path = "maybraid/agent" }
 combat-hud = { path = "maybraid/combat-hud" }
 combat-hud-playground = { path = "maybraid/combat-hud/playground" }
+combat-vfx = { path = "maybraid/combat-vfx" }
+combat-vfx-playground = { path = "maybraid/combat-vfx/playground" }
 lubikans = { path = "maybraid/lubikans" }
 lubikans-damage = { path = "maybraid/lubikans/damage" }
 bikanwarda-lubikan = { path = "maybraid/lubikans/bikanwarda-combat" }

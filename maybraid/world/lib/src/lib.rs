@@ -35,6 +35,7 @@ mod item_icons;
 mod map_view;
 mod occupancy;
 pub mod world_lubikan;
+mod encounter_reward;
 pub mod world_encounter;
 
 #[cfg(feature = "debug-commands")]
@@ -45,6 +46,7 @@ mod pitch;
 mod player_lifecycle;
 mod player_position;
 mod poi;
+mod quest_waypoints;
 pub mod render_scale;
 mod screenshot;
 mod spawn_picker;
@@ -89,6 +91,7 @@ pub use game_commands::command::PendingStartupCommand;
 pub use intelligence::WorldIntelligencePlugin;
 pub use item_icons::ItemIconPlugin;
 pub use map_view::{WorldMapView, WorldMapViewPlugin};
+pub use maybraid_spawns_player::PlayerArrivalIntent;
 pub use occupancy::{WorldOccupancyPlugin, WorldOccupancySystems};
 pub use player_lifecycle::{
 	reset_first_spawn_offer, WorldPlayerLifecyclePlugin, WorldPlayerRespawnConfig,
@@ -99,6 +102,10 @@ pub use player_position::{
 pub use poi::{
 	GrovePois, PlacePois, UrbanPois, WorldPoiDiscoveryBudget, WorldPoiPlugin, WorldPoiSystems,
 	WorldPoiTiles,
+};
+pub use quest_waypoints::{
+	QuestWaypoint, QuestWaypointId, QuestWaypointOwner, QuestWaypointSystems, QuestWaypoints,
+	ToggleQuestWaypoint,
 };
 pub use render_scale::{
 	host_memory_bytes, map_render_to_window, map_window_to_render, parse_device_tier_env,
@@ -120,7 +127,7 @@ pub use stash::{
 	WorldStashPlugin, WorldStashSettings, DEFAULT_CLAIM_RADIUS, DEFAULT_LOOT_SECS,
 };
 pub use terrain_layer_model::{terrain_streaming, TerrainStreaming};
-pub use ui::WorldMobHudEnabled;
+pub use ui::waypoints::WorldWaypoints;
 pub use vsync::{default_window_present_mode, RequestVsyncToggle, VSYNC_TOGGLE_KEY};
 pub use weapon::WorldPlayerLoadout;
 pub use world_layers::WorldLayersPlugin;
@@ -132,6 +139,7 @@ use bevy::prelude::*;
 use character_ragdoll::{CharacterRagdollPlugin, CharacterRagdollTargets};
 use characters::{CharacterMotionSystems, DrawTerrainPitchProbes};
 use combat_hud::CombatHudPlugin;
+use combat_vfx::CombatVfxPlugin;
 use durham::TerrainFrictionConfig;
 use firearms::EnergyMaterialPlugin;
 use fisticuffs_user::FisticuffsSensorDebug;
@@ -215,6 +223,24 @@ impl WorldPlugin {
 	}
 }
 
+// Boss damage belongs to the encounter host, while its ready NPC body owns
+// the pose and art. Only this damage proxy is organic, not the tether or props.
+fn mark_encounter_ooze_targets(
+	mut commands: Commands,
+	hosts: Query<
+		Entity,
+		(
+			With<bikanwarda_encounter::BossEncounterRoot>,
+			Added<bikanwarda_encounter::BossActor>,
+			Without<combat_vfx::CombatOozeTint>,
+		),
+	>,
+) {
+	for host in &hosts {
+		commands.entity(host).try_insert(combat_vfx::CombatOozeTint::default());
+	}
+}
+
 impl Plugin for WorldPlugin {
 	fn build(&self, app: &mut App) {
 		register_motor_traction_physics(app);
@@ -231,6 +257,8 @@ impl Plugin for WorldPlugin {
 			.add_plugins(EnergyMaterialPlugin)
 			.add_plugins(ChainShadersPlugin)
 			.add_plugins(VfxPlugin)
+			.add_plugins(CombatVfxPlugin)
+			.add_systems(Update, mark_encounter_ooze_targets)
 			.add_plugins(VirtualPadPlugin::new(VirtualPadConfig {
 				debug_overlay: self.input_debug_enabled,
 				..default()
@@ -248,8 +276,10 @@ impl Plugin for WorldPlugin {
 			.add_plugins(WorldIntelligencePlugin)
 			.add_plugins(crate::spawn_surface::SpawnSurfacePlugin)
 			.add_plugins(WeatherPlugin)
-			.add_plugins(world_lubikan::WorldLubikanPlugin)
-			.add_plugins(world_encounter::WorldEncounterPlugin);
+			.add_plugins(world_lubikan::WorldLubikanPlugin);
+		quest_waypoints::configure(app);
+		app.add_plugins(world_encounter::WorldEncounterPlugin);
+		encounter_reward::configure(app);
 		
 		// Install attacks plugin for boss combat
 		if !app.is_plugin_added::<attacks::AttacksPlugin>() {
@@ -257,6 +287,13 @@ impl Plugin for WorldPlugin {
 		}
 		app.add_plugins(bikanwarda_attacks::BikanwardaAttacksPlugin { placeholders: false });
 		app.add_plugins(bikanwarda_attacks::BikanwardaPresentationConsumersPlugin::default());
+		// Captured forms use the same attack presentation as the encounter, with
+		// their own ownership, target policy, charge rules, and summon lifetime.
+		app.add_plugins((
+			bikanwarda_lubikans::BikanwardaLubikansPlugin::default(),
+			bikanwarda_lubikan::BikanwardaLubikanPlugin,
+			bikanwarda_lubikan::BikanwardaSummonBodiesPlugin,
+		));
 		
 		app.insert_resource(maybraid_skill_map::SkillMapEnabled(false))
 			.add_plugins(WorldPoiPlugin)
@@ -275,7 +312,6 @@ impl Plugin for WorldPlugin {
 			.init_resource::<crate::FirstWave>()
 			.init_resource::<WorldSceneryVisible>()
 			.init_resource::<control::ConsoleCapture>()
-			.insert_resource(WorldMobHudEnabled::from_debug_chrome(self.debug_chrome))
 			.insert_resource(FisticuffsSensorDebug::from_debug_chrome(self.debug_chrome))
 			.insert_resource(Bullseye { inner: 50.0, outer: WORLD_BULLSEYE_OUTER_M })
 			.insert_resource(OpenLattice {
@@ -323,7 +359,9 @@ impl Plugin for WorldPlugin {
 					control::update_world_surface_ready.in_set(control::WorldSurfaceSet),
 					control::sync_world_scenery,
 					control::stamp_gameplay_hud,
-					control::sync_combat_hud_visible.after(SkillMapSystems::Steer),
+					control::sync_combat_hud_visible
+						.after(SkillMapSystems::Steer)
+						.after(map_view::WorldMapSet::Toggle),
 					control::sync_console_capture.in_set(CaptureResolveSystems),
 					control::sync_skill_map_enabled.before(SkillMapSystems::Spawn),
 					control::apply_world_motor_filter
@@ -356,15 +394,7 @@ impl Plugin for WorldPlugin {
 					.after(pitch::sync_suspend_terrain_pitch),
 			),
 		);
-		app.add_systems(
-			Update,
-			(
-				ui::sync_mob_debug_hud_presence,
-				ui::sync_mob_debug_pins.run_if(resource_equals(WorldMobHudEnabled(true))),
-				ui::draw_mob_debug_gizmos.run_if(resource_equals(WorldMobHudEnabled(true))),
-				ui::draw_npc_behavior_gizmos.run_if(resource_equals(WorldMobHudEnabled(true))),
-			),
-		);
+		ui::waypoints::configure(app, self.debug_chrome);
 		if app.world().contains_resource::<AgentDrive>() {
 			app.add_plugins(agent::WorldAgentPlugin);
 		}
@@ -372,10 +402,13 @@ impl Plugin for WorldPlugin {
 		app.add_plugins(world_debug::WorldDebugPlugin);
 		if self.debug_chrome {
 			app.add_observer(control::echo_character_intents)
-				.add_systems(Startup, ui::spawn_mob_debug_hud)
 				.add_systems(
 					Update,
-					ui::sync_command_status_text.before(game_commands::ui::update_debug_ui),
+					(
+						ui::sync_command_status_text.before(game_commands::ui::update_debug_ui),
+						ui::draw_mob_debug_gizmos,
+						ui::draw_npc_behavior_gizmos,
+					),
 				);
 		}
 	}
@@ -430,9 +463,12 @@ mod tests {
 	}
 
 	#[test]
-	fn game_world_starts_with_mob_hud_off() {
-		assert!(!WorldMobHudEnabled::from_debug_chrome(WorldPlugin::game().debug_chrome).0);
-		assert!(WorldMobHudEnabled::from_debug_chrome(WorldPlugin::default().debug_chrome).0);
+	fn game_world_starts_with_waypoints_off() {
+		assert_eq!(
+			WorldWaypoints::from_debug_chrome(WorldPlugin::game().debug_chrome),
+			WorldWaypoints::default()
+		);
+		assert!(WorldWaypoints::from_debug_chrome(WorldPlugin::default().debug_chrome).mobs);
 		assert!(
 			!fisticuffs_user::FisticuffsSensorDebug::from_debug_chrome(
 				WorldPlugin::game().debug_chrome

@@ -49,6 +49,24 @@ impl EncounterProgressStore {
 		}
 	}
 
+	/// Start one encounter in a newly loaded owner's completion history.
+	/// The persisted flag carries no live binding, timer, or outcome detail.
+	pub fn restore_site_completion(&mut self, id: EncounterId, completed: bool) {
+		if completed {
+			self.records.insert(
+				id,
+				EncounterRecord {
+					lifetime: EncounterLifetime::Finished,
+					phase: EncounterPhase::Resolved,
+					completed_once: true,
+					..EncounterRecord::vacant(id)
+				},
+			);
+		} else {
+			self.records.remove(&id);
+		}
+	}
+
 	/// Scene-side gate: whether a host/fixture should exist for `id` at `elapsed_secs`.
 	///
 	/// Finished rare-regen is **not** a generation restriction. Callers in
@@ -103,13 +121,16 @@ pub fn rare_regen_roll(id: EncounterId, elapsed_secs: f32, slot_secs: f32) -> f3
 	let elapsed = if elapsed_secs.is_finite() { elapsed_secs.max(0.0) } else { 0.0 };
 	let slot = (elapsed / slot_secs).floor() as u64;
 	let mut hash = 0xcbf2_9ce4_8422_2325u64;
-	for byte in id.as_bytes() {
+	for byte in id.as_bytes().into_iter().chain(slot.to_le_bytes()) {
 		hash ^= u64::from(byte);
 		hash = hash.wrapping_mul(0x0100_0000_01b3);
 	}
-	hash ^= slot;
-	hash = hash.wrapping_mul(0x0100_0000_01b3);
-	((hash >> 11) as f32) / ((1u64 << 53) as f32)
+	// Fold the slot through the SplitMix64 finalizer. Adjacent minute counters
+	// leave almost identical high bits with a lone FNV multiply.
+	hash = (hash ^ (hash >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+	hash = (hash ^ (hash >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+	hash ^= hash >> 31;
+	((hash >> 40) as f32) / ((1u32 << 24) as f32)
 }
 
 pub(crate) fn bind_added_instances(
@@ -329,5 +350,33 @@ mod tests {
 		assert_ne!(a, c);
 		assert!((0.0..1.0).contains(&a));
 		assert!((0.0..1.0).contains(&c));
+	}
+
+	#[test]
+	fn completed_history_retains_rare_slots_without_a_live_instance() {
+		let id = EncounterId::from_slug("bikanwarda.chained.v0");
+		let unrelated = EncounterId::from_slug("a-separate-encounter");
+		let mut store = EncounterProgressStore::default();
+		store.restore_site_completion(unrelated, true);
+		store.restore_site_completion(id, true);
+		assert!(store.get(id).is_some_and(|row| {
+			row.completed_once && row.is_finished() && row.instance.is_none()
+		}));
+
+		let mut policy = EncounterLifetimePolicy::bikanwarda();
+		assert!(!store.should_present(id, 0.0, &policy));
+		let admitted = (0..256)
+			.filter(|&minute| store.should_present(id, minute as f32 * 60.0, &policy))
+			.count();
+		assert!((5..=23).contains(&admitted), "five percent of 256 slots: {admitted}");
+
+		for (probability, expected) in [(0.0, false), (1.0, true)] {
+			policy.finished_reentry =
+				EncounterFinishedReentry::RareTimeSlot { probability, slot_secs: 60.0 };
+			assert_eq!(store.should_present(id, 0.0, &policy), expected);
+		}
+		store.restore_site_completion(id, false);
+		assert!(store.get(id).is_none());
+		assert!(store.get(unrelated).is_some_and(|row| row.completed_once));
 	}
 }

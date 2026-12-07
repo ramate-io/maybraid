@@ -86,12 +86,21 @@ impl Default for ChainMotion {
 /// This system runs in PostUpdate after transforms have propagated. It reads anchor
 /// positions from ChainAnchor entities and updates the child joint entities of each
 /// ChainRoot.
-pub fn update_chain_joints(
-	chains: Query<(Entity, &ChainRoot, &ChainMotion, Option<&GlobalTransform>)>,
+pub(crate) fn update_chain_joints(
+	chains: Query<(
+		Entity,
+		&ChainRoot,
+		&ChainMotion,
+		Option<&GlobalTransform>,
+		Has<crate::tether::FollowChainTangent>,
+	)>,
 	anchors: Query<(&ChainAnchor, &GlobalTransform)>,
-	mut joints: Query<&mut Transform, Without<ChainAnchor>>,
+	mut joints: Query<
+		(&mut Transform, Option<&mut GlobalTransform>),
+		(Without<ChainAnchor>, Without<ChainRoot>),
+	>,
 ) {
-	for (root_entity, chain_root, motion, root_global_opt) in &chains {
+	for (root_entity, chain_root, motion, root_global_opt, orient) in &chains {
 		if !motion.active {
 			continue;
 		}
@@ -123,7 +132,8 @@ pub fn update_chain_joints(
 		}
 
 		// Compute positions for all joints in world space based on tension mode
-		let world_positions = compute_joint_positions(start, end, chain_root.link_count, motion.mode);
+		let world_positions =
+			compute_joint_positions(start, end, chain_root.link_count, motion.mode);
 
 		// Convert world-space positions to local space via root's inverse transform
 		// This prevents double-offset when GlobalTransform propagates
@@ -133,10 +143,26 @@ pub fn update_chain_joints(
 			.unwrap_or_else(|| bevy::math::Affine3A::IDENTITY);
 
 		// Update joint transforms with local-space positions
-		for (joint_entity, world_pos) in chain_root.joint_entities.iter().zip(world_positions.iter()) {
-			if let Ok(mut transform) = joints.get_mut(*joint_entity) {
+		for (index, (&joint_entity, &world_pos)) in
+			chain_root.joint_entities.iter().zip(&world_positions).enumerate()
+		{
+			if let Ok((mut transform, global)) = joints.get_mut(joint_entity) {
 				// Transform world position to local space relative to root
-				transform.translation = root_inverse.transform_point3(*world_pos);
+				transform.translation = root_inverse.transform_point3(world_pos);
+				if orient {
+					let previous = world_positions[index.saturating_sub(1)];
+					let next = world_positions[(index + 1).min(world_positions.len() - 1)];
+					let tangent = root_inverse.transform_vector3(next - previous);
+					transform.rotation =
+						Quat::from_rotation_arc(Vec3::Y, tangent.normalize_or(Vec3::Y));
+					// Skin extraction follows this PostUpdate. Update the bones
+					// now so the first frame and moving anchors do not lag.
+					if let Some(mut global) = global {
+						*global = root_global_opt
+							.unwrap_or(&GlobalTransform::IDENTITY)
+							.mul_transform(*transform);
+					}
+				}
 			}
 		}
 	}
@@ -276,7 +302,9 @@ mod tests {
 		let mut app = App::new();
 		app.add_plugins(MinimalPlugins)
 			.add_plugins(TransformPlugin)
-			.insert_resource(TimeUpdateStrategy::ManualDuration(std::time::Duration::from_millis(16)))
+			.insert_resource(TimeUpdateStrategy::ManualDuration(std::time::Duration::from_millis(
+				16,
+			)))
 			.add_systems(PostUpdate, update_chain_joints.after(TransformSystems::Propagate));
 
 		let link_count = 12;
@@ -285,76 +313,94 @@ mod tests {
 		// Create taut chain joints
 		let mut taut_joints = Vec::new();
 		for _i in 0..link_count {
-			let joint = app.world_mut().spawn((
-				Transform::from_xyz(0.0, 0.0, 0.0),
-				GlobalTransform::default(),
-			)).id();
+			let joint = app
+				.world_mut()
+				.spawn((Transform::from_xyz(0.0, 0.0, 0.0), GlobalTransform::default()))
+				.id();
 			taut_joints.push(joint);
 		}
 
-		let taut_root = app.world_mut().spawn((
-			ChainRoot {
-				link_count,
-				rest_length_m: length_m,
-				joint_entities: taut_joints.clone(),
-			},
-			ChainMotion { mode: ChainTensionMode::Taut, active: true },
-			Transform::from_xyz(0.0, 0.0, 0.0),
-			GlobalTransform::default(),
-		)).id();
+		let taut_root = app
+			.world_mut()
+			.spawn((
+				ChainRoot {
+					link_count,
+					rest_length_m: length_m,
+					joint_entities: taut_joints.clone(),
+				},
+				ChainMotion { mode: ChainTensionMode::Taut, active: true },
+				Transform::from_xyz(0.0, 0.0, 0.0),
+				GlobalTransform::default(),
+			))
+			.id();
 
 		for joint in &taut_joints {
 			app.world_mut().entity_mut(taut_root).add_child(*joint);
 		}
 
-		let _taut_start_anchor = app.world_mut().spawn((
-			ChainAnchor { endpoint: ChainEndpoint::Start, chain_root: taut_root },
-			Transform::from_xyz(0.0, 0.0, 0.0),
-			GlobalTransform::default(),
-		)).id();
+		let _taut_start_anchor = app
+			.world_mut()
+			.spawn((
+				ChainAnchor { endpoint: ChainEndpoint::Start, chain_root: taut_root },
+				Transform::from_xyz(0.0, 0.0, 0.0),
+				GlobalTransform::default(),
+			))
+			.id();
 
-		let _taut_end_anchor = app.world_mut().spawn((
-			ChainAnchor { endpoint: ChainEndpoint::End, chain_root: taut_root },
-			Transform::from_xyz(0.0, length_m, 0.0),
-			GlobalTransform::default(),
-		)).id();
+		let _taut_end_anchor = app
+			.world_mut()
+			.spawn((
+				ChainAnchor { endpoint: ChainEndpoint::End, chain_root: taut_root },
+				Transform::from_xyz(0.0, length_m, 0.0),
+				GlobalTransform::default(),
+			))
+			.id();
 
 		// Create catenary chain joints
 		let mut catenary_joints = Vec::new();
 		for _i in 0..link_count {
-			let joint = app.world_mut().spawn((
-				Transform::from_xyz(5.0, 0.0, 0.0),
-				GlobalTransform::default(),
-			)).id();
+			let joint = app
+				.world_mut()
+				.spawn((Transform::from_xyz(5.0, 0.0, 0.0), GlobalTransform::default()))
+				.id();
 			catenary_joints.push(joint);
 		}
 
-		let catenary_root = app.world_mut().spawn((
-			ChainRoot {
-				link_count,
-				rest_length_m: length_m,
-				joint_entities: catenary_joints.clone(),
-			},
-			ChainMotion { mode: ChainTensionMode::Catenary { sag_ratio: 10 }, active: true },
-			Transform::from_xyz(5.0, 0.0, 0.0),
-			GlobalTransform::default(),
-		)).id();
+		let catenary_root = app
+			.world_mut()
+			.spawn((
+				ChainRoot {
+					link_count,
+					rest_length_m: length_m,
+					joint_entities: catenary_joints.clone(),
+				},
+				ChainMotion { mode: ChainTensionMode::Catenary { sag_ratio: 10 }, active: true },
+				Transform::from_xyz(5.0, 0.0, 0.0),
+				GlobalTransform::default(),
+			))
+			.id();
 
 		for joint in &catenary_joints {
 			app.world_mut().entity_mut(catenary_root).add_child(*joint);
 		}
 
-		let _catenary_start_anchor = app.world_mut().spawn((
-			ChainAnchor { endpoint: ChainEndpoint::Start, chain_root: catenary_root },
-			Transform::from_xyz(5.0, 0.0, 0.0),
-			GlobalTransform::default(),
-		)).id();
+		let _catenary_start_anchor = app
+			.world_mut()
+			.spawn((
+				ChainAnchor { endpoint: ChainEndpoint::Start, chain_root: catenary_root },
+				Transform::from_xyz(5.0, 0.0, 0.0),
+				GlobalTransform::default(),
+			))
+			.id();
 
-		let _catenary_end_anchor = app.world_mut().spawn((
-			ChainAnchor { endpoint: ChainEndpoint::End, chain_root: catenary_root },
-			Transform::from_xyz(5.0, length_m, 0.0),
-			GlobalTransform::default(),
-		)).id();
+		let _catenary_end_anchor = app
+			.world_mut()
+			.spawn((
+				ChainAnchor { endpoint: ChainEndpoint::End, chain_root: catenary_root },
+				Transform::from_xyz(5.0, length_m, 0.0),
+				GlobalTransform::default(),
+			))
+			.id();
 
 		// Run several frames to let transforms propagate and motion update
 		for _ in 0..5 {
@@ -362,8 +408,10 @@ mod tests {
 		}
 
 		// Get midpoint joint positions (joint 6 out of 12)
-		let taut_midpoint_y = app.world().entity(taut_joints[6]).get::<Transform>().unwrap().translation.y;
-		let catenary_midpoint_y = app.world().entity(catenary_joints[6]).get::<Transform>().unwrap().translation.y;
+		let taut_midpoint_y =
+			app.world().entity(taut_joints[6]).get::<Transform>().unwrap().translation.y;
+		let catenary_midpoint_y =
+			app.world().entity(catenary_joints[6]).get::<Transform>().unwrap().translation.y;
 
 		// Catenary should sag below taut
 		// For sag_ratio=10, expected vertical compression is length_m / (sag_ratio + 1) = 2.8 / 11 ≈ 0.25m

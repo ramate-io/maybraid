@@ -25,6 +25,8 @@ pub mod rig;
 pub mod shown;
 pub mod sync;
 
+pub use character_animations::animations::SONIC_EMIT_NORM;
+
 pub use actor_rig::{bind_actor_body_rigs, ActorBodyRig, BodyRigOf};
 pub use clip::{
 	AnimClip, AnimId, AnimRef, AnimRefRoot, JabParams, JumpParams, PowerStrafeParams,
@@ -40,7 +42,7 @@ pub use mouth_emit::{
 };
 pub use clip_cache::{
 	apply_evaluated_sample, clip_bone_mask, parameters_key, AnimClipCache, AnimClipCacheSettings,
-	AnimClipCacheStats, CachedClipSample, ClipParametersId, ClipParametersKey, ClipVariantKey,
+	AnimClipCacheStats, CachedClipSample, ClipParametersKey, ClipVariantKey,
 	EvaluatedBoneOutput, PreparedClip, RigVariantId, SamplingSettings, CURRENT_CLIP_REVISION,
 	DEFAULT_MAX_UNBOUNDED_BINS, DEFAULT_MAX_VARIANTS,
 };

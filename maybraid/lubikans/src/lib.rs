@@ -33,15 +33,15 @@ pub use activation::{
 };
 pub use award::{LubikanAwardPhase, LubikanCombatAward};
 pub use catalog::{
-	DEFAULT_SELF_ACTIVATION_COST, DEFAULT_SELF_CAPACITY, DEFAULT_SELF_MAX_STOCK, LubikanCatalog,
-	LubikanSelfConfig,
+	LubikanCatalog, LubikanSelfConfig, DEFAULT_SELF_ACTIVATION_COST, DEFAULT_SELF_CAPACITY,
+	DEFAULT_SELF_MAX_STOCK,
 };
 pub use change::{LubikanChargeChanged, LubikanChargeReason, LubikanChargeRequest};
 pub use charge::{LubikanCharge, LubikanChargeMutation};
 pub use heal::{
+	LubikanHealingEnabled, LubikanSelfHeal, LubikanSelfHealChannel, LubikanSelfHealConfig,
 	DEFAULT_SELF_HEAL_CAP_DAMAGED, DEFAULT_SELF_HEAL_CAP_HEALTHY, DEFAULT_SELF_HEAL_DURATION_SECS,
-	DEFAULT_SELF_HEAL_RATE_FRAC, LubikanHealingEnabled, LubikanSelfHeal, LubikanSelfHealChannel,
-	LubikanSelfHealConfig,
+	DEFAULT_SELF_HEAL_RATE_FRAC,
 };
 pub use identity::{LubikanAccountId, LubikanDefinition, LubikanDefinitionId};
 pub use ledger::{
@@ -58,8 +58,9 @@ pub use summon::{
 	fixture_summon_definition, install_fixture_summon, LubikanSummon, LubikanSummonCatalog,
 	LubikanSummonConfig, LubikanSummonDeparture, LubikanSummonDepartureReason,
 	LubikanSummonEnabled, LubikanSummonInstanceId, LubikanSummonInvalidPlacement,
-	LubikanSummonLifetime, LubikanSummonPresentation, LubikanSummonRecipe, LubikanSummons,
-	FIXTURE_SUMMON_DEFINITION_ID, PLACEHOLDER_SUMMON_ACTIVATION_COST, PLACEHOLDER_SUMMON_CAPACITY,
+	LubikanSummonLifetime, LubikanSummonPlacementRejected, LubikanSummonPresentation,
+	LubikanSummonRecipe, LubikanSummons, FIXTURE_SUMMON_DEFINITION_ID,
+	PLACEHOLDER_SUMMON_ACTIVATION_COST, PLACEHOLDER_SUMMON_CAPACITY,
 	PLACEHOLDER_SUMMON_FORWARD_OFFSET, PLACEHOLDER_SUMMON_HEALTH, PLACEHOLDER_SUMMON_LIFETIME_SECS,
 	PLACEHOLDER_SUMMON_MAX_CONCURRENT,
 };

@@ -72,8 +72,12 @@ pub(crate) fn publish_agent_menu_shell(
 			"character"
 		} else if in_game.is_some() {
 			"in_game"
-		} else if settings.is_some() {
-			"settings"
+		} else if let Some(settings) = settings {
+			match settings {
+				InGameSettingsScreen::Settings => "settings",
+				InGameSettingsScreen::Waypoints => "waypoints",
+				InGameSettingsScreen::ActiveQuests => "active_quests",
+			}
 		} else if loading.is_some() {
 			"loading"
 		} else if screen_count > 0 {
@@ -203,17 +207,10 @@ fn hud_row_label(
 		if item.menu != menu || item.index != selected {
 			continue;
 		}
-		if let Ok(text) = texts.get(entity) {
-			if !text.0.is_empty() {
-				return Some(text.0.clone());
-			}
-		}
-		if let Ok(childs) = children.get(entity) {
-			for child in childs {
-				if let Ok(text) = texts.get(*child) {
-					if !text.0.is_empty() {
-						return Some(text.0.clone());
-					}
+		for candidate in std::iter::once(entity).chain(children.iter_descendants(entity)) {
+			if let Ok(text) = texts.get(candidate) {
+				if !text.0.is_empty() {
+					return Some(text.0.clone());
 				}
 			}
 		}
@@ -269,6 +266,28 @@ pub(crate) fn menu_invariants(
 #[cfg(test)]
 mod tests {
 	use super::*;
+	use bevy::ecs::system::RunSystemOnce;
+
+	#[test]
+	fn focused_hud_row_reports_a_nested_label() -> anyhow::Result<()> {
+		let mut world = World::new();
+		let menu = world.spawn_empty().id();
+		world.spawn((HudMenuItem { index: 0, menu }, Text::new("Other row"), ChildOf(menu)));
+		let row = world.spawn((HudMenuItem { index: 1, menu }, ChildOf(menu))).id();
+		let face = world.spawn(ChildOf(row)).id();
+		world.spawn((Text::new("Continue"), ChildOf(face)));
+		let label = world
+			.run_system_once(
+				move |items: Query<(Entity, &HudMenuItem)>,
+				      children: Query<&Children>,
+				      texts: Query<&Text>| {
+					hud_row_label(menu, 1, &items, &children, &texts)
+				},
+			)
+			.map_err(|error| anyhow::anyhow!("{error}"))?;
+		assert_eq!(label.as_deref(), Some("Continue"));
+		Ok(())
+	}
 
 	#[test]
 	fn flow_and_pause_names() {

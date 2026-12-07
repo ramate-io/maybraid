@@ -1486,7 +1486,6 @@ dependencies = [
  "bevy_anti_alias",
  "bevy_app",
  "bevy_asset",
- "bevy_audio",
  "bevy_camera",
  "bevy_clipboard",
  "bevy_color",
@@ -2338,6 +2337,7 @@ dependencies = [
  "combat-targeting",
  "damage",
  "lod-avian",
+ "maybraid-audio",
  "maybraid-spatial-rumble",
  "maybraid-vfx",
 ]
@@ -2386,19 +2386,27 @@ dependencies = [
  "bevy",
  "bikanwarda-attacks",
  "bikanwarda-character",
+ "bikanwarda-lubikan",
  "bikanwarda-lubikans",
  "characters",
  "combat-targeting",
  "damage",
+ "doric-column",
  "encounters",
  "firearm-intelligence",
  "firearms",
  "lod",
  "lod-avian",
  "lubikans",
+ "material-ref",
  "maybraid-audio",
  "maybraid-spatial-rumble",
+ "maybraid-spawns-support",
+ "maybraid-virtual-pad-controller",
  "meandering-intelligence",
+ "mob-characters",
+ "mob-intelligence",
+ "mob-scenes",
  "movement-intelligence",
  "movement-intelligence-avian",
  "movement-realization",
@@ -2424,11 +2432,15 @@ dependencies = [
  "avian3d",
  "bevy",
  "bikanwarda-attacks",
+ "bikanwarda-character",
  "bikanwarda-lubikans",
+ "characters",
  "combat-targeting",
  "damage",
  "lod-avian",
  "lubikans",
+ "maybraid-spawns-support",
+ "spotting-intelligence",
  "threat-intelligence",
 ]
 
@@ -3431,6 +3443,7 @@ dependencies = [
  "anyhow",
  "bevy",
  "damage",
+ "item-icons",
  "lubikans",
  "menu-components",
  "player",
@@ -3456,6 +3469,38 @@ dependencies = [
  "anyhow",
  "bevy",
  "spotting-intelligence",
+]
+
+[[package]]
+name = "combat-vfx"
+version = "0.1.5"
+dependencies = [
+ "anyhow",
+ "bevy",
+ "bevy_hanabi",
+ "character-ragdoll",
+ "characters",
+ "damage",
+ "maybraid-session",
+ "maybraid-spawns-support",
+ "maybraid-vfx",
+ "player",
+ "world-player",
+]
+
+[[package]]
+name = "combat-vfx-playground"
+version = "0.1.5"
+dependencies = [
+ "bevy",
+ "character-rigs",
+ "characters",
+ "characters-playground",
+ "combat-vfx",
+ "damage",
+ "game-commands",
+ "maybraid-vfx",
+ "player",
 ]
 
 [[package]]
@@ -6848,17 +6893,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "lewton"
-version = "0.10.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "777b48df9aaab155475a83a7df3070395ea1ac6902f5cd062b8f2b028075c030"
-dependencies = [
- "byteorder",
- "ogg",
- "tinyvec",
-]
-
-[[package]]
 name = "lexical"
 version = "7.0.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7787,6 +7821,7 @@ name = "maybraid-weather"
 version = "0.1.5"
 dependencies = [
  "bevy",
+ "bevy_hanabi",
  "maybraid-audio",
 ]
 
@@ -7802,6 +7837,8 @@ dependencies = [
  "bikanwarda-attacks",
  "bikanwarda-character",
  "bikanwarda-encounter",
+ "bikanwarda-lubikan",
+ "bikanwarda-lubikans",
  "building-physics",
  "character-inventory-user",
  "character-items",
@@ -7813,6 +7850,7 @@ dependencies = [
  "clap",
  "combat-hud",
  "combat-targeting",
+ "combat-vfx",
  "damage",
  "durham",
  "encounters",
@@ -8009,6 +8047,7 @@ dependencies = [
  "character-ui-menu",
  "game-commands",
  "item-icons",
+ "maybraid-audio",
  "maybraid-character-ui-menu-renderer",
  "maybraid-menu-controller",
  "maybraid-virtual-pad-controller",
@@ -9430,15 +9469,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "ogg"
-version = "0.8.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6951b4e8bf21c8193da321bcce9c9dd2e13c858fe078bf9054a288b419ae5d6e"
-dependencies = [
- "byteorder",
-]
-
-[[package]]
 name = "once_cell"
 version = "1.21.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -9869,6 +9899,7 @@ dependencies = [
  "bevy",
  "characters",
  "lod",
+ "maybraid-audio",
  "maybraid-character-controller",
  "maybraid-spatial-rumble",
  "maybraid-virtual-pad-controller",
@@ -10867,7 +10898,6 @@ checksum = "d0a536bb79db59098ef71a4dd4246c02eb87b316deceb1b68e0cde7167ec01eb"
 dependencies = [
  "cpal 0.17.1",
  "dasp_sample",
- "lewton",
  "num-rational",
  "thiserror 2.0.21",
  "tracing",

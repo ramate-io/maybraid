@@ -2,7 +2,7 @@
 
 use bevy::prelude::*;
 use bikanwarda_attacks::BikanwardaAttackParams;
-use bikanwarda_character::{BikanwardaCharacterPlugin, ENCOUNTER_LINEAR_SCALE};
+use bikanwarda_character::BikanwardaCharacterPlugin;
 use encounters::{EncounterLifetimePolicy, EncounterSleepPolicy, EncountersPlugin};
 use lubikans::{LubikanCatalog, LubikanInterfacePlugin, LubikansPlugin};
 
@@ -31,9 +31,7 @@ impl Plugin for BikanwardaEncounterPlugin {
 		// for boss perception to work. Not installed here to avoid test dependencies.
 		app.insert_resource(EncounterLifetimePolicy::bikanwarda())
 			.insert_resource(EncounterSleepPolicy::bikanwarda())
-			.insert_resource(
-				BikanwardaAttackParams::PLACEHOLDER.scaled_linear(ENCOUNTER_LINEAR_SCALE),
-			);
+			.insert_resource(BikanwardaAttackParams::ENCOUNTER);
 		app.init_resource::<BikanwardaUnlockConfig>();
 		if app.world().get_resource::<LubikanCatalog>().is_none() {
 			app.init_resource::<LubikanCatalog>();
@@ -43,12 +41,14 @@ impl Plugin for BikanwardaEncounterPlugin {
 			register_unlocks(&mut app.world_mut().resource_mut::<LubikanCatalog>(), &config);
 		}
 		outcomes::configure(app);
+		crate::sleep::configure(app);
 		if !app.is_plugin_added::<BikanwardaCharacterPlugin>() {
 			app.add_plugins(BikanwardaCharacterPlugin);
 		}
 		app.add_plugins(crate::BossEncounterCombatPlugin);
 		app.add_plugins(crate::BossEncounterLocomotionPlugin);
 		app.add_plugins(crate::chains::BikanwardaChainPhysicsPlugin);
+		crate::defence::configure(app);
 		app.add_plugins(crate::BossTetherPlugin);
 	}
 }

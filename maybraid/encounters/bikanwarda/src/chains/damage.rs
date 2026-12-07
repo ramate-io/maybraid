@@ -7,13 +7,13 @@
 //! `DamageApplied` events are already processed by the damage system, which updates Health.
 //! Do NOT subtract from a separate durability field, as that would double-count damage.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use bevy::prelude::*;
-use damage::Health;
+use damage::{DamageApplied, Health};
 use encounters::EncounterSignal;
 
-use super::motion::{ChainAnchor, ChainEndpoint, ChainMotion, ChainRoot, ReleasedChain};
+use super::motion::{ChainRoot, ReleasedChain};
 
 /// Tracks which chain roots have already emitted a ChainBroken signal.
 ///
@@ -85,8 +85,16 @@ pub fn detect_and_signal_broken_chains(
 	mut commands: Commands,
 	chains: Query<(Entity, &Health), (With<ChainRoot>, Without<BrokenChain>, Without<ReleasedChain>)>,
 	mut history: ResMut<ChainBrokenHistory>,
+	mut applied: MessageReader<DamageApplied>,
+	mut sources: Local<HashMap<Entity, Option<Entity>>>,
 	mut signals: MessageWriter<EncounterSignal>,
 ) {
+	sources.clear();
+	for hit in applied.read().filter(|hit| hit.applied > 0.0 && hit.remaining <= 0.0) {
+		if chains.contains(hit.target) {
+			sources.entry(hit.target).or_insert(hit.source);
+		}
+	}
 	for (entity, health) in &chains {
 		if health.current <= 0.0 {
 			// Check if we've already emitted for this chain
@@ -107,7 +115,7 @@ pub fn detect_and_signal_broken_chains(
 			// Emit the signal exactly once
 			let signal = EncounterSignal::chain_broken(
 				crate::chained_encounter_id(),
-				None, // TODO: Track the killing blow source if needed
+				sources.get(&entity).copied().flatten(),
 			);
 			signals.write(signal);
 
@@ -135,6 +143,7 @@ pub fn durability_fraction(health: &Health) -> f32 {
 
 #[cfg(test)]
 mod tests {
+	use crate::chains::motion::{ChainAnchor, ChainEndpoint, ChainMotion};
 	use super::*;
 	use super::super::collision::ChainLinkId;
 	use anyhow::Result;
@@ -832,12 +841,14 @@ mod tests {
 			.spawn(damage::HitPayload { amount: 10.0 })
 			.id();
 
+		let attacker = app.world_mut().spawn_empty().id();
+
 		// Manually write a ProjectileContact to simulate a real collision
 		// This goes through contacts_to_hits → apply_hits → detect_and_signal_broken_chains
 		app.world_mut().write_message(projectiles::ProjectileContact {
 			projectile,
 			target: link_collider,
-			source: None,
+			source: Some(attacker),
 			point: Vec3::ZERO,
 			normal: Vec3::Y,
 		});
@@ -860,6 +871,7 @@ mod tests {
 			.drain()
 			.collect();
 		assert_eq!(signals.len(), 1, "Should emit exactly one ChainBroken signal");
+		assert_eq!(signals[0].source, Some(attacker));
 		assert!(matches!(signals[0].kind, encounters::EncounterSignalKind::ChainBroken));
 
 		// Chain must NOT emit Died or get Downed (no corpse flow)

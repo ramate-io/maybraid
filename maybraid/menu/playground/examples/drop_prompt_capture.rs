@@ -10,7 +10,6 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use bevy::audio::AudioPlugin;
 use bevy::prelude::*;
 use bevy::render::view::screenshot::{save_to_disk, Capturing, Screenshot};
 use bevy::text::Justify;
@@ -35,8 +34,7 @@ fn main() {
 					}),
 					..default()
 				})
-				.set(AssetPlugin { file_path: assets_path().to_string_lossy().into(), ..default() })
-				.disable::<AudioPlugin>(),
+				.set(AssetPlugin { file_path: assets_path().to_string_lossy().into(), ..default() }),
 		)
 		.insert_resource(ClearColor(Color::srgb(0.07, 0.08, 0.10)))
 		.insert_resource(CaptureDir(shot_dir()))

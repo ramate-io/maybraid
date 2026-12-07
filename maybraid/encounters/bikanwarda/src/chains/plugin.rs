@@ -63,7 +63,7 @@ impl Plugin for BikanwardaChainPhysicsPlugin {
 					// Update durability fraction for material systems
 					update_chain_durability_fraction,
 					// Break detection runs after damage is applied
-					detect_and_signal_broken_chains,
+					detect_and_signal_broken_chains.before(encounters::EncounterSystems::Resolve),
 				)
 					.after(DamageSystems::Apply),
 			);

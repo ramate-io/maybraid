@@ -26,8 +26,7 @@ pub const WARD_HOSTILE_SOURCES: TargetSource = TargetSource::from_bits(
 );
 
 /// Encounter-facing attacks both forms reuse. `parade_blast` is a child only.
-pub const AUTHORED_ATTACKS: [AttackId; 3] =
-	[bikanwarda_attacks::PARADE, bikanwarda_attacks::GOD_BEAM, bikanwarda_attacks::BRAY];
+pub use bikanwarda_attacks::AUTHORED_ATTACKS;
 
 /// Summoned Bikanwarda form. Also a component so hosts can query without the
 /// full policy snapshot.
@@ -80,7 +79,7 @@ pub struct BikanwardaSummonPolicy {
 	pub admitted_targets: Vec<Entity>,
 	/// Entities listed on `BeginAttack::allies` this tick.
 	pub excluded_victims: Vec<Entity>,
-	/// PLACEHOLDER rotation index into [`AUTHORED_ATTACKS`].
+	/// Rotation index into [`AUTHORED_ATTACKS`].
 	pub attack_index: u8,
 	pub next_attack: AttackId,
 	pub conflicts: Vec<(Entity, PolicyConflict)>,
