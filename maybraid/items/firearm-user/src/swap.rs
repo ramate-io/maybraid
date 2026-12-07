@@ -1,7 +1,7 @@
 //! Holster pose and rustle. The holster clock lives in `maybraid-equipment`.
 
 use bevy::prelude::*;
-use maybraid_audio::{Audio, AudioClip, Mixer, MovementSounds};
+use maybraid_audio::{Audio, AudioClip, Mixer, MovementSounds, SpatialListener};
 use maybraid_equipment::EquipmentHolster;
 
 use crate::pose::HeldFirearm;
