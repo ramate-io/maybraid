@@ -1017,13 +1017,12 @@ mod tests {
 		world.init_resource::<Messages<GrenadeDetonated>>();
 		let blank = EffectDefinition::new("stub", []);
 		fn blank_mesh() -> MeshPart {
-			MeshPart {
-				name: "stub".into(),
-				mesh: Handle::default(),
-				kind: LobeKind::Flash,
-				lobes: Vec::new(),
-				duration: 0.0,
-			}
+			MeshPart::duration_from_lobes(
+				"stub",
+				Handle::<Mesh>::default(),
+				LobeKind::Flash,
+				Vec::new(),
+			)
 		}
 		fn blank_particle() -> ParticlePart {
 			ParticlePart {
