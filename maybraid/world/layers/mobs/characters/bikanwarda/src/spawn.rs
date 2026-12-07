@@ -6,9 +6,7 @@ use crate::recipe::BikanwardaActorRecipe;
 use crate::spec::BikanwardaSpec;
 use avian3d::prelude::RigidBody;
 use bevy::prelude::*;
-use characters::{
-	components::CharacterComponents, spawn_fixed_character_assembly, CharacterRecipe,
-};
+use characters::{spawn_fixed_character_assembly, CharacterRecipe};
 use lod_avian::PhysicsInteractionLayer;
 
 /// Domain marker on the boss assembly root.
@@ -54,39 +52,54 @@ fn spawn_bikanwarda<M: Component>(
 	transform: Transform,
 	marker: M,
 ) -> Entity {
-	let recipe = BikanwardaActorRecipe::from_spec(spec.clone());
-	let actor = recipe.components();
-	let scale = spec.uniform_scale();
-
 	// Root: unit-scale body with physics/collider (strip any scale from input transform)
 	let root_transform =
 		Transform::from_translation(transform.translation).with_rotation(transform.rotation);
 	let root = commands
-		.spawn((
-			Name::new("bikanwarda"),
-			root_transform,
-			GlobalTransform::default(),
-			Visibility::default(),
-			BikanwardaRoot,
-			marker,
-			spec.clone(),
-		))
+		.spawn((Name::new("bikanwarda"), root_transform, GlobalTransform::default(), marker))
 		.id();
+	apply_body(commands, root, spec);
+	root
+}
+
+/// Add the authored form and assembly to an existing, unit-scale actor root.
+pub fn apply_bikanwarda_assembly(commands: &mut Commands, root: Entity, spec: &BikanwardaSpec) {
+	use crate::spec::BikanwardaForm;
+
+	let mut body = commands.entity(root);
+	match spec.form {
+		BikanwardaForm::Encounter => {
+			body.insert(BikanwardaEncounter);
+		}
+		BikanwardaForm::Ward => {
+			body.insert(BikanwardaWard);
+		}
+		BikanwardaForm::Enraged => {
+			body.insert(BikanwardaEnraged);
+		}
+	}
+	apply_body(commands, root, spec);
+}
+
+fn apply_body(commands: &mut Commands, root: Entity, spec: &BikanwardaSpec) {
+	let recipe = BikanwardaActorRecipe::from_spec(spec.clone());
+	let actor = recipe.components();
+	let scale = spec.uniform_scale();
+	commands
+		.entity(root)
+		.insert((BikanwardaRoot, spec.clone(), Visibility::default()));
 
 	// Collider shape sized to match the visible scaled boss (body Transform stays unit-scale)
 	let scaled_capsule = actor.scaled_locomotion_capsule();
 	spawn_physics(commands, root, scaled_capsule);
 
 	// Anchors use scaled offsets (children of unit-scale root, positions match scaled visual)
-	let scaled_capsule = actor.scaled_locomotion_capsule();
 	spawn_chain_anchors(commands, root, scaled_capsule);
 
 	// Visual: scaled child with all meshes (inherits rotation from root, only needs scale)
 	let visual_transform = Transform::from_scale(Vec3::splat(scale));
 	let visual = spawn_fixed_character_assembly(commands, &actor, visual_transform);
 	commands.entity(visual).insert((ChildOf(root), Name::new("bikanwarda-visual")));
-
-	root
 }
 
 fn spawn_physics(commands: &mut Commands, root: Entity, capsule: characters::LocomotionCapsule) {

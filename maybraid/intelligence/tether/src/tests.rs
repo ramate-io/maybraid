@@ -337,6 +337,15 @@ fn reclaim_system_restores_a_stolen_vantage_between_evaluate_ticks() -> anyhow::
 		.with_clearance(0.0);
 	user.enabled = true;
 	let outside = Transform::from_translation(Vec3::X * 28.0);
+	let mut pursuit = MovementIntelligence::new(MovementObjective::VantageOn {
+		location: MovementLocation::new(Vec3::X * 50.0, 14.0),
+		hide_weight: 0.0,
+		sightline_weight: 1.0,
+	});
+	pursuit.adopt_plan(vec![movement_intelligence::MovementStep::MoveTo(MovementLocation::new(
+		Vec3::X * 36.0,
+		0.5,
+	))]);
 	let actor = app
 		.world_mut()
 		.spawn((
@@ -349,18 +358,19 @@ fn reclaim_system_restores_a_stolen_vantage_between_evaluate_ticks() -> anyhow::
 				remaining: 4.0,
 				last_checked_at: 0.0,
 			},
-			MovementIntelligence::new(MovementObjective::VantageOn {
-				location: MovementLocation::new(Vec3::X * 50.0, 14.0),
-				hide_weight: 0.0,
-				sightline_weight: 1.0,
-			}),
+			pursuit,
 		))
 		.id();
 
 	app.world_mut()
 		.run_system_once(crate::plugin::reclaim_stolen_tether_objectives)
 		.map_err(|err| anyhow::anyhow!("{err}"))?;
-	let after = app.world().get::<MovementIntelligence>(actor).expect("movement").objective;
+	let movement = app
+		.world()
+		.get::<MovementIntelligence>(actor)
+		.ok_or_else(|| anyhow::anyhow!("movement"))?;
+	let after = movement.objective;
+	assert!(movement.at_plan_end(), "the discarded pursuit must not drive while replanning");
 	anyhow::ensure!(
 		matches!(after, MovementObjective::Reach(_)),
 		"reclaim set must restore the tether objective between evaluate ticks, got {after:?}"

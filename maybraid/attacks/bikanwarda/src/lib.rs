@@ -18,19 +18,21 @@ mod presentation;
 mod recipes;
 
 pub use adapter::presentation_adapter_plugin;
+#[cfg(feature = "presentation-consumers")]
+pub use consumers::BikanwardaPresentationConsumersPlugin;
+#[cfg(feature = "presentation-consumers")]
+pub use consumers::PendingEyeGlow;
 pub use cues::{
 	cue_plugin, is_bikanwarda_attack, BrayAnimationCue, BrayAnimationPhase, EyeGlowCue,
 	GodBeamVfxCue, ImpactCue, ParadeExplosionCue, SonicWaveVfxCue, SonicWaveVfxKind,
 	SpatialRumbleCue, SpatialRumblePreset,
 };
-pub use ids::{BRAY, GOD_BEAM, PARADE, PARADE_BLAST};
+pub use ids::{
+	canonical_attack_id, summon_attack_id, AUTHORED_ATTACKS, BRAY, GOD_BEAM, PARADE, PARADE_BLAST,
+};
+pub use lanes::BikanwardaPresentationSystems;
 pub use parade::{parade_plugin, ParadeClock};
 pub use params::{BikanwardaAttackParams, BrayParams, GodBeamParams, ParadeParams};
-#[cfg(feature = "presentation-consumers")]
-pub use consumers::BikanwardaPresentationConsumersPlugin;
-#[cfg(feature = "presentation-consumers")]
-pub use consumers::PendingEyeGlow;
-pub use lanes::BikanwardaPresentationSystems;
 pub use plugin::BikanwardaAttacksPlugin;
 pub use presentation::{
 	placeholder_presentation_plugin, BikanwardaEyeSocket, BikanwardaHeadSocket,

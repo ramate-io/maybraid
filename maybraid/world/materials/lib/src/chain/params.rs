@@ -47,9 +47,11 @@ pub const SCALAR_FLOW_PEAK: usize = 11;
 pub const SCALAR_FLOW_HALO_WIDTH: usize = 12;
 /// Scalar 13: halo gain.
 pub const SCALAR_FLOW_HALO_GAIN: usize = 13;
+/// Scalar 14: use the electric spirit filament and its continuous fractures.
+pub(crate) const SCALAR_SPIRITUAL: usize = 14;
 
 /// Packed float count written by [`MythicalChainScalars::to_array`].
-pub const MYTHICAL_CHAIN_SCALAR_COUNT: usize = 14;
+pub const MYTHICAL_CHAIN_SCALAR_COUNT: usize = 15;
 
 /// Default metal: blue-gray body, not scorched iron.
 pub const DEFAULT_METAL: Color = Color::srgb(0.34, 0.36, 0.40);
@@ -132,6 +134,7 @@ pub struct MythicalChainScalars {
 	pub conduit_frequency: f32,
 	pub localized_blend: f32,
 	pub flow: ChainFlowStyle,
+	pub spiritual: bool,
 }
 
 impl Default for MythicalChainScalars {
@@ -151,6 +154,7 @@ impl MythicalChainScalars {
 			conduit_frequency: DEFAULT_CONDUIT_FREQUENCY,
 			localized_blend: 0.0,
 			flow: ChainFlowStyle::default(),
+			spiritual: false,
 		}
 	}
 
@@ -189,6 +193,11 @@ impl MythicalChainScalars {
 		self
 	}
 
+	pub fn with_spiritual(mut self) -> Self {
+		self.spiritual = true;
+		self
+	}
+
 	pub fn clamped(self) -> Self {
 		Self {
 			intact: self.intact.clamp(0.0, 1.0),
@@ -199,6 +208,7 @@ impl MythicalChainScalars {
 			conduit_frequency: self.conduit_frequency.clamp(0.5, 24.0),
 			localized_blend: self.localized_blend.clamp(0.0, 1.0),
 			flow: self.flow.clamped(),
+			spiritual: self.spiritual,
 		}
 	}
 
@@ -229,6 +239,7 @@ impl MythicalChainScalars {
 			clamped.flow.peak,
 			clamped.flow.halo_width_m,
 			clamped.flow.halo_gain,
+			if clamped.spiritual { 1.0 } else { 0.0 },
 		]
 	}
 
@@ -278,6 +289,7 @@ impl MythicalChainScalars {
 				.unwrap_or(DEFAULT_CONDUIT_FREQUENCY),
 			localized_blend: values.get(SCALAR_LOCALIZED_BLEND).copied().unwrap_or(0.0),
 			flow,
+			spiritual: values.get(SCALAR_SPIRITUAL).is_some_and(|value| *value > 0.5),
 		}
 		.clamped()
 	}
@@ -349,6 +361,17 @@ mod tests {
 		let scalars = MythicalChainScalars::from_slice(&legacy);
 		assert!((scalars.flow.speed_mps - ChainFlowStyle::DEFAULT_SPEED_MPS).abs() < 1e-5);
 		assert!((scalars.flow.wavelength_m - ChainFlowStyle::DEFAULT_WAVELENGTH_M).abs() < 1e-5);
+		assert!(!scalars.spiritual);
 		Ok(())
+	}
+
+	#[test]
+	fn spirit_mode_is_explicit_and_round_trips() {
+		let ordinary = MythicalChainScalars::default();
+		assert_eq!(ordinary.to_array()[SCALAR_SPIRITUAL], 0.0);
+		let spirit = ordinary.with_spiritual();
+		assert_eq!(MythicalChainScalars::from_slice(&spirit.to_array()), spirit);
+		// Existing fourteen-scalar recipes keep the stock material.
+		assert!(!MythicalChainScalars::from_slice(&spirit.to_array()[..14]).spiritual);
 	}
 }

@@ -26,6 +26,7 @@ import bevy_pbr::render::forward_io::VertexOutput;
 import bevy_pbr::render::mesh_view_bindings::view;
 import bevy_pbr::render::mesh_view_bindings::lights;
 import bevy_pbr::render::mesh_view_bindings::globals;
+@if(DEPTH_PREPASS)
 import bevy_pbr::prepass::utils::prepass_depth;
 import bevy_pbr::render::pbr_types::PbrInput;
 import bevy_pbr::render::pbr_types::pbr_input_new;
@@ -1157,10 +1158,14 @@ fn grass_palette_at(
 fn depth_at(
     pos: vec4<f32>
 ) -> f32 {
+    @if(DEPTH_PREPASS)
     return prepass_depth(
         pos,
         0
     );
+    @else
+    // Capture cameras without a depth prepass have no outline input.
+    return 0.0;
 }
 
 

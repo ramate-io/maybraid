@@ -1,0 +1,42 @@
+//! Per-body hues for spiritual spawn and despawn bursts.
+
+use bevy::prelude::*;
+use maybraid_vfx::ExplosionPalette;
+
+/// Hue that drives `ExplosionPalette::spirit_burst` for this character.
+#[derive(Component, Clone, Copy, Debug, PartialEq)]
+pub struct SpiritTint(pub Color);
+
+pub const DEFAULT_SPIRIT_TINT: Color = Color::srgb(0.16, 0.82, 0.96);
+
+impl Default for SpiritTint {
+	fn default() -> Self {
+		Self(DEFAULT_SPIRIT_TINT)
+	}
+}
+
+impl SpiritTint {
+	pub fn palette(self) -> ExplosionPalette {
+		ExplosionPalette::spirit_burst(self.0)
+	}
+}
+
+pub(crate) fn resolve_spirit_palette(body: Entity, tints: &Query<&SpiritTint>) -> ExplosionPalette {
+	tints
+		.get(body)
+		.map(|tint| tint.palette())
+		.unwrap_or_else(|_| ExplosionPalette::spirit_burst(DEFAULT_SPIRIT_TINT))
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn spirit_burst_tracks_tint() {
+		let cyan = SpiritTint(DEFAULT_SPIRIT_TINT).palette();
+		let rose = SpiritTint(Color::srgb(1.0, 0.22, 0.55)).palette();
+		assert!(rose.fire_hot.red > cyan.fire_hot.red + 0.15);
+		assert!(cyan.fire_hot.blue > rose.fire_hot.blue + 0.1);
+	}
+}

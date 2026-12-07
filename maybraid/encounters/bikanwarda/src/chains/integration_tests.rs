@@ -9,7 +9,6 @@
 #[cfg(test)]
 mod tests {
 	use anyhow::{anyhow, Result};
-	use avian3d::prelude::*;
 	use bevy::ecs::message::MessageId;
 	use bevy::ecs::system::RunSystemOnce;
 	use bevy::prelude::*;
@@ -122,14 +121,11 @@ mod tests {
 		app.world_mut().entity_mut(root).add_children(&[joint0, joint1, joint2]);
 
 		// Spawn anchor entities with both Transform and GlobalTransform
-		let start_anchor = app
-			.world_mut()
-			.spawn((
-				ChainAnchor { endpoint: ChainEndpoint::Start, chain_root: root },
-				Transform::from_xyz(0.0, 0.0, 0.0),
-				GlobalTransform::from_xyz(0.0, 0.0, 0.0),
-			))
-			.id();
+		app.world_mut().spawn((
+			ChainAnchor { endpoint: ChainEndpoint::Start, chain_root: root },
+			Transform::from_xyz(0.0, 0.0, 0.0),
+			GlobalTransform::from_xyz(0.0, 0.0, 0.0),
+		));
 
 		let end_anchor = app
 			.world_mut()
@@ -779,7 +775,6 @@ mod tests {
 
 		// Find the chain center position for aiming the projectile
 		let chain_center_y = 2.5; // Anchors are at y=2.5, horizontal span
-		let chain_center_x = 0.0; // Midpoint between -1.5 and 1.5
 
 		// Verify colliders are positioned
 		let positioned_colliders =

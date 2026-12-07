@@ -8,6 +8,7 @@ mod celestial;
 mod clock;
 mod dome;
 mod field;
+mod lighting;
 mod shadows;
 
 use bevy::prelude::*;
@@ -27,6 +28,7 @@ pub use clock::{
 };
 pub use dome::{SkyDomeMaterial, SkyWash};
 pub use field::{SkyField, SkyFieldMaterial, FIELD_RADIUS_FACTOR};
+pub use lighting::SkyLightingPulse;
 pub use shadows::{ShadowQuality, SkySun};
 
 /// Start a light haze at this XZ radius (m).
@@ -105,6 +107,7 @@ impl Plugin for SkyDomePlugin {
 			.insert_resource(settings)
 			.init_resource::<ShadowQuality>()
 			.init_resource::<SkyClock>()
+			.init_resource::<SkyLightingPulse>()
 			.add_systems(
 				Startup,
 				(

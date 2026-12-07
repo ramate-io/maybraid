@@ -2,7 +2,7 @@
 //!
 //! Victim filtering lives in [`super::victims`].
 
-use anyhow::{Result, anyhow};
+use anyhow::{anyhow, Result};
 use attacks::{AttackEnded, AttackInstance, BeginAttack, CancelAttacks};
 use bevy::prelude::*;
 use combat_targeting::TargetSource;
@@ -12,7 +12,7 @@ use crate::test_support::{
 	has_attack_user, observe, policy_app, policy_of, spawn_owner, spawn_summon, step,
 };
 use crate::{
-	AUTHORED_ATTACKS, BikanwardaSummonForm, ENRAGED_DEFINITION_ID, PolicyConflict,
+	BikanwardaSummonForm, PolicyConflict, AUTHORED_ATTACKS, ENRAGED_DEFINITION_ID,
 	WARD_DEFINITION_ID,
 };
 
@@ -242,5 +242,26 @@ fn funded_shared_ward_account_spawns_the_owned_combat_policy() -> Result<()> {
 	let ledger = lubikans::LubikanBodyOf::ledger(world, owner)
 		.ok_or_else(|| anyhow!("stable ledger after spend"))?;
 	assert_eq!(ledger.equipped().charge().current(), 0.0);
+	Ok(())
+}
+
+#[test]
+fn materialized_summons_choose_their_own_catalog_definition() -> Result<()> {
+	for form in [BikanwardaSummonForm::Ward, BikanwardaSummonForm::Enraged] {
+		let mut app = policy_app(false);
+		let owner = spawn_owner(&mut app, Vec3::ZERO);
+		let raider = app.world_mut().spawn(Name::new("raider")).id();
+		observe(&mut app, owner, raider, Vec3::new(0.0, 0.0, -4.0), TargetSource::ENEMYSHIP);
+		let summon = attach(&mut app, owner, form)?;
+		app.world_mut().entity_mut(summon).insert(bikanwarda_character::BikanwardaRoot);
+		app.world_mut().resource_mut::<crate::BikanwardaSummonConfig>().auto_cast = true;
+		step(&mut app, 0.05);
+		let mut attacks = app.world_mut().query::<&AttackInstance>();
+		assert!(attacks.iter(app.world()).any(|attack| {
+			attack.owner == summon
+				&& attack.definition
+					== bikanwarda_attacks::summon_attack_id(bikanwarda_attacks::PARADE)
+		}));
+	}
 	Ok(())
 }

@@ -8,15 +8,15 @@
 use std::sync::Arc;
 
 use bevy::math::Vec3;
-use bevy::prelude::{App, MinimalPlugins, Update};
+use bevy::prelude::{App, MinimalPlugins};
 use bevy::shape::{Aabb3d, IntersectsVolume};
-use bevy::time::{TimeUpdateStrategy, Timer, TimerMode};
+use bevy::time::TimeUpdateStrategy;
 
 use crate::gen::{Bytes, Id, OriginalId};
 use crate::hcsg::worker::HcsgWorker;
 use crate::hcsg::{
 	GenerationContext, GenerationScheme, HcsgBounds, HcsgBoundsPlugin, HcsgClass, HcsgDemand,
-	HcsgRegions, HcsgStorage,
+	HcsgStorage,
 };
 
 use std::time::Duration;

@@ -12,23 +12,27 @@ use item_icons::{
 	ItemIconPlugin, PoseCaptureSubjects,
 };
 use maybraid_character_ui_menu_renderer::{
-	fill_inventory_loading, fill_inventory_screen, spawn_starter_kit_shell, CloseOverlaySelect,
-	InventoryMenuSession, MenuThumbnailContext,
+	fill_inventory_loading, fill_inventory_screen, spawn_starter_kit_shell, InventoryMenuSession,
+	MenuThumbnailContext,
 };
-use maybraid_menu_controller::MenuController;
+use maybraid_menu_controller::{MenuController, MenuStartPolicy};
 use menu_components::InputPromptDevice;
 use menu_components::{
 	spawn_hud_action, spawn_hud_text, HudFonts, HudMenu, HudMenuItem, HudOverlayMenu,
 	HudScrollViewport, KeyboardMenuNav, MenuComponentsPlugin, ScreenBack, TextMenuInputLock,
 	MENU_CLEAR, TEXT_YELLOW,
 };
-use menu_components::{MenuNav, MenuNavImpulse};
+use menu_components::{MenuAction, MenuActionImpulse, MenuNav, MenuNavImpulse};
 use std::time::Duration;
 use tanz_user::request_inventory_tanz_icons;
 
 use crate::input::add_menu_input;
 use crate::show::{add_menu_show_systems, MenuScreens, MenuShowRequest};
 use crate::MenuScreen;
+
+mod celebration;
+
+const STARTER_KIT_FOOTER_HEIGHT: f32 = 56.0;
 
 /// Queue a Starter Kit spawn. Pair with [`SpinRevealItems`].
 #[derive(Component, Debug, Clone, Copy)]
@@ -68,9 +72,6 @@ impl StarterKitViewport {
 /// Continue footer. Activate finishes the grant.
 #[derive(Component, Debug, Default, Clone, Copy)]
 pub struct StarterKitContinue;
-
-#[derive(Component, Debug, Default, Clone, Copy)]
-struct StarterKitLoadingBack;
 
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 struct StarterKitRenderedView {
@@ -123,6 +124,7 @@ impl Plugin for SpinRevealScreenPlugin {
 			.add_message::<SpinRevealFinished>()
 			.add_observer(click_starter_kit_continue)
 			.add_observer(select_starter_kit_continue)
+			.add_observer(advance_starter_kit)
 			.add_systems(
 				Update,
 				(
@@ -131,12 +133,12 @@ impl Plugin for SpinRevealScreenPlugin {
 					drop_stale_gallery,
 					reveal_starter_kit_icons,
 					sync_starter_kit_inventory,
-					replace_starter_kit_overlay_back,
 				)
 					.chain()
 					.in_set(SpinRevealSystems::Apply),
 			);
 		add_menu_show_systems(app, apply_show_spin_reveal);
+		celebration::configure(app);
 	}
 }
 
@@ -190,16 +192,24 @@ fn spawn_starter_kit(
 	let layout = InventoryLayout::starter_kit(items.0.clone());
 	let mut viewport = Entity::PLACEHOLDER;
 	let mut continue_parent = Entity::PLACEHOLDER;
+	let mut controller = MenuController::default();
+	controller.start = MenuStartPolicy::Continue;
 	commands
 		.spawn((
 			SpinRevealScreen,
 			MenuScreen,
-			MenuController::default(),
+			controller,
 			BackgroundColor(MENU_CLEAR),
 			Node {
+				position_type: PositionType::Absolute,
+				left: Val::Px(0.0),
+				top: Val::Px(0.0),
 				width: Val::Percent(100.0),
-				height: Val::Percent(100.0),
+				height: Val::Vh(100.0),
+				min_height: Val::Px(0.0),
 				flex_direction: FlexDirection::Column,
+				padding: UiRect::bottom(Val::Px(STARTER_KIT_FOOTER_HEIGHT)),
+				overflow: Overflow::clip(),
 				..default()
 			},
 			Pickable::IGNORE,
@@ -212,38 +222,43 @@ fn spawn_starter_kit(
 				TEXT_YELLOW,
 				(StarterKitViewport, StarterKitViewport::initial_session()),
 			);
-			continue_parent = root
-				.spawn((
-					Node {
-						width: Val::Percent(100.0),
-						flex_direction: FlexDirection::Column,
-						align_items: AlignItems::Center,
-						padding: UiRect::bottom(Val::Px(24.0)),
-						..default()
-					},
-					Pickable::IGNORE,
-				))
-				.id();
-			root.spawn((
-				Button,
-				bevy::picking::hover::Hovered::default(),
-				ScreenBack,
-				StarterKitLoadingBack,
+			let mut footer = root.spawn((
 				Node {
 					position_type: PositionType::Absolute,
-					left: Val::Px(16.0),
-					bottom: Val::Px(16.0),
+					left: Val::Px(0.0),
+					right: Val::Px(0.0),
+					bottom: Val::Px(0.0),
+					height: Val::Px(STARTER_KIT_FOOTER_HEIGHT),
+					align_items: AlignItems::Center,
+					justify_content: JustifyContent::Center,
 					..default()
 				},
-			))
-			.with_children(|back| {
-				spawn_hud_text(
-					back,
-					fonts.item(22.0),
-					"Back",
-					TEXT_YELLOW,
-					bevy::text::Justify::Left,
-				);
+				ZIndex(2),
+				Pickable::IGNORE,
+			));
+			continue_parent = footer.id();
+			footer.with_children(|footer| {
+				footer
+					.spawn((
+						Button,
+						bevy::picking::hover::Hovered::default(),
+						ScreenBack,
+						Node {
+							position_type: PositionType::Absolute,
+							left: Val::Px(24.0),
+							padding: UiRect::all(Val::Px(6.0)),
+							..default()
+						},
+					))
+					.with_children(|back| {
+						spawn_hud_text(
+							back,
+							fonts.item(22.0),
+							"Back",
+							TEXT_YELLOW,
+							bevy::text::Justify::Left,
+						);
+					});
 			});
 		});
 	fill_inventory_loading(commands, viewport, fonts);
@@ -314,7 +329,8 @@ fn reveal_starter_kit_icons(
 	viewports: Query<Entity, With<StarterKitViewport>>,
 	sessions: Query<&InventoryMenuSession, With<StarterKitViewport>>,
 	continues: Query<Entity, With<StarterKitContinue>>,
-	loading_backs: Query<Entity, With<StarterKitLoadingBack>>,
+	screens: Query<Entity, With<SpinRevealScreen>>,
+	mut celebrations: MessageWriter<celebration::StarterKitRevealed>,
 ) {
 	let Some(mut wait) = wait else {
 		return;
@@ -359,11 +375,11 @@ fn reveal_starter_kit_icons(
 		icons,
 		&continues,
 	);
-	for entity in &loading_backs {
-		commands.entity(entity).try_despawn();
-	}
 	wait.revealed = true;
 	commands.insert_resource(SpinRevealCurrent { items: current.items.clone(), revealed: true });
+	if let Ok(screen) = screens.single() {
+		celebrations.write(celebration::StarterKitRevealed(screen));
+	}
 }
 
 fn sync_starter_kit_inventory(
@@ -488,21 +504,6 @@ fn populate_starter_kit_preview(commands: &mut Commands, preview: Entity, fonts:
 	});
 }
 
-fn replace_starter_kit_overlay_back(
-	mut commands: Commands,
-	backs: Query<Entity, (With<CloseOverlaySelect>, Added<CloseOverlaySelect>)>,
-	parents: Query<&ChildOf>,
-	viewports: Query<(), With<StarterKitViewport>>,
-) {
-	for entity in &backs {
-		let in_starter_kit =
-			parents.iter_ancestors(entity).any(|parent| viewports.contains(parent));
-		if in_starter_kit {
-			commands.entity(entity).remove::<CloseOverlaySelect>().insert(ScreenBack);
-		}
-	}
-}
-
 fn click_starter_kit_continue(
 	click: On<PointerClick>,
 	lock: Res<TextMenuInputLock>,
@@ -535,6 +536,24 @@ fn select_starter_kit_continue(
 	}
 }
 
+fn advance_starter_kit(
+	action: On<MenuActionImpulse>,
+	lock: Res<TextMenuInputLock>,
+	screens: Query<(), With<SpinRevealScreen>>,
+	parents: Query<&ChildOf>,
+	mut choices: MessageWriter<SpinRevealChoice>,
+) {
+	if lock.0 || action.action != MenuAction::Continue {
+		return;
+	}
+	if std::iter::once(action.entity)
+		.chain(parents.iter_ancestors(action.entity))
+		.any(|entity| screens.contains(entity))
+	{
+		choices.write(SpinRevealChoice::Advance);
+	}
+}
+
 fn enter_starter_kit_continue(
 	keyboard: Res<ButtonInput<KeyCode>>,
 	keyboard_nav: Res<KeyboardMenuNav>,
@@ -562,13 +581,14 @@ fn finish_spin_reveal(
 	mut finished: MessageWriter<SpinRevealFinished>,
 	items: Option<Res<SpinRevealItems>>,
 ) {
-	if !choices.read().any(|choice| *choice == SpinRevealChoice::Advance) {
+	if choices.read().last() != Some(&SpinRevealChoice::Advance) {
 		return;
 	}
 	let Some(items) = items else {
 		return;
 	};
 	finished.write(SpinRevealFinished { items: items.0.clone() });
+	commands.remove_resource::<SpinRevealItems>();
 	commands.remove_resource::<SpinRevealCurrent>();
 	commands.remove_resource::<StarterKitIconWait>();
 }
@@ -626,6 +646,40 @@ mod tests {
 	}
 
 	#[test]
+	fn starter_kit_back_and_continue_share_the_reserved_footer() -> anyhow::Result<()> {
+		let mut world = World::new();
+		world
+			.run_system_once(|mut commands: Commands| {
+				let fonts = super::HudFonts {
+					black: Handle::default(),
+					semibold: Handle::default(),
+					regular: Handle::default(),
+					logo: Handle::default(),
+				};
+				super::spawn_starter_kit(
+					&mut commands,
+					&SpinRevealItems(vec![pants()]),
+					&fonts,
+					std::time::Duration::ZERO,
+				);
+			})
+			.map_err(|error| anyhow::anyhow!("{error}"))?;
+		let back = world.query_filtered::<&ChildOf, With<super::ScreenBack>>().single(&world)?;
+		let footer = back.parent();
+		let advance =
+			world.query_filtered::<&ChildOf, With<StarterKitContinue>>().single(&world)?;
+		assert_eq!(advance.parent(), footer);
+		let node = world.get::<Node>(footer).ok_or_else(|| anyhow::anyhow!("footer layout"))?;
+		assert_eq!(node.position_type, PositionType::Absolute);
+		assert_eq!(node.bottom, Val::Px(0.0));
+		let footer_height = node.height;
+		let screen = world.query_filtered::<&Node, With<SpinRevealScreen>>().single(&world)?;
+		assert_eq!(screen.height, Val::Vh(100.0));
+		assert_eq!(screen.padding.bottom, footer_height);
+		Ok(())
+	}
+
+	#[test]
 	fn continue_finishes_every_granted_item() -> Result<(), Box<dyn std::error::Error>> {
 		let items = vec![
 			pants(),
@@ -642,6 +696,7 @@ mod tests {
 		world
 			.run_system_once(|mut writer: MessageWriter<SpinRevealChoice>| {
 				writer.write(SpinRevealChoice::Advance);
+				writer.write(SpinRevealChoice::Advance);
 			})
 			.map_err(|error| format!("{error:?}"))?;
 		world
@@ -656,6 +711,60 @@ mod tests {
 		if got.as_ref() != Some(&items) {
 			return Err("finished items must be the whole grant".into());
 		}
+		assert!(world.get_resource::<SpinRevealItems>().is_none());
+		world.write_message(SpinRevealChoice::Advance);
+		world
+			.run_system_once(finish_spin_reveal)
+			.map_err(|error| format!("{error:?}"))?;
+		assert_eq!(world.resource_mut::<Messages<SpinRevealFinished>>().drain().count(), 1);
+		Ok(())
+	}
+
+	#[test]
+	fn start_advances_from_an_item_and_pointer_still_activates_continue() -> anyhow::Result<()> {
+		use bevy::camera::NormalizedRenderTarget;
+		use bevy::picking::{
+			backend::HitData,
+			pointer::{Location, PointerButton, PointerId},
+		};
+		use menu_components::{
+			HudMenu, HudMenuItem, HudOverlayMenu, MenuAction, MenuActionImpulse,
+		};
+
+		let mut world = continue_world(false, false);
+		world.add_observer(super::advance_starter_kit);
+		world.add_observer(super::click_starter_kit_continue);
+		let screen = world.spawn(SpinRevealScreen).id();
+		let menu = world.query_filtered::<Entity, With<StarterKitViewport>>().single(&world)?;
+		world
+			.entity_mut(menu)
+			.insert((ChildOf(screen), HudMenu::new(3), HudOverlayMenu));
+		let footer = world.query_filtered::<Entity, With<StarterKitContinue>>().single(&world)?;
+		assert_ne!(
+			world.get::<HudMenu>(menu).map(|menu| menu.selected),
+			world.get::<HudMenuItem>(footer).map(|item| item.index)
+		);
+
+		let unrelated = world.spawn_empty().id();
+		world.trigger(MenuActionImpulse::new(unrelated, MenuAction::Continue));
+		assert_eq!(continue_choices(&mut world), 0);
+		world.trigger(MenuActionImpulse::new(menu, MenuAction::Continue));
+		assert_eq!(continue_choices(&mut world), 1);
+		world.trigger(PointerClick {
+			entity: footer,
+			pointer: Pointer::new(
+				PointerId::Mouse,
+				Location {
+					target: NormalizedRenderTarget::None { width: 800, height: 600 },
+					position: Vec2::ZERO,
+				},
+			),
+			button: PointerButton::Primary,
+			hit: HitData::new(Entity::PLACEHOLDER, 0.0, None, None),
+			duration: std::time::Duration::ZERO,
+			count: 1,
+		});
+		assert_eq!(continue_choices(&mut world), 1);
 		Ok(())
 	}
 
@@ -798,6 +907,96 @@ mod tests {
 			app.world_mut().trigger(MenuNavImpulse::new(drawer, MenuNav::Select));
 			app.world_mut().flush();
 			assert_eq!(continue_choices(app.world_mut()), 1);
+		}
+		Ok(())
+	}
+
+	#[test]
+	fn painted_starter_kit_uses_character_creation_item_scale() -> anyhow::Result<()> {
+		use bevy::asset::{AssetApp, AssetPlugin};
+		use character_ui_menu::InventoryDrawerMode;
+		use maybraid_character_ui_menu_renderer::{
+			InventoryItemArt, InventoryItemMetrics, InventoryScreenArea, InventoryScreenReadOnly,
+		};
+		use menu_components::{HudFonts, RotaryLayout};
+
+		let grant = InventoryItemMetrics::CHARACTER_CREATION;
+		for drawer_mode in [InventoryDrawerMode::Rotary, InventoryDrawerMode::Gallery] {
+			let mut app = App::new();
+			app.add_plugins((MinimalPlugins, AssetPlugin::default()));
+			app.init_asset::<Image>();
+			let mut session = StarterKitViewport::initial_session();
+			session.drawer = drawer_mode;
+			let viewport = app.world_mut().spawn((StarterKitViewport, session)).id();
+			app.world_mut()
+				.run_system_once(
+					move |mut commands: Commands,
+					      assets: Res<AssetServer>,
+					      continues: Query<Entity, With<StarterKitContinue>>| {
+						let fonts = HudFonts {
+							black: Handle::default(),
+							semibold: Handle::default(),
+							regular: Handle::default(),
+							logo: Handle::default(),
+						};
+						super::paint_starter_kit_inventory(
+							&mut commands,
+							viewport,
+							&fonts,
+							&assets,
+							menu_components::InputPromptDevice::Keyboard,
+							&SpinRevealScreen::layout(&[pants()]),
+							&session,
+							None,
+							&continues,
+						);
+					},
+				)
+				.map_err(|error| anyhow::anyhow!("Starter Kit paint: {error}"))?;
+			app.world_mut().flush();
+			assert_eq!(app.world().get::<InventoryItemMetrics>(viewport), Some(&grant));
+			assert!(app.world().get::<InventoryScreenReadOnly>(viewport).is_some());
+			let expected_art = match drawer_mode {
+				InventoryDrawerMode::Rotary => grant.rotary_art_size,
+				InventoryDrawerMode::Gallery => grant.gallery_art_size,
+			};
+			let drawer = app
+				.world_mut()
+				.query::<(Entity, &InventoryScreenArea)>()
+				.iter(app.world())
+				.find_map(|(entity, area)| {
+					(area.0 == character_ui_menu::InventoryRegion::Drawer).then_some(entity)
+				})
+				.ok_or_else(|| anyhow::anyhow!("Starter Kit drawer"))?;
+			let mut pending = vec![drawer];
+			let mut arts = Vec::new();
+			while let Some(entity) = pending.pop() {
+				if let Some(art) = app.world().get::<InventoryItemArt>(entity) {
+					arts.push(art.px);
+				}
+				if let Some(children) = app.world().get::<Children>(entity) {
+					pending.extend(children.iter());
+				}
+			}
+			assert!(!arts.is_empty(), "Starter Kit {drawer_mode:?} must stamp item art");
+			assert!(
+				arts.iter().all(|px| *px == expected_art),
+				"Starter Kit {drawer_mode:?} art {arts:?} should be {expected_art}"
+			);
+			assert!(arts.iter().all(|px| *px > InventoryItemMetrics::PLAY.gallery_art_size));
+			if drawer_mode == InventoryDrawerMode::Rotary {
+				let layout =
+					app.world_mut().query::<&RotaryLayout>().iter(app.world()).next().copied();
+				assert_eq!(layout, Some(RotaryLayout::for_inventory(false)));
+			} else {
+				let mut grids = app.world_mut().query::<&Node>();
+				assert!(grids.iter(app.world()).any(|node| {
+					node.display == Display::Grid
+						&& node.grid_template_columns.len() == grant.gallery_columns
+						&& node.grid_auto_rows.first()
+							== Some(&GridTrack::px(grant.gallery_row_height))
+				}));
+			}
 		}
 		Ok(())
 	}

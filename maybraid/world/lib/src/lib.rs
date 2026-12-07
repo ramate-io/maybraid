@@ -35,6 +35,7 @@ mod item_icons;
 mod map_view;
 mod occupancy;
 pub mod world_lubikan;
+mod encounter_reward;
 pub mod world_encounter;
 
 #[cfg(feature = "debug-commands")]
@@ -90,6 +91,7 @@ pub use game_commands::command::PendingStartupCommand;
 pub use intelligence::WorldIntelligencePlugin;
 pub use item_icons::ItemIconPlugin;
 pub use map_view::{WorldMapView, WorldMapViewPlugin};
+pub use maybraid_spawns_player::PlayerArrivalIntent;
 pub use occupancy::{WorldOccupancyPlugin, WorldOccupancySystems};
 pub use player_lifecycle::{
 	reset_first_spawn_offer, WorldPlayerLifecyclePlugin, WorldPlayerRespawnConfig,
@@ -137,6 +139,7 @@ use bevy::prelude::*;
 use character_ragdoll::{CharacterRagdollPlugin, CharacterRagdollTargets};
 use characters::{CharacterMotionSystems, DrawTerrainPitchProbes};
 use combat_hud::CombatHudPlugin;
+use combat_vfx::CombatVfxPlugin;
 use durham::TerrainFrictionConfig;
 use firearms::EnergyMaterialPlugin;
 use fisticuffs_user::FisticuffsSensorDebug;
@@ -220,6 +223,24 @@ impl WorldPlugin {
 	}
 }
 
+// Boss damage belongs to the encounter host, while its ready NPC body owns
+// the pose and art. Only this damage proxy is organic, not the tether or props.
+fn mark_encounter_ooze_targets(
+	mut commands: Commands,
+	hosts: Query<
+		Entity,
+		(
+			With<bikanwarda_encounter::BossEncounterRoot>,
+			Added<bikanwarda_encounter::BossActor>,
+			Without<combat_vfx::CombatOozeTint>,
+		),
+	>,
+) {
+	for host in &hosts {
+		commands.entity(host).try_insert(combat_vfx::CombatOozeTint::default());
+	}
+}
+
 impl Plugin for WorldPlugin {
 	fn build(&self, app: &mut App) {
 		register_motor_traction_physics(app);
@@ -236,6 +257,8 @@ impl Plugin for WorldPlugin {
 			.add_plugins(EnergyMaterialPlugin)
 			.add_plugins(ChainShadersPlugin)
 			.add_plugins(VfxPlugin)
+			.add_plugins(CombatVfxPlugin)
+			.add_systems(Update, mark_encounter_ooze_targets)
 			.add_plugins(VirtualPadPlugin::new(VirtualPadConfig {
 				debug_overlay: self.input_debug_enabled,
 				..default()
@@ -256,6 +279,7 @@ impl Plugin for WorldPlugin {
 			.add_plugins(world_lubikan::WorldLubikanPlugin);
 		quest_waypoints::configure(app);
 		app.add_plugins(world_encounter::WorldEncounterPlugin);
+		encounter_reward::configure(app);
 		
 		// Install attacks plugin for boss combat
 		if !app.is_plugin_added::<attacks::AttacksPlugin>() {
@@ -263,6 +287,13 @@ impl Plugin for WorldPlugin {
 		}
 		app.add_plugins(bikanwarda_attacks::BikanwardaAttacksPlugin { placeholders: false });
 		app.add_plugins(bikanwarda_attacks::BikanwardaPresentationConsumersPlugin::default());
+		// Captured forms use the same attack presentation as the encounter, with
+		// their own ownership, target policy, charge rules, and summon lifetime.
+		app.add_plugins((
+			bikanwarda_lubikans::BikanwardaLubikansPlugin::default(),
+			bikanwarda_lubikan::BikanwardaLubikanPlugin,
+			bikanwarda_lubikan::BikanwardaSummonBodiesPlugin,
+		));
 		
 		app.insert_resource(maybraid_skill_map::SkillMapEnabled(false))
 			.add_plugins(WorldPoiPlugin)
