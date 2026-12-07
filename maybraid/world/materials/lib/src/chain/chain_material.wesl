@@ -8,7 +8,7 @@
 // Scalars: intact, glow, fade, damage, link_count,
 // conduit_frequency, localized_blend, reserved,
 // flow speed / wavelength / baseline / peak,
-// halo width / halo gain.
+// halo width / halo gain / spiritual filament mode.
 // Runtime: impact vec4 + packed per-link damage[32].
 //---------------------------------------------------------
 
@@ -230,6 +230,75 @@ fn conduit_mask(around: f32, along: f32, seed: f32, freq: f32) -> f32 {
     return pow(saturate(ridge * 1.06), 2.2);
 }
 
+// Linear hashed knots give moving electricity a jagged path instead of a sine rope.
+fn spirit_jitter(t: f32, seed: f32) -> f32 {
+    let cell = floor(t);
+    let a = hash13(vec3<f32>(cell, seed, 3.17));
+    let b = hash13(vec3<f32>(cell + 1.0, seed, 3.17));
+    return mix(a, b, fract(t)) * 2.0 - 1.0;
+}
+
+// Irregular cut positions, widths and onset thresholds are fixed in rest space.
+// Damage enlarges a cut without moving it, even while the skinned rope stretches.
+fn spirit_cut(s: f32, around: f32, seed: f32, damage: f32) -> f32 {
+    let position = s * 0.73;
+    let cell = floor(position);
+    var edge = 10.0;
+    for (var neighbor: i32 = -1; neighbor <= 1; neighbor++) {
+        let key = f32(neighbor) + cell;
+        let identity = hash13(vec3<f32>(key * 1.79, seed * 0.31, 4.2));
+        let center = key + mix(0.06, 0.96, identity);
+        let onset = mix(0.10, 0.80, hash13(vec3<f32>(key, 6.3, seed)));
+        let growth = smoothstep(onset, min(onset + 0.32, 0.99), damage);
+        if growth <= 0.0 {
+            continue;
+        }
+        let span = mix(0.105, 0.47, hash13(vec3<f32>(key, seed, 8.13))) * growth;
+        let angle = (around + identity) * 6.2831853;
+        let jagged = sin(angle * 3.0) * 0.046 + cos(angle * 7.0) * 0.033;
+        let lip = abs(position - center + jagged) - span;
+        edge = min(edge, lip);
+    }
+    return edge;
+}
+
+fn spirit_filament(
+    along_m: f32,
+    around: f32,
+    seed: f32,
+    damage: f32,
+    fade: f32,
+    energy: f32,
+    flash: f32,
+    facing: f32,
+    is_front: bool,
+) -> vec4<f32> {
+    let edge = spirit_cut(along_m, around, seed, damage);
+    let halo = material.halo.x > 0.5;
+    if edge < select(0.0, -0.018, halo) {
+        discard;
+    }
+
+    let time = globals.time;
+    let branch = spirit_jitter(along_m * 2.2 - time * 8.2, seed);
+    let sweep = around + branch * 0.28 + time * 0.81;
+    let arc = pow(1.0 - abs(fract(sweep * 2.0) * 2.0 - 1.0), 7.0);
+    let live = 0.72 + energy * 0.44 + flash * 0.5;
+    let rim = 1.0 - smoothstep(0.012, 0.125, abs(edge));
+    let mint = vec3<f32>(0.08, 0.86, 0.68);
+    let white = vec3<f32>(0.80, 1.18, 1.03);
+    if halo {
+        let haze = (0.18 + 0.34 * arc + rim * 0.36) * live * material.scalars[3].y;
+        let veil = saturate(haze * (1.0 - fade) * select(0.20, 1.0, is_front));
+        let wisp = mix(mint, white, rim * 0.62);
+        return vec4<f32>(wisp * veil * 0.54, veil);
+    }
+
+    let vein = pow(facing, 2.7) * 0.73 + arc * 0.34 + rim * 0.58;
+    let body = mix(mint, white, saturate(vein)) * live * (1.0 - fade);
+    return vec4<f32>(body, 1.0);
+}
+
 @vertex
 fn vertex(vertex_no_morph: Vertex) -> ChainVertexOutput {
     var out: ChainVertexOutput;
@@ -245,7 +314,25 @@ fn vertex(vertex_no_morph: Vertex) -> ChainVertexOutput {
     let flow_s = vertex.uv_b.x;
     @if(!VERTEX_UVS_B)
     let flow_s = 0.0;
+    @if(VERTEX_UVS_B)
+    let rope_length = vertex.uv_b.y;
+    @if(!VERTEX_UVS_B)
+    let rope_length = 0.0;
     let energy = chain_flow(flow_s, globals.time, speed, wavelength, baseline, peak);
+
+    if material.scalars[3].z > 0.5 {
+        let s = flow_s * 1.9;
+        let seed = material.noise.z;
+        let t = globals.time * 7.1;
+        let envelope = smoothstep(0.0, 0.65, min(flow_s, rope_length - flow_s));
+        let jitter = vec3<f32>(
+            spirit_jitter(s - t, seed),
+            0.0,
+            spirit_jitter(s + t * 0.63, seed + 7.0)
+        );
+        // Bounded within the interactive tube, with both attachments fixed.
+        vertex.position += jitter * (0.031 * envelope);
+    }
 
     if material.halo.x > 0.5 {
         let expand = halo_width * (0.94 + 0.08 * energy);
@@ -354,17 +441,11 @@ fn fragment(
         discard;
     }
 
+    let spiritual = material.scalars[3].z > 0.5;
     let around = uv.x;
-    let along_link = saturate(uv.y * link_count - id);
-    let local_uv = vec2<f32>(around, along_link);
-    let bites = sample_bites(local_uv, seed, id, severity);
-    if bites.x > 0.5 {
-        discard;
-    }
-
     let flow_s = chain_flow_s(mesh, id, link_count);
     let energy = chain_flow(flow_s, globals.time, speed, wavelength, baseline, peak);
-    let along = (id + 0.5) / link_count;
+    let along = select((id + 0.5) / link_count, saturate(uv.y), spiritual);
     let hit_dist = abs(along - material.impact.x);
     let hit_age = max(globals.time - material.impact.w, 0.0);
     let hit_mask = saturate(1.0 - hit_dist / max(material.impact.y, 1e-3));
@@ -378,6 +459,17 @@ fn fragment(
         normalize(mesh.world_normal),
         fns::calculate_view(mesh.world_position, view.clip_from_view[3].w == 1.0)
     )));
+
+    if spiritual {
+        return spirit_filament(
+            flow_s, around, seed, saturate(damage_amount), fade, energy, flash, facing, is_front
+        );
+    }
+    let along_link = saturate(uv.y * link_count - id);
+    let bites = sample_bites(vec2<f32>(around, along_link), seed, id, severity);
+    if bites.x > 0.5 {
+        discard;
+    }
 
     if material.halo.x > 0.5 {
         // Soft volume, not a hard rim. Presence is authored gain * one energy.

@@ -10,8 +10,8 @@ use lubikans::{
 };
 
 pub use bikanwarda_lubikans::{
-	BIKANWARDA_ENRAGED_DEFINITION as ENRAGED_DEFINITION_ID,
-	BIKANWARDA_WARD_DEFINITION as WARD_DEFINITION_ID, enraged_definition, ward_definition,
+	enraged_definition, ward_definition, BIKANWARDA_ENRAGED_DEFINITION as ENRAGED_DEFINITION_ID,
+	BIKANWARDA_WARD_DEFINITION as WARD_DEFINITION_ID,
 };
 
 pub fn ward_recipe() -> LubikanSummonRecipe {
@@ -19,7 +19,7 @@ pub fn ward_recipe() -> LubikanSummonRecipe {
 		definition: WARD_DEFINITION_ID,
 		health: PLACEHOLDER_SUMMON_HEALTH,
 		lifetime: LubikanSummonLifetime::from_secs_f32(PLACEHOLDER_SUMMON_LIFETIME_SECS),
-		presentation: LubikanSummonPresentation::PlaceholderCapsule,
+		presentation: LubikanSummonPresentation::ProvidedByDefinition,
 	}
 }
 
@@ -28,7 +28,7 @@ pub fn enraged_recipe() -> LubikanSummonRecipe {
 		definition: ENRAGED_DEFINITION_ID,
 		health: PLACEHOLDER_SUMMON_HEALTH,
 		lifetime: LubikanSummonLifetime::from_secs_f32(PLACEHOLDER_SUMMON_LIFETIME_SECS),
-		presentation: LubikanSummonPresentation::PlaceholderCapsule,
+		presentation: LubikanSummonPresentation::ProvidedByDefinition,
 	}
 }
 
@@ -37,8 +37,11 @@ pub fn register_bikanwarda_summons(
 	catalog: &mut LubikanCatalog,
 	recipes: &mut LubikanSummonCatalog,
 ) {
-	catalog.register(ward_definition());
-	catalog.register(enraged_definition());
+	for definition in [ward_definition(), enraged_definition()] {
+		if catalog.get(definition.id).is_none() {
+			catalog.register(definition);
+		}
+	}
 	recipes.register(ward_recipe());
 	recipes.register(enraged_recipe());
 }

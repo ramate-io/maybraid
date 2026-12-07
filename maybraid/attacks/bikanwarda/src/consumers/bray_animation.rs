@@ -6,9 +6,9 @@
 
 use std::collections::HashMap;
 
-use attacks::AttackInstanceId;
+use attacks::{AttackCatalog, AttackInstance, AttackInstanceId};
 use bevy::prelude::*;
-use character_motion::{ActorBodyRig, AnimClip, AnimRef, AnimRefRoot};
+use character_motion::{ActorBodyRig, AnimClip, AnimId, AnimRef, AnimRefRoot, SONIC_EMIT_NORM};
 
 use crate::consumers::BikanwardaPresentationSystems;
 use crate::{BrayAnimationCue, BrayAnimationPhase};
@@ -29,6 +29,8 @@ pub fn plugin(app: &mut App) {
 fn consume_bray_animation_cues(
 	mut cues: MessageReader<BrayAnimationCue>,
 	bindings: Query<&ActorBodyRig>,
+	instances: Query<&AttackInstance>,
+	catalog: Option<Res<AttackCatalog>>,
 	mut clips: Query<&mut AnimRefRoot>,
 	mut overrides: Local<HashMap<Entity, BrayClipOverride>>,
 ) {
@@ -45,8 +47,22 @@ fn consume_bray_animation_cues(
 				let Ok(mut anim) = clips.get_mut(rig) else {
 					continue;
 				};
+				if matches!(
+					anim.0.clip.id(),
+					AnimId::EpiphantSleepEnter | AnimId::EpiphantSleepHold | AnimId::EpiphantWake
+				) {
+					continue;
+				}
+				let mut playback = AnimRef::new(AnimClip::epiphant_bray());
+				if let Some(definition) = instances
+					.iter()
+					.find(|instance| instance.id == cue.instance)
+					.and_then(|instance| catalog.as_ref()?.get(instance.definition))
+				{
+					playback.speed = SONIC_EMIT_NORM / definition.timing.windup.max(0.05);
+				}
 				overrides.insert(rig, BrayClipOverride { instance: cue.instance, restore: anim.0 });
-				anim.0 = AnimRef::new(AnimClip::epiphant_bray());
+				anim.0 = playback;
 			}
 			BrayAnimationPhase::Recover | BrayAnimationPhase::Cancelled => {
 				let Some(override_) = overrides.get(&rig) else {
@@ -57,7 +73,9 @@ fn consume_bray_animation_cues(
 				}
 				let restore = override_.restore;
 				if let Ok(mut anim) = clips.get_mut(rig) {
-					anim.0 = restore;
+					if anim.0.clip.id() == AnimId::EpiphantBray {
+						anim.0 = restore;
+					}
 				}
 				overrides.remove(&rig);
 			}

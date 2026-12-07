@@ -40,14 +40,13 @@ fn register_catalog(app: &mut App) {
 	let ward = ward_definition();
 	let enraged = enraged_definition();
 	if let Some(mut catalog) = app.world_mut().get_resource_mut::<LubikanCatalog>() {
-		catalog.register(ward);
-		catalog.register(enraged);
+		for definition in [ward, enraged] {
+			if catalog.get(definition.id).is_none() {
+				catalog.register(definition);
+			}
+		}
 	} else {
-		let config = app
-			.world()
-			.get_resource::<LubikanSelfConfig>()
-			.copied()
-			.unwrap_or_default();
+		let config = app.world().get_resource::<LubikanSelfConfig>().copied().unwrap_or_default();
 		let mut catalog = LubikanCatalog::with_self(&config);
 		catalog.register(ward);
 		catalog.register(enraged);

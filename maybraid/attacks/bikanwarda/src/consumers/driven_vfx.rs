@@ -1,29 +1,28 @@
 //! [`GodBeamVfxCue`] and [`SonicWaveVfxCue`] consumers.
 //!
 //! Bray rings use [`maybraid_vfx::SoundwaveMaterial`] in the existing VFX crate.
-//! God Beam still draws a labeled PLACEHOLDER mesh until a driven column lands.
+//! God Beam follows the warning footprint and the live damage column.
 
 use std::collections::HashMap;
 
 use attacks::{
-	AttackInstanceId, AttackPresentationBinding, AttackPresentationBindingKind, PresentationPhase,
+	AttackInstanceId, AttackPresentationBinding, AttackPresentationBindingKind,
+	AttackPresentationEvent, AttackPresentationKind, HazardShape, PresentationPhase,
 	WavefrontPresentation,
 };
 use bevy::prelude::*;
 use maybraid_vfx::{
 	attach_soundwave_trail, fade_trail, soundwave_torus_mesh, soundwave_trail_transform,
 	soundwave_transform, soundwave_wake_mesh, soundwave_wake_transform, EffectProperties,
-	SoundwaveMaterial, SoundwaveMaterialPlugin, VfxLibrary,
+	GodBeamAssets, SoundwaveMaterial, SoundwaveMaterialPlugin, VfxLibrary,
 };
 
 use crate::consumers::BikanwardaPresentationSystems;
-use crate::{GodBeamVfxCue, SonicWaveVfxCue, SonicWaveVfxKind};
-
-#[derive(Resource, Default)]
-struct PlaceholderDrivenAssets {
-	beam: Option<Handle<Mesh>>,
-	beam_mat: Option<Handle<StandardMaterial>>,
-}
+use crate::parade::ParadeGround;
+use crate::{
+	canonical_attack_id, BikanwardaAttackParams, GodBeamVfxCue, SonicWaveVfxCue, SonicWaveVfxKind,
+	GOD_BEAM, PARADE,
+};
 
 #[derive(Resource, Default)]
 struct SoundwaveAssets {
@@ -39,14 +38,21 @@ struct SoundwaveRing {
 	streaks: Entity,
 }
 
+struct ParadeWarning {
+	last_pose: attacks::HazardPose,
+	markers: Vec<Entity>,
+}
+
 #[derive(Resource, Default)]
 struct DrivenBindings {
 	beam: HashMap<AttackInstanceId, Entity>,
+	beam_warning: HashMap<AttackInstanceId, Entity>,
+	parade_warning: HashMap<AttackInstanceId, ParadeWarning>,
 	sonic_root: HashMap<AttackInstanceId, Entity>,
 	rings: HashMap<(AttackInstanceId, u8), SoundwaveRing>,
 }
 
-pub fn plugin(app: &mut App, placeholder: bool) {
+pub fn plugin(app: &mut App, god_beam: bool) {
 	if !app.is_plugin_added::<SoundwaveMaterialPlugin>() {
 		app.add_plugins(SoundwaveMaterialPlugin);
 	}
@@ -54,13 +60,13 @@ pub fn plugin(app: &mut App, placeholder: bool) {
 		.init_resource::<DrivenBindings>()
 		.add_systems(Startup, seed_soundwave_assets)
 		.add_systems(Update, consume_sonic_wave.in_set(BikanwardaPresentationSystems::Consume));
-	if placeholder {
-		app.init_resource::<PlaceholderDrivenAssets>()
-			.add_systems(Startup, seed_placeholder_driven_assets)
-			.add_systems(
-				Update,
-				consume_god_beam_placeholder.in_set(BikanwardaPresentationSystems::Consume),
-			);
+	if god_beam {
+		GodBeamAssets::install(app);
+		app.add_systems(
+			Update,
+			(consume_god_beam, consume_god_beam_warning, consume_parade_warning)
+				.in_set(BikanwardaPresentationSystems::Consume),
+		);
 	}
 }
 
@@ -69,59 +75,38 @@ fn seed_soundwave_assets(mut assets: ResMut<SoundwaveAssets>, mut meshes: ResMut
 	assets.wake = Some(meshes.add(soundwave_wake_mesh()));
 }
 
-fn seed_placeholder_driven_assets(
-	mut assets: ResMut<PlaceholderDrivenAssets>,
-	mut meshes: ResMut<Assets<Mesh>>,
-	mut materials: ResMut<Assets<StandardMaterial>>,
-) {
-	assets.beam = Some(meshes.add(Cylinder::new(0.5, 1.0)));
-	assets.beam_mat = Some(materials.add(StandardMaterial {
-		base_color: Color::srgba(1.0, 0.55, 0.12, 0.55),
-		emissive: LinearRgba::rgb(4.0, 1.2, 0.2),
-		alpha_mode: AlphaMode::Blend,
-		unlit: true,
-		..default()
-	}));
-}
-
-fn consume_god_beam_placeholder(
+fn consume_god_beam(
 	mut cues: MessageReader<GodBeamVfxCue>,
-	assets: Res<PlaceholderDrivenAssets>,
+	assets: Res<GodBeamAssets>,
 	mut bindings: ResMut<DrivenBindings>,
 	mut transforms: Query<&mut Transform>,
 	mut commands: Commands,
 ) {
-	let (Some(mesh), Some(material)) = (assets.beam.as_ref(), assets.beam_mat.as_ref()) else {
-		return;
-	};
 	for cue in cues.read() {
 		match cue.phase {
 			PresentationPhase::Spawned | PresentationPhase::Updated => {
-				let height = cue.gameplay_height.max(0.1);
-				let scale = Vec3::new(cue.diameter.max(0.1), height, cue.diameter.max(0.1));
-				let transform =
-					Transform::from_translation(cue.ground + Vec3::new(0.0, height * 0.5, 0.0))
-						.with_scale(scale);
 				if let Some(entity) = bindings.beam.get(&cue.instance) {
-					if let Ok(mut tf) = transforms.get_mut(*entity) {
-						*tf = transform;
+					if let Ok(mut transform) = transforms.get_mut(*entity) {
+						*transform = GodBeamAssets::column_transform(
+							cue.ground,
+							cue.diameter,
+							cue.gameplay_height,
+						);
 					}
 				} else {
-					let entity = commands
-						.spawn((
-							Name::new("PLACEHOLDER-god-beam"),
-							Mesh3d(mesh.clone()),
-							MeshMaterial3d(material.clone()),
-							transform,
-							AttackPresentationBinding {
-								instance: cue.instance,
-								kind: AttackPresentationBindingKind::Hazard {
-									index: cue.hazard_index,
-									wave: 0,
-								},
-							},
-						))
-						.id();
+					let entity = assets.spawn_column(
+						&mut commands,
+						cue.ground,
+						cue.diameter,
+						cue.gameplay_height,
+					);
+					commands.entity(entity).insert(AttackPresentationBinding {
+						instance: cue.instance,
+						kind: AttackPresentationBindingKind::Hazard {
+							index: cue.hazard_index,
+							wave: 0,
+						},
+					});
 					bindings.beam.insert(cue.instance, entity);
 				}
 			}
@@ -132,6 +117,106 @@ fn consume_god_beam_placeholder(
 			}
 		}
 	}
+}
+
+fn consume_god_beam_warning(
+	mut events: MessageReader<AttackPresentationEvent>,
+	assets: Res<GodBeamAssets>,
+	mut bindings: ResMut<DrivenBindings>,
+	mut commands: Commands,
+) {
+	for event in events.read().filter(|event| canonical_attack_id(event.definition) == GOD_BEAM) {
+		match event.kind {
+			AttackPresentationKind::Telegraph {
+				phase: PresentationPhase::Spawned,
+				pose,
+				shape: HazardShape::Sphere { radius },
+			} => {
+				let entity = assets.spawn_warning(&mut commands, pose.origin, 2.0 * radius);
+				commands.entity(entity).insert(AttackPresentationBinding {
+					instance: event.instance,
+					kind: AttackPresentationBindingKind::Telegraph,
+				});
+				bindings.beam_warning.insert(event.instance, entity);
+			}
+			AttackPresentationKind::Telegraph { phase: PresentationPhase::Despawned, .. }
+			| AttackPresentationKind::Ended { .. } => {
+				if let Some(entity) = bindings.beam_warning.remove(&event.instance) {
+					commands.entity(entity).try_despawn();
+				}
+			}
+			_ => {}
+		}
+	}
+}
+
+fn consume_parade_warning(
+	mut events: MessageReader<AttackPresentationEvent>,
+	assets: Res<GodBeamAssets>,
+	params: Res<BikanwardaAttackParams>,
+	ground: ParadeGround,
+	mut bindings: ResMut<DrivenBindings>,
+	mut transforms: Query<&mut Transform>,
+	mut commands: Commands,
+) {
+	for event in events.read().filter(|event| canonical_attack_id(event.definition) == PARADE) {
+		let parade = params.for_attack(event.definition).parade;
+		let diameter = 2.0 * parade.blast_radius;
+		match event.kind {
+			AttackPresentationKind::Telegraph {
+				phase: PresentationPhase::Spawned | PresentationPhase::Updated,
+				pose,
+				..
+			} => {
+				let warning = bindings
+					.parade_warning
+					.entry(event.instance)
+					.or_insert_with(|| ParadeWarning { last_pose: pose, markers: Vec::new() });
+				if !warning.markers.is_empty() && warn_pose_unchanged(warning.last_pose, pose) {
+					continue;
+				}
+				warning.last_pose = pose;
+				for index in 0..parade.blast_count {
+					let position = ground.blast_position(
+						parade,
+						pose.origin,
+						pose.rotation * Vec3::Z,
+						index,
+						event.owner,
+					) - Vec3::Y * parade.blast_height;
+					if let Some(marker) = warning.markers.get(usize::from(index)) {
+						if let Ok(mut transform) = transforms.get_mut(*marker) {
+							*transform = GodBeamAssets::warning_transform(position, diameter);
+						}
+					} else {
+						let marker = assets.spawn_warning(&mut commands, position, diameter);
+						commands.entity(marker).insert((
+							Name::new("vfx-parade-warning"),
+							AttackPresentationBinding {
+								instance: event.instance,
+								kind: AttackPresentationBindingKind::Telegraph,
+							},
+						));
+						warning.markers.push(marker);
+					}
+				}
+			}
+			AttackPresentationKind::Telegraph { phase: PresentationPhase::Despawned, .. }
+			| AttackPresentationKind::Ended { .. } => {
+				if let Some(warning) = bindings.parade_warning.remove(&event.instance) {
+					for marker in warning.markers {
+						commands.entity(marker).try_despawn();
+					}
+				}
+			}
+			_ => {}
+		}
+	}
+}
+
+fn warn_pose_unchanged(last: attacks::HazardPose, current: attacks::HazardPose) -> bool {
+	last.origin.distance_squared(current.origin) < 0.0025
+		&& last.rotation.dot(current.rotation).abs() > 0.9999
 }
 
 fn consume_sonic_wave(
@@ -224,7 +309,7 @@ fn follow_wave(
 			}
 		}
 		fade_trail_entity(properties, ring.wisps, wave.trailing_fade());
-		fade_trail_entity(properties, ring.streaks, wave.trailing_fade());
+		fade_trail_entity(properties, ring.streaks, wave.trailing_fade().max(0.32));
 		return;
 	}
 	let mut material = SoundwaveMaterial::new(

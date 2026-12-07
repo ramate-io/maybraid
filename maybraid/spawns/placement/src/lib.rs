@@ -92,10 +92,12 @@ impl ResolvePlacement {
 				}
 				let pending =
 					PendingPlacement::new(self.identity, self.attempt, self.destination, search);
-				Ok(if matches!(self.destination, ArrivalDestination::Poi(_)) {
-					pending
-				} else {
-					pending.with_published_terrain()
+				Ok(match self.destination {
+					ArrivalDestination::Poi(id) => {
+						let radius = registry.get(id).map_or(0.0, |record| record.arrival_radius);
+						pending.with_poi_radius(radius)
+					}
+					_ => pending.with_published_terrain(),
 				})
 			}
 			Err(reason) => Err(PlacementFailed::new(self.identity, self.attempt, reason)),

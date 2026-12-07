@@ -7,8 +7,8 @@
 //! cone and a thin ember jet while the beam is on.
 
 use ::projectiles::{
-	ballistic_after_age, spawn_flight_aged, BoltSpec, BulletSpec, ProjectileContact,
-	ProjectileSource, ProjectileVisualCache,
+	ballistic_after_age, spawn_flight_aged, BoltSpec, BulletSpec, ProjectileBarriers,
+	ProjectileContact, ProjectileSource, ProjectileVisualCache,
 };
 
 use avian3d::prelude::{SpatialQuery, SpatialQueryFilter};
@@ -683,6 +683,20 @@ fn laser_bore_hit(
 	Some((hit.entity, hit.distance))
 }
 
+/// Cap both damage and the visible bore at the first obstruction.
+fn laser_bore(
+	spatial: &SpatialQuery,
+	barriers: &ProjectileBarriers,
+	muzzle: Vec3,
+	direction: Vec3,
+	max_length: f32,
+	source: Option<Entity>,
+) -> (Option<Entity>, f32) {
+	let range = barriers.ray_range(muzzle, direction, max_length, source);
+	laser_bore_hit(spatial, muzzle, direction, range, source)
+		.map_or((None, range), |(target, distance)| (Some(target), distance))
+}
+
 /// Authoritative fire decision and clock. Emits [`WeaponShotRequest`] /
 /// [`SpawnProjectile`] / [`WeaponFired`] only when launch pose is ready.
 pub fn decide_weapon_fire(
@@ -1001,6 +1015,7 @@ pub(crate) fn tick_laser_hits(
 	time: Res<Time>,
 	armed: Res<WeaponsArmed>,
 	spatial: SpatialQuery,
+	barriers: ProjectileBarriers,
 	mut weapons: LaserWeaponQuery,
 	maps: Query<&BoneMap, With<RigRoot>>,
 	globals: Query<&GlobalTransform>,
@@ -1034,19 +1049,14 @@ pub(crate) fn tick_laser_hits(
 			continue;
 		}
 		let (muzzle, dir) = muzzle_world(global);
+		let shooter = source.map(|source| source.0);
+		let (target, distance) =
+			laser_bore(&spatial, &barriers, muzzle, dir, spec.max_length, shooter);
 		for age in tick.ages() {
-			if let Some(source) = source {
-				fired.write(WeaponFired { shooter: source.0, recoil: 0.0, age });
+			if let Some(shooter) = shooter {
+				fired.write(WeaponFired { shooter, recoil: 0.0, age });
 			}
-			let Some((target, distance)) = laser_bore_hit(
-				&spatial,
-				muzzle,
-				dir,
-				spec.max_length,
-				source.map(|source| source.0),
-			) else {
-				continue;
-			};
+			let Some(target) = target else { continue };
 			hits.write(Hit {
 				target,
 				source: source.map(|source| source.0),
@@ -1062,6 +1072,7 @@ pub fn tick_lasers(
 	time: Res<Time>,
 	armed: Res<WeaponsArmed>,
 	spatial: SpatialQuery,
+	barriers: ProjectileBarriers,
 	globals: Query<&GlobalTransform>,
 	mut lasers: Query<(&mut LaserBeam, &mut Transform, &ChildOf, Option<&ProjectileSource>)>,
 ) {
@@ -1071,21 +1082,11 @@ pub fn tick_lasers(
 	let dt = time.delta_secs();
 	for (mut beam, mut transform, child_of, source) in &mut lasers {
 		beam.age = (beam.age + dt).min(beam.spec.max_time);
-		let range = globals
-			.get(child_of.parent())
-			.ok()
-			.and_then(|global| {
-				let (muzzle, dir) = muzzle_world(global);
-				laser_bore_hit(
-					&spatial,
-					muzzle,
-					dir,
-					beam.spec.max_length,
-					source.map(|source| source.0),
-				)
-				.map(|(_, distance)| distance)
-			})
-			.unwrap_or(beam.spec.max_length);
+		let range = globals.get(child_of.parent()).ok().map_or(beam.spec.max_length, |global| {
+			let (muzzle, dir) = muzzle_world(global);
+			let shooter = source.map(|source| source.0);
+			laser_bore(&spatial, &barriers, muzzle, dir, beam.spec.max_length, shooter).1
+		});
 		apply_laser_pose(&mut transform, beam.spec, beam.age, range);
 	}
 }
@@ -1127,6 +1128,54 @@ mod tests {
 		let (muzzle, dir) = muzzle_world(&global);
 		assert!((dir - Vec3::X).length() < 1.0e-4, "dir {dir}");
 		assert!((muzzle - (Vec3::new(1.0, 2.0, 3.0) + Vec3::X)).length() < 1e-4);
+	}
+
+	#[test]
+	fn laser_stops_at_a_shield_behind_cover_and_can_fire_inside(
+	) -> Result<(), bevy::ecs::system::RunSystemError> {
+		use ::projectiles::ProjectileBarrier;
+		use avian3d::prelude::{Collider, PhysicsPlugins, RigidBody};
+		use bevy::ecs::system::RunSystemOnce;
+
+		let mut app = App::new();
+		app.add_plugins((
+			MinimalPlugins,
+			TransformPlugin,
+			bevy::asset::AssetPlugin::default(),
+			bevy::mesh::MeshPlugin,
+			PhysicsPlugins::default(),
+		));
+		app.finish();
+		let owner = app.world_mut().spawn_empty().id();
+		app.world_mut()
+			.spawn((Transform::IDENTITY, ProjectileBarrier { radius: 70.0, owner }));
+		let mut wall = |x| {
+			app.world_mut()
+				.spawn((
+					Transform::from_xyz(x, 0.0, 0.0),
+					RigidBody::Static,
+					Collider::cuboid(0.2, 2.0, 2.0),
+					PhysicsInteractionLayer::fixed_layers(),
+				))
+				.id()
+		};
+		let cover = wall(-80.0);
+		let protected = wall(-1.0);
+		app.update();
+
+		let bore_from = |app: &mut App, x| {
+			app.world_mut().run_system_once(
+				move |spatial: SpatialQuery, barriers: ProjectileBarriers| {
+					laser_bore(&spatial, &barriers, Vec3::X * x, Vec3::X, 200.0, None)
+				},
+			)
+		};
+		assert_eq!(bore_from(&mut app, -90.0)?.0, Some(cover));
+		let (target, length) = bore_from(&mut app, -75.0)?;
+		assert_eq!(target, None);
+		assert!((length - 5.0).abs() < 0.01);
+		assert_eq!(bore_from(&mut app, -69.0)?.0, Some(protected));
+		Ok(())
 	}
 
 	#[test]

@@ -39,10 +39,12 @@
 //! Target-selection coverage lives in [`selection`] tests. Area-damage
 //! coverage lives in [`victims`] tests.
 
+mod body;
 mod catalog;
 mod plugin;
 mod policy;
 
+pub use body::BikanwardaSummonBodiesPlugin;
 pub use catalog::{
 	enraged_definition, enraged_recipe, register_bikanwarda_summons, ward_definition, ward_recipe,
 	ENRAGED_DEFINITION_ID, WARD_DEFINITION_ID,

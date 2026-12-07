@@ -19,6 +19,15 @@ pub fn begin_player_arrivals(
 	}
 }
 
+/// How this world session was entered. A recorded trail alone is not a request
+/// to resume it.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PlayerArrivalIntent {
+	#[default]
+	Choose,
+	ResumeSaved,
+}
+
 /// Policy helpers for world adapters that decide whether to emit
 /// [`BeginPlayerArrival`].
 pub struct PlayerArrivalPolicy;
@@ -26,10 +35,10 @@ pub struct PlayerArrivalPolicy;
 impl PlayerArrivalPolicy {
 	pub fn skip_first_offer(
 		start_at_set: bool,
-		resume_pending: bool,
+		intent: PlayerArrivalIntent,
 		has_resume_trail: bool,
 	) -> bool {
-		start_at_set || resume_pending || has_resume_trail
+		start_at_set || (intent == PlayerArrivalIntent::ResumeSaved && has_resume_trail)
 	}
 
 	pub fn offer_first_spawn(
@@ -76,6 +85,17 @@ mod tests {
 		assert!(!PlayerArrivalPolicy::offer_first_spawn(true, false, false, false, true));
 		assert!(!PlayerArrivalPolicy::offer_first_spawn(true, false, false, true, false));
 		assert!(PlayerArrivalPolicy::offer_first_spawn(true, false, false, true, true));
-		assert!(PlayerArrivalPolicy::skip_first_offer(true, false, false));
+		assert!(PlayerArrivalPolicy::skip_first_offer(true, PlayerArrivalIntent::Choose, false));
+		assert!(!PlayerArrivalPolicy::skip_first_offer(false, PlayerArrivalIntent::Choose, true));
+		assert!(PlayerArrivalPolicy::skip_first_offer(
+			false,
+			PlayerArrivalIntent::ResumeSaved,
+			true
+		));
+		assert!(!PlayerArrivalPolicy::skip_first_offer(
+			false,
+			PlayerArrivalIntent::ResumeSaved,
+			false
+		));
 	}
 }

@@ -38,6 +38,22 @@ impl BikanwardaUnlockConfig {
 	}
 }
 
+/// Keep the encounter's definitions current without invalidating inventory
+/// focus when the catalog values are already registered.
+pub(crate) fn sync_unlocks(
+	config: Res<BikanwardaUnlockConfig>,
+	mut catalog: ResMut<LubikanCatalog>,
+) {
+	if !config.is_changed() && !catalog.is_changed() {
+		return;
+	}
+	for definition in [config.enraged(), config.ward()] {
+		if catalog.get(definition.id) != Some(definition) {
+			catalog.register(definition);
+		}
+	}
+}
+
 pub fn register_unlocks(catalog: &mut LubikanCatalog, config: &BikanwardaUnlockConfig) {
 	catalog.register(config.enraged());
 	catalog.register(config.ward());
