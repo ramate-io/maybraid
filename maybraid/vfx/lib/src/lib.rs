@@ -31,8 +31,8 @@ pub use maybraid_vfx_macros::EffectRecipe;
 pub use bevy_hanabi::prelude::EffectProperties;
 pub use composition::{
 	EffectDefinition, EffectLayer, EffectLayerGroup, EffectPart, EffectRecipe, FlipbookPart,
-	LightPulse, LobeKind, LobeSpec, MeshPart, ParticlePart, ParticleShade, SoundwavePart,
-	VolumeFlipbookPart,
+	LightPulse, LobeKind, LobeSpec, MeshLayout, MeshPart, ParticlePart, ParticleShade,
+	SoundwavePart, VolumeFlipbookPart,
 };
 pub use effects::dust::Dust;
 pub use effects::fiery_explosion::FieryExplosion;
@@ -41,9 +41,9 @@ pub use flipbook_ref::FlipbookRef;
 pub use inspection::{VfxLayerInfo, VfxLoadFailure};
 pub use layers::dust::DustLayer;
 pub use layers::soundwave::{
-	attach_soundwave_trail, fade_trail, SOUNDWAVE_STREAK_NAME, SOUNDWAVE_WISP_NAME,
+	SOUNDWAVE_STREAK_NAME, SOUNDWAVE_WISP_NAME, attach_soundwave_trail, fade_trail,
 };
-pub use library::{canonicalize_effect_name, VfxLibrary};
+pub use library::{VfxLibrary, canonicalize_effect_name};
 pub use mesh_ref::MeshRef;
 pub use names::{DUST, FIERY_EXPLOSION, FIREBALL, FLASH, SMOKE, SOUNDWAVE, SPARKS};
 pub use palette::ExplosionPalette;
@@ -56,13 +56,17 @@ pub use parts::packaged::{
 pub use parts::particle::burst::ParticleBurst;
 pub use parts::particle::{FlipbookAsset, VfxFlipbooks};
 pub use parts::soundwave::{
-	soundwave_torus_mesh, soundwave_trail_transform, soundwave_transform, soundwave_wake_mesh,
-	soundwave_wake_transform, SoundwaveMaterial, SoundwaveMaterialPlugin, SOUNDWAVE_MAJOR,
-	SOUNDWAVE_MINOR, SOUNDWAVE_WAKE_ALONG,
+	SOUNDWAVE_MAJOR, SOUNDWAVE_MINOR, SOUNDWAVE_WAKE_ALONG, SoundwaveMaterial,
+	SoundwaveMaterialPlugin, soundwave_torus_mesh, soundwave_trail_transform, soundwave_transform,
+	soundwave_wake_mesh, soundwave_wake_transform,
+};
+pub use parts::toon_dissolve::{
+	DissolveNoise, MeshDissolve, NoiseOctave, ToonDissolve, ToonDissolveMaterial,
+	ToonDissolvePlugin,
 };
 pub use parts::volume_flipbook::{VfxVolumeFlipbook, VolumeFlipbookMaterial, VolumeFlipbookPlugin};
 pub use spawn::{
-	spawn_vfx, Effect, SpawnVfxExt, Vfx, VfxInstance, VfxSpawn, MAX_PLAYBACK, MIN_PLAYBACK,
+	Effect, MAX_PLAYBACK, MIN_PLAYBACK, SpawnVfxExt, Vfx, VfxInstance, VfxSpawn, spawn_vfx,
 };
 pub use volume_flipbook_ref::VolumeFlipbookRef;
 
@@ -91,6 +95,9 @@ impl Plugin for VfxPlugin {
 		}
 		if !app.is_plugin_added::<LobeMaterialPlugin>() {
 			app.add_plugins(LobeMaterialPlugin);
+		}
+		if !app.is_plugin_added::<ToonDissolvePlugin>() {
+			app.add_plugins(ToonDissolvePlugin);
 		}
 		if !app.is_plugin_added::<SoundwaveMaterialPlugin>() {
 			app.add_plugins(SoundwaveMaterialPlugin);

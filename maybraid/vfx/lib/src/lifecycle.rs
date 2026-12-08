@@ -13,8 +13,8 @@ use crate::parts::soundwave::{
 	stamp_soundwave_materials, sync_soundwave_placement, tick_soundwaves,
 };
 use crate::spawn::{
-	realize_layer, VfxEmitter, VfxEmitterArmed, VfxEmitterBurst, VfxFlash, VfxInstance,
-	VfxLayerLife, VfxPendingLayers,
+	VfxEmitter, VfxEmitterArmed, VfxEmitterBurst, VfxFlash, VfxInstance, VfxLayerLife,
+	VfxPendingLayers, realize_layer,
 };
 
 /// Mark GPU-ready emitters. Burst is deferred to [`gate_vfx_instances`].
@@ -174,14 +174,16 @@ pub fn vfx_lifecycle_plugin(app: &mut App) {
 	.add_systems(
 		Update,
 		(
+			crate::parts::lobe::resolve_meshes,
 			stamp_lobe_materials,
 			stamp_soundwave_materials,
 			resolve_flipbooks,
-			crate::parts::lobe::resolve_meshes,
 			crate::parts::particle::burst::resolve_bursts,
 			tick_dust,
 			crate::parts::volume_flipbook::resolve_volumes,
 			crate::parts::volume_flipbook::tick_volumes,
+			crate::parts::lobe::tick_static_meshes,
+			crate::parts::lobe::sync_mesh_dissolve,
 			tick_vfx_instances,
 			tick_vfx_flashes,
 			tick_lobes,

@@ -95,7 +95,15 @@ impl LobeSpec {
 	}
 }
 
-/// Shared mesh plus a lobe arrangement. Runtime animation stays in [`crate::parts::lobe`].
+/// A single mesh or the existing procedural explosion-lobe arrangement.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum MeshLayout {
+	Single,
+	#[default]
+	Lobes,
+}
+
+/// Deferred geometry with appearance and lifetime. Legacy lobe constructors remain available.
 #[derive(Clone, Debug)]
 pub struct MeshPart {
 	pub name: String,
@@ -103,9 +111,39 @@ pub struct MeshPart {
 	pub kind: LobeKind,
 	pub lobes: Vec<LobeSpec>,
 	pub duration: f32,
+	pub layout: MeshLayout,
+	/// Appearance of a single mesh; legacy lobes retain their existing material.
+	pub surface: crate::ToonDissolve,
+	/// Normalized constant coverage control, independent of surface appearance.
+	pub dissolve: f32,
 }
 
 impl MeshPart {
+	/// One unchanged mesh on the layer host. Accepts an asset path or an existing handle.
+	pub fn new(mesh: impl Into<crate::MeshRef>, duration: f32) -> Self {
+		let mesh = mesh.into();
+		Self {
+			name: mesh.label(),
+			mesh,
+			kind: LobeKind::Smoke,
+			lobes: Vec::new(),
+			duration: if duration.is_finite() { duration.max(0.0) } else { 0.0 },
+			layout: MeshLayout::Single,
+			surface: crate::ToonDissolve::default(),
+			dissolve: 0.0,
+		}
+	}
+
+	pub fn with_surface(mut self, surface: crate::ToonDissolve) -> Self {
+		self.surface = surface;
+		self
+	}
+
+	pub fn with_dissolve(mut self, dissolve: f32) -> Self {
+		self.dissolve = crate::MeshDissolve(dissolve).normalized();
+		self
+	}
+
 	/// Deferred geometry; no asset server or world is needed while composing.
 	pub fn path(path: impl Into<String>, kind: LobeKind, lobes: Vec<LobeSpec>) -> Self {
 		let path = path.into();
@@ -119,7 +157,16 @@ impl MeshPart {
 		lobes: Vec<LobeSpec>,
 	) -> Self {
 		let duration = lobes.iter().map(|lobe| lobe.duration).fold(0.0, f32::max);
-		Self { name: name.into(), mesh: mesh.into(), kind, lobes, duration }
+		Self {
+			name: name.into(),
+			mesh: mesh.into(),
+			kind,
+			lobes,
+			duration,
+			layout: MeshLayout::Lobes,
+			surface: crate::ToonDissolve::default(),
+			dissolve: 0.0,
+		}
 	}
 }
 

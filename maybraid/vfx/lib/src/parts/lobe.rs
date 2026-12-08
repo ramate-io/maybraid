@@ -2,15 +2,19 @@
 
 mod material;
 
+#[cfg(test)]
+mod static_tests;
+
 pub use material::{LobeMaterial, LobeMaterialPlugin};
 
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 
-use crate::composition::{LobeKind, LobeSpec, MeshPart};
+use crate::composition::{LobeKind, LobeSpec, MeshLayout, MeshPart};
 use crate::membership::VfxMemberOf;
 use crate::seed::{self, signed_salted, stream};
 use crate::spawn::{VfxInstance, VfxLayerLife, VfxSpawn};
+use crate::{MeshDissolve, ToonDissolveMaterial};
 
 /// Low-poly icosphere with vertex colors holding object-space positions.
 pub fn rounded_lobe_mesh() -> Mesh {
@@ -141,6 +145,36 @@ pub(crate) fn resolve_meshes(
 		if !meshes.contains(handle.id()) {
 			continue;
 		}
+		if pending.part.layout == MeshLayout::Single {
+			let seed = pending.spawn.resolved_seed();
+			let mut material = ToonDissolveMaterial::from_spawn(
+				&pending.part.surface,
+				seed as u32 ^ (seed >> 32) as u32,
+				&pending.spawn,
+			);
+			material.set_dissolve(pending.part.dissolve);
+			commands
+				.entity(entity)
+				.insert((
+					Mesh3d(handle.clone()),
+					VfxStaticMesh::default(),
+					MeshDissolve(pending.part.dissolve),
+					ToonMaterialSlot(material),
+					Visibility::Hidden,
+					VfxLayerLife {
+						age: 0.0,
+						duration: if pending.part.duration.is_finite() {
+							pending.part.duration.max(0.0)
+						} else {
+							0.0
+						},
+						playback: pending.spawn.clamped_playback(),
+						waiting_for_emitter: false,
+					},
+				))
+				.remove::<VfxPendingMesh>();
+			continue;
+		}
 		pending
 			.part
 			.spawn_lobes(&mut commands, entity, member.root(), handle, &pending.spawn);
@@ -206,9 +240,20 @@ pub struct VfxLobe {
 #[derive(Component)]
 pub struct LobeMaterialSlot(pub LobeMaterial);
 
+/// A single mesh rendered on its layer host. Its transform is never overwritten here.
+#[derive(Component, Default)]
+pub struct VfxStaticMesh {
+	pub(crate) started: bool,
+}
+
+#[derive(Component)]
+pub struct ToonMaterialSlot(pub ToonDissolveMaterial);
+
 pub fn stamp_lobe_materials(
 	mut commands: Commands,
 	mut materials: ResMut<Assets<LobeMaterial>>,
+	mut toon_materials: ResMut<Assets<ToonDissolveMaterial>>,
+	toon_pending: Query<(Entity, &ToonMaterialSlot)>,
 	pending: Query<(Entity, &LobeMaterialSlot)>,
 ) {
 	for (entity, slot) in &pending {
@@ -217,6 +262,47 @@ pub fn stamp_lobe_materials(
 			.entity(entity)
 			.insert(MeshMaterial3d(handle))
 			.remove::<LobeMaterialSlot>();
+	}
+	for (entity, slot) in &toon_pending {
+		let handle = toon_materials.add(slot.0.clone());
+		commands
+			.entity(entity)
+			.insert(MeshMaterial3d(handle))
+			.remove::<ToonMaterialSlot>();
+	}
+}
+
+pub(crate) fn tick_static_meshes(
+	time: Res<Time>,
+	instances: Query<&VfxInstance>,
+	mut meshes: Query<(&VfxMemberOf, &mut VfxLayerLife, &mut Visibility, &mut VfxStaticMesh)>,
+) {
+	for (member, mut life, mut visible, mut mesh) in &mut meshes {
+		if !member.instance_armed(&instances) {
+			*visible = Visibility::Hidden;
+			continue;
+		}
+		if mesh.started {
+			life.age += time.delta_secs() * life.playback;
+		}
+		mesh.started = true;
+		*visible =
+			if life.age < life.duration { Visibility::Inherited } else { Visibility::Hidden };
+	}
+}
+
+/// A generic composition can update MeshDissolve before this system without owning materials.
+pub(crate) fn sync_mesh_dissolve(
+	mut materials: ResMut<Assets<ToonDissolveMaterial>>,
+	meshes: Query<
+		(&MeshDissolve, &MeshMaterial3d<ToonDissolveMaterial>),
+		Or<(Changed<MeshDissolve>, Added<MeshMaterial3d<ToonDissolveMaterial>>)>,
+	>,
+) {
+	for (dissolve, material) in &meshes {
+		if let Some(mut material) = materials.get_mut(&material.0) {
+			material.set_dissolve(dissolve.0);
+		}
 	}
 }
 
@@ -298,7 +384,7 @@ mod tests {
 
 #[cfg(test)]
 mod deferred_tests {
-	use crate::parts::lobe::{resolve_meshes, VfxLobe, VfxPendingMesh};
+	use crate::parts::lobe::{VfxLobe, VfxPendingMesh, resolve_meshes};
 	use crate::{
 		EffectDefinition, EffectLayer, LobeKind, LobeSpec, MeshPart, MeshRef, VfxInstance,
 		VfxLoadFailure, VfxSpawn,
@@ -316,8 +402,8 @@ mod deferred_tests {
 	}
 
 	#[test]
-	fn waits_for_geometry_before_arming_and_shares_loaded_handle(
-	) -> Result<(), Box<dyn std::error::Error>> {
+	fn waits_for_geometry_before_arming_and_shares_loaded_handle()
+	-> Result<(), Box<dyn std::error::Error>> {
 		let mut app = app();
 		let handle = app.world_mut().resource_mut::<Assets<Mesh>>().reserve_handle();
 		let mesh = MeshPart::duration_from_lobes(
@@ -364,8 +450,8 @@ mod deferred_tests {
 	}
 
 	#[test]
-	fn failed_mesh_cancels_ready_siblings_without_deferred_command_errors(
-	) -> Result<(), Box<dyn std::error::Error>> {
+	fn failed_mesh_cancels_ready_siblings_without_deferred_command_errors()
+	-> Result<(), Box<dyn std::error::Error>> {
 		for invalid_first in [true, false] {
 			let mut app = app();
 			app.register_asset_loader(FailingMeshLoader);
