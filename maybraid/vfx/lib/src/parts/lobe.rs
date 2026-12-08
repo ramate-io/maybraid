@@ -157,7 +157,7 @@ pub(crate) fn resolve_meshes(
 				.entity(entity)
 				.insert((
 					Mesh3d(handle.clone()),
-					VfxStaticMesh::default(),
+					VfxStaticMesh { dissolve_curve: pending.part.dissolve_curve, ..default() },
 					MeshDissolve(pending.part.dissolve),
 					ToonMaterialSlot(material),
 					Visibility::Hidden,
@@ -244,6 +244,7 @@ pub struct LobeMaterialSlot(pub LobeMaterial);
 #[derive(Component, Default)]
 pub struct VfxStaticMesh {
 	pub(crate) started: bool,
+	pub(crate) dissolve_curve: Option<crate::ScalarCurve>,
 }
 
 #[derive(Component)]
@@ -275,9 +276,15 @@ pub fn stamp_lobe_materials(
 pub(crate) fn tick_static_meshes(
 	time: Res<Time>,
 	instances: Query<&VfxInstance>,
-	mut meshes: Query<(&VfxMemberOf, &mut VfxLayerLife, &mut Visibility, &mut VfxStaticMesh)>,
+	mut meshes: Query<(
+		&VfxMemberOf,
+		&mut VfxLayerLife,
+		&mut Visibility,
+		&mut VfxStaticMesh,
+		&mut MeshDissolve,
+	)>,
 ) {
-	for (member, mut life, mut visible, mut mesh) in &mut meshes {
+	for (member, mut life, mut visible, mut mesh, mut dissolve) in &mut meshes {
 		if !member.instance_armed(&instances) {
 			*visible = Visibility::Hidden;
 			continue;
@@ -286,6 +293,13 @@ pub(crate) fn tick_static_meshes(
 			life.age += time.delta_secs() * life.playback;
 		}
 		mesh.started = true;
+		if let Some(curve) = mesh.dissolve_curve {
+			let phase = crate::ScalarCurve::normalized_age(life.age, life.duration);
+			let value = curve.sample(phase).clamp(0.0, 1.0);
+			if dissolve.0 != value {
+				dissolve.0 = value;
+			}
+		}
 		*visible =
 			if life.age < life.duration { Visibility::Inherited } else { Visibility::Hidden };
 	}

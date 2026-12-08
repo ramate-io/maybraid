@@ -48,6 +48,8 @@ impl ParticleBurst {
 			delay: 0.,
 			transform: Transform::IDENTITY,
 			scale: 1.,
+			motion: None,
+			variation: None,
 		}
 	}
 	pub fn layers(self) -> EffectLayerGroup {

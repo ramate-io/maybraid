@@ -19,6 +19,7 @@ pub mod library;
 pub mod lifecycle;
 pub mod membership;
 pub mod mesh_ref;
+pub mod motion;
 pub mod names;
 pub mod palette;
 pub mod parts;
@@ -45,6 +46,7 @@ pub use layers::soundwave::{
 };
 pub use library::{VfxLibrary, canonicalize_effect_name};
 pub use mesh_ref::MeshRef;
+pub use motion::{Easing, LayerMotion, LayerVariation, ScalarCurve};
 pub use names::{DUST, FIERY_EXPLOSION, FIREBALL, FLASH, SMOKE, SOUNDWAVE, SPARKS};
 pub use palette::ExplosionPalette;
 pub use parts::flipbook_card::{DustMaterial, DustPlugin, VfxDust};

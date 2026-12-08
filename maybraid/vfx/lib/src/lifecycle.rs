@@ -189,6 +189,7 @@ pub fn vfx_lifecycle_plugin(app: &mut App) {
 			tick_lobes,
 			tick_soundwaves,
 			tick_vfx_layer_lives,
+			crate::motion::apply_layer_motion,
 		)
 			.chain(),
 	);
