@@ -290,11 +290,14 @@ pub fn realize_layer(
 	layer: &EffectLayer,
 	spawn: &VfxSpawn,
 ) {
-	let transform = Transform {
+	let authored = Transform {
 		translation: layer.transform.translation,
 		rotation: layer.transform.rotation,
 		scale: layer.transform.scale * layer.scale,
 	};
+	// A once-burst may start in PostUpdate as soon as readiness opens. Install
+	// phase zero now so transform propagation sees its initial pose before emission.
+	let transform = layer.motion.map(|motion| motion.transform(authored, 0.0)).unwrap_or(authored);
 	let entity = match &layer.part {
 		EffectPart::Flipbook(part) => part.spawn(commands, parent, transform, spawn),
 		EffectPart::VolumeFlipbook(part) => part.spawn(commands, parent, transform, spawn),
@@ -338,7 +341,7 @@ pub fn realize_layer(
 	};
 	if let Some(motion) = layer.motion {
 		commands.entity(entity).insert(crate::motion::VfxLayerMotion {
-			authored: transform,
+			authored,
 			motion,
 			aggregate_duration: None,
 		});

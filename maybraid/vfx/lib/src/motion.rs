@@ -215,7 +215,7 @@ pub(crate) struct VfxLayerMotion {
 }
 
 /// Runs after part clocks, never integrates delta time or modifies the authored pose.
-/// A waiting layer remains at its authored pose; its first ready sample uses age zero.
+/// Realization installs phase zero; waiting layers retain it until their clock starts.
 pub(crate) fn apply_layer_motion(
 	instances: Query<&VfxInstance>,
 	clocks: Query<&VfxLayerLife>,

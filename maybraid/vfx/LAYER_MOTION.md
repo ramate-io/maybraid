@@ -53,7 +53,9 @@ The curve's input comes from **the realized part's age divided by its actual
 lifetime**, not the root's planned duration. Delayed loading therefore cannot skip
 the beginning of a scale or fade. Transform evaluation is absolute from the
 stored authored pose; pause, repeated evaluation, stepping, and reset do not
-accumulate transforms.
+accumulate transforms. Phase zero is installed at realization, before readiness
+and transform propagation, so once-burst emitters use the intended initial pose.
+Emitter ages remain zero until the root gate opens and the burst is released.
 
 Appearance curves are exposed only on the parts that support them:
 
