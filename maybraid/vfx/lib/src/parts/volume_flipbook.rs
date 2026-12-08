@@ -4,7 +4,7 @@ use crate::spawn::{VfxInstance, VfxLayerLife, VfxSpawn};
 use crate::{
 	PackagedVolumeFlipbook, VfxLayerInfo, VfxLoadFailure, VolumeFlipbookPart, VolumeFlipbookRef,
 };
-use bevy::asset::{embedded_asset, LoadState, RecursiveDependencyLoadState};
+use bevy::asset::{LoadState, RecursiveDependencyLoadState, embedded_asset};
 use bevy::camera::visibility::NoFrustumCulling;
 use bevy::light::NotShadowCaster;
 use bevy::mesh::MeshVertexBufferLayoutRef;
@@ -34,7 +34,18 @@ impl VolumeFlipbookPart {
 				NotShadowCaster,
 				VfxVolumeFlipbook {
 					flipbook: self.flipbook.clone(),
-					tint: spawn.tint_or_white(),
+					tint: {
+						let local = self.tint.to_linear();
+						let root = spawn.tint_or_white().to_linear();
+						Color::linear_rgba(
+							local.red * root.red,
+							local.green * root.green,
+							local.blue * root.blue,
+							local.alpha * root.alpha,
+						)
+					},
+					opacity: self.opacity,
+					density_multiplier: self.density_multiplier,
 					intensity: spawn.clamped_intensity(),
 					started: false,
 				},
@@ -53,7 +64,10 @@ impl VolumeFlipbookPart {
 pub struct VfxVolumeFlipbook {
 	pub flipbook: VolumeFlipbookRef,
 	pub tint: Color,
+	/// Runtime opacity multiplier; typed layer animation may update this field.
+	pub opacity: f32,
 	pub intensity: f32,
+	pub density_multiplier: f32,
 	started: bool,
 }
 
@@ -121,6 +135,24 @@ impl VolumeFlipbookMaterial {
 		self.frame_b = asset.frames[clock.frame_1 as usize].clone();
 		self.settings.x = clock.fract;
 		self.settings.y = clock.opacity;
+	}
+
+	/// Call after `set_age`: opacity multiplies the manifest envelope without accumulating.
+	fn set_appearance(
+		&mut self,
+		asset: &PackagedVolumeFlipbook,
+		tint: Color,
+		intensity: f32,
+		opacity: f32,
+		density_multiplier: f32,
+	) {
+		let tint = tint.to_linear();
+		self.tint = Vec4::new(tint.red, tint.green, tint.blue, tint.alpha);
+		let opacity = if opacity.is_finite() { opacity.clamp(0.0, 1.0) } else { 0.0 };
+		let multiplier =
+			if density_multiplier.is_finite() { density_multiplier.max(0.0) } else { 0.0 };
+		self.settings.y *= opacity;
+		self.settings.z = (asset.manifest.density_scale * intensity * multiplier).min(f32::MAX);
 	}
 
 	pub fn set_transform(&mut self, transform: &GlobalTransform) {
@@ -262,6 +294,13 @@ pub(crate) fn tick_volumes(
 		*visibility = Visibility::Inherited;
 		if let Some(mut material) = materials.get_mut(&handle.0) {
 			material.set_age(asset, life.age);
+			material.set_appearance(
+				asset,
+				part.tint,
+				part.intensity,
+				part.opacity,
+				part.density_multiplier,
+			);
 		}
 	}
 }

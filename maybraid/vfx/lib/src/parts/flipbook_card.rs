@@ -1,6 +1,6 @@
 //! Capture-plane renderer for packaged KTX flipbooks. Shared texture, per-instance clock.
 
-use bevy::asset::{embedded_asset, LoadState, RecursiveDependencyLoadState};
+use bevy::asset::{LoadState, RecursiveDependencyLoadState, embedded_asset};
 use bevy::camera::visibility::NoFrustumCulling;
 use bevy::light::NotShadowCaster;
 use bevy::mesh::MeshVertexBufferLayoutRef;
@@ -37,7 +37,17 @@ impl FlipbookPart {
 				NotShadowCaster,
 				VfxDust {
 					flipbook: self.flipbook.clone(),
-					tint: spawn.tint_or_white(),
+					tint: {
+						let local = self.tint.to_linear();
+						let root = spawn.tint_or_white().to_linear();
+						Color::linear_rgba(
+							local.red * root.red,
+							local.green * root.green,
+							local.blue * root.blue,
+							local.alpha * root.alpha,
+						)
+					},
+					opacity: self.opacity,
 					intensity: spawn.clamped_intensity(),
 				},
 				VfxLayerLife {
@@ -55,6 +65,8 @@ impl FlipbookPart {
 pub struct VfxDust {
 	pub flipbook: FlipbookRef,
 	pub tint: Color,
+	/// Runtime opacity multiplier; typed layer animation may update this field.
+	pub opacity: f32,
 	pub intensity: f32,
 }
 
@@ -150,6 +162,18 @@ impl DustMaterial {
 
 	pub fn set_age(&mut self, asset: &PackagedFlipbook, age: f32) {
 		self.time = asset.manifest.clock_at(age).time();
+	}
+
+	/// Call after `set_age`: opacity multiplies the manifest envelope without accumulating.
+	fn set_appearance(&mut self, tint: Color, intensity: f32, opacity: f32) {
+		let tint = tint.to_linear();
+		self.tint = Vec4::new(
+			tint.red * intensity,
+			tint.green * intensity,
+			tint.blue * intensity,
+			tint.alpha,
+		);
+		self.time.w *= if opacity.is_finite() { opacity.clamp(0.0, 1.0) } else { 0.0 };
 	}
 }
 
@@ -275,6 +299,7 @@ pub(crate) fn tick_dust(
 		*visibility = Visibility::Inherited;
 		if let Some(mut material) = materials.get_mut(&handle.0) {
 			material.set_age(asset, life.age);
+			material.set_appearance(dust.tint, dust.intensity, dust.opacity);
 		}
 	}
 }

@@ -135,11 +135,26 @@ pub struct SoundwavePart {
 #[derive(Clone, Debug)]
 pub struct FlipbookPart {
 	pub flipbook: FlipbookRef,
+	/// Linear modulation of the baked color, multiplied by the instance tint.
+	pub tint: Color,
+	/// Opacity multiplier, independent of manifest end-fade and tint alpha.
+	pub opacity: f32,
 }
 
 impl FlipbookPart {
 	pub fn new(flipbook: impl Into<FlipbookRef>) -> Self {
-		Self { flipbook: flipbook.into() }
+		Self { flipbook: flipbook.into(), tint: Color::WHITE, opacity: 1.0 }
+	}
+
+	pub fn with_tint(mut self, tint: Color) -> Self {
+		self.tint = tint;
+		self
+	}
+
+	/// Finite values are clamped to 0..1 at realization; nonfinite values hide the part.
+	pub fn with_opacity(mut self, opacity: f32) -> Self {
+		self.opacity = opacity;
+		self
 	}
 }
 
@@ -147,10 +162,37 @@ impl FlipbookPart {
 #[derive(Clone, Debug)]
 pub struct VolumeFlipbookPart {
 	pub flipbook: crate::VolumeFlipbookRef,
+	/// Per-volume color, multiplied by the instance tint in linear space.
+	pub tint: Color,
+	pub opacity: f32,
+	/// Multiplies manifest extinction and instance intensity; does not alter density data.
+	pub density_multiplier: f32,
 }
 impl VolumeFlipbookPart {
 	pub fn new(flipbook: impl Into<crate::VolumeFlipbookRef>) -> Self {
-		Self { flipbook: flipbook.into() }
+		Self {
+			flipbook: flipbook.into(),
+			tint: Color::WHITE,
+			opacity: 1.0,
+			density_multiplier: 1.0,
+		}
+	}
+
+	pub fn with_tint(mut self, tint: Color) -> Self {
+		self.tint = tint;
+		self
+	}
+
+	/// Finite values are clamped to 0..1; nonfinite values hide the part.
+	pub fn with_opacity(mut self, opacity: f32) -> Self {
+		self.opacity = opacity;
+		self
+	}
+
+	/// Negative or nonfinite multipliers disable extinction at realization.
+	pub fn with_density_multiplier(mut self, multiplier: f32) -> Self {
+		self.density_multiplier = multiplier;
+		self
 	}
 }
 

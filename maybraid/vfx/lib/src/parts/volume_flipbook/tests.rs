@@ -287,3 +287,106 @@ fn missing_frame_pixels_hold_the_entire_instance_at_zero_until_ready() -> TestRe
 	assert_eq!(app.world().get::<VfxLayerLife>(layer).ok_or("life")?.age, 0.);
 	Ok(())
 }
+
+#[test]
+fn volume_part_appearance_preserves_shared_density_and_manifest_timing() -> TestResult {
+	use crate::{VfxVolumeFlipbook, VolumeFlipbookPart};
+	let mut app = app();
+	app.world_mut().resource_mut::<Time<Virtual>>().pause();
+	let definition = EffectDefinition::new(
+		"colored volume",
+		[EffectLayer::volume_flipbook(
+			VolumeFlipbookPart::new(PATH)
+				.with_tint(Color::linear_rgba(0.8, 0.5, 0.2, 0.6))
+				.with_opacity(0.4)
+				.with_density_multiplier(1.5),
+		)],
+	);
+	let root = spawn_vfx(
+		&mut app.world_mut().commands(),
+		&definition,
+		VfxSpawn {
+			tint: Some(Color::linear_rgba(0.5, 0.4, 1.0, 0.5)),
+			intensity: 2.0,
+			..default()
+		},
+	);
+	app.world_mut().flush();
+	let layer = child(&app, root)?;
+	wait(&mut app, |world| world.get::<Visibility>(layer) == Some(&Visibility::Inherited))?;
+	let resolved = app.world().get::<ResolvedVolume>(layer).ok_or("missing asset")?.0.clone();
+	let handle = app
+		.world()
+		.get::<MeshMaterial3d<VolumeFlipbookMaterial>>(layer)
+		.ok_or("missing material")?
+		.0
+		.clone();
+	let asset = app
+		.world()
+		.resource::<Assets<PackagedVolumeFlipbook>>()
+		.get(&resolved)
+		.ok_or("missing manifest")?;
+	let density = asset.manifest.density_scale;
+	let duration = asset.manifest.duration_seconds();
+	let clock = asset.manifest.clock_at(0.0);
+	let material = app
+		.world()
+		.resource::<Assets<VolumeFlipbookMaterial>>()
+		.get(&handle)
+		.ok_or("missing material asset")?;
+	assert_eq!(material.frame_a, asset.frames[0]);
+	assert_eq!(material.frame_b, asset.frames[1]);
+	assert!((material.tint - Vec4::new(0.4, 0.2, 0.2, 0.3)).length() < 1e-6);
+	assert_eq!(material.settings.x, clock.fract);
+	assert!((material.settings.y - clock.opacity * 0.4).abs() < 1e-6);
+	assert!((material.settings.z - density * 3.0).abs() < 1e-6);
+	{
+		let mut part = app
+			.world_mut()
+			.get_mut::<VfxVolumeFlipbook>(layer)
+			.ok_or("missing runtime part")?;
+		part.opacity = 0.2;
+		part.density_multiplier = 0.5;
+	}
+	for _ in 0..3 {
+		app.update();
+	}
+	let material = app
+		.world()
+		.resource::<Assets<VolumeFlipbookMaterial>>()
+		.get(&handle)
+		.ok_or("missing material asset")?;
+	assert!((material.settings.y - clock.opacity * 0.2).abs() < 1e-6);
+	assert!(
+		(material.settings.z - density).abs() < 1e-6,
+		"extinction must not compound each frame"
+	);
+	let asset = app
+		.world()
+		.resource::<Assets<PackagedVolumeFlipbook>>()
+		.get(&resolved)
+		.ok_or("missing manifest")?;
+	assert_eq!(asset.manifest.density_scale, density);
+	assert_eq!(
+		app.world().get::<VfxLayerLife>(layer).ok_or("missing lifetime")?.duration,
+		duration
+	);
+	Ok(())
+}
+
+#[test]
+fn volume_default_and_disabled_appearance_keep_frame_selection() -> TestResult {
+	let asset =
+		PackagedVolumeFlipbook { manifest: manifest()?, frames: vec![Handle::default(); 8] };
+	let mut material = VolumeFlipbookMaterial::new(&asset, Color::WHITE, 1.0);
+	material.set_age(&asset, 0.75);
+	let before = material.settings;
+	material.set_appearance(&asset, Color::WHITE, 1.0, 1.0, 1.0);
+	assert_eq!(material.settings, before);
+	material.set_age(&asset, 0.75);
+	material.set_appearance(&asset, Color::WHITE, 1.0, f32::NAN, -1.0);
+	assert_eq!(material.settings.x, before.x);
+	assert_eq!(material.settings.y, 0.0);
+	assert_eq!(material.settings.z, 0.0);
+	Ok(())
+}

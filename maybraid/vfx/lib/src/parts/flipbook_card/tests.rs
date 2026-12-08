@@ -426,3 +426,92 @@ fn direct_unregistered_path_and_failed_image_cancel_even_delayed_layers(
 	std::fs::remove_dir_all(dir)?;
 	Ok(())
 }
+
+#[test]
+fn part_color_and_opacity_preserve_manifest_timing_and_shared_image()
+-> Result<(), Box<dyn std::error::Error>> {
+	use crate::{EffectDefinition, EffectLayer};
+	let mut app = test_app();
+	app.world_mut().resource_mut::<Time<Virtual>>().pause();
+	let definition = EffectDefinition::new(
+		"colored card",
+		[EffectLayer::flipbook(
+			FlipbookPart::new("vfx/dust/rolling_wave.flipbook.json")
+				.with_tint(Color::linear_rgba(0.8, 0.5, 0.2, 0.6))
+				.with_opacity(0.4),
+		)],
+	);
+	let root = spawn_vfx(
+		&mut app.world_mut().commands(),
+		&definition,
+		VfxSpawn {
+			tint: Some(Color::linear_rgba(0.5, 0.4, 1.0, 0.5)),
+			intensity: 2.0,
+			..default()
+		},
+	);
+	app.world_mut().flush();
+	let layer = *app
+		.world()
+		.get::<Children>(root)
+		.and_then(|children| children.first())
+		.ok_or("missing card layer")?;
+	wait_until(&mut app, |world| world.get::<Visibility>(layer) == Some(&Visibility::Inherited))?;
+	let resolved = app.world().get::<ResolvedFlipbook>(layer).ok_or("missing asset")?.0.clone();
+	let handle = app
+		.world()
+		.get::<MeshMaterial3d<DustMaterial>>(layer)
+		.ok_or("missing material")?
+		.0
+		.clone();
+	let asset = app
+		.world()
+		.resource::<Assets<PackagedFlipbook>>()
+		.get(&resolved)
+		.ok_or("missing manifest")?;
+	let material = app
+		.world()
+		.resource::<Assets<DustMaterial>>()
+		.get(&handle)
+		.ok_or("missing material asset")?;
+	assert_eq!(material.image, asset.image);
+	assert!((material.tint - Vec4::new(0.8, 0.4, 0.4, 0.3)).length() < 1e-6);
+	let expected_clock = asset.manifest.clock_at(0.0).time();
+	assert_eq!(material.time.truncate(), expected_clock.truncate());
+	assert!((material.time.w - expected_clock.w * 0.4).abs() < 1e-6);
+	let duration = asset.manifest.duration_seconds();
+	app.world_mut().get_mut::<VfxDust>(layer).ok_or("missing runtime part")?.opacity = 0.2;
+	for _ in 0..3 {
+		app.update();
+	}
+	let material = app
+		.world()
+		.resource::<Assets<DustMaterial>>()
+		.get(&handle)
+		.ok_or("missing material asset")?;
+	assert!(
+		(material.time.w - expected_clock.w * 0.2).abs() < 1e-6,
+		"opacity must not compound each frame"
+	);
+	assert_eq!(
+		app.world().get::<VfxLayerLife>(layer).ok_or("missing lifetime")?.duration,
+		duration
+	);
+	Ok(())
+}
+
+#[test]
+fn card_defaults_and_invalid_opacity_leave_timing_unchanged()
+-> Result<(), Box<dyn std::error::Error>> {
+	let asset = PackagedFlipbook { manifest: manifest()?, image: Handle::default() };
+	let mut material = DustMaterial::new(&asset, Color::WHITE, 1.0);
+	for opacity in [1.0, 0.3, -1.0, f32::NAN] {
+		material.set_age(&asset, 3.15);
+		let clock = material.time;
+		material.set_appearance(Color::WHITE, 1.0, opacity);
+		assert_eq!(material.time.truncate(), clock.truncate());
+		let multiplier = if opacity.is_finite() { opacity.clamp(0.0, 1.0) } else { 0.0 };
+		assert_eq!(material.time.w, clock.w * multiplier);
+	}
+	Ok(())
+}
