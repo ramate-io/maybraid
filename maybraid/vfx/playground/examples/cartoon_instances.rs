@@ -42,6 +42,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 			..default()
 		}))
 		.add_plugins(VfxPlugin)
+		.insert_resource(bevy::winit::WinitSettings::continuous())
 		.insert_resource(ClearColor(Color::srgb(0.08, 0.10, 0.13)))
 		.add_systems(Startup, move |mut commands: Commands| {
 			commands.spawn((
@@ -92,6 +93,7 @@ fn probe(
 	mut p: ResMut<Probe>,
 	roots: Query<&VfxInstance>,
 	members: Query<(&VfxMemberOf, Option<&Mesh3d>, Option<&MeshMaterial3d<ToonDissolveMaterial>>)>,
+	bodies: Query<(&GlobalTransform, &Visibility), With<MeshMaterial3d<ToonDissolveMaterial>>>,
 	entities: Query<()>,
 	materials: Res<Assets<ToonDissolveMaterial>>,
 	mut time: ResMut<Time<Virtual>>,
@@ -129,11 +131,26 @@ fn probe(
 			}
 			assert_eq!(geometry.len(), 3, "mesh assets are shared");
 			assert_eq!(surfaces.len(), 32, "surface state belongs to each body");
+			let renderable = bodies
+				.iter()
+				.filter(|(transform, visibility)| {
+					let scale = transform.to_scale_rotation_translation().0;
+					**visibility != Visibility::Hidden
+						&& scale.is_finite()
+						&& scale.min_element() > 0.0
+				})
+				.count();
+			assert!(renderable > 0, "birth curves must restore visible, nonzero mesh transforms");
 			std::fs::write(
 				p.dir.join("state.txt"),
-				format!("ages={ages:?} meshes=3 materials=32\n"),
+				format!("ages={ages:?} meshes=3 materials=32 renderable={renderable}\n"),
 			)?;
 			let path = p.dir.join("cartoon-instances.png");
+			if let Err(error) = std::fs::remove_file(&path) {
+				if error.kind() != std::io::ErrorKind::NotFound {
+					return Err(error.into());
+				}
+			}
 			let mut save = save_to_disk(path.clone());
 			commands.spawn(Screenshot::primary_window()).observe(
 				move |event: On<ScreenshotCaptured>,
@@ -153,9 +170,20 @@ fn probe(
 							.count() >= 256
 					});
 					save(event);
-					if !visible || !path.metadata().is_ok_and(|metadata| metadata.len() > 0) {
-						error!("cartoon screenshot was blank, unreadable, or could not be saved");
+					if !path.metadata().is_ok_and(|metadata| metadata.len() > 0) {
+						error!("cartoon screenshot could not be saved");
 						exit.write(AppExit::error());
+						return;
+					}
+					if !visible {
+						// Asset readiness precedes render-pipeline readiness, especially on
+						// software Vulkan. Keep the same paused pose and bounded deadline.
+						warn!(
+							"cartoon has not rendered visible geometry; retrying after more frames"
+						);
+						probe.stage = 1;
+						probe.frames = 0;
+						probe.settled = Instant::now();
 						return;
 					}
 					probe.captured = true;
