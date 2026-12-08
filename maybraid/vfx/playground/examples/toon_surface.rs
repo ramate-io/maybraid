@@ -66,12 +66,12 @@ fn capture(
 	capture.requested = true;
 	let path = capture.path.clone();
 	// Do not mistake an earlier run's image for a successful save in this run.
-	if let Err(error) = std::fs::remove_file(&path)
-		&& error.kind() != std::io::ErrorKind::NotFound
-	{
-		error!("cannot replace fixture screenshot: {error}");
-		exit.write(AppExit::error());
-		return;
+	if let Err(error) = std::fs::remove_file(&path) {
+		if error.kind() != std::io::ErrorKind::NotFound {
+			error!("cannot replace fixture screenshot: {error}");
+			exit.write(AppExit::error());
+			return;
+		}
 	}
 	let mut save = save_to_disk(path.clone());
 	commands.spawn(Screenshot::primary_window()).observe(
