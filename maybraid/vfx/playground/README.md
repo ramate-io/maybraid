@@ -2,6 +2,11 @@
 
 Isolated host for [`maybraid-vfx`](../lib). Spawn the composed fiery explosion or any single layer.
 
+`show cartoon-dust --seed 13` previews the [cartoon cloud recipe](../CARTOON_DUST.md):
+three existing static meshes, seeded placement variation, and shared motion and
+dissolve curves. Its count, radius, strength, direction, and duration are ordinary
+Rust recipe fields; it requires no exported animation.
+
 ```text
 cargo run -p vfx-playground -- fiery-explosion
 cargo run -p vfx-playground -- show fireball

@@ -41,6 +41,7 @@ impl Plugin for VfxPlaygroundPlugin {
 			.init_resource::<SpreadOnce>()
 			.add_plugins(VfxPlugin)
 			.add_plugins(GameCommandPlugin::<PlaygroundCommand>::with_config(ui::ui_config()));
+		app.register_vfx_preview_at("cartoon-dust", Vec3::ZERO, maybraid_vfx::CartoonDust::default);
 		app.add_systems(First, preview::step_preview.after(bevy::time::TimeSystems))
 			.add_observer(ui::scroll_layer_inspector)
 			.add_systems(Last, inspector::inspect_preview)
