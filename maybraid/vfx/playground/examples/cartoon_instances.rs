@@ -28,7 +28,15 @@ struct Probe {
 fn main() -> Result<(), Box<dyn std::error::Error>> {
 	let dir = PathBuf::from(std::env::args().nth(1).ok_or("output directory required")?);
 	std::fs::create_dir_all(&dir)?;
-	App::new()
+	for name in ["cartoon-instances.png", "result.txt"] {
+		if let Err(error) = std::fs::remove_file(dir.join(name)) {
+			if error.kind() != std::io::ErrorKind::NotFound {
+				return Err(error.into());
+			}
+		}
+	}
+	let probe_dir = dir.clone();
+	let result = App::new()
 		.add_plugins(DefaultPlugins.set(AssetPlugin {
 			file_path: concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets").into(),
 			..default()
@@ -59,7 +67,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 			});
 			let sentinel = commands.spawn(Name::new("unrelated sentinel")).id();
 			commands.insert_resource(Probe {
-				dir: dir.clone(),
+				dir: probe_dir.clone(),
 				started: Instant::now(),
 				settled: Instant::now(),
 				roots,
@@ -73,11 +81,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 		})
 		.add_systems(Update, probe)
 		.run();
+	if result.is_error() || !dir.join("result.txt").is_file() {
+		return Err("cartoon native probe failed or exited before completing its checks".into());
+	}
 	Ok(())
-}
-
-fn captured(_: On<ScreenshotCaptured>, mut probe: ResMut<Probe>) {
-	probe.captured = true;
 }
 
 fn probe(
@@ -126,10 +133,34 @@ fn probe(
 				p.dir.join("state.txt"),
 				format!("ages={ages:?} meshes=3 materials=32\n"),
 			)?;
-			commands
-				.spawn(Screenshot::primary_window())
-				.observe(save_to_disk(p.dir.join("cartoon-instances.png")))
-				.observe(captured);
+			let path = p.dir.join("cartoon-instances.png");
+			let mut save = save_to_disk(path.clone());
+			commands.spawn(Screenshot::primary_window()).observe(
+				move |event: On<ScreenshotCaptured>,
+				      mut probe: ResMut<Probe>,
+				      mut exit: MessageWriter<AppExit>| {
+					let visible = event.image.clone().try_into_dynamic().is_ok_and(|image| {
+						let image = image.to_rgba8();
+						// The scene contains only clouds over a solid background. Ignore
+						// tiny tone-mapping/dither differences from the corner pixel.
+						let background = image.get_pixel(0, 0);
+						image
+							.pixels()
+							.filter(|pixel| {
+								(0..3)
+									.any(|channel| pixel[channel].abs_diff(background[channel]) > 8)
+							})
+							.count() >= 256
+					});
+					save(event);
+					if !visible || !path.metadata().is_ok_and(|metadata| metadata.len() > 0) {
+						error!("cartoon screenshot was blank, unreadable, or could not be saved");
+						exit.write(AppExit::error());
+						return;
+					}
+					probe.captured = true;
+				},
+			);
 			p.stage = 2;
 		}
 		2 if p.captured => {
