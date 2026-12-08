@@ -25,6 +25,13 @@ struct Probe {
 fn main() -> Result<(), Box<dyn std::error::Error>> {
 	let dir = PathBuf::from(std::env::args().nth(1).ok_or("output required")?);
 	std::fs::create_dir_all(&dir)?;
+	for name in (1..=4).map(|stage| format!("stage-{stage}.png")).chain(["result.txt".into()]) {
+		if let Err(error) = std::fs::remove_file(dir.join(name)) {
+			if error.kind() != std::io::ErrorKind::NotFound {
+				return Err(error.into());
+			}
+		}
+	}
 	let mut app = App::new();
 	app.add_plugins(
 		DefaultPlugins
@@ -44,7 +51,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 		.insert_resource(Probe {
 			stage: 0,
 			frames: 0,
-			dir,
+			dir: dir.clone(),
 			other,
 			natural_seen: false,
 			captured: false,
@@ -55,8 +62,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 		.add_systems(Update, probe)
 		.add_systems(PostUpdate, place.before(TransformSystems::Propagate))
 		.run();
-	if result.is_error() {
-		return Err("Surrealist native probe failed; see diagnostics".into());
+	if result.is_error() || !dir.join("result.txt").is_file() {
+		return Err("Surrealist native probe failed or exited before completing its checks".into());
 	}
 	Ok(())
 }
@@ -122,7 +129,15 @@ fn probe(
 	if p.stage >= 5 {
 		p.frames += 1;
 		if p.frames >= 30 {
-			exit.write(AppExit::Success);
+			if let Err(error) = std::fs::write(
+				p.dir.join("result.txt"),
+				"PASS: visible effect, independent instances, cancellation, expiry, material release\n",
+			) {
+				eprintln!("cannot save probe result: {error}");
+				exit.write(AppExit::error());
+			} else {
+				exit.write(AppExit::Success);
+			}
 		}
 		return;
 	}
@@ -154,31 +169,37 @@ fn probe(
 			return;
 		}
 		let stage = p.stage;
-		commands
-			.spawn(Screenshot::primary_window())
-			.observe(save_to_disk(p.dir.join(format!("stage-{stage}.png"))))
-			.observe(
-				move |event: On<ScreenshotCaptured>,
-				      mut probe: ResMut<Probe>,
-				      mut exit: MessageWriter<AppExit>| {
-					match event.image.clone().try_into_dynamic() {
-						Ok(image) => {
-							let image = image.to_rgba8();
-							probe.captures.insert(
-								stage,
-								Capture {
-									size: UVec2::new(image.width(), image.height()),
-									rgba: image.into_raw(),
-								},
-							);
-						}
-						Err(error) => {
-							eprintln!("screenshot conversion failed: {error:?}");
-							exit.write(AppExit::error());
-						}
+		let path = p.dir.join(format!("stage-{stage}.png"));
+		let mut save = save_to_disk(path.clone());
+		commands.spawn(Screenshot::primary_window()).observe(
+			move |event: On<ScreenshotCaptured>,
+			      mut probe: ResMut<Probe>,
+			      mut exit: MessageWriter<AppExit>| {
+				let image = event.image.clone();
+				save(event);
+				if !path.metadata().is_ok_and(|metadata| metadata.len() > 0) {
+					eprintln!("screenshot could not be saved: {}", path.display());
+					exit.write(AppExit::error());
+					return;
+				}
+				match image.try_into_dynamic() {
+					Ok(image) => {
+						let image = image.to_rgba8();
+						probe.captures.insert(
+							stage,
+							Capture {
+								size: UVec2::new(image.width(), image.height()),
+								rgba: image.into_raw(),
+							},
+						);
 					}
-				},
-			);
+					Err(error) => {
+						eprintln!("screenshot conversion failed: {error:?}");
+						exit.write(AppExit::error());
+					}
+				}
+			},
+		);
 
 		// Readback must capture this state before any cancellation is queued.
 		p.captured = true;

@@ -60,7 +60,7 @@ the original flow-guided trajectories. There are no exported particle tracks or
 one-effect-asset-per-grain resources.
 
 The 48 volume textures retain the original 96 MiB decoded footprint as a fidelity
-baseline for review. See [density provenance and local tools](../../bin/vfx/SURREALIST_VOLUME.md).
+baseline for review. See [density provenance and local tools](../../../bin/vfx/SURREALIST_VOLUME.md).
 Only packaging/validation scripts are retained; historical whole-scene capture
 helpers are linked at their immutable original commit.
 
