@@ -177,3 +177,10 @@ same R16Float KTX2 layout as the static volumes above; all frames share one grid
 sequence and provenance in `maybraid/assets/vfx/fixtures/volume_puffs`. This command
 has no source artwork or network inputs and is separate from the pinned dust
 migration scripts.
+
+## Surrealist animated density
+
+[SURREALIST_VOLUME.md](SURREALIST_VOLUME.md) documents the existing 96 MiB
+whole-cloud delivery, local density-only packaging/validation, and links to the
+archived one-off capture tools. Effect composition and grain dynamics remain Rust
+recipe concerns; packaging does not generate either.
