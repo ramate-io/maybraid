@@ -115,9 +115,12 @@ fn probe(
 		return;
 	}
 	if p.stage == 0 {
+		// At 1.5 reference seconds the faster instance has a developed cloud
+		// and its last grain burst is active; the slower instance is near 1.0s.
+		// Capturing the first few frames only exercises tiny nascent puffs.
 		if roots.iter().count() == 2
 			&& roots.iter().all(|(_, i, _)| i.armed)
-			&& roots.iter().any(|(_, i, _)| i.age >= 0.3)
+			&& roots.iter().any(|(_, i, _)| i.age >= 1.5)
 		{
 			time.pause();
 			p.stage = 1;
