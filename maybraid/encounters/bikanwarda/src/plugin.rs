@@ -2,6 +2,7 @@
 
 use bevy::prelude::*;
 use bikanwarda_attacks::BikanwardaAttackParams;
+use bikanwarda_character::BikanwardaCharacterPlugin;
 use encounters::{EncounterLifetimePolicy, EncounterSleepPolicy, EncountersPlugin};
 use lubikans::{LubikanCatalog, LubikanInterfacePlugin, LubikansPlugin};
 
@@ -41,6 +42,9 @@ impl Plugin for BikanwardaEncounterPlugin {
 		}
 		outcomes::configure(app);
 		crate::sleep::configure(app);
+		if !app.is_plugin_added::<BikanwardaCharacterPlugin>() {
+			app.add_plugins(BikanwardaCharacterPlugin);
+		}
 		app.add_plugins(crate::BossEncounterCombatPlugin);
 		app.add_plugins(crate::BossEncounterLocomotionPlugin);
 		app.add_plugins(crate::chains::BikanwardaChainPhysicsPlugin);

@@ -772,6 +772,7 @@ mod tests {
 	fn bump_outs_beyond_the_groves_displace_the_surface_mesh() -> anyhow::Result<()> {
 		let mut app = app(BEYOND);
 		settle(&mut app)?;
+		wait_for_grove_state(&mut app, |app| bumped_out(app).len() >= 4)?;
 
 		let nodes = bumped_out(&mut app);
 		assert_eq!(nodes.len(), 4, "one bump-out per fine cell on the patch");
@@ -796,6 +797,7 @@ mod tests {
 	fn the_grove_hole_hides_bump_outs() -> anyhow::Result<()> {
 		let mut app = app(Vec3::ZERO);
 		settle(&mut app)?;
+		wait_for_grove_state(&mut app, |app| bumped_out(app).len() >= 4)?;
 		assert_eq!(bumped_out(&mut app).len(), 4, "the hole keeps its bump-outs warm");
 		assert_eq!(shown_bump_outs(&mut app), 0);
 
@@ -951,6 +953,7 @@ mod tests {
 	fn far_ring_bump_outs_are_presented_at_far_ring_distance() -> anyhow::Result<()> {
 		let mut app = playable_far_bump_out_app(Vec3::ZERO);
 		settle(&mut app)?;
+		wait_for_grove_state(&mut app, |app| medium_bumped_out(app).len() >= 1)?;
 
 		let nodes = medium_bumped_out(&mut app);
 		assert_eq!(nodes.len(), 1, "the far-ring probe presents its 320 m bump-out");
