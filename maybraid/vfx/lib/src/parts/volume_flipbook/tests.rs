@@ -1,11 +1,11 @@
 use crate::lifecycle::{gate_vfx_instances, tick_vfx_instances};
 use crate::parts::volume_flipbook::{
-	resolve_volumes, sync_volume_placement, tick_volumes, ResolvedVolume, VolumeProxyMesh,
+	ResolvedVolume, VolumeProxyMesh, resolve_volumes, sync_volume_placement, tick_volumes,
 };
 use crate::spawn::VfxLayerLife;
 use crate::{
-	spawn_vfx, EffectDefinition, EffectLayer, PackagedVfxPlugin, PackagedVolumeFlipbook,
-	VfxInstance, VfxLoadFailure, VfxSpawn, VolumeFlipbookManifest, VolumeFlipbookMaterial,
+	EffectDefinition, EffectLayer, PackagedVfxPlugin, PackagedVolumeFlipbook, VfxInstance,
+	VfxLoadFailure, VfxSpawn, VolumeFlipbookManifest, VolumeFlipbookMaterial, spawn_vfx,
 };
 use bevy::prelude::*;
 use bevy::scene::ScenePlugin;
@@ -371,6 +371,20 @@ fn volume_part_appearance_preserves_shared_density_and_manifest_timing() -> Test
 		app.world().get::<VfxLayerLife>(layer).ok_or("missing lifetime")?.duration,
 		duration
 	);
+	Ok(())
+}
+
+#[test]
+fn volume_extinction_clamps_only_after_all_multipliers() -> TestResult {
+	let mut asset =
+		PackagedVolumeFlipbook { manifest: manifest()?, frames: vec![Handle::default(); 8] };
+	asset.manifest.density_scale = f32::MAX;
+	let mut material = VolumeFlipbookMaterial::new(&asset, Color::WHITE, 1.0);
+	for (multiplier, expected) in [(0.0, 0.0), (0.25, f32::MAX * 0.5), (1.0, f32::MAX)] {
+		material.set_age(&asset, 0.75);
+		material.set_appearance(&asset, Color::WHITE, 2.0, 1.0, multiplier);
+		assert_eq!(material.settings.z, expected);
+	}
 	Ok(())
 }
 

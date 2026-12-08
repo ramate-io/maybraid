@@ -1,20 +1,86 @@
 //! Shared static mesh appearance; no production artwork or animation preset.
+//! Pass an output directory to save `toon_surface.png` and exit after GPU readback.
+use std::{path::PathBuf, time::Instant};
+
 use bevy::{
+	app::AppExit,
 	core_pipeline::prepass::{DepthPrepass, NormalPrepass},
 	prelude::*,
+	render::view::screenshot::{Screenshot, ScreenshotCaptured, save_to_disk},
 };
-use maybraid_vfx::{EffectDefinition, EffectLayer, MeshPart, VfxPlugin, VfxSpawn};
+use maybraid_vfx::{EffectDefinition, EffectLayer, MeshPart, VfxInstance, VfxPlugin, VfxSpawn};
 
-fn main() {
-	App::new()
-		.add_plugins(DefaultPlugins.set(AssetPlugin {
-			file_path: format!("{}/../../assets", env!("CARGO_MANIFEST_DIR")),
-			..default()
-		}))
-		.add_plugins(VfxPlugin)
-		.insert_resource(ClearColor(Color::srgb(0.08, 0.09, 0.11)))
-		.add_systems(Startup, setup)
-		.run();
+fn main() -> AppExit {
+	let mut app = App::new();
+	if let Some(directory) = std::env::args_os().nth(1) {
+		let directory = PathBuf::from(directory);
+		if let Err(error) = std::fs::create_dir_all(&directory) {
+			eprintln!("cannot create screenshot directory: {error}");
+			return AppExit::error();
+		}
+		app.insert_resource(Capture {
+			path: directory.join("toon_surface.png"),
+			started: Instant::now(),
+			ready_frames: 0,
+			requested: false,
+		})
+		.add_systems(Update, capture);
+	}
+	app.add_plugins(DefaultPlugins.set(AssetPlugin {
+		file_path: format!("{}/../../assets", env!("CARGO_MANIFEST_DIR")),
+		..default()
+	}))
+	.add_plugins(VfxPlugin)
+	.insert_resource(ClearColor(Color::srgb(0.08, 0.09, 0.11)))
+	.add_systems(Startup, setup)
+	.run()
+}
+
+#[derive(Resource)]
+struct Capture {
+	path: PathBuf,
+	started: Instant,
+	ready_frames: u32,
+	requested: bool,
+}
+
+fn capture(
+	mut commands: Commands,
+	mut capture: ResMut<Capture>,
+	instances: Query<&VfxInstance>,
+	mut exit: MessageWriter<AppExit>,
+) {
+	if capture.started.elapsed().as_secs() > 120 {
+		error!("surface fixture timed out waiting for readiness or screenshot readback");
+		exit.write(AppExit::error());
+		return;
+	}
+	if capture.requested || instances.iter().count() != 3 || instances.iter().any(|i| !i.armed) {
+		return;
+	}
+	// Let material pipelines and both the color and prepass draws settle before capture.
+	capture.ready_frames += 1;
+	if capture.ready_frames < 60 {
+		return;
+	}
+	capture.requested = true;
+	let path = capture.path.clone();
+	// Do not mistake an earlier run's image for a successful save in this run.
+	if let Err(error) = std::fs::remove_file(&path)
+		&& error.kind() != std::io::ErrorKind::NotFound
+	{
+		error!("cannot replace fixture screenshot: {error}");
+		exit.write(AppExit::error());
+		return;
+	}
+	let mut save = save_to_disk(path.clone());
+	commands.spawn(Screenshot::primary_window()).observe(
+		move |event: On<ScreenshotCaptured>, mut exit: MessageWriter<AppExit>| {
+			save(event);
+			let saved = path.metadata().is_ok_and(|metadata| metadata.len() > 0);
+			exit.write(if saved { AppExit::Success } else { AppExit::error() });
+		},
+	);
 }
 
 fn setup(

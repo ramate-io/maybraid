@@ -275,7 +275,7 @@ fn scene_placement_is_preserved_in_either_order_and_layers_stay_relative(
 		assert!(actual.abs_diff_eq(placement.to_matrix() * local.to_matrix(), 1e-4));
 		let dust = app.world().get::<VfxDust>(child).ok_or("missing flipbook")?;
 		assert_eq!(dust.intensity, 1.5);
-		assert_eq!(dust.tint, Color::srgb(0.2, 0.4, 0.6));
+		assert_eq!(dust.tint.to_linear(), Color::srgb(0.2, 0.4, 0.6).to_linear());
 	}
 	Ok(())
 }

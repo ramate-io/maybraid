@@ -152,7 +152,11 @@ impl VolumeFlipbookMaterial {
 		let multiplier =
 			if density_multiplier.is_finite() { density_multiplier.max(0.0) } else { 0.0 };
 		self.settings.y *= opacity;
-		self.settings.z = (asset.manifest.density_scale * intensity * multiplier).min(f32::MAX);
+		// Widen before multiplying: a finite large scale must still support zero or tiny
+		// multipliers without intermediate f32 overflow changing the requested extinction.
+		self.settings.z =
+			((asset.manifest.density_scale as f64) * (intensity as f64) * (multiplier as f64))
+				.min(f32::MAX as f64) as f32;
 	}
 
 	pub fn set_transform(&mut self, transform: &GlobalTransform) {

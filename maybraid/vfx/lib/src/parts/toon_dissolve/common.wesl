@@ -1,8 +1,16 @@
 // Shared opaque mesh coverage. Recipes supply palette, mask coordinates, and noise layers.
 struct SurfaceUniform {
-    dissolve: vec4<f32>, seed: vec4<u32>, light: vec4<f32>,
-    dark: vec4<f32>, mid: vec4<f32>, bright: vec4<f32>, thresholds: vec4<f32>,
-    mask_from_mesh: mat4x4<f32>, noise: vec4<f32>, offset0: vec4<f32>, offset1: vec4<f32>,
+    dissolve: vec4<f32>,
+    seed: vec4<u32>,
+    light: vec4<f32>,
+    dark: vec4<f32>,
+    mid: vec4<f32>,
+    bright: vec4<f32>,
+    thresholds: vec4<f32>,
+    mask_from_mesh: mat4x4<f32>,
+    noise: vec4<f32>,
+    offset0: vec4<f32>,
+    offset1: vec4<f32>,
 }
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> surface: SurfaceUniform;
 
@@ -10,8 +18,11 @@ struct SurfaceUniform {
 fn hash3(c: vec3<i32>, seed: u32) -> f32 {
     let q = bitcast<vec3<u32>>(c);
     var h = (q.x * 0x8da6b343u) ^ (q.y * 0xd8163841u) ^ (q.z * 0xcb1ab31fu) ^ seed;
-    h = h ^ (h >> 16u); h = h * 0x7feb352du; h = h ^ (h >> 15u);
-    h = h * 0x846ca68bu; h = h ^ (h >> 16u);
+    h = h ^ (h >> 16u);
+    h = h * 0x7feb352du;
+    h = h ^ (h >> 15u);
+    h = h * 0x846ca68bu;
+    h = h ^ (h >> 16u);
     return f32(h & 0x00ffffffu) / 16777215.0;
 }
 fn value_noise(p: vec3<f32>, seed: u32) -> f32 {
@@ -43,8 +54,12 @@ fn dissolve_noise(rest: vec3<f32>) -> f32 {
     return field;
 }
 fn retained(rest: vec3<f32>) -> bool {
-    if surface.dissolve.x <= 0.0 { return true; }
-    if surface.dissolve.x >= 1.0 { return false; }
+    if surface.dissolve.x <= 0.0 {
+        return true;
+    }
+    if surface.dissolve.x >= 1.0 {
+        return false;
+    }
     return dissolve_noise(rest) > surface.dissolve.x;
 }
 fn clip_position(rest: vec3<f32>, index: u32) -> vec4<f32> {
