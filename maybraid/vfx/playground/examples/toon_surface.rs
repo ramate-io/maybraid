@@ -6,7 +6,7 @@ use bevy::{
 	app::AppExit,
 	core_pipeline::prepass::{DepthPrepass, NormalPrepass},
 	prelude::*,
-	render::view::screenshot::{Screenshot, ScreenshotCaptured, save_to_disk},
+	render::view::screenshot::{save_to_disk, Screenshot, ScreenshotCaptured},
 };
 use maybraid_vfx::{EffectDefinition, EffectLayer, MeshPart, VfxInstance, VfxPlugin, VfxSpawn};
 
@@ -24,6 +24,7 @@ fn main() -> AppExit {
 			ready_frames: 0,
 			requested: false,
 		})
+		.insert_resource(bevy::winit::WinitSettings::continuous())
 		.add_systems(Update, capture);
 	}
 	app.add_plugins(DefaultPlugins.set(AssetPlugin {
@@ -75,8 +76,31 @@ fn capture(
 	}
 	let mut save = save_to_disk(path.clone());
 	commands.spawn(Screenshot::primary_window()).observe(
-		move |event: On<ScreenshotCaptured>, mut exit: MessageWriter<AppExit>| {
+		move |event: On<ScreenshotCaptured>,
+		      mut capture: ResMut<Capture>,
+		      mut exit: MessageWriter<AppExit>| {
+			let visible = event.image.clone().try_into_dynamic().is_ok_and(|image| {
+				let mut blue = 0;
+				let mut neutral = 0;
+				for pixel in image.to_rgba8().pixels() {
+					let [r, g, b, _] = pixel.0.map(u16::from);
+					blue += usize::from(b > r + 30 && b > g + 15);
+					neutral +=
+						usize::from(r.min(g).min(b) > 50 && r.max(g).max(b) - r.min(g).min(b) < 15);
+				}
+				// Require both the blue standard-material backdrop and the neutral toon
+				// sphere. Clear color alone cannot validate either rendering pipeline.
+				blue > 100 && neutral > 100
+			});
 			save(event);
+			if !visible {
+				warn!(
+					"surface fixture has not rendered both materials; retrying after more frames"
+				);
+				capture.requested = false;
+				capture.ready_frames = 0;
+				return;
+			}
 			let saved = path.metadata().is_ok_and(|metadata| metadata.len() > 0);
 			exit.write(if saved { AppExit::Success } else { AppExit::error() });
 		},
