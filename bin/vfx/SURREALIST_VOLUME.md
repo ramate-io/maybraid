@@ -20,6 +20,7 @@ Python 3 and NumPy:
 
 ```sh
 python3 bin/vfx/check_surrealist.py
+python3 -m unittest discover -s bin/vfx -p test_package_surrealist.py
 cargo test -p maybraid-vfx --test surrealist_volume
 python3 bin/vfx/package_surrealist.py "$READBACKS" --output-dir "$ASSETS"
 python3 bin/vfx/check_surrealist.py --assets-dir "$ASSETS"
@@ -28,9 +29,10 @@ python3 bin/vfx/check_surrealist.py --assets-dir "$ASSETS"
 `package_surrealist.py` accepts the existing reference capture contract:
 `export.json`, `01.json`..`46.json`, and matching `.rgba16` files. It extracts
 composed density from R of the 192×96×160 RGBA16Float fields (not the G lighting
-guide), resamples to a common grid with 0.15-unit margin, and emits only density
+guide), resamples to the delivery's 128×64×128 common grid with a 0.15-local-unit margin, and emits only density
 textures, the existing manifest, and provenance. It is source-specific migration
-packaging, not a new general export format. It never emits Rust, layers, material
+packaging, not a new general export format. The grid dimensions and padding are
+choices for this capture, not universal sampling constants or renderer requirements. It never emits Rust, layers, material
 settings, or grain records.
 
 `check_surrealist.py` verifies the ordered sequence, dimensions/timing, bounds and
