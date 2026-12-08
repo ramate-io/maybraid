@@ -1,3 +1,6 @@
+mod art_direction;
+use art_direction::{MassiveHonu, MassiveSope, MassiveStorybook};
+
 use super::WOODY_LOD;
 use std::sync::Arc;
 
@@ -7,23 +10,23 @@ use bevy::prelude::*;
 #[cfg(test)]
 use bevy::shape::Aabb3d;
 use clap::Args;
+use lod::SceneChunk;
 use lod::lod_ref::LodRef;
 #[cfg(test)]
 use lod::scene::LodScene;
 use lod::scene::LodSceneLevel;
-use lod::SceneChunk;
 use material_ref::MaterialRef;
 use procedural_common::{BuildWithNoise, NoiseParams};
 use sbs_trees::{HonuBanyan, JungleStorybookTree, QuantizedPlant, SopesBanyan};
 use vegetation_components::{Placement, VegetationComponents};
 
-use super::{definition, JungleMassivesCell, JungleMassivesItem};
+use super::{JungleMassivesCell, JungleMassivesItem, definition};
 use crate::grove::vc_tuft::{patch_variant_index, variant_noise};
 use crate::grove::{
-	canopy_ball_material_from_palette, canopy_proxy_site, frond_material_from_palette,
-	grove_structural_footprint, nest_flattened_plant_chunk, placement_noise,
-	stick_material_from_palette, CanopyProxySite, FlatTerrainSample, FlattenedPlantList,
-	GroveCellVariant, GroveExtent, GrovePreviewParams,
+	CanopyProxySite, FlatTerrainSample, FlattenedPlantList, GroveCellVariant, GroveExtent,
+	GrovePreviewParams, canopy_ball_material_from_palette, canopy_proxy_site,
+	frond_material_from_palette, grove_structural_footprint, nest_flattened_plant_chunk,
+	placement_noise, stick_material_from_palette,
 };
 
 #[derive(Clone, Debug, Args)]
@@ -243,7 +246,7 @@ fn grow_plant(
 				variant,
 				placement: Placement::new(placed.position, 0.0)
 					.with_scale(Vec3::splat((placed.scale * world_size).max(1e-4))),
-				kind: JungleMassivesKind::Honu(HonuBanyan::grow_num(variant).0),
+				kind: JungleMassivesKind::Honu(MassiveHonu::grow_num(variant).0),
 				stick_material,
 				ball_material,
 				frond_material,
@@ -260,7 +263,7 @@ fn grow_plant(
 				variant,
 				placement: Placement::new(placed.position, 0.0)
 					.with_scale(Vec3::splat((placed.scale * world_size).max(1e-4))),
-				kind: JungleMassivesKind::Sope(SopesBanyan::grow_num(variant).0),
+				kind: JungleMassivesKind::Sope(MassiveSope::grow_num(variant).0),
 				stick_material,
 				ball_material,
 				frond_material,
@@ -273,7 +276,7 @@ fn grow_plant(
 				variant,
 				placement: Placement::new(placed.position, 0.0)
 					.with_scale(Vec3::splat((placed.scale * world_size).max(1e-4))),
-				kind: JungleMassivesKind::JungleStorybook(JungleStorybookTree::grow_num(variant).0),
+				kind: JungleMassivesKind::JungleStorybook(MassiveStorybook::grow_num(variant).0),
 				stick_material,
 				ball_material,
 				frond_material,

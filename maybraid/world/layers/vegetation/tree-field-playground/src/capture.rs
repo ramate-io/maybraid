@@ -89,6 +89,7 @@ pub struct CaptureShot {
 	pub review_lighting: bool,
 	pub wind_time_s: Option<f32>,
 	pub shadows: bool,
+	pub art_stage: bool,
 }
 
 impl CaptureShot {
@@ -96,8 +97,22 @@ impl CaptureShot {
 		matches!(self.scene, CaptureScene::Pilot(kind) if kind.is_patch())
 	}
 
+	pub const fn visual_review(self) -> bool {
+		self.is_patch() || self.art_stage
+	}
+
+	pub const fn with_art_stage(mut self) -> Self {
+		self.art_stage = true;
+		self.review_lighting = true;
+		self
+	}
+
 	pub const fn resolution(self) -> (u32, u32) {
-		if self.is_patch() { (PATCH_WIDTH, PATCH_HEIGHT) } else { (CAPTURE_WIDTH, CAPTURE_HEIGHT) }
+		if self.visual_review() {
+			(PATCH_WIDTH, PATCH_HEIGHT)
+		} else {
+			(CAPTURE_WIDTH, CAPTURE_HEIGHT)
+		}
 	}
 
 	pub const fn gpu(name: &'static str, pose: (Vec3, Vec3), scene: CaptureScene) -> Self {
@@ -112,6 +127,7 @@ impl CaptureShot {
 			review_lighting: false,
 			wind_time_s: None,
 			shadows: false,
+			art_stage: false,
 		}
 	}
 
@@ -127,6 +143,7 @@ impl CaptureShot {
 			review_lighting: false,
 			wind_time_s: None,
 			shadows: false,
+			art_stage: false,
 		}
 	}
 
@@ -142,6 +159,7 @@ impl CaptureShot {
 			review_lighting: false,
 			wind_time_s: None,
 			shadows: false,
+			art_stage: false,
 		}
 	}
 
@@ -177,6 +195,7 @@ impl CaptureShot {
 	}
 
 	pub fn apply_world(self, world: &mut World) {
+		crate::art::clear(world);
 		world.remove_resource::<vegetation_tree_field::TreeGroveLodOverride>();
 		let retained_patch = matches!(self.scene, CaptureScene::Pilot(kind)
 			if kind.is_patch() && world.get_resource::<crate::pilot::PatchFixture>().is_some_and(|fixture| fixture.kind == kind));
@@ -237,7 +256,11 @@ impl CaptureShot {
 					settings.lod.card_m = drop_distance;
 					let preview_lod = settings.lod;
 					world.insert_resource(vegetation_tree_field::TreeGroveLodOverride(preview_lod));
-					let (camera, look_at) = fixture.pose(self.name.contains("-edge-"));
+					let (camera, look_at) = if self.art_stage {
+						fixture.art_pose(self.name.contains("-edge-"))
+					} else {
+						fixture.pose(self.name.contains("-edge-"))
+					};
 					for (mut transform, mut controller, mut projection) in world
 						.query_filtered::<(&mut Transform, &mut CameraController, &mut Projection), With<Camera3d>>(
 						)
@@ -257,6 +280,9 @@ impl CaptureShot {
 				}
 			} else {
 				world.remove_resource::<crate::pilot::PatchFixture>();
+			}
+			if self.art_stage {
+				crate::art::apply(world, &self);
 			}
 			return;
 		}
@@ -794,6 +820,83 @@ pub const PATCH_CAPTURE_SHOTS: &[CaptureShot] = &[
 	.with_review_lighting(),
 ];
 
+/// Art overviews keep matching patch camera poses; edges frame foreground crowns.
+pub const ART_CAPTURE_SHOTS: &[CaptureShot] = &[
+	CaptureShot::gpu(
+		"art-palm-overall-gpu",
+		(Vec3::ZERO, Vec3::Y),
+		CaptureScene::Pilot(crate::pilot::PilotGrove::PatchPalm),
+	)
+	.with_art_stage(),
+	CaptureShot::gpu(
+		"art-palm-edge-gpu",
+		(Vec3::ZERO, Vec3::Y),
+		CaptureScene::Pilot(crate::pilot::PilotGrove::PatchPalm),
+	)
+	.with_art_stage()
+	.with_shadows(),
+	CaptureShot::gpu(
+		"art-temperate-overall-gpu",
+		(Vec3::ZERO, Vec3::Y),
+		CaptureScene::Pilot(crate::pilot::PilotGrove::PatchTemperate),
+	)
+	.with_art_stage(),
+	CaptureShot::gpu(
+		"art-temperate-edge-gpu",
+		(Vec3::ZERO, Vec3::Y),
+		CaptureScene::Pilot(crate::pilot::PilotGrove::PatchTemperate),
+	)
+	.with_art_stage()
+	.with_shadows(),
+	CaptureShot::gpu(
+		"art-jungle-overall-gpu",
+		(Vec3::ZERO, Vec3::Y),
+		CaptureScene::Pilot(crate::pilot::PilotGrove::PatchJungle),
+	)
+	.with_art_stage(),
+	CaptureShot::gpu(
+		"art-jungle-edge-gpu",
+		(Vec3::ZERO, Vec3::Y),
+		CaptureScene::Pilot(crate::pilot::PilotGrove::PatchJungle),
+	)
+	.with_art_stage()
+	.with_shadows(),
+	CaptureShot::gpu(
+		"art-mixed-overall-gpu",
+		(Vec3::ZERO, Vec3::Y),
+		CaptureScene::Pilot(crate::pilot::PilotGrove::PatchMixed),
+	)
+	.with_art_stage(),
+	CaptureShot::gpu(
+		"art-mixed-edge-gpu",
+		(Vec3::ZERO, Vec3::Y),
+		CaptureScene::Pilot(crate::pilot::PilotGrove::PatchMixed),
+	)
+	.with_art_stage()
+	.with_shadows(),
+	CaptureShot::gpu(
+		"art-waialea-close-gpu",
+		(Vec3::ZERO, Vec3::Y),
+		CaptureScene::Pilot(crate::pilot::PilotGrove::Palm),
+	)
+	.with_art_stage()
+	.with_shadows(),
+	CaptureShot::gpu(
+		"art-date-close-gpu",
+		(Vec3::ZERO, Vec3::Y),
+		CaptureScene::Pilot(crate::pilot::PilotGrove::Palm),
+	)
+	.with_art_stage()
+	.with_shadows(),
+	CaptureShot::gpu(
+		"art-sope-close-gpu",
+		(Vec3::ZERO, Vec3::Y),
+		CaptureScene::Pilot(crate::pilot::PilotGrove::Jungle),
+	)
+	.with_art_stage()
+	.with_shadows(),
+];
+
 /// Shared render/main-world readiness signal: zero means no render observation yet,
 /// otherwise it is one plus the number of pending or failed pipelines.
 #[derive(Resource, Clone, Default)]
@@ -853,8 +956,8 @@ impl CaptureSession {
 		})
 	}
 
-	pub fn has_patch_shots(&self) -> bool {
-		self.shots.iter().any(|shot| shot.is_patch())
+	pub fn has_visual_review_shots(&self) -> bool {
+		self.shots.iter().any(|shot| shot.visual_review())
 	}
 
 	fn record_frame(&mut self, dt_secs: f32) {
@@ -977,8 +1080,11 @@ pub(crate) fn tick_capture(
 				commands.queue(move |world: &mut World| shot.apply_world(world));
 			}
 			if frames + 1
-				>= if session.shots[0].is_patch() { PATCH_WARMUP_FRAMES } else { WARMUP_FRAMES }
-			{
+				>= if session.shots[0].visual_review() {
+					PATCH_WARMUP_FRAMES
+				} else {
+					WARMUP_FRAMES
+				} {
 				session.phase = CapturePhase::Settle { index: 0, frames: 0 };
 			} else {
 				session.phase = CapturePhase::Warmup { frames: frames + 1 };
@@ -986,8 +1092,9 @@ pub(crate) fn tick_capture(
 		}
 		CapturePhase::Settle { index, frames } => {
 			let patch = session.shots[index].is_patch();
-			let skip = if patch { 1 } else { SETTLE_SKIP_FRAMES };
-			let settle = if patch { PATCH_READY_FRAMES + 1 } else { SETTLE_FRAMES };
+			let review = session.shots[index].visual_review();
+			let skip = if review { 1 } else { SETTLE_SKIP_FRAMES };
+			let settle = if review { PATCH_READY_FRAMES + 1 } else { SETTLE_FRAMES };
 			if frames == 0 {
 				session.reset_frames();
 				session.metric_baseline = CaptureMetricBaseline {
@@ -1005,17 +1112,18 @@ pub(crate) fn tick_capture(
 				}
 			} else if readiness.pending.iter().next().is_some()
 				|| trees.last_write_bytes > 0
-				|| (patch
+				|| (review
 					&& (!readiness.pipelines.as_ref().is_some_and(|p| p.ready())
 						|| !readiness
 							.diagnostics
 							.as_ref()
 							.and_then(|d| d.snapshot())
 							.is_some_and(|gpu| CaptureSession::selection_ready(&gpu))
-						|| readiness.patch.as_ref().is_none_or(|fixture| {
-							trees.resident_plants() != fixture.expected_gpu_plants
-								|| trees.live_grove_count() != fixture.expected_gpu_catalogs
-						}))) {
+						|| (patch
+							&& readiness.patch.as_ref().is_none_or(|fixture| {
+								trees.resident_plants() != fixture.expected_gpu_plants
+									|| trees.live_grove_count() != fixture.expected_gpu_catalogs
+							})))) {
 				session.dt_ms.clear();
 				session.loading_frames += 1;
 				if session.loading_frames > 600 {
@@ -1024,7 +1132,7 @@ pub(crate) fn tick_capture(
 				}
 				session.phase = CapturePhase::Settle { index, frames: skip.max(2) - 1 };
 				return;
-			} else if !patch && frames >= skip {
+			} else if !review && frames >= skip {
 				session.record_frame(time.delta_secs());
 			}
 			if frames + 1 >= settle {
@@ -1070,9 +1178,16 @@ pub(crate) fn tick_capture(
                 shot.shadows,
                 if shot.shadows { "full" } else { "off" },
             ));
+			if shot.art_stage {
+				stats.push_str("art_stage=true capture_purpose=visual_review non_benchmark=true resolution=1600x900 sample_frames=0 ready_frames=8 atmosphere=native_distance_fog sky=vertex_gradient ground=procedural_meadow_albedo\n");
+			}
 			if shot.is_patch() {
 				if let Some(fixture) = &readiness.patch {
-					let (camera, target) = fixture.pose(shot.name.contains("-edge-"));
+					let (camera, target) = if shot.art_stage {
+						fixture.art_pose(shot.name.contains("-edge-"))
+					} else {
+						fixture.pose(shot.name.contains("-edge-"))
+					};
 					stats.push_str(&format!("capture_purpose=visual_review non_benchmark=true resolution=1600x900 sample_frames=0 pipeline_queue_ready={} ready_frames=8 camera={camera:?} target={target:?} bounds={:?} footprint_m=600 tiles=36 preview_lod_near_m=400 preview_lod_mid_m=1200 preview_drop_m={} expected_gpu_plants={} expected_gpu_catalogs={} resident_gpu_catalogs={}\n", readiness.pipelines.as_ref().is_some_and(|p| p.ready()), fixture.bounds, fixture.drop_distance(), fixture.expected_gpu_plants, fixture.expected_gpu_catalogs, trees.live_grove_count()));
 					if let Ok(actual) = readiness.camera_transforms.single() {
 						stats.push_str(&format!(
@@ -1114,7 +1229,7 @@ pub(crate) fn tick_capture(
 		}
 		CapturePhase::WaitSave { index, frames } => {
 			let shot = session.shots[index];
-			let done = if shot.is_patch() {
+			let done = if shot.visual_review() {
 				// Do not exit a large software-rendered readback on a frame budget.
 				capturing.iter().next().is_none()
 					&& frames >= 2 && session
@@ -1231,6 +1346,7 @@ fn selected_shots() -> Vec<CaptureShot> {
 	all.iter()
 		.chain(REVIEW_CAPTURE_SHOTS)
 		.chain(PATCH_CAPTURE_SHOTS)
+		.chain(ART_CAPTURE_SHOTS)
 		.copied()
 		.filter(|shot| {
 			names.iter().any(|name| {
@@ -1266,6 +1382,35 @@ impl CaptureView<'_, '_> {
 
 #[cfg(test)]
 mod tests {
+	#[test]
+	fn art_reviews_keep_overviews_comparable_and_enable_quick_heroes() -> anyhow::Result<()> {
+		assert_eq!(ART_CAPTURE_SHOTS.len(), 11);
+		for art in ART_CAPTURE_SHOTS {
+			assert!(art.visual_review() && art.art_stage);
+			assert_eq!(art.resolution(), (1600, 900));
+			if art.is_patch() {
+				let paired_name = art.name.replacen("art-", "patch-", 1);
+				let original = PATCH_CAPTURE_SHOTS
+					.iter()
+					.find(|shot| shot.name == paired_name)
+					.ok_or_else(|| anyhow::anyhow!("missing stage comparison {paired_name}"))?;
+				assert_eq!(art.scene, original.scene);
+				assert_eq!(art.camera, original.camera);
+				assert_eq!(art.look_at, original.look_at);
+				assert_eq!(art.shadows, art.name.contains("-edge-"));
+			} else {
+				assert!(art.shadows && art.name.contains("-close-"));
+			}
+		}
+		assert!(
+			TREE_CAPTURE_SHOTS
+				.iter()
+				.chain(REVIEW_CAPTURE_SHOTS)
+				.chain(PATCH_CAPTURE_SHOTS)
+				.all(|shot| !shot.art_stage)
+		);
+		Ok(())
+	}
 	#[test]
 	fn patch_capture_waits_for_completed_main_view_selection() {
 		let mut snapshot = TreeGpuSnapshot::default();

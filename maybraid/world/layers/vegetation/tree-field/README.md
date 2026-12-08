@@ -54,3 +54,26 @@ Captures:
 MAYBRAID_CAPTURE_DIR=maybraid/world/layers/vegetation/tree-field-playground/captures \
   nix develop --command cargo run -p vegetation-tree-field-playground --release --locked
 ```
+
+## Painterly grove direction
+
+The grove art pass builds on the species pilot. Massive jungle trees retain the
+original authored height distribution, including trees over 200 m; their scale
+is intentional. Grove-specific source profiles organize leaders, taper and
+layered crown masses while preserving species, placement and shared collision
+sources.
+
+Authored broadleaf clumps use three closed, softly scalloped volumes rather than
+crossed cutout cards. All three lobes remain at every detail band; only surface
+tessellation changes. Projected clump size can promote broadleaf surface detail
+within the existing vertex budgets, so a massive crown stays rounded at long
+world distances. Normals and color variation describe broad leaf groups,
+with cooler undersides and softly banded sun lighting. Palm fronds remain
+analytic GPU foliage with broader, swept and tapered leaflets. Bark uses quiet
+filtered strokes and palm scars instead of high-frequency striping.
+
+These are original procedural assets inspired by the broad shapes and painterly
+lighting of Breath of the Wild. The production tree renderer uses scene lights,
+directional shadow maps and native camera fog; the art-review playground adds a
+meadow stage to evaluate the trees together. Capture commands and limitations
+live in the playground's `PILOT.md`.

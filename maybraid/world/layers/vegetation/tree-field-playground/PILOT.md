@@ -342,3 +342,47 @@ readiness and `non_benchmark=true`; zero timing samples must not be interpreted
 as zero rendering cost. The focused inventory test prints actual growth counts
 and rejects duplicate tile origins, tiny populations and cameras inside the
 crown boundary. Capture inspection remains necessary to judge the rendered grove.
+
+## Painterly art-review stage
+
+The optional `art-*` set replaces the neutral review stage with a procedural
+meadow albedo, a vertex-colored gradient sky dome, warm directional sunlight,
+cool ambient/fill light, and the camera's native `DistanceFog`. These are engine
+materials and geometry; screenshots receive no image processing. No grass mesh
+field, substitute trees, tree rescaling, or extra dependencies are introduced.
+The very large authored Jungle canopies retain their source scale.
+
+The eight `art-<palm|temperate|jungle|mixed>-<overall|edge>-gpu` shots share the
+same patch scenes and bounds as their `patch-*` counterparts. The overall
+views preserve the exact camera formula for comparisons at a fixed viewpoint.
+Art edge views move to 20 m outside the crown boundary at 4.5 m eye height,
+looking 120 m into the grove, so foreground trees occupy more of the frame.
+The original plain patch edge cameras remain unchanged. Three further
+shots, `art-waialea-close-gpu`, `art-date-close-gpu`, and `art-sope-close-gpu`, use
+the existing authored-species close framing. All eleven are opt-in 1600 × 900
+visual reviews with the short asset/pipeline/selection readiness gate and zero
+benchmark samples, including the three hero shots.
+
+```sh
+MAYBRAID_CAPTURE_DIR=/tmp/grove-art-review \
+MAYBRAID_CAPTURE_FILTER='art-*' \
+  target/debug/vegetation-tree-field-playground
+```
+
+The ground uses one generated 256 × 256 albedo wash mapped once over the whole
+plane, with clamp sampling and quiet, nonperiodic green/ochre variation. It does
+not tile across the stage. The sky is one low-detail
+sphere centered on the camera, with a blue zenith and pale horizon. The key is
+22,000 lux, the cool fill 4,500 lux, and ambient brightness 500. Linear fog starts
+at `max(180 m, camera-target distance × 1.05)` and ends at
+`max(2000 m, distance × 4.0)`, preserving nearby contrast while softening the far
+stage. Fog color is sRGB `(0.76, 0.83, 0.84)` with directional glow disabled;
+custom trees and standard-material ground/legacy foliage use the same camera fog.
+
+Overviews keep shadows off to bound software-renderer cost. Edge and hero shots
+request real full-canopy directional casting with two cascades out to 400 m;
+very distant parts of giant canopies can lie beyond that shadow range. Receipts
+record the exact stage/fog/light settings. The original materials, sky, fog and
+cascade configuration are restored before subsequent ordinary comparison shots.
+These controls describe the intended stage; inspect fresh runtime captures to
+judge color, canopy readability, depth and actual shadow results.

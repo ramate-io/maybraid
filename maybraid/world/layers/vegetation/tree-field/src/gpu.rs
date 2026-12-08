@@ -9,10 +9,10 @@ use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
 
 use bevy::core_pipeline::core_3d::{
-	Opaque3d, Opaque3dBatchSetKey, Opaque3dBinKey, CORE_3D_DEPTH_FORMAT,
+	CORE_3D_DEPTH_FORMAT, Opaque3d, Opaque3dBatchSetKey, Opaque3dBinKey,
 };
 use bevy::core_pipeline::schedule::camera_driver;
-use bevy::ecs::system::{lifetimeless::SRes, SystemParamItem};
+use bevy::ecs::system::{SystemParamItem, lifetimeless::SRes};
 use bevy::mesh::VertexBufferLayout;
 use bevy::prelude::*;
 use bevy::render::camera::{DirtySpecializations, PendingQueues};
@@ -41,25 +41,26 @@ use bevy::render::view::{ExtractedView, RenderVisibleEntities, RetainedViewEntit
 use bevy::render::{Render, RenderApp, RenderStartup, RenderSystems};
 use vegetation_components::CanopyShadowMode;
 use vegetation_grass_field::{
-	cull_woody_groves, encode_arena_copies, grow_list_buffers, grow_storage_buffer, remember_bands,
-	select_dispatch_size, stage_buffer_write, upload_visible_spans, CatalogApply,
-	GrassGpuCapability, GrassGpuMode, GroveEncodeStats, GroveId, GroveRetainPolicy, GroveSubmit,
-	GroveVisibleSpan, PendingBufferCopy, PendingBufferWrite, RetainedGroveFrame,
-	INITIAL_LIST_ITEMS,
+	CatalogApply, GrassGpuCapability, GrassGpuMode, GroveEncodeStats, GroveId, GroveRetainPolicy,
+	GroveSubmit, GroveVisibleSpan, INITIAL_LIST_ITEMS, PendingBufferCopy, PendingBufferWrite,
+	RetainedGroveFrame, cull_woody_groves, encode_arena_copies, grow_list_buffers,
+	grow_storage_buffer, remember_bands, select_dispatch_size, stage_buffer_write,
+	upload_visible_spans,
 };
 use vegetation_groves::temperate_lower_massives::StorybookFieldArea;
 use vegetation_shaders::wesl::{
-	GrassDrawParams, GrassViewUniform, LodThresholds, DRAW_INDEXED_INDIRECT_STRIDE,
-	GRASS_VIEW_KIND_CAMERA, GRASS_VIEW_KIND_SHADOW,
+	DRAW_INDEXED_INDIRECT_STRIDE, GRASS_VIEW_KIND_CAMERA, GRASS_VIEW_KIND_SHADOW, GrassDrawParams,
+	GrassViewUniform, LodThresholds,
 };
 
+use crate::SELECT_WORKGROUP;
 use crate::catalog::{TreeCatalogOps, TreeGroveCatalog};
 use crate::diagnostics::{
 	TreeFieldStats, TreeGpuDiagnostics, TreeGpuSnapshot, TreeViewBufferStats,
 };
 use crate::layout::{
-	WoodLod, BRANCH_DESCRIPTOR_STRIDE, LEAF_DESCRIPTOR_STRIDE, PLANT_DESCRIPTOR_STRIDE,
-	TREE_LOD_COUNT,
+	BRANCH_DESCRIPTOR_STRIDE, LEAF_DESCRIPTOR_STRIDE, PLANT_DESCRIPTOR_STRIDE, TREE_LOD_COUNT,
+	WoodLod,
 };
 use crate::plugin::{ExtractedTreeField, TreeFieldPresenter};
 use crate::select::TreeSelector;
@@ -68,7 +69,6 @@ use crate::shaders::{
 };
 use crate::template::{LeafTemplate, WoodTemplate};
 use crate::topology::MAX_LEAVES_PER_PLANT;
-use crate::SELECT_WORKGROUP;
 
 pub struct TreeGpuPlugin;
 
@@ -490,11 +490,18 @@ struct TreeGpuState {
 struct TreeSelectionState {
 	pending: bool,
 	submissions: u64,
+	camera_position: Option<Vec3>,
 }
 
 impl TreeSelectionState {
 	fn invalidate(&mut self, changed: bool) {
 		self.pending |= changed;
+	}
+	fn observe_camera(&mut self, position: Vec3) {
+		// Projected foliage size changes even while the grove set/bands stay
+		// retained. Reselect lists without reuploading those unchanged spans.
+		self.pending |= self.camera_position != Some(position);
+		self.camera_position = Some(position);
 	}
 	fn submitted(&mut self) {
 		self.pending = false;
@@ -1126,6 +1133,9 @@ fn refresh_tree_view(
 		})
 	};
 	work.selection.invalidate(stamped.dirty);
+	if !work.is_shadow {
+		work.selection.observe_camera(view.world_from_view.translation());
+	}
 	work.visible_branches = stamped.work_branches;
 	work.visible_leaves = stamped.work_leaves;
 	work.span_count = stamped.span_count;
@@ -1695,6 +1705,20 @@ mod tests {
 	use crate::field::{TreeField, TreeFieldSettings};
 	use crate::patch::TreePatch;
 	use crate::recipe::TreeRecipe;
+
+	#[test]
+	fn moving_camera_reselects_foliage_without_invalidating_static_frames() {
+		let mut selection = TreeSelectionState::default();
+		selection.observe_camera(Vec3::ZERO);
+		assert!(selection.pending);
+		selection.submitted();
+		selection.observe_camera(Vec3::ZERO);
+		assert!(!selection.pending);
+		selection.observe_camera(Vec3::X);
+		assert!(selection.pending);
+		selection.invalidate(false);
+		assert!(selection.pending, "retained grove spans must not erase camera invalidation");
+	}
 
 	#[test]
 	fn selection_survives_clean_prepares_until_a_delayed_pipeline_submits() {

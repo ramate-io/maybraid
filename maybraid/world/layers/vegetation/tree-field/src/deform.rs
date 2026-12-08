@@ -274,14 +274,14 @@ mod tests {
 			let span = p.width * 0.5 * p.leaflet_length_scale * 1.1;
 			for side in [-1.0, 1.0] {
 				let blade =
-					right * (side * span) + p.axis_x * (span * 0.25) - p.axis_y * (span * 0.18);
+					right * (side * span) + p.axis_x * (span * 0.32) - p.axis_y * (span * 0.26);
 				for point in [
 					leaf.palm_spine(t) + blade,
-					leaf.palm_spine(t) + blade * 0.42
-						- p.axis_y * (span * 0.09)
-						- p.axis_x * (span * 0.15),
-					leaf.palm_spine(t) + blade * 0.42 - p.axis_y * (span * 0.09)
-						+ p.axis_x * (span * 0.15),
+					leaf.palm_spine(t) + blade * 0.46
+						- p.axis_y * (span * 0.020)
+						- p.axis_x * (span * 0.19),
+					leaf.palm_spine(t) + blade * 0.46 - p.axis_y * (span * 0.020)
+						+ p.axis_x * (span * 0.19),
 				] {
 					assert!(
 						point.cmpge(min - Vec3::splat(1e-5)).all()

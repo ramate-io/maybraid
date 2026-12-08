@@ -127,6 +127,21 @@ pub struct PatchFixture {
 }
 
 impl PatchFixture {
+	/// Art edge views move to the perimeter for foreground crowns; ordinary
+	/// patch views and full-patch art overviews preserve their original poses.
+	pub fn art_pose(self, edge: bool) -> (Vec3, Vec3) {
+		if !edge {
+			return self.pose(false);
+		}
+		let min = Vec3::new(self.bounds.min.x, self.bounds.min.y.max(0.0), self.bounds.min.z);
+		let center_x = (min.x + self.bounds.max.x) * 0.5;
+		let target_height = ((self.bounds.max.y - min.y) * 0.4).clamp(8.0, 35.0);
+		(
+			Vec3::new(center_x, min.y + 4.5, min.z - 20.0),
+			Vec3::new(center_x, min.y + target_height, min.z + 120.0),
+		)
+	}
+
 	fn above_ground_corners(self) -> [Vec3; 8] {
 		let min = Vec3::new(self.bounds.min.x, self.bounds.min.y.max(0.0), self.bounds.min.z);
 		let max = self.bounds.max;
