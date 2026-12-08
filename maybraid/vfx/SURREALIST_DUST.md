@@ -87,5 +87,7 @@ cancel use the existing playground workflow. The native probe writes screenshots
 and state snapshots for two transformed instances with different playback speeds,
 cancellation of one instance, cancellation of both, and natural completion. It
 checks independent clocks, a shared density asset, and cleanup while preserving
-an unrelated entity. This is a rendering/lifecycle smoke test, not a hardware
+an unrelated entity. It waits for GPU screenshot readbacks and requires a visible
+scene-pixel difference between the active and cancelled states; a blank effect
+cannot pass on lifecycle checks alone. Probe errors return a nonzero process status. This is a rendering/lifecycle smoke test, not a hardware
 performance measurement. Validation results should state the actual renderer used.

@@ -1,11 +1,16 @@
 //! Native Surrealist smoke probe: volume + grains, independent clocks, cancellation and cleanup.
 //! `cargo run -p vfx-playground --example surrealist_instances -- /tmp/surrealist-instances`
+use bevy::render::view::screenshot::{Screenshot, ScreenshotCaptured, save_to_disk};
 use bevy::{prelude::*, transform::TransformSystems};
 use maybraid_vfx::{PackagedVolumeFlipbook, VfxInstance};
-use std::{path::PathBuf, time::Instant};
+use std::{collections::BTreeMap, path::PathBuf, time::Instant};
 use vfx_playground::{PlaygroundCommand, VfxPlaygroundPlugin};
 #[derive(Component)]
 struct Placed;
+struct Capture {
+	size: UVec2,
+	rgba: Vec<u8>,
+}
 #[derive(Resource)]
 struct Probe {
 	stage: u32,
@@ -15,6 +20,7 @@ struct Probe {
 	natural_seen: bool,
 	captured: bool,
 	settle_at: Instant,
+	captures: BTreeMap<u32, Capture>,
 }
 fn main() -> Result<(), Box<dyn std::error::Error>> {
 	let dir = PathBuf::from(std::env::args().nth(1).ok_or("output required")?);
@@ -34,19 +40,24 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 	.add_plugins(VfxPlaygroundPlugin)
 	.insert_resource(game_commands::ui::GameCommandDrawerVisible(false));
 	let other = app.world_mut().spawn(Name::new("unrelated sentinel")).id();
-	app.insert_resource(Probe {
-		stage: 0,
-		frames: 0,
-		dir,
-		other,
-		natural_seen: false,
-		captured: false,
-		settle_at: Instant::now(),
-	})
-	.add_systems(Startup, start)
-	.add_systems(Update, probe)
-	.add_systems(PostUpdate, place.before(TransformSystems::Propagate))
-	.run();
+	let result = app
+		.insert_resource(Probe {
+			stage: 0,
+			frames: 0,
+			dir,
+			other,
+			natural_seen: false,
+			captured: false,
+			settle_at: Instant::now(),
+			captures: BTreeMap::new(),
+		})
+		.add_systems(Startup, start)
+		.add_systems(Update, probe)
+		.add_systems(PostUpdate, place.before(TransformSystems::Propagate))
+		.run();
+	if result.is_error() {
+		return Err("Surrealist native probe failed; see diagnostics".into());
+	}
 	Ok(())
 }
 fn start(mut commands: Commands) {
@@ -142,15 +153,39 @@ fn probe(
 			exit.write(AppExit::error());
 			return;
 		}
-		PlaygroundCommand::Screenshot { path: p.dir.join(format!("stage-{}.png", p.stage)) }
-			.react(&mut commands, &mut String::new());
+		let stage = p.stage;
+		commands
+			.spawn(Screenshot::primary_window())
+			.observe(save_to_disk(p.dir.join(format!("stage-{stage}.png"))))
+			.observe(
+				move |event: On<ScreenshotCaptured>,
+				      mut probe: ResMut<Probe>,
+				      mut exit: MessageWriter<AppExit>| {
+					match event.image.clone().try_into_dynamic() {
+						Ok(image) => {
+							let image = image.to_rgba8();
+							probe.captures.insert(
+								stage,
+								Capture {
+									size: UVec2::new(image.width(), image.height()),
+									rgba: image.into_raw(),
+								},
+							);
+						}
+						Err(error) => {
+							eprintln!("screenshot conversion failed: {error:?}");
+							exit.write(AppExit::error());
+						}
+					}
+				},
+			);
 
 		// Readback must capture this state before any cancellation is queued.
 		p.captured = true;
 		p.frames = 0;
 		return;
 	}
-	if p.frames < 5 {
+	if p.frames < 5 || !p.captures.contains_key(&p.stage) {
 		return;
 	}
 	match p.stage {
@@ -181,6 +216,34 @@ fn probe(
 			}
 		}
 		3 => {
+			let visible = p.captures.get(&1).ok_or("missing active capture");
+			let baseline = p.captures.get(&3).ok_or("missing baseline capture");
+			let changed = match (visible, baseline) {
+				(Ok(a), Ok(b)) if a.size == b.size => {
+					// Exclude the left inspector and top command UI. A rendered cloud
+					// must change at least 1,000 scene pixels relative to cancellation.
+					let mut changed = 0;
+					for y in a.size.y / 4..a.size.y * 3 / 4 {
+						for x in a.size.x * 2 / 5..a.size.x * 4 / 5 {
+							let offset = ((y * a.size.x + x) * 4) as usize;
+							if (0..3).any(|channel| {
+								a.rgba[offset + channel].abs_diff(b.rgba[offset + channel]) > 8
+							}) {
+								changed += 1;
+							}
+						}
+					}
+					changed
+				}
+				_ => 0,
+			};
+			if changed < 1_000 {
+				eprintln!(
+					"active capture did not contain a visible effect: only {changed} changed scene pixels"
+				);
+				exit.write(AppExit::error());
+				return;
+			}
 			if !roots.is_empty() || !members.is_empty() {
 				exit.write(AppExit::error());
 				return;
