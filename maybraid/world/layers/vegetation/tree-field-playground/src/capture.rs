@@ -93,10 +93,17 @@ pub struct CaptureShot {
 }
 
 impl CaptureShot {
+	pub fn is_fringe(self) -> bool {
+		matches!(self.name, "art-sope-fringe-gpu" | "art-sope-fringe-sunward-gpu")
+	}
 	pub fn isolated_species(self) -> Option<&'static str> {
 		match self.name {
-			"art-oak-close-gpu" | "art-oak-underside-gpu" => Some("oak"),
-			"art-sope-underside-gpu" | "art-sope-fringe-gpu" => Some("sope"),
+			"art-oak-close-gpu" | "art-oak-underside-gpu" | "art-oak-canopy-detail-gpu" => {
+				Some("oak")
+			}
+			"art-sope-underside-gpu" | "art-sope-fringe-gpu" | "art-sope-fringe-sunward-gpu" => {
+				Some("sope")
+			}
 			"art-honu-close-gpu" => Some("honu"),
 			_ => None,
 		}
@@ -203,8 +210,8 @@ impl CaptureShot {
 	}
 
 	pub fn apply_world(self, world: &mut World) {
-		if self.name == "art-sope-fringe-gpu" {
-			if let Err(error) = crate::pilot::FringeView::from_source() {
+		if self.is_fringe() {
+			if let Err(error) = crate::pilot::FringeView::for_shot(&self) {
 				error!("capture cancelled: {error}");
 				world.write_message(AppExit::from_code(2));
 				return;
@@ -240,8 +247,8 @@ impl CaptureShot {
 						self.mode == CaptureMode::Gpu,
 						self.isolated_species(),
 					);
-					if self.name == "art-sope-fringe-gpu" {
-						if let Ok(view) = crate::pilot::FringeView::from_source() {
+					if self.is_fringe() {
+						if let Ok(view) = crate::pilot::FringeView::for_shot(&self) {
 							if let Some(mut inventory) =
 								world.get_resource_mut::<crate::pilot::PilotInventory>()
 							{
@@ -853,6 +860,20 @@ pub const PATCH_CAPTURE_SHOTS: &[CaptureShot] = &[
 /// Art overviews keep matching patch camera poses; edges frame foreground crowns.
 pub const ART_CAPTURE_SHOTS: &[CaptureShot] = &[
 	CaptureShot::gpu(
+		"art-oak-canopy-detail-gpu",
+		(Vec3::ZERO, Vec3::Y),
+		CaptureScene::Pilot(crate::pilot::PilotGrove::Temperate),
+	)
+	.with_art_stage()
+	.with_shadows(),
+	CaptureShot::gpu(
+		"art-sope-fringe-sunward-gpu",
+		(Vec3::ZERO, Vec3::Y),
+		CaptureScene::Pilot(crate::pilot::PilotGrove::Jungle),
+	)
+	.with_art_stage()
+	.with_shadows(),
+	CaptureShot::gpu(
 		"art-sope-fringe-gpu",
 		(Vec3::ZERO, Vec3::Y),
 		CaptureScene::Pilot(crate::pilot::PilotGrove::Jungle),
@@ -1254,11 +1275,23 @@ pub(crate) fn tick_capture(
 						fixture.pose(shot.name.contains("-edge-"))
 					};
 					stats.push_str(&format!("capture_purpose=visual_review non_benchmark=true resolution=1600x900 sample_frames=0 pipeline_queue_ready={} ready_frames=8 camera={camera:?} target={target:?} bounds={:?} footprint_m=600 tiles=36 preview_lod_near_m=400 preview_lod_mid_m=1200 preview_drop_m={} expected_gpu_plants={} expected_gpu_catalogs={} resident_gpu_catalogs={}\n", readiness.pipelines.as_ref().is_some_and(|p| p.ready()), fixture.bounds, fixture.drop_distance(), fixture.expected_gpu_plants, fixture.expected_gpu_catalogs, trees.live_grove_count()));
-					if let Ok(actual) = readiness.camera_transforms.single() {
+				}
+			}
+			if shot.visual_review() {
+				if let Ok(actual) = readiness.camera_transforms.single() {
+					stats.push_str(&format!(
+						"camera_actual_world={:?} camera_actual_forward={:?}\n",
+						actual.translation(),
+						actual.forward()
+					));
+					stats.push_str(&format!("camera_actual_up={:?}\n", actual.up()));
+				}
+				if let Ok((_, _, projection)) = view.cameras.single_mut() {
+					if let Projection::Perspective(perspective) = &*projection {
 						stats.push_str(&format!(
-							"camera_actual_world={:?} camera_actual_forward={:?}\n",
-							actual.translation(),
-							actual.forward()
+							"camera_actual_fov_deg={} camera_actual_far_m={}\n",
+							perspective.fov.to_degrees(),
+							perspective.far
 						));
 					}
 				}
@@ -1427,8 +1460,8 @@ impl CaptureView<'_, '_> {
 		if shot.is_patch() {
 			return;
 		} // Deferred apply_world frames cached bounds after spawn.
-		let fringe = if shot.name == "art-sope-fringe-gpu" {
-			match crate::pilot::FringeView::from_source() {
+		let fringe = if shot.is_fringe() {
+			match crate::pilot::FringeView::for_shot(shot) {
 				Ok(view) => Some(view),
 				Err(error) => {
 					error!("capture camera unavailable: {error}");
@@ -1446,7 +1479,14 @@ impl CaptureView<'_, '_> {
 			controller.yaw = yaw;
 			controller.pitch = pitch;
 			if let Projection::Perspective(perspective) = projection.as_mut() {
-				perspective.fov = fringe.map_or(55.0_f32.to_radians(), |view| view.fov);
+				perspective.fov = fringe.map_or(
+					if shot.name == "art-oak-canopy-detail-gpu" {
+						20.0_f32.to_radians()
+					} else {
+						55.0_f32.to_radians()
+					},
+					|view| view.fov,
+				);
 				perspective.far =
 					if matches!(shot.scene, CaptureScene::WorldFar | CaptureScene::Pilot(_)) {
 						world::FAR_CLIP_M
@@ -1462,7 +1502,7 @@ impl CaptureView<'_, '_> {
 mod tests {
 	#[test]
 	fn art_reviews_keep_overviews_comparable_and_enable_quick_heroes() -> anyhow::Result<()> {
-		assert_eq!(ART_CAPTURE_SHOTS.len(), 16);
+		assert_eq!(ART_CAPTURE_SHOTS.len(), 18);
 		for art in ART_CAPTURE_SHOTS {
 			assert!(art.visual_review() && art.art_stage);
 			assert_eq!(art.resolution(), (1600, 900));
@@ -1481,7 +1521,8 @@ mod tests {
 					art.shadows
 						&& (art.name.contains("-close-")
 							|| art.name.contains("-underside-")
-							|| art.name.contains("-fringe-"))
+							|| art.name.contains("-fringe-")
+							|| art.name.contains("-canopy-detail-"))
 				);
 			}
 		}

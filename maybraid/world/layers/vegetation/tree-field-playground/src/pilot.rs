@@ -411,6 +411,15 @@ impl FringeView {
 		plant: &vegetation_tree_field::PlantDescriptor,
 		leaves: &[vegetation_tree_field::LeafDescriptor],
 	) -> Result<Self, String> {
+		Self::select_facing(plant, leaves, false)
+	}
+
+	fn select_facing(
+		plant: &vegetation_tree_field::PlantDescriptor,
+		leaves: &[vegetation_tree_field::LeafDescriptor],
+		sunward: bool,
+	) -> Result<Self, String> {
+		let sun = Vec3::new(-0.60, 0.0, 0.80);
 		let mut chosen: Option<(f32, Self)> = None;
 		for leaf in leaves
 			.iter()
@@ -419,7 +428,13 @@ impl FringeView {
 			let (min, max) = leaf.world_kit_bounds();
 			let center = (min + max) * 0.5;
 			let span = (max - min).max_element().max(0.5);
+			if sunward && (center - plant.root).dot(sun) <= 0.0 {
+				continue;
+			}
 			for direction in [Vec3::X, -Vec3::X, Vec3::Z, -Vec3::Z] {
+				if sunward && direction.dot(sun) < 0.5 {
+					continue;
+				}
 				if (center - plant.root).dot(direction) < 0.0 {
 					continue;
 				}
@@ -446,6 +461,18 @@ impl FringeView {
 	}
 
 	pub fn from_source() -> Result<Self, String> {
+		Self::from_source_facing(false)
+	}
+
+	pub fn for_shot(shot: &CaptureShot) -> Result<Self, String> {
+		if shot.name == "art-sope-fringe-sunward-gpu" {
+			Self::from_source_facing(true)
+		} else {
+			Self::from_source()
+		}
+	}
+
+	fn from_source_facing(sunward: bool) -> Result<Self, String> {
 		let (kind, origin) = PilotGrove::Jungle.tiles()[0];
 		let catalog = chico::AuthoredGroveCatalog::from_tile(
 			&grown_tile(kind, origin),
@@ -459,17 +486,50 @@ impl FringeView {
 		let plant = &catalog.field.plants[index];
 		let leaves = &catalog.field.leaves
 			[plant.leaf_offset as usize..(plant.leaf_offset + plant.leaf_count) as usize];
-		Self::select(plant, leaves)
+		if sunward {
+			Self::select_facing(plant, leaves, true)
+		} else {
+			Self::select(plant, leaves)
+		}
 	}
+}
+
+/// A sun-facing authored mass, viewed from outside the selected tree's bounds.
+fn oak_surface_view(
+	plant: &vegetation_tree_field::PlantDescriptor,
+	leaves: &[vegetation_tree_field::LeafDescriptor],
+) -> Option<(Vec3, Vec3)> {
+	let direction = Vec3::new(-0.60, 0.0, 0.80);
+	let leaf = leaves
+		.iter()
+		.filter(|leaf| {
+			matches!(
+				leaf.geometry,
+				vegetation_tree_field::LEAF_GEOMETRY_BALL
+					| vegetation_tree_field::LEAF_GEOMETRY_LAYERED_BALL
+			)
+		})
+		.max_by(|a, b| {
+			let (amin, amax) = a.world_kit_bounds();
+			let (bmin, bmax) = b.world_kit_bounds();
+			(-amin.x * 0.6 + amax.z * 0.8).total_cmp(&(-bmin.x * 0.6 + bmax.z * 0.8))
+		})?;
+	let (min, max) = leaf.world_kit_bounds();
+	let center = (min + max) * 0.5;
+	let extent = (max - min).max_element().max(0.5);
+	let exit_x = (plant.aabb_min.x - center.x) / direction.x;
+	let exit_z = (plant.aabb_max.z - center.z) / direction.z;
+	let distance = (exit_x.min(exit_z) + extent * 0.6).max(extent * 2.8);
+	Some((center + direction * distance + Vec3::Y * extent * 0.25, center))
 }
 
 /// The close-up tracks a real generated palm / Sope's Banyan, never a recipe promise.
 /// Edge, interior and far poses are fixed world coordinates shared by both arms.
 pub fn pose(shot: &CaptureShot) -> (Vec3, Vec3) {
-	if shot.name == "art-sope-fringe-gpu" {
+	if shot.is_fringe() {
 		// Capture setup validates this Result and exits before rendering if absent.
 		// Never substitute an ordinary ball or a different species for the accent.
-		return match FringeView::from_source() {
+		return match FringeView::for_shot(shot) {
 			Ok(view) => (view.camera, view.target),
 			Err(error) => {
 				error!("{error}");
@@ -562,6 +622,14 @@ pub fn pose(shot: &CaptureShot) -> (Vec3, Vec3) {
 			plant.root + Vec3::new(0.85, 0.8, 1.1) * extent,
 			plant.root + Vec3::Y * height * 0.2,
 		);
+	}
+	if shot.name == "art-oak-canopy-detail-gpu" {
+		let leaves = &catalog.field.leaves
+			[plant.leaf_offset as usize..(plant.leaf_offset + plant.leaf_count) as usize];
+		if let Some(view) = oak_surface_view(plant, leaves) {
+			return view;
+		}
+		error!("oak surface fixture has no authored ball foliage");
 	}
 	if shot.name.contains("-canopy-detail-") {
 		let leaves = &catalog.field.leaves
@@ -714,6 +782,58 @@ pub fn apply_review_lighting(world: &mut World, review: bool) {
 
 #[cfg(test)]
 mod tests {
+	#[test]
+	fn surface_review_uses_actual_outer_oak_and_sunward_hanging_foliage() -> anyhow::Result<()> {
+		for (kind, species) in [(PilotGrove::Temperate, "oak"), (PilotGrove::Jungle, "sope")] {
+			let (grove_kind, origin) = kind.tiles()[0];
+			let catalog = chico::AuthoredGroveCatalog::from_tile(
+				&grown_tile(grove_kind, origin),
+				&vegetation_tree_field::TreeFieldSettings::default(),
+			)
+			.map_err(anyhow::Error::msg)?;
+			let index = catalog
+				.plants
+				.iter()
+				.position(|plant| plant.species.label().to_ascii_lowercase().contains(species))
+				.ok_or_else(|| anyhow::anyhow!("missing actual {species}"))?;
+			let plant = &catalog.field.plants[index];
+			let leaves = &catalog.field.leaves
+				[plant.leaf_offset as usize..(plant.leaf_offset + plant.leaf_count) as usize];
+			if species == "oak" {
+				let (camera, target) = oak_surface_view(plant, leaves)
+					.ok_or_else(|| anyhow::anyhow!("missing authored oak crown"))?;
+				assert!(leaves
+					.iter()
+					.filter(|leaf| matches!(
+						leaf.geometry,
+						vegetation_tree_field::LEAF_GEOMETRY_BALL
+							| vegetation_tree_field::LEAF_GEOMETRY_LAYERED_BALL
+					))
+					.any(|leaf| {
+						let (min, max) = leaf.world_kit_bounds();
+						target.distance((min + max) * 0.5) < 1e-3
+					}));
+				assert!(camera.x < plant.aabb_min.x || camera.z > plant.aabb_max.z);
+				assert!(
+					camera.x < target.x && camera.z > target.z,
+					"view should face the current key light"
+				);
+			} else {
+				let view =
+					FringeView::select_facing(plant, leaves, true).map_err(anyhow::Error::msg)?;
+				let leaf = leaves
+					.iter()
+					.find(|leaf| leaf.leaf_id == view.leaf_id)
+					.ok_or_else(|| anyhow::anyhow!("missing selected fringe"))?;
+				assert_eq!(leaf.geometry, vegetation_tree_field::LEAF_GEOMETRY_HANGING);
+				let sun = Vec3::new(-0.60, 0.0, 0.80);
+				let (min, max) = leaf.world_kit_bounds();
+				assert!(((min + max) * 0.5 - plant.root).dot(sun) > 0.0);
+				assert!((view.camera - view.target).normalize().dot(sun) > 0.5);
+			}
+		}
+		Ok(())
+	}
 	#[test]
 	fn fringe_review_requires_actual_hanging_geometry_and_clear_lens() -> anyhow::Result<()> {
 		let (kind, origin) = PilotGrove::Jungle.tiles()[0];

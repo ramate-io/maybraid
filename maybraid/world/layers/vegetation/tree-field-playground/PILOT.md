@@ -378,7 +378,17 @@ grove count, one rendered plant, and omitted neighbors, plus the number and
 length/width ranges of geometry-6 accents. This is individual-tree evidence;
 the existing Sope close and all patch views still show their full source groves.
 
-All sixteen are opt-in 1600 × 900
+Two surface-inspection views extend that set: `art-oak-canopy-detail-gpu`
+frames an actual outer, sun-facing oak foliage mass at 20° FOV from outside the
+selected crown, and `art-sope-fringe-sunward-gpu` restricts accent/azimuth choice
+to the existing key light's side. Both isolate the actual source tree and use
+the unchanged art lighting; no special fill light is introduced. Existing
+cameras, including the original shaded fringe view, remain reproducible. These
+views support fixed-camera shader comparisons and do not guarantee that every
+hanging leaflet escapes natural canopy shadow. Every visual-review receipt now
+includes the actual camera world position, forward/up axes, FOV and far clip.
+
+All eighteen are opt-in 1600 × 900
 visual reviews with the short asset/pipeline/selection readiness gate and zero
 benchmark samples, including the species close and underside shots. The existing
 Sope close view and all 600 m patch camera formulas remain unchanged.

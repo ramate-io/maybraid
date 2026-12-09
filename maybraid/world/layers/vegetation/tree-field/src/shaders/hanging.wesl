@@ -1,6 +1,6 @@
-//! Three airy, curved leafy sprays from one compact hanging descriptor.
-//! Local Y is world up: the adapter supplies a gravity-aligned frame. Every LOD
-//! retains all three complete sprays; only leaflet rows and rachis segments change.
+//! Three curved crossing ribbons for porous hanging foliage. Fine pendulous
+//! strands and their small leaves come from shared color/shadow fragment coverage,
+//! not oversized individual leaf diamonds. Local Y is gravity-aligned world up.
 import vegetation_tree_field::shaders::layout::LeafDescriptor;
 import vegetation_tree_field::shaders::foliage_kits::KitVertex;
 
@@ -11,61 +11,49 @@ fn hanging_random(seed: u32) -> f32 {
     return f32((bits^(bits>>16u))&65535u)/65535.0;
 }
 
-fn hanging_curve(t:f32,direction:vec3<f32>,across:vec3<f32>,reach:f32)->vec3<f32> {
-    let bow=sin(t*3.14159265);
-    return direction*(0.10*t+0.14*bow)+across*(0.05*bow)-vec3<f32>(0.0,reach*t,0.0);
+fn hanging_segments(lod:u32)->u32 {
+    return select(select(24u,12u,lod==1u),6u,lod==2u);
+}
+
+// Three complete ribbons at every LOD: 432 / 216 / 108 vertices. The remaining
+// mid/far invocation slots collapse to the anchor instead of extending a ribbon.
+fn hanging_panel(lod:u32,index:u32)->u32 {
+    return index/(hanging_segments(lod)*6u);
+}
+
+// x is -1..1 across the ribbon, y is 0..1 downward along its complete reach.
+// This parameterization is identical in every detail band and both render passes.
+fn hanging_uv(leaf:LeafDescriptor,lod:u32,index:u32)->vec2<f32> {
+    if (hanging_panel(lod,index)>=3u) { return vec2<f32>(0.0); }
+    let segments=hanging_segments(lod);
+    let segment=(index%(segments*6u))/6u;
+    let corners=array<vec2<f32>,6>(
+        vec2<f32>(-1.0,0.0),vec2<f32>(-1.0,1.0),vec2<f32>(1.0,0.0),
+        vec2<f32>(1.0,0.0),vec2<f32>(-1.0,1.0),vec2<f32>(1.0,1.0));
+    let corner=corners[index%6u];
+    return vec2<f32>(corner.x,(f32(segment)+corner.y)/f32(segments));
 }
 
 fn hanging_spray(leaf:LeafDescriptor,lod:u32,index:u32)->KitVertex {
-    let segments=select(select(6u,4u,lod==1u),2u,lod==2u);
-    let rows=select(select(8u,4u,lod==1u),2u,lod==2u);
-    let stem_vertices=segments*6u;
-    let per_spray=stem_vertices+rows*12u;
-    let spray=index/per_spray;
-    if (spray>=3u) { return KitVertex(vec3<f32>(0.0),vec3<f32>(0.0,0.0,1.0)); }
-    let local_index=index%per_spray;
-    let seed=leaf.leaf_id*747796405u+spray*2891336453u;
-    let phase=hanging_random(leaf.leaf_id)*6.2831853+f32(spray)*2.0943951;
+    let panel=hanging_panel(lod,index);
+    if (panel>=3u) { return KitVertex(vec3<f32>(0.0),vec3<f32>(0.0,0.0,1.0)); }
+    let uv=hanging_uv(leaf,lod,index);
+    let t=uv.y;
+    let seed=leaf.leaf_id*747796405u+panel*2891336453u;
+    let phase=hanging_random(leaf.leaf_id)*6.2831853+f32(panel)*2.0943951;
     let direction=vec3<f32>(cos(phase),0.0,sin(phase));
     let across=vec3<f32>(-sin(phase),0.0,cos(phase));
-    let reach=mix(0.78,1.0,hanging_random(seed+1u));
-    var positions:array<vec3<f32>,3>;
-    if (local_index<stem_vertices) {
-        let segment=local_index/6u;
-        let t0=f32(segment)/f32(segments);
-        let t1=f32(segment+1u)/f32(segments);
-        let p0=hanging_curve(t0,direction,across,reach);
-        let p1=hanging_curve(t1,direction,across,reach);
-        let width0=0.010*(1.0-t0*0.8);
-        let width1=0.010*(1.0-t1*0.8);
-        if (local_index%6u<3u) {
-            positions=array<vec3<f32>,3>(p0-across*width0,p1-across*width1,p0+across*width0);
-        } else {
-            positions=array<vec3<f32>,3>(p0+across*width0,p1-across*width1,p1+across*width1);
-        }
-    } else {
-        let blade_index=local_index-stem_vertices;
-        let row=blade_index/12u;
-        let side=select(-1.0,1.0,(blade_index%12u)/6u==1u);
-        // Rows cover the whole hanging length even in the far band. Broad paired
-        // blades overlap locally, but the three sprays remain separated by air.
-        let t=(f32(row)+0.55)/f32(rows);
-        let segment=min(u32(t*f32(segments)),segments-1u);
-        let t0=f32(segment)/f32(segments);
-        let t1=f32(segment+1u)/f32(segments);
-        let root=mix(hanging_curve(t0,direction,across,reach),
-            hanging_curve(t1,direction,across,reach),(t-t0)/(t1-t0));
-        let span=(0.12+0.06*sin(t*3.14159265))*(1.0-0.25*t);
-        let blade=across*(side*span)+direction*(span*0.25)-vec3<f32>(0.0,0.075,0.0);
-        let tip=root+blade;
-        let middle=root+blade*0.48+direction*0.012;
-        let shoulder=vec3<f32>(0.0,0.045,0.0);
-        if (blade_index%6u<3u) {
-            positions=array<vec3<f32>,3>(root,middle-shoulder,tip);
-        } else {
-            positions=array<vec3<f32>,3>(root,tip,middle+shoulder);
-        }
-    }
-    let normal=normalize(cross(positions[1]-positions[0],positions[2]-positions[0]));
-    return KitVertex(positions[index%3u],normal);
+    let reach=mix(0.82,1.0,hanging_random(seed+1u));
+    let center=direction*(0.12*sin(t*3.14159265))
+        +across*(0.06*t*t)-vec3<f32>(0.0,reach*t,0.0);
+    let width=0.32*(1.0-smoothstep(0.55,1.0,t));
+    let position=center+across*(uv.x*width);
+    // Exact smooth frame remains finite at the tapered endpoint, where one
+    // triangle collapses. Width variation lies across the ribbon and therefore
+    // does not change this normal. The common authored path adds coherent wind.
+    let tangent=direction*(0.12*3.14159265*cos(t*3.14159265))
+        +across*(0.12*t)-vec3<f32>(0.0,reach,0.0);
+    let normal=normalize(cross(tangent,across));
+    // |xz| <= .12+.06+.32=.50 and y in [-1,0], within geometry6's fixed bounds.
+    return KitVertex(position,normal);
 }

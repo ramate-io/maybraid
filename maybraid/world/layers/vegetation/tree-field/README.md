@@ -64,15 +64,21 @@ layered crown masses while preserving species, placement and shared collision
 sources.
 
 Authored broadleaf clumps combine two unequal, elongated closed cores with folded
-outer sprays. The cores keep the crown full while pointed overlapping sprays
-break up its edge. Both cores and five dominant sprays persist across detail
+outer sprays. Both now use real fragment cutouts: irregular small-leaf coverage
+opens holes through the surface and breaks its silhouette. Leaf detail scales
+with the authored affine size so massive crowns do not grow enormous cutout
+leaves. Overlapping cores
+keep the crown full without making its outer layers opaque. Both cores and five dominant sprays persist across detail
 bands; nearby views add shorter interior sprays within the same silhouette.
 Projected clump size promotes detail within the existing 432/228/120 vertex
-budgets. Broad shading unifies each crown, with restrained leaf marks, warmer
-tips and cooler undersides. Selective, gravity-curved hanging foliage borrows
+budgets. Broad paint patches group warm yellow-green highlights against cooler
+blue-green interiors, with leaf-shaped surface variation. Selective, gravity-curved hanging foliage borrows
 from willow forms for Sope and Honu banyans; oak remains a non-weeping contrast.
-These decorative accents are GPU-expanded from compact anchors and parameters,
-with no foliage colliders or CPU-expanded surface meshes. Screen-size detail
+These decorative accents expand into three gravity-curved ribbons, cut into fine
+pendulous strands and leaves in the fragment shader. Both color and directional
+shadow passes evaluate the same stable local cutout; no screen-pixel random
+dither is used for authored foliage. Compact anchors and parameters remain on
+the CPU, with no foliage colliders or CPU-expanded surface meshes. Screen-size detail
 selection also covers hanging sprays, including zoomed views, and stronger
 ambient foliage lighting keeps shaded layers readable under massive crowns.
 Palm fronds remain
