@@ -277,8 +277,9 @@ fn world_layers_install_shared_and_homeostatic_owners() {
 
 #[test]
 fn retreat_replaces_journey_with_a_held_homeward_goal() -> anyhow::Result<()> {
-	// Exercise assignment in the real world stack. Shared mob tests separately
-	// assert actual routing displacement while the held objective suppresses pursuit.
+	// Held-goal assignment in the real world stack, then actual host displacement
+	// through PoiGoal → routing → MobTravel. This test does not write travel
+	// velocity or Transform after retreat starts.
 	let mut app = test_app();
 	let config = barking::HomeostaticMobConfig::default();
 
@@ -322,6 +323,29 @@ fn retreat_replaces_journey_with_a_held_homeward_goal() -> anyhow::Result<()> {
 		.next()
 		.ok_or_else(|| anyhow::anyhow!("mob should be activated"))?;
 
+	for _ in 0..40 {
+		if app.world().get::<mob_intelligence::MobTravel>(mob_entity).is_some() {
+			break;
+		}
+		app.update();
+	}
+	if app.world().get::<mob_intelligence::MobTravel>(mob_entity).is_none() {
+		// Guard/Brawler hosts omit travel. Install the real travel component so
+		// displacement still goes through travel_mobs, not a hand-written Transform.
+		app.world_mut()
+			.entity_mut(mob_entity)
+			.insert(mob_intelligence::MobTravel::new(4.0));
+	}
+
+	// Spawn jitter can land on the home pin. Offset the host once so retreat
+	// has a measurable path; later frames must not write Transform.
+	let start = home_center + Vec3::new(80.0, 0.0, 0.0);
+	app.world_mut()
+		.get_mut::<Transform>(mob_entity)
+		.ok_or_else(|| anyhow::anyhow!("mob transform missing"))?
+		.translation = start;
+	app.update();
+
 	// Give mob a journey goal (simulating normal mob AI)
 	let journey_destination = home_center + Vec3::new(500.0, 0.0, 500.0);
 	let journey_goal = poi_intelligence::PoiGoal::new(
@@ -337,7 +361,6 @@ fn retreat_replaces_journey_with_a_held_homeward_goal() -> anyhow::Result<()> {
 
 	app.world_mut().entity_mut(mob_entity).insert(journey_goal);
 
-	// Record initial mob position
 	let initial_pos = app
 		.world()
 		.get::<GlobalTransform>(mob_entity)
@@ -366,10 +389,10 @@ fn retreat_replaces_journey_with_a_held_homeward_goal() -> anyhow::Result<()> {
 	);
 
 	// Core regression: Verify retreat goal REPLACED journey goal
-	// With old `Without<PoiGoal>` filter, this fails with:
+	// With old `Without<PoiGoal>` filter, this assertion fails:
 	//   assertion `left == right` failed: POI goal should be retreat, not journey
 	//     left: PoiKind("test-journey")
-	//     right: PoiKind("homeostatic-retreat")
+	//    right: PoiKind("homeostatic-retreat")
 	let retreat_goal = app
 		.world()
 		.get::<poi_intelligence::PoiGoal>(mob_entity)
@@ -384,11 +407,9 @@ fn retreat_replaces_journey_with_a_held_homeward_goal() -> anyhow::Result<()> {
 	let retreat_target = retreat_goal.location.point;
 	let toward_home = (home_center - initial_pos).normalize_or_zero();
 	let toward_journey = (journey_destination - initial_pos).normalize_or_zero();
-
 	let retreat_dir = (retreat_target - initial_pos).normalize_or_zero();
 	let home_alignment = retreat_dir.dot(toward_home);
 	let journey_alignment = retreat_dir.dot(toward_journey);
-
 	assert!(
 		home_alignment > 0.5,
 		"retreat goal should point toward home (home={:.2}, journey={:.2})",
@@ -396,11 +417,45 @@ fn retreat_replaces_journey_with_a_held_homeward_goal() -> anyhow::Result<()> {
 		journey_alignment
 	);
 
-	let hold = app
+	let hold = *app
 		.world()
 		.get::<poi_intelligence::PoiGoalHold>(mob_entity)
 		.ok_or_else(|| anyhow::anyhow!("retreat must retain its shared objective"))?;
 	assert!(hold.matches(retreat_goal));
+
+	// Measure actual displacement toward home over frames through
+	// PoiGoal→routing→MobTravel (no manual velocity/transform writes).
+	let mut initial_distance = None;
+	let mut final_distance = None;
+	for _ in 0..40 {
+		app.update();
+		let current_pos = app
+			.world()
+			.get::<GlobalTransform>(mob_entity)
+			.ok_or_else(|| anyhow::anyhow!("mob transform missing during retreat"))?
+			.translation();
+		let distance = current_pos.xz().distance(home_center.xz());
+		if initial_distance.is_none() {
+			initial_distance = Some(distance);
+		}
+		final_distance = Some(distance);
+	}
+	let initial_distance =
+		initial_distance.ok_or_else(|| anyhow::anyhow!("missing initial retreat distance"))?;
+	let final_distance =
+		final_distance.ok_or_else(|| anyhow::anyhow!("missing final retreat distance"))?;
+	assert!(
+		final_distance < initial_distance,
+		"mob should move closer to home via routing/MobTravel (initial={:.1}m, final={:.1}m)",
+		initial_distance,
+		final_distance
+	);
+	assert!(
+		app.world()
+			.get::<poi_intelligence::PoiGoalHold>(mob_entity)
+			.is_some_and(|live| *live == hold),
+		"retreat must keep its shared hold while traveling home"
+	);
 	Ok(())
 }
 

@@ -6,7 +6,7 @@
 mod config;
 mod generation;
 pub mod hcsg;
-pub mod homeostatic;
+mod homeostatic;
 mod index;
 mod plugin;
 mod present;
@@ -21,8 +21,8 @@ pub use hcsg::{
 	PlacedMobCell, MOB_PRESENT_RADIUS,
 };
 pub use homeostatic::{
-	HomeostaticCellIndex, HomeostaticMob, HomeostaticMobConfig, HomeostaticMobLifecycle,
-	HomeostaticRetreat, PlayerHomeostaticCell,
+	reset_homeostatic_mobs, HomeostaticCellIndex, HomeostaticMob, HomeostaticMobConfig,
+	HomeostaticMobLifecycle, HomeostaticRetreat, PlayerHomeostaticCell,
 };
 pub use index::{MobCell, MobCellExtent};
 pub use plugin::{HomeostaticMobSystems, HomeostaticMobsPlugin, MobGroupsPlugin, PendingMobGroups};
