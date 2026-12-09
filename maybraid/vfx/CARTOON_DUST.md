@@ -54,12 +54,16 @@ reference's tiny nonzero birth scale. The shared normalized dissolve contract
 also replaces the old threshold overshoot. These choices keep the recipe short
 and editable without adding cloud-specific runtime machinery.
 
-Preview with `cargo run -p vfx-playground -- show cartoon-dust --seed 13`.
-The usual orbit, pause, step, reset, solo/mute, scale, and playback controls
-use the existing playground/runtime paths.
+## Playground example
 
-`cargo run -p vfx-playground --example cartoon_instances -- /tmp/cartoon-probe`
-captures two transformed instances with different playback rates. The native
-probe checks shared geometry, distinct material handles and clocks, cancellation
-isolation, natural expiry, and material release; it writes a screenshot and a
-PASS result to the chosen directory. It requires a working graphics backend.
+Spawn the recipe through the playground's `show` subcommand:
+
+```sh
+cargo run -p vfx-playground -- show cartoon-dust --seed 13
+```
+
+In the running playground, `/show cartoon-dust --seed 13` spawns the same recipe.
+Use `/orbit`, `/pause`, `/step`, `/reset`, and `/cancel` to inspect playback,
+or `/solo` and `/mute` to inspect individual layers. Repeated `show` commands
+can compare concurrent instances with different `--scale` and `--playback`
+values. `/screenshot /tmp/cartoon-dust.png` captures the current view.
