@@ -28,6 +28,7 @@ pub struct VfxPlaygroundPlugin;
 impl Plugin for VfxPlaygroundPlugin {
 	fn build(&self, app: &mut App) {
 		app.register_vfx_preview("volume-demo", || volume_demo::VolumeDemo)
+            .register_vfx_preview_at("surrealist-dust", Vec3::ZERO, maybraid_vfx::SurrealistDust::default)
 			.init_resource::<PreviewRecipes>()
 			.init_resource::<preview::PreviewSelection>()
 			.init_resource::<preview::PreviewStep>()

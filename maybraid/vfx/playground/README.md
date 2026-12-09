@@ -104,3 +104,14 @@ volume, and `view 2.4 1.6 3.2` to restore the default viewpoint. These commands 
 automatic orbit. `screenshot /tmp/volume.png` captures through the renderer.
 Volume layers participate in the existing selection, playback, reload, and failure
 workflows; the inspector also reports their interpolated frame pair and decoded size.
+
+### Surrealist dust leaf
+
+`show surrealist-dust --seed 13` previews one unlit baked rolling cloud plus
+procedural grain bursts at ground level. The [Rust recipe](../SURREALIST_DUST.md)
+uses shared per-part appearance and repetition/stagger; it needs no custom renderer
+or resource setup. Launch it with
+`cargo run -p vfx-playground -- show surrealist-dust --seed 13`, then use the
+shared playback, layer inspection, and screenshot commands above. The baked
+volume is a whole-cloud 96 MiB reference delivery; grain motion and emission
+parameters remain dynamic.

@@ -38,6 +38,7 @@ pub use composition::{
 pub use effects::dust::Dust;
 pub use effects::fiery_explosion::FieryExplosion;
 pub use effects::soundwave::Soundwave;
+pub use effects::surrealist_dust::SurrealistDust;
 pub use flipbook_ref::FlipbookRef;
 pub use inspection::{VfxLayerInfo, VfxLoadFailure};
 pub use layers::dust::DustLayer;
