@@ -54,3 +54,39 @@ Captures:
 MAYBRAID_CAPTURE_DIR=maybraid/world/layers/vegetation/tree-field-playground/captures \
   nix develop --command cargo run -p vegetation-tree-field-playground --release --locked
 ```
+
+## Painterly grove direction
+
+The grove art pass builds on the species pilot. Massive jungle trees retain the
+original authored height distribution, including trees over 200 m; their scale
+is intentional. Grove-specific source profiles organize leaders, taper and
+layered crown masses while preserving species, placement and shared collision
+sources.
+
+Authored broadleaf clumps combine two unequal, elongated closed cores with folded
+outer sprays. Both now use real fragment cutouts: irregular small-leaf coverage
+opens holes through the surface and breaks its silhouette. Leaf detail scales
+with the authored affine size so massive crowns do not grow enormous cutout
+leaves. Overlapping cores
+keep the crown full without making its outer layers opaque. Both cores and five dominant sprays persist across detail
+bands; nearby views add shorter interior sprays within the same silhouette.
+Projected clump size promotes detail within the existing 432/228/120 vertex
+budgets. Broad paint patches group warm yellow-green highlights against cooler
+blue-green interiors, with leaf-shaped surface variation. Selective, gravity-curved hanging foliage borrows
+from willow forms for Sope and Honu banyans; oak remains a non-weeping contrast.
+These decorative accents expand into three gravity-curved ribbons, cut into fine
+pendulous strands and leaves in the fragment shader. Both color and directional
+shadow passes evaluate the same stable local cutout; no screen-pixel random
+dither is used for authored foliage. Compact anchors and parameters remain on
+the CPU, with no foliage colliders or CPU-expanded surface meshes. Screen-size detail
+selection also covers hanging sprays, including zoomed views, and stronger
+ambient foliage lighting keeps shaded layers readable under massive crowns.
+Palm fronds remain
+analytic GPU foliage with broader, swept and tapered leaflets. Bark uses quiet
+filtered strokes and palm scars instead of high-frequency striping.
+
+These are original procedural assets inspired by the broad shapes and painterly
+lighting of Breath of the Wild. The production tree renderer uses scene lights,
+directional shadow maps and native camera fog; the art-review playground adds a
+meadow stage to evaluate the trees together. Capture commands and limitations
+live in the playground's `PILOT.md`.

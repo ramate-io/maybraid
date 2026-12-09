@@ -1,5 +1,6 @@
 //! BotW-like GPU tree-canopy playground: orbit, grove edge, slopes, LOD, wind.
 
+mod art;
 mod camera;
 mod capture;
 mod commands;
@@ -90,7 +91,7 @@ pub fn run() {
 		),
 	);
 	if let Some(session) = capturing {
-		if session.has_patch_shots() {
+		if session.has_visual_review_shots() {
 			capture::install_pipeline_readiness(&mut app);
 		}
 		app.insert_resource(session).add_systems(Update, capture::tick_capture);

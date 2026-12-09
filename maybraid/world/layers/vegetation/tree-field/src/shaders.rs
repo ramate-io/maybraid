@@ -24,6 +24,7 @@ impl Plugin for TreeShadersPlugin {
 		load_shader_library!(app, "shaders/lighting.wesl");
 		load_shader_library!(app, "shaders/authored.wesl");
 		load_shader_library!(app, "shaders/palm.wesl");
+		load_shader_library!(app, "shaders/hanging.wesl");
 		load_shader_library!(app, "shaders/foliage_kits.wesl");
 		embedded_asset!(app, "shaders/select_wood.wesl");
 		embedded_asset!(app, "shaders/select_foliage.wesl");

@@ -1,40 +1,39 @@
+mod art_direction;
+use art_direction::{LowerMassiveOak, LowerMassiveStorybook, RareLowerMassiveRory};
+
 use super::WOODY_LOD;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::{Arc, OnceLock};
 
 use bevy::prelude::*;
-use bevy::scene::prelude::{bsn, Scene};
+use bevy::scene::prelude::{Scene, bsn};
 #[cfg(test)]
 use bevy::shape::Aabb3d;
 use clap::Args;
+use lod::SceneChunk;
 use lod::lod_ref::LodRef;
 #[cfg(test)]
 use lod::scene::LodScene;
 use lod::scene::LodSceneLevel;
-use lod::SceneChunk;
 use material_ref::MaterialRef;
 use procedural_common::{BuildWithNoise, NoiseParams};
-use sbs_trees::{
-	BraidOakTree, QuantizedPlant, RorysHeadTrained, RorysHeadTrainedParams, StorybookTree,
-	StorybookTreeParams,
-};
+use sbs_trees::{BraidOakTree, QuantizedPlant, RorysHeadTrained, StorybookTree};
 use vegetation_components::{
-	scene_children, structural_shadow_proxy_scene, FlattenedComponentsOnly, PlacedVegetation,
-	Placement, StickNode, VegetationComponents, FLATTENED_KIT_CHUNK_WEIGHT,
+	FLATTENED_KIT_CHUNK_WEIGHT, FlattenedComponentsOnly, PlacedVegetation, Placement, StickNode,
+	VegetationComponents, scene_children, structural_shadow_proxy_scene,
 };
 
 use crate::grove::vc_compose::flattened_plant_metadata;
 
 use super::{
-	definition, StorybookFieldArea, TemperateLowerMassivesCell, TemperateLowerMassivesItem,
-	LOWER_MASSIVE_STORYBOOK, RARE_LOWER_MASSIVE_RORY,
+	StorybookFieldArea, TemperateLowerMassivesCell, TemperateLowerMassivesItem, definition,
 };
 use crate::grove::vc_tuft::{patch_variant_index, variant_noise};
 use crate::grove::{
-	canopy_ball_material_from_palette, canopy_proxy_rory, canopy_proxy_site,
+	CanopyProxySite, FlatTerrainSample, FlattenedPlantList, GroveCellVariant, GroveExtent,
+	GrovePreviewParams, canopy_ball_material_from_palette, canopy_proxy_rory, canopy_proxy_site,
 	frond_material_from_palette, grove_structural_footprint, nest_flattened_plant_chunk,
-	placement_noise, remixed_sbs_plant, stick_material_from_palette, CanopyProxySite,
-	FlatTerrainSample, FlattenedPlantList, GroveCellVariant, GroveExtent, GrovePreviewParams,
+	placement_noise, stick_material_from_palette,
 };
 
 #[derive(Clone, Debug, Args)]
@@ -71,19 +70,6 @@ impl TemperateLowerMassivesParams {
 		)
 	}
 }
-
-remixed_sbs_plant!(
-	LowerMassiveStorybook,
-	StorybookTree,
-	StorybookTreeParams,
-	LOWER_MASSIVE_STORYBOOK
-);
-remixed_sbs_plant!(
-	RareLowerMassiveRory,
-	RorysHeadTrained,
-	RorysHeadTrainedParams,
-	RARE_LOWER_MASSIVE_RORY
-);
 
 enum StorybookFieldTrial {
 	Tile { xz: Vec2, area: StorybookFieldArea, replace_kits: bool },
@@ -409,7 +395,6 @@ fn grow_plant(
 		TemperateLowerMassivesCell::LowerMassiveStorybook => "LowerMassiveStorybook",
 		TemperateLowerMassivesCell::RareLowerMassiveRory => "RareLowerMassiveRory",
 	};
-	let build_noise = variant_noise(grove_noise, variant);
 	let palette_noise = placement_noise(grove_noise, placed.position);
 	let stick_seed = palette_noise.seed;
 	let canopy_seed = palette_noise.seed.wrapping_add(31);
@@ -422,13 +407,14 @@ fn grow_plant(
 
 	match placed.variant.item() {
 		TemperateLowerMassivesItem::BraidOak(oak) => {
-			let world_size = oak.build_with_noise(build_noise).height();
+			let world_size = oak.build_with_noise(variant_noise(grove_noise, variant)).height();
+			let tree = LowerMassiveOak::grow_num(variant).0;
 			TemperateLowerMassivesPlant {
 				varietal,
 				variant,
 				placement: Placement::new(placed.position, 0.0)
 					.with_scale(Vec3::splat((placed.scale * world_size).max(1e-4))),
-				kind: TemperateLowerMassivesKind::Oak(BraidOakTree::grow_num(variant).0),
+				kind: TemperateLowerMassivesKind::Oak(tree),
 				stick_material,
 				ball_material,
 				frond_material,

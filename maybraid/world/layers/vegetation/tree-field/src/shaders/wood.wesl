@@ -1,6 +1,7 @@
 //! Vertex-generated tapered tubes. Opaque painterly bark.
 
 import vegetation_tree_field::shaders::lighting::{tree_wood_lit, tree_finish_color};
+import vegetation_tree_field::shaders::shadows::tree_apply_fog;
 
 import vegetation_shaders::wesl::curve::{
     attachment_frame, branch_radius_at, branch_rest_sample, stable_frame, woody_surface_normal,
@@ -150,14 +151,27 @@ fn vertex(vert: TemplateVertex, @builtin(instance_index) instance_index: u32) ->
 fn fragment(in: WoodVertexOutput) -> @location(0) vec4<f32> {
     let angle = in.bark.x * 6.2831853;
     let along = in.bark.y;
-    var grooves = sin(angle*19.0 + sin(along*2.0)*0.8)*0.5+0.5;
-    if (in.bark.z < 2.5) { grooves = pow(0.5+0.5*sin(along*24.0+sin(angle*5.0)*0.5),8.0); }
-    else if (in.bark.z < 4.5) { grooves = pow(0.5+0.5*sin(angle*11.0+sin(along*0.6)),4.0); }
-    let detail = 1.0-smoothstep(0.4,2.0,max(fwidth(angle*19.0),fwidth(along*24.0)));
-    let bark_tint = mix(1.0, mix(0.72,1.10,grooves),detail);
-    let color = tree_wood_lit(in.albedo * bark_tint, in.world_normal, in.world_position,
+    let height = along / max(in.bark.w * 3.0, 0.45);
+    let stroke = angle * 9.0 + sin(height * 0.65 + sin(angle * 3.0)) * 0.55;
+    var groove = smoothstep(0.60, 0.96, sin(stroke));
+    var frequency = fwidth(stroke);
+    // Palm scars form broad broken rings; broadleaf bark has quiet vertical
+    // brush strokes. Derivative filtering removes stripes before they shimmer.
+    if (in.bark.z < 2.5) {
+        let ring = height * 9.0 + sin(angle * 3.0) * 0.35;
+        groove = smoothstep(0.62, 0.94, sin(ring));
+        frequency = fwidth(ring);
+    }
+    let detail = 1.0 - smoothstep(0.5, 1.8, frequency);
+    let broad = 0.96 + 0.055 * sin(angle * 3.0 + sin(height * 0.45));
+    let bark_tint = broad * (1.0 - groove * detail * 0.18);
+    let warm_bark = mix(in.albedo, vec3<f32>(0.30, 0.225, 0.145), 0.24);
+    let lichen = smoothstep(0.62, 0.95,
+        sin(angle * 2.0 + sin(height * 0.4)) * sin(height * 0.23 + in.bark.z));
+    let painted = mix(warm_bark * bark_tint, warm_bark * vec3<f32>(1.02, 1.12, 0.86), lichen * 0.16);
+    let color = tree_wood_lit(painted, in.world_normal, in.world_position,
         view.world_position.xyz - in.world_position);
-    return vec4<f32>(tree_finish_color(color), 1.0);
+    return vec4<f32>(tree_finish_color(tree_apply_fog(color, in.world_position)), 1.0);
 }
 
 @if(TREE_SHADOW_DEPTH)

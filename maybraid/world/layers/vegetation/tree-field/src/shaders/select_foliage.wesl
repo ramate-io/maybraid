@@ -1,6 +1,6 @@
 //! Per-leaf visibility. Dropped twigs reattach foliage to `major_parent`.
 
-import vegetation_shaders::wesl::lod::{catalog_select_index, lod_bucket, nested_keep, LodThresholds};
+import vegetation_shaders::wesl::lod::{catalog_select_index, lod_bucket, nested_keep, projected_height_px, LodThresholds};
 import vegetation_shaders::wesl::layout::GrassViewUniform;
 import vegetation_shaders::wesl::wind::max_wind_displacement_m;
 import vegetation_shaders::wesl::grove::{GroveVisibleSpan, span_step, SPAN_ITEM_NONE};
@@ -54,6 +54,25 @@ fn plant_bucket(plant: PlantDescriptor) -> u32 {
         view.resolution.z,
         thresholds,
     );
+}
+
+// Mirrors TreeSelector::foliage_bucket; promotion follows existing visibility/drop checks.
+fn foliage_bucket(leaf: LeafDescriptor, bucket: u32) -> u32 {
+    if (bucket > 2u || (leaf.geometry != 1u && leaf.geometry != 4u && leaf.geometry != 6u) || view.resolution.w > 0.5) {
+        return bucket;
+    }
+    var radius = sqrt(dot(leaf.axis_x, leaf.axis_x)
+        + dot(leaf.axis_y, leaf.axis_y) + dot(leaf.axis_z, leaf.axis_z));
+    if (leaf.geometry == 6u) { radius *= 1.35; }
+    let radius_px = 0.5 * projected_height_px(2.0 * radius,
+        distance(view.world_position.xyz, leaf.origin), view.resolution.y, view.resolution.z);
+    if (radius_px > 18.0) {
+        return 0u;
+    }
+    if (radius_px > 7.0) {
+        return min(bucket, 1u);
+    }
+    return bucket;
 }
 
 fn max_depth_for(lod: u32) -> u32 {
@@ -133,6 +152,7 @@ fn select(
         return;
     }
     if (leaf.geometry != 0u) {
+        bucket = foliage_bucket(leaf, bucket);
         append_list(bucket, leaf_index, u32(view.counts.y));
         return;
     }

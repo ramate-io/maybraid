@@ -10,11 +10,11 @@ use std::sync::Arc;
 
 use bevy::prelude::*;
 use vegetation_components::{FoliageGeometry, FrondKit, Placement};
-use vegetation_groves::AuthoredGrovePlant;
+use vegetation_groves::{AuthoredGrovePlant, AuthoredSpecies};
 use vegetation_tree_field::{
 	BranchDescriptor, LeafDescriptor, PalmFrondParameters, PlantDescriptor, TreeField,
 	TreeFieldSettings, TreePlant, LEAF_GEOMETRY_BALL, LEAF_GEOMETRY_FROND_SEGMENT,
-	LEAF_GEOMETRY_FROND_TIP, LEAF_GEOMETRY_LAYERED_BALL, PARENT_NONE,
+	LEAF_GEOMETRY_FROND_TIP, LEAF_GEOMETRY_HANGING, LEAF_GEOMETRY_LAYERED_BALL, PARENT_NONE,
 };
 
 use crate::ForestGroveTile;
@@ -44,6 +44,15 @@ impl AuthoredGroveCatalog {
 				_ => return Err("grove kind is outside the species pilot allowlist".into()),
 			});
 		}
+		Self::from_authored_plants(plants, settings)
+	}
+
+	/// Build a catalog from already generated source plants without changing
+	/// their world poses or regenerating their structural records.
+	pub fn from_authored_plants(
+		plants: Vec<AuthoredGrovePlant>,
+		settings: &TreeFieldSettings,
+	) -> Result<Self, String> {
 		let records = plants.iter().map(Self::plant).collect::<Result<Vec<_>, _>>()?;
 		let field = TreeField::from_plants(records, settings).map_err(str::to_owned)?;
 		Ok(Self { field: Arc::new(field), plants })
@@ -167,6 +176,10 @@ impl AuthoredGroveCatalog {
 			}
 		}
 
+		// Decorative hanging sprays fit inside the original source envelope, keeping
+		// the catalog's spatial identity, framing and collision source unchanged.
+		leaves.extend(Self::hanging_accents(source, &leaves, min, max));
+
 		let mut descriptor = PlantDescriptor::inactive().with_active().with_authored_geometry();
 		descriptor.root = root;
 		descriptor.up = source.placement.rotation() * Vec3::Y;
@@ -180,6 +193,82 @@ impl AuthoredGroveCatalog {
 		descriptor.wood_stiffness = 1.0;
 		descriptor.foliage_density = 1.0;
 		Ok(TreePlant { descriptor, branches, leaves })
+	}
+
+	fn hanging_accents(
+		source: &AuthoredGrovePlant,
+		leaves: &[LeafDescriptor],
+		min: Vec3,
+		max: Vec3,
+	) -> Vec<LeafDescriptor> {
+		// Sope has a longer, fuller fringe; Honu carries occasional short sprays.
+		// Other species retain their source silhouette for a deliberate contrast.
+		let (stride, limit, length_ratio, length_cap) = match source.species {
+			AuthoredSpecies::SopesBanyan => (2, 24, 1.05, 18.0),
+			AuthoredSpecies::HonuBanyan => (4, 12, 0.70, 10.0),
+			_ => return Vec::new(),
+		};
+		let masses: Vec<_> = leaves
+			.iter()
+			.filter(|leaf| matches!(leaf.geometry, LEAF_GEOMETRY_BALL | LEAF_GEOMETRY_LAYERED_BALL))
+			.collect();
+		if masses.is_empty() {
+			return Vec::new();
+		}
+		let lower = masses.iter().map(|leaf| leaf.origin.y).fold(f32::INFINITY, f32::min);
+		let upper = masses.iter().map(|leaf| leaf.origin.y).fold(f32::NEG_INFINITY, f32::max);
+		let root = source.placement.translation;
+		let outer =
+			masses.iter().map(|leaf| (leaf.origin - root).xz().length()).fold(0.0, f32::max);
+		let mut candidates = Vec::new();
+		for leaf in masses {
+			let offset = leaf.origin - root;
+			let radial = Vec3::new(offset.x, 0.0, offset.z);
+			if leaf.origin.y > lower + (upper - lower) * 0.75 || radial.length() < outer * 0.45 {
+				continue;
+			}
+			let radius =
+				(leaf.axis_x.xz().length() + leaf.axis_y.xz().length() + leaf.axis_z.xz().length())
+					* 0.5;
+			let vertical_radius =
+				(leaf.axis_x.y.abs() + leaf.axis_y.y.abs() + leaf.axis_z.y.abs()) * 0.5;
+			let origin = leaf.origin - Vec3::Y * (vertical_radius * 0.85)
+				+ radial.normalize_or_zero() * (radius * 0.35);
+			let length = (radius * length_ratio)
+				.min(length_cap)
+				.min((origin.y - root.y.max(min.y) - 0.1) / 1.1);
+			if length < 0.3 {
+				continue;
+			}
+			let width = (radius * 0.65).min(length * 0.75).clamp(0.2, 12.0);
+			let rank = Self::accent_rank(source.stable_id() ^ leaf.leaf_id);
+			let yaw = (rank & 65535) as f32 * (std::f32::consts::TAU / 65535.0);
+			let rotation = Quat::from_rotation_y(yaw);
+			let accent = LeafDescriptor::authored(
+				0,
+				leaf.parent_branch,
+				leaf.leaf_id | 0x0080_0000,
+				LEAF_GEOMETRY_HANGING,
+				origin,
+				rotation * Vec3::X * width,
+				Vec3::Y * length,
+				rotation * Vec3::Z * width,
+				leaf.palette,
+			);
+			let (accent_min, accent_max) = accent.world_kit_bounds();
+			if accent_min.cmpge(min).all() && accent_max.cmple(max).all() {
+				candidates.push((rank, accent));
+			}
+		}
+		let count = candidates.len().div_ceil(stride).min(limit);
+		candidates.sort_unstable_by_key(|(rank, leaf)| (*rank, leaf.leaf_id));
+		candidates.into_iter().take(count).map(|(_, leaf)| leaf).collect()
+	}
+
+	fn accent_rank(mut value: u32) -> u32 {
+		value = (value ^ (value >> 16)).wrapping_mul(0x7feb_352d);
+		value = (value ^ (value >> 15)).wrapping_mul(0x846c_a68b);
+		value ^ (value >> 16)
 	}
 
 	fn wood(source: &AuthoredGrovePlant) -> Result<Vec<BranchDescriptor>, String> {
@@ -379,7 +468,15 @@ mod tests {
 				})
 				.sum::<usize>()
 				+ source.fronds.as_ref().map_or(0, Vec::len);
-			assert_eq!(descriptor.leaf_count as usize, leaf_count);
+			let records = &catalog.field.leaves
+				[descriptor.leaf_range().start as usize..descriptor.leaf_range().end as usize];
+			let hanging =
+				records.iter().filter(|leaf| leaf.geometry == LEAF_GEOMETRY_HANGING).count();
+			assert_eq!(descriptor.leaf_count as usize, leaf_count + hanging);
+			if !matches!(source.species, AuthoredSpecies::SopesBanyan | AuthoredSpecies::HonuBanyan)
+			{
+				assert_eq!(hanging, 0);
+			}
 			assert!(wood_count > 0);
 			assert!(leaf_count > 0);
 			if matches!(source.species, AuthoredSpecies::WaialeaPalm | AuthoredSpecies::DatePalm) {
@@ -550,5 +647,103 @@ mod tests {
 		] {
 			assert!(AuthoredGroveCatalog::wood(&graph_source(wood)).is_err());
 		}
+	}
+	#[test]
+	fn hanging_accents_are_selective_stable_and_preserve_source_envelopes() -> anyhow::Result<()> {
+		use vegetation_components::{FoliageNode, StickNode};
+		let mut source = graph_source(vec![wood_branch(10, None, Vec3::ZERO, Vec3::Y * 40.0)]);
+		source.sticks = vec![StickNode::trunk(Placement::new(Vec3::ZERO, 0.0))];
+		source.foliage = (0..128)
+			.map(|id| {
+				let angle = (id % 32) as f32 * std::f32::consts::TAU / 32.0;
+				FoliageNode::cheap_ball(
+					Placement::new(
+						Vec3::new(
+							angle.cos() * 20.0,
+							20.0 + (id / 32) as f32 * 3.0,
+							angle.sin() * 20.0,
+						),
+						angle,
+					)
+					.with_scale(Vec3::splat(8.0)),
+				)
+			})
+			.collect();
+		let baseline = AuthoredGroveCatalog::plant(&source).map_err(anyhow::Error::msg)?;
+		let original_colliders = crate::authored_stick_collider_poses(&source.sticks);
+		let mut counts = Vec::new();
+		for (species, cap, length_cap) in
+			[(AuthoredSpecies::SopesBanyan, 24, 18.0), (AuthoredSpecies::HonuBanyan, 12, 10.0)]
+		{
+			source.species = species;
+			let plant = AuthoredGroveCatalog::plant(&source).map_err(anyhow::Error::msg)?;
+			assert_eq!(plant.branches, baseline.branches);
+			assert_eq!(plant.descriptor.aabb_min, baseline.descriptor.aabb_min);
+			assert_eq!(plant.descriptor.aabb_max, baseline.descriptor.aabb_max);
+			assert_eq!(&plant.leaves[..baseline.leaves.len()], baseline.leaves.as_slice());
+			assert_eq!(crate::authored_stick_collider_poses(&source.sticks), original_colliders);
+			let accents = &plant.leaves[baseline.leaves.len()..];
+			assert!(!accents.is_empty() && accents.len() <= cap);
+			counts.push(accents.len());
+			for accent in accents {
+				assert_eq!(accent.geometry, LEAF_GEOMETRY_HANGING);
+				assert_eq!(accent.axis_y.x, 0.0);
+				assert_eq!(accent.axis_y.z, 0.0);
+				assert!(accent.axis_y.y > 0.0 && accent.axis_y.y <= length_cap);
+				let parent = &baseline.leaves[(accent.leaf_id & 0x007f_ffff) as usize];
+				assert!(
+					accent.origin.y <= parent.origin.y - parent.axis_y.length() * 0.4,
+					"spray starts near lower canopy surface rather than buried at center"
+				);
+				let (min, max) = accent.world_kit_bounds();
+				assert!(min.cmpge(plant.descriptor.aabb_min).all());
+				assert!(max.cmple(plant.descriptor.aabb_max).all());
+				assert!(min.y >= source.placement.translation.y);
+			}
+			let mut shuffled = baseline.leaves.clone();
+			shuffled.reverse();
+			assert_eq!(
+				accents,
+				AuthoredGroveCatalog::hanging_accents(
+					&source,
+					&shuffled,
+					baseline.descriptor.aabb_min,
+					baseline.descriptor.aabb_max
+				)
+			);
+		}
+		assert!(counts[0] > counts[1], "Sope fringe is denser than Honu");
+		for species in [
+			AuthoredSpecies::BraidOak,
+			AuthoredSpecies::WaialeaPalm,
+			AuthoredSpecies::DatePalm,
+			AuthoredSpecies::JungleStorybook,
+			AuthoredSpecies::Storybook,
+			AuthoredSpecies::RorysHeadTrained,
+		] {
+			source.species = species;
+			assert!(AuthoredGroveCatalog::hanging_accents(
+				&source,
+				&baseline.leaves,
+				baseline.descriptor.aabb_min,
+				baseline.descriptor.aabb_max
+			)
+			.is_empty());
+		}
+		// Underground wood bounds must never let a low canopy's accent cross ground.
+		source.species = AuthoredSpecies::SopesBanyan;
+		let mut low = baseline.leaves.clone();
+		for leaf in &mut low {
+			leaf.origin.y = 4.0;
+		}
+		for accent in AuthoredGroveCatalog::hanging_accents(
+			&source,
+			&low,
+			Vec3::splat(-100.0),
+			Vec3::splat(100.0),
+		) {
+			assert!(accent.world_kit_bounds().0.y >= source.placement.translation.y);
+		}
+		Ok(())
 	}
 }

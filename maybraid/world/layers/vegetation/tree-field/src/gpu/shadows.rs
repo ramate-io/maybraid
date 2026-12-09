@@ -1,12 +1,12 @@
-//! Native directional cascade casting and minimal Bevy light/shadow bindings.
+//! Native directional cascade casting and Bevy light, shadow, and distance fog bindings.
 //!
 //! Geometry remains descriptor-instanced; no per-branch or per-leaf mesh exists.
 
 use bevy::ecs::system::SystemParamItem;
 use bevy::pbr::CORE_3D_SHADOW_MAP_FORMAT;
 use bevy::pbr::{
-	GpuLights, LightEntity, LightMeta, Shadow, ShadowBatchSetKey, ShadowBinKey, ShadowSamplers,
-	ViewLightsUniformOffset, ViewShadowBindings,
+	FogMeta, GpuFog, GpuLights, LightEntity, LightMeta, Shadow, ShadowBatchSetKey, ShadowBinKey,
+	ShadowSamplers, ViewFogUniformOffset, ViewLightsUniformOffset, ViewShadowBindings,
 };
 use bevy::prelude::*;
 use bevy::render::mesh::allocator::MeshSlabs;
@@ -16,7 +16,7 @@ use bevy::render::render_phase::{
 };
 use bevy::render::render_resource::binding_types::{sampler, texture_2d_array, uniform_buffer};
 use bevy::render::render_resource::*;
-use bevy::render::renderer::RenderDevice;
+use bevy::render::renderer::{RenderDevice, RenderQueue};
 use bevy::render::sync_world::MainEntity;
 use bevy::render::view::{ExtractedView, ViewUniform, ViewUniformOffset, ViewUniforms};
 
@@ -38,6 +38,7 @@ pub(super) fn receive_layout() -> BindGroupLayoutDescriptor {
 				uniform_buffer::<GpuLights>(true),
 				texture_2d_array(TextureSampleType::Depth),
 				sampler(SamplerBindingType::Comparison),
+				uniform_buffer::<GpuFog>(true),
 			),
 		),
 	)
@@ -75,17 +76,27 @@ pub(super) struct TreeShadowReceive {
 	bind_group: BindGroup,
 	view_offset: u32,
 	lights_offset: u32,
+	fog_offset: u32,
 }
 
 pub(super) fn prepare_receive_bindings(
 	mut commands: Commands,
 	device: Res<RenderDevice>,
+	queue: Res<RenderQueue>,
 	cache: Res<PipelineCache>,
 	pipelines: Option<Res<TreePipelines>>,
 	uniforms: Res<ViewUniforms>,
 	lights: Res<LightMeta>,
+	fog: Res<FogMeta>,
+	mut no_fog: Local<UniformBuffer<GpuFog>>,
 	samplers: Res<ShadowSamplers>,
-	views: Query<(Entity, &ViewShadowBindings, &ViewUniformOffset, &ViewLightsUniformOffset)>,
+	views: Query<(
+		Entity,
+		&ViewShadowBindings,
+		&ViewUniformOffset,
+		&ViewLightsUniformOffset,
+		Option<&ViewFogUniformOffset>,
+	)>,
 ) {
 	let Some(pipelines) = pipelines else {
 		return;
@@ -95,7 +106,20 @@ pub(super) fn prepare_receive_bindings(
 	else {
 		return;
 	};
-	for (entity, shadows, view, lights) in &views {
+	// Bevy only allocates fog uniforms for views carrying DistanceFog. A zeroed
+	// native GpuFog has mode Off, so other cameras still use this same pipeline.
+	if no_fog.buffer().is_none() {
+		no_fog.set_label(Some("tree_no_distance_fog"));
+		no_fog.write_buffer(&device, &queue);
+	}
+	let Some(no_fog_binding) = no_fog.binding() else {
+		return;
+	};
+	for (entity, shadows, view, lights, fog_offset) in &views {
+		let (fog_binding, fog_offset) = match (fog_offset, fog.gpu_fogs.binding()) {
+			(Some(offset), Some(binding)) => (binding, offset.offset),
+			_ => (no_fog_binding.clone(), 0),
+		};
 		let bind_group = device.create_bind_group(
 			Some("tree_directional_shadow_receive"),
 			&cache.get_bind_group_layout(&pipelines.shadow_receive_layout),
@@ -104,12 +128,14 @@ pub(super) fn prepare_receive_bindings(
 				light_binding.clone(),
 				&shadows.directional_light_depth_texture_view,
 				&samplers.directional_light_comparison_sampler,
+				fog_binding,
 			)),
 		);
 		commands.entity(entity).insert(TreeShadowReceive {
 			bind_group,
 			view_offset: view.offset,
 			lights_offset: lights.offset,
+			fog_offset,
 		});
 	}
 }
@@ -127,7 +153,11 @@ impl<P: PhaseItem> RenderCommand<P> for SetTreeShadowReceive {
 		_param: SystemParamItem<'w, '_, Self::Param>,
 		pass: &mut TrackedRenderPass<'w>,
 	) -> RenderCommandResult {
-		pass.set_bind_group(1, &view.bind_group, &[view.view_offset, view.lights_offset]);
+		pass.set_bind_group(
+			1,
+			&view.bind_group,
+			&[view.view_offset, view.lights_offset, view.fog_offset],
+		);
 		RenderCommandResult::Success
 	}
 }

@@ -1,12 +1,19 @@
 //! Minimal native Bevy directional cascade sampling for descriptor vegetation.
 //! Shares Bevy's shadow textures, light uniforms, biases, and cascade transitions.
 import bevy_render::view::View;
-import bevy_pbr::render::mesh_view_types::Lights;
+import bevy_pbr::render::mesh_view_types::{
+    Lights, Fog, FOG_MODE_OFF, FOG_MODE_LINEAR, FOG_MODE_EXPONENTIAL,
+    FOG_MODE_EXPONENTIAL_SQUARED, FOG_MODE_ATMOSPHERIC,
+};
+import bevy_pbr::render::fog::{
+    linear_fog, exponential_fog, exponential_squared_fog, atmospheric_fog,
+};
 
 @group(1) @binding(0) var<uniform> camera: View;
 @group(1) @binding(1) var<uniform> lights: Lights;
 @group(1) @binding(2) var directional_depth: texture_depth_2d_array;
 @group(1) @binding(3) var directional_compare: sampler_comparison;
+@group(1) @binding(4) var<uniform> distance_fog: Fog;
 
 fn tree_directional_count() -> u32 { return lights.n_directional_lights; }
 
@@ -67,4 +74,35 @@ fn tree_directional_shadow(light_index: u32, world: vec3<f32>, normal: vec3<f32>
 
 fn tree_shadow(world: vec3<f32>, normal: vec3<f32>) -> f32 {
     return tree_directional_shadow(0u, world, normal);
+}
+
+// Apply after exposure-scaled surface lighting and before tone mapping. Use the
+// native Bevy fog formulas and camera settings, including shadowed directional
+// inscattering. Views without DistanceFog bind the native mode-Off uniform.
+fn tree_apply_fog(linear_color: vec3<f32>, world_position: vec3<f32>) -> vec3<f32> {
+    if (distance_fog.mode == FOG_MODE_OFF) { return linear_color; }
+    let view_to_world = world_position - camera.world_position;
+    let distance = length(view_to_world);
+    let direction = view_to_world / max(distance, 1e-5);
+    var scattering = vec3<f32>(0.0);
+    if (distance_fog.directional_light_color.a > 0.0) {
+        for (var i = 0u; i < lights.n_directional_lights; i += 1u) {
+            let contribution = pow(
+                max(dot(direction, lights.directional_lights[i].direction_to_light), 0.0),
+                distance_fog.directional_light_exponent,
+            ) * tree_directional_color(i);
+            scattering += contribution * tree_directional_shadow(i, world_position, -direction);
+        }
+    }
+    let input_color = vec4<f32>(linear_color, 1.0);
+    if (distance_fog.mode == FOG_MODE_LINEAR) {
+        return linear_fog(distance_fog, input_color, distance, scattering).rgb;
+    } else if (distance_fog.mode == FOG_MODE_EXPONENTIAL) {
+        return exponential_fog(distance_fog, input_color, distance, scattering).rgb;
+    } else if (distance_fog.mode == FOG_MODE_EXPONENTIAL_SQUARED) {
+        return exponential_squared_fog(distance_fog, input_color, distance, scattering).rgb;
+    } else if (distance_fog.mode == FOG_MODE_ATMOSPHERIC) {
+        return atmospheric_fog(distance_fog, input_color, distance, scattering).rgb;
+    }
+    return linear_color;
 }

@@ -52,14 +52,21 @@ fn palm_vertex(leaf: LeafDescriptor,plant: PlantDescriptor,lod:u32,index:u32,win
         // Select stable source pairs over the full rachis, including far detail.
         let source_pairs=u32(leaf.density_rank+0.5);
         let source_item=min((item*source_pairs+pairs/2u)/pairs,source_pairs-1u);
-        let seed=plant.seed^(leaf.leaf_id*747796405u)^(source_item*2891336453u)^(side_index*277803737u);
-        let t=(f32(source_item)+0.5+(palm_random(seed)-0.5)*0.18)/f32(source_pairs);
-        let envelope=pow(max(sin(t*3.14159265),0.0),0.65)*(1.0-t*0.35);
-        let span=leaf.fold*0.5*leaf._pad_x*envelope*mix(0.9,1.1,palm_random(seed+1u));
-        let sweep=mix(0.12,0.25,palm_random(seed+2u));
-        let droop=mix(0.08,0.18,palm_random(seed+3u));
-        let half_width=span*mix(0.09,0.15,palm_random(seed+4u));
-        let fold=span*mix(0.04,0.09,palm_random(seed+5u));
+        // Adjacent leaflets share a restrained gesture instead of scattering
+        // independent needles. The silhouette reads as a few swept feather groups.
+        let group=source_item/2u;
+        let seed=plant.seed^(leaf.leaf_id*747796405u)^(group*2891336453u);
+        let t=(f32(source_item)+0.5+(palm_random(seed)-0.5)*0.06)/f32(source_pairs);
+        let envelope=pow(max(sin(t*3.14159265),0.0),0.48)*(1.0-t*0.20);
+        let span=leaf.fold*0.5*leaf._pad_x*envelope*mix(0.97,1.07,palm_random(seed+1u));
+        let sweep=mix(0.24,0.32,palm_random(seed+2u));
+        let droop=mix(0.18,0.26,palm_random(seed+3u));
+        // A long, gently folded lance avoids the stacked arrowheads caused by
+        // wide shoulders at the root. Keep enough blade area to read at distance.
+        // shoulder*sweep+half_width stays below the CPU bound's 0.35*span.
+        let shoulder=0.46;
+        let half_width=span*mix(0.17,0.19,palm_random(seed+4u));
+        let fold=span*mix(0.008,0.020,palm_random(seed+5u));
         // Attach to the actual polygonal rachis, not the unsampled curve above it.
         let segment=min(u32(t*f32(segments)),segments-1u);
         let t0=f32(segment)/f32(segments);
@@ -71,11 +78,11 @@ fn palm_vertex(leaf: LeafDescriptor,plant: PlantDescriptor,lod:u32,index:u32,win
             -root;
         let blade=palm_right(leaf,t)*(side*span)+leaf.axis_x*(span*sweep)-leaf.axis_y*(span*droop);
         let tip=root+blade;
-        let middle=root+blade*0.42-leaf.axis_y*fold;
+        let middle=root+blade*shoulder-leaf.axis_y*fold;
         let a=middle-leaf.axis_x*half_width;
         let b=middle+leaf.axis_x*half_width;
-        // Two planes meet along a raised root-to-tip ridge. Both ends taper to
-        // a point, keeping a narrow attachment and a lanceolate silhouette.
+        // Two shallow planes share a continuous root-to-tip ridge. Balanced
+        // root and tip tapers keep the paired leaflets flowing along the frond.
         if ((blade_index%6u)<3u) { positions=array<vec3<f32>,3>(root,a,tip); }
         else { positions=array<vec3<f32>,3>(root,tip,b); }
         ts=array<f32,3>(t,t,t);
