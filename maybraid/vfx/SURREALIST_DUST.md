@@ -60,7 +60,7 @@ the original flow-guided trajectories. There are no exported particle tracks or
 one-effect-asset-per-grain resources.
 
 The 48 volume textures retain the original 96 MiB decoded footprint as a fidelity
-baseline for review. See [density provenance and local tools](../../../bin/vfx/SURREALIST_VOLUME.md).
+baseline for review. See [density provenance and local tools](../../bin/vfx/SURREALIST_VOLUME.md).
 Only packaging/validation scripts are retained; historical whole-scene capture
 helpers are linked at their immutable original commit.
 
@@ -79,15 +79,12 @@ cargo run -p vfx-playground -- show surrealist-dust --seed 13
 cargo test -p maybraid-vfx --lib effects::surrealist_dust
 cargo test -p maybraid-vfx --test surrealist_volume
 python3 bin/vfx/check_surrealist.py
-cargo run -p vfx-playground --example surrealist_instances -- /tmp/surrealist-instances
 ```
 
-The preview registers at ground level. Pause, step, reset, solo/mute, reload, and
-cancel use the existing playground workflow. The native probe writes screenshots
-and state snapshots for two transformed instances with different playback speeds,
-cancellation of one instance, cancellation of both, and natural completion. It
-checks independent clocks, a shared density asset, and cleanup while preserving
-an unrelated entity. It waits for GPU screenshot readbacks and requires a visible
-scene-pixel difference between the active and cancelled states; a blank effect
-cannot pass on lifecycle checks alone. Probe errors return a nonzero process status. This is a rendering/lifecycle smoke test, not a hardware
-performance measurement. Validation results should state the actual renderer used.
+The playground's `show` subcommand is the example. In the running playground,
+`/show surrealist-dust --seed 13` spawns the same recipe at ground level.
+Use `/orbit`, `/pause`, `/step`, `/reset`, and `/cancel` to inspect playback,
+or `/solo` and `/mute` to inspect individual layers. Repeated `show` commands
+can compare concurrent instances with different `--scale` and `--playback`
+values. `/reload` refreshes the assets; `/screenshot /tmp/surrealist-dust.png`
+captures the current view.
