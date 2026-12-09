@@ -75,6 +75,10 @@ pub const LEAF_GEOMETRY_FROND_SEGMENT: u32 = 2;
 pub const LEAF_GEOMETRY_FROND_TIP: u32 = 3;
 pub const LEAF_GEOMETRY_LAYERED_BALL: u32 = 4;
 pub const LEAF_GEOMETRY_PALM_FROND: u32 = 5;
+/// Sparse, gravity-aligned sprays attached to selected banyan canopy masses.
+pub const LEAF_GEOMETRY_HANGING: u32 = 6;
+pub const HANGING_LOCAL_MIN: Vec3 = Vec3::new(-0.55, -1.10, -0.55);
+pub const HANGING_LOCAL_MAX: Vec3 = Vec3::new(0.55, 0.04, 0.55);
 pub const MAX_PALM_LEAFLET_PAIRS: u32 = 32;
 
 #[derive(Clone, Copy, Debug)]
@@ -507,7 +511,11 @@ impl LeafDescriptor {
 				+ right * rachis;
 			return (p0.min(p1).min(p2) - pad, p0.max(p1).max(p2) + pad);
 		}
-		let (min, max) = crate::foliage_kits::foliage_kit_bounds(self.geometry);
+		let (min, max) = if self.geometry == LEAF_GEOMETRY_HANGING {
+			(HANGING_LOCAL_MIN, HANGING_LOCAL_MAX)
+		} else {
+			crate::foliage_kits::foliage_kit_bounds(self.geometry)
+		};
 		let center = (min + max) * 0.5;
 		let extent = (max - min) * 0.5;
 		let center =

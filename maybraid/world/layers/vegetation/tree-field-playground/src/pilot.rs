@@ -8,7 +8,7 @@ use chico::{
 	ChicoGroveHost, ForestGroveKind, ForestGroveRecipe, ForestGroveTile, ForestLayer,
 	GroveGpuVisuals,
 };
-use lod::{LodSceneLevel, lod_ref::LodRef};
+use lod::{lod_ref::LodRef, LodSceneLevel};
 use std::collections::BTreeMap;
 use vegetation_components::scene_children;
 use vegetation_groves::{AuthoredGrovePlant, FlatTerrainSample, GroveExtent};
@@ -111,7 +111,11 @@ pub fn gpu_authored_plants(tile: &ForestGroveTile) -> Vec<AuthoredGrovePlant> {
 }
 
 fn capture_plants(tile: &ForestGroveTile, gpu: bool) -> Vec<AuthoredGrovePlant> {
-	if gpu { gpu_authored_plants(tile) } else { authored_plants(tile) }
+	if gpu {
+		gpu_authored_plants(tile)
+	} else {
+		authored_plants(tile)
+	}
 }
 
 #[derive(Resource, Default)]
@@ -198,7 +202,7 @@ impl PatchFixture {
 	}
 }
 
-pub fn spawn(world: &mut World, kind: PilotGrove, gpu: bool) {
+pub fn spawn(world: &mut World, kind: PilotGrove, gpu: bool, isolated_species: Option<&str>) {
 	crate::scene::clear_patches(world);
 	if !kind.is_patch() {
 		crate::world::prepare_pilot_ground(world, kind.tiles()[0].1 + Vec3::new(50.0, 0.0, 50.0));
@@ -217,8 +221,24 @@ pub fn spawn(world: &mut World, kind: PilotGrove, gpu: bool) {
 		let tile = grown_tile(grove_kind, origin);
 		let generation_ms = generation_started.elapsed().as_secs_f64() * 1000.0;
 		let extraction_started = std::time::Instant::now();
-		let plants = capture_plants(&tile, gpu);
-		total_plants += tile.plant_sites().len();
+		let mut plants = capture_plants(&tile, gpu);
+		if let Some(species) = isolated_species {
+			plants = plants
+				.into_iter()
+				.filter(|plant| plant.species.label().to_ascii_lowercase().contains(species))
+				.take(1)
+				.collect();
+			if plants.is_empty() {
+				error!("isolated review requires actual {species} in {grove_kind:?}");
+				GroveGpuVisuals::admit(false);
+				world.write_message(AppExit::from_code(2));
+				return;
+			}
+			inventory.push_str(&format!("isolation: source_grove_total={} rendered_plants=1 selected_species={species} original_pose_and_scale=true neighboring_plants_omitted=true\n", tile.plant_sites().len()));
+		}
+		let rendered_count =
+			if isolated_species.is_some() { plants.len() } else { tile.plant_sites().len() };
+		total_plants += rendered_count;
 		expected_gpu_plants += plants.len();
 		let extraction_ms = extraction_started.elapsed().as_secs_f64() * 1000.0;
 		let mut species = BTreeMap::new();
@@ -228,7 +248,7 @@ pub fn spawn(world: &mut World, kind: PilotGrove, gpu: bool) {
 		}
 		inventory.push_str(&format!(
 			"{grove_kind:?} origin={origin:?} total={} inventory={species:?}\n",
-			tile.plant_sites().len()
+			rendered_count
 		));
 		for (index, plant) in plants.iter().enumerate() {
 			inventory.push_str(&format!(
@@ -263,6 +283,47 @@ pub fn spawn(world: &mut World, kind: PilotGrove, gpu: bool) {
 		}
 		let collider_ms = collider_started.elapsed().as_secs_f64() * 1000.0;
 		let catalog_started = std::time::Instant::now();
+		if let Some(species) = isolated_species {
+			let catalog = match chico::AuthoredGroveCatalog::from_authored_plants(
+				plants,
+				&vegetation_tree_field::TreeFieldSettings::default(),
+			) {
+				Ok(catalog) => catalog,
+				Err(error) => {
+					error!("isolated {species} catalog failed: {error}");
+					GroveGpuVisuals::admit(false);
+					world.write_message(AppExit::from_code(2));
+					return;
+				}
+			};
+			let catalog_ms = catalog_started.elapsed().as_secs_f64() * 1000.0;
+			inventory.push_str(&format!("  one_time_generation_ms={generation_ms:.3} authored_extraction_ms={extraction_ms:.3} collider_construction_and_spawn_ms={collider_ms:.3} wrapper_catalog_build_ms={catalog_ms:.3}\n"));
+			let accents: Vec<_> = catalog
+				.field
+				.leaves
+				.iter()
+				.filter(|leaf| leaf.geometry == vegetation_tree_field::LEAF_GEOMETRY_HANGING)
+				.collect();
+			let (mut min_length, mut max_length, mut min_width, mut max_width) =
+				(f32::MAX, 0.0_f32, f32::MAX, 0.0_f32);
+			for leaf in &accents {
+				min_length = min_length.min(leaf.axis_y.length());
+				max_length = max_length.max(leaf.axis_y.length());
+				min_width = min_width.min(leaf.axis_x.length());
+				max_width = max_width.max(leaf.axis_x.length());
+			}
+			if accents.is_empty() {
+				min_length = 0.0;
+				min_width = 0.0;
+			}
+			inventory.push_str(&format!("hanging_accents: geometry=6 count={} base_foliage={} length_range_m=({min_length},{max_length}) width_range_m=({min_width},{max_width})\n", accents.len(), catalog.field.leaves.len() - accents.len()));
+			world.spawn((
+				WorldForest,
+				Name::new(format!("pilot-isolated-{species}")),
+				vegetation_tree_field::TreeGrove(catalog.field),
+			));
+			continue;
+		}
 		let host = ChicoGroveHost::new(tile, ForestLayer::UpperCanopy);
 		let catalog_ms = catalog_started.elapsed().as_secs_f64() * 1000.0;
 		inventory.push_str(&format!("  one_time_generation_ms={generation_ms:.3} authored_extraction_ms={extraction_ms:.3} collider_construction_and_spawn_ms={collider_ms:.3} wrapper_catalog_build_ms={catalog_ms:.3}\n"));
@@ -336,9 +397,86 @@ pub(crate) fn spawn_legacy(world: &mut World, tile: &ForestGroveTile) {
 	));
 }
 
+/// Required geometry-6 evidence, selected from the actual Sope descriptor range.
+#[derive(Clone, Copy, Debug)]
+pub struct FringeView {
+	pub camera: Vec3,
+	pub target: Vec3,
+	pub fov: f32,
+	pub leaf_id: u32,
+}
+
+impl FringeView {
+	fn select(
+		plant: &vegetation_tree_field::PlantDescriptor,
+		leaves: &[vegetation_tree_field::LeafDescriptor],
+	) -> Result<Self, String> {
+		let mut chosen: Option<(f32, Self)> = None;
+		for leaf in leaves
+			.iter()
+			.filter(|leaf| leaf.geometry == vegetation_tree_field::LEAF_GEOMETRY_HANGING)
+		{
+			let (min, max) = leaf.world_kit_bounds();
+			let center = (min + max) * 0.5;
+			let span = (max - min).max_element().max(0.5);
+			for direction in [Vec3::X, -Vec3::X, Vec3::Z, -Vec3::Z] {
+				if (center - plant.root).dot(direction) < 0.0 {
+					continue;
+				}
+				let boundary =
+					if direction.x + direction.z > 0.0 { plant.aabb_max } else { plant.aabb_min };
+				let exit_distance = (boundary - center).dot(direction).max(0.0);
+				let score = exit_distance / span;
+				let distance = (exit_distance + (span * 0.3).max(2.0)).max(span * 2.2);
+				let view = Self {
+					camera: center + direction * distance - Vec3::Y * span * 0.1,
+					target: center + Vec3::Y * span * 0.18,
+					fov: (2.0 * (span * 1.1 / distance).atan())
+						.clamp(8.0_f32.to_radians(), 55.0_f32.to_radians()),
+					leaf_id: leaf.leaf_id,
+				};
+				if chosen.as_ref().is_none_or(|(best, _)| score < *best) {
+					chosen = Some((score, view));
+				}
+			}
+		}
+		chosen.map(|(_, view)| view).ok_or_else(|| {
+			"Sope fringe capture requires a real geometry-6 hanging accent; none exists".into()
+		})
+	}
+
+	pub fn from_source() -> Result<Self, String> {
+		let (kind, origin) = PilotGrove::Jungle.tiles()[0];
+		let catalog = chico::AuthoredGroveCatalog::from_tile(
+			&grown_tile(kind, origin),
+			&vegetation_tree_field::TreeFieldSettings::default(),
+		)?;
+		let index = catalog
+			.plants
+			.iter()
+			.position(|plant| plant.species.label().to_ascii_lowercase().contains("sope"))
+			.ok_or_else(|| "Sope fringe capture requires an actual Sope's Banyan".to_owned())?;
+		let plant = &catalog.field.plants[index];
+		let leaves = &catalog.field.leaves
+			[plant.leaf_offset as usize..(plant.leaf_offset + plant.leaf_count) as usize];
+		Self::select(plant, leaves)
+	}
+}
+
 /// The close-up tracks a real generated palm / Sope's Banyan, never a recipe promise.
 /// Edge, interior and far poses are fixed world coordinates shared by both arms.
 pub fn pose(shot: &CaptureShot) -> (Vec3, Vec3) {
+	if shot.name == "art-sope-fringe-gpu" {
+		// Capture setup validates this Result and exits before rendering if absent.
+		// Never substitute an ordinary ball or a different species for the accent.
+		return match FringeView::from_source() {
+			Ok(view) => (view.camera, view.target),
+			Err(error) => {
+				error!("{error}");
+				(shot.camera, shot.look_at)
+			}
+		};
+	}
 	let CaptureScene::Pilot(kind) = shot.scene else { return (shot.camera, shot.look_at) };
 	if kind == PilotGrove::Mixed && shot.review_lighting {
 		let tiles: Vec<_> = kind
@@ -359,7 +497,7 @@ pub fn pose(shot: &CaptureShot) -> (Vec3, Vec3) {
 		}
 	}
 	if !shot.name.starts_with("shadow-")
-		&& !["-close-", "-mid-", "-far-", "-structure-", "-canopy-detail-"]
+		&& !["-close-", "-mid-", "-far-", "-structure-", "-canopy-detail-", "-underside-"]
 			.iter()
 			.any(|part| shot.name.contains(part))
 	{
@@ -392,13 +530,31 @@ pub fn pose(shot: &CaptureShot) -> (Vec3, Vec3) {
 			PilotGrove::Palm if shot.name.contains("waialea") => label.contains("waialea"),
 			PilotGrove::Palm if shot.name.contains("date") => label.contains("date"),
 			PilotGrove::Palm => label.contains("palm"),
+			PilotGrove::Jungle if shot.name.contains("honu") => label.contains("honu"),
 			PilotGrove::Jungle => label.contains("sope"),
+			PilotGrove::Temperate if shot.name.contains("oak") => label.contains("oak"),
 			_ => true,
 		}
 	});
 	let Some(plant) = selected.and_then(|index| catalog.field.plants.get(index)) else {
 		return (shot.camera + origin, shot.look_at + origin);
 	};
+	if shot.name.contains("-underside-") {
+		// Keep the lens outside the exact crown footprint; Sope's source crown
+		// is hundreds of metres wide, so a fixed root-relative offset is buried
+		// in leaves. This low upward view exposes the crown's lower silhouette.
+		let height = (plant.aabb_max.y - plant.root.y).max(4.0);
+		let width = (plant.aabb_max.x - plant.aabb_min.x).max(4.0);
+		let center = (plant.aabb_min + plant.aabb_max) * 0.5;
+		return (
+			Vec3::new(
+				center.x + width * 0.18,
+				plant.root.y + (height * 0.08).clamp(2.5, 18.0),
+				plant.aabb_min.z - (width * 0.12).clamp(10.0, 90.0),
+			),
+			Vec3::new(center.x, plant.root.y + height * 0.4, center.z),
+		);
+	}
 	if shot.name.starts_with("shadow-") {
 		let height = (plant.aabb_max.y - plant.root.y).max(4.0);
 		let extent = (plant.aabb_max - plant.aabb_min).max_element().max(height);
@@ -449,6 +605,29 @@ pub fn pose(shot: &CaptureShot) -> (Vec3, Vec3) {
 	min.y = min.y.max(plant.root.y);
 	let center = (min + max) * 0.5;
 	let extent = (max - min).max_element().max(8.0);
+	if shot.name.starts_with("art-oak-close-") || shot.name.starts_with("art-honu-close-") {
+		// Fit the new individual views to all eight above-ground corners at
+		// 55 degrees/16:9. Existing art/pilot close cameras stay intact.
+		let direction = Vec3::new(0.65, 0.25, 1.0).normalize();
+		let right = (-direction).cross(Vec3::Y).normalize();
+		let up = right.cross(-direction);
+		let tan_vertical = (55.0_f32.to_radians() * 0.5).tan();
+		let mut distance = 1.0_f32;
+		for x in [min.x, max.x] {
+			for y in [min.y, max.y] {
+				for z in [min.z, max.z] {
+					let point = Vec3::new(x, y, z) - center;
+					distance = distance.max(
+						point.dot(direction)
+							+ 1.08
+								* (point.dot(right).abs() / (tan_vertical * 16.0 / 9.0))
+									.max(point.dot(up).abs() / tan_vertical),
+					);
+				}
+			}
+		}
+		return (center + direction * distance, center);
+	}
 	let offset = if kind == PilotGrove::Jungle {
 		Vec3::new(0.45, 0.15, 0.65)
 	} else if shot.review_lighting {
@@ -535,6 +714,143 @@ pub fn apply_review_lighting(world: &mut World, review: bool) {
 
 #[cfg(test)]
 mod tests {
+	#[test]
+	fn fringe_review_requires_actual_hanging_geometry_and_clear_lens() -> anyhow::Result<()> {
+		let (kind, origin) = PilotGrove::Jungle.tiles()[0];
+		let tile = grown_tile(kind, origin);
+		let source = gpu_authored_plants(&tile)
+			.into_iter()
+			.find(|plant| plant.species.label().to_ascii_lowercase().contains("sope"))
+			.ok_or_else(|| anyhow::anyhow!("fixture requires an actual Sope"))?;
+		let original_root = source.placement.translation;
+		let isolated = chico::AuthoredGroveCatalog::from_authored_plants(
+			vec![source],
+			&vegetation_tree_field::TreeFieldSettings::default(),
+		)
+		.map_err(anyhow::Error::msg)?;
+		assert_eq!(isolated.plants.len(), 1);
+		assert_eq!(isolated.field.plants[0].root, original_root);
+		let plant = &isolated.field.plants[0];
+		assert!(
+			FringeView::select(plant, &[]).is_err(),
+			"missing accents must not become arbitrary foliage"
+		);
+		let view = FringeView::select(plant, &isolated.field.leaves).map_err(anyhow::Error::msg)?;
+		let leaf = isolated
+			.field
+			.leaves
+			.iter()
+			.find(|leaf| {
+				leaf.leaf_id == view.leaf_id
+					&& leaf.geometry == vegetation_tree_field::LEAF_GEOMETRY_HANGING
+			})
+			.ok_or_else(|| anyhow::anyhow!("fringe must select actual geometry6"))?;
+		assert!(
+			view.camera.x < plant.aabb_min.x
+				|| view.camera.x > plant.aabb_max.x
+				|| view.camera.z < plant.aabb_min.z
+				|| view.camera.z > plant.aabb_max.z
+		);
+		let (min, max) = leaf.world_kit_bounds();
+		let forward = (view.target - view.camera).normalize();
+		let right = forward.cross(Vec3::Y).normalize();
+		let up = right.cross(forward);
+		let tangent = (view.fov * 0.5).tan();
+		for x in [min.x, max.x] {
+			for y in [min.y, max.y] {
+				for z in [min.z, max.z] {
+					let point = Vec3::new(x, y, z) - view.camera;
+					let depth = point.dot(forward);
+					assert!(depth > 0.0 && point.dot(up).abs() < depth * tangent);
+					assert!(point.dot(right).abs() < depth * tangent * 16.0 / 9.0);
+				}
+			}
+		}
+		println!(
+			"fringe actual_geometry={} leaf_id={} span={:?} camera={:?} target={:?} fov_deg={}",
+			leaf.geometry,
+			leaf.leaf_id,
+			max - min,
+			view.camera,
+			view.target,
+			view.fov.to_degrees()
+		);
+		Ok(())
+	}
+	#[test]
+	fn canopy_review_targets_actual_oak_and_banyans() -> anyhow::Result<()> {
+		for (name, species) in [
+			("art-oak-close-gpu", "oak"),
+			("art-oak-underside-gpu", "oak"),
+			("art-sope-underside-gpu", "sope"),
+			("art-honu-close-gpu", "honu"),
+		] {
+			let shot = crate::capture::ART_CAPTURE_SHOTS
+				.iter()
+				.find(|shot| shot.name == name)
+				.ok_or_else(|| anyhow::anyhow!("missing {name}"))?;
+			let CaptureScene::Pilot(kind) = shot.scene else {
+				anyhow::bail!("expected authored pilot");
+			};
+			let (grove_kind, origin) = kind.tiles()[0];
+			let catalog = chico::AuthoredGroveCatalog::from_tile(
+				&grown_tile(grove_kind, origin),
+				&vegetation_tree_field::TreeFieldSettings::default(),
+			)
+			.map_err(anyhow::Error::msg)?;
+			let index = catalog
+				.plants
+				.iter()
+				.position(|plant| plant.species.label().to_ascii_lowercase().contains(species))
+				.ok_or_else(|| anyhow::anyhow!("fixture has no actual {species}"))?;
+			let plant = &catalog.field.plants[index];
+			let (camera, target) = pose(shot);
+			assert!(camera.y > plant.root.y && target.y > plant.root.y);
+			if name.contains("underside") {
+				let center = (plant.aabb_min + plant.aabb_max) * 0.5;
+				assert!(
+					(target.x - center.x).abs() < 1e-3 && (target.z - center.z).abs() < 1e-3,
+					"underside camera must select the named species"
+				);
+				assert!(camera.z < plant.aabb_min.z, "underside lens must be outside crown");
+				assert!(camera.y < target.y, "underside view must look upward");
+			} else {
+				let min = Vec3::new(
+					plant.aabb_min.x,
+					plant.aabb_min.y.max(plant.root.y),
+					plant.aabb_min.z,
+				);
+				let max = plant.aabb_max;
+				assert!(
+					target.distance((min + max) * 0.5) < 1e-3,
+					"camera must select the named species"
+				);
+				let forward = (target - camera).normalize();
+				let right = forward.cross(Vec3::Y).normalize();
+				let up = right.cross(forward);
+				let tan_vertical = (55.0_f32.to_radians() * 0.5).tan();
+				for x in [min.x, max.x] {
+					for y in [min.y, max.y] {
+						for z in [min.z, max.z] {
+							let point = Vec3::new(x, y, z) - camera;
+							let depth = point.dot(forward);
+							assert!(depth > 0.0);
+							assert!(point.dot(up).abs() <= depth * tan_vertical / 1.08 + 1e-3);
+							assert!(
+								point.dot(right).abs()
+									<= depth * tan_vertical * 16.0 / 9.0 / 1.08 + 1e-3
+							);
+						}
+					}
+				}
+			}
+			println!(
+				"{name} species={} camera={camera:?} target={target:?}",
+				catalog.plants[index].species.label()
+			);
+		}
+		Ok(())
+	}
 
 	#[test]
 	fn large_patch_sources_report_actual_inventory_and_bounds() -> anyhow::Result<()> {

@@ -4,13 +4,13 @@
 
 use std::path::PathBuf;
 use std::sync::{
-	Arc,
 	atomic::{AtomicUsize, Ordering},
+	Arc,
 };
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
-use bevy::render::view::screenshot::{Capturing, Screenshot, save_to_disk};
+use bevy::render::view::screenshot::{save_to_disk, Capturing, Screenshot};
 use vegetation_bush_field::BushGroveCatalog;
 use vegetation_grass_field::GrassGroveCatalog;
 use vegetation_shaders::wesl::WindInputs;
@@ -18,7 +18,7 @@ use vegetation_tree_field::{
 	LeafCloseStyle, TreeFieldSettings, TreeGpuDiagnostics, TreeGpuSnapshot, TreeGroveCatalog,
 };
 
-use crate::camera::{CameraController, yaw_pitch};
+use crate::camera::{yaw_pitch, CameraController};
 use crate::kit;
 use crate::scene;
 use crate::world;
@@ -93,6 +93,14 @@ pub struct CaptureShot {
 }
 
 impl CaptureShot {
+	pub fn isolated_species(self) -> Option<&'static str> {
+		match self.name {
+			"art-oak-close-gpu" | "art-oak-underside-gpu" => Some("oak"),
+			"art-sope-underside-gpu" | "art-sope-fringe-gpu" => Some("sope"),
+			"art-honu-close-gpu" => Some("honu"),
+			_ => None,
+		}
+	}
 	pub const fn is_patch(self) -> bool {
 		matches!(self.scene, CaptureScene::Pilot(kind) if kind.is_patch())
 	}
@@ -195,6 +203,13 @@ impl CaptureShot {
 	}
 
 	pub fn apply_world(self, world: &mut World) {
+		if self.name == "art-sope-fringe-gpu" {
+			if let Err(error) = crate::pilot::FringeView::from_source() {
+				error!("capture cancelled: {error}");
+				world.write_message(AppExit::from_code(2));
+				return;
+			}
+		}
 		crate::art::clear(world);
 		world.remove_resource::<vegetation_tree_field::TreeGroveLodOverride>();
 		let retained_patch = matches!(self.scene, CaptureScene::Pilot(kind)
@@ -219,7 +234,21 @@ impl CaptureShot {
 						.get_resource::<RetainedWindFixture>()
 						.is_some_and(|fixture| fixture.0 == kind);
 				if !retained && !retained_patch {
-					crate::pilot::spawn(world, kind, self.mode == CaptureMode::Gpu);
+					crate::pilot::spawn(
+						world,
+						kind,
+						self.mode == CaptureMode::Gpu,
+						self.isolated_species(),
+					);
+					if self.name == "art-sope-fringe-gpu" {
+						if let Ok(view) = crate::pilot::FringeView::from_source() {
+							if let Some(mut inventory) =
+								world.get_resource_mut::<crate::pilot::PilotInventory>()
+							{
+								inventory.0.push_str(&format!("fringe_focus: geometry=6 leaf_id={} camera={:?} target={:?} fov_deg={} camera_outside_selected_crown=true\n", view.leaf_id, view.camera, view.target, view.fov.to_degrees()));
+							}
+						}
+					}
 				}
 			}
 			if self.wind_time_s.is_some() {
@@ -273,6 +302,7 @@ impl CaptureShot {
 						controller.pitch = pitch;
 						if let Projection::Perspective(perspective) = projection.as_mut() {
 							perspective.far = drop_distance;
+							perspective.fov = 55.0_f32.to_radians();
 						}
 					}
 				} else {
@@ -823,6 +853,41 @@ pub const PATCH_CAPTURE_SHOTS: &[CaptureShot] = &[
 /// Art overviews keep matching patch camera poses; edges frame foreground crowns.
 pub const ART_CAPTURE_SHOTS: &[CaptureShot] = &[
 	CaptureShot::gpu(
+		"art-sope-fringe-gpu",
+		(Vec3::ZERO, Vec3::Y),
+		CaptureScene::Pilot(crate::pilot::PilotGrove::Jungle),
+	)
+	.with_art_stage()
+	.with_shadows(),
+	CaptureShot::gpu(
+		"art-oak-close-gpu",
+		(Vec3::ZERO, Vec3::Y),
+		CaptureScene::Pilot(crate::pilot::PilotGrove::Temperate),
+	)
+	.with_art_stage()
+	.with_shadows(),
+	CaptureShot::gpu(
+		"art-oak-underside-gpu",
+		(Vec3::ZERO, Vec3::Y),
+		CaptureScene::Pilot(crate::pilot::PilotGrove::Temperate),
+	)
+	.with_art_stage()
+	.with_shadows(),
+	CaptureShot::gpu(
+		"art-sope-underside-gpu",
+		(Vec3::ZERO, Vec3::Y),
+		CaptureScene::Pilot(crate::pilot::PilotGrove::Jungle),
+	)
+	.with_art_stage()
+	.with_shadows(),
+	CaptureShot::gpu(
+		"art-honu-close-gpu",
+		(Vec3::ZERO, Vec3::Y),
+		CaptureScene::Pilot(crate::pilot::PilotGrove::Jungle),
+	)
+	.with_art_stage()
+	.with_shadows(),
+	CaptureShot::gpu(
 		"art-palm-overall-gpu",
 		(Vec3::ZERO, Vec3::Y),
 		CaptureScene::Pilot(crate::pilot::PilotGrove::PatchPalm),
@@ -1362,13 +1427,26 @@ impl CaptureView<'_, '_> {
 		if shot.is_patch() {
 			return;
 		} // Deferred apply_world frames cached bounds after spawn.
+		let fringe = if shot.name == "art-sope-fringe-gpu" {
+			match crate::pilot::FringeView::from_source() {
+				Ok(view) => Some(view),
+				Err(error) => {
+					error!("capture camera unavailable: {error}");
+					return;
+				}
+			}
+		} else {
+			None
+		};
 		if let Ok((mut transform, mut controller, mut projection)) = self.cameras.single_mut() {
-			let (camera, look_at) = crate::pilot::pose(shot);
+			let (camera, look_at) =
+				fringe.map_or_else(|| crate::pilot::pose(shot), |view| (view.camera, view.target));
 			*transform = Transform::from_translation(camera).looking_at(look_at, Vec3::Y);
 			let (yaw, pitch) = yaw_pitch(transform.rotation);
 			controller.yaw = yaw;
 			controller.pitch = pitch;
 			if let Projection::Perspective(perspective) = projection.as_mut() {
+				perspective.fov = fringe.map_or(55.0_f32.to_radians(), |view| view.fov);
 				perspective.far =
 					if matches!(shot.scene, CaptureScene::WorldFar | CaptureScene::Pilot(_)) {
 						world::FAR_CLIP_M
@@ -1384,7 +1462,7 @@ impl CaptureView<'_, '_> {
 mod tests {
 	#[test]
 	fn art_reviews_keep_overviews_comparable_and_enable_quick_heroes() -> anyhow::Result<()> {
-		assert_eq!(ART_CAPTURE_SHOTS.len(), 11);
+		assert_eq!(ART_CAPTURE_SHOTS.len(), 16);
 		for art in ART_CAPTURE_SHOTS {
 			assert!(art.visual_review() && art.art_stage);
 			assert_eq!(art.resolution(), (1600, 900));
@@ -1399,16 +1477,19 @@ mod tests {
 				assert_eq!(art.look_at, original.look_at);
 				assert_eq!(art.shadows, art.name.contains("-edge-"));
 			} else {
-				assert!(art.shadows && art.name.contains("-close-"));
+				assert!(
+					art.shadows
+						&& (art.name.contains("-close-")
+							|| art.name.contains("-underside-")
+							|| art.name.contains("-fringe-"))
+				);
 			}
 		}
-		assert!(
-			TREE_CAPTURE_SHOTS
-				.iter()
-				.chain(REVIEW_CAPTURE_SHOTS)
-				.chain(PATCH_CAPTURE_SHOTS)
-				.all(|shot| !shot.art_stage)
-		);
+		assert!(TREE_CAPTURE_SHOTS
+			.iter()
+			.chain(REVIEW_CAPTURE_SHOTS)
+			.chain(PATCH_CAPTURE_SHOTS)
+			.all(|shot| !shot.art_stage));
 		Ok(())
 	}
 	#[test]
@@ -1433,17 +1514,13 @@ mod tests {
 	#[test]
 	fn patch_review_is_opt_in_high_resolution_without_changing_existing_shots() {
 		assert_eq!(PATCH_CAPTURE_SHOTS.len(), 8);
-		assert!(
-			PATCH_CAPTURE_SHOTS
-				.iter()
-				.all(|shot| shot.is_patch() && shot.resolution() == (1600, 900))
-		);
-		assert!(
-			TREE_CAPTURE_SHOTS
-				.iter()
-				.chain(REVIEW_CAPTURE_SHOTS)
-				.all(|shot| !shot.is_patch() && shot.resolution() == (960, 540))
-		);
+		assert!(PATCH_CAPTURE_SHOTS
+			.iter()
+			.all(|shot| shot.is_patch() && shot.resolution() == (1600, 900)));
+		assert!(TREE_CAPTURE_SHOTS
+			.iter()
+			.chain(REVIEW_CAPTURE_SHOTS)
+			.all(|shot| !shot.is_patch() && shot.resolution() == (960, 540)));
 	}
 	use super::*;
 
@@ -1601,11 +1678,9 @@ mod tests {
 			assert_eq!(gpu.wind_time_s, None);
 			assert_eq!(legacy.wind_time_s, None);
 		}
-		assert!(
-			TREE_CAPTURE_SHOTS
-				.iter()
-				.all(|shot| !shot.review_lighting && shot.wind_time_s.is_none())
-		);
+		assert!(TREE_CAPTURE_SHOTS
+			.iter()
+			.all(|shot| !shot.review_lighting && shot.wind_time_s.is_none()));
 		Ok(())
 	}
 

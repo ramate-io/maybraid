@@ -63,12 +63,19 @@ is intentional. Grove-specific source profiles organize leaders, taper and
 layered crown masses while preserving species, placement and shared collision
 sources.
 
-Authored broadleaf clumps use three closed, softly scalloped volumes rather than
-crossed cutout cards. All three lobes remain at every detail band; only surface
-tessellation changes. Projected clump size can promote broadleaf surface detail
-within the existing vertex budgets, so a massive crown stays rounded at long
-world distances. Normals and color variation describe broad leaf groups,
-with cooler undersides and softly banded sun lighting. Palm fronds remain
+Authored broadleaf clumps combine two unequal, elongated closed cores with folded
+outer sprays. The cores keep the crown full while pointed overlapping sprays
+break up its edge. Both cores and five dominant sprays persist across detail
+bands; nearby views add shorter interior sprays within the same silhouette.
+Projected clump size promotes detail within the existing 432/228/120 vertex
+budgets. Broad shading unifies each crown, with restrained leaf marks, warmer
+tips and cooler undersides. Selective, gravity-curved hanging foliage borrows
+from willow forms for Sope and Honu banyans; oak remains a non-weeping contrast.
+These decorative accents are GPU-expanded from compact anchors and parameters,
+with no foliage colliders or CPU-expanded surface meshes. Screen-size detail
+selection also covers hanging sprays, including zoomed views, and stronger
+ambient foliage lighting keeps shaded layers readable under massive crowns.
+Palm fronds remain
 analytic GPU foliage with broader, swept and tapered leaflets. Bark uses quiet
 filtered strokes and palm scars instead of high-frequency striping.
 

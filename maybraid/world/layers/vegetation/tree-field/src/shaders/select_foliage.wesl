@@ -58,11 +58,12 @@ fn plant_bucket(plant: PlantDescriptor) -> u32 {
 
 // Mirrors TreeSelector::foliage_bucket; promotion follows existing visibility/drop checks.
 fn foliage_bucket(leaf: LeafDescriptor, bucket: u32) -> u32 {
-    if (bucket > 2u || (leaf.geometry != 1u && leaf.geometry != 4u) || view.resolution.w > 0.5) {
+    if (bucket > 2u || (leaf.geometry != 1u && leaf.geometry != 4u && leaf.geometry != 6u) || view.resolution.w > 0.5) {
         return bucket;
     }
-    let radius = sqrt(dot(leaf.axis_x, leaf.axis_x)
+    var radius = sqrt(dot(leaf.axis_x, leaf.axis_x)
         + dot(leaf.axis_y, leaf.axis_y) + dot(leaf.axis_z, leaf.axis_z));
+    if (leaf.geometry == 6u) { radius *= 1.35; }
     let radius_px = 0.5 * projected_height_px(2.0 * radius,
         distance(view.world_position.xyz, leaf.origin), view.resolution.y, view.resolution.z);
     if (radius_px > 18.0) {

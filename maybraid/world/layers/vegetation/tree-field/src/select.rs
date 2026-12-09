@@ -137,16 +137,17 @@ impl TreeSelector {
 		WoodLod::from_bucket(bucket).map(|lod| lod.bucket())
 	}
 
-	/// Promote visible authored broadleaf clumps without changing residency or list limits.
+	/// Promote visible broadleaf masses and hanging sprays without changing list limits.
 	fn foliage_bucket(&self, leaf: &LeafDescriptor, bucket: u32) -> u32 {
-		if bucket > 2 || !matches!(leaf.geometry, 1 | 4) || self.view.resolution.w > 0.5 {
+		if bucket > 2 || !matches!(leaf.geometry, 1 | 4 | 6) || self.view.resolution.w > 0.5 {
 			return bucket;
 		}
 		// Frobenius norm bounds the transformed unit sphere even with sheared axes.
+		// Hanging sprays use a 1.35-radius envelope including their downward reach.
 		let radius = (leaf.axis_x.length_squared()
 			+ leaf.axis_y.length_squared()
 			+ leaf.axis_z.length_squared())
-		.sqrt();
+		.sqrt() * if leaf.geometry == 6 { 1.35 } else { 1.0 };
 		let radius_px = 0.5
 			* projected_height_px(
 				2.0 * radius,
@@ -492,10 +493,11 @@ mod tests {
 		// At 1 km, convert each desired screen radius back to a spherical axis scale.
 		for (radius_px, expected) in [(6.9, 2), (7.1, 1), (17.9, 1), (18.1, 0), (100.0, 0)] {
 			let axis = radius_px * 2.0 * 0.5_f32.tan() / 3.0_f32.sqrt();
-			leaf.axis_x = Vec3::X * axis;
-			leaf.axis_y = Vec3::Y * axis;
-			leaf.axis_z = Vec3::Z * axis;
-			for geometry in [1, 4] {
+			for geometry in [1, 4, 6] {
+				let scale = axis / if geometry == 6 { 1.35 } else { 1.0 };
+				leaf.axis_x = Vec3::X * scale;
+				leaf.axis_y = Vec3::Y * scale;
+				leaf.axis_z = Vec3::Z * scale;
 				leaf.geometry = geometry;
 				assert_eq!(selector.foliage_bucket(&leaf, 2), expected);
 				assert_eq!(selector.foliage_bucket(&leaf, 0), 0);

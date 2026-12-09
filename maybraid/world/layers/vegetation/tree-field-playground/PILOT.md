@@ -359,9 +359,29 @@ Art edge views move to 20 m outside the crown boundary at 4.5 m eye height,
 looking 120 m into the grove, so foreground trees occupy more of the frame.
 The original plain patch edge cameras remain unchanged. Three further
 shots, `art-waialea-close-gpu`, `art-date-close-gpu`, and `art-sope-close-gpu`, use
-the existing authored-species close framing. All eleven are opt-in 1600 × 900
+the existing authored-species close framing. Four additional canopy-review shots
+are `art-oak-close-gpu`, `art-oak-underside-gpu`, `art-sope-underside-gpu`, and
+`art-honu-close-gpu`. Oak and Honu close views fit all eight above-ground bounds
+corners with 8% margin; the low underside views stay outside the actual crown
+footprint and look upward into its lower silhouette. They select actual Braid
+Oak, Sope's Banyan and Honu Banyan plants in the existing seeded recipes.
+The focused `art-sope-fringe-gpu` view selects a real geometry-6 hanging accent
+on Sope, places the camera outside the crown on its clearest outward side, and
+fits the hanging span plus canopy context with an 8–55° lens. Missing Sope or
+hanging geometry cancels the capture with an error; an ordinary foliage ball is
+never substituted. The chosen leaf ID, lens and pose are recorded in inventory.
+
+These five new canopy-review shots isolate the first actual matching generated
+plant to prevent neighboring trees from hiding the subject. Its original pose,
+scale, structure and canopy remain intact. Receipts explicitly report the source
+grove count, one rendered plant, and omitted neighbors, plus the number and
+length/width ranges of geometry-6 accents. This is individual-tree evidence;
+the existing Sope close and all patch views still show their full source groves.
+
+All sixteen are opt-in 1600 × 900
 visual reviews with the short asset/pipeline/selection readiness gate and zero
-benchmark samples, including the three hero shots.
+benchmark samples, including the species close and underside shots. The existing
+Sope close view and all 600 m patch camera formulas remain unchanged.
 
 ```sh
 MAYBRAID_CAPTURE_DIR=/tmp/grove-art-review \
