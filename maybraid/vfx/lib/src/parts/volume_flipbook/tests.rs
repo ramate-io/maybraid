@@ -34,7 +34,11 @@ fn app_at(file_path: String) -> App {
 	.init_resource::<VolumeProxyMesh>()
 	.add_message::<VfxLoadFailure>()
 	.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(50)))
-	.add_systems(Update, (resolve_volumes, tick_volumes, tick_vfx_instances).chain())
+	.add_systems(
+		Update,
+		(resolve_volumes, tick_volumes, tick_vfx_instances, crate::motion::apply_layer_motion)
+			.chain(),
+	)
 	.add_systems(
 		PostUpdate,
 		(
@@ -299,8 +303,10 @@ fn volume_part_appearance_preserves_shared_density_and_manifest_timing() -> Test
 			VolumeFlipbookPart::new(PATH)
 				.with_tint(Color::linear_rgba(0.8, 0.5, 0.2, 0.6))
 				.with_opacity(0.4)
+				.with_opacity_curve(crate::ScalarCurve::linear(1.0, 0.0))
 				.with_density_multiplier(1.5),
-		)],
+		)
+		.with_motion(crate::LayerMotion { displacement: Vec3::X * 4.0, ..default() })],
 	);
 	let root = spawn_vfx(
 		&mut app.world_mut().commands(),
@@ -340,6 +346,10 @@ fn volume_part_appearance_preserves_shared_density_and_manifest_timing() -> Test
 	assert_eq!(material.settings.x, clock.fract);
 	assert!((material.settings.y - clock.opacity * 0.4).abs() < 1e-6);
 	assert!((material.settings.z - density * 3.0).abs() < 1e-6);
+	// Seek the existing resolved clock while paused. Both transform and opacity
+	// must use the manifest's actual lifetime in this same update.
+	let clock = asset.manifest.clock_at(duration * 0.5);
+	app.world_mut().get_mut::<VfxLayerLife>(layer).ok_or("life")?.age = duration * 0.5;
 	{
 		let mut part = app
 			.world_mut()
@@ -356,7 +366,12 @@ fn volume_part_appearance_preserves_shared_density_and_manifest_timing() -> Test
 		.resource::<Assets<VolumeFlipbookMaterial>>()
 		.get(&handle)
 		.ok_or("missing material asset")?;
-	assert!((material.settings.y - clock.opacity * 0.2).abs() < 1e-6);
+	assert!(
+		(material.settings.y - clock.opacity * 0.2 * 0.5).abs() < 1e-6,
+		"normalized opacity must not compound while paused"
+	);
+	assert!((app.world().get::<Transform>(layer).ok_or("pose")?.translation.x - 2.0).abs() < 1e-6);
+	assert_eq!(material.settings.x, clock.fract);
 	assert!(
 		(material.settings.z - density).abs() < 1e-6,
 		"extinction must not compound each frame"

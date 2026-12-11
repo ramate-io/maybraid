@@ -45,6 +45,7 @@ impl VolumeFlipbookPart {
 						)
 					},
 					opacity: self.opacity,
+					opacity_curve: self.opacity_curve,
 					density_multiplier: self.density_multiplier,
 					intensity: spawn.clamped_intensity(),
 					started: false,
@@ -66,6 +67,7 @@ pub struct VfxVolumeFlipbook {
 	pub tint: Color,
 	/// Runtime opacity multiplier; typed layer animation may update this field.
 	pub opacity: f32,
+	pub opacity_curve: Option<crate::ScalarCurve>,
 	pub intensity: f32,
 	pub density_multiplier: f32,
 	started: bool,
@@ -298,11 +300,17 @@ pub(crate) fn tick_volumes(
 		*visibility = Visibility::Inherited;
 		if let Some(mut material) = materials.get_mut(&handle.0) {
 			material.set_age(asset, life.age);
+			let phase = crate::ScalarCurve::normalized_age(life.age, life.duration);
+			let opacity = part.opacity
+				* part
+					.opacity_curve
+					.map(|curve| curve.sample(phase).clamp(0.0, 1.0))
+					.unwrap_or(1.0);
 			material.set_appearance(
 				asset,
 				part.tint,
 				part.intensity,
-				part.opacity,
+				opacity,
 				part.density_multiplier,
 			);
 		}
