@@ -5,5 +5,6 @@ pub mod lobe;
 pub mod packaged;
 pub mod particle;
 pub mod soundwave;
+pub mod toon_dissolve;
 
 pub mod volume_flipbook;

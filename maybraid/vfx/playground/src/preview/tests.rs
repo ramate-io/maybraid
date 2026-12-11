@@ -129,3 +129,16 @@ fn explicit_step_advances_once_and_stays_paused() {
 	app.update();
 	assert_eq!(app.world().resource::<Time>().delta_secs(), 0.);
 }
+
+#[test]
+fn registered_origin_composes_with_request_distance() -> Result<(), Box<dyn std::error::Error>> {
+	let mut app = app();
+	app.register_vfx_preview_at("impact", Vec3::new(1.0, 0.0, 2.0), || TestImpact {
+		brightness: 3.0,
+	});
+	let root = spawn(&mut app, PreviewSelection::default())?;
+	let placement = app.world().get::<Transform>(root).ok_or("missing placement")?;
+	assert_eq!(placement.translation, Vec3::new(1.0, 0.0, 6.0));
+	assert_eq!(placement.scale, Vec3::splat(2.0));
+	Ok(())
+}

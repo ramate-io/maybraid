@@ -13,8 +13,8 @@ use crate::parts::soundwave::{
 	stamp_soundwave_materials, sync_soundwave_placement, tick_soundwaves,
 };
 use crate::spawn::{
-	realize_layer, VfxEmitter, VfxEmitterArmed, VfxEmitterBurst, VfxFlash, VfxInstance,
-	VfxLayerLife, VfxPendingLayers,
+	VfxEmitter, VfxEmitterArmed, VfxEmitterBurst, VfxFlash, VfxInstance, VfxLayerLife,
+	VfxPendingLayers, realize_layer,
 };
 
 /// Mark GPU-ready emitters. Burst is deferred to [`gate_vfx_instances`].
@@ -129,19 +129,27 @@ pub fn tick_vfx_flashes(
 
 pub fn tick_vfx_layer_lives(
 	time: Res<Time>,
-	armed: Query<Has<VfxEmitterArmed>, With<VfxEmitter>>,
-	mut lives: Query<(Entity, &mut VfxLayerLife), With<VfxEmitter>>,
+	instances: Query<&VfxInstance>,
+	mut lives: Query<
+		(&VfxMemberOf, Has<VfxEmitterArmed>, Has<VfxEmitterBurst>, &mut VfxLayerLife),
+		With<VfxEmitter>,
+	>,
 ) {
 	let dt = time.delta_secs();
-	for (entity, mut life) in &mut lives {
+	for (member, armed, burst, mut life) in &mut lives {
 		if life.waiting_for_emitter {
-			if armed.get(entity).ok() != Some(true) {
+			if !armed {
 				continue;
 			}
+			// Clear readiness even while a sibling blocks the root gate. The
+			// lifetime itself starts only at actual emission, not GPU readiness.
 			life.waiting_for_emitter = false;
 			life.age = 0.0;
+			continue;
 		}
-		life.age += dt * life.playback;
+		if member.instance_armed(&instances) && burst {
+			life.age += dt * life.playback;
+		}
 	}
 }
 
@@ -168,25 +176,29 @@ pub fn vfx_lifecycle_plugin(app: &mut App) {
 		PostUpdate,
 		(arm_vfx_emitters, gate_vfx_instances)
 			.chain()
+			.after(bevy::transform::TransformSystems::Propagate)
 			.before(EffectSystems::TickSpawners)
 			.before(EffectSystems::CompileEffects),
 	)
 	.add_systems(
 		Update,
 		(
+			crate::parts::lobe::resolve_meshes,
 			stamp_lobe_materials,
 			stamp_soundwave_materials,
 			resolve_flipbooks,
-			crate::parts::lobe::resolve_meshes,
 			crate::parts::particle::burst::resolve_bursts,
 			tick_dust,
 			crate::parts::volume_flipbook::resolve_volumes,
 			crate::parts::volume_flipbook::tick_volumes,
+			crate::parts::lobe::tick_static_meshes,
+			crate::parts::lobe::sync_mesh_dissolve,
 			tick_vfx_instances,
 			tick_vfx_flashes,
 			tick_lobes,
 			tick_soundwaves,
 			tick_vfx_layer_lives,
+			crate::motion::apply_layer_motion,
 		)
 			.chain(),
 	);
@@ -307,6 +319,121 @@ mod tests {
 			app.update();
 			app.update();
 			assert_eq!(app.world().resource::<SeedResets>().0, vec![12345]);
+		}
+		Ok(())
+	}
+
+	#[derive(Resource, Default)]
+	struct BurstPoses(Vec<(GlobalTransform, f32)>);
+
+	fn observe_first_burst_pose(
+		emitters: Query<(&GlobalTransform, &VfxLayerLife), Added<VfxEmitterBurst>>,
+		mut poses: ResMut<BurstPoses>,
+	) {
+		for (transform, life) in &emitters {
+			poses.0.push((*transform, life.age));
+		}
+	}
+
+	#[test]
+	fn particle_motion_phase_zero_is_propagated_before_burst_and_wait_does_not_age()
+	-> Result<(), Box<dyn std::error::Error>> {
+		use crate::{
+			EffectDefinition, EffectLayer, LayerMotion, MeshPart, ParticlePart, ParticleShade,
+			ScalarCurve, VfxSpawn,
+		};
+		for wait_frames in [1, 20] {
+			let mut app = App::new();
+			app.add_plugins((MinimalPlugins, TransformPlugin))
+				.init_resource::<BurstPoses>()
+				.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+					std::time::Duration::from_secs_f32(0.1),
+				))
+				.add_systems(
+					Update,
+					(tick_vfx_layer_lives, crate::motion::apply_layer_motion).chain(),
+				)
+				.add_systems(
+					PostUpdate,
+					gate_vfx_instances
+						.after(bevy::transform::TransformSystems::Propagate)
+						.before(EffectSystems::TickSpawners),
+				)
+				.add_systems(
+					PostUpdate,
+					observe_first_burst_pose.in_set(EffectSystems::TickSpawners),
+				);
+			let emitter_layer = EffectLayer::particle(ParticlePart {
+				name: "test burst".into(),
+				effect: Handle::default(),
+				images: vec![],
+				count: 4.0,
+				capacity: 4,
+				max_lifetime: 2.0,
+				shade: ParticleShade::Smoke,
+			})
+			.with_translation(Vec3::X)
+			.with_motion(LayerMotion {
+				displacement: Vec3::X * 3.0,
+				travel: ScalarCurve::constant(1.0),
+				scale: ScalarCurve::constant(0.1),
+				..default()
+			});
+			let definition = EffectDefinition::new(
+				"blocked burst",
+				[
+					emitter_layer.clone(),
+					EffectLayer::mesh(MeshPart::new(Handle::<Mesh>::default(), 2.0)),
+				],
+			);
+			let root =
+				crate::spawn_vfx(&mut app.world_mut().commands(), &definition, VfxSpawn::default());
+			app.world_mut()
+				.commands()
+				.entity(root)
+				.insert(Transform::from_xyz(10.0, 0.0, 0.0).with_scale(Vec3::splat(2.0)));
+			app.world_mut().flush();
+			let children: Vec<_> =
+				app.world().get::<Children>(root).ok_or("children")?.iter().collect();
+			let emitter = children[0];
+			let blocker = children[1];
+			// Stand in for GPU readiness; the unresolved sibling mesh still gates the root.
+			app.world_mut().entity_mut(emitter).insert(VfxEmitterArmed);
+			for _ in 0..wait_frames {
+				app.update();
+			}
+			assert!(app.world().resource::<BurstPoses>().0.is_empty());
+			assert_eq!(app.world().get::<VfxLayerLife>(emitter).ok_or("life")?.age, 0.0);
+			app.world_mut()
+				.get_mut::<VfxLayerLife>(blocker)
+				.ok_or("blocker")?
+				.waiting_for_emitter = false;
+			app.update();
+			let poses = &app.world().resource::<BurstPoses>().0;
+			assert_eq!(poses.len(), 1);
+			assert_eq!(poses[0].1, 0.0);
+			assert!((poses[0].0.translation() - Vec3::X * 18.0).length() < 1e-6);
+			assert!((poses[0].0.affine().matrix3.x_axis.length() - 0.2).abs() < 1e-6);
+			app.update();
+			assert!(app.world().get::<VfxLayerLife>(emitter).ok_or("life")?.age > 0.0);
+			// A delayed layer added to an already-running root also emits from phase zero.
+			crate::spawn::realize_layer(
+				&mut app.world_mut().commands(),
+				root,
+				2,
+				&emitter_layer,
+				&VfxSpawn::default(),
+			);
+			app.world_mut().flush();
+			let late =
+				*app.world().get::<Children>(root).and_then(|c| c.last()).ok_or("late emitter")?;
+			app.world_mut().entity_mut(late).insert(VfxEmitterArmed);
+			app.update();
+			let poses = &app.world().resource::<BurstPoses>().0;
+			assert_eq!(poses.len(), 2);
+			assert_eq!(poses[1].1, 0.0);
+			assert!((poses[1].0.translation() - Vec3::X * 18.0).length() < 1e-6);
+			assert!((poses[1].0.affine().matrix3.x_axis.length() - 0.2).abs() < 1e-6);
 		}
 		Ok(())
 	}
