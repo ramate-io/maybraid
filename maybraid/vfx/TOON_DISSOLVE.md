@@ -77,12 +77,14 @@ The material and shared coverage implementation build on
 moved into explicit typed settings. There is no mesh-clip player, sampled pose
 format, or effect-specific renderer in this foundation.
 
-## Isolated fixture
+## Playground fixture
 
 ```sh
-cargo run -p vfx-playground --example toon_surface
+cargo run -p vfx-playground -- show toon-surface --seed 7
 ```
 
 Three procedurally created meshes show normalized dissolution 0, 0.5, and 1
 against backing geometry, with depth and normal prepasses enabled. The fixture
-requires no production artwork or recipe and exercises `MeshPart::new`.
+uses a small Rust recipe with no production artwork and exercises `MeshPart::new`.
+Use `view 3 2.5 7` to frame the full comparison, then the shared `solo`, `mute`,
+`reset`, and screenshot commands to inspect it.

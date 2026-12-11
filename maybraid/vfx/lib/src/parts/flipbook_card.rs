@@ -1,6 +1,6 @@
 //! Capture-plane renderer for packaged KTX flipbooks. Shared texture, per-instance clock.
 
-use bevy::asset::{LoadState, RecursiveDependencyLoadState, embedded_asset};
+use bevy::asset::{embedded_asset, LoadState, RecursiveDependencyLoadState};
 use bevy::camera::visibility::NoFrustumCulling;
 use bevy::light::NotShadowCaster;
 use bevy::mesh::MeshVertexBufferLayoutRef;
@@ -242,6 +242,7 @@ pub(crate) fn tick_dust(
 		Option<&MeshMaterial3d<DustMaterial>>,
 	)>,
 ) {
+	let mut failed_roots = std::collections::HashSet::new();
 	for (entity, dust, resolved, member, info, mut life, mut visibility, material) in &mut dust {
 		let report = |error: String| VfxLoadFailure {
 			root: member.root(),
@@ -261,7 +262,7 @@ pub(crate) fn tick_dust(
 			let failure = report(error);
 			warn!("{failure}");
 			failures.write(failure);
-			commands.entity(member.root()).try_despawn();
+			failed_roots.insert(member.root());
 			continue;
 		}
 		let Some(asset) = assets.get(&resolved.0) else {
@@ -271,7 +272,7 @@ pub(crate) fn tick_dust(
 			let failure = report("renderer requires evenly spaced views at one elevation".into());
 			warn!("{failure}");
 			failures.write(failure);
-			commands.entity(member.root()).try_despawn();
+			failed_roots.insert(member.root());
 			continue;
 		}
 		if !images.contains(&asset.image) {
@@ -309,6 +310,10 @@ pub(crate) fn tick_dust(
 					.unwrap_or(1.0);
 			material.set_appearance(dust.tint, dust.intensity, opacity);
 		}
+	}
+	// Sibling material insertions must precede recursive root cancellation.
+	for root in failed_roots {
+		commands.entity(root).try_despawn();
 	}
 }
 

@@ -214,13 +214,15 @@ fn editor_back(
 	spin: Query<(), With<SpinRevealScreen>>,
 	gallery: Query<(), With<GalleryScreen>>,
 	weapons: Query<(), With<WeaponGalleryScreen>>,
-	settings: Query<(), With<InGameSettingsScreen>>,
+	settings: Query<&InGameSettingsScreen>,
 ) {
 	if !consume_screen_back(&nav, &stack, &mut backs) {
 		return;
 	}
-	if !settings.is_empty() {
-		request_show_in_game(&mut commands);
+	if let Ok(screen) = settings.single() {
+		if !screen.request_parent(&mut commands) {
+			request_show_in_game(&mut commands);
+		}
 		return;
 	}
 	if !character.is_empty() {

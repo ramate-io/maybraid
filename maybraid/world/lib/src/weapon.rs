@@ -267,7 +267,8 @@ fn spawn_detonation_vfx(
 		return;
 	};
 	for event in detonations.read() {
-		let transform = Transform::from_translation(event.position).with_scale(Vec3::splat(event.effect.scale));
+		let transform =
+			Transform::from_translation(event.position).with_scale(Vec3::splat(event.effect.scale));
 		commands.spawn_scene(bsn! {
 			~{transform}
 			@{Effect::new(library.fiery_explosion.clone()).with_spawn(VfxSpawn {
@@ -1002,9 +1003,9 @@ mod tests {
 		use character_items::GrenadeStats;
 		use grenades::{GrenadeDetonated, GrenadeEffect};
 		use maybraid_vfx::{
-			Dust, EffectDefinition, FieryExplosion, FlipbookAsset, LobeKind, MeshPart,
-			ParticlePart, ParticleShade, Soundwave, VfxFlipbooks, VfxInstance, VfxLibrary,
-			FIERY_EXPLOSION,
+			Dust, EffectDefinition, FieryExplosion, FlipbookAsset, LobeKind, MeshPart, OozeBurst,
+			ParticlePart, ParticleShade, Soundwave, SpiritDissolve, SpiritSpawn, VfxFlipbooks,
+			VfxInstance, VfxLibrary, FIERY_EXPLOSION,
 		};
 
 		let mut app = App::new();
@@ -1051,12 +1052,29 @@ mod tests {
 					playback: 1.0,
 				},
 				spark: Handle::default(),
+				ooze: Handle::default(),
+				energy: Handle::default(),
 			},
 			flash: blank.clone(),
 			fireball: blank.clone(),
 			smoke: blank.clone(),
 			sparks: blank,
 			soundwave: Soundwave::from_mesh(Handle::default()),
+			ooze_burst: OozeBurst::new(blank_particle(), blank_particle(), blank_particle()),
+			spirit_dissolve: SpiritDissolve::new(
+				blank_particle(),
+				blank_particle(),
+				blank_particle(),
+				blank_particle(),
+			),
+			spirit_spawn: SpiritSpawn::new(
+				blank_particle(),
+				blank_particle(),
+				blank_particle(),
+				blank_particle(),
+				blank_particle(),
+				blank_particle(),
+			),
 			fiery_explosion: FieryExplosion::new(
 				blank_mesh(),
 				blank_mesh(),

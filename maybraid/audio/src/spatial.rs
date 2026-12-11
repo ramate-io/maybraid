@@ -11,8 +11,29 @@ use crate::asset::AudioClip;
 use crate::backend::Audio;
 use crate::mixer::{AudioBus, Mixer};
 
-/// Virtual ear spacing for the Bevy [`SpatialListener`] marker.
+/// Virtual ear spacing for the oddio listener marker.
 pub const FIRE_LISTENER_GAP: f32 = 0.4;
+
+/// ECS marker for the active spatial listener (camera / player ears).
+///
+/// Maybraid mixes audio with oddio + CPAL, not Bevy's `bevy_audio` stack, but gameplay
+/// still tags listener entities the same way Bevy's `SpatialListener` would.
+#[derive(Component, Clone, Copy, Debug, Default, Reflect)]
+#[reflect(Component)]
+pub struct SpatialListener {
+	pub left_ear_offset: Vec3,
+	pub right_ear_offset: Vec3,
+}
+
+impl SpatialListener {
+	pub fn new(gap: f32) -> Self {
+		let half = gap / 2.0;
+		Self {
+			left_ear_offset: Vec3::new(-half, 0.0, 0.0),
+			right_ear_offset: Vec3::new(half, 0.0, 0.0),
+		}
+	}
+}
 
 /// Authoritative world velocity for a followed emitter (m/s).
 #[derive(Component, Clone, Copy, Debug, Default)]
@@ -129,6 +150,8 @@ pub struct SpatialVoice {
 	gain: GainControl,
 	clip_gain: f32,
 	bus: AudioBus,
+	/// Optional lifetime owner for a fixed one-shot.
+	owner: Option<Entity>,
 	/// `None` = world-fixed one-shot at [`Self::world`].
 	follow: Option<Entity>,
 	world: Vec3,
@@ -259,6 +282,33 @@ impl Audio {
 		listener: &GlobalTransform,
 		name: &'static str,
 	) {
+		self.play_oneshot(commands, clip, spec, mixer, listener, name, None);
+	}
+
+	/// Tie a fixed one-shot's lifetime to an entity, independently of its transform.
+	pub fn play_attached(
+		&self,
+		commands: &mut Commands,
+		owner: Entity,
+		clip: &AudioClip,
+		spec: SpatialOneShot,
+		mixer: &mut Mixer,
+		listener: &GlobalTransform,
+		name: &'static str,
+	) {
+		self.play_oneshot(commands, clip, spec, mixer, listener, name, Some(owner));
+	}
+
+	fn play_oneshot(
+		&self,
+		commands: &mut Commands,
+		clip: &AudioClip,
+		spec: SpatialOneShot,
+		mixer: &mut Mixer,
+		listener: &GlobalTransform,
+		name: &'static str,
+		owner: Option<Entity>,
+	) {
 		if spec.duck && spec.bus == AudioBus::PlayerWeapon {
 			mixer.duck_player_shot();
 		}
@@ -283,6 +333,7 @@ impl Audio {
 				gain,
 				clip_gain: spec.gain,
 				bus: spec.bus,
+				owner,
 				follow: None,
 				world: spec.position,
 				armed: false,
@@ -321,6 +372,7 @@ impl Audio {
 				gain,
 				clip_gain: spec.gain,
 				bus: spec.bus,
+				owner: None,
 				follow: Some(spec.follow),
 				world: spec.position,
 				armed: false,
@@ -442,9 +494,12 @@ pub(crate) fn sync_voices(
 pub(crate) fn despawn_finished_voices(
 	mut commands: Commands,
 	voices: Query<(Entity, &SpatialVoice)>,
+	owners: Query<Entity>,
 ) {
 	for (entity, voice) in &voices {
-		if voice.despawn_when_done && voice.spatial.is_finished() {
+		if voice.owner.is_some_and(|owner| !owners.contains(owner))
+			|| (voice.despawn_when_done && voice.spatial.is_finished())
+		{
 			commands.entity(entity).try_despawn();
 		}
 	}

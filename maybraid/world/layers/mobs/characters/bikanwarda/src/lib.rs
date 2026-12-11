@@ -15,6 +15,7 @@ pub mod presentation;
 pub mod recipe;
 pub mod spawn;
 pub mod spec;
+pub mod textures;
 
 pub use anchors::{
 	BikanwardaAnchors, BikanwardaChainAnchor, CHAIN_ANCHOR_NAMES, CHAIN_SOCKET_NAMES,
@@ -35,7 +36,8 @@ pub use measure::{
 pub use presentation::BikanwardaPresentation;
 pub use recipe::{BikanwardaActor, BikanwardaActorRecipe};
 pub use spawn::{
-	spawn_bikanwarda_encounter, spawn_bikanwarda_enraged, spawn_bikanwarda_ward,
-	BikanwardaEncounter, BikanwardaEnraged, BikanwardaRoot, BikanwardaWard,
+	apply_bikanwarda_assembly, spawn_bikanwarda_encounter, spawn_bikanwarda_enraged,
+	spawn_bikanwarda_ward, BikanwardaEncounter, BikanwardaEnraged, BikanwardaRoot, BikanwardaWard,
 };
 pub use spec::{BikanwardaForm, BikanwardaSpec};
+pub use textures::BikanwardaCharacterPlugin;

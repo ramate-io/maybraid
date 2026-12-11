@@ -704,6 +704,35 @@ fn a_replaced_mid_quantum_keeps_types_that_quantum_reached() {
 }
 
 #[test]
+fn retention_sweep_dedupes_identical_regions_for_shared_reach() {
+	let storage = seeded();
+	let demand = HcsgDemand::default();
+	let region = vec![span(0.0, 2.0)];
+	let first = subscribe::<Cover>(&demand, None, region.clone(), None);
+	let second = subscribe::<Cover>(&demand, None, region, None);
+	let ground = TypeId::of::<Ground>();
+	for id in [first, second] {
+		demand.finish_quantum(
+			id,
+			QuantumProgress {
+				reached: HashSet::from([ground]),
+				..QuantumProgress::default()
+			},
+			None,
+		);
+	}
+	let plan = demand.try_sweep().expect("live set change requests a sweep");
+	let regions = plan.get(&ground).expect("Ground is in both subscriptions' reach");
+	assert_eq!(
+		regions.len(),
+		1,
+		"identical boxes from parallel subscriptions must collapse before eviction"
+	);
+	assert_eq!(regions[0], span(0.0, 2.0));
+	storage.retain_reached(&plan);
+}
+
+#[test]
 fn no_sweep_runs_when_the_live_subscription_set_has_not_changed() -> anyhow::Result<()> {
 	let storage = seeded();
 	let demand = HcsgDemand::default();

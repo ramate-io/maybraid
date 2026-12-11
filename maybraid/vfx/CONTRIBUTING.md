@@ -17,7 +17,7 @@ large authoring projects and offline recordings are archived separately, never
 fetched by an ordinary build.
 
 The Rust crate loads those committed runtime files through Bevy's AssetServer
-(`.flipbook.json`, `.volume.json`, KTX2). Do not decode source PNGs, repack
+(`.flipbook.json`, `.volume_flipbook.json`, `.volume.json`, KTX2). Do not decode source PNGs, repack
 texture arrays, or fetch Houdini projects at startup.
 
 ## Effect graph
@@ -57,9 +57,10 @@ the primitive:
 | --- | --- | --- |
 | `volume_flipbook` | `VolumeFlipbookPart` | Ray-marched animated 3D density, two interpolated KTX frames |
 | `flipbook_card` | `FlipbookPart` | Capture-plane renderer for packaged KTX |
-| `packaged` | assets for `FlipbookPart` | `.flipbook.json` / `.volume.json` loaders and manifests |
-| `lobe` | `MeshPart` | Overlapping mesh volumes and `LobeMaterial` |
-| `particle` | `ParticlePart` | Hanabi instance properties, procedural sprite atlases, and spawn |
+| `packaged` | packaged image/density assets | `.flipbook.json`, `.volume_flipbook.json`, and `.volume.json` loaders and manifests |
+| `lobe` | `MeshPart` | Deferred single meshes and existing explosion lobes |
+| `toon_dissolve` | `ToonDissolve` | Shared single-mesh appearance and coverage |
+| `particle` | `ParticlePart`, `ParticleBurst` | Shared Hanabi programs, instance properties, sprite atlases, and spawn |
 | `soundwave` | `SoundwavePart` | Y-axle torus + `SoundwaveMaterial` for directional Bray fronts |
 
 `particle/flipbook.rs` is Hanabi `SPRITE_INDEX` over lifetime for wisp cards.
@@ -83,8 +84,12 @@ children). Do not grow `lib.rs` with another crate-root renderer.
 | `library.rs` | Compiled handles and named definitions |
 | `palette.rs`, `seed.rs`, `names.rs` | Shared color, seed streams, canonical names |
 
-`VfxPlugin` registers packaged loaders, the card and lobe materials, Hanabi,
+`VfxPlugin` registers packaged loaders, reusable part materials, Hanabi,
 and lifecycle. Shared Hanabi assets are never mutated per instance.
+Composition helpers belong on `EffectLayerGroup`; recipes supply assets and typed
+configuration. Keep style-specific placement, palettes, and curves in recipes.
+CPU/GPU motion execution is an internal runtime choice; profiling is tracked in
+[#1687](https://github.com/ramate-io/maybraid/issues/1687).
 
 ## Module layout
 

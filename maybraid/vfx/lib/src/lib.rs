@@ -37,19 +37,28 @@ pub use composition::{
 };
 pub use effects::dust::Dust;
 pub use effects::fiery_explosion::FieryExplosion;
+pub use effects::ooze_burst::OozeBurst;
 pub use effects::soundwave::Soundwave;
+pub use effects::spirit_dissolve::SpiritDissolve;
+pub use effects::spirit_spawn::SpiritSpawn;
 pub use flipbook_ref::FlipbookRef;
 pub use inspection::{VfxLayerInfo, VfxLoadFailure};
 pub use layers::dust::DustLayer;
 pub use layers::soundwave::{
-	SOUNDWAVE_STREAK_NAME, SOUNDWAVE_WISP_NAME, attach_soundwave_trail, fade_trail,
+	attach_soundwave_trail, fade_trail, SOUNDWAVE_STREAK_NAME, SOUNDWAVE_WISP_NAME,
 };
-pub use library::{VfxLibrary, canonicalize_effect_name};
+pub use layers::spirit::SPIRIT_DISSOLVE_SECS;
+pub use layers::spirit_spawn::{SPIRIT_SPAWN_REVEAL, SPIRIT_SPAWN_SECS};
+pub use library::{canonicalize_effect_name, VfxLibrary};
 pub use mesh_ref::MeshRef;
 pub use motion::{Easing, LayerMotion, LayerVariation, ScalarCurve};
-pub use names::{DUST, FIERY_EXPLOSION, FIREBALL, FLASH, SMOKE, SOUNDWAVE, SPARKS};
+pub use names::{
+	DUST, FIERY_EXPLOSION, FIREBALL, FLASH, OOZE_BURST, SMOKE, SOUNDWAVE, SPARKS, SPIRIT_DISSOLVE,
+	SPIRIT_SPAWN,
+};
 pub use palette::ExplosionPalette;
 pub use parts::flipbook_card::{DustMaterial, DustPlugin, VfxDust};
+pub use parts::god_beam::GodBeamAssets;
 pub use parts::lobe::{LobeMaterial, LobeMaterialPlugin};
 pub use parts::packaged::{
 	PackagedFlipbook, PackagedVfxPlugin, PackagedVolumeFlipbook, StaticVolume,
@@ -58,9 +67,9 @@ pub use parts::packaged::{
 pub use parts::particle::burst::ParticleBurst;
 pub use parts::particle::{FlipbookAsset, VfxFlipbooks};
 pub use parts::soundwave::{
-	SOUNDWAVE_MAJOR, SOUNDWAVE_MINOR, SOUNDWAVE_WAKE_ALONG, SoundwaveMaterial,
-	SoundwaveMaterialPlugin, soundwave_torus_mesh, soundwave_trail_transform, soundwave_transform,
-	soundwave_wake_mesh, soundwave_wake_transform,
+	soundwave_torus_mesh, soundwave_trail_transform, soundwave_transform, soundwave_wake_mesh,
+	soundwave_wake_transform, SoundwaveMaterial, SoundwaveMaterialPlugin, SOUNDWAVE_MAJOR,
+	SOUNDWAVE_MINOR, SOUNDWAVE_WAKE_ALONG,
 };
 pub use parts::toon_dissolve::{
 	DissolveNoise, MeshDissolve, NoiseOctave, ToonDissolve, ToonDissolveMaterial,
@@ -68,7 +77,7 @@ pub use parts::toon_dissolve::{
 };
 pub use parts::volume_flipbook::{VfxVolumeFlipbook, VolumeFlipbookMaterial, VolumeFlipbookPlugin};
 pub use spawn::{
-	Effect, MAX_PLAYBACK, MIN_PLAYBACK, SpawnVfxExt, Vfx, VfxInstance, VfxSpawn, spawn_vfx,
+	spawn_vfx, Effect, SpawnVfxExt, Vfx, VfxInstance, VfxSpawn, MAX_PLAYBACK, MIN_PLAYBACK,
 };
 pub use volume_flipbook_ref::VolumeFlipbookRef;
 

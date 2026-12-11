@@ -28,12 +28,14 @@ pub(crate) struct MenuStream {
 	pub repeat: crate::repeat::MenuRepeat,
 }
 
-/// Whether Start selects a row or remains available to the shell pause host.
+/// How the active screen handles the Start button.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub enum MenuStartPolicy {
 	#[default]
 	Select,
 	Shell,
+	/// Advance the screen independently of the focused row.
+	Continue,
 }
 
 impl MenuController {

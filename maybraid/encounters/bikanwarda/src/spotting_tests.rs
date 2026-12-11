@@ -3,7 +3,7 @@
 use anyhow::Result;
 use avian3d::prelude::*;
 use bevy::prelude::*;
-use bikanwarda_character::{spawn_bikanwarda_encounter, BikanwardaRoot, BikanwardaSpec};
+use bikanwarda_character::{spawn_bikanwarda_encounter, BikanwardaSpec};
 use lod_avian::PhysicsInteractionLayer;
 use spotting_intelligence::{InterestLayers, SpotBounds, SpotDirective, SpotSubject, SpottingUser};
 

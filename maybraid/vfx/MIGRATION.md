@@ -1,6 +1,6 @@
 # VFX migration from main
 
-Baseline checked against `main` at `beda80536` (the API before this stack).
+Baseline: `main` at `c2aea377c` (the API before #1662).
 
 ## 1. Put placement on the entity
 
@@ -83,11 +83,13 @@ Layer `with_scale` multiplies its local axis scale without moving it. Group
 `scaled` also scales offsets, travel, and variation extents; `rotated`, `translated`, and `delayed` compose
 in call order. Effects built from these parts reuse the existing runtime and asset loading.
 
-## 3. Keep composition and motion in Rust
+## 3. Describe composition and motion in Rust
 
 Static inputs are mesh geometry, angular-view RGBA flipbooks, or genuine 3D
 density frames. A volume manifest describes voxels and timing, not a whole effect.
-Rust owns layer arrangement, repetition, delays, seeded variation, and motion.
+Rust describes layer arrangement, repetition, delays, seeded variation, and motion.
+The shared runtime executes those descriptions; recipes do not select a CPU/GPU
+backend. See [execution and profiling](LAYER_MOTION.md#execution-and-profiling).
 
 ```rust
 let body = EffectLayer::mesh(

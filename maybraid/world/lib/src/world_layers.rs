@@ -13,7 +13,7 @@ use chico::{
 	GroveNeighborhood, MediumCanopyBumpOut,
 };
 use durham::{
-	BackgroundStream, Durham, DurhamSurface, DurhamWorldPlugin, FarStream, NearStream,
+	BackgroundStream, Durham, DurhamWorldPlugin, FarStream, NearStream,
 	StreamPresentationPlugin, StreamRing, Water,
 };
 use geneva::{GenevaPlugin, LanguageNeighborhood};

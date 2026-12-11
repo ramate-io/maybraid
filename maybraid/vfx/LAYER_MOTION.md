@@ -92,14 +92,27 @@ These are per-spawn descriptions, not live bindings to a recipe component. Norma
 root placement and playground playback controls remain available. Cancellation
 removes pending and realized children through the existing ownership hierarchy.
 
-## Small representation comparison
+## Execution and profiling
+
+Motion is an analytic description, independent of its execution backend. The
+current runtime evaluates curves once per animated layer on the CPU and updates
+its ECS transform; opacity and dissolve curves also use the existing part clocks.
+This preserves hierarchy and moving-emitter semantics. Particle simulation already
+runs on the GPU through Hanabi. Rust authoring does not require CPU execution.
+
+Shared GPU evaluation for visual-only layers is deferred until measurements justify
+the bounds, shader, and transform integration work. The load-test plan is tracked in
+[#1687](https://github.com/ramate-io/maybraid/issues/1687); recipes should not acquire
+CPU/GPU part variants.
+
+## Playground representation comparison
 
 The example uses a generated sphere and the existing tiny animated-volume fixture;
 it imports no production artwork and adds no named effect renderer:
 
 ```sh
-cargo run -p vfx-playground --example layer_motion -- show motion-mesh --seed 13
-cargo run -p vfx-playground --example layer_motion -- show motion-volume --seed 13
+cargo run -p vfx-playground -- show motion-mesh --seed 13
+cargo run -p vfx-playground -- show motion-volume --seed 13
 ```
 
 Both use the same repeat, stagger, radial placement, jitter, travel, scale, and yaw

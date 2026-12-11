@@ -2,6 +2,7 @@
 
 mod camera;
 pub mod commands;
+mod fixtures;
 mod ground;
 mod inspector;
 mod preview;
@@ -27,7 +28,9 @@ pub struct VfxPlaygroundPlugin;
 
 impl Plugin for VfxPlaygroundPlugin {
 	fn build(&self, app: &mut App) {
+		fixtures::PlaygroundFixtures::register(app);
 		app.register_vfx_preview("volume-demo", || volume_demo::VolumeDemo)
+			.add_observer(volume_demo::VolumeDemo::add_occluder)
 			.init_resource::<PreviewRecipes>()
 			.init_resource::<preview::PreviewSelection>()
 			.init_resource::<preview::PreviewStep>()

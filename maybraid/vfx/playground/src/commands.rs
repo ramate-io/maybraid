@@ -34,6 +34,7 @@ pub enum PlaygroundCommand {
 		playback: f32,
 	},
 	/// Spawn a named definition. Repeat to overlay instances.
+	/// Fixtures: motion-mesh, motion-volume, toon-surface, volume-demo.
 	Show {
 		#[arg(default_value = "fiery-explosion")]
 		effect: String,

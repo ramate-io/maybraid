@@ -24,8 +24,8 @@ Put either layer in an ordinary recipe or `EffectLayerGroup`, and spawn the type
 recipe with `Effect::new(recipe)`. Root placement remains an ECS `Transform`.
 `VolumeFlipbookPart::new(VolumeFlipbookRef::path(path))` is the explicit equivalent.
 No recipe needs an asset server, renderer mesh, texture handles, or copied duration.
-The two dust styles should compose this shared part with their own exported
-sequences. The fixture above is generated test data, **not a converted rolling-wave
+Recipes that need baked spatial evolution compose this shared part with their
+own exported sequences; mesh-based styles can instead compose `MeshPart`. The fixture above is generated test data, **not a converted rolling-wave
 asset or a production dust style**. Captured angular views cannot be renamed or
 reinterpreted as density time samples.
 
@@ -111,11 +111,10 @@ loading or delayed effect drops its handles without resurrecting entities. A col
 GPU pipeline can still need compilation after CPU asset readiness; warm it once and
 reset before inspecting the opening frame.
 
-## Playground and repeatable probe
+## Playground preview
 
 ```sh
 cargo run -p vfx-playground -- show volume-demo --seed 7
-cargo run -p vfx-playground --example volume_probe -- /tmp/volume-probe
 ```
 
 The regular playground supports `orbit`, `view 0.1 4.8 0.2` (above),
@@ -125,12 +124,11 @@ volume frame interpolation and decoded sequence size. `reload` requests all fram
 images and the manifest; reset after loading to rebuild materials. Rust recipe
 edits still require recompilation. `screenshot /tmp/volume.png` uses GPU readback.
 
-The `volume_probe` example adds an opaque pillar and captures baseline, outside,
-side, above, and inside views. It pauses while loading, advances exactly 0.75 seconds
-once ready, hides the UI, and emits median/p95 wall-clock frame intervals after
-warmup. Its captures use the same in-engine screenshot command. Output goes outside
-the repository. These intervals include CPU scheduling, rendering, and presentation;
-they are **not isolated GPU timestamp measurements**.
+The demo includes an opaque pillar to check intersections. Use the existing
+playground camera, playback, and screenshot commands for outside, side, above,
+and inside views. Reset after loading, then use `freeze 0.75` to compare a stable
+frame. Repeated `show` commands exercise independent clocks; `cancel` removes the
+instances and their preview props. No separate probe binary is required.
 
 Regenerate the eight 24³ fixture frames and provenance with:
 
@@ -143,12 +141,14 @@ It occupies **221,184 bytes (216 KiB) decoded**, plus small container headers, s
 across all instances. Two 3D density samples × 96 steps bounds sampling work at 192
 trilinear samples per covered pixel, before early termination.
 
-### Measured development run
+### Historical software-renderer validation
 
 2026-11-26: debug build, 960×540, one 24³ × 8 sequence, 96 steps, UI hidden,
 VSync disabled, paused at 0.75 s. Vulkan llvmpipe (LLVM 19.1.7), Mesa 25.0.7,
 Linux container with five AMD EPYC 9V74 CPU cores and 17.6 GiB reported RAM.
-The probe samples a two-second window after four seconds of warmup, before capture.
+The development probe sampled a two-second window after four seconds of warmup,
+before capture. These historical measurements predate the consolidated playground
+demos; the retired probe is available in [the original commit](https://github.com/ramate-io/maybraid/blob/0103ee9ca37c23d982a9c132b961792a1b7f604c/maybraid/vfx/playground/examples/volume_probe.rs).
 
 | View | Sampled frames | Median frame interval | p95 |
 | --- | ---: | ---: | ---: |
@@ -162,7 +162,7 @@ The outside view adds about 200 ms over the matching empty-camera baseline on th
 **software renderer**. The samples are short and noisy; these numbers establish
 that ray marching has substantial cost, not a hardware frame-rate expectation.
 Hardware GPU profiling and a production quality/performance budget remain necessary
-before widespread use. The probe exited successfully; GPU-readback captures were
+before widespread use; see [the load-test investigation](https://github.com/ramate-io/maybraid/issues/1687). The probe exited successfully; GPU-readback captures were
 reviewed for parallax, opaque intersection, top views, and inside-volume rendering.
 
 ## Per-part appearance

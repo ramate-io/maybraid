@@ -32,16 +32,16 @@ pub const WISP_LIFE_MIN: f32 = 0.55;
 pub const WISP_LIFE_MAX: f32 = 1.15;
 pub const WISP_SIZE_START: Vec3 = Vec3::splat(0.85);
 pub const WISP_SIZE_END: Vec3 = Vec3::splat(0.12);
-pub const WISP_ALPHA: [(f32, f32); 4] = [(0.0, 0.16), (0.18, 0.26), (0.62, 0.10), (1.0, 0.0)];
+pub const WISP_ALPHA: [(f32, f32); 4] = [(0.0, 0.24), (0.18, 0.40), (0.62, 0.15), (1.0, 0.0)];
 
 pub const STREAK_COUNT: f32 = 22.0;
 pub const STREAK_CAPACITY: u32 = 64;
 pub const STREAK_RATE: f32 = 40.0;
 pub const STREAK_LIFE_MIN: f32 = 0.38;
 pub const STREAK_LIFE_MAX: f32 = 0.88;
-pub const STREAK_SIZE_START: Vec3 = Vec3::new(2.6, 0.055, 1.0);
-pub const STREAK_SIZE_END: Vec3 = Vec3::new(0.85, 0.016, 1.0);
-pub const STREAK_ALPHA: [(f32, f32); 4] = [(0.0, 0.62), (0.18, 0.78), (0.55, 0.28), (1.0, 0.0)];
+pub const STREAK_SIZE_START: Vec3 = Vec3::new(2.6, 0.11, 1.0);
+pub const STREAK_SIZE_END: Vec3 = Vec3::new(0.85, 0.030, 1.0);
+pub const STREAK_ALPHA: [(f32, f32); 4] = [(0.0, 0.75), (0.18, 0.93), (0.55, 0.37), (1.0, 0.0)];
 
 pub fn compile_mesh(mesh: Handle<Mesh>) -> SoundwavePart {
 	SoundwavePart { name: SOUNDWAVE.into(), mesh, duration: SOUNDWAVE_DURATION }
@@ -137,7 +137,7 @@ pub fn compile_wisps(effects: &mut Assets<EffectAsset>, spark: Handle<Image>) ->
 		EffectAsset::new(WISP_CAPACITY, SpawnerSettings::rate(WISP_RATE.into()), module)
 			.with_name("vfx-soundwave-wisps")
 			.with_simulation_space(SimulationSpace::Global)
-			.with_alpha_mode(bevy_hanabi::AlphaMode::Add)
+			.with_alpha_mode(bevy_hanabi::AlphaMode::Blend)
 			.init(init_pos)
 			.init(init_vel)
 			.init(init_age)
@@ -202,7 +202,7 @@ pub fn compile_streaks(effects: &mut Assets<EffectAsset>, spark: Handle<Image>) 
 		EffectAsset::new(STREAK_CAPACITY, SpawnerSettings::rate(STREAK_RATE.into()), module)
 			.with_name("vfx-soundwave-streaks")
 			.with_simulation_space(SimulationSpace::Global)
-			.with_alpha_mode(bevy_hanabi::AlphaMode::Add)
+			.with_alpha_mode(bevy_hanabi::AlphaMode::Blend)
 			.init(init_pos)
 			.init(init_vel)
 			.init(init_age)
@@ -243,7 +243,7 @@ pub fn trail_properties(fade: f32) -> EffectProperties {
 	properties.set(PROP_SEED, 0.17.into());
 	properties.set(PROP_PLAYBACK, 1.0.into());
 	properties.set(PROP_COLOR0, Vec4::new(0.96, 0.98, 1.05, 1.0).into());
-	properties.set(PROP_COLOR1, Vec4::new(0.45, 0.78, 0.95, 1.0).into());
+	properties.set(PROP_COLOR1, Vec4::new(0.22, 0.60, 0.94, 1.0).into());
 	properties.set(PROP_COLOR2, Vec4::new(0.95, 0.92, 0.75, 1.0).into());
 	properties
 }

@@ -96,11 +96,27 @@ VFX runtime; they introduce no game/world dependencies.
 
 `show volume-demo` loads a generated eight-frame 24³ density sequence. It uses the
 shared `VolumeFlipbookPart`, not a special dust renderer. See the
-[volume guide](../VOLUME_FLIPBOOK.md) for export details and the reproducible
-`volume_probe` example, including frame cost and GPU-readback captures.
+[volume guide](../VOLUME_FLIPBOOK.md) for export details, historical software-renderer
+measurements, and GPU-readback capture commands. An opaque pillar travels with
+the demo root to demonstrate scene intersections.
 
 Use `view 0.1 4.8 0.2` to look down, `view 0.8 1.0 0.6` to look from inside the
 volume, and `view 2.4 1.6 3.2` to restore the default viewpoint. These commands stop
 automatic orbit. `screenshot /tmp/volume.png` captures through the renderer.
 Volume layers participate in the existing selection, playback, reload, and failure
 workflows; the inspector also reports their interpolated frame pair and decoded size.
+
+## Shared motion and surface previews
+
+The normal playground CLI also registers small generated fixtures:
+
+```sh
+cargo run -p vfx-playground -- show motion-mesh --seed 13
+cargo run -p vfx-playground -- show motion-volume --seed 13
+cargo run -p vfx-playground -- show toon-surface --seed 7
+```
+
+The motion previews use identical group placement and curve configuration with a
+mesh or density volume. The surface preview compares dissolve values 0, 0.5, and 1
+against opaque backdrops. All use the shared playback, camera, layer-selection,
+and screenshot commands; there are no separate example binaries.

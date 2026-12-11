@@ -198,6 +198,56 @@ fn failed_asset_cancels_waiting_root_and_children() -> Result<(), Box<dyn std::e
 }
 
 #[test]
+fn invalid_card_cancels_ready_siblings_without_deferred_command_errors(
+) -> Result<(), Box<dyn std::error::Error>> {
+	for invalid_first in [true, false] {
+		let mut app = test_app();
+		let image = app.world_mut().resource_mut::<Assets<Image>>().add(Image::default());
+		let valid = PackagedFlipbook { manifest: manifest()?, image };
+		let mut invalid = valid.clone();
+		invalid.manifest.views[1].azimuth_degrees = 41.0;
+		let valid = app.world_mut().resource_mut::<Assets<PackagedFlipbook>>().add(valid);
+		let invalid = app.world_mut().resource_mut::<Assets<PackagedFlipbook>>().add(invalid);
+		let layer = crate::EffectLayer::flipbook_path("vfx/dust/rolling_wave.flipbook.json");
+		let definition = crate::EffectDefinition::new("mixed cards", [layer.clone(), layer]);
+		let failed = spawn_vfx(&mut app.world_mut().commands(), &definition, default());
+		let survivor = spawn_vfx(
+			&mut app.world_mut().commands(),
+			&Dust::rolling_wave().effect_definition(),
+			default(),
+		);
+		app.world_mut().flush();
+		let siblings: Vec<_> = app
+			.world()
+			.get::<Children>(failed)
+			.ok_or("missing card siblings")?
+			.iter()
+			.collect();
+		assert_eq!(siblings.len(), 2);
+		let handles =
+			if invalid_first { [invalid, valid.clone()] } else { [valid.clone(), invalid] };
+		for (entity, handle) in siblings.iter().copied().zip(handles) {
+			app.world_mut().entity_mut(entity).insert(ResolvedFlipbook(handle));
+		}
+		let unaffected = *app
+			.world()
+			.get::<Children>(survivor)
+			.and_then(|children| children.first())
+			.ok_or("missing unaffected card")?;
+		app.world_mut().entity_mut(unaffected).insert(ResolvedFlipbook(valid));
+		// Both siblings are in the same archetype and become ready together. The
+		// failed-first order used to enqueue despawn before the valid material insert.
+		app.update();
+		assert!(app.world().get_entity(failed).is_err());
+		assert!(siblings.iter().all(|entity| app.world().get_entity(*entity).is_err()));
+		assert!(app.world().get_entity(survivor).is_ok());
+		assert!(app.world().get::<MeshMaterial3d<DustMaterial>>(unaffected).is_some());
+		assert_eq!(app.world().resource::<Messages<crate::VfxLoadFailure>>().len(), 1);
+	}
+	Ok(())
+}
+
+#[test]
 fn spawn_scene_retains_the_dust_recipe_on_the_root() -> Result<(), Box<dyn std::error::Error>> {
 	let mut app = test_app();
 	let recipe = Dust::rolling_wave();
@@ -428,8 +478,8 @@ fn direct_unregistered_path_and_failed_image_cancel_even_delayed_layers(
 }
 
 #[test]
-fn part_color_and_opacity_preserve_manifest_timing_and_shared_image()
--> Result<(), Box<dyn std::error::Error>> {
+fn part_color_and_opacity_preserve_manifest_timing_and_shared_image(
+) -> Result<(), Box<dyn std::error::Error>> {
 	use crate::{EffectDefinition, EffectLayer};
 	let mut app = test_app();
 	app.world_mut().resource_mut::<Time<Virtual>>().pause();
@@ -501,8 +551,8 @@ fn part_color_and_opacity_preserve_manifest_timing_and_shared_image()
 }
 
 #[test]
-fn card_defaults_and_invalid_opacity_leave_timing_unchanged()
--> Result<(), Box<dyn std::error::Error>> {
+fn card_defaults_and_invalid_opacity_leave_timing_unchanged(
+) -> Result<(), Box<dyn std::error::Error>> {
 	let asset = PackagedFlipbook { manifest: manifest()?, image: Handle::default() };
 	let mut material = DustMaterial::new(&asset, Color::WHITE, 1.0);
 	for opacity in [1.0, 0.3, -1.0, f32::NAN] {
