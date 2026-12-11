@@ -1,6 +1,6 @@
 # VFX migration from main
 
-Baseline: `main` at `57a8a30e` (the API before this PR).
+Baseline checked against `main` at `beda80536` (the API before this stack).
 
 ## 1. Put placement on the entity
 
@@ -48,15 +48,16 @@ the shared proxy mesh, and manifest timing are supplied by the runtime.
 use bevy::prelude::*;
 use maybraid_vfx::{EffectLayer, EffectLayerGroup, EffectRecipe};
 
-fn dust_cloud() -> EffectLayerGroup {
-    EffectLayerGroup::new([
+struct ImpactLayers;
+
+impl ImpactLayers {
+    fn layers(&self) -> EffectLayerGroup {
         EffectLayer::flipbook_path("vfx/dust/rolling_wave.flipbook.json")
-            .with_name("ground dust"),
-        EffectLayer::flipbook_path("vfx/dust/rolling_wave.flipbook.json")
-            .with_name("echo")
-            .with_translation(Vec3::X * 0.5)
-            .with_delay(0.15),
-    ])
+            .with_name("ground dust")
+            .into_group()
+            .repeated(2)
+            .staggered(0.15)
+    }
 }
 
 #[derive(Component, Clone, EffectRecipe)]
@@ -65,23 +66,69 @@ struct Impact { size: f32 }
 
 impl Impact {
     fn layers(&self) -> EffectLayerGroup {
-        dust_cloud().scaled(self.size).delayed(0.05)
+        ImpactLayers.layers().scaled(self.size).delayed(0.05)
     }
 }
 ```
 
 The derive calls your layer function with `&self`; handwritten `EffectRecipe`
 implementations still work. Arrays, vectors, and groups are accepted. Prefer layer
-constructors; direct `EffectLayer` literals now also need `name: None` (or a label). Combine
+constructors; direct `EffectLayer` literals now also need `name`, `motion`, and `variation`
+(default each to `None`). Combine
 multiple groups with `EffectLayerGroup::from_groups`, or use
 `EffectDefinition::from_groups` in a handwritten recipe.
 
 `with_translation` / `with_rotation` preserve the other transform fields.
 Layer `with_scale` multiplies its local axis scale without moving it. Group
-`scaled` also scales offsets; `rotated`, `translated`, and `delayed` compose
-in call order. No new effect needs its own runtime system or asset registry.
+`scaled` also scales offsets, travel, and variation extents; `rotated`, `translated`, and `delayed` compose
+in call order. Effects built from these parts reuse the existing runtime and asset loading.
 
-## 3. Preview and iterate
+## 3. Keep composition and motion in Rust
+
+Static inputs are mesh geometry, angular-view RGBA flipbooks, or genuine 3D
+density frames. A volume manifest describes voxels and timing, not a whole effect.
+Rust owns layer arrangement, repetition, delays, seeded variation, and motion.
+
+```rust
+let body = EffectLayer::mesh(
+    MeshPart::new("vfx/body.glb#Mesh0/Primitive0", 1.2)
+        .with_surface(surface)
+        .with_dissolve_curve(ScalarCurve::smooth(0.0, 1.0).during(0.6, 1.0)),
+);
+let layers = body.into_group()
+    .repeated(8)
+    .radial(0.15)
+    .staggered(0.02)
+    .varied(LayerVariation { scale: 0.1, delay: 0.01, ..default() })
+    .with_motion(LayerMotion {
+        displacement: Vec3::X * 0.7,
+        travel: ScalarCurve::ease_out(0.0, 1.0),
+        scale: ScalarCurve::smooth(0.1, 1.0).during(0.0, 0.3),
+        ..default()
+    });
+```
+
+Put that construction in a composition type's `layers` method. `repeated(n)`
+copies the entire source group n times, capped at 256 layers; `radial` points
+local +X outward. Travel follows authored rotation in parent-local length units,
+independent of the mesh's geometry scale. Root placement applies once afterward.
+Curves use the loaded part's actual normalized lifetime, including delayed starts.
+
+`MeshPart::new` is a single mesh with a Rust-configured toon/dissolve surface.
+Existing explosion-lobe constructors remain available. For old direct `MeshPart`
+literals, convert `mesh: handle` to `mesh: handle.into()`; prefer constructors
+rather than filling the additional appearance fields manually.
+
+`ParticleBurst { count, speed, lifetime, ..default() }.layers()` describes runtime
+particles without compiling Hanabi assets in the recipe. Existing `ParticlePart`
+handles still work. Per-instance values are backed by shared immutable programs.
+
+Use `VolumeFlipbookPart::new(path).with_tint(color).with_opacity(0.8)` for a baked
+volume, optionally adding `with_opacity_curve(ScalarCurve::linear(1.0, 0.0))`.
+Cards support the same opacity curve; neither can turn angular-view images into
+spatial voxels. See [layer motion](LAYER_MOTION.md) for the exact curve/space rules.
+
+## 4. Preview and iterate
 
 In your playground app, register a factory once:
 

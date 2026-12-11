@@ -164,3 +164,43 @@ that ray marching has substantial cost, not a hardware frame-rate expectation.
 Hardware GPU profiling and a production quality/performance budget remain necessary
 before widespread use. The probe exited successfully; GPU-readback captures were
 reviewed for parallax, opaque intersection, top views, and inside-volume rendering.
+
+## Per-part appearance
+
+Both packaged cards and volumes have typed color/opacity controls. They modulate
+the existing renderer; neither creates a new asset format or changes the source
+manifest's duration, frame selection, or end-fade:
+
+```rust
+let card = EffectLayer::flipbook(
+    FlipbookPart::new("vfx/dust/rolling_wave.flipbook.json")
+        .with_tint(Color::linear_rgb(0.7, 0.5, 0.3))
+        .with_opacity(0.8),
+);
+let volume = EffectLayer::volume_flipbook(
+    VolumeFlipbookPart::new("vfx/fixtures/volume_puffs/puffs.volume_flipbook.json")
+        .with_tint(Color::linear_rgb(0.7, 0.5, 0.3))
+        .with_opacity(0.8)
+        .with_density_multiplier(1.2),
+);
+```
+
+Defaults are white tint, full opacity, and a density multiplier of one, preserving
+the previous rendering. Part tint multiplies root `VfxSpawn::tint` in linear RGB
+and alpha. Opacity multiplies the manifest's fade and resulting tint alpha; it
+does not change the clock or truncate the layer lifetime. Finite opacity is clamped
+to 0..1; nonfinite opacity hides the part.
+
+Only volumes expose the density multiplier. It scales the manifest's extinction
+coefficient together with root intensity, before ray integration. It changes how
+opaque dense regions become, whereas opacity uniformly scales the final alpha.
+Negative/nonfinite density multipliers disable extinction. Root intensity retains
+its existing meaning: RGB gain for cards, extinction gain for volumes. This path
+remains unlit and adds no directional probes, illumination settings, or baked
+appearance data.
+
+Resources stay shared: all controls live on the runtime layer and its material,
+never in the shared image or manifest. Each tick recomputes appearance from those
+controls and the manifest clock, so opacity and density do not compound over time.
+`VfxDust::opacity` and `VfxVolumeFlipbook::opacity` are the typed runtime inputs
+for layer animation; the recipe itself is copied at spawn, not live-bound.

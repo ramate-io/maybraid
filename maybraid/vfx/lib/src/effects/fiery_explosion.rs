@@ -65,13 +65,10 @@ mod tests {
 	}
 
 	fn dummy_mesh(name: &str, life: f32, kind: LobeKind) -> MeshPart {
-		MeshPart {
-			name: name.into(),
-			mesh: Default::default(),
-			kind,
-			lobes: Vec::new(),
-			duration: life,
-		}
+		let mut mesh =
+			MeshPart::duration_from_lobes(name, crate::MeshRef::default(), kind, Vec::new());
+		mesh.duration = life;
+		mesh
 	}
 
 	fn sample() -> FieryExplosion {

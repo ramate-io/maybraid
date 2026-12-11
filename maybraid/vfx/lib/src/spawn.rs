@@ -3,7 +3,7 @@
 use bevy::ecs::template::template;
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
-use bevy::scene::prelude::{bsn, Scene};
+use bevy::scene::prelude::{Scene, bsn};
 use bevy::scene::{ResolveContext, ResolveSceneError, SceneDependencies};
 
 use crate::composition::{EffectDefinition, EffectLayer, EffectPart, EffectRecipe};
@@ -219,11 +219,17 @@ impl PreparedVfx {
 		let spawn = spawn.resolved();
 		let mut pending = Vec::new();
 		let mut immediate = Vec::new();
-		for (index, layer) in definition.layers.iter().enumerate() {
+		let mut duration: f32 = 0.0;
+		for (index, authored) in definition.layers.iter().enumerate() {
+			let mut layer = authored.clone();
+			if let Some(variation) = layer.variation {
+				variation.apply(&mut layer, spawn.resolved_seed(), index);
+			}
+			duration = duration.max(layer.duration());
 			if layer.delay <= 0.0 {
-				immediate.push((index, layer.clone()));
+				immediate.push((index, layer));
 			} else {
-				pending.push((index, layer.clone()));
+				pending.push((index, layer));
 			}
 		}
 		Self {
@@ -231,7 +237,7 @@ impl PreparedVfx {
 			instance: VfxInstance {
 				name: definition.name.clone(),
 				age: 0.0,
-				duration: definition.duration(),
+				duration,
 				playback: spawn.clamped_playback(),
 				seed: spawn.resolved_seed(),
 				armed: false,
@@ -284,15 +290,19 @@ pub fn realize_layer(
 	layer: &EffectLayer,
 	spawn: &VfxSpawn,
 ) {
-	let transform = Transform {
+	let authored = Transform {
 		translation: layer.transform.translation,
 		rotation: layer.transform.rotation,
 		scale: layer.transform.scale * layer.scale,
 	};
+	// A once-burst may start in PostUpdate as soon as readiness opens. Install
+	// phase zero now so transform propagation sees its initial pose before emission.
+	let transform = layer.motion.map(|motion| motion.transform(authored, 0.0)).unwrap_or(authored);
 	let entity = match &layer.part {
 		EffectPart::Flipbook(part) => part.spawn(commands, parent, transform, spawn),
 		EffectPart::VolumeFlipbook(part) => part.spawn(commands, parent, transform, spawn),
 		EffectPart::Particle(part) => part.spawn(commands, parent, transform, spawn),
+		EffectPart::ParticleBurst(part) => part.spawn(commands, parent, index, transform, spawn),
 		EffectPart::Light(pulse) => {
 			let peak = pulse.peak_intensity * spawn.clamped_intensity();
 			let color = ExplosionPalette::color(spawn.palette().with_tint(spawn.tint).flash);
@@ -329,6 +339,13 @@ pub fn realize_layer(
 		EffectPart::Mesh(part) => part.spawn(commands, parent, transform, spawn),
 		EffectPart::Soundwave(part) => part.spawn(commands, parent, transform, spawn),
 	};
+	if let Some(motion) = layer.motion {
+		commands.entity(entity).insert(crate::motion::VfxLayerMotion {
+			authored,
+			motion,
+			aggregate_duration: None,
+		});
+	}
 	commands
 		.entity(entity)
 		.insert(crate::inspection::VfxLayerInfo { index, label: layer.label().to_owned() });
@@ -340,7 +357,7 @@ mod tests {
 	use crate::composition::{EffectLayer, LightPulse, ParticleShade};
 	use crate::layers::flash::FLASH_FADE;
 	use crate::parts::particle::{
-		effect_properties, PROP_COLOR0, PROP_PLAYBACK, PROP_SEED, PROP_TINT,
+		PROP_COLOR0, PROP_PLAYBACK, PROP_SEED, PROP_TINT, effect_properties,
 	};
 
 	#[test]
@@ -416,15 +433,15 @@ mod placement_tests {
 		EffectDefinition, EffectLayer, LightPulse, ParticlePart, ParticleShade,
 	};
 	use crate::lifecycle::sync_flash_range;
-	use crate::parts::particle::{sync_particle_scale, PROP_SCALE};
+	use crate::parts::particle::{PROP_SCALE, sync_particle_scale};
 	use crate::spawn::{Vfx, VfxEmitter, VfxFlash};
 	use bevy::prelude::*;
-	use bevy::scene::{prelude::bsn, ScenePlugin};
+	use bevy::scene::{ScenePlugin, prelude::bsn};
 	use bevy_hanabi::EffectProperties;
 
 	#[test]
-	fn particle_size_and_light_range_follow_composed_scale_without_changing_placement(
-	) -> Result<(), Box<dyn std::error::Error>> {
+	fn particle_size_and_light_range_follow_composed_scale_without_changing_placement()
+	-> Result<(), Box<dyn std::error::Error>> {
 		let mut app = App::new();
 		app.add_plugins((MinimalPlugins, AssetPlugin::default(), ScenePlugin, TransformPlugin))
 			.add_systems(

@@ -126,3 +126,43 @@ for optional custom `/show` factories and layer inspection.
 The existing capture-plane `FlipbookPart` remains available. See the
 [volume authoring/export guide](../VOLUME_FLIPBOOK.md) for the asset contract,
 rendering limits, lifecycle, and the isolated `volume-demo` preview.
+
+### Deferred meshes and configurable particle bursts
+
+`MeshPart::path` and `ParticleBurst` can be composed without an asset server,
+`World`, or precompiled handles. Existing `ParticlePart` handles remain supported;
+`MeshPart::duration_from_lobes` accepts either a handle or a `MeshRef`.
+
+```rust,ignore
+let body = EffectLayer::mesh(MeshPart::path(
+    "vfx/body.glb#Mesh0/Primitive0",
+    LobeKind::Smoke,
+    vec![LobeSpec::new(Vec3::ZERO, Vec3::ONE).with_duration(0.8)],
+));
+let grains = ParticleBurst {
+    count: 28,
+    speed: Vec2::new(0.5, 1.4),
+    gravity: Vec3::NEG_Y * 9.81,
+    ..default()
+}.layers().delayed(0.1);
+let layers = EffectLayerGroup::from_groups([body.into_group(), grains]);
+```
+
+Mesh paths resolve when their layer is realized, including delayed layers.
+Immediate geometry participates in the common readiness gate. Load failures
+report effect, layer, and asset identity before cancellation. Cancelling a waiting
+instance removes the pending work with its children.
+
+`ParticleBurst` describes local sphere emission, radial/directional velocity,
+upward velocity, lifetime and size ranges, gravity, and color. The runtime shares
+immutable Hanabi programs by capacity bucket; all recipe values are instance
+properties. The cache has at most thirteen buckets (1–4096 particles), so changing
+colors or motion cannot grow it indefinitely. Intensity scales count up to 4096.
+Zero count is supported, and `layers()` returns an empty group for zero count.
+Invalid finite/range/count inputs report a contextual failure and cancel the effect.
+The instance seed and flattened layer index determine the Hanabi PRNG seed.
+Properties are sampled at spawn; editing a recipe does not reconfigure a running
+emitter. This primitive is ballistic playback, without collisions or flow sampling.
+
+For existing direct `MeshPart` struct literals, wrap a mesh handle with `.into()`
+when assigning `mesh`. The existing constructor accepts handles unchanged.
