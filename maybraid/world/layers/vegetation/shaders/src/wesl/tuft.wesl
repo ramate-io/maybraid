@@ -1,0 +1,91 @@
+//! Fixed-depth leafy assembly: six unequal parent axes, three curved lobes each.
+//! There is no closed core or plane spanning separate groups. Their offsets and
+//! all dominant lobe landmarks persist across LOD; only surface detail changes.
+//! Coordinates fit [-1,1]^3 before the caller applies its authored affine frame.
+import vegetation_shaders::wesl::hash::hash_u32_to_unit;
+
+struct TuftVertex {
+    position: vec3<f32>,
+    normal: vec3<f32>,
+    // x: signed width, y: position from attached root to tapered tip.
+    uv: vec2<f32>,
+    group_id: u32,
+}
+
+fn tuft_triangles(lod:u32)->u32 {
+    return select(select(8u,4u,lod==1u),2u,lod>=2u);
+}
+
+fn tuft_yaw(p:vec3<f32>,angle:f32)->vec3<f32> {
+    return vec3<f32>(p.x*cos(angle)-p.z*sin(angle),p.y,p.x*sin(angle)+p.z*cos(angle));
+}
+
+fn tuft_parameter(lod:u32,index:u32)->vec2<f32> {
+    let perimeter=array<vec2<f32>,8>(
+        vec2<f32>(0.0,0.0),vec2<f32>(0.72,0.20),
+        vec2<f32>(1.0,0.48),vec2<f32>(0.62,0.79),
+        vec2<f32>(0.0,1.0),vec2<f32>(-0.58,0.79),
+        vec2<f32>(-0.86,0.48),vec2<f32>(-0.64,0.20));
+    let corner=index%3u;
+    if (lod>=2u) {
+        let corners=array<u32,6>(0u,2u,4u,0u,4u,6u);
+        return perimeter[corners[index%6u]];
+    }
+    if (corner==0u) { return vec2<f32>(0.0,0.48); }
+    let step=select(1u,2u,lod==1u);
+    let edge=(index/3u)*step;
+    return perimeter[(edge+select(0u,step,corner==2u))%8u];
+}
+
+fn tuft_vertex(seed:u32,flattened:bool,lod:u32,index:u32)->TuftVertex {
+    let per_lobe=tuft_triangles(lod)*3u;
+    let lobe=index/per_lobe;
+    if (lobe>=18u) {
+        return TuftVertex(vec3<f32>(0.0),vec3<f32>(0.0,1.0,0.0),vec2<f32>(0.0),0u);
+    }
+    let group=lobe/3u;
+    let child=lobe%3u;
+    // Unequal off-axis clusters leave broad channels between upper, lower and
+    // lateral foliage. This is a shallow branch hierarchy, not a radial star.
+    let centers=array<vec3<f32>,6>(
+        vec3<f32>(-0.31,0.16,-0.23),vec3<f32>(0.28,0.22,-0.18),
+        vec3<f32>(-0.08,-0.03,0.30),vec3<f32>(0.28,-0.20,0.20),
+        vec3<f32>(-0.30,-0.24,0.08),vec3<f32>(0.0,0.38,0.04));
+    let parent_axes=array<vec3<f32>,6>(
+        vec3<f32>(-0.86,0.24,0.34),vec3<f32>(0.68,0.31,-0.52),
+        vec3<f32>(0.48,-0.18,0.86),vec3<f32>(0.71,-0.28,0.48),
+        vec3<f32>(-0.61,0.15,-0.73),vec3<f32>(-0.27,0.15,-0.94));
+    let group_scale=array<f32,6>(1.0,0.87,0.94,0.78,0.89,0.74);
+    let group_seed=seed^(group*747796405u);
+    let axis=normalize(parent_axes[group]);
+    let side=normalize(cross(vec3<f32>(0.0,1.0,0.0),axis));
+    let fork=array<f32,3>(-0.66,0.18,0.79);
+    let rises=array<f32,3>(0.23,-0.20,0.08);
+    let along=normalize(axis+side*fork[child]+vec3<f32>(0.0,rises[child],0.0));
+    let across=normalize(cross(along,vec3<f32>(0.0,1.0,0.0)));
+    let facing=normalize(cross(across,along));
+    let child_scale=array<f32,3>(1.0,0.86,0.72);
+    let scale=group_scale[group]*child_scale[child];
+    let root=centers[group]+axis*(f32(child)*0.065-0.055)
+        +side*select(-0.035,0.025,child==1u);
+    let length=mix(0.34,0.42,hash_u32_to_unit(group_seed+11u))*scale;
+    let width=mix(0.18,0.22,hash_u32_to_unit(group_seed+29u))*scale;
+    let uv=tuft_parameter(lod,index%per_lobe);
+    let t=uv.y;
+    let arch=sin(t*3.14159265);
+    let camber=0.045*scale;
+    let sweep=0.026*scale;
+    var position=root+along*(length*t)+across*(uv.x*width+sweep*arch)
+        +facing*(camber*arch*(1.0-0.28*uv.x*uv.x));
+    // Smooth normals share the parent gesture instead of exposing triangle fans.
+    let slope=camber*3.14159265*cos(t*3.14159265)/max(length,0.01);
+    var normal=normalize(facing-along*slope-across*(uv.x*0.12));
+    let yaw=hash_u32_to_unit(seed^0x9e3779b9u)*6.2831853;
+    // Fill the authored unit envelope without bridging the channels between groups.
+    position=tuft_yaw(position*1.18,yaw);
+    normal=tuft_yaw(normal,yaw);
+    let squash=select(1.0,0.76,flattened);
+    position.y*=squash;
+    normal=normalize(vec3<f32>(normal.x,normal.y/squash,normal.z));
+    return TuftVertex(position,normal,uv,group);
+}

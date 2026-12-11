@@ -33,18 +33,20 @@
 use bevy::prelude::*;
 use bevy::shader::{load_shader_library, Shader};
 
+pub mod canopy;
 pub mod curve;
 pub mod hash;
 pub mod layout;
 pub mod lod;
 pub mod shading;
+pub mod tuft;
 pub mod wind;
 
+pub use canopy::{CanopyFieldParams, CanopyFieldSample};
 pub use curve::{
 	attachment_frame, blade_rest_sample, blade_width_at, branch_radius_at, branch_rest_sample,
 	leaf_surface_normal, leaf_surface_vertex, leaf_teardrop_width, ribbon_normal, ribbon_vertex,
-	stable_frame,
-	woody_surface_normal, woody_surface_vertex, CurveSample, LocalFrame,
+	stable_frame, woody_surface_normal, woody_surface_vertex, CurveSample, LocalFrame,
 };
 pub use hash::{
 	density_rank, hash_lattice, hash_u32, hash_u32_to_unit, plant_id, value_noise_2, VegetationHash,
@@ -60,13 +62,14 @@ pub use lod::{
 	ProjectedSize,
 };
 pub use shading::{
-	canopy_clump_albedo, canopy_interior_shade, crown_albedo, crown_layer_albedo, drape_strand_mask,
-	drape_strand_tint, grass_albedo, grass_variation_palette, leaf_close_uses_cluster,
-	leaf_cluster_alpha_for_style, leaf_cluster_keep, leaf_cluster_keep_for_style, leaf_cluster_mask,
-	leaf_cluster_outward_normal, leaf_cluster_tint, leaf_painterly_lit, meadow_color_field,
-	painterly_lit, two_sided_wrap, wood_albedo, LeafCluster, VegetationPalette, LEAF_CLOSE_CRISP,
-	LEAF_CLOSE_DITHER, LEAF_CLOSE_SMOOTH,
+	canopy_clump_albedo, canopy_interior_shade, crown_albedo, crown_layer_albedo,
+	drape_strand_mask, drape_strand_tint, grass_albedo, grass_variation_palette,
+	leaf_close_uses_cluster, leaf_cluster_alpha_for_style, leaf_cluster_keep,
+	leaf_cluster_keep_for_style, leaf_cluster_mask, leaf_cluster_outward_normal, leaf_cluster_tint,
+	leaf_painterly_lit, meadow_color_field, painterly_lit, two_sided_wrap, wood_albedo,
+	LeafCluster, VegetationPalette, LEAF_CLOSE_CRISP, LEAF_CLOSE_DITHER, LEAF_CLOSE_SMOOTH,
 };
+pub use tuft::{tuft_vertex, tuft_vertex_count, TuftVertex};
 pub use wind::{
 	deform_along_curve, max_wind_displacement_m, wind_field, WindDeform, WindField, WindInputs,
 };
@@ -86,6 +89,9 @@ impl Plugin for VegetationWeslPlugin {
 			app.init_asset::<Shader>();
 		}
 		load_shader_library!(app, "wesl/hash.wesl");
+		load_shader_library!(app, "wesl/canopy.wesl");
+		load_shader_library!(app, "wesl/tuft.wesl");
+		load_shader_library!(app, "wesl/foliage_mask.wesl");
 		load_shader_library!(app, "wesl/curve.wesl");
 		load_shader_library!(app, "wesl/wind.wesl");
 		load_shader_library!(app, "wesl/lod.wesl");

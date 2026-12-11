@@ -10,6 +10,12 @@
 //! ```
 
 import vegetation_shaders::wesl::hash::{hash_u32, density_rank, plant_id};
+import vegetation_shaders::wesl::canopy::{canopy_field, CanopyFieldParams};
+import vegetation_shaders::wesl::tuft::tuft_vertex;
+import vegetation_shaders::wesl::foliage_mask::{
+    foliage_hash13, foliage_noise3, foliage_leaf_field, foliage_mask_plane,
+    foliage_hanging_mask, HangingMaskParams,
+};
 import vegetation_shaders::wesl::curve::{
     blade_rest_sample,
     ribbon_vertex,
@@ -115,6 +121,14 @@ fn smoke_eval(blade: BladeDescriptor, view: GrassViewUniform, t: f32, side: f32)
     let _drape = drape_strand_mask(vec2<f32>(side, t), blade.plant_id, 1.0, 2u);
     let _dtint = drape_strand_tint(vec2<f32>(side, t), blade.plant_id);
     let _n2 = leaf_cluster_outward_normal(n, blade.normal, vec2<f32>(side, t), 1.0);
+    let hierarchy=canopy_field(blade.root,id,CanopyFieldParams(1.0,0.44,0.24,0.25,0.05));
+    let tuft=tuft_vertex(id,false,bucket,0u);
+    let mask_plane=foliage_mask_plane(tuft.position,tuft.normal);
+    let fine_leaf=foliage_leaf_field(mask_plane*vec2<f32>(5.0,6.0),id,vec2<f32>(0.43,0.58));
+    let hanging=foliage_hanging_mask(vec2<f32>(side,t),id,HangingMaskParams(20.0,26.0,38.0,0.72,1.0));
+    let paint_noise=foliage_noise3(tuft.position)+foliage_hash13(tuft.position);
+    color+=vec3<f32>(hierarchy.density+hierarchy.macro_density+hierarchy.tuft_density
+        +hierarchy.paint+fine_leaf+hanging+paint_noise+f32(tuft.group_id)+tuft.uv.y)*0.0;
     color = color + _n2 * 0.0 * select(0.0, 1.0, _keep) * select(0.0, 1.0, _keep_s) * _interior * _tint * _drape * _dtint;
     let _teardrop = leaf_teardrop_width(t);
     if (!keep || bucket > 2u) {

@@ -1,4 +1,4 @@
-//! Porous painted canopy masses and experimental parent-attached cards.
+//! Hierarchical painted canopy tufts and experimental parent-attached cards.
 //! Close-up style is packed in plant flags: smooth clumps, hashed dither, or crisp cutout.
 
 import vegetation_tree_field::shaders::lighting::{tree_foliage_lit, tree_finish_color};
@@ -10,6 +10,12 @@ import vegetation_shaders::wesl::curve::{
 };
 import vegetation_shaders::wesl::wind::{deform_along_curve, wind_field, WindInputs};
 import vegetation_shaders::wesl::hash::{hash_u32, hash_u32_to_unit};
+import vegetation_shaders::wesl::canopy::{canopy_field, CanopyFieldParams};
+import vegetation_shaders::wesl::tuft::tuft_vertex;
+import vegetation_shaders::wesl::foliage_mask::{
+    foliage_hash13, foliage_noise3, foliage_mask_plane, foliage_leaf_field,
+    foliage_hanging_mask, HangingMaskParams,
+};
 import vegetation_shaders::wesl::shading::{
     canopy_clump_albedo, canopy_interior_shade, crown_layer_albedo, drape_strand_mask,
     drape_strand_tint, grass_variation_palette, leaf_close_uses_cluster,
@@ -52,6 +58,9 @@ struct LeafVertexOutput {
     @location(5) interior: vec3<f32>,
     @location(6) mask_normal: vec3<f32>,
     @location(7) world_position: vec3<f32>,
+    // Shared, pre-wind plant coordinates keep gaps coherent across leaf poses.
+    @location(9) canopy_position: vec3<f32>,
+    @location(10) @interpolate(flat) canopy_seed: u32,
 }
 
 fn deform_trunk(branch: BranchDescriptor, root: vec3<f32>, t: f32, wind_xz: vec2<f32>) -> CurveSample {
@@ -135,126 +144,6 @@ fn lod_detail(lod: u32) -> f32 {
     return 0.0;
 }
 
-fn canopy_unit(theta: f32, phi: f32) -> vec3<f32> {
-    // Exact poles also close the longitude seam in all three detail bands.
-    if (theta <= 0.0) { return vec3<f32>(0.0, 1.0, 0.0); }
-    if (theta >= 3.1415926) { return vec3<f32>(0.0, -1.0, 0.0); }
-    return vec3<f32>(sin(theta)*cos(phi), cos(theta), sin(theta)*sin(phi));
-}
-
-fn canopy_rotate(p:vec3<f32>,angle:f32,tilt:f32)->vec3<f32> {
-    let leaned=vec3<f32>(p.x*cos(tilt)-p.y*sin(tilt),p.x*sin(tilt)+p.y*cos(tilt),p.z);
-    return vec3<f32>(leaned.x*cos(angle)-leaned.z*sin(angle),leaned.y,
-        leaned.x*sin(angle)+leaned.z*cos(angle));
-}
-
-// Five broad folded fans persist unchanged in every detail band. Additional
-// near/mid petals overlap those groups instead of forming a radial starburst.
-fn canopy_spray(seed:f32,index:u32)->KitVertex {
-    let item=index/12u;
-    let major=item<5u;
-    let phase=seed*6.2831853;
-    let variation=kit_hash13(vec3<f32>(f32(item),seed*31.0,7.0));
-    let group=item%5u;
-    // Unequal three-petal and two-petal fans follow the elongated core axis.
-    let fan_angles=array<f32,5>(-0.72,-0.06,0.64,2.38,3.10);
-    let angle=phase+fan_angles[group]+select((variation-0.5)*0.46,0.0,major);
-    let rise=0.16+sin(f32(group)*2.1+phase)*0.24;
-    let direction=normalize(vec3<f32>(cos(angle),rise,sin(angle)));
-    let across=normalize(cross(vec3<f32>(0.0,1.0,0.0),direction));
-    let root=direction*0.29+vec3<f32>(0.0,-0.025,0.0);
-    let reach=select(mix(0.68,0.78,variation),mix(0.82,0.86,variation),major);
-    let tip=direction*reach+vec3<f32>(0.0,0.018,0.0);
-    let width=select(0.23,mix(0.26,0.30,variation),major);
-    let lower=mix(root,tip,0.38)-vec3<f32>(0.0,0.035,0.0);
-    let upper=mix(root,tip,0.82)-vec3<f32>(0.0,0.018,0.0);
-    let left_lower=lower-across*width;
-    let right_lower=lower+across*(width*0.92);
-    let left_upper=upper-across*(width*0.61);
-    let right_upper=upper+across*(width*0.68);
-    var positions:array<vec3<f32>,3>;
-    let triangle=(index%12u)/3u;
-    if (triangle==0u) { positions=array<vec3<f32>,3>(root,left_lower,left_upper); }
-    else if (triangle==1u) { positions=array<vec3<f32>,3>(root,left_upper,tip); }
-    else if (triangle==2u) { positions=array<vec3<f32>,3>(root,tip,right_upper); }
-    else { positions=array<vec3<f32>,3>(root,right_upper,right_lower); }
-    let position=positions[index%3u];
-    // Shared, interpolated normals soften the four facets into one leaf group.
-    // Their broad tilt follows the core; the shallow fold adds only a small cue.
-    let outward=normalize(direction*0.72+vec3<f32>(0.0,0.74,0.0));
-    let side=dot(position-root,across)/max(width,0.01);
-    let normal=normalize(outward+across*(side*0.10));
-    return KitVertex(position,normal);
-}
-
-fn canopy_spray_uv(index:u32)->vec2<f32> {
-    let triangle=(index%12u)/3u;
-    var uv:array<vec2<f32>,3>;
-    let root=vec2<f32>(0.0,0.0);
-    let tip=vec2<f32>(0.0,1.0);
-    let left_upper=vec2<f32>(-0.61,0.82);
-    let right_upper=vec2<f32>(0.68,0.82);
-    if (triangle==0u) {uv=array<vec2<f32>,3>(root,vec2<f32>(-1.0,0.38),left_upper);}
-    else if (triangle==1u) {uv=array<vec2<f32>,3>(root,left_upper,tip);}
-    else if (triangle==2u) {uv=array<vec2<f32>,3>(root,tip,right_upper);}
-    else {uv=array<vec2<f32>,3>(root,right_upper,vec2<f32>(0.92,0.38));}
-    return uv[index%3u];
-}
-
-// Two unequal, overlapping elongated cores supply layered cutout density. Folded sprays add
-// directional tips instead of restoring the old intersecting billboard planes.
-// Local positions stay inside [-1,1]^3, below both source kit bounds. Budgets:
-// near288+144, mid144+84, far60+60; all bands retain both cores and five outer fans.
-fn canopy_mass(leaf: LeafDescriptor, lod: u32, index: u32) -> KitVertex {
-    let sectors=select(select(8u,6u,lod==1u),5u,lod==2u);
-    let latitude=select(select(4u,3u,lod==1u),2u,lod==2u);
-    let triangles_per_sector=2u*(latitude-1u);
-    let vertices_per_core=sectors*triangles_per_sector*3u;
-    let seed=kit_hash13(vec3<f32>(f32(leaf.leaf_id),17.0,43.0));
-    if (index>=vertices_per_core*2u) {
-        return canopy_spray(seed,index-vertices_per_core*2u);
-    }
-    let core=index/vertices_per_core;
-    let triangle=(index%vertices_per_core)/3u;
-    let sector=triangle/triangles_per_sector;
-    let face=triangle%triangles_per_sector;
-    var corner=index%3u;
-    if (face!=triangles_per_sector-1u && corner>0u) { corner=3u-corner; }
-    var ring=0u;
-    var longitude=sector;
-    if (face==0u) {
-        ring=select(1u,0u,corner==0u);
-        longitude+=select(0u,1u,corner==2u);
-    } else if (face==triangles_per_sector-1u) {
-        ring=select(latitude-1u,latitude,corner==2u);
-        longitude+=select(0u,1u,corner==1u);
-    } else {
-        let band=1u+(face-1u)/2u;
-        let second=(face-1u)%2u==1u;
-        if (!second) {
-            ring=band+select(0u,1u,corner==1u);
-            longitude+=select(0u,1u,corner==2u);
-        } else {
-            ring=band+select(0u,1u,corner!=0u);
-            longitude+=select(0u,1u,corner!=1u);
-        }
-    }
-    let phase=seed*6.2831853;
-    let theta=f32(ring)*3.14159265/f32(latitude);
-    let phi=f32(longitude%sectors)*6.2831853/f32(sectors);
-    let unit=canopy_unit(theta,phi);
-    let center=select(vec3<f32>(-0.12,0.06,0.02),vec3<f32>(0.22,-0.13,-0.09),core==1u);
-    var axes=select(vec3<f32>(0.66,0.42,0.49),vec3<f32>(0.49,0.33,0.52),core==1u);
-    axes.y*=select(1.0,0.91,leaf.geometry==4u);
-    let lean=select(-0.18+seed*0.20,0.23,core==1u);
-    let angle=phase+select(0.0,0.65,core==1u);
-    let scallop=0.93+0.07*cos(phi*3.0+phase+unit.y*2.0)*sin(theta)*sin(theta);
-    let local=canopy_rotate(center+unit*axes*scallop,angle,lean);
-    let normal=canopy_rotate(normalize(unit/axes),angle,lean);
-    let group=normalize(local+vec3<f32>(0.0,0.18,0.0));
-    return KitVertex(local,normalize(mix(normal,group,0.12)));
-}
-
 // The GPU expands compact poses; no per-plant surface mesh is allocated.
 fn authored_vertex(vertex_index: u32, leaf: LeafDescriptor) -> LeafVertexOutput {
     var out: LeafVertexOutput;
@@ -270,11 +159,17 @@ fn authored_vertex(vertex_index: u32, leaf: LeafDescriptor) -> LeafVertexOutput 
         out.world_position=surface.position;out.world_normal=surface.normal;out.mask_normal=surface.normal;
         out.albedo=leaf.palette;out.uv=vec2<f32>(0.5);out.clump_out=surface.position-plant.root;
         out.pack=vec4<f32>(0.0,f32(leaf.leaf_id),7.0,0.0);out.interior=vec3<f32>(0.5);
+        out.canopy_position=vec3<f32>(0.0);out.canopy_seed=0u;
         return out;
     }
     var kit = foliage_kit(leaf.geometry, draw.lod_bucket, vertex_index);
+    var tuft_grid=vec2<f32>(0.0);
     if (leaf.geometry==1u || leaf.geometry==4u) {
-        kit=canopy_mass(leaf,draw.lod_bucket,vertex_index);
+        let tuft=tuft_vertex(leaf.leaf_id,leaf.geometry==4u,draw.lod_bucket,vertex_index);
+        kit=KitVertex(tuft.position,tuft.normal);
+        // Continuous lobe coordinates avoid switching mask projections across
+        // curved normals. Approximate unit-space width/length sets leaf scale.
+        tuft_grid=tuft.uv*vec2<f32>(0.22,0.42);
     } else if (leaf.geometry==6u) {
         kit=hanging_spray(leaf,draw.lod_bucket,vertex_index);
     }
@@ -298,22 +193,23 @@ fn authored_vertex(vertex_index: u32, leaf: LeafDescriptor) -> LeafVertexOutput 
     out.world_normal = authored_normal(n,rest,plant,wind);
     out.mask_normal = kit.normal;
     out.uv = local.xy;
+    if (leaf.geometry==1u || leaf.geometry==4u) {out.uv=tuft_grid;}
     out.albedo = leaf.palette;
     out.clump_out = world - plants[leaf.plant_index].root;
     out.pack = vec4<f32>(scale,
         f32(leaf.leaf_id), f32(leaf.geometry + 2u), 0.0);
-    if (leaf.geometry==1u || leaf.geometry==4u) {
-        let core_slots=select(select(288u,144u,draw.lod_bucket==1u),60u,draw.lod_bucket==2u);
-        if (vertex_index>=core_slots) {
-            let spray_index=vertex_index-core_slots;
-            out.uv=canopy_spray_uv(spray_index);
-            out.pack.w=1.0;
-            out.pack.y+=f32(spray_index/12u)*131.0;
-        }
-    } else if (leaf.geometry==6u) {
+    if (leaf.geometry==6u) {
         out.uv=hanging_uv(leaf,draw.lod_bucket,vertex_index);
         out.pack.y+=f32(hanging_panel(draw.lod_bucket,vertex_index))*65537.0;
     }
+    out.canopy_seed=plant.seed^plant.plant_id;
+    let angle=hash_u32_to_unit(out.canopy_seed)*6.2831853;
+    let frame=stable_frame(plant.up,vec3<f32>(cos(angle),0.0,sin(angle)));
+    let relative=rest-plant.root;
+    // Major gaps scale with the crown, while keeping readable tufts on massives.
+    let region_scale=clamp(plant.crown_radius_m*0.22,1.0,20.0);
+    out.canopy_position=vec3<f32>(dot(relative,frame.across),dot(relative,frame.along),
+        dot(relative,frame.facing))/region_scale;
     out.interior = local;
     return out;
 }
@@ -423,6 +319,7 @@ fn vertex(vert: TemplateVertex, @builtin(instance_index) instance_index: u32, @b
         f32(style),
     );
     out.interior = vec3<f32>(height_frac, radial, shell);
+    out.canopy_position=vec3<f32>(0.0);out.canopy_seed=0u;
     return out;
 }
 
@@ -449,119 +346,12 @@ fn fragment(in: LeafVertexOutput, @builtin(front_facing) front: bool) -> @locati
     return vec4<f32>(tree_finish_color(tree_apply_fog(color,in.world_position)), alpha);
 }
 
-// Stable local brush variation: independent of camera and animation time.
-fn kit_hash13(p: vec3<f32>) -> f32 {
-    let p3 = fract(p * vec3<f32>(0.1031, 0.1030, 0.0973));
-    let d = dot(p3, p3.yzx + vec3<f32>(33.33, 33.33, 33.33));
-    return fract((p3.x + p3.y) * p3.z + d);
-}
-
-fn kit_noise(p: vec3<f32>) -> f32 {
-    let i = floor(p);
-    let f0 = fract(p);
-    let f = f0 * f0 * (vec3<f32>(3.0, 3.0, 3.0) - 2.0 * f0);
-
-    let n000 = kit_hash13(i + vec3<f32>(0.0, 0.0, 0.0));
-    let n100 = kit_hash13(i + vec3<f32>(1.0, 0.0, 0.0));
-    let n010 = kit_hash13(i + vec3<f32>(0.0, 1.0, 0.0));
-    let n110 = kit_hash13(i + vec3<f32>(1.0, 1.0, 0.0));
-
-    let n001 = kit_hash13(i + vec3<f32>(0.0, 0.0, 1.0));
-    let n101 = kit_hash13(i + vec3<f32>(1.0, 0.0, 1.0));
-    let n011 = kit_hash13(i + vec3<f32>(0.0, 1.0, 1.0));
-    let n111 = kit_hash13(i + vec3<f32>(1.0, 1.0, 1.0));
-
-    let nx00 = mix(n000, n100, f.x);
-    let nx10 = mix(n010, n110, f.x);
-    let nx01 = mix(n001, n101, f.x);
-    let nx11 = mix(n011, n111, f.x);
-
-    let nxy0 = mix(nx00, nx10, f.y);
-    let nxy1 = mix(nx01, nx11, f.y);
-
-    return mix(nxy0, nxy1, f.z);
-}
-
-// Adapted from #1647's hashed_leaf_blob: tapered petiole and pointed leaf tip,
-// hashed placement/stretch, and a union of neighboring leaf shapes. The denser
-// core uses wider leaves; neither path uses screen pixels, time or camera LOD.
-fn authored_leaf_blob(p:vec2<f32>,cell:vec2<i32>,seed:u32,dense:bool)->f32 {
-    let packed=(u32(cell.x+173)*374761393u)^(u32(cell.y+91)*668265263u);
-    let h=hash_u32(hash_u32(seed^hash_u32(packed))^0x85ebca6bu);
-    let ox=hash_u32_to_unit(h);
-    let oy=hash_u32_to_unit(h^0xc2b2ae35u);
-    let stretch=0.70+0.24*hash_u32_to_unit(h^0x27d4eb2du);
-    let delta=p-(vec2<f32>(cell)+vec2<f32>(ox,oy)*0.74);
-    let v=saturate(delta.y*0.55+0.5);
-    let width=max(smoothstep(0.0,0.22,v)*(1.0-0.55*smoothstep(0.48,1.0,v)),0.16);
-    let radii=select(vec2<f32>(0.43,0.58),vec2<f32>(0.54,0.68),dense);
-    let q=delta/(radii*stretch*vec2<f32>(width,1.0));
-    return 1.0-smoothstep(0.58,1.0,length(q));
-}
-
-fn authored_leaf_field(p:vec2<f32>,seed:u32,dense:bool)->f32 {
-    let base=vec2<i32>(floor(p));
-    var occupancy=0.0;
-    for (var y=-1;y<=1;y++) {
-        for (var x=-1;x<=1;x++) {
-            occupancy=max(occupancy,authored_leaf_blob(p,base+vec2<i32>(x,y),seed,dense));
-        }
-    }
-    return occupancy;
-}
-
-fn authored_mask_plane(local:vec3<f32>,normal:vec3<f32>)->vec2<f32> {
-    let n=abs(normal);
-    if (n.y>=max(n.x,n.z)) {return local.xz;}
-    if (n.x>=n.z) {return local.zy;}
-    return local.xy;
-}
-
-fn authored_willow_leaf(uv:vec2<f32>,row:i32,seed:u32,rows:f32)->f32 {
-    let h=hash_u32(seed^hash_u32(u32(row+31)*374761393u));
-    let along=(f32(row)+0.18+0.64*hash_u32_to_unit(h))/rows;
-    let side=select(-1.0,1.0,(u32(row)&1u)==0u);
-    let reach=mix(0.025,0.046,hash_u32_to_unit(h^0xc2b2ae35u));
-    let half_width=mix(0.014,0.025,hash_u32_to_unit(h^0x27d4eb2du));
-    let half_height=mix(0.26,0.43,hash_u32_to_unit(h^0xa0761d65u))/rows;
-    let delta=uv-vec2<f32>(side*reach,along);
-    let v=saturate(delta.y/half_height*0.5+0.5);
-    let width=max(smoothstep(0.0,0.26,v)*(1.0-0.52*smoothstep(0.42,1.0,v)),0.12);
-    return 1.0-smoothstep(0.70,1.0,length(delta/vec2<f32>(half_width*width,half_height)));
-}
-
-fn authored_willow_coverage(uv:vec2<f32>,seed:u32)->f32 {
-    let strands=20.0;
-    let base=i32(floor((uv.x*0.5+0.5)*strands));
-    var occupancy=0.0;
-    for (var offset=-1;offset<=1;offset++) {
-        let strand=base+offset;
-        let h=hash_u32(seed^hash_u32(u32(strand+71)*668265263u));
-        let phase=hash_u32_to_unit(h)*6.2831853;
-        let end=mix(0.72,1.0,hash_u32_to_unit(h^0xc2b2ae35u));
-        let center=(f32(strand)+0.2+0.6*hash_u32_to_unit(h^0x27d4eb2du))/strands*2.0-1.0
-            +sin(uv.y*5.0+phase)*0.014+sin(uv.y*13.0+phase)*0.006;
-        let relative=vec2<f32>(uv.x-center,uv.y);
-        let stem=(1.0-smoothstep(0.0015,0.0035,abs(relative.x)))
-            *(1.0-smoothstep(end-0.02,end,uv.y));
-        let rows=mix(26.0,38.0,hash_u32_to_unit(h^0xa0761d65u));
-        let row=i32(floor(uv.y*rows));
-        var leaves=0.0;
-        for (var j=-1;j<=1;j++) {
-            leaves=max(leaves,authored_willow_leaf(relative,row+j,h,rows));
-        }
-        leaves*=1.0-smoothstep(end-0.04,end,uv.y);
-        occupancy=max(occupancy,max(stem,leaves));
-    }
-    return occupancy;
-}
-
 fn authored_fragment(in: LeafVertexOutput, front: bool) -> vec4<f32> {
     let coverage=authored_coverage(in);
     let local = in.interior;
     let geometry = u32(in.pack.z + 0.5) - 2u;
     let n = normalize(select(-in.world_normal, in.world_normal, front));
-    let tint_noise = kit_noise(local * 1.75);
+    let tint_noise = foliage_noise3(local * 1.75);
     if (geometry == 2u || geometry == 3u || geometry == 5u) {
         // Fronds are opaque; their generated outline supplies the silhouette.
         let green = max(in.albedo.g, 0.025);
@@ -572,8 +362,9 @@ fn authored_fragment(in: LeafVertexOutput, front: bool) -> vec4<f32> {
             view.world_position.xyz - in.world_position, 0.92, 0.36);
         return vec4<f32>(tree_finish_color(tree_apply_fog(color,in.world_position)), 1.0);
     }
-    let seed=kit_hash13(vec3<f32>(in.pack.y,17.0,43.0));
-    let brush=kit_noise(local*2.8+vec3<f32>(seed*7.0));
+    let seed=foliage_hash13(vec3<f32>(in.pack.y,17.0,43.0));
+    var brush=coverage.y;
+    if (geometry==6u) {brush=foliage_noise3(local*2.8+vec3<f32>(seed*7.0));}
     let green=max(in.albedo.g,0.025);
     let cool=vec3<f32>(green*0.18,green*0.66,green*0.48);
     let warm=vec3<f32>(green*1.30,green*1.42,green*0.17);
@@ -584,7 +375,8 @@ fn authored_fragment(in: LeafVertexOutput, front: bool) -> vec4<f32> {
     let paint_group=smoothstep(0.35,0.59,brush);
     let warmth=smoothstep(0.35,0.65,tip*0.35+top*0.20+paint_group*0.45);
     var albedo=mix(mix(cool,warm,warmth),in.albedo,0.10);
-    let plane=authored_mask_plane(local,in.mask_normal);
+    var plane=in.uv;
+    if (geometry==6u) {plane=foliage_mask_plane(local,in.mask_normal);}
     let cell=vec2<i32>(floor(plane*vec2<f32>(2.6,3.2)*authored_leaf_frequency(in.pack.x)));
     let cell_seed=hash_u32(u32(in.pack.y)^hash_u32(u32(cell.x+173)*374761393u)^(u32(cell.y+91)*668265263u));
     let tint=hash_u32_to_unit(cell_seed);
@@ -610,33 +402,32 @@ fn authored_leaf_frequency(scale:f32)->f32 {
     return clamp(scale*1.4,1.5,96.0);
 }
 
-fn authored_coverage(in:LeafVertexOutput)->f32 {
+// x is coverage, y is the surviving macro paint group. Evaluate the shared
+// field once per fragment, rejecting large voids before the nine-leaf stencil.
+fn authored_coverage(in:LeafVertexOutput)->vec2<f32> {
     let geometry=u32(in.pack.z+0.5)-2u;
     let seed=u32(in.pack.y);
-    if (geometry==2u || geometry==3u || geometry==5u) {return 1.0;}
+    if (geometry==2u || geometry==3u || geometry==5u) {return vec2<f32>(1.0,0.5);}
     if (geometry==6u) {
-        let occupancy=authored_willow_coverage(in.uv,seed);
+        let occupancy=foliage_hanging_mask(in.uv,seed,HangingMaskParams(20.0,26.0,38.0,0.72,1.0));
         if (occupancy<0.44) {discard;}
-        return 1.0;
+        return vec2<f32>(1.0,0.5);
     }
-    let dense=in.pack.w<0.5;
-    var p=vec2<f32>((in.uv.x*0.5+0.5)*5.2,in.uv.y*6.4);
-    if (dense) {
-        p=authored_mask_plane(in.interior,in.mask_normal)*vec2<f32>(2.6,3.2);
-    }
-    p*=authored_leaf_frequency(in.pack.x);
-    let leaves=authored_leaf_field(p,seed,dense);
-    // Coarse spaces between tapered leaves plus fine, locally anchored flecks.
-    // Fixed local coordinates/cutoffs match camera and cascade depth passes,
-    // even when those passes choose different mesh tessellation bands.
-    let grain=kit_noise(in.interior*(19.0*authored_leaf_frequency(in.pack.x))+vec3<f32>(f32(seed%127u)*0.17));
+    let field=canopy_field(in.canopy_position,in.canopy_seed,
+        CanopyFieldParams(1.0,0.32,0.42,0.18,0.06));
+    if (field.density<0.5) {discard;}
+    let p=in.uv*vec2<f32>(2.6,3.2)
+        *authored_leaf_frequency(in.pack.x);
+    let leaves=foliage_leaf_field(p,seed,vec2<f32>(0.54,0.68));
+    let grain=foliage_noise3(in.interior*(19.0*authored_leaf_frequency(in.pack.x))
+        +vec3<f32>(f32(seed%127u)*0.17));
     let occupancy=leaves*smoothstep(0.18,0.38,grain);
-    if (occupancy<select(0.38,0.24,dense)) {discard;}
-    return 1.0;
+    if (occupancy<0.24) {discard;}
+    return vec2<f32>(1.0,field.paint);
 }
 
 fn foliage_coverage(in:LeafVertexOutput)->f32 {
-    if (in.pack.z>=3.0) { return authored_coverage(in); }
+    if (in.pack.z>=3.0) { return authored_coverage(in).x; }
     let detail=in.pack.x;let seed=u32(in.pack.y);let style=u32(in.pack.w+0.5);
     var alpha=leaf_cluster_alpha_for_style(in.uv,seed,detail,style);
     if (in.pack.z>0.5) {alpha=drape_strand_mask(in.uv,seed,detail,style);}
