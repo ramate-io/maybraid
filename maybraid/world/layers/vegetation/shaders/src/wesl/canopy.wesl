@@ -51,3 +51,13 @@ fn canopy_field(rest: vec3<f32>, seed: u32, params: CanopyFieldParams) -> Canopy
     let paint=smoothstep(0.22,0.80,group);
     return CanopyFieldSample(macro_density*tuft_density,macro_density,tuft_density,paint);
 }
+
+// Optional local attachment support. field_density is [0,1]; rest is measured
+// from the caller's attachment anchor in the same units as the support radii.
+// This deliberately fills shared gaps near that anchor and depends on depth.
+// The raw canopy_field remains depth-invariant; beyond outer_radius it is
+// preserved exactly. Caller-owned support must be shared by color and shadows.
+fn canopy_supported_density(field_density:f32,rest:vec3<f32>,inner_radius:f32,outer_radius:f32)->f32 {
+    let support=1.0-smoothstep(inner_radius,max(inner_radius+0.001,outer_radius),length(rest));
+    return max(field_density,support);
+}

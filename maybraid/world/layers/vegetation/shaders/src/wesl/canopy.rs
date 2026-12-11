@@ -82,6 +82,22 @@ impl CanopyFieldParams {
 	}
 }
 
+/// Keep an attachment region filled while preserving the field outside it.
+///
+/// `field_density` must be in `[0,1]`; `rest` is relative to the caller's local
+/// attachment anchor. This optional support deliberately fills shared gaps near
+/// that anchor and is not depth-invariant. The raw canopy field is unchanged.
+pub fn canopy_supported_density(
+	field_density: f32,
+	rest: Vec3,
+	inner_radius: f32,
+	outer_radius: f32,
+) -> f32 {
+	let support =
+		1.0 - smoothstep(inner_radius, (inner_radius + 0.001).max(outer_radius), rest.length());
+	field_density.max(support)
+}
+
 fn smoothstep(low: f32, high: f32, value: f32) -> f32 {
 	let t = ((value - low) / (high - low)).clamp(0.0, 1.0);
 	t * t * (3.0 - 2.0 * t)
@@ -89,13 +105,41 @@ fn smoothstep(low: f32, high: f32, value: f32) -> f32 {
 
 #[cfg(test)]
 mod tests {
-	use crate::wesl::canopy::CanopyFieldParams;
+	use crate::wesl::canopy::{canopy_supported_density, CanopyFieldParams};
 	use bevy::math::Vec3;
 
 	fn region_points() -> impl Iterator<Item = Vec3> {
 		(0..40).flat_map(|y| {
 			(0..40).map(move |x| Vec3::new(x as f32 * 0.103 - 2.0, y as f32 * 0.103 - 2.0, 0.0))
 		})
+	}
+
+	#[test]
+	fn attachment_support_keeps_the_core_and_preserves_outer_gaps() {
+		for field in [0.0, 0.2, 0.6, 1.0] {
+			assert_eq!(canopy_supported_density(field, Vec3::ZERO, 0.22, 0.62), 1.0);
+			assert_eq!(canopy_supported_density(field, Vec3::X * 0.20, 0.22, 0.62), 1.0);
+			for direction in [Vec3::X, Vec3::Y, Vec3::Z, -Vec3::Z] {
+				assert_eq!(canopy_supported_density(field, direction * 0.70, 0.22, 0.62), field);
+			}
+		}
+	}
+
+	#[test]
+	fn attachment_support_fades_monotonically_without_removing_coverage() {
+		for field in [0.0, 0.2, 0.6, 1.0] {
+			for outer in [0.20, 0.22, 0.62] {
+				let mut previous = 1.0;
+				for step in 0..=1000 {
+					let rest = Vec3::Z * (step as f32 * 0.001);
+					let density = canopy_supported_density(field, rest, 0.22, outer);
+					assert!((field..=1.0).contains(&density));
+					assert!(density <= previous);
+					previous = density;
+				}
+				assert_eq!(previous, field);
+			}
+		}
 	}
 
 	#[test]

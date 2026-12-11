@@ -34,7 +34,7 @@ The CPU equivalent is `CanopyFieldParams::sample(rest, seed)`.
 
 Supply the **same immutable regional frame and parent seed** to every overlapping
 clump. XY spans the gap plane; Z is regional depth. Both density levels ignore Z,
-so front and rear surfaces cannot refill each other's openings. This deliberate
+so the raw field keeps front and rear openings aligned. This deliberate
 extrusion is anisotropic: it does not promise identical openings from every
 viewing direction. Choose the frame from the plant/region, never from the camera,
 surface normal, clump ID, or wind-deformed position. On enormous trees, choose
@@ -47,13 +47,22 @@ than adding independent speckle. All coverage thresholds and `discard` decisions
 remain in the renderer; use the same inputs and policy for color and shadows.
 The library has no bindings, descriptors, camera/time inputs, or `discard`.
 
+`canopy_supported_density(field_density, local_rest, inner_radius, outer_radius)`
+retains foliage around an attachment area, fading back to the shared field toward
+its boundary. It deliberately fills local interior gaps; only the raw regional
+field has the depth-invariance contract above. Use immutable local coordinates
+and identical support radii in the color and shadow passes. The tree renderer
+uses radii `0.22/0.62`, with per-tree seeded outer porosity: macro thresholds
+`0.16–0.32` and tuft thresholds `0.06–0.18`. This allows lush and open crowns
+without cutting every attachment into disconnected islands.
+
 ### Tuft geometry and fine coverage
 
 `tuft_vertex(seed, flattened, lod, index)` returns local `position`, smooth
 `normal`, signed-width/root-to-tip `uv`, and `group_id` in `0..5`. All six groups
 and their three lobes persist across LOD. Seeded child rolls present foliage
-from ground level as well as from above. There is no closed core or plane
-spanning different groups. Local positions fit `[-1,1]^3`; apply the caller's
+from ground level as well as from above. Broad fans overlap through a shared
+interior; unequal tips retain an irregular edge without a closed core. Local positions fit `[-1,1]^3`; apply the caller's
 affine pose and inverse-transpose normal transform afterward.
 
 | LOD | Tuft vertices | Tree invocation budget |
@@ -64,11 +73,13 @@ affine pose and inverse-transpose normal transform afterward.
 
 Extra invocation slots return degenerate vertices. The CPU `tuft_vertex_count`
 and `tuft_vertex` references verify bounds, finite normals, and persistent
-landmarks; production expansion remains on the GPU.
+landmarks. Projection tests cover central occupancy and connected coverage from
+three axes at every LOD, while preserving openings around the outer edge.
+Production expansion remains on the GPU.
 
 `foliage_leaf_field(grid_position, seed, radii)` returns tapered-leaf occupancy
 from a bounded 3×3 neighborhood. Radii are positive mask-grid units; existing
-open/dense choices are `(0.43,0.58)` and `(0.54,0.68)`; the open tuft renderer
+open/dense choices are `(0.43,0.58)` and `(0.54,0.68)`; the overlapping tuft renderer
 uses `(0.65,0.82)` to retain crown volume around its structural gaps. Scale grid coordinates to
 set physical leaf detail. `foliage_mask_plane` selects a dominant local-normal
 projection; `foliage_noise3` and `foliage_hash13` supply stable paint variation.

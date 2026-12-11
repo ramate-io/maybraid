@@ -10,7 +10,7 @@ import vegetation_shaders::wesl::curve::{
 };
 import vegetation_shaders::wesl::wind::{deform_along_curve, wind_field, WindInputs};
 import vegetation_shaders::wesl::hash::{hash_u32, hash_u32_to_unit};
-import vegetation_shaders::wesl::canopy::{canopy_field, CanopyFieldParams};
+import vegetation_shaders::wesl::canopy::{canopy_field, canopy_supported_density, CanopyFieldParams};
 import vegetation_shaders::wesl::tuft::tuft_vertex;
 import vegetation_shaders::wesl::foliage_mask::{
     foliage_hash13, foliage_noise3, foliage_mask_plane, foliage_leaf_field,
@@ -164,12 +164,14 @@ fn authored_vertex(vertex_index: u32, leaf: LeafDescriptor) -> LeafVertexOutput 
     }
     var kit = foliage_kit(leaf.geometry, draw.lod_bucket, vertex_index);
     var tuft_grid=vec2<f32>(0.0);
+    var tuft_group=0u;
     if (leaf.geometry==1u || leaf.geometry==4u) {
         let tuft=tuft_vertex(leaf.leaf_id,leaf.geometry==4u,draw.lod_bucket,vertex_index);
         kit=KitVertex(tuft.position,tuft.normal);
         // Continuous lobe coordinates avoid switching mask projections across
         // curved normals. Approximate unit-space width/length sets leaf scale.
-        tuft_grid=tuft.uv*vec2<f32>(0.22,0.42);
+        tuft_grid=tuft.uv*vec2<f32>(0.40,0.78);
+        tuft_group=tuft.group_id;
     } else if (leaf.geometry==6u) {
         kit=hanging_spray(leaf,draw.lod_bucket,vertex_index);
     }
@@ -197,7 +199,7 @@ fn authored_vertex(vertex_index: u32, leaf: LeafDescriptor) -> LeafVertexOutput 
     out.albedo = leaf.palette;
     out.clump_out = world - plants[leaf.plant_index].root;
     out.pack = vec4<f32>(scale,
-        f32(leaf.leaf_id), f32(leaf.geometry + 2u), 0.0);
+        f32(leaf.leaf_id)+f32(tuft_group)*131.0, f32(leaf.geometry + 2u), 0.0);
     if (leaf.geometry==6u) {
         out.uv=hanging_uv(leaf,draw.lod_bucket,vertex_index);
         out.pack.y+=f32(hanging_panel(draw.lod_bucket,vertex_index))*65537.0;
@@ -413,9 +415,13 @@ fn authored_coverage(in:LeafVertexOutput)->vec2<f32> {
         if (occupancy<0.44) {discard;}
         return vec2<f32>(1.0,0.5);
     }
+    // Stable variation mixes lush crowns with more open ones. Retain the
+    // attachment neighborhood so the large outer cuts cannot detach every tuft.
+    let porosity=hash_u32_to_unit(in.canopy_seed^0x6a09e667u);
     let field=canopy_field(in.canopy_position,in.canopy_seed,
-        CanopyFieldParams(1.0,0.32,0.42,0.18,0.06));
-    if (field.density<0.5) {discard;}
+        CanopyFieldParams(1.0,mix(0.16,0.32,porosity),0.42,mix(0.06,0.18,porosity),0.06));
+    let supported=canopy_supported_density(field.density,in.interior,0.22,0.62);
+    if (supported<0.5) {discard;}
     let p=in.uv*vec2<f32>(2.6,3.2)
         *authored_leaf_frequency(in.pack.x);
     let leaves=foliage_leaf_field(p,seed,vec2<f32>(0.65,0.82));

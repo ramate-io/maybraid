@@ -1,6 +1,6 @@
 //! Fixed-depth leafy assembly: six unequal parent axes, three curved lobes each.
-//! There is no closed core or plane spanning separate groups. Their offsets and
-//! all dominant lobe landmarks persist across LOD; only surface detail changes.
+//! Broad curved fans overlap through a shared interior while unequal tips keep
+//! the crown edge irregular. All dominant landmarks persist across LOD.
 //! Coordinates fit [-1,1]^3 before the caller applies its authored affine frame.
 import vegetation_shaders::wesl::hash::hash_u32_to_unit;
 
@@ -45,8 +45,8 @@ fn tuft_vertex(seed:u32,flattened:bool,lod:u32,index:u32)->TuftVertex {
     }
     let group=lobe/3u;
     let child=lobe%3u;
-    // Unequal off-axis clusters leave broad channels between upper, lower and
-    // lateral foliage. This is a shallow branch hierarchy, not a radial star.
+    // Unequal parent axes grow broad overlapping fans from the same interior.
+    // Their rolled surfaces supply crown volume rather than detached islands.
     let centers=array<vec3<f32>,6>(
         vec3<f32>(-0.31,0.16,-0.23),vec3<f32>(0.28,0.22,-0.18),
         vec3<f32>(-0.08,-0.03,0.30),vec3<f32>(0.28,-0.20,0.20),
@@ -73,10 +73,10 @@ fn tuft_vertex(seed:u32,flattened:bool,lod:u32,index:u32)->TuftVertex {
     let facing=base_facing*cos(roll)-base_across*sin(roll);
     let child_scale=array<f32,3>(1.0,0.86,0.72);
     let scale=group_scale[group]*child_scale[child];
-    let root=centers[group]+axis*(f32(child)*0.065-0.055)
-        +side*select(-0.035,0.025,child==1u);
-    let length=mix(0.34,0.42,hash_u32_to_unit(group_seed+11u))*scale;
-    let width=mix(0.18,0.22,hash_u32_to_unit(group_seed+29u))*scale;
+    let root=centers[group]*0.5+axis*(f32(child)*0.04-0.14)
+        +side*select(-0.018,0.015,child==1u);
+    let length=mix(0.60,0.70,hash_u32_to_unit(group_seed+11u))*scale;
+    let width=mix(0.30,0.36,hash_u32_to_unit(group_seed+29u))*scale;
     let uv=tuft_parameter(lod,index%per_lobe);
     let t=uv.y;
     let arch=sin(t*3.14159265);
@@ -88,7 +88,6 @@ fn tuft_vertex(seed:u32,flattened:bool,lod:u32,index:u32)->TuftVertex {
     let slope=camber*3.14159265*cos(t*3.14159265)/max(length,0.01);
     var normal=normalize(facing-along*slope-across*(uv.x*0.12));
     let yaw=hash_u32_to_unit(seed^0x9e3779b9u)*6.2831853;
-    // Fill the authored unit envelope without bridging the channels between groups.
     position=tuft_yaw(position*1.18,yaw);
     normal=tuft_yaw(normal,yaw);
     let squash=select(1.0,0.76,flattened);

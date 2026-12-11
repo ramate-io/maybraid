@@ -89,11 +89,11 @@ pub fn tuft_vertex(seed: u32, flattened: bool, lod: u32, index: u32) -> TuftVert
 	let across = base_across * roll.cos() + base_facing * roll.sin();
 	let facing = base_facing * roll.cos() - base_across * roll.sin();
 	let scale = group_scale[group] * [1.0, 0.86, 0.72][child];
-	let root = centers[group]
-		+ axis * (child as f32 * 0.065 - 0.055)
-		+ side * if child == 1 { 0.025 } else { -0.035 };
-	let length = (0.34 + 0.08 * hash_u32_to_unit(group_seed.wrapping_add(11))) * scale;
-	let width = (0.18 + 0.04 * hash_u32_to_unit(group_seed.wrapping_add(29))) * scale;
+	let root = centers[group] * 0.5
+		+ axis * (child as f32 * 0.04 - 0.14)
+		+ side * if child == 1 { 0.015 } else { -0.018 };
+	let length = (0.60 + 0.10 * hash_u32_to_unit(group_seed.wrapping_add(11))) * scale;
+	let width = (0.30 + 0.06 * hash_u32_to_unit(group_seed.wrapping_add(29))) * scale;
 	let uv = parameter(lod, index % per_lobe);
 	let t = uv.y;
 	let arch = (t * std::f32::consts::PI).sin();
@@ -171,32 +171,114 @@ mod tests {
 		}
 	}
 
-	#[test]
-	fn separated_groups_leave_large_open_channels_without_a_closed_core() {
-		let vertices: Vec<_> = (0..432).map(|i| tuft_vertex(17, false, 0, i)).collect();
-		for triangle in vertices.chunks_exact(3) {
-			assert!(triangle.iter().all(|v| v.group_id == triangle[0].group_id));
-		}
-		let mut empty = 0;
-		let mut total = 0;
-		for z in 0..40 {
-			for x in 0..40 {
-				let point =
-					Vec2::new((x as f32 + 0.5) / 40.0 - 0.5, (z as f32 + 0.5) / 40.0 - 0.5) * 0.9;
-				let occupied = vertices.chunks_exact(3).any(|triangle| {
-					let [a, b, c] =
-						[triangle[0].position, triangle[1].position, triangle[2].position]
-							.map(|v| Vec2::new(v.x, v.z));
+	const PROJECTION_GRID: usize = 32;
+
+	fn projected_occupancy(vertices: &[TuftVertex], plane: usize, half_extent: f32) -> Vec<bool> {
+		let project = |p: Vec3| match plane {
+			0 => Vec2::new(p.x, p.z),
+			1 => Vec2::new(p.x, p.y),
+			_ => Vec2::new(p.z, p.y),
+		};
+		let triangles: Vec<_> = vertices
+			.chunks_exact(3)
+			.map(|triangle| {
+				[
+					project(triangle[0].position),
+					project(triangle[1].position),
+					project(triangle[2].position),
+				]
+			})
+			.collect();
+		(0..PROJECTION_GRID * PROJECTION_GRID)
+			.map(|cell| {
+				let point = (Vec2::new(
+					(cell % PROJECTION_GRID) as f32 + 0.5,
+					(cell / PROJECTION_GRID) as f32 + 0.5,
+				) / PROJECTION_GRID as f32
+					- Vec2::splat(0.5))
+					* half_extent * 2.0;
+				triangles.iter().any(|[a, b, c]| {
 					let cross = |a: Vec2, b: Vec2| a.x * b.y - a.y * b.x;
-					let signs =
-						[cross(b - a, point - a), cross(c - b, point - b), cross(a - c, point - c)];
+					let signs = [
+						cross(*b - *a, point - *a),
+						cross(*c - *b, point - *b),
+						cross(*a - *c, point - *c),
+					];
 					signs.iter().all(|s| *s > 0.0) || signs.iter().all(|s| *s < 0.0)
-				});
-				empty += usize::from(!occupied);
-				total += 1;
+				})
+			})
+			.collect()
+	}
+
+	fn largest_component(occupied: &[bool]) -> usize {
+		let mut unseen = occupied.to_vec();
+		let mut largest = 0;
+		for first in 0..unseen.len() {
+			if !unseen[first] {
+				continue;
+			}
+			unseen[first] = false;
+			let mut pending = vec![first];
+			let mut count = 0;
+			while let Some(cell) = pending.pop() {
+				count += 1;
+				let x = cell % PROJECTION_GRID;
+				let y = cell / PROJECTION_GRID;
+				for (dx, dy) in [(-1, 0), (1, 0), (0, -1), (0, 1)] {
+					let nx = x as i32 + dx;
+					let ny = y as i32 + dy;
+					if nx < 0
+						|| ny < 0 || nx >= PROJECTION_GRID as i32
+						|| ny >= PROJECTION_GRID as i32
+					{
+						continue;
+					}
+					let next = ny as usize * PROJECTION_GRID + nx as usize;
+					if unseen[next] {
+						unseen[next] = false;
+						pending.push(next);
+					}
+				}
+			}
+			largest = largest.max(count);
+		}
+		largest
+	}
+
+	#[test]
+	fn overlapping_fans_form_connected_crowns_with_open_edges_in_three_planes() {
+		for seed in [0, 17, 1337, u32::MAX] {
+			for flattened in [false, true] {
+				for lod in 0..3 {
+					let vertices: Vec<_> = (0..tuft_vertex_count(lod))
+						.map(|index| tuft_vertex(seed, flattened, lod, index))
+						.collect();
+					for plane in 0..3 {
+						let central = projected_occupancy(&vertices, plane, 0.32);
+						let filled = central.iter().filter(|filled| **filled).count();
+						assert!(filled*100>=central.len()*55,
+							"shared interior must have majority coverage: seed={seed}, flat={flattened}, lod={lod}, plane={plane}, filled={filled}");
+						assert!(largest_component(&central)*100>=filled*95,
+							"crown must read as one mass rather than detached islands: seed={seed}, flat={flattened}, lod={lod}, plane={plane}");
+						let outer = projected_occupancy(&vertices, plane, 0.65);
+						let mut edge_samples = 0;
+						let mut edge_filled = 0;
+						for (cell, filled) in outer.iter().enumerate() {
+							let point = (Vec2::new(
+								(cell % PROJECTION_GRID) as f32 + 0.5,
+								(cell / PROJECTION_GRID) as f32 + 0.5,
+							) / PROJECTION_GRID as f32
+								- Vec2::splat(0.5)) * 1.3;
+							if point.abs().max_element() > 0.35 {
+								edge_samples += 1;
+								edge_filled += usize::from(*filled);
+							}
+						}
+						assert!(edge_filled>0 && edge_filled*100<edge_samples*80,
+							"outer fans must retain irregular openings instead of a solid rectangular edge");
+					}
+				}
 			}
 		}
-		assert!(empty > total / 3, "tufts must leave broad spatial channels, not a solid canopy");
-		assert!(empty < total * 9 / 10, "the assembly must retain substantial foliage");
 	}
 }
