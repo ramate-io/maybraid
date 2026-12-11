@@ -51,7 +51,8 @@ The library has no bindings, descriptors, camera/time inputs, or `discard`.
 
 `tuft_vertex(seed, flattened, lod, index)` returns local `position`, smooth
 `normal`, signed-width/root-to-tip `uv`, and `group_id` in `0..5`. All six groups
-and their three lobes persist across LOD. There is no closed core or plane
+and their three lobes persist across LOD. Seeded child rolls present foliage
+from ground level as well as from above. There is no closed core or plane
 spanning different groups. Local positions fit `[-1,1]^3`; apply the caller's
 affine pose and inverse-transpose normal transform afterward.
 
@@ -67,7 +68,8 @@ landmarks; production expansion remains on the GPU.
 
 `foliage_leaf_field(grid_position, seed, radii)` returns tapered-leaf occupancy
 from a bounded 3×3 neighborhood. Radii are positive mask-grid units; existing
-open/dense choices are `(0.43,0.58)` and `(0.54,0.68)`. Scale grid coordinates to
+open/dense choices are `(0.43,0.58)` and `(0.54,0.68)`; the open tuft renderer
+uses `(0.65,0.82)` to retain crown volume around its structural gaps. Scale grid coordinates to
 set physical leaf detail. `foliage_mask_plane` selects a dominant local-normal
 projection; `foliage_noise3` and `foliage_hash13` supply stable paint variation.
 

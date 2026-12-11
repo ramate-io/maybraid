@@ -418,7 +418,7 @@ fn authored_coverage(in:LeafVertexOutput)->vec2<f32> {
     if (field.density<0.5) {discard;}
     let p=in.uv*vec2<f32>(2.6,3.2)
         *authored_leaf_frequency(in.pack.x);
-    let leaves=foliage_leaf_field(p,seed,vec2<f32>(0.54,0.68));
+    let leaves=foliage_leaf_field(p,seed,vec2<f32>(0.65,0.82));
     let grain=foliage_noise3(in.interior*(19.0*authored_leaf_frequency(in.pack.x))
         +vec3<f32>(f32(seed%127u)*0.17));
     let occupancy=leaves*smoothstep(0.18,0.38,grain);

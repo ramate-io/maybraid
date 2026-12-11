@@ -62,8 +62,15 @@ fn tuft_vertex(seed:u32,flattened:bool,lod:u32,index:u32)->TuftVertex {
     let fork=array<f32,3>(-0.66,0.18,0.79);
     let rises=array<f32,3>(0.23,-0.20,0.08);
     let along=normalize(axis+side*fork[child]+vec3<f32>(0.0,rises[child],0.0));
-    let across=normalize(cross(along,vec3<f32>(0.0,1.0,0.0)));
-    let facing=normalize(cross(across,along));
+    let base_across=normalize(cross(along,vec3<f32>(0.0,1.0,0.0)));
+    let base_facing=normalize(cross(base_across,along));
+    // Roll the children around their parent gesture so the assembly presents
+    // broad leafy surfaces from ground level as well as from above.
+    let rolls=array<f32,3>(-0.85,0.12,0.95);
+    let roll_seed=group_seed^(child*2891336453u)^0xa511e9b3u;
+    let roll=rolls[child]+(hash_u32_to_unit(roll_seed)-0.5)*0.24;
+    let across=base_across*cos(roll)+base_facing*sin(roll);
+    let facing=base_facing*cos(roll)-base_across*sin(roll);
     let child_scale=array<f32,3>(1.0,0.86,0.72);
     let scale=group_scale[group]*child_scale[child];
     let root=centers[group]+axis*(f32(child)*0.065-0.055)
@@ -73,7 +80,7 @@ fn tuft_vertex(seed:u32,flattened:bool,lod:u32,index:u32)->TuftVertex {
     let uv=tuft_parameter(lod,index%per_lobe);
     let t=uv.y;
     let arch=sin(t*3.14159265);
-    let camber=0.045*scale;
+    let camber=0.075*scale;
     let sweep=0.026*scale;
     var position=root+along*(length*t)+across*(uv.x*width+sweep*arch)
         +facing*(camber*arch*(1.0-0.28*uv.x*uv.x));

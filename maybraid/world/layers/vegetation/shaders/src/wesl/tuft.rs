@@ -82,8 +82,12 @@ pub fn tuft_vertex(seed: u32, flattened: bool, lod: u32, index: u32) -> TuftVert
 	let side = Vec3::Y.cross(axis).normalize();
 	let along = (axis + side * [-0.66, 0.18, 0.79][child] + Vec3::Y * [0.23, -0.20, 0.08][child])
 		.normalize();
-	let across = along.cross(Vec3::Y).normalize();
-	let facing = across.cross(along).normalize();
+	let base_across = along.cross(Vec3::Y).normalize();
+	let base_facing = base_across.cross(along).normalize();
+	let roll_seed = group_seed ^ (child as u32).wrapping_mul(2_891_336_453) ^ 0xa511_e9b3;
+	let roll = [-0.85, 0.12, 0.95][child] + (hash_u32_to_unit(roll_seed) - 0.5) * 0.24;
+	let across = base_across * roll.cos() + base_facing * roll.sin();
+	let facing = base_facing * roll.cos() - base_across * roll.sin();
 	let scale = group_scale[group] * [1.0, 0.86, 0.72][child];
 	let root = centers[group]
 		+ axis * (child as f32 * 0.065 - 0.055)
@@ -93,7 +97,7 @@ pub fn tuft_vertex(seed: u32, flattened: bool, lod: u32, index: u32) -> TuftVert
 	let uv = parameter(lod, index % per_lobe);
 	let t = uv.y;
 	let arch = (t * std::f32::consts::PI).sin();
-	let camber = 0.045 * scale;
+	let camber = 0.075 * scale;
 	let sweep = 0.026 * scale;
 	let mut position = root
 		+ along * (length * t)
@@ -148,6 +152,21 @@ mod tests {
 						assert_eq!(v.group_id, lobe / 3);
 					}
 				}
+			}
+		}
+	}
+
+	#[test]
+	fn canopy_lobes_present_broad_surfaces_from_ground_level() {
+		for seed in 0..32 {
+			for flattened in [false, true] {
+				let facing_sideways = (0..18)
+					.filter(|lobe| {
+						let normal = tuft_vertex(seed, flattened, 0, lobe * 24).normal;
+						Vec2::new(normal.x, normal.z).length() > 0.5
+					})
+					.count();
+				assert!(facing_sideways >= 8, "the crown must not become edge-on from below");
 			}
 		}
 	}
