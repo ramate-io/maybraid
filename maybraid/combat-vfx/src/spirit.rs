@@ -66,14 +66,16 @@ pub(crate) fn begin_spirit_dissolve(
 		let effect = commands.spawn_vfx(
 			&library.spirit_dissolve.effect_definition(),
 			VfxSpawn {
-				transform: Transform::from_translation(origin + Vec3::Y * 0.4),
 				intensity: crate::spirit_intensity(),
 				palette: Some(resolve_spirit_palette(parent.parent(), &tints)),
 				seed: Some(visual.to_bits() ^ 0x5a17_d15c),
 				..default()
 			},
 		);
-		commands.entity(effect).try_insert(CombatEffect::Spirit);
+		commands.entity(effect).try_insert((
+			CombatEffect::Spirit,
+			Transform::from_translation(origin + Vec3::Y * 0.4),
+		));
 		remaining -= 1;
 		debug!(?visual, ?effect, "retiring corpse dispersed as spirit wisps");
 	}
@@ -87,20 +89,30 @@ mod tests {
 	use std::time::Duration;
 
 	#[test]
-	fn dissolve_preserves_the_normal_parent_and_corpse_deadline() {
+	fn dissolve_preserves_the_normal_parent_and_corpse_deadline() -> anyhow::Result<()> {
 		let mut app = App::new();
-		app.add_plugins((MinimalPlugins, TransformPlugin))
-			.insert_resource(stub_library())
-			.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(100)))
-			.add_systems(PostUpdate, begin_spirit_dissolve)
-			.add_systems(Last, damage::tick_queued_despawns);
+		app.add_plugins((
+			MinimalPlugins,
+			AssetPlugin::default(),
+			bevy::scene::ScenePlugin,
+			TransformPlugin,
+		))
+		.insert_resource(stub_library())
+		.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(100)))
+		.add_systems(PostUpdate, begin_spirit_dissolve)
+		.add_systems(Last, damage::tick_queued_despawns);
 		let body = app.world_mut().spawn(DespawnAfter::seconds(2.0)).id();
+		let origin = Vec3::new(30.0, -2.0, 15.0);
 		let visual = app
 			.world_mut()
 			.spawn((
 				Corpse { source: None, point: Vec3::ZERO, inherited_velocity: Vec3::ZERO },
 				CharacterRoot,
-				GlobalTransform::IDENTITY,
+				GlobalTransform::from(
+					Transform::from_translation(origin)
+						.with_rotation(Quat::from_rotation_x(0.8))
+						.with_scale(Vec3::splat(2.0)),
+				),
 				ChildOf(body),
 			))
 			.id();
@@ -113,10 +125,16 @@ mod tests {
 			.get::<DespawnAfter>(body)
 			.is_some_and(|clock| clock.remaining_secs() < 2.0));
 		assert_eq!(app.world().get::<Visibility>(visual), Some(&Visibility::Hidden));
+		let pose = app
+			.world_mut()
+			.query_filtered::<&Transform, With<maybraid_vfx::VfxInstance>>()
+			.single(app.world())?;
+		assert_eq!(*pose, Transform::from_translation(origin + Vec3::Y * 0.4));
 		for _ in 0..22 {
 			app.update();
 		}
 		assert!(app.world().get_entity(body).is_err());
 		assert!(app.world().get_entity(visual).is_err());
+		Ok(())
 	}
 }

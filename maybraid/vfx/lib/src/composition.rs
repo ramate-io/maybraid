@@ -3,7 +3,7 @@
 use bevy::prelude::*;
 use bevy_hanabi::EffectAsset;
 
-use crate::parts::packaged::PackagedFlipbook;
+use crate::flipbook_ref::FlipbookRef;
 
 /// Which explosion colors a particle layer samples from the instance palette.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -97,25 +97,89 @@ impl LobeSpec {
 	}
 }
 
-/// Shared mesh plus a lobe arrangement. Runtime animation stays in [`crate::parts::lobe`].
+/// A single mesh or the existing procedural explosion-lobe arrangement.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum MeshLayout {
+	Single,
+	#[default]
+	Lobes,
+}
+
+/// Deferred geometry with appearance and lifetime. Legacy lobe constructors remain available.
 #[derive(Clone, Debug)]
 pub struct MeshPart {
 	pub name: String,
-	pub mesh: Handle<Mesh>,
+	pub mesh: crate::MeshRef,
 	pub kind: LobeKind,
 	pub lobes: Vec<LobeSpec>,
 	pub duration: f32,
+	pub layout: MeshLayout,
+	/// Appearance of a single mesh; legacy lobes retain their existing material.
+	pub surface: crate::ToonDissolve,
+	/// Normalized constant coverage control, independent of surface appearance.
+	pub dissolve: f32,
+	/// Optional normalized coverage animation for a single mesh.
+	pub dissolve_curve: Option<crate::ScalarCurve>,
 }
 
 impl MeshPart {
+	/// One unchanged mesh on the layer host. Accepts an asset path or an existing handle.
+	pub fn new(mesh: impl Into<crate::MeshRef>, duration: f32) -> Self {
+		let mesh = mesh.into();
+		Self {
+			name: mesh.label(),
+			mesh,
+			kind: LobeKind::Smoke,
+			lobes: Vec::new(),
+			duration: if duration.is_finite() { duration.max(0.0) } else { 0.0 },
+			layout: MeshLayout::Single,
+			surface: crate::ToonDissolve::default(),
+			dissolve: 0.0,
+			dissolve_curve: None,
+		}
+	}
+
+	pub fn with_surface(mut self, surface: crate::ToonDissolve) -> Self {
+		self.surface = surface;
+		self
+	}
+
+	pub fn with_dissolve(mut self, dissolve: f32) -> Self {
+		self.dissolve = crate::MeshDissolve(dissolve).normalized();
+		self.dissolve_curve = None;
+		self
+	}
+
+	/// Animate single-mesh coverage using its actual normalized lifetime.
+	pub fn with_dissolve_curve(mut self, curve: crate::ScalarCurve) -> Self {
+		self.dissolve_curve = Some(curve);
+		self
+	}
+
+	/// Deferred geometry; no asset server or world is needed while composing.
+	pub fn path(path: impl Into<String>, kind: LobeKind, lobes: Vec<LobeSpec>) -> Self {
+		let path = path.into();
+		Self::duration_from_lobes(path.clone(), crate::MeshRef::path(path), kind, lobes)
+	}
+
 	pub fn duration_from_lobes(
 		name: impl Into<String>,
-		mesh: Handle<Mesh>,
+		mesh: impl Into<crate::MeshRef>,
 		kind: LobeKind,
 		lobes: Vec<LobeSpec>,
 	) -> Self {
 		let duration = lobes.iter().map(|lobe| lobe.duration).fold(0.0, f32::max);
-		Self { name: name.into(), mesh, kind, lobes, duration }
+		Self {
+			name: name.into(),
+			mesh: mesh.into(),
+			kind,
+			lobes,
+			duration,
+			layout: MeshLayout::Lobes,
+			surface: crate::ToonDissolve::default(),
+			dissolve: 0.0,
+			dissolve_curve: None,
+		}
 	}
 }
 
@@ -127,30 +191,93 @@ pub struct SoundwavePart {
 	pub duration: f32,
 }
 
-/// Shared packaged flipbook handle and proxy mesh. Duration is a fallback until the manifest loads.
-#[derive(Clone, Debug, Default)]
+/// Authored flipbook identity. The runtime supplies its mesh, handle, and manifest timing.
+#[derive(Clone, Debug)]
 pub struct FlipbookPart {
-	pub flipbook: Handle<PackagedFlipbook>,
-	pub mesh: Handle<Mesh>,
-	pub duration: f32,
+	pub flipbook: FlipbookRef,
+	/// Linear modulation of the baked color, multiplied by the instance tint.
+	pub tint: Color,
+	/// Opacity multiplier, independent of manifest end-fade and tint alpha.
+	pub opacity: f32,
+	/// Multiplies authored opacity over the realized asset lifetime.
+	pub opacity_curve: Option<crate::ScalarCurve>,
 }
 
 impl FlipbookPart {
-	pub fn load(
-		server: &AssetServer,
-		path: impl Into<String>,
-		mesh: Handle<Mesh>,
-		duration: f32,
-	) -> Self {
-		Self { flipbook: server.load(path.into()), mesh, duration }
+	pub fn with_opacity_curve(mut self, curve: crate::ScalarCurve) -> Self {
+		self.opacity_curve = Some(curve);
+		self
+	}
+
+	pub fn new(flipbook: impl Into<FlipbookRef>) -> Self {
+		Self { flipbook: flipbook.into(), tint: Color::WHITE, opacity: 1.0, opacity_curve: None }
+	}
+
+	pub fn with_tint(mut self, tint: Color) -> Self {
+		self.tint = tint;
+		self
+	}
+
+	/// Finite values are clamped to 0..1 at realization; nonfinite values hide the part.
+	pub fn with_opacity(mut self, opacity: f32) -> Self {
+		self.opacity = opacity;
+		self
+	}
+}
+
+/// Deferred animated volume identity; renderer resources are supplied at realization.
+#[derive(Clone, Debug)]
+pub struct VolumeFlipbookPart {
+	pub flipbook: crate::VolumeFlipbookRef,
+	/// Per-volume color, multiplied by the instance tint in linear space.
+	pub tint: Color,
+	pub opacity: f32,
+	/// Multiplies authored opacity over the realized asset lifetime.
+	pub opacity_curve: Option<crate::ScalarCurve>,
+	/// Multiplies manifest extinction and instance intensity; does not alter density data.
+	pub density_multiplier: f32,
+}
+impl VolumeFlipbookPart {
+	pub fn with_opacity_curve(mut self, curve: crate::ScalarCurve) -> Self {
+		self.opacity_curve = Some(curve);
+		self
+	}
+
+	pub fn new(flipbook: impl Into<crate::VolumeFlipbookRef>) -> Self {
+		Self {
+			flipbook: flipbook.into(),
+			tint: Color::WHITE,
+			opacity: 1.0,
+			opacity_curve: None,
+			density_multiplier: 1.0,
+		}
+	}
+
+	pub fn with_tint(mut self, tint: Color) -> Self {
+		self.tint = tint;
+		self
+	}
+
+	/// Finite values are clamped to 0..1; nonfinite values hide the part.
+	pub fn with_opacity(mut self, opacity: f32) -> Self {
+		self.opacity = opacity;
+		self
+	}
+
+	/// Negative or nonfinite multipliers disable extinction at realization.
+	pub fn with_density_multiplier(mut self, multiplier: f32) -> Self {
+		self.density_multiplier = multiplier;
+		self
 	}
 }
 
 /// Concrete particle, light, mesh, or packaged flipbook variant owned by a layer.
 #[derive(Clone, Debug)]
 pub enum EffectPart {
+	VolumeFlipbook(VolumeFlipbookPart),
 	Flipbook(FlipbookPart),
 	Particle(ParticlePart),
+	ParticleBurst(crate::ParticleBurst),
 	Light(LightPulse),
 	Mesh(MeshPart),
 	Soundwave(SoundwavePart),
@@ -159,55 +286,136 @@ pub enum EffectPart {
 /// One timed piece of a composite: part, delay, local pose, scale.
 #[derive(Clone, Debug)]
 pub struct EffectLayer {
+	/// Optional author-facing label for diagnostics and the preview inspector.
+	pub name: Option<String>,
 	pub part: EffectPart,
 	pub delay: f32,
 	pub transform: Transform,
 	pub scale: f32,
+	pub motion: Option<crate::LayerMotion>,
+	pub variation: Option<crate::LayerVariation>,
 }
 
 impl EffectLayer {
+	pub fn with_motion(mut self, motion: crate::LayerMotion) -> Self {
+		self.motion = Some(motion);
+		self
+	}
+	pub fn with_variation(mut self, variation: crate::LayerVariation) -> Self {
+		self.variation = Some(variation);
+		self
+	}
+
+	pub fn volume_flipbook_path(path: impl Into<crate::VolumeFlipbookRef>) -> Self {
+		Self::volume_flipbook(VolumeFlipbookPart::new(path))
+	}
+	pub fn volume_flipbook(part: VolumeFlipbookPart) -> Self {
+		Self {
+			name: None,
+			part: EffectPart::VolumeFlipbook(part),
+			delay: 0.,
+			transform: Transform::IDENTITY,
+			scale: 1.,
+			motion: None,
+			variation: None,
+		}
+	}
+
+	/// A packaged flipbook needs only its asset-relative manifest path.
+	pub fn flipbook_path(path: impl Into<FlipbookRef>) -> Self {
+		Self::flipbook(FlipbookPart::new(path))
+	}
+
+	pub fn with_name(mut self, name: impl Into<String>) -> Self {
+		self.name = Some(name.into());
+		self
+	}
+
+	/// Replace translation while preserving rotation and axis scale.
+	pub fn with_translation(mut self, translation: Vec3) -> Self {
+		self.transform.translation = translation;
+		self
+	}
+
+	/// Replace rotation while preserving translation and axis scale.
+	pub fn with_rotation(mut self, rotation: Quat) -> Self {
+		self.transform.rotation = rotation;
+		self
+	}
+
+	pub fn into_group(self) -> EffectLayerGroup {
+		EffectLayerGroup::new([self])
+	}
+
+	pub fn label(&self) -> &str {
+		self.name.as_deref().unwrap_or_else(|| match &self.part {
+			EffectPart::Flipbook(part) => &part.flipbook.path,
+			EffectPart::VolumeFlipbook(part) => &part.flipbook.path,
+			EffectPart::Particle(part) => &part.name,
+			EffectPart::ParticleBurst(_) => "particle burst",
+			EffectPart::Light(_) => "light",
+			EffectPart::Mesh(part) => &part.name,
+			EffectPart::Soundwave(part) => &part.name,
+		})
+	}
+
 	pub fn flipbook(part: FlipbookPart) -> Self {
 		Self {
+			name: None,
 			part: EffectPart::Flipbook(part),
 			delay: 0.0,
 			transform: Transform::IDENTITY,
 			scale: 1.0,
+			motion: None,
+			variation: None,
 		}
 	}
 
 	pub fn particle(part: ParticlePart) -> Self {
 		Self {
+			name: None,
 			part: EffectPart::Particle(part),
 			delay: 0.0,
 			transform: Transform::IDENTITY,
 			scale: 1.0,
+			motion: None,
+			variation: None,
 		}
 	}
 
 	pub fn light(pulse: LightPulse) -> Self {
 		Self {
+			name: None,
 			part: EffectPart::Light(pulse),
 			delay: 0.0,
 			transform: Transform::IDENTITY,
 			scale: 1.0,
+			motion: None,
+			variation: None,
 		}
 	}
 
 	pub fn mesh(part: MeshPart) -> Self {
 		Self {
+			name: None,
 			part: EffectPart::Mesh(part),
 			delay: 0.0,
 			transform: Transform::IDENTITY,
 			scale: 1.0,
+			motion: None,
+			variation: None,
 		}
 	}
 
 	pub fn soundwave(part: SoundwavePart) -> Self {
 		Self {
+			name: None,
 			part: EffectPart::Soundwave(part),
 			delay: 0.0,
 			transform: Transform::IDENTITY,
 			scale: 1.0,
+			motion: None,
+			variation: None,
 		}
 	}
 
@@ -216,6 +424,7 @@ impl EffectLayer {
 		self
 	}
 
+	/// Uniform size multiplier, multiplied by `transform.scale`; does not move the layer.
 	pub fn with_scale(mut self, scale: f32) -> Self {
 		self.scale = scale;
 		self
@@ -232,29 +441,14 @@ impl EffectLayer {
 
 	pub fn part_lifetime(&self) -> f32 {
 		match &self.part {
-			EffectPart::Flipbook(part) => part.duration,
+			// Unknown until resolved; runtime layer life gates completion.
+			EffectPart::Flipbook(_) | EffectPart::VolumeFlipbook(_) => 0.0,
 			EffectPart::Particle(part) => part.max_lifetime,
+			EffectPart::ParticleBurst(part) => part.lifetime.y,
 			EffectPart::Light(pulse) => pulse.fade,
 			EffectPart::Mesh(part) => part.duration,
 			EffectPart::Soundwave(part) => part.duration,
 		}
-	}
-}
-
-/// Default per-instance scale clamp for standalone layers and composites.
-pub const DEFAULT_SCALE_MIN: f32 = 0.25;
-pub const DEFAULT_SCALE_MAX: f32 = 4.0;
-
-/// Per-definition scale clamp applied at spawn.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct ScaleBounds {
-	pub min: f32,
-	pub max: f32,
-}
-
-impl Default for ScaleBounds {
-	fn default() -> Self {
-		Self { min: DEFAULT_SCALE_MIN, max: DEFAULT_SCALE_MAX }
 	}
 }
 
@@ -263,23 +457,21 @@ impl Default for ScaleBounds {
 pub struct EffectDefinition {
 	pub name: String,
 	pub layers: Vec<EffectLayer>,
-	pub scale_bounds: ScaleBounds,
 }
 
 impl EffectDefinition {
+	pub fn from_groups(
+		name: impl Into<String>,
+		groups: impl IntoIterator<Item = EffectLayerGroup>,
+	) -> Self {
+		Self::new(name, groups.into_iter().flatten())
+	}
+
 	pub fn new(name: impl Into<String>, layers: impl IntoIterator<Item = EffectLayer>) -> Self {
-		Self {
-			name: name.into(),
-			layers: layers.into_iter().collect(),
-			scale_bounds: ScaleBounds::default(),
-		}
+		Self { name: name.into(), layers: layers.into_iter().collect() }
 	}
 
-	pub fn with_scale_bounds(mut self, bounds: ScaleBounds) -> Self {
-		self.scale_bounds = bounds;
-		self
-	}
-
+	/// Planned duration; flipbook lifetimes are filled from manifests at runtime.
 	pub fn duration(&self) -> f32 {
 		self.layers.iter().map(EffectLayer::duration).fold(0.0, f32::max)
 	}
@@ -289,3 +481,69 @@ impl EffectDefinition {
 pub trait EffectRecipe {
 	fn effect_definition(&self) -> EffectDefinition;
 }
+
+/// Reusable authored layers, flattened before spawning. Operations compose in call order.
+/// Uniform group scaling also scales offsets. Restricting it to a scalar avoids shear
+/// when composing rotated layers with nonuniform local scale.
+#[derive(Clone, Debug, Default)]
+pub struct EffectLayerGroup {
+	layers: Vec<EffectLayer>,
+}
+
+impl EffectLayerGroup {
+	pub fn new(layers: impl IntoIterator<Item = EffectLayer>) -> Self {
+		Self { layers: layers.into_iter().collect() }
+	}
+
+	pub fn from_groups(groups: impl IntoIterator<Item = Self>) -> Self {
+		Self::new(groups.into_iter().flatten())
+	}
+
+	/// Add a delay to every layer, preserving relative timing.
+	pub fn delayed(mut self, seconds: f32) -> Self {
+		for layer in &mut self.layers {
+			layer.delay += seconds;
+		}
+		self
+	}
+
+	pub fn translated(mut self, offset: Vec3) -> Self {
+		for layer in &mut self.layers {
+			layer.transform.translation += offset;
+		}
+		self
+	}
+
+	pub fn rotated(mut self, rotation: Quat) -> Self {
+		for layer in &mut self.layers {
+			layer.transform.translation = rotation * layer.transform.translation;
+			layer.transform.rotation = rotation * layer.transform.rotation;
+		}
+		self
+	}
+
+	pub fn scaled(mut self, scale: f32) -> Self {
+		for layer in &mut self.layers {
+			layer.transform.translation *= scale;
+			layer.scale *= scale;
+			if let Some(motion) = &mut layer.motion {
+				motion.displacement *= scale;
+			}
+			if let Some(variation) = &mut layer.variation {
+				variation.translation *= scale.abs();
+			}
+		}
+		self
+	}
+}
+
+impl IntoIterator for EffectLayerGroup {
+	type Item = EffectLayer;
+	type IntoIter = std::vec::IntoIter<EffectLayer>;
+	fn into_iter(self) -> Self::IntoIter {
+		self.layers.into_iter()
+	}
+}
+
+#[cfg(test)]
+mod tests;

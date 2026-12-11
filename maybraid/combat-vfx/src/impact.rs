@@ -53,12 +53,11 @@ pub(crate) fn spawn_ooze_on_damage(
 		let strength = (hit.applied / 12.0).clamp(0.35, 2.0);
 		let palette = ExplosionPalette::combat_ooze(tint.copied().unwrap_or_default().0);
 		let transform = Transform::from_translation(hit.point)
-			.with_rotation(Quat::from_rotation_arc(Vec3::Z, direction));
+			.with_rotation(Quat::from_rotation_arc(Vec3::Z, direction))
+			.with_scale(Vec3::splat(strength.sqrt().clamp(0.7, 1.35)));
 		let effect = commands.spawn_vfx(
 			&library.ooze_burst.effect_definition(),
 			VfxSpawn {
-				transform,
-				scale: strength.sqrt().clamp(0.7, 1.35),
 				intensity: strength.clamp(0.55, 1.4) * crate::ooze_intensity(),
 				palette: Some(palette),
 				seed: Some(
@@ -69,7 +68,7 @@ pub(crate) fn spawn_ooze_on_damage(
 				..default()
 			},
 		);
-		commands.entity(effect).try_insert(CombatEffect::Impact);
+		commands.entity(effect).try_insert((CombatEffect::Impact, transform));
 		remaining -= 1;
 		debug!(target = ?hit.target, ?effect, "spawned combat impact droplets");
 	}
@@ -91,9 +90,8 @@ fn impact_direction(hit: &DamageApplied, transforms: &Query<&GlobalTransform>) -
 pub(crate) mod tests {
 	use super::*;
 	use maybraid_vfx::{
-		Dust, DustLayer, EffectDefinition, FieryExplosion, FlipbookPart, LobeKind, MeshPart,
-		OozeBurst, ParticlePart, ParticleShade, SpiritDissolve, SpiritSpawn, VfxFlipbooks,
-		VfxInstance, VfxLibrary,
+		Dust, EffectDefinition, FieryExplosion, MeshPart, OozeBurst, ParticlePart, ParticleShade,
+		SpiritDissolve, SpiritSpawn, VfxFlipbooks, VfxInstance, VfxLibrary,
 	};
 
 	pub(crate) fn stub_library() -> VfxLibrary {
@@ -106,15 +104,9 @@ pub(crate) mod tests {
 			max_lifetime: 0.5,
 			shade: ParticleShade::Ooze,
 		};
-		let blank_mesh = MeshPart {
-			name: "stub".into(),
-			mesh: Handle::default(),
-			kind: LobeKind::Flash,
-			lobes: Vec::new(),
-			duration: 0.0,
-		};
+		let blank_mesh = MeshPart::new(Handle::<Mesh>::default(), 0.0);
 		VfxLibrary {
-			dust: Dust::new(DustLayer::new(FlipbookPart::default())),
+			dust: Dust::default(),
 			flipbooks: VfxFlipbooks {
 				fire: maybraid_vfx::FlipbookAsset {
 					image: Handle::default(),
@@ -164,31 +156,68 @@ pub(crate) mod tests {
 	}
 
 	#[test]
-	fn damage_spawns_one_ooze_instance() {
+	fn damage_spawns_one_oriented_ooze_instance_with_scale_applied_once() -> anyhow::Result<()> {
 		let mut app = App::new();
-		app.add_message::<DamageApplied>()
-			.insert_resource(stub_library())
-			.add_systems(PostUpdate, spawn_ooze_on_damage);
+		app.add_plugins((
+			MinimalPlugins,
+			AssetPlugin::default(),
+			bevy::scene::ScenePlugin,
+			TransformPlugin,
+		))
+		.add_message::<DamageApplied>()
+		.insert_resource(stub_library())
+		.add_systems(PostUpdate, spawn_ooze_on_damage);
 		let target = app.world_mut().spawn((Npc, Health::from_max(20.0))).id();
+		let source = app.world_mut().spawn(GlobalTransform::from_xyz(-2.0, 1.0, -4.0)).id();
 		app.world_mut().write_message(DamageApplied {
 			target,
-			source: None,
+			source: Some(source),
 			amount: 20.0,
 			applied: 15.0,
 			remaining: 5.0,
 			point: Vec3::new(1.0, 1.0, 0.0),
 		});
 		app.update();
-		let count = app.world_mut().query::<&VfxInstance>().iter(app.world()).count();
-		assert_eq!(count, 1);
+		// A second update propagates the effect and emitter transforms installed by commands.
+		app.update();
+		let (pose, global) = app
+			.world_mut()
+			.query_filtered::<(&Transform, &GlobalTransform), With<VfxInstance>>()
+			.single(app.world())?;
+		assert_eq!(pose.translation, Vec3::new(1.0, 1.0, 0.0));
+		assert!((pose.rotation * Vec3::Z - Vec3::new(0.6, 0.0, 0.8)).length() < 1e-5);
+		assert!((pose.scale - Vec3::splat(1.25_f32.sqrt())).length() < 1e-5);
+		assert_eq!(global.translation(), pose.translation);
+		let root = *pose;
+		let mut emitters = app
+			.world_mut()
+			.query_filtered::<(&Transform, &GlobalTransform), With<maybraid_vfx::spawn::VfxEmitter>>(
+			);
+		assert!(emitters.iter(app.world()).next().is_some());
+		for (local, global) in emitters.iter(app.world()) {
+			let expected = GlobalTransform::from(root).mul_transform(*local);
+			assert!((global.translation() - expected.translation()).length() < 1e-5);
+			assert!(
+				(global.affine().matrix3.x_axis.length()
+					- expected.affine().matrix3.x_axis.length())
+				.abs() < 1e-5
+			);
+		}
+		Ok(())
 	}
 
 	#[test]
 	fn props_stay_silent_and_explicit_encounter_targets_get_ooze() {
 		let mut app = App::new();
-		app.add_message::<DamageApplied>()
-			.insert_resource(stub_library())
-			.add_systems(PostUpdate, spawn_ooze_on_damage);
+		app.add_plugins((
+			MinimalPlugins,
+			AssetPlugin::default(),
+			bevy::scene::ScenePlugin,
+			TransformPlugin,
+		))
+		.add_message::<DamageApplied>()
+		.insert_resource(stub_library())
+		.add_systems(PostUpdate, spawn_ooze_on_damage);
 		let prop = app.world_mut().spawn(Health::from_max(20.0)).id();
 		let host = app.world_mut().spawn((Health::from_max(20.0), CombatOozeTint::default())).id();
 		for target in [prop, host] {
@@ -208,9 +237,15 @@ pub(crate) mod tests {
 	#[test]
 	fn zero_effect_hits_stay_silent() {
 		let mut app = App::new();
-		app.add_message::<DamageApplied>()
-			.insert_resource(stub_library())
-			.add_systems(PostUpdate, spawn_ooze_on_damage);
+		app.add_plugins((
+			MinimalPlugins,
+			AssetPlugin::default(),
+			bevy::scene::ScenePlugin,
+			TransformPlugin,
+		))
+		.add_message::<DamageApplied>()
+		.insert_resource(stub_library())
+		.add_systems(PostUpdate, spawn_ooze_on_damage);
 		app.world_mut().write_message(DamageApplied {
 			target: Entity::PLACEHOLDER,
 			source: None,

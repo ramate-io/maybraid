@@ -85,14 +85,16 @@ pub(crate) fn begin_spirit_materialize(
 		let effect = commands.spawn_vfx(
 			&library.spirit_spawn.effect_definition(),
 			VfxSpawn {
-				transform: Transform::from_translation(origin + Vec3::Y * 0.4),
 				intensity: crate::spirit_intensity(),
 				palette: Some(resolve_spirit_palette(body, &tints)),
 				seed: Some(body.to_bits() ^ visual.to_bits() ^ 0x5a17_5ca4),
 				..default()
 			},
 		);
-		commands.entity(effect).try_insert(CombatEffect::Spirit);
+		commands.entity(effect).try_insert((
+			CombatEffect::Spirit,
+			Transform::from_translation(origin + Vec3::Y * 0.4),
+		));
 		commands.entity(visual).try_insert(SpiritMaterialize { effect });
 		remaining = remaining.saturating_sub(1);
 		debug!(?body, ?effect, "combatant materialized with spirit wisps");
@@ -128,9 +130,14 @@ mod tests {
 	#[test]
 	fn player_waits_for_a_slot_then_takes_priority_over_npc_arrivals() -> anyhow::Result<()> {
 		let mut app = App::new();
-		app.add_plugins((MinimalPlugins, TransformPlugin))
-			.insert_resource(stub_library())
-			.add_systems(PostUpdate, begin_spirit_materialize);
+		app.add_plugins((
+			MinimalPlugins,
+			AssetPlugin::default(),
+			bevy::scene::ScenePlugin,
+			TransformPlugin,
+		))
+		.insert_resource(stub_library())
+		.add_systems(PostUpdate, begin_spirit_materialize);
 		let effects: Vec<_> = (0..MAX_ACTIVE_ARRIVALS)
 			.map(|_| app.world_mut().spawn(CombatEffect::Spirit).id())
 			.collect();
@@ -152,14 +159,19 @@ mod tests {
 	#[test]
 	fn waits_for_a_bound_ready_actor_then_plays_once_without_hiding_it() -> anyhow::Result<()> {
 		let mut app = App::new();
-		app.add_plugins((MinimalPlugins, TransformPlugin))
-			.insert_resource(stub_library())
-			.add_systems(
-				PostUpdate,
-				(begin_spirit_materialize, finish_spirit_materialize)
-					.chain()
-					.after(bevy::transform::TransformSystems::Propagate),
-			);
+		app.add_plugins((
+			MinimalPlugins,
+			AssetPlugin::default(),
+			bevy::scene::ScenePlugin,
+			TransformPlugin,
+		))
+		.insert_resource(stub_library())
+		.add_systems(
+			PostUpdate,
+			(begin_spirit_materialize, finish_spirit_materialize)
+				.chain()
+				.after(bevy::transform::TransformSystems::Propagate),
+		);
 		let at = Vec3::new(1750.0, -350.0, 1005.0);
 		app.world_mut().spawn((Player, Transform::from_translation(at)));
 		let body = app.world_mut().spawn((Npc, Transform::from_translation(at))).id();
@@ -183,7 +195,7 @@ mod tests {
 			.world()
 			.get::<Transform>(effect)
 			.ok_or_else(|| anyhow::anyhow!("effect pose"))?;
-		assert_eq!(effect_pose.translation, at + Vec3::Y * 0.4);
+		assert_eq!(*effect_pose, Transform::from_translation(at + Vec3::Y * 0.4));
 
 		app.world_mut().despawn(effect);
 		app.update();

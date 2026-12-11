@@ -87,9 +87,9 @@ pub fn aura_light() -> LightPulse {
 	}
 }
 
+// Hanabi Global applies the layer transform once to local launch positions/velocities.
 fn init_signed_radial_velocity(
 	writer: &ExprWriter,
-	scale: &bevy_hanabi::prelude::WriterExpr,
 	playback: &bevy_hanabi::prelude::WriterExpr,
 	seed: &bevy_hanabi::prelude::WriterExpr,
 	speed_min: f32,
@@ -100,7 +100,7 @@ fn init_signed_radial_velocity(
 	let dir = pos.clone().div(pos.length().max(writer.lit(1e-3)));
 	let speed = seeded_range(writer, seed, 2.53, speed_min, speed_max);
 	let sign = if inward { -1.0 } else { 1.0 };
-	let vel = dir * speed * writer.lit(sign) * scale.clone() * playback.clone();
+	let vel = dir * speed * writer.lit(sign) * playback.clone();
 	SetAttributeModifier::new(Attribute::VELOCITY, vel.expr())
 }
 
@@ -115,13 +115,12 @@ pub fn compile_wisps(
 	let radius = if inward { 0.62 } else { 0.48 };
 	let init_pos = SetPositionSphereModifier {
 		center: writer.lit(Vec3::new(0.0, 0.18, 0.0)).expr(),
-		radius: (writer.lit(radius) * props.scale.clone()).expr(),
+		radius: writer.lit(radius).expr(),
 		dimension: ShapeDimension::Surface,
 	};
 	let (speed_min, speed_max) = if inward { (0.55, 1.15) } else { (0.22, 0.62) };
 	let init_vel = init_signed_radial_velocity(
 		&writer,
-		&props.scale,
 		&props.playback,
 		&props.seed,
 		speed_min,
@@ -195,13 +194,12 @@ pub fn compile_crackle(
 	let radius = if inward { 1.05 } else { 0.58 };
 	let init_pos = SetPositionSphereModifier {
 		center: writer.lit(Vec3::new(0.0, 0.16, 0.0)).expr(),
-		radius: (writer.lit(radius) * props.scale.clone()).expr(),
+		radius: writer.lit(radius).expr(),
 		dimension: ShapeDimension::Surface,
 	};
 	let (speed_min, speed_max) = if inward { (0.7, 1.4) } else { (0.35, 0.95) };
 	let init_vel = init_signed_radial_velocity(
 		&writer,
-		&props.scale,
 		&props.playback,
 		&props.seed,
 		speed_min,
@@ -269,18 +267,11 @@ pub fn compile_streaks(
 	let props = add_instance_properties(&writer);
 	let init_pos = SetPositionSphereModifier {
 		center: writer.lit(Vec3::new(0.0, 0.08, 0.0)).expr(),
-		radius: (writer.lit(0.05) * props.scale.clone()).expr(),
+		radius: writer.lit(0.05).expr(),
 		dimension: ShapeDimension::Volume,
 	};
-	let init_vel = init_signed_radial_velocity(
-		&writer,
-		&props.scale,
-		&props.playback,
-		&props.seed,
-		4.2,
-		8.5,
-		false,
-	);
+	let init_vel =
+		init_signed_radial_velocity(&writer, &props.playback, &props.seed, 4.2, 8.5, false);
 	let init_age = SetAttributeModifier::new(Attribute::AGE, writer.lit(0.).expr());
 	let init_lifetime =
 		init_lifetime(&writer, &props.playback, &props.seed, STREAK_LIFE_MIN, STREAK_LIFE_MAX);
@@ -342,18 +333,11 @@ pub fn compile_embers(
 	let props = add_instance_properties(&writer);
 	let init_pos = SetPositionSphereModifier {
 		center: writer.lit(Vec3::new(0.0, 0.06, 0.0)).expr(),
-		radius: (writer.lit(0.10) * props.scale.clone()).expr(),
+		radius: writer.lit(0.10).expr(),
 		dimension: ShapeDimension::Volume,
 	};
-	let init_vel = init_signed_radial_velocity(
-		&writer,
-		&props.scale,
-		&props.playback,
-		&props.seed,
-		1.1,
-		2.8,
-		false,
-	);
+	let init_vel =
+		init_signed_radial_velocity(&writer, &props.playback, &props.seed, 1.1, 2.8, false);
 	let init_age = SetAttributeModifier::new(Attribute::AGE, writer.lit(0.).expr());
 	let init_lifetime =
 		init_lifetime(&writer, &props.playback, &props.seed, EMBER_LIFE_MIN, EMBER_LIFE_MAX);

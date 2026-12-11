@@ -75,7 +75,6 @@ pub fn canonicalize_effect_name(name: &str) -> Option<&'static str> {
 
 pub fn setup_vfx_library(
 	mut commands: Commands,
-	server: Res<AssetServer>,
 	mut images: ResMut<Assets<Image>>,
 	mut effects: ResMut<Assets<EffectAsset>>,
 	mut meshes: ResMut<Assets<Mesh>>,
@@ -114,7 +113,7 @@ pub fn setup_vfx_library(
 	let spawn_streaks = spirit_spawn::compile_streaks_layer(&mut effects, flipbooks.spark.clone());
 	let spawn_embers = spirit_spawn::compile_embers_layer(&mut effects, flipbooks.spark.clone());
 	let library = VfxLibrary {
-		dust: Dust::rolling_wave(&server, &mut meshes),
+		dust: Dust::rolling_wave(),
 		flash: flash::definition(flash_mesh.clone()),
 		fireball: fireball::definition(fireball_mesh.clone(), fireball_wisps.clone()),
 		smoke: smoke::definition(smoke_mesh.clone(), smoke_wisps.clone()),

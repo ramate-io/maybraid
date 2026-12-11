@@ -315,16 +315,15 @@ fn advance_capture(
 			if !plan.spawn_fired {
 				commands.entity(body).insert(SpiritTint(shot.tint));
 				set_character_visible(&mut commands, &roots, true);
-				commands.spawn_vfx(
+				let effect = commands.spawn_vfx(
 					&library.spirit_spawn.effect_definition(),
 					VfxSpawn {
-						transform: Transform::from_translation(origin),
-						scale: 1.0,
 						intensity: combat_vfx::spirit_intensity(),
 						palette: Some(ExplosionPalette::spirit_burst(shot.tint)),
 						..default()
 					},
 				);
+				commands.entity(effect).insert(Transform::from_translation(origin));
 				plan.spawn_fired = true;
 				plan.phase_started = time.elapsed();
 				return;
@@ -338,16 +337,15 @@ fn advance_capture(
 				despawn_vfx(&mut commands, &instances);
 				commands.entity(body).insert(SpiritTint(shot.tint));
 				set_character_visible(&mut commands, &roots, false);
-				commands.spawn_vfx(
+				let effect = commands.spawn_vfx(
 					&library.spirit_dissolve.effect_definition(),
 					VfxSpawn {
-						transform: Transform::from_translation(origin),
-						scale: 1.0,
 						intensity: combat_vfx::spirit_intensity(),
 						palette: Some(ExplosionPalette::spirit_burst(shot.tint)),
 						..default()
 					},
 				);
+				commands.entity(effect).insert(Transform::from_translation(origin));
 				plan.dissolve_fired = true;
 				plan.phase_started = time.elapsed();
 				return;
@@ -361,21 +359,17 @@ fn advance_capture(
 				despawn_vfx(&mut commands, &instances);
 				set_character_visible(&mut commands, &roots, true);
 				let hit = origin + Vec3::new(0.10, 0.06, 0.08);
-				commands.spawn_vfx(
+				let effect = commands.spawn_vfx(
 					&library.ooze_burst.effect_definition(),
 					VfxSpawn {
-						transform: Transform::from_translation(hit).with_rotation(
-							Quat::from_rotation_arc(
-								Vec3::Z,
-								Vec3::new(0.92, 0.18, 0.22).normalize(),
-							),
-						),
-						scale: 1.0,
 						intensity: combat_vfx::ooze_intensity(),
 						palette: Some(ExplosionPalette::combat_ooze(DEFAULT_OOZE_TINT)),
 						..default()
 					},
 				);
+				commands.entity(effect).insert(Transform::from_translation(hit).with_rotation(
+					Quat::from_rotation_arc(Vec3::Z, Vec3::new(0.92, 0.18, 0.22).normalize()),
+				));
 				plan.ooze_fired = true;
 				plan.phase_started = time.elapsed();
 				return;

@@ -44,9 +44,9 @@ pub const OOZE_MIST_SIZE_END: Vec3 = Vec3::splat(0.03);
 
 pub const OOZE_GRAVITY: Vec3 = Vec3::new(0.0, -7.8, 0.0);
 
+// Hanabi Global applies the layer transform once to local launch positions/velocities.
 fn init_cone_velocity(
 	writer: &ExprWriter,
-	scale: &bevy_hanabi::prelude::WriterExpr,
 	playback: &bevy_hanabi::prelude::WriterExpr,
 	seed: &bevy_hanabi::prelude::WriterExpr,
 	speed_min: f32,
@@ -58,7 +58,7 @@ fn init_cone_velocity(
 	let spread = seeded_range(writer, seed, 4.2, 8.0, 16.0);
 	let speed = seeded_range(writer, seed, 5.1, speed_min, speed_max);
 	let up = writer.lit(Vec3::Y) * seeded_range(writer, seed, 6.4, 0.8, 2.4);
-	let vel = (forward * speed + lateral * spread + up) * scale.clone() * playback.clone();
+	let vel = (forward * speed + lateral * spread + up) * playback.clone();
 	SetAttributeModifier::new(Attribute::VELOCITY, vel.expr())
 }
 
@@ -67,11 +67,10 @@ pub fn compile_droplets(effects: &mut Assets<EffectAsset>, blob: Handle<Image>) 
 	let props = add_instance_properties(&writer);
 	let init_pos = SetPositionSphereModifier {
 		center: writer.lit(Vec3::ZERO).expr(),
-		radius: (writer.lit(0.07) * props.scale.clone()).expr(),
+		radius: writer.lit(0.07).expr(),
 		dimension: ShapeDimension::Volume,
 	};
-	let init_vel =
-		init_cone_velocity(&writer, &props.scale, &props.playback, &props.seed, 3.4, 6.2);
+	let init_vel = init_cone_velocity(&writer, &props.playback, &props.seed, 3.4, 6.2);
 	let init_age = SetAttributeModifier::new(Attribute::AGE, writer.lit(0.).expr());
 	let init_lifetime = init_lifetime(
 		&writer,
@@ -142,12 +141,11 @@ pub fn compile_drips(effects: &mut Assets<EffectAsset>, blob: Handle<Image>) -> 
 	let props = add_instance_properties(&writer);
 	let init_pos = SetPositionSphereModifier {
 		center: writer.lit(Vec3::new(0.0, 0.02, 0.06)).expr(),
-		radius: (writer.lit(0.12) * props.scale.clone()).expr(),
+		radius: writer.lit(0.12).expr(),
 		dimension: ShapeDimension::Surface,
 	};
 	let speed = seeded_range(&writer, &props.seed, 7.3, 0.2, 0.7);
 	let vel = (writer.lit(Vec3::NEG_Y) * speed + writer.lit(Vec3::Z) * writer.lit(0.12))
-		* props.scale.clone()
 		* props.playback.clone();
 	let init_vel = SetAttributeModifier::new(Attribute::VELOCITY, vel.expr());
 	let init_age = SetAttributeModifier::new(Attribute::AGE, writer.lit(0.).expr());
@@ -216,11 +214,10 @@ pub fn compile_mist(effects: &mut Assets<EffectAsset>, smoke: &FlipbookAsset) ->
 	let props = add_instance_properties(&writer);
 	let init_pos = SetPositionSphereModifier {
 		center: writer.lit(Vec3::new(0.0, 0.04, 0.04)).expr(),
-		radius: (writer.lit(0.08) * props.scale.clone()).expr(),
+		radius: writer.lit(0.08).expr(),
 		dimension: ShapeDimension::Volume,
 	};
-	let init_vel =
-		init_cone_velocity(&writer, &props.scale, &props.playback, &props.seed, 0.4, 1.1);
+	let init_vel = init_cone_velocity(&writer, &props.playback, &props.seed, 0.4, 1.1);
 	let init_age = SetAttributeModifier::new(Attribute::AGE, writer.lit(0.).expr());
 	let init_lifetime = init_lifetime(
 		&writer,
@@ -309,6 +306,77 @@ pub fn has_mesh_layer(definition: &EffectDefinition) -> bool {
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn combat_particle_launch_uses_the_world_transform_exactly_once(
+	) -> Result<(), Box<dyn std::error::Error>> {
+		use crate::layers::spirit_energy;
+		use bevy_hanabi::{ModifierContext, ShaderWriter};
+
+		let mut effects = Assets::<EffectAsset>::default();
+		let smoke = FlipbookAsset {
+			image: Handle::default(),
+			grid: UVec2::ONE,
+			frame_count: 1,
+			playback: 1.0,
+		};
+		let mut parts = vec![
+			compile_droplets(&mut effects, Handle::default()),
+			compile_drips(&mut effects, Handle::default()),
+			compile_mist(&mut effects, &smoke),
+			spirit_energy::compile_streaks(&mut effects, Handle::default(), "streaks"),
+			spirit_energy::compile_embers(&mut effects, Handle::default(), "embers"),
+		];
+		for inward in [false, true] {
+			parts.push(spirit_energy::compile_wisps(
+				&mut effects,
+				Handle::default(),
+				"wisps",
+				inward,
+			));
+			parts.push(spirit_energy::compile_crackle(
+				&mut effects,
+				Handle::default(),
+				"crackle",
+				inward,
+			));
+		}
+		for part in parts {
+			let asset = effects.get(&part.effect).ok_or("missing compiled combat effect")?;
+			assert_eq!(asset.simulation_space, SimulationSpace::Global);
+			let properties = asset.property_layout();
+			let particles = asset.particle_layout();
+			let textures = asset.texture_layout();
+			let mut checked = 0;
+			for modifier in asset.init_modifiers() {
+				let launch = modifier.as_any().is::<SetPositionSphereModifier>()
+					|| modifier.as_any().downcast_ref::<SetAttributeModifier>().is_some_and(
+						|set| {
+							set.attribute == Attribute::POSITION
+								|| set.attribute == Attribute::VELOCITY
+						},
+					);
+				if !launch {
+					continue;
+				}
+				// Check emitted math, including helper functions and temporary expressions.
+				// Global simulation transforms local launches; property scale belongs only
+				// to billboard sizes and world-space updates, never these init modifiers.
+				let mut writer =
+					ShaderWriter::new(ModifierContext::Init, &properties, &particles, &textures);
+				modifier.apply(&mut asset.module().clone(), &mut writer)?;
+				assert!(
+					!writer.main_code.contains("vfx_scale")
+						&& !writer.extra_code.contains("vfx_scale"),
+					"{} scales its launch before Hanabi's world transform",
+					part.name
+				);
+				checked += 1;
+			}
+			assert_eq!(checked, 2, "{} must check both position and velocity", part.name);
+		}
+		Ok(())
+	}
 
 	#[test]
 	fn ooze_burst_is_droplets_mist_and_delayed_drips() {
