@@ -197,6 +197,7 @@ macro_rules! define_stamp_family {
 				);
 				let character = regions.character_at(center.x, center.y);
 				let axis = character.prevailing_axis;
+				let datum = regions.height_at(center.x, center.y);
 				let $seed =
 					$crate::terrain::stamps::shared::family_seed(base.seed, cell, $family_salt);
 				// Occupancy gate: spatially correlated value noise at leaf center.
@@ -232,7 +233,7 @@ macro_rules! define_stamp_family {
 					regions.height_at(
 						p.x.clamp(cell.min.x, cell.max.x),
 						p.y.clamp(cell.min.z, cell.max.z),
-					)
+					) - datum
 				};
 				let $height_at: Option<&dyn Fn(f32, f32) -> f32> = Some(&height);
 				// Hard-clip + edge ease to the leaf AABB so support is identity
@@ -243,15 +244,18 @@ macro_rules! define_stamp_family {
 				} else if authored.is_empty() {
 					Vec::new()
 				} else {
-					terrain_stamps::StampModulation::bind_all(
-						vec![terrain_stamps::StampModulation::CharacterBound {
+					let short = $bounds.extent().min_element();
+					vec![terrain_stamps::StampModulation::CellBound {
+						domain: terrain_stamps::CellDomainMask::new($bounds, short * 0.25),
+						inner: Box::new(terrain_stamps::StampModulation::CharacterBound {
 							field: configs.character,
 							center,
 							axis,
+							datum,
+							displacement_budget: (short * 0.055).min(100.0),
 							inner: Box::new(terrain_stamps::StampModulation::Sequence(authored)),
-						}],
-						$bounds,
-					)
+						}),
+					}]
 				};
 				Self { cell, modulations }
 			}

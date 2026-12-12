@@ -32,6 +32,8 @@ pub struct BasinReach {
 	pub levels: Vec<f32>,
 	pub channel_half_width: f32,
 	pub valley_half_width: f32,
+	/// Dry floodplain datum above the hydraulic water level.
+	pub valley_floor_clearance: f32,
 	pub grade_falloff: f32,
 	pub depth: f32,
 	pub contributing_area: f32,
@@ -131,6 +133,47 @@ pub struct BasinFeature {
 	pub point_keys: Vec<BasinPointKey>,
 	pub reach_keys: Vec<u64>,
 	pub max_effect_bounds: Bounds2,
+	/// A single broad depression retains incoming relief instead of imposing
+	/// the outline and radial bed of each hydraulic support primitive.
+	pub lake_grade: Option<BasinLakeGrade>,
+}
+
+#[derive(Debug, Clone)]
+pub struct BasinLakeGrade {
+	pub center: Vec2,
+	pub radii: Vec2,
+	pub rotation: f32,
+	/// Surveyed regional datum and its designed bed level, in world metres.
+	pub reference_height: f32,
+	pub reference_level: f32,
+	/// Retain regional relief around the reference; never erase it completely.
+	pub retained_relief: f32,
+	pub falloff: f32,
+}
+
+impl BasinLakeGrade {
+	pub fn modulation(&self) -> terrain_stamps::RegionAffineModulation {
+		terrain_stamps::RegionAffineModulation::new(
+			terrain_stamps::Region2D::Ellipse(terrain_stamps::EllipseRegion {
+				center: self.center,
+				radii: self.radii,
+				rotation: self.rotation,
+			}),
+			self.retained_relief,
+			self.reference_level - self.retained_relief * self.reference_height,
+			0.0,
+			self.falloff,
+		)
+	}
+
+	pub fn bounds(&self) -> Bounds2 {
+		let (min, max) =
+			crate::Ellipse { center: self.center, radii: self.radii, rotation: self.rotation }
+				.aabb();
+		// Ellipse's approximate distance requires the aspect factor for support.
+		let pad = self.falloff * self.radii.max_element() / self.radii.min_element();
+		Bounds2 { min: min - Vec2::splat(pad), max: max + Vec2::splat(pad) }
+	}
 }
 
 #[derive(Debug, Clone)]
@@ -165,7 +208,7 @@ impl Default for BasinPlanningConfig {
 			allocation_size: 10_240.0,
 			allocations_per_axis: 4,
 			max_candidates: 9,
-			max_path_vertices: 9,
+			max_path_vertices: 33,
 			min_grade: 0.0007,
 			lake_radius: 2_500.0,
 			correction_reserve: 600.0,
@@ -288,7 +331,7 @@ impl BasinPlan {
 		let radius =
 			config.lake_radius.max(1.0).min((bounds.max - bounds.min).min_element() * 0.06);
 		let reserve = config.correction_reserve.max(600.0);
-		let lake_margin = radius * 2.4 + reserve;
+		let lake_margin = radius * 4.1 + reserve;
 		let root = proposals
 			.iter()
 			.filter(|p| {
@@ -321,36 +364,76 @@ impl BasinPlan {
 		for proposal in &proposals {
 			result.points.extend(proposal.points.clone());
 		}
-		// Asymmetric rotated bays span ten kilometres, with a constricted middle
-		// and hooked side arms rather than scaled pocket discs.
-		for (i, offset, radii, rotation) in [
-			(0, Vec2::ZERO, Vec2::new(0.9, 0.45), -0.2),
-			(1, Vec2::new(-0.95, 0.15), Vec2::new(0.9, 0.65), 0.4),
-			(2, Vec2::new(1.05, -0.2), Vec2::new(1.05, 0.60), -0.35),
-			(3, Vec2::new(-1.6, 0.65), Vec2::new(0.55, 0.35), -0.4),
-			(4, Vec2::new(0.95, 0.65), Vec2::new(0.38, 0.75), 0.55),
-			(5, Vec2::new(-0.45, -0.58), Vec2::new(0.55, 0.35), 0.1),
-			(6, Vec2::new(1.65, -0.65), Vec2::new(0.5, 0.4), 0.6),
-		]
-		.into_iter()
-		{
-			let key = if i == 0 { root_key } else { BasinPointKey(body | (0xf0 + i)) };
+		// Survey opposing shoulders to align the reservoir with the incoming
+		// valley. No noise field is introduced here: relief chooses the axis.
+		let rotation = (0..16)
+			.map(|i| {
+				let angle = i as f32 * std::f32::consts::PI / 16.0;
+				let d = Vec2::from_angle(angle) * radius * 1.25;
+				(angle, height(lake_center + d) + height(lake_center - d))
+			})
+			.min_by(|a, b| a.1.total_cmp(&b.1))
+			.map(|(angle, _)| angle)
+			.unwrap_or(0.0);
+		let axis = Vec2::from_angle(rotation);
+		let side = Vec2::new(-axis.y, axis.x);
+		// A single low center is not representative of a large reservoir. Survey
+		// a fixed ellipse lattice and retain bounded relief around its robust
+		// upper datum. This floods the broad valley while high ridges can survive.
+		let lake_radii = Vec2::new(1.82, 1.05) * radius;
+		let mut survey = Vec::with_capacity(117);
+		for z in 0..9 {
+			for x in 0..13 {
+				let p = Vec2::new(x as f32 / 6.0 - 1.0, z as f32 / 4.0 - 1.0);
+				if p.length_squared() <= 1.0 {
+					let world = lake_center + axis * p.x * lake_radii.x + side * p.y * lake_radii.y;
+					let h = height(world);
+					if h.is_finite() {
+						survey.push(h);
+					}
+				}
+			}
+		}
+		if survey.is_empty() {
+			return Self::empty(bounds, seed);
+		}
+		survey.sort_by(f32::total_cmp);
+		let quantile = |fraction: f32| survey[((survey.len() - 1) as f32 * fraction) as usize];
+		let relief = (quantile(0.9) - quantile(0.1)).max(160.0);
+		let lake_grade = BasinLakeGrade {
+			center: lake_center,
+			radii: lake_radii,
+			rotation,
+			reference_height: quantile(0.8),
+			reference_level: low - 60.0,
+			retained_relief: (160.0 / relief).clamp(0.25, 1.0),
+			// The complete affine fade fits behind the existing hydraulic union,
+			// with >100 m at its long-axis tips for warp/shore blend. Enlarging the
+			// visible basin must not expose the hydraulic support as a crisp edge.
+			falloff: radius * 0.45,
+		};
+		// Broad hydraulic support exceeds the terrain-relative depression. Its
+		// ellipses should lie behind dry ground, not define the visible shoreline.
+		for (i, offset) in [0.0, -0.65, 0.65].into_iter().enumerate() {
+			let position = lake_center + axis * radius * offset;
+			let radii = Vec2::new(2.0, 1.8) * radius;
+			let key = if i == 0 { root_key } else { BasinPointKey(body | (0xf0 + i as u64)) };
 			if i == 0 {
 				if let Some(p) = result.points.iter_mut().find(|p| p.key == key) {
 					p.surface = low;
-					p.radii = radii * radius;
+					p.radii = radii;
 					p.rotation = rotation;
-					p.depth = 55.0;
+					p.depth = 500.0;
 					p.lake_group = Some(lake_key);
 				}
 			} else {
 				result.points.push(BasinPoint {
 					key,
-					position: lake_center + offset * radius,
+					position,
 					surface: low,
-					radii: radii * radius,
+					radii,
 					rotation,
-					depth: 65.0,
+					depth: 500.0,
 					contributing_area: 0.0,
 					lake_group: Some(lake_key),
 				});
@@ -382,7 +465,12 @@ impl BasinPlan {
 		// Order sinks by increasing distance to the lake, then height and key.
 		// Choosing only an earlier sink separates exploration from flow and
 		// prevents even flat or adversarial height fixtures from cycling.
-		let mut sinks: Vec<_> = proposals.iter().map(|p| p.points[0].clone()).collect();
+		let mut sinks: Vec<_> = proposals
+			.iter()
+			.filter_map(|p| {
+				result.points.iter().find(|resolved| resolved.key == p.points[0].key).cloned()
+			})
+			.collect();
 		sinks.sort_by(|a, b| {
 			a.position
 				.distance_squared(lake_center)
@@ -393,12 +481,27 @@ impl BasinPlan {
 		let mut edges = Vec::new();
 		for (i, sink) in sinks.iter().enumerate() {
 			if i > 0 {
-				let target = sinks[..i].iter().min_by(|a, b| {
-					a.position
-						.distance_squared(sink.position)
-						.total_cmp(&b.position.distance_squared(sink.position))
-						.then(a.key.cmp(&b.key))
-				});
+				// A nearby sink behind a high divide can be a worse outlet than
+				// a slightly longer low corridor. Survey each candidate once; the
+				// strict predecessor order still guarantees an acyclic graph.
+				let target = sinks[..i]
+					.iter()
+					.filter(|target| target.surface <= sink.surface)
+					.map(|target| {
+						let ridge = (1..=5)
+							.map(|k| {
+								let t = k as f32 / 6.0;
+								let p = sink.position + (target.position - sink.position) * t;
+								(height(p) - (sink.surface + (target.surface - sink.surface) * t))
+									.max(0.0)
+							})
+							.fold(0.0, f32::max);
+						let cost = sink.position.distance(target.position)
+							+ ridge * 18.0 + (target.surface - sink.surface).max(0.0) * 24.0;
+						(cost, target)
+					})
+					.min_by(|(a, pa), (b, pb)| a.total_cmp(b).then(pa.key.cmp(&pb.key)))
+					.map(|(_, point)| point);
 				if let Some(target) = target {
 					edges.push((sink.key, target.key));
 				}
@@ -456,13 +559,14 @@ impl BasinPlan {
 				levels: Vec::new(),
 				channel_half_width: 35.0,
 				valley_half_width: 300.0,
+				valley_floor_clearance: 12.0,
 				grade_falloff: 700.0,
 				depth: 8.0,
 				contributing_area: 0.0,
 			});
 		}
-		result.solve(config);
-		result.describe_features(body, reserve);
+		result.solve(config, &height);
+		result.describe_features(body, reserve, lake_key, lake_grade);
 		result
 	}
 
@@ -473,32 +577,140 @@ impl BasinPlan {
 		config: &BasinPlanningConfig,
 		height: &impl Fn(Vec2) -> f32,
 	) -> Vec<Vec2> {
-		let count = config.max_path_vertices.clamp(2, 17);
+		// Seven lateral candidates per station, solved jointly with a curvature
+		// penalty. Independent minimum-height picks produced alternating elbows.
+		const LANES: usize = 7;
+		let budget = config.max_path_vertices.clamp(2, 68);
+		let count = (budget / 4).clamp(2, 17);
 		let axis = b - a;
 		let side = Vec2::new(-axis.y, axis.x).normalize_or_zero();
-		let route_pad = (800.0_f32.min(config.allocation_size() * 0.06)
-			+ 700.0_f32.min(config.allocation_size() * 0.08))
-		.max(180.0_f32.min(config.allocation_size() * 0.02) + config.correction_reserve.max(600.0));
-		let mut path = vec![a];
-		for i in 1..count - 1 {
+		// Penalize bend angles and extra length, not raw world-space offsets.
+		// Otherwise broad turns become prohibitively expensive on long reaches.
+		let station_length = (axis.length() / (count - 1) as f32).max(1.0);
+		let margin = config.correction_reserve.max(600.0) + 180.0;
+		let mut candidates = Vec::with_capacity(count);
+		let mut terrain = Vec::with_capacity(count);
+		for i in 0..count {
 			let t = i as f32 / (count - 1) as f32;
-			let p = a + axis * t;
-			let bend = (axis.length() * 0.13).min(1000.0) * (std::f32::consts::PI * t).sin();
-			let candidate = [p - side * bend, p, p + side * bend]
-				.into_iter()
-				.filter(|p| {
-					(*p - bounds.min).min_element() >= route_pad
-						&& (bounds.max - *p).min_element() >= route_pad
+			let spread = (axis.length() * 0.22).min(config.allocation_size() * 0.18)
+				* (std::f32::consts::PI * t).sin();
+			let row: Vec<_> = (0..LANES)
+				.map(|j| {
+					(a + axis * t + side * spread * (j as f32 - 3.0) / 3.0)
+						.clamp(bounds.min + Vec2::splat(margin), bounds.max - Vec2::splat(margin))
 				})
-				.min_by(|a, b| height(*a).total_cmp(&height(*b)))
-				.unwrap_or(p);
-			path.push(candidate);
+				.collect();
+			let heights: Vec<_> = row.iter().map(|&p| height(p)).collect();
+			candidates.push(row);
+			terrain.push(heights);
 		}
-		path.push(b);
+		let local_cost = |i: usize, j: usize| {
+			let min = terrain[i]
+				.iter()
+				.copied()
+				.filter(|h| h.is_finite())
+				.fold(f32::INFINITY, f32::min);
+			let value = terrain[i][j];
+			if value.is_finite() {
+				(value - min).max(0.0) * 3.0
+			} else {
+				1.0e12
+			}
+		};
+		let mut costs = vec![f32::INFINITY; LANES * LANES];
+		let mut parents = vec![vec![3usize; LANES * LANES]; count];
+		for j in 0..LANES {
+			costs[3 * LANES + j] = local_cost(1, j)
+				+ (candidates[1][j] - candidates[1][3]).length_squared() / station_length;
+		}
+		for station in 2..count {
+			let mut next = vec![f32::INFINITY; LANES * LANES];
+			for i in 0..LANES {
+				for j in 0..LANES {
+					for k in 0..LANES {
+						if station == count - 1 && k != 3 {
+							continue;
+						}
+						let previous = candidates[station - 2][i];
+						let current = candidates[station - 1][j];
+						let point = candidates[station][k];
+						let bend = (point - 2.0 * current + previous).dot(side);
+						let lateral = (point - current).dot(side);
+						let value = costs[i * LANES + j]
+							+ local_cost(station, k)
+							+ (1.5 * bend * bend + lateral * lateral) / station_length;
+						if value < next[j * LANES + k] {
+							next[j * LANES + k] = value;
+							parents[station][j * LANES + k] = i;
+						}
+					}
+				}
+			}
+			costs = next;
+		}
+		let mut lanes = vec![3usize; count];
+		lanes[count - 2] = (0..LANES)
+			.min_by(|&a, &b| costs[a * LANES + 3].total_cmp(&costs[b * LANES + 3]))
+			.unwrap_or(3);
+		for station in (2..count).rev() {
+			lanes[station - 2] = parents[station][lanes[station - 1] * LANES + lanes[station]];
+		}
+		let mut path: Vec<_> = (0..count).map(|i| candidates[i][lanes[i]]).collect();
+		path[0] = a;
+		path[count - 1] = b;
+		// Corner cutting stays inside the candidate convex hull and preserves
+		// exact graph junctions, unlike overshooting spline interpolation.
+		for _ in 0..2 {
+			if path.len() * 2 > budget {
+				break;
+			}
+			let mut smooth = Vec::with_capacity(path.len() * 2);
+			smooth.push(a);
+			for segment in path.windows(2) {
+				smooth.push(segment[0] * 0.75 + segment[1] * 0.25);
+				smooth.push(segment[0] * 0.25 + segment[1] * 0.75);
+			}
+			smooth.push(b);
+			path = smooth;
+		}
 		path
 	}
 
-	fn solve(&mut self, config: &BasinPlanningConfig) {
+	/// Remove redundant smoothing vertices before hydraulic mouth insertion.
+	/// Every discarded vertex lies within `tolerance` of its replacement chord;
+	/// convexity of distance to a segment gives the same bound between vertices.
+	/// Chords remain inside the original convex hull and endpoints never move.
+	fn simplify_route(path: &[Vec2], tolerance: f32) -> Vec<Vec2> {
+		if path.len() <= 2 {
+			return path.to_vec();
+		}
+		let mut keep = vec![false; path.len()];
+		keep[0] = true;
+		keep[path.len() - 1] = true;
+		let mut pending = vec![(0, path.len() - 1)];
+		while let Some((first, last)) = pending.pop() {
+			let axis = path[last] - path[first];
+			let mut farthest = None;
+			let mut max_distance_squared = tolerance.max(0.0).powi(2);
+			for i in first + 1..last {
+				let t = ((path[i] - path[first]).dot(axis) / axis.length_squared().max(1e-12))
+					.clamp(0.0, 1.0);
+				let distance_squared = path[i].distance_squared(path[first] + axis * t);
+				if distance_squared > max_distance_squared {
+					max_distance_squared = distance_squared;
+					farthest = Some(i);
+				}
+			}
+			if let Some(i) = farthest {
+				keep[i] = true;
+				pending.push((i, last));
+				pending.push((first, i));
+			}
+		}
+		path.iter().zip(keep).filter_map(|(&p, retain)| retain.then_some(p)).collect()
+	}
+
+	fn solve(&mut self, config: &BasinPlanningConfig, height: &impl Fn(Vec2) -> f32) {
 		let index: BTreeMap<_, _> =
 			self.points.iter().enumerate().map(|(i, p)| (p.key, i)).collect();
 		// Kahn order, stable by canonical point index. Lake lobes are one level
@@ -537,19 +749,52 @@ impl BasinPlan {
 				r.channel_half_width = (18.0 + r.contributing_area.sqrt() * 0.006)
 					.clamp(30.0, 180.0)
 					.min(config.allocation_size() * 0.02);
-				r.valley_half_width = (r.channel_half_width * 5.0).clamp(200.0, 800.0);
-				r.valley_half_width = r.valley_half_width.min(config.allocation_size() * 0.06);
-				r.grade_falloff = 700.0_f32.min(config.allocation_size() * 0.08);
-				// Independently confined sections survive as gorges.
-				if r.key % 3 == 0 {
-					r.valley_half_width *= 0.35;
-				}
+				let relief = r
+					.path
+					.iter()
+					.enumerate()
+					.map(|(k, &p)| {
+						let t = k as f32 / (r.path.len() - 1).max(1) as f32;
+						(height(p)
+							- (self.points[i].surface
+								+ (self.points[j].surface - self.points[i].surface) * t))
+							.max(0.0)
+					})
+					.fold(0.0, f32::max);
+				let available = r
+					.path
+					.iter()
+					.map(|p| {
+						(*p - self.bounds.min)
+							.min_element()
+							.min((self.bounds.max - *p).min_element())
+					})
+					.fold(f32::INFINITY, f32::min)
+					- 1.0;
+				// Deeper cuts need wider shoulders; little incision can retain a
+				// broad floodplain. Fixed narrow aprons produced escarpment ribbons.
+				let confinement = (relief / 240.0).clamp(0.0, 1.0);
+				r.valley_half_width = (r.channel_half_width * (5.0 - 2.5 * confinement))
+					.clamp(120.0, 650.0)
+					.min(available * 0.25);
+				r.grade_falloff = (700.0 + relief * 5.0)
+					.min(config.allocation_size() * 0.25)
+					.min((available - r.valley_half_width).max(1.0));
+				// Measure shoulders on the original smooth route: simplifying a long
+				// straight span must not remove its intermediate relief samples.
+				r.path = Self::simplify_route(&r.path, 0.99);
 				r.grade_between(&self.points[i], &self.points[j], &self.points);
 			}
 		}
 	}
 
-	fn describe_features(&mut self, body: u64, reserve: f32) {
+	fn describe_features(
+		&mut self,
+		body: u64,
+		reserve: f32,
+		lake_key: u64,
+		lake_grade: BasinLakeGrade,
+	) {
 		let mut lakes: BTreeMap<u64, Vec<BasinPointKey>> = BTreeMap::new();
 		for p in &self.points {
 			if let Some(group) = p.lake_group.filter(|_| p.radii.min_element() > 0.0) {
@@ -566,7 +811,14 @@ impl BasinPlan {
 				min = min.min(a - Vec2::splat(reserve));
 				max = max.max(b + Vec2::splat(reserve));
 			}
+			let grade = (group == lake_key).then(|| lake_grade.clone());
+			if let Some(g) = &grade {
+				let bounds = g.bounds();
+				min = min.min(bounds.min);
+				max = max.max(bounds.max);
+			}
 			self.features.push(BasinFeature {
+				lake_grade: grade,
 				slot: self.features.len() as u32,
 				body_key: group,
 				kind: BasinFeatureKind::Lake,
@@ -582,6 +834,7 @@ impl BasinPlan {
 			let max = r.path.iter().copied().fold(Vec2::splat(f32::NEG_INFINITY), Vec2::max)
 				+ Vec2::splat(pad);
 			self.features.push(BasinFeature {
+				lake_grade: None,
 				slot: self.features.len() as u32,
 				body_key: body,
 				kind: BasinFeatureKind::River,
@@ -679,7 +932,7 @@ mod tests {
 			.iter()
 			.filter(|p| p.lake_group.is_some() && p.radii.min_element() > 0.0)
 			.collect();
-		assert_eq!(lake.len(), 7);
+		assert_eq!(lake.len(), 3);
 		assert!(lake.iter().all(|p| p.surface == lake[0].surface));
 		let config = BasinPlanningConfig { enabled: false, ..Default::default() };
 		assert!(BasinPlan::propose(plan.bounds, 0, &config, |_| 0.0).points.is_empty());
@@ -709,6 +962,40 @@ mod tests {
 	}
 
 	#[test]
+	fn lake_grade_fade_is_hidden_inside_hydraulic_coverage() {
+		let plan = fixture(42, true);
+		let mut checked = 0;
+		for feature in &plan.features {
+			let Some(grade) = &feature.lake_grade else {
+				continue;
+			};
+			let axis = Vec2::from_angle(grade.rotation);
+			let side = Vec2::new(-axis.y, axis.x);
+			let fade_radii = grade.radii * (1.0 + grade.falloff / grade.radii.min_element());
+			for i in 0..128 {
+				let angle = i as f32 * std::f32::consts::TAU / 128.0;
+				let p = grade.center
+					+ axis * angle.cos() * fade_radii.x
+					+ side * angle.sin() * fade_radii.y;
+				assert!(
+					plan.points.iter().filter(|b| feature.point_keys.contains(&b.key)).any(|b| {
+						crate::Ellipse {
+							center: b.position,
+							radii: b.radii - Vec2::splat(80.0),
+							rotation: b.rotation,
+						}
+						.radial_norm(p) <= 1.0
+					}),
+					"grade fade exposes hydraulic boundary at {p:?}"
+				);
+			}
+			assert!((0.25..=1.0).contains(&grade.retained_relief));
+			checked += 1;
+		}
+		assert_eq!(checked, 1);
+	}
+
+	#[test]
 	fn lake_mouth_vertices_share_the_hydraulic_level() {
 		let plan = fixture(71, false);
 		assert!(plan.is_valid());
@@ -731,5 +1018,129 @@ mod tests {
 				}
 			}
 		}
+	}
+
+	#[test]
+	fn terrain_route_is_smooth_bounded_and_uses_a_fixed_survey_budget() {
+		let bounds = Bounds2::from_xz(0.0, 0.0, 40_960.0, 40_960.0);
+		let a = Vec2::new(5000.0, 20000.0);
+		let b = Vec2::new(35000.0, 20000.0);
+		let count = std::cell::Cell::new(0usize);
+		let height = |p: Vec2| {
+			count.set(count.get() + 1);
+			let valley =
+				20000.0 + 1200.0 * ((p.x - 5000.0) / 30000.0 * std::f32::consts::TAU).sin();
+			(p.y - valley).abs() * 0.1
+		};
+		let config = BasinPlanningConfig::default();
+		let path = BasinPlan::route(a, b, bounds, &config, &height);
+		assert_eq!(path.first(), Some(&a));
+		assert_eq!(path.last(), Some(&b));
+		assert!(count.get() <= 119);
+		assert!(path.len() <= config.max_path_vertices + 2);
+		assert!(path.iter().all(|&p| bounds.contains(p)));
+		let max_turn = path
+			.windows(3)
+			.map(|p| {
+				let a = (p[1] - p[0]).normalize_or_zero();
+				let b = (p[2] - p[1]).normalize_or_zero();
+				a.dot(b).clamp(-1.0, 1.0).acos()
+			})
+			.fold(0.0, f32::max);
+		assert!(max_turn < 0.45, "route turn {max_turn}");
+		assert!(path.iter().any(|p| (p.y - 20000.0).abs() > 100.0));
+	}
+
+	#[test]
+	fn route_simplification_preserves_endpoints_and_one_meter_corridor() {
+		let distance = |p: Vec2, path: &[Vec2]| {
+			path.windows(2)
+				.map(|s| {
+					let axis = s[1] - s[0];
+					let t =
+						((p - s[0]).dot(axis) / axis.length_squared().max(1e-12)).clamp(0.0, 1.0);
+					p.distance(s[0] + axis * t)
+				})
+				.fold(f32::INFINITY, f32::min)
+		};
+		for amplitude in [0.0, 0.75, 100.0, 600.0] {
+			let original: Vec<_> = (0..129)
+				.map(|i| {
+					let t = i as f32 / 128.0;
+					Vec2::new(
+						-18000.0 + 7000.0 * t,
+						25000.0 + amplitude * (t * std::f32::consts::TAU).sin(),
+					)
+				})
+				.collect();
+			let simplified = BasinPlan::simplify_route(&original, 0.99);
+			assert_eq!(simplified.first(), original.first());
+			assert_eq!(simplified.last(), original.last());
+			assert!(simplified.len() < original.len());
+			if amplitude == 0.0 {
+				assert_eq!(simplified.len(), 2);
+			}
+			// Check both directions, including between original vertices: the
+			// replacement must stay in the selected route's one-metre corridor.
+			for (from, to) in [(&original, &simplified), (&simplified, &original)] {
+				for segment in from.windows(2) {
+					for i in 0..=32 {
+						let p = segment[0].lerp(segment[1], i as f32 / 32.0);
+						assert!(distance(p, to) <= 1.0, "amplitude={amplitude}, p={p:?}");
+					}
+				}
+			}
+		}
+	}
+
+	#[test]
+	fn simplified_routes_keep_exact_shared_graph_junctions() {
+		for seed in [42, 71, 127] {
+			let plan = fixture(seed, seed == 42);
+			assert!(plan.is_valid());
+			for reach in &plan.reaches {
+				let from = plan.points.iter().find(|p| p.key == reach.from);
+				let to = plan.points.iter().find(|p| p.key == reach.to);
+				assert_eq!(reach.path.first().copied(), from.map(|p| p.position));
+				assert_eq!(reach.path.last().copied(), to.map(|p| p.position));
+				assert!(reach
+					.levels
+					.first()
+					.zip(from)
+					.is_some_and(|(level, p)| (level - p.surface).abs() < 0.001));
+				assert!(reach
+					.levels
+					.last()
+					.zip(to)
+					.is_some_and(|(level, p)| (level - p.surface).abs() < 0.001));
+				assert!(reach.path.len() <= BasinPlanningConfig::default().max_path_vertices + 2);
+			}
+		}
+	}
+
+	#[test]
+	fn small_route_budgets_are_honored_before_mouth_splits() {
+		let bounds = Bounds2::from_xz(0.0, 0.0, 40_960.0, 40_960.0);
+		let a = Vec2::new(5000.0, 18000.0);
+		let b = Vec2::new(25000.0, 18000.0);
+		for budget in [2, 3, 4, 5, 8, 9, 10, 17, 33, 68] {
+			let config = BasinPlanningConfig { max_path_vertices: budget, ..Default::default() };
+			let path = BasinPlan::route(a, b, bounds, &config, &|p| p.y * 0.01);
+			assert!(path.len() <= budget, "budget={budget}, vertices={}", path.len());
+			assert_eq!(path.first(), Some(&a));
+			assert_eq!(path.last(), Some(&b));
+		}
+	}
+
+	#[test]
+	fn deep_incisions_reserve_broader_shoulders_without_leaving_owner() {
+		let plan = fixture(71, false);
+		assert!(plan.is_valid());
+		assert!(plan.reaches.iter().any(|r| r.grade_falloff > 1000.0));
+		assert!(plan.reaches.iter().all(|r| r.valley_half_width + r.grade_falloff >= 700.0));
+		let mut widths: Vec<_> = plan.reaches.iter().map(|r| r.grade_falloff as u32).collect();
+		widths.sort();
+		widths.dedup();
+		assert!(widths.len() > 3);
 	}
 }

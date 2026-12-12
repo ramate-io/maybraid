@@ -1,0 +1,121 @@
+warning: unused import: `Ordering`
+ --> maybraid/lod/lib/src/hcsg/demand/schedule.rs:5:37
+  |
+5 | use std::sync::atomic::{AtomicBool, Ordering};
+  |                                     ^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: type `Generated<T>` is more private than the item `generation`
+  --> maybraid/lod/lib/src/hcsg/generation.rs:27:1
+   |
+27 | / pub fn generation<C: Send + Sync + 'static, T: GenerationScheme>(
+28 | |     mut regions: MessageReader<HcsgRegions<C>>,
+29 | |     demand: Res<HcsgDemand>,
+30 | |     mut state: Local<Generated<T>>,
+31 | | ) {
+   | |_^ function `generation` is reachable at visibility `pub(in crate::hcsg)`
+   |
+note: but type `Generated<T>` is only usable at visibility `pub(self)`
+  --> maybraid/lod/lib/src/hcsg/generation.rs:14:1
+   |
+14 | struct Generated<T> {
+   | ^^^^^^^^^^^^^^^^^^^
+   = note: `#[warn(private_interfaces)]` on by default
+
+warning: type `Presented<T>` is more private than the item `presentation`
+  --> maybraid/lod/lib/src/hcsg/presentation.rs:85:1
+   |
+85 | / pub fn presentation<C, T>(
+86 | |     mut regions: MessageReader<HcsgRegions<C>>,
+87 | |     storage: Res<HcsgStorage>,
+88 | |     demand: Res<HcsgDemand>,
+...  |
+92 | |     C: Send + Sync + 'static,
+93 | |     T: GenerationScheme + SemanticLodScene,
+   | |___________________________________________^ function `presentation` is reachable at visibility `pub(in crate::hcsg)`
+   |
+note: but type `Presented<T>` is only usable at visibility `pub(self)`
+  --> maybraid/lod/lib/src/hcsg/presentation.rs:45:1
+   |
+45 | struct Presented<T> {
+   | ^^^^^^^^^^^^^^^^^^^
+
+warning: `lod` (lib) generated 3 warnings (run `cargo fix --lib -p lod` to apply 1 suggestion)
+warning: method `contains` is never used
+   --> maybraid/world/layers/terrain/durham/src/water/interaction.rs:309:5
+    |
+233 | impl WetVisibility {
+    | ------------------ method in this implementation
+...
+309 |     fn contains(&self, point: Vec2) -> bool {
+    |        ^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `durham` (lib) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.47s
+     Running unittests src/lib.rs (/workspace/maybraid/target/debug/deps/durham-3e8dc6734672f2ce)
+
+running 1 test
+basin seed=42 cold_us=41954 warm_lookup_ns=1144 realize_us=1972 sample_grade_hydro_ns=8623 points=50 reaches=47 features=48 hydro_nodes=733 max_local_contributors=16 plan_and_proposal_capacity_bytes=35756 hydro_node_shallow_capacity_bytes=407040 fine_cells=0 checksum=3180553.290292099
+basin seed=42 cold_stores=[("durham::terrain::base_noise::BaseTerrainNoise", 1), ("durham::terrain::cell::TerrainCellLayout", 1), ("durham::terrain::mesh::TerrainMeshAssets", 1), ("durham::terrain::regional::RegionalLandformCell", 1), ("durham::terrain::regional::RegionalLandformLayout", 1), ("durham::terrain::stamps::configs::TerrainStampConfigs", 1), ("durham::terrain::watersheds::basin::BasinCell", 16), ("durham::terrain::watersheds::basin::BasinLayout", 1), ("durham::terrain::watersheds::basin::DrainageComplexCell", 1), ("durham::terrain::watersheds::config::WatershedConfigs", 1)]
+basin seed=42 coarse_height_queries=4643 max_path_turn_degrees=4.2535357 grade_falloff_min=730 grade_falloff_max=2560
+basin seed=71 cold_us=42948 warm_lookup_ns=1140 realize_us=1897 sample_grade_hydro_ns=11146 points=51 reaches=48 features=50 hydro_nodes=882 max_local_contributors=14 plan_and_proposal_capacity_bytes=37640 hydro_node_shallow_capacity_bytes=474624 fine_cells=0 checksum=2988213.2320922613
+basin seed=71 cold_stores=[("durham::terrain::base_noise::BaseTerrainNoise", 1), ("durham::terrain::cell::TerrainCellLayout", 1), ("durham::terrain::mesh::TerrainMeshAssets", 1), ("durham::terrain::regional::RegionalLandformCell", 1), ("durham::terrain::regional::RegionalLandformLayout", 1), ("durham::terrain::stamps::configs::TerrainStampConfigs", 1), ("durham::terrain::watersheds::basin::BasinCell", 16), ("durham::terrain::watersheds::basin::BasinLayout", 1), ("durham::terrain::watersheds::basin::DrainageComplexCell", 1), ("durham::terrain::watersheds::config::WatershedConfigs", 1)]
+basin seed=71 coarse_height_queries=4806 max_path_turn_degrees=4.640132 grade_falloff_min=730 grade_falloff_max=2560
+basin seed=127 cold_us=40656 warm_lookup_ns=1135 realize_us=1750 sample_grade_hydro_ns=9869 points=51 reaches=48 features=50 hydro_nodes=900 max_local_contributors=18 plan_and_proposal_capacity_bytes=37680 hydro_node_shallow_capacity_bytes=479232 fine_cells=0 checksum=3106809.758846104
+basin seed=127 cold_stores=[("durham::terrain::base_noise::BaseTerrainNoise", 1), ("durham::terrain::cell::TerrainCellLayout", 1), ("durham::terrain::mesh::TerrainMeshAssets", 1), ("durham::terrain::regional::RegionalLandformCell", 1), ("durham::terrain::regional::RegionalLandformLayout", 1), ("durham::terrain::stamps::configs::TerrainStampConfigs", 1), ("durham::terrain::watersheds::basin::BasinCell", 16), ("durham::terrain::watersheds::basin::BasinLayout", 1), ("durham::terrain::watersheds::basin::DrainageComplexCell", 1), ("durham::terrain::watersheds::config::WatershedConfigs", 1)]
+basin seed=127 coarse_height_queries=4851 max_path_turn_degrees=4.258644 grade_falloff_min=740.97217 grade_falloff_max=2560
+test terrain::watersheds::basin::tests::basin_generation_diagnostic ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 96 filtered out; finished in 1.37s
+
+     Running unittests src/lib.rs (/workspace/maybraid/target/debug/deps/durham_playground-38235a529fa6dff9)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 6 filtered out; finished in 0.00s
+
+     Running unittests src/main.rs (/workspace/maybraid/target/debug/deps/durham_playground-bcb3df7c2a8d0b35)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (/workspace/maybraid/target/debug/deps/render_item-c9f7d513cffb3b8c)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 14 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (/workspace/maybraid/target/debug/deps/terrain_shaders-41a3d3c7f6eac343)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 15 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (/workspace/maybraid/target/debug/deps/terrain_stamps-350a730df7b44d93)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 46 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (/workspace/maybraid/target/debug/deps/terrain_watersheds-6574538b38535374)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 80 filtered out; finished in 0.00s
+
+     Running tests/joined_hydrology.rs (/workspace/maybraid/target/debug/deps/joined_hydrology-b1dd1fb38983c0f4)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 14 filtered out; finished in 0.00s
+
+     Running tests/shore_field_diagnostics.rs (/workspace/maybraid/target/debug/deps/shore_field_diagnostics-6bd9cd6d96865bf0)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.00s
+

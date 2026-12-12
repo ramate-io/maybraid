@@ -145,93 +145,112 @@ fn disabled_regional_field_recovers_legacy_noise_exactly() {
 fn regional_diagnostic() -> anyhow::Result<()> {
 	use crate::terrain::*;
 	use std::time::Instant;
-	let storage = HcsgStorage::default();
-	seed(&storage, 42);
-	let mut cx = GenerationContext::new(&storage);
-	let field = TerrainStampConfigs::from_world_seed(42).character;
-	let locations = [
-		("plain", field.plain_center(Vec2::ZERO) + Vec2::new(3000.0, 0.0)),
-		("enclave", field.enclave_center(Vec2::ZERO)),
-		("plateau", field.plateau_center(Vec2::ZERO)),
-		("crest", Vec2::new(10240.0, 20480.0)),
-	];
-	for (label, center) in locations {
-		let domain = bounds(center.x - 1000.0, center.y - 1000.0, 2000.0);
-		let start = Instant::now();
-		let survey = RegionalTerrain::gather(&mut cx, domain)
-			.ok_or_else(|| anyhow::anyhow!("survey missing"))?;
-		let coarse_us = start.elapsed().as_micros();
-		let start = Instant::now();
-		let mut jersey = JerseyStamps::default();
-		jersey
-			.pull_in::<PlateauHighPassStampCell>(&mut cx, domain)
-			.ok_or_else(|| anyhow::anyhow!("plateau high missing"))?;
-		jersey
-			.pull_in::<MassifHighPassStampCell>(&mut cx, domain)
-			.ok_or_else(|| anyhow::anyhow!("massif high missing"))?;
-		jersey
-			.pull_in::<CanyonHighPassStampCell>(&mut cx, domain)
-			.ok_or_else(|| anyhow::anyhow!("canyon high missing"))?;
-		jersey
-			.pull_in::<PocketWaterHighPassStampCell>(&mut cx, domain)
-			.ok_or_else(|| anyhow::anyhow!("pocket high missing"))?;
-		jersey
-			.pull_in::<RollingHighPassStampCell>(&mut cx, domain)
-			.ok_or_else(|| anyhow::anyhow!("rolling high missing"))?;
-		jersey
-			.pull_in::<ValleyHighPassStampCell>(&mut cx, domain)
-			.ok_or_else(|| anyhow::anyhow!("valley high missing"))?;
-		jersey
-			.pull_in::<PlateauLowPassStampCell>(&mut cx, domain)
-			.ok_or_else(|| anyhow::anyhow!("plateau low missing"))?;
-		jersey
-			.pull_in::<MassifLowPassStampCell>(&mut cx, domain)
-			.ok_or_else(|| anyhow::anyhow!("massif low missing"))?;
-		jersey
-			.pull_in::<CanyonLowPassStampCell>(&mut cx, domain)
-			.ok_or_else(|| anyhow::anyhow!("canyon low missing"))?;
-		jersey
-			.pull_in::<PocketWaterLowPassStampCell>(&mut cx, domain)
-			.ok_or_else(|| anyhow::anyhow!("pocket low missing"))?;
-		jersey
-			.pull_in::<RollingLowPassStampCell>(&mut cx, domain)
-			.ok_or_else(|| anyhow::anyhow!("rolling low missing"))?;
-		jersey
-			.pull_in::<ValleyLowPassStampCell>(&mut cx, domain)
-			.ok_or_else(|| anyhow::anyhow!("valley low missing"))?;
-		let jersey_us = start.elapsed().as_micros();
-		let mut operations: Vec<_> =
-			survey.regions.iter().flat_map(|r| r.stamps.modulations.clone()).collect();
-		operations.extend_from_slice(&jersey.modulations);
-		let sdf = PreWatershedTerrain::compose_sdf(&survey.base, &operations);
-		let start = Instant::now();
-		let mut min = f32::INFINITY;
-		let mut max = f32::NEG_INFINITY;
-		let mut delta_sum = 0.0;
-		let mut slope_sum = 0.0;
-		let mut slopes = Vec::new();
-		for z in 0..32 {
-			for x in 0..32 {
-				let p = center + Vec2::new(x as f32 - 15.5, z as f32 - 15.5) * 50.0;
-				let h = sdf.terrain().height_at_with_all_modulations(p.x, p.y);
-				min = min.min(h);
-				max = max.max(h);
-				delta_sum += (h - survey.height_at(p.x, p.y)).abs();
-				let dx = sdf.terrain().height_at_with_all_modulations(p.x + 5.0, p.y)
-					- sdf.terrain().height_at_with_all_modulations(p.x - 5.0, p.y);
-				let dz = sdf.terrain().height_at_with_all_modulations(p.x, p.y + 5.0)
-					- sdf.terrain().height_at_with_all_modulations(p.x, p.y - 5.0);
-				let slope = Vec2::new(dx, dz).length() / 10.0;
-				slope_sum += slope;
-				slopes.push(slope);
+	for world_seed in [42, 71, 127] {
+		let storage = HcsgStorage::default();
+		seed(&storage, world_seed);
+		let mut cx = GenerationContext::new(&storage);
+		let field = TerrainStampConfigs::from_world_seed(world_seed).character;
+		let locations = [
+			("plain", field.plain_center(Vec2::ZERO) + Vec2::new(3000.0, 0.0)),
+			("enclave", field.enclave_center(Vec2::ZERO)),
+			("plateau", field.plateau_center(Vec2::ZERO)),
+			("crest", Vec2::new(10240.0, 20480.0)),
+		];
+		for (label, center) in locations {
+			let domain = bounds(center.x - 1000.0, center.y - 1000.0, 2000.0);
+			let start = Instant::now();
+			let survey = RegionalTerrain::gather(&mut cx, domain)
+				.ok_or_else(|| anyhow::anyhow!("survey missing"))?;
+			let coarse_us = start.elapsed().as_micros();
+			let start = Instant::now();
+			let mut jersey = JerseyStamps::default();
+			jersey
+				.pull_in::<PlateauHighPassStampCell>(&mut cx, domain)
+				.ok_or_else(|| anyhow::anyhow!("plateau high missing"))?;
+			jersey
+				.pull_in::<MassifHighPassStampCell>(&mut cx, domain)
+				.ok_or_else(|| anyhow::anyhow!("massif high missing"))?;
+			jersey
+				.pull_in::<CanyonHighPassStampCell>(&mut cx, domain)
+				.ok_or_else(|| anyhow::anyhow!("canyon high missing"))?;
+			jersey
+				.pull_in::<PocketWaterHighPassStampCell>(&mut cx, domain)
+				.ok_or_else(|| anyhow::anyhow!("pocket high missing"))?;
+			jersey
+				.pull_in::<RollingHighPassStampCell>(&mut cx, domain)
+				.ok_or_else(|| anyhow::anyhow!("rolling high missing"))?;
+			jersey
+				.pull_in::<ValleyHighPassStampCell>(&mut cx, domain)
+				.ok_or_else(|| anyhow::anyhow!("valley high missing"))?;
+			jersey
+				.pull_in::<PlateauLowPassStampCell>(&mut cx, domain)
+				.ok_or_else(|| anyhow::anyhow!("plateau low missing"))?;
+			jersey
+				.pull_in::<MassifLowPassStampCell>(&mut cx, domain)
+				.ok_or_else(|| anyhow::anyhow!("massif low missing"))?;
+			jersey
+				.pull_in::<CanyonLowPassStampCell>(&mut cx, domain)
+				.ok_or_else(|| anyhow::anyhow!("canyon low missing"))?;
+			jersey
+				.pull_in::<PocketWaterLowPassStampCell>(&mut cx, domain)
+				.ok_or_else(|| anyhow::anyhow!("pocket low missing"))?;
+			jersey
+				.pull_in::<RollingLowPassStampCell>(&mut cx, domain)
+				.ok_or_else(|| anyhow::anyhow!("rolling low missing"))?;
+			jersey
+				.pull_in::<ValleyLowPassStampCell>(&mut cx, domain)
+				.ok_or_else(|| anyhow::anyhow!("valley low missing"))?;
+			let jersey_us = start.elapsed().as_micros();
+			let mut operations: Vec<_> =
+				survey.regions.iter().flat_map(|r| r.stamps.modulations.clone()).collect();
+			operations.extend_from_slice(&jersey.modulations);
+			let sdf = PreWatershedTerrain::compose_sdf(&survey.base, &operations);
+			let start = Instant::now();
+			let mut min = f32::INFINITY;
+			let mut max = f32::NEG_INFINITY;
+			let mut delta_sum = 0.0;
+			let mut slope_sum = 0.0;
+			let mut slopes = Vec::new();
+			let mut regional_slopes = Vec::new();
+			let mut base_slopes = Vec::new();
+			let mut max_delta = 0.0_f32;
+			for z in 0..32 {
+				for x in 0..32 {
+					let p = center + Vec2::new(x as f32 - 15.5, z as f32 - 15.5) * 50.0;
+					let h = sdf.terrain().height_at_with_all_modulations(p.x, p.y);
+					min = min.min(h);
+					max = max.max(h);
+					let delta = (h - survey.height_at(p.x, p.y)).abs();
+					delta_sum += delta;
+					max_delta = max_delta.max(delta);
+					let dx = sdf.terrain().height_at_with_all_modulations(p.x + 5.0, p.y)
+						- sdf.terrain().height_at_with_all_modulations(p.x - 5.0, p.y);
+					let dz = sdf.terrain().height_at_with_all_modulations(p.x, p.y + 5.0)
+						- sdf.terrain().height_at_with_all_modulations(p.x, p.y - 5.0);
+					let slope = Vec2::new(dx, dz).length() / 10.0;
+					slope_sum += slope;
+					slopes.push(slope);
+					let regional_dx =
+						survey.height_at(p.x + 5.0, p.y) - survey.height_at(p.x - 5.0, p.y);
+					let regional_dz =
+						survey.height_at(p.x, p.y + 5.0) - survey.height_at(p.x, p.y - 5.0);
+					regional_slopes.push(Vec2::new(regional_dx, regional_dz).length() / 10.0);
+					let base_dx = survey.base.height_at(p.x + 5.0, p.y)
+						- survey.base.height_at(p.x - 5.0, p.y);
+					let base_dz = survey.base.height_at(p.x, p.y + 5.0)
+						- survey.base.height_at(p.x, p.y - 5.0);
+					base_slopes.push(Vec2::new(base_dx, base_dz).length() / 10.0);
+				}
 			}
+			slopes.sort_by(f32::total_cmp);
+			regional_slopes.sort_by(f32::total_cmp);
+			base_slopes.sort_by(f32::total_cmp);
+			println!("region={label} seed={world_seed} center={center:?} domain=2000m occupied_leaves={} coarse_us={coarse_us} jersey_us={jersey_us} samples=1024 height_range_m={:.3} mean_abs_jersey_delta_m={:.3} mean_slope={:.5} p95_slope={:.5} p99_slope={:.5} max_slope={:.5} base_p95_slope={:.5} regional_p95_slope={:.5} max_abs_jersey_delta_m={max_delta:.3} mean_query_us={:.3}",
+			jersey.leaves.len(), max-min, delta_sum/1024.0, slope_sum/1024.0, slopes[972], slopes[1013], slopes[1023], base_slopes[972], regional_slopes[972], start.elapsed().as_micros() as f64 / (1024.0 * 14.0));
 		}
-		slopes.sort_by(f32::total_cmp);
-		println!("region={label} seed=42 center={center:?} domain=2000m occupied_leaves={} coarse_us={coarse_us} jersey_us={jersey_us} samples=1024 height_range_m={:.3} mean_abs_jersey_delta_m={:.3} mean_slope={:.5} p95_slope={:.5} survey_plus_jersey_sample_us={:.3}",
-			jersey.leaves.len(), max-min, delta_sum/1024.0, slope_sum/1024.0, slopes[972], start.elapsed().as_micros() as f64 / (1024.0 * 6.0));
+		assert_eq!(storage.len::<PreWatershedTerrain>(), 0);
+		assert_eq!(storage.len::<Terrain>(), 0);
 	}
-	assert_eq!(storage.len::<PreWatershedTerrain>(), 0);
-	assert_eq!(storage.len::<Terrain>(), 0);
 	Ok(())
 }
 

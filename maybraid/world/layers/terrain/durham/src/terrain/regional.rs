@@ -12,9 +12,8 @@ use lod::hcsg::{GenerationContext, GenerationScheme};
 use procedural_common::SeededHash;
 use std::sync::Arc;
 use terrain_stamps::{
-	EllipseRegion, PolylineRegion, Region2D, RegionAffineModulation, RegionNoise,
-	RegionPolylineGradingModulation, StampModulation, StampSemantics, StampSet, TerrainCharacter,
-	TerrainCharacterField,
+	LandformEnvelopeModulation, LandformLobe, StampModulation, StampSemantics, StampSet,
+	TerrainCharacter, TerrainCharacterField,
 };
 
 #[derive(Debug, Clone)]
@@ -67,63 +66,79 @@ impl RegionalLandformCell {
 						* size,
 			);
 		}
-		let range = RegionAffineModulation::new(
-			Region2D::Polyline(PolylineRegion::new(path.clone(), size * 0.012)),
-			1.0,
-			(950.0 + hash.unit(1) * 350.0) * vertical,
-			0.0,
-			size * 0.12,
-		)
-		.with_height_noise(RegionNoise::from_seed(
-			character.seed.wrapping_add(77),
-			1.0 / (size * 0.075),
-			250.0 * vertical,
-		));
+		// Several overlapping shoulders author one silhouette. Normalize their
+		// targets so overlap cannot stack a full range lift repeatedly.
+		let range_level = (1000.0 + hash.unit(1) * 250.0) * vertical;
+		let range_lobes = path
+			.iter()
+			.enumerate()
+			.map(|(i, &center)| {
+				let tangent =
+					if i + 1 < path.len() { path[i + 1] - center } else { center - path[i - 1] };
+				let axis = tangent.normalize_or_zero();
+				LandformLobe {
+					center,
+					axis,
+					radii: Vec2::new(0.15, 0.13 + hash.unit(i as u32 + 40) * 0.025) * size,
+					core: 0.0,
+					level: range_level * (0.66 + hash.unit(i as u32 + 60) * 0.42),
+					tilt: Vec2::ZERO,
+				}
+			})
+			.collect();
+		let range = LandformEnvelopeModulation { lobes: range_lobes, retained_relief: 0.85 };
 		let plain_center = character.plain_center(origin);
-		let plain = RegionAffineModulation::new(
-			Region2D::Ellipse(EllipseRegion {
-				center: plain_center,
-				radii: Vec2::new(0.18, 0.12) * size,
-				rotation: 0.0,
-			}),
-			0.3,
-			(70.0 + hash.unit(2) * 40.0) * vertical,
-			0.0,
-			size * 0.035,
-		)
-		.with_noise(RegionNoise::from_seed(
-			character.seed.wrapping_add(181),
-			1.0 / (size * 0.085),
-			size * 0.022,
-		));
+		let plain_level = (70.0 + hash.unit(2) * 40.0) * vertical;
+		let plain = LandformEnvelopeModulation {
+			lobes: vec![
+				Self::lobe(
+					plain_center + Vec2::new(-0.06, 0.01) * size,
+					Vec2::new(0.15, 0.13) * size,
+					0.25,
+					plain_level,
+					Vec2::ZERO,
+				),
+				Self::lobe(
+					plain_center + Vec2::new(0.07, -0.02) * size,
+					Vec2::new(0.13, 0.105) * size,
+					0.3,
+					plain_level + 15.0 * vertical,
+					Vec2::ZERO,
+				),
+			],
+			retained_relief: 0.3,
+		};
 		let plateau_center = character.plateau_center(origin);
 		let plateau_level = (550.0 + hash.unit(3) * 180.0) * vertical;
-		let plateau = RegionPolylineGradingModulation::new(
-			Region2D::Ellipse(EllipseRegion {
-				center: plateau_center,
-				radii: Vec2::new(0.17, 0.12) * size,
-				rotation: 0.0,
-			}),
-			vec![plateau_center - Vec2::X * size * 0.17, plateau_center + Vec2::X * size * 0.17],
-			vec![plateau_level, plateau_level + 45.0 * vertical],
-			0.0,
-			size * 0.035,
-		)
-		.with_noise(RegionNoise::from_seed(
-			character.seed.wrapping_add(193),
-			1.0 / (size * 0.08),
-			size * 0.025,
-		))
-		.with_height_noise(RegionNoise::from_seed(
-			character.seed.wrapping_add(197),
-			1.0 / (size * 0.11),
-			10.0 * vertical,
-		));
+		let tilt = Vec2::new(45.0, -18.0) * vertical / (size * 0.34);
+		let plateau_lobes = [
+			(Vec2::new(-0.065, 0.005), Vec2::new(0.125, 0.115), 0.28),
+			(Vec2::new(0.065, 0.025), Vec2::new(0.12, 0.095), 0.32),
+			(Vec2::new(0.015, -0.055), Vec2::new(0.105, 0.10), 0.5),
+		]
+		.into_iter()
+		.enumerate()
+		.map(|(i, (offset, radii, core))| {
+			let offset = (offset
+				+ Vec2::new(hash.unit(i as u32 + 90) - 0.5, hash.unit(i as u32 + 100) - 0.5)
+					* 0.018) * size;
+			Self::lobe(
+				plateau_center + offset,
+				radii * size,
+				core,
+				plateau_level
+					+ tilt.dot(offset)
+					+ (hash.unit(i as u32 + 110) - 0.5) * 22.0 * vertical,
+				tilt,
+			)
+		})
+		.collect();
+		let plateau = LandformEnvelopeModulation { lobes: plateau_lobes, retained_relief: 0.12 };
 		let modulations = StampModulation::bind_all(
 			vec![
-				StampModulation::Affine(plain),
-				StampModulation::PolylineGrading(plateau),
-				StampModulation::Affine(range),
+				StampModulation::LandformEnvelope(plain),
+				StampModulation::LandformEnvelope(plateau),
+				StampModulation::LandformEnvelope(range),
 			],
 			bounds2(cell),
 		);
@@ -137,6 +152,9 @@ impl RegionalLandformCell {
 					.with_complex_id(cell_salt(cell)),
 			},
 		}
+	}
+	fn lobe(center: Vec2, radii: Vec2, core: f32, level: f32, tilt: Vec2) -> LandformLobe {
+		LandformLobe { center, radii, axis: Vec2::X, core, level, tilt }
 	}
 }
 

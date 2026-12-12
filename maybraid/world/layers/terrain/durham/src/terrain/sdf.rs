@@ -48,6 +48,7 @@ impl Debug for TerrainSdf {
 			.field("noise_params", self.noise.params())
 			.field("height_scale", &self.height_scale)
 			.field("character", &self.character)
+			.field("spectrum_revision", &2_u32)
 			.field("modulations", &modulations)
 			.field("bounds", &self.bounds)
 			.finish()
@@ -104,6 +105,9 @@ impl TerrainSdf {
 		let mut frequency = self.noise.params().frequency;
 		let seed = self.noise.params().seed;
 		let character = self.character.map(|field| field.sample(Vec2::new(world_x, world_z)));
+		// Frequency doubles each octave. Decaying amplitude faster than one half
+		// makes slope contributions shrink with scale instead of accumulating equally.
+		let decay = if self.character.is_some_and(|field| field.enabled) { 0.38 } else { 0.5 };
 		for band in 0..self.noise.params().octaves.max(1) {
 			let octave = NoiseConfig::new(NoiseParams {
 				seed,
@@ -114,7 +118,7 @@ impl TerrainSdf {
 			});
 			let gain = character.map_or(1.0, |c| if band < 2 { c.relief } else { c.roughness });
 			height += octave.sample_2d(Vec2::new(world_x, world_z)) * amplitude * gain;
-			amplitude *= 0.5;
+			amplitude *= decay;
 			frequency *= 2.0;
 		}
 
