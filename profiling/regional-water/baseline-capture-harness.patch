@@ -386,38 +386,17 @@ diff --git a/maybraid/world/layers/terrain/durham-playground/src/commands.rs b/m
 index 8891dd90d..835ead6cb 100644
 --- a/maybraid/world/layers/terrain/durham-playground/src/commands.rs
 +++ b/maybraid/world/layers/terrain/durham-playground/src/commands.rs
-@@ -17,6 +17,7 @@ pub type Script = CommandScript<PlaygroundCommand>;
- )]
- pub enum PlaygroundCommand {
- 	Help,
+@@ -19,0 +20 @@ pub enum PlaygroundCommand {
 +	Capture(crate::capture::CaptureOptions),
- 	Script(Script),
- 	/// Configure the fixed terrain cell request region and regenerate.
- 	#[command(subcommand)]
-@@ -107,6 +108,7 @@ impl PlaygroundCommand {
- 	pub fn react(self, commands: &mut Commands, console: &mut String) {
- 		match self {
- 			PlaygroundCommand::Help => *console = Self::long_help_string(),
+@@ -109,0 +111 @@ impl PlaygroundCommand {
 +			PlaygroundCommand::Capture(_) => *console = "Use capture at startup".into(),
- 			PlaygroundCommand::Script(s) => s.run(commands, console),
- 			PlaygroundCommand::Cells(cells) => cells.react(commands, console),
- 			PlaygroundCommand::Mode(mode) => mode.react(commands, console),
 diff --git a/maybraid/world/layers/terrain/durham-playground/src/lib.rs b/maybraid/world/layers/terrain/durham-playground/src/lib.rs
 index 680b74df8..0965fd215 100644
 --- a/maybraid/world/layers/terrain/durham-playground/src/lib.rs
 +++ b/maybraid/world/layers/terrain/durham-playground/src/lib.rs
-@@ -1,6 +1,7 @@
- //! Interactive Durham terrain models playground.
- 
- pub mod camera;
+@@ -3,0 +4 @@ pub mod camera;
 +pub mod capture;
- pub mod character;
- pub mod commands;
- mod debug_bounds;
-@@ -102,7 +103,13 @@ pub struct TerrainModelsPlaygroundPlugin;
- 
- impl Plugin for TerrainModelsPlaygroundPlugin {
- 	fn build(&self, app: &mut App) {
+@@ -105 +106,7 @@ impl Plugin for TerrainModelsPlaygroundPlugin {
 -		let config = TerrainConfig::new(42);
 +		// This standalone playground does not install DurhamWorldPlugin, which
 +		// normally registers the root seeder. Without it every worker request
@@ -426,51 +405,22 @@ index 680b74df8..0965fd215 100644
 +		let capture = app.world().get_resource::<capture::CaptureSession>();
 +		let config = TerrainConfig::new(capture.map_or(42, |c| c.options.seed));
 +		let layout = capture.map_or_else(playground_cell_layout, |c| c.options.layout());
- 		let base = BaseTerrainNoise::from_config(&config);
- 
- 		app.add_plugins(DurhamTerrainModelsPlugin)
-@@ -126,9 +133,11 @@ impl Plugin for TerrainModelsPlaygroundPlugin {
- 			.add_plugins(CharacterHostsPlugin)
- 			.insert_resource(ClearColor(Color::hsla(201.0, 0.69, 0.62, 1.0)))
- 			.insert_resource(config.clone())
+@@ -128,0 +136,2 @@ impl Plugin for TerrainModelsPlaygroundPlugin {
 +			.insert_resource(TerrainStampConfigs::from_world_seed(config.seed))
 +			.insert_resource(WatershedConfigs::default().with_seed(config.seed))
- 			.insert_resource(WorldBaseTerrain(base))
- 			// After `DurhamTerrainModelsPlugin` so this replaces the default layout.
+@@ -131 +140 @@ impl Plugin for TerrainModelsPlaygroundPlugin {
 -			.insert_resource(playground_cell_layout())
 +			.insert_resource(layout)
- 			.insert_resource(TerrainPresentationDirty(true))
- 			.init_resource::<PlayerRespawnPending>()
- 			.init_resource::<PlaygroundRestartFollowup>()
-@@ -160,7 +169,8 @@ impl Plugin for TerrainModelsPlaygroundPlugin {
- 					update_cell_location_hud,
- 					ui::sync_command_status_text.before(game_commands::ui::update_debug_ui),
- 				),
+@@ -163 +172,2 @@ impl Plugin for TerrainModelsPlaygroundPlugin {
 -			);
 +			)
 +			.add_systems(PostUpdate, capture::tick_capture.before(TransformSystems::Propagate));
- 	}
- }
- 
-@@ -180,12 +190,13 @@ pub(crate) fn setup_presentation_assets(
- 	mut terrain_materials: ResMut<Assets<TerrainShader>>,
- 	mut water_materials: ResMut<Assets<RefractionWater>>,
- 	config: Res<TerrainConfig>,
+@@ -182,0 +193 @@ pub(crate) fn setup_presentation_assets(
 +	capture: Option<Res<capture::CaptureSession>>,
- ) {
- 	let material = terrain_materials.add(TerrainShader::default());
- 	let s = TERRAIN_CELL_SIZE;
- 	let fine_half = PLAYGROUND_FINE_HALF_EXTENT_CELLS as f32 * s;
- 	let mid_half = fine_half + PLAYGROUND_OUTER_2X_ROWS as f32 * 2.0 * s; // 32s
+@@ -188 +199 @@ pub(crate) fn setup_presentation_assets(
 -	commands.insert_resource(TerrainMeshAssets {
 +	let mut assets = TerrainMeshAssets {
- 		config: config.clone(),
- 		material,
- 		lod_bands: playground_lod_bands(),
-@@ -194,7 +205,19 @@ pub(crate) fn setup_presentation_assets(
- 		macro_seam_half_extents: vec![fine_half, mid_half],
- 		macro_cell_min_size: Some(2.0 * s),
- 		macro_res_2: Some(2),
+@@ -197 +208,13 @@ pub(crate) fn setup_presentation_assets(
 -	});
 +	};
 +	if let Some(capture) = capture {
@@ -485,24 +435,14 @@ index 680b74df8..0965fd215 100644
 +		assets.macro_res_2 = None;
 +	}
 +	commands.insert_resource(assets);
- 	commands.insert_resource(WaterMeshAssets {
- 		material: water_materials.add(RefractionWater::default()),
- 	});
 diff --git a/maybraid/world/layers/terrain/durham-playground/src/main.rs b/maybraid/world/layers/terrain/durham-playground/src/main.rs
 index 4444d2dc7..000d1bbcb 100644
 --- a/maybraid/world/layers/terrain/durham-playground/src/main.rs
 +++ b/maybraid/world/layers/terrain/durham-playground/src/main.rs
-@@ -7,27 +7,41 @@ fn assets_root() -> PathBuf {
- 	Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../assets")
- }
- 
+@@ -10 +10 @@ fn assets_root() -> PathBuf {
 -fn main() {
 +fn main() -> AppExit {
- 	let startup = PlaygroundCommand::parse_startup_command().unwrap_or_else(|e| {
- 		eprintln!("{e}");
- 		std::process::exit(2);
- 	});
- 
+@@ -15,0 +16,11 @@ fn main() {
 +	let (startup, capture) = match startup {
 +		Some(PlaygroundCommand::Capture(options)) => {
 +			if let Err(error) = options.validate() {
@@ -514,7 +454,7 @@ index 4444d2dc7..000d1bbcb 100644
 +		other => (other, None),
 +	};
 +	let resolution = capture.as_ref().map_or((1280, 720), |c| (c.width, c.height));
- 	let assets_path = assets_root();
+@@ -17,9 +28,10 @@ fn main() {
 -	App::new()
 -		.add_plugins(
 -			DefaultPlugins
@@ -534,7 +474,7 @@ index 4444d2dc7..000d1bbcb 100644
 +				primary_window: Some(Window {
 +					title: "Durham Terrain Models Playground".into(),
 +					resolution: resolution.into(),
- 					..default()
+@@ -27,6 +39,8 @@ fn main() {
 -				})
 -				.set(AssetPlugin { file_path: assets_path.to_string_lossy().into(), ..default() }),
 -		)
@@ -549,4 +489,3 @@ index 4444d2dc7..000d1bbcb 100644
 +	.insert_resource(PendingStartupCommand(startup))
 +	.add_plugins(TerrainModelsPlaygroundPlugin)
 +	.run()
- }

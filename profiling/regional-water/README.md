@@ -43,7 +43,7 @@ See the [capture review](visual-review.md) for exact seeds, camera positions/qua
 
 ## Baseline reproduction
 
-The before build uses untouched terrain and water from `c2aea377cebc0963fa0a185f15dd2da558a93160`, with only [this capture harness patch](baseline-capture-harness.patch). Apply it in a detached worktree at that commit, build `durham-playground`, then use the exact before settings in the capture review. The harness registers the standalone playground HCSG session roots (which were missing at baseline), adds deterministic camera/readback control and records settings; it does not change terrain algorithms or materials.
+The before build uses untouched terrain and water from `c2aea377cebc0963fa0a185f15dd2da558a93160`, with only [this capture harness patch](baseline-capture-harness.patch). Apply it with `git apply --unidiff-zero baseline-capture-harness.patch` in a detached worktree at that commit, build `durham-playground`, then use the exact before settings in the capture review. The harness registers the standalone playground HCSG session roots (which were missing at baseline), adds deterministic camera/readback control and records settings; it does not change terrain algorithms or materials.
 
 ## Generated mesh costs
 
