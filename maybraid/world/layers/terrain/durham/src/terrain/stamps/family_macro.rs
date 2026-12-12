@@ -30,6 +30,8 @@ macro_rules! define_stamp_family {
 		strength: ($strength_min:expr, $strength_max:expr),
 		config_family: $config_family:ident,
 		config_band: $config_band:ident,
+		detail_budget: ($budget_fraction:expr, $budget_max:expr, $edge_fraction:expr),
+		small_features: $small_features:expr,
 		|$bounds:ident, $seed:ident, $height_at:ident, $params:ident| $build:expr
 	) => {
 		/// Controller-grid layout for this jersey family band.
@@ -206,12 +208,23 @@ macro_rules! define_stamp_family {
 					family.seed,
 					$family_salt,
 				);
-				if !$crate::terrain::stamps::shared::leaf_selected(
-					cell,
-					occ_seed,
-					family.likelihood * character.stamp_density,
-					family.spatial_correlation,
-				) {
+				let likelihood = family.likelihood * character.stamp_density;
+				let selected = if configs.character.enabled && $small_features {
+					$crate::terrain::stamps::shared::detail_leaf_selected(
+						cell,
+						occ_seed,
+						likelihood,
+						family.spatial_correlation,
+					)
+				} else {
+					$crate::terrain::stamps::shared::leaf_selected(
+						cell,
+						occ_seed,
+						likelihood,
+						family.spatial_correlation,
+					)
+				};
+				if !selected {
 					return Self { cell, modulations: Vec::new() };
 				}
 				let $bounds = $crate::terrain::stamps::shared::bounds2(cell);
@@ -246,13 +259,17 @@ macro_rules! define_stamp_family {
 				} else {
 					let short = $bounds.extent().min_element();
 					vec![terrain_stamps::StampModulation::CellBound {
-						domain: terrain_stamps::CellDomainMask::new($bounds, short * 0.25),
+						domain: terrain_stamps::CellDomainMask::new(
+							$bounds,
+							short * $edge_fraction,
+						),
 						inner: Box::new(terrain_stamps::StampModulation::CharacterBound {
 							field: configs.character,
 							center,
 							axis,
 							datum,
-							displacement_budget: (short * 0.055).min(100.0),
+							displacement_budget: (short * $budget_fraction).min($budget_max),
+							strength_floor: if $small_features { 0.35 } else { 0.0 },
 							inner: Box::new(terrain_stamps::StampModulation::Sequence(authored)),
 						}),
 					}]

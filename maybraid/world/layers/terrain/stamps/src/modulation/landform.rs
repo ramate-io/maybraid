@@ -26,6 +26,76 @@ impl LandformLobe {
 	}
 }
 
+/// A sharper summit cross-section carried by the same regional spine as its
+/// broad shoulders. The spine is ordered along its endpoint axis. Levels describe
+/// relative lift; a low lift does not guarantee a pass in the composed terrain.
+#[derive(Clone)]
+pub struct LandformCrest {
+	pub path: Vec<Vec2>,
+	pub levels: Vec<f32>,
+	pub half_width: f32,
+}
+
+impl std::fmt::Debug for LandformCrest {
+	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+		f.debug_struct("LandformCrest")
+			.field("curve_revision", &1_u32)
+			.field("path", &self.path)
+			.field("levels", &self.levels)
+			.field("half_width", &self.half_width)
+			.finish()
+	}
+}
+
+impl LandformCrest {
+	pub fn height_at(&self, p: Vec2) -> f32 {
+		let n = self.path.len().min(self.levels.len());
+		if n < 2 {
+			return 0.0;
+		}
+		let axis = (self.path[n - 1] - self.path[0]).normalize_or_zero();
+		let across = Vec2::new(-axis.y, axis.x);
+		let query = (p - self.path[0]).dot(axis);
+		// Use one continuous longitudinal parameter instead of changing nearest
+		// segment ownership across a bend. No allocation or iterative curve solve.
+		for i in 0..n - 1 {
+			let start = (self.path[i] - self.path[0]).dot(axis);
+			let end = (self.path[i + 1] - self.path[0]).dot(axis);
+			if query < start || query > end || end - start <= 1e-6 {
+				continue;
+			}
+			let length = end - start;
+			let t = (query - start) / length;
+			let lateral = |j: usize| (self.path[j] - self.path[0]).dot(across);
+			let tangent = |j: usize| {
+				let lo = j.saturating_sub(1);
+				let hi = (j + 1).min(n - 1);
+				let span = self.path[hi] - self.path[lo];
+				span.dot(across) / span.dot(axis).max(1e-6)
+			};
+			let a = lateral(i);
+			let b = lateral(i + 1);
+			let ma = tangent(i) * length;
+			let mb = tangent(i + 1) * length;
+			let t2 = t * t;
+			let t3 = t2 * t;
+			let center = (2.0 * t3 - 3.0 * t2 + 1.0) * a
+				+ (t3 - 2.0 * t2 + t) * ma
+				+ (-2.0 * t3 + 3.0 * t2) * b
+				+ (t3 - t2) * mb;
+			// Measure width across the fixed longitudinal axis. Using the local
+			// tangent to rescale it would introduce curvature-dependent width
+			// changes at spline knots. The axis remains sharp but continuously curved.
+			let distance = ((p - self.path[0]).dot(across) - center).abs();
+			let side = (1.0 - distance / self.half_width.max(1.0)).clamp(0.0, 1.0);
+			let blend = t2 * (3.0 - 2.0 * t);
+			let lift = (self.levels[i] + (self.levels[i + 1] - self.levels[i]) * blend).max(0.0);
+			return lift * side * side;
+		}
+		0.0
+	}
+}
+
 /// Union coverage with normalized targets: overlapping shoulders blend, rather
 /// than multiplying existing relief or summing several complete mountain lifts.
 #[derive(Debug, Clone)]
@@ -33,6 +103,7 @@ pub struct LandformEnvelopeModulation {
 	pub lobes: Vec<LandformLobe>,
 	/// 1 retains incoming relief (a range); lower values compress a plain/cap.
 	pub retained_relief: f32,
+	pub crest: Option<LandformCrest>,
 }
 
 impl LandformEnvelopeModulation {
@@ -50,11 +121,13 @@ impl LandformEnvelopeModulation {
 			total += weight;
 			target += weight * (lobe.level + lobe.tilt.dot(p - lobe.center));
 		}
-		if total <= 0.0 {
-			return elevation;
-		}
-		let coverage = 1.0 - exterior;
-		elevation + coverage * (target / total + (self.retained_relief - 1.0) * elevation)
+		let broad = if total > 0.0 {
+			let coverage = 1.0 - exterior;
+			elevation + coverage * (target / total + (self.retained_relief - 1.0) * elevation)
+		} else {
+			elevation
+		};
+		broad + self.crest.as_ref().map_or(0.0, |crest| crest.height_at(p))
 	}
 }
 
@@ -72,8 +145,11 @@ mod tests {
 			level: 600.0,
 			tilt: Vec2::ZERO,
 		};
-		let cap =
-			LandformEnvelopeModulation { lobes: vec![lobe.clone(), lobe], retained_relief: 0.2 };
+		let cap = LandformEnvelopeModulation {
+			lobes: vec![lobe.clone(), lobe],
+			retained_relief: 0.2,
+			crest: None,
+		};
 		assert_eq!(cap.modify_elevation(100.0, 0.0, 0.0), 620.0);
 		assert_eq!(cap.modify_elevation(100.0, 1000.0, 0.0), 100.0);
 		assert_eq!(cap.modify_elevation(100.0, 1001.0, 0.0), 100.0);
@@ -105,6 +181,7 @@ mod detail_regressions {
 				axis: Vec2::X,
 				datum,
 				displacement_budget: 17.6,
+				strength_floor: 0.0,
 				inner: Box::new(StampModulation::Sequence(massif.stamp.modulations.clone())),
 			}),
 		};
@@ -126,5 +203,65 @@ mod detail_regressions {
 		assert!(peak_delta > 1.0, "regression must exercise actual massif detail");
 		assert_eq!(high.modify_elevation(1440.0, -0.01, 160.0), 1440.0);
 		assert_eq!(high.modify_elevation(1440.0, 320.01, 160.0), 1440.0);
+	}
+}
+
+#[cfg(test)]
+mod crest_tests {
+	use crate::modulation::landform::*;
+
+	#[test]
+	fn bent_crest_has_no_height_jump_or_straight_segment_corner() {
+		let crest = LandformCrest {
+			path: vec![
+				Vec2::new(0.0, 0.0),
+				Vec2::new(300.0, 1000.0),
+				Vec2::new(-200.0, 2000.0),
+				Vec2::new(0.0, 3000.0),
+			],
+			levels: vec![0.0, 300.0, 80.0, 0.0],
+			half_width: 700.0,
+		};
+		// Probe both flanks through an authored bend. A ten-centimetre step
+		// must not select a different distant grade or create a vertical seam.
+		for x in [-100.0, 100.0, 500.0, 700.0] {
+			let left = crest.height_at(Vec2::new(x, 999.9));
+			let center = crest.height_at(Vec2::new(x, 1000.0));
+			let right = crest.height_at(Vec2::new(x, 1000.1));
+			assert!((right - left).abs() < 0.1, "height jump at bend: {x}");
+			assert!((right - 2.0 * center + left).abs() < 0.001, "flank slope jumps at bend: {x}");
+		}
+		// The cubic passes outside the straight chord at this midpoint. A
+		// peak remaining on the chord would reproduce the faceted blade.
+		assert!(
+			crest.height_at(Vec2::new(200.0, 500.0))
+				> crest.height_at(Vec2::new(150.0, 500.0)) + 10.0
+		);
+	}
+
+	#[test]
+	fn summit_retains_a_sharp_axis_and_lower_lift_at_a_notch_without_edge_wall() {
+		let crest = LandformCrest {
+			path: vec![
+				Vec2::new(0.0, 0.0),
+				Vec2::new(0.0, 1000.0),
+				Vec2::new(0.0, 2000.0),
+				Vec2::new(0.0, 3000.0),
+				Vec2::new(0.0, 4000.0),
+			],
+			levels: vec![0.0, 300.0, 75.0, 320.0, 0.0],
+			half_width: 700.0,
+		};
+		let summit = crest.height_at(Vec2::new(0.0, 1000.0));
+		let pass = crest.height_at(Vec2::new(0.0, 2000.0));
+		assert!(summit - pass > 200.0);
+		let near_axis = crest.height_at(Vec2::new(10.0, 1000.0));
+		assert!(
+			summit - near_axis > 5.0,
+			"summit should read as a ridge rather than a rounded dome"
+		);
+		assert_eq!(crest.height_at(Vec2::new(701.0, 1000.0)), 0.0);
+		assert!(crest.height_at(Vec2::new(699.0, 1000.0)) < 0.001);
+		assert_eq!(crest.height_at(Vec2::new(0.0, -100.0)), 0.0);
 	}
 }

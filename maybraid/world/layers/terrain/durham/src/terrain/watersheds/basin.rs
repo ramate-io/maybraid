@@ -227,6 +227,13 @@ impl BasinFeatureCell {
 			stamps.modulations.push(
 				StampModulation::Affine(grade.modulation()).bind_to_cell(feature.max_effect_bounds),
 			);
+			// Compile each immutable bathymetry operator once, never per sample.
+			for bed in &grade.bed_features {
+				stamps.modulations.push(
+					StampModulation::PolylineGrading(bed.modulation())
+						.bind_to_cell(feature.max_effect_bounds),
+				);
+			}
 		}
 		let retained = feature.lake_grade.as_ref().map(|_| {
 			ResidualBackfill::ellipse(
@@ -321,6 +328,8 @@ impl BasinFeatureCell {
 				reach.grade_falloff,
 			)
 			.with_node_blend(120.0)
+			.with_cross_slope(reach.valley_side_slope)
+			.with_retained_relief(reach.terrain_reference.clone(), 0.45, Vec2::new(-8.0, 24.0))
 			.depression_only();
 			stamps.modulations.push(
 				StampModulation::PolylineGrading(grading).bind_to_cell(feature.max_effect_bounds),

@@ -12,7 +12,7 @@ pub use affine::RegionAffineModulation;
 pub use bowl::RegionBowlModulation;
 pub use cell_domain::{CellDomainMask, CELL_DOMAIN_EASE_FRAC, DEFAULT_CELL_DOMAIN_EASE};
 pub use grading::RegionGradingModulation;
-pub use landform::{LandformEnvelopeModulation, LandformLobe};
+pub use landform::{LandformCrest, LandformEnvelopeModulation, LandformLobe};
 pub use multi_polyline_band::{
 	soft_voronoi_weights, MultiPolylineBandModulation, MultiPolylineBandPart,
 	MultiPolylineOffsetModulation, MultiPolylineOffsetPart,
@@ -45,6 +45,9 @@ pub enum StampModulation {
 		datum: f32,
 		/// Smooth displacement budget in metres, derived from the leaf scale.
 		displacement_budget: f32,
+		/// Selected small features keep some contrast in quiet regions; density
+		/// controls their scarcity instead of weakening every feature to zero.
+		strength_floor: f32,
 		inner: Box<StampModulation>,
 	},
 	/// Construction op bound to a cell / leaf domain (hard-clip + edge ease).
@@ -65,13 +68,24 @@ impl StampModulation {
 			Self::PolylineGrading(m) => m.modify_elevation(elevation, x, z),
 			Self::MultiPolylineBand(m) => m.modify_elevation(elevation, x, z),
 			Self::MultiPolylineOffset(m) => m.modify_elevation(elevation, x, z),
-			Self::CharacterBound { field, center, axis, datum, displacement_budget, inner } => {
+			Self::CharacterBound {
+				field,
+				center,
+				axis,
+				datum,
+				displacement_budget,
+				strength_floor,
+				inner,
+			} => {
 				if !field.enabled {
 					return inner.modify_elevation(elevation, x, z);
 				}
 				let p = Vec2::new(x, z);
 				let character = field.sample(p);
-				let weight = character.stamp_strength.clamp(0.0, 1.0);
+				let weight = character
+					.stamp_strength
+					.max(field.stamp_strength.max(0.0) * strength_floor)
+					.clamp(0.0, 1.0);
 				if weight == 0.0 {
 					return elevation;
 				}

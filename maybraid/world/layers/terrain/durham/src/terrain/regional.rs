@@ -12,8 +12,8 @@ use lod::hcsg::{GenerationContext, GenerationScheme};
 use procedural_common::SeededHash;
 use std::sync::Arc;
 use terrain_stamps::{
-	LandformEnvelopeModulation, LandformLobe, StampModulation, StampSemantics, StampSet,
-	TerrainCharacter, TerrainCharacterField,
+	LandformCrest, LandformEnvelopeModulation, LandformLobe, StampModulation, StampSemantics,
+	StampSet, TerrainCharacter, TerrainCharacterField,
 };
 
 #[derive(Debug, Clone)]
@@ -86,7 +86,25 @@ impl RegionalLandformCell {
 				}
 			})
 			.collect();
-		let range = LandformEnvelopeModulation { lobes: range_lobes, retained_relief: 0.85 };
+		let crest_levels = (0..path.len())
+			.map(|i| {
+				let level = match i {
+					0 | 8 => 0.0,
+					3 | 6 => 75.0,
+					_ => 260.0 + 80.0 * hash.unit(i as u32 + 140),
+				};
+				level * vertical
+			})
+			.collect();
+		let range = LandformEnvelopeModulation {
+			lobes: range_lobes,
+			retained_relief: 0.85,
+			crest: Some(LandformCrest {
+				path: path.clone(),
+				levels: crest_levels,
+				half_width: size * (0.017 + hash.unit(150) * 0.006),
+			}),
+		};
 		let plain_center = character.plain_center(origin);
 		let plain_level = (70.0 + hash.unit(2) * 40.0) * vertical;
 		let plain = LandformEnvelopeModulation {
@@ -107,6 +125,7 @@ impl RegionalLandformCell {
 				),
 			],
 			retained_relief: 0.3,
+			crest: None,
 		};
 		let plateau_center = character.plateau_center(origin);
 		let plateau_level = (550.0 + hash.unit(3) * 180.0) * vertical;
@@ -133,7 +152,8 @@ impl RegionalLandformCell {
 			)
 		})
 		.collect();
-		let plateau = LandformEnvelopeModulation { lobes: plateau_lobes, retained_relief: 0.12 };
+		let plateau =
+			LandformEnvelopeModulation { lobes: plateau_lobes, retained_relief: 0.12, crest: None };
 		let modulations = StampModulation::bind_all(
 			vec![
 				StampModulation::LandformEnvelope(plain),

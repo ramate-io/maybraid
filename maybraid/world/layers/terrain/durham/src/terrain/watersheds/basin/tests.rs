@@ -245,9 +245,11 @@ fn lake_coverage_does_not_flood_dry_valley_shoulders() -> anyhow::Result<()> {
 		to: key,
 		path,
 		levels: vec![level; 2],
+		terrain_reference: vec![400.0; 2],
 		channel_half_width: 180.0,
 		valley_half_width: 650.0,
 		valley_floor_clearance: 12.0,
+		valley_side_slope: 1.45,
 		grade_falloff: 1000.0,
 		depth: 12.0,
 		contributing_area: 1.0e8,
@@ -298,10 +300,195 @@ fn lake_coverage_does_not_flood_dry_valley_shoulders() -> anyhow::Result<()> {
 }
 
 #[test]
+fn meanders_are_reserved_for_gentle_unconfined_routes() {
+	let owner = OffsetControllerGrid::new(40_960.0, Vec2::ZERO).cell_bounds(0, 0);
+	let config = BasinPlanningConfig::default();
+	let gentle = DrainageComplexCell::build_plan(owner, 42, &config, |_| 400.0);
+	let steep = DrainageComplexCell::build_plan(owner, 42, &config, |p| p.x * 0.15);
+	assert!(gentle.is_valid() && steep.is_valid());
+	let ratios = |plan: &BasinPlan, steep_only: bool| {
+		plan.reaches
+			.iter()
+			.filter_map(|r| {
+				let chord = r.path[0].distance(*r.path.last().unwrap_or(&r.path[0]));
+				if chord < 1500.0 {
+					return None;
+				}
+				let slope = (r.terrain_reference[0]
+					- r.terrain_reference.last().copied().unwrap_or(0.0))
+				.abs() / chord;
+				if steep_only && slope < 0.05 {
+					return None;
+				}
+				let length: f32 = r.path.windows(2).map(|p| p[0].distance(p[1])).sum();
+				Some(length / chord)
+			})
+			.collect::<Vec<_>>()
+	};
+	let low = ratios(&gentle, false);
+	let high = ratios(&steep, true);
+	assert!(!low.is_empty() && !high.is_empty());
+	let mean = |v: &[f32]| v.iter().sum::<f32>() / v.len() as f32;
+	assert!(mean(&low) > 1.025, "gentle mean sinuosity={}", mean(&low));
+	assert!(mean(&low) > mean(&high) + 0.01, "gentle={} steep={}", mean(&low), mean(&high));
+	assert!(mean(&high) < 1.07, "steep thalwegs should not be forced into meanders");
+}
+
+#[test]
+fn submerged_trough_preserves_dry_ridges_and_shallow_transition() {
+	let trough = terrain_watersheds::basin::BasinBedFeature {
+		path: vec![Vec2::new(-1000.0, 0.0), Vec2::new(1000.0, 0.0)],
+		reference: vec![-80.0; 2],
+		level: -240.0,
+		water_level: 0.0,
+		half_width: 180.0,
+		falloff: 520.0,
+		shelf: false,
+	}
+	.modulation();
+	for across in [0.0, 140.0, 300.0, 699.0] {
+		for incoming in [0.0, 5.0, 20.0, 80.0] {
+			assert_eq!(trough.modify_elevation(incoming, 0.0, across), incoming);
+		}
+	}
+	let edge = trough.modify_elevation(-0.001, 0.0, 300.0);
+	assert!((edge + 0.001).abs() < 0.001, "dry-to-wet gate must fade smoothly");
+	assert!(trough.modify_elevation(-80.0, 0.0, 0.0) < -200.0);
+	assert_eq!(trough.modify_elevation(-80.0, 0.0, 701.0), -80.0);
+}
+
+#[test]
+fn broad_valley_grade_retains_detail_without_flooding_dry_floor() {
+	let path = vec![Vec2::new(-1000.0, 0.0), Vec2::new(1000.0, 0.0)];
+	let grade = terrain_stamps::RegionPolylineGradingModulation::new(
+		terrain_stamps::Region2D::Polyline(terrain_stamps::PolylineRegion::new(
+			path.clone(),
+			300.0,
+		)),
+		path,
+		vec![12.0; 2],
+		0.0,
+		1000.0,
+	)
+	.with_retained_relief(vec![100.0; 2], 0.45, Vec2::new(-8.0, 24.0))
+	.depression_only();
+	let low = grade.modify_elevation(100.0, 0.0, 0.0);
+	let detail = grade.modify_elevation(110.0, 0.0, 0.0);
+	assert!((detail - low - 4.5).abs() < 0.001);
+	assert!(grade.modify_elevation(20.0, 0.0, 0.0) >= 4.0);
+	assert_eq!(grade.modify_elevation(-10.0, 0.0, 0.0), -10.0);
+}
+
+#[test]
+fn overlapping_valley_shoulders_preserve_a_high_crest_and_wet_channels() -> anyhow::Result<()> {
+	let bounds = Bounds2::from_xz(-6000.0, -6000.0, 6000.0, 6000.0);
+	let water = -300.0;
+	let mut grades = Vec::new();
+	let mut nodes = Vec::new();
+	for x in [-1300.0, 1300.0] {
+		let path = vec![Vec2::new(x, -3000.0), Vec2::new(x, 3000.0)];
+		grades.push(
+			RegionPolylineGradingModulation::new(
+				Region2D::Polyline(PolylineRegion::new(path.clone(), 200.0)),
+				path.clone(),
+				vec![water + 12.0; 2],
+				0.0,
+				2560.0,
+			)
+			.with_cross_slope(1.45)
+			.depression_only(),
+		);
+		nodes.extend(
+			nodes_from_polyline(&path, &[water; 2], 80.0, 8.0, &HydroParams::default(), 0.0, None)
+				.into_iter()
+				.map(|n| n.with_body_key(1).with_reserved_clearance(3.0)),
+		);
+	}
+	let hydro = HydroComplex::new(bounds, 42).with_hydro(nodes);
+	for reverse in [false, true] {
+		let mut crest = 1300.0;
+		for i in if reverse { [1, 0] } else { [0, 1] } {
+			crest = grades[i].modify_elevation(crest, 0.0, 0.0);
+		}
+		assert_eq!(
+			crest, 1300.0,
+			"overlapping distant shoulders must not compound broad flat-floor cuts"
+		);
+	}
+	let shoulder = grades[0].modify_elevation(1300.0, -900.0, 0.0);
+	assert!(shoulder > water + 12.0 && shoulder < 1300.0);
+	for x in [-1300.0, 1300.0] {
+		for i in 0..=20 {
+			let z = -2800.0 + i as f32 * 280.0;
+			let mut incoming = 1300.0;
+			for grade in &grades {
+				incoming = grade.modify_elevation(incoming, x, z);
+			}
+			assert!(incoming >= water + 11.999);
+			let surface =
+				hydro.surface_at(x, z).ok_or_else(|| anyhow::anyhow!("channel disconnected"))?;
+			assert!(surface - hydro.modify_elevation(incoming, x, z) >= 2.9);
+		}
+	}
+	assert_eq!(grades[0].modify_elevation(77.0, 5000.0, 0.0), 77.0);
+	Ok(())
+}
+
+#[test]
+fn composed_regional_drainage_preserves_seed256_off_channel_summit() -> anyhow::Result<()> {
+	let owner = OffsetControllerGrid::new(40960.0, Vec2::ZERO).cell_bounds(0, 0);
+	let storage = HcsgStorage::default();
+	seed(&storage, 256);
+	let mut cx = GenerationContext::new(&storage);
+	let graph = cx
+		.get_or_generate::<DrainageComplexCell>(Id::from_cell(owner))
+		.ok_or_else(|| anyhow::anyhow!("missing drainage graph"))?;
+	let regional = RegionalTerrain::gather(&mut cx, owner)
+		.ok_or_else(|| anyhow::anyhow!("missing regional evaluator"))?;
+	let features: Vec<_> = graph
+		.plan
+		.features
+		.iter()
+		.map(|f| {
+			BasinFeatureCell::realize(owner, &graph.plan, f)
+				.ok_or_else(|| anyhow::anyhow!("feature support mismatch"))
+		})
+		.collect::<anyhow::Result<_>>()?;
+	let hydro = HydroComplex::new(graph.plan.bounds, 256)
+		.with_hydro(features.iter().flat_map(|f| f.nodes.clone()).collect());
+	let p = Vec2::new(10284.402, 20480.0);
+	let original = regional.height_at(p.x, p.y);
+	let nearest = graph
+		.plan
+		.reaches
+		.iter()
+		.map(|r| terrain_stamps::closest_on_polyline(&r.path, p).distance - r.valley_half_width)
+		.fold(f32::INFINITY, f32::min);
+	assert!(
+		original > 1000.0 && nearest > 1000.0,
+		"fixture must be a high crest outside inner valley floors"
+	);
+	let mut graded = original;
+	for feature in &features {
+		graded = feature.stamps.apply_elevation(graded, p.x, p.y);
+	}
+	let final_bed = hydro.modify_elevation(graded, p.x, p.y);
+	eprintln!("crest-retention seed=256 point={p:?} regional={original} graded={graded} final_major_hydro={final_bed} distance_outside_valley_floor={nearest}");
+	assert!(
+		final_bed >= original * 0.85,
+		"distant overlapping river grades erased summit: {original} -> {final_bed}"
+	);
+	assert!(final_bed <= original + 0.001, "side profile must never raise an artificial ridge");
+	assert_eq!(storage.len::<PreWatershedTerrain>(), 0);
+	assert_eq!(storage.len::<Terrain>(), 0);
+	Ok(())
+}
+
+#[test]
 fn actual_regional_lakes_have_large_connected_wet_footprints() -> anyhow::Result<()> {
 	const SIDE: usize = 32;
 	let owner = OffsetControllerGrid::new(40_960.0, Vec2::ZERO).cell_bounds(0, 0);
-	for world_seed in [42, 71, 127] {
+	for world_seed in [42, 71, 127, 256] {
 		let storage = HcsgStorage::default();
 		seed(&storage, world_seed);
 		let mut cx = GenerationContext::new(&storage);
@@ -342,6 +529,7 @@ fn actual_regional_lakes_have_large_connected_wet_footprints() -> anyhow::Result
 		let side = Vec2::new(-axis.y, axis.x);
 		let step = Vec2::new(13000.0, 9000.0) / SIDE as f32;
 		let mut wet = vec![false; SIDE * SIDE];
+		let mut depths = Vec::new();
 		for z in 0..SIDE {
 			for x in 0..SIDE {
 				let local = Vec2::new(
@@ -357,6 +545,9 @@ fn actual_regional_lakes_have_large_connected_wet_footprints() -> anyhow::Result
 				wet[z * SIDE + x] = hydro
 					.surface_at(p.x, p.y)
 					.is_some_and(|level| (level - main_level).abs() < 0.1 && level - bed > 1.0);
+				if wet[z * SIDE + x] {
+					depths.push(main_level - bed);
+				}
 			}
 		}
 		// Four-neighbour connectivity is stricter than diagonal pixel contact.
@@ -405,6 +596,67 @@ fn actual_regional_lakes_have_large_connected_wet_footprints() -> anyhow::Result
 			connected_fraction >= 0.85,
 			"seed={world_seed}, connected fraction={connected_fraction}"
 		);
+		depths.sort_by(f32::total_cmp);
+		let q = |fraction: f32| {
+			depths
+				.get(((depths.len().saturating_sub(1)) as f32 * fraction) as usize)
+				.copied()
+				.unwrap_or(0.0)
+		};
+		let shallow = depths.iter().filter(|&&d| d < 30.0).count();
+		let medium = depths.iter().filter(|&&d| (30.0..150.0).contains(&d)).count();
+		let deep = depths.iter().filter(|&&d| d >= 150.0).count();
+		let sample_depth = |p: Vec2| {
+			let mut bed = regional.height_at(p.x, p.y);
+			for f in &features {
+				bed = f.stamps.apply_elevation(bed, p.x, p.y);
+			}
+			main_level - hydro.modify_elevation(bed, p.x, p.y)
+		};
+		let mut shelf_runs = Vec::new();
+		for shelf in grade.bed_features.iter().filter(|b| b.shelf) {
+			let mut longest = 0;
+			let mut run = 0;
+			for segment in shelf.path.windows(2) {
+				for i in 0..=10 {
+					let depth = sample_depth(segment[0].lerp(segment[1], i as f32 / 10.0));
+					if (2.5..35.0).contains(&depth) {
+						run += 1;
+						longest = longest.max(run);
+					} else {
+						run = 0;
+					}
+				}
+			}
+			shelf_runs.push(longest);
+			eprintln!("lake-shelf seed={world_seed} start={:?} end={:?} bed_level={} water_level={} half_width={}",shelf.path.first(),shelf.path.last(),shelf.level,shelf.water_level,shelf.half_width);
+		}
+		let mut gentle = Vec::new();
+		let mut steep = Vec::new();
+		for reach in &graph.plan.reaches {
+			let chord =
+				reach.path[0].distance(*reach.path.last().unwrap_or(&reach.path[0])).max(1.0);
+			let length: f32 = reach.path.windows(2).map(|p| p[0].distance(p[1])).sum();
+			let slope = (reach.terrain_reference[0]
+				- reach.terrain_reference.last().copied().unwrap_or(0.0))
+			.abs() / chord;
+			if slope < 0.006 {
+				gentle.push(length / chord);
+			} else if slope >= 0.012 {
+				steep.push(length / chord);
+			}
+		}
+		let mean = |v: &[f32]| v.iter().sum::<f32>() / v.len().max(1) as f32;
+		eprintln!("lake-detail seed={world_seed} depth_q10={} depth_q50={} depth_q90={} shallow_samples={shallow} medium_samples={medium} deep_samples={deep} shelf_contiguous_probes={shelf_runs:?} gentle_reaches={} gentle_mean_sinuosity={} steep_reaches={} steep_mean_sinuosity={}",q(0.1),q(0.5),q(0.9),gentle.len(),mean(&gentle),steep.len(),mean(&steep));
+		assert!(q(0.9) - q(0.1) >= 50.0, "seed={world_seed}, insufficient bathymetric depth range");
+		assert!(
+			shallow >= 5 && medium >= 5 && deep >= 5,
+			"seed={world_seed}, missing shelf/medium/deep water"
+		);
+		assert!(
+			shelf_runs.iter().any(|&n| n >= 5),
+			"seed={world_seed}, no contiguous shallow inlet shelf"
+		);
 		assert_eq!(storage.len::<PreWatershedTerrain>(), 0);
 		assert_eq!(storage.len::<Terrain>(), 0);
 	}
@@ -426,7 +678,8 @@ fn basin_generation_diagnostic() -> anyhow::Result<()> {
 			+ p.reaches
 				.iter()
 				.map(|r| {
-					r.path.capacity() * size_of::<Vec2>() + r.levels.capacity() * size_of::<f32>()
+					r.path.capacity() * size_of::<Vec2>()
+						+ (r.levels.capacity() + r.terrain_reference.capacity()) * size_of::<f32>()
 				})
 				.sum::<usize>()
 			+ p.features
@@ -438,7 +691,7 @@ fn basin_generation_diagnostic() -> anyhow::Result<()> {
 				.sum::<usize>()
 	};
 	let cell = OffsetControllerGrid::new(40_960.0, Vec2::ZERO).cell_bounds(0, 0);
-	for world_seed in [42, 71, 127] {
+	for world_seed in [42, 71, 127, 256] {
 		let storage = HcsgStorage::default();
 		seed(&storage, world_seed);
 		let mut cx = GenerationContext::new(&storage);

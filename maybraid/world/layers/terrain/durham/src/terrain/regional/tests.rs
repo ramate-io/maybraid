@@ -145,16 +145,28 @@ fn disabled_regional_field_recovers_legacy_noise_exactly() {
 fn regional_diagnostic() -> anyhow::Result<()> {
 	use crate::terrain::*;
 	use std::time::Instant;
-	for world_seed in [42, 71, 127] {
+	for world_seed in [42, 71, 127, 256] {
 		let storage = HcsgStorage::default();
 		seed(&storage, world_seed);
 		let mut cx = GenerationContext::new(&storage);
 		let field = TerrainStampConfigs::from_world_seed(world_seed).character;
+		let regional = RegionalLandformCell::from_config(
+			RegionalLandformLayout::from_character(field).grid.cell_bounds(0, 0),
+			field,
+			500.0,
+		);
+		let summit = regional.stamps.spine[4];
+		let pass = regional.stamps.spine[3];
+		let tangent = (regional.stamps.spine[5] - regional.stamps.spine[3]).normalize_or_zero();
+		let shoulder = summit + Vec2::new(-tangent.y, tangent.x) * 1200.0;
 		let locations = [
 			("plain", field.plain_center(Vec2::ZERO) + Vec2::new(3000.0, 0.0)),
 			("enclave", field.enclave_center(Vec2::ZERO)),
 			("plateau", field.plateau_center(Vec2::ZERO)),
 			("crest", Vec2::new(10240.0, 20480.0)),
+			("summit", summit),
+			("pass", pass),
+			("shoulder", shoulder),
 		];
 		for (label, center) in locations {
 			let domain = bounds(center.x - 1000.0, center.y - 1000.0, 2000.0);
@@ -214,6 +226,8 @@ fn regional_diagnostic() -> anyhow::Result<()> {
 			let mut regional_slopes = Vec::new();
 			let mut base_slopes = Vec::new();
 			let mut max_delta = 0.0_f32;
+			let mut detail20 = Vec::new();
+			let mut detail80 = Vec::new();
 			for z in 0..32 {
 				for x in 0..32 {
 					let p = center + Vec2::new(x as f32 - 15.5, z as f32 - 15.5) * 50.0;
@@ -240,13 +254,25 @@ fn regional_diagnostic() -> anyhow::Result<()> {
 					let base_dz = survey.base.height_at(p.x, p.y + 5.0)
 						- survey.base.height_at(p.x, p.y - 5.0);
 					base_slopes.push(Vec2::new(base_dx, base_dz).length() / 10.0);
+					for (radius, values) in [(20.0, &mut detail20), (80.0, &mut detail80)] {
+						let neighbors = [Vec2::X, Vec2::NEG_X, Vec2::Y, Vec2::NEG_Y]
+							.iter()
+							.map(|axis| {
+								let q = p + *axis * radius;
+								sdf.terrain().height_at_with_all_modulations(q.x, q.y)
+							})
+							.sum::<f32>() * 0.25;
+						values.push((h - neighbors).abs());
+					}
 				}
 			}
 			slopes.sort_by(f32::total_cmp);
 			regional_slopes.sort_by(f32::total_cmp);
 			base_slopes.sort_by(f32::total_cmp);
-			println!("region={label} seed={world_seed} center={center:?} domain=2000m occupied_leaves={} coarse_us={coarse_us} jersey_us={jersey_us} samples=1024 height_range_m={:.3} mean_abs_jersey_delta_m={:.3} mean_slope={:.5} p95_slope={:.5} p99_slope={:.5} max_slope={:.5} base_p95_slope={:.5} regional_p95_slope={:.5} max_abs_jersey_delta_m={max_delta:.3} mean_query_us={:.3}",
-			jersey.leaves.len(), max-min, delta_sum/1024.0, slope_sum/1024.0, slopes[972], slopes[1013], slopes[1023], base_slopes[972], regional_slopes[972], start.elapsed().as_micros() as f64 / (1024.0 * 14.0));
+			detail20.sort_by(f32::total_cmp);
+			detail80.sort_by(f32::total_cmp);
+			println!("region={label} seed={world_seed} center={center:?} domain=2000m occupied_leaves={} coarse_us={coarse_us} jersey_us={jersey_us} samples=1024 height_range_m={:.3} mean_abs_jersey_delta_m={:.3} mean_slope={:.5} p95_slope={:.5} p99_slope={:.5} max_slope={:.5} base_p95_slope={:.5} regional_p95_slope={:.5} max_abs_jersey_delta_m={max_delta:.3} detail20_p95_m={:.3} detail80_p95_m={:.3} center_height_m={:.3} mean_query_us={:.3}",
+			jersey.leaves.len(), max-min, delta_sum/1024.0, slope_sum/1024.0, slopes[972], slopes[1013], slopes[1023], base_slopes[972], regional_slopes[972], detail20[972], detail80[972], sdf.terrain().height_at_with_all_modulations(center.x,center.y), start.elapsed().as_micros() as f64 / (1024.0 * 22.0));
 		}
 		assert_eq!(storage.len::<PreWatershedTerrain>(), 0);
 		assert_eq!(storage.len::<Terrain>(), 0);

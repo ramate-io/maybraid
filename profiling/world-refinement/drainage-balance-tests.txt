@@ -1,0 +1,440 @@
+warning: unused import: `Ordering`
+ --> maybraid/lod/lib/src/hcsg/demand/schedule.rs:5:37
+  |
+5 | use std::sync::atomic::{AtomicBool, Ordering};
+  |                                     ^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: type `Generated<T>` is more private than the item `generation`
+  --> maybraid/lod/lib/src/hcsg/generation.rs:27:1
+   |
+27 | / pub fn generation<C: Send + Sync + 'static, T: GenerationScheme>(
+28 | |     mut regions: MessageReader<HcsgRegions<C>>,
+29 | |     demand: Res<HcsgDemand>,
+30 | |     mut state: Local<Generated<T>>,
+31 | | ) {
+   | |_^ function `generation` is reachable at visibility `pub(in crate::hcsg)`
+   |
+note: but type `Generated<T>` is only usable at visibility `pub(self)`
+  --> maybraid/lod/lib/src/hcsg/generation.rs:14:1
+   |
+14 | struct Generated<T> {
+   | ^^^^^^^^^^^^^^^^^^^
+   = note: `#[warn(private_interfaces)]` on by default
+
+warning: type `Presented<T>` is more private than the item `presentation`
+  --> maybraid/lod/lib/src/hcsg/presentation.rs:85:1
+   |
+85 | / pub fn presentation<C, T>(
+86 | |     mut regions: MessageReader<HcsgRegions<C>>,
+87 | |     storage: Res<HcsgStorage>,
+88 | |     demand: Res<HcsgDemand>,
+...  |
+92 | |     C: Send + Sync + 'static,
+93 | |     T: GenerationScheme + SemanticLodScene,
+   | |___________________________________________^ function `presentation` is reachable at visibility `pub(in crate::hcsg)`
+   |
+note: but type `Presented<T>` is only usable at visibility `pub(self)`
+  --> maybraid/lod/lib/src/hcsg/presentation.rs:45:1
+   |
+45 | struct Presented<T> {
+   | ^^^^^^^^^^^^^^^^^^^
+
+warning: `lod` (lib) generated 3 warnings (run `cargo fix --lib -p lod` to apply 1 suggestion)
+   Compiling durham v0.1.5 (/workspace/maybraid-world-refinement/maybraid/world/layers/terrain/durham)
+   Compiling terrain-watersheds v0.1.5 (/workspace/maybraid-world-refinement/maybraid/world/layers/terrain/watersheds)
+warning: method `contains` is never used
+   --> maybraid/world/layers/terrain/durham/src/water/interaction.rs:309:5
+    |
+233 | impl WetVisibility {
+    | ------------------ method in this implementation
+...
+309 |     fn contains(&self, point: Vec2) -> bool {
+    |        ^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+   Compiling terrain-stamps v0.1.5 (/workspace/maybraid-world-refinement/maybraid/world/layers/terrain/stamps)
+   Compiling durham-playground v0.1.5 (/workspace/maybraid-world-refinement/maybraid/world/layers/terrain/durham-playground)
+warning: `durham` (lib) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 37.68s
+     Running unittests src/lib.rs (/workspace/maybraid/target/debug/deps/durham-3e8dc6734672f2ce)
+
+running 107 tests
+test hcsg::stream::tests::far_rings_send_four_strips_and_near_one_box ... ok
+test hcsg::stream::tests::layout_origin_ids_are_the_near_lattice_wherever_they_are_asked ... ok
+test hcsg::tests::the_surface_reads_published_cells_and_falls_back_elsewhere ... ok
+test terrain::cell::tests::covering_xz_includes_every_stream_lattice ... ok
+test terrain::cell::tests::far_cells_inside_near_are_empty_high ... ok
+test terrain::cell::tests::outer_ring_query_does_not_emit_fine_cells ... ok
+test terrain::cell::tests::padded_request_does_not_paint_fine_cells_on_macro_rings ... ok
+test terrain::cell::tests::recenter_slides_fine_origin_without_changing_extent ... ok
+test terrain::cell::tests::stream_ring_origin_ids_in_matches_direct_cell_ids ... ok
+test terrain::cell::tests::streamed_near_high_is_collision_scale ... ok
+test hcsg::stream::tests::each_stream_sends_exactly_the_cells_it_retains ... ok
+test terrain::collider::tests::default_cook_budget_is_one_cook_and_two_ms ... ok
+test terrain::collider::tests::default_terrain_friction_config_matches_const ... ok
+test terrain::cell::tests::streamed_rings_emit_one_cell_size_per_annulus ... ok
+test terrain::collider::tests::distant_collider_does_not_cover_spawn_column ... ok
+test terrain::collider::tests::despawn_of_the_fill_scene_removes_its_collider ... ok
+test terrain::collider::tests::missing_mesh_asset_does_not_consume_the_cook_slot ... ok
+test terrain::collider::tests::pending_trimesh_cooks_spread_across_frames ... ok
+test terrain::collider::tests::raised_cook_cap_admits_two_sources_in_one_frame ... ok
+test terrain::collider::tests::zeroed_cook_cap_still_cooks_one ... ok
+test terrain::geography::tests::empty_stamp_modulations_are_not_geographic_sources ... ok
+test terrain::geography::tests::geography_revision_moves_only_for_source_stores ... ok
+test terrain::geography::tests::one_authored_lake_is_named_once_across_derived_hydro_cells ... ok
+test terrain::geography::tests::query_does_not_admit_or_mutate_storage ... ok
+test terrain::collider::tests::trimesh_bakes_onto_the_fill_scene ... ok
+test terrain::host::tests::playable_rings_overlap_by_at_least_one_anchor_step ... ok
+test terrain::host::tests::retarget_clears_playable_macro_bands_on_a_fine_patch ... ok
+test terrain::host::tests::two_cell_far_hole_inset_breaks_the_overlap_invariant ... ok
+test terrain::host::tests::two_cell_far_hole_inset_winks_on_a_one_step_jump ... ok
+test terrain::host::tests::world_far_interior_is_empty_high ... ok
+test terrain::host::tests::world_layout_recenters_with_the_viewer ... ok
+test terrain::host::tests::world_near_high_stays_at_eight_cells ... ok
+test terrain::host::tests::world_stream_rings_are_three_high_only_scales ... ok
+test terrain::index::tests::clearing_durham_nodes_advances_versions_past_the_previous_epoch ... ok
+test terrain::regional::tests::cold_order_eviction_reseed_and_no_fine_terrain_dependencies ... ok
+test terrain::regional::tests::disabled_regional_field_recovers_legacy_noise_exactly ... ok
+test terrain::regional::tests::legacy_jersey_keeps_original_operation_order_and_edge_fades ... ok
+test terrain::regional::tests::range_plain_plateau_and_rough_enclave_remain_distinct ... ok
+test terrain::regional::tests::regional_diagnostic ... ignored, manual regional sampling/occupancy benchmark
+test terrain::regional::tests::regional_support_is_exactly_identity_outside_and_at_allocation_edge ... ok
+test terrain::regional::tests::survey_matches_composition_and_all_stream_ring_domains ... ok
+test terrain::host::tests::one_step_anchor_jump_covers_every_still_wanted_cell_center ... ok
+test terrain::scheme_perf_tests::terrain_scheme_microbench ... ignored, microbench
+test terrain::stamps::shared::detail_selection_tests::low_likelihood_retains_sparse_small_features_across_seeds ... ok
+test terrain::stamps::tests::family_controller_grids_are_offset_apart ... ok
+test terrain::stamps::tests::from_world_seed_42_matches_default_family_seeds ... ok
+test terrain::stamps::tests::high_pass_cells_are_much_larger_than_low_pass ... ok
+test terrain::stamps::tests::layout_defaults_feed_configs ... ok
+test terrain::stamps::tests::leaf_selected_is_spatially_correlated ... ok
+test terrain::stamps::tests::leaf_selected_respects_likelihood_extremes ... ok
+test terrain::stamps::tests::plateau_cuts_are_deterministic ... ok
+test terrain::stamps::tests::plateau_leaves_tile_parent ... ok
+test terrain::stamps::tests::sample_strength_stays_in_range ... ok
+test terrain::stamps::tests::valley_leaf_ids_stable ... ok
+test terrain::watersheds::band_macro::tests::full_lake_residual_rejects_pockets_even_in_dry_interior ... ok
+test terrain::watersheds::band_macro::tests::grade_only_overlap_and_discovery_order_do_not_change_the_decision ... ok
+test terrain::watersheds::band_macro::tests::overlapping_correction_apron_rejects_the_whole_pocket ... ok
+test terrain::watersheds::band_macro::tests::unrelated_leaf_corner_keeps_authored_pocket_in_both_bands ... ok
+test hcsg::tests::the_window_presents_terrain_and_water_with_collision ... ok
+test terrain::watersheds::basin::tests::basin_generation_diagnostic ... ignored, diagnostic timings; run with --ignored --nocapture
+test terrain::watersheds::basin::tests::broad_valley_grade_retains_detail_without_flooding_dry_floor ... ok
+test hcsg::tests::a_restart_replaces_every_host_with_the_new_session ... ok
+test terrain::watersheds::basin::tests::cold_reverse_eviction_and_cancel_retry_never_generate_fine_terrain ... ok
+test terrain::watersheds::basin::tests::composed_regional_drainage_preserves_seed256_off_channel_summit ... ok
+test terrain::watersheds::basin::tests::feature_ids_support_and_adjacent_local_gathers_match ... ok
+test terrain::watersheds::basin::tests::lake_coverage_does_not_flood_dry_valley_shoulders ... ok
+test terrain::watersheds::basin::tests::actual_regional_lakes_have_large_connected_wet_footprints ... ok
+test terrain::watersheds::basin::tests::lake_shore_and_island_follow_incoming_relief_inside_support ... ok
+test terrain::watersheds::basin::tests::overlapping_valley_shoulders_preserve_a_high_crest_and_wet_channels ... ok
+test terrain::watersheds::basin::tests::submerged_trough_preserves_dry_ridges_and_shallow_transition ... ok
+test terrain::watersheds::high_pass::tests::pocket_pitches_divide_pre_pitch ... ok
+test terrain::watersheds::low_pass::tests::pocket_pitches_divide_pre_pitch ... ok
+test water::column::tests::dry_column_outside_the_carve ... ok
+test water::column::tests::exposed_bed_and_dry_islands_are_not_gameplay_water ... ok
+test water::column::tests::graded_surface_tracks_the_sample ... ok
+test water::column::tests::snapshot_matches_fill_on_the_stored_cell ... ok
+test water::column::tests::union_takes_the_higher_surface ... ok
+test water::column::tests::wet_column_matches_fill_surface_and_terrain_bed ... ok
+test water::interaction::tests::busy_mid_sweep_rolls_back_the_whole_contact ... ok
+test water::interaction::tests::distance_spaced_wakes_stop_when_the_swimmer_stops ... ok
+test water::interaction::tests::dry_barrier_blocks_opposite_shore_even_at_matching_height ... ok
+test water::interaction::tests::explicit_step_is_consumed_once ... ok
+test water::interaction::tests::extended_query_gap_and_teleport_reset_without_bridge ... ok
+test water::interaction::tests::fast_landing_detects_crossing_even_when_final_hull_is_submerged ... ok
+test water::interaction::tests::grazing_hysteresis_does_not_repeat_entry ... ok
+test water::interaction::tests::history_expires_without_any_successful_queries ... ok
+test water::interaction::tests::horizontal_sweep_finds_water_between_dry_endpoints ... ok
+test water::interaction::tests::idle_airborne_and_fully_submerged_do_not_emit ... ok
+test terrain::watersheds::basin::tests::every_lake_lobe_has_a_wet_reserved_connection_after_backfill ... ok
+test water::interaction::tests::saturation_is_bounded_and_impacts_win_with_stable_ties ... ok
+test water::interaction::tests::short_query_gap_preserves_contact_without_false_entry ... ok
+test water::interaction::tests::unknown_dry_and_wrong_height_mask_samples_are_rejected ... ok
+test water::interaction::tests::visibility_culls_by_expanding_extent_and_zero_set_is_empty ... ok
+test water::interaction::tests::wet_mask_is_world_anchored_and_crosses_a_cell_seam ... ok
+test water::interaction::tests::world_epoch_change_removes_all_old_water_events ... ok
+test water::mesh::tests::cached_mesh_contains_finite_visual_data_and_stable_identity ... ok
+test water::mesh::tests::generated_lake_mesh_diagnostic ... ignored, manual generated lake mesh CPU/memory diagnostic; --ignored --nocapture
+test water::mesh::tests::mixed_resolution_edges_share_rest_displacement ... ok
+test water::surface::tests::adjacent_local_complexes_and_rebuild_match_visual_samples ... ok
+test terrain::watersheds::basin::tests::meanders_are_reserved_for_gentle_unconfined_routes ... ok
+test water::surface::tests::lake_visual_sample_preserves_resting_column ... ok
+test water::tests::far_water_in_ring_is_drawn_medium ... ok
+test water::tests::far_water_underfoot_is_empty_high ... ok
+test water::surface::tests::identities_round_trip_through_vertex_float ... ok
+test water::interaction::tests::report_bounded_contact_cpu_cost ... ok
+test water::tests::spawn_fill_does_not_mark_a_collider ... ok
+test terrain::scheme_perf_tests::marazion_leaves_match_pocket_water_discovery ... ok
+
+test result: ok. 103 passed; 0 failed; 4 ignored; 0 measured; 0 filtered out; finished in 2.37s
+
+     Running unittests src/lib.rs (/workspace/maybraid/target/debug/deps/durham_playground-38235a529fa6dff9)
+
+running 6 tests
+test commands::tests::parse_seed ... ok
+test tests::playground_fine_grid_is_twenty_four_cells ... ok
+test capture::tests::capture_negative_coordinates_seed_and_bounded_layout ... ok
+test capture::tests::capture_rejects_nonfinite_and_zero_frame_settings ... ok
+test tests::playground_origin_cells_cover_fine_disk_plus_macro_rings ... ok
+test tests::playground_base_resource_supplies_durham_surface ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running unittests src/main.rs (/workspace/maybraid/target/debug/deps/durham_playground-bcb3df7c2a8d0b35)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (/workspace/maybraid/target/debug/deps/render_item-c9f7d513cffb3b8c)
+
+running 14 tests
+test mesh::cache::handle::map::tests::busy_writer_is_reported_without_waiting ... ok
+test mesh::cache::handle::map::tests::snapshot_deduplicates_ids_and_preserves_mailbox ... ok
+test mesh::handle::tests::default_budget_is_small ... ok
+test mesh::handle::tests::prefer_xz_is_optional ... ok
+test mesh::handle::tests::preferred_batch_fills_with_rest_when_short ... ok
+test mesh::handle::tests::preferred_batch_stops_at_consider ... ok
+test mesh::handle::tests::preferred_batch_zero_consider_is_empty ... ok
+test mesh::handle::tests::unprioritized_batch_does_not_scan_past_consider ... ok
+test sdf::cpu_shot::tests::capacity_cost_comparison ... ignored, focused allocation/time comparison; run alone with --ignored --nocapture --test-threads=1
+test mesh::cache::mesh::disk::tests::disk_entry_with_wrong_custom_format_is_a_cache_miss ... ok
+test mesh::cache::mesh::disk::tests::disk_roundtrip_preserves_custom_vertex_channels ... ok
+test mesh::cache::mesh::disk::tests::disk_entry_missing_required_channel_is_a_cache_miss ... ok
+test sdf::cpu_shot::tests::compact_outputs_match_legacy_geometry_for_planes_steps_and_selected_walls ... ok
+test sdf::cpu_shot::tests::disk_payload_roundtrip_preserves_geometry_and_decodes_without_spare_capacity ... ok
+
+test result: ok. 13 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running unittests src/lib.rs (/workspace/maybraid/target/debug/deps/terrain_shaders-41a3d3c7f6eac343)
+
+running 15 tests
+test refraction_water::tests::default_material_uniforms ... ok
+test refraction_water::tests::material_alpha_mode_is_opaque ... ok
+test terrain_shader::tests::default_material_uniforms ... ok
+test terrain_shader::tests::durham_terrain_shader_plugin_smoke_gpu ... ignored, requires GPU / wgpu adapter
+test refraction_water::tests::fragment_shader_ref_matches_embedded_asset_path ... ok
+test terrain_shader::tests::fragment_shader_ref_matches_embedded_asset_path ... ok
+test terrain_shader::tests::grass_presets_cover_vibrant_dry_muted_and_off ... ok
+test terrain_shader::tests::macro_band_uses_macro_palette_first_swatch_differs_from_micro ... ok
+test terrain_shader::tests::material_alpha_mode_is_opaque ... ok
+test terrain_shader::tests::noise_uniform_global_seed_helpers ... ok
+test terrain_shader::tests::with_base_color_sets_tint ... ok
+test terrain_shader::tests::with_grass_coverage_disables_turf ... ok
+test refraction_water::tests::embedded_wesl_registers_with_asset_plugin ... ok
+test terrain_shader::tests::embedded_wesl_registers_with_asset_plugin ... ok
+test refraction_water::tests::disturbance_library_is_requested_by_material_plugin ... ok
+
+test result: ok. 14 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+     Running unittests src/lib.rs (/workspace/maybraid/target/debug/deps/terrain_stamps-350a730df7b44d93)
+
+running 48 tests
+test character::tests::independent_controls_and_rough_enclave ... ok
+test character::tests::continuous_across_negative_allocation_boundaries ... ok
+test config::densify_tests::corridor_emits_overlapping_samples ... ok
+test config::densify_tests::densify_fills_long_segments ... ok
+test modulation::cell_domain::tests::deep_interior_is_one ... ok
+test modulation::bowl::tests::bed_noise_can_raise_above_shore ... ok
+test modulation::bowl::tests::bowl_deeper_at_center_than_mid ... ok
+test modulation::cell_domain::tests::edge_band_eases ... ok
+test modulation::cell_domain::tests::outside_is_hard_zero ... ok
+test modulation::grading::tests::depression_only_never_raises_natural_lows ... ok
+test modulation::landform::crest_tests::bent_crest_has_no_height_jump_or_straight_segment_corner ... ok
+test modulation::landform::crest_tests::summit_retains_a_sharp_axis_and_lower_lift_at_a_notch_without_edge_wall ... ok
+test modulation::landform::tests::overlapping_shoulders_do_not_stack_and_join_with_zero_slope ... ok
+test modulation::multi_polyline_band::tests::hard_gamma_picks_nearest_path ... ok
+test modulation::multi_polyline_band::tests::min_compose_takes_deeper_channel ... ok
+test modulation::multi_polyline_band::tests::offset_thalweg_cuts_under_ownership ... ok
+test modulation::multi_polyline_band::tests::soft_gamma_blends_between_parallel_aprons ... ok
+test modulation::multi_polyline_band::tests::voronoi_one_hot_at_high_gamma ... ok
+test modulation::polyline_grading::tests::depression_only_never_raises ... ok
+test modulation::polyline_grading::tests::add_only_height_noise_never_lowers_grade ... ok
+test modulation::polyline_grading::tests::grade_follows_piecewise_nodes ... ok
+test region::polyline::tests::node_pitch_blend_is_continuous_at_vertex ... ok
+test region::polyline::tests::polyline_region_inside_outside ... ok
+test region::polyline::tests::piecewise_grade_uses_local_segment_pitch ... ok
+test region::polyline::tests::straight_path_midpoint_and_offset ... ok
+test region::tests::ellipse_radial_norm_respects_axes ... ok
+test region::tests::ellipse_sdf_negative_inside_positive_outside ... ok
+test region::tests::expand_only_never_shrinks_circle ... ok
+test region::tests::union_softmask_wet_inside_either_child ... ok
+test stamps::basin_water::tests::basin_has_outlets ... ok
+test region::tests::union_sdf_is_min_of_children ... ok
+test stamps::canyon::tests::canyon_does_not_raise_natural_valley ... ok
+test stamps::canyon::tests::canyon_cuts_floor ... ok
+test stamps::cave_network::tests::cave_has_passage_segments ... ok
+test stamps::karst_pocket::tests::karst_depresses_mouth ... ok
+test stamps::hydrology_complex::tests::complex_merges_children ... ok
+test stamps::plateau_cap::tests::plateau_lifts_interior ... ok
+test stamps::pocket_water::tests::pocket_shares_drainage_id ... ok
+test stamps::pocket_water::tests::pocket_never_raises_terrain ... ok
+test stamps::rolling_ground::tests::rolling_emits_modulations ... ok
+test stamps::rugged_massif::tests::massif_raises_crest ... ok
+test stamps::rugged_massif::tests::massif_strength_scales_lift ... ok
+test stamps::rugged_massif::tests::stronger_massif_emits_fewer_softmask_lobes ... ok
+test stamps::valley_basin::tests::valley_builds_spine_and_modulations ... ok
+test stamps::valley_basin::tests::valley_depresses_center_relative_to_outside ... ok
+test stamps::valley_basin::tests::valley_does_not_raise_natural_lows ... ok
+test stamps::valley_train::tests::train_has_three_segments ... ok
+test modulation::landform::detail_regressions::a_massif_has_the_same_local_detail_on_low_and_high_regional_datums ... ok
+
+test result: ok. 48 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running unittests src/lib.rs (/workspace/maybraid/target/debug/deps/terrain_watersheds-6574538b38535374)
+
+running 82 tests
+test authored::bog::tests::fill_policy_sets_depth_frac_from_freeboard ... ok
+test authored::bog::tests::leaf_too_small_skips ... ok
+test authored::bog::tests::bog_keeps_water_fill ... ok
+test authored::lake::tests::aspect_blend_strengthens_on_large_leaves ... ok
+test authored::bog::tests::from_bounds_hydro_plus_basin_backfill ... ok
+test authored::lake::tests::apron_identity_far_from_basin ... ok
+test authored::lake::tests::budget_enforces_two_x_body ... ok
+test authored::lake::tests::bowl_deeper_at_center ... ok
+test authored::lake::tests::bowl_below_water_level ... ok
+test authored::lake::tests::compiles_to_hydro_not_jersey_carve ... ok
+test authored::lake::tests::elongated_leaf_gets_aspect_tied_ellipse ... ok
+test authored::lake::tests::leaf_too_small_skips ... ok
+test authored::lake::tests::narrow_leaf_planned_center_does_not_panic ... ok
+test authored::lake::tests::noise_freq_scales_geometrically_and_caps_small ... ok
+test authored::lake::tests::nearby_leaves_draw_different_water_sizes ... ok
+test authored::lake::tests::rim_width_matches_target_for_extent_fit ... ok
+test authored::lake::tests::fill_radius_stays_near_bowl ... ok
+test authored::bog::tests::some_interior_samples_crest_above_water ... ok
+test authored::lake::tests::rim_raises_above_water_near_shore ... ok
+test authored::lake::tests::shelf_anchor_uses_ring_median_not_centroid ... ok
+test authored::lake::tests::water_size_undershoot_varies_radius ... ok
+test authored::pocket_cell::tests::leaves_tile_without_gaps ... ok
+test authored::pre_pocket::tests::high_pass_pitches_span_800m_to_3km ... ok
+test authored::pre_pocket::tests::low_pass_pitches_span_200m_to_600m ... ok
+test authored::pre_pocket::tests::low_pass_pocket_pitch_divides_pre ... ok
+test authored::pre_pocket::tests::pocket_tiles_cover_pre ... ok
+test authored::pre_pocket::tests::high_pass_pocket_pitch_divides_pre ... ok
+test authored::lake::tests::wet_inside_water_disc ... ok
+test authored::stream::tests::fill_tracks_piecewise_node_samples ... ok
+test authored::stream::tests::fill_tracks_channel_carve ... ok
+test authored::stream::tests::graded_fill_decreases_along_path ... ok
+test authored::stream::tests::channel_bed_below_w_along_segments ... ok
+test authored::streams_graph::tests::builds_multi_edge_composed_complex ... ok
+test authored::stream::tests::leaf_too_small_skips ... ok
+test authored::stream::tests::hydro_complex_has_rim_apron_identity_far_away ... ok
+test authored::streams_graph::tests::fill_stays_near_channel_carve ... ok
+test authored::streams_graph::tests::leaf_too_small_skips ... ok
+test authored::streams_graph::tests::junction_water_is_continuous ... ok
+test authored::streams_graph::tests::freeboard_under_wet_carve ... ok
+test basin::tests::confined_upstream_station_does_not_straighten_a_lowland_reach ... ok
+test authored::streams_graph::tests::corridor_w_tracks_local_head_not_foreign_valley ... ok
+test basin::tests::closed_lake_has_one_level_and_explicit_empty_proposals ... ok
+test basin::tests::hydraulic_grade_follows_downhill_relief_instead_of_an_endpoint_ramp ... ok
+test basin::tests::connected_graph_has_downhill_reaches_and_contained_effects ... ok
+test basin::tests::deep_incisions_reserve_broader_shoulders_without_leaving_owner ... ok
+test authored::streams_graph::tests::overlap_does_not_pillar_above_rim_cap ... ok
+test basin::tests::lake_grade_fade_is_hidden_inside_hydraulic_coverage ... ok
+test basin::tests::lake_mouth_vertices_share_the_hydraulic_level ... ok
+test basin::tests::small_route_budgets_are_honored_before_mouth_splits ... ok
+test basin::tests::terrain_route_is_smooth_bounded_and_uses_a_fixed_survey_budget ... ok
+test primitive::backfill::tests::amp_scales_with_freeboard_and_depth_frac ... ok
+test primitive::backfill::tests::basin_weight_inside_wet_outside_fade ... ok
+test primitive::backfill::tests::node_weight_covers_apron_support ... ok
+test primitive::backfill::tests::rim_params_scale_from_extent ... ok
+test primitive::backfill::tests::rim_weight_peaks_at_shore ... ok
+test primitive::complex::tests::empty_complex_compiles_empty ... ok
+test primitive::complex::tests::node_basin_backfill_raises_interior ... ok
+test primitive::complex::tests::pitched_neighbor_rim_does_not_dry_upstream_carve ... ok
+test primitive::complex::tests::water_exterior_uses_carve_distance_not_sentinel ... ok
+test primitive::complex::tests::water_fill_probes_node_interior ... ok
+test primitive::fill::tests::flat_half_space_below_w_inside_region ... ok
+test primitive::fill::tests::hydro_probe_points_are_clamped_to_complex_bounds ... ok
+test primitive::flow::tests::bend_and_junction_keep_bounded_momentum ... ok
+test primitive::flow::tests::lake_is_still_and_dilutes_river_mouth ... ok
+test primitive::flow::tests::level_direction_and_degenerate_reach_are_finite ... ok
+test primitive::flow::tests::tilted_and_reversed_reach_flow_downhill ... ok
+test primitive::hydro::index::tests::node_outside_local_bounds_is_not_indexed ... ok
+test primitive::hydro::index::tests::oversized_node_only_populates_local_buckets ... ok
+test primitive::hydro::tests::no_internal_rim_in_confluence_interior ... ok
+test primitive::hydro::tests::reach_profile_bowls_in_x_pitches_in_z ... ok
+test primitive::hydro::tests::union_bed_takes_minimum ... ok
+test primitive::node::tests::blend_prefers_carve_over_rim ... ok
+test primitive::node::tests::classifies_carve_rim_apron_bands ... ok
+test primitive::node::tests::elevation_blend_composes_backfill_over_bare ... ok
+test primitive::node::tests::elevation_blend_soft_maxes_overlapping_backfills ... ok
+test primitive::node::tests::inbounds_requires_correction_aabb_inside_cell ... ok
+test primitive::node::tests::rim_boundary_noise_shifts_ring_to_apron_seam ... ok
+test primitive::node::tests::soft_rim_apron_limits_jump_at_berm_outer ... ok
+test primitive::node::tests::soft_shore_meets_bank_across_phi_zero ... ok
+test basin::tests::route_simplification_preserves_endpoints_and_one_meter_corridor ... ok
+test basin::tests::reversed_discovery_and_infeasible_outlets_are_deterministic ... ok
+test basin::tests::simplified_routes_keep_exact_shared_graph_junctions ... ok
+
+test result: ok. 82 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.17s
+
+     Running tests/joined_hydrology.rs (/workspace/maybraid/target/debug/deps/joined_hydrology-b1dd1fb38983c0f4)
+
+running 14 tests
+test compact_pocket_has_finite_positive_exterior_water_distance ... ok
+test cliff_containment_is_continuous_and_beach_policy_is_unchanged ... ok
+test declared_support_contains_combined_warps_and_backfill ... ok
+test entering_contributor_has_no_level_step ... ok
+test equal_and_near_equal_surfaces_never_depress ... ok
+test exposed_union_suppresses_buried_rim_but_keeps_outer_shore ... ok
+test inactive_connected_neighbor_cannot_change_pocket_blending ... ok
+test confluence_inlet_and_outlet_stay_downhill ... ok
+test narrow_reserved_channel_keeps_its_core_clearance ... ok
+test residual_island_survives_while_reserved_neck_and_outlet_stay_wet ... ok
+test support_fades_to_exact_identity_without_dropping_correction ... ok
+test independent_reconstruction_preserves_debug_mesh_identity_and_flow_inputs ... ok
+test adjacent_local_complexes_match_full_complex_and_reverse_order ... ok
+test default_pockets_retain_nodes_and_interior_recipe_with_compact_owner_bounds ... ok
+
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+     Running tests/shore_field_diagnostics.rs (/workspace/maybraid/target/debug/deps/shore_field_diagnostics-6bd9cd6d96865bf0)
+
+running 3 tests
+test reach_end_cap_bed_should_meet_shore ... ignored, documents known reach frame() vs capsule φ end-cap mismatch; run with -- --ignored
+test overlapping_reaches_per_node_band_vs_union_phi ... ok
+test lake_iso_phi_rings_have_smooth_height ... ok
+
+test result: ok. 2 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+   Doc-tests durham
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests durham_playground
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests render_item
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests terrain_shaders
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests terrain_stamps
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests terrain_watersheds
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
