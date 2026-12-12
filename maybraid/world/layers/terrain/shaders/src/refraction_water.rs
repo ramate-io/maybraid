@@ -12,13 +12,16 @@ use bevy::{
 	shader::{load_shader_library, ShaderRef},
 };
 
-/// Cached visual channels, 36 bytes/vertex in addition to the shared lattice.
+/// Cached visual channels, 40 bytes/vertex in addition to the shared lattice.
 pub const ATTRIBUTE_WATER_REST: MeshVertexAttribute =
 	MeshVertexAttribute::new("WaterRest", 0x57415400, VertexFormat::Float32x4);
 pub const ATTRIBUTE_WATER_FLOW: MeshVertexAttribute =
 	MeshVertexAttribute::new("WaterFlow", 0x57415401, VertexFormat::Float32x4);
 pub const ATTRIBUTE_WATER_BODY: MeshVertexAttribute =
 	MeshVertexAttribute::new("WaterBody", 0x57415402, VertexFormat::Float32);
+/// Actual shared-lattice XZ pitch; controls the resolvable geometric wave bands.
+pub const ATTRIBUTE_WATER_PITCH: MeshVertexAttribute =
+	MeshVertexAttribute::new("WaterPitch", 0x57415403, VertexFormat::Float32);
 
 /// Registers the embedded WESL and [`MaterialPlugin`] for [`RefractionWater`].
 pub struct RefractionWaterPlugin;
@@ -49,16 +52,19 @@ pub struct RefractionWater {
 	/// `x` = distortion strength, `y` = depth scale, `z` = close-fade strength.
 	#[uniform(0)]
 	pub params: Vec4,
-	/// Amplitude (clamped to 1 m), long wavelength (at least 360 m), speed, short detail.
+	/// World XZ foam-pattern axis, near-bank foam boost, overall foam strength.
+	/// Foam activity comes from fragment-normal steepness, independent of wave height.
 	#[uniform(0)]
-	pub wave: Vec4,
-	/// Wind XZ (zero disables waves), shoreline foam gain, whitecap gain.
-	#[uniform(0)]
-	pub wind_foam: Vec4,
+	pub foam: Vec4,
 	/// View: 0 beauty, 1 displacement, 2 normals, 3 foam, 4 flow.
 	/// Y: time override (-1 live), Z: flow multiplier, W: geometry multiplier.
 	#[uniform(0)]
 	pub debug: Vec4,
+	/// Up to four programmable swells, depth shoaling and a separate visual current.
+	/// The shader saturates the summed amplitude plus maximum shoal gain to 1.95 m,
+	/// within the 2 m culling bounds; nominal amplitudes have no hidden wind scale.
+	#[uniform(0)]
+	pub motion: crate::WaterMotionUniform,
 	#[uniform(8)]
 	pub disturbances: crate::WaterDisturbanceUniform,
 }
@@ -70,15 +76,56 @@ impl Default for RefractionWater {
 			shallow_color: LinearRgba::new(0.035, 0.42, 0.36, 1.0),
 			deep_color: LinearRgba::new(0.008, 0.055, 0.13, 1.0),
 			params: Vec4::new(0.006, 30.0, 1.0, 0.0),
-			wave: Vec4::new(0.65, 360.0, 7.0, 0.14),
-			wind_foam: Vec4::new(1.0, 0.35, 0.55, 0.28),
+			foam: Vec4::new(-0.35, 1.0, 0.55, 0.28),
 			debug: Vec4::new(0.0, -1.0, 1.0, 1.0),
+			motion: default(),
 			disturbances: default(),
 		}
 	}
 }
 
 impl RefractionWater {
+	/// Replace the programmable swell set; empty disables wave displacement.
+	pub fn set_swells(
+		&mut self,
+		swells: &[crate::WaterSwell],
+	) -> Result<(), crate::WaterMotionError> {
+		self.motion.set_swells(swells)
+	}
+
+	pub fn swells(&self) -> Vec<crate::WaterSwell> {
+		self.motion.swells()
+	}
+
+	pub fn set_shoaling(
+		&mut self,
+		shoaling: crate::WaterShoaling,
+	) -> Result<(), crate::WaterMotionError> {
+		self.motion.set_shoaling(shoaling)
+	}
+
+	/// Visual current: blend 0 inherits cached flow, 1 overrides it. Lines are
+	/// independent of foam steepness and this does not change gameplay currents.
+	pub fn set_current(
+		&mut self,
+		velocity: Vec2,
+		blend: f32,
+		line_strength: f32,
+	) -> Result<(), crate::WaterMotionError> {
+		self.motion.set_current(velocity, blend, line_strength)
+	}
+
+	pub fn set_current_line_strength(
+		&mut self,
+		strength: f32,
+	) -> Result<(), crate::WaterMotionError> {
+		self.motion.set_current_line_strength(strength)
+	}
+
+	pub fn current_line_strength(&self) -> f32 {
+		self.motion.current.w
+	}
+
 	#[inline]
 	pub fn distortion_strength(&self) -> f32 {
 		self.params.x
@@ -111,6 +158,7 @@ impl Material for RefractionWater {
 			ATTRIBUTE_WATER_REST.at_shader_location(3),
 			ATTRIBUTE_WATER_FLOW.at_shader_location(4),
 			ATTRIBUTE_WATER_BODY.at_shader_location(5),
+			ATTRIBUTE_WATER_PITCH.at_shader_location(6),
 		])?];
 		Ok(())
 	}

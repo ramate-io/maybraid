@@ -9,14 +9,23 @@ import bevy_pbr::render::mesh_view_bindings::fog;
 @if(DISTANCE_FOG)
 import bevy_pbr::render::pbr_functions as fns;
 
+struct WaterSwell {
+    direction_amplitude: vec4<f32>,
+    wave: vec4<f32>,
+}
+struct WaterMotion {
+    swells: array<WaterSwell,4>,
+    shoaling: vec4<f32>,
+    current: vec4<f32>,
+}
 struct WaterSettings {
     water_color: vec4<f32>,
     shallow_color: vec4<f32>,
     deep_color: vec4<f32>,
     params: vec4<f32>,
-    wave: vec4<f32>,
-    wind_foam: vec4<f32>,
+    foam: vec4<f32>,
     debug: vec4<f32>,
+    motion: WaterMotion,
 }
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> settings: WaterSettings;
 @group(constants::MATERIAL_BIND_GROUP) @binding(8) var<uniform> events: WaterDisturbanceUniform;
@@ -27,6 +36,7 @@ struct WaterVertex {
     @location(3) rest: vec4<f32>,
     @location(4) flow: vec4<f32>,
     @location(5) body: f32,
+    @location(6) pitch: f32,
 }
 struct WaterFragment {
     @builtin(position) position: vec4<f32>,
@@ -35,78 +45,139 @@ struct WaterFragment {
     @location(2) rest: vec4<f32>,
     @location(3) flow: vec4<f32>,
     @location(4) @interpolate(flat) body: f32,
+    @location(5) @interpolate(flat) pitch: f32,
 }
 fn time() -> f32 { return select(globals.time, settings.debug.y, settings.debug.y >= 0.0); }
-fn shore(clearance: f32) -> f32 { return smoothstep(0.0, 3.5, clearance); }
+fn shore(clearance: f32) -> f32 {
+    let profile = settings.motion.shoaling;
+    let gain = clamp(profile.x,1.0,2.0);
+    let peak = max(profile.y,0.01);
+    let offshore = max(profile.z,peak+0.01);
+    let dry_fade = max(profile.w,0.01);
+    return smoothstep(0.0,dry_fade,clearance)
+        * (1.0+(gain-1.0)*(1.0-smoothstep(peak,offshore,clearance)));
+}
 // x = height, yz = analytic gradient. Same helper in vertex and fragment.
 fn wave_component(p: vec2<f32>, direction: vec2<f32>, wavelength: f32, amplitude: f32, speed: f32, phase: f32) -> vec3<f32> {
     let k = direction * (6.2831853 / wavelength);
     let a = dot(k, p) - speed * 6.2831853 / wavelength * time() + phase;
     return vec3<f32>(sin(a) * amplitude, cos(a) * amplitude * k);
 }
-fn long_waves(p: vec2<f32>) -> vec3<f32> {
-    let wind_length = length(settings.wind_foam.xy);
-    let direction = settings.wind_foam.xy / max(wind_length, 0.0001);
-    let amplitude = clamp(settings.wave.x, 0.0, 1.0) * min(wind_length, 1.0);
-    let wavelength = max(settings.wave.y, 360.0); // >= 4.5 samples at the 80 m outer pitch
-    return wave_component(p, direction, wavelength, amplitude, settings.wave.z, 0.0)
-        + wave_component(p, vec2<f32>(direction.x * 0.8 - direction.y * 0.6, direction.x * 0.6 + direction.y * 0.8), wavelength * 1.73, amplitude * 0.42, settings.wave.z * 0.77, 1.7);
+struct SurfaceWaves {
+    value: vec3<f32>,
+    amplitude_bound: f32,
+}
+fn surface_waves(p: vec2<f32>, pitch: f32) -> SurfaceWaves {
+    var amplitude_sum = 0.0;
+    for (var index=0u; index<4u; index+=1u) {
+        amplitude_sum += clamp(settings.motion.swells[index].direction_amplitude.z,0.0,2.0);
+    }
+    // Normalize against the maximum shoaling gain, not the local depth or LOD.
+    // All bands share this scale, so filtering one cannot amplify another.
+    let budget = min(1.0,1.95/max(amplitude_sum*clamp(settings.motion.shoaling.x,1.0,2.0),0.0001));
+    var waves = vec3<f32>(0.0);
+    var amplitude_bound = 0.0;
+    for (var index=0u; index<4u; index+=1u) {
+        let swell = settings.motion.swells[index];
+        let wavelength = max(swell.wave.x,1.0);
+        // Full amplitude at >=8 samples/wavelength; zero at <=4 samples.
+        let resolved = 1.0-smoothstep(wavelength/8.0,wavelength/4.0,pitch);
+        let amplitude = clamp(swell.direction_amplitude.z,0.0,2.0)*budget*resolved;
+        amplitude_bound += amplitude;
+        waves += wave_component(p,swell.direction_amplitude.xy,wavelength,amplitude,swell.wave.y,swell.wave.z);
+    }
+    return SurfaceWaves(waves,amplitude_bound);
+}
+fn wave_envelope(clearance: f32, edge: f32, amplitude_bound: f32) -> f32 {
+    // Keep every trough above the bed, including large configured swells in
+    // shallow water. Filtered amplitudes avoid needlessly limiting small waves.
+    let safe_height = max(clearance-0.05,0.0);
+    let depth_envelope = min(shore(clearance),safe_height/max(amplitude_bound,0.0001));
+    return depth_envelope*clamp(edge,0.0,1.0)*clamp(settings.debug.w,0.0,1.0);
 }
 @vertex
 fn vertex(v: WaterVertex) -> WaterFragment {
     var out: WaterFragment;
     out.rest_world = mesh_functions::mesh_position_local_to_world(mesh_functions::get_world_from_local(v.instance_index), vec4<f32>(v.position, 1.0)).xyz;
     out.world = out.rest_world;
-    out.world.y += long_waves(out.rest_world.xz).x * shore(v.rest.w) * v.flow.w * clamp(settings.debug.w,0.0,1.0);
+    let waves = surface_waves(out.rest_world.xz,v.pitch);
+    out.world.y += waves.value.x*wave_envelope(v.rest.w,v.flow.w,waves.amplitude_bound);
     out.position = position_world_to_clip(out.world);
     out.rest = v.rest;
     out.flow = v.flow;
     out.body = v.body;
+    out.pitch = v.pitch;
     return out;
 }
-// A height field, not two unrelated X/Z slope functions. Oblique, unequal
-// wavelengths give surface shading coherent traveling ridges. Deep bed crack
-// patterns are handled by optical attenuation below, not extra surface noise.
-fn short_waves(p: vec2<f32>, footprint: f32, wind: vec2<f32>, wind_strength: f32) -> vec3<f32> {
-    let secondary = vec2<f32>(wind.x*0.71-wind.y*0.704,wind.x*0.704+wind.y*0.71);
-    let tertiary = vec2<f32>(wind.x*0.819+wind.y*0.574,-wind.x*0.574+wind.y*0.819);
-    let broad = wave_component(p,wind,10.3,0.18,0.85*wind_strength,0.4)
-        * (1.0-smoothstep(1.25,4.3,footprint));
-    let crossing = wave_component(p,secondary,17.1,0.13,0.63*wind_strength,2.1)
-        * (1.0-smoothstep(2.0,7.0,footprint));
-    let fine = wave_component(p,tertiary,5.7,0.04,0.48*wind_strength,4.2)
-        * (1.0-smoothstep(0.65,2.4,footprint));
-    return broad + crossing + fine;
-}
-// Dual intervals crossfade before reset, bounding current stretch. Wind phase
-// continues independently on still lakes and across each advection reset.
-fn advected_waves(p: vec2<f32>, velocity: vec2<f32>, footprint: f32, wind: vec2<f32>, wind_strength: f32) -> vec3<f32> {
-    let a = fract(time()/6.0);
-    let b = fract(a+0.5);
-    return mix(short_waves(p-velocity*6.0*a,footprint,wind,wind_strength),
-        short_waves(p-velocity*6.0*b,footprint,wind,wind_strength),abs(2.0*a-1.0));
-}
-fn broken_streak(p: vec2<f32>, axis: vec2<f32>, activity: f32) -> f32 {
+// Ripples come only from surface-contact history below. There is no independent
+// wind-driven small-normal field that could be mistaken for displaced swells.
+fn crest_clusters(p: vec2<f32>, axis: vec2<f32>) -> f32 {
     let across = vec2<f32>(-axis.y,axis.x);
     let u = dot(p,axis);
     let v = dot(p,across);
-    // Long broken ribbons, gently bent at a much larger scale than their width.
-    let phase = v*0.83 + 0.65*sin(u*0.21+0.4*sin(v*0.17));
-    let width = mix(0.11,0.36,activity);
-    let aa = max(fwidth(phase),0.015);
-    let ribbon = 1.0-smoothstep(width-aa,width+aa,abs(sin(phase)));
-    // The ribbon axis is unsigned. Even breakup preserves the pattern when
-    // the current chooses the opposite representative at a bend.
-    let breakup_value = cos(u*0.37+0.8*sin(v*0.23))+0.45*cos(u*0.137-v*0.19);
-    let patch_aa = max(fwidth(breakup_value),0.025);
-    let broken = smoothstep(0.36-patch_aa,0.68+patch_aa,breakup_value);
-    return ribbon * broken * min(1.0,width/aa);
+    // Broad connected patches and large quiet gaps, rather than a row of dashes.
+    // Even functions preserve the mask when its unsigned axis reverses.
+    let breakup = cos(u*0.09+0.45*sin(v*0.045))+0.35*cos(u*0.047-v*0.033);
+    let aa = max(fwidth(breakup),0.025);
+    return smoothstep(0.35-aa,0.8+aa,breakup);
 }
-fn advected_streaks(p: vec2<f32>, velocity: vec2<f32>, axis: vec2<f32>, activity: f32) -> f32 {
+fn current_ribbons(p: vec2<f32>, axis: vec2<f32>, activity: f32) -> f32 {
+    let u = dot(p,axis);
+    let v = dot(p,vec2<f32>(-axis.y,axis.x));
+    let phase = v*0.14+0.3*sin(u*0.07+0.3*sin(v*0.05));
+    let width = mix(0.10,0.30,activity);
+    let aa = max(fwidth(phase),0.008);
+    let ribbon = 1.0-smoothstep(width-aa,width+aa,abs(sin(phase)));
+    return ribbon*crest_clusters(p,axis)*min(1.0,width/aa);
+}
+fn advected_ribbons(p: vec2<f32>, velocity: vec2<f32>, axis: vec2<f32>, activity: f32) -> f32 {
     let a = fract(time()/6.0);
     let b = fract(a+0.5);
-    return mix(broken_streak(p-velocity*6.0*a,axis,activity),
-        broken_streak(p-velocity*6.0*b,axis,activity),abs(2.0*a-1.0));
+    return mix(current_ribbons(p-velocity*6.0*a,axis,activity),
+        current_ribbons(p-velocity*6.0*b,axis,activity),abs(2.0*a-1.0));
+}
+fn foam_random(region: vec2<f32>) -> vec3<f32> {
+    var q = fract(vec3<f32>(region.x,region.y,region.x)*vec3<f32>(0.1031,0.1030,0.0973));
+    q += vec3<f32>(dot(q,q.yzx+vec3<f32>(33.33)));
+    return fract((q.xxy+q.yzz)*q.zyx);
+}
+fn foam_patches(p: vec2<f32>, axis: vec2<f32>) -> f32 {
+    let uv = vec2<f32>(dot(p,axis),dot(p,vec2<f32>(-axis.y,axis.x)));
+    // Measure derivatives before floor/hash: region changes must not create
+    // false antialias widths or a visible grid at patch boundaries.
+    let footprint = max(length(dpdx(uv)),length(dpdy(uv)));
+    let spacing = vec2<f32>(14.0,10.0);
+    let region = floor(uv/spacing);
+    var coverage = 0.0;
+    for (var y=-1; y<=1; y+=1) {
+        for (var x=-1; x<=1; x+=1) {
+            let neighbor = region+vec2<f32>(f32(x),f32(y));
+            let seed = foam_random(neighbor);
+            let center = (neighbor+vec2<f32>(0.15)+seed.xy*0.7)*spacing;
+            let relative = uv-center;
+            let lean = (seed.z-0.5)*0.8;
+            let local = vec2<f32>(relative.x+relative.y*lean,relative.y-relative.x*lean)/sqrt(1.0+lean*lean);
+            let radius = vec2<f32>(mix(2.8,5.5,seed.x),mix(0.85,1.65,seed.y));
+            let along = local.x/radius.x;
+            let bend = (0.6+0.6*seed.y)*(along*along-0.5);
+            let across = (local.y+bend)/(radius.y*(0.85+0.15*clamp(along,-1.0,1.0)));
+            let distance = length(vec2<f32>(along,across));
+            let aa = clamp(footprint/radius.y,0.025,0.35);
+            let resolved = 1.0-smoothstep(radius.y*0.75,radius.y*2.0,footprint);
+            // Finite curved islands, with varied density through their interior.
+            // No long carrier stripe can become a solid white road at high slope.
+            let edge = 1.0-smoothstep(0.82-aa,1.0+aa,distance);
+            let density = 0.55+0.45*(1.0-smoothstep(0.0,1.0,distance));
+            coverage = max(coverage,edge*density*resolved*step(0.25,seed.z));
+        }
+    }
+    return coverage*(1.0-smoothstep(1.5,4.0,footprint));
+}
+fn advected_foam(p: vec2<f32>, velocity: vec2<f32>, axis: vec2<f32>) -> f32 {
+    let a = fract(time()/6.0);
+    let b = fract(a+0.5);
+    return mix(foam_patches(p-velocity*6.0*a,axis),
+        foam_patches(p-velocity*6.0*b,axis),abs(2.0*a-1.0));
 }
 fn depth_at(uv: vec2<f32>) -> f32 {
     let size = textureDimensions(depth_prepass_texture);
@@ -125,17 +196,14 @@ fn optical_thickness(raw: f32, water_z: f32) -> f32 {
 fn fragment(i: WaterFragment) -> @location(0) vec4<f32> {
     let p = i.rest_world.xz;
     let footprint = max(length(dpdx(p)), length(dpdy(p)));
-    let velocity = i.flow.xy * max(settings.debug.z, 0.0);
-    let wind_length = min(length(settings.wind_foam.xy), 1.0);
-    let wind = select(vec2<f32>(0.944,0.33),settings.wind_foam.xy/max(length(settings.wind_foam.xy),0.0001),wind_length>0.001);
-    let long = long_waves(p);
-    let small = advected_waves(p,velocity,footprint,wind,wind_length);
-    let detail_gain = clamp(settings.wave.w/0.14,0.0,2.0) * (wind_length+i.flow.z*0.6+min(length(velocity)*0.18,0.65));
-    let detail_slope = small.yz * detail_gain * smoothstep(0.0,0.8,i.rest.w);
+    let velocity = mix(i.flow.xy,settings.motion.current.xy,clamp(settings.motion.current.z,0.0,1.0))*max(settings.debug.z,0.0);
+    let foam_axis_length = length(settings.foam.xy);
+    let foam_axis = select(vec2<f32>(0.944,0.33),settings.foam.xy/max(foam_axis_length,0.0001),foam_axis_length>0.001);
+    let geometric = surface_waves(p,i.pitch);
     let contact = disturbance(i.rest_world, i.rest.w, i.body, events);
     // Include the derivative of the static shore/edge envelope, so normals
     // agree with the tapered geometry instead of lighting an invisible crest.
-    let envelope = shore(i.rest.w) * i.flow.w * clamp(settings.debug.w,0.0,1.0);
+    let envelope = wave_envelope(i.rest.w,i.flow.w,geometric.amplitude_bound);
     let px = dpdx(p);
     let py = dpdy(p);
     let determinant = px.x*py.y-px.y*py.x;
@@ -143,7 +211,7 @@ fn fragment(i: WaterFragment) -> @location(0) vec4<f32> {
     let ex = dpdx(envelope);
     let ey = dpdy(envelope);
     let envelope_gradient = vec2<f32>(ex*py.y-ey*px.y,ey*px.x-ex*py.x)*inverse;
-    let slope = long.yz * envelope + long.x * envelope_gradient + detail_slope + contact.xy;
+    let slope = geometric.value.yz * envelope + geometric.value.x * envelope_gradient + contact.xy;
     let n = normalize(i.rest.xyz + vec3<f32>(-slope.x, 0.0, -slope.y));
     let to_eye = normalize(view.world_position.xyz - i.world);
     let uv = coords_to_viewport_uv(i.position.xy, view.viewport);
@@ -176,50 +244,43 @@ fn fragment(i: WaterFragment) -> @location(0) vec4<f32> {
 
     let reflected = reflect(-to_eye,n);
     let fresnel = pow(1.0-max(dot(n,to_eye),0.0),5.0);
-    // A brighter horizon and darker upper sky make the reflected band legible
-    // at player height, rather than washing the entire surface the same blue.
-    let sky = mix(vec3<f32>(0.32,0.53,0.64),vec3<f32>(0.055,0.19,0.32),smoothstep(0.015,0.65,max(reflected.y,0.0)));
+    // Three deliberate sky values. Derivatives soften the band boundaries only
+    // as much as their pixel footprint needs, rather than blurring every crest.
+    let reflected_height = max(reflected.y,0.0);
+    let sky_aa = max(fwidth(reflected_height),0.012);
+    var sky = mix(vec3<f32>(0.30,0.52,0.61),vec3<f32>(0.08,0.26,0.39),
+        smoothstep(0.09-sky_aa,0.09+sky_aa,reflected_height));
+    sky = mix(sky,vec3<f32>(0.035,0.13,0.25),
+        smoothstep(0.32-max(sky_aa,0.025),0.32+max(sky_aa,0.025),reflected_height));
     let reflectance = 0.025+0.72*smoothstep(0.08,0.88,fresnel);
     color = mix(color,sky,reflectance);
 
-    // Both the full world-up tilt (steep reaches) and the perturbation from
-    // rest (wind/contact crests) drive activity. Ribbons still limit coverage,
-    // so a uniformly sloped reach does not become an unbroken white plane.
-    let surface_steepness = length(n.xz);
-    let wave_steepness = length(cross(n,normalize(i.rest.xyz)));
-    let steepness = max(surface_steepness,wave_steepness);
-    let steep_activity = smoothstep(0.055,0.18,steepness);
-    let crest_side = smoothstep(-0.15,0.20,small.x);
-    let activity = steep_activity * mix(0.35,1.0,crest_side);
+    // Foam can form anywhere the actual fragment normal is steep: swell faces,
+    // graded water and contact ripples. No crest-height or leading-face gate.
+    let steep_activity = smoothstep(0.02,0.08,length(n.xz));
     let speed = length(velocity);
     let flow_axis = velocity/max(speed,0.0001);
-    let crest_axis = vec2<f32>(-wind.y,wind.x);
-    let drift = velocity + wind*0.42*wind_length*(1.0-smoothstep(0.1,0.6,speed));
-    // Blend masks, not unsigned axes: sign-aligning/interpolating directions
-    // flips the intermediate ribbon orientation when current crosses wind.
-    // Below 0.15 m/s the undefined stationary flow direction has zero weight.
-    let streaks = mix(advected_streaks(p,drift,crest_axis,activity),
-        advected_streaks(p,drift,flow_axis,activity),smoothstep(0.15,0.8,speed));
-    let fine_visible = 1.0-smoothstep(0.8,4.0,footprint);
-    let whitecap = streaks * smoothstep(0.12,0.7,activity) * clamp(settings.wind_foam.w*2.4,0.0,1.0) * shore(i.rest.w);
+    let flow_weight = smoothstep(0.15,0.8,speed);
+    let foam_pattern = mix(foam_patches(p,foam_axis),
+        advected_foam(p,velocity,flow_axis),flow_weight);
+    let fine_visible = 1.0-smoothstep(3.0,10.0,footprint);
+    let bank_boost = 1.0+clamp(settings.foam.z,0.0,1.0)*(1.0-smoothstep(0.5,3.5,i.rest.w));
+    let foam = clamp(foam_pattern*steep_activity*clamp(settings.foam.w*2.4,0.0,1.0)
+        *bank_boost*smoothstep(0.0,0.25,i.rest.w)*fine_visible+contact.z,0.0,0.82);
 
-    // Shore ribbons follow equal-clearance bands; their phase is independent
-    // of opaque screen depth, so foreground objects cannot spawn bank foam.
-    let shore_band = smoothstep(0.02,0.18,i.rest.w)*(1.0-smoothstep(0.55,2.0,i.rest.w));
-    let shore_phase = i.rest.w*5.2 + sin(dot(p,wind)*0.19-time()*0.7)*0.42;
-    let shore_aa = max(fwidth(shore_phase),0.04);
-    let shore_line = 1.0-smoothstep(0.24-shore_aa,0.24+shore_aa,abs(sin(shore_phase)));
-    // Bank patches remain anchored to the wind frame as current turns.
-    let shore_breakup = smoothstep(-0.1,0.7,sin(dot(p,crest_axis)*0.24+sin(dot(p,wind)*0.11)-time()*0.16));
-    let bank_foam = shore_band * shore_line * shore_breakup * settings.wind_foam.z * (0.55+0.45*steep_activity);
-    let aeration = streaks * i.flow.z * 0.35 * smoothstep(0.1,0.5,steep_activity);
-    let foam = clamp((whitecap+bank_foam+aeration)*fine_visible+contact.z,0.0,0.82);
+    // Current lines are a separate visual signal and remain on flat water even
+    // when swells, contacts and steepness foam are absent.
+    let current_lines = advected_ribbons(p,velocity,flow_axis,0.25)*flow_weight*fine_visible;
+    color = mix(color,vec3<f32>(0.24,0.53,0.56),
+        current_lines*clamp(settings.motion.current.w,0.0,1.0)*0.45);
 
     let sun = pow(max(dot(reflect(normalize(vec3<f32>(-0.4,-0.8,-0.3)),n),to_eye),0.0),72.0);
     let sun_aa = max(fwidth(sun),0.03);
     let sun_glint = smoothstep(0.3-sun_aa,0.3+sun_aa,sun);
-    let horizon_glint = (1.0-smoothstep(0.035,0.13,abs(reflected.y-0.08))) * streaks * steep_activity;
-    color += vec3<f32>(0.55,0.65,0.62) * (sun_glint*0.42*(0.12+0.88*streaks*steep_activity)+horizon_glint*0.22)*fine_visible;
+    let highlight_pattern = mix(current_ribbons(p,foam_axis,steep_activity),
+        advected_ribbons(p,velocity,flow_axis,steep_activity),flow_weight);
+    let horizon_glint = (1.0-smoothstep(0.035,0.13,abs(reflected.y-0.08))) * highlight_pattern * steep_activity;
+    color += vec3<f32>(0.55,0.65,0.62) * (sun_glint*0.42*(0.12+0.88*highlight_pattern*steep_activity)+horizon_glint*0.22)*fine_visible;
     color = mix(color,vec3<f32>(0.80,0.92,0.88),foam);
     if settings.debug.x > 0.5 && settings.debug.x < 1.5 { color = vec3<f32>(0.5 + (i.world.y-i.rest_world.y)*0.3); }
     if settings.debug.x > 1.5 && settings.debug.x < 2.5 { color = n*0.5+vec3<f32>(0.5); }

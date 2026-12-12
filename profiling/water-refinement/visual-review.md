@@ -1,68 +1,61 @@
-# Water refinement visual review
+# Programmable water: visual review
 
-The final renderer gives the lake a clearer turquoise-to-deep-blue transition, suppresses the deep bed grid, and replaces broad periodic foam bands with thinner broken streaks. Shallow terrain remains visible. The steep flowing reach also shows broken, current-aligned whitecaps. The presentation remains stylized: reflections use the analytic sky/sun, and some regular wave/streak repetition is still visible.
+The new close-reference clip demonstrates actual swell geometry: a stationary capsule's exposed orange height varies from **10–64px**, versus **43px throughout** with displacement disabled. Separate controls show contact ripples decaying back to still water and turquoise current streaks on a flat surface. Foam now forms finite curved patches on steep surfaces; it remains bold at the deliberately strong diagnostic wave setting.
 
-## Matched grazing view
+[Play the 8-second geometry ON/OFF comparison](evidence/programmable-swell-comparison.mp4) · [Contact-only clip, 5 seconds](evidence/contact-only.mp4) · [Current-only clip, 3 seconds](evidence/current-only.mp4)
 
-| PR1698 baseline | Refined water |
-|---|---|
-| ![Before grazing](evidence/before-grazing-frame-00000.png) | ![After grazing](evidence/after-grazing-frame-00000.png) |
+## Swells and steep-surface foam
 
-The bed grid visible near the lower edge is strongly suppressed, and reflected wave bands read more clearly. Terrain and mesh geometry are unchanged between these water-branch views: 69 meshes and 426,109 vertices in each capture. This image does not demonstrate scene-object reflections.
+![Matched phases: geometry ON left, OFF right](evidence/programmable-swell-sheet.png)
 
-## Shallow and deep controls
+The authored swell is `--swell 0 1 1.2 32 6 0`: +Z direction, nominal amplitude 1.2m, wavelength 32m, speed 6m/s and phase 0. This is a strong demonstration setting, not default beauty. The fixed capsule is 12m ahead of the camera; it does not float or simulate buoyancy. Both runs emit zero contact events.
 
-| Control | PR1698 baseline | Refined water |
-|---|---|---|
-| Approximately 1.46m deep | ![Before shallow](evidence/before-water-shallow-still-frame-00000.png) | ![After shallow](evidence/after-shallow-still-frame-00000.png) |
-| Approximately 12m deep | ![Before deep](evidence/before-deep-still-frame-00000.png) | ![After deep](evidence/after-deep-still-frame-00000.png) |
+The geometry toggle also gates wave-derived normals and foam. Thus these are **matched camera/phase** captures, not a normals-held-fixed comparison. The changing marker waterline supplies the geometric evidence; shading differences alone would not. The nominal amplitude is modified by mesh-pitch filtering and the shore envelope. [Measurement method, settings and historical comparison](vertex-wave-motion.md).
 
-These overhead controls disable wind, flow and geometric displacement. The final deep view no longer carries the bed tiles; the shallow view retains their detail. The broad sun reflection remains, while unwanted decorative ribbons in the calm-water control are absent.
+The final foam replaces the intermediate solid ribbon with finite curved patches. Near-camera patches still occupy a large image area under this authored wave. This open-water scene confirms foam away from shore, but does not measure shore amplification quantitatively. The shallow trough cap and shore-peaking envelope also have numerical coverage described in [the design notes](design.md).
 
-The baseline [wind0/flow0 grazing image](evidence/before-grid-still-frame-00000.png) retained the grid, whereas the [encoded normal diagnostic](evidence/before-grid-normals-frame-00000.png) showed smooth bands. Those controls identified refracted terrain relief as the main grid source, rather than normal detail alone.
+## Default style
 
-## Shelf and flowing-water foam
+![Default swells at the original grazing camera](evidence/default-swells-grazing.png)
 
-| View | PR1698 baseline | Refined water |
-|---|---|---|
-| Shallow shelf beauty | ![Before shelf](evidence/before-shelf-frame-00000.png) | ![After shelf](evidence/after-shelf-frame-00000.png) |
-| Shelf foam mask (debug3) | ![Before shelf foam](evidence/before-water-shelf-foam-frame-00000.png) | ![After shelf foam](evidence/after-shelf-foam-frame-00000.png) |
-| Flowing reach beauty | ![Before flowing](evidence/before-flowing-frame-00000.png) | ![After flowing](evidence/after-flowing-frame-00000.png) |
-| Flowing foam mask (debug3) | ![Before flowing foam](evidence/before-flowing-foam-frame-00000.png) | ![After flowing foam](evidence/after-flowing-foam-frame-00000.png) |
+This separate still uses the default swell collection, wind 1, flow 0 and no actor at time 2s. It is more restrained than the marker diagnostic. The finite terrain patch, broad wave shapes, analytic sky/sun reflection and visibly stylized foam remain limitations; this is not a scene-object reflection demonstration.
 
-The shelf mask changes from thick, nearly continuous periodic stripes to scattered elongated patches. The flowing reach uses wind0/flow1 and a generated resting grade of 0.2822; its full surface slope can activate foam. Its whitecaps are thinner and broken, but remain visibly stylized. The actual target bed is 588.643m beneath a resting surface of 596.642m, approximately 8m of depth. Both flowing captures have 25 meshes and 174,348 vertices.
+## Contact-only ripples
 
-## Short motion capture
+![Before contact, first contact, trail and decay](evidence/contact-only-sheet.png)
 
-| PR1698 baseline | Refined water |
-|---|---|
-| ![Before motion](evidence/before-water-motion.gif) | ![After motion](evidence/after-water-motion.gif) |
+With all swells, flow, current and current lines disabled, the capsule moves 6m and descends 1.8m over 20 authored frames, then stops. Telemetry records **4 cumulative emissions**, **0 drops**, peak **4 active** events and **0 active/history entries** by frame 74. The first recorded event is `Step`, followed by `Wake` records; this evidence does not claim an `Impact` classification. The trail is visible at frame 20 and absent at the final frame. [Telemetry](evidence/contact-only-interaction-stats.txt) · [Settings](evidence/contact-only-settings.txt).
 
-[Baseline MP4](evidence/before-water-motion.mp4) · [Refined MP4](evidence/after-water-motion.mp4)
+## Programmable current lines
 
-Both clips contain 30 frames at 15 authored frames per second, covering shader time 2.000–3.933s at 640×360 with a fixed shelf camera. The final clip shows gentle wave, reflection and foam motion. Frames 0, 15 and 29 were inspected; all 29 adjacent-frame image differences were nonzero and of similar magnitude, without a sampled abrupt visual jump. This short clip does not establish long-duration continuity across arbitrary current bends or moving-camera LOD transitions. The 15fps encoding is not a measured renderer frame rate.
+![Current streaks at time 0 and 1.467s](evidence/current-only-sheet.png)
 
-## Reproduction and provenance
+The overhead control uses `--wind 0 --swell 0 1 0 32 6 0 --flow 1 --current 1 0 --current-lines 1`: flat water with a +X current of 1m/s, no actor and zero contact events. Turquoise streaks are visible without white steepness foam. Their motion is subtle in this three-second view; the crossfaded pattern nearly returns to its starting appearance at the end. This is a visual current signal, not transported fluid simulation.
 
-All captures use seed 42, shader time 2 for stills, shared 160m terrain/water cells and res2=5 (nominal 5m spacing). Radius 2 gives 16 terrain cells at 640×360; the grazing pair uses radius 3 and 960×540. Each image has adjacent `settings.txt` containing the complete command line and `scene-diagnostics.txt` containing actual camera transforms, terrain heights and mesh bounds.
+The field has calm gaps. An initial small overhead view landed in one and showed no lines even after correcting its flow multiplier; it is excluded from the evidence. The final wider view is centered on a nearby nonzero part of the same field. [Settings](evidence/current-only-settings.txt) · [Telemetry](evidence/current-only-interaction-stats.txt).
 
-| Scene | Camera XYZ | Target XYZ | Controls |
+## Method and provenance
+
+All new captures use seed 42, shared 160m terrain/water cells, radius 2, res2=5 (nominal 5m mesh pitch), 640×360 and 15 authored frames per second. Playback has no speedup. The paired video adds labels above unchanged render pixels. Only selected sheets, compressed clips, settings and bounded telemetry are included; raw sequences remain under `/workspace/scratch/refinement/water5-*` and `water4-reference-off`.
+
+| Scene | Camera XYZ | Target XYZ | Time / duration |
 |---|---|---|---|
-| Grazing | `(14743,-346.7,26600)` | `(14743,-348.56,26800)` | wind1, flow1 |
-| Shelf / motion | `(14743,-332,26830)` | `(14743,-348.56,26775)` | wind1, flow1 |
-| Deep overhead | `(14743,-332,26600)` | `(14743,-348.56,26600.01)` | wind0, flow0, geometry0 |
-| Shallow overhead | `(14743,-332,26830)` | `(14743,-348.56,26830.01)` | wind0, flow0, geometry0 |
-| Flowing reach | `(13773.631,659.8641,16968.535)` | `(13853.73,596.6423,16905.416)` | wind0, flow1 |
+| Fixed marker | `(14743,-346.76165,26600)` | `(14743,-348.3,26612)` | 0s / 120 frames, 8s |
+| Default grazing | `(14743,-346.7,26600)` | `(14743,-348.56,26800)` | 2s / still |
+| Contact only | marker camera | marker target | 2s / 75 frames, 5s |
+| Current only | `(14736,-298.56,26656)` | `(14736,-348.56,26656.01)` | 0s / 45 frames, 3s |
 
-The 0.01m overhead target offset avoids a degenerate vertical look direction. The flowing scene is selected from the production drainage graph, reach key 556951632091024898, with 53.47m channel half-width. It is not a hand-built test surface.
+The marker's resting water surface is -348.56165m and local clearance is approximately 11.23m. Its scene has 34 meshes and 199,400 vertices including the marker. Adjacent settings and scene diagnostics contain full commands and sampled bounds. Capture waits for stable positive terrain mesh counts; this is a settling heuristic, not proof of complete streaming.
 
-Baseline source is PR1698 at `dd4dbea92658e8d18fafba55a31edd3d0c3ae744`; the grazing baseline is reused from that PR's evidence. The final candidate is the water source included with this report, captured from the frozen `durham-water-3` executable. Earlier candidate images are excluded from the final comparisons.
+The final source is the programmable-water change containing this report, based on the first presentation iteration `f81543b23`. The saved `durham-water-5` binary includes the shallow trough cap and final foam patch shape. The OFF control uses `durham-water-4`: the later difference is foam shape only, and the flat OFF surface has no steepness foam. Geometry, optics, camera and phase are unchanged.
 
 | Executable | SHA-256 |
 |---|---|
-| `durham-baseline` | `a7c83daeb5636728ee70bc5088011e9dfb18cf4db2173bc98bb7ba61db9cff33` |
-| `durham-water-3` | `95a179505ba885a6dd0d96392c087f9eb90b209f09b9b47b3aa7518498c64d1d` |
+| `durham-water-5` | `5612659bed3aaf7d85ee800b4b250e62e297741256f0bc1ec26d4326c0f1b710` |
+| `durham-water-4` (OFF only) | `54b4fcdf906d4a8b7edb58816a50c30d318073dd62d82b80c11e8319101baff2` |
 
-Raw frames remain under `/workspace/scratch/refinement`; only selected stills, three motion samples, compressed clips and settings are checked in. The renderer reused the existing terrain/water mesh cache because this branch changes water shading, not terrain geometry. Capture waits for a stable positive terrain mesh count; this is a settling heuristic, not proof of complete streaming.
+The new water layout v3 was first run against the existing baseline cache, then reused for warm captures. Water remained visible and displaced on reload; there were no missing-attribute/shader errors in the capture logs. This exercises migration/reload in addition to the automated cache tests, rather than relying solely on a fresh directory.
 
-Rendering used Vulkan llvmpipe LLVM19 under Xvfb77 on the shared Linux workspace. These are software-renderer observations; no hardware frame-rate or performance claim is made. Vertex-wave geometry itself is unchanged by this refinement; the earlier [actual displacement controls](../regional-water/visual-review.md) remain the geometric-wave evidence, while this report evaluates the revised presentation.
+The [published PR1699 presentation review](presentation-1699.md) is historical: its optics comparisons and claims about unchanged vertex geometry refer only to that first iteration. The [long-swell clip](vertex-wave-motion.md#historical-check-published-pr1699) honestly records the earlier wave's weak geometric visibility.
+
+Rendering used Vulkan llvmpipe LLVM19 under Xvfb77. Authored 15fps playback is not measured renderer throughput; these captures support no hardware-performance claim. They do not establish moving-camera LOD continuity, arbitrary current-bend behavior or multi-seed water coverage.

@@ -1,0 +1,33 @@
+{
+  "method": "Orange pixels in x285:355,y130:235 ROI; R>55, R>1.6G, R>1.6B; height=maxY-minY+1. Screen-space appearance, not metres.",
+  "on": {
+    "frames": 120,
+    "marker_height_px_min_max": [
+      10,
+      64
+    ],
+    "marker_area_px_min_max": [
+      68,
+      594
+    ],
+    "adjacent_mean_absolute_rgb_change_min_max": [
+      0.8119241898148148,
+      7.472971643518519
+    ]
+  },
+  "off": {
+    "frames": 120,
+    "marker_height_px_min_max": [
+      43,
+      43
+    ],
+    "marker_area_px_min_max": [
+      397,
+      429
+    ],
+    "adjacent_mean_absolute_rgb_change_min_max": [
+      0.0,
+      0.019113136574074076
+    ]
+  }
+}

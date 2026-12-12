@@ -24,7 +24,9 @@ use render_item::{
 	NormalizeChunk,
 };
 use std::collections::HashMap;
-use terrain_shaders::{ATTRIBUTE_WATER_BODY, ATTRIBUTE_WATER_FLOW, ATTRIBUTE_WATER_REST};
+use terrain_shaders::{
+	ATTRIBUTE_WATER_BODY, ATTRIBUTE_WATER_FLOW, ATTRIBUTE_WATER_PITCH, ATTRIBUTE_WATER_REST,
+};
 
 /// Static mesh recipe. Flow inputs live in the composed SDF identity; the version
 /// suffix invalidates older meshes when the visual attribute contract changes.
@@ -41,7 +43,8 @@ impl WaterMesh {
 	pub fn edge_envelope(local: Vec3, extent: Vec3, pitch: f32) -> f32 {
 		let distance =
 			local.x.min(extent.x - local.x).min(local.z).min(extent.z - local.z).max(0.0);
-		// The shader never uses geometric wavelengths below 360 m.
+		// Every programmable swell is pitch-filtered by the shader. The default
+		// 64 m band vanishes at >= 16 m pitch; coarser rings retain longer swells.
 		// Coarse overview meshes above the playable 80 m pitch shade waves only.
 		if pitch > 90.0 {
 			return 0.0;
@@ -57,11 +60,11 @@ impl NormalizeChunk for WaterMesh {
 }
 impl IdentifiedMesh for WaterMesh {
 	fn id(&self) -> MeshId {
-		self.water.id().with_suffix(":water-visual-v2")
+		self.water.id().with_suffix(":water-visual-v3")
 	}
 
 	fn custom_vertex_attributes(&self) -> &'static [bevy::mesh::MeshVertexAttribute] {
-		&[ATTRIBUTE_WATER_REST, ATTRIBUTE_WATER_FLOW, ATTRIBUTE_WATER_BODY]
+		&[ATTRIBUTE_WATER_REST, ATTRIBUTE_WATER_FLOW, ATTRIBUTE_WATER_BODY, ATTRIBUTE_WATER_PITCH]
 	}
 }
 impl MeshBuilder for WaterMesh {
@@ -74,6 +77,7 @@ impl MeshBuilder for WaterMesh {
 		};
 		let extent = chunk.extent_vec();
 		let pitch = extent.x.max(extent.z) / (chunk.resolution() as f32);
+		let pitches = vec![pitch; positions.len()];
 		let mut rests = Vec::with_capacity(positions.len());
 		let mut flows = Vec::with_capacity(positions.len());
 		let mut bodies = Vec::with_capacity(positions.len());
@@ -114,6 +118,7 @@ impl MeshBuilder for WaterMesh {
 		mesh.insert_attribute(ATTRIBUTE_WATER_REST, rests);
 		mesh.insert_attribute(ATTRIBUTE_WATER_FLOW, flows);
 		mesh.insert_attribute(ATTRIBUTE_WATER_BODY, bodies);
+		mesh.insert_attribute(ATTRIBUTE_WATER_PITCH, pitches);
 		Some(mesh)
 	}
 }
@@ -126,8 +131,16 @@ mod tests {
 		for fine in [160.0, 320.0, 640.0] {
 			let extent = Vec3::splat(fine);
 			for z in [0.0, fine * 0.25, fine * 0.5, fine] {
-				assert_eq!(WaterMesh::edge_envelope(Vec3::new(0.0, 0.0, z), extent, 5.0), 0.0);
-				assert_eq!(WaterMesh::edge_envelope(Vec3::new(fine, 0.0, z), extent, 80.0), 0.0);
+				for pitch in [5.0, 8.0, 16.0, 20.0, 80.0] {
+					for point in [
+						Vec3::new(0.0, 0.0, z),
+						Vec3::new(fine, 0.0, z),
+						Vec3::new(z, 0.0, 0.0),
+						Vec3::new(z, 0.0, fine),
+					] {
+						assert_eq!(WaterMesh::edge_envelope(point, extent, pitch), 0.0);
+					}
+				}
 			}
 			assert!(
 				WaterMesh::edge_envelope(Vec3::new(fine * 0.5, 0.0, fine * 0.5), extent, 5.0) > 0.0
@@ -157,6 +170,24 @@ mod tests {
 			..default()
 		};
 		let mesh = builder.build_mesh(&chunk).ok_or_else(|| anyhow::anyhow!("water mesh"))?;
+		let baseline = builder
+			.water
+			.cpu_chunk_mesh(&chunk, &CpuShotOptions::default())
+			.ok_or_else(|| anyhow::anyhow!("baseline water mesh"))?;
+		assert_eq!(
+			mesh.attribute(Mesh::ATTRIBUTE_POSITION),
+			baseline.attribute(Mesh::ATTRIBUTE_POSITION)
+		);
+		assert_eq!(mesh.get_index_buffer_bytes(), baseline.get_index_buffer_bytes());
+		assert_eq!(mesh.count_vertices(), baseline.count_vertices());
+		assert_eq!(mesh.get_vertex_size() - baseline.get_vertex_size(), 40);
+		let Some(VertexAttributeValues::Float32(pitches)) = mesh.attribute(ATTRIBUTE_WATER_PITCH)
+		else {
+			anyhow::bail!("pitch attributes missing")
+		};
+		// XZ extent / resolution is 8 m, while size/Y would incorrectly give 10 m.
+		assert_eq!(pitches.len(), mesh.count_vertices());
+		assert!(pitches.iter().all(|&pitch| pitch == 8.0));
 		let Some(VertexAttributeValues::Float32x4(rest)) = mesh.attribute(ATTRIBUTE_WATER_REST)
 		else {
 			anyhow::bail!("rest attributes missing")
@@ -189,6 +220,19 @@ mod tests {
 		assert!(duplicate_count > 0, "fixture must exercise shared cube corners");
 		assert_eq!(builder.id(), builder.clone().id());
 		assert_ne!(builder.id(), builder.water.id());
+		assert_ne!(builder.id(), builder.water.id().with_suffix(":water-visual-v2"));
+		// This is the descriptor path used by DiskMeshCache. In particular, the
+		// new pitch channel must survive reload rather than only exist in memory.
+		let mut deserializer = bevy::mesh::MeshDeserializer::new();
+		for attribute in builder.custom_vertex_attributes() {
+			deserializer.add_custom_vertex_attribute(attribute.name, *attribute);
+		}
+		let restored =
+			deserializer.deserialize(bevy::mesh::SerializedMesh::from_mesh(mesh.clone()));
+		assert_eq!(restored.get_vertex_size(), mesh.get_vertex_size());
+		for (attribute, values) in mesh.attributes() {
+			assert_eq!(restored.attribute(*attribute), Some(values));
+		}
 		assert_eq!(WaterMesh::edge_envelope(Vec3::splat(500.0), Vec3::splat(1000.0), 100.0), 0.0);
 		Ok(())
 	}
@@ -297,6 +341,17 @@ mod tests {
 						_ => 0,
 					};
 					if visual {
+						let expected_pitch = cell_size / ((1u32 << expected_res_2) as f32);
+						let Some(VertexAttributeValues::Float32(pitches)) =
+							mesh.attribute(ATTRIBUTE_WATER_PITCH)
+						else {
+							anyhow::bail!("generated mesh missing shared-lattice pitch");
+						};
+						anyhow::ensure!(
+							pitches.len() == mesh.count_vertices()
+								&& pitches.iter().all(|p| *p == expected_pitch),
+							"generated water pitch mismatch at {cell:?}"
+						);
 						anyhow::ensure!(
 							wet_vertices > 0,
 							"fixture must contain actual exposed water at {cell:?}"
