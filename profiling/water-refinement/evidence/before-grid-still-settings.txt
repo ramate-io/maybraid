@@ -1,0 +1,39 @@
+Durham renderer capture
+CaptureOptions {
+    output: "/workspace/scratch/refinement/before-grid-still",
+    seed: 42,
+    camera: [
+        14743.0,
+        -346.7,
+        26600.0,
+    ],
+    target: [
+        14743.0,
+        -348.56,
+        26800.0,
+    ],
+    camera_end: None,
+    actor: None,
+    actor_end: None,
+    actor_motion_frames: None,
+    frames: 1,
+    fps: 30,
+    time: 2.0,
+    no_water: false,
+    water_debug: 0,
+    flow: 0.0,
+    geometry: 1.0,
+    wind: 0.0,
+    radius: 3,
+    cell_size: 160.0,
+    res2: 5,
+    mixed_lod: false,
+    warmup_seconds: 10.0,
+    timeout_seconds: 240.0,
+    width: 960,
+    height: 540,
+}
+argv=["/workspace/scratch/refinement/durham-baseline", "capture", "--output", "/workspace/scratch/refinement/before-grid-still", "--seed", "42", "--camera", "14743", "-346.7", "26600", "--target", "14743", "-348.56", "26800", "--radius", "3", "--cell-size", "160", "--res2", "5", "--width", "960", "--height", "540", "--time", "2", "--wind", "0", "--flow", "0", "--warmup-seconds", "10", "--timeout-seconds", "240"]
+Mesh-count stability is a settling heuristic, not a proof of complete streaming.
+frame,shader_time,camera_x,camera_y,camera_z,meshes,vertices,elapsed_wall_seconds
+0,2,14743,-346.7,26600,69,426109,23.996914

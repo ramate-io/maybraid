@@ -33,11 +33,11 @@ impl Plugin for RefractionWaterPlugin {
 	}
 }
 
-/// Screen-space refraction water: depth tint, cheap UV warp, and caustic flecks.
+/// Rolling water with depth absorption, sky reflection and normal-driven foam.
 #[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
 pub struct RefractionWater {
-	/// Overall water tint + how much water color overrides the refracted scene.
-	/// Alpha is used as opacity in the shader.
+	/// Multiplier for the shallow/deep scattering colors (white is neutral).
+	/// Alpha scales optical absorption.
 	#[uniform(0)]
 	pub water_color: LinearRgba,
 	/// Shallow water tint (beach / clear water).
@@ -66,9 +66,9 @@ pub struct RefractionWater {
 impl Default for RefractionWater {
 	fn default() -> Self {
 		Self {
-			water_color: LinearRgba::new(0.05, 0.35, 0.45, 0.99),
-			shallow_color: LinearRgba::new(0.15, 0.55, 0.60, 1.0),
-			deep_color: LinearRgba::new(0.015, 0.10, 0.22, 1.0),
+			water_color: LinearRgba::new(1.0, 1.0, 1.0, 0.99),
+			shallow_color: LinearRgba::new(0.035, 0.42, 0.36, 1.0),
+			deep_color: LinearRgba::new(0.008, 0.055, 0.13, 1.0),
 			params: Vec4::new(0.006, 30.0, 1.0, 0.0),
 			wave: Vec4::new(0.65, 360.0, 7.0, 0.14),
 			wind_foam: Vec4::new(1.0, 0.35, 0.55, 0.28),

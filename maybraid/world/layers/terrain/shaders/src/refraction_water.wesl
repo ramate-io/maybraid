@@ -64,23 +64,53 @@ fn vertex(v: WaterVertex) -> WaterFragment {
     out.body = v.body;
     return out;
 }
-fn noise(p: vec2<f32>) -> f32 {
-    // Smooth non-grid detail, no unfiltered hash thresholds or cell borders.
-    return 0.5 + 0.25 * sin(p.x + sin(p.y * 0.73)) + 0.25 * sin(p.y * 1.31 + cos(p.x * 0.61));
+// A height field, not two unrelated X/Z slope functions. Oblique, unequal
+// wavelengths give surface shading coherent traveling ridges. Deep bed crack
+// patterns are handled by optical attenuation below, not extra surface noise.
+fn short_waves(p: vec2<f32>, footprint: f32, wind: vec2<f32>, wind_strength: f32) -> vec3<f32> {
+    let secondary = vec2<f32>(wind.x*0.71-wind.y*0.704,wind.x*0.704+wind.y*0.71);
+    let tertiary = vec2<f32>(wind.x*0.819+wind.y*0.574,-wind.x*0.574+wind.y*0.819);
+    let broad = wave_component(p,wind,10.3,0.18,0.85*wind_strength,0.4)
+        * (1.0-smoothstep(1.25,4.3,footprint));
+    let crossing = wave_component(p,secondary,17.1,0.13,0.63*wind_strength,2.1)
+        * (1.0-smoothstep(2.0,7.0,footprint));
+    let fine = wave_component(p,tertiary,5.7,0.04,0.48*wind_strength,4.2)
+        * (1.0-smoothstep(0.65,2.4,footprint));
+    return broad + crossing + fine;
 }
-fn detail(p: vec2<f32>, footprint: f32) -> vec2<f32> {
-    let attenuation = 1.0 - smoothstep(0.6, 3.5, footprint);
-    return vec2<f32>(cos(p.x * 1.1 + sin(p.y * 0.7)), sin(p.y * 0.83 + cos(p.x * 0.9))) * attenuation;
+// Dual intervals crossfade before reset, bounding current stretch. Wind phase
+// continues independently on still lakes and across each advection reset.
+fn advected_waves(p: vec2<f32>, velocity: vec2<f32>, footprint: f32, wind: vec2<f32>, wind_strength: f32) -> vec3<f32> {
+    let a = fract(time()/6.0);
+    let b = fract(a+0.5);
+    return mix(short_waves(p-velocity*6.0*a,footprint,wind,wind_strength),
+        short_waves(p-velocity*6.0*b,footprint,wind,wind_strength),abs(2.0*a-1.0));
 }
-// Dual intervals crossfade before reset, bounding texture stretching at bends.
-fn advected_detail(p: vec2<f32>, velocity: vec2<f32>, footprint: f32) -> vec2<f32> {
-    let a = fract(time() / 6.0);
-    let b = fract(a + 0.5);
-    return mix(detail(p - velocity * 6.0 * a, footprint), detail(p - velocity * 6.0 * b, footprint), abs(2.0 * a - 1.0));
+fn broken_streak(p: vec2<f32>, axis: vec2<f32>, activity: f32) -> f32 {
+    let across = vec2<f32>(-axis.y,axis.x);
+    let u = dot(p,axis);
+    let v = dot(p,across);
+    // Long broken ribbons, gently bent at a much larger scale than their width.
+    let phase = v*0.83 + 0.65*sin(u*0.21+0.4*sin(v*0.17));
+    let width = mix(0.11,0.36,activity);
+    let aa = max(fwidth(phase),0.015);
+    let ribbon = 1.0-smoothstep(width-aa,width+aa,abs(sin(phase)));
+    // The ribbon axis is unsigned. Even breakup preserves the pattern when
+    // the current chooses the opposite representative at a bend.
+    let breakup_value = cos(u*0.37+0.8*sin(v*0.23))+0.45*cos(u*0.137-v*0.19);
+    let patch_aa = max(fwidth(breakup_value),0.025);
+    let broken = smoothstep(0.36-patch_aa,0.68+patch_aa,breakup_value);
+    return ribbon * broken * min(1.0,width/aa);
+}
+fn advected_streaks(p: vec2<f32>, velocity: vec2<f32>, axis: vec2<f32>, activity: f32) -> f32 {
+    let a = fract(time()/6.0);
+    let b = fract(a+0.5);
+    return mix(broken_streak(p-velocity*6.0*a,axis,activity),
+        broken_streak(p-velocity*6.0*b,axis,activity),abs(2.0*a-1.0));
 }
 fn depth_at(uv: vec2<f32>) -> f32 {
     let size = textureDimensions(depth_prepass_texture);
-    let xy = clamp(vec2<i32>(uv * vec2<f32>(size)), vec2<i32>(0), vec2<i32>(size) - vec2<i32>(1));
+    let xy = clamp(vec2<i32>(uv * view.viewport.zw + view.viewport.xy), vec2<i32>(0), vec2<i32>(size) - vec2<i32>(1));
     @if(MULTISAMPLED)
     return textureLoad(depth_prepass_texture, xy, 0);
     @if(!MULTISAMPLED)
@@ -97,8 +127,11 @@ fn fragment(i: WaterFragment) -> @location(0) vec4<f32> {
     let footprint = max(length(dpdx(p)), length(dpdy(p)));
     let velocity = i.flow.xy * max(settings.debug.z, 0.0);
     let wind_length = min(length(settings.wind_foam.xy), 1.0);
+    let wind = select(vec2<f32>(0.944,0.33),settings.wind_foam.xy/max(length(settings.wind_foam.xy),0.0001),wind_length>0.001);
     let long = long_waves(p);
-    let detail_slope = advected_detail(p, velocity, footprint) * max(settings.wave.w, 0.0) * (wind_length + i.flow.z * 0.6 + min(length(velocity)*0.18,0.65)) * smoothstep(0.0, 0.8, i.rest.w);
+    let small = advected_waves(p,velocity,footprint,wind,wind_length);
+    let detail_gain = clamp(settings.wave.w/0.14,0.0,2.0) * (wind_length+i.flow.z*0.6+min(length(velocity)*0.18,0.65));
+    let detail_slope = small.yz * detail_gain * smoothstep(0.0,0.8,i.rest.w);
     let contact = disturbance(i.rest_world, i.rest.w, i.body, events);
     // Include the derivative of the static shore/edge envelope, so normals
     // agree with the tapered geometry instead of lighting an invisible crest.
@@ -126,28 +159,68 @@ fn fragment(i: WaterFragment) -> @location(0) vec4<f32> {
     let behind_water = candidate_raw <= 0.000001 || refracted_z < water_z - 0.02;
     let continuous_depth = abs(optical_thickness(candidate_raw, water_z) - thickness) < max(2.0, thickness * 0.5);
     let safe_uv = select(uv, candidate, on_screen && behind_water && continuous_depth);
-    let scene = textureSample(view_transmission_texture, view_transmission_sampler, safe_uv).rgb;
-    let absorption = vec3<f32>(0.13, 0.055, 0.035) * thickness * 30.0 / max(settings.params.y, 1.0);
-    let transmittance = exp(-absorption * clamp(settings.water_color.a,0.0,1.0));
-    let tint = mix(settings.shallow_color.rgb, settings.deep_color.rgb, smoothstep(0.0, 18.0, thickness));
-    var color = scene * transmittance + tint * (vec3<f32>(1.0) - transmittance);
-    let fresnel = pow(1.0 - max(dot(n, to_eye), 0.0), 4.0);
-    let reflected_sky = mix(vec3<f32>(0.09,0.23,0.33), vec3<f32>(0.48,0.68,0.78), smoothstep(0.1,0.9,reflect(-to_eye,n).y));
-    color = mix(color, reflected_sky, 0.08 + 0.62 * smoothstep(0.12,0.78,fresnel));
-    let glint = pow(max(dot(reflect(normalize(vec3<f32>(-0.4,-0.8,-0.3)),n),to_eye),0.0),96.0);
-    color += vec3<f32>(0.65,0.72,0.65) * smoothstep(0.2,0.8,glint) * (1.0-smoothstep(0.5,4.0,footprint));
-    let a = fract(time()/6.0);
-    let b = fract(a+0.5);
-    let along = select(vec2<f32>(0.94,0.34),velocity/max(length(velocity),0.0001),length(velocity)>0.01);
-    let across = vec2<f32>(-along.y,along.x);
-    let pa = p-velocity*6.0*a;
-    let pb = p-velocity*6.0*b;
-    let broken = mix(noise(vec2<f32>(dot(pa,along)*0.12,dot(pa,across)*0.7)),noise(vec2<f32>(dot(pb,along)*0.12,dot(pb,across)*0.7)),abs(2.0*a-1.0));
-    let shore_band = (1.0-smoothstep(0.25,1.5,i.rest.w))*smoothstep(0.0,0.12,i.rest.w);
-    let crest = smoothstep(0.64,1.0,long.x/max(settings.wave.x,0.01)) * shore(i.rest.w) * wind_length;
-    let filtered = 1.0-smoothstep(0.5,3.0,footprint);
-    let foam = clamp((shore_band*settings.wind_foam.z + crest*settings.wind_foam.w + i.flow.z*0.2) * smoothstep(0.55,0.83,broken) * filtered + contact.z,0.0,0.75);
-    color = mix(color,vec3<f32>(0.78,0.90,0.88),foam);
+    // Both opaque color and depth cover the full target, including subviews.
+    let scene_uv = (safe_uv*view.viewport.zw+view.viewport.xy)/vec2<f32>(textureDimensions(view_transmission_texture));
+    let scene = textureSample(view_transmission_texture, view_transmission_sampler, scene_uv).rgb;
+    // Optical path controls absorption; bed clearance chooses the water body
+    // color. An actor can shorten a path without painting a turquoise shoreline.
+    let optical_distance = thickness*30.0/max(settings.params.y,1.0)*clamp(settings.water_color.a,0.0,1.0);
+    let absorption = vec3<f32>(0.36,0.28,0.23)*optical_distance;
+    // Stylized turbidity removes recognizable deep bed detail, rather than
+    // leaving a faint terrain crack pattern stamped across the surface.
+    // Shallow paths and nearby submerged actors retain their transmission.
+    let deep_visibility = 1.0-smoothstep(4.0,10.0,optical_distance);
+    let transmittance = exp(-absorption)*deep_visibility;
+    let tint = mix(settings.shallow_color.rgb,settings.deep_color.rgb,smoothstep(0.8,10.0,i.rest.w)) * settings.water_color.rgb;
+    var color = scene*transmittance + tint*(vec3<f32>(1.0)-transmittance);
+
+    let reflected = reflect(-to_eye,n);
+    let fresnel = pow(1.0-max(dot(n,to_eye),0.0),5.0);
+    // A brighter horizon and darker upper sky make the reflected band legible
+    // at player height, rather than washing the entire surface the same blue.
+    let sky = mix(vec3<f32>(0.32,0.53,0.64),vec3<f32>(0.055,0.19,0.32),smoothstep(0.015,0.65,max(reflected.y,0.0)));
+    let reflectance = 0.025+0.72*smoothstep(0.08,0.88,fresnel);
+    color = mix(color,sky,reflectance);
+
+    // Both the full world-up tilt (steep reaches) and the perturbation from
+    // rest (wind/contact crests) drive activity. Ribbons still limit coverage,
+    // so a uniformly sloped reach does not become an unbroken white plane.
+    let surface_steepness = length(n.xz);
+    let wave_steepness = length(cross(n,normalize(i.rest.xyz)));
+    let steepness = max(surface_steepness,wave_steepness);
+    let steep_activity = smoothstep(0.055,0.18,steepness);
+    let crest_side = smoothstep(-0.15,0.20,small.x);
+    let activity = steep_activity * mix(0.35,1.0,crest_side);
+    let speed = length(velocity);
+    let flow_axis = velocity/max(speed,0.0001);
+    let crest_axis = vec2<f32>(-wind.y,wind.x);
+    let drift = velocity + wind*0.42*wind_length*(1.0-smoothstep(0.1,0.6,speed));
+    // Blend masks, not unsigned axes: sign-aligning/interpolating directions
+    // flips the intermediate ribbon orientation when current crosses wind.
+    // Below 0.15 m/s the undefined stationary flow direction has zero weight.
+    let streaks = mix(advected_streaks(p,drift,crest_axis,activity),
+        advected_streaks(p,drift,flow_axis,activity),smoothstep(0.15,0.8,speed));
+    let fine_visible = 1.0-smoothstep(0.8,4.0,footprint);
+    let whitecap = streaks * smoothstep(0.12,0.7,activity) * clamp(settings.wind_foam.w*2.4,0.0,1.0) * shore(i.rest.w);
+
+    // Shore ribbons follow equal-clearance bands; their phase is independent
+    // of opaque screen depth, so foreground objects cannot spawn bank foam.
+    let shore_band = smoothstep(0.02,0.18,i.rest.w)*(1.0-smoothstep(0.55,2.0,i.rest.w));
+    let shore_phase = i.rest.w*5.2 + sin(dot(p,wind)*0.19-time()*0.7)*0.42;
+    let shore_aa = max(fwidth(shore_phase),0.04);
+    let shore_line = 1.0-smoothstep(0.24-shore_aa,0.24+shore_aa,abs(sin(shore_phase)));
+    // Bank patches remain anchored to the wind frame as current turns.
+    let shore_breakup = smoothstep(-0.1,0.7,sin(dot(p,crest_axis)*0.24+sin(dot(p,wind)*0.11)-time()*0.16));
+    let bank_foam = shore_band * shore_line * shore_breakup * settings.wind_foam.z * (0.55+0.45*steep_activity);
+    let aeration = streaks * i.flow.z * 0.35 * smoothstep(0.1,0.5,steep_activity);
+    let foam = clamp((whitecap+bank_foam+aeration)*fine_visible+contact.z,0.0,0.82);
+
+    let sun = pow(max(dot(reflect(normalize(vec3<f32>(-0.4,-0.8,-0.3)),n),to_eye),0.0),72.0);
+    let sun_aa = max(fwidth(sun),0.03);
+    let sun_glint = smoothstep(0.3-sun_aa,0.3+sun_aa,sun);
+    let horizon_glint = (1.0-smoothstep(0.035,0.13,abs(reflected.y-0.08))) * streaks * steep_activity;
+    color += vec3<f32>(0.55,0.65,0.62) * (sun_glint*0.42*(0.12+0.88*streaks*steep_activity)+horizon_glint*0.22)*fine_visible;
+    color = mix(color,vec3<f32>(0.80,0.92,0.88),foam);
     if settings.debug.x > 0.5 && settings.debug.x < 1.5 { color = vec3<f32>(0.5 + (i.world.y-i.rest_world.y)*0.3); }
     if settings.debug.x > 1.5 && settings.debug.x < 2.5 { color = n*0.5+vec3<f32>(0.5); }
     if settings.debug.x > 2.5 && settings.debug.x < 3.5 { color = vec3<f32>(foam); }
