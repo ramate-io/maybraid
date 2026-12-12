@@ -70,7 +70,7 @@ pub(crate) fn build_corridor(
 		p.freq = scale_noise_freq(p.freq, half_w, params.apron.noise_freq_power);
 		p
 	};
-	// Rim backfill + shore/rim noise sit inside rim/apron — pad is band widths.
+	// Base band budget; HydroNode::index_pad adds the actual warp and backfill support.
 	let max_correction_extent = (rim_w + apron_width).max(0.0);
 	let mut rim = params.rim;
 	rim.width = rim_w;

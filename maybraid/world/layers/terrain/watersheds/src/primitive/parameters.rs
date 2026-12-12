@@ -96,9 +96,11 @@ impl Default for HydroParams {
 
 impl HydroParams {
 	pub fn correction_pad(&self) -> f32 {
-		// Shore / rim-outer noise amps are fractions of these bands — do not
-		// stack them again on top of rim + apron.
-		(self.rim.width + self.apron.width).max(0.0)
+		// Both radius warps may expand in the same direction. Soft transitions
+		// are clamped inside these bands, except the shore of a zero-width apron.
+		self.boundary_noise_amp()
+			+ (self.rim.width.max(0.0) + self.rim_boundary_noise_amp() + self.apron.width.max(0.0))
+				.max(self.shore_blend_half())
 	}
 
 	/// Peak absolute amplitude of [`Self::boundary_noise`] (0 when unset).

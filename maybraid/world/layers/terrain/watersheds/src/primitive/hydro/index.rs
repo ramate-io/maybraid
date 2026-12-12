@@ -4,14 +4,28 @@ use crate::primitive::node::HydroNode;
 use bevy_math::Vec2;
 use procedural_common::Bounds2;
 use std::collections::HashMap;
+use std::fmt::{Debug, Formatter};
 
 /// Uniform-grid broadphase over conservative AABBs (not exact intersection bake).
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct FootprintIndex {
 	bounds: Bounds2,
 	origin: Vec2,
 	cell: f32,
-	buckets: HashMap<(i32, i32), Vec<u16>>,
+	buckets: HashMap<(i32, i32), Vec<usize>>,
+}
+
+// The index is derived acceleration data. Its randomized map order must never
+// enter the Debug-derived terrain/water mesh identity. The owning HydroComplex
+// already prints every authoritative hydraulic and flow input separately.
+impl Debug for FootprintIndex {
+	fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+		f.debug_struct("FootprintIndex")
+			.field("bounds", &self.bounds)
+			.field("cell", &self.cell)
+			.field("bucket_count", &self.buckets.len())
+			.finish()
+	}
 }
 
 impl FootprintIndex {
@@ -28,9 +42,9 @@ impl FootprintIndex {
 	pub fn build_nodes(bounds: Bounds2, nodes: &[HydroNode], cell: f32) -> Self {
 		let cell = cell.max(1.0);
 		let origin = bounds.min;
-		let mut buckets: HashMap<(i32, i32), Vec<u16>> = HashMap::new();
+		let mut buckets: HashMap<(i32, i32), Vec<usize>> = HashMap::new();
 		for (i, node) in nodes.iter().enumerate() {
-			let id = i as u16;
+			let id = i;
 			let support = node.correction_index_bounds();
 			let mn = support.min.max(bounds.min);
 			let mx = support.max.min(bounds.max);
@@ -50,7 +64,7 @@ impl FootprintIndex {
 		Self { bounds, origin, cell, buckets }
 	}
 
-	pub fn candidates(&self, p: Vec2) -> &[u16] {
+	pub fn candidates(&self, p: Vec2) -> &[usize] {
 		if !self.bounds.contains(p) {
 			return &[];
 		}

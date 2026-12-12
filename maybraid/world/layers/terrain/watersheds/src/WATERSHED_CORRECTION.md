@@ -87,3 +87,24 @@ Therefore, `max_correction_extent` must include the largest permitted apron dist
 For the initial architecture, complex aggregation may combine, suppress, and reshape member effects, but it should not invent correction support beyond the extents declared by its member nodes. If later watershed-wide rules require an extent based on the total size or topology of the assembled complex, a derived `CorrectionNode` or separately indexed complex support can be introduced then.
 
 The resulting pipeline keeps the responsibilities narrow: authored systems emit bounded hydrology nodes; `max_correction_extent` makes those nodes safely discoverable; complex cells assemble watershed semantics; and carving, rimming, and aproning cells perform ordered terrain correction against the same underlying hydrology.
+
+
+## Connected-body policies and audited support
+
+`HydroNode::index_pad` now derives the maximum of the authored reservation and
+actual correction support: additive shore/rim radius warps, soft transition
+extents, backfill bands/fades and the bounded exposed-shore query halo. Its
+`correction_index_bounds` also accounts for the ellipse footprint's approximate
+signed distance. Authors should publish these computed bounds rather than
+assuming that `rim.width + apron.width` encloses every effect.
+
+Connected nodes opt into a shared `body_key`, range-preserving resting surfaces,
+minimum containment, exposed-union rim detail, residual incoming-terrain masks
+and channel clearance reservations. Pocket leaves attach their compact owner
+bounds; corrections fade to identity inside those bounds instead of discarding
+oversized segments. The hydraulic exterior distance remains finite outside the
+owner, which is needed by water meshing in larger aggregate cells.
+
+See the [implementation and verification report](../../../../../../profiling/regional-water/blending.md)
+for contracts, regressions, diagnostic capture and limitations of the bounded
+union-distance approximation.

@@ -31,6 +31,8 @@ pub enum HydroBackfillKind {
 pub enum HydroBackfill {
 	Basin(BasinBackfill),
 	Rim(RimBackfill),
+	/// Local shore detail measured against the connected hydraulic union.
+	ExposedRim(RimBackfill),
 	Node(NodeBackfill),
 }
 
@@ -38,7 +40,7 @@ impl HydroBackfill {
 	pub fn kind(&self) -> HydroBackfillKind {
 		match self {
 			Self::Basin(_) => HydroBackfillKind::Basin,
-			Self::Rim(_) => HydroBackfillKind::Rim,
+			Self::Rim(_) | Self::ExposedRim(_) => HydroBackfillKind::Rim,
 			Self::Node(_) => HydroBackfillKind::Node,
 		}
 	}
@@ -48,6 +50,10 @@ impl HydroBackfill {
 		match self {
 			Self::Basin(b) => b.weight(node, p),
 			Self::Rim(b) => b.weight(node, p),
+			Self::ExposedRim(b) => {
+				let band = b.band.clamp(1e-3, EXPOSED_SHORE_MAX_BAND);
+				1.0 - Smoothstep01::eval(node.phi(p).abs() / band)
+			}
 			Self::Node(b) => b.weight(node, p),
 		}
 	}
@@ -56,8 +62,20 @@ impl HydroBackfill {
 	pub fn delta(&self, _node: &HydroNode, p: Vec2) -> f32 {
 		match self {
 			Self::Basin(b) => b.delta(p),
-			Self::Rim(b) => b.delta(p),
+			Self::Rim(b) | Self::ExposedRim(b) => b.delta(p),
 			Self::Node(b) => b.delta(p),
+		}
+	}
+
+	/// Maximum outward support along the warped occupancy coordinate.
+	pub fn outward_support(&self, node: &HydroNode) -> f32 {
+		match self {
+			Self::Basin(b) => b.fade.max(1e-3),
+			Self::Rim(b) => b.band.max(1e-3),
+			Self::ExposedRim(b) => b.band.clamp(1e-3, EXPOSED_SHORE_MAX_BAND),
+			Self::Node(b) => {
+				node.params.rim.width.max(0.0) + node.params.apron.width.max(0.0) + b.fade.max(1e-3)
+			}
 		}
 	}
 
@@ -394,5 +412,36 @@ mod tests {
 		anyhow::ensure!((p.band - 36.0).abs() < 1e-3, "band={}", p.band);
 		anyhow::ensure!(p.amp >= 12.0, "amp should scale with band, got {}", p.amp);
 		Ok(())
+	}
+}
+
+/// Shore detail stays local even on kilometer-scale lakes. All connected nodes
+/// reserve twice this distance for bounded union queries, including reaches.
+pub const EXPOSED_SHORE_MAX_BAND: f32 = 64.0;
+
+/// Restore a smooth spatial fraction of the incoming terrain after carving.
+/// The mask restores existing ridges; it does not invent an island height.
+#[derive(Debug, Clone)]
+pub struct ResidualBackfill {
+	pub center: Vec2,
+	pub radii: Vec2,
+	pub rotation: f32,
+	pub fraction: f32,
+}
+
+impl ResidualBackfill {
+	pub fn ellipse(center: Vec2, radii: Vec2, fraction: f32) -> Self {
+		Self { center, radii, rotation: 0.0, fraction: fraction.clamp(0.0, 1.0) }
+	}
+
+	pub fn weight(&self, p: Vec2) -> f32 {
+		let ellipse = crate::primitive::hydro::Ellipse {
+			center: self.center,
+			radii: self.radii,
+			rotation: self.rotation,
+		};
+		// Full restoration in the inner half, fading to zero at the mask edge.
+		self.fraction.clamp(0.0, 1.0)
+			* (1.0 - Smoothstep01::eval((ellipse.radial_norm(p) - 0.5) * 2.0))
 	}
 }
