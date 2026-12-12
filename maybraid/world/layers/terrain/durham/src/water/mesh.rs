@@ -59,6 +59,10 @@ impl IdentifiedMesh for WaterMesh {
 	fn id(&self) -> MeshId {
 		self.water.id().with_suffix(":water-visual-v2")
 	}
+
+	fn custom_vertex_attributes(&self) -> &'static [bevy::mesh::MeshVertexAttribute] {
+		&[ATTRIBUTE_WATER_REST, ATTRIBUTE_WATER_FLOW, ATTRIBUTE_WATER_BODY]
+	}
 }
 impl MeshBuilder for WaterMesh {
 	fn build_mesh_impl(&self, chunk: &CascadeChunk) -> Option<Mesh> {
