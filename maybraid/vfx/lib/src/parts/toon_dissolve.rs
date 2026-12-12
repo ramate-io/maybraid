@@ -89,7 +89,11 @@ pub struct MeshDissolve(pub f32);
 
 impl MeshDissolve {
 	pub fn normalized(self) -> f32 {
-		if self.0.is_finite() { self.0.clamp(0.0, 1.0) } else { 1.0 }
+		if self.0.is_finite() {
+			self.0.clamp(0.0, 1.0)
+		} else {
+			1.0
+		}
 	}
 }
 
@@ -108,6 +112,7 @@ struct SurfaceUniform {
 	noise: Vec4,
 	offset0: Vec4,
 	offset1: Vec4,
+	deformation: Vec4,
 }
 
 #[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
@@ -142,14 +147,20 @@ impl ToonDissolveMaterial {
 		} else {
 			Self::default_thresholds()
 		};
-		let frequencies = style
-			.noise
-			.octaves
-			.map(|o| if o.frequency.is_finite() { o.frequency.max(0.0) } else { 1.0 });
-		let offsets = style
-			.noise
-			.octaves
-			.map(|o| if o.offset.is_finite() { o.offset.extend(0.0) } else { Vec4::ZERO });
+		let frequencies = style.noise.octaves.map(|o| {
+			if o.frequency.is_finite() {
+				o.frequency.max(0.0)
+			} else {
+				1.0
+			}
+		});
+		let offsets = style.noise.octaves.map(|o| {
+			if o.offset.is_finite() {
+				o.offset.extend(0.0)
+			} else {
+				Vec4::ZERO
+			}
+		});
 		let weights = style.noise.weights();
 		let mapping = style.noise.mask_from_mesh.to_matrix();
 		Self {
@@ -165,6 +176,7 @@ impl ToonDissolveMaterial {
 				noise: Vec4::new(frequencies[0], frequencies[1], weights.x, weights.y),
 				offset0: offsets[0],
 				offset1: offsets[1],
+				deformation: Vec4::ZERO,
 			},
 		}
 	}
@@ -221,3 +233,25 @@ impl Plugin for ToonDissolvePlugin {
 
 #[cfg(test)]
 mod tests;
+
+pub(crate) fn sync_deformation(
+	layers: Query<(
+		&crate::motion::VfxLayerMotion,
+		&crate::spawn::VfxLayerLife,
+		&MeshMaterial3d<ToonDissolveMaterial>,
+	)>,
+	mut materials: ResMut<Assets<ToonDissolveMaterial>>,
+) {
+	for (motion, life, material) in &layers {
+		let Some(sample) = motion.motion.pose.as_ref().and_then(|pose| pose.deformation.as_ref())
+		else {
+			continue;
+		};
+		let value = sample(crate::ScalarCurve::normalized_age(life.age, life.duration));
+		if materials.get(&material.0).is_some_and(|m| m.surface.deformation != value) {
+			if let Some(mut material) = materials.get_mut(&material.0) {
+				material.surface.deformation = value;
+			}
+		}
+	}
+}

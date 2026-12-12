@@ -1,11 +1,11 @@
 use crate::lifecycle::{gate_vfx_instances, tick_vfx_instances};
 use crate::parts::volume_flipbook::{
-	ResolvedVolume, VolumeProxyMesh, resolve_volumes, sync_volume_placement, tick_volumes,
+	resolve_volumes, sync_volume_placement, tick_volumes, ResolvedVolume, VolumeProxyMesh,
 };
 use crate::spawn::VfxLayerLife;
 use crate::{
-	EffectDefinition, EffectLayer, PackagedVfxPlugin, PackagedVolumeFlipbook, VfxInstance,
-	VfxLoadFailure, VfxSpawn, VolumeFlipbookManifest, VolumeFlipbookMaterial, spawn_vfx,
+	spawn_vfx, EffectDefinition, EffectLayer, PackagedVfxPlugin, PackagedVolumeFlipbook,
+	VfxInstance, VfxLoadFailure, VfxSpawn, VolumeFlipbookManifest, VolumeFlipbookMaterial,
 };
 use bevy::prelude::*;
 use bevy::scene::ScenePlugin;

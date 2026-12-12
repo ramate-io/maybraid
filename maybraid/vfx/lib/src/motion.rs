@@ -82,17 +82,50 @@ impl ScalarCurve {
 		from + (to - from) * self.easing.sample(t)
 	}
 	pub(crate) fn normalized_age(age: f32, duration: f32) -> f32 {
-		if duration.is_finite() && duration > 0.0 { (age / duration).clamp(0.0, 1.0) } else { 0.0 }
+		if duration.is_finite() && duration > 0.0 {
+			(age / duration).clamp(0.0, 1.0)
+		} else {
+			0.0
+		}
 	}
 	fn finite(value: f32, fallback: f32, min: f32, max: f32) -> f32 {
-		if value.is_finite() { value.clamp(min, max) } else { fallback }
+		if value.is_finite() {
+			value.clamp(min, max)
+		} else {
+			fallback
+		}
+	}
+}
+
+/// Analytic local pose evaluated on the shared layer clock.
+#[derive(Clone)]
+pub struct PoseCurve {
+	sample: std::sync::Arc<dyn Fn(f32) -> Transform + Send + Sync>,
+	pub(crate) deformation: Option<std::sync::Arc<dyn Fn(f32) -> Vec4 + Send + Sync>>,
+}
+impl std::fmt::Debug for PoseCurve {
+	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+		f.write_str("PoseCurve")
+	}
+}
+impl PoseCurve {
+	/// Drive the shared local stretch and bend channels of a toon surface.
+	pub fn with_deformation(
+		mut self,
+		sample: impl Fn(f32) -> Vec4 + Send + Sync + 'static,
+	) -> Self {
+		self.deformation = Some(std::sync::Arc::new(sample));
+		self
+	}
+	pub fn new(sample: impl Fn(f32) -> Transform + Send + Sync + 'static) -> Self {
+		Self { sample: std::sync::Arc::new(sample), deformation: None }
 	}
 }
 
 /// Transform-only motion supported by mesh, flipbook, and volume layers alike.
 /// Displacement follows the authored rotation in parent-local length units;
 /// geometry scale does not change travel distance. Root placement applies afterward.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct LayerMotion {
 	pub displacement: Vec3,
 	pub travel: ScalarCurve,
@@ -100,6 +133,8 @@ pub struct LayerMotion {
 	pub scale: ScalarCurve,
 	/// Rotation about local Y, in radians, relative to the authored rotation.
 	pub yaw: ScalarCurve,
+	pub pose: Option<PoseCurve>,
+	pub pose_travel_scale: f32,
 }
 impl Default for LayerMotion {
 	fn default() -> Self {
@@ -108,11 +143,22 @@ impl Default for LayerMotion {
 			travel: ScalarCurve::linear(0.0, 1.0),
 			scale: ScalarCurve::constant(1.0),
 			yaw: ScalarCurve::constant(0.0),
+			pose: None,
+			pose_travel_scale: 1.,
 		}
 	}
 }
 impl LayerMotion {
-	pub fn transform(self, authored: Transform, normalized_age: f32) -> Transform {
+	pub fn transform(&self, authored: Transform, normalized_age: f32) -> Transform {
+		if let Some(pose) = &self.pose {
+			let sample = (pose.sample)(normalized_age);
+			return Transform {
+				translation: authored.translation
+					+ authored.rotation * (sample.translation * self.pose_travel_scale),
+				rotation: authored.rotation * sample.rotation,
+				scale: authored.scale * sample.scale,
+			};
+		}
 		let displacement = if self.displacement.is_finite() {
 			self.displacement.clamp_length_max(MAX_LOCAL_DISTANCE)
 		} else {
@@ -203,7 +249,7 @@ impl EffectLayerGroup {
 		Self::new(self.into_iter().map(|layer| layer.with_variation(variation)))
 	}
 	pub fn with_motion(self, motion: LayerMotion) -> Self {
-		Self::new(self.into_iter().map(|layer| layer.with_motion(motion)))
+		Self::new(self.into_iter().map(|layer| layer.with_motion(motion.clone())))
 	}
 }
 

@@ -3,7 +3,7 @@
 use bevy::ecs::template::template;
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
-use bevy::scene::prelude::{Scene, bsn};
+use bevy::scene::prelude::{bsn, Scene};
 use bevy::scene::{ResolveContext, ResolveSceneError, SceneDependencies};
 
 use crate::composition::{EffectDefinition, EffectLayer, EffectPart, EffectRecipe};
@@ -93,6 +93,22 @@ impl<T> Effect<T> {
 	}
 }
 
+impl<T: EffectRecipe + Component + Clone> Effect<T> {
+	/// Spawn this typed recipe with a prebuilt definition, for example after filtering layers.
+	pub fn with_definition(self, definition: EffectDefinition) -> impl Scene {
+		let recipe = self.recipe;
+		(
+			Vfx { definition, spawn: self.spawn },
+			bsn! {
+				template(move |ctx| {
+					recipe.insert_root_components(ctx.entity);
+					Ok(recipe.clone())
+				})
+			},
+		)
+	}
+}
+
 impl<T: EffectRecipe + Component + Clone> Scene for Effect<T> {
 	fn resolve(
 		self,
@@ -100,9 +116,7 @@ impl<T: EffectRecipe + Component + Clone> Scene for Effect<T> {
 		scene: &mut bevy::scene::ResolvedScene,
 	) -> Result<(), ResolveSceneError> {
 		let definition = self.recipe.effect_definition();
-		let recipe = self.recipe;
-		(Vfx { definition, spawn: self.spawn }, bsn! { template(move |_ctx| Ok(recipe.clone())) })
-			.resolve(context, scene)
+		self.with_definition(definition).resolve(context, scene)
 	}
 
 	fn register_dependencies(&self, dependencies: &mut SceneDependencies) {
@@ -297,8 +311,13 @@ pub fn realize_layer(
 	};
 	// A once-burst may start in PostUpdate as soon as readiness opens. Install
 	// phase zero now so transform propagation sees its initial pose before emission.
-	let transform = layer.motion.map(|motion| motion.transform(authored, 0.0)).unwrap_or(authored);
+	let transform = layer
+		.motion
+		.as_ref()
+		.map(|motion| motion.transform(authored, 0.0))
+		.unwrap_or(authored);
 	let entity = match &layer.part {
+		EffectPart::LiveDensity(part) => part.spawn(commands, parent, transform, spawn),
 		EffectPart::Flipbook(part) => part.spawn(commands, parent, transform, spawn),
 		EffectPart::VolumeFlipbook(part) => part.spawn(commands, parent, transform, spawn),
 		EffectPart::Particle(part) => part.spawn(commands, parent, transform, spawn),
@@ -339,10 +358,13 @@ pub fn realize_layer(
 		EffectPart::Mesh(part) => part.spawn(commands, parent, transform, spawn),
 		EffectPart::Soundwave(part) => part.spawn(commands, parent, transform, spawn),
 	};
-	if let Some(motion) = layer.motion {
+	if let Some(motion) = &layer.motion {
+		if motion.pose.as_ref().is_some_and(|p| p.deformation.is_some()) {
+			commands.entity(entity).insert(bevy::camera::visibility::NoFrustumCulling);
+		}
 		commands.entity(entity).insert(crate::motion::VfxLayerMotion {
 			authored,
-			motion,
+			motion: motion.clone(),
 			aggregate_duration: None,
 		});
 	}
@@ -357,7 +379,7 @@ mod tests {
 	use crate::composition::{EffectLayer, LightPulse, ParticleShade};
 	use crate::layers::flash::FLASH_FADE;
 	use crate::parts::particle::{
-		PROP_COLOR0, PROP_PLAYBACK, PROP_SEED, PROP_TINT, effect_properties,
+		effect_properties, PROP_COLOR0, PROP_PLAYBACK, PROP_SEED, PROP_TINT,
 	};
 
 	#[test]
@@ -433,15 +455,15 @@ mod placement_tests {
 		EffectDefinition, EffectLayer, LightPulse, ParticlePart, ParticleShade,
 	};
 	use crate::lifecycle::sync_flash_range;
-	use crate::parts::particle::{PROP_SCALE, sync_particle_scale};
+	use crate::parts::particle::{sync_particle_scale, PROP_SCALE};
 	use crate::spawn::{Vfx, VfxEmitter, VfxFlash};
 	use bevy::prelude::*;
-	use bevy::scene::{ScenePlugin, prelude::bsn};
+	use bevy::scene::{prelude::bsn, ScenePlugin};
 	use bevy_hanabi::EffectProperties;
 
 	#[test]
-	fn particle_size_and_light_range_follow_composed_scale_without_changing_placement()
-	-> Result<(), Box<dyn std::error::Error>> {
+	fn particle_size_and_light_range_follow_composed_scale_without_changing_placement(
+	) -> Result<(), Box<dyn std::error::Error>> {
 		let mut app = App::new();
 		app.add_plugins((MinimalPlugins, AssetPlugin::default(), ScenePlugin, TransformPlugin))
 			.add_systems(

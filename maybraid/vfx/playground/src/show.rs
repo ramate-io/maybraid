@@ -2,7 +2,10 @@
 
 use bevy::prelude::*;
 use game_commands::ui::GameCommandStatusText;
-use maybraid_vfx::{canonicalize_effect_name, VfxLibrary, DUST, FIERY_EXPLOSION};
+use maybraid_vfx::{
+	canonicalize_effect_name, effects::runtime_dust::MotionPreset, VfxLibrary, DUST,
+	FIERY_EXPLOSION,
+};
 
 use crate::inspector::PreviewInspector;
 use crate::preview::{PreviewEffect, PreviewRecipes, PreviewSelection};
@@ -60,7 +63,7 @@ pub fn apply_pending_shows(
 		}
 	}
 	for request in pending.0.drain(..) {
-		let Some(preview) = preview(&registry, &library, &request.effect) else {
+		let Some(preview) = preview(&registry, &library, &request.effect, request.preset) else {
 			last.label = format!(
 				"unknown effect `{}`; registered previews: {}",
 				request.effect,
@@ -68,7 +71,10 @@ pub fn apply_pending_shows(
 			);
 			continue;
 		};
-		let name = preview.definition.name.clone();
+		let name = match preview.motion_preset {
+			Some(preset) => format!("{} · preset {}", preview.definition.name, preset.label()),
+			None => preview.definition.name.clone(),
+		};
 		let (root, spawn) = preview.spawn(&mut commands, &request, &selection, &mut inspector);
 		if looping.0 {
 			repeating.request = Some(VfxShowRequest { seed: spawn.seed, ..request.clone() });
@@ -117,7 +123,7 @@ pub fn repeat_shown_effect(
 	}
 	repeating.wait += time.delta_secs();
 	if repeating.wait >= 0.45 {
-		let Some(preview) = preview(&registry, &library, &request.effect) else {
+		let Some(preview) = preview(&registry, &library, &request.effect, request.preset) else {
 			return;
 		};
 		repeating.wait = 0.0;
@@ -141,8 +147,13 @@ pub fn pause_at_frozen_age(
 	}
 }
 
-fn preview(registry: &PreviewRecipes, library: &VfxLibrary, name: &str) -> Option<PreviewEffect> {
-	registry.build(name).or_else(|| match canonicalize_effect_name(name) {
+fn preview(
+	registry: &PreviewRecipes,
+	library: &VfxLibrary,
+	name: &str,
+	preset: MotionPreset,
+) -> Option<PreviewEffect> {
+	registry.build(name, preset).or_else(|| match canonicalize_effect_name(name) {
 		Some(DUST) => Some(PreviewEffect::typed(library.dust.clone())),
 		Some(FIERY_EXPLOSION) => Some(PreviewEffect::typed(library.fiery_explosion.clone())),
 		_ => library.get(name).map(PreviewEffect::definition),

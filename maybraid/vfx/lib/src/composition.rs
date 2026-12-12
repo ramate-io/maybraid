@@ -271,9 +271,18 @@ impl VolumeFlipbookPart {
 	}
 }
 
-/// Concrete particle, light, mesh, or packaged flipbook variant owned by a layer.
+/// A bounded field composed from independently moving static densities.
+#[derive(Clone, Debug)]
+pub struct LiveDensityPart {
+	pub path: String,
+	pub duration: f32,
+	pub quality: crate::parts::live_density::render::CombinedQuality,
+	pub program: crate::parts::live_density::DensityProgram,
+}
+
 #[derive(Clone, Debug)]
 pub enum EffectPart {
+	LiveDensity(LiveDensityPart),
 	VolumeFlipbook(VolumeFlipbookPart),
 	Flipbook(FlipbookPart),
 	Particle(ParticlePart),
@@ -297,6 +306,17 @@ pub struct EffectLayer {
 }
 
 impl EffectLayer {
+	pub fn live_density(part: LiveDensityPart) -> Self {
+		Self {
+			name: None,
+			part: EffectPart::LiveDensity(part),
+			delay: 0.,
+			transform: Transform::IDENTITY,
+			scale: 1.,
+			motion: None,
+			variation: None,
+		}
+	}
 	pub fn with_motion(mut self, motion: crate::LayerMotion) -> Self {
 		self.motion = Some(motion);
 		self
@@ -351,6 +371,7 @@ impl EffectLayer {
 		self.name.as_deref().unwrap_or_else(|| match &self.part {
 			EffectPart::Flipbook(part) => &part.flipbook.path,
 			EffectPart::VolumeFlipbook(part) => &part.flipbook.path,
+			EffectPart::LiveDensity(part) => &part.path,
 			EffectPart::Particle(part) => &part.name,
 			EffectPart::ParticleBurst(_) => "particle burst",
 			EffectPart::Light(_) => "light",
@@ -447,6 +468,7 @@ impl EffectLayer {
 			EffectPart::ParticleBurst(part) => part.lifetime.y,
 			EffectPart::Light(pulse) => pulse.fade,
 			EffectPart::Mesh(part) => part.duration,
+			EffectPart::LiveDensity(part) => part.duration,
 			EffectPart::Soundwave(part) => part.duration,
 		}
 	}
@@ -480,6 +502,9 @@ impl EffectDefinition {
 /// Authored configuration that lowers into a flattened [`EffectDefinition`].
 pub trait EffectRecipe {
 	fn effect_definition(&self) -> EffectDefinition;
+
+	/// Add any extra identity components to a root spawned through a typed recipe.
+	fn insert_root_components(&self, _root: &mut EntityWorldMut<'_>) {}
 }
 
 /// Reusable authored layers, flattened before spawning. Operations compose in call order.
@@ -528,6 +553,7 @@ impl EffectLayerGroup {
 			layer.scale *= scale;
 			if let Some(motion) = &mut layer.motion {
 				motion.displacement *= scale;
+				motion.pose_travel_scale *= scale;
 			}
 			if let Some(variation) = &mut layer.variation {
 				variation.translation *= scale.abs();

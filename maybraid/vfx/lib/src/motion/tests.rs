@@ -1,5 +1,5 @@
 use crate::membership::VfxMemberOf;
-use crate::motion::{VfxLayerMotion, apply_layer_motion};
+use crate::motion::{apply_layer_motion, VfxLayerMotion};
 use crate::spawn::{VfxLayerLife, VfxPendingLayers};
 use crate::{
 	EffectDefinition, EffectLayer, EffectLayerGroup, LayerMotion, LayerVariation, MeshPart,
@@ -62,8 +62,8 @@ fn repetition_is_bounded_and_stagger_preserves_existing_delay() {
 }
 
 #[test]
-fn instance_seed_is_sampled_before_delayed_scheduling_without_mutating_recipe()
--> Result<(), Box<dyn std::error::Error>> {
+fn instance_seed_is_sampled_before_delayed_scheduling_without_mutating_recipe(
+) -> Result<(), Box<dyn std::error::Error>> {
 	let definition = EffectDefinition::new(
 		"seeded",
 		two_representations().delayed(1.0).varied(LayerVariation {
@@ -104,8 +104,8 @@ fn instance_seed_is_sampled_before_delayed_scheduling_without_mutating_recipe()
 }
 
 #[test]
-fn motion_uses_actual_ready_clock_and_never_accumulates_or_resurrects()
--> Result<(), Box<dyn std::error::Error>> {
+fn motion_uses_actual_ready_clock_and_never_accumulates_or_resurrects(
+) -> Result<(), Box<dyn std::error::Error>> {
 	let mut app = App::new();
 	app.add_plugins(MinimalPlugins).add_systems(Update, apply_layer_motion);
 	let root = app
@@ -191,8 +191,8 @@ fn motion_uses_actual_ready_clock_and_never_accumulates_or_resurrects()
 }
 
 #[test]
-fn opted_in_legacy_cluster_keeps_normalization_when_short_body_is_removed()
--> Result<(), Box<dyn std::error::Error>> {
+fn opted_in_legacy_cluster_keeps_normalization_when_short_body_is_removed(
+) -> Result<(), Box<dyn std::error::Error>> {
 	let mut app = App::new();
 	app.add_plugins(MinimalPlugins).add_systems(Update, apply_layer_motion);
 	let root = app
@@ -241,5 +241,28 @@ fn opted_in_legacy_cluster_keeps_normalization_when_short_body_is_removed()
 	app.world_mut().get_mut::<VfxLayerLife>(long).ok_or("long clock")?.age = 1.5;
 	app.update();
 	assert_eq!(app.world().get::<Transform>(host).ok_or("host")?.translation, Vec3::X * 3.0);
+	Ok(())
+}
+
+#[test]
+fn analytic_motion_keeps_layer_placement_and_group_scale() -> Result<(), String> {
+	use crate::{motion::PoseCurve, EffectLayerGroup};
+	let effect =
+		EffectLayerGroup::new([EffectLayer::mesh(MeshPart::new("body.glb#Mesh0/Primitive0", 1.))
+			.with_motion(LayerMotion {
+				pose: Some(PoseCurve::new(|t| {
+					Transform::from_xyz(t, 0., 0.).with_scale(Vec3::splat(1. + t))
+				})),
+				..default()
+			})])
+		.scaled(2.)
+		.rotated(Quat::from_rotation_y(std::f32::consts::FRAC_PI_2));
+	let layer = effect.into_iter().next().ok_or("layer")?;
+	let motion = layer.motion.ok_or("motion")?;
+	let authored = layer.transform.with_scale(layer.transform.scale * layer.scale);
+	let pose = motion.transform(authored, 0.5);
+	assert!((pose.translation - Vec3::NEG_Z).length() < 1e-5);
+	assert!((pose.scale - Vec3::splat(3.)).length() < 1e-5);
+	assert_eq!(motion.transform(authored, 0.).translation, Vec3::ZERO);
 	Ok(())
 }

@@ -11,6 +11,7 @@ struct SurfaceUniform {
     noise: vec4<f32>,
     offset0: vec4<f32>,
     offset1: vec4<f32>,
+    deformation: vec4<f32>,
 }
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> surface: SurfaceUniform;
 
@@ -62,7 +63,32 @@ fn retained(rest: vec3<f32>) -> bool {
     }
     return dissolve_noise(rest) > surface.dissolve.x;
 }
+fn deform(p:vec3<f32>)->vec3<f32>{
+ let a=(p.x-0.40)/0.65;let b=(p.x+0.55)/0.60;let z=p.z/0.85;
+ let f=exp(-a*a-z*z)-0.6*exp(-b*b-z*z);
+ let deformation=surface.deformation;
+ let y=p.y*exp(deformation.x*f);let hy=y/1.25;let qy=(y-0.75)/0.65;
+ let h=y*exp(-0.5*hy*hy);let q=exp(-qy*qy);
+ return vec3(p.x+deformation.y*h,y,p.z*exp(deformation.z*q)+deformation.w*h);
+}
+fn analytic_normal(p:vec3<f32>,n:vec3<f32>)->vec3<f32>{
+ let d=surface.deformation;let a=(p.x-0.40)/0.65;let b=(p.x+0.55)/0.60;let z=p.z/0.85;
+ let f1=exp(-a*a-z*z);let f2=exp(-b*b-z*z);let f=f1-0.6*f2;
+ let fx=-2.0*a/0.65*f1+1.2*b/0.60*f2;let fz=-2.0*p.z/(0.85*0.85)*f;let ey=exp(d.x*f);let y=p.y*ey;let dy=vec3(y*d.x*fx,ey,y*d.x*fz);
+ let hy=y/1.25;let hp=exp(-0.5*hy*hy)*(1.0-hy*hy);let qy=(y-0.75)/0.65;let q=exp(-qy*qy);let qp=q*(-2.0*(y-0.75)/(0.65*0.65));let ez=exp(d.z*q);let k=p.z*ez*d.z*qp+d.w*hp;
+ let gx=vec3(1.0,0.0,0.0)+dy*(d.y*hp);let gz=vec3(0.0,0.0,ez)+dy*k;
+ let a0=vec3(gx.x,dy.x,gz.x);let b0=vec3(gx.y,dy.y,gz.y);let c0=vec3(gx.z,dy.z,gz.z);
+ return normalize(mat3x3(cross(b0,c0),cross(c0,a0),cross(a0,b0))*n/dot(a0,cross(b0,c0)));
+}
+fn shape_position(rest:vec3<f32>)->vec3<f32>{
+    if all(surface.deformation==vec4(0.0)) {return rest;}
+    return deform(rest);
+}
+fn shape_normal(rest:vec3<f32>,normal:vec3<f32>)->vec3<f32>{
+    if all(surface.deformation==vec4(0.0)) {return normal;}
+    return analytic_normal(rest,normal);
+}
 fn clip_position(rest: vec3<f32>, index: u32) -> vec4<f32> {
     return bevy_pbr::render::view_transformations::position_world_to_clip(
-        (bevy_pbr::render::mesh_functions::get_world_from_local(index) * vec4(rest, 1.0)).xyz);
+        (bevy_pbr::render::mesh_functions::get_world_from_local(index) * vec4(shape_position(rest), 1.0)).xyz);
 }

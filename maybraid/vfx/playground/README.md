@@ -120,3 +120,21 @@ The motion previews use identical group placement and curve configuration with a
 mesh or density volume. The surface preview compares dissolve values 0, 0.5, and 1
 against opaque backdrops. All use the shared playback, camera, layer-selection,
 and screenshot commands; there are no separate example binaries.
+
+## Dust previews
+
+Run from the repository root. Use `cartoon-` or `combined-` with
+`landing`, `wave`, `explosion`, `herd-trail`, or `herd-cloud`.
+The runtime effects accept `--preset a|b|c` and default to A. Add
+`-uneven` to a Herd name to preview 20 actors on sloped terrain.
+
+```sh
+cargo run --locked -p vfx-playground -- show cartoon-landing --preset c
+cargo run --locked -p vfx-playground -- show combined-herd-cloud-uneven --preset b
+cargo run --locked -p vfx-playground -- show cartoon-explosion-baked
+cargo run --locked -p vfx-playground -- show combined-explosion-baked
+```
+
+Use `noloop` to play once, `reset` to replay, and `view <x> <y> <z>` to
+change the view. See [Dust effects](../lib/README.md#dust-effects) for
+game integration and asset locations.

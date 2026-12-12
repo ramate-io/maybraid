@@ -1,5 +1,5 @@
 use crate::parts::lobe::{
-	VfxStaticMesh, resolve_meshes, stamp_lobe_materials, sync_mesh_dissolve, tick_static_meshes,
+	resolve_meshes, stamp_lobe_materials, sync_mesh_dissolve, tick_static_meshes, VfxStaticMesh,
 };
 use crate::{
 	EffectDefinition, EffectLayer, LobeMaterial, MeshDissolve, MeshPart, ToonDissolveMaterial,
@@ -8,8 +8,8 @@ use crate::{
 use bevy::{prelude::*, time::TimeUpdateStrategy};
 
 #[test]
-fn static_meshes_wait_for_geometry_preserve_pose_and_have_independent_coverage()
--> Result<(), Box<dyn std::error::Error>> {
+fn static_meshes_wait_for_geometry_preserve_pose_and_have_independent_coverage(
+) -> Result<(), Box<dyn std::error::Error>> {
 	let mut app = App::new();
 	app.add_plugins((MinimalPlugins, AssetPlugin::default(), TransformPlugin))
 		.init_asset::<Mesh>()
@@ -85,8 +85,8 @@ fn static_meshes_wait_for_geometry_preserve_pose_and_have_independent_coverage()
 }
 
 #[test]
-fn resolved_mesh_motion_and_dissolve_share_the_readiness_gated_clock()
--> Result<(), Box<dyn std::error::Error>> {
+fn resolved_mesh_motion_and_dissolve_share_the_readiness_gated_clock(
+) -> Result<(), Box<dyn std::error::Error>> {
 	use crate::spawn::VfxLayerLife;
 	use crate::{LayerMotion, ScalarCurve};
 	let mut app = App::new();

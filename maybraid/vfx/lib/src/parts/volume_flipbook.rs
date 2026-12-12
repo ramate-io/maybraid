@@ -4,7 +4,7 @@ use crate::spawn::{VfxInstance, VfxLayerLife, VfxSpawn};
 use crate::{
 	PackagedVolumeFlipbook, VfxLayerInfo, VfxLoadFailure, VolumeFlipbookPart, VolumeFlipbookRef,
 };
-use bevy::asset::{LoadState, RecursiveDependencyLoadState, embedded_asset};
+use bevy::asset::{embedded_asset, LoadState, RecursiveDependencyLoadState};
 use bevy::camera::visibility::NoFrustumCulling;
 use bevy::light::NotShadowCaster;
 use bevy::mesh::MeshVertexBufferLayoutRef;
