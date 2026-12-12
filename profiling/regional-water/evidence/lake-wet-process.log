@@ -1,0 +1,30 @@
+2026-12-12T13:37:28.831044Z  WARN winit::platform_impl::linux::x11::xdisplay: error setting XSETTINGS; Xft options won't reload automatically
+2026-12-12T13:37:28.966712Z  WARN bevy_render::renderer: The selected adapter is using a driver that only supports software rendering. This is likely to be very slow. See https://bevy.org/learn/errors/b0006/
+2026-12-12T13:37:29.295153Z  WARN winit::platform_impl::linux::x11::util::randr: XRandR reported that the display's 0mm in size, which is certifiably insane
+2026-12-12T13:37:29.356818Z  WARN bevy_ecs::schedule::schedule: Update schedule built successfully, however: hierarchy contains redundant edge(s) -- system `<Enable the debug feature to see the name> (in sets Anim, Publish)` cannot be child of system set `Anim`, longer path exists
+ -- system `<Enable the debug feature to see the name> (in sets Anim, InitWorking)` cannot be child of system set `Anim`, longer path exists
+ -- system `<Enable the debug feature to see the name> (in sets Anim, SampleBase)` cannot be child of system set `Anim`, longer path exists
+
+	Command being timed: "target/debug/durham-playground capture --output /workspace/scratch/regional-water/lake-overview-final --seed 42 --camera 14743 8000 32500 --target 14743 -348 25824 --cell-size 1280 --radius 6 --res2 4 --width 960 --height 540 --time 2 --warmup-seconds 10 --timeout-seconds 240"
+	User time (seconds): 244.59
+	System time (seconds): 6.81
+	Percent of CPU this job got: 221%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 1:53.73
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 917412
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 26
+	Minor (reclaiming a frame) page faults: 279564
+	Voluntary context switches: 504308
+	Involuntary context switches: 266129
+	Swaps: 0
+	File system inputs: 15160
+	File system outputs: 16256
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0

@@ -1,0 +1,40 @@
+{
+  "on": {
+    "water_rgb_min": [
+      207,
+      207,
+      207
+    ],
+    "water_rgb_max": [
+      209,
+      209,
+      209
+    ],
+    "water_rgb_mean": [
+      207.19825367647059,
+      207.19825367647059,
+      207.19825367647059
+    ],
+    "silhouette_row_min": 177,
+    "silhouette_row_max": 177
+  },
+  "off": {
+    "water_rgb_min": [
+      187,
+      187,
+      187
+    ],
+    "water_rgb_max": [
+      187,
+      187,
+      187
+    ],
+    "water_rgb_mean": [
+      187.0,
+      187.0,
+      187.0
+    ],
+    "silhouette_row_min": 180,
+    "silhouette_row_max": 181
+  }
+}

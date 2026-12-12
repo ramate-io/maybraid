@@ -1,0 +1,10 @@
+
+running 1 test
+region=plain seed=42 center=Vec2(29721.67, 13081.762) domain=2000m occupied_leaves=0 coarse_us=683 jersey_us=6878 samples=1024 height_range_m=11.558 mean_abs_jersey_delta_m=0.000 mean_slope=0.01074 p95_slope=0.02007 survey_plus_jersey_sample_us=4.250
+region=enclave seed=42 center=Vec2(25288.07, 13696.162) domain=2000m occupied_leaves=94 coarse_us=36 jersey_us=9861 samples=1024 height_range_m=542.517 mean_abs_jersey_delta_m=57.279 mean_slope=0.79784 p95_slope=2.83490 survey_plus_jersey_sample_us=26.674
+region=plateau seed=42 center=Vec2(28247.07, 30614.348) domain=2000m occupied_leaves=17 coarse_us=65 jersey_us=6290 samples=1024 height_range_m=6.486 mean_abs_jersey_delta_m=0.004 mean_slope=0.00386 p95_slope=0.00499 survey_plus_jersey_sample_us=4.910
+region=crest seed=42 center=Vec2(10240.0, 20480.0) domain=2000m occupied_leaves=92 coarse_us=37 jersey_us=8679 samples=1024 height_range_m=1499.469 mean_abs_jersey_delta_m=178.659 mean_slope=2.00676 p95_slope=6.01364 survey_plus_jersey_sample_us=19.963
+test terrain::regional::tests::regional_diagnostic ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 90 filtered out; finished in 0.38s
+
