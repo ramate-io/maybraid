@@ -7,7 +7,7 @@ use bevy::{
 };
 use clap::Args;
 use durham::{SharedTerrainStorage, TerrainCellLayout};
-use terrain_shaders::{RefractionWater, TerrainShader};
+use terrain_shaders::{RefractionWater, TerrainShader, WaterSwell};
 
 #[derive(Args, Clone, Debug)]
 pub struct CaptureOptions {
@@ -48,6 +48,15 @@ pub struct CaptureOptions {
 	pub geometry: f32,
 	#[arg(long, default_value_t = 1.0)]
 	pub wind: f32,
+	/// Repeat up to four times: --swell DX DZ AMPLITUDE_M WAVELENGTH_M SPEED_MPS PHASE_RAD.
+	#[arg(long, num_args = 6, action = clap::ArgAction::Append, allow_hyphen_values = true)]
+	pub swell: Vec<f32>,
+	/// Override the inherited surface current with a world XZ velocity in metres/second.
+	#[arg(long, num_args = 2, allow_hyphen_values = true)]
+	pub current: Option<Vec<f32>>,
+	/// Current-line strength, 0..1; also applies to inherited current without --current.
+	#[arg(long)]
+	pub current_lines: Option<f32>,
 	/// Fine terrain radius in 160 m cells. Capture mode omits the macro rings.
 	#[arg(long, default_value_t = 4)]
 	pub radius: i32,
@@ -112,6 +121,57 @@ impl CaptureOptions {
 		}
 		if self.actor_end.is_some() && self.actor.is_none() {
 			return Err("--actor-end requires --actor".into());
+		}
+		self.apply_water_motion(&mut RefractionWater::default())?;
+		Ok(())
+	}
+
+	/// The material setters own physical limits; capture validation uses the same
+	/// path as rendering so invalid tuples cannot silently become different waves.
+	fn apply_water_motion(&self, material: &mut RefractionWater) -> Result<(), String> {
+		if self.swell.len() % 6 != 0 || self.swell.len() > 24 {
+			return Err(
+				"--swell requires six values per occurrence, with at most four swells".into()
+			);
+		}
+		if !self.wind.is_finite() || self.wind < 0.0 {
+			return Err("--wind must be a finite nonnegative amplitude multiplier".into());
+		}
+		// Always start from authored amplitudes, including during frozen readback
+		// frames. Scaling the material's previous frame would compound --wind.
+		let mut swells = if self.swell.is_empty() {
+			RefractionWater::default().swells()
+		} else {
+			self.swell
+				.chunks_exact(6)
+				.map(|values| WaterSwell {
+					direction: Vec2::new(values[0], values[1]),
+					amplitude_m: values[2],
+					wavelength_m: values[3],
+					speed_mps: values[4],
+					phase_radians: values[5],
+				})
+				.collect()
+		};
+		material.set_swells(&swells).map_err(|error| format!("--swell: {error}"))?;
+		for swell in &mut swells {
+			swell.amplitude_m *= self.wind;
+		}
+		material
+			.set_swells(&swells)
+			.map_err(|error| format!("--wind scaled swell: {error}"))?;
+		if let Some(current) = &self.current {
+			let [x, z] = current.as_slice() else {
+				return Err("--current requires exactly two velocity components".into());
+			};
+			material
+				.set_current(Vec2::new(*x, *z), 1.0, material.current_line_strength())
+				.map_err(|error| format!("--current: {error}"))?;
+		}
+		if let Some(strength) = self.current_lines {
+			material
+				.set_current_line_strength(strength)
+				.map_err(|error| format!("--current-lines: {error}"))?;
 		}
 		Ok(())
 	}
@@ -239,9 +299,12 @@ pub(crate) fn tick_capture(
 	let shader_time = opts.time + session.frame as f32 / opts.fps as f32;
 
 	for (_, material) in materials.iter_mut() {
+		if let Err(error) = opts.apply_water_motion(material) {
+			error!("capture water motion: {error}");
+			exit.write(AppExit::from_code(2));
+			return;
+		}
 		material.debug = Vec4::new(opts.water_debug as f32, shader_time, opts.flow, opts.geometry);
-		material.wind_foam.x = opts.wind;
-		material.wind_foam.y = opts.wind * 0.35;
 	}
 	let mesh_count = meshes.iter().count();
 	let terrain_count = terrain_meshes.iter().count();
@@ -391,7 +454,15 @@ pub(crate) fn record_interaction_stats(
 
 #[cfg(test)]
 mod tests {
+	use crate::capture::CaptureOptions;
 	use crate::PlaygroundCommand;
+
+	fn capture_options(arguments: &str) -> Result<CaptureOptions, String> {
+		let PlaygroundCommand::Capture(options) = PlaygroundCommand::parse_line(arguments)? else {
+			return Err("capture variant".into());
+		};
+		Ok(options)
+	}
 
 	#[test]
 	fn capture_negative_coordinates_seed_and_bounded_layout() -> Result<(), String> {
@@ -424,6 +495,66 @@ mod tests {
 			};
 			assert!(options.validate().is_err());
 		}
+		Ok(())
+	}
+
+	#[test]
+	fn capture_rejects_incomplete_motion_groups() {
+		for arguments in [
+			"capture --swell 1 0 0.4 64 3",
+			"capture --swell 1 0 0.4 64 3 0 2",
+			"capture --current 2",
+			"capture --current 2 0 1",
+		] {
+			assert!(capture_options(arguments).is_err(), "accepted incomplete tuple: {arguments}");
+		}
+	}
+
+	#[test]
+	fn capture_validates_motion_bounds_before_starting_renderer() -> Result<(), String> {
+		for arguments in [
+			"capture --swell 0 0 0.4 64 3 0",
+			"capture --swell 1 0 -0.1 64 3 0",
+			"capture --swell 1 0 3 64 3 0",
+			"capture --swell 1 0 0.4 0 3 0",
+			"capture --swell 1 0 0.4 64 101 0",
+			"capture --swell 1 0 0.4 64 3 NaN",
+			"capture --swell 1 0 1.5 64 3 0 --wind 2",
+			"capture --current 65 0",
+			"capture --current NaN 0",
+			"capture --current-lines 1.1",
+			"capture --current-lines NaN",
+		] {
+			assert!(
+				capture_options(arguments)?.validate().is_err(),
+				"accepted invalid motion: {arguments}"
+			);
+		}
+		Ok(())
+	}
+
+	#[test]
+	fn capture_limits_repeated_swells_without_rejecting_signed_vectors() -> Result<(), String> {
+		let four = "capture --swell -1 0 0.4 64 -3 0 --swell 0 -1 0.2 120 4 1 --swell 1 1 0.1 32 2 2 --swell 1 -1 0.1 360 7 -2 --current -2 1 --current-lines 0.4";
+		capture_options(four)?.validate()?;
+		assert!(capture_options(&format!("{four} --swell 1 0 0.1 64 2 0"))?.validate().is_err());
+		Ok(())
+	}
+
+	#[test]
+	fn frozen_capture_frames_do_not_compound_wind_scaling() -> Result<(), String> {
+		let options = capture_options("capture --swell 1 0 1.5 64 3 0 --wind 0.5")?;
+		let mut material = terrain_shaders::RefractionWater::default();
+		options.apply_water_motion(&mut material)?;
+		let first =
+			material.swells().into_iter().map(|swell| swell.amplitude_m).collect::<Vec<_>>();
+		for _ in 0..10 {
+			options.apply_water_motion(&mut material)?;
+		}
+		assert_eq!(
+			first,
+			material.swells().into_iter().map(|swell| swell.amplitude_m).collect::<Vec<_>>()
+		);
 		Ok(())
 	}
 }

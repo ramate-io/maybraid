@@ -1,5 +1,8 @@
 # Durham inspection and capture
 
+For programmable swell vectors and independent current-line controls, see
+[water capture controls](CAPTURE.md).
+
 `durham-playground` keeps the interactive commands and adds two startup commands.
 All coordinates are world metres (Y up). Output directories contain the exact
 options, world seed, sample or camera coordinates, and a deterministic checksum

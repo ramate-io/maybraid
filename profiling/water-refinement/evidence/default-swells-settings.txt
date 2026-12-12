@@ -1,0 +1,42 @@
+Durham renderer capture
+CaptureOptions {
+    output: "/workspace/scratch/refinement/water5-default-grazing",
+    seed: 42,
+    camera: [
+        14743.0,
+        -346.7,
+        26600.0,
+    ],
+    target: [
+        14743.0,
+        -348.56,
+        26800.0,
+    ],
+    camera_end: None,
+    actor: None,
+    actor_end: None,
+    actor_motion_frames: None,
+    frames: 1,
+    fps: 15,
+    time: 2.0,
+    no_water: false,
+    water_debug: 0,
+    flow: 0.0,
+    geometry: 1.0,
+    wind: 1.0,
+    swell: [],
+    current: None,
+    current_lines: None,
+    radius: 2,
+    cell_size: 160.0,
+    res2: 5,
+    mixed_lod: false,
+    warmup_seconds: 10.0,
+    timeout_seconds: 500.0,
+    width: 640,
+    height: 360,
+}
+argv=["/workspace/scratch/refinement/durham-water-5", "capture", "--output", "/workspace/scratch/refinement/water5-default-grazing", "--seed", "42", "--radius", "2", "--cell-size", "160", "--res2", "5", "--width", "640", "--height", "360", "--fps", "15", "--warmup-seconds", "10", "--timeout-seconds", "500", "--camera", "14743", "-346.7", "26600", "--target", "14743", "-348.56", "26800", "--time", "2", "--frames", "1", "--wind", "1", "--flow", "0"]
+Mesh-count stability is a settling heuristic, not a proof of complete streaming.
+frame,shader_time,camera_x,camera_y,camera_z,meshes,vertices,elapsed_wall_seconds
+0,2,14743,-346.7,26600,33,197689,13.80374
