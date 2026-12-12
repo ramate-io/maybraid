@@ -20,5 +20,7 @@ pub fn register_water_plugin(app: &mut App) {
 }
 
 impl Plugin for WaterPlugin {
-	fn build(&self, _app: &mut App) {}
+	fn build(&self, app: &mut App) {
+		app.add_plugins(crate::water::interaction::WaterInteractionPlugin);
+	}
 }

@@ -13,6 +13,7 @@ use crate::terrain::watersheds::config::WatershedConfigs;
 use crate::terrain::watersheds::high_pass::PocketWatersHighPass;
 use crate::terrain::watersheds::leaf_kind::WatershedLeafBounds;
 use crate::terrain::watersheds::low_pass::PocketWatersLowPass;
+use crate::terrain::watersheds::BasinFeatureCell;
 use bevy::prelude::*;
 use bevy::shape::Aabb3d;
 use lod::gen::{Id, OriginalId};
@@ -59,17 +60,22 @@ impl hcsg::GenerationScheme for HydroComplexCell {
 	fn build_with_id(cx: &mut GenerationContext, id: Id) -> Option<(Self, Aabb3d)> {
 		let cell = id.origin_cell_bounds()?;
 		let seed = cx.get_or_generate::<WatershedConfigs>(Id::Universal)?.seed;
+		let major = cx.get_or_generate_all_in::<BasinFeatureCell>(cell)?;
+		let mut nodes: Vec<HydroNode> =
+			major.iter().flat_map(|f| f.nodes.iter().cloned()).collect();
 		let high = cx.get_or_generate_all_in::<PocketWatersHighPass>(cell)?;
 		let low = cx.get_or_generate_all_in::<PocketWatersLowPass>(cell)?;
-		let marazion_leaves = high
+		// Pockets decide conflicts at authoring time over their whole leaf, so
+		// neighboring consumers cannot disagree about the same pocket's presence.
+		let pockets = high
 			.iter()
-			.map(|leaf| leaf.leaf_bounds())
-			.chain(low.iter().map(|leaf| leaf.leaf_bounds()))
-			.collect();
-		let nodes = high
-			.iter()
-			.flat_map(|pass| pass.hydro_nodes())
-			.chain(low.iter().flat_map(|pass| pass.hydro_nodes()));
+			.map(|leaf| (leaf.leaf_bounds(), leaf.hydro_nodes()))
+			.chain(low.iter().map(|leaf| (leaf.leaf_bounds(), leaf.hydro_nodes())));
+		let mut marazion_leaves = Vec::new();
+		for (leaf, pocket_nodes) in pockets {
+			marazion_leaves.push(leaf);
+			nodes.extend(pocket_nodes);
+		}
 		Some((Self::union(cell, seed, nodes, marazion_leaves), cell))
 	}
 }

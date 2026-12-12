@@ -163,7 +163,8 @@ macro_rules! define_stamp_family {
 				let base = cx.get_or_generate::<$crate::terrain::base_noise::BaseTerrainNoise>(
 					lod::gen::Id::Universal,
 				)?;
-				Some((Self::on_leaf(cell, &configs, &base), cell))
+				let regions = $crate::terrain::regional::RegionalTerrain::gather(cx, cell)?;
+				Some((Self::on_leaf_with_regions(cell, &configs, &base, &regions), cell))
 			}
 		}
 
@@ -175,7 +176,27 @@ macro_rules! define_stamp_family {
 				configs: &$crate::terrain::stamps::configs::TerrainStampConfigs,
 				base: &$crate::terrain::base_noise::BaseTerrainNoise,
 			) -> Self {
+				let regions = $crate::terrain::regional::RegionalTerrain::from_base(
+					base.clone(),
+					configs,
+					cell,
+				);
+				Self::on_leaf_with_regions(cell, configs, base, &regions)
+			}
+
+			fn on_leaf_with_regions(
+				cell: bevy::shape::Aabb3d,
+				configs: &$crate::terrain::stamps::configs::TerrainStampConfigs,
+				base: &$crate::terrain::base_noise::BaseTerrainNoise,
+				regions: &$crate::terrain::regional::RegionalTerrain,
+			) -> Self {
 				let family = &configs.$config_family.$config_band;
+				let center = bevy::math::Vec2::new(
+					(cell.min.x + cell.max.x) * 0.5,
+					(cell.min.z + cell.max.z) * 0.5,
+				);
+				let character = regions.character_at(center.x, center.y);
+				let axis = character.prevailing_axis;
 				let $seed =
 					$crate::terrain::stamps::shared::family_seed(base.seed, cell, $family_salt);
 				// Occupancy gate: spatially correlated value noise at leaf center.
@@ -187,7 +208,7 @@ macro_rules! define_stamp_family {
 				if !$crate::terrain::stamps::shared::leaf_selected(
 					cell,
 					occ_seed,
-					family.likelihood,
+					family.likelihood * character.stamp_density,
 					family.spatial_correlation,
 				) {
 					return Self { cell, modulations: Vec::new() };
@@ -200,11 +221,38 @@ macro_rules! define_stamp_family {
 				);
 				let $params =
 					terrain_stamps::StampStrength::with_strength(family.stamp.clone(), strength);
-				let height = |x: f32, z: f32| base.height_at(x, z);
+				let height = |x: f32, z: f32| {
+					if !configs.character.enabled {
+						return base.height_at(x, z);
+					}
+					let delta = bevy::math::Vec2::new(x, z) - center;
+					let p =
+						center + axis * delta.x + bevy::math::Vec2::new(-axis.y, axis.x) * delta.y;
+					// The oriented survey remains within the leaf-owned dependency domain.
+					regions.height_at(
+						p.x.clamp(cell.min.x, cell.max.x),
+						p.y.clamp(cell.min.z, cell.max.z),
+					)
+				};
 				let $height_at: Option<&dyn Fn(f32, f32) -> f32> = Some(&height);
 				// Hard-clip + edge ease to the leaf AABB so support is identity
 				// outside the leaf (neighbors may omit this stamp).
-				let modulations = terrain_stamps::StampModulation::bind_all($build, $bounds);
+				let authored: Vec<terrain_stamps::StampModulation> = $build;
+				let modulations = if !configs.character.enabled {
+					terrain_stamps::StampModulation::bind_all(authored, $bounds)
+				} else if authored.is_empty() {
+					Vec::new()
+				} else {
+					terrain_stamps::StampModulation::bind_all(
+						vec![terrain_stamps::StampModulation::CharacterBound {
+							field: configs.character,
+							center,
+							axis,
+							inner: Box::new(terrain_stamps::StampModulation::Sequence(authored)),
+						}],
+						$bounds,
+					)
+				};
 				Self { cell, modulations }
 			}
 		}

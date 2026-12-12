@@ -7,6 +7,7 @@
 //! `define_marazion_band!` (same idea as Stamp `define_stamp_family!`).
 
 pub mod band_macro;
+pub mod basin;
 pub mod bog;
 pub mod config;
 pub mod correction;
@@ -18,6 +19,7 @@ pub mod pocket_water;
 pub mod pre_pocket;
 pub mod stream;
 
+pub use basin::{BasinCell, BasinFeatureCell, BasinLayout, DrainageComplexCell, DrainageLayout};
 pub use config::{WatershedBandConfig, WatershedConfigs};
 pub use correction::{
 	HydroComplexCell, WatershedAproningCell, WatershedCarvingCell, WatershedRimmingCell,

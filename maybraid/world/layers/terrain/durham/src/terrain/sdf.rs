@@ -35,6 +35,7 @@ pub trait ElevationModulation: Send + Sync + Debug {
 pub struct TerrainSdf {
 	noise: NoiseConfig,
 	height_scale: f32,
+	character: Option<terrain_stamps::TerrainCharacterField>,
 	elevation_modulations: Vec<Arc<dyn ElevationModulation>>,
 	bounds: Option<[Vec2; 4]>,
 }
@@ -46,6 +47,7 @@ impl Debug for TerrainSdf {
 		f.debug_struct("TerrainSdf")
 			.field("noise_params", self.noise.params())
 			.field("height_scale", &self.height_scale)
+			.field("character", &self.character)
 			.field("modulations", &modulations)
 			.field("bounds", &self.bounds)
 			.finish()
@@ -61,7 +63,18 @@ impl TerrainSdf {
 			octaves: 4,
 			noise_type: NoiseType::Perlin,
 		});
-		Self { noise, height_scale, elevation_modulations: Vec::new(), bounds: None }
+		Self {
+			noise,
+			height_scale,
+			character: None,
+			elevation_modulations: Vec::new(),
+			bounds: None,
+		}
+	}
+
+	pub fn with_character(mut self, field: terrain_stamps::TerrainCharacterField) -> Self {
+		self.character = Some(field);
+		self
 	}
 
 	pub fn with_bounds(mut self, bounds: [Vec2; 4]) -> Self {
@@ -90,7 +103,8 @@ impl TerrainSdf {
 		let mut amplitude = 1.0;
 		let mut frequency = self.noise.params().frequency;
 		let seed = self.noise.params().seed;
-		for _ in 0..self.noise.params().octaves.max(1) {
+		let character = self.character.map(|field| field.sample(Vec2::new(world_x, world_z)));
+		for band in 0..self.noise.params().octaves.max(1) {
 			let octave = NoiseConfig::new(NoiseParams {
 				seed,
 				frequency,
@@ -98,7 +112,8 @@ impl TerrainSdf {
 				octaves: 1,
 				noise_type: NoiseType::Perlin,
 			});
-			height += octave.sample_2d(Vec2::new(world_x, world_z)) * amplitude;
+			let gain = character.map_or(1.0, |c| if band < 2 { c.relief } else { c.roughness });
+			height += octave.sample_2d(Vec2::new(world_x, world_z)) * amplitude * gain;
 			amplitude *= 0.5;
 			frequency *= 2.0;
 		}

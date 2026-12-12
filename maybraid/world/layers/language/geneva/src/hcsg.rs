@@ -28,7 +28,7 @@ use lod::hcsg::{
 use lod::LodViewer;
 use richmond::DEVELOPMENT_CELL_SIZE;
 
-use crate::named::{Forests, Groves, Named, Places, Regions, Stamp, Urban, Waters};
+use crate::named::{Forests, Groves, Named, Places, RegionalWaters, Regions, Stamp, Urban, Waters};
 use crate::places::LanguageGround;
 use crate::present::{present_language_overlay, LanguageOverlay, Nearby};
 use crate::tiles::{large_tile_aabb, large_tile_index, large_tile_origin, LargeTile, LARGE_TILE};
@@ -170,6 +170,7 @@ geneva_nodes!(<W>
 	Stamp<PocketWaterLowPassStampCell>,
 	Waters<PocketWatersHighPass>,
 	Waters<PocketWatersLowPass>,
+	RegionalWaters,
 );
 
 /// Geneva's root resource: the language world seed.

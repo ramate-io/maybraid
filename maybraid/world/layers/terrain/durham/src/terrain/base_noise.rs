@@ -26,6 +26,11 @@ impl BaseTerrainNoise {
 		}
 	}
 
+	pub fn with_character(mut self, field: terrain_stamps::TerrainCharacterField) -> Self {
+		self.sdf = self.sdf.with_character(field);
+		self
+	}
+
 	pub fn height_at(&self, x: f32, z: f32) -> f32 {
 		self.sdf.height_at_with_all_modulations(x, z)
 	}
@@ -47,6 +52,11 @@ impl hcsg::GenerationScheme for BaseTerrainNoise {
 			return None;
 		}
 		let assets = cx.get_or_generate::<TerrainMeshAssets>(Id::Universal)?;
-		Some((Self::from_config(&assets.config), universal_bounds()))
+		let configs =
+			cx.get_or_generate::<crate::terrain::stamps::TerrainStampConfigs>(Id::Universal)?;
+		Some((
+			Self::from_config(&assets.config).with_character(configs.character),
+			universal_bounds(),
+		))
 	}
 }
