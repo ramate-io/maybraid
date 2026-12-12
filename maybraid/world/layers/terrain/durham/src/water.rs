@@ -19,14 +19,17 @@
 
 pub mod column;
 pub mod composed;
+pub mod interaction;
 pub mod mesh;
 pub mod plugin;
+pub mod surface;
 
 use crate::terrain::cell::TerrainCellRing;
 use crate::terrain::render::cascade_chunk_for_cell;
 use crate::terrain::sdf::TerrainSdf;
 use crate::terrain::stream_lod::{stream_banded_level, StreamBandedLod};
 use crate::terrain::Terrain;
+use bevy::camera::primitives::Aabb;
 use bevy::ecs::template::template;
 use bevy::prelude::*;
 use bevy::scene::prelude::{bsn, Scene};
@@ -42,8 +45,9 @@ use terrain_watersheds::WaterFill;
 
 pub use column::WaterColumn;
 pub use composed::ComposedWater;
-pub use mesh::WaterMeshAssets;
+pub use mesh::{WaterMesh, WaterMeshAssets};
 pub use plugin::{register_water_plugin, WaterPlugin};
+pub use surface::WaterSurfaceSample;
 
 /// Cell-level water collector: same origin cell as [`Terrain`], composed fills + mesh.
 #[derive(Debug, Clone, Component)]
@@ -52,7 +56,7 @@ pub struct Water {
 	pub cell: Aabb3d,
 	/// Composed terrain heightfield used when evaluating fills.
 	pub terrain: TerrainSdf,
-	/// Stamp-owned lake fills collected on this cell (wet-volume filtered).
+	/// Stamp-owned fills collected on this cell; retained conservatively at corners.
 	pub fills: Vec<WaterFill>,
 	/// Meshable union of fills against [`Self::terrain`] ([`ComposedWater`]).
 	pub sdf: ComposedWater,
@@ -105,7 +109,8 @@ impl Water {
 			.spawn((
 				transform,
 				chunk,
-				Cached::new(self.sdf.clone()),
+				Cached::new(WaterMesh::new(self.sdf.clone())),
+				Aabb::from_min_max(Vec3::new(0.0, -2.0, 0.0), chunk.extent_vec() + Vec3::Y * 2.0),
 				MeshMaterial3d(self.material.clone()),
 				Visibility::default(),
 			))
@@ -116,10 +121,13 @@ impl Water {
 		let chunk = cascade_chunk_for_cell(self.cell, self.res_2);
 		let sdf = self.sdf.clone();
 		let material = self.material.clone();
+		let visual_bounds =
+			Aabb::from_min_max(Vec3::new(0.0, -2.0, 0.0), chunk.extent_vec() + Vec3::Y * 2.0);
 		bsn! {
 			~{transform}
 			~{chunk}
-			template(move |_ctx| Ok(Cached::new(sdf.clone())))
+			~{visual_bounds}
+			template(move |_ctx| Ok(Cached::new(WaterMesh::new(sdf.clone()))))
 			MeshMaterial3d::<RefractionWater>({material.clone()})
 		}
 	}
@@ -163,19 +171,9 @@ pub fn water_distance(fills: &[WaterFill], p: Vec3, terrain_height: f32) -> f32 
 		.fold(f32::INFINITY, f32::min)
 }
 
-/// True when the stamp has wet volume at a representative footprint sample.
-///
-/// Hydro fills probe node interiors (carve samples), so a lake/stream that
-/// misses a single cell-center proxy still keeps its water cell.
-fn fill_has_wet_volume(fill: &WaterFill, terrain: &TerrainSdf) -> bool {
-	for p in fill.wet_volume_probe_points() {
-		let h = terrain.height_at_with_all_modulations(p.x, p.y);
-		if fill.wet_y_span_at(p.x, p.y, h).is_some() {
-			return true;
-		}
-	}
-	false
-}
+// Keep every authored fill. Representative probes cannot prove a cell dry:
+// a narrow wet corner may miss all of them. The half-space SDF and terrain
+// occlusion already reject dry pixels without losing connected water slivers.
 
 /// Same origin ids as [`Terrain`]; terrain's whole stack stays behind that one bound.
 
@@ -194,15 +192,10 @@ impl hcsg::GenerationScheme for Water {
 }
 
 impl Water {
-	/// The water standing on `terrain`'s fills; `None` where none is wet.
+	/// The water authored on `terrain`; `None` when no fills intersect the cell.
 	fn over(cell: Aabb3d, terrain: &Terrain, assets: &WaterMeshAssets) -> Option<Self> {
 		let terrain_sdf = terrain.sdf.terrain().clone();
-		let fills: Vec<_> = terrain
-			.marazion_fills
-			.iter()
-			.filter(|fill| fill_has_wet_volume(fill, &terrain_sdf))
-			.cloned()
-			.collect();
+		let fills: Vec<_> = terrain.marazion_fills.iter().cloned().collect();
 		if fills.is_empty() {
 			return None;
 		}

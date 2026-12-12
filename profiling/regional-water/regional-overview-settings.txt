@@ -1,0 +1,28 @@
+Durham coarse regional evaluator diagnostic (not a gameplay render)
+OverviewOptions {
+    output: "/workspace/scratch/regional-water/iteration2",
+    seed: 42,
+    center: [
+        20480.0,
+        20480.0,
+    ],
+    extent: 40960.0,
+    pixels: 512,
+    legacy_base: false,
+    drainage: true,
+}
+No Jersey leaves, pocket water, final terrain cells or water shaders were generated.
+Legacy base is only the original base-noise field; it is not an exact pre-change full-world capture.
+Top=-Z; right=+X. Fixed height color range -200..1500m; slope hillshade.
+setup_ms=1.980
+sample_ms=1121.280
+ns_per_sample=4277.344
+regional_authors=1
+sample_count=262144
+sample_pitch_m=80.156555
+height_min=-555.5407
+height_median=70.83986
+height_max=1587.1526
+slope_p50=0.32444772
+slope_p95=0.79959667
+height_checksum_fnv64=e2b9ee18c5df9432

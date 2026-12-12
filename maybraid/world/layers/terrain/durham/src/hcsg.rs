@@ -28,7 +28,7 @@ use crate::terrain::{
 	TerrainConfig, TerrainCoverage, TerrainMeshBuilder, WorldBaseTerrain,
 	WORLD_FINE_HALF_EXTENT_CELLS,
 };
-use crate::water::{ComposedWater, Water, WaterColumn, WaterMeshAssets};
+use crate::water::{Water, WaterColumn, WaterMesh, WaterMeshAssets};
 
 /// The [`TerrainCellLayout`] resource's window: its request region.
 pub struct DurhamWindow;
@@ -121,7 +121,7 @@ impl Plugin for DurhamWorldPlugin {
 		}
 		install_enforced_mesh_cache::<TerrainMeshBuilder, TerrainShader>(app);
 		share_terrain_chunk_refs::<TerrainMeshBuilder>(app, false);
-		install_enforced_mesh_cache::<ComposedWater, RefractionWater>(app);
+		install_enforced_mesh_cache::<WaterMesh, RefractionWater>(app);
 		let config = TerrainConfig::new(self.seed);
 		app.insert_resource(MeshFulfillBudget::<TerrainMeshBuilder>::new(8, 16, 256))
 			.insert_resource(WorldBaseTerrain(BaseTerrainNoise::from_config(&config)))
@@ -296,6 +296,43 @@ impl DurhamSurface<'_> {
 
 	pub fn water_column_at(&self, xz: Vec2) -> Result<Option<WaterColumn>, lod::hcsg::Busy> {
 		self.storage.try_water_column_at(&self.layout, xz.x, xz.y)
+	}
+
+	/// Visual flow/identity from already published water; never requests generation.
+	pub fn water_surface_at(
+		&self,
+		xz: Vec2,
+	) -> Result<Option<crate::water::WaterSurfaceSample>, lod::hcsg::Busy> {
+		Ok(match self.water_contact_at(xz)? {
+			crate::water::interaction::WaterContactQuery::Wet(sample) => Some(sample),
+			_ => None,
+		})
+	}
+
+	/// A pending/evicted cell is not evidence that an actor left the water.
+	pub fn water_contact_at(
+		&self,
+		xz: Vec2,
+	) -> Result<crate::water::interaction::WaterContactQuery, lod::hcsg::Busy> {
+		use crate::water::interaction::WaterContactQuery;
+		for id in origin_cell_ids_at(&self.layout, xz.x, xz.y) {
+			if let Some(entry) = self.storage.try_entry::<Water>(id)? {
+				return Ok(entry
+					.value
+					.sdf
+					.surface_at(xz.x, xz.y)
+					.map(WaterContactQuery::Wet)
+					.unwrap_or(WaterContactQuery::Dry));
+			}
+		}
+		if self
+			.storage
+			.try_terrain_at(&self.layout, xz.x, xz.y)?
+			.is_some_and(|terrain| terrain.marazion_fills.is_empty())
+		{
+			return Ok(WaterContactQuery::Dry);
+		}
+		Ok(WaterContactQuery::Unpublished)
 	}
 
 	pub fn layout(&self) -> &TerrainCellLayout {

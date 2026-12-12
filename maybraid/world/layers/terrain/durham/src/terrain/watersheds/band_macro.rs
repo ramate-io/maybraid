@@ -249,6 +249,21 @@ macro_rules! define_marazion_band {
 					.get_or_generate::<$crate::terrain::watersheds::config::WatershedConfigs>(
 						lod::gen::Id::Universal,
 					)?;
+				let major = cx
+					.get_or_generate_all_in::<$crate::terrain::watersheds::BasinFeatureCell>(
+						cell,
+					)?;
+				let bounds = procedural_common::Bounds2::from_xz(
+					cell.min.x, cell.min.z, cell.max.x, cell.max.z,
+				);
+				if major.iter().flat_map(|f| &f.nodes).any(|n| n.correction_intersects(bounds)) {
+					let empty = Self {
+						cell,
+						band: $crate::terrain::watersheds::leaf_kind::WatershedBandPass::$band_pass,
+						authored: $crate::terrain::watersheds::pocket_water::PocketWater::Empty,
+					};
+					return Some((empty, cell));
+				}
 				let cx = std::cell::RefCell::new(cx);
 				let height_at = |x: f32, z: f32| {
 					$crate::terrain::PreWatershedTerrain::sample_height_in(

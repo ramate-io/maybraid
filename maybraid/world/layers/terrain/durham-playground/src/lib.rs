@@ -1,9 +1,12 @@
 //! Interactive Durham terrain models playground.
 
 pub mod camera;
+pub mod capture;
 pub mod character;
 pub mod commands;
 mod debug_bounds;
+pub mod overview;
+mod overview_hydrology;
 mod pitch;
 mod player;
 mod ui;
@@ -27,11 +30,11 @@ use commands::{
 };
 use debug_bounds::{setup_cell_location_hud, update_cell_location_hud, PlaygroundDebugOverlay};
 use durham::{
-	terrain_collider_covers_xz, BaseTerrainNoise, CascadeChunk, ComposedWater,
-	DurhamPresentationPlugin, DurhamRoots, DurhamTerrainModelsPlugin, DurhamWindow, OuterCellRing,
-	SharedTerrainStorage, Terrain, TerrainCellLayout, TerrainConfig, TerrainMeshAssets,
-	TerrainMeshBuilder, TerrainMeshLodBand, TerrainStampConfigs, TerrainTrimeshCollider,
-	WaterMeshAssets, WatershedConfigs, TERRAIN_CELL_SIZE,
+	terrain_collider_covers_xz, BaseTerrainNoise, CascadeChunk, DurhamPresentationPlugin,
+	DurhamRoots, DurhamTerrainModelsPlugin, DurhamWindow, OuterCellRing, SharedTerrainStorage,
+	Terrain, TerrainCellLayout, TerrainConfig, TerrainMeshAssets, TerrainMeshBuilder,
+	TerrainMeshLodBand, TerrainStampConfigs, TerrainTrimeshCollider, WaterMesh, WaterMeshAssets,
+	WatershedConfigs, TERRAIN_CELL_SIZE,
 };
 use game_commands::command::{capture_command_line_input, GameCommandPlugin};
 use game_commands::ui::{GameCommandDrawerConfig, GameCommandStatusText};
@@ -73,8 +76,7 @@ fn playground_lod_bands() -> Vec<TerrainMeshLodBand> {
 }
 
 /// Base noise used for camera / player height before (and alongside) generation.
-#[derive(Resource)]
-pub struct WorldBaseTerrain(pub BaseTerrainNoise);
+pub use durham::WorldBaseTerrain;
 
 fn playground_cell_layout() -> TerrainCellLayout {
 	let mut layout = TerrainCellLayout::default();
@@ -102,7 +104,13 @@ pub struct TerrainModelsPlaygroundPlugin;
 
 impl Plugin for TerrainModelsPlaygroundPlugin {
 	fn build(&self, app: &mut App) {
-		let config = TerrainConfig::new(42);
+		// This standalone playground does not install DurhamWorldPlugin, which
+		// normally registers the root seeder. Without it every worker request
+		// waits on absent TerrainMeshAssets/layout roots.
+		durham::register_durham_hcsg_session(app);
+		let capture = app.world().get_resource::<capture::CaptureSession>();
+		let config = TerrainConfig::new(capture.map_or(42, |c| c.options.seed));
+		let layout = capture.map_or_else(playground_cell_layout, |c| c.options.layout());
 		let base = BaseTerrainNoise::from_config(&config);
 
 		app.add_plugins(DurhamTerrainModelsPlugin)
@@ -112,7 +120,7 @@ impl Plugin for TerrainModelsPlaygroundPlugin {
 			))
 			.add_plugins(TerrainShaderPlugin)
 			.add_plugins(EnforceCachingPlugin::<TerrainMeshBuilder, TerrainShader>::default())
-			.add_plugins(EnforceCachingPlugin::<ComposedWater, RefractionWater>::default())
+			.add_plugins(EnforceCachingPlugin::<WaterMesh, RefractionWater>::default())
 			.add_plugins(
 				GameCommandPlugin::<PlaygroundCommand>::with_config(ui::ui_config())
 					.with_drawer_config(GameCommandDrawerConfig {
@@ -126,9 +134,11 @@ impl Plugin for TerrainModelsPlaygroundPlugin {
 			.add_plugins(CharacterHostsPlugin)
 			.insert_resource(ClearColor(Color::hsla(201.0, 0.69, 0.62, 1.0)))
 			.insert_resource(config.clone())
+			.insert_resource(TerrainStampConfigs::from_world_seed(config.seed))
+			.insert_resource(WatershedConfigs::default().with_seed(config.seed))
 			.insert_resource(WorldBaseTerrain(base))
 			// After `DurhamTerrainModelsPlugin` so this replaces the default layout.
-			.insert_resource(playground_cell_layout())
+			.insert_resource(layout)
 			.insert_resource(TerrainPresentationDirty(true))
 			.init_resource::<PlayerRespawnPending>()
 			.init_resource::<PlaygroundRestartFollowup>()
@@ -160,6 +170,12 @@ impl Plugin for TerrainModelsPlaygroundPlugin {
 					update_cell_location_hud,
 					ui::sync_command_status_text.before(game_commands::ui::update_debug_ui),
 				),
+			)
+			.add_systems(PostUpdate, capture::tick_capture.before(TransformSystems::Propagate))
+			.add_systems(
+				PostUpdate,
+				capture::record_interaction_stats
+					.after(durham::water::interaction::WaterInteractionSystems),
 			);
 	}
 }
@@ -180,12 +196,13 @@ pub(crate) fn setup_presentation_assets(
 	mut terrain_materials: ResMut<Assets<TerrainShader>>,
 	mut water_materials: ResMut<Assets<RefractionWater>>,
 	config: Res<TerrainConfig>,
+	capture: Option<Res<capture::CaptureSession>>,
 ) {
 	let material = terrain_materials.add(TerrainShader::default());
 	let s = TERRAIN_CELL_SIZE;
 	let fine_half = PLAYGROUND_FINE_HALF_EXTENT_CELLS as f32 * s;
 	let mid_half = fine_half + PLAYGROUND_OUTER_2X_ROWS as f32 * 2.0 * s; // 32s
-	commands.insert_resource(TerrainMeshAssets {
+	let mut assets = TerrainMeshAssets {
 		config: config.clone(),
 		material,
 		lod_bands: playground_lod_bands(),
@@ -194,7 +211,19 @@ pub(crate) fn setup_presentation_assets(
 		macro_seam_half_extents: vec![fine_half, mid_half],
 		macro_cell_min_size: Some(2.0 * s),
 		macro_res_2: Some(2),
-	});
+	};
+	if let Some(capture) = capture {
+		let options = &capture.options;
+		if !options.mixed_lod {
+			assets.lod_bands =
+				vec![TerrainMeshLodBand { max_radius_cells: options.radius, res_2: options.res2 }];
+		}
+		assets.fine_grid_max_radius = Some(options.radius);
+		assets.macro_seam_half_extents.clear();
+		assets.macro_cell_min_size = None;
+		assets.macro_res_2 = None;
+	}
+	commands.insert_resource(assets);
 	commands.insert_resource(WaterMeshAssets {
 		material: water_materials.add(RefractionWater::default()),
 	});
@@ -423,6 +452,26 @@ fn respawn_player_on_ground(
 mod tests {
 	use super::*;
 	use durham::CellTiling;
+
+	#[test]
+	fn playground_base_resource_supplies_durham_surface() -> Result<(), String> {
+		use bevy::ecs::system::RunSystemOnce;
+		let mut app = App::new();
+		app.insert_resource(WorldBaseTerrain(BaseTerrainNoise::from_config(&TerrainConfig::new(
+			42,
+		))))
+		.insert_resource(TerrainCellLayout::default())
+		.insert_resource(HcsgStorage::default());
+		let available = app
+			.world_mut()
+			.run_system_once(|surface: Option<durham::DurhamSurface>| surface.is_some())
+			.map_err(|error| format!("{error:?}"))?;
+		assert!(
+			available,
+			"playground readers and water contacts must share the Durham base resource"
+		);
+		Ok(())
+	}
 
 	#[test]
 	fn playground_fine_grid_is_twenty_four_cells() {

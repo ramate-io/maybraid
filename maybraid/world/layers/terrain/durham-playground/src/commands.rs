@@ -17,6 +17,10 @@ pub type Script = CommandScript<PlaygroundCommand>;
 )]
 pub enum PlaygroundCommand {
 	Help,
+	/// Capture a reproducible camera path to PNG frames (process startup only).
+	Capture(crate::capture::CaptureOptions),
+	/// CPU map of actual regional evaluator; no GPU or fine terrain generation.
+	Overview(crate::overview::OverviewOptions),
 	Script(Script),
 	/// Configure the fixed terrain cell request region and regenerate.
 	#[command(subcommand)]
@@ -107,6 +111,9 @@ impl PlaygroundCommand {
 	pub fn react(self, commands: &mut Commands, console: &mut String) {
 		match self {
 			PlaygroundCommand::Help => *console = Self::long_help_string(),
+			PlaygroundCommand::Overview(_) | PlaygroundCommand::Capture(_) => {
+				*console = "Use capture at process startup; see --help".into()
+			}
 			PlaygroundCommand::Script(s) => s.run(commands, console),
 			PlaygroundCommand::Cells(cells) => cells.react(commands, console),
 			PlaygroundCommand::Mode(mode) => mode.react(commands, console),

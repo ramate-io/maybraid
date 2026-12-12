@@ -45,6 +45,10 @@ impl<T: MeshBuilder + IdentifiedMesh + Clone> IdentifiedMesh for MeshHandle<T> {
 	fn id(&self) -> MeshId {
 		self.builder.id()
 	}
+
+	fn custom_vertex_attributes(&self) -> &'static [bevy::mesh::MeshVertexAttribute] {
+		self.builder.custom_vertex_attributes()
+	}
 }
 
 /// We need to implement the normalize chunk trait to allow this to work with any of the other traits.

@@ -33,7 +33,7 @@ impl ComposedWater {
 				wet_top = wet_top.max(hi);
 			}
 		}
-		if any_wet && wet_top.is_finite() {
+		if any_wet && wet_top.is_finite() && bed.is_finite() && wet_top > bed {
 			Some(WaterColumn { surface: wet_top, bed })
 		} else {
 			None
@@ -136,5 +136,16 @@ mod tests {
 		assert_eq!(water.column_at(-8.0, 0.0).map(|c| c.surface), Some(30.0));
 		assert_eq!(water.column_at(8.0, 0.0).map(|c| c.surface), Some(34.0));
 		Ok(())
+	}
+	#[test]
+	fn exposed_bed_and_dry_islands_are_not_gameplay_water() {
+		let terrain = TerrainSdf::new(1, 20.0);
+		let bed = terrain.height_at_with_all_modulations(0.0, 0.0);
+		for level in [bed, bed - 1.0] {
+			let water = ComposedWater::compose(terrain.clone(), vec![flat_fill(level, 50.0)]);
+			assert!(water.column_at(0.0, 0.0).is_none());
+			// Mesh half-space intentionally survives beneath the occluding terrain.
+			assert!(water.fills[0].wet_y_span_at(0.0, 0.0, bed).is_some());
+		}
 	}
 }

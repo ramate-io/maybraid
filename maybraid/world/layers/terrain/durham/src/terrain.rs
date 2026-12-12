@@ -9,6 +9,7 @@ pub mod host;
 pub mod index;
 pub mod mesh;
 pub mod plugin;
+pub mod regional;
 pub mod render;
 pub mod sdf;
 pub mod stamp_modulation;
@@ -331,6 +332,9 @@ impl hcsg::GenerationScheme for PreWatershedTerrain {
 
 		// Composition order is global: high-pass (regional) bands, then low-pass (detail).
 		let mut stamps = JerseyStamps::default();
+		for region in cx.get_or_generate_all_in::<regional::RegionalLandformCell>(bounds)? {
+			stamps.modulations.extend_from_slice(&region.stamps.modulations);
+		}
 		stamps.pull_in::<PlateauHighPassStampCell>(cx, bounds)?;
 		stamps.pull_in::<MassifHighPassStampCell>(cx, bounds)?;
 		stamps.pull_in::<CanyonHighPassStampCell>(cx, bounds)?;
@@ -343,6 +347,11 @@ impl hcsg::GenerationScheme for PreWatershedTerrain {
 		stamps.pull_in::<PocketWaterLowPassStampCell>(cx, bounds)?;
 		stamps.pull_in::<RollingLowPassStampCell>(cx, bounds)?;
 		stamps.pull_in::<ValleyLowPassStampCell>(cx, bounds)?;
+		// Regional grading is shared with the hydraulic realization and precedes
+		// pocket surveys. Final terrain reuses this ordered list exactly once.
+		for feature in cx.get_or_generate_all_in::<watersheds::basin::BasinFeatureCell>(bounds)? {
+			stamps.modulations.extend_from_slice(&feature.stamps.modulations);
+		}
 		Some((Self::compose(bounds, BaseTerrainNoise::clone(&base), stamps), bounds))
 	}
 }

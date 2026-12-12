@@ -1,0 +1,30 @@
+2026-12-12T13:57:27.733546Z  WARN winit::platform_impl::linux::x11::xdisplay: error setting XSETTINGS; Xft options won't reload automatically
+2026-12-12T13:57:27.810782Z  WARN bevy_render::renderer: The selected adapter is using a driver that only supports software rendering. This is likely to be very slow. See https://bevy.org/learn/errors/b0006/
+2026-12-12T13:57:28.191226Z  WARN winit::platform_impl::linux::x11::util::randr: XRandR reported that the display's 0mm in size, which is certifiably insane
+2026-12-12T13:57:28.271840Z  WARN bevy_ecs::schedule::schedule: Update schedule built successfully, however: hierarchy contains redundant edge(s) -- system `<Enable the debug feature to see the name> (in sets Anim, Publish)` cannot be child of system set `Anim`, longer path exists
+ -- system `<Enable the debug feature to see the name> (in sets Anim, InitWorking)` cannot be child of system set `Anim`, longer path exists
+ -- system `<Enable the debug feature to see the name> (in sets Anim, SampleBase)` cannot be child of system set `Anim`, longer path exists
+
+	Command being timed: "/workspace/scratch/regional-water/durham-after capture --output /workspace/scratch/regional-water/water-waves-geometric --seed 42 --camera 14780 -348.01 26600 --target 14591.23 -348.01 26533.93 --radius 2 --cell-size 160 --res2 5 --width 640 --height 360 --time 189 --frames 30 --fps 15 --geometry 1 --wind 1 --flow 0 --warmup-seconds 10 --timeout-seconds 240"
+	User time (seconds): 144.71
+	System time (seconds): 6.15
+	Percent of CPU this job got: 314%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 0:47.94
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 680764
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 4
+	Minor (reclaiming a frame) page faults: 172752
+	Voluntary context switches: 508574
+	Involuntary context switches: 108809
+	Swaps: 0
+	File system inputs: 2104
+	File system outputs: 8560
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0

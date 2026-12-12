@@ -124,6 +124,7 @@ fn spawn_player(
 		.spawn((
 			Name::new("Player"),
 			Player,
+			durham::WaterInteractor::capsule(CAPSULE_RADIUS, CAPSULE_LENGTH + 2.0 * CAPSULE_RADIUS),
 			CharacterController,
 			Transform::from_translation(spawn),
 			Visibility::default(),

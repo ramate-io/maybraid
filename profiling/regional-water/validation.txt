@@ -1,0 +1,31 @@
+Final integrated tests: 2026-12-12, Rust1.97.1, debug build, codecommitfd17146a3
+Command: cargo test --locked --no-fail-fast -p render-item -p terrain-stamps -p terrain-watersheds -p terrain-shaders -p durham -p durham-playground
+
+     Running unittests src/lib.rs (target/debug/deps/durham-3e8dc6734672f2ce)
+test result: ok. 90 passed; 0 failed; 4 ignored; 0 measured; 0 filtered out; finished in 0.49s
+     Running unittests src/lib.rs (target/debug/deps/durham_playground-38235a529fa6dff9)
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+     Running unittests src/main.rs (target/debug/deps/durham_playground-bcb3df7c2a8d0b35)
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running unittests src/lib.rs (target/debug/deps/render_item-c9f7d513cffb3b8c)
+test result: ok. 13 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.02s
+     Running unittests src/lib.rs (target/debug/deps/terrain_shaders-41a3d3c7f6eac343)
+test result: ok. 14 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.05s
+     Running unittests src/lib.rs (target/debug/deps/terrain_stamps-350a730df7b44d93)
+test result: ok. 44 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running unittests src/lib.rs (target/debug/deps/terrain_watersheds-6574538b38535374)
+test result: ok. 74 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+     Running tests/joined_hydrology.rs (target/debug/deps/joined_hydrology-b1dd1fb38983c0f4)
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+     Running tests/shore_field_diagnostics.rs (target/debug/deps/shore_field_diagnostics-6bd9cd6d96865bf0)
+test result: ok. 2 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.01s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+Foundation-only intermediate world check at597f67b4c passed (60.00s).
+Final integrated world check after persistent-cache fix passed (20.91s), including player/Geneva/world consumers.
+Generated lake mesh diagnostic explicitly passed, renderer stopped,2.22s.
