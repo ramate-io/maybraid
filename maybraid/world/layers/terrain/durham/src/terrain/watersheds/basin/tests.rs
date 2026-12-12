@@ -5,6 +5,7 @@ use crate::terrain::{
 	TerrainStampConfigs,
 };
 use lod::hcsg::{universal_bounds, HcsgStorage};
+use terrain_stamps::{PolylineRegion, Region2D, RegionPolylineGradingModulation};
 use terrain_watersheds::{BasinPlanningConfig, HydroComplex};
 
 fn seed(storage: &HcsgStorage, world_seed: u32) {
@@ -243,6 +244,10 @@ fn lake_coverage_does_not_flood_dry_valley_shoulders() -> anyhow::Result<()> {
 		key: 123,
 		from: terrain_watersheds::BasinPointKey(123),
 		to: key,
+		valley_path: path.clone(),
+		valley_levels: vec![level; 2],
+		valley_reference: vec![400.0; 2],
+		channel_bends: Vec::new(),
 		path,
 		levels: vec![level; 2],
 		terrain_reference: vec![400.0; 2],
@@ -678,8 +683,14 @@ fn basin_generation_diagnostic() -> anyhow::Result<()> {
 			+ p.reaches
 				.iter()
 				.map(|r| {
-					r.path.capacity() * size_of::<Vec2>()
-						+ (r.levels.capacity() + r.terrain_reference.capacity()) * size_of::<f32>()
+					(r.path.capacity() + r.valley_path.capacity()) * size_of::<Vec2>()
+						+ (r.levels.capacity()
+							+ r.terrain_reference.capacity()
+							+ r.valley_levels.capacity()
+							+ r.valley_reference.capacity())
+							* size_of::<f32>()
+						+ r.channel_bends.capacity()
+							* size_of::<terrain_watersheds::basin::routing::ChannelBend>()
 				})
 				.sum::<usize>()
 			+ p.features
@@ -775,3 +786,5 @@ fn basin_generation_diagnostic() -> anyhow::Result<()> {
 	}
 	Ok(())
 }
+
+mod channel_metrics;

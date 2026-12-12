@@ -4,6 +4,8 @@
 //! flow direction are independent: proposals survey local sinks; the owning
 //! complex joins them, then solves shared levels and accumulated catchment.
 
+pub mod routing;
+
 use bevy_math::Vec2;
 use procedural_common::Bounds2;
 use std::collections::BTreeMap;
@@ -28,9 +30,16 @@ pub struct BasinReach {
 	pub key: u64,
 	pub from: BasinPointKey,
 	pub to: BasinPointKey,
+	/// Final wet centerline, including channel bends and lake-mouth cuts.
 	pub path: Vec<Vec2>,
 	pub levels: Vec<f32>,
 	pub terrain_reference: Vec<f32>,
+	/// Broad valley axis and its aligned hydraulic and native-ground profiles.
+	/// Terrain grading follows this axis independently of the wet centerline.
+	pub valley_path: Vec<Vec2>,
+	pub valley_levels: Vec<f32>,
+	pub valley_reference: Vec<f32>,
+	pub channel_bends: Vec<routing::ChannelBend>,
 	pub channel_half_width: f32,
 	pub valley_half_width: f32,
 	/// Dry floodplain datum above the hydraulic water level.
@@ -42,6 +51,25 @@ pub struct BasinReach {
 }
 
 impl BasinReach {
+	/// Shared immutable broad-valley recipe for local bank surveys and realization.
+	pub fn valley_grading(&self) -> terrain_stamps::RegionPolylineGradingModulation {
+		use terrain_stamps::{PolylineRegion, Region2D, RegionPolylineGradingModulation};
+		RegionPolylineGradingModulation::new(
+			Region2D::Polyline(PolylineRegion::new(
+				self.valley_path.clone(),
+				self.valley_half_width,
+			)),
+			self.valley_path.clone(),
+			self.valley_levels.iter().map(|h| h + self.valley_floor_clearance).collect(),
+			0.0,
+			self.grade_falloff,
+		)
+		.with_node_blend(120.0)
+		.with_cross_slope(self.valley_side_slope)
+		.with_retained_relief(self.valley_reference.clone(), 0.45, Vec2::new(-8.0, 24.0))
+		.depression_only()
+	}
+
 	/// Split at the hydraulic union's mouth and hold its exact level while
 	/// inside the lake. A graded segment must not slope across a flat lobe.
 	fn grade_between(
@@ -274,7 +302,7 @@ pub struct BasinPlan {
 	pub closed: bool,
 }
 
-/// Explicit work and geometric limits; no fine terrain or adaptive retries.
+/// Explicit survey and vertex limits; planning never requests fine terrain.
 #[derive(Debug, Clone)]
 pub struct BasinPlanningConfig {
 	pub enabled: bool,
@@ -295,7 +323,7 @@ impl Default for BasinPlanningConfig {
 			allocation_size: 10_240.0,
 			allocations_per_axis: 4,
 			max_candidates: 9,
-			max_path_vertices: 33,
+			max_path_vertices: 96,
 			min_grade: 0.0007,
 			lake_radius: 2_500.0,
 			correction_reserve: 600.0,
@@ -646,6 +674,10 @@ impl BasinPlan {
 				path,
 				levels: Vec::new(),
 				terrain_reference: Vec::new(),
+				valley_path: Vec::new(),
+				valley_levels: Vec::new(),
+				valley_reference: Vec::new(),
+				channel_bends: Vec::new(),
 				channel_half_width: 35.0,
 				valley_half_width: 300.0,
 				valley_floor_clearance: 12.0,
@@ -668,131 +700,7 @@ impl BasinPlan {
 		config: &BasinPlanningConfig,
 		height: &impl Fn(Vec2) -> f32,
 	) -> Vec<Vec2> {
-		// Seven lateral candidates per station, solved jointly with a curvature
-		// penalty. Independent minimum-height picks produced alternating elbows.
-		const LANES: usize = 7;
-		let budget = config.max_path_vertices.clamp(2, 68);
-		let count = (budget / 4).clamp(2, 17);
-		let axis = b - a;
-		let side = Vec2::new(-axis.y, axis.x).normalize_or_zero();
-		// Penalize bend angles and extra length, not raw world-space offsets.
-		// Otherwise broad turns become prohibitively expensive on long reaches.
-		let station_length = (axis.length() / (count - 1) as f32).max(1.0);
-		let margin = config.correction_reserve.max(600.0) + 180.0;
-		let mut candidates = Vec::with_capacity(count);
-		let mut terrain = Vec::with_capacity(count);
-		for i in 0..count {
-			let t = i as f32 / (count - 1) as f32;
-			let spread = (axis.length() * 0.22).min(config.allocation_size() * 0.18)
-				* (std::f32::consts::PI * t).sin();
-			let row: Vec<_> = (0..LANES)
-				.map(|j| {
-					(a + axis * t + side * spread * (j as f32 - 3.0) / 3.0)
-						.clamp(bounds.min + Vec2::splat(margin), bounds.max - Vec2::splat(margin))
-				})
-				.collect();
-			let heights: Vec<_> = row.iter().map(|&p| height(p)).collect();
-			candidates.push(row);
-			terrain.push(heights);
-		}
-
-		// Mobility is local: one confined upstream reach must not disable
-		// meanders across the rest of a broad lowland corridor.
-		let mobile: Vec<_> = (0..count)
-			.map(|i| {
-				let first = i.saturating_sub(1);
-				let last = (i + 1).min(count - 1);
-				let slope = (terrain[last][3] - terrain[first][3]).abs()
-					/ ((last - first) as f32 * station_length).max(1.0);
-				let lo = terrain[i].iter().copied().fold(f32::INFINITY, f32::min);
-				let hi = terrain[i].iter().copied().fold(f32::NEG_INFINITY, f32::max);
-				(1.0 - slope / 0.018).clamp(0.0, 1.0) * (1.0 - (hi - lo) / 280.0).clamp(0.0, 1.0)
-			})
-			.collect();
-		let bend_sign = if (Self::spatial_key(0, a) ^ Self::spatial_key(0, b)) & 0x100 == 0 {
-			1.0
-		} else {
-			-1.0
-		};
-
-		let local_cost = |i: usize, j: usize| {
-			let min = terrain[i]
-				.iter()
-				.copied()
-				.filter(|h| h.is_finite())
-				.fold(f32::INFINITY, f32::min);
-			let value = terrain[i][j];
-			if value.is_finite() {
-				let t = i as f32 / (count - 1) as f32;
-				let spread = (axis.length() * 0.22).min(config.allocation_size() * 0.18)
-					* (std::f32::consts::PI * t).sin();
-				let cycles = (axis.length() / 10000.0).clamp(0.85, 1.6);
-				let preferred =
-					bend_sign * spread * 0.9 * (std::f32::consts::TAU * t * cycles).sin();
-				let offset = (candidates[i][j] - candidates[i][3]).dot(side);
-				(value - min).max(0.0) * 8.0
-					+ mobile[i] * 8.0 * (offset - preferred).powi(2) / station_length
-			} else {
-				1.0e12
-			}
-		};
-		let mut costs = vec![f32::INFINITY; LANES * LANES];
-		let mut parents = vec![vec![3usize; LANES * LANES]; count];
-		for j in 0..LANES {
-			costs[3 * LANES + j] = local_cost(1, j)
-				+ (candidates[1][j] - candidates[1][3]).length_squared() / station_length;
-		}
-		for station in 2..count {
-			let mut next = vec![f32::INFINITY; LANES * LANES];
-			for i in 0..LANES {
-				for j in 0..LANES {
-					for k in 0..LANES {
-						if station == count - 1 && k != 3 {
-							continue;
-						}
-						let previous = candidates[station - 2][i];
-						let current = candidates[station - 1][j];
-						let point = candidates[station][k];
-						let bend = (point - 2.0 * current + previous).dot(side);
-						let lateral = (point - current).dot(side);
-						let value = costs[i * LANES + j]
-							+ local_cost(station, k)
-							+ (0.9 * bend * bend + 0.45 * lateral * lateral) / station_length;
-						if value < next[j * LANES + k] {
-							next[j * LANES + k] = value;
-							parents[station][j * LANES + k] = i;
-						}
-					}
-				}
-			}
-			costs = next;
-		}
-		let mut lanes = vec![3usize; count];
-		lanes[count - 2] = (0..LANES)
-			.min_by(|&a, &b| costs[a * LANES + 3].total_cmp(&costs[b * LANES + 3]))
-			.unwrap_or(3);
-		for station in (2..count).rev() {
-			lanes[station - 2] = parents[station][lanes[station - 1] * LANES + lanes[station]];
-		}
-		let mut path: Vec<_> = (0..count).map(|i| candidates[i][lanes[i]]).collect();
-		path[0] = a;
-		path[count - 1] = b;
-		// Corner cutting stays inside the candidate convex hull and preserves
-		// exact graph junctions, unlike overshooting spline interpolation.
-		for _ in 0..2 {
-			if path.len() * 2 > budget {
-				break;
-			}
-			let mut smooth = Vec::with_capacity(path.len() * 2);
-			smooth.push(a);
-			for segment in path.windows(2) {
-				smooth.push(segment[0] * 0.75 + segment[1] * 0.25);
-				smooth.push(segment[0] * 0.25 + segment[1] * 0.75);
-			}
-			smooth.push(b);
-			path = smooth;
-		}
-		path
+		routing::ValleyRoute::survey(a, b, bounds, config, height)
 	}
 
 	/// Remove redundant smoothing vertices before hydraulic mouth insertion.
@@ -921,6 +829,81 @@ impl BasinPlan {
 					&terrain,
 					config.min_grade,
 				);
+				r.valley_path = r.path.clone();
+				r.valley_levels = r.levels.clone();
+				r.valley_reference = r.terrain_reference.clone();
+				let valley = routing::ValleyRoute::from_profile(
+					r.valley_path.clone(),
+					r.valley_levels.clone(),
+					r.valley_reference.clone(),
+				);
+				let grading = r.valley_grading();
+				let channel = routing::ChannelRoute::build(
+					&valley,
+					self.bounds,
+					r.channel_half_width,
+					config.correction_reserve,
+					r.key,
+					config.max_path_vertices.max(valley.path.len()),
+					|p| {
+						// Lake interiors retain their existing neck and residual
+						// terrain. Reject local bends there rather than moving
+						// a narrow carve through an island at a flat water datum.
+						let inside_lake = self.points.iter().any(|point| {
+							point.radii.min_element() > 0.0
+								&& point.lake_group.is_some()
+								&& crate::Ellipse {
+									center: point.position,
+									radii: point.radii + Vec2::splat(r.channel_half_width + 64.0),
+									rotation: point.rotation,
+								}
+								.radial_norm(p) <= 1.0
+						});
+						if inside_lake {
+							f32::INFINITY
+						} else {
+							grading.modify_elevation(height(p), p.x, p.y)
+						}
+					},
+				);
+				if !channel.bends.is_empty() {
+					let survey_path = channel.path.clone();
+					let reference: Vec<_> = channel
+						.distances
+						.iter()
+						.map(|&s| valley.sample(&valley.reference, s))
+						.collect();
+					r.path = channel.path;
+					r.channel_bends = channel.bends;
+					r.grade_between(
+						&self.points[i],
+						&self.points[j],
+						&self.points,
+						&survey_path,
+						&reference,
+						config.min_grade,
+					);
+					// Project hydraulic grades by the monotone valley parameter,
+					// not nearest XZ across adjacent bends. Mouth cuts add only
+					// two vertices and retain the same parameter ordering.
+					let distances: Vec<_> = r
+						.path
+						.iter()
+						.map(|&p| {
+							terrain_stamps::grade_along_polyline(
+								&survey_path,
+								&channel.distances,
+								p,
+								0.0,
+							)
+						})
+						.collect();
+					r.valley_levels = valley
+						.distances
+						.iter()
+						.map(|&s| routing::ValleyRoute::sample_values(&distances, &r.levels, s))
+						.collect();
+				}
 			}
 		}
 	}
@@ -1079,11 +1062,21 @@ impl BasinPlan {
 			});
 		}
 		for r in &self.reaches {
-			let pad = (r.valley_half_width + r.grade_falloff).max(r.channel_half_width + reserve);
-			let min = r.path.iter().copied().fold(Vec2::splat(f32::INFINITY), Vec2::min)
-				- Vec2::splat(pad);
-			let max = r.path.iter().copied().fold(Vec2::splat(f32::NEG_INFINITY), Vec2::max)
-				+ Vec2::splat(pad);
+			let valley_pad = Vec2::splat(r.valley_half_width + r.grade_falloff);
+			let channel_pad = Vec2::splat(r.channel_half_width + reserve);
+			let min = (r.valley_path.iter().copied().fold(Vec2::splat(f32::INFINITY), Vec2::min)
+				- valley_pad)
+				.min(
+					r.path.iter().copied().fold(Vec2::splat(f32::INFINITY), Vec2::min)
+						- channel_pad,
+				);
+			let max =
+				(r.valley_path.iter().copied().fold(Vec2::splat(f32::NEG_INFINITY), Vec2::max)
+					+ valley_pad)
+					.max(
+						r.path.iter().copied().fold(Vec2::splat(f32::NEG_INFINITY), Vec2::max)
+							+ channel_pad,
+					);
 			self.features.push(BasinFeature {
 				lake_grade: None,
 				slot: self.features.len() as u32,
@@ -1127,7 +1120,21 @@ impl BasinPlan {
 				self.bounds.contains(f.max_effect_bounds.min)
 					&& self.bounds.contains(f.max_effect_bounds.max)
 			}) && self.reaches.iter().all(|r| {
-			r.path.len() == r.levels.len() && r.levels.windows(2).all(|p| p[0] >= p[1] - 0.001)
+			[
+				(&r.path, &r.levels, &r.terrain_reference),
+				(&r.valley_path, &r.valley_levels, &r.valley_reference),
+			]
+			.into_iter()
+			.all(|(path, levels, reference)| {
+				path.len() >= 2
+					&& path.len() == levels.len()
+					&& path.len() == reference.len()
+					&& path.iter().all(|p| p.is_finite())
+					&& levels.iter().chain(reference).all(|h| h.is_finite())
+					&& path.first() == Some(&self.points[index[&r.from]].position)
+					&& path.last() == Some(&self.points[index[&r.to]].position)
+					&& levels.windows(2).all(|p| p[0] >= p[1] - 0.001)
+			}) && !routing::ChannelRoute::self_crosses(&r.path)
 		})
 	}
 }
@@ -1392,6 +1399,10 @@ mod tests {
 			path: path.clone(),
 			levels: Vec::new(),
 			terrain_reference: Vec::new(),
+			valley_path: Vec::new(),
+			valley_levels: Vec::new(),
+			valley_reference: Vec::new(),
+			channel_bends: Vec::new(),
 			channel_half_width: 40.0,
 			valley_half_width: 150.0,
 			valley_floor_clearance: 12.0,
@@ -1409,39 +1420,20 @@ mod tests {
 			terrain_stamps::grade_along_polyline(&path, &heights, p, 0.0)
 		});
 		let reach = &plan.reaches[0];
-		assert_eq!(reach.path, path);
+		assert_eq!(reach.valley_path, path);
+		assert_eq!(reach.valley_reference, heights);
 		assert_eq!(reach.levels.first(), Some(&894.0));
 		assert_eq!(reach.levels.last(), Some(&94.0));
 		assert!(reach.levels.windows(2).all(|p| p[0] >= p[1]));
-		assert!(reach.levels[1] > 880.0, "an endpoint ramp would cut the shoulder down to694m");
-		for (&surface, &terrain) in reach.levels.iter().zip(&heights) {
+		assert!(
+			reach.valley_levels[1] > 880.0,
+			"an endpoint ramp would cut the shoulder down to694m"
+		);
+		for (&surface, &terrain) in reach.valley_levels.iter().zip(&heights) {
 			assert!((terrain - surface - 6.0).abs() < 0.001);
 		}
 		let linear_heights = [900.0, 700.0, 500.0, 300.0, 100.0];
 		assert_eq!(BasinPlan::simplify_route(&path, 0.99, Some(&linear_heights)).len(), 2);
-	}
-
-	#[test]
-	fn confined_upstream_station_does_not_straighten_a_lowland_reach() {
-		let bounds = Bounds2::from_xz(0.0, 0.0, 40960.0, 40960.0);
-		let calls = std::cell::Cell::new(0usize);
-		let route = BasinPlan::route(
-			Vec2::new(5000.0, 20000.0),
-			Vec2::new(35000.0, 20000.0),
-			bounds,
-			&BasinPlanningConfig::default(),
-			&|p| {
-				calls.set(calls.get() + 1);
-				400.0 + if p.x < 11000.0 { (p.y - 20000.0).abs() * 0.5 } else { 0.0 }
-			},
-		);
-		assert!(calls.get() <= 119);
-		assert!(route
-			.iter()
-			.any(|p| p.x > 15000.0 && p.x < 30000.0 && (p.y - 20000.0).abs() > 200.0));
-		assert!(route.iter().all(|&p| bounds.contains(p)));
-		assert_eq!(route.first(), Some(&Vec2::new(5000.0, 20000.0)));
-		assert_eq!(route.last(), Some(&Vec2::new(35000.0, 20000.0)));
 	}
 
 	#[test]

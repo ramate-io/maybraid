@@ -15,10 +15,7 @@ use bevy::shape::{Aabb3d, IntersectsVolume};
 use lod::gen::{Bytes, Id, OriginalId};
 use lod::hcsg::{self, GenerationContext};
 use procedural_common::Bounds2;
-use terrain_stamps::{
-	PolylineRegion, Region2D, RegionNoise, RegionPolylineGradingModulation, StampModulation,
-	StampSet,
-};
+use terrain_stamps::{RegionNoise, StampModulation, StampSet};
 use terrain_watersheds::{
 	nodes_from_polyline, BasinFeature, BasinFeatureKind, BasinPlan, Ellipse, HydroBackfill,
 	HydroElevation, HydroFootprint, HydroNode, HydroParams, HydroPrimitive, RadialBowl,
@@ -311,26 +308,7 @@ impl BasinFeatureCell {
 			}
 		}
 		for reach in plan.reaches.iter().filter(|r| feature.reach_keys.contains(&r.key)) {
-			let region = Region2D::Polyline(PolylineRegion::new(
-				reach.path.clone(),
-				reach.valley_half_width,
-			));
-			// The broad valley floor is dry floodplain, not a second water bed.
-			// A submerged floor exposed the lake support's straight-sided ends as
-			// flooded radial arms. Depression-only grading keeps real submerged
-			// lake relief intact; the narrow hydro channel supplies its own bed.
-			let levels = reach.levels.iter().map(|h| h + reach.valley_floor_clearance).collect();
-			let grading = RegionPolylineGradingModulation::new(
-				region,
-				reach.path.clone(),
-				levels,
-				0.0,
-				reach.grade_falloff,
-			)
-			.with_node_blend(120.0)
-			.with_cross_slope(reach.valley_side_slope)
-			.with_retained_relief(reach.terrain_reference.clone(), 0.45, Vec2::new(-8.0, 24.0))
-			.depression_only();
+			let grading = reach.valley_grading();
 			stamps.modulations.push(
 				StampModulation::PolylineGrading(grading).bind_to_cell(feature.max_effect_bounds),
 			);

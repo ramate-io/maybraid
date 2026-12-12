@@ -1,0 +1,196 @@
+{
+  "baseline_commit": "442fbb23b478daa61fe1c67870731e0582e4678e",
+  "baseline_binary_sha256": "70f8c742f862a6d24c9c6a776f65731a265447701eca8202cba140cbffe0bb11",
+  "after_binary_sha256": "8c7a262681f507bf87116830680d3208103ef4462b913ca61cb5531514f0f778",
+  "scenes": [
+    {
+      "name": "north-plain",
+      "seed": 42,
+      "route_key": "12886208813354964480",
+      "station_fraction": 0.18984783779035164,
+      "camera": [
+        22497.879,
+        1500,
+        4706.772
+      ],
+      "target": [
+        22497.879,
+        -149.608,
+        4256.772
+      ],
+      "target_y_note": "Endpoint-level interpolation used only for camera aim, not measured local water level",
+      "cell_size": 320,
+      "res2": 5,
+      "radius": 5,
+      "width": 960,
+      "height": 540,
+      "time": 2
+    },
+    {
+      "name": "east-inlet",
+      "seed": 42,
+      "route_key": "7630393472951781376",
+      "station_fraction": 0.2873856300805507,
+      "camera": [
+        22218.197,
+        1500,
+        26420.576
+      ],
+      "target": [
+        22218.197,
+        -111.734,
+        25970.576
+      ],
+      "target_y_note": "Endpoint-level interpolation used only for camera aim, not measured local water level",
+      "cell_size": 320,
+      "res2": 5,
+      "radius": 5,
+      "width": 960,
+      "height": 540,
+      "time": 2
+    },
+    {
+      "name": "west-range",
+      "seed": 42,
+      "route_key": "1391454601869358336",
+      "station_fraction": 0.6480357143623507,
+      "camera": [
+        11077.68,
+        1500,
+        18902.444
+      ],
+      "target": [
+        11077.68,
+        -331.749,
+        18452.444
+      ],
+      "target_y_note": "Endpoint-level interpolation used only for camera aim, not measured local water level",
+      "cell_size": 320,
+      "res2": 5,
+      "radius": 5,
+      "width": 960,
+      "height": 540,
+      "time": 2
+    },
+    {
+      "name": "north-centered",
+      "seed": 42,
+      "route_key": "12886208813354964480",
+      "station_fraction": null,
+      "camera": [
+        21800,
+        2400,
+        5500
+      ],
+      "target": [
+        21800,
+        -160,
+        4800
+      ],
+      "target_y_note": "Endpoint interpolation for camera aim only",
+      "cell_size": 640,
+      "res2": 5,
+      "radius": 4,
+      "width": 960,
+      "height": 540,
+      "time": 2,
+      "selection": "Supplementary framing after route moved out of original north view; exact same new camera is used for baseline and candidate. Wider 20m mesh pitch shows several channel spans."
+    },
+    {
+      "name": "strong127",
+      "seed": 127,
+      "route_key": "12718888428702025984",
+      "station_fraction": 0.5,
+      "camera": [
+        3663.824,
+        1500,
+        31159.408
+      ],
+      "target": [
+        3663.824,
+        -51.698,
+        30709.408
+      ],
+      "target_y_note": "Endpoint interpolation for camera aim only",
+      "cell_size": 320,
+      "res2": 5,
+      "radius": 5,
+      "width": 960,
+      "height": 540,
+      "time": 2,
+      "selection": "Supplementary high-response route identified by metrics; baseline midpoint chosen without selecting a favorable frame"
+    }
+  ],
+  "captures": [
+    {
+      "scene": "north-plain",
+      "version": "before",
+      "settings": "Durham renderer capture\nCaptureOptions {\n    output: \"/workspace/scratch/refinement/meanders-before/north-plain\",\n    seed: 42,\n    camera: [\n        22497.879,\n        1500.0,\n        4706.772,\n    ],\n    target: [\n        22497.879,\n        -149.608,\n        4256.772,\n    ],\n    camera_end: None,\n    actor: None,\n    actor_end: None,\n    actor_motion_frames: None,\n    frames: 1,\n    fps: 30,\n    time: 2.0,\n    no_water: false,\n    water_debug: 0,\n    flow: 1.0,\n    geometry: 1.0,\n    wind: 1.0,\n    radius: 5,\n    cell_size: 320.0,\n    res2: 5,\n    mixed_lod: false,\n    warmup_seconds: 10.0,\n    timeout_seconds: 480.0,\n    width: 960,\n    height: 540,\n}\nargv=[\"/workspace/scratch/refinement/durham-world-6\", \"capture\", \"--output\", \"/workspace/scratch/refinement/meanders-before/north-plain\", \"--seed\", \"42\", \"--camera\", \"22497.879\", \"1500\", \"4706.772\", \"--target\", \"22497.879\", \"-149.608\", \"4256.772\", \"--time\", \"2\", \"--cell-size\", \"320\", \"--res2\", \"5\", \"--radius\", \"5\", \"--width\", \"960\", \"--height\", \"540\", \"--warmup-seconds\", \"10\", \"--timeout-seconds\", \"480\"]\nMesh-count stability is a settling heuristic, not a proof of complete streaming.\nframe,shader_time,camera_x,camera_y,camera_z,meshes,vertices,elapsed_wall_seconds\n0,2,22497.879,1500,4706.772,133,974285,100.38433\n",
+      "scene_summary": "target_ground=Ok(Some(-187.28696))\ncamera_ground=Ok(Some(112.84023))\ncamera_pose=Transform { translation: Vec3(22497.879, 1500.0, 4706.772), rotation: Quat(-0.6069696, -0.0, -0.0, 0.79472494), scale: Vec3(1.0, 1.0, 1.0) }\nterrain_meshes=100",
+      "image_sha256": "b5e54d1f25a0930b2bf5a3326668ff78fb48fb3a1c74d3e8c1e3466d01a1e1a5"
+    },
+    {
+      "scene": "north-plain",
+      "version": "after",
+      "settings": "Durham renderer capture\nCaptureOptions {\n    output: \"/workspace/scratch/refinement/meanders-after/north-plain\",\n    seed: 42,\n    camera: [\n        22497.879,\n        1500.0,\n        4706.772,\n    ],\n    target: [\n        22497.879,\n        -149.608,\n        4256.772,\n    ],\n    camera_end: None,\n    actor: None,\n    actor_end: None,\n    actor_motion_frames: None,\n    frames: 1,\n    fps: 30,\n    time: 2.0,\n    no_water: false,\n    water_debug: 0,\n    flow: 1.0,\n    geometry: 1.0,\n    wind: 1.0,\n    radius: 5,\n    cell_size: 320.0,\n    res2: 5,\n    mixed_lod: false,\n    warmup_seconds: 10.0,\n    timeout_seconds: 480.0,\n    width: 960,\n    height: 540,\n}\nargv=[\"/workspace/scratch/refinement/durham-meanders-2\", \"capture\", \"--output\", \"/workspace/scratch/refinement/meanders-after/north-plain\", \"--seed\", \"42\", \"--camera\", \"22497.879\", \"1500\", \"4706.772\", \"--target\", \"22497.879\", \"-149.608\", \"4256.772\", \"--time\", \"2\", \"--cell-size\", \"320\", \"--res2\", \"5\", \"--radius\", \"5\", \"--width\", \"960\", \"--height\", \"540\", \"--warmup-seconds\", \"10\", \"--timeout-seconds\", \"480\"]\nMesh-count stability is a settling heuristic, not a proof of complete streaming.\nframe,shader_time,camera_x,camera_y,camera_z,meshes,vertices,elapsed_wall_seconds\n0,2,22497.879,1500,4706.772,135,973032,100.68296\n",
+      "scene_summary": "target_ground=Ok(Some(87.592896))\ncamera_ground=Ok(Some(-169.75578))\ncamera_pose=Transform { translation: Vec3(22497.879, 1500.0, 4706.772), rotation: Quat(-0.6069696, -0.0, -0.0, 0.79472494), scale: Vec3(1.0, 1.0, 1.0) }\nterrain_meshes=100",
+      "image_sha256": "1a1da4c5442241cd6f146a844a25f79a6fd293fbee78b6cac3870f3efb9b3040"
+    },
+    {
+      "scene": "east-inlet",
+      "version": "before",
+      "settings": "Durham renderer capture\nCaptureOptions {\n    output: \"/workspace/scratch/refinement/meanders-before/east-inlet\",\n    seed: 42,\n    camera: [\n        22218.197,\n        1500.0,\n        26420.576,\n    ],\n    target: [\n        22218.197,\n        -111.734,\n        25970.576,\n    ],\n    camera_end: None,\n    actor: None,\n    actor_end: None,\n    actor_motion_frames: None,\n    frames: 1,\n    fps: 30,\n    time: 2.0,\n    no_water: false,\n    water_debug: 0,\n    flow: 1.0,\n    geometry: 1.0,\n    wind: 1.0,\n    radius: 5,\n    cell_size: 320.0,\n    res2: 5,\n    mixed_lod: false,\n    warmup_seconds: 10.0,\n    timeout_seconds: 480.0,\n    width: 960,\n    height: 540,\n}\nargv=[\"/workspace/scratch/refinement/durham-world-6\", \"capture\", \"--output\", \"/workspace/scratch/refinement/meanders-before/east-inlet\", \"--seed\", \"42\", \"--camera\", \"22218.197\", \"1500\", \"26420.576\", \"--target\", \"22218.197\", \"-111.734\", \"25970.576\", \"--time\", \"2\", \"--cell-size\", \"320\", \"--res2\", \"5\", \"--radius\", \"5\", \"--width\", \"960\", \"--height\", \"540\", \"--warmup-seconds\", \"10\", \"--timeout-seconds\", \"480\"]\nMesh-count stability is a settling heuristic, not a proof of complete streaming.\nframe,shader_time,camera_x,camera_y,camera_z,meshes,vertices,elapsed_wall_seconds\n0,2,22218.197,1500,26420.576,134,985468,86.74697\n",
+      "scene_summary": "target_ground=Ok(Some(-131.06824))\ncamera_ground=Ok(Some(-305.6537))\ncamera_pose=Transform { translation: Vec3(22218.197, 1500.0, 26420.576), rotation: Quat(-0.6046001, -0.0, -0.0, 0.7965292), scale: Vec3(1.0, 1.0, 1.0) }\nterrain_meshes=100",
+      "image_sha256": "41c2d4d6c4d08a5d89c20caf196c9accaecdac40fac3e2d4565d157255460aa8"
+    },
+    {
+      "scene": "east-inlet",
+      "version": "after",
+      "settings": "Durham renderer capture\nCaptureOptions {\n    output: \"/workspace/scratch/refinement/meanders-after/east-inlet\",\n    seed: 42,\n    camera: [\n        22218.197,\n        1500.0,\n        26420.576,\n    ],\n    target: [\n        22218.197,\n        -111.734,\n        25970.576,\n    ],\n    camera_end: None,\n    actor: None,\n    actor_end: None,\n    actor_motion_frames: None,\n    frames: 1,\n    fps: 30,\n    time: 2.0,\n    no_water: false,\n    water_debug: 0,\n    flow: 1.0,\n    geometry: 1.0,\n    wind: 1.0,\n    radius: 5,\n    cell_size: 320.0,\n    res2: 5,\n    mixed_lod: false,\n    warmup_seconds: 10.0,\n    timeout_seconds: 480.0,\n    width: 960,\n    height: 540,\n}\nargv=[\"/workspace/scratch/refinement/durham-meanders-2\", \"capture\", \"--output\", \"/workspace/scratch/refinement/meanders-after/east-inlet\", \"--seed\", \"42\", \"--camera\", \"22218.197\", \"1500\", \"26420.576\", \"--target\", \"22218.197\", \"-111.734\", \"25970.576\", \"--time\", \"2\", \"--cell-size\", \"320\", \"--res2\", \"5\", \"--radius\", \"5\", \"--width\", \"960\", \"--height\", \"540\", \"--warmup-seconds\", \"10\", \"--timeout-seconds\", \"480\"]\nMesh-count stability is a settling heuristic, not a proof of complete streaming.\nframe,shader_time,camera_x,camera_y,camera_z,meshes,vertices,elapsed_wall_seconds\n0,2,22218.197,1500,26420.576,136,979956,84.632324\n",
+      "scene_summary": "target_ground=Ok(Some(-102.19586))\ncamera_ground=Ok(Some(-107.35112))\ncamera_pose=Transform { translation: Vec3(22218.197, 1500.0, 26420.576), rotation: Quat(-0.6046001, -0.0, -0.0, 0.7965292), scale: Vec3(1.0, 1.0, 1.0) }\nterrain_meshes=100",
+      "image_sha256": "434e9eeae9a4991690598a3fac7b8d8e3aeb1042811247616df08b7aaeb089d4"
+    },
+    {
+      "scene": "west-range",
+      "version": "before",
+      "settings": "Durham renderer capture\nCaptureOptions {\n    output: \"/workspace/scratch/refinement/meanders-before/west-range\",\n    seed: 42,\n    camera: [\n        11077.68,\n        1500.0,\n        18902.443,\n    ],\n    target: [\n        11077.68,\n        -331.749,\n        18452.443,\n    ],\n    camera_end: None,\n    actor: None,\n    actor_end: None,\n    actor_motion_frames: None,\n    frames: 1,\n    fps: 30,\n    time: 2.0,\n    no_water: false,\n    water_debug: 0,\n    flow: 1.0,\n    geometry: 1.0,\n    wind: 1.0,\n    radius: 5,\n    cell_size: 320.0,\n    res2: 5,\n    mixed_lod: false,\n    warmup_seconds: 10.0,\n    timeout_seconds: 480.0,\n    width: 960,\n    height: 540,\n}\nargv=[\"/workspace/scratch/refinement/durham-world-6\", \"capture\", \"--output\", \"/workspace/scratch/refinement/meanders-before/west-range\", \"--seed\", \"42\", \"--camera\", \"11077.68\", \"1500\", \"18902.444\", \"--target\", \"11077.68\", \"-331.749\", \"18452.444\", \"--time\", \"2\", \"--cell-size\", \"320\", \"--res2\", \"5\", \"--radius\", \"5\", \"--width\", \"960\", \"--height\", \"540\", \"--warmup-seconds\", \"10\", \"--timeout-seconds\", \"480\"]\nMesh-count stability is a settling heuristic, not a proof of complete streaming.\nframe,shader_time,camera_x,camera_y,camera_z,meshes,vertices,elapsed_wall_seconds\n0,2,11077.68,1500,18902.443,130,966997,67.62445\n",
+      "scene_summary": "target_ground=Ok(Some(-339.749))\ncamera_ground=Ok(Some(-122.24559))\ncamera_pose=Transform { translation: Vec3(11077.68, 1500.0, 18902.443), rotation: Quat(-0.61701983, -0.0, -0.0, 0.7869476), scale: Vec3(1.0, 1.0, 1.0) }\nterrain_meshes=100",
+      "image_sha256": "e11c895e4a4aaaafadd7cc694d7bb0500a12d10aab4d7c3e4d88099ee961db02"
+    },
+    {
+      "scene": "west-range",
+      "version": "after",
+      "settings": "Durham renderer capture\nCaptureOptions {\n    output: \"/workspace/scratch/refinement/meanders-after/west-range\",\n    seed: 42,\n    camera: [\n        11077.68,\n        1500.0,\n        18902.443,\n    ],\n    target: [\n        11077.68,\n        -331.749,\n        18452.443,\n    ],\n    camera_end: None,\n    actor: None,\n    actor_end: None,\n    actor_motion_frames: None,\n    frames: 1,\n    fps: 30,\n    time: 2.0,\n    no_water: false,\n    water_debug: 0,\n    flow: 1.0,\n    geometry: 1.0,\n    wind: 1.0,\n    radius: 5,\n    cell_size: 320.0,\n    res2: 5,\n    mixed_lod: false,\n    warmup_seconds: 10.0,\n    timeout_seconds: 480.0,\n    width: 960,\n    height: 540,\n}\nargv=[\"/workspace/scratch/refinement/durham-meanders-2\", \"capture\", \"--output\", \"/workspace/scratch/refinement/meanders-after/west-range\", \"--seed\", \"42\", \"--camera\", \"11077.68\", \"1500\", \"18902.444\", \"--target\", \"11077.68\", \"-331.749\", \"18452.444\", \"--time\", \"2\", \"--cell-size\", \"320\", \"--res2\", \"5\", \"--radius\", \"5\", \"--width\", \"960\", \"--height\", \"540\", \"--warmup-seconds\", \"10\", \"--timeout-seconds\", \"480\"]\nMesh-count stability is a settling heuristic, not a proof of complete streaming.\nframe,shader_time,camera_x,camera_y,camera_z,meshes,vertices,elapsed_wall_seconds\n0,2,11077.68,1500,18902.443,122,936076,69.63097\n",
+      "scene_summary": "target_ground=Ok(Some(169.03601))\ncamera_ground=Ok(Some(826.69336))\ncamera_pose=Transform { translation: Vec3(11077.68, 1500.0, 18902.443), rotation: Quat(-0.61701983, -0.0, -0.0, 0.7869476), scale: Vec3(1.0, 1.0, 1.0) }\nterrain_meshes=100",
+      "image_sha256": "c352c1304ef904bf17ec46d1abfd051bad48818dfbe87aed22f2352e28746227"
+    },
+    {
+      "scene": "north-centered",
+      "version": "before",
+      "settings": "Durham renderer capture\nCaptureOptions {\n    output: \"/workspace/scratch/refinement/meanders-before/north-centered\",\n    seed: 42,\n    camera: [\n        21800.0,\n        2400.0,\n        5500.0,\n    ],\n    target: [\n        21800.0,\n        -160.0,\n        4800.0,\n    ],\n    camera_end: None,\n    actor: None,\n    actor_end: None,\n    actor_motion_frames: None,\n    frames: 1,\n    fps: 30,\n    time: 2.0,\n    no_water: false,\n    water_debug: 0,\n    flow: 1.0,\n    geometry: 1.0,\n    wind: 1.0,\n    radius: 4,\n    cell_size: 640.0,\n    res2: 5,\n    mixed_lod: false,\n    warmup_seconds: 10.0,\n    timeout_seconds: 480.0,\n    width: 960,\n    height: 540,\n}\nargv=[\"/workspace/scratch/refinement/durham-world-6\", \"capture\", \"--output\", \"/workspace/scratch/refinement/meanders-before/north-centered\", \"--seed\", \"42\", \"--camera\", \"21800\", \"2400\", \"5500\", \"--target\", \"21800\", \"-160\", \"4800\", \"--time\", \"2\", \"--cell-size\", \"640\", \"--res2\", \"5\", \"--radius\", \"4\", \"--width\", \"960\", \"--height\", \"540\", \"--warmup-seconds\", \"10\", \"--timeout-seconds\", \"480\"]\nMesh-count stability is a settling heuristic, not a proof of complete streaming.\nframe,shader_time,camera_x,camera_y,camera_z,meshes,vertices,elapsed_wall_seconds\n0,2,21800,2400,5500,102,675548,63.30508\n",
+      "scene_summary": "target_ground=Ok(Some(87.44464))\ncamera_ground=Ok(Some(-221.07285))\ncamera_pose=Transform { translation: Vec3(21800.0, 2400.0, 5500.0), rotation: Quat(-0.606731, -0.0, -0.0, 0.7949072), scale: Vec3(1.0, 1.0, 1.0) }\nterrain_meshes=64",
+      "image_sha256": "43c977e79870b8e9f25556e9d94ede741db303578329eb809caebcbb4efafa85"
+    },
+    {
+      "scene": "north-centered",
+      "version": "after",
+      "settings": "Durham renderer capture\nCaptureOptions {\n    output: \"/workspace/scratch/refinement/meanders-after/north-centered\",\n    seed: 42,\n    camera: [\n        21800.0,\n        2400.0,\n        5500.0,\n    ],\n    target: [\n        21800.0,\n        -160.0,\n        4800.0,\n    ],\n    camera_end: None,\n    actor: None,\n    actor_end: None,\n    actor_motion_frames: None,\n    frames: 1,\n    fps: 30,\n    time: 2.0,\n    no_water: false,\n    water_debug: 0,\n    flow: 1.0,\n    geometry: 1.0,\n    wind: 1.0,\n    radius: 4,\n    cell_size: 640.0,\n    res2: 5,\n    mixed_lod: false,\n    warmup_seconds: 10.0,\n    timeout_seconds: 480.0,\n    width: 960,\n    height: 540,\n}\nargv=[\"/workspace/scratch/refinement/durham-meanders-2\", \"capture\", \"--output\", \"/workspace/scratch/refinement/meanders-after/north-centered\", \"--seed\", \"42\", \"--camera\", \"21800\", \"2400\", \"5500\", \"--target\", \"21800\", \"-160\", \"4800\", \"--time\", \"2\", \"--cell-size\", \"640\", \"--res2\", \"5\", \"--radius\", \"4\", \"--width\", \"960\", \"--height\", \"540\", \"--warmup-seconds\", \"10\", \"--timeout-seconds\", \"480\"]\nMesh-count stability is a settling heuristic, not a proof of complete streaming.\nframe,shader_time,camera_x,camera_y,camera_z,meshes,vertices,elapsed_wall_seconds\n0,2,21800,2400,5500,99,661222,64.106834\n",
+      "scene_summary": "target_ground=Ok(Some(-168.08342))\ncamera_ground=Ok(Some(65.717026))\ncamera_pose=Transform { translation: Vec3(21800.0, 2400.0, 5500.0), rotation: Quat(-0.606731, -0.0, -0.0, 0.7949072), scale: Vec3(1.0, 1.0, 1.0) }\nterrain_meshes=64",
+      "image_sha256": "6283eca06594442bb2e9490287f98a2ba15b24251f0ba462631f449d0e461098"
+    },
+    {
+      "scene": "strong127",
+      "version": "before",
+      "settings": "Durham renderer capture\nCaptureOptions {\n    output: \"/workspace/scratch/refinement/meanders-before/strong127\",\n    seed: 127,\n    camera: [\n        3663.824,\n        1500.0,\n        31159.408,\n    ],\n    target: [\n        3663.824,\n        -51.698,\n        30709.408,\n    ],\n    camera_end: None,\n    actor: None,\n    actor_end: None,\n    actor_motion_frames: None,\n    frames: 1,\n    fps: 30,\n    time: 2.0,\n    no_water: false,\n    water_debug: 0,\n    flow: 1.0,\n    geometry: 1.0,\n    wind: 1.0,\n    radius: 5,\n    cell_size: 320.0,\n    res2: 5,\n    mixed_lod: false,\n    warmup_seconds: 10.0,\n    timeout_seconds: 480.0,\n    width: 960,\n    height: 540,\n}\nargv=[\"/workspace/scratch/refinement/durham-world-6\", \"capture\", \"--output\", \"/workspace/scratch/refinement/meanders-before/strong127\", \"--seed\", \"127\", \"--camera\", \"3663.824\", \"1500\", \"31159.408\", \"--target\", \"3663.824\", \"-51.698\", \"30709.408\", \"--time\", \"2\", \"--cell-size\", \"320\", \"--res2\", \"5\", \"--radius\", \"5\", \"--width\", \"960\", \"--height\", \"540\", \"--warmup-seconds\", \"10\", \"--timeout-seconds\", \"480\"]\nMesh-count stability is a settling heuristic, not a proof of complete streaming.\nframe,shader_time,camera_x,camera_y,camera_z,meshes,vertices,elapsed_wall_seconds\n0,2,3663.824,1500,31159.408,129,929120,68.35284\n",
+      "scene_summary": "target_ground=Ok(Some(-68.25875))\ncamera_ground=Ok(Some(-40.78558))\ncamera_pose=Transform { translation: Vec3(3663.824, 1500.0, 31159.408), rotation: Quat(-0.6006127, -0.0, -0.0, 0.7995401), scale: Vec3(1.0, 1.0, 1.0) }\nterrain_meshes=100",
+      "image_sha256": "cb9f809ccecbb9e703b8da6d281b2d616182a5a9a0336ef00cb567e99700a557"
+    },
+    {
+      "scene": "strong127",
+      "version": "after",
+      "settings": "Durham renderer capture\nCaptureOptions {\n    output: \"/workspace/scratch/refinement/meanders-after/strong127\",\n    seed: 127,\n    camera: [\n        3663.824,\n        1500.0,\n        31159.408,\n    ],\n    target: [\n        3663.824,\n        -51.698,\n        30709.408,\n    ],\n    camera_end: None,\n    actor: None,\n    actor_end: None,\n    actor_motion_frames: None,\n    frames: 1,\n    fps: 30,\n    time: 2.0,\n    no_water: false,\n    water_debug: 0,\n    flow: 1.0,\n    geometry: 1.0,\n    wind: 1.0,\n    radius: 5,\n    cell_size: 320.0,\n    res2: 5,\n    mixed_lod: false,\n    warmup_seconds: 10.0,\n    timeout_seconds: 480.0,\n    width: 960,\n    height: 540,\n}\nargv=[\"/workspace/scratch/refinement/durham-meanders-2\", \"capture\", \"--output\", \"/workspace/scratch/refinement/meanders-after/strong127\", \"--seed\", \"127\", \"--camera\", \"3663.824\", \"1500\", \"31159.408\", \"--target\", \"3663.824\", \"-51.698\", \"30709.408\", \"--time\", \"2\", \"--cell-size\", \"320\", \"--res2\", \"5\", \"--radius\", \"5\", \"--width\", \"960\", \"--height\", \"540\", \"--warmup-seconds\", \"10\", \"--timeout-seconds\", \"480\"]\nMesh-count stability is a settling heuristic, not a proof of complete streaming.\nframe,shader_time,camera_x,camera_y,camera_z,meshes,vertices,elapsed_wall_seconds\n0,2,3663.824,1500,31159.408,123,923180,66.74249\n",
+      "scene_summary": "target_ground=Ok(Some(21.296513))\ncamera_ground=Ok(Some(140.23248))\ncamera_pose=Transform { translation: Vec3(3663.824, 1500.0, 31159.408), rotation: Quat(-0.6006127, -0.0, -0.0, 0.7995401), scale: Vec3(1.0, 1.0, 1.0) }\nterrain_meshes=100",
+      "image_sha256": "ca35d2cd0419899ac3ef23de1ddad70cab2c56dbe1aea4475fa2b9874de328fd"
+    }
+  ]
+}
