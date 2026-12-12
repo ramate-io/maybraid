@@ -106,8 +106,8 @@ impl TerrainCharacterField {
 		// Broad bounded irregularity keeps quiet zones from reading as geometric cutouts.
 		let warp = (self.value(p, self.size() * 0.07, salt) - 0.5) * 0.4;
 		let d = ((p - center) / radii).length() + warp;
-		let t = ((1.0 - d) / 0.32).clamp(0.0, 1.0);
-		t * t * (3.0 - 2.0 * t)
+		let t = ((1.0 - d) / 0.55).clamp(0.0, 1.0);
+		t * t * t * (10.0 + t * (-15.0 + 6.0 * t))
 	}
 
 	fn value(&self, p: Vec2, spacing: f32, salt: u32) -> f32 {

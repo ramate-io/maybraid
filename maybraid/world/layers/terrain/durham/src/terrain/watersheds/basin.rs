@@ -223,24 +223,29 @@ impl BasinFeatureCell {
 			band: 32.0,
 			add_only: true,
 		});
-		let island = plan
-			.points
-			.iter()
-			.find(|p| feature.point_keys.contains(&p.key) && p.key.0 & 0xff == 0)
-			.filter(|p| p.radii.max_element() > 1000.0)
-			.map(|p| {
-				let mut mask = ResidualBackfill::ellipse(
-					p.position + Vec2::new(-900.0, 650.0),
-					Vec2::new(1150.0, 280.0),
-					1.0,
+		if let Some(grade) = &feature.lake_grade {
+			stamps.modulations.push(
+				StampModulation::Affine(grade.modulation()).bind_to_cell(feature.max_effect_bounds),
+			);
+			// Compile each immutable bathymetry operator once, never per sample.
+			for bed in &grade.bed_features {
+				stamps.modulations.push(
+					StampModulation::PolylineGrading(bed.modulation())
+						.bind_to_cell(feature.max_effect_bounds),
 				);
-				mask.rotation = 0.45;
-				mask
-			});
+			}
+		}
+		let retained = feature.lake_grade.as_ref().map(|_| {
+			ResidualBackfill::ellipse(
+				feature.max_effect_bounds.center(),
+				(feature.max_effect_bounds.max - feature.max_effect_bounds.min) * 2.0,
+				1.0,
+			)
+		});
 		for point in plan.points.iter().filter(|p| feature.point_keys.contains(&p.key)) {
 			let mut lake_params = params.clone();
-			// Alternate broad beaches and minimum-containment rocky shore lobes.
-			lake_params.rim.minimum_containment = point.key.0 & 1 == 0;
+			// Incoming terrain determines cliffs, shallows and emergent ridges.
+			lake_params.rim.minimum_containment = true;
 			lake_params.boundary_noise = Some(RegionNoise::from_seed(plan.seed, 0.004, 22.0));
 			let node = HydroNode::new(
 				HydroPrimitive {
@@ -260,9 +265,9 @@ impl BasinFeatureCell {
 			)
 			.with_body_key(hydraulic_body)
 			.with_backfill(shore.clone());
-			let node = if let Some(mask) = &island {
-				// One shared narrow ridge mask across the union preserves terrain
-				// instead of repeating a round island at every bowl center.
+			let node = if let Some(mask) = &retained {
+				// Retain the whole graded relief; high terrain remains dry without
+				// an island shape or a bowl-shaped shoreline baked into the recipe.
 				node.with_residual(mask.clone())
 			} else {
 				node
@@ -296,23 +301,7 @@ impl BasinFeatureCell {
 				let a = lake_points[a];
 				let end = lake_points[b];
 				let mut path = vec![a.position];
-				if let Some(mask) = &island {
-					if (0..=16).any(|i| {
-						mask.weight(a.position + (end.position - a.position) * (i as f32 / 16.0))
-							> 0.05
-					}) {
-						let axis = (end.position - a.position).normalize_or_zero();
-						let mut side = Vec2::new(-axis.y, axis.x);
-						let mid = (a.position + end.position) * 0.5;
-						if side.dot(mid - mask.center) < 0.0 {
-							side = -side;
-						}
-						path.push((mid + side * 800.0).clamp(
-							feature.max_effect_bounds.min + Vec2::splat(500.0),
-							feature.max_effect_bounds.max - Vec2::splat(500.0),
-						));
-					}
-				}
+
 				path.push(end.position);
 				let levels = vec![a.surface; path.len()];
 				for node in nodes_from_polyline(&path, &levels, 140.0, 12.0, &params, 0.0, None) {
@@ -326,7 +315,11 @@ impl BasinFeatureCell {
 				reach.path.clone(),
 				reach.valley_half_width,
 			));
-			let levels = reach.levels.iter().map(|h| h - 2.0).collect();
+			// The broad valley floor is dry floodplain, not a second water bed.
+			// A submerged floor exposed the lake support's straight-sided ends as
+			// flooded radial arms. Depression-only grading keeps real submerged
+			// lake relief intact; the narrow hydro channel supplies its own bed.
+			let levels = reach.levels.iter().map(|h| h + reach.valley_floor_clearance).collect();
 			let grading = RegionPolylineGradingModulation::new(
 				region,
 				reach.path.clone(),
@@ -334,7 +327,10 @@ impl BasinFeatureCell {
 				0.0,
 				reach.grade_falloff,
 			)
-			.with_node_blend(120.0);
+			.with_node_blend(120.0)
+			.with_cross_slope(reach.valley_side_slope)
+			.with_retained_relief(reach.terrain_reference.clone(), 0.45, Vec2::new(-8.0, 24.0))
+			.depression_only();
 			stamps.modulations.push(
 				StampModulation::PolylineGrading(grading).bind_to_cell(feature.max_effect_bounds),
 			);

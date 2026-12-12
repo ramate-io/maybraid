@@ -17,6 +17,8 @@ define_stamp_family! {
 	strength: (0.6, 1.1),
 	config_family: massif,
 	config_band: low_pass,
+	detail_budget: (0.2, 120.0, 0.15),
+	small_features: true,
 	|bounds, seed, height_at, params| {
 		let _ = height_at;
 		RuggedMassif::from_bounds(bounds, seed, params)
@@ -38,6 +40,8 @@ define_stamp_family! {
 	strength: (0.8, 1.8),
 	config_family: massif,
 	config_band: high_pass,
+	detail_budget: (0.2, 120.0, 0.15),
+	small_features: false,
 	|bounds, seed, height_at, params| {
 		let _ = height_at;
 		RuggedMassif::from_bounds(bounds, seed, params)

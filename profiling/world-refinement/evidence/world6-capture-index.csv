@@ -1,0 +1,9 @@
+scene,seed,camera_xyz,target_xyz,cell_size_m,res2,radius,width_px,height_px,water_hidden,sampled_camera_ground,meshes,vertices,settings_file
+crest-fine,42,9800 1138.186 19600,10400 1121.486 20700,320,6,4,640,360,False,1136.386,85,2486041,world6-crest-fine-settings.txt
+enclave71,71,25820 250 13015,26219.717 150 13014.541,160,5,4,640,360,False,-50.20819,66,535808,world6-enclave71-settings.txt
+summit127,127,9840.821 1650.088 19880,10440.821 1300.088 20480,320,5,4,640,360,False,1255.255,70,547596,world6-summit127-settings.txt
+ridge256,256,9109.102 742.4367 20237.787,10284.402 1375.2329 20480,320,5,5,640,360,False,662.4367,137,1005673,world6-ridge256-settings.txt
+ridge256-dry,256,9109.102 742.4367 20237.787,10284.402 1375.2329 20480,320,5,5,640,360,True,662.4367,137,1005673,world6-ridge256-dry-settings.txt
+lake-full,42,14743 11000 35000,14743 -330 25824,1280,4,6,960,540,False,None (outside generated patch),254,439080,world6-lake-full-settings.txt
+lake-full-dry,42,14743 11000 35000,14743 -330 25824,1280,4,6,960,540,True,None (outside generated patch),254,439080,world6-lake-full-dry-settings.txt
+inlet42,42,15650 162.3827 22700,15966.014 -337.6173 21614.084,320,5,5,640,360,False,-351.5359,201,1249013,world6-inlet42-settings.txt
