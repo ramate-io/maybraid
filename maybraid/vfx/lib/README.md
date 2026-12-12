@@ -166,3 +166,112 @@ emitter. This primitive is ballistic playback, without collisions or flow sampli
 
 For existing direct `MeshPart` struct literals, wrap a mesh handle with `.into()`
 when assigning `mesh`. The existing constructor accepts handles unchanged.
+
+## Dust effects
+
+This integration adds ten runtime dust effects and two baked smoke explosion
+recipes. Runtime effects offer motion presets A, B, and C in both styles.
+A is the default. [Run the Playground previews](../playground/README.md#dust-previews).
+
+### Framework changes
+
+| Component or API | Where it lives | What it does |
+| --- | --- | --- |
+| [`LiveDensityPart`](src/parts/live_density.rs) | Shared VFX part | Composes moving static density shapes into a single volume per effect. Combined recipes provide motion and emission data. The part handles loading, rendering, and cleanup. |
+| [`HerdDust` and `HerdDustPlugin`](src/effects/herd_dust.rs) | Opt-in controller under `effects/` | Reads actor and terrain snapshots and decides when and where to release dust. It uses shared mesh parts for Cartoon and `LiveDensityPart` for Combined. |
+| [`PoseCurve`](src/motion.rs) | Shared layer motion | Samples local pose and optional deformation on the layer clock. Runtime Cartoon one-shots use it for procedural motion, and the baked Cartoon explosion uses it to sample its track. |
+| [`MotionPreset`](src/effects/runtime_dust/preset.rs) | Dust recipe configuration | Selects A, B, or C independently of style. Typed one-shots keep their original recipe component on the root, so queries such as `With<CartoonLanding>` work with any preset. |
+
+### Effects and preview names
+
+| Effect | Cartoon | Combined | What it does |
+| --- | --- | --- | --- |
+| Landing | `cartoon-landing` | `combined-landing` | Kicks up dust at an impact point and spreads it along the ground. |
+| Rolling Wave | `cartoon-wave` | `combined-wave` | Sends a rolling dust wave in the direction set by the scene transform. |
+| Smoke Explosion | `cartoon-explosion` | `combined-explosion` | Plays a runtime smoke burst that rises, breaks up, and dissipates. |
+| Herd Trail | `cartoon-herd-trail` | `combined-herd-trail` | Releases dust along individual actors' routes. |
+| Herd Cloud | `cartoon-herd-cloud` | `combined-herd-cloud` | Forms a wider wake behind the moving herd using its measured formation. |
+| Baked Smoke Explosion | `cartoon-explosion-baked` | `combined-explosion-baked` | Plays a 14-second Houdini take. Cartoon samples a mesh track, and Combined plays a 3D density sequence. |
+
+Cartoon uses opaque toon-shaded meshes. Combined uses volumetric density and
+requires camera `DepthPrepass` for opaque-object occlusion. Smoke Explosion
+demonstrates both baked paths because its fixed choreography suits one-shot
+playback. The other dust effects use runtime motion.
+
+### Spawn a runtime one-shot
+
+Use the same typed scene call for Landing, Wave, and Explosion. Set position
+and heading on the root transform.
+
+```rust,ignore
+use bevy::{prelude::*, scene::prelude::bsn};
+use maybraid_vfx::{
+    effects::runtime_dust::{CartoonLanding, DustRecipe, MotionPreset},
+    Effect,
+};
+
+let recipe = CartoonLanding::default().with_preset(MotionPreset::C);
+let placement = Transform::from_translation(impact_point);
+commands.spawn_scene(bsn! {
+    ~{placement}
+    @{Effect::new(recipe)}
+});
+```
+
+### Drive Herd dust
+
+Register `HerdDustPlugin` alongside `VfxPlugin`, then spawn one controller per
+herd. Set `Mode::Trail` or `Mode::Cloud` and choose either style. Use
+`HerdSettings::with_preset` to select B or C. Passing `HerdSettings` directly
+selects A.
+
+```rust,ignore
+use maybraid_vfx::{
+    effects::{
+        herd_dust::{HerdDust, HerdDustPlugin, HerdSettings, Mode, Style},
+        runtime_dust::MotionPreset,
+    },
+    VfxPlugin, VfxSpawn,
+};
+
+app.add_plugins((VfxPlugin, HerdDustPlugin));
+
+let settings = HerdSettings {
+    mode: Mode::Cloud,
+    style: Style::Combined,
+    spacing: 0.58,
+    coverage: 1.0,
+};
+let preset = MotionPreset::B; // Use MotionPreset::C for preset C.
+let herd = HerdDust::spawn(&mut commands, settings.with_preset(preset), VfxSpawn::default());
+```
+
+Update `HerdInput` on the returned entity before `lifecycle::tick_vfx_instances`.
+Supply stable actor IDs, world-space ground contact positions and velocities,
+ground normals and contact state, measured heights and footprints, and a terrain
+snapshot that covers the released dust. Flag teleports on the relevant actors.
+Set `emitting` to `false` to pause births and `true` to resume them. Set
+`finished` to `true` to let the dust drain before the controller retires.
+Released puffs drift and settle in world space. Each controller supports up
+to 20 actors and 32 live puffs.
+
+### Spawn a baked explosion
+
+| Style | Typed recipe under `maybraid_vfx::effects` | Runtime package |
+| --- | --- | --- |
+| Cartoon | `cartoon_explosion_baked::CartoonExplosionBaked` | [Mesh track and provenance](../../assets/vfx/dust/cartoon_explosion_baked/provenance.json) |
+| Combined | `combined_explosion_baked::CombinedExplosionBaked` | [Density sequence and provenance](../../assets/vfx/dust/combined_explosion_baked/provenance.json) |
+
+```rust,ignore
+use bevy::{prelude::*, scene::prelude::bsn};
+use maybraid_vfx::{effects::combined_explosion_baked::CombinedExplosionBaked, Effect};
+
+let placement = Transform::from_translation(impact_point);
+commands.spawn_scene(bsn! {
+    ~{placement}
+    @{Effect::new(CombinedExplosionBaked)}
+});
+```
+
+Use `CartoonExplosionBaked` in the same call to play the mesh track.
+The Combined sequence occupies 124 MiB decoded and is shared across instances.

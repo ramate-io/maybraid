@@ -95,6 +95,9 @@ impl Plugin for VfxPlugin {
 		if !app.is_plugin_added::<PackagedVfxPlugin>() {
 			app.add_plugins(PackagedVfxPlugin);
 		}
+		if !app.is_plugin_added::<parts::live_density::LiveDensityPlugin>() {
+			app.add_plugins(parts::live_density::LiveDensityPlugin);
+		}
 		if !app.is_plugin_added::<VolumeFlipbookPlugin>() {
 			app.add_plugins(VolumeFlipbookPlugin);
 		}

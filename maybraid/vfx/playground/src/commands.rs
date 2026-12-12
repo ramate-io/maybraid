@@ -3,6 +3,7 @@
 use bevy::prelude::*;
 use clap::Parser;
 use game_commands::command::{CommandScript, GameCommand};
+use maybraid_vfx::effects::runtime_dust::MotionPreset;
 
 pub const PLAYGROUND_CLI_NAME: &str = "vfx";
 pub type Script = CommandScript<PlaygroundCommand>;
@@ -49,6 +50,9 @@ pub enum PlaygroundCommand {
 		/// 1.0 is the authored layer envelope. Higher plays the same ratios faster.
 		#[arg(long, default_value_t = 1.0)]
 		playback: f32,
+		/// Runtime motion for Cartoon and Combined non-contact dust.
+		#[arg(long, default_value = "a", value_parser = parse_motion_preset)]
+		preset: MotionPreset,
 	},
 	/// Spawn the last effect at near, mid, and far distances.
 	Spread,
@@ -118,6 +122,7 @@ pub struct VfxShowRequest {
 	pub distance: f32,
 	pub seed: Option<u64>,
 	pub playback: f32,
+	pub preset: MotionPreset,
 }
 
 #[derive(Resource, Default, Clone, Debug)]
@@ -165,10 +170,13 @@ impl PlaygroundCommand {
 					distance,
 					seed,
 					playback,
+					MotionPreset::A,
 				);
 			}
-			Self::Show { effect, scale, intensity, distance, seed, playback } => {
-				queue_show(commands, console, &effect, scale, intensity, distance, seed, playback);
+			Self::Show { effect, scale, intensity, distance, seed, playback, preset } => {
+				queue_show(
+					commands, console, &effect, scale, intensity, distance, seed, playback, preset,
+				);
 			}
 			Self::Spread => {
 				*console = "spread near / mid / far".into();
@@ -333,11 +341,29 @@ fn queue_show(
 	distance: f32,
 	seed: Option<u64>,
 	playback: f32,
+	preset: MotionPreset,
 ) {
 	let seed_label = seed.map(|s| s.to_string()).unwrap_or_else(|| "auto".into());
 	*console = format!(
 		"show {name} --scale {scale} --intensity {intensity} --distance {distance} --seed {seed_label} --playback {playback}"
 	);
+	let presets = match name {
+		"cartoon-explosion" | "combined-explosion" => Some(Vec3::new(12., 8., 15.)),
+		"cartoon-explosion-baked" | "combined-explosion-baked" => Some(Vec3::new(14., 10., 18.)),
+		"cartoon-herd-trail"
+		| "combined-herd-trail"
+		| "cartoon-herd-cloud"
+		| "combined-herd-cloud"
+		| "cartoon-herd-trail-uneven"
+		| "combined-herd-trail-uneven"
+		| "cartoon-herd-cloud-uneven"
+		| "combined-herd-cloud-uneven" => Some(Vec3::new(8., 7., 12.)),
+		_ => None,
+	};
+	if let Some(eye) = presets {
+		PlaygroundCommand::View { x: eye.x, y: eye.y, z: eye.z }
+			.react(commands, &mut String::new());
+	}
 	let name = name.to_string();
 	commands.queue(move |world: &mut World| {
 		*world.resource_mut::<crate::preview::PreviewSelection>() = default();
@@ -351,8 +377,18 @@ fn queue_show(
 			distance,
 			seed,
 			playback,
+			preset,
 		});
 	});
+}
+
+fn parse_motion_preset(value: &str) -> Result<MotionPreset, String> {
+	match value {
+		"a" => Ok(MotionPreset::A),
+		"b" => Ok(MotionPreset::B),
+		"c" => Ok(MotionPreset::C),
+		_ => Err("expected a, b or c".into()),
+	}
 }
 
 fn step_seconds(value: &str) -> Result<f32, String> {

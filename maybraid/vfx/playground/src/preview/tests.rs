@@ -40,9 +40,10 @@ fn spawn(app: &mut App, selection: PreviewSelection) -> Result<Entity, Box<dyn s
 	let preview = app
 		.world()
 		.resource::<PreviewRecipes>()
-		.build("impact")
+		.build("impact", Default::default())
 		.ok_or("missing factory")?;
 	let request = VfxShowRequest {
+		preset: Default::default(),
 		effect: "impact".into(),
 		scale: 2.,
 		intensity: 1.,
@@ -140,5 +141,63 @@ fn registered_origin_composes_with_request_distance() -> Result<(), Box<dyn std:
 	let placement = app.world().get::<Transform>(root).ok_or("missing placement")?;
 	assert_eq!(placement.translation, Vec3::new(1.0, 0.0, 6.0));
 	assert_eq!(placement.scale, Vec3::splat(2.0));
+	Ok(())
+}
+
+#[test]
+fn dust_preview_keeps_the_recipe_and_preset_when_layers_are_filtered(
+) -> Result<(), Box<dyn std::error::Error>> {
+	use maybraid_vfx::effects::runtime_dust::{CartoonLanding, MotionPreset, PresetDust};
+
+	let mut app = app();
+	app.world_mut()
+		.resource_mut::<PreviewRecipes>()
+		.register_dust::<CartoonLanding>();
+	for preset in [MotionPreset::A, MotionPreset::B, MotionPreset::C] {
+		let preview = app
+			.world()
+			.resource::<PreviewRecipes>()
+			.build("cartoon-landing", preset)
+			.ok_or("dust preview")?;
+		let original_layers = preview.definition.layers.len();
+		let selected = preview.definition.layers.get(1).ok_or("second layer")?;
+		let delay = selected.delay;
+		let request = VfxShowRequest {
+			preset,
+			effect: "cartoon-landing".into(),
+			scale: 1.,
+			intensity: 1.,
+			distance: 0.,
+			seed: Some(13),
+			playback: 1.,
+		};
+		let mut inspector = PreviewInspector::default();
+		let (root, _) = preview.spawn(
+			&mut app.world_mut().commands(),
+			&request,
+			&PreviewSelection { solo: Some(1), ..default() },
+			&mut inspector,
+		);
+		app.world_mut().flush();
+
+		let mut query = app.world_mut().query_filtered::<Entity, With<CartoonLanding>>();
+		assert_eq!(query.get(app.world(), root)?, root);
+		assert_eq!(
+			app.world()
+				.get::<PresetDust<CartoonLanding>>(root)
+				.ok_or("preset wrapper")?
+				.preset,
+			preset
+		);
+		assert_eq!(app.world_mut().query::<&VfxInstance>().iter(app.world()).count(), 1);
+		assert_eq!(inspector.layers.len(), original_layers);
+		assert_eq!(inspector.layers[0].runtime_index, None);
+		assert_eq!(inspector.layers[1].runtime_index, Some(0));
+		let pending = app.world().get::<VfxPendingLayers>(root).ok_or("pending layers")?;
+		assert_eq!(pending.layers.len(), 1);
+		assert_eq!(pending.layers[0].1.delay, delay);
+
+		app.world_mut().despawn(root);
+	}
 	Ok(())
 }

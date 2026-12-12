@@ -1,0 +1,47 @@
+{
+  "schema_version": 1,
+  "source": {
+    "repository": "ramate-io/maybraid",
+    "checkout": "maybraid-integration",
+    "commit": "070e97eed4d94c8c06377c2286ce89895d38d696",
+    "directory": "maybraid/assets/vfx/cartoon_explosion",
+    "take": "Cartoon Explosion, Revision 04 (Checkpoint A approved)",
+    "seed": 6,
+    "houdini_version": "22.0.466"
+  },
+  "export": {
+    "manifest_schema": "maybraid.cartoon-explosion.v1",
+    "duration_s": 14.0,
+    "sample_rate_hz": 30,
+    "timeline_sample_count": 421,
+    "element_count": 349,
+    "track_encoding": "Headerless sparse element-major track, 16 little-endian IEEE 754 float32 values per sample, w-last quaternion. Element byte offsets and sample ranges are in the manifest.",
+    "track_bytes": 2970304
+  },
+  "runtime_sha256": {
+    "cartoon_explosion.explosion.json": "86b0e2301c961816957286e0e329a5e793e4f677cc6d2ed80da530b4484604e6",
+    "cartoon_explosion.track.bin": "1dd6f7bd1b76061eab99613616b71198d53d9f474ecc16ff1040ef89aefe914c",
+    "meshes/puff_3.glb": "72b7b17d66d671a29489589ea498cf7f07aa38b2f2fd093840a9acc9923db808",
+    "meshes/puff_4.glb": "7b8d7e271692012c4c97280d3d058d778296c7be1a1b0d3e480a5cdd2958fab5",
+    "meshes/puff_5.glb": "a7136869ca4a0029f3111135f8c3de5b401b1fdaa4580c342425723bedc5cb59",
+    "meshes/puff_6.glb": "15c36e95d002a12acc14860a7c5ed1c3d01a79b25a000e076f54a995e365e114",
+    "meshes/puff_7.glb": "f6e98e912e4e6e680136a41b79a871aea9c6c4623e9641ce501e43232942e860",
+    "meshes/puff_8.glb": "7ffe26ddda151dd517d216b7c3bd7bce40884b7f98720ab78c0c3c0af1e91468",
+    "meshes/puff_9.glb": "ebf66b7c8c5107a39548e10363487307f1732b04bba6ab0d5baf954ff69f3cf4",
+    "meshes/spike_0.glb": "fff90fd52070677721ba9e249fcb9eac88ba604073baa5d10d5162a175820a0c",
+    "meshes/puff_small_3.glb": "584515f9c931e38b2995d5cf6c8b2ffb2d6bdb2701304fbca3fbf8bd7b99e426",
+    "meshes/puff_small_4.glb": "54ddfaa0f705c0a34bc6adcb2e349ca2f928871b3be6db22c0e579a54f0cddb7",
+    "meshes/puff_small_5.glb": "a3469761b29dc69b83b21f01b1eb4580dcf7065daedcdb835f5f7750dbc452dc"
+  },
+  "shared_mesh_dependencies": {
+    "note": "Include these byte-identical meshes at the listed repository-relative paths if the target branch lacks them.",
+    "sha256": {
+      "maybraid/assets/vfx/runtime_smoke/meshes/puff_0.glb": "f5c686fd9d74a81da464987f5486c74e33395c99057f1c721e29627cfe255677",
+      "maybraid/assets/vfx/runtime_smoke/meshes/puff_1.glb": "8f51c5b1d904d62a2da401a4129b832f974f76c0b85e9c103d8c5dfc6324d257",
+      "maybraid/assets/vfx/runtime_smoke/meshes/puff_2.glb": "6f1558ffbebeebcf922fe9bcc1bda78bdfdd7200310ea524f5155a44b98a57f7",
+      "maybraid/assets/vfx/runtime_smoke/meshes/puff_small_0.glb": "7bb309206c9bebef09709bc03af7eec90068be9e768d737ea9985d1fadc27815",
+      "maybraid/assets/vfx/runtime_smoke/meshes/puff_small_1.glb": "245063c5fb0b0b9933bee7ba18e12aa710b455971a69d1542bd9ae935ea13836",
+      "maybraid/assets/vfx/runtime_smoke/meshes/puff_small_2.glb": "0c40c049d800773f216a721ba117ac2e6d21af1c9df174be7f3b906d4840a427"
+    }
+  }
+}

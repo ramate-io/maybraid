@@ -67,6 +67,7 @@ impl EffectRecipe for MotionFixture {
 					travel: ScalarCurve::ease_out(0.0, 1.0),
 					scale: ScalarCurve::smooth(0.15, 0.5).during(0.0, 0.35),
 					yaw: ScalarCurve::linear(0.0, 0.4),
+					..default()
 				}),
 		)
 	}

@@ -9,3 +9,5 @@ pub mod soundwave;
 pub mod toon_dissolve;
 
 pub mod volume_flipbook;
+
+pub mod live_density;

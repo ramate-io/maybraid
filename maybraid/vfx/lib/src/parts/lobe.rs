@@ -398,7 +398,7 @@ mod tests {
 
 #[cfg(test)]
 mod deferred_tests {
-	use crate::parts::lobe::{VfxLobe, VfxPendingMesh, resolve_meshes};
+	use crate::parts::lobe::{resolve_meshes, VfxLobe, VfxPendingMesh};
 	use crate::{
 		EffectDefinition, EffectLayer, LobeKind, LobeSpec, MeshPart, MeshRef, VfxInstance,
 		VfxLoadFailure, VfxSpawn,
@@ -416,8 +416,8 @@ mod deferred_tests {
 	}
 
 	#[test]
-	fn waits_for_geometry_before_arming_and_shares_loaded_handle()
-	-> Result<(), Box<dyn std::error::Error>> {
+	fn waits_for_geometry_before_arming_and_shares_loaded_handle(
+	) -> Result<(), Box<dyn std::error::Error>> {
 		let mut app = app();
 		let handle = app.world_mut().resource_mut::<Assets<Mesh>>().reserve_handle();
 		let mesh = MeshPart::duration_from_lobes(
@@ -464,8 +464,8 @@ mod deferred_tests {
 	}
 
 	#[test]
-	fn failed_mesh_cancels_ready_siblings_without_deferred_command_errors()
-	-> Result<(), Box<dyn std::error::Error>> {
+	fn failed_mesh_cancels_ready_siblings_without_deferred_command_errors(
+	) -> Result<(), Box<dyn std::error::Error>> {
 		for invalid_first in [true, false] {
 			let mut app = app();
 			app.register_asset_loader(FailingMeshLoader);

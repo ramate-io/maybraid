@@ -13,8 +13,8 @@ use crate::parts::soundwave::{
 	stamp_soundwave_materials, sync_soundwave_placement, tick_soundwaves,
 };
 use crate::spawn::{
-	VfxEmitter, VfxEmitterArmed, VfxEmitterBurst, VfxFlash, VfxInstance, VfxLayerLife,
-	VfxPendingLayers, realize_layer,
+	realize_layer, VfxEmitter, VfxEmitterArmed, VfxEmitterBurst, VfxFlash, VfxInstance,
+	VfxLayerLife, VfxPendingLayers,
 };
 
 /// Mark GPU-ready emitters. Burst is deferred to [`gate_vfx_instances`].
@@ -199,6 +199,7 @@ pub fn vfx_lifecycle_plugin(app: &mut App) {
 			tick_soundwaves,
 			tick_vfx_layer_lives,
 			crate::motion::apply_layer_motion,
+			crate::parts::toon_dissolve::sync_deformation,
 		)
 			.chain(),
 	);
@@ -336,8 +337,8 @@ mod tests {
 	}
 
 	#[test]
-	fn particle_motion_phase_zero_is_propagated_before_burst_and_wait_does_not_age()
-	-> Result<(), Box<dyn std::error::Error>> {
+	fn particle_motion_phase_zero_is_propagated_before_burst_and_wait_does_not_age(
+	) -> Result<(), Box<dyn std::error::Error>> {
 		use crate::{
 			EffectDefinition, EffectLayer, LayerMotion, MeshPart, ParticlePart, ParticleShade,
 			ScalarCurve, VfxSpawn,

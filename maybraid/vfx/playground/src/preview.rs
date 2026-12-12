@@ -1,8 +1,10 @@
 //! Optional recipe registration and controls local to the playground.
-use bevy::ecs::template::template;
 use bevy::prelude::*;
 use bevy::scene::prelude::bsn;
-use maybraid_vfx::{EffectDefinition, EffectRecipe, Vfx, VfxSpawn};
+use maybraid_vfx::{
+	effects::runtime_dust::{DustRecipe, MotionPreset},
+	Effect, EffectDefinition, EffectRecipe, Vfx, VfxSpawn,
+};
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::commands::VfxShowRequest;
@@ -12,6 +14,7 @@ type SpawnPreview = Box<dyn FnOnce(&mut Commands, EffectDefinition, Transform, V
 
 pub(crate) struct PreviewEffect {
 	pub definition: EffectDefinition,
+	pub motion_preset: Option<MotionPreset>,
 	origin: Vec3,
 	spawn: SpawnPreview,
 }
@@ -20,16 +23,29 @@ impl PreviewEffect {
 	pub fn typed<T: EffectRecipe + Component + Clone>(recipe: T) -> Self {
 		Self {
 			definition: recipe.effect_definition(),
+			motion_preset: None,
 			origin: crate::show::SHOW_ORIGIN,
 			spawn: Box::new(move |commands, definition, transform, spawn| {
 				commands
 					.spawn_scene(bsn! {
 						~{transform}
-						template(move |_ctx| Ok(recipe.clone()))
-						@{Vfx { definition, spawn }}
+						@{Effect::new(recipe).with_spawn(spawn).with_definition(definition)}
 					})
 					.id()
 			}),
+		}
+	}
+
+	pub(crate) fn controller(
+		name: &str,
+		motion_preset: MotionPreset,
+		spawn: impl FnOnce(&mut Commands, VfxSpawn) -> Entity + 'static,
+	) -> Self {
+		Self {
+			definition: EffectDefinition::new(name, []),
+			motion_preset: Some(motion_preset),
+			origin: Vec3::ZERO,
+			spawn: Box::new(move |commands, _, _, settings| spawn(commands, settings)),
 		}
 	}
 
@@ -41,6 +57,7 @@ impl PreviewEffect {
 				crate::show::SHOW_ORIGIN
 			},
 			definition,
+			motion_preset: None,
 			spawn: Box::new(|commands, definition, transform, spawn| {
 				commands.spawn_scene(bsn! { ~{transform} @{Vfx { definition, spawn }} }).id()
 			}),
@@ -82,11 +99,30 @@ impl PreviewEffect {
 
 /// Preview factories are evaluated on every show/rebuild; runtime spawning needs no registry.
 #[derive(Resource, Default)]
-pub struct PreviewRecipes(BTreeMap<String, Box<dyn Fn() -> PreviewEffect + Send + Sync>>);
+pub struct PreviewRecipes(
+	BTreeMap<String, Box<dyn Fn(MotionPreset) -> PreviewEffect + Send + Sync>>,
+);
 
 impl PreviewRecipes {
-	pub(crate) fn build(&self, name: &str) -> Option<PreviewEffect> {
-		self.0.get(name).map(|factory| factory())
+	pub(crate) fn build(&self, name: &str, preset: MotionPreset) -> Option<PreviewEffect> {
+		self.0.get(name).map(|factory| factory(preset))
+	}
+
+	pub(crate) fn register(
+		&mut self,
+		name: impl Into<String>,
+		factory: impl Fn(MotionPreset) -> PreviewEffect + Send + Sync + 'static,
+	) {
+		self.0.insert(name.into(), Box::new(factory));
+	}
+
+	pub(crate) fn register_dust<T: DustRecipe + Default>(&mut self) {
+		self.register(T::NAME, |preset| {
+			let mut preview = PreviewEffect::typed(T::default().with_preset(preset));
+			preview.origin = Vec3::ZERO;
+			preview.motion_preset = Some(preset);
+			preview
+		});
 	}
 
 	pub fn names(&self) -> impl Iterator<Item = &str> {
@@ -125,14 +161,11 @@ impl VfxPreviewAppExt for App {
 		F: Fn() -> T + Send + Sync + 'static,
 	{
 		self.init_resource::<PreviewRecipes>();
-		self.world_mut().resource_mut::<PreviewRecipes>().0.insert(
-			name.into(),
-			Box::new(move || {
-				let mut preview = PreviewEffect::typed(factory());
-				preview.origin = origin;
-				preview
-			}),
-		);
+		self.world_mut().resource_mut::<PreviewRecipes>().register(name, move |_| {
+			let mut preview = PreviewEffect::typed(factory());
+			preview.origin = origin;
+			preview
+		});
 		self
 	}
 

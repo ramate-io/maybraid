@@ -23,8 +23,13 @@ fn app() -> App {
 }
 
 fn spawn(app: &mut App, name: &str) -> Result<Entity, Box<dyn std::error::Error>> {
-	let preview = app.world().resource::<PreviewRecipes>().build(name).ok_or("missing fixture")?;
+	let preview = app
+		.world()
+		.resource::<PreviewRecipes>()
+		.build(name, Default::default())
+		.ok_or("missing fixture")?;
 	let request = VfxShowRequest {
+		preset: Default::default(),
 		effect: name.into(),
 		scale: 2.0,
 		intensity: 1.0,
@@ -47,15 +52,21 @@ fn registered_comparisons_keep_shared_motion_and_fixed_coverage(
 ) -> Result<(), Box<dyn std::error::Error>> {
 	let app = app();
 	let registry = app.world().resource::<PreviewRecipes>();
-	let mesh = registry.build("motion-mesh").ok_or("mesh comparison")?.definition;
-	let volume = registry.build("motion-volume").ok_or("volume comparison")?.definition;
+	let mesh = registry
+		.build("motion-mesh", Default::default())
+		.ok_or("mesh comparison")?
+		.definition;
+	let volume = registry
+		.build("motion-volume", Default::default())
+		.ok_or("volume comparison")?
+		.definition;
 	assert_eq!(mesh.layers.len(), 5);
 	assert_eq!(volume.layers.len(), 5);
 	for (mesh, volume) in mesh.layers.iter().zip(&volume.layers) {
 		assert_eq!(mesh.transform, volume.transform);
 		assert_eq!(mesh.delay, volume.delay);
-		let mesh_motion = mesh.motion.ok_or("mesh motion")?;
-		let volume_motion = volume.motion.ok_or("volume motion")?;
+		let mesh_motion = mesh.motion.as_ref().ok_or("mesh motion")?;
+		let volume_motion = volume.motion.as_ref().ok_or("volume motion")?;
 		assert_eq!(
 			mesh_motion.transform(mesh.transform, 0.5),
 			volume_motion.transform(volume.transform, 0.5)
@@ -63,7 +74,10 @@ fn registered_comparisons_keep_shared_motion_and_fixed_coverage(
 		assert!(matches!(mesh.part, EffectPart::Mesh(_)));
 		assert!(matches!(volume.part, EffectPart::VolumeFlipbook(_)));
 	}
-	let surface = registry.build("toon-surface").ok_or("surface comparison")?.definition;
+	let surface = registry
+		.build("toon-surface", Default::default())
+		.ok_or("surface comparison")?
+		.definition;
 	let mut coverage = Vec::new();
 	for layer in &surface.layers {
 		let EffectPart::Mesh(mesh) = &layer.part else {

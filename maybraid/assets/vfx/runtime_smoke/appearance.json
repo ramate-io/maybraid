@@ -1,0 +1,14 @@
+{
+  "combined_shading": {
+    "color_linear_rgb": [
+      0.15,
+      0.115,
+      0.092
+    ],
+    "extinction_per_m": 1.85,
+    "concentration_variation": 0.32,
+    "ramp_end_density": 0.18,
+    "overlap_cap": 2.2,
+    "offline_light_contrast": 0.9
+  }
+}

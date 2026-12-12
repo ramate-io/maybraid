@@ -4,6 +4,7 @@ mod camera;
 pub mod commands;
 mod fixtures;
 mod ground;
+mod herd_preview;
 mod inspector;
 mod preview;
 pub use preview::{PreviewRecipes, VfxPreviewAppExt};
@@ -29,6 +30,33 @@ pub struct VfxPlaygroundPlugin;
 impl Plugin for VfxPlaygroundPlugin {
 	fn build(&self, app: &mut App) {
 		fixtures::PlaygroundFixtures::register(app);
+		herd_preview::register(app);
+		use maybraid_vfx::effects::{
+			cartoon_dust::CartoonDust,
+			cartoon_explosion_baked::CartoonExplosionBaked,
+			combined_explosion_baked::CombinedExplosionBaked,
+			runtime_dust::{
+				combined::{CombinedLanding, CombinedWave},
+				explosion::{CartoonExplosion, CombinedExplosion},
+				CartoonLanding, CartoonWave,
+			},
+		};
+		app.register_vfx_preview("cartoon-dust", CartoonDust::default);
+		app.register_vfx_preview_at("cartoon-explosion-baked", Vec3::ZERO, || {
+			CartoonExplosionBaked
+		});
+		app.register_vfx_preview_at("combined-explosion-baked", Vec3::ZERO, || {
+			CombinedExplosionBaked
+		});
+		{
+			let mut registry = app.world_mut().resource_mut::<PreviewRecipes>();
+			registry.register_dust::<CartoonLanding>();
+			registry.register_dust::<CartoonWave>();
+			registry.register_dust::<CombinedLanding>();
+			registry.register_dust::<CombinedWave>();
+			registry.register_dust::<CartoonExplosion>();
+			registry.register_dust::<CombinedExplosion>();
+		}
 		app.register_vfx_preview("volume-demo", || volume_demo::VolumeDemo)
 			.add_observer(volume_demo::VolumeDemo::add_occluder)
 			.init_resource::<PreviewRecipes>()
@@ -117,9 +145,27 @@ mod tests {
 	}
 
 	#[test]
+	fn parses_dust_motion_presets_and_defaults_to_a() -> Result<(), String> {
+		use maybraid_vfx::effects::runtime_dust::MotionPreset;
+		for (arguments, expected) in [
+			("show cartoon-wave", MotionPreset::A),
+			("show cartoon-wave --preset b", MotionPreset::B),
+			("show combined-herd-cloud-uneven --preset c", MotionPreset::C),
+		] {
+			let PlaygroundCommand::Show { preset, .. } = PlaygroundCommand::parse_line(arguments)?
+			else {
+				return Err("expected show".into());
+			};
+			assert_eq!(preset, expected);
+		}
+		assert!(PlaygroundCommand::parse_line("show cartoon-wave --preset d").is_err());
+		Ok(())
+	}
+
+	#[test]
 	fn parses_show_default() -> Result<(), String> {
 		let command = <PlaygroundCommand as GameCommand>::parse_line("show")?;
-		let PlaygroundCommand::Show { effect, scale, intensity, distance, seed, playback } =
+		let PlaygroundCommand::Show { effect, scale, intensity, distance, seed, playback, .. } =
 			command
 		else {
 			return Err("expected show".into());
