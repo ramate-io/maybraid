@@ -3,6 +3,7 @@
 pub mod backfill;
 pub mod complex;
 pub mod fill;
+pub mod flow;
 pub mod hydro;
 pub mod node;
 pub mod parameters;

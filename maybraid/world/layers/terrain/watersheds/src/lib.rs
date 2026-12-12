@@ -14,7 +14,13 @@
 //! complexes for terrain modulation.
 
 pub mod authored;
+pub mod basin;
 pub mod primitive;
+
+pub use basin::{
+	BasinFeature, BasinFeatureKind, BasinPlan, BasinPlanningConfig, BasinPoint, BasinPointKey,
+	BasinReach,
+};
 
 pub use authored::apron::ApronNoiseSalts;
 pub use authored::bog::{Bog, BogBasinFill, BogParams};
@@ -29,7 +35,7 @@ pub use authored::stream::{Stream, StreamBandBudget, StreamParams};
 pub use authored::streams_graph::{StreamsGraph, StreamsGraphParams};
 pub use primitive::backfill::{
 	BasinBackfill, BasinBackfillParams, HydroBackfill, HydroBackfillKind, NodeBackfill,
-	NodeBackfillParams, RimBackfill, RimBackfillParams,
+	NodeBackfillParams, ResidualBackfill, RimBackfill, RimBackfillParams,
 };
 pub use primitive::complex::{CompiledWatershed, HydroComplex};
 pub use primitive::fill::{WaterFill, WaterSurface};

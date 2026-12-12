@@ -6,12 +6,14 @@
 //! Hydrology-shaped families emit height ops and semantic tags only; wet
 //! surface rendering is deferred (see Watershed / RFC-127).
 
+pub mod character;
 pub mod config;
 pub mod modulation;
 pub mod region;
 pub mod stamp;
 pub mod stamps;
 
+pub use character::{TerrainCharacter, TerrainCharacterField};
 pub use config::{
 	DownhillPair, FractalAnchors, HysteresisSpine, JitteredCenter, MidpointGrading,
 	SoftmaskAlongSpine,
