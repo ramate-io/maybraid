@@ -1,0 +1,22 @@
+Coarse production drainage diagnostic; excludes Jersey/pocket detail and rendered water material.
+settings=OverviewOptions {
+    output: "/workspace/scratch/refinement/before-overview42",
+    seed: 42,
+    center: [
+        20480.0,
+        20480.0,
+    ],
+    extent: 40960.0,
+    pixels: 768,
+    legacy_base: false,
+    drainage: true,
+}
+setup_ms=140.753
+sample_ms=5430.415
+ns_per_sample=9206.839
+owners=1
+features=48
+hydro_nodes=394
+wet_pixels=25661
+sample_pitch_m=53.40287
+checksum_fnv64=aadf8c823b847233

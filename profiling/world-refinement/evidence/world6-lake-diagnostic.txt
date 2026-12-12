@@ -1,0 +1,26 @@
+
+running 1 test
+lake seed=42 coarse_grid=32x32 connected_area_km2=39.19043 long_axis_span_m=11375 largest_wet_fraction=0.9475138 reference_height=105.72178 reference_level=-397.6173 retained_relief=0.81246805
+lake-shelf seed=42 start=Some(Vec2(15966.014, 21614.084)) end=Some(Vec2(15630.303, 22869.941)) bed_level=-348.02942 water_level=-337.6173 half_width=398.13507
+lake-shelf seed=42 start=Some(Vec2(16855.014, 29078.178)) end=Some(Vec2(16002.679, 28097.543)) bed_level=-348.84607 water_level=-337.6173 half_width=335.64572
+lake-shelf seed=42 start=Some(Vec2(15744.646, 30511.29)) end=Some(Vec2(15600.448, 29219.926)) bed_level=-348.84607 water_level=-337.6173 half_width=335.6457
+lake-detail seed=42 depth_q10=4.4121094 depth_q50=97.7616 depth_q90=206.39746 shallow_samples=96 medium_samples=172 deep_samples=94 shelf_contiguous_probes=[33, 33, 55] gentle_reaches=8 gentle_mean_sinuosity=1.0328398 steep_reaches=31 steep_mean_sinuosity=1.0713159
+lake seed=71 coarse_grid=32x32 connected_area_km2=41.36133 long_axis_span_m=9750 largest_wet_fraction=0.95013124 reference_height=112.76926 reference_level=-489.82178 retained_relief=0.5342712
+lake-shelf seed=71 start=Some(Vec2(20603.61, 25500.104)) end=Some(Vec2(19429.504, 24951.324)) bed_level=-439.4236 water_level=-429.82178 half_width=497.22885
+lake-shelf seed=71 start=Some(Vec2(17758.086, 21840.66)) end=Some(Vec2(17421.25, 23094.18)) bed_level=-439.74695 water_level=-429.82178 half_width=450.816
+lake-shelf seed=71 start=Some(Vec2(19574.527, 29328.936)) end=Some(Vec2(18930.732, 28205.229)) bed_level=-441.05054 water_level=-429.82178 half_width=335.64572
+lake-detail seed=71 depth_q10=3.925171 depth_q50=91.33502 depth_q90=216.84436 shallow_samples=94 medium_samples=188 deep_samples=99 shelf_contiguous_probes=[55, 33, 44] gentle_reaches=9 gentle_mean_sinuosity=1.0284656 steep_reaches=38 steep_mean_sinuosity=1.0702671
+lake seed=127 coarse_grid=32x32 connected_area_km2=39.76172 long_axis_span_m=11375 largest_wet_fraction=0.9133858 reference_height=333.84204 reference_level=-381.73874 retained_relief=0.25
+lake-shelf seed=127 start=Some(Vec2(29634.473, 23430.309)) end=Some(Vec2(28342.057, 23566.393)) bed_level=-331.34058 water_level=-321.73874 half_width=497.22885
+lake-shelf seed=127 start=Some(Vec2(20240.629, 25657.672)) end=Some(Vec2(21526.076, 25570.621)) bed_level=-331.66394 water_level=-321.73874 half_width=450.816
+lake-shelf seed=127 start=Some(Vec2(25431.533, 18825.902)) end=Some(Vec2(25151.842, 20094.97)) bed_level=-334.62018 water_level=-321.73874 half_width=300
+lake-detail seed=127 depth_q10=3 depth_q50=100.44275 depth_q90=191.12717 shallow_samples=96 medium_samples=205 deep_samples=80 shelf_contiguous_probes=[44, 55, 77] gentle_reaches=9 gentle_mean_sinuosity=1.0364633 steep_reaches=33 steep_mean_sinuosity=1.0722904
+lake seed=256 coarse_grid=32x32 connected_area_km2=41.589844 long_axis_span_m=10156.25 largest_wet_fraction=0.94056845 reference_height=406.741 reference_level=-368.7655 retained_relief=0.25577122
+lake-shelf seed=256 start=Some(Vec2(16957.738, 25194.635)) end=Some(Vec2(15800.412, 25782.707)) bed_level=-319.1776 water_level=-308.7655 half_width=398.13507
+lake-shelf seed=256 start=Some(Vec2(15017.17, 21573.037)) end=Some(Vec2(14662.135, 22823.582)) bed_level=-319.1776 water_level=-308.7655 half_width=398.13507
+lake-shelf seed=256 start=Some(Vec2(17229.434, 28712.645)) end=Some(Vec2(16172.467, 27956.475)) bed_level=-319.99426 water_level=-308.7655 half_width=335.6457
+lake-detail seed=256 depth_q10=6.9926147 depth_q50=101.112885 depth_q90=204.09601 shallow_samples=97 medium_samples=177 deep_samples=113 shelf_contiguous_probes=[44, 33, 33] gentle_reaches=11 gentle_mean_sinuosity=1.0318657 steep_reaches=32 steep_mean_sinuosity=1.067722
+test terrain::watersheds::basin::tests::actual_regional_lakes_have_large_connected_wet_footprints ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 106 filtered out; finished in 1.63s
+

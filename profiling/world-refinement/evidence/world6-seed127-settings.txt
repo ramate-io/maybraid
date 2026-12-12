@@ -1,0 +1,28 @@
+Durham coarse regional evaluator diagnostic (not a gameplay render)
+OverviewOptions {
+    output: "/workspace/scratch/refinement/world6-overview127",
+    seed: 127,
+    center: [
+        20480.0,
+        20480.0,
+    ],
+    extent: 40960.0,
+    pixels: 768,
+    legacy_base: false,
+    drainage: true,
+}
+No Jersey leaves, pocket water, final terrain cells or water shaders were generated.
+Legacy base is only the original base-noise field; it is not an exact pre-change full-world capture.
+Top=-Z; right=+X. Fixed height color range -200..1500m; slope hillshade.
+setup_ms=0.154
+sample_ms=2520.212
+ns_per_sample=4272.820
+regional_authors=1
+sample_count=589824
+sample_pitch_m=53.40287
+height_min=-498.9256
+height_median=46.60931
+height_max=1500.0703
+slope_p50=0.2700928
+slope_p95=0.64956456
+height_checksum_fnv64=6005209db771d9a8

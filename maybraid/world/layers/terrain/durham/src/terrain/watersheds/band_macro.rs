@@ -213,6 +213,33 @@ macro_rules! define_marazion_band {
 				self.authored.hydro_nodes()
 			}
 
+			/// One leaf-wide authoring decision, independent of consumer bounds.
+			/// Major grades are already in the surveyed pre-watershed terrain;
+			/// only overlapping hydraulic correction supports conflict here.
+			pub(crate) fn suppress_major_conflicts<'a>(
+				&mut self,
+				major: impl IntoIterator<Item = &'a $crate::terrain::watersheds::BasinFeatureCell>,
+			) {
+				let pocket = self.hydro_nodes();
+				let bounds = procedural_common::Bounds2::from_xz(
+					self.cell.min.x,
+					self.cell.min.z,
+					self.cell.max.x,
+					self.cell.max.z,
+				);
+				// Compact authored support is the reason discovering major features
+				// in the owning leaf is sufficient; never expand consumer queries.
+				let conflict = pocket.iter().any(|node| !node.inbounds(bounds))
+					|| major.into_iter().flat_map(|feature| &feature.nodes).any(|node| {
+						pocket
+							.iter()
+							.any(|p| node.correction_intersects(p.correction_index_bounds()))
+					});
+				if conflict {
+					self.authored = $crate::terrain::watersheds::pocket_water::PocketWater::Empty;
+				}
+			}
+
 			pub fn kind(&self) -> $crate::terrain::watersheds::leaf_kind::WatershedLeafKind {
 				self.authored.kind()
 			}
@@ -253,17 +280,6 @@ macro_rules! define_marazion_band {
 					.get_or_generate_all_in::<$crate::terrain::watersheds::BasinFeatureCell>(
 						cell,
 					)?;
-				let bounds = procedural_common::Bounds2::from_xz(
-					cell.min.x, cell.min.z, cell.max.x, cell.max.z,
-				);
-				if major.iter().flat_map(|f| &f.nodes).any(|n| n.correction_intersects(bounds)) {
-					let empty = Self {
-						cell,
-						band: $crate::terrain::watersheds::leaf_kind::WatershedBandPass::$band_pass,
-						authored: $crate::terrain::watersheds::pocket_water::PocketWater::Empty,
-					};
-					return Some((empty, cell));
-				}
 				let cx = std::cell::RefCell::new(cx);
 				let height_at = |x: f32, z: f32| {
 					$crate::terrain::PreWatershedTerrain::sample_height_in(
@@ -273,7 +289,9 @@ macro_rules! define_marazion_band {
 					)
 					.unwrap_or(0.0)
 				};
-				Some((Self::author(cell, &configs, &height_at), cell))
+				let mut authored = Self::author(cell, &configs, &height_at);
+				authored.suppress_major_conflicts(major.iter().map(|feature| &**feature));
+				Some((authored, cell))
 			}
 		}
 
@@ -389,3 +407,6 @@ macro_rules! define_marazion_band {
 }
 
 pub(crate) use define_marazion_band;
+
+#[cfg(test)]
+mod tests;

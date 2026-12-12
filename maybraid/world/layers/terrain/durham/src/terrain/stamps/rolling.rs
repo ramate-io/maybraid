@@ -17,6 +17,8 @@ define_stamp_family! {
 	strength: (0.4, 0.9),
 	config_family: rolling,
 	config_band: low_pass,
+	detail_budget: (0.08, 30.0, 0.12),
+	small_features: true,
 	|bounds, seed, height_at, params| {
 		let _ = height_at;
 		RollingGround::from_bounds(bounds, seed, params)
@@ -38,6 +40,8 @@ define_stamp_family! {
 	strength: (0.8, 1.5),
 	config_family: rolling,
 	config_band: high_pass,
+	detail_budget: (0.08, 30.0, 0.12),
+	small_features: false,
 	|bounds, seed, height_at, params| {
 		let _ = height_at;
 		RollingGround::from_bounds(bounds, seed, params)

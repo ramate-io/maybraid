@@ -48,6 +48,7 @@ impl Debug for TerrainSdf {
 			.field("noise_params", self.noise.params())
 			.field("height_scale", &self.height_scale)
 			.field("character", &self.character)
+			.field("spectrum_revision", &3_u32)
 			.field("modulations", &modulations)
 			.field("bounds", &self.bounds)
 			.finish()
@@ -104,6 +105,9 @@ impl TerrainSdf {
 		let mut frequency = self.noise.params().frequency;
 		let seed = self.noise.params().seed;
 		let character = self.character.map(|field| field.sample(Vec2::new(world_x, world_z)));
+		// Frequency doubles each octave. Decaying amplitude faster than one half
+		// makes slope contributions shrink with scale instead of accumulating equally.
+		let conditioned = self.character.is_some_and(|field| field.enabled);
 		for band in 0..self.noise.params().octaves.max(1) {
 			let octave = NoiseConfig::new(NoiseParams {
 				seed,
@@ -114,7 +118,20 @@ impl TerrainSdf {
 			});
 			let gain = character.map_or(1.0, |c| if band < 2 { c.relief } else { c.roughness });
 			height += octave.sample_2d(Vec2::new(world_x, world_z)) * amplitude * gain;
-			amplitude *= 0.5;
+			// Only the smaller bands recover contrast in already rough character.
+			// Broad relief and quiet-region detail keep their existing spectrum.
+			let detail_activity =
+				character.map_or(0.0, |c| ((c.roughness - 0.3) / 0.9).clamp(0.0, 1.0));
+			let decay = if conditioned {
+				if band == 0 {
+					0.38
+				} else {
+					0.38 + 0.12 * detail_activity
+				}
+			} else {
+				0.5
+			};
+			amplitude *= decay;
 			frequency *= 2.0;
 		}
 

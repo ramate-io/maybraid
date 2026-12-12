@@ -17,6 +17,8 @@ define_stamp_family! {
 	strength: (0.6, 1.1),
 	config_family: pocket_water,
 	config_band: low_pass,
+	detail_budget: (0.14, 100.0, 0.18),
+	small_features: true,
 	|bounds, seed, height_at, params| {
 		PocketWater::from_bounds(bounds, seed, params, height_at)
 			.stamp
@@ -37,6 +39,8 @@ define_stamp_family! {
 	strength: (1.0, 2.0),
 	config_family: pocket_water,
 	config_band: high_pass,
+	detail_budget: (0.14, 100.0, 0.18),
+	small_features: false,
 	|bounds, seed, height_at, params| {
 		PocketWater::from_bounds(bounds, seed, params, height_at)
 			.stamp

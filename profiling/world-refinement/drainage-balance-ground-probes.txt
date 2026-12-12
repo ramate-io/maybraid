@@ -1,0 +1,152 @@
+=== /workspace/scratch/refinement/world6-probe-crest42/settings.txt ===
+Durham renderer capture
+CaptureOptions {
+    output: "/workspace/scratch/refinement/world6-probe-crest42",
+    seed: 42,
+    camera: [
+        9800.0,
+        2200.0,
+        19600.0,
+    ],
+    target: [
+        9800.0,
+        0.0,
+        19600.01,
+    ],
+    camera_end: None,
+    actor: None,
+    actor_end: None,
+    actor_motion_frames: None,
+    frames: 1,
+    fps: 30,
+    time: 2.0,
+    no_water: false,
+    water_debug: 0,
+    flow: 1.0,
+    geometry: 1.0,
+    wind: 1.0,
+    radius: 1,
+    cell_size: 160.0,
+    res2: 2,
+    mixed_lod: false,
+    warmup_seconds: 1.0,
+    timeout_seconds: 240.0,
+    width: 320,
+    height: 180,
+}
+argv=["/workspace/scratch/refinement/durham-world-6", "capture", "--output", "/workspace/scratch/refinement/world6-probe-crest42", "--seed", "42", "--camera", "9800", "2200", "19600", "--target", "9800", "0", "19600.01", "--time", "2", "--frames", "1", "--warmup-seconds", "1", "--timeout-seconds", "240", "--cell-size", "160", "--radius", "1", "--res2", "2", "--width", "320", "--height", "180"]
+Mesh-count stability is a settling heuristic, not a proof of complete streaming.
+frame,shader_time,camera_x,camera_y,camera_z,meshes,vertices,elapsed_wall_seconds
+0,2,9800,2200,19600,5,1168,22.556837
+
+=== /workspace/scratch/refinement/world6-probe-crest42/scene-diagnostics.txt ===
+target_ground=Ok(Some(1136.3829))
+camera_ground=Ok(Some(1136.386))
+camera_pose=Transform { translation: Vec3(9800.0, 2200.0, 19600.0), rotation: Quat(0.0, 0.7071083, 0.7071052, -0.0), scale: Vec3(1.0, 1.0, 1.0) }
+terrain_meshes=4
+mesh=AssetId<bevy_mesh::mesh::Mesh>{ index: 6, generation: 0} pose=GlobalTransform(Affine3A { matrix3: Mat3A { x_axis: Vec3A(1.0, 0.0, 0.0), y_axis: Vec3A(0.0, 1.0, 0.0), z_axis: Vec3A(0.0, 0.0, 1.0) }, translation: Vec3A(9760.0, -2000.0, 19520.0) }) local_bounds=Some(Aabb { center: Vec3A(80.0, 1586.351, 80.0), half_extents: Vec3A(80.0, 1586.351, 80.0) }) view_visible=Some(ViewVisibility(3)) inherited_visible=Some(InheritedVisibility(true))
+mesh=AssetId<bevy_mesh::mesh::Mesh>{ index: 7, generation: 0} pose=GlobalTransform(Affine3A { matrix3: Mat3A { x_axis: Vec3A(1.0, 0.0, 0.0), y_axis: Vec3A(0.0, 1.0, 0.0), z_axis: Vec3A(0.0, 0.0, 1.0) }, translation: Vec3A(9600.0, -2000.0, 19520.0) }) local_bounds=Some(Aabb { center: Vec3A(80.0, 1599.679, 80.0), half_extents: Vec3A(80.0, 1599.679, 80.0) }) view_visible=Some(ViewVisibility(3)) inherited_visible=Some(InheritedVisibility(true))
+mesh=AssetId<bevy_mesh::mesh::Mesh>{ index: 8, generation: 0} pose=GlobalTransform(Affine3A { matrix3: Mat3A { x_axis: Vec3A(1.0, 0.0, 0.0), y_axis: Vec3A(0.0, 1.0, 0.0), z_axis: Vec3A(0.0, 0.0, 1.0) }, translation: Vec3A(9600.0, -2000.0, 19360.0) }) local_bounds=Some(Aabb { center: Vec3A(80.0, 1643.4983, 80.0), half_extents: Vec3A(80.0, 1643.4983, 80.0) }) view_visible=Some(ViewVisibility(3)) inherited_visible=Some(InheritedVisibility(true))
+mesh=AssetId<bevy_mesh::mesh::Mesh>{ index: 9, generation: 0} pose=GlobalTransform(Affine3A { matrix3: Mat3A { x_axis: Vec3A(1.0, 0.0, 0.0), y_axis: Vec3A(0.0, 1.0, 0.0), z_axis: Vec3A(0.0, 0.0, 1.0) }, translation: Vec3A(9760.0, -2000.0, 19360.0) }) local_bounds=Some(Aabb { center: Vec3A(80.0, 1624.8064, 80.0), half_extents: Vec3A(80.0, 1624.8064, 80.0) }) view_visible=Some(ViewVisibility(3)) inherited_visible=Some(InheritedVisibility(true))
+
+=== /workspace/scratch/refinement/world6-probe-crest256/settings.txt ===
+Durham renderer capture
+CaptureOptions {
+    output: "/workspace/scratch/refinement/world6-probe-crest256",
+    seed: 256,
+    camera: [
+        10284.402,
+        2200.0,
+        20480.0,
+    ],
+    target: [
+        10284.402,
+        0.0,
+        20480.01,
+    ],
+    camera_end: None,
+    actor: None,
+    actor_end: None,
+    actor_motion_frames: None,
+    frames: 1,
+    fps: 30,
+    time: 2.0,
+    no_water: false,
+    water_debug: 0,
+    flow: 1.0,
+    geometry: 1.0,
+    wind: 1.0,
+    radius: 1,
+    cell_size: 160.0,
+    res2: 2,
+    mixed_lod: false,
+    warmup_seconds: 1.0,
+    timeout_seconds: 240.0,
+    width: 320,
+    height: 180,
+}
+argv=["/workspace/scratch/refinement/durham-world-6", "capture", "--output", "/workspace/scratch/refinement/world6-probe-crest256", "--seed", "256", "--camera", "10284.402", "2200", "20480", "--target", "10284.402", "0", "20480.01", "--time", "2", "--frames", "1", "--warmup-seconds", "1", "--timeout-seconds", "240", "--cell-size", "160", "--radius", "1", "--res2", "2", "--width", "320", "--height", "180"]
+Mesh-count stability is a settling heuristic, not a proof of complete streaming.
+frame,shader_time,camera_x,camera_y,camera_z,meshes,vertices,elapsed_wall_seconds
+0,2,10284.402,2200,20480,5,1168,16.251637
+
+=== /workspace/scratch/refinement/world6-probe-crest256/scene-diagnostics.txt ===
+target_ground=Ok(Some(1375.2351))
+camera_ground=Ok(Some(1375.2329))
+camera_pose=Transform { translation: Vec3(10284.402, 2200.0, 20480.0), rotation: Quat(0.0, 0.7071083, 0.7071052, -0.0), scale: Vec3(1.0, 1.0, 1.0) }
+terrain_meshes=4
+mesh=AssetId<bevy_mesh::mesh::Mesh>{ index: 6, generation: 0} pose=GlobalTransform(Affine3A { matrix3: Mat3A { x_axis: Vec3A(1.0, 0.0, 0.0), y_axis: Vec3A(0.0, 1.0, 0.0), z_axis: Vec3A(0.0, 0.0, 1.0) }, translation: Vec3A(10240.0, -2000.0, 20320.0) }) local_bounds=Some(Aabb { center: Vec3A(80.0, 1687.2424, 80.0), half_extents: Vec3A(80.0, 1687.2424, 80.0) }) view_visible=Some(ViewVisibility(3)) inherited_visible=Some(InheritedVisibility(true))
+mesh=AssetId<bevy_mesh::mesh::Mesh>{ index: 7, generation: 0} pose=GlobalTransform(Affine3A { matrix3: Mat3A { x_axis: Vec3A(1.0, 0.0, 0.0), y_axis: Vec3A(0.0, 1.0, 0.0), z_axis: Vec3A(0.0, 0.0, 1.0) }, translation: Vec3A(10240.0, -2000.0, 20480.0) }) local_bounds=Some(Aabb { center: Vec3A(80.0, 1729.468, 80.0), half_extents: Vec3A(80.0, 1729.468, 80.0) }) view_visible=Some(ViewVisibility(3)) inherited_visible=Some(InheritedVisibility(true))
+mesh=AssetId<bevy_mesh::mesh::Mesh>{ index: 8, generation: 0} pose=GlobalTransform(Affine3A { matrix3: Mat3A { x_axis: Vec3A(1.0, 0.0, 0.0), y_axis: Vec3A(0.0, 1.0, 0.0), z_axis: Vec3A(0.0, 0.0, 1.0) }, translation: Vec3A(10080.0, -2000.0, 20320.0) }) local_bounds=Some(Aabb { center: Vec3A(80.0, 1670.0042, 80.0), half_extents: Vec3A(80.0, 1670.0042, 80.0) }) view_visible=Some(ViewVisibility(3)) inherited_visible=Some(InheritedVisibility(true))
+mesh=AssetId<bevy_mesh::mesh::Mesh>{ index: 9, generation: 0} pose=GlobalTransform(Affine3A { matrix3: Mat3A { x_axis: Vec3A(1.0, 0.0, 0.0), y_axis: Vec3A(0.0, 1.0, 0.0), z_axis: Vec3A(0.0, 0.0, 1.0) }, translation: Vec3A(10080.0, -2000.0, 20480.0) }) local_bounds=Some(Aabb { center: Vec3A(80.0, 1719.1871, 80.0), half_extents: Vec3A(80.0, 1719.1871, 80.0) }) view_visible=Some(ViewVisibility(3)) inherited_visible=Some(InheritedVisibility(true))
+
+=== /workspace/scratch/refinement/world6-probe-shoulder256/settings.txt ===
+Durham renderer capture
+CaptureOptions {
+    output: "/workspace/scratch/refinement/world6-probe-shoulder256",
+    seed: 256,
+    camera: [
+        9109.102,
+        2200.0,
+        20237.787,
+    ],
+    target: [
+        9109.102,
+        0.0,
+        20237.797,
+    ],
+    camera_end: None,
+    actor: None,
+    actor_end: None,
+    actor_motion_frames: None,
+    frames: 1,
+    fps: 30,
+    time: 2.0,
+    no_water: false,
+    water_debug: 0,
+    flow: 1.0,
+    geometry: 1.0,
+    wind: 1.0,
+    radius: 1,
+    cell_size: 160.0,
+    res2: 2,
+    mixed_lod: false,
+    warmup_seconds: 1.0,
+    timeout_seconds: 240.0,
+    width: 320,
+    height: 180,
+}
+argv=["/workspace/scratch/refinement/durham-world-6", "capture", "--output", "/workspace/scratch/refinement/world6-probe-shoulder256", "--seed", "256", "--camera", "9109.102", "2200", "20237.787", "--target", "9109.102", "0", "20237.797", "--time", "2", "--frames", "1", "--warmup-seconds", "1", "--timeout-seconds", "240", "--cell-size", "160", "--radius", "1", "--res2", "2", "--width", "320", "--height", "180"]
+Mesh-count stability is a settling heuristic, not a proof of complete streaming.
+frame,shader_time,camera_x,camera_y,camera_z,meshes,vertices,elapsed_wall_seconds
+0,2,9109.102,2200,20237.787,5,1168,12.505489
+
+=== /workspace/scratch/refinement/world6-probe-shoulder256/scene-diagnostics.txt ===
+target_ground=Ok(Some(662.4368))
+camera_ground=Ok(Some(662.4367))
+camera_pose=Transform { translation: Vec3(9109.102, 2200.0, 20237.787), rotation: Quat(0.0, 0.7071083, 0.7071052, -0.0), scale: Vec3(1.0, 1.0, 1.0) }
+terrain_meshes=4
+mesh=AssetId<bevy_mesh::mesh::Mesh>{ index: 6, generation: 0} pose=GlobalTransform(Affine3A { matrix3: Mat3A { x_axis: Vec3A(1.0, 0.0, 0.0), y_axis: Vec3A(0.0, 1.0, 0.0), z_axis: Vec3A(0.0, 0.0, 1.0) }, translation: Vec3A(8960.0, -2000.0, 20000.0) }) local_bounds=Some(Aabb { center: Vec3A(80.0, 1337.6907, 80.0), half_extents: Vec3A(80.0, 1337.6907, 80.0) }) view_visible=Some(ViewVisibility(3)) inherited_visible=Some(InheritedVisibility(true))
+mesh=AssetId<bevy_mesh::mesh::Mesh>{ index: 7, generation: 0} pose=GlobalTransform(Affine3A { matrix3: Mat3A { x_axis: Vec3A(1.0, 0.0, 0.0), y_axis: Vec3A(0.0, 1.0, 0.0), z_axis: Vec3A(0.0, 0.0, 1.0) }, translation: Vec3A(8800.0, -2000.0, 20000.0) }) local_bounds=Some(Aabb { center: Vec3A(80.0, 1338.1625, 80.0), half_extents: Vec3A(80.0, 1338.1625, 80.0) }) view_visible=Some(ViewVisibility(3)) inherited_visible=Some(InheritedVisibility(true))
+mesh=AssetId<bevy_mesh::mesh::Mesh>{ index: 9, generation: 0} pose=GlobalTransform(Affine3A { matrix3: Mat3A { x_axis: Vec3A(1.0, 0.0, 0.0), y_axis: Vec3A(0.0, 1.0, 0.0), z_axis: Vec3A(0.0, 0.0, 1.0) }, translation: Vec3A(8960.0, -2000.0, 20160.0) }) local_bounds=Some(Aabb { center: Vec3A(80.0, 1332.4612, 80.0), half_extents: Vec3A(80.0, 1332.4612, 80.0) }) view_visible=Some(ViewVisibility(3)) inherited_visible=Some(InheritedVisibility(true))
+mesh=AssetId<bevy_mesh::mesh::Mesh>{ index: 8, generation: 0} pose=GlobalTransform(Affine3A { matrix3: Mat3A { x_axis: Vec3A(1.0, 0.0, 0.0), y_axis: Vec3A(0.0, 1.0, 0.0), z_axis: Vec3A(0.0, 0.0, 1.0) }, translation: Vec3A(8800.0, -2000.0, 20160.0) }) local_bounds=Some(Aabb { center: Vec3A(80.0, 1321.002, 80.0), half_extents: Vec3A(80.0, 1321.002, 80.0) }) view_visible=Some(ViewVisibility(3)) inherited_visible=Some(InheritedVisibility(true))
