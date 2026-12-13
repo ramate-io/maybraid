@@ -4,6 +4,7 @@
 //! flow direction are independent: proposals survey local sinks; the owning
 //! complex joins them, then solves shared levels and accumulated catchment.
 
+mod junctions;
 pub mod routing;
 
 use bevy_math::Vec2;
@@ -416,7 +417,7 @@ impl BasinPlan {
 		(h ^ (h >> 31)) & !0xff
 	}
 
-	/// Survey at most nine candidates, retaining a sink and two tributaries.
+	/// Survey at most nine candidates, retaining a sink and one to three tributaries.
 	pub fn propose(
 		bounds: Bounds2,
 		seed: u32,
@@ -445,16 +446,25 @@ impl BasinPlan {
 		let Some(&(h, _, sink)) = candidates.first() else {
 			return plan;
 		};
-		let area = size.x * size.y / 3.0;
+		// More relief offers more headwater gullies. Keep the total
+		// contributing area fixed as the local number of springs changes.
+		let relief = candidates.last().map_or(0.0, |v| v.0 - h);
+		let springs = if relief < 22.0 {
+			1
+		} else if relief > 420.0 && unit(8) < 0.6 {
+			3
+		} else {
+			2
+		};
+		let area = size.x * size.y / (springs + 1) as f32;
 		let angle = unit(48) * std::f32::consts::TAU;
-		for (i, p) in [
-			sink,
-			center + Vec2::from_angle(angle) * size * 0.25,
-			center + Vec2::from_angle(angle + 2.3) * size * 0.25,
-		]
-		.into_iter()
-		.enumerate()
-		{
+		for i in 0..=springs {
+			let p = if i == 0 {
+				sink
+			} else {
+				let bearing = angle + [0.0, 2.3, 4.35][i - 1];
+				center + Vec2::from_angle(bearing) * size * 0.25
+			};
 			let sampled = height(p);
 			plan.points.push(BasinPoint {
 				key: BasinPointKey(key | i as u64),
@@ -644,6 +654,7 @@ impl BasinPlan {
 				.then(a.key.cmp(&b.key))
 		});
 		let mut edges = Vec::new();
+		let mut accepted = Vec::new();
 		for (i, sink) in sinks.iter().enumerate() {
 			if i > 0 {
 				// A nearby sink behind a high divide can be a worse outlet than
@@ -652,23 +663,12 @@ impl BasinPlan {
 				let target = sinks[..i]
 					.iter()
 					.filter(|target| target.surface <= sink.surface)
-					.map(|target| {
-						let ridge = (1..=5)
-							.map(|k| {
-								let t = k as f32 / 6.0;
-								let p = sink.position + (target.position - sink.position) * t;
-								(height(p) - (sink.surface + (target.surface - sink.surface) * t))
-									.max(0.0)
-							})
-							.fold(0.0, f32::max);
-						let cost = sink.position.distance(target.position)
-							+ ridge * 18.0 + (target.surface - sink.surface).max(0.0) * 24.0;
-						(cost, target)
-					})
+					.map(|target| (Self::outlet_cost(sink, target, &accepted, &height), target))
 					.min_by(|(a, pa), (b, pb)| a.total_cmp(b).then(pa.key.cmp(&pb.key)))
 					.map(|(_, point)| point);
 				if let Some(target) = target {
 					edges.push((sink.key, target.key));
+					accepted.push((sink, target));
 				}
 			}
 			if let Some(proposal) = proposals.iter().find(|p| p.points[0].key == sink.key) {
@@ -738,6 +738,7 @@ impl BasinPlan {
 				contributing_area: 0.0,
 			});
 		}
+		result.align_junctions(config, &lake_grade, lake_key, low, &height);
 		result.solve(config, &height);
 		result.author_lake_bed(&mut lake_grade, lake_key, low, &height);
 		result.describe_features(body, reserve, lake_key, lake_grade);

@@ -1,0 +1,279 @@
+{
+  "baseline_commit": "b75e3116bec66669a5de9a6e1cd100323486692c",
+  "binary_sha256": "8c7a262681f507bf87116830680d3208103ef4462b913ca61cb5531514f0f778",
+  "seeds": [
+    42,
+    71,
+    127,
+    256,
+    7,
+    19,
+    314,
+    4096
+  ],
+  "selection": "Eight deliberately selected seeds and semantic channel stations; not statistical coverage. Cameras selected before candidate output.",
+  "scenes": [
+    {
+      "seed": 42,
+      "name": "north-open",
+      "key": "12886208813354964480",
+      "semantic_target": [
+        21800,
+        4800
+      ],
+      "station": [
+        21810.861884600163,
+        4854.050268495496
+      ],
+      "tangent": [
+        -0.9803994622538033,
+        0.19702003556098865
+      ],
+      "half_width": 79.44,
+      "bank": [
+        21871.27832952877,
+        4748.640938822129
+      ],
+      "ahead": [
+        21663.801965262093,
+        4883.603273829644
+      ],
+      "selection": "Semantic baseline location, nearest channel with half-width >=40m; chosen before revised output",
+      "camera_ground": -133.04065,
+      "target_ground": -173.19621,
+      "distance_to_source_xz": 2371.927545251478,
+      "distance_to_junction_xz": 6428.460084013535,
+      "source_endpoint_control": false
+    },
+    {
+      "seed": 71,
+      "name": "north-valley",
+      "key": "17015057235447728897",
+      "semantic_target": [
+        18500,
+        13500
+      ],
+      "station": [
+        17621.63029333333,
+        14160.574122666667
+      ],
+      "tangent": [
+        -0.6314116215534579,
+        0.7754478474837834
+      ],
+      "half_width": 53.472397,
+      "bank": [
+        17621.372793734357,
+        14057.198262511201
+      ],
+      "ahead": [
+        17526.918550100312,
+        14276.891299789235
+      ],
+      "selection": "Semantic baseline location, nearest channel with half-width >=40m; chosen before revised output",
+      "camera_ground": -66.71144,
+      "target_ground": -74.063385,
+      "distance_to_source_xz": 0.0,
+      "distance_to_junction_xz": 3037.7600205530666,
+      "source_endpoint_control": true
+    },
+    {
+      "seed": 127,
+      "name": "west-bends",
+      "key": "12718888428702025984",
+      "semantic_target": [
+        3100,
+        30700
+      ],
+      "station": [
+        3110.70491595859,
+        30700.840277725434
+      ],
+      "tangent": [
+        0.07825385902916628,
+        -0.9969334649549304
+      ],
+      "half_width": 79.44,
+      "bank": [
+        3195.6042032717355,
+        30787.750487791454
+      ],
+      "ahead": [
+        3122.442994812965,
+        30551.300257982195
+      ],
+      "selection": "Semantic baseline location, nearest channel with half-width >=40m; chosen before revised output",
+      "camera_ground": -55.49168,
+      "target_ground": -66.27377,
+      "distance_to_source_xz": 6217.565821800252,
+      "distance_to_junction_xz": 6119.87208890381,
+      "source_endpoint_control": false
+    },
+    {
+      "seed": 256,
+      "name": "east-diagonal",
+      "key": "14286956893443674624",
+      "semantic_target": [
+        28000,
+        13000
+      ],
+      "station": [
+        27287.075712625956,
+        12025.329488630216
+      ],
+      "tangent": [
+        -0.8071286816702481,
+        0.5903755510056691
+      ],
+      "half_width": 79.44,
+      "bank": [
+        27297.662066775618,
+        11904.295597897833
+      ],
+      "ahead": [
+        27166.00641037542,
+        12113.885821281066
+      ],
+      "selection": "Semantic baseline location, nearest channel with half-width >=40m; chosen before revised output",
+      "camera_ground": -247.22554,
+      "target_ground": -267.39246,
+      "distance_to_source_xz": 11387.501725699209,
+      "distance_to_junction_xz": 19628.195443934197,
+      "source_endpoint_control": false
+    },
+    {
+      "seed": 7,
+      "name": "southeast-curve",
+      "key": "1011154740324734976",
+      "semantic_target": [
+        28500,
+        34500
+      ],
+      "station": [
+        28490.834296585628,
+        34455.33757394999
+      ],
+      "tangent": [
+        -0.9795846493193461,
+        0.20103212384565206
+      ],
+      "half_width": 104.88928,
+      "bank": [
+        28545.702568317985,
+        34324.752059684346
+      ],
+      "ahead": [
+        28343.896599187727,
+        34485.49239252684
+      ],
+      "selection": "Semantic baseline location, nearest channel with half-width >=40m; chosen before revised output",
+      "camera_ground": -203.07013,
+      "target_ground": -248.19695,
+      "distance_to_source_xz": 11782.01705719753,
+      "distance_to_junction_xz": 2806.5741236164245,
+      "source_endpoint_control": false
+    },
+    {
+      "seed": 19,
+      "name": "north-junction",
+      "key": "15915116908624754176",
+      "semantic_target": [
+        17500,
+        17900
+      ],
+      "station": [
+        17506.20070590942,
+        17901.20025575828
+      ],
+      "tangent": [
+        -0.19004008775919837,
+        0.9817763314749833
+      ],
+      "half_width": 140.88,
+      "bank": [
+        17371.309947374262,
+        17793.604820623656
+      ],
+      "ahead": [
+        17477.694692745543,
+        18048.466705479525
+      ],
+      "selection": "Semantic baseline location, nearest channel with half-width >=40m; chosen before revised output",
+      "camera_ground": 4.0494995,
+      "target_ground": -303.29056,
+      "distance_to_source_xz": 11308.498970095567,
+      "distance_to_junction_xz": 7265.738105181814,
+      "source_endpoint_control": false
+    },
+    {
+      "seed": 314,
+      "name": "east-inlet",
+      "key": "12900760910216655360",
+      "semantic_target": [
+        25000,
+        20500
+      ],
+      "station": [
+        25116.274778441755,
+        21187.887534481164
+      ],
+      "tangent": [
+        -0.9860131645326897,
+        0.1666674514361783
+      ],
+      "half_width": 124.417206,
+      "bank": [
+        25172.419523548306,
+        21040.0449773815
+      ],
+      "ahead": [
+        24968.372803761853,
+        21212.88765219659
+      ],
+      "selection": "Semantic baseline location, nearest channel with half-width >=40m; chosen before revised output",
+      "camera_ground": -197.31963,
+      "target_ground": -229.01103,
+      "distance_to_source_xz": 10496.385105414287,
+      "distance_to_junction_xz": 11953.951445024682,
+      "source_endpoint_control": false
+    },
+    {
+      "seed": 4096,
+      "name": "central-confluence",
+      "key": "14072967059412896000",
+      "semantic_target": [
+        16500,
+        16500
+      ],
+      "station": [
+        16507.51882839157,
+        16453.64206588846
+      ],
+      "tangent": [
+        -0.9871010175741278,
+        -0.16009866053193966
+      ],
+      "half_width": 79.44,
+      "bank": [
+        16601.126331316544,
+        16376.189441684037
+      ],
+      "ahead": [
+        16359.45367575545,
+        16429.627266808668
+      ],
+      "selection": "Semantic baseline location, nearest channel with half-width >=40m; chosen before revised output",
+      "camera_ground": -116.801346,
+      "target_ground": -129.06705,
+      "distance_to_source_xz": 8501.097492275649,
+      "distance_to_junction_xz": 402.57946989881134,
+      "source_endpoint_control": false
+    }
+  ],
+  "existing_baseline_maps": {
+    "42": "../../world-refinement/evidence/meanders-after-seed42-drainage-wet.png",
+    "71": "../../world-refinement/evidence/meanders-after-seed71-drainage-wet.png",
+    "127": "../../world-refinement/evidence/meanders-after-seed127-drainage-wet.png",
+    "256": "../../world-refinement/evidence/meanders-after-seed256-drainage-wet.png"
+  }
+}
