@@ -26,7 +26,13 @@ impl HydroComplex {
 			weight += c.weight;
 			let Some(axis) = c.node.downstream_unit() else { continue };
 			let HydroFootprint::Reach(reach) = &c.node.primitive.footprint else { continue };
-			let along = downhill.dot(axis).max(0.0);
+			let projected = downhill.dot(axis);
+			// A falling authored reach cannot use the flat-water fallback to push
+			// visually uphill against the supplied resting-surface gradient.
+			if c.node.river_topology.is_some() && c.node.reach_grade() > 1e-6 && projected < -1e-6 {
+				continue;
+			}
+			let along = projected.max(0.0);
 			// Fade lateral banks, not capsule end caps: an adjacent reach
 			// can own the free surface at its cap inside a connected channel.
 			let cross_track = reach.frame(p).1.abs();

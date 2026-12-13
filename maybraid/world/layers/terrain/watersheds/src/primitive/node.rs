@@ -42,6 +42,8 @@ pub struct HydroNode {
 	pub support_bounds: Option<Bounds2>,
 	/// Opt-in regional river bed; hydraulic surface and correction support stay fixed.
 	pub river_section: Option<crate::primitive::channel::RiverSection>,
+	/// Explicit graph connectivity; absence retains the legacy surface policy.
+	pub river_topology: Option<crate::primitive::channel::RiverTopology>,
 }
 
 impl HydroNode {
@@ -58,6 +60,7 @@ impl HydroNode {
 			residual: None,
 			support_bounds: None,
 			river_section: None,
+			river_topology: None,
 		}
 	}
 
@@ -722,6 +725,9 @@ impl HydroNode {
 		let mut selected = Vec::new();
 		let mut selected_level = f32::INFINITY;
 		for (key, mut group) in groups {
+			if key.is_some() {
+				Self::restrict_network_contributors(&mut group, p);
+			}
 			// Unconnected pocket authors historically choose the lowest local
 			// hydraulic level, matching their deepest carve. Do not mix an
 			// unrelated crossing valley into that column. Replace only the old

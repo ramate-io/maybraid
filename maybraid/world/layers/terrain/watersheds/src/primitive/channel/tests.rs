@@ -3,6 +3,141 @@ use procedural_common::Bounds2;
 
 use crate::{nodes_from_polyline, HydroComplex, HydroNode, HydroParams};
 
+fn network_reach(path: &[Vec2], levels: &[f32], reach: u64, from: u64, to: u64) -> Vec<HydroNode> {
+	let mut nodes =
+		nodes_from_polyline(path, levels, 60.0, 8.0, &HydroParams::default(), 0.0, None);
+	HydroNode::apply_river_topology(&mut nodes, reach, from, to);
+	for node in &mut nodes {
+		node.body_key = Some(1);
+		node.downstream = Some(Vec2::X);
+	}
+	nodes
+}
+
+#[test]
+fn network_centerlines_keep_exact_falling_levels_through_a_join() -> anyhow::Result<()> {
+	let mut nodes = network_reach(&[Vec2::ZERO, Vec2::new(200.0, 0.0)], &[10.0, 8.0], 1, 1, 2);
+	nodes.extend(network_reach(
+		&[Vec2::new(200.0, 0.0), Vec2::new(200.0, 200.0)],
+		&[8.0, 0.0],
+		2,
+		2,
+		3,
+	));
+	// Nearby, much higher water sharing the basin body is not this junction.
+	nodes.extend(network_reach(
+		&[Vec2::new(0.0, -15.0), Vec2::new(190.0, -15.0)],
+		&[100.0, 90.0],
+		3,
+		4,
+		5,
+	));
+	let hydro =
+		HydroComplex::new(Bounds2::from_xz(-200.0, -200.0, 500.0, 500.0), 42).with_hydro(nodes);
+	let mut previous = f32::INFINITY;
+	for i in 0..=400 {
+		let (p, expected) = if i <= 200 {
+			(Vec2::new(i as f32, 0.0), 10.0 - i as f32 * 0.01)
+		} else {
+			(Vec2::new(200.0, (i - 200) as f32), 8.0 - (i - 200) as f32 * 0.04)
+		};
+		let height = hydro
+			.surface_at(p.x, p.y)
+			.ok_or_else(|| anyhow::anyhow!("missing network water"))?;
+		assert!((height - expected).abs() < 0.00001, "{p:?}: {height} vs {expected}");
+		assert!(height <= previous + 0.00001, "downstream rise at {p:?}");
+		previous = height;
+	}
+	// Cross the nearest-segment bisector off-axis: the connected candidate set
+	// and reciprocal-distance normalization remain continuous as ownership flips.
+	let a = hydro.surface_at(180.0 - 0.001, 20.0).ok_or_else(|| anyhow::anyhow!("join"))?;
+	let b = hydro.surface_at(180.0 + 0.001, 20.0).ok_or_else(|| anyhow::anyhow!("join"))?;
+	assert!((a - b).abs() < 0.001);
+	Ok(())
+}
+
+#[test]
+fn network_short_segment_joins_and_reconstruction_are_continuous() -> anyhow::Result<()> {
+	let path = [Vec2::ZERO, Vec2::new(40.0, 0.0), Vec2::new(40.0, 40.0), Vec2::new(80.0, 40.0)];
+	let nodes = network_reach(&path, &[10.0, 9.0, 8.0, 7.0], 8, 1, 2);
+	let mut reversed = nodes.clone();
+	reversed.reverse();
+	let bounds = Bounds2::from_xz(-100.0, -100.0, 200.0, 200.0);
+	let a = HydroComplex::new(bounds, 42).with_hydro(nodes);
+	let b = HydroComplex::new(bounds, 42).with_hydro(reversed);
+	for i in 0..100 {
+		let p = Vec2::new(10.0 + i as f32 * 0.5, 20.0);
+		let low = a.surface_at(p.x - 0.001, p.y).ok_or_else(|| anyhow::anyhow!("low"))?;
+		let high = a.surface_at(p.x + 0.001, p.y).ok_or_else(|| anyhow::anyhow!("high"))?;
+		assert!((low - high).abs() < 0.001, "jump at {p:?}");
+		assert_eq!(a.surface_at(p.x, p.y), b.surface_at(p.x, p.y));
+	}
+	Ok(())
+}
+
+#[test]
+fn network_falling_current_never_uses_an_uphill_fallback_but_flat_flow_survives() {
+	let path = [Vec2::ZERO, Vec2::new(200.0, 0.0)];
+	let bounds = Bounds2::from_xz(-100.0, -100.0, 300.0, 100.0);
+	let falling =
+		HydroComplex::new(bounds, 42).with_hydro(network_reach(&path, &[10.0, 8.0], 1, 1, 2));
+	let flat = HydroComplex::new(bounds, 42).with_hydro(network_reach(&path, &[8.0, 8.0], 2, 3, 4));
+	let p = Vec2::new(100.0, 0.0);
+	assert_eq!(
+		falling.surface_flow(p, bevy_math::Vec3::new(-0.1, 1.0, 0.0), 8.0).velocity,
+		Vec2::ZERO
+	);
+	assert!(falling.surface_flow(p, bevy_math::Vec3::new(0.1, 1.0, 0.0), 8.0).velocity.x > 0.0);
+	assert!(flat.surface_flow(p, bevy_math::Vec3::Y, 8.0).velocity.x > 0.0);
+}
+
+#[test]
+fn network_flat_lake_mouth_and_legacy_unlabelled_blending_survive() -> anyhow::Result<()> {
+	use crate::{Ellipse, HydroElevation, HydroFootprint, HydroPrimitive, RadialBowl};
+	let path = [Vec2::ZERO, Vec2::new(100.0, 0.0), Vec2::new(200.0, 0.0)];
+	let mut nodes = network_reach(&path, &[10.0, 8.0, 8.0], 1, 1, 2);
+	nodes.push(
+		HydroNode::new(
+			HydroPrimitive {
+				footprint: HydroFootprint::Ellipse(Ellipse {
+					center: Vec2::new(200.0, 0.0),
+					radii: Vec2::splat(95.0),
+					rotation: 0.0,
+				}),
+				elevation: HydroElevation::Radial(RadialBowl { surface: 8.0, center_depth: 20.0 }),
+				influence_pad: 0.0,
+			},
+			HydroParams::default(),
+			0.0,
+		)
+		.with_body_key(1),
+	);
+	let hydro =
+		HydroComplex::new(Bounds2::from_xz(-100.0, -200.0, 400.0, 200.0), 42).with_hydro(nodes);
+	for x in [110.0, 150.0, 200.0, 250.0, 290.0] {
+		assert_eq!(hydro.surface_at(x, 0.0), Some(8.0));
+	}
+	let mut legacy = network_reach(&[Vec2::ZERO, Vec2::new(200.0, 0.0)], &[10.0, 8.0], 4, 4, 5);
+	legacy.extend(network_reach(
+		&[Vec2::new(0.0, 10.0), Vec2::new(200.0, 10.0)],
+		&[20.0, 18.0],
+		5,
+		6,
+		7,
+	));
+	for node in &mut legacy {
+		node.river_topology = None;
+	}
+	let legacy = HydroComplex::new(hydro.bounds, 42).with_hydro(legacy);
+	let p = Vec2::new(100.0, 5.0);
+	assert_eq!(legacy.surface_contributors(p).len(), 2);
+	assert!(
+		(legacy.surface_at(p.x, p.y).ok_or_else(|| anyhow::anyhow!("legacy surface"))? - 14.0)
+			.abs() < 0.0001
+	);
+	Ok(())
+}
+
 #[test]
 fn wet_width_varies_smoothly_with_shared_stations_and_nominal_endpoints() {
 	let path = [Vec2::ZERO, Vec2::new(2000.0, 0.0), Vec2::new(8000.0, 0.0)];

@@ -76,7 +76,22 @@ impl hcsg::GenerationScheme for HydroComplexCell {
 			marazion_leaves.push(leaf);
 			nodes.extend(pocket_nodes);
 		}
-		Some((Self::union(cell, seed, nodes, marazion_leaves), cell))
+		let mut result = Self::union(cell, seed, nodes, marazion_leaves);
+		let b = aabb_to_bounds2(cell);
+		let mut falls: Vec<_> = major
+			.iter()
+			.flat_map(|f| f.falls.iter())
+			.filter(|f| {
+				let footprint = f.bounds();
+				footprint.min.cmple(b.max).all() && footprint.max.cmpge(b.min).all()
+			})
+			.cloned()
+			.collect();
+		falls.sort_by_key(|f| f.key);
+		if !falls.is_empty() {
+			Arc::make_mut(&mut result.complex).falls = falls;
+		}
+		Some((result, cell))
 	}
 }
 

@@ -4,7 +4,10 @@
 //! flow direction are independent: proposals survey local sinks; the owning
 //! complex joins them, then solves shared levels and accumulated catchment.
 
+pub mod corridors;
+pub mod falls;
 mod junctions;
+mod network;
 pub mod routing;
 
 use bevy_math::Vec2;
@@ -55,6 +58,30 @@ pub struct BasinReach {
 }
 
 impl BasinReach {
+	fn proposed(from: BasinPointKey, to: BasinPointKey, path: Vec<Vec2>) -> Self {
+		Self {
+			key: from.0,
+			from,
+			to,
+			path,
+			levels: Vec::new(),
+			terrain_reference: Vec::new(),
+			valley_path: Vec::new(),
+			valley_levels: Vec::new(),
+			valley_reference: Vec::new(),
+			channel_bends: Vec::new(),
+			channel_half_width: 35.0,
+			valley_half_width: 300.0,
+			valley_floor_clearance: 12.0,
+			valley_side_slope: 0.2,
+			valley_half_widths: Vec::new(),
+			valley_side_slopes: Vec::new(),
+			grade_falloff: 700.0,
+			depth: 8.0,
+			contributing_area: 0.0,
+		}
+	}
+
 	/// Shared immutable broad-valley recipe for local bank surveys and realization.
 	pub fn valley_grading(&self) -> terrain_stamps::RegionPolylineGradingModulation {
 		use terrain_stamps::{PolylineRegion, Region2D, RegionPolylineGradingModulation};
@@ -120,6 +147,47 @@ impl BasinReach {
 		}
 	}
 
+	fn lake_interval(
+		path: &[Vec2],
+		width: f32,
+		group: u64,
+		points: &[BasinPoint],
+	) -> Option<(f32, f32)> {
+		let mut entry = f32::INFINITY;
+		let mut exit = f32::NEG_INFINITY;
+		let mut prefix = 0.0;
+		for segment in path.windows(2) {
+			let axis = segment[1] - segment[0];
+			let segment_length = axis.length();
+			for point in points
+				.iter()
+				.filter(|p| p.lake_group == Some(group) && p.radii.min_element() > 0.0)
+			{
+				let radii = point.radii + Vec2::splat(width + 64.0);
+				let (sin, cos) = point.rotation.sin_cos();
+				let local = |v: Vec2| Vec2::new(cos * v.x + sin * v.y, -sin * v.x + cos * v.y);
+				let p = local(segment[0] - point.position) / radii;
+				let d = local(axis) / radii;
+				let a = d.length_squared();
+				let b = 2.0 * p.dot(d);
+				let c = p.length_squared() - 1.0;
+				let discriminant = b * b - 4.0 * a * c;
+				if a <= 1e-10 || discriminant < 0.0 {
+					continue;
+				}
+				let lo = (-b - discriminant.sqrt()) / (2.0 * a);
+				let hi = (-b + discriminant.sqrt()) / (2.0 * a);
+				if lo > 1.0 || hi < 0.0 {
+					continue;
+				}
+				entry = entry.min(prefix + lo.max(0.0) * segment_length);
+				exit = exit.max(prefix + hi.min(1.0) * segment_length);
+			}
+			prefix += segment_length;
+		}
+		entry.is_finite().then_some((entry, exit))
+	}
+
 	/// Split at the hydraulic union's mouth and hold its exact level while
 	/// inside the lake. A graded segment must not slope across a flat lobe.
 	fn grade_between(
@@ -132,41 +200,8 @@ impl BasinReach {
 		minimum_grade: f32,
 	) {
 		let length: f32 = self.path.windows(2).map(|p| p[0].distance(p[1])).sum();
-		let interval = |group: Option<u64>| -> Option<(f32, f32)> {
-			let group = group?;
-			let mut entry = f32::INFINITY;
-			let mut exit = f32::NEG_INFINITY;
-			let mut prefix = 0.0;
-			for segment in self.path.windows(2) {
-				let axis = segment[1] - segment[0];
-				let segment_length = axis.length();
-				for point in points
-					.iter()
-					.filter(|p| p.lake_group == Some(group) && p.radii.min_element() > 0.0)
-				{
-					let radii = point.radii + Vec2::splat(self.channel_half_width + 64.0);
-					let (sin, cos) = point.rotation.sin_cos();
-					let local = |v: Vec2| Vec2::new(cos * v.x + sin * v.y, -sin * v.x + cos * v.y);
-					let p = local(segment[0] - point.position) / radii;
-					let d = local(axis) / radii;
-					let a = d.length_squared();
-					let b = 2.0 * p.dot(d);
-					let c = p.length_squared() - 1.0;
-					let discriminant = b * b - 4.0 * a * c;
-					if a <= 1e-10 || discriminant < 0.0 {
-						continue;
-					}
-					let lo = (-b - discriminant.sqrt()) / (2.0 * a);
-					let hi = (-b + discriminant.sqrt()) / (2.0 * a);
-					if lo > 1.0 || hi < 0.0 {
-						continue;
-					}
-					entry = entry.min(prefix + lo.max(0.0) * segment_length);
-					exit = exit.max(prefix + hi.min(1.0) * segment_length);
-				}
-				prefix += segment_length;
-			}
-			entry.is_finite().then_some((entry, exit))
+		let interval = |group: Option<u64>| {
+			Self::lake_interval(&self.path, self.channel_half_width, group?, points)
 		};
 		let start = interval(from.lake_group).map(|(_, exit)| exit).unwrap_or(0.0);
 		let end = interval(to.lake_group)
@@ -197,7 +232,7 @@ impl BasinReach {
 		let mut distance = 0.0;
 		let mut previous_active = 0.0;
 		let mut previous_level = from.surface;
-		let active_length = end - start;
+		let active_length = (end - start).max(0.001);
 		let slope = minimum_grade
 			.max(0.0)
 			.min(((from.surface - to.surface) / active_length).max(0.0));
@@ -210,9 +245,12 @@ impl BasinReach {
 					distance += self.path[k - 1].distance(self.path[k]);
 				}
 				let active = (distance - start).clamp(0.0, active_length);
-				let floor = to.surface + slope * (active_length - active);
-				let ceiling = (previous_level - slope * (active - previous_active)).max(floor);
-				let level = if distance <= start + 0.001 {
+				let floor = (to.surface + slope * (active_length - active)).min(previous_level);
+				let ceiling =
+					(previous_level - slope * (active - previous_active).max(0.0)).max(floor);
+				let level = if k + 1 == self.path.len() {
+					to.surface
+				} else if distance <= start + 0.001 {
 					from.surface
 				} else if distance >= end - 0.001 {
 					to.surface
@@ -349,6 +387,7 @@ pub struct BasinPlan {
 	pub reaches: Vec<BasinReach>,
 	pub candidate_outlets: Vec<BasinPointKey>,
 	pub features: Vec<BasinFeature>,
+	pub falls: Vec<falls::Waterfall>,
 	pub closed: bool,
 }
 
@@ -403,6 +442,7 @@ impl BasinPlan {
 			reaches: Vec::new(),
 			candidate_outlets: Vec::new(),
 			features: Vec::new(),
+			falls: Vec::new(),
 			closed: true,
 		}
 	}
@@ -716,30 +756,16 @@ impl BasinPlan {
 			let a = &result.points[lookup[&from]];
 			let b = &result.points[lookup[&to]];
 			let path = Self::route(a.position, b.position, bounds, config, &height);
-			result.reaches.push(BasinReach {
-				key: from.0,
-				from,
-				to,
-				path,
-				levels: Vec::new(),
-				terrain_reference: Vec::new(),
-				valley_path: Vec::new(),
-				valley_levels: Vec::new(),
-				valley_reference: Vec::new(),
-				channel_bends: Vec::new(),
-				channel_half_width: 35.0,
-				valley_half_width: 300.0,
-				valley_floor_clearance: 12.0,
-				valley_side_slope: 0.2,
-				valley_half_widths: Vec::new(),
-				valley_side_slopes: Vec::new(),
-				grade_falloff: 700.0,
-				depth: 8.0,
-				contributing_area: 0.0,
-			});
+			result.reaches.push(BasinReach::proposed(from, to, path));
 		}
 		result.align_junctions(config, &lake_grade, lake_key, low, &height);
+		// Reject malformed proposal graphs as a unit, never publish a
+		// partially connected complex after a missing node or cycle.
+		if result.reserve_network(config, &height).is_none() {
+			return Self::empty(bounds, seed);
+		}
 		result.solve(config, &height);
+
 		result.author_lake_bed(&mut lake_grade, lake_key, low, &height);
 		result.describe_features(body, reserve, lake_key, lake_grade);
 		result
@@ -827,6 +853,13 @@ impl BasinPlan {
 				}
 			}
 		}
+		let mut reserved: BTreeMap<_, _> = self
+			.reaches
+			.iter()
+			.map(|r| {
+				(r.from, network::Corridor::new(r, &r.path, Self::width_cap(config), &self.points))
+			})
+			.collect();
 		for &i in &order {
 			let point_key = self.points[i].key;
 			for r in self.reaches.iter_mut().filter(|r| r.from == point_key) {
@@ -834,8 +867,7 @@ impl BasinPlan {
 				r.contributing_area = self.points[i].contributing_area;
 				self.points[j].contributing_area += r.contributing_area;
 				r.channel_half_width = (18.0 + r.contributing_area.sqrt() * 0.006)
-					.clamp(30.0, 180.0)
-					.min(config.allocation_size() * 0.02);
+					.clamp(30.0, Self::width_cap(config));
 				let original_path = r.path.clone();
 				let terrain: Vec<_> = original_path.iter().map(|&p| height(p)).collect();
 				let relief = terrain
@@ -867,7 +899,12 @@ impl BasinPlan {
 					.min((available - r.valley_half_width).max(1.0));
 				// Measure shoulders on the original smooth route: simplifying a long
 				// straight span must not remove its intermediate relief samples.
-				r.path = Self::simplify_route(&r.path, 0.99, Some(&terrain));
+				let simple = Self::simplify_route(&r.path, 0.99, Some(&terrain));
+				if network::Corridor::new(r, &simple, r.channel_half_width, &self.points)
+					.fits(reserved.values())
+				{
+					r.path = simple;
+				}
 				r.grade_between(
 					&self.points[i],
 					&self.points[j],
@@ -914,7 +951,10 @@ impl BasinPlan {
 						}
 					},
 				);
-				if !channel.bends.is_empty() {
+				if !channel.bends.is_empty()
+					&& network::Corridor::new(r, &channel.path, r.channel_half_width, &self.points)
+						.fits(reserved.values())
+				{
 					let survey_path = channel.path.clone();
 					let reference: Vec<_> = channel
 						.distances
@@ -952,6 +992,15 @@ impl BasinPlan {
 						.map(|&s| routing::ValleyRoute::sample_values(&distances, &r.levels, s))
 						.collect();
 				}
+				// Endpoints belong to the graph. Even a t=1 lerp can lose
+				// a low bit when the terminal plunge crosses zero elevation.
+				r.valley_levels[0] = self.points[i].surface;
+				let last = r.valley_levels.len() - 1;
+				r.valley_levels[last] = self.points[j].surface;
+				reserved.insert(
+					r.from,
+					network::Corridor::new(r, &r.path, r.channel_half_width, &self.points),
+				);
 			}
 		}
 	}
@@ -1109,22 +1158,29 @@ impl BasinPlan {
 				max_effect_bounds: Bounds2 { min, max },
 			});
 		}
+		self.author_falls();
 		for r in &self.reaches {
 			let valley_pad = Vec2::splat(r.valley_half_width + r.grade_falloff);
 			let channel_pad = Vec2::splat(r.channel_half_width + reserve);
-			let min = (r.valley_path.iter().copied().fold(Vec2::splat(f32::INFINITY), Vec2::min)
-				- valley_pad)
-				.min(
-					r.path.iter().copied().fold(Vec2::splat(f32::INFINITY), Vec2::min)
-						- channel_pad,
-				);
-			let max =
+			let mut min =
+				(r.valley_path.iter().copied().fold(Vec2::splat(f32::INFINITY), Vec2::min)
+					- valley_pad)
+					.min(
+						r.path.iter().copied().fold(Vec2::splat(f32::INFINITY), Vec2::min)
+							- channel_pad,
+					);
+			let mut max =
 				(r.valley_path.iter().copied().fold(Vec2::splat(f32::NEG_INFINITY), Vec2::max)
 					+ valley_pad)
 					.max(
 						r.path.iter().copied().fold(Vec2::splat(f32::NEG_INFINITY), Vec2::max)
 							+ channel_pad,
 					);
+			for fall in self.falls.iter().filter(|f| f.reach_key == r.key) {
+				let b = fall.bounds();
+				min = min.min(b.min);
+				max = max.max(b.max);
+			}
 			self.features.push(BasinFeature {
 				lake_grade: None,
 				slot: self.features.len() as u32,
@@ -1147,13 +1203,20 @@ impl BasinPlan {
 			return false;
 		}
 		let mut indegree = vec![0usize; self.points.len()];
+		let mut outgoing = vec![false; self.points.len()];
 		for r in &self.reaches {
 			let (Some(&from), Some(&to)) = (index.get(&r.from), index.get(&r.to)) else {
 				return false;
 			};
-			if from == to {
+			if from == to
+				|| outgoing[from]
+				|| r.key != r.from.0
+				|| !r.channel_half_width.is_finite()
+				|| r.channel_half_width <= 0.0
+			{
 				return false;
 			}
+			outgoing[from] = true;
 			indegree[to] += 1;
 		}
 		let mut visited = vec![false; self.points.len()];
@@ -1164,6 +1227,7 @@ impl BasinPlan {
 			}
 		}
 		visited.iter().all(|&v| v)
+			&& self.corridors_valid()
 			&& self.features.iter().all(|f| {
 				self.bounds.contains(f.max_effect_bounds.min)
 					&& self.bounds.contains(f.max_effect_bounds.max)
@@ -1181,8 +1245,10 @@ impl BasinPlan {
 					&& levels.iter().chain(reference).all(|h| h.is_finite())
 					&& path.first() == Some(&self.points[index[&r.from]].position)
 					&& path.last() == Some(&self.points[index[&r.to]].position)
-					&& levels.windows(2).all(|p| p[0] >= p[1] - 0.001)
-			}) && !routing::ChannelRoute::self_crosses(&r.path)
+					&& levels.first() == Some(&self.points[index[&r.from]].surface)
+					&& levels.last() == Some(&self.points[index[&r.to]].surface)
+					&& levels.windows(2).all(|p| p[0] >= p[1])
+			})
 		})
 	}
 }
@@ -1211,6 +1277,23 @@ mod tests {
 		}
 		BasinPlan::resolve(bounds, seed, &proposals, &config, height)
 	}
+	#[test]
+	fn drainage_conserves_catchment_across_open_and_closed_layouts() {
+		for seed in 0..32 {
+			let plan = fixture(seed, seed % 2 == 0);
+			assert!(plan.is_valid(), "invalid seed {seed}");
+			let outlets: Vec<_> =
+				plan.points.iter().filter(|p| plan.candidate_outlets.contains(&p.key)).collect();
+			assert_eq!(outlets.len(), 1);
+			let area = 40960.0_f32.powi(2);
+			assert!(
+				(outlets[0].contributing_area - area).abs() < area * 1e-6,
+				"unrouted catchment for seed {seed}"
+			);
+			assert!(plan.reaches.len() > 30);
+		}
+	}
+
 	#[test]
 	fn local_floodplain_recovers_below_a_confined_upstream_reach() -> anyhow::Result<()> {
 		let mut reach = fixture(42, false)

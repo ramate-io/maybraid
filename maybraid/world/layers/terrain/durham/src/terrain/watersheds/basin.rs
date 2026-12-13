@@ -152,6 +152,7 @@ pub struct BasinFeatureCell {
 	pub cell: Aabb3d,
 	pub stamps: StampSet,
 	pub nodes: Vec<HydroNode>,
+	pub falls: Vec<terrain_watersheds::basin::falls::Waterfall>,
 	pub body_key: u64,
 	pub slot: u32,
 	pub kind: BasinFeatureKind,
@@ -203,6 +204,7 @@ impl BasinFeatureCell {
 	pub fn realize(owner: Aabb3d, plan: &BasinPlan, feature: &BasinFeature) -> Option<Self> {
 		let cell = Self::effect_cell(owner, feature.max_effect_bounds);
 		let mut stamps = StampSet::empty();
+		let mut falls = Vec::new();
 		stamps.semantics = stamps
 			.semantics
 			.with_tag("regional_drainage")
@@ -314,6 +316,10 @@ impl BasinFeatureCell {
 				StampModulation::PolylineGrading(grading).bind_to_cell(feature.max_effect_bounds),
 			);
 			stamps.spine.extend_from_slice(&reach.path);
+			for site in plan.falls.iter().filter(|f| f.reach_key == reach.key) {
+				stamps.modulations.push(site.stamp().bind_to_cell(feature.max_effect_bounds));
+				falls.push(site.clone());
+			}
 			history::RiverHistory::append(plan, feature, reach, &mut stamps, &mut nodes);
 			if feature.kind != BasinFeatureKind::DryValley {
 				let junction = |key| {
@@ -338,6 +344,12 @@ impl BasinFeatureCell {
 					confluence,
 					plan.seed ^ reach.key as u32,
 				);
+				HydroNode::apply_river_topology(
+					&mut river_nodes,
+					reach.key,
+					reach.from.0,
+					reach.to.0,
+				);
 				for mut node in river_nodes {
 					let axis = match &node.primitive.footprint {
 						HydroFootprint::Reach(r) => r.b - r.a,
@@ -358,6 +370,7 @@ impl BasinFeatureCell {
 			cell,
 			stamps,
 			nodes,
+			falls,
 			body_key: feature.body_key,
 			slot: feature.slot,
 			kind: feature.kind,

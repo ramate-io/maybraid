@@ -44,14 +44,21 @@ pub struct HydroComplex {
 	pub seed: u32,
 	/// Member hydrology nodes (source of truth for correction).
 	pub hydrology: Vec<HydroNode>,
+	/// Authored grade breaks carried with the water fill.
+	pub falls: Vec<crate::basin::falls::Waterfall>,
 	/// Broadphase over [`Self::hydrology`] (rebuilt when nodes change).
 	pub index: FootprintIndex,
 }
 
 impl HydroComplex {
 	pub fn new(bounds: Bounds2, seed: u32) -> Self {
-		let mut complex =
-			Self { bounds, seed, hydrology: Vec::new(), index: FootprintIndex::empty() };
+		let mut complex = Self {
+			bounds,
+			seed,
+			falls: Vec::new(),
+			hydrology: Vec::new(),
+			index: FootprintIndex::empty(),
+		};
 		complex.reindex();
 		complex
 	}

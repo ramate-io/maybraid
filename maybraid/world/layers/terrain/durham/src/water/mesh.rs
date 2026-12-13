@@ -27,7 +27,7 @@ use std::collections::HashMap;
 use terrain_shaders::{ATTRIBUTE_WATER_BODY, ATTRIBUTE_WATER_FLOW, ATTRIBUTE_WATER_REST};
 
 /// Static mesh recipe. Flow inputs live in the composed SDF identity; the version
-/// suffix invalidates older meshes when the visual attribute contract changes.
+/// suffix invalidates older meshes when visual attributes or their sampling change.
 #[derive(Debug, Clone)]
 pub struct WaterMesh {
 	pub water: ComposedWater,
@@ -57,7 +57,7 @@ impl NormalizeChunk for WaterMesh {
 }
 impl IdentifiedMesh for WaterMesh {
 	fn id(&self) -> MeshId {
-		self.water.id().with_suffix(":water-visual-v2")
+		self.water.id().with_suffix(":water-visual-v2-falls-v1")
 	}
 
 	fn custom_vertex_attributes(&self) -> &'static [bevy::mesh::MeshVertexAttribute] {

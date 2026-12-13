@@ -6,6 +6,19 @@ use procedural_common::Smoothstep01;
 use crate::primitive::hydro::ReachSegment;
 use crate::primitive::{hydro::HydroFootprint, node::HydroNode};
 
+/// Internal vertices cannot collide with graph junction identifiers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum RiverJunction {
+	Graph(u64),
+	Interior { reach: u64, vertex: usize },
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct RiverTopology {
+	pub reach: u64,
+	pub endpoints: [RiverJunction; 2],
+}
+
 /// Immutable reach-local morphology. Every longitudinal quantity uses the full
 /// authored path, so segmentation does not reset curvature or pool/riffle phase.
 #[derive(Debug, Clone)]
@@ -20,6 +33,147 @@ pub struct RiverSection {
 }
 
 impl HydroNode {
+	pub fn apply_river_topology(nodes: &mut [Self], reach: u64, from: u64, to: u64) {
+		Self::apply_river_topology_between(
+			nodes,
+			reach,
+			RiverJunction::Graph(from),
+			RiverJunction::Graph(to),
+		);
+	}
+
+	pub fn apply_river_topology_between(
+		nodes: &mut [Self],
+		reach: u64,
+		from: RiverJunction,
+		to: RiverJunction,
+	) {
+		let count = nodes.len();
+		for (i, node) in nodes.iter_mut().enumerate() {
+			if matches!(node.primitive.footprint, HydroFootprint::Reach(_)) {
+				node.river_topology = Some(RiverTopology {
+					reach,
+					endpoints: [
+						if i == 0 { from } else { RiverJunction::Interior { reach, vertex: i } },
+						if i + 1 == count {
+							to
+						} else {
+							RiverJunction::Interior { reach, vertex: i + 1 }
+						},
+					],
+				});
+			}
+		}
+	}
+
+	fn centerline_distance_squared(&self, p: Vec2) -> f32 {
+		let HydroFootprint::Reach(segment) = &self.primitive.footprint else {
+			return f32::INFINITY;
+		};
+		let t = segment.frame(p).0;
+		p.distance_squared(segment.a.lerp(segment.b, t))
+	}
+
+	fn joins_at(&self, other: &Self, p: Vec2) -> bool {
+		let (Some(a), Some(b)) = (self.river_topology, other.river_topology) else {
+			return false;
+		};
+		let (HydroFootprint::Reach(sa), HydroFootprint::Reach(sb)) =
+			(&self.primitive.footprint, &other.primitive.footprint)
+		else {
+			return false;
+		};
+		let pa = [sa.a, sa.b];
+		let pb = [sb.a, sb.b];
+		for i in 0..2 {
+			for j in 0..2 {
+				if a.endpoints[i] != b.endpoints[j]
+					|| pa[i].distance_squared(pb[j]) > 1e-6
+					|| (self.surface_level(pa[i]) - other.surface_level(pb[j])).abs() > 0.001
+				{
+					continue;
+				}
+				// Cover the actual capsule overlap at acute as well as right-angle
+				// junctions. Nominal widths remain conservative reservations.
+				let da = (pa[1 - i] - pa[i]).normalize_or_zero();
+				let db = (pb[1 - j] - pb[j]).normalize_or_zero();
+				let sine = ((1.0 - da.dot(db)) * 0.5).max(0.0).sqrt().max(0.01);
+				let radius = (sa.half_width + sb.half_width) / sine;
+				if p.distance_squared(pa[i]) <= radius * radius {
+					return true;
+				}
+			}
+		}
+		false
+	}
+
+	pub(crate) fn restrict_network_contributors<'a>(
+		group: &mut Vec<crate::primitive::node::SurfaceContributor<'a>>,
+		p: Vec2,
+	) {
+		if group.len() < 2 {
+			return;
+		}
+		let nearest = group
+			.iter()
+			.enumerate()
+			.filter(|(_, c)| c.node.river_topology.is_some())
+			.min_by(|(_, a), (_, b)| {
+				a.node
+					.centerline_distance_squared(p)
+					.total_cmp(&b.node.centerline_distance_squared(p))
+					.then_with(|| {
+						a.node
+							.river_topology
+							.map(|t| (t.reach, t.endpoints))
+							.cmp(&b.node.river_topology.map(|t| (t.reach, t.endpoints)))
+					})
+			})
+			.map(|(i, _)| i);
+		let Some(nearest) = nearest else {
+			return;
+		};
+		let distance = group[nearest].node.centerline_distance_squared(p);
+		let level = group[nearest].node.surface_level(p);
+		let mut connected = vec![false; group.len()];
+		connected[nearest] = true;
+		let mut queue = vec![nearest];
+		let mut head = 0;
+		while head < queue.len() {
+			let current = queue[head];
+			head += 1;
+			for next in 0..group.len() {
+				if !connected[next] && group[current].node.joins_at(group[next].node, p) {
+					connected[next] = true;
+					queue.push(next);
+				}
+			}
+		}
+		let mut index = 0;
+		group.retain_mut(|c| {
+			let included = connected[index];
+			index += 1;
+			if c.node.river_topology.is_none() {
+				// Standing lake geometry may participate only at its exact common
+				// level. Untagged flowing geometry is not a proximity-based junction.
+				return distance > 1e-8
+					&& c.node.reach_grade() <= 1e-6
+					&& c.node.surface_level(p) == level;
+			}
+			if !included {
+				return false;
+			}
+			let d = c.node.centerline_distance_squared(p);
+			if distance <= 1e-8 {
+				return d <= 1e-8;
+			}
+			// Inverse square distances: all foreign weights vanish on a given
+			// centerline. Compatible segments have the same value at shared zeros.
+			c.weight *= distance / d.max(1e-8);
+			true
+		});
+	}
+
 	/// Attach morphology to the ordered nodes emitted by `nodes_from_polyline`.
 	/// Stations and curvature are computed once; work is linear in path length.
 	pub fn apply_river_sections(

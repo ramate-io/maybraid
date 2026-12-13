@@ -490,6 +490,27 @@ fn realized_side_water_survives_terrain_composition() -> anyhow::Result<()> {
 					let body = BasinPlan::spatial_key(plan.seed ^ 0xBA51_1691, plan.bounds.min);
 					let kind = if node.body_key == Some(body) {
 						branches += 1;
+						let terrain_watersheds::HydroFootprint::Reach(segment) =
+							&node.primitive.footprint
+						else {
+							anyhow::bail!("side channel missing its directed segment")
+						};
+						let mut previous = f32::INFINITY;
+						for q in [segment.a, p, segment.b] {
+							let id = Id::from_cell(layout.fine_cell_bounds_containing(q.x, q.y));
+							let actual = cx
+								.get_or_generate::<HydroComplexCell>(id)
+								.and_then(|cell| cell.complex.surface_at(q.x, q.y))
+								.ok_or_else(|| {
+									anyhow::anyhow!("missing branch surface at {q:?}")
+								})?;
+							assert!(
+								actual <= previous + 0.02
+									&& (actual - node.surface_level(q)).abs() <= 0.02,
+								"branch deviates from its grade for seed {world_seed} at {q:?}"
+							);
+							previous = actual;
+						}
 						"branch"
 					} else {
 						"oxbow"

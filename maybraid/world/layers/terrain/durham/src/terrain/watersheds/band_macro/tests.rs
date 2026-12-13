@@ -54,6 +54,7 @@ fn feature(cell: Aabb3d, nodes: Vec<HydroNode>) -> BasinFeatureCell {
 		cell,
 		stamps: StampSet::empty(),
 		nodes,
+		falls: Vec::new(),
 		body_key: 1,
 		slot: 0,
 		kind: BasinFeatureKind::Lake,
