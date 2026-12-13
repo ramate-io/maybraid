@@ -10,6 +10,7 @@ use crate::primitive::{hydro::HydroFootprint, node::HydroNode};
 /// authored path, so segmentation does not reset curvature or pool/riffle phase.
 #[derive(Debug, Clone)]
 pub struct RiverSection {
+	width_variation: Vec2,
 	station: Vec2,
 	length: f32,
 	bend: Vec2,
@@ -60,6 +61,7 @@ impl HydroNode {
 				continue;
 			}
 			node.river_section = Some(RiverSection {
+				width_variation: Vec2::new(0.02, 0.20),
 				station: Vec2::new(stations[index], stations[index + 1]),
 				length,
 				bend: (Vec2::new(curvature[index], curvature[index + 1])
@@ -75,6 +77,30 @@ impl HydroNode {
 }
 
 impl RiverSection {
+	/// Smooth nonperiodic variation stays inside the reserved capsule. Shared
+	/// stations/vertex curvature give identical widths at neighboring sections.
+	pub fn half_width(&self, segment: &ReachSegment, p: Vec2) -> f32 {
+		let t = segment.frame(p).0;
+		let station = self.station.x + (self.station.y - self.station.x) * t;
+		let nominal = segment.half_width.max(0.001);
+		let q = station / (nominal * 12.0).max(400.0) + self.phase;
+		let cell = q.floor() as u32;
+		let hash = |i: u32| {
+			let mut h = i.wrapping_add(self.phase.to_bits()).wrapping_mul(0x9e3779b9);
+			h = (h ^ (h >> 16)).wrapping_mul(0x85ebca6b);
+			((h ^ (h >> 13)) >> 8) as f32 / 16777215.0
+		};
+		let f = q - q.floor();
+		let blend = f * f * f * (10.0 + f * (-15.0 + 6.0 * f));
+		let variation = hash(cell) + (hash(cell.wrapping_add(1)) - hash(cell)) * blend;
+		let bend = (self.bend.x + (self.bend.y - self.bend.x) * t).abs();
+		let fade = Smoothstep01::eval(station.min(self.length - station) / (nominal * 4.0));
+		let contraction = (self.width_variation.x + self.width_variation.y * variation)
+			* (1.0 - 0.2 * bend)
+			* (1.0 - 0.1 * self.discharge);
+		nominal * (1.0 - fade * contraction)
+	}
+
 	/// Adjust the dry bank using the same signed bend and endpoint envelope.
 	/// Inner shelves remain above water; outer banks retain a steeper high face.
 	pub fn bank_height(&self, segment: &ReachSegment, surface: f32, bank: f32, p: Vec2) -> f32 {
@@ -83,7 +109,7 @@ impl RiverSection {
 		let distance = self.station.x + (self.station.y - self.station.x) * t;
 		let fade = Smoothstep01::eval(distance.min(self.length - distance) / (width * 2.0));
 		let bend = (self.bend.x + (self.bend.y - self.bend.x) * t) * self.discharge;
-		let side = (cross / width).clamp(-1.0, 1.0) * bend;
+		let side = (cross / self.half_width(segment, p)).clamp(-1.0, 1.0) * bend;
 		let inner = (side * 1.5).clamp(0.0, 0.9) * fade;
 		let outer = (-side).clamp(0.0, 1.0) * fade;
 		let shelf = surface + 0.75;
@@ -95,7 +121,7 @@ impl RiverSection {
 	pub fn depth(&self, segment: &ReachSegment, center_depth: f32, p: Vec2) -> f32 {
 		let (t, cross) = segment.frame(p);
 		let width = segment.half_width.max(0.001);
-		let x = (cross / width).clamp(-1.0, 1.0);
+		let x = (cross / self.half_width(segment, p)).clamp(-1.0, 1.0);
 		let bowl = |q: f32| 0.5 * (1.0 + (std::f32::consts::PI * q).cos());
 		let legacy = bowl(x.abs());
 		let distance = self.station.x + (self.station.y - self.station.x) * t;
