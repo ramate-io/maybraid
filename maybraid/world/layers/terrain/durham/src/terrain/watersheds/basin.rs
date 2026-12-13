@@ -314,7 +314,13 @@ impl BasinFeatureCell {
 			);
 			stamps.spine.extend_from_slice(&reach.path);
 			if feature.kind != BasinFeatureKind::DryValley {
-				for mut node in nodes_from_polyline(
+				let junction = |key| {
+					(plan.reaches.iter().filter(|r| r.to == key).count().saturating_sub(1) as f32
+						* 0.5)
+						.min(1.0)
+				};
+				let confluence = Vec2::new(junction(reach.from), junction(reach.to));
+				let mut river_nodes = nodes_from_polyline(
 					&reach.path,
 					&reach.levels,
 					reach.channel_half_width,
@@ -322,7 +328,15 @@ impl BasinFeatureCell {
 					&params,
 					0.0,
 					Some(&shore),
-				) {
+				);
+				HydroNode::apply_river_sections(
+					&mut river_nodes,
+					&reach.path,
+					reach.contributing_area,
+					confluence,
+					plan.seed ^ reach.key as u32,
+				);
+				for mut node in river_nodes {
 					let axis = match &node.primitive.footprint {
 						HydroFootprint::Reach(r) => r.b - r.a,
 						_ => Vec2::ZERO,

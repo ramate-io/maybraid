@@ -1,0 +1,160 @@
+use bevy_math::Vec2;
+use procedural_common::Bounds2;
+
+use crate::{nodes_from_polyline, HydroComplex, HydroNode, HydroParams};
+
+fn river(path: &[Vec2], junction: Vec2) -> Vec<HydroNode> {
+	let levels: Vec<_> = (0..path.len()).map(|i| 100.0 - i as f32).collect();
+	let mut params = HydroParams::default();
+	params.rim.width = 28.0;
+	params.rim.minimum_containment = true;
+	params.apron.width = 180.0;
+	params.shore_blend = 12.0;
+	params.rim_apron_blend = 12.0;
+	let shore = crate::HydroBackfill::ExposedRim(crate::RimBackfill {
+		noise: terrain_stamps::RegionNoise::from_seed(42, 0.025, 3.0),
+		band: 32.0,
+		add_only: true,
+	});
+	let mut nodes: Vec<_> =
+		nodes_from_polyline(path, &levels, 80.0, 8.0, &params, 0.0, Some(&shore))
+			.into_iter()
+			.map(|n| n.with_body_key(1).with_reserved_clearance(3.0))
+			.collect();
+	HydroNode::apply_river_sections(&mut nodes, path, 2.0e8, junction, 42);
+	nodes
+}
+
+#[test]
+fn actual_bend_cross_sections_have_inner_shelf_and_outer_cut_bank() {
+	let path =
+		[Vec2::ZERO, Vec2::new(400.0, 0.0), Vec2::new(700.0, 300.0), Vec2::new(700.0, 700.0)];
+	let nodes = river(&path, Vec2::ZERO);
+	let hydro = HydroComplex::new(Bounds2::from_xz(-500.0, -500.0, 1500.0, 1500.0), 42)
+		.with_hydro(nodes.clone());
+	let center = (path[1] + path[2]) * 0.5;
+	let axis = (path[2] - path[1]).normalize();
+	let left = Vec2::new(-axis.y, axis.x);
+	let inner = center + left * 40.0;
+	let outer = center - left * 40.0;
+	let inner_bed = hydro.modify_elevation(140.0, inner.x, inner.y);
+	let outer_bed = hydro.modify_elevation(140.0, outer.x, outer.y);
+	assert!(inner_bed > outer_bed + 1.0, "inner={inner_bed}, outer={outer_bed}");
+	for cross in [-40.0, 0.0, 40.0] {
+		let p = center + left * cross;
+		assert!(nodes[1].surface_level(p) - hydro.modify_elevation(140.0, p.x, p.y) >= 2.99);
+	}
+	// Reflecting the path reverses the deposited bank, not the physical result.
+	let reflected: Vec<_> = path.iter().map(|p| Vec2::new(p.x, -p.y)).collect();
+	let mirror = HydroComplex::new(hydro.bounds, 42).with_hydro(river(&reflected, Vec2::ZERO));
+	assert!((mirror.modify_elevation(140.0, inner.x, -inner.y) - inner_bed).abs() < 0.001);
+	assert!((mirror.modify_elevation(140.0, outer.x, -outer.y) - outer_bed).abs() < 0.001);
+}
+
+#[test]
+fn morphology_preserves_surface_support_and_exact_graph_endpoints() {
+	let path = [Vec2::ZERO, Vec2::new(1000.0, 0.0), Vec2::new(2000.0, 500.0)];
+	let legacy = nodes_from_polyline(
+		&path,
+		&[100.0, 99.0, 98.0],
+		80.0,
+		8.0,
+		&HydroParams::default(),
+		0.0,
+		None,
+	);
+	let mut shaped = legacy.clone();
+	HydroNode::apply_river_sections(&mut shaped, &path, 2.0e8, Vec2::ONE, 42);
+	for (i, original) in legacy.iter().enumerate() {
+		assert!(original.river_section.is_none());
+		let shaped = &shaped[i];
+		assert_eq!(original.correction_index_bounds(), shaped.correction_index_bounds());
+		for t in [0.0, 0.25, 0.5, 0.75, 1.0] {
+			let p = path[i].lerp(path[i + 1], t);
+			assert_eq!(original.surface_level(p), shaped.surface_level(p));
+		}
+		let endpoint = if i == 0 { path[0] } else { path[2] };
+		assert_eq!(original.bed_level(endpoint), shaped.bed_level(endpoint));
+	}
+}
+
+#[test]
+fn confluence_scours_and_widens_deep_core_within_existing_banks() {
+	let path = [Vec2::ZERO, Vec2::new(4000.0, 0.0)];
+	let ordinary = river(&path, Vec2::ZERO);
+	let joining = river(&path, Vec2::new(1.0, 0.0));
+	for cross in [0.0, 40.0, 64.0] {
+		let p = Vec2::new(200.0, cross);
+		assert!(joining[0].bed_level(p) < ordinary[0].bed_level(p) - 0.5);
+	}
+	for cross in [-80.0, 80.0] {
+		let p = Vec2::new(200.0, cross);
+		assert_eq!(joining[0].bed_level(p), joining[0].surface_level(p));
+	}
+	let depths: Vec<_> = (1..30)
+		.map(|i| {
+			let p = Vec2::new(i as f32 * 100.0, 0.0);
+			ordinary[0].surface_level(p) - ordinary[0].bed_level(p)
+		})
+		.collect();
+	let min = depths.iter().copied().fold(f32::INFINITY, f32::min);
+	let max = depths.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+	assert!(max - min > 0.2, "pool/riffle sequence must change bed depth");
+}
+
+#[test]
+fn composed_dry_banks_are_asymmetric_contained_and_continuous() {
+	let path =
+		[Vec2::ZERO, Vec2::new(400.0, 0.0), Vec2::new(700.0, 300.0), Vec2::new(700.0, 700.0)];
+	let nodes = river(&path, Vec2::ZERO);
+	let hydro = HydroComplex::new(Bounds2::from_xz(-500.0, -500.0, 1500.0, 1500.0), 42)
+		.with_hydro(nodes.clone());
+	let mut legacy_nodes = nodes.clone();
+	for node in &mut legacy_nodes {
+		node.river_section = None;
+	}
+	let legacy = HydroComplex::new(hydro.bounds, 42).with_hydro(legacy_nodes);
+	let center = (path[1] + path[2]) * 0.5;
+	let axis = (path[2] - path[1]).normalize();
+	let left = Vec2::new(-axis.y, axis.x);
+	let sample = |cross: f32| {
+		let p = center + left * cross;
+		hydro.modify_elevation(110.5, p.x, p.y)
+	};
+	let inner = sample(108.0);
+	let outer = sample(-108.0);
+	let cliff = center + left * 108.0;
+	let cliff_before = legacy.modify_elevation(800.0, cliff.x, cliff.y);
+	let cliff_after = hydro.modify_elevation(800.0, cliff.x, cliff.y);
+	assert!(cliff_after >= cliff_before - 20.0, "inner shelves must preserve high cliffs");
+	assert!(outer - inner > 5.0, "dry bank asymmetry missing: inner={inner}, outer={outer}");
+	assert!(
+		inner > 99.0 && inner < 108.5,
+		"inner shelf must remain dry and lower its incoming bank: {inner}"
+	);
+	assert!(outer > 111.0, "outer bank must retain a steeper face: {outer}");
+	for side in [-1.0, 1.0] {
+		for distance in [80.0, 102.0, 108.0, 114.0, 288.0] {
+			assert!(
+				(sample(side * (distance - 0.01)) - sample(side * (distance + 0.01))).abs() < 0.1,
+				"bank seam at cross={}",
+				side * distance
+			);
+		}
+	}
+	// Mouth/endcap bank profiles retain the exact pre-opt-in recipe.
+	let p = path[0] + Vec2::new(0.0, 108.0);
+	assert_eq!(hydro.modify_elevation(110.5, p.x, p.y), legacy.modify_elevation(110.5, p.x, p.y));
+	let p = Vec2::new(-400.0, -400.0);
+	assert_eq!(hydro.modify_elevation(110.5, p.x, p.y), 110.5);
+}
+
+#[test]
+fn precomputed_sections_handle_duplicate_path_vertices_without_losing_alignment() {
+	let path =
+		[Vec2::ZERO, Vec2::new(1000.0, 0.0), Vec2::new(1000.0, 0.0), Vec2::new(2000.0, 100.0)];
+	let nodes = river(&path, Vec2::ZERO);
+	assert_eq!(nodes.len(), 2);
+	assert!(nodes.iter().all(|node| node.river_section.is_some()));
+	assert!(nodes.iter().all(|node| node.bed_level(node.sample_point()).is_finite()));
+}
