@@ -1,6 +1,6 @@
 //! Softmask grading along a piecewise polyline grade.
 
-use crate::region::{grade_along_polyline, Region2D, RegionNoise};
+use crate::region::{closest_on_polyline, grade_along_polyline, Region2D, RegionNoise};
 use bevy_math::Vec2;
 use procedural_common::Smoothstep01;
 
@@ -44,6 +44,12 @@ pub struct RegionPolylineGradingModulation {
 	pub wet_depth_gate: Option<Vec2>,
 	/// Optional rising bank target outside the inner footprint (metres/metre).
 	pub cross_slope: f32,
+	/// Optional local inner widths and bank slopes, aligned with the grade path.
+	pub cross_sections: Option<Vec<Vec2>>,
+	/// Conservative footprint radius used to publish the enclosing support.
+	pub maximum_half_width: f32,
+	/// Established once while constructing this immutable grading recipe.
+	cross_section_matches_region: bool,
 }
 
 impl RegionPolylineGradingModulation {
@@ -70,6 +76,9 @@ impl RegionPolylineGradingModulation {
 			relief_limits: Vec2::ZERO,
 			wet_depth_gate: None,
 			cross_slope: 0.0,
+			cross_sections: None,
+			maximum_half_width: 0.0,
+			cross_section_matches_region: false,
 		}
 	}
 
@@ -140,6 +149,48 @@ impl RegionPolylineGradingModulation {
 		self
 	}
 
+	/// Vary the inner floor and rising shoulders without enlarging the published
+	/// maximum-radius region. Empty profiles preserve the constant-width recipe.
+	pub fn with_cross_sections(
+		mut self,
+		maximum_half_width: f32,
+		widths: &[f32],
+		slopes: &[f32],
+	) -> Self {
+		if widths.len() == self.path.len() && slopes.len() == self.path.len() && !widths.is_empty()
+		{
+			self.maximum_half_width = maximum_half_width.max(0.0);
+			self.cross_section_matches_region = matches!(&self.region,
+				Region2D::Polyline(region) if region.half_width == self.maximum_half_width && region.points == self.path);
+			self.cross_sections = Some(
+				widths
+					.iter()
+					.zip(slopes)
+					.map(|(&w, &s)| {
+						Vec2::new(w.clamp(0.0, self.maximum_half_width), s.clamp(0.0, 2.0))
+					})
+					.collect(),
+			);
+		}
+		self
+	}
+
+	fn cross_section_at(&self, p: Vec2) -> (Vec2, Option<f32>) {
+		let Some(profile) = &self.cross_sections else {
+			return (Vec2::new(self.maximum_half_width, self.cross_slope), None);
+		};
+		if profile.len() == 1 {
+			return (profile[0], None);
+		}
+		let closest = closest_on_polyline(&self.path, p);
+		let i = closest.segment_index.min(profile.len() - 2);
+		let t = Smoothstep01::eval(closest.local_t);
+		(
+			profile[i].lerp(profile[i + 1], t),
+			(self.cross_section_matches_region && self.noise.is_none()).then_some(closest.distance),
+		)
+	}
+
 	pub fn depression_only(mut self) -> Self {
 		self.mode = PolylineGradeMode::DepressionOnly;
 		self
@@ -163,10 +214,14 @@ impl RegionPolylineGradingModulation {
 
 	pub fn modify_elevation(&self, elevation: f32, x: f32, z: f32) -> f32 {
 		let p = Vec2::new(x, z);
-		let (weight, rise) = if self.cross_slope > 0.0 {
+		let (section, path_distance) = self.cross_section_at(p);
+		let (weight, rise) = if self.cross_slope > 0.0 || self.cross_sections.is_some() {
 			// Reuse this one footprint-distance evaluation for both the fade and
 			// bank profile. No extra path walk is needed for rising shoulders.
-			let distance = self.region.sdf_with_noise(p, self.noise.as_ref());
+			let distance = path_distance.map(|d| d - section.x).unwrap_or_else(|| {
+				self.region.sdf_with_noise(p, self.noise.as_ref())
+					+ (self.maximum_half_width - section.x).max(0.0)
+			});
 			let outer = self.outer_radius.max(self.inner_radius + 0.001);
 			let weight = if distance < -self.inner_radius {
 				0.0
@@ -175,7 +230,7 @@ impl RegionPolylineGradingModulation {
 			} else {
 				Smoothstep01::eval((distance + self.inner_radius) / (self.inner_radius + outer))
 			};
-			(weight, distance.max(0.0) * self.cross_slope)
+			(weight, distance.max(0.0) * section.y)
 		} else {
 			(
 				self.region.softmask_weight(
@@ -196,7 +251,7 @@ impl RegionPolylineGradingModulation {
 			graded += ((elevation - datum) * self.retained_relief)
 				.clamp(self.relief_limits.x, self.relief_limits.y);
 		}
-		if self.cross_slope > 0.0 {
+		if section.y > 0.0 {
 			// This optional bank profile only lowers terrain. A rising target
 			// reaches incoming high ground and stops cutting; it never builds a wall.
 			graded = (graded + rise).min(elevation);
@@ -218,6 +273,44 @@ impl RegionPolylineGradingModulation {
 mod tests {
 	use super::*;
 	use crate::region::PolylineRegion;
+
+	#[test]
+	fn varying_floodplain_preserves_confined_ridges_and_smooth_support() {
+		let path = vec![Vec2::ZERO, Vec2::new(0.0, 2000.0), Vec2::new(0.0, 4000.0)];
+		let grade = RegionPolylineGradingModulation::new(
+			Region2D::Polyline(PolylineRegion::new(path.clone(), 600.0)),
+			path,
+			vec![100.0; 3],
+			0.0,
+			300.0,
+		)
+		.with_cross_sections(600.0, &[100.0, 300.0, 600.0], &[1.45, 0.7, 0.12])
+		.depression_only();
+		assert_eq!(
+			grade.modify_elevation(300.0, 300.0, 0.0),
+			300.0,
+			"confined shoulder must retain its high ridge"
+		);
+		assert_eq!(
+			grade.modify_elevation(300.0, 400.0, 4000.0),
+			100.0,
+			"a distant confined section must not pinch the broad floodplain"
+		);
+		assert_eq!(grade.modify_elevation(300.0, 901.0, 2000.0), 300.0);
+		let a = grade.modify_elevation(300.0, 500.0, 1999.9);
+		let b = grade.modify_elevation(300.0, 500.0, 2000.0);
+		let c = grade.modify_elevation(300.0, 500.0, 2000.1);
+		assert!(
+			(c - a).abs() < 0.001 && (c - 2.0 * b + a).abs() < 0.001,
+			"width and shoulder slope must join smoothly at a profile station"
+		);
+		let narrow = grade.with_cross_sections(600.0, &[100.0; 3], &[0.0; 3]);
+		assert_eq!(
+			narrow.modify_elevation(300.0, 450.0, 2000.0),
+			300.0,
+			"local support must shrink even when every width is below the published maximum"
+		);
+	}
 
 	#[test]
 	fn grade_follows_piecewise_nodes() -> anyhow::Result<()> {

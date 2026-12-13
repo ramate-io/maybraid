@@ -25,10 +25,9 @@ fn local_floor_permits_successive_asymmetric_bends_below_tall_walls() {
 	};
 	let r = ChannelRoute::build(&v, bounds(), 100.0, 300.0, 42, 96, field);
 	assert!(r.bends.len() >= 4);
-	// Width-scaled amplitudes and wavelengths yield ~1.086 here; keep a
-	// margin for adaptive chord approximation while requiring real bends.
 	assert!(length(&r.path) / v.length() > 1.07);
-	assert!(r.bends.iter().all(|b| b.end - b.start > 1000.0 && b.amplitude.abs() > 200.0));
+	assert!(r.bends.iter().all(|b| b.end - b.start > 650.0));
+	assert!(r.bends.iter().any(|b| b.amplitude.abs() > 300.0));
 	assert!(r.bends.windows(2).all(|p| p[0].amplitude * p[1].amplitude < 0.0));
 	assert!(r
 		.bends
@@ -42,8 +41,8 @@ fn local_floor_permits_successive_asymmetric_bends_below_tall_walls() {
 	for b in &r.bends {
 		let bank = if b.amplitude > 0.0 { b.available_left } else { b.available_right };
 		assert!(b.amplitude.abs() + b.bank_clearance <= bank + 0.001);
-		assert!(b.offset(b.start).abs() < 0.001 && b.offset(b.end).abs() < 0.001);
-		assert!(b.offset(b.start + 0.01).abs() < 0.001);
+		assert!((b.offset(b.start) - b.entry_offset).abs() < 0.001);
+		assert!((b.offset(b.end) - b.exit_offset).abs() < 0.001);
 	}
 }
 
@@ -111,7 +110,7 @@ fn bank_brackets_preserve_available_space_between_coarse_probes() {
 	assert!(!r.bends.is_empty());
 	// Coarse spacing alone stopped at166m and left <46m for displacement.
 	assert!(r.bends.iter().all(|b| b.available_left >= 230.0 && b.available_left <= 260.0));
-	assert!(r.bends.iter().all(|b| b.amplitude.abs() > 90.0));
+	assert!(r.bends.iter().any(|b| b.amplitude.abs() > 90.0));
 	assert!(calls.get() <= 12 * 36);
 }
 
@@ -128,4 +127,74 @@ fn lake_mask_keeps_terminal_neck_fixed() {
 	assert!(r.bends.iter().any(|b| b.end < 8000.0));
 	assert!(r.path.iter().filter(|p| p.x >= 8000.0).all(|p| p.y.abs() < 0.001));
 	assert_eq!(r.path.last(), v.path.last());
+}
+
+#[test]
+fn inflections_share_nonzero_slopes_and_drifting_offsets() {
+	let v = valley(12.0);
+	let r = ChannelRoute::build(&v, bounds(), 100.0, 300.0, 42, 96, |_| 0.0);
+	let mut joined = 0;
+	for pair in r.bends.windows(2) {
+		let (a, b) = (&pair[0], &pair[1]);
+		if (a.end - b.start).abs() > 0.01 {
+			continue;
+		}
+		joined += 1;
+		assert_eq!(a.exit_offset, b.entry_offset);
+		assert_eq!(a.exit_slope, b.entry_slope);
+		assert!(a.exit_slope.abs() > 0.01);
+		let left = (a.offset(a.end) - a.offset(a.end - 0.1)) / 0.1;
+		let right = (b.offset(b.start + 0.1) - b.offset(b.start)) / 0.1;
+		assert!((left - right).abs() < 0.01);
+	}
+	assert!(joined >= 4);
+	assert!(r.bends.iter().any(|b| b.entry_offset.abs() > 20.0));
+	assert_eq!(r.bends[0].entry_slope, 0.0);
+	assert_eq!(r.bends[r.bends.len() - 1].exit_slope, 0.0);
+	for b in &r.bends {
+		for i in 0..=100 {
+			let offset = b.offset(b.start + (b.end - b.start) * i as f32 / 100.0);
+			assert!(offset <= b.available_left - b.bank_clearance + 0.001);
+			assert!(offset >= -(b.available_right - b.bank_clearance) - 0.001);
+		}
+	}
+}
+
+#[test]
+fn spacious_bends_can_loop_but_narrow_banks_and_steep_grades_cannot() {
+	let v = valley(12.0);
+	let mut loops = 0;
+	let mut upstream_sections = 0;
+	for seed in [42, 71, 127, 256] {
+		let calls = Cell::new(0usize);
+		let r = ChannelRoute::build(&v, bounds(), 100.0, 300.0, seed, 96, |_| {
+			calls.set(calls.get() + 1);
+			0.0
+		});
+		loops += r.bends.iter().filter(|b| b.loopback > 0.0).count();
+		upstream_sections += r.path.windows(2).filter(|p| p[1].x < p[0].x).count();
+		assert!(!ChannelRoute::self_crosses(&r.path));
+		assert!(calls.get() <= 12 * 36);
+		let narrow = ChannelRoute::build(&v, bounds(), 100.0, 300.0, seed, 96, |p| {
+			(p.y.abs() - 180.0).max(0.0)
+		});
+		assert!(narrow.bends.iter().all(|b| b.loopback == 0.0));
+	}
+	assert!(loops > 0 && upstream_sections > 0);
+}
+
+#[test]
+fn bend_activity_varies_without_exceeding_width_scaled_wave_and_work_limits() {
+	let v = valley(12.0);
+	let mut quiet_and_active = false;
+	for seed in [42, 71, 127, 256] {
+		let r = ChannelRoute::build(&v, bounds(), 100.0, 300.0, seed, 96, |_| 0.0);
+		let low = r.bends.iter().map(|b| b.amplitude.abs()).fold(f32::INFINITY, f32::min);
+		let high = r.bends.iter().map(|b| b.amplitude.abs()).fold(0.0, f32::max);
+		quiet_and_active |= high > low * 2.0;
+		let mean = r.bends.iter().map(|b| b.end - b.start).sum::<f32>() / r.bends.len() as f32;
+		assert!((1000.0..1400.0).contains(&mean));
+		assert!(r.path.len() <= 96);
+	}
+	assert!(quiet_and_active);
 }
