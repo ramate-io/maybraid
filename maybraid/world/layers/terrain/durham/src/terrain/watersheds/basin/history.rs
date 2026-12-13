@@ -26,6 +26,8 @@ impl RiverHistory {
 		if feature.kind != BasinFeatureKind::River || reach.path.len() != reach.levels.len() {
 			return;
 		}
+		// Project the channel only once per reach, and only if a bend qualifies.
+		let stations = std::cell::OnceCell::new();
 		let mut admitted = 0;
 		for (index, bend) in reach.channel_bends.iter().enumerate() {
 			if admitted == 2 {
@@ -35,15 +37,20 @@ impl RiverHistory {
 				continue;
 			}
 			let span = bend.end - bend.start;
+			let arc = stations.get_or_init(|| {
+				reach
+					.path
+					.iter()
+					.map(|&p| closest_on_polyline(&reach.valley_path, p).arc_s)
+					.collect::<Vec<_>>()
+			});
 			let samples: Vec<_> = reach
 				.path
 				.iter()
 				.zip(&reach.levels)
-				.filter(|(p, _)| {
-					let s = closest_on_polyline(&reach.valley_path, **p).arc_s;
-					s > bend.start + span * 0.16 && s < bend.end - span * 0.16
-				})
-				.map(|(p, h)| (*p, *h))
+				.zip(arc)
+				.filter(|(_, s)| **s > bend.start + span * 0.16 && **s < bend.end - span * 0.16)
+				.map(|((&p, &h), _)| (p, h))
 				.collect();
 			if samples.len() < 3 {
 				continue;
@@ -157,18 +164,31 @@ impl RiverHistory {
 			} else {
 				// Use the corridor already admitted for the former bank. Ease
 				// out and back from exact active-channel endpoints and grades.
-				let branch: Vec<_> = samples
-					.iter()
-					.enumerate()
-					.map(|(i, (p, _))| {
-						let t = i as f32 / (samples.len() - 1) as f32;
-						if i == 0 || i + 1 == samples.len() {
-							*p
-						} else {
-							p.lerp(path[i], (std::f32::consts::PI * t).sin().powi(2) * 0.86)
-						}
-					})
-					.collect();
+				// Adaptive samples cluster at turns. Index-based interpolation
+				// would jump across the island at a pair of near-duplicate knots.
+				// Parameterize the side channel and its water levels by distance.
+				let mut stations = vec![0.0];
+				for pair in samples.windows(2) {
+					stations.push(
+						stations.last().copied().unwrap_or_default()
+							+ pair[0].0.distance(pair[1].0),
+					);
+				}
+				let length = stations[stations.len() - 1];
+				let mut branch = vec![first];
+				let mut grades = vec![levels[0]];
+				for i in 1..16 {
+					let t = i as f32 / 16.0;
+					let s = length * t;
+					let k = stations.partition_point(|&d| d < s).clamp(1, stations.len() - 1);
+					let u = (s - stations[k - 1]) / (stations[k] - stations[k - 1]).max(0.001);
+					let p = samples[k - 1].0.lerp(samples[k].0, u);
+					let arc = (std::f32::consts::PI * t).sin();
+					branch.push(p + outward * (offset * 0.86 * arc * arc));
+					grades.push(levels[k - 1] + (levels[k] - levels[k - 1]) * u);
+				}
+				branch.push(last);
+				grades.push(levels[levels.len() - 1]);
 				if Self::safe_path(
 					plan,
 					reach,
@@ -180,7 +200,7 @@ impl RiverHistory {
 					let body = BasinPlan::spatial_key(plan.seed ^ 0xBA51_1691, plan.bounds.min);
 					let braided: Vec<_> = nodes_from_polyline(
 						&branch,
-						&levels,
+						&grades,
 						width,
 						reach.depth.min(5.0),
 						&params,
@@ -219,6 +239,27 @@ impl RiverHistory {
 		if path.len() < 2 || terrain_watersheds::basin::routing::ChannelRoute::self_crosses(path) {
 			return false;
 		}
+		// A candidate usually occupies only a few hundred metres of a 41 km
+		// basin. Rule out disjoint polylines once before the fine surveys.
+		let extent = |points: &[Vec2]| {
+			points.iter().fold(
+				(Vec2::splat(f32::INFINITY), Vec2::splat(f32::NEG_INFINITY)),
+				|(lo, hi), &p| (lo.min(p), hi.max(p)),
+			)
+		};
+		let (lo, hi) = extent(path);
+		let nearby: Vec<_> = plan
+			.reaches
+			.iter()
+			.filter(|r| {
+				if connected && r.key == owner.key {
+					return false;
+				}
+				let (a, b) = extent(&r.path);
+				let margin = Vec2::splat(r.channel_half_width + pad + 36.0);
+				a.cmple(hi + margin).all() && b.cmpge(lo - margin).all()
+			})
+			.collect();
 		path.windows(2).all(|segment| {
 			let count = (segment[0].distance(segment[1]) / 24.0).ceil().max(1.0) as usize;
 			(0..=count).all(|i| {
@@ -230,10 +271,9 @@ impl RiverHistory {
 						let d = p - lake.position;
 						let local = Vec2::new(cos * d.x + sin * d.y, -sin * d.x + cos * d.y);
 						(local / (lake.radii + Vec2::splat(pad + 260.0))).length_squared() <= 1.0
-					}) && plan.reaches.iter().all(|reach| {
-					(connected && reach.key == owner.key)
-						|| closest_on_polyline(&reach.path, p).distance
-							> reach.channel_half_width + pad + 35.0
+					}) && nearby.iter().all(|reach| {
+					closest_on_polyline(&reach.path, p).distance
+						> reach.channel_half_width + pad + 35.0
 				})
 			})
 		})

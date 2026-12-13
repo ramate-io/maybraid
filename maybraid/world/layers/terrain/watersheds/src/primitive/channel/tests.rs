@@ -3,6 +3,50 @@ use procedural_common::Bounds2;
 
 use crate::{nodes_from_polyline, HydroComplex, HydroNode, HydroParams};
 
+#[test]
+fn wet_width_varies_smoothly_with_shared_stations_and_nominal_endpoints() {
+	let path = [Vec2::ZERO, Vec2::new(2000.0, 0.0), Vec2::new(8000.0, 0.0)];
+	let nodes = river(&path, Vec2::ZERO);
+	assert_eq!(nodes[0].reach_half_width(path[0]), 80.0);
+	assert_eq!(nodes[1].reach_half_width(path[2]), 80.0);
+	assert_eq!(nodes[0].reach_half_width(path[1]), nodes[1].reach_half_width(path[1]));
+	let widths: Vec<_> = (5..75)
+		.map(|i| {
+			let p = Vec2::new(i as f32 * 100.0, 0.0);
+			let n = if p.x <= 2000.0 { &nodes[0] } else { &nodes[1] };
+			let width = n.reach_half_width(p);
+			assert!((62.4..=80.0).contains(&width));
+			assert!((n.reach_half_width(p + Vec2::X * 0.01) - width).abs() < 0.01);
+			let bank = Vec2::new(p.x, width);
+			assert!(n.phi(bank).abs() < 0.001);
+			assert!(n.phi(bank + Vec2::Y) > 0.0);
+			assert!(n.phi(bank - Vec2::Y) < 0.0);
+			assert!((n.bed_level(bank) - n.surface_level(bank)).abs() < 0.001);
+			width
+		})
+		.collect();
+	let minimum = widths.iter().copied().fold(f32::INFINITY, f32::min);
+	let maximum = widths.iter().copied().fold(0.0_f32, f32::max);
+	assert!(maximum - minimum > 2.0, "width must vary downstream: {minimum}..{maximum}");
+	let hydro = HydroComplex::new(Bounds2::from_xz(-500.0, -500.0, 8500.0, 500.0), 42)
+		.with_hydro(nodes.clone());
+	let p = Vec2::new(4000.0, nodes[1].reach_half_width(Vec2::new(4000.0, 0.0)) + 1.0);
+	assert!(hydro.surface_at(p.x, p.y).is_none(), "old nominal-bank strip must be dry");
+	assert_eq!(hydro.surface_flow(p, bevy_math::Vec3::Y, 8.0).velocity, Vec2::ZERO);
+	let center = Vec2::new(4000.0, 0.0);
+	let inner = Vec2::new(4000.0, nodes[1].reach_half_width(center) * 0.5);
+	assert!(
+		hydro
+			.surface_flow(inner, bevy_math::Vec3::new(-0.001, 1.0, 0.0), 8.0)
+			.velocity
+			.length() > 0.0
+	);
+	assert!(
+		nodes[1].surface_level(center) - hydro.modify_elevation(110.5, center.x, center.y) >= 2.99
+	);
+	assert!(nodes.iter().all(|n| n.inbounds(hydro.bounds)));
+}
+
 fn river(path: &[Vec2], junction: Vec2) -> Vec<HydroNode> {
 	let levels: Vec<_> = (0..path.len()).map(|i| 100.0 - i as f32).collect();
 	let mut params = HydroParams::default();
@@ -35,8 +79,9 @@ fn actual_bend_cross_sections_have_inner_shelf_and_outer_cut_bank() {
 	let center = (path[1] + path[2]) * 0.5;
 	let axis = (path[2] - path[1]).normalize();
 	let left = Vec2::new(-axis.y, axis.x);
-	let inner = center + left * 40.0;
-	let outer = center - left * 40.0;
+	let half_sample = nodes[1].reach_half_width(center) * 0.5;
+	let inner = center + left * half_sample;
+	let outer = center - left * half_sample;
 	let inner_bed = hydro.modify_elevation(140.0, inner.x, inner.y);
 	let outer_bed = hydro.modify_elevation(140.0, outer.x, outer.y);
 	assert!(inner_bed > outer_bed + 1.0, "inner={inner_bed}, outer={outer_bed}");
@@ -83,8 +128,8 @@ fn confluence_scours_and_widens_deep_core_within_existing_banks() {
 	let path = [Vec2::ZERO, Vec2::new(4000.0, 0.0)];
 	let ordinary = river(&path, Vec2::ZERO);
 	let joining = river(&path, Vec2::new(1.0, 0.0));
-	for cross in [0.0, 40.0, 64.0] {
-		let p = Vec2::new(200.0, cross);
+	for fraction in [0.0, 0.5, 0.8] {
+		let p = Vec2::new(200.0, ordinary[0].reach_half_width(Vec2::new(200.0, 0.0)) * fraction);
 		assert!(joining[0].bed_level(p) < ordinary[0].bed_level(p) - 0.5);
 	}
 	for cross in [-80.0, 80.0] {

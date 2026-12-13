@@ -508,3 +508,6 @@ fn realized_side_water_survives_terrain_composition() -> anyhow::Result<()> {
 	assert!(branches > 0, "no connected side channels");
 	Ok(())
 }
+
+mod downhill;
+mod width;

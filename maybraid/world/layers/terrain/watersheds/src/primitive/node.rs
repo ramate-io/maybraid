@@ -212,6 +212,9 @@ impl HydroNode {
 	/// (centroid → ring / wet \(\phi = 0\)).
 	pub fn phi(&self, p: Vec2) -> f32 {
 		let mut d = self.primitive.phi(p);
+		if let HydroFootprint::Reach(segment) = &self.primitive.footprint {
+			d += segment.half_width - self.reach_half_width(p);
+		}
 		if let Some(noise) = &self.params.boundary_noise {
 			d += noise.sample_boundary(p);
 		}
@@ -244,6 +247,15 @@ impl HydroNode {
 
 	pub fn surface_level(&self, p: Vec2) -> f32 {
 		self.primitive.surface_and_bed(p).0
+	}
+
+	/// Local wet width; the primitive retains the conservative reservation.
+	pub fn reach_half_width(&self, p: Vec2) -> f32 {
+		match (&self.primitive.footprint, &self.river_section) {
+			(HydroFootprint::Reach(segment), Some(section)) => section.half_width(segment, p),
+			(HydroFootprint::Reach(segment), None) => segment.half_width,
+			_ => 0.0,
+		}
 	}
 
 	pub fn bed_level(&self, p: Vec2) -> f32 {
@@ -584,7 +596,7 @@ impl HydroNode {
 			for node in nodes {
 				if node.reserved_clearance > 0.0 && node.phi(p) < 0.0 {
 					let core_width = match &node.primitive.footprint {
-						HydroFootprint::Reach(segment) => segment.half_width,
+						HydroFootprint::Reach(_) => node.reach_half_width(p),
 						HydroFootprint::Ellipse(ellipse) => ellipse.radii.min_element(),
 					}
 					.max(1e-3);
@@ -633,7 +645,12 @@ impl HydroNode {
 				continue;
 			}
 			let clearance = match &node.primitive.footprint {
-				HydroFootprint::Reach(segment) => -segment.sdf(p),
+				HydroFootprint::Reach(segment) => {
+					// A variable-width field is not an exact SDF. The capsule at
+					// its minimum permitted width supplies a safe interior bound.
+					-segment.sdf(p)
+						- if node.river_section.is_some() { segment.half_width * 0.22 } else { 0.0 }
+				}
 				HydroFootprint::Ellipse(ellipse) => {
 					(1.0 - ellipse.radial_norm(p)) * ellipse.radii.min_element().max(1e-3)
 				}
@@ -692,7 +709,7 @@ impl HydroNode {
 				continue;
 			}
 			let scale = match &node.primitive.footprint {
-				HydroFootprint::Reach(s) => s.half_width,
+				HydroFootprint::Reach(_) => node.reach_half_width(p),
 				HydroFootprint::Ellipse(e) => e.radii.min_element(),
 			}
 			.max(1e-3);

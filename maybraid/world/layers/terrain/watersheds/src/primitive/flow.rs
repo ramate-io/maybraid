@@ -30,15 +30,17 @@ impl HydroComplex {
 			// Fade lateral banks, not capsule end caps: an adjacent reach
 			// can own the free surface at its cap inside a connected channel.
 			let cross_track = reach.frame(p).1.abs();
-			let bank = (1.0 - cross_track / reach.half_width.max(0.01)).clamp(0.0, 1.0);
+			let wet_width = c.node.reach_half_width(p).max(0.01);
+			let bank = (1.0 - cross_track / wet_width).clamp(0.0, 1.0);
 			let lateral =
 				(downhill - axis * downhill.dot(axis)).clamp_length_max(0.25 * along * bank);
 			let dir = (axis * along + lateral).try_normalize().unwrap_or(axis);
 			let grade = c.node.reach_grade().clamp(0.0, 1.0);
 			let area = c.node.contributing_area.max(0.0);
-			let speed = ((grade * 9.81 * clearance.min(8.0)).sqrt() * 2.0
+			let speed = (((grade * 9.81 * clearance.min(8.0)).sqrt() * 2.0
 				+ 0.18 + area.sqrt().ln_1p() * 0.025)
-				.clamp(0.0, 6.0);
+				* (reach.half_width / wet_width).clamp(1.0, 1.3))
+			.clamp(0.0, 6.0);
 			let shallow = (clearance / 0.35).clamp(0.0, 1.0);
 			velocity += c.weight * dir * speed * bank.sqrt() * shallow;
 			turbulence += c.weight * (speed * grade.sqrt() / clearance.max(0.4)).clamp(0.0, 1.0);
