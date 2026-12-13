@@ -267,6 +267,12 @@ fn production_channels_preserve_contracts_across_eight_seeds() -> anyhow::Result
 			let (bends250, span250) = channel.bends(250.0);
 			let (bends1000, _) = channel.bends(1000.0);
 			let authored_bends = reach.channel_bends.len();
+			let loops = reach.channel_bends.iter().filter(|b| b.loopback > 0.0).count();
+			let max_floor = reach.valley_half_widths.iter().copied().fold(0.0, f32::max);
+			let min_floor = reach.valley_half_widths.iter().copied().fold(f32::INFINITY, f32::min);
+			assert!(min_floor > 0.0 && max_floor <= reach.valley_half_width);
+			assert_eq!(reach.valley_half_widths.len(), reach.valley_path.len());
+			assert_eq!(reach.valley_side_slopes.len(), reach.valley_path.len());
 			let max_amplitude =
 				reach.channel_bends.iter().map(|b| b.amplitude.abs()).fold(0.0, f32::max);
 			let minimum_bend_span = reach
@@ -282,7 +288,7 @@ fn production_channels_preserve_contracts_across_eight_seeds() -> anyhow::Result
 				.zip(reach.levels.windows(2))
 				.map(|(p, h)| (h[0] - h[1]).abs() / p[0].distance(p[1]).max(0.01))
 				.fold(0.0, f32::max);
-			eprintln!("channel-metrics seed={world_seed} key={} class={class} vertices={} length_m={:.1} sinuosity={:.5} valley_sinuosity={:.5} channel_valley_length_ratio={:.5} lateral_m={:.1} bends250={bends250} bends1000={bends1000} bend_span250_m={span250:.1} native_slope_p50={slope:.5} native_slope_p90={steep_slope:.5} hydraulic_slope_p50={hydraulic_slope:.5} hydraulic_slope_p90={hydraulic_steep_slope:.5} near_relief250_m={near:.1} wall_relief1000_m={far:.1} max_grade={max_grade:.5} authored_bends={authored_bends} max_amplitude_m={max_amplitude:.1} minimum_bend_span_m={minimum_bend_span:.1} gentle_high_wall_stations={gentle_high_wall_stations}", reach.key,reach.path.len(),channel.length,channel.sinuosity(),valley.sinuosity(),channel.length/valley.length.max(1.0),channel.lateral_span());
+			eprintln!("channel-metrics seed={world_seed} key={} class={class} vertices={} length_m={:.1} sinuosity={:.5} valley_sinuosity={:.5} channel_valley_length_ratio={:.5} lateral_m={:.1} bends250={bends250} bends1000={bends1000} bend_span250_m={span250:.1} native_slope_p50={slope:.5} native_slope_p90={steep_slope:.5} hydraulic_slope_p50={hydraulic_slope:.5} hydraulic_slope_p90={hydraulic_steep_slope:.5} near_relief250_m={near:.1} wall_relief1000_m={far:.1} max_grade={max_grade:.5} authored_bends={authored_bends} loops={loops} min_floor_m={min_floor:.1} max_floor_m={max_floor:.1} max_amplitude_m={max_amplitude:.1} minimum_bend_span_m={minimum_bend_span:.1} gentle_high_wall_stations={gentle_high_wall_stations}", reach.key,reach.path.len(),channel.length,channel.sinuosity(),valley.sinuosity(),channel.length/valley.length.max(1.0),channel.lateral_span());
 		}
 		assert_eq!(storage.len::<PreWatershedTerrain>(), 0);
 		assert_eq!(storage.len::<Terrain>(), 0);

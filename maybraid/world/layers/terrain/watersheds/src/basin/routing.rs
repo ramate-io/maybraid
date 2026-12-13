@@ -18,13 +18,69 @@ pub struct ChannelBend {
 	pub available_right: f32,
 	pub bank_clearance: f32,
 	pub gradient: f32,
+	pub entry_offset: f32,
+	pub exit_offset: f32,
+	pub entry_slope: f32,
+	pub exit_slope: f32,
+	/// Longitudinal excursion, used only by occasional spacious bends.
+	pub loopback: f32,
 }
 
 impl ChannelBend {
+	fn apex(&self) -> f32 {
+		self.start + (self.end - self.start) * (0.5 + self.skew)
+	}
 	fn offset(&self, distance: f32) -> f32 {
+		let apex = self.apex();
+		let (start, end, a, b, ma, mb) = if distance <= apex {
+			(self.start, apex, self.entry_offset, self.amplitude, self.entry_slope, 0.0)
+		} else {
+			(apex, self.end, self.amplitude, self.exit_offset, 0.0, self.exit_slope)
+		};
+		let span = (end - start).max(0.001);
+		let t = ((distance - start) / span).clamp(0.0, 1.0);
+		let t2 = t * t;
+		let t3 = t2 * t;
+		(2.0 * t3 - 3.0 * t2 + 1.0) * a
+			+ (t3 - 2.0 * t2 + t) * span * ma
+			+ (-2.0 * t3 + 3.0 * t2) * b
+			+ (t3 - t2) * span * mb
+	}
+	fn along(&self, distance: f32) -> f32 {
 		let t = ((distance - self.start) / (self.end - self.start).max(0.001)).clamp(0.0, 1.0);
-		let u = (t + self.skew * (std::f32::consts::PI * t).sin()).clamp(0.0, 1.0);
-		self.amplitude * 16.0 * u * u * (1.0 - u) * (1.0 - u)
+		self.loopback * (std::f32::consts::TAU * t).sin() * (std::f32::consts::PI * t).sin().powi(2)
+	}
+	fn join(bends: &mut [Self]) {
+		for b in bends.iter_mut() {
+			b.entry_offset = 0.0;
+			b.exit_offset = 0.0;
+			b.entry_slope = 0.0;
+			b.exit_slope = 0.0;
+		}
+		for i in 1..bends.len() {
+			let (left, right) = bends.split_at_mut(i);
+			let a = &mut left[i - 1];
+			let b = &mut right[0];
+			if (a.end - b.start).abs() > 0.01 {
+				continue;
+			}
+			let lo = -(a.available_right - a.bank_clearance)
+				.min(b.available_right - b.bank_clearance)
+				.max(0.0);
+			let hi = (a.available_left - a.bank_clearance)
+				.min(b.available_left - b.bank_clearance)
+				.max(0.0);
+			let offset = ((a.amplitude + b.amplitude) * 0.5).clamp(lo, hi);
+			let da = (offset - a.amplitude) / (a.end - a.apex()).max(0.001);
+			let db = (b.amplitude - offset) / (b.apex() - b.start).max(0.001);
+			// Shape-preserving shared derivative: no flattening at an
+			// inflection, and no cubic overshoot beyond surveyed banks.
+			let slope = if da * db > 0.0 { 2.0 * da * db / (da + db) } else { 0.0 };
+			a.exit_offset = offset;
+			b.entry_offset = offset;
+			a.exit_slope = slope;
+			b.entry_slope = slope;
+		}
 	}
 }
 
@@ -215,7 +271,7 @@ impl ChannelRoute {
 		let clearance = half_width + 20.0;
 		let buffer = (half_width * 4.0 + 100.0).min(length * 0.2);
 		let usable = (length - 2.0 * buffer).max(0.0);
-		let count = ((usable / (half_width * 16.0).clamp(650.0, 2400.0)).round() as usize)
+		let count = ((usable / (half_width * 12.0).clamp(500.0, 2100.0)).round() as usize)
 			.min(12)
 			.min(budget.saturating_sub(valley.path.len()) / 5);
 		let random = |i: usize| {
@@ -228,6 +284,7 @@ impl ChannelRoute {
 		let total: f32 = weights.iter().sum();
 		let mut start = buffer;
 		let mut bends = Vec::new();
+		let mut loop_checks = Vec::new();
 		for (i, &weight) in weights.iter().enumerate() {
 			let end = start + usable * weight / total.max(0.001);
 			let gradient = ((valley.sample(&valley.levels, start)
@@ -235,23 +292,25 @@ impl ChannelRoute {
 				/ (end - start).max(1.0))
 			.max(0.0);
 			let mobility = (1.0 - gradient / 0.035).clamp(0.0, 1.0);
-			let max_distance = (half_width * 5.0).min((end - start) * 0.36);
-			let mut available = [clearance; 2];
-			// Three longitudinal sections prevent an apex-only survey from
-			// fitting a bend through an intervening ridge. At most 36 queries/proposal,
-			// including two bracket refinements per side/section.
-			for side_index in 0..2 {
-				let sign = if side_index == 0 { 1.0 } else { -1.0 };
-				let mut bank = max_distance;
-				for fraction in [0.25, 0.5, 0.75] {
-					let d = start + (end - start) * fraction;
-					let (p, tangent) = valley.frame(d);
+			let strong = random(i * 7 + 101) > 0.78;
+			let proposed_loop = if strong { (end - start) * 0.2 } else { 0.0 };
+			let max_distance = (half_width * 6.0).min((end - start) * 0.65);
+			let mut available = [max_distance; 2];
+			let mut floors = [0.0; 3];
+			// Share the center/frame between both banks. Three sections, each
+			// one center plus at most five probes per bank: <=33 queries.
+			for (section, fraction) in [0.25, 0.5, 0.75].into_iter().enumerate() {
+				let d = start + (end - start) * fraction;
+				let (p, tangent) = valley.frame(d);
+				let center = field(p);
+				floors[section] = center;
+				if !center.is_finite() {
+					available = [0.0; 2];
+					break;
+				}
+				for side_index in 0..2 {
+					let sign = if side_index == 0 { 1.0 } else { -1.0 };
 					let normal = Vec2::new(-tangent.y, tangent.x) * sign;
-					let center = field(p);
-					if !center.is_finite() {
-						bank = 0.0;
-						continue;
-					}
 					let fits = |offset: f32| {
 						let q = p + normal * offset;
 						let h = field(q);
@@ -278,33 +337,75 @@ impl ChannelRoute {
 							break;
 						}
 					}
-					bank = bank.min(local);
+					available[side_index] = available[side_index].min(local);
 				}
-				available[side_index] = bank;
 			}
 			let sign = if (i + (key & 1) as usize) % 2 == 0 { 1.0 } else { -1.0 };
 			let bank = if sign > 0.0 { available[0] } else { available[1] };
-			let amplitude =
-				(bank - clearance).max(0.0) * mobility * (0.78 + 0.2 * random(i * 3 + 1));
+			// Shared group strength creates quiet/active runs instead of an
+			// identically energetic wave at every station.
+			let activity = if random((i / 3) * 11 + 300) < 0.28 {
+				0.35
+			} else if strong {
+				0.98
+			} else {
+				0.72 + 0.2 * random(i * 3 + 1)
+			};
+			let amplitude = (bank - clearance).max(0.0) * mobility * activity;
+			let loopback = if strong && amplitude > half_width * 2.5 && mobility > 0.8 {
+				proposed_loop
+			} else {
+				0.0
+			};
 			if amplitude > half_width * 0.15 {
+				if loopback > 0.0 {
+					loop_checks.push((bends.len(), floors));
+				}
 				bends.push(ChannelBend {
 					start,
 					end,
 					amplitude: amplitude * sign,
-					skew: (random(i * 3 + 2) - 0.5) * 0.36,
+					skew: (random(i * 3 + 2) - 0.5) * 0.30,
 					available_left: available[0],
 					available_right: available[1],
 					bank_clearance: clearance,
 					gradient,
+					entry_offset: 0.0,
+					exit_offset: 0.0,
+					entry_slope: 0.0,
+					exit_slope: 0.0,
+					loopback,
 				});
 			}
 			start = end;
 		}
+		ChannelBend::join(&mut bends);
+		// A loop also moves longitudinally. Verify its three shifted sections,
+		// reusing the surveyed center heights; at most three extra probes.
+		for (index, floors) in loop_checks {
+			let bend = &mut bends[index];
+			for (section, fraction) in [0.25, 0.5, 0.75].into_iter().enumerate() {
+				let d = bend.start + (bend.end - bend.start) * fraction;
+				let (p, t) = valley.frame(d + bend.along(d));
+				let q = p + Vec2::new(-t.y, t.x) * bend.offset(d);
+				let h = field(q);
+				if !h.is_finite() || h - floors[section] > (6.0 + half_width * 0.08).min(20.0) {
+					bend.loopback = 0.0;
+					break;
+				}
+			}
+		}
+
 		// Bound both tessellation and retry work. A folded offset is rejected,
 		// never published merely because its surveyed banks were wide enough.
 		for _ in 0..=12 {
+			ChannelBend::join(&mut bends);
 			let route = Self::tessellate(valley, &bends, budget, half_width);
-			if !Self::self_crosses(&route.path) {
+			if !Self::self_crosses(&route.path)
+				&& route.path.iter().all(|&p| {
+					bounds.contains(p - Vec2::splat(reserve + half_width))
+						&& bounds.contains(p + Vec2::splat(reserve + half_width))
+				}) {
 				return route;
 			}
 			if bends.pop().is_none() {
@@ -321,44 +422,57 @@ impl ChannelRoute {
 		half_width: f32,
 	) -> Self {
 		let at = |s: f32| {
-			let (p, t) = valley.frame(s);
-			let offset = bends
-				.iter()
-				.find(|b| s >= b.start && s <= b.end)
-				.map(|b| b.offset(s))
-				.unwrap_or(0.0);
+			let bend = bends.iter().find(|b| s >= b.start && s <= b.end);
+			let offset = bend.map(|b| b.offset(s)).unwrap_or(0.0);
+			let along = bend.map(|b| b.along(s)).unwrap_or(0.0);
+			let (p, t) = valley.frame(s + along);
 			p + Vec2::new(-t.y, t.x) * offset
 		};
 		let mut distances = valley.distances.clone();
 		for b in bends {
-			distances.extend([b.start, (b.start + b.end) * 0.5, b.end]);
+			distances.extend([b.start, b.apex(), b.end]);
 		}
 		distances.sort_by(f32::total_cmp);
 		distances.dedup_by(|a, b| (*a - *b).abs() < 0.01);
-		// Proposal count reserves five slots per bend, so mandatory knots fit.
-		while distances.len() < budget {
-			let best = distances
-				.windows(2)
-				.enumerate()
-				.map(|(i, d)| {
-					let a = at(d[0]);
-					let b = at(d[1]);
-					let error = [0.25, 0.5, 0.75]
-						.into_iter()
-						.map(|t| at(d[0] + (d[1] - d[0]) * t).distance(a.lerp(b, t)))
-						.fold(0.0, f32::max);
-					(i, error)
-				})
-				.max_by(|a, b| a.1.total_cmp(&b.1));
-			let Some((i, error)) = best else {
+		let points: Vec<_> = distances.iter().map(|&s| at(s)).collect();
+		let mut intervals = std::collections::BinaryHeap::new();
+		for (i, pair) in distances.windows(2).enumerate() {
+			intervals.push(CurveInterval::new(pair[0], pair[1], points[i], points[i + 1], &at));
+		}
+		// Evaluate each new interval once. A heap selects the worst cached
+		// error, avoiding a full resurvey of all segments after every split.
+		let mut vertices = distances.len();
+		while vertices < budget {
+			let Some(interval) = intervals.pop() else {
 				break;
 			};
-			if error < (half_width * 0.08).max(2.0) {
+			if interval.error < (half_width * 0.06).max(1.5) {
+				intervals.push(interval);
 				break;
 			}
-			distances.insert(i + 1, (distances[i] + distances[i + 1]) * 0.5);
+			let middle = (interval.start + interval.end) * 0.5;
+			intervals.push(CurveInterval::new(
+				interval.start,
+				middle,
+				interval.a,
+				interval.middle,
+				&at,
+			));
+			intervals.push(CurveInterval::new(
+				middle,
+				interval.end,
+				interval.middle,
+				interval.b,
+				&at,
+			));
+			vertices += 1;
 		}
-		let mut path: Vec<_> = distances.iter().map(|&s| at(s)).collect();
+		let mut knots: Vec<_> = intervals.into_iter().map(|i| (i.start, i.a)).collect();
+		if let (Some(&s), Some(&p)) = (distances.last(), points.last()) {
+			knots.push((s, p));
+		}
+		knots.sort_by(|a, b| a.0.total_cmp(&b.0));
+		let (distances, mut path): (Vec<_>, Vec<_>) = knots.into_iter().unzip();
 		if let (Some(first), Some(last)) = (valley.path.first(), valley.path.last()) {
 			path[0] = *first;
 			let end = path.len() - 1;
@@ -384,5 +498,42 @@ impl ChannelRoute {
 			}
 		}
 		false
+	}
+}
+
+struct CurveInterval {
+	start: f32,
+	end: f32,
+	a: Vec2,
+	b: Vec2,
+	middle: Vec2,
+	error: f32,
+}
+impl CurveInterval {
+	fn new(start: f32, end: f32, a: Vec2, b: Vec2, at: &impl Fn(f32) -> Vec2) -> Self {
+		let middle = at((start + end) * 0.5);
+		let error = middle
+			.distance(a.lerp(b, 0.5))
+			.max(at(start + (end - start) * 0.25).distance(a.lerp(b, 0.25)))
+			.max(at(start + (end - start) * 0.75).distance(a.lerp(b, 0.75)));
+		Self { start, end, a, b, middle, error }
+	}
+}
+impl PartialEq for CurveInterval {
+	fn eq(&self, other: &Self) -> bool {
+		self.error == other.error && self.start == other.start
+	}
+}
+impl Eq for CurveInterval {}
+impl PartialOrd for CurveInterval {
+	fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+		Some(self.cmp(other))
+	}
+}
+impl Ord for CurveInterval {
+	fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+		self.error
+			.total_cmp(&other.error)
+			.then_with(|| self.start.total_cmp(&other.start))
 	}
 }

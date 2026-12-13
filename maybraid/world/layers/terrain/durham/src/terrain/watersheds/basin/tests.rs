@@ -255,6 +255,8 @@ fn lake_coverage_does_not_flood_dry_valley_shoulders() -> anyhow::Result<()> {
 		valley_half_width: 650.0,
 		valley_floor_clearance: 12.0,
 		valley_side_slope: 1.45,
+		valley_half_widths: Vec::new(),
+		valley_side_slopes: Vec::new(),
 		grade_falloff: 1000.0,
 		depth: 12.0,
 		contributing_area: 1.0e8,
@@ -467,11 +469,17 @@ fn composed_regional_drainage_preserves_seed256_off_channel_summit() -> anyhow::
 		.plan
 		.reaches
 		.iter()
-		.map(|r| terrain_stamps::closest_on_polyline(&r.path, p).distance - r.valley_half_width)
+		.map(|r| {
+			let nearest = terrain_stamps::closest_on_polyline(&r.valley_path, p);
+			let i = nearest.segment_index;
+			let t = procedural_common::Smoothstep01::eval(nearest.local_t);
+			let width = r.valley_half_widths[i] * (1.0 - t) + r.valley_half_widths[i + 1] * t;
+			nearest.distance - width
+		})
 		.fold(f32::INFINITY, f32::min);
 	assert!(
 		original > 1000.0 && nearest > 1000.0,
-		"fixture must be a high crest outside inner valley floors"
+		"fixture must be a high crest outside inner valley floors, original={original} distance={nearest}"
 	);
 	let mut graded = original;
 	for feature in &features {
@@ -687,7 +695,9 @@ fn basin_generation_diagnostic() -> anyhow::Result<()> {
 						+ (r.levels.capacity()
 							+ r.terrain_reference.capacity()
 							+ r.valley_levels.capacity()
-							+ r.valley_reference.capacity())
+							+ r.valley_reference.capacity()
+							+ r.valley_half_widths.capacity()
+							+ r.valley_side_slopes.capacity())
 							* size_of::<f32>()
 						+ r.channel_bends.capacity()
 							* size_of::<terrain_watersheds::basin::routing::ChannelBend>()

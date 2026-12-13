@@ -45,6 +45,9 @@ pub struct BasinReach {
 	/// Dry floodplain datum above the hydraulic water level.
 	pub valley_floor_clearance: f32,
 	pub valley_side_slope: f32,
+	/// Local floor widths / shoulder slopes on valley_path. Scalar width is the maximum support.
+	pub valley_half_widths: Vec<f32>,
+	pub valley_side_slopes: Vec<f32>,
 	pub grade_falloff: f32,
 	pub depth: f32,
 	pub contributing_area: f32,
@@ -66,8 +69,54 @@ impl BasinReach {
 		)
 		.with_node_blend(120.0)
 		.with_cross_slope(self.valley_side_slope)
+		.with_cross_sections(
+			self.valley_half_width,
+			&self.valley_half_widths,
+			&self.valley_side_slopes,
+		)
 		.with_retained_relief(self.valley_reference.clone(), 0.45, Vec2::new(-8.0, 24.0))
 		.depression_only()
+	}
+
+	/// Six lateral coarse probes per station; no fine terrain or adaptive search.
+	/// Local incision and hydraulic grade narrow only their own shoulders.
+	fn survey_floodplain(&mut self, height: &impl Fn(Vec2) -> f32) {
+		self.valley_half_widths.clear();
+		self.valley_side_slopes.clear();
+		let n = self.valley_path.len();
+		for i in 0..n {
+			let lo = i.saturating_sub(1);
+			let hi = (i + 1).min(n - 1);
+			let span = self.valley_path[hi] - self.valley_path[lo];
+			let tangent = span.normalize_or_zero();
+			let side = Vec2::new(-tangent.y, tangent.x);
+			let grade =
+				(self.valley_levels[hi] - self.valley_levels[lo]).abs() / span.length().max(1.0);
+			let incision =
+				(self.valley_reference[i] - self.valley_levels[i] - self.valley_floor_clearance)
+					.max(0.0);
+			let confinement =
+				(incision / 360.0).clamp(0.0, 1.0).max((grade / 0.055).clamp(0.0, 1.0));
+			let minimum = (self.channel_half_width * 1.6).min(self.valley_half_width);
+			let desired = (self.channel_half_width * (7.0 - 4.5 * confinement))
+				.clamp(minimum, self.valley_half_width);
+			let mut room = desired;
+			for sign in [-1.0, 1.0] {
+				for fraction in [1.0 / 3.0, 2.0 / 3.0, 1.0] {
+					let distance = desired * fraction;
+					let rise = height(self.valley_path[i] + side * distance * sign)
+						- self.valley_reference[i];
+					// Nearby rising terrain limits the floor, not distant valley walls.
+					if !rise.is_finite() || rise > 24.0 + distance * 0.12 {
+						room = room.min((distance - desired / 3.0).max(minimum));
+						break;
+					}
+				}
+			}
+			self.valley_half_widths.push(room.max(minimum));
+			let bank_confinement = confinement.max(1.0 - room / desired.max(1.0));
+			self.valley_side_slopes.push(0.12 + 1.33 * bank_confinement);
+		}
 	}
 
 	/// Split at the hydraulic union's mouth and hold its exact level while
@@ -682,6 +731,8 @@ impl BasinPlan {
 				valley_half_width: 300.0,
 				valley_floor_clearance: 12.0,
 				valley_side_slope: 0.2,
+				valley_half_widths: Vec::new(),
+				valley_side_slopes: Vec::new(),
 				grade_falloff: 700.0,
 				depth: 8.0,
 				contributing_area: 0.0,
@@ -806,15 +857,10 @@ impl BasinPlan {
 					})
 					.fold(f32::INFINITY, f32::min)
 					- 1.0;
-				// Deeper cuts need wider shoulders; little incision can retain a
-				// broad floodplain. Fixed narrow aprons produced escarpment ribbons.
-				let confinement = (relief / 240.0).clamp(0.0, 1.0);
-				// Deep cuts form a confined V-shaped valley, not a flat floodplain
-				// stretched across the entire multi-kilometre transition footprint.
-				r.valley_side_slope = 0.2 + 1.25 * confinement;
-				r.valley_half_width = (r.channel_half_width * (5.0 - 2.5 * confinement))
-					.clamp(120.0, 650.0)
-					.min(available * 0.25);
+				// Maximum support is still reserved once for the complete reach.
+				// Local floor width / confinement is surveyed after the grade solve.
+				r.valley_half_width =
+					(r.channel_half_width * 7.0).clamp(180.0, 1100.0).min(available * 0.55);
 				r.grade_falloff = (700.0 + relief * 5.0)
 					.min(config.allocation_size() * 0.25)
 					.min((available - r.valley_half_width).max(1.0));
@@ -832,6 +878,7 @@ impl BasinPlan {
 				r.valley_path = r.path.clone();
 				r.valley_levels = r.levels.clone();
 				r.valley_reference = r.terrain_reference.clone();
+				r.survey_floodplain(height);
 				let valley = routing::ValleyRoute::from_profile(
 					r.valley_path.clone(),
 					r.valley_levels.clone(),
@@ -1164,6 +1211,39 @@ mod tests {
 		BasinPlan::resolve(bounds, seed, &proposals, &config, height)
 	}
 	#[test]
+	fn local_floodplain_recovers_below_a_confined_upstream_reach() -> anyhow::Result<()> {
+		let mut reach = fixture(42, false)
+			.reaches
+			.first()
+			.cloned()
+			.ok_or_else(|| anyhow::anyhow!("missing reach fixture"))?;
+		reach.channel_half_width = 80.0;
+		reach.valley_half_width = 800.0;
+		reach.valley_floor_clearance = 12.0;
+		reach.grade_falloff = 200.0;
+		reach.valley_path = (0..5).map(|i| Vec2::new(0.0, i as f32 * 1500.0)).collect();
+		reach.valley_levels = vec![400.0, 300.0, 100.0, 95.0, 90.0];
+		reach.valley_reference = vec![800.0, 600.0, 130.0, 110.0, 105.0];
+		let calls = std::cell::Cell::new(0);
+		reach.survey_floodplain(&|p| {
+			calls.set(calls.get() + 1);
+			let center = if p.y < 2500.0 { 600.0 } else { 110.0 };
+			center + if p.x.abs() > 700.0 { 700.0 } else { 0.0 }
+		});
+		assert!(calls.get() <= 6 * reach.valley_path.len());
+		assert!(reach.valley_half_widths[3] > reach.valley_half_widths[1] * 2.0);
+		assert!(reach.valley_side_slopes[1] > 1.0 && reach.valley_side_slopes[3] < 0.25);
+		assert!(reach.valley_half_widths.iter().all(|w| *w <= reach.valley_half_width));
+		let grading = reach.valley_grading();
+		assert_eq!(
+			grading.modify_elevation(810.0, 900.0, 4500.0),
+			810.0,
+			"remote high ridge outside local support must remain dry and unchanged"
+		);
+		Ok(())
+	}
+
+	#[test]
 	fn connected_graph_has_downhill_reaches_and_contained_effects() {
 		let plan = fixture(127, false);
 		assert!(plan.is_valid());
@@ -1407,6 +1487,8 @@ mod tests {
 			valley_half_width: 150.0,
 			valley_floor_clearance: 12.0,
 			valley_side_slope: 0.2,
+			valley_half_widths: Vec::new(),
+			valley_side_slopes: Vec::new(),
 			grade_falloff: 700.0,
 			depth: 8.0,
 			contributing_area: 1.0,
