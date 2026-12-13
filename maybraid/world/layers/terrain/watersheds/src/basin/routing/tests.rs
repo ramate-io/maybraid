@@ -171,7 +171,15 @@ fn spacious_bends_can_loop_but_narrow_banks_and_steep_grades_cannot() {
 			calls.set(calls.get() + 1);
 			0.0
 		});
-		loops += r.bends.iter().filter(|b| b.loopback > 0.0).count();
+		for bend in r.bends.iter().filter(|b| b.loopback > 0.0) {
+			loops += 1;
+			// Do not turn upstream where lateral velocity is zero.
+			let apex = bend.apex();
+			let step = (bend.end - bend.start) * 0.01;
+			assert_eq!(bend.along(apex), 0.0);
+			assert!(step + bend.along(apex + step) > 0.9 * step);
+			assert!(step - bend.along(apex - step) > 0.9 * step);
+		}
 		upstream_sections += r.path.windows(2).filter(|p| p[1].x < p[0].x).count();
 		assert!(!ChannelRoute::self_crosses(&r.path));
 		assert!(calls.get() <= 12 * 36);

@@ -445,3 +445,66 @@ fn moving_channel_does_not_move_the_broad_valley_grade() -> anyhow::Result<()> {
 	assert!(changed_hydro > 0.01, "moving a channel must change hydraulic geometry");
 	Ok(())
 }
+
+#[test]
+fn realized_side_water_survives_terrain_composition() -> anyhow::Result<()> {
+	use crate::terrain::watersheds::basin::history::RiverHistory;
+	let owner = OffsetControllerGrid::new(40_960.0, Vec2::ZERO).cell_bounds(0, 0);
+	let mut probes = 0;
+	let mut branches = 0;
+	for world_seed in [42, 71, 127, 256, 7, 19, 314, 4096] {
+		let storage = HcsgStorage::default();
+		seed(&storage, world_seed);
+		let mut cx = GenerationContext::new(&storage);
+		let graph = cx
+			.get_or_generate::<DrainageComplexCell>(Id::from_cell(owner))
+			.ok_or_else(|| anyhow::anyhow!("missing drainage graph"))?;
+		let layout = cx
+			.get_or_generate::<TerrainCellLayout>(Id::Universal)
+			.ok_or_else(|| anyhow::anyhow!("missing terrain layout"))?;
+		let plan = &graph.plan;
+		for feature in plan.features.iter().filter(|f| f.kind == BasinFeatureKind::River) {
+			for reach in plan.reaches.iter().filter(|r| feature.reach_keys.contains(&r.key)) {
+				let mut nodes = Vec::new();
+				RiverHistory::append(
+					plan,
+					feature,
+					reach,
+					&mut terrain_stamps::StampSet::empty(),
+					&mut nodes,
+				);
+				for node in nodes {
+					let p = node.sample_point();
+					let id = Id::from_cell(layout.fine_cell_bounds_containing(p.x, p.y));
+					let terrain = cx
+						.get_or_generate::<Terrain>(id)
+						.ok_or_else(|| anyhow::anyhow!("missing terrain at {p:?}"))?;
+					let hydro = cx
+						.get_or_generate::<HydroComplexCell>(id)
+						.ok_or_else(|| anyhow::anyhow!("missing water at {p:?}"))?;
+					let surface = hydro.complex.surface_at(p.x, p.y).ok_or_else(|| {
+						anyhow::anyhow!("side water missing seed={world_seed} at {p:?}")
+					})?;
+					let bed = terrain.sdf.terrain().height_at_with_all_modulations(p.x, p.y);
+					let depth = surface - bed;
+					let body = BasinPlan::spatial_key(plan.seed ^ 0xBA51_1691, plan.bounds.min);
+					let kind = if node.body_key == Some(body) {
+						branches += 1;
+						"branch"
+					} else {
+						"oxbow"
+					};
+					eprintln!("side-water seed={world_seed} reach={} kind={kind} x={:.2} z={:.2} depth_m={depth:.3}",reach.key,p.x,p.y);
+					assert!(
+						depth.is_finite() && depth > 0.0,
+						"dry {kind} seed={world_seed} at {p:?}"
+					);
+					probes += 1;
+				}
+			}
+		}
+	}
+	assert!(probes > branches, "no isolated oxbows");
+	assert!(branches > 0, "no connected side channels");
+	Ok(())
+}

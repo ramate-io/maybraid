@@ -3,6 +3,7 @@
 //! Features publish complete correction and grading support. Consumers never
 //! enlarge their queries, and planners never depend on fine terrain or siblings.
 
+mod history;
 #[cfg(test)]
 mod tests;
 
@@ -313,6 +314,7 @@ impl BasinFeatureCell {
 				StampModulation::PolylineGrading(grading).bind_to_cell(feature.max_effect_bounds),
 			);
 			stamps.spine.extend_from_slice(&reach.path);
+			history::RiverHistory::append(plan, feature, reach, &mut stamps, &mut nodes);
 			if feature.kind != BasinFeatureKind::DryValley {
 				let junction = |key| {
 					(plan.reaches.iter().filter(|r| r.to == key).count().saturating_sub(1) as f32

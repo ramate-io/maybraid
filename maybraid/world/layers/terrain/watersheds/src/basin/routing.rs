@@ -47,7 +47,18 @@ impl ChannelBend {
 			+ (t3 - t2) * span * mb
 	}
 	fn along(&self, distance: f32) -> f32 {
-		let t = ((distance - self.start) / (self.end - self.start).max(0.001)).clamp(0.0, 1.0);
+		if self.loopback == 0.0 {
+			return 0.0;
+		}
+		// Reverse on a flank where the lateral offset is changing quickly.
+		// Reversing at the apex, where its derivative vanishes, creates a
+		// cusp or a folded path. Keep the apex moving downstream at unit speed.
+		let (a, b) =
+			if self.skew >= 0.0 { (self.start, self.apex()) } else { (self.apex(), self.end) };
+		if distance <= a || distance >= b {
+			return 0.0;
+		}
+		let t = (distance - a) / (b - a);
 		self.loopback * (std::f32::consts::TAU * t).sin() * (std::f32::consts::PI * t).sin().powi(2)
 	}
 	fn join(bends: &mut [Self]) {
@@ -293,7 +304,8 @@ impl ChannelRoute {
 			.max(0.0);
 			let mobility = (1.0 - gradient / 0.035).clamp(0.0, 1.0);
 			let strong = random(i * 7 + 101) > 0.78;
-			let proposed_loop = if strong { (end - start) * 0.2 } else { 0.0 };
+			let skew = (random(i * 3 + 2) - 0.5) * 0.30;
+			let proposed_loop = (end - start) * (0.5 + skew.abs()) * 0.235;
 			let max_distance = (half_width * 6.0).min((end - start) * 0.65);
 			let mut available = [max_distance; 2];
 			let mut floors = [0.0; 3];
@@ -365,7 +377,7 @@ impl ChannelRoute {
 					start,
 					end,
 					amplitude: amplitude * sign,
-					skew: (random(i * 3 + 2) - 0.5) * 0.30,
+					skew,
 					available_left: available[0],
 					available_right: available[1],
 					bank_clearance: clearance,
