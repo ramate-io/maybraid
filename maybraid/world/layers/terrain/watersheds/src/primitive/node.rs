@@ -40,6 +40,8 @@ pub struct HydroNode {
 	pub residual: Option<ResidualBackfill>,
 	/// Optional compact owner boundary for pocket leaves, with an inward fade.
 	pub support_bounds: Option<Bounds2>,
+	/// Opt-in regional river bed; hydraulic surface and correction support stay fixed.
+	pub river_section: Option<crate::primitive::channel::RiverSection>,
 }
 
 impl HydroNode {
@@ -55,6 +57,7 @@ impl HydroNode {
 			reserved_clearance: 0.0,
 			residual: None,
 			support_bounds: None,
+			river_section: None,
 		}
 	}
 
@@ -244,7 +247,13 @@ impl HydroNode {
 	}
 
 	pub fn bed_level(&self, p: Vec2) -> f32 {
-		self.primitive.surface_and_bed(p).1
+		let (surface, bed) = self.primitive.surface_and_bed(p);
+		match (&self.river_section, &self.primitive.footprint, &self.primitive.elevation) {
+			(Some(section), HydroFootprint::Reach(segment), HydroElevation::Reach(profile)) => {
+				surface - section.depth(segment, profile.center_depth, p)
+			}
+			_ => bed,
+		}
 	}
 
 	/// Where `p` sits relative to this node's hydraulic support and bands.
@@ -302,7 +311,7 @@ impl HydroNode {
 	/// Bed graded toward free surface \(W\) as \(\phi \to 0^-\) (no bank lift).
 	fn carve_bed_toward_w(&self, p: Vec2) -> f32 {
 		let w = self.surface_level(p);
-		let geo_bed = self.primitive.surface_and_bed(p).1;
+		let geo_bed = self.bed_level(p);
 		let geo_depth = (w - geo_bed).max(0.0);
 		let phi = self.phi(p);
 		if phi >= 0.0 {
@@ -410,6 +419,52 @@ impl HydroNode {
 	///
 	/// WaterFill / bare-bed callers use this; terrain uses [`Self::elevation_blend`].
 	pub fn elevation_blend_without_backfill(nodes: &[&Self], elevation: f32, p: Vec2) -> f32 {
+		let base = Self::elevation_blend_without_river_banks(nodes, elevation, p);
+		if nodes.iter().all(|node| node.river_section.is_none()) {
+			return base;
+		}
+		// Apply dry-bank morphology after stage selection: a neighboring identity
+		// apron must not erase a cut shelf when ownership changes at a rim seam.
+		// Min/max deltas are continuous and do not stack overlapping segments.
+		let mut lower = 0.0_f32;
+		let mut raise = 0.0_f32;
+		let mut water = f32::NEG_INFINITY;
+		let wet_gate = nodes
+			.iter()
+			.map(|n| {
+				Smoothstep01::eval(
+					(n.phi(p) + n.shore_blend_half().max(1.0)) / n.shore_blend_half().max(1.0),
+				)
+			})
+			.fold(1.0_f32, f32::min);
+		for node in nodes {
+			let (Some(section), HydroFootprint::Reach(segment)) =
+				(&node.river_section, &node.primitive.footprint)
+			else {
+				continue;
+			};
+			let d = node.phi(p);
+			let fade = 1.0
+				- Smoothstep01::eval((d - node.rim_outer(p)) / node.params.apron.width.max(0.001));
+			let weight = fade * wet_gate * node.support_weight(p);
+			if weight <= 0.0 {
+				continue;
+			}
+			let surface = node.surface_level(p);
+			let bank = base.max(surface + 0.75);
+			let delta = (section.bank_height(segment, surface, bank, p) - bank) * weight;
+			if delta != 0.0 {
+				water = water.max(surface);
+				lower = lower.min(delta);
+				raise = raise.max(delta);
+			}
+		}
+		// Never lower a dry bank through its containment floor. This clamp only
+		// limits an active cut, preserving identity where its support fades out.
+		base + lower.max((water + 0.5 - base).min(0.0)) + raise
+	}
+
+	fn elevation_blend_without_river_banks(nodes: &[&Self], elevation: f32, p: Vec2) -> f32 {
 		let softness = Self::legacy_blend_weight(nodes, p);
 		let lower = |values: &[f32]| {
 			let hard = values.iter().copied().fold(f32::INFINITY, f32::min);
