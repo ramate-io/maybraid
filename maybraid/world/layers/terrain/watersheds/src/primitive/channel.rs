@@ -33,23 +33,26 @@ pub struct RiverSection {
 }
 
 /// Cross-section of a deposited bank. The dry crest sits inside the
-/// original rim. The outer half of the radius is the entire budget, so
-/// even opposing bars leave the inner half at full thalweg clearance.
+/// original rim. Large rivers can build farther across their flood channel,
+/// while the thalweg always retains at least a quarter of its local radius.
 pub(crate) struct RiverBar {
 	strength: f32,
 	span: f32,
 	inset: f32,
 	grade: f32,
+	exposed: f32,
+	chute: f32,
 }
 
 impl RiverBar {
-	const EXPOSED_FRACTION: f32 = 0.36;
 	const CLEARANCE_START: f32 = 0.6;
 	const TOE_START: f32 = 0.75;
 
 	pub fn deposit(&self, bed: f32, bank: f32, surface: f32) -> f32 {
-		let crest = (self.span * Self::EXPOSED_FRACTION * self.grade).min(bank - surface);
-		let target = surface + crest - self.inset * self.grade;
+		// Cap the actual surface by the existing bank, rather than clipping
+		// the entire wedge to its height at the rim.
+		let target = (surface + (self.span * self.exposed - self.inset) * self.grade).min(bank);
+		let target = target - self.chute;
 		let toe = Smoothstep01::eval((1.0 - self.inset / self.span) / (1.0 - Self::TOE_START));
 		bed + self.strength * toe * (target - bed).max(0.0)
 	}
@@ -322,12 +325,12 @@ impl RiverSection {
 	/// Favor the inside of a bend. On straighter stretches, gravel bars
 	/// alternate banks over several channel widths. Keep graph ends clear.
 	fn bar_strength(&self, segment: &ReachSegment, p: Vec2) -> f32 {
-		const BAR_LENGTH_RADII: f32 = 18.0;
-		const MIN_LENGTH_M: f32 = 350.0;
+		const BAR_LENGTH_RADII: f32 = 12.0;
+		const MIN_LENGTH_M: f32 = 180.0;
 		const BEND_GAIN: f32 = 2.5;
 		const FULL_LOAD: f32 = 0.32;
-		const BAR_ONSET: f32 = -0.15;
-		const FULL_BAR: f32 = 0.55;
+		const BAR_ONSET: f32 = -0.28;
+		const FULL_BAR: f32 = 0.45;
 		if self.sediment <= 0.0 {
 			return 0.0;
 		}
@@ -346,14 +349,22 @@ impl RiverSection {
 	}
 
 	pub(crate) fn bar(&self, segment: &ReachSegment, p: Vec2, inset: f32) -> Option<RiverBar> {
-		const BAR_FRACTION: f32 = 0.5;
-		const MAX_BAR_M: f32 = 65.0;
+		const BROAD_RADIUS_M: f32 = 105.0;
+		const BAR_SHARE: Vec2 = Vec2::new(0.48, 0.75);
 		const GRADE_RANGE: Vec2 = Vec2::new(0.06, 0.105);
-		if self.sediment <= 0.0 || inset < 0.0 || inset >= MAX_BAR_M {
+		const EXPOSED_SHARE: Vec2 = Vec2::new(0.27, 0.54);
+		const CHUTE_DEPTH_M: f32 = 2.0;
+		const CHUTE_ONSET: f32 = 0.45;
+		const CHUTE_TRANSITION: f32 = 0.3;
+		const CHUTE_CENTER: f32 = 0.21;
+		const CHUTE_HALF_WIDTH: f32 = 0.12;
+		if self.sediment <= 0.0 || inset < 0.0 || inset >= segment.half_width * BAR_SHARE.y {
 			return None;
 		}
 		let t = segment.frame(p).0;
-		let span = (self.width_at(segment, t) * BAR_FRACTION).min(MAX_BAR_M);
+		let width = self.width_at(segment, t);
+		let broad = Smoothstep01::eval(width / BROAD_RADIUS_M);
+		let span = width * (BAR_SHARE.x + (BAR_SHARE.y - BAR_SHARE.x) * broad);
 		if inset >= span {
 			return None;
 		}
@@ -361,7 +372,16 @@ impl RiverSection {
 		let q = self.distance(t)
 			/ (segment.half_width * Self::WIDTH_SCALE_RADII).max(Self::MIN_WIDTH_SCALE);
 		let grade = GRADE_RANGE.x + (GRADE_RANGE.y - GRADE_RANGE.x) * self.variation(q);
-		Some(RiverBar { strength, span, inset, grade })
+		let patch = self.variation(q * 2.0 + self.phase);
+		let exposed = EXPOSED_SHARE.x + (EXPOSED_SHARE.y - EXPOSED_SHARE.x) * patch;
+		// Leave a secondary thread between the bank and some wide gravel
+		// bars. Only withhold sediment here, never excavate below the bed.
+		let lateral = (inset / span - CHUTE_CENTER).abs() / CHUTE_HALF_WIDTH;
+		let chute = broad
+			* Smoothstep01::eval((patch - CHUTE_ONSET) / CHUTE_TRANSITION)
+			* (1.0 - Smoothstep01::eval(lateral))
+			* (CHUTE_DEPTH_M + span * exposed * grade);
+		Some(RiverBar { strength, span, inset, grade, exposed, chute })
 	}
 
 	pub(crate) fn gravel_factor(&self, segment: &ReachSegment, p: Vec2) -> f32 {

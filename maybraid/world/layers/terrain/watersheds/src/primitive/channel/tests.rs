@@ -370,7 +370,7 @@ fn deposited_banks_cross_the_waterline_without_filling_the_flow_core() {
 		let mut saw_beach = false;
 		let mut saw_rock = false;
 		for side in [Vec2::Y, Vec2::NEG_Y] {
-			for fraction in [0.0, 0.25, 0.5] {
+			for fraction in [0.0, 0.125, 0.25] {
 				let core = p + side * (width * fraction);
 				assert!(height(&filled, core) <= surface - 2.99);
 			}
@@ -394,4 +394,32 @@ fn deposited_banks_cross_the_waterline_without_filling_the_flow_core() {
 		asymmetric |= saw_beach && saw_rock;
 	}
 	assert!(asymmetric, "expected a beach opposite an unchanged bank");
+}
+
+#[test]
+fn wide_gravel_bars_can_leave_a_wet_side_channel() {
+	let path = [Vec2::ZERO, Vec2::X * 24000.0];
+	let mut nodes =
+		nodes_from_polyline(&path, &[100.0, 98.0], 160.0, 10.0, &HydroParams::default(), 0.0, None);
+	HydroNode::apply_river_sections(&mut nodes, &path, 4.0e9, Vec2::ZERO, 42);
+	let original = nodes.remove(0).with_reserved_clearance(3.0);
+	let filled = original.clone().with_sediment(1.0);
+	let height = |n: &HydroNode, p| HydroNode::elevation_blend(&[n], 110.0, p);
+	let mut split = false;
+	for i in 1..240 {
+		let p = Vec2::X * (i as f32 * 100.0);
+		let width = filled.reach_half_width(p);
+		let surface = filled.surface_level(p);
+		for side in [Vec2::Y, Vec2::NEG_Y] {
+			let point = |fraction| p + side * (width * fraction);
+			let core = point(0.25);
+			assert!(height(&filled, core) <= surface - 2.99);
+			let gravel = point(0.74);
+			let chute = point(0.84);
+			split |= height(&filled, gravel) > surface
+				&& height(&original, gravel) < surface
+				&& height(&filled, chute) < surface - 0.5;
+		}
+	}
+	assert!(split, "expected exposed sediment between two wet channels");
 }

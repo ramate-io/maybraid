@@ -236,3 +236,38 @@ fn resampling_a_steep_lake_inlet_preserves_the_exact_mouth_level() {
 		assert_eq!(ValleyRoute::sample_values(&stations, &levels, station), lake);
 	}
 }
+
+#[test]
+fn secondary_bows_keep_stations_and_respect_rock_lakes_and_budget() {
+	let v = valley(12.0);
+	let chord =
+		ChannelRoute { path: v.path.clone(), distances: v.distances.clone(), bends: Vec::new() };
+	let route = |budget, field: fn(Vec2) -> f32| chord.follow_banks(&v, 60.0, 7, budget, field);
+	assert!(route(4, |_| 0.0).is_none());
+	assert!(route(96, |_| f32::INFINITY).is_none());
+	assert!(route(96, |p| p.y.abs()).is_none());
+	let open = route(96, |p| p.y.max(0.0)).expect("one open bank");
+	assert!(open.path.len() <= 96);
+	assert_eq!(open.path.first(), v.path.first());
+	assert_eq!(open.path.last(), v.path.last());
+	assert!(open.path.iter().all(|p| p.y <= 0.0));
+	assert!(open.path.iter().any(|p| p.y < -20.0));
+	assert!(open.distances.windows(2).all(|s| s[0] < s[1] && s[1] - s[0] < 500.0));
+	assert!(!ChannelRoute::self_crosses(&open.path));
+}
+
+#[test]
+fn collinear_grade_samples_do_not_hide_a_long_straight() {
+	let v = valley(12.0);
+	let distances: Vec<_> = (0..=4).map(|i| i as f32 * 200.0).collect();
+	let chord = ChannelRoute {
+		path: distances.iter().map(|&s| Vec2::X * s).collect(),
+		distances,
+		bends: Vec::new(),
+	};
+	let route = chord.follow_banks(&v, 60.0, 7, 5, |_| 0.0).expect("reuse existing stations");
+	assert_eq!(route.distances, chord.distances);
+	assert_eq!(route.path[0], chord.path[0]);
+	assert_eq!(route.path[4], chord.path[4]);
+	assert!(route.path[2].y.abs() > 20.0);
+}

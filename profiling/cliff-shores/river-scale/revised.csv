@@ -1,0 +1,5 @@
+region_side_km_0_pooled,reaches,width_samples,measured_km,outside_lakes_km,nominal_median_m,nominal_at_least_200m_pct,wet_median_m,wet_at_least_200m_pct,estimated_area_at_least_200m_pct,eligible_km_windows,within_1m_pct,within_5m_pct
+40.96,208,1450,1013,1025,38.2,0.19,26.0,0.0,0.0,1099,2.5,4.58
+81.92,544,4784,3398,3421,51.5,4.43,38.7,1.51,7.2,3798,2.86,5.37
+163.84,869,14009,10194,10311,100.5,19.32,71.6,12.02,40.6,12370,3.43,9.07
+0.0,1621,20243,14605,14756,69.4,14.53,48.7,8.74,33.7,17267,3.25,7.99

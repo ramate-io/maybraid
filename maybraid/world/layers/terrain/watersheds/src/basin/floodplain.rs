@@ -13,6 +13,8 @@ use terrain_stamps::{
 // possible floor and enough space beyond it for the cut to meet native ground.
 // Exposed rock can meet the channel. Its outer radius is a reservation,
 // so allow for the local contraction of the wet cross-section.
+// A narrow channel may wander on an older, broader valley floor.
+const MIN_VALLEY_RADIUS_M: f32 = 18.0;
 const ROCK_FLOOR: f32 = 0.9;
 const SHELF_WIDTH: f32 = 1.6;
 const ROCK_SLOPE: f32 = 2.0;
@@ -39,11 +41,23 @@ const APRON_SPAN: f32 = 2_800.0;
 const NODE_BLEND: f32 = 120.0;
 const RETAINED_RELIEF: f32 = 0.45;
 const MEADOW_RELIEF_SCALE: f32 = 0.25;
+const FULL_RELIEF_RADIUS_M: f32 = 100.0;
+const MIN_RELIEF_SHARE: f32 = 0.08;
 const RELIEF_LIMITS: Vec2 = Vec2::new(-8.0, 24.0);
 
 impl BasinReach {
+	// Model the older high-flow valley independently of the present wet
+	// channel. Narrowing a trunk must not erase the wall at its tributaries.
+	fn flood_radius(&self) -> f32 {
+		const RADIUS_PER_KM: f32 = 4.5;
+		let flood = self.contributing_area.max(0.0).sqrt() / 1000.0 * RADIUS_PER_KM;
+		flood
+			.clamp(MIN_VALLEY_RADIUS_M, super::BasinPlanningConfig::MAX_CHANNEL_HALF_WIDTH)
+			.max(self.channel_half_width)
+	}
+
 	pub(super) fn reserve_valley(&mut self, available: f32, relief: f32, allocation_size: f32) {
-		self.valley_half_width = (self.channel_half_width * MEADOW_WIDTH)
+		self.valley_half_width = (self.flood_radius() * MEADOW_WIDTH)
 			.clamp(MIN_FLOOR_BUDGET, MAX_FLOOR_BUDGET)
 			.min(available * FLOOR_SHARE_OF_ROOM);
 		self.grade_falloff = (BASE_FALLOFF + relief * RUN_PER_METRE_OF_RELIEF)
@@ -66,7 +80,12 @@ impl BasinReach {
 		.with_node_blend(NODE_BLEND)
 		.with_cross_slope(self.valley_side_slope)
 		.with_cross_sections(self.valley_half_width, &self.valley_sections)
-		.with_retained_relief(self.valley_reference.clone(), RETAINED_RELIEF, RELIEF_LIMITS)
+		.with_retained_relief(
+			self.valley_reference.clone(),
+			RETAINED_RELIEF,
+			RELIEF_LIMITS
+				* (self.channel_half_width / FULL_RELIEF_RADIUS_M).clamp(MIN_RELIEF_SHARE, 1.0),
+		)
 		.depression_only()
 	}
 
@@ -119,9 +138,8 @@ impl BasinReach {
 		mut exposure: f32,
 		rise_at: impl Fn(f32) -> f32,
 	) -> GradingShoulder {
-		let protected = (self.channel_half_width * SHELF_WIDTH).min(self.valley_half_width);
-		let desired = (self.channel_half_width
-			* (GORGE_WIDTH + (MEADOW_WIDTH - GORGE_WIDTH) * meadow))
+		let protected = (self.flood_radius() * SHELF_WIDTH).min(self.valley_half_width);
+		let desired = (self.flood_radius() * (GORGE_WIDTH + (MEADOW_WIDTH - GORGE_WIDTH) * meadow))
 			.clamp(protected, self.valley_half_width);
 		let step = desired / LATERAL_PROBES as f32;
 		let mut width = desired;

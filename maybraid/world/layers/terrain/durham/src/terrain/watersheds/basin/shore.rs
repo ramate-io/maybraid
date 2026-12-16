@@ -96,7 +96,12 @@ impl Shore {
 		let gentle = 1.0 - Smoothstep01::eval(drop / (length.max(1.0) * ROCK_GRADE));
 		let size = Smoothstep01::eval(reach.channel_half_width / MATURE_HALF_WIDTH);
 		let available = 0.35 + 0.65 * reach.sediment;
-		Self::new(seed, gentle * size * available)
+		let mut shore = Self::new(seed, gentle * size * available);
+		// Avoid blending a tall bank or a gravel ridge across a whole creek.
+		const MAX_BLEND_SHARE: f32 = 0.35;
+		shore.params.shore_blend =
+			shore.params.shore_blend.min(reach.channel_half_width * MAX_BLEND_SHARE);
+		shore
 	}
 
 	pub fn river_nodes(plan: &BasinPlan, reach: &BasinReach) -> Vec<HydroNode> {
