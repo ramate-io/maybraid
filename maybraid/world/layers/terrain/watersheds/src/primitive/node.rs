@@ -369,6 +369,15 @@ impl HydroNode {
 		self.river_section.as_ref()?.bar(segment, p, inset)
 	}
 
+	fn bank_fill_weight(&self, p: Vec2, inset: f32) -> f32 {
+		match (&self.river_section, &self.primitive.footprint, &self.backfill) {
+			(Some(section), HydroFootprint::Reach(segment), Some(HydroBackfill::ExposedRim(_))) => {
+				section.fill_weight(segment, p, inset)
+			}
+			_ => 0.0,
+		}
+	}
+
 	/// Soft carve↔rim height for \(\phi \in [-\mu, +\mu]\); outside that, bed or bank.
 	fn shore_terrain_candidate(&self, elevation: f32, p: Vec2) -> f32 {
 		let phi = self.phi(p);
@@ -389,6 +398,16 @@ impl HydroNode {
 		let mut candidate = bed * (1.0 - t) + bank * t;
 		// Deposit before taking the wet union's minimum so a neighboring
 		// segment's bar cannot bridge a deeper through-channel.
+		let fill = self.bank_fill_weight(p, -phi);
+		if fill > 0.0 {
+			if let (Some(HydroBackfill::ExposedRim(rim)), HydroFootprint::Reach(segment)) =
+				(&self.backfill, &self.primitive.footprint)
+			{
+				let depth = (self.surface_level(p) - bed).max(0.0);
+				let lift = rim.channel_fill(p, segment.half_width, depth);
+				candidate += fill * lift.min((bank - candidate).max(0.0));
+			}
+		}
 		if let Some(bar) = self.river_bar(p, -phi) {
 			candidate = bar.deposit(candidate, bank, self.surface_level(p));
 		}
@@ -665,7 +684,8 @@ impl HydroNode {
 					.max(1e-3);
 					let taper = node.shore_blend_half().max(2.0).min(core_width * 0.5).max(1e-3);
 					let inset = -node.phi(p);
-					let mut weight = Smoothstep01::eval(inset / taper);
+					let mut weight =
+						Smoothstep01::eval(inset / taper) * (1.0 - node.bank_fill_weight(p, inset));
 					if let Some(bar) = node.river_bar(p, inset) {
 						weight *= bar.clearance_weight();
 					}

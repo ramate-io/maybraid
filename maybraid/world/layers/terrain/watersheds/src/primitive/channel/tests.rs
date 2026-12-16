@@ -423,3 +423,36 @@ fn wide_gravel_bars_can_leave_a_wet_side_channel() {
 	}
 	assert!(split, "expected exposed sediment between two wet channels");
 }
+
+#[test]
+fn irregular_fill_emerges_without_bars_and_preserves_a_clear_thread() {
+	let path = [Vec2::ZERO, Vec2::X * 5000.0];
+	let original = river(&path, Vec2::ZERO).remove(0);
+	let filled = original.clone().with_bank_fill(1.0);
+	let height = |n: &HydroNode, p| HydroNode::elevation_blend(&[n], 110.0, p);
+	let mut exposed = 0;
+	let mut submerged = 0;
+	for i in 0..=100 {
+		let p = Vec2::X * (i as f32 * 50.0);
+		let width = filled.reach_half_width(p);
+		let level = filled.surface_level(p);
+		for side in [Vec2::Y, Vec2::NEG_Y] {
+			let core = p + side * (0.25 * width);
+			assert!(height(&filled, core) <= level - 2.99);
+			let q = p + side * (0.75 * width);
+			let before = height(&original, q);
+			let after = height(&filled, q);
+			assert!(after >= before - 1e-4);
+			if i == 0 || i == 100 {
+				assert_eq!(before, after);
+			}
+			if before < level && after >= level {
+				exposed += 1;
+			}
+			if before < after && after < level {
+				submerged += 1;
+			}
+		}
+	}
+	assert!(exposed > 0 && submerged > 0, "dry={exposed}, shallow={submerged}");
+}

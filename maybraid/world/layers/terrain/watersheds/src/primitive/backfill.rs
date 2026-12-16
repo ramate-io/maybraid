@@ -132,6 +132,26 @@ pub struct RimBackfill {
 }
 
 impl RimBackfill {
+	/// Add a low, irregular shelf and patches of exposed ground. Use the
+	/// reserved radius for both wavelengths so the field stays fixed as
+	/// local width changes. No dependence on vertex indices or bend phase.
+	pub(super) fn channel_fill(&self, p: Vec2, radius: f32, depth: f32) -> f32 {
+		const MIN_SCALE_M: f32 = 12.0;
+		const BROAD_RADII: f32 = 2.4;
+		const DETAIL_RADII: f32 = 0.63;
+		const DETAIL_GAIN: f32 = 0.45;
+		const MAX_LIFT_SHARE: f32 = 0.09;
+		const MAX_LIFT_M: f32 = 5.0;
+		let scale = radius.max(MIN_SCALE_M);
+		let q = p * (self.band / scale);
+		let field = self.noise.sample_height(q / BROAD_RADII)
+			+ DETAIL_GAIN * self.noise.sample_height(q.perp() / DETAIL_RADII);
+		let patch =
+			Smoothstep01::eval(0.5 + field / self.noise.noise.params().amplitude.max(0.001));
+		let lift = (radius * MAX_LIFT_SHARE).min(MAX_LIFT_M);
+		(depth + lift) * patch
+	}
+
 	/// Vertical projection onto an emergent shore. A gentle beach gets a
 	/// broad deposit; on steep cliffs only the toe receives sediment.
 	pub(crate) fn waterline_delta(&self, height_above_water: f32, p: Vec2) -> f32 {
