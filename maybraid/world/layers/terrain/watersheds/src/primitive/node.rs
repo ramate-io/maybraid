@@ -399,12 +399,8 @@ impl HydroNode {
 		let u = ((d - rim_edge) / apron_w).clamp(0.0, 1.0);
 		let fade = u * u * (3.0 - 2.0 * u);
 		let bank = self.params.bank_target(self.surface_level(p), p);
-		// A child has no separate regional valley stamp. Grade its short
-		// valley into the island with the same fade used for deposition.
-		if self.receiving_body.is_some() {
-			return elevation * fade + bank * (1.0 - fade);
-		}
-		// Raise-only: never cut below the incoming elevation while grading out.
+		// This is also raise-only on islands. An existing rock face
+		// already supplies the bank and needs no graded shelf.
 		(elevation * fade + bank * (1.0 - fade)).max(elevation)
 	}
 
@@ -475,7 +471,13 @@ impl HydroNode {
 			}
 			let surface = node.surface_level(p);
 			let bank = base.max(surface + 0.75);
-			let delta = (section.bank_height(segment, surface, bank, p) - bank) * weight;
+			let mut shaped = section.bank_height(segment, surface, bank, p);
+			if shaped < bank && node.params.rim.minimum_containment {
+				// A depositional shelf can trim a high toe, never the
+				// required rim. Do not add height outside the rim here.
+				shaped = shaped.max(node.params.bank_target(surface, p).min(bank));
+			}
+			let delta = (shaped - bank) * weight;
 			if delta != 0.0 {
 				water = water.max(surface);
 				lower = lower.min(delta);
@@ -949,6 +951,24 @@ mod tests {
 			params,
 			12.0,
 		)
+	}
+
+	#[test]
+	fn a_cliff_satisfies_the_rim_on_both_mainland_and_island() {
+		let mut node = reach_node(8.0);
+		node.params.rim.minimum_containment = true;
+		for parent in [None, Some(1)] {
+			node.receiving_body = parent;
+			for y in [8.0, 9.0, 12.0, 15.0, 19.0] {
+				let p = Vec2::new(20.0, y);
+				assert_eq!(HydroNode::elevation_blend(&[&node], 90.0, p), 90.0);
+			}
+			let rim = Vec2::new(20.0, 9.0);
+			assert!(
+				HydroNode::elevation_blend(&[&node], 18.0, rim)
+					>= node.params.bank_target(30.0, rim)
+			);
+		}
 	}
 
 	#[test]

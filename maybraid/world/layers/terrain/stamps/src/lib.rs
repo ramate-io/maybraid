@@ -19,7 +19,7 @@ pub use config::{
 	SoftmaskAlongSpine,
 };
 pub use modulation::{
-	soft_voronoi_weights, CellDomainMask, GradingShoulder, LandformBluff, LandformCrest,
+	soft_voronoi_weights, CellDomainMask, GradingShoulder, LakeShore, LandformBluff, LandformCrest,
 	LandformEnvelopeModulation, LandformLobe, MultiPolylineBandModulation, MultiPolylineBandPart,
 	MultiPolylineOffsetModulation, MultiPolylineOffsetPart, PolylineCrossSection,
 	PolylineGradeMode, RegionAffineModulation, RegionBowlModulation, RegionGradingModulation,

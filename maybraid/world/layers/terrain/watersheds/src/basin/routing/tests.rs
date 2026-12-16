@@ -47,6 +47,26 @@ fn local_floor_permits_successive_asymmetric_bends_below_tall_walls() {
 }
 
 #[test]
+fn only_a_surveyed_rock_face_replaces_the_extra_bank_margin() {
+	let field = |p: Vec2| {
+		if p.y > 320.0 {
+			120.0
+		} else if p.y < -320.0 {
+			f32::INFINITY
+		} else {
+			0.0
+		}
+	};
+	let route = ChannelRoute::build(&valley(12.0), bounds(), 100.0, 300.0, 42, 96, field);
+	assert!(route.bends.iter().any(|b| b.amplitude > 0.0));
+	assert!(route.bends.iter().any(|b| b.amplitude < 0.0));
+	for bend in &route.bends {
+		let margin = if bend.amplitude > 0.0 { 0.0 } else { 20.0 };
+		assert_eq!(bend.bank_clearance, 100.0 + margin);
+	}
+}
+
+#[test]
 fn confinement_is_local_and_steep_grades_do_not_snake() {
 	let v = valley(12.0);
 	let r = ChannelRoute::build(&v, bounds(), 100.0, 300.0, 42, 96, |p| {

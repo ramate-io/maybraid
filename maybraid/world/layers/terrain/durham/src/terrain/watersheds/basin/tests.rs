@@ -831,6 +831,7 @@ fn basin_generation_diagnostic() -> anyhow::Result<()> {
 }
 
 mod channel_metrics;
+mod shore_scan;
 
 #[test]
 fn split_spillway_stays_below_its_source_lake() -> anyhow::Result<()> {

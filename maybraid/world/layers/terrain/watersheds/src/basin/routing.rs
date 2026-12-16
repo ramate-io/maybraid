@@ -5,7 +5,7 @@ mod tests;
 
 use crate::basin::BasinPlanningConfig;
 use bevy_math::Vec2;
-use procedural_common::Bounds2;
+use procedural_common::{Bounds2, Smoothstep01};
 
 #[derive(Debug, Clone)]
 pub struct ChannelBend {
@@ -286,7 +286,8 @@ impl ChannelRoute {
 	) -> Self {
 		let budget = budget.clamp(2, 192);
 		let length = valley.length();
-		let clearance = half_width + 20.0;
+		const BANK_MARGIN_M: f32 = 20.0;
+		const ROCK_RISE_M: std::ops::Range<f32> = 20.0..80.0;
 		let buffer = (half_width * 4.0 + 100.0).min(length * 0.2);
 		let usable = (length - 2.0 * buffer).max(0.0);
 		let count = ((usable / (half_width * 12.0).clamp(500.0, 2100.0)).round() as usize)
@@ -315,6 +316,7 @@ impl ChannelRoute {
 			let proposed_loop = (end - start) * (0.5 + skew.abs()) * 0.235;
 			let max_distance = (half_width * 6.0).min((end - start) * 0.65);
 			let mut available = [max_distance; 2];
+			let mut exposure = [0.0f32; 2];
 			let mut floors = [0.0; 3];
 			// Share the center/frame between both banks. Three sections, each
 			// one center plus at most five probes per bank: <=33 queries.
@@ -330,9 +332,18 @@ impl ChannelRoute {
 				for side_index in 0..2 {
 					let sign = if side_index == 0 { 1.0 } else { -1.0 };
 					let normal = Vec2::new(-tangent.y, tangent.x) * sign;
-					let fits = |offset: f32| {
+					let mut rock = 0.0_f32;
+					let mut fits = |offset: f32| {
 						let q = p + normal * offset;
 						let h = field(q);
+						// Only real terrain can take the place of a bank.
+						// Infinity marks a protected lake, not a rock face.
+						if h.is_finite() {
+							let rise = h - center;
+							rock = rock.max(Smoothstep01::eval(
+								(rise - ROCK_RISE_M.start) / (ROCK_RISE_M.end - ROCK_RISE_M.start),
+							));
+						}
 						h.is_finite()
 							&& h - center <= (6.0 + half_width * 0.08).min(20.0)
 							&& bounds.contains(q - Vec2::splat(reserve + half_width))
@@ -356,11 +367,20 @@ impl ChannelRoute {
 							break;
 						}
 					}
-					available[side_index] = available[side_index].min(local);
+					// The narrowest surveyed section limits the bend. A
+					// distant cliff cannot waive a nearer floodplain's setback.
+					if local < available[side_index] {
+						available[side_index] = local;
+						exposure[side_index] = rock;
+					} else if local == available[side_index] {
+						exposure[side_index] = exposure[side_index].min(rock);
+					}
 				}
 			}
 			let sign = if (i + (key & 1) as usize) % 2 == 0 { 1.0 } else { -1.0 };
-			let bank = if sign > 0.0 { available[0] } else { available[1] };
+			let side = usize::from(sign < 0.0);
+			let bank = available[side];
+			let clearance = half_width + BANK_MARGIN_M * (1.0 - exposure[side]);
 			// Shared group strength creates quiet/active runs instead of an
 			// identically energetic wave at every station.
 			let activity = if random((i / 3) * 11 + 300) < 0.28 {

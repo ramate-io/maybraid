@@ -11,7 +11,13 @@ use terrain_stamps::{
 
 // Floor widths are multiples of channel half-width. Reserve both the widest
 // possible floor and enough space beyond it for the cut to meet native ground.
-const PROTECTED_WIDTH: f32 = 1.6;
+// Exposed rock can meet the channel. Its outer radius is a reservation,
+// so allow for the local contraction of the wet cross-section.
+const ROCK_FLOOR: f32 = 0.9;
+const SHELF_WIDTH: f32 = 1.6;
+const ROCK_SLOPE: f32 = 2.0;
+const FULL_EXPOSURE_SLOPE: f32 = 0.65;
+const CLOSED_BANK: f32 = 0.4;
 const GORGE_WIDTH: f32 = 2.5;
 const MEADOW_WIDTH: f32 = 11.0;
 const MIN_FLOOR_BUDGET: f32 = 180.0;
@@ -90,9 +96,14 @@ impl BasinReach {
 				let a = seed.unit_i32(interval, side);
 				let b = seed.unit_i32(interval + 1, side);
 				let openness = a + (b - a) * Smoothstep01::eval(station.fract());
-				let meadow = Smoothstep01::eval(openness) * (1.0 - confinement);
+				// A rapid can rule out a wide meadow without forcing
+				// both sides to bare rock. Retain each flank's own
+				// exposure even at the maximum hydraulic confinement.
+				let open = Smoothstep01::eval(openness);
+				let meadow = open * (1.0 - confinement);
+				let exposed = wall.max(confinement) * Smoothstep01::eval(1.0 - open / CLOSED_BANK);
 				let direction = normal * side as f32;
-				self.survey_shoulder(meadow, wall.max(confinement), |offset| {
+				self.survey_shoulder(meadow, wall.max(confinement), exposed, |offset| {
 					height(center + direction * offset) - self.valley_reference[i]
 				})
 			};
@@ -105,9 +116,10 @@ impl BasinReach {
 		&self,
 		meadow: f32,
 		wall: f32,
+		mut exposure: f32,
 		rise_at: impl Fn(f32) -> f32,
 	) -> GradingShoulder {
-		let protected = (self.channel_half_width * PROTECTED_WIDTH).min(self.valley_half_width);
+		let protected = (self.channel_half_width * SHELF_WIDTH).min(self.valley_half_width);
 		let desired = (self.channel_half_width
 			* (GORGE_WIDTH + (MEADOW_WIDTH - GORGE_WIDTH) * meadow))
 			.clamp(protected, self.valley_half_width);
@@ -116,16 +128,30 @@ impl BasinReach {
 		for probe in 1..=LATERAL_PROBES {
 			let distance = step * probe as f32;
 			let rise = rise_at(distance);
-			if !rise.is_finite() || rise > WALL_RISE_ALLOWANCE + distance * OPEN_SLOPE {
+			let allowance = WALL_RISE_ALLOWANCE + distance * OPEN_SLOPE;
+			if !rise.is_finite() || rise > allowance {
+				let near = 1.0 - Smoothstep01::eval((distance - step) / desired.max(1.0));
+				if rise.is_finite() {
+					let rock = Smoothstep01::eval(
+						(rise - allowance) / (distance * FULL_EXPOSURE_SLOPE).max(1.0),
+					);
+					exposure = exposure.max(near * rock);
+				}
 				width = (distance - step).max(protected);
 				break;
 			}
 		}
+		// Preserve the surveyed rim as a lower bound. Move the slope's
+		// foot inward instead of cutting a shelf in front of sound rock.
+		let toe = (self.channel_half_width * ROCK_FLOOR).min(width);
+		width += (toe - width) * exposure;
 		let open = meadow * width / desired.max(1.0);
 		let confinement = wall.max(1.0 - open);
 		GradingShoulder {
 			width,
-			slope: OPEN_SLOPE + (WALL_SLOPE - OPEN_SLOPE) * confinement,
+			slope: OPEN_SLOPE
+				+ (WALL_SLOPE - OPEN_SLOPE) * confinement
+				+ (ROCK_SLOPE - WALL_SLOPE) * exposure,
 			relief_scale: 1.0 - (1.0 - MEADOW_RELIEF_SCALE) * open,
 		}
 	}
@@ -135,6 +161,28 @@ impl BasinReach {
 mod tests {
 	use super::*;
 	use crate::basin::BasinPointKey;
+
+	#[test]
+	fn steep_water_does_not_force_two_identical_walls() {
+		let mut reach = BasinReach::proposed(BasinPointKey(3), BasinPointKey(4), Vec::new());
+		reach.channel_half_width = 50.0;
+		for i in 0..16 {
+			let distance = i as f32 * APRON_SPAN;
+			reach.valley_path.push(Vec2::Y * distance);
+			reach.valley_levels.push(-distance * 0.08);
+			reach.valley_reference.push(600.0);
+		}
+		reach.reserve_valley(4_000.0, 600.0, 10_240.0);
+		reach.survey_floodplain(&|_| 600.0);
+		assert!(reach
+			.valley_sections
+			.iter()
+			.any(|s| (s.left.width - s.right.width).abs() > reach.channel_half_width));
+		assert!(reach
+			.valley_sections
+			.iter()
+			.all(|s| s.left.width.max(s.right.width) <= GORGE_WIDTH * reach.channel_half_width));
+	}
 
 	#[test]
 	fn a_deep_canyon_can_open_on_either_or_both_banks() {
@@ -156,7 +204,9 @@ mod tests {
 				(section.right, section.left, open.left)
 			};
 			assert_eq!(meadow, original, "a wall must only restrict its own bank");
-			assert_eq!(wall.width, reach.channel_half_width * PROTECTED_WIDTH);
+			assert!((wall.width - reach.channel_half_width * ROCK_FLOOR).abs() < 0.001);
+			let edge = wall_sign * reach.channel_half_width;
+			assert!(reach.valley_grading().modify_elevation(900.0, edge, 0.0) > 140.0);
 			let grade = reach.valley_grading();
 			let x = 600.0 * wall_sign;
 			let floor = grade.modify_elevation(600.0, -x, 0.0);

@@ -41,18 +41,25 @@ impl Bank {
 
 impl Shore {
 	const GRAVEL_SALT: u32 = 0x5A0E;
+	const WIDTH_SALT: u32 = 0xB41C;
 	const SEDIMENT_SALT: u32 = 0x5ED1;
 	const BANK_ROUGHNESS: f32 = 1.25;
 	const MAX_BLEND: f32 = 12.0;
 	const CHANNEL_CLEARANCE: f32 = 3.0;
 
 	fn new(seed: u32, sediment: f32) -> Self {
+		// Widths are upper limits for sediment deposition, not an
+		// excavation mandate. Keep the outer reserve unchanged.
+		const MIN_ROCK_FRACTION: f32 = 0.5;
+		const MIN_FILL_FRACTION: f32 = 0.75;
 		let bank = Bank::at(sediment);
+		let low = MIN_ROCK_FRACTION.lerp(MIN_FILL_FRACTION, sediment);
+		let span = low.lerp(1.0, SeededHash::new(seed).unit(Self::WIDTH_SALT));
 		let mut params = HydroParams::default();
-		params.rim.width = bank.rim;
+		params.rim.width = bank.rim * span;
 		params.rim.minimum_containment = true;
-		params.apron.width = bank.apron;
-		params.shore_blend = Self::MAX_BLEND.min(bank.rim * 0.5);
+		params.apron.width = bank.apron * span;
+		params.shore_blend = Self::MAX_BLEND.min(params.rim.width * 0.5);
 		params.rim_apron_blend = params.shore_blend;
 		params.rim_height = RegionNoise::from_seed(seed, bank.apron.recip(), Self::BANK_ROUGHNESS);
 		let backfill = HydroBackfill::ExposedRim(RimBackfill {
@@ -132,8 +139,7 @@ impl Shore {
 			.collect()
 	}
 
-	/// Child channels own a local bank and apron within the restored parent
-	/// bed. Match their rim to the apron even where it cuts into high ground.
+	/// Child channels also retain the exposed rock of their parent island.
 	pub fn island_nodes(child: &BasinPlan, parent: u64) -> Vec<HydroNode> {
 		const POND_NOISE: f32 = 0.26;
 		let mut nodes = Vec::new();
@@ -170,7 +176,6 @@ impl Shore {
 		}
 		for node in &mut nodes {
 			node.receiving_body = Some(parent);
-			node.params.rim.minimum_containment = false;
 		}
 		nodes
 	}

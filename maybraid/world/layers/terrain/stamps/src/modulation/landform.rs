@@ -110,6 +110,46 @@ impl LandformCrest {
 	}
 }
 
+/// A band of resistant rock intersected by a lake. Only an actual
+/// crossing from dry terrain to a submerged floor exposes a face.
+#[derive(Debug, Clone)]
+pub struct LakeShore {
+	pub water: f32,
+	pub exposure: RegionNoise,
+}
+
+impl LakeShore {
+	fn profile(&self, p: Vec2, native: f32, floor: f32, graded: f32) -> f32 {
+		const MAX_RISE_M: f32 = 160.0;
+		const ROCK_RELIEF_M: f32 = 80.0;
+		const MIN_DEPTH_M: f32 = 20.0;
+		const EXPOSURE_START: f32 = 0.08;
+		const FULL_EXPOSURE: f32 = 0.46;
+		const TOE_FRACTION: f32 = 0.04;
+		const RISE_SHARE: f32 = 0.48;
+
+		let head = native - self.water;
+		let depth = self.water - floor;
+		let h = graded - self.water;
+		if head <= 0.0 || depth <= 0.0 || h.abs() >= MAX_RISE_M {
+			return graded;
+		}
+		let room = if h >= 0.0 { head } else { depth }.min(MAX_RISE_M);
+		let x = h.abs() / room;
+		if x >= 1.0 {
+			return graded;
+		}
+		let exposure = Smoothstep01::eval(
+			(self.exposure.sample_height(p) - EXPOSURE_START) / (FULL_EXPOSURE - EXPOSURE_START),
+		) * Smoothstep01::eval(head / ROCK_RELIEF_M)
+			* Smoothstep01::eval(depth / MIN_DEPTH_M);
+		// Concentrate existing relief across the waterline, fading back
+		// to the original profile at either end. RISE_SHARE < 1/2 keeps
+		// this remapping monotone even on a fully exposed face.
+		graded + h * exposure * RISE_SHARE * (1.0 - x).powi(2) / (x + TOE_FRACTION)
+	}
+}
+
 /// A resistant bed exposed along part of a regional shoulder. Its contour
 /// follows the union of the lobes, so the face never traces their internal seams.
 #[derive(Debug, Clone)]
@@ -157,6 +197,7 @@ pub struct LandformEnvelopeModulation {
 	pub retained_relief: f32,
 	pub crest: Option<LandformCrest>,
 	pub bluff: Option<Arc<LandformBluff>>,
+	pub shore: Option<Arc<LakeShore>>,
 	/// Shared radial deformation for overlapping lobes, sampled once per column.
 	pub contour: Option<Arc<RegionNoise>>,
 }
@@ -180,7 +221,11 @@ impl LandformEnvelopeModulation {
 		let broad = if total > 0.0 {
 			let union = 1.0 - exterior;
 			let coverage = self.bluff.as_ref().map_or(union, |bluff| bluff.coverage(p, union));
-			elevation + coverage * (target / total + (self.retained_relief - 1.0) * elevation)
+			let change = target / total + (self.retained_relief - 1.0) * elevation;
+			let graded = elevation + coverage * change;
+			self.shore
+				.as_ref()
+				.map_or(graded, |shore| shore.profile(p, elevation, elevation + change, graded))
 		} else {
 			elevation
 		};
@@ -191,6 +236,31 @@ impl LandformEnvelopeModulation {
 #[cfg(test)]
 mod tests {
 	use crate::modulation::landform::*;
+
+	#[test]
+	fn shore_steepens_both_sides_without_moving_the_waterline() {
+		let shore = LakeShore { water: -35.0, exposure: RegionNoise::from_seed(3, 0.01, 1.0) };
+		let p = (0..128)
+			.map(|i| Vec2::new(i as f32 * 17.0, 25.0))
+			.max_by(|&a, &b| {
+				shore.exposure.sample_height(a).total_cmp(&shore.exposure.sample_height(b))
+			})
+			.unwrap();
+		let at = |h| shore.profile(p, 125.0, -110.0, h);
+		assert_eq!(at(shore.water), shore.water);
+		assert_eq!(at(-110.0), -110.0);
+		assert_eq!(at(125.0), 125.0);
+		assert!(at(-32.0) > -25.0 && at(-38.0) < -45.0);
+		let mut prev = at(-110.0);
+		for i in 1..=2350 {
+			let value = at(-110.0 + i as f32 * 0.1);
+			assert!(value >= prev && value <= 125.0);
+			prev = value;
+		}
+		// A dry island interior or an already submerged shelf has no crossing.
+		assert_eq!(shore.profile(p, 125.0, -24.0, -20.0), -20.0);
+		assert_eq!(shore.profile(p, -40.0, -110.0, -45.0), -45.0);
+	}
 
 	#[test]
 	fn exposed_bed_concentrates_rise_without_overshoot_or_extra_summits() {
@@ -229,6 +299,7 @@ mod tests {
 			retained_relief: 0.2,
 			crest: None,
 			bluff: None,
+			shore: None,
 			contour: None,
 		};
 		assert_eq!(cap.modify_elevation(100.0, 0.0, 0.0), 620.0);
