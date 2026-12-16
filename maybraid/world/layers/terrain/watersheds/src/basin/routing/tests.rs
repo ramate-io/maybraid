@@ -206,3 +206,13 @@ fn bend_activity_varies_without_exceeding_width_scaled_wave_and_work_limits() {
 	}
 	assert!(quiet_and_active);
 }
+
+#[test]
+fn resampling_a_steep_lake_inlet_preserves_the_exact_mouth_level() {
+	let stations = [0.0, 100.0, 200.0];
+	let lake = -417.84262;
+	let levels = [-129.31145, lake, lake];
+	for station in [100.0, 150.0, 200.0] {
+		assert_eq!(ValleyRoute::sample_values(&stations, &levels, station), lake);
+	}
+}

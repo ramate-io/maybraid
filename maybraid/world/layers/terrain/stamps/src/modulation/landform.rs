@@ -1,6 +1,10 @@
 //! Compact, overlapping regional shoulders without additive overlap spikes.
 
+use crate::region::RegionNoise;
 use bevy_math::Vec2;
+use procedural_common::Smoothstep01;
+use std::ops::Range;
+use std::sync::Arc;
 
 /// One elliptical influence kernel, not an independently visible landform.
 #[derive(Debug, Clone)]
@@ -16,11 +20,21 @@ pub struct LandformLobe {
 
 impl LandformLobe {
 	pub fn weight(&self, p: Vec2) -> f32 {
+		self.contour_weight(p, 0.0)
+	}
+
+	fn contour_weight(&self, p: Vec2, offset: f32) -> f32 {
 		let d = p - self.center;
 		let local = Vec2::new(d.dot(self.axis), d.dot(Vec2::new(-self.axis.y, self.axis.x)));
 		let radius = (local / self.radii.max(Vec2::splat(1.0))).length();
-		let t = ((radius - self.core.clamp(0.0, 0.8)) / (1.0 - self.core.clamp(0.0, 0.8)))
-			.clamp(0.0, 1.0);
+		if radius >= 1.0 {
+			return 0.0;
+		}
+		// Shift the shoulder within its published support. Both endpoints
+		// stay fixed, and the radial map is monotone for |offset| <= 1.
+		let radius = radius + offset * radius * (1.0 - radius);
+		let core = self.core.clamp(0.0, 0.8);
+		let t = ((radius - core) / (1.0 - core)).clamp(0.0, 1.0);
 		// Quintic: value, slope and curvature match both the interior and exterior.
 		1.0 - t * t * t * (10.0 + t * (-15.0 + 6.0 * t))
 	}
@@ -96,6 +110,44 @@ impl LandformCrest {
 	}
 }
 
+/// A resistant bed exposed along part of a regional shoulder. Its contour
+/// follows the union of the lobes, so the face never traces their internal seams.
+#[derive(Debug, Clone)]
+pub struct LandformBluff {
+	/// Foot and lip in normalized envelope coverage, from 0 (plain) to 1 (cap).
+	pub face: Range<f32>,
+	/// Fraction of the existing rise concentrated into a fully exposed face.
+	pub rise_fraction: f32,
+	/// Offset the contour at headland and outcrop scales.
+	pub warp: [RegionNoise; 2],
+	/// Below the lower threshold erosion leaves the original gentle grade.
+	pub exposure: RegionNoise,
+	pub exposure_thresholds: Range<f32>,
+}
+
+impl LandformBluff {
+	fn coverage(&self, p: Vec2, broad: f32) -> f32 {
+		if broad <= 0.0 || broad >= 1.0 {
+			return broad;
+		}
+		let thresholds = &self.exposure_thresholds;
+		let exposed = Smoothstep01::eval(
+			(self.exposure.sample_height(p) - thresholds.start)
+				/ (thresholds.end - thresholds.start).max(f32::EPSILON),
+		);
+		if exposed == 0.0 {
+			return broad;
+		}
+		let offset = self.warp.iter().map(|n| n.sample_boundary(p)).sum::<f32>();
+		let width = (self.face.end - self.face.start).clamp(f32::EPSILON, 1.0);
+		let foot = (self.face.start + offset).clamp(0.0, 1.0 - width);
+		let cap = Smoothstep01::eval((broad - foot) / width);
+		// Blend two bounded profiles. Even a fully exposed cliff cannot
+		// overshoot the original summit or dig a trench below the plain.
+		broad + (cap - broad) * self.rise_fraction.clamp(0.0, 1.0) * exposed
+	}
+}
+
 /// Union coverage with normalized targets: overlapping shoulders blend, rather
 /// than multiplying existing relief or summing several complete mountain lifts.
 #[derive(Debug, Clone)]
@@ -104,6 +156,9 @@ pub struct LandformEnvelopeModulation {
 	/// 1 retains incoming relief (a range); lower values compress a plain/cap.
 	pub retained_relief: f32,
 	pub crest: Option<LandformCrest>,
+	pub bluff: Option<Arc<LandformBluff>>,
+	/// Shared radial deformation for overlapping lobes, sampled once per column.
+	pub contour: Option<Arc<RegionNoise>>,
 }
 
 impl LandformEnvelopeModulation {
@@ -112,8 +167,9 @@ impl LandformEnvelopeModulation {
 		let mut exterior = 1.0;
 		let mut total = 0.0;
 		let mut target = 0.0;
+		let offset = self.contour.as_ref().map_or(0.0, |n| n.sample_boundary(p).clamp(-1.0, 1.0));
 		for lobe in &self.lobes {
-			let weight = lobe.weight(p);
+			let weight = lobe.contour_weight(p, offset);
 			if weight <= 0.0 {
 				continue;
 			}
@@ -122,7 +178,8 @@ impl LandformEnvelopeModulation {
 			target += weight * (lobe.level + lobe.tilt.dot(p - lobe.center));
 		}
 		let broad = if total > 0.0 {
-			let coverage = 1.0 - exterior;
+			let union = 1.0 - exterior;
+			let coverage = self.bluff.as_ref().map_or(union, |bluff| bluff.coverage(p, union));
 			elevation + coverage * (target / total + (self.retained_relief - 1.0) * elevation)
 		} else {
 			elevation
@@ -134,6 +191,28 @@ impl LandformEnvelopeModulation {
 #[cfg(test)]
 mod tests {
 	use crate::modulation::landform::*;
+
+	#[test]
+	fn exposed_bed_concentrates_rise_without_overshoot_or_extra_summits() {
+		let calm = RegionNoise::from_seed(42, 1.0, 0.0);
+		let mut bluff = LandformBluff {
+			face: 0.45..0.5,
+			rise_fraction: 0.3,
+			warp: [calm.clone(), calm.clone()],
+			exposure: calm,
+			exposure_thresholds: -1.0..0.0,
+		};
+		let mut last = 0.0;
+		for i in 0..=1000 {
+			let coverage = bluff.coverage(Vec2::ZERO, i as f32 / 1000.0);
+			assert!((last..=1.0).contains(&coverage));
+			last = coverage;
+		}
+		let rise = bluff.coverage(Vec2::ZERO, 0.5) - bluff.coverage(Vec2::ZERO, 0.45);
+		assert!(rise > 0.3);
+		bluff.exposure_thresholds = 0.0..1.0;
+		assert_eq!(bluff.coverage(Vec2::ZERO, 0.45), 0.45);
+	}
 
 	#[test]
 	fn overlapping_shoulders_do_not_stack_and_join_with_zero_slope() {
@@ -149,6 +228,8 @@ mod tests {
 			lobes: vec![lobe.clone(), lobe],
 			retained_relief: 0.2,
 			crest: None,
+			bluff: None,
+			contour: None,
 		};
 		assert_eq!(cap.modify_elevation(100.0, 0.0, 0.0), 620.0);
 		assert_eq!(cap.modify_elevation(100.0, 1000.0, 0.0), 100.0);

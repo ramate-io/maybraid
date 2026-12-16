@@ -59,10 +59,16 @@ impl HydroBackfill {
 	}
 
 	/// Height delta before weight (raise-only when configured).
-	pub fn delta(&self, _node: &HydroNode, p: Vec2) -> f32 {
+	pub fn delta(&self, node: &HydroNode, p: Vec2) -> f32 {
 		match self {
 			Self::Basin(b) => b.delta(p),
-			Self::Rim(b) | Self::ExposedRim(b) => b.delta(p),
+			Self::Rim(b) => b.delta(p),
+			Self::ExposedRim(b) => match (&node.river_section, &node.primitive.footprint) {
+				(Some(section), crate::HydroFootprint::Reach(segment)) => {
+					b.delta(p) * section.gravel_factor(segment, p)
+				}
+				_ => b.delta(p),
+			},
 			Self::Node(b) => b.delta(p),
 		}
 	}
@@ -126,6 +132,17 @@ pub struct RimBackfill {
 }
 
 impl RimBackfill {
+	/// Vertical projection onto an emergent shore. A gentle beach gets a
+	/// broad deposit; on steep cliffs only the toe receives sediment.
+	pub(crate) fn waterline_delta(&self, height_above_water: f32, p: Vec2) -> f32 {
+		const BEACH_GRADE: f32 = 0.15;
+		let vertical_band = self.band * BEACH_GRADE;
+		if height_above_water.abs() >= vertical_band {
+			return 0.0;
+		}
+		self.delta(p) * (1.0 - Smoothstep01::eval(height_above_water.abs() / vertical_band))
+	}
+
 	pub fn weight(&self, node: &HydroNode, p: Vec2) -> f32 {
 		let band = self.band.max(1e-3);
 		let phi = node.phi(p);

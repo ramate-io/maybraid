@@ -344,3 +344,33 @@ fn independent_reconstruction_preserves_debug_mesh_identity_and_flow_inputs() {
 		"removing derived buckets must still retain authoritative flow inputs"
 	);
 }
+
+#[test]
+fn restored_shore_receives_one_deposit_inside_an_overlapping_lake() {
+	let level = 30.0;
+	let shore = HydroBackfill::ExposedRim(RimBackfill {
+		noise: RegionNoise::from_seed(42, 0.05, 2.0),
+		band: 12.0,
+		add_only: true,
+	});
+	let bowl = |x| {
+		lake(Vec2::new(x, 0.0), 100.0, level)
+			.with_residual(ResidualBackfill::ellipse(Vec2::ZERO, Vec2::splat(100.0), 1.0))
+			.with_backfill(shore.clone())
+	};
+	let a = bowl(-10.0);
+	let b = bowl(10.0);
+	let mut peak = 0.0_f32;
+	for x in -12..=12 {
+		let p = Vec2::new(x as f32, 3.0);
+		let single = HydroNode::elevation_blend(&[&a], level, p);
+		let both = HydroNode::elevation_blend(&[&a, &b], level, p);
+		peak = peak.max(both - level);
+		assert!((single - both).abs() < 1e-4);
+		for incoming in [level - 4.0, level + 4.0] {
+			let restored = HydroNode::elevation_blend(&[&a, &b], incoming, p);
+			assert!((restored - incoming).abs() < 1e-4);
+		}
+	}
+	assert!(peak > 0.1, "interior waterline received no gravel");
+}

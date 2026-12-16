@@ -3,7 +3,7 @@
 use bevy_math::Vec2;
 use procedural_common::Smoothstep01;
 
-use crate::primitive::hydro::ReachSegment;
+use crate::primitive::hydro::{transverse_bowl, ReachSegment};
 use crate::primitive::{hydro::HydroFootprint, node::HydroNode};
 
 /// Internal vertices cannot collide with graph junction identifiers.
@@ -23,7 +23,6 @@ pub struct RiverTopology {
 /// authored path, so segmentation does not reset curvature or pool/riffle phase.
 #[derive(Debug, Clone)]
 pub struct RiverSection {
-	width_variation: Vec2,
 	station: Vec2,
 	length: f32,
 	bend: Vec2,
@@ -207,6 +206,11 @@ impl HydroNode {
 			.collect();
 		let edges =
 			path.windows(2).enumerate().filter(|(_, edge)| edge[0].distance(edge[1]) > 1e-4);
+		const BEND_SAMPLE_RADII: f32 = 4.0;
+		const MAX_BEND: f32 = 0.85;
+		const FULL_DISCHARGE_LENGTH: f32 = 12_000.0;
+		const MIN_DISCHARGE: f32 = 0.25;
+		const PHASE_STEPS: u32 = 65_521;
 		for (node, (index, edge)) in nodes.iter_mut().zip(edges) {
 			let HydroFootprint::Reach(segment) = &node.primitive.footprint else {
 				continue;
@@ -215,83 +219,141 @@ impl HydroNode {
 				continue;
 			}
 			node.river_section = Some(RiverSection {
-				width_variation: Vec2::new(0.02, 0.20),
 				station: Vec2::new(stations[index], stations[index + 1]),
 				length,
 				bend: (Vec2::new(curvature[index], curvature[index + 1])
 					* segment.half_width
-					* 4.0)
-					.clamp(Vec2::splat(-0.85), Vec2::splat(0.85)),
+					* BEND_SAMPLE_RADII)
+					.clamp(Vec2::splat(-MAX_BEND), Vec2::splat(MAX_BEND)),
 				junction: junction.clamp(Vec2::ZERO, Vec2::ONE),
-				discharge: (area.max(0.0).sqrt() / 12000.0).clamp(0.25, 1.0),
-				phase: (seed % 65521) as f32 * (std::f32::consts::TAU / 65521.0),
+				discharge: (area.max(0.0).sqrt() / FULL_DISCHARGE_LENGTH).clamp(MIN_DISCHARGE, 1.0),
+				phase: (seed % PHASE_STEPS) as f32 * (std::f32::consts::TAU / PHASE_STEPS as f32),
 			});
 		}
 	}
 }
 
 impl RiverSection {
+	const MIN_RADIUS: f32 = 0.001;
+	const MIN_CONTRACTION: f32 = 0.02;
+	pub(crate) const MAX_CONTRACTION: f32 = 0.22;
+	const WIDTH_SCALE_RADII: f32 = 12.0;
+	const MIN_WIDTH_SCALE: f32 = 400.0;
+	const WIDTH_FADE_RADII: f32 = 4.0;
+	const BEND_RELIEF: f32 = 0.2;
+	const DISCHARGE_RELIEF: f32 = 0.1;
+
+	fn distance(&self, t: f32) -> f32 {
+		self.station.x + (self.station.y - self.station.x) * t
+	}
+
+	fn bend_at(&self, t: f32) -> f32 {
+		self.bend.x + (self.bend.y - self.bend.x) * t
+	}
+
+	fn end_fade(&self, distance: f32, width: f32) -> f32 {
+		const FADE_RADII: f32 = 2.0;
+		Smoothstep01::eval(distance.min(self.length - distance) / (width * FADE_RADII))
+	}
+
+	/// Positive on the inside of a bend. Deposits and shelf cuts use the
+	/// same signed curvature and fade continuously at mouths and junctions.
+	fn bank_bias(&self, segment: &ReachSegment, t: f32, cross: f32) -> f32 {
+		let side = (cross / self.width_at(segment, t)).clamp(-1.0, 1.0);
+		side * self.bend_at(t) * self.discharge
+	}
+
+	pub(crate) fn gravel_factor(&self, segment: &ReachSegment, p: Vec2) -> f32 {
+		let (t, cross) = segment.frame(p);
+		let distance = self.distance(t);
+		let fade = self.end_fade(distance, segment.half_width.max(Self::MIN_RADIUS));
+		1.0 + self.bank_bias(segment, t, cross) * fade
+	}
+
 	/// Smooth nonperiodic variation stays inside the reserved capsule. Shared
 	/// stations/vertex curvature give identical widths at neighboring sections.
 	pub fn half_width(&self, segment: &ReachSegment, p: Vec2) -> f32 {
-		let t = segment.frame(p).0;
-		let station = self.station.x + (self.station.y - self.station.x) * t;
-		let nominal = segment.half_width.max(0.001);
-		let q = station / (nominal * 12.0).max(400.0) + self.phase;
-		let cell = q.floor() as u32;
+		self.width_at(segment, segment.frame(p).0)
+	}
+
+	fn width_at(&self, segment: &ReachSegment, t: f32) -> f32 {
+		let station = self.distance(t);
+		let nominal = segment.half_width.max(Self::MIN_RADIUS);
+		let q =
+			station / (nominal * Self::WIDTH_SCALE_RADII).max(Self::MIN_WIDTH_SCALE) + self.phase;
+		// Mix adjacent station indices and retain 24 bits for an exact f32 numerator.
+		let interval = q.floor() as u32;
 		let hash = |i: u32| {
-			let mut h = i.wrapping_add(self.phase.to_bits()).wrapping_mul(0x9e3779b9);
-			h = (h ^ (h >> 16)).wrapping_mul(0x85ebca6b);
-			((h ^ (h >> 13)) >> 8) as f32 / 16777215.0
+			let mut h = i.wrapping_add(self.phase.to_bits()).wrapping_mul(0x9e37_79b9);
+			h = (h ^ (h >> 16)).wrapping_mul(0x85eb_ca6b);
+			((h ^ (h >> 13)) >> 8) as f32 / (u32::MAX >> 8) as f32
 		};
 		let f = q - q.floor();
 		let blend = f * f * f * (10.0 + f * (-15.0 + 6.0 * f));
-		let variation = hash(cell) + (hash(cell.wrapping_add(1)) - hash(cell)) * blend;
-		let bend = (self.bend.x + (self.bend.y - self.bend.x) * t).abs();
-		let fade = Smoothstep01::eval(station.min(self.length - station) / (nominal * 4.0));
-		let contraction = (self.width_variation.x + self.width_variation.y * variation)
-			* (1.0 - 0.2 * bend)
-			* (1.0 - 0.1 * self.discharge);
+		let start = hash(interval);
+		let variation = start + (hash(interval.wrapping_add(1)) - start) * blend;
+		let bend = self.bend_at(t).abs();
+		let fade = Smoothstep01::eval(
+			station.min(self.length - station) / (nominal * Self::WIDTH_FADE_RADII),
+		);
+		let contraction = (Self::MIN_CONTRACTION
+			+ (Self::MAX_CONTRACTION - Self::MIN_CONTRACTION) * variation)
+			* (1.0 - Self::BEND_RELIEF * bend)
+			* (1.0 - Self::DISCHARGE_RELIEF * self.discharge);
 		nominal * (1.0 - fade * contraction)
 	}
 
 	/// Adjust the dry bank using the same signed bend and endpoint envelope.
 	/// Inner shelves remain above water; outer banks retain a steeper high face.
 	pub fn bank_height(&self, segment: &ReachSegment, surface: f32, bank: f32, p: Vec2) -> f32 {
+		const SHELF_FREEBOARD: f32 = 0.75;
+		const MAX_TOE_CUT: f32 = 20.0;
+		const MAX_BANK_LIFT: f32 = 8.0;
+		const BANK_LIFT_RATIO: f32 = 0.06;
+		const SHELF_GAIN: f32 = 1.5;
+		const MAX_SHELF_BLEND: f32 = 0.9;
+		let width = segment.half_width.max(Self::MIN_RADIUS);
 		let (t, cross) = segment.frame(p);
-		let width = segment.half_width.max(0.001);
-		let distance = self.station.x + (self.station.y - self.station.x) * t;
-		let fade = Smoothstep01::eval(distance.min(self.length - distance) / (width * 2.0));
-		let bend = (self.bend.x + (self.bend.y - self.bend.x) * t) * self.discharge;
-		let side = (cross / self.half_width(segment, p)).clamp(-1.0, 1.0) * bend;
-		let inner = (side * 1.5).clamp(0.0, 0.9) * fade;
+		let fade = self.end_fade(self.distance(t), width);
+		let side = self.bank_bias(segment, t, cross);
+		let inner = (side * SHELF_GAIN).clamp(0.0, MAX_SHELF_BLEND) * fade;
 		let outer = (-side).clamp(0.0, 1.0) * fade;
-		let shelf = surface + 0.75;
-		// A depositional shelf may trim the bank toe. Cap the cut so a
-		// high cliff beside a small stream cannot lose most of its height.
-		bank + inner * (shelf - bank).clamp(-width.min(20.0), 0.0) + outer * (width * 0.06).min(8.0)
+		let shelf = surface + SHELF_FREEBOARD;
+		// A depositional shelf may trim the bank toe, preserving high cliffs.
+		bank + inner * (shelf - bank).clamp(-width.min(MAX_TOE_CUT), 0.0)
+			+ outer * (width * BANK_LIFT_RATIO).min(MAX_BANK_LIFT)
 	}
 
 	pub fn depth(&self, segment: &ReachSegment, center_depth: f32, p: Vec2) -> f32 {
 		let (t, cross) = segment.frame(p);
-		let width = segment.half_width.max(0.001);
-		let x = (cross / self.half_width(segment, p)).clamp(-1.0, 1.0);
-		let bowl = |q: f32| 0.5 * (1.0 + (std::f32::consts::PI * q).cos());
-		let legacy = bowl(x.abs());
-		let distance = self.station.x + (self.station.y - self.station.x) * t;
+		let width = segment.half_width.max(Self::MIN_RADIUS);
+		let x = (cross / self.width_at(segment, t)).clamp(-1.0, 1.0);
+		let legacy = transverse_bowl(x.abs());
+		let distance = self.distance(t);
 		// Exact endpoint identity protects lake mouths and graph junction levels;
 		// scour peaks just inside the endpoint rather than changing the shared cap.
-		let fade = Smoothstep01::eval(distance.min(self.length - distance) / (width * 2.0));
-		let bend = (self.bend.x + (self.bend.y - self.bend.x) * t) * self.discharge;
-		let scour = self.junction.x * (-distance / (width * 5.0)).exp()
-			+ self.junction.y * (-(self.length - distance) / (width * 5.0)).exp();
+		let fade = self.end_fade(distance, width);
+		let bend = self.bend_at(t) * self.discharge;
+		const SCOUR_RADII: f32 = 5.0;
+		const SCOUR_GAIN: f32 = 0.9;
+		const BEND_GAIN: f32 = 1.1;
+		const POOL_SPACING_RADII: f32 = 12.0;
+		const MIN_POOL_SPACING: f32 = 160.0;
+		const RIFFLE_GAIN: f32 = 0.18;
+		const RIFFLE_GROUP_FREQUENCY: f32 = 0.27;
+		let scour_length = width * SCOUR_RADII;
+		let scour = self.junction.x * (-distance / scour_length).exp()
+			+ self.junction.y * (-(self.length - distance) / scour_length).exp();
+		let scour = SCOUR_GAIN * scour.min(1.0);
 		// Positive curvature turns left: positive cross-track is the depositional
 		// inner bank, while the opposite bank carries the deeper thalweg.
-		let transverse = bowl(x.abs().powf(1.0 + 0.9 * scour.min(1.0)));
-		let pool_phase = distance / (width * 12.0).max(160.0) * std::f32::consts::TAU + self.phase;
-		let intermittent = (0.5 + 0.5 * (pool_phase * 0.27).sin()).powi(4);
-		let riffle = 0.18 * pool_phase.sin() * intermittent;
-		let shaped = transverse * (1.0 - 1.1 * bend * x + 0.9 * scour.min(1.0) + riffle);
+		let transverse = transverse_bowl(x.abs().powf(1.0 + scour));
+		let pool_phase = distance / (width * POOL_SPACING_RADII).max(MIN_POOL_SPACING)
+			* std::f32::consts::TAU
+			+ self.phase;
+		let intermittent = (0.5 + 0.5 * (pool_phase * RIFFLE_GROUP_FREQUENCY).sin()).powi(4);
+		let riffle = RIFFLE_GAIN * pool_phase.sin() * intermittent;
+		let shaped = transverse * (1.0 - BEND_GAIN * bend * x + scour + riffle);
 		center_depth.max(0.0) * (legacy + fade * (shaped - legacy)).max(0.0)
 	}
 }

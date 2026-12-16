@@ -12,12 +12,14 @@ pub use affine::RegionAffineModulation;
 pub use bowl::RegionBowlModulation;
 pub use cell_domain::{CellDomainMask, CELL_DOMAIN_EASE_FRAC, DEFAULT_CELL_DOMAIN_EASE};
 pub use grading::RegionGradingModulation;
-pub use landform::{LandformCrest, LandformEnvelopeModulation, LandformLobe};
+pub use landform::{LandformBluff, LandformCrest, LandformEnvelopeModulation, LandformLobe};
 pub use multi_polyline_band::{
 	soft_voronoi_weights, MultiPolylineBandModulation, MultiPolylineBandPart,
 	MultiPolylineOffsetModulation, MultiPolylineOffsetPart,
 };
-pub use polyline_grading::{PolylineGradeMode, RegionPolylineGradingModulation};
+pub use polyline_grading::{
+	GradingShoulder, PolylineCrossSection, PolylineGradeMode, RegionPolylineGradingModulation,
+};
 
 use crate::TerrainCharacterField;
 use bevy_math::Vec2;

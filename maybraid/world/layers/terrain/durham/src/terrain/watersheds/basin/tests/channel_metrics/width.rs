@@ -3,11 +3,11 @@ use super::*;
 
 #[test]
 fn wet_width_changes_inside_seeded_reaches() -> anyhow::Result<()> {
-	let owner = OffsetControllerGrid::new(40_960.0, Vec2::ZERO).cell_bounds(0, 0);
 	let mut spreads = Vec::new();
 	for world_seed in [42, 71, 127, 256, 7, 19, 314, 4096] {
 		let storage = HcsgStorage::default();
 		seed(&storage, world_seed);
+		let owner = DrainageLayout::owner(&BasinPlanningConfig::default(), world_seed, Vec2::ONE);
 		let mut cx = GenerationContext::new(&storage);
 		let graph = cx
 			.get_or_generate::<DrainageComplexCell>(Id::from_cell(owner))

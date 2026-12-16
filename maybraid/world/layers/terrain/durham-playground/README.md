@@ -45,6 +45,34 @@ Repeat with other seeds and negative coordinates. Identical sample checksums
 must match; wall-clock timings are expected to vary. Setup and sample timings
 are CPU diagnostic costs, not HCSG cold/warm, streaming, or GPU frame times.
 
+### Comparing drainage systems at the same scale
+
+The default planner groups 40.96 km regions into drainage systems 40.96,
+81.92 or 163.84 km across. Within a system, low outlets from child regions
+connect to a shared trunk before tributaries and lake levels are resolved.
+Streams can cross child boundaries. Separate top-level systems drain
+independently. The `owners` count in `drainage-settings.txt` tells you how
+many complete systems were planned for the image.
+
+Compare the same 163.84 km square across seeds. Seed 1 spans four systems,
+42 has no regional lake here, 71 has an inland sea and 256 has a smaller lake.
+
+```sh
+for seed in 1 42 71 127 256; do
+  cargo run -p durham-playground -- overview \
+    --seed "$seed" --center 81920 81920 --extent 163840 --pixels 800 \
+    --drainage --output "captures/systems-$seed"
+done
+
+cargo run -p durham-playground -- overview \
+  --seed 71 --center 0 0 --extent 327680 --pixels 1152 \
+  --drainage --output captures/surrounding-systems
+
+cargo run -p durham-playground -- overview \
+  --seed 71 --center 92160 110000 --extent 40960 --pixels 768 \
+  --drainage --output captures/islands
+```
+
 ## Reproducible rendered captures
 
 ```sh

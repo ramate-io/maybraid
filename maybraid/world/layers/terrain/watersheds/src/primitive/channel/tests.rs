@@ -338,3 +338,20 @@ fn precomputed_sections_handle_duplicate_path_vertices_without_losing_alignment(
 	assert!(nodes.iter().all(|node| node.river_section.is_some()));
 	assert!(nodes.iter().all(|node| node.bed_level(node.sample_point()).is_finite()));
 }
+
+#[test]
+fn gravel_favors_inside_bends_and_fades_at_confluences() -> anyhow::Result<()> {
+	let path = [Vec2::ZERO, Vec2::new(400.0, 0.0), Vec2::new(400.0, 400.0)];
+	let nodes = river(&path, Vec2::ZERO);
+	let first = &nodes[0];
+	let section = first.river_section.as_ref().ok_or_else(|| anyhow::anyhow!("no section"))?;
+	let crate::HydroFootprint::Reach(segment) = &first.primitive.footprint else {
+		anyhow::bail!("no channel");
+	};
+	let factor = |x, y| section.gravel_factor(segment, Vec2::new(x, y));
+	assert!(factor(300.0, 80.0) > 1.25);
+	assert!(factor(300.0, -80.0) < 0.75);
+	assert_eq!(factor(300.0, 0.0), 1.0);
+	assert_eq!(factor(0.0, 80.0), 1.0);
+	Ok(())
+}

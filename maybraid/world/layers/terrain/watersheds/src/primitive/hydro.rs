@@ -100,7 +100,7 @@ pub fn primitives_from_polyline(
 	out
 }
 
-fn transverse_bowl(t: f32) -> f32 {
+pub(super) fn transverse_bowl(t: f32) -> f32 {
 	// Cosine lobe: 1 at center, 0 at bank.
 	let t = t.clamp(0.0, 1.0);
 	0.5 * (1.0 + (std::f32::consts::PI * t).cos())
