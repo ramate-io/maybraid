@@ -8,6 +8,7 @@ pub mod corridors;
 pub mod falls;
 mod floodplain;
 mod hierarchy;
+mod island;
 mod junctions;
 mod lake;
 mod network;
@@ -208,7 +209,7 @@ impl BasinReach {
 				} else if distance >= end - 0.001 {
 					to.surface
 				} else {
-					(self.terrain_reference[k] - 6.0).clamp(floor, ceiling)
+					(self.terrain_reference[k] - self.depth * 0.75).clamp(floor, ceiling)
 				};
 				previous_level = level;
 				previous_active = active;
@@ -596,6 +597,9 @@ impl BasinPlan {
 		for (&group, grade) in &mut grades {
 			if let Some(point) = result.points.iter().find(|p| p.lake_group == Some(group)) {
 				result.author_lake_bed(grade, group, point.surface, &height);
+				if config.hierarchical {
+					result.survey_islands(grade, group, point.surface, config, &height);
+				}
 			}
 		}
 		result.describe_features(body, reserve, grades);
@@ -672,6 +676,17 @@ impl BasinPlan {
 		config: &BasinPlanningConfig,
 		height: &impl Fn(Vec2) -> f32,
 	) -> BTreeMap<u64, BasinLakeGrade> {
+		self.solve_channels(config, height, 1.0)
+	}
+
+	/// Scale the minimum channel dimensions for short island catchments.
+	/// Accumulation, grade, channel fitting and confluence rules stay shared.
+	fn solve_channels(
+		&mut self,
+		config: &BasinPlanningConfig,
+		height: &impl Fn(Vec2) -> f32,
+		scale: f32,
+	) -> BTreeMap<u64, BasinLakeGrade> {
 		let index: BTreeMap<_, _> =
 			self.points.iter().enumerate().map(|(i, p)| (p.key, i)).collect();
 		// Kahn order, stable by canonical point index. Lake lobes are one level
@@ -731,8 +746,10 @@ impl BasinPlan {
 				);
 				load[j] += r.contributing_area * r.sediment;
 				self.points[j].contributing_area += r.contributing_area;
-				r.channel_half_width = (18.0 + r.contributing_area.sqrt() * 0.006)
-					.clamp(30.0, Self::width_cap(config));
+				r.channel_half_width = (18.0 * scale + r.contributing_area.sqrt() * 0.006 / scale)
+					.clamp(30.0 * scale * scale, Self::width_cap(config) * scale);
+				r.depth *= scale.sqrt();
+				r.valley_floor_clearance *= scale;
 				let original_path = r.path.clone();
 				let terrain: Vec<_> = original_path.iter().map(|&p| height(p)).collect();
 				let relief = terrain
@@ -758,6 +775,7 @@ impl BasinPlan {
 				// Maximum support is still reserved once for the complete reach.
 				// Local floor width / confinement is surveyed after the grade solve.
 				r.reserve_valley(available, relief, config.allocation_size());
+				r.grade_falloff *= scale;
 				// Measure shoulders on the original smooth route: simplifying a long
 				// straight span must not remove its intermediate relief samples.
 				let simple = Self::simplify_route(&r.path, 0.99, Some(&terrain));

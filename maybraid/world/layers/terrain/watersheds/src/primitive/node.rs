@@ -31,6 +31,8 @@ pub struct HydroNode {
 	pub backfill: Option<HydroBackfill>,
 	/// A shared connected hydraulic identity. Independent keys never average levels.
 	pub body_key: Option<u64>,
+	/// Subcatchments replace only their receiving body's buried surface.
+	pub receiving_body: Option<u64>,
 	/// Directed plan evidence for flat reaches (sloped reaches use their levels).
 	pub downstream: Option<Vec2>,
 	pub contributing_area: f32,
@@ -54,6 +56,7 @@ impl HydroNode {
 			max_correction_extent: max_correction_extent.max(0.0),
 			backfill: None,
 			body_key: None,
+			receiving_body: None,
 			downstream: None,
 			contributing_area: 0.0,
 			reserved_clearance: 0.0,
@@ -396,6 +399,11 @@ impl HydroNode {
 		let u = ((d - rim_edge) / apron_w).clamp(0.0, 1.0);
 		let fade = u * u * (3.0 - 2.0 * u);
 		let bank = self.params.bank_target(self.surface_level(p), p);
+		// A child has no separate regional valley stamp. Grade its short
+		// valley into the island with the same fade used for deposition.
+		if self.receiving_body.is_some() {
+			return elevation * fade + bank * (1.0 - fade);
+		}
 		// Raise-only: never cut below the incoming elevation while grading out.
 		(elevation * fade + bank * (1.0 - fade)).max(elevation)
 	}
@@ -555,6 +563,35 @@ impl HydroNode {
 	/// Soft-max (not a sum) so overlapping stream-graph segments do not stack
 	/// rim grit into runaway pillars — same spirit as rim bank soft-max.
 	pub fn elevation_blend(nodes: &[&Self], elevation: f32, p: Vec2) -> f32 {
+		// Resolve the parent bed and its residual islands first. Otherwise
+		// the lake's restoration pass fills child channels back in, and the
+		// parent's deep carve wins over every child bank.
+		if nodes.iter().any(|n| n.receiving_body.is_some()) {
+			let (children, parents): (Vec<_>, Vec<_>) =
+				nodes.iter().copied().partition(|n| n.receiving_body.is_some());
+			let ground = Self::blend_bed(&parents, elevation, p);
+			let child = Self::blend_bed(&children, ground, p);
+			// Preserve the receiving bed at a submerged mouth. Elsewhere
+			// the child can also raise a bank through fine terrain detail.
+			let Some(sea) = Self::blend_surface_elevation(&parents, p) else { return child };
+			// Fine detail can open a cove under a surveyed upland. Keep
+			// the bank supported there, tapering the fill to zero as the
+			// channel reaches sea level or leaves its local apron.
+			const COAST_FADE_M: f32 = 12.0;
+			const MOUTH_HEAD_M: f32 = 3.0;
+			let mut exposed = Smoothstep01::eval((ground - sea) / COAST_FADE_M);
+			for node in children {
+				let head = Smoothstep01::eval((node.surface_level(p) - sea) / MOUTH_HEAD_M);
+				let distance = (node.phi(p) - node.rim_outer(p)).max(0.0);
+				let apron = 1.0 - Smoothstep01::eval(distance / node.params.apron.width.max(1e-3));
+				exposed = exposed.max(head * apron);
+			}
+			return child.min(ground) + (child - ground).max(0.0) * exposed;
+		}
+		Self::blend_bed(nodes, elevation, p)
+	}
+
+	fn blend_bed(nodes: &[&Self], elevation: f32, p: Vec2) -> f32 {
 		let h0 = Self::elevation_blend_without_backfill(nodes, elevation, p);
 		let mut raised = Vec::with_capacity(nodes.len() + 1);
 		raised.push(h0);
@@ -736,6 +773,15 @@ impl HydroNode {
 				.or_default()
 				.push(SurfaceContributor { node, weight });
 		}
+		// A higher child stream is visible even inside a submerged parent
+		// footprint. Unrelated crossings retain the lowest-level policy.
+		if groups.len() > 1 {
+			let parents: Vec<_> =
+				groups.values().flatten().filter_map(|c| c.node.receiving_body).collect();
+			for key in parents {
+				groups.remove(&Some(key));
+			}
+		}
 		let mut selected = Vec::new();
 		let mut selected_level = f32::INFINITY;
 		for (key, mut group) in groups {
@@ -903,6 +949,34 @@ mod tests {
 			params,
 			12.0,
 		)
+	}
+
+	#[test]
+	fn island_water_replaces_only_the_receiving_body() {
+		let mut stream = reach_node(8.0).with_body_key(2);
+		stream.receiving_body = Some(1);
+		let mut lake = reach_node(40.0).with_body_key(1);
+		lake.primitive.elevation = HydroElevation::Reach(ReachProfile {
+			surface_a: 10.0,
+			surface_b: 10.0,
+			center_depth: 4.0,
+		});
+		let independent = lake.clone().with_body_key(3);
+		let p = Vec2::X * 20.0;
+		for nodes in [[&stream, &lake], [&lake, &stream]] {
+			assert_eq!(HydroNode::blend_surface_elevation(&nodes, p), Some(30.0));
+			assert_eq!(HydroNode::blend_surface_elevation(&nodes, p + Vec2::Y * 20.0), Some(10.0));
+			let bank = p + Vec2::Y * 10.0;
+			assert!(HydroNode::elevation_blend(&nodes, 0.0, bank) >= 30.0);
+			let mut mouth = stream.clone();
+			mouth.primitive.elevation = lake.primitive.elevation.clone();
+			let submerged = HydroNode::elevation_blend(&[&lake], 0.0, p);
+			assert!(HydroNode::elevation_blend(&[&mouth, &lake], 0.0, p) <= submerged);
+		}
+		assert_eq!(
+			HydroNode::blend_surface_elevation(&[&lake, &stream, &independent], p),
+			Some(10.0)
+		);
 	}
 
 	#[test]
