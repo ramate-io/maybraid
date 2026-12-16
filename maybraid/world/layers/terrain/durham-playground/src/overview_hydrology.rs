@@ -145,7 +145,43 @@ pub(crate) fn export(
 		reaches,
 		"key,from,to,start_level,end_level,area,channel_half_width,valley_half_width"
 	)?;
+	let mut islands = std::fs::File::create(options.output.join("island-reaches.csv"))?;
+	writeln!(islands, "lake,catchment,from,to,station,x,z,level,area,half_width,sea,pond_radius")?;
 	for owner in &owners {
+		for f in &owner.plan.features {
+			for child in f.lake_grade.iter().flat_map(|g| &g.catchments) {
+				let sea = child
+					.points
+					.iter()
+					.find(|p| child.candidate_outlets.contains(&p.key))
+					.ok_or("missing island outlet")?
+					.surface;
+				for r in &child.reaches {
+					for (i, (p, h)) in r.path.iter().zip(&r.levels).enumerate() {
+						writeln!(
+							islands,
+							"{},{},{},{},{},{},{},{},{},{},{},{}",
+							f.body_key,
+							child.hydraulic_body_key(),
+							r.from.0,
+							r.to.0,
+							i,
+							p.x,
+							p.y,
+							h,
+							r.contributing_area,
+							r.channel_half_width,
+							sea,
+							child
+								.points
+								.iter()
+								.find(|p| p.key == r.from)
+								.map_or(0.0, |p| p.radii.x)
+						)?;
+					}
+				}
+			}
+		}
 		for feature in &owner.plan.features {
 			let p = project(feature.max_effect_bounds.min);
 			let e = (feature.max_effect_bounds.max - feature.max_effect_bounds.min)

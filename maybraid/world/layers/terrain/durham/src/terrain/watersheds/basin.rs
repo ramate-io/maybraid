@@ -330,6 +330,11 @@ impl BasinFeatureCell {
 				}));
 			}
 		}
+		if let Some(grade) = &feature.lake_grade {
+			for child in &grade.catchments {
+				nodes.extend(Shore::island_nodes(child, hydraulic_body));
+			}
+		}
 		nodes
 	}
 
@@ -339,6 +344,9 @@ impl BasinFeatureCell {
 		let cell = Self::effect_cell(owner, feature.max_effect_bounds);
 		let mut stamps = StampSet::empty();
 		let mut falls = Vec::new();
+		if let Some(grade) = &feature.lake_grade {
+			falls.extend(grade.catchments.iter().flat_map(|child| child.falls.iter().cloned()));
+		}
 		stamps.semantics = stamps
 			.semantics
 			.with_tag("regional_drainage")

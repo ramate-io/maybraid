@@ -68,6 +68,9 @@ pub struct BasinLakeGrade {
 	pub reference_level: f32,
 	pub retained_relief: f32,
 	pub bed_features: Vec<BasinBedFeature>,
+	/// Independent outlet trees rooted at the parent surface. Their rainfall
+	/// is already included in regional totals.
+	pub catchments: Vec<BasinPlan>,
 	group: u64,
 	contour: Arc<RegionNoise>,
 }
@@ -237,6 +240,7 @@ impl BasinPlan {
 			reference_level: water - ROOT_DEPTH,
 			retained_relief: (RELIEF_BUDGET / relief).max(MIN_RETAINED_RELIEF),
 			bed_features: Vec::new(),
+			catchments: Vec::new(),
 		})
 	}
 }

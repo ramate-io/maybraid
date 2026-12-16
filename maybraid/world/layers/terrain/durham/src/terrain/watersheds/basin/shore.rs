@@ -5,8 +5,8 @@ use bevy::prelude::*;
 use procedural_common::{SeededHash, Smoothstep01};
 use terrain_stamps::RegionNoise;
 use terrain_watersheds::{
-	nodes_from_polyline, BasinPlan, BasinReach, HydroBackfill, HydroFootprint, HydroNode,
-	HydroParams, RimBackfill,
+	nodes_from_polyline, BasinPlan, BasinReach, Ellipse, HydroBackfill, HydroElevation,
+	HydroFootprint, HydroNode, HydroParams, HydroPrimitive, RadialBowl, RimBackfill,
 };
 
 pub(super) struct Shore {
@@ -130,5 +130,48 @@ impl Shore {
 					.with_reserved_clearance(Self::CHANNEL_CLEARANCE)
 			})
 			.collect()
+	}
+
+	/// Child channels own a local bank and apron within the restored parent
+	/// bed. Match their rim to the apron even where it cuts into high ground.
+	pub fn island_nodes(child: &BasinPlan, parent: u64) -> Vec<HydroNode> {
+		const POND_NOISE: f32 = 0.26;
+		let mut nodes = Vec::new();
+		for pond in child.points.iter().filter(|p| p.lake_group.is_some()) {
+			let mut shore = Self::new(child.seed, 0.0);
+			shore.params.boundary_noise = Some(RegionNoise::from_seed(
+				child.seed,
+				pond.radii.x.recip(),
+				pond.radii.y * POND_NOISE,
+			));
+			nodes.push(
+				HydroNode::new(
+					HydroPrimitive {
+						footprint: HydroFootprint::Ellipse(Ellipse {
+							center: pond.position,
+							radii: pond.radii,
+							rotation: pond.rotation,
+						}),
+						elevation: HydroElevation::Radial(RadialBowl {
+							surface: pond.surface,
+							center_depth: pond.depth,
+						}),
+						influence_pad: 0.0,
+					},
+					shore.params,
+					0.0,
+				)
+				.with_body_key(child.hydraulic_body_key())
+				.with_reserved_clearance(Self::CHANNEL_CLEARANCE),
+			);
+		}
+		for r in &child.reaches {
+			nodes.extend(Self::river_nodes(child, r));
+		}
+		for node in &mut nodes {
+			node.receiving_body = Some(parent);
+			node.params.rim.minimum_containment = false;
+		}
+		nodes
 	}
 }

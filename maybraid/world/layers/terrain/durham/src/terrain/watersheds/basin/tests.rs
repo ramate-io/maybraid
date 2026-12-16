@@ -976,3 +976,97 @@ fn tributary_descends_at_the_trunk_valley_wall() -> anyhow::Result<()> {
 		&& site.drop_height() > stream.channel_half_width));
 	Ok(())
 }
+
+#[test]
+fn island_networks_drain_to_the_parent_across_streaming_cells() -> anyhow::Result<()> {
+	use crate::terrain::watersheds::HydroComplexCell;
+	let mut branching = false;
+	let mut pond = false;
+	for world_seed in [71, 1] {
+		let storage = HcsgStorage::default();
+		seed(&storage, world_seed);
+		let owner = DrainageLayout::owner(&BasinPlanningConfig::default(), world_seed, Vec2::ONE);
+		let mut cx = GenerationContext::new(&storage);
+		let graph = cx
+			.get_or_generate::<DrainageComplexCell>(Id::from_cell(owner))
+			.ok_or_else(|| anyhow::anyhow!("missing drainage plan"))?;
+		let layout = cx
+			.get_or_generate::<TerrainCellLayout>(Id::Universal)
+			.ok_or_else(|| anyhow::anyhow!("missing terrain layout"))?;
+		assert_eq!(storage.len::<Terrain>(), 0);
+		assert!(graph
+			.plan
+			.features
+			.iter()
+			.any(|f| f.lake_grade.as_ref().is_some_and(|g| !g.catchments.is_empty())));
+		for feature in &graph.plan.features {
+			for child in feature.lake_grade.iter().flat_map(|g| &g.catchments) {
+				let sea = graph
+					.plan
+					.points
+					.iter()
+					.find(|p| p.lake_group == Some(feature.body_key))
+					.ok_or_else(|| anyhow::anyhow!("missing parent lake"))?
+					.surface;
+				// A local depression on the southern arm of this island
+				// used to carry an elevated stream over an open cove.
+				let cove = Vec2::new(49863.0, 37174.0);
+				if world_seed == 1 && child.points.iter().any(|p| p.position.distance(cove) < 500.0)
+				{
+					let id = Id::from_cell(layout.fine_cell_bounds_containing(cove.x, cove.y));
+					let hydro = cx.get_or_generate::<HydroComplexCell>(id).unwrap();
+					assert_eq!(hydro.complex.surface_at(cove.x, cove.y), Some(sea));
+				}
+				assert!(child.is_valid());
+				for point in &child.points {
+					if child.candidate_outlets.contains(&point.key) {
+						assert_eq!(point.surface, sea);
+					}
+					if point.lake_group.is_some() {
+						pond = true;
+					}
+					let incoming = child.reaches.iter().filter(|r| r.to == point.key);
+					branching |= incoming.clone().count() > 1;
+					let total: f32 = incoming.map(|r| r.contributing_area).sum();
+					assert!(point.contributing_area >= total - 0.1);
+					if child.candidate_outlets.contains(&point.key) {
+						assert!((point.contributing_area - total).abs() < 0.1);
+					}
+				}
+				for stream in &child.reaches {
+					let mut previous = f32::INFINITY;
+					for (i, w) in stream.path.windows(2).enumerate() {
+						for t in [0.0, 0.5, 1.0] {
+							let p = w[0].lerp(w[1], t);
+							let id = Id::from_cell(layout.fine_cell_bounds_containing(p.x, p.y));
+							let terrain = cx
+								.get_or_generate::<Terrain>(id)
+								.ok_or_else(|| anyhow::anyhow!("missing terrain"))?;
+							let hydro = cx
+								.get_or_generate::<HydroComplexCell>(id)
+								.ok_or_else(|| anyhow::anyhow!("missing hydro"))?;
+							let surface = hydro
+								.complex
+								.surface_at(p.x, p.y)
+								.ok_or_else(|| anyhow::anyhow!("missing stream"))?;
+							let bed =
+								terrain.sdf.terrain().height_at_with_all_modulations(p.x, p.y);
+							let expected = stream.levels[i].lerp(stream.levels[i + 1], t);
+							assert!(
+								surface <= previous + 0.02
+									&& (surface - expected).abs() < 0.02
+									&& surface - bed > 1.0 && (surface < sea + 3.0
+									|| surface - bed < 15.0),
+								"seed={world_seed} island channel at {p:?} bed={bed} \
+								 surface={surface} expected={expected} previous={previous}"
+							);
+							previous = surface;
+						}
+					}
+				}
+			}
+		}
+	}
+	assert!(branching && pond);
+	Ok(())
+}
