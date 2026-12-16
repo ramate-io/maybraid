@@ -44,6 +44,7 @@ pub struct BasinReach {
 	/// Final wet centerline, including channel bends and lake-mouth cuts.
 	pub path: Vec<Vec2>,
 	pub levels: Vec<f32>,
+	/// Surveyed channel ground, including the receiving valley cut at confluences.
 	pub terrain_reference: Vec<f32>,
 	/// Broad valley axis and its aligned hydraulic and native-ground profiles.
 	/// Terrain grading follows this axis independently of the wet centerline.
@@ -170,6 +171,17 @@ impl BasinReach {
 			.iter()
 			.map(|&p| terrain_stamps::grade_along_polyline(survey_path, survey_heights, p, 0.0))
 			.collect();
+		self.solve_profile(from, to, start, end, minimum_grade);
+	}
+
+	fn solve_profile(
+		&mut self,
+		from: &BasinPoint,
+		to: &BasinPoint,
+		start: f32,
+		end: f32,
+		minimum_grade: f32,
+	) {
 		let mut distance = 0.0;
 		let mut previous_active = 0.0;
 		let mut previous_level = from.surface;
@@ -695,6 +707,7 @@ impl BasinPlan {
 		// discharge. Only native catchment contributes fresh sediment.
 		let mut load = vec![0.0f32; self.points.len()];
 		let rainfall: Vec<_> = self.points.iter().map(|p| p.contributing_area).collect();
+		let mut projections = BTreeMap::new();
 		let mut reserved: BTreeMap<_, _> = self
 			.reaches
 			.iter()
@@ -835,23 +848,21 @@ impl BasinPlan {
 							)
 						})
 						.collect();
-					r.valley_levels = valley
-						.distances
-						.iter()
-						.map(|&s| routing::ValleyRoute::sample_values(&distances, &r.levels, s))
-						.collect();
+					projections.insert(
+						r.key,
+						junctions::ValleyProjection {
+							valley: valley.distances,
+							channel: distances,
+						},
+					);
 				}
-				// Endpoints belong to the graph. Even a t=1 lerp can lose
-				// a low bit when the terminal plunge crosses zero elevation.
-				r.valley_levels[0] = self.points[i].surface;
-				let last = r.valley_levels.len() - 1;
-				r.valley_levels[last] = self.points[j].surface;
 				reserved.insert(
 					r.from,
 					network::Corridor::new(r, &r.path, r.channel_half_width, &self.points),
 				);
 			}
 		}
+		self.finish_profiles(&index, &projections, config.min_grade);
 		self.points.sort_by_key(|p| p.key);
 		lakes
 	}

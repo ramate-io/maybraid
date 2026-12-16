@@ -935,3 +935,44 @@ fn parent_network_connects_subbasins_and_publishes_only_local_features() -> anyh
 	assert!(lake_free && inland_sea && connected_lakes);
 	Ok(())
 }
+
+#[test]
+fn tributary_descends_at_the_trunk_valley_wall() -> anyhow::Result<()> {
+	// Seed 71 used to carry this stream about 140 m above the floodplain
+	// for more than two kilometres before it descended to the confluence.
+	let world_seed = 71;
+	let config = BasinPlanningConfig::default();
+	let owner = DrainageLayout::owner(&config, world_seed, Vec2::ONE);
+	let field = RegionalTerrain::from_config(
+		&TerrainConfig::new(world_seed),
+		&TerrainStampConfigs::from_world_seed(world_seed),
+		owner,
+	);
+	let plan =
+		DrainageComplexCell::build_plan(owner, world_seed, &config, |p| field.height_at(p.x, p.y));
+	assert!(plan.is_valid());
+	let junction = Vec2::new(25139.0, 74712.0);
+	let mut branches: Vec<_> = plan
+		.reaches
+		.iter()
+		.filter(|r| r.path.last().is_some_and(|p| p.distance(junction) < 1.0))
+		.collect();
+	branches.sort_by(|a, b| a.contributing_area.total_cmp(&b.contributing_area));
+	let [stream, trunk] = branches.as_slice() else {
+		anyhow::bail!("expected two branches at the northern junction")
+	};
+	let floor = trunk.valley_grading();
+	let mut samples = 0;
+	for (&p, &level) in stream.path.iter().zip(&stream.levels) {
+		if (71_600.0..73_600.0).contains(&p.y) {
+			let ground = floor.modify_elevation(field.height_at(p.x, p.y), p.x, p.y);
+			assert!(level <= ground, "perched water at {p:?}: {level} above {ground}");
+			samples += 1;
+		}
+	}
+	assert!(samples > 0);
+	assert!(plan.falls.iter().any(|site| site.reach_key == stream.key
+		&& site.upstream_lip.y < 71_600.0
+		&& site.drop_height() > stream.channel_half_width));
+	Ok(())
+}
