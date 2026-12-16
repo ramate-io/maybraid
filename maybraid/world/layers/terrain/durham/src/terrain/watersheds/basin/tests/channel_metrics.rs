@@ -1,9 +1,9 @@
 //! Production-plan diagnostics: channel bends are measured separately from the valley.
 
 use crate::terrain::regional::RegionalTerrain;
-use crate::terrain::stamps::shared::OffsetControllerGrid;
 use crate::terrain::watersheds::basin::tests::seed;
 use crate::terrain::watersheds::basin::{BasinFeatureCell, DrainageComplexCell};
+use crate::terrain::watersheds::DrainageLayout;
 use crate::terrain::watersheds::HydroComplexCell;
 use crate::terrain::{PreWatershedTerrain, Terrain, TerrainCellLayout};
 use bevy::prelude::Vec2;
@@ -196,10 +196,10 @@ fn bend_metrics_ignore_collinear_refinement_and_detect_crossings() {
 
 #[test]
 fn production_channels_preserve_contracts_across_eight_seeds() -> anyhow::Result<()> {
-	let owner = OffsetControllerGrid::new(40_960.0, Vec2::ZERO).cell_bounds(0, 0);
 	for world_seed in [42, 71, 127, 256, 7, 19, 314, 4096] {
 		let storage = HcsgStorage::default();
 		seed(&storage, world_seed);
+		let owner = DrainageLayout::owner(&BasinPlanningConfig::default(), world_seed, Vec2::ONE);
 		let mut cx = GenerationContext::new(&storage);
 		let graph = cx
 			.get_or_generate::<DrainageComplexCell>(Id::from_cell(owner))
@@ -268,11 +268,11 @@ fn production_channels_preserve_contracts_across_eight_seeds() -> anyhow::Result
 			let (bends1000, _) = channel.bends(1000.0);
 			let authored_bends = reach.channel_bends.len();
 			let loops = reach.channel_bends.iter().filter(|b| b.loopback > 0.0).count();
-			let max_floor = reach.valley_half_widths.iter().copied().fold(0.0, f32::max);
-			let min_floor = reach.valley_half_widths.iter().copied().fold(f32::INFINITY, f32::min);
+			let widths = reach.valley_sections.iter().flat_map(|s| [s.left.width, s.right.width]);
+			let max_floor = widths.clone().fold(0.0, f32::max);
+			let min_floor = widths.fold(f32::INFINITY, f32::min);
 			assert!(min_floor > 0.0 && max_floor <= reach.valley_half_width);
-			assert_eq!(reach.valley_half_widths.len(), reach.valley_path.len());
-			assert_eq!(reach.valley_side_slopes.len(), reach.valley_path.len());
+			assert_eq!(reach.valley_sections.len(), reach.valley_path.len());
 			let max_amplitude =
 				reach.channel_bends.iter().map(|b| b.amplitude.abs()).fold(0.0, f32::max);
 			let minimum_bend_span = reach
@@ -312,10 +312,10 @@ fn inside_lake(plan: &BasinPlan, p: Vec2) -> bool {
 /// planning test's no-fine-terrain contract. No meshes or rendering are generated.
 #[test]
 fn composed_channel_bend_apices_and_midpoints_remain_wet() -> anyhow::Result<()> {
-	let owner = OffsetControllerGrid::new(40_960.0, Vec2::ZERO).cell_bounds(0, 0);
 	for world_seed in [42, 71, 127, 256] {
 		let storage = HcsgStorage::default();
 		seed(&storage, world_seed);
+		let owner = DrainageLayout::owner(&BasinPlanningConfig::default(), world_seed, Vec2::ONE);
 		let mut cx = GenerationContext::new(&storage);
 		let graph = cx
 			.get_or_generate::<DrainageComplexCell>(Id::from_cell(owner))
@@ -398,7 +398,7 @@ fn composed_channel_bend_apices_and_midpoints_remain_wet() -> anyhow::Result<()>
 
 #[test]
 fn moving_channel_does_not_move_the_broad_valley_grade() -> anyhow::Result<()> {
-	let owner = OffsetControllerGrid::new(40_960.0, Vec2::ZERO).cell_bounds(0, 0);
+	let owner = DrainageLayout::owner(&BasinPlanningConfig::default(), 42, Vec2::ONE);
 	let mut plan =
 		DrainageComplexCell::build_plan(owner, 42, &BasinPlanningConfig::default(), |_| 400.0);
 	let descriptor = plan
@@ -449,12 +449,12 @@ fn moving_channel_does_not_move_the_broad_valley_grade() -> anyhow::Result<()> {
 #[test]
 fn realized_side_water_survives_terrain_composition() -> anyhow::Result<()> {
 	use crate::terrain::watersheds::basin::history::RiverHistory;
-	let owner = OffsetControllerGrid::new(40_960.0, Vec2::ZERO).cell_bounds(0, 0);
 	let mut probes = 0;
 	let mut branches = 0;
 	for world_seed in [42, 71, 127, 256, 7, 19, 314, 4096] {
 		let storage = HcsgStorage::default();
 		seed(&storage, world_seed);
+		let owner = DrainageLayout::owner(&BasinPlanningConfig::default(), world_seed, Vec2::ONE);
 		let mut cx = GenerationContext::new(&storage);
 		let graph = cx
 			.get_or_generate::<DrainageComplexCell>(Id::from_cell(owner))
@@ -487,7 +487,7 @@ fn realized_side_water_survives_terrain_composition() -> anyhow::Result<()> {
 					})?;
 					let bed = terrain.sdf.terrain().height_at_with_all_modulations(p.x, p.y);
 					let depth = surface - bed;
-					let body = BasinPlan::spatial_key(plan.seed ^ 0xBA51_1691, plan.bounds.min);
+					let body = plan.hydraulic_body_key();
 					let kind = if node.body_key == Some(body) {
 						branches += 1;
 						let terrain_watersheds::HydroFootprint::Reach(segment) =

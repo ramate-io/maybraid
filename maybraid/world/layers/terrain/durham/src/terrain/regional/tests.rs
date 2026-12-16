@@ -106,13 +106,21 @@ fn cold_order_eviction_reseed_and_no_fine_terrain_dependencies() -> anyhow::Resu
 
 #[test]
 fn range_plain_plateau_and_rough_enclave_remain_distinct() {
-	let config = TerrainConfig::new(42);
-	let stamps = TerrainStampConfigs::from_world_seed(42);
+	let config = TerrainConfig::new(57);
+	let stamps = TerrainStampConfigs::from_world_seed(57);
 	let survey = RegionalTerrain::from_config(&config, &stamps, bounds(0.0, 0.0, 40960.0));
 	let plateau = stamps.character.plateau_center(Vec2::ZERO);
 	let plain = stamps.character.plain_center(Vec2::ZERO) + Vec2::new(3000.0, 0.0);
 	let enclave = stamps.character.enclave_center(Vec2::ZERO);
-	let range = &survey.regions[0].stamps.spine;
+	// Seed 57 contains all three features in the same child.
+	let range = &survey
+		.regions
+		.iter()
+		.find(|r| r.cell.min.x == 0.0 && r.cell.min.z == 0.0)
+		.expect("local region")
+		.stamps
+		.spine;
+	assert!(!range.is_empty());
 	assert!(range.iter().all(|p| survey.height_at(p.x, p.y) > 400.0));
 	let span = |center: Vec2| {
 		let heights: Vec<_> = (-10..=10)
@@ -124,6 +132,52 @@ fn range_plain_plateau_and_rough_enclave_remain_distinct() {
 	assert!(span(enclave) > span(plain) * 2.0);
 	assert!(span(plateau) < 10.0);
 	assert!(survey.height_at(plateau.x, plateau.y) > survey.height_at(plain.x, plain.y) + 300.0);
+}
+
+#[test]
+fn regional_bluffs_have_extended_faces_and_gentle_breaks() {
+	const STEP_M: f32 = 40.0;
+	const STEEP_GRADE: f32 = 1.5;
+	const GENTLE_GRADE: f32 = 0.7;
+	// These cells contain both a plateau and a local ridge.
+	for seed in [3, 13, 42, 57] {
+		let field = TerrainCharacterField::new(seed);
+		let cell = RegionalLandformLayout::from_character(field).grid.cell_bounds(0, 0);
+		let region =
+			RegionalLandformCell::from_config(cell, field, TerrainConfig::new(seed).height_scale);
+		// Isolate authored relief from underlying noise. Walk from the top
+		// down both flanks, repeating the traverse along each landform.
+		let height = |p: Vec2| region.stamps.apply_elevation(0.0, p.x, p.y);
+		let spine = &region.stamps.spine;
+		let axis = (spine[5] - spine[3]).normalize();
+		for (name, center, along, across) in [
+			("plateau", field.plateau_center(Vec2::ZERO), Vec2::X * 200.0, Vec2::Y),
+			("range", spine[4], axis * 400.0, axis.perp()),
+		] {
+			let mut longest_face = 0;
+			let mut gentle = 0;
+			for direction in [across, -across] {
+				let mut run = 0;
+				for i in -20..=20 {
+					let start = center + along * i as f32;
+					let mut last = height(start);
+					let mut steepest = 0.0_f32;
+					for j in 1..=200 {
+						let next = height(start + direction * (STEP_M * j as f32));
+						steepest = steepest.max((last - next).abs() / STEP_M);
+						last = next;
+					}
+					run = if steepest > STEEP_GRADE { run + 1 } else { 0 };
+					longest_face = longest_face.max(run);
+					if steepest < GENTLE_GRADE {
+						gentle += 1;
+					}
+				}
+			}
+			assert!(longest_face >= 6, "{name} seed {seed} lacks a kilometre of sustained bluff");
+			assert!(gentle >= 12, "{name} seed {seed} is enclosed by steep faces");
+		}
+	}
 }
 
 #[test]
@@ -155,7 +209,7 @@ fn regional_diagnostic() -> anyhow::Result<()> {
 			field,
 			500.0,
 		);
-		let summit = regional.stamps.spine[4];
+		let Some(&summit) = regional.stamps.spine.get(4) else { continue };
 		let pass = regional.stamps.spine[3];
 		let tangent = (regional.stamps.spine[5] - regional.stamps.spine[3]).normalize_or_zero();
 		let shoulder = summit + Vec2::new(-tangent.y, tangent.x) * 1200.0;
@@ -310,4 +364,40 @@ fn legacy_jersey_keeps_original_operation_order_and_edge_fades() {
 			assert_eq!(apply(&original), apply(&rebuilt.modulations));
 		}
 	}
+}
+
+#[test]
+fn parent_ranges_cross_local_seams_and_children_have_different_feature_sets() {
+	let mut inventories = std::collections::BTreeSet::new();
+	let mut crossing = false;
+	for seed in 0..24 {
+		let stamps = TerrainStampConfigs::from_world_seed(seed);
+		let field = stamps.character;
+
+		let layout = RegionalLandformLayout::from_character(field);
+		let child = RegionalLandformCell::from_config(layout.grid.cell_bounds(0, 0), field, 500.0);
+		inventories.insert((field.lowlands(Vec2::ZERO), child.stamps.modulations.len()));
+		let parent =
+			RegionalLandformCell::from_config(layout.systems.cell_bounds(0, 0), field, 500.0);
+		for edge in parent.stamps.spine.windows(2) {
+			if edge[0].x.signum() == edge[1].x.signum() {
+				continue;
+			}
+			let p = edge[0].lerp(edge[1], -edge[0].x / (edge[1].x - edge[0].x));
+			let h = |x| parent.stamps.apply_elevation(0.0, x, p.y);
+			assert!(h(0.0) > 100.0 && (h(-0.1) - h(0.1)).abs() < 1.0);
+			let side = |x| {
+				RegionalTerrain::from_config(
+					&TerrainConfig::new(seed),
+					&stamps,
+					bounds(x, p.y - 80.0, 160.0),
+				)
+				.height_at(0.0, p.y)
+			};
+			assert_eq!(side(-160.0), side(0.0));
+			crossing = true;
+		}
+	}
+	assert!(crossing && inventories.len() >= 6);
+	assert!(inventories.contains(&((false, false), 0)));
 }

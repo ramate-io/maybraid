@@ -332,7 +332,9 @@ impl hcsg::GenerationScheme for PreWatershedTerrain {
 
 		// Composition order is global: high-pass (regional) bands, then low-pass (detail).
 		let mut stamps = JerseyStamps::default();
-		for region in cx.get_or_generate_all_in::<regional::RegionalLandformCell>(bounds)? {
+		for region in regional::RegionalTerrain::ordered_regions(
+			cx.get_or_generate_all_in::<regional::RegionalLandformCell>(bounds)?,
+		) {
 			stamps.modulations.extend_from_slice(&region.stamps.modulations);
 		}
 		stamps.pull_in::<PlateauHighPassStampCell>(cx, bounds)?;

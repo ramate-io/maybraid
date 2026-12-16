@@ -19,11 +19,12 @@ pub use config::{
 	SoftmaskAlongSpine,
 };
 pub use modulation::{
-	soft_voronoi_weights, CellDomainMask, LandformCrest, LandformEnvelopeModulation, LandformLobe,
-	MultiPolylineBandModulation, MultiPolylineBandPart, MultiPolylineOffsetModulation,
-	MultiPolylineOffsetPart, PolylineGradeMode, RegionAffineModulation, RegionBowlModulation,
-	RegionGradingModulation, RegionPolylineGradingModulation, StampModulation,
-	CELL_DOMAIN_EASE_FRAC, DEFAULT_CELL_DOMAIN_EASE,
+	soft_voronoi_weights, CellDomainMask, GradingShoulder, LandformBluff, LandformCrest,
+	LandformEnvelopeModulation, LandformLobe, MultiPolylineBandModulation, MultiPolylineBandPart,
+	MultiPolylineOffsetModulation, MultiPolylineOffsetPart, PolylineCrossSection,
+	PolylineGradeMode, RegionAffineModulation, RegionBowlModulation, RegionGradingModulation,
+	RegionPolylineGradingModulation, StampModulation, CELL_DOMAIN_EASE_FRAC,
+	DEFAULT_CELL_DOMAIN_EASE,
 };
 pub use region::{
 	closest_on_polyline, grade_along_polyline, CircleRegion, ClosestOnPolyline, EllipseRegion,

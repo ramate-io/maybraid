@@ -44,13 +44,29 @@ impl TerrainCharacterField {
 		(p / self.size()).floor() * self.size()
 	}
 
-	/// The landmarks remain well within the allocation, including their falloff.
+	/// A smooth province spans many regional cells. Its uplift controls where
+	/// mountain chains cluster and its strike aligns their subsidiary ridges.
+	pub fn province(&self, p: Vec2) -> (f32, Vec2) {
+		let span = self.size() * 4.0;
+		let uplift = self.value(p, span * 4.0, 62) * 0.4 + self.value(p, span, 63) * 0.6;
+		let strike = self.value(p, span * 1.5, 64) * std::f32::consts::TAU;
+		(uplift, Vec2::from_angle(strike))
+	}
+
+	/// Keep the quiet masks and the actual relief on the same occupancy draw.
+	pub fn lowlands(&self, origin: Vec2) -> (bool, bool) {
+		let (uplift, _) = self.province(origin + Vec2::splat(self.size() * 0.5));
+		let draw = |salt| self.value(origin, self.size(), salt);
+		(draw(65) < 0.86 - uplift * 0.8, draw(66) < 0.18 + uplift * 0.43)
+	}
+
+	/// Leave room for the falloff of the largest quiet mask.
 	pub fn plain_center(&self, origin: Vec2) -> Vec2 {
-		origin + (Vec2::new(0.66, 0.30) + self.landmark_offset(origin, 31)) * self.size()
+		origin + (Vec2::splat(0.5) + self.landmark_offset(origin, 31)) * self.size()
 	}
 
 	pub fn plateau_center(&self, origin: Vec2) -> Vec2 {
-		origin + (Vec2::new(0.68, 0.72) + self.landmark_offset(origin, 53)) * self.size()
+		origin + (Vec2::splat(0.5) + self.landmark_offset(origin, 53)) * self.size()
 	}
 
 	pub fn enclave_center(&self, origin: Vec2) -> Vec2 {
@@ -69,37 +85,44 @@ impl TerrainCharacterField {
 		}
 		let origin = self.origin_at(p);
 		let size = self.size();
-		let plain =
-			self.ellipse_weight(p, self.plain_center(origin), Vec2::new(0.23, 0.17) * size, 81);
-		let plateau =
-			self.ellipse_weight(p, self.plateau_center(origin), Vec2::new(0.21, 0.16) * size, 83);
-		let enclave =
-			self.ellipse_weight(p, self.enclave_center(origin), Vec2::splat(0.045 * size), 87);
+		let (has_plain, has_plateau) = self.lowlands(origin);
+		let (plain, enclave) = if has_plain {
+			(
+				self.ellipse_weight(p, self.plain_center(origin), Vec2::new(0.23, 0.17) * size, 81),
+				self.ellipse_weight(p, self.enclave_center(origin), Vec2::splat(0.045 * size), 87),
+			)
+		} else {
+			(0.0, 0.0)
+		};
+		let plateau = if has_plateau {
+			self.ellipse_weight(p, self.plateau_center(origin), Vec2::new(0.21, 0.16) * size, 83)
+		} else {
+			0.0
+		};
 		let quiet = plain.max(plateau) * (1.0 - enclave);
 		// Separate salts and wavelengths: relief is not a proxy for roughness or occupancy.
 		let relief = 0.35 + 0.9 * self.value(p, size * 0.19, 1);
 		let roughness = 0.2 + 1.1 * self.value(p, size * 0.065, 2);
 		let density = 0.5 + 0.5 * self.value(p, size * 0.11, 3);
 		let strength = 0.55 + 0.45 * self.value(p, size * 0.08, 4);
+		let (uplift, axis) = self.province(p);
 		let angle = (self.value(p, size * 0.35, 5) - 0.5) * 1.3;
 		TerrainCharacter {
-			relief: self.relief.max(0.0) * relief * (1.0 - 0.90 * quiet),
+			relief: self.relief.max(0.0) * (0.55 + uplift * 0.9) * relief * (1.0 - 0.90 * quiet),
 			roughness: self.roughness.max(0.0)
 				* (roughness * (1.0 - 0.86 * quiet) + 0.55 * enclave),
 			stamp_density: self.stamp_density.max(0.0)
 				* (density * (1.0 - 0.86 * quiet) + 0.4 * enclave),
 			stamp_strength: self.stamp_strength.max(0.0)
 				* (strength * (1.0 - 0.92 * quiet) + 0.4 * enclave),
-			prevailing_axis: Vec2::new(angle.cos(), angle.sin()),
+			prevailing_axis: axis.rotate(Vec2::from_angle(angle)),
 		}
 	}
 
 	fn landmark_offset(&self, origin: Vec2, salt: u32) -> Vec2 {
-		let p = origin + Vec2::splat(self.size() * 0.5);
-		Vec2::new(
-			self.value(p, self.size() * 0.73, salt),
-			self.value(p, self.size() * 0.61, salt + 1),
-		) * 0.07 - Vec2::splat(0.035)
+		let p = origin;
+		Vec2::new(self.value(p, self.size(), salt), self.value(p, self.size(), salt + 1)) * 0.40
+			- Vec2::splat(0.20)
 	}
 
 	fn ellipse_weight(&self, p: Vec2, center: Vec2, radii: Vec2, salt: u32) -> f32 {
@@ -136,7 +159,10 @@ mod tests {
 
 	#[test]
 	fn independent_controls_and_rough_enclave() {
-		let field = TerrainCharacterField::new(42);
+		let field = (0..100)
+			.map(TerrainCharacterField::new)
+			.find(|f| f.lowlands(Vec2::ZERO).0)
+			.expect("plain");
 		let origin = Vec2::ZERO;
 		let rough = field.sample(field.enclave_center(origin));
 		let quiet = field.sample(field.plain_center(origin) + Vec2::new(3000.0, 0.0));

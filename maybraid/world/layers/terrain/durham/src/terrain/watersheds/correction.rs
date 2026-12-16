@@ -61,8 +61,15 @@ impl hcsg::GenerationScheme for HydroComplexCell {
 		let cell = id.origin_cell_bounds()?;
 		let seed = cx.get_or_generate::<WatershedConfigs>(Id::Universal)?.seed;
 		let major = cx.get_or_generate_all_in::<BasinFeatureCell>(cell)?;
-		let mut nodes: Vec<HydroNode> =
-			major.iter().flat_map(|f| f.nodes.iter().cloned()).collect();
+		// A trunk can span many leaves. Reject remote segments before
+		// cloning their cross sections and backfill recipes.
+		let b = aabb_to_bounds2(cell);
+		let mut nodes: Vec<HydroNode> = major
+			.iter()
+			.flat_map(|f| &f.nodes)
+			.filter(|n| n.correction_intersects(b))
+			.cloned()
+			.collect();
 		let high = cx.get_or_generate_all_in::<PocketWatersHighPass>(cell)?;
 		let low = cx.get_or_generate_all_in::<PocketWatersLowPass>(cell)?;
 		// Pockets decide conflicts at authoring time over their whole leaf, so
@@ -77,7 +84,6 @@ impl hcsg::GenerationScheme for HydroComplexCell {
 			nodes.extend(pocket_nodes);
 		}
 		let mut result = Self::union(cell, seed, nodes, marazion_leaves);
-		let b = aabb_to_bounds2(cell);
 		let mut falls: Vec<_> = major
 			.iter()
 			.flat_map(|f| f.falls.iter())

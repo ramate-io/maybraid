@@ -584,7 +584,16 @@ impl HydroNode {
 				let wet = Smoothstep01::eval(-node.phi(p) / node.shore_blend_half().max(1.0));
 				let weight = residual.weight(p) * wet * node.support_weight(p);
 				if weight > 0.0 {
-					raised.push(h0 + weight * (elevation - h0).max(0.0));
+					// The visible shoreline can be far inside the hydraulic
+					// union. Apply the same deposit once at restored water level,
+					// independent of which bowl owns the deepest bed.
+					let restored = match &node.backfill {
+						Some(HydroBackfill::ExposedRim(rim)) => {
+							elevation + rim.waterline_delta(elevation - node.surface_level(p), p)
+						}
+						_ => elevation,
+					};
+					raised.push(h0 + weight * (restored - h0).max(0.0));
 				}
 			}
 		}
@@ -652,7 +661,12 @@ impl HydroNode {
 					// A variable-width field is not an exact SDF. The capsule at
 					// its minimum permitted width supplies a safe interior bound.
 					-segment.sdf(p)
-						- if node.river_section.is_some() { segment.half_width * 0.22 } else { 0.0 }
+						- if node.river_section.is_some() {
+							segment.half_width
+								* crate::primitive::channel::RiverSection::MAX_CONTRACTION
+						} else {
+							0.0
+						}
 				}
 				HydroFootprint::Ellipse(ellipse) => {
 					(1.0 - ellipse.radial_norm(p)) * ellipse.radii.min_element().max(1e-3)

@@ -1,14 +1,14 @@
 //! Optional coarse drainage diagnostics: production planner, realization and local hydro index.
 use crate::overview::OverviewOptions;
-use bevy::{prelude::*, shape::Aabb3d};
+use bevy::prelude::*;
 use durham::{
 	terrain::{
 		regional::RegionalTerrain,
-		watersheds::{BasinFeatureCell, DrainageComplexCell},
+		watersheds::{BasinFeatureCell, DrainageComplexCell, DrainageLayout},
 	},
 	TerrainConfig, TerrainStampConfigs,
 };
-use procedural_common::Bounds2;
+
 use std::{fmt::Write as _, io::Write as _, time::Instant};
 use terrain_watersheds::{BasinPlan, BasinPlanningConfig, HydroComplex};
 
@@ -31,7 +31,7 @@ pub(crate) fn export(
 	let first = (map_min / size).floor().as_ivec2();
 	let last = (map_max / size).ceil().as_ivec2();
 	if (last.x - first.x) * (last.y - first.y) > 64 {
-		return Err("overview supports at most 64 drainage owners".into());
+		return Err("overview supports at most 64 regional tiles".into());
 	}
 	let terrain_config = TerrainConfig::new(options.seed);
 	let mut stamps = TerrainStampConfigs::from_world_seed(options.seed);
@@ -39,16 +39,17 @@ pub(crate) fn export(
 	let mut owners = Vec::new();
 	for z in first.y..last.y {
 		for x in first.x..last.x {
-			let min = Vec2::new(x as f32, z as f32) * size;
-			let max = min + Vec2::splat(size);
-			let bounds =
-				Aabb3d::from_min_max(Vec3::new(min.x, -size, min.y), Vec3::new(max.x, size, max.y));
+			let center = (Vec2::new(x as f32, z as f32) + Vec2::splat(0.5)) * size;
+			let bounds = DrainageLayout::owner(&config, options.seed, center);
+			if owners.iter().any(|owner: &Owner| owner.plan.bounds.contains(center)) {
+				continue;
+			}
 			// A cropped lake view must still plan from its complete owner allocation.
 			let field = RegionalTerrain::from_config(&terrain_config, &stamps, bounds);
 			let plan = DrainageComplexCell::build_plan(bounds, options.seed, &config, |p| {
 				field.height_at(p.x, p.y)
 			});
-			if !plan.is_valid() {
+			if plan.reaches.is_empty() || !plan.is_valid() {
 				return Err("invalid production basin plan".into());
 			}
 			let features: Vec<_> = plan
@@ -60,7 +61,7 @@ pub(crate) fn export(
 				})
 				.collect::<Result<_, _>>()?;
 			let nodes = features.iter().flat_map(|f| f.nodes.clone()).collect();
-			let hydro = HydroComplex::new(Bounds2 { min, max }, options.seed).with_hydro(nodes);
+			let hydro = HydroComplex::new(plan.bounds, options.seed).with_hydro(nodes);
 			owners.push(Owner { plan, features, hydro });
 		}
 	}
@@ -75,16 +76,23 @@ pub(crate) fn export(
 		for x in 0..n {
 			let p = map_min + Vec2::new(x as f32, z as f32) * pitch;
 			let mut bed = regional.height_at(p.x, p.y);
-			for owner in &owners {
+			for owner in owners.iter().filter(|o| o.plan.bounds.contains(p)) {
 				for feature in &owner.features {
-					bed = feature.stamps.apply_elevation(bed, p.x, p.y);
+					if p.x >= feature.cell.min.x
+						&& p.x <= feature.cell.max.x
+						&& p.y >= feature.cell.min.z
+						&& p.y <= feature.cell.max.z
+					{
+						bed = feature.stamps.apply_elevation(bed, p.x, p.y);
+					}
 				}
 			}
-			for owner in &owners {
+			for owner in owners.iter().filter(|o| o.plan.bounds.contains(p)) {
 				bed = owner.hydro.modify_elevation(bed, p.x, p.y);
 			}
 			let surface = owners
 				.iter()
+				.filter(|o| o.plan.bounds.contains(p))
 				.filter_map(|o| o.hydro.surface_at(p.x, p.y))
 				.fold(f32::NEG_INFINITY, f32::max);
 			let depth = (surface - bed).max(0.0);

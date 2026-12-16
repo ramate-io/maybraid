@@ -6,11 +6,22 @@ use crate::terrain::{
 };
 use lod::hcsg::{universal_bounds, HcsgStorage};
 use terrain_stamps::{PolylineRegion, Region2D, RegionPolylineGradingModulation};
-use terrain_watersheds::{BasinPlanningConfig, HydroComplex};
+use terrain_watersheds::{BasinPlanningConfig, HydroComplex, HydroParams};
+
+fn regional_lake_fixture() -> BasinPlanningConfig {
+	// Tests of a particular lake recipe request the reference-scale basin.
+	BasinPlanningConfig { hierarchical: false, ..Default::default() }
+}
 
 fn seed(storage: &HcsgStorage, world_seed: u32) {
+	seed_with_config(storage, world_seed, BasinPlanningConfig::default());
+}
+fn seed_with_config(storage: &HcsgStorage, world_seed: u32, basin: BasinPlanningConfig) {
 	storage.seed(TerrainStampConfigs::from_world_seed(world_seed), universal_bounds());
-	storage.seed(WatershedConfigs::default().with_seed(world_seed), universal_bounds());
+	storage.seed(
+		WatershedConfigs { basin, ..WatershedConfigs::default() }.with_seed(world_seed),
+		universal_bounds(),
+	);
 	storage.seed::<TerrainMeshAssets>(
 		mesh_assets(
 			TerrainConfig::new(world_seed),
@@ -25,7 +36,7 @@ fn seed(storage: &HcsgStorage, world_seed: u32) {
 
 #[test]
 fn cold_reverse_eviction_and_cancel_retry_never_generate_fine_terrain() -> anyhow::Result<()> {
-	let cell = OffsetControllerGrid::new(40_960.0, Vec2::ZERO).cell_bounds(-1, 0);
+	let cell = DrainageLayout::owner(&BasinPlanningConfig::default(), 127, Vec2::new(-1.0, 1.0));
 	let mut snapshots = Vec::new();
 	for reverse in [false, true] {
 		let storage = HcsgStorage::default();
@@ -174,8 +185,7 @@ fn every_lake_lobe_has_a_wet_reserved_connection_after_backfill() -> anyhow::Res
 #[test]
 fn lake_shore_and_island_follow_incoming_relief_inside_support() -> anyhow::Result<()> {
 	let owner = OffsetControllerGrid::new(40_960.0, Vec2::ZERO).cell_bounds(0, 0);
-	let plan =
-		DrainageComplexCell::build_plan(owner, 42, &BasinPlanningConfig::default(), |_| 400.0);
+	let plan = DrainageComplexCell::build_plan(owner, 42, &regional_lake_fixture(), |_| 400.0);
 	let descriptor = plan
 		.features
 		.iter()
@@ -190,15 +200,30 @@ fn lake_shore_and_island_follow_incoming_relief_inside_support() -> anyhow::Resu
 	let hydro = HydroComplex::new(plan.bounds, 42).with_hydro(feature.nodes.clone());
 	let axis = Vec2::from_angle(grade.rotation);
 	let side = Vec2::new(-axis.y, axis.x);
-	let low = grade.center + side * 1000.0;
-	let ridge = grade.center - side * 1000.0;
-	let low_in = feature.stamps.apply_elevation(400.0, low.x, low.y);
-	let ridge_in = feature.stamps.apply_elevation(550.0, ridge.x, ridge.y);
+	// Vary the incoming height at one location. Opposite sides can have
+	// different planned depths. Probe the actual basin floor away from
+	// sediment deposits, the axial trough and protected necks.
+	let probe = (0..32)
+		.map(|i| {
+			let angle = i as f32 * std::f32::consts::TAU / 32.0;
+			grade.center + (axis * angle.sin() + side * angle.cos()) * 1600.0
+		})
+		.find(|p| {
+			grade.bed_features.iter().all(|bed| {
+				terrain_stamps::closest_on_polyline(&bed.path, *p).distance
+					> bed.half_width + bed.falloff
+			}) && feature.nodes.iter().all(|n| {
+				!matches!(n.primitive.footprint, HydroFootprint::Reach(_)) || n.phi(*p) > 0.0
+			})
+		})
+		.ok_or_else(|| anyhow::anyhow!("no uncovered ridge probe"))?;
+	let low_in = feature.stamps.apply_elevation(400.0, probe.x, probe.y);
+	let ridge_in = feature.stamps.apply_elevation(550.0, probe.x, probe.y);
 	assert!((ridge_in - low_in - 150.0).abs() < 0.001, "regional relief must survive lake grading");
-	let low_bed = hydro.modify_elevation(low_in, low.x, low.y);
-	let ridge_bed = hydro.modify_elevation(ridge_in, ridge.x, ridge.y);
+	let low_bed = hydro.modify_elevation(low_in, probe.x, probe.y);
+	let ridge_bed = hydro.modify_elevation(ridge_in, probe.x, probe.y);
 	let water = hydro
-		.surface_at(low.x, low.y)
+		.surface_at(probe.x, probe.y)
 		.ok_or_else(|| anyhow::anyhow!("lake surface missing"))?;
 	assert!(low_bed < water - 20.0);
 	assert!(ridge_bed > water + 20.0, "original high terrain must remain dry inside water support");
@@ -210,8 +235,7 @@ fn lake_shore_and_island_follow_incoming_relief_inside_support() -> anyhow::Resu
 #[test]
 fn lake_coverage_does_not_flood_dry_valley_shoulders() -> anyhow::Result<()> {
 	let owner = OffsetControllerGrid::new(40_960.0, Vec2::ZERO).cell_bounds(0, 0);
-	let mut plan =
-		DrainageComplexCell::build_plan(owner, 42, &BasinPlanningConfig::default(), |_| 400.0);
+	let mut plan = DrainageComplexCell::build_plan(owner, 42, &regional_lake_fixture(), |_| 400.0);
 	let lake_descriptor = plan
 		.features
 		.iter()
@@ -241,6 +265,7 @@ fn lake_coverage_does_not_flood_dry_valley_shoulders() -> anyhow::Result<()> {
 	source.lake_group = None;
 	plan.points.push(source);
 	plan.reaches = vec![terrain_watersheds::BasinReach {
+		sediment: 0.5,
 		key: 123,
 		from: terrain_watersheds::BasinPointKey(123),
 		to: key,
@@ -255,8 +280,7 @@ fn lake_coverage_does_not_flood_dry_valley_shoulders() -> anyhow::Result<()> {
 		valley_half_width: 650.0,
 		valley_floor_clearance: 12.0,
 		valley_side_slope: 1.45,
-		valley_half_widths: Vec::new(),
-		valley_side_slopes: Vec::new(),
+		valley_sections: Vec::new(),
 		grade_falloff: 1000.0,
 		depth: 12.0,
 		contributing_area: 1.0e8,
@@ -283,7 +307,8 @@ fn lake_coverage_does_not_flood_dry_valley_shoulders() -> anyhow::Result<()> {
 			.apply_elevation(lake.stamps.apply_elevation(400.0, p.x, p.y), p.x, p.y)
 	};
 	let mut dry_probes = 0;
-	for along in [5900.0, 6100.0, 6300.0, 6400.0] {
+	// The lowland survey can now move the outer arm along this transect.
+	for along in (4000..8500).step_by(50).map(|d| d as f32) {
 		for across in [-550.0, -450.0, 450.0, 550.0] {
 			let p = grade.center + axis * along + side * across;
 			let baseline = lake.stamps.apply_elevation(400.0, p.x, p.y);
@@ -442,8 +467,8 @@ fn overlapping_valley_shoulders_preserve_a_high_crest_and_wet_channels() -> anyh
 }
 
 #[test]
-fn composed_regional_drainage_preserves_seed256_off_channel_summit() -> anyhow::Result<()> {
-	let owner = OffsetControllerGrid::new(40960.0, Vec2::ZERO).cell_bounds(0, 0);
+fn composed_regional_drainage_preserves_off_channel_summit() -> anyhow::Result<()> {
+	let owner = DrainageLayout::owner(&BasinPlanningConfig::default(), 256, Vec2::ONE);
 	let storage = HcsgStorage::default();
 	seed(&storage, 256);
 	let mut cx = GenerationContext::new(&storage);
@@ -463,19 +488,24 @@ fn composed_regional_drainage_preserves_seed256_off_channel_summit() -> anyhow::
 		.collect::<anyhow::Result<_>>()?;
 	let hydro = HydroComplex::new(graph.plan.bounds, 256)
 		.with_hydro(features.iter().flat_map(|f| f.nodes.clone()).collect());
-	let p = Vec2::new(10284.402, 20480.0);
+	// Inspect a real summit away from the floor. The old fixed coordinate
+	// assumed that every world had a north-south range on its western side.
+	let p = regional
+		.regions
+		.iter()
+		.flat_map(|r| r.stamps.spine.iter().copied())
+		.filter(|&p| {
+			graph.plan.bounds.contains(p)
+				&& graph.plan.reaches.iter().all(|r| r.valley_grading().floor_distance(p) > 1000.0)
+		})
+		.max_by(|a, b| regional.height_at(a.x, a.y).total_cmp(&regional.height_at(b.x, b.y)))
+		.ok_or_else(|| anyhow::anyhow!("missing off-channel summit"))?;
 	let original = regional.height_at(p.x, p.y);
 	let nearest = graph
 		.plan
 		.reaches
 		.iter()
-		.map(|r| {
-			let nearest = terrain_stamps::closest_on_polyline(&r.valley_path, p);
-			let i = nearest.segment_index;
-			let t = procedural_common::Smoothstep01::eval(nearest.local_t);
-			let width = r.valley_half_widths[i] * (1.0 - t) + r.valley_half_widths[i + 1] * t;
-			nearest.distance - width
-		})
+		.map(|r| r.valley_grading().floor_distance(p))
 		.fold(f32::INFINITY, f32::min);
 	assert!(
 		original > 1000.0 && nearest > 1000.0,
@@ -503,7 +533,7 @@ fn actual_regional_lakes_have_large_connected_wet_footprints() -> anyhow::Result
 	let owner = OffsetControllerGrid::new(40_960.0, Vec2::ZERO).cell_bounds(0, 0);
 	for world_seed in [42, 71, 127, 256] {
 		let storage = HcsgStorage::default();
-		seed(&storage, world_seed);
+		seed_with_config(&storage, world_seed, regional_lake_fixture());
 		let mut cx = GenerationContext::new(&storage);
 		let graph = cx
 			.get_or_generate::<DrainageComplexCell>(Id::from_cell(owner))
@@ -695,10 +725,10 @@ fn basin_generation_diagnostic() -> anyhow::Result<()> {
 						+ (r.levels.capacity()
 							+ r.terrain_reference.capacity()
 							+ r.valley_levels.capacity()
-							+ r.valley_reference.capacity()
-							+ r.valley_half_widths.capacity()
-							+ r.valley_side_slopes.capacity())
+							+ r.valley_reference.capacity())
 							* size_of::<f32>()
+						+ r.valley_sections.capacity()
+							* size_of::<terrain_stamps::PolylineCrossSection>()
 						+ r.channel_bends.capacity()
 							* size_of::<terrain_watersheds::basin::routing::ChannelBend>()
 				})
@@ -711,8 +741,8 @@ fn basin_generation_diagnostic() -> anyhow::Result<()> {
 				})
 				.sum::<usize>()
 	};
-	let cell = OffsetControllerGrid::new(40_960.0, Vec2::ZERO).cell_bounds(0, 0);
 	for world_seed in [42, 71, 127, 256] {
+		let cell = DrainageLayout::owner(&BasinPlanningConfig::default(), world_seed, Vec2::ONE);
 		let storage = HcsgStorage::default();
 		seed(&storage, world_seed);
 		let mut cx = GenerationContext::new(&storage);
@@ -775,7 +805,10 @@ fn basin_generation_diagnostic() -> anyhow::Result<()> {
 		let mut max_contributors = 0;
 		for z in 0..128 {
 			for x in 0..128 {
-				let p = Vec2::new((x as f32 + 0.5) * 320.0, (z as f32 + 0.5) * 320.0);
+				let p = graph.plan.bounds.min
+					+ (Vec2::new(x as f32, z as f32) + Vec2::splat(0.5))
+						* graph.plan.bounds.extent()
+						/ 128.0;
 				let mut height = 400.0;
 				for f in &features {
 					if bounds2(f.cell).contains(p) {
@@ -798,3 +831,107 @@ fn basin_generation_diagnostic() -> anyhow::Result<()> {
 }
 
 mod channel_metrics;
+
+#[test]
+fn split_spillway_stays_below_its_source_lake() -> anyhow::Result<()> {
+	// This lake drains through a tributary junction before the terminal pool.
+	// The longer routed outlet cannot sustain the target grade throughout.
+	let storage = HcsgStorage::default();
+	seed(&storage, 50);
+	let owner = DrainageLayout::owner(&BasinPlanningConfig::default(), 50, Vec2::ONE);
+	let mut cx = GenerationContext::new(&storage);
+	let graph = cx
+		.get_or_generate::<DrainageComplexCell>(Id::from_cell(owner))
+		.ok_or_else(|| anyhow::anyhow!("invalid outlet graph"))?;
+	let point = |key| graph.plan.points.iter().find(|p| p.key == key);
+	let mut split = false;
+	for reach in &graph.plan.reaches {
+		let from = point(reach.from).ok_or_else(|| anyhow::anyhow!("missing source"))?;
+		let to = point(reach.to).ok_or_else(|| anyhow::anyhow!("missing receiver"))?;
+		if from.lake_group.is_some() && to.lake_group.is_none() {
+			split = true;
+			assert!(from.surface > to.surface);
+			assert!(reach.levels.windows(2).all(|pair| pair[0] >= pair[1]));
+		}
+	}
+	assert!(split);
+	Ok(())
+}
+
+#[test]
+fn parent_network_connects_subbasins_and_publishes_only_local_features() -> anyhow::Result<()> {
+	let config = BasinPlanningConfig::default();
+	let mut lake_free = false;
+	let mut inland_sea = false;
+	let mut connected_lakes = false;
+	for world_seed in [42, 71, 3] {
+		let cell = DrainageLayout::owner(&config, world_seed, Vec2::ONE);
+		let storage = HcsgStorage::default();
+		seed(&storage, world_seed);
+		let mut cx = GenerationContext::new(&storage);
+		let graph = cx
+			.get_or_generate::<DrainageComplexCell>(Id::from_cell(cell))
+			.ok_or_else(|| anyhow::anyhow!("missing owner {world_seed}"))?;
+		let plan = &graph.plan;
+		assert!(plan.is_valid() && !plan.reaches.is_empty());
+		let points: std::collections::BTreeMap<_, _> =
+			plan.points.iter().map(|p| (p.key, p)).collect();
+		let flows: std::collections::BTreeMap<_, _> =
+			plan.reaches.iter().map(|r| (r.from, r.to)).collect();
+		let regions = |key| (points[&key].position / config.complex_size()).floor();
+		assert!(flows.iter().any(|(&from, &to)| regions(from) != regions(to)));
+		let outlet = plan.candidate_outlets[0];
+		let catchment = plan.bounds.extent().x * plan.bounds.extent().y;
+		assert!((points[&outlet].contributing_area / catchment - 1.0).abs() < 1e-6);
+		for reach in &plan.reaches {
+			assert!((0.0..=1.0).contains(&reach.sediment));
+			let mut end = reach.from;
+			let mut lakes = std::collections::BTreeSet::new();
+			while let Some(&next) = flows.get(&end) {
+				if let Some(key) = points[&end].lake_group {
+					lakes.insert(key);
+				}
+				assert!(points[&end].surface >= points[&next].surface);
+				end = next;
+			}
+			assert_eq!(end, outlet);
+			connected_lakes |= lakes.len() >= 2;
+		}
+		lake_free |= plan.features.iter().all(|f| f.kind != BasinFeatureKind::Lake);
+		for f in &plan.features {
+			if f.kind != BasinFeatureKind::Lake {
+				continue;
+			}
+			let level = points[&f.point_keys[0]].surface;
+			assert!(f.point_keys.iter().all(|k| points[k].surface == level));
+			// The radial connections are protected wet lines even across a
+			// regional boundary. Measure their span, not the padded AABB.
+			for a in &f.point_keys {
+				for b in &f.point_keys {
+					inland_sea |= points[a].position.distance(points[b].position)
+						> config.complex_size() * 0.5;
+				}
+			}
+		}
+		for r in plan.reaches.iter().step_by(7) {
+			let p = r.path[r.path.len() / 2];
+			let query = Bounds2 { min: p - Vec2::splat(100.0), max: p + Vec2::splat(100.0) };
+			let expected: Vec<_> = plan
+				.features
+				.iter()
+				.enumerate()
+				.filter(|(_, f)| {
+					f.max_effect_bounds.min.cmple(query.max).all()
+						&& f.max_effect_bounds.max.cmpge(query.min).all()
+				})
+				.map(|(i, _)| i)
+				.collect();
+			let candidates = graph.index.candidates(plan, query);
+			assert!(expected.iter().all(|i| candidates.contains(i)));
+			assert!(candidates.len() < plan.features.len());
+		}
+		assert_eq!(storage.len::<Terrain>(), 0);
+	}
+	assert!(lake_free && inland_sea && connected_lakes);
+	Ok(())
+}

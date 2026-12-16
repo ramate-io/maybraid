@@ -8,7 +8,8 @@ use super::{BasinPlan, BasinPointKey, BasinReach};
 use bevy_math::Vec2;
 use procedural_common::Bounds2;
 use terrain_stamps::{
-	PolylineRegion, Region2D, RegionNoise, RegionPolylineGradingModulation, StampModulation,
+	PolylineCrossSection, PolylineRegion, Region2D, RegionNoise, RegionPolylineGradingModulation,
+	StampModulation,
 };
 
 #[derive(Debug, Clone, PartialEq)]
@@ -74,8 +75,8 @@ impl Waterfall {
 		.with_node_blend(0.0)
 		.with_cross_sections(
 			maximum,
-			&[self.half_width, self.half_width * 1.12, maximum],
-			&[1.0; 3],
+			&[self.half_width, self.half_width * 1.12, maximum]
+				.map(|w| PolylineCrossSection::symmetric(w, 1.0)),
 		)
 		.with_noise(RegionNoise::from_seed(
 			self.key as u32,
@@ -292,6 +293,7 @@ mod tests {
 			.collect();
 		let levels = vec![120.0, 119.0, 118.0, 78.0, 77.0, 76.0];
 		BasinReach {
+			sediment: 0.5,
 			key,
 			from: BasinPointKey(key * 2),
 			to: BasinPointKey(key * 2 + 1),
@@ -306,8 +308,7 @@ mod tests {
 			valley_half_width: 180.0,
 			valley_floor_clearance: 4.0,
 			valley_side_slope: 0.2,
-			valley_half_widths: Vec::new(),
-			valley_side_slopes: Vec::new(),
+			valley_sections: Vec::new(),
 			grade_falloff: 40.0,
 			depth: 4.0,
 			contributing_area: 1_000_000.0,

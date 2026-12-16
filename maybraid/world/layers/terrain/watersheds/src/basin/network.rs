@@ -27,6 +27,14 @@ impl Corridor {
 		let mut lake_spans = Vec::new();
 		let mut crosses_lake = false;
 		for lake in points.iter().filter(|p| p.radii.min_element() > 0.0) {
+			// Distant lakes cannot grant a mouth exemption or block this
+			// corridor. Check each lobe before walking the full path.
+			let extent = Vec2::splat(lake.radii.max_element() + lake::MOUTH_PAD);
+			if (lake.position + extent).cmplt(bounds.min).any()
+				|| (lake.position - extent).cmpgt(bounds.max).any()
+			{
+				continue;
+			}
 			let Some(group) = lake.lake_group else { continue };
 			if lake_spans.iter().any(|(g, _, _)| *g == group) {
 				continue;
@@ -100,7 +108,7 @@ impl Corridor {
 
 impl BasinPlan {
 	pub(super) fn width_cap(config: &BasinPlanningConfig) -> f32 {
-		180.0_f32.min(config.allocation_size() * 0.02)
+		BasinPlanningConfig::MAX_CHANNEL_HALF_WIDTH.min(config.allocation_size() * 0.02)
 	}
 
 	pub(super) fn corridors_valid(&self) -> bool {
@@ -113,6 +121,41 @@ impl BasinPlan {
 			checked.push(c);
 		}
 		true
+	}
+
+	/// A tributary may split an outlet between two fixed lake levels. The
+	/// reverse solve cannot lift the source lake if the routed spillway needs
+	/// more drop than is available. Divide its actual drop along the route
+	/// before solving any channel profiles. Tributaries can only get steeper.
+	pub(super) fn fit_spillway_junctions(&mut self, index: &BTreeMap<BasinPointKey, usize>) {
+		let downstream: BTreeMap<_, _> = self.reaches.iter().map(|r| (r.from, r)).collect();
+		for start in self.reaches.iter().map(|r| r.from) {
+			let source = &self.points[index[&start]];
+			if source.lake_group.is_none() {
+				continue;
+			}
+			let upper = source.surface;
+			let mut distance = 0.0;
+			let mut junctions: Vec<(usize, f32)> = Vec::new();
+			let mut key = start;
+			while let Some(reach) = downstream.get(&key) {
+				key = reach.to;
+				let next = &self.points[index[&key]];
+				distance += reach.path.windows(2).map(|p| p[0].distance(p[1])).sum::<f32>();
+				if next.lake_group.is_some() {
+					let lower = next.surface;
+					if distance > 0.0 && lower <= upper {
+						for (i, station) in junctions {
+							let level = upper + (lower - upper) * (station / distance);
+							let point = &mut self.points[i];
+							point.surface = point.surface.min(level.clamp(lower, upper));
+						}
+					}
+					break;
+				}
+				junctions.push((index[&key], distance));
+			}
+		}
 	}
 
 	pub(super) fn reserve_network(

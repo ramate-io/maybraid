@@ -66,12 +66,12 @@ fn surface_sample(
 
 #[test]
 fn evaluated_channel_surfaces_report_downhillness_across_eight_seeds() -> anyhow::Result<()> {
-	let owner = OffsetControllerGrid::new(40_960.0, Vec2::ZERO).cell_bounds(0, 0);
 	let mut failures = Vec::new();
 	let mut total_sites = 0;
 	for world_seed in [42, 71, 127, 256, 7, 19, 314, 4096] {
 		let storage = HcsgStorage::default();
 		seed(&storage, world_seed);
+		let owner = DrainageLayout::owner(&BasinPlanningConfig::default(), world_seed, Vec2::ONE);
 		let mut cx = GenerationContext::new(&storage);
 		let Some(graph) = cx.get_or_generate::<DrainageComplexCell>(Id::from_cell(owner)) else {
 			failures.push(format!("seed={world_seed}: missing graph"));
@@ -88,7 +88,7 @@ fn evaluated_channel_surfaces_report_downhillness_across_eight_seeds() -> anyhow
 			.filter(|p| plan.candidate_outlets.contains(&p.key))
 			.map(|p| p.contributing_area)
 			.sum();
-		let area = 40_960.0_f32.powi(2);
+		let area = (owner.max.x - owner.min.x) * (owner.max.z - owner.min.z);
 		if (outlet_area - area).abs() > area * 1e-6 {
 			failures.push(format!(
 				"seed={world_seed} expected {area} m² draining to outlet, got {outlet_area}"
@@ -155,6 +155,18 @@ fn evaluated_channel_surfaces_report_downhillness_across_eight_seeds() -> anyhow
 			bool,
 		)> = Vec::new();
 		let mut worst_planned = Vec::new();
+		// Bound the classification cost on large systems. The runtime
+		// samples and stations still cover every segment of every reach.
+		let corridors: Vec<_> = plan
+			.reaches
+			.iter()
+			.map(|r| {
+				let pad = Vec2::splat(r.channel_half_width);
+				let lo = r.path.iter().copied().fold(Vec2::INFINITY, Vec2::min) - pad;
+				let hi = r.path.iter().copied().fold(Vec2::NEG_INFINITY, Vec2::max) + pad;
+				(r, lo, hi)
+			})
+			.collect();
 		for reach in &graph.plan.reaches {
 			if reach.path.len() != reach.levels.len() || reach.path.len() < 2 {
 				planned_invalid += 1;
@@ -225,13 +237,18 @@ fn evaluated_channel_surfaces_report_downhillness_across_eight_seeds() -> anyhow
 
 				let near_junction = a_distance < reach.channel_half_width * 2.0
 					|| path.length - b_distance < reach.channel_half_width * 2.0;
-				let other_reach =
-					graph.plan.reaches.iter().filter(|r| r.key != reach.key).any(|other| {
+				let other_reach = corridors.iter().filter(|(r, _, _)| r.key != reach.key).any(
+					|(other, lo, hi)| {
 						[a, b].into_iter().any(|p| {
-							terrain_stamps::closest_on_polyline(&other.path, p).distance
-								<= other.channel_half_width
+							p.cmpge(*lo).all()
+								&& p.cmple(*hi).all() && terrain_stamps::closest_on_polyline(
+								&other.path,
+								p,
+							)
+							.distance <= other.channel_half_width
 						})
-					});
+					},
+				);
 				let (first, multi_a) = surface_sample(&mut cx, &layout, &mut cache, a);
 				let (last, multi_b) = surface_sample(&mut cx, &layout, &mut cache, b);
 				let multi = multi_a || multi_b;

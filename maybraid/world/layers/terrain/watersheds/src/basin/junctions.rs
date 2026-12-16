@@ -64,7 +64,7 @@ impl BasinPlan {
 	pub(super) fn align_junctions(
 		&mut self,
 		config: &BasinPlanningConfig,
-		lake: &BasinLakeGrade,
+		lake: Option<&BasinLakeGrade>,
 		group: u64,
 		water: f32,
 		height: &impl Fn(Vec2) -> f32,
@@ -75,9 +75,13 @@ impl BasinPlan {
 			.map(|r| (r.from, (r.path[1] - r.path[0]).normalize_or_zero()))
 			.collect();
 		let groups: BTreeMap<_, _> = self.points.iter().map(|p| (p.key, p.lake_group)).collect();
-		let grade = lake.modulation();
-		let bed = |p: Vec2| grade.modify_elevation(height(p), p.x, p.y);
-		let margin = Vec2::splat(config.correction_reserve.max(600.0) + 180.0);
+		let grade = lake.map(|g| g.modulation(&self.points));
+		let bed = |p: Vec2| {
+			grade
+				.as_ref()
+				.map_or_else(|| height(p), |g| g.modify_elevation(height(p), p.x, p.y))
+		};
+		let margin = Vec2::splat(config.route_margin());
 		let budget = config.max_path_vertices.clamp(2, 192);
 		for reach in &mut self.reaches {
 			if groups[&reach.from].is_some() || reach.path.len() + 3 > budget {

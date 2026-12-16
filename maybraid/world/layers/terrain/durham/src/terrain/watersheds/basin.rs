@@ -4,23 +4,25 @@
 //! enlarge their queries, and planners never depend on fine terrain or siblings.
 
 mod history;
+mod index;
+mod shore;
 #[cfg(test)]
 mod tests;
 
 use crate::terrain::cell::{derived_universal_scheme, CellTiling};
 use crate::terrain::regional::RegionalTerrain;
 use crate::terrain::stamps::shared::{bounds2, OffsetControllerGrid};
+use crate::terrain::watersheds::basin::shore::Shore;
 use crate::terrain::watersheds::WatershedConfigs;
 use bevy::prelude::*;
 use bevy::shape::{Aabb3d, IntersectsVolume};
 use lod::gen::{Bytes, Id, OriginalId};
 use lod::hcsg::{self, GenerationContext};
 use procedural_common::Bounds2;
-use terrain_stamps::{RegionNoise, StampModulation, StampSet};
+use terrain_stamps::{StampModulation, StampSet};
 use terrain_watersheds::{
-	nodes_from_polyline, BasinFeature, BasinFeatureKind, BasinPlan, Ellipse, HydroBackfill,
-	HydroElevation, HydroFootprint, HydroNode, HydroParams, HydroPrimitive, RadialBowl,
-	ResidualBackfill, RimBackfill,
+	nodes_from_polyline, BasinFeature, BasinFeatureKind, BasinPlan, Ellipse, HydroElevation,
+	HydroFootprint, HydroNode, HydroPrimitive, RadialBowl, ResidualBackfill,
 };
 
 #[derive(Debug, Clone, Resource)]
@@ -29,7 +31,8 @@ pub struct BasinLayout {
 }
 #[derive(Debug, Clone, Resource)]
 pub struct DrainageLayout {
-	pub grid: OffsetControllerGrid,
+	config: terrain_watersheds::BasinPlanningConfig,
+	seed: u32,
 }
 
 derived_universal_scheme!(BasinLayout, |cx| cx
@@ -39,18 +42,43 @@ derived_universal_scheme!(BasinLayout, |cx| cx
 	}));
 derived_universal_scheme!(DrainageLayout, |cx| cx
 	.get_or_generate::<WatershedConfigs>(Id::Universal)
-	.map(|c| DrainageLayout {
-		grid: OffsetControllerGrid::new(c.basin.complex_size(), Vec2::ZERO)
-	}));
+	.map(|c| DrainageLayout { config: c.basin.clone(), seed: c.seed }));
 
 impl CellTiling for BasinLayout {
 	fn cell_ids(&self, region: Aabb3d) -> Vec<OriginalId> {
 		self.grid.cell_ids(region)
 	}
 }
+impl DrainageLayout {
+	/// Return the same owner from every constituent cell, independently of
+	/// the size and discovery order of a streaming or diagnostic query.
+	pub fn owner(
+		config: &terrain_watersheds::BasinPlanningConfig,
+		seed: u32,
+		position: Vec2,
+	) -> Aabb3d {
+		let bounds = config.owner(seed, position);
+		let size = bounds.max.x - bounds.min.x;
+		OffsetControllerGrid::new(size, bounds.min).cell_bounds(0, 0)
+	}
+}
 impl CellTiling for DrainageLayout {
 	fn cell_ids(&self, region: Aabb3d) -> Vec<OriginalId> {
-		self.grid.cell_ids(region)
+		let mut ids: Vec<_> = OffsetControllerGrid::new(self.config.complex_size(), Vec2::ZERO)
+			.cell_ids(region)
+			.into_iter()
+			.filter_map(|id| id.0.origin_cell_bounds())
+			.map(|cell| {
+				OriginalId(Id::from_cell(Self::owner(
+					&self.config,
+					self.seed,
+					bounds2(cell).center(),
+				)))
+			})
+			.collect();
+		ids.sort();
+		ids.dedup();
+		ids
 	}
 }
 
@@ -84,6 +112,7 @@ impl hcsg::GenerationScheme for BasinCell {
 
 #[derive(Debug, Clone, Component)]
 pub struct DrainageComplexCell {
+	index: index::FeatureIndex,
 	pub cell: Aabb3d,
 	pub plan: BasinPlan,
 }
@@ -120,7 +149,14 @@ impl hcsg::GenerationScheme for DrainageComplexCell {
 		let cell = id.origin_cell_bounds()?;
 		let config = cx.get_or_generate::<WatershedConfigs>(Id::Universal)?;
 		if !config.basin.enabled {
-			return Some((Self { cell, plan: BasinPlan::empty(bounds2(cell), config.seed) }, cell));
+			return Some((
+				Self {
+					cell,
+					index: Default::default(),
+					plan: BasinPlan::empty(bounds2(cell), config.seed),
+				},
+				cell,
+			));
 		}
 		let proposals = cx.get_or_generate_all_in::<BasinCell>(cell)?;
 		let regions = RegionalTerrain::gather(cx, cell)?;
@@ -141,7 +177,8 @@ impl hcsg::GenerationScheme for DrainageComplexCell {
 		if cx.is_stale() || !plan.is_valid() {
 			return None;
 		}
-		Some((Self { cell, plan }, cell))
+		let index = index::FeatureIndex::build(&plan);
+		Some((Self { cell, plan, index }, cell))
 	}
 }
 
@@ -199,33 +236,18 @@ impl BasinFeatureCell {
 		)
 	}
 
-	/// Same pure realization used by the HCSG worker and coarse capture tools.
-	/// No leaf inbounds filter: invalid support rejects the entire feature.
-	pub fn realize(owner: Aabb3d, plan: &BasinPlan, feature: &BasinFeature) -> Option<Self> {
-		let cell = Self::effect_cell(owner, feature.max_effect_bounds);
-		let mut stamps = StampSet::empty();
-		let mut falls = Vec::new();
-		stamps.semantics = stamps
-			.semantics
-			.with_tag("regional_drainage")
-			.with_drainage_id(feature.body_key as u32);
-		let hydraulic_body = BasinPlan::spatial_key(plan.seed ^ 0xBA51_1691, plan.bounds.min);
+	fn lake_nodes(
+		plan: &BasinPlan,
+		feature: &BasinFeature,
+		stamps: &mut StampSet,
+	) -> Vec<HydroNode> {
+		let hydraulic_body = plan.hydraulic_body_key();
 		let mut nodes = Vec::new();
-		let mut params = HydroParams::default();
-		params.rim.width = 28.0;
-		params.rim.minimum_containment = true;
-		params.apron.width = 180.0;
-		params.shore_blend = 12.0;
-		params.rim_apron_blend = 12.0;
-		params.rim_height = RegionNoise::from_seed(plan.seed, 0.012, 1.25);
-		let shore = HydroBackfill::ExposedRim(RimBackfill {
-			noise: RegionNoise::from_seed(plan.seed ^ 0x5A0E, 0.025, 3.0),
-			band: 32.0,
-			add_only: true,
-		});
+		let Shore { mut params, backfill: shore } = Shore::lake(plan.seed, feature.body_key);
 		if let Some(grade) = &feature.lake_grade {
 			stamps.modulations.push(
-				StampModulation::Affine(grade.modulation()).bind_to_cell(feature.max_effect_bounds),
+				StampModulation::LandformEnvelope(grade.modulation(&plan.points))
+					.bind_to_cell(feature.max_effect_bounds),
 			);
 			// Compile each immutable bathymetry operator once, never per sample.
 			for bed in &grade.bed_features {
@@ -235,6 +257,17 @@ impl BasinFeatureCell {
 				);
 			}
 		}
+		// Halfway out from the center a cosine bowl has half its nominal
+		// depth. Carve enough room for the planned trough there. Residual
+		// backfill then restores the surveyed bed, including the dry ridges.
+		let carve_depth = feature.lake_grade.as_ref().map_or(0.0, |grade| {
+			let deepest = grade
+				.bed_features
+				.iter()
+				.map(|bed| bed.water_level - bed.level)
+				.fold(0.0_f32, f32::max);
+			deepest * 2.0
+		});
 		let retained = feature.lake_grade.as_ref().map(|_| {
 			ResidualBackfill::ellipse(
 				feature.max_effect_bounds.center(),
@@ -243,10 +276,6 @@ impl BasinFeatureCell {
 			)
 		});
 		for point in plan.points.iter().filter(|p| feature.point_keys.contains(&p.key)) {
-			let mut lake_params = params.clone();
-			// Incoming terrain determines cliffs, shallows and emergent ridges.
-			lake_params.rim.minimum_containment = true;
-			lake_params.boundary_noise = Some(RegionNoise::from_seed(plan.seed, 0.004, 22.0));
 			let node = HydroNode::new(
 				HydroPrimitive {
 					footprint: HydroFootprint::Ellipse(Ellipse {
@@ -256,11 +285,11 @@ impl BasinFeatureCell {
 					}),
 					elevation: HydroElevation::Radial(RadialBowl {
 						surface: point.surface,
-						center_depth: point.depth,
+						center_depth: point.depth.max(carve_depth),
 					}),
 					influence_pad: 0.0,
 				},
-				lake_params,
+				params.clone(),
 				0.0,
 			)
 			.with_body_key(hydraulic_body)
@@ -274,42 +303,51 @@ impl BasinFeatureCell {
 			};
 			nodes.push(node);
 		}
-		// Overlapping bowls can meet in a shallow saddle. Reserve a spanning
-		// tree of navigable necks at the one lake level so backfill cannot close
-		// a lobe. These are internal standing-water geometry, not flowing reaches.
-		let lake_points: Vec<_> =
-			plan.points.iter().filter(|p| feature.point_keys.contains(&p.key)).collect();
-		if let Some(root) = lake_points.iter().position(|p| p.key.0 & 0xff == 0) {
-			let mut connected = vec![root];
-			while connected.len() < lake_points.len() {
-				let edge = connected
-					.iter()
-					.flat_map(|&a| (0..lake_points.len()).map(move |b| (a, b)))
-					.filter(|(_, b)| !connected.contains(b))
-					.min_by(|&(a, b), &(c, d)| {
-						lake_points[a]
-							.position
-							.distance_squared(lake_points[b].position)
-							.total_cmp(
-								&lake_points[c].position.distance_squared(lake_points[d].position),
-							)
-							.then((a, b).cmp(&(c, d)))
-					});
-				let Some((a, b)) = edge else {
-					break;
-				};
-				let a = lake_points[a];
-				let end = lake_points[b];
-				let mut path = vec![a.position];
-
-				path.push(end.position);
-				let levels = vec![a.surface; path.len()];
-				for node in nodes_from_polyline(&path, &levels, 140.0, 12.0, &params, 0.0, None) {
-					nodes.push(node.with_body_key(hydraulic_body).with_reserved_clearance(6.0));
-				}
-				connected.push(b);
+		// Shore warp belongs to the bowls. A warped neck could miss its centerline.
+		params.boundary_noise = None;
+		// The survey guarantees each arm overlaps the central bowl. Protect
+		// one flat connection per arm, without adding any downstream flow.
+		if let Some(grade) = &feature.lake_grade {
+			const NECK_HALF_WIDTH: f32 = 140.0;
+			const NECK_DEPTH: f32 = 12.0;
+			const NECK_CLEARANCE: f32 = 6.0;
+			for point in plan
+				.points
+				.iter()
+				.filter(|p| feature.point_keys.contains(&p.key) && p.position != grade.center)
+			{
+				let neck = nodes_from_polyline(
+					&[grade.center, point.position],
+					&[point.surface; 2],
+					NECK_HALF_WIDTH,
+					NECK_DEPTH,
+					&params,
+					0.0,
+					None,
+				);
+				nodes.extend(neck.into_iter().map(|node| {
+					node.with_body_key(hydraulic_body).with_reserved_clearance(NECK_CLEARANCE)
+				}));
 			}
 		}
+		nodes
+	}
+
+	/// Same pure realization used by the HCSG worker and coarse capture tools.
+	/// No leaf inbounds filter: invalid support rejects the entire feature.
+	pub fn realize(owner: Aabb3d, plan: &BasinPlan, feature: &BasinFeature) -> Option<Self> {
+		let cell = Self::effect_cell(owner, feature.max_effect_bounds);
+		let mut stamps = StampSet::empty();
+		let mut falls = Vec::new();
+		stamps.semantics = stamps
+			.semantics
+			.with_tag("regional_drainage")
+			.with_drainage_id(feature.body_key as u32);
+		let mut nodes = if feature.kind == BasinFeatureKind::Lake {
+			Self::lake_nodes(plan, feature, &mut stamps)
+		} else {
+			Vec::new()
+		};
 		for reach in plan.reaches.iter().filter(|r| feature.reach_keys.contains(&r.key)) {
 			let grading = reach.valley_grading();
 			stamps.modulations.push(
@@ -322,45 +360,7 @@ impl BasinFeatureCell {
 			}
 			history::RiverHistory::append(plan, feature, reach, &mut stamps, &mut nodes);
 			if feature.kind != BasinFeatureKind::DryValley {
-				let junction = |key| {
-					(plan.reaches.iter().filter(|r| r.to == key).count().saturating_sub(1) as f32
-						* 0.5)
-						.min(1.0)
-				};
-				let confluence = Vec2::new(junction(reach.from), junction(reach.to));
-				let mut river_nodes = nodes_from_polyline(
-					&reach.path,
-					&reach.levels,
-					reach.channel_half_width,
-					reach.depth,
-					&params,
-					0.0,
-					Some(&shore),
-				);
-				HydroNode::apply_river_sections(
-					&mut river_nodes,
-					&reach.path,
-					reach.contributing_area,
-					confluence,
-					plan.seed ^ reach.key as u32,
-				);
-				HydroNode::apply_river_topology(
-					&mut river_nodes,
-					reach.key,
-					reach.from.0,
-					reach.to.0,
-				);
-				for mut node in river_nodes {
-					let axis = match &node.primitive.footprint {
-						HydroFootprint::Reach(r) => r.b - r.a,
-						_ => Vec2::ZERO,
-					};
-					node = node
-						.with_body_key(hydraulic_body)
-						.with_downstream(axis, reach.contributing_area)
-						.with_reserved_clearance(3.0);
-					nodes.push(node);
-				}
+				nodes.extend(Shore::river_nodes(plan, reach));
 			}
 		}
 		if nodes.iter().any(|n| !n.inbounds(feature.max_effect_bounds)) {
@@ -386,9 +386,10 @@ impl hcsg::GenerationScheme for BasinFeatureCell {
 			.iter()
 			.flat_map(|owner| {
 				owner
-					.plan
-					.features
-					.iter()
+					.index
+					.candidates(&owner.plan, bounds2(region))
+					.into_iter()
+					.map(|i| &owner.plan.features[i])
 					.filter(|f| {
 						Self::effect_cell(owner.cell, f.max_effect_bounds).intersects(&region)
 					})

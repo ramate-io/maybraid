@@ -91,7 +91,11 @@ impl HydroComplex {
 
 	fn reindex(&mut self) {
 		let short = self.bounds.extent().min_element().max(1.0);
-		let cell = (short * 0.08).clamp(8.0, 64.0);
+		// Bound the number of grid buckets occupied by an inland sea
+		// in a coarse survey. Streaming leaves keep their fine index pitch.
+		const MAX_BUCKETS_PER_AXIS: f32 = 512.0;
+		let longest = self.bounds.extent().max_element();
+		let cell = (short * 0.08).clamp(8.0, 64.0).max(longest / MAX_BUCKETS_PER_AXIS);
 		self.index = FootprintIndex::build_nodes(self.bounds, &self.hydrology, cell);
 	}
 

@@ -130,7 +130,14 @@ impl ValleyRoute {
 		let t = ((distance - distances[end - 1])
 			/ (distances[end] - distances[end - 1]).max(0.001))
 		.clamp(0.0, 1.0);
-		values[end - 1] + (values[end] - values[end - 1]) * t
+		// Subtracting a large plunge can round below the receiving lake
+		// even at t = 1. Preserve every surveyed vertex and its level bounds.
+		let (a, b) = (values[end - 1], values[end]);
+		if t == 1.0 {
+			b
+		} else {
+			(a + (b - a) * t).clamp(a.min(b), a.max(b))
+		}
 	}
 	pub fn frame(&self, distance: f32) -> (Vec2, Vec2) {
 		if self.path.len() < 2 {
@@ -168,7 +175,7 @@ impl ValleyRoute {
 		// Penalize bend angles and extra length, not raw world-space offsets.
 		// Otherwise broad turns become prohibitively expensive on long reaches.
 		let station_length = (axis.length() / (count - 1) as f32).max(1.0);
-		let margin = config.correction_reserve.max(600.0) + 180.0;
+		let margin = config.route_margin();
 		let mut candidates = Vec::with_capacity(count);
 		let mut terrain = Vec::with_capacity(count);
 		for i in 0..count {

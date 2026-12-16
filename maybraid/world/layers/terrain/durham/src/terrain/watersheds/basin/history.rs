@@ -156,7 +156,7 @@ impl RiverHistory {
 				let mut key = BasinPlan::spatial_key(plan.seed ^ 0x0B0A_1700, middle)
 					^ reach.key.rotate_left(17)
 					^ index as u64;
-				if key == BasinPlan::spatial_key(plan.seed ^ 0xBA51_1691, plan.bounds.min) {
+				if key == plan.hydraulic_body_key() {
 					key ^= 1;
 				}
 				let oxbow: Vec<_> = nodes_from_polyline(
@@ -242,7 +242,7 @@ impl RiverHistory {
 					safe.then_some((branch, grades))
 				});
 				if let Some((branch, grades)) = admitted_branch {
-					let body = BasinPlan::spatial_key(plan.seed ^ 0xBA51_1691, plan.bounds.min);
+					let body = plan.hydraulic_body_key();
 					let mut braided: Vec<_> = nodes_from_polyline(
 						&branch,
 						&grades,
@@ -608,6 +608,7 @@ mod tests {
 		use terrain_watersheds::{BasinPointKey, BasinReach};
 		let bounds = Bounds2 { min: Vec2::splat(-2000.0), max: Vec2::splat(2000.0) };
 		let reach = BasinReach {
+			sediment: 0.5,
 			key: 1,
 			from: BasinPointKey(1),
 			to: BasinPointKey(2),
@@ -620,10 +621,9 @@ mod tests {
 			channel_bends: Vec::new(),
 			channel_half_width: 40.0,
 			valley_half_width: 500.0,
-			valley_half_widths: vec![500.0; 2],
+			valley_sections: vec![terrain_stamps::PolylineCrossSection::symmetric(500.0, 0.05); 2],
 			valley_floor_clearance: 4.0,
 			valley_side_slope: 0.05,
-			valley_side_slopes: vec![0.05; 2],
 			grade_falloff: 200.0,
 			depth: 6.0,
 			contributing_area: 10000.0,
