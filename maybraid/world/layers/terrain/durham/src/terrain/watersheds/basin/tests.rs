@@ -935,3 +935,49 @@ fn parent_network_connects_subbasins_and_publishes_only_local_features() -> anyh
 	assert!(lake_free && inland_sea && connected_lakes);
 	Ok(())
 }
+
+#[test]
+fn island_channels_stay_wet_to_their_parent_across_streaming_cells() -> anyhow::Result<()> {
+	use crate::terrain::watersheds::HydroComplexCell;
+	let world_seed = 71;
+	let storage = HcsgStorage::default();
+	seed(&storage, world_seed);
+	let owner = DrainageLayout::owner(&BasinPlanningConfig::default(), world_seed, Vec2::ONE);
+	let mut cx = GenerationContext::new(&storage);
+	let graph = cx
+		.get_or_generate::<DrainageComplexCell>(Id::from_cell(owner))
+		.ok_or_else(|| anyhow::anyhow!("missing drainage plan"))?;
+	let layout = cx
+		.get_or_generate::<TerrainCellLayout>(Id::Universal)
+		.ok_or_else(|| anyhow::anyhow!("missing terrain layout"))?;
+	assert_eq!(storage.len::<Terrain>(), 0);
+	let mut count = 0;
+	for grade in graph.plan.features.iter().filter_map(|f| f.lake_grade.as_ref()) {
+		for stream in &grade.streams {
+			count += 1;
+			let mut previous = f32::INFINITY;
+			for (i, w) in stream.path.windows(2).enumerate() {
+				for t in [0.0, 0.5, 1.0] {
+					let p = w[0].lerp(w[1], t);
+					let id = Id::from_cell(layout.fine_cell_bounds_containing(p.x, p.y));
+					let terrain = cx
+						.get_or_generate::<Terrain>(id)
+						.ok_or_else(|| anyhow::anyhow!("missing terrain"))?;
+					let hydro = cx
+						.get_or_generate::<HydroComplexCell>(id)
+						.ok_or_else(|| anyhow::anyhow!("missing hydro"))?;
+					let surface = hydro
+						.complex
+						.surface_at(p.x, p.y)
+						.ok_or_else(|| anyhow::anyhow!("missing stream"))?;
+					let bed = terrain.sdf.terrain().height_at_with_all_modulations(p.x, p.y);
+					let expected = stream.levels[i].lerp(stream.levels[i + 1], t);
+					assert!(surface <= previous+0.02 && (surface-expected).abs()<0.02 && surface-bed>1.0, "island channel at {p:?} bed={bed} surface={surface} expected={expected} previous={previous}");
+					previous = surface;
+				}
+			}
+		}
+	}
+	assert!(count > 0);
+	Ok(())
+}

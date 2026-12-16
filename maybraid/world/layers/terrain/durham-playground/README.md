@@ -29,6 +29,8 @@ Outputs:
 - `drainage-graph.svg`: downstream arrows, lake lobe allocations, hydraulic levels,
   candidate outlets (orange circles), and conservative feature support (dashed).
 - `basin-points.csv` / `basin-reaches.csv`: stable IDs, coordinates, levels and areas.
+- `island-streams.csv` contains ordered child stations, receiving lake ID,
+  world position, water level, contributing area in m² and headwater pond flag.
 - `settings.txt` / `drainage-settings.txt`: sample pitches, timings and checksums.
 
 The image top is negative Z and right is positive X. PPM is lossless and can be
@@ -72,6 +74,13 @@ cargo run -p durham-playground -- overview \
   --seed 71 --center 92160 110000 --extent 40960 --pixels 768 \
   --drainage --output captures/islands
 ```
+
+The island survey uses the whole parent even when a view only covers a few
+hundred metres. A pond and its stream share an ID. The last station is on the
+receiving lake at its exact level. Island catchment areas are already included
+in the parent and should be counted once. See the
+[seed 71 views](../../../../../profiling/island-drainage/README.md) for a
+matched overview and 3D capture.
 
 ## Reproducible rendered captures
 

@@ -138,7 +138,7 @@ impl TerrainSdf {
 		let exponent = 1.1;
 		let sign = height.signum();
 		let height = sign * height.abs().powf(exponent);
-		height * self.height_scale
+		(height + character.map_or(0.0, |c| c.fold)) * self.height_scale
 	}
 
 	pub fn height_at_with_all_modulations(&self, world_x: f32, world_z: f32) -> f32 {

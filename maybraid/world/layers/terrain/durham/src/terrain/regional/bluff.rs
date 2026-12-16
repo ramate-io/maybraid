@@ -5,7 +5,7 @@ use std::sync::Arc;
 use terrain_stamps::{LandformBluff, RegionNoise};
 
 /// Coverage is measured up the existing shoulder. At the default scale,
-/// these bands concentrate roughly 150–210 m of rise into tens of metres
+/// these bands concentrate part of the rise into tens of metres
 /// of run. The plateau's narrower shoulder needs a wider coverage band.
 pub(super) struct BluffProfile {
 	face: Range<f32>,
@@ -14,8 +14,8 @@ pub(super) struct BluffProfile {
 }
 
 impl BluffProfile {
-	pub(super) const PLATEAU: Self = Self { face: 0.64..0.68, rise_fraction: 0.32, salt: 160 };
-	pub(super) const RANGE: Self = Self { face: 0.45..0.48, rise_fraction: 0.16, salt: 170 };
+	pub(super) const PLATEAU: Self = Self { face: 0.64..0.68, rise_fraction: 0.40, salt: 160 };
+	pub(super) const RANGE: Self = Self { face: 0.45..0.48, rise_fraction: 0.22, salt: 170 };
 
 	pub(super) fn build(self, seed: u32, size: f32) -> Arc<LandformBluff> {
 		// Scale wavelengths with the shoulder to keep contour displacement
@@ -25,7 +25,7 @@ impl BluffProfile {
 		const HEADLAND_WARP: f32 = 0.095;
 		const OUTCROP_SPACING: f32 = 0.005;
 		const OUTCROP_WARP: f32 = 0.012;
-		const EXPOSURE_SPACING: f32 = 0.055;
+		const EXPOSURE_SPACING: f32 = 0.085;
 		let noise = |channel, spacing, amplitude| {
 			RegionNoise::from_seed(
 				seed.wrapping_add(self.salt).wrapping_add(channel),

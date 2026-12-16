@@ -8,6 +8,8 @@ pub mod corridors;
 pub mod falls;
 mod floodplain;
 mod hierarchy;
+mod island;
+pub use island::IslandStream;
 mod junctions;
 mod lake;
 mod network;
@@ -584,6 +586,9 @@ impl BasinPlan {
 		for (&group, grade) in &mut grades {
 			if let Some(point) = result.points.iter().find(|p| p.lake_group == Some(group)) {
 				result.author_lake_bed(grade, group, point.surface, &height);
+				if config.hierarchical {
+					result.survey_islands(grade, group, point.surface, &height);
+				}
 			}
 		}
 		result.describe_features(body, reserve, grades);
@@ -965,7 +970,12 @@ impl BasinPlan {
 		visited.iter().all(|&v| v)
 			&& self.corridors_valid()
 			&& self.features.iter().all(|f| {
-				self.bounds.contains(f.max_effect_bounds.min)
+				f.lake_grade.as_ref().is_none_or(|grade| {
+					self.points
+						.iter()
+						.find(|p| p.lake_group == Some(f.body_key))
+						.is_some_and(|p| grade.streams.iter().all(|s| s.valid(p.surface)))
+				}) && self.bounds.contains(f.max_effect_bounds.min)
 					&& self.bounds.contains(f.max_effect_bounds.max)
 			}) && self.reaches.iter().all(|r| {
 			[

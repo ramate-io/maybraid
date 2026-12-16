@@ -129,7 +129,17 @@ impl RegionalLandformCell {
 				.collect();
 			let level = if system { 450.0 + 750.0 * affinity } else { 380.0 + 550.0 * affinity };
 			let level = level * (0.8 + draw.unit(1) * 0.45) * vertical;
-			let range = Self::range(&path, size, width, &draw, level, vertical);
+			// High-uplift provinces concentrate their relief in a few dominant
+			// divides. Low saddles remain along the same watershed.
+			let prominence = affinity * affinity * draw.unit(155);
+			let range = Self::range(
+				&path,
+				size,
+				width,
+				&draw,
+				level * (0.85 + prominence),
+				vertical * (0.75 + 1.75 * prominence),
+			);
 			if spine.is_empty() {
 				spine = path;
 			}

@@ -68,6 +68,7 @@ pub struct BasinLakeGrade {
 	pub reference_level: f32,
 	pub retained_relief: f32,
 	pub bed_features: Vec<BasinBedFeature>,
+	pub streams: Vec<super::IslandStream>,
 	group: u64,
 	contour: Arc<RegionNoise>,
 }
@@ -221,6 +222,11 @@ impl BasinPlan {
 		}
 		survey.sort_by(f32::total_cmp);
 		let quantile = |fraction: f32| survey[((survey.len() - 1) as f32 * fraction) as usize];
+		// Larger basins drown a landscape. Preserve more of its high ridges
+		// and lower the reference quantile gradually so foothills can emerge.
+		const SEA_TRANSITION_M: f32 = 8000.0;
+		let drowned = ((radius - 3000.0) / SEA_TRANSITION_M).clamp(0.0, 1.0);
+		let budget = RELIEF_BUDGET * (1.0 + 0.38 * drowned);
 		let relief = (quantile(1.0 - RELIEF_TAIL) - quantile(RELIEF_TAIL)).max(RELIEF_BUDGET);
 		Some(BasinLakeGrade {
 			group,
@@ -233,10 +239,11 @@ impl BasinPlan {
 			})),
 			center,
 			rotation,
-			reference_height: quantile(DATUM_QUANTILE),
+			reference_height: quantile(DATUM_QUANTILE - 0.065 * drowned),
 			reference_level: water - ROOT_DEPTH,
-			retained_relief: (RELIEF_BUDGET / relief).max(MIN_RETAINED_RELIEF),
+			retained_relief: (budget / relief).clamp(MIN_RETAINED_RELIEF, 1.0),
 			bed_features: Vec::new(),
+			streams: Vec::new(),
 		})
 	}
 }

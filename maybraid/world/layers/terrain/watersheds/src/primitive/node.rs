@@ -31,6 +31,8 @@ pub struct HydroNode {
 	pub backfill: Option<HydroBackfill>,
 	/// A shared connected hydraulic identity. Independent keys never average levels.
 	pub body_key: Option<u64>,
+	/// Subcatchments replace only their receiving body's buried surface.
+	pub receiving_body: Option<u64>,
 	/// Directed plan evidence for flat reaches (sloped reaches use their levels).
 	pub downstream: Option<Vec2>,
 	pub contributing_area: f32,
@@ -54,6 +56,7 @@ impl HydroNode {
 			max_correction_extent: max_correction_extent.max(0.0),
 			backfill: None,
 			body_key: None,
+			receiving_body: None,
 			downstream: None,
 			contributing_area: 0.0,
 			reserved_clearance: 0.0,
@@ -396,6 +399,11 @@ impl HydroNode {
 		let u = ((d - rim_edge) / apron_w).clamp(0.0, 1.0);
 		let fade = u * u * (3.0 - 2.0 * u);
 		let bank = self.params.bank_target(self.surface_level(p), p);
+		// A child has no separate regional valley stamp. Grade its short
+		// valley into the island with the same fade used for deposition.
+		if self.receiving_body.is_some() {
+			return elevation * fade + bank * (1.0 - fade);
+		}
 		// Raise-only: never cut below the incoming elevation while grading out.
 		(elevation * fade + bank * (1.0 - fade)).max(elevation)
 	}
@@ -555,6 +563,25 @@ impl HydroNode {
 	/// Soft-max (not a sum) so overlapping stream-graph segments do not stack
 	/// rim grit into runaway pillars — same spirit as rim bank soft-max.
 	pub fn elevation_blend(nodes: &[&Self], elevation: f32, p: Vec2) -> f32 {
+		// Resolve the parent bed and its residual islands first. Otherwise
+		// the lake's restoration pass fills child channels back in, and the
+		// parent's deep carve wins over every child bank.
+		if nodes.iter().any(|n| n.receiving_body.is_some()) {
+			let (children, parents): (Vec<_>, Vec<_>) =
+				nodes.iter().copied().partition(|n| n.receiving_body.is_some());
+			let ground = Self::blend_bed(&parents, elevation, p);
+			// A submerged mouth must not dam the receiving lake.
+			let child = Self::blend_bed(&children, ground, p);
+			// Preserve the receiving bed at a submerged mouth. Elsewhere
+			// the child can also raise a bank through fine terrain detail.
+			let Some(sea) = Self::blend_surface_elevation(&parents, p) else { return child };
+			let exposed = Smoothstep01::eval((ground - sea) / EXPOSED_SHORE_MAX_BAND);
+			return child.min(ground) + (child - ground).max(0.0) * exposed;
+		}
+		Self::blend_bed(nodes, elevation, p)
+	}
+
+	fn blend_bed(nodes: &[&Self], elevation: f32, p: Vec2) -> f32 {
 		let h0 = Self::elevation_blend_without_backfill(nodes, elevation, p);
 		let mut raised = Vec::with_capacity(nodes.len() + 1);
 		raised.push(h0);
@@ -735,6 +762,15 @@ impl HydroNode {
 				.entry(node.body_key)
 				.or_default()
 				.push(SurfaceContributor { node, weight });
+		}
+		// A higher child stream is visible even inside a submerged parent
+		// footprint. Unrelated crossings retain the lowest-level policy.
+		if groups.len() > 1 {
+			let parents: Vec<_> =
+				groups.values().flatten().filter_map(|c| c.node.receiving_body).collect();
+			for key in parents {
+				groups.remove(&Some(key));
+			}
 		}
 		let mut selected = Vec::new();
 		let mut selected_level = f32::INFINITY;

@@ -330,6 +330,9 @@ impl BasinFeatureCell {
 				}));
 			}
 		}
+		if let Some(grade) = &feature.lake_grade {
+			nodes.extend(grade.streams.iter().flat_map(|s| s.nodes(hydraulic_body)));
+		}
 		nodes
 	}
 
