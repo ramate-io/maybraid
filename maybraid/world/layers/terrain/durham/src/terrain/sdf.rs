@@ -20,6 +20,11 @@ pub trait ElevationModulation: Send + Sync + Debug {
 		index: usize,
 	) -> f32;
 
+	/// River footprints for adaptive presentation of this heightfield.
+	fn hydrology(&self) -> &[terrain_watersheds::HydroNode] {
+		&[]
+	}
+
 	/// Deterministic CpuShot identity fragment.
 	///
 	/// Override when [`Debug`] includes `HashMap` buckets or other unstable
@@ -141,6 +146,10 @@ impl TerrainSdf {
 		height * self.height_scale
 	}
 
+	pub(super) fn hydrology(&self) -> impl Iterator<Item = &terrain_watersheds::HydroNode> {
+		self.elevation_modulations.iter().flat_map(|m| m.hydrology())
+	}
+
 	pub fn height_at_with_all_modulations(&self, world_x: f32, world_z: f32) -> f32 {
 		let mut terrain_height = self.height_at(world_x, world_z);
 		for modulation in &self.elevation_modulations {
@@ -206,6 +215,10 @@ impl ComposedTerrain {
 
 	pub fn terrain(&self) -> &TerrainSdf {
 		&self.terrain
+	}
+
+	pub(super) fn is_heightfield(&self) -> bool {
+		self.tube.is_none()
 	}
 
 	pub fn with_tube(mut self, tube: sdf::TubeSdf) -> Self {
