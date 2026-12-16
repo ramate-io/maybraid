@@ -9,6 +9,8 @@ pub struct TerrainCharacter {
 	pub stamp_density: f32,
 	pub stamp_strength: f32,
 	pub prevailing_axis: Vec2,
+	/// Signed uplift as a fraction of the configured terrain height scale.
+	pub fold: f32,
 }
 
 /// Inputs are part of mesh identity, never dependent on a streaming cell or LOD.
@@ -81,6 +83,7 @@ impl TerrainCharacterField {
 				stamp_density: 1.0,
 				stamp_strength: 1.0,
 				prevailing_axis: Vec2::X,
+				fold: 0.0,
 			};
 		}
 		let origin = self.origin_at(p);
@@ -106,15 +109,32 @@ impl TerrainCharacterField {
 		let density = 0.5 + 0.5 * self.value(p, size * 0.11, 3);
 		let strength = 0.55 + 0.45 * self.value(p, size * 0.08, 4);
 		let (uplift, axis) = self.province(p);
+		// A warped band of resistant rock crosses both wet and dry terrain. Use
+		// the smoothly varying strike as a displacement direction, never as
+		// a rotating frame for absolute world coordinates.
+		let district = self.value(p, size * 0.85, 71);
+		let exposure = ((district + uplift * 0.5 - 0.48) * 1.8).clamp(0.0, 1.0);
+		let folded = if exposure > 0.0 {
+			let warp = self.value(p, size * 0.21, 72) - 0.5;
+			let q = p + axis.perp() * (size * 0.075 * warp);
+			let cross = (self.value(q, size * 0.31, 73) - 0.5).abs();
+			let crest = (1.0 - cross / 0.16).max(0.0);
+			exposure * (crest * crest - 0.16) * (1.0 - quiet)
+		} else {
+			0.0
+		};
 		let angle = (self.value(p, size * 0.35, 5) - 0.5) * 1.3;
 		TerrainCharacter {
-			relief: self.relief.max(0.0) * (0.55 + uplift * 0.9) * relief * (1.0 - 0.90 * quiet),
+			relief: self.relief.max(0.0)
+				* (0.40 + uplift * 0.95 + 0.25 * exposure)
+				* relief * (1.0 - 0.90 * quiet),
 			roughness: self.roughness.max(0.0)
-				* (roughness * (1.0 - 0.86 * quiet) + 0.55 * enclave),
+				* (roughness * (0.64 + 0.48 * exposure) * (1.0 - 0.86 * quiet) + 0.55 * enclave),
 			stamp_density: self.stamp_density.max(0.0)
 				* (density * (1.0 - 0.86 * quiet) + 0.4 * enclave),
 			stamp_strength: self.stamp_strength.max(0.0)
 				* (strength * (1.0 - 0.92 * quiet) + 0.4 * enclave),
+			fold: self.relief.max(0.0) * folded,
 			prevailing_axis: axis.rotate(Vec2::from_angle(angle)),
 		}
 	}
@@ -177,12 +197,35 @@ mod tests {
 	}
 
 	#[test]
+	fn folded_rock_has_quiet_districts_and_bounded_crests() {
+		let field = TerrainCharacterField::new(71);
+		let mut quiet = 0;
+		let mut peaks = 0;
+		for z in -64..64 {
+			for x in -64..64 {
+				let p = Vec2::new(x as f32, z as f32) * 2000.0;
+				let fold = field.sample(p).fold;
+				assert!((-0.16..=0.85).contains(&fold));
+				if fold == 0.0 {
+					quiet += 1;
+				}
+				if fold > 0.45 {
+					peaks += 1;
+				}
+			}
+		}
+		assert!(quiet > 0 && peaks > 0);
+		assert_eq!(TerrainCharacterField { enabled: false, ..field }.sample(Vec2::ZERO).fold, 0.0);
+	}
+
+	#[test]
 	fn continuous_across_negative_allocation_boundaries() {
 		let field = TerrainCharacterField::new(71);
 		for boundary in [-field.size(), 0.0, field.size()] {
 			let a = field.sample(Vec2::new(boundary - 0.1, 18000.0));
 			let b = field.sample(Vec2::new(boundary + 0.1, 18000.0));
 			assert!((a.relief - b.relief).abs() < 0.001);
+			assert!((a.fold - b.fold).abs() < 0.001);
 			assert!((a.roughness - b.roughness).abs() < 0.001);
 			assert!(a.prevailing_axis.is_finite());
 		}

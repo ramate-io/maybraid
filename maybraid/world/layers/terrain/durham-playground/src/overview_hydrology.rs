@@ -145,8 +145,21 @@ pub(crate) fn export(
 		reaches,
 		"key,from,to,start_level,end_level,area,channel_half_width,valley_half_width"
 	)?;
+	let mut islands = std::fs::File::create(options.output.join("island-streams.csv"))?;
+	writeln!(islands, "parent,key,station,x,z,surface,area,pond")?;
 	for owner in &owners {
 		for feature in &owner.plan.features {
+			if let Some(lake) = &feature.lake_grade {
+				for stream in &lake.streams {
+					for (i, (p, h)) in stream.path.iter().zip(&stream.levels).enumerate() {
+						writeln!(
+							islands,
+							"{},{},{},{},{},{},{},{}",
+							feature.body_key, stream.key, i, p.x, p.y, h, stream.area, stream.pond
+						)?;
+					}
+				}
+			}
 			let p = project(feature.max_effect_bounds.min);
 			let e = (feature.max_effect_bounds.max - feature.max_effect_bounds.min)
 				/ options.extent
