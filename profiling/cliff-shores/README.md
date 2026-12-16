@@ -1,5 +1,7 @@
 # Where water meets rock
 
+See [River bars and lake beaches](deposition.md) for the follow-up comparison including underwater approaches. The original measurements below cover the cliff pass alone.
+
 The comparison starts from [#1708](https://github.com/ramate-io/maybraid/pull/1708). The local rim specifies the **minimum ground height** required to contain water. A cliff that reaches that height can meet the channel directly. At a low bank the rim still raises the ground, and the apron blends the fill back into the surrounding terrain.
 
 ## How the profiles change

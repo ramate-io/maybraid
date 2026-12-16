@@ -116,6 +116,8 @@ impl LandformCrest {
 pub struct LakeShore {
 	pub water: f32,
 	pub exposure: RegionNoise,
+	/// Independent sediment patches shared across the whole basin contour.
+	pub sediment: RegionNoise,
 }
 
 impl LakeShore {
@@ -146,7 +148,28 @@ impl LakeShore {
 		// Concentrate existing relief across the waterline, fading back
 		// to the original profile at either end. RISE_SHARE < 1/2 keeps
 		// this remapping monotone even on a fully exposed face.
-		graded + h * exposure * RISE_SHARE * (1.0 - x).powi(2) / (x + TOE_FRACTION)
+		let rock = graded + h * exposure * RISE_SHARE * (1.0 - x).powi(2) / (x + TOE_FRACTION);
+		// Grade a beach across the *terrain* contour, including the wet
+		// side. Fade into the deep floor and never cut the dry hillside.
+		const TOE_DEPTH_M: f32 = 26.0;
+		const SHELF_DEPTH_M: f32 = 14.0;
+		const CREST_M: f32 = 1.6;
+		const RETAINED_SLOPE: f32 = 0.16;
+		const PATCH_START: f32 = -0.2;
+		const PATCH_FULL: f32 = 0.2;
+		const ROCK_CUTOFF: f32 = 0.12;
+		let beach = self.water + CREST_M + h * RETAINED_SLOPE;
+		if beach <= graded || h <= -TOE_DEPTH_M || exposure >= ROCK_CUTOFF {
+			return rock;
+		}
+		let supply = Smoothstep01::eval(
+			(self.sediment.sample_height(p) - PATCH_START) / (PATCH_FULL - PATCH_START),
+		);
+		let toe = Smoothstep01::eval((h + TOE_DEPTH_M) / (TOE_DEPTH_M - SHELF_DEPTH_M));
+		let room = Smoothstep01::eval(head / (2.0 * CREST_M))
+			* Smoothstep01::eval((graded - floor) / SHELF_DEPTH_M);
+		let shelter = 1.0 - Smoothstep01::eval(exposure / ROCK_CUTOFF);
+		rock + supply * toe * room * shelter * (beach.min(native) - graded).max(0.0)
 	}
 }
 
@@ -239,7 +262,11 @@ mod tests {
 
 	#[test]
 	fn shore_steepens_both_sides_without_moving_the_waterline() {
-		let shore = LakeShore { water: -35.0, exposure: RegionNoise::from_seed(3, 0.01, 1.0) };
+		let shore = LakeShore {
+			water: -35.0,
+			exposure: RegionNoise::from_seed(3, 0.01, 1.0),
+			sediment: RegionNoise::from_seed(4, 0.01, 1.0),
+		};
 		let p = (0..128)
 			.map(|i| Vec2::new(i as f32 * 17.0, 25.0))
 			.max_by(|&a, &b| {
@@ -260,6 +287,33 @@ mod tests {
 		// A dry island interior or an already submerged shelf has no crossing.
 		assert_eq!(shore.profile(p, 125.0, -24.0, -20.0), -20.0);
 		assert_eq!(shore.profile(p, -40.0, -110.0, -45.0), -45.0);
+	}
+
+	#[test]
+	fn sheltered_sediment_builds_a_monotone_beach_across_the_old_waterline() {
+		let shore = LakeShore {
+			water: 0.0,
+			exposure: RegionNoise::from_seed(3, 0.01, 0.0),
+			sediment: RegionNoise::from_seed(4, 0.01, 1.0),
+		};
+		let p = (0..128)
+			.map(|i| Vec2::new(i as f32 * 17.0, 25.0))
+			.max_by(|&a, &b| {
+				shore.sediment.sample_height(a).total_cmp(&shore.sediment.sample_height(b))
+			})
+			.unwrap();
+		let at = |h| shore.profile(p, 100.0, -75.0, h);
+		assert_eq!(at(-30.0), -30.0);
+		assert_eq!(at(10.0), 10.0);
+		assert!(at(-5.0) > 0.0);
+		assert!((-1.0..0.0).contains(&at(-14.0)));
+		let mut last = at(-30.0);
+		for i in -299..=100 {
+			let h = i as f32 * 0.1;
+			let raised = at(h);
+			assert!(raised >= h && raised >= last);
+			last = raised;
+		}
 	}
 
 	#[test]

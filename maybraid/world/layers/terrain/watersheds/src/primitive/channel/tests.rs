@@ -355,3 +355,43 @@ fn gravel_favors_inside_bends_and_fades_at_confluences() -> anyhow::Result<()> {
 	assert_eq!(factor(0.0, 80.0), 1.0);
 	Ok(())
 }
+
+#[test]
+fn deposited_banks_cross_the_waterline_without_filling_the_flow_core() {
+	let path = [Vec2::ZERO, Vec2::X * 5000.0];
+	let original = river(&path, Vec2::ZERO).remove(0);
+	let filled = original.clone().with_sediment(1.0);
+	let height = |n: &HydroNode, p| HydroNode::elevation_blend(&[n], 110.0, p);
+	let mut asymmetric = false;
+	for i in 0..=50 {
+		let p = Vec2::X * (i as f32 * 100.0);
+		let width = filled.reach_half_width(p);
+		let surface = filled.surface_level(p);
+		let mut saw_beach = false;
+		let mut saw_rock = false;
+		for side in [Vec2::Y, Vec2::NEG_Y] {
+			for fraction in [0.0, 0.25, 0.5] {
+				let core = p + side * (width * fraction);
+				assert!(height(&filled, core) <= surface - 2.99);
+			}
+			let bank = p + side * (width + 1.0);
+			assert!(height(&filled, bank) >= filled.params.bank_target(surface, bank));
+			let dry = p + side * (width - 8.0);
+			let shallow = p + side * (width - 18.0);
+			let depth = surface - height(&filled, shallow);
+			// The inner sample is beyond the 12 m shore blend. The outer
+			// sample is inside it and need only stay wet on the bare side.
+			saw_beach |= height(&filled, dry) > surface
+				&& height(&original, dry) < surface
+				&& (0.0..1.5).contains(&depth);
+			saw_rock |= depth >= 2.99
+				&& height(&filled, dry) < surface
+				&& height(&filled, dry) == height(&original, dry);
+			if i == 0 || i == 50 {
+				assert_eq!(height(&filled, shallow), height(&original, shallow));
+			}
+		}
+		asymmetric |= saw_beach && saw_rock;
+	}
+	assert!(asymmetric, "expected a beach opposite an unchanged bank");
+}

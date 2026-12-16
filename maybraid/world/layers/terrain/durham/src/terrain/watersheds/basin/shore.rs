@@ -134,6 +134,7 @@ impl Shore {
 				};
 				node.with_body_key(body)
 					.with_downstream(axis, reach.contributing_area)
+					.with_sediment(reach.sediment)
 					.with_reserved_clearance(Self::CHANNEL_CLEARANCE)
 			})
 			.collect()

@@ -37,6 +37,8 @@ const CONTOUR_WARP: f32 = 0.92;
 const ROOT_DEPTH: f32 = 75.0;
 const GRADE_INSET: f32 = 180.0;
 const SHORE_EXPOSURE_M: f32 = 1_600.0;
+const BEACH_PATCH_M: f32 = 900.0;
+const BEACH_SALT: u32 = 0xbeac;
 const SHORE_SALT: u32 = 0x51de;
 const CORE_FRACTION: f32 = 0.56;
 const DATUM_QUANTILE: f32 = 0.8;
@@ -104,6 +106,11 @@ impl BasinLakeGrade {
 		let shore = bowls.clone().next().map(|root| {
 			Arc::new(LakeShore {
 				water: root.surface,
+				sediment: RegionNoise::from_seed(
+					(self.group ^ (self.group >> 32)) as u32 ^ BEACH_SALT,
+					BEACH_PATCH_M.recip(),
+					1.0,
+				),
 				exposure: RegionNoise::from_seed(
 					(self.group ^ (self.group >> 32)) as u32 ^ SHORE_SALT,
 					SHORE_EXPOSURE_M.recip(),

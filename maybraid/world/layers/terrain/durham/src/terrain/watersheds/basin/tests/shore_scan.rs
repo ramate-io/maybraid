@@ -47,12 +47,15 @@ fn shore_scan() -> anyhow::Result<()> {
 		};
 		let survey =
 			|kind: &str, key: u64, i: usize, origin: Vec2, dir: Vec2, level: f32, cap: f32| {
-				let wet = |distance: f32| {
+				let depth_at = |distance: f32| {
 					let q = origin + dir * distance;
 					hydro
 						.surface_at(q.x, q.y)
-						.is_some_and(|h| (h - level).abs() < LEVEL_TOLERANCE_M && sample(q) < h)
+						.filter(|h| (h - level).abs() < LEVEL_TOLERANCE_M)
+						.map(|h| h - sample(q))
+						.filter(|depth| *depth > 0.0)
 				};
+				let wet = |distance| depth_at(distance).is_some();
 				// Skip unbracketed rays. Multiple crossings on one ray can
 				// select an island shore instead of the outer bank.
 				if !wet(0.0) || wet(cap) {
@@ -72,15 +75,28 @@ fn shore_scan() -> anyhow::Result<()> {
 				}
 				let bank = origin + dir * hi;
 				let rise = |distance: f32| sample(bank + dir * distance) - level;
+				// Skip dry samples and distances past the survey origin.
+				let depth = |distance: f32| {
+					let d = hi - distance;
+					if d < 0.0 {
+						f32::NAN
+					} else {
+						depth_at(d).unwrap_or(f32::NAN)
+					}
+				};
 				println!(
-					"face {seed} {kind} {key} {i} {} {} {} {} {level} {} {} {} {hi}",
+					"face {seed} {kind} {key} {i} {} {} {} {} {level} {} {} {} {hi} {} {} {} {}",
 					bank.x,
 					bank.y,
 					dir.x,
 					dir.y,
 					rise(10.0),
 					rise(30.0),
-					rise(100.0)
+					rise(100.0),
+					rise(5.0),
+					depth(5.0),
+					depth(10.0),
+					depth(20.0),
 				);
 			};
 		for r in &plan.reaches {

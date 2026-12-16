@@ -29,6 +29,37 @@ pub struct RiverSection {
 	junction: Vec2,
 	discharge: f32,
 	phase: f32,
+	sediment: f32,
+}
+
+/// Cross-section of a deposited bank. The dry crest sits inside the
+/// original rim. The outer half of the radius is the entire budget, so
+/// even opposing bars leave the inner half at full thalweg clearance.
+pub(crate) struct RiverBar {
+	strength: f32,
+	span: f32,
+	inset: f32,
+	grade: f32,
+}
+
+impl RiverBar {
+	const EXPOSED_FRACTION: f32 = 0.36;
+	const CLEARANCE_START: f32 = 0.6;
+	const TOE_START: f32 = 0.75;
+
+	pub fn deposit(&self, bed: f32, bank: f32, surface: f32) -> f32 {
+		let crest = (self.span * Self::EXPOSED_FRACTION * self.grade).min(bank - surface);
+		let target = surface + crest - self.inset * self.grade;
+		let toe = Smoothstep01::eval((1.0 - self.inset / self.span) / (1.0 - Self::TOE_START));
+		bed + self.strength * toe * (target - bed).max(0.0)
+	}
+
+	pub fn clearance_weight(&self) -> f32 {
+		let core = Smoothstep01::eval(
+			(self.inset / self.span - Self::CLEARANCE_START) / (1.0 - Self::CLEARANCE_START),
+		);
+		1.0 - self.strength * (1.0 - core)
+	}
 }
 
 impl HydroNode {
@@ -173,6 +204,16 @@ impl HydroNode {
 		});
 	}
 
+	/// Enable alluvial bars after the network solves sediment transport.
+	pub fn with_sediment(mut self, supply: f32) -> Self {
+		const SCOUR_GRADE: f32 = 0.035;
+		let retention = 1.0 - Smoothstep01::eval(self.reach_grade() / SCOUR_GRADE);
+		if let Some(section) = &mut self.river_section {
+			section.sediment = supply.clamp(0.0, 1.0) * retention;
+		}
+		self
+	}
+
 	/// Attach morphology to the ordered nodes emitted by `nodes_from_polyline`.
 	/// Stations and curvature are computed once; work is linear in path length.
 	pub fn apply_river_sections(
@@ -227,6 +268,7 @@ impl HydroNode {
 					.clamp(Vec2::splat(-MAX_BEND), Vec2::splat(MAX_BEND)),
 				junction: junction.clamp(Vec2::ZERO, Vec2::ONE),
 				discharge: (area.max(0.0).sqrt() / FULL_DISCHARGE_LENGTH).clamp(MIN_DISCHARGE, 1.0),
+				sediment: 0.0,
 				phase: (seed % PHASE_STEPS) as f32 * (std::f32::consts::TAU / PHASE_STEPS as f32),
 			});
 		}
@@ -263,11 +305,74 @@ impl RiverSection {
 		side * self.bend_at(t) * self.discharge
 	}
 
+	fn variation(&self, q: f32) -> f32 {
+		// Mix adjacent station indices and retain 24 bits for an exact f32 numerator.
+		let interval = q.floor() as u32;
+		let hash = |i: u32| {
+			let mut h = i.wrapping_add(self.phase.to_bits()).wrapping_mul(0x9e37_79b9);
+			h = (h ^ (h >> 16)).wrapping_mul(0x85eb_ca6b);
+			((h ^ (h >> 13)) >> 8) as f32 / (u32::MAX >> 8) as f32
+		};
+		let f = q - q.floor();
+		let blend = f * f * f * (10.0 + f * (-15.0 + 6.0 * f));
+		let start = hash(interval);
+		start + (hash(interval.wrapping_add(1)) - start) * blend
+	}
+
+	/// Favor the inside of a bend. On straighter stretches, gravel bars
+	/// alternate banks over several channel widths. Keep graph ends clear.
+	fn bar_strength(&self, segment: &ReachSegment, p: Vec2) -> f32 {
+		const BAR_LENGTH_RADII: f32 = 18.0;
+		const MIN_LENGTH_M: f32 = 350.0;
+		const BEND_GAIN: f32 = 2.5;
+		const FULL_LOAD: f32 = 0.32;
+		const BAR_ONSET: f32 = -0.15;
+		const FULL_BAR: f32 = 0.55;
+		if self.sediment <= 0.0 {
+			return 0.0;
+		}
+		let (t, cross) = segment.frame(p);
+		let station = self.distance(t);
+		let width = segment.half_width.max(Self::MIN_RADIUS);
+		let wavelength = (width * BAR_LENGTH_RADII).max(MIN_LENGTH_M);
+		const PHASE_WARP: f32 = 1.25;
+		let q = station / wavelength;
+		let phase = q * std::f32::consts::TAU + self.phase + PHASE_WARP * (self.variation(q) - 0.5);
+		let side = (cross / (0.5 * width)).clamp(-1.0, 1.0);
+		let bias = side * (phase.sin() + BEND_GAIN * self.bend_at(t));
+		Smoothstep01::eval((bias - BAR_ONSET) / (FULL_BAR - BAR_ONSET))
+			* Smoothstep01::eval(self.sediment / FULL_LOAD)
+			* self.end_fade(station, width)
+	}
+
+	pub(crate) fn bar(&self, segment: &ReachSegment, p: Vec2, inset: f32) -> Option<RiverBar> {
+		const BAR_FRACTION: f32 = 0.5;
+		const MAX_BAR_M: f32 = 65.0;
+		const GRADE_RANGE: Vec2 = Vec2::new(0.06, 0.105);
+		if self.sediment <= 0.0 || inset < 0.0 || inset >= MAX_BAR_M {
+			return None;
+		}
+		let t = segment.frame(p).0;
+		let span = (self.width_at(segment, t) * BAR_FRACTION).min(MAX_BAR_M);
+		if inset >= span {
+			return None;
+		}
+		let strength = self.bar_strength(segment, p);
+		let q = self.distance(t)
+			/ (segment.half_width * Self::WIDTH_SCALE_RADII).max(Self::MIN_WIDTH_SCALE);
+		let grade = GRADE_RANGE.x + (GRADE_RANGE.y - GRADE_RANGE.x) * self.variation(q);
+		Some(RiverBar { strength, span, inset, grade })
+	}
+
 	pub(crate) fn gravel_factor(&self, segment: &ReachSegment, p: Vec2) -> f32 {
 		let (t, cross) = segment.frame(p);
 		let distance = self.distance(t);
 		let fade = self.end_fade(distance, segment.half_width.max(Self::MIN_RADIUS));
-		1.0 + self.bank_bias(segment, t, cross) * fade
+		// Keep small surface texture on a broad deposit without piling a
+		// second, metre-scale gravel ridge on top of it.
+		const BAR_GRIT_REDUCTION: f32 = 0.85;
+		(1.0 + self.bank_bias(segment, t, cross) * fade)
+			* (1.0 - BAR_GRIT_REDUCTION * self.bar_strength(segment, p))
 	}
 
 	/// Smooth nonperiodic variation stays inside the reserved capsule. Shared
@@ -281,17 +386,7 @@ impl RiverSection {
 		let nominal = segment.half_width.max(Self::MIN_RADIUS);
 		let q =
 			station / (nominal * Self::WIDTH_SCALE_RADII).max(Self::MIN_WIDTH_SCALE) + self.phase;
-		// Mix adjacent station indices and retain 24 bits for an exact f32 numerator.
-		let interval = q.floor() as u32;
-		let hash = |i: u32| {
-			let mut h = i.wrapping_add(self.phase.to_bits()).wrapping_mul(0x9e37_79b9);
-			h = (h ^ (h >> 16)).wrapping_mul(0x85eb_ca6b);
-			((h ^ (h >> 13)) >> 8) as f32 / (u32::MAX >> 8) as f32
-		};
-		let f = q - q.floor();
-		let blend = f * f * f * (10.0 + f * (-15.0 + 6.0 * f));
-		let start = hash(interval);
-		let variation = start + (hash(interval.wrapping_add(1)) - start) * blend;
+		let variation = self.variation(q);
 		let bend = self.bend_at(t).abs();
 		let fade = Smoothstep01::eval(
 			station.min(self.length - station) / (nominal * Self::WIDTH_FADE_RADII),

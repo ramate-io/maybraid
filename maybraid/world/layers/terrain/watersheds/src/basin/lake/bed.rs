@@ -17,6 +17,9 @@ const CATCHMENT_SCALE: f32 = 100_000_000.0;
 const MIN_SHELF_RUN: f32 = 350.0;
 const SHELF_LENGTH: f32 = 950.0;
 const SHELF_EXTENSION: f32 = 850.0;
+const STARVED_HEAD_DEPTH: f32 = 5.0;
+const FULL_HEAD_RISE: f32 = 3.0;
+const FULL_FAN_LOAD: f32 = 0.55;
 const SHELF_DEPTH: f32 = 8.0;
 const SMALL_INLET_EXTRA_DEPTH: f32 = 10.0;
 const SHELF_HALF_WIDTH: Vec2 = Vec2::new(300.0, 620.0);
@@ -33,11 +36,13 @@ const TROUGH_DEPTH: f32 = 240.0;
 const TROUGH_HALF_WIDTH: f32 = 180.0;
 const TROUGH_FALLOFF: f32 = 520.0;
 
-/// Submerged sediment shelf or deeper trough tied to the drainage graph.
+/// Sloping sediment fan or deeper trough tied to the drainage graph.
 #[derive(Debug, Clone)]
 pub struct BasinBedFeature {
 	pub path: Vec<Vec2>,
 	pub reference: Vec<f32>,
+	/// Elevation at the mouth, grading to `level` at the submerged toe.
+	pub head_level: f32,
 	pub level: f32,
 	pub water_level: f32,
 	pub half_width: f32,
@@ -55,7 +60,7 @@ impl BasinBedFeature {
 	}
 
 	pub fn modulation(&self) -> terrain_stamps::RegionPolylineGradingModulation {
-		let m = terrain_stamps::RegionPolylineGradingModulation::new(
+		let mut m = terrain_stamps::RegionPolylineGradingModulation::new(
 			terrain_stamps::Region2D::Polyline(terrain_stamps::PolylineRegion::new(
 				self.path.clone(),
 				self.half_width,
@@ -85,6 +90,7 @@ impl BasinBedFeature {
 						distance += p.distance(self.path[i - 1]);
 					}
 					let t = distance / length.max(f32::EPSILON);
+					m.levels[i] = self.head_level + t * (self.level - self.head_level);
 					let width = self.half_width * (FAN_MOUTH_RATIO + t * (1.0 - FAN_MOUTH_RATIO));
 					PolylineCrossSection::symmetric(width, 0.0)
 				})
@@ -184,6 +190,8 @@ impl BasinPlan {
 			let shelf = BasinBedFeature {
 				reference: path.iter().map(|&p| bed_at(p)).collect(),
 				path,
+				head_level: water - STARVED_HEAD_DEPTH
+					+ (FULL_HEAD_RISE + STARVED_HEAD_DEPTH) * (deposition / FULL_FAN_LOAD).min(1.0),
 				level: water - SHELF_DEPTH - SMALL_INLET_EXTRA_DEPTH * (1.0 - discharge),
 				water_level: water,
 				half_width: (reach.channel_half_width
@@ -215,6 +223,7 @@ impl BasinPlan {
 		grade.bed_features.push(BasinBedFeature {
 			reference: path.iter().map(|&p| bed_at(p)).collect(),
 			path,
+			head_level: water - TROUGH_DEPTH,
 			level: water - TROUGH_DEPTH,
 			water_level: water,
 			half_width: TROUGH_HALF_WIDTH,
@@ -233,6 +242,7 @@ mod tests {
 		let feature = BasinBedFeature {
 			path: vec![Vec2::ZERO, Vec2::X * 1000.0],
 			reference: vec![-100.0; 2],
+			head_level: 2.0,
 			level: -12.0,
 			water_level: 0.0,
 			half_width: 500.0,
@@ -243,6 +253,8 @@ mod tests {
 		let mouth = fan.modify_elevation(-100.0, 0.0, 450.0);
 		let tip = fan.modify_elevation(-100.0, 1000.0, 450.0);
 		assert_eq!(mouth, -100.0);
+		assert_eq!(fan.modify_elevation(-100.0, 0.0, 0.0), feature.head_level);
+		assert_eq!(fan.modify_elevation(-100.0, 500.0, 0.0), -5.0);
 		assert_eq!(tip, feature.level);
 		assert_eq!(fan.modify_elevation(40.0, 1000.0, 450.0), 40.0);
 	}
