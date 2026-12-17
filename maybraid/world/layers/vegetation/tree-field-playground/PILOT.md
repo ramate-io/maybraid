@@ -1,3 +1,33 @@
+## Integrated recipe review
+
+The `integrate-*` opt-in captures exercise 600 m patches of Conifer Massives
+and Riparian Mix, a 300 m Orchard and a 600 m layered mixed patch.
+A solid 600 m Orchard exceeded the adapter’s 128 MiB storage binding limit.
+The smaller scene preserves the full density of its nine source tiles. Each overview/edge pair
+shares the same source catalogs. The mixed scene contains 36 distinct woody
+tiles (Rolling Oaks, Conifer Sapling, Riparian Mix, Palm Shade, Orchard and
+Dryland), with 36 Common Tufts and 36 Spotty Bushes tiles at the same world
+origins. Every layer uses the actual authored recipe and the production wrapper
+components; grass remains compact GPU tuft input. No source trees are cloned or
+rescaled. `integrate-oak-bark-gpu` and `integrate-sope-bark-gpu` frame a thick
+actual wood segment of an isolated source plant. These two material studies
+omit foliage to show the original skeleton and bark unobstructed.
+
+`integrate-groundcover-edge-gpu` uses a smaller 200 m fixture (four tree tiles,
+four Common Tufts tiles and four Spotty Bushes tiles), viewed from 1.4 m above
+the real source ground cover.
+
+Use `MAYBRAID_CAPTURE_FILTER='integrate-*'` with the existing capture command.
+The stage reuses its meadow material and sky entity across art shots, and capture
+readiness additionally waits for visible stage meshes/materials and the grass
+admission queue. GPU pipeline/submission readiness and original PNG readback
+checks still apply. These are visual review scenes, not performance benchmarks.
+
+The historical inventories below describe the original pilot revision. Current
+Orchard and other woody types now use authored GPU catalogs too, including their
+colliders; current exact counts are recorded per capture. The mixed GPU fixture
+therefore no longer leaves an Orchard legacy quadrant.
+
 # Species-preserving grove pilot (#1670)
 
 This pilot compares the original authored composition with an upgraded GPU

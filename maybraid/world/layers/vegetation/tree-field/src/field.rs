@@ -58,6 +58,8 @@ impl Default for TreeFieldSettings {
 /// CPU mirror of the persistent GPU plant / branch / leaf buffers.
 #[derive(Resource, Clone, Debug, Default)]
 pub struct TreeField {
+	/// Native descriptor address lease, shared until owner and catalog retirement.
+	pub gpu_reservation: Option<std::sync::Arc<crate::backend::TreeGpuReservation>>,
 	pub plants: Vec<PlantDescriptor>,
 	pub branches: Vec<BranchDescriptor>,
 	pub leaves: Vec<LeafDescriptor>,
@@ -123,11 +125,12 @@ impl TreeField {
 					return Err("branch depth does not follow its parent");
 				}
 			}
-			if plant
-				.leaves
-				.iter()
-				.any(|leaf| leaf.parent_branch as usize >= plant.branches.len())
-			{
+			if plant.leaves.iter().any(|leaf| {
+				let independent = plant.descriptor.is_authored()
+					&& leaf.geometry != 0
+					&& leaf.parent_branch == PARENT_NONE;
+				!independent && leaf.parent_branch as usize >= plant.branches.len()
+			}) {
 				return Err("authored leaf references invalid branch");
 			}
 			let branch_offset = field.branches.len() as u32;
@@ -145,7 +148,9 @@ impl TreeField {
 			}
 			for mut leaf in plant.leaves {
 				leaf.plant_index = plant_index;
-				leaf.parent_branch += branch_offset;
+				if leaf.parent_branch != PARENT_NONE {
+					leaf.parent_branch += branch_offset;
+				}
 				field.leaves.push(leaf);
 			}
 			plant.descriptor.branch_offset = branch_offset;
@@ -232,7 +237,15 @@ impl TreeField {
 			}
 			headers.push(patch.header(plant_offset, kept, settings));
 		}
-		Self { plants, branches, leaves, patches: headers, bounds, generation: 0 }
+		Self {
+			plants,
+			branches,
+			leaves,
+			patches: headers,
+			bounds,
+			generation: 0,
+			gpu_reservation: None,
+		}
 	}
 
 	pub fn with_generation(mut self, generation: u64) -> Self {

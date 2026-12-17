@@ -13,8 +13,8 @@ import vegetation_shaders::wesl::hash::{hash_u32, hash_u32_to_unit};
 import vegetation_shaders::wesl::canopy::{canopy_field, canopy_supported_density, CanopyFieldParams};
 import vegetation_shaders::wesl::tuft::tuft_vertex;
 import vegetation_shaders::wesl::foliage_mask::{
-    foliage_hash13, foliage_noise3, foliage_mask_plane, foliage_leaf_field,
-    foliage_hanging_mask, HangingMaskParams,
+    foliage_noise3, foliage_leaf_field,
+    foliage_hanging_mask_profile, HangingMaskParams,
 };
 import vegetation_shaders::wesl::shading::{
     canopy_clump_albedo, canopy_interior_shade, crown_layer_albedo, drape_strand_mask,
@@ -157,7 +157,9 @@ fn authored_vertex(vertex_index: u32, leaf: LeafDescriptor) -> LeafVertexOutput 
             out.position.z = min(out.position.z, 1.0);
         }
         out.world_position=surface.position;out.world_normal=surface.normal;out.mask_normal=surface.normal;
-        out.albedo=leaf.palette;out.uv=vec2<f32>(0.5);out.clump_out=surface.position-plant.root;
+        out.albedo=leaf.palette;
+        out.uv=vec2<f32>(0.5,saturate(length(surface.position-leaf.origin)/max(leaf.size_m*length(leaf.axis_x),0.001)));
+        out.clump_out=surface.position-plant.root;
         out.pack=vec4<f32>(0.0,f32(leaf.leaf_id),7.0,0.0);out.interior=vec3<f32>(0.5);
         out.canopy_position=vec3<f32>(0.0);out.canopy_seed=0u;
         return out;
@@ -174,6 +176,15 @@ fn authored_vertex(vertex_index: u32, leaf: LeafDescriptor) -> LeafVertexOutput 
         tuft_group=tuft.group_id;
     } else if (leaf.geometry==6u) {
         kit=hanging_spray(leaf,draw.lod_bucket,vertex_index);
+        let uv=hanging_uv(leaf,draw.lod_bucket,vertex_index);
+        // Honu's short accents are sparse leafy vines; Sope keeps its longer
+        // willow fringe. The catalog owns these actual species identities.
+        let vine=plant.species>2.5 && plant.species<3.5;
+        let spread=smoothstep(0.0,0.12,uv.y)*select(1.0,0.62,vine);
+        // Collapse the full top edge to its authored anchor. Existing lower
+        // taper ends at a point; both treatments remain inside source bounds.
+        kit.position=vec3<f32>(kit.position.x*spread,kit.position.y,kit.position.z*spread);
+        kit.normal=normalize(kit.normal/vec3<f32>(max(spread,0.08),1.0,max(spread,0.08)));
     }
     let local = kit.position;
     let rest=leaf.origin + leaf.axis_x * local.x + leaf.axis_y * local.y + leaf.axis_z * local.z;
@@ -203,6 +214,7 @@ fn authored_vertex(vertex_index: u32, leaf: LeafDescriptor) -> LeafVertexOutput 
     if (leaf.geometry==6u) {
         out.uv=hanging_uv(leaf,draw.lod_bucket,vertex_index);
         out.pack.y+=f32(hanging_panel(draw.lod_bucket,vertex_index))*65537.0;
+        out.pack.w=select(0.0,1.0,plant.species>2.5 && plant.species<3.5);
     }
     out.canopy_seed=plant.seed^plant.plant_id;
     let angle=hash_u32_to_unit(out.canopy_seed)*6.2831853;
@@ -327,8 +339,9 @@ fn vertex(vert: TemplateVertex, @builtin(instance_index) instance_index: u32, @b
 
 @fragment
 fn fragment(in: LeafVertexOutput, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+    let footprint=max(length(dpdx(in.world_position)),length(dpdy(in.world_position)));
     if (in.pack.z >= 3.0) {
-        return authored_fragment(in, front);
+        return authored_fragment(in, front, footprint);
     }
     let detail = in.pack.x;
     let seed = u32(in.pack.y);
@@ -348,53 +361,51 @@ fn fragment(in: LeafVertexOutput, @builtin(front_facing) front: bool) -> @locati
     return vec4<f32>(tree_finish_color(tree_apply_fog(color,in.world_position)), alpha);
 }
 
-fn authored_fragment(in: LeafVertexOutput, front: bool) -> vec4<f32> {
-    let coverage=authored_coverage(in);
-    let local = in.interior;
-    let geometry = u32(in.pack.z + 0.5) - 2u;
-    let n = normalize(select(-in.world_normal, in.world_normal, front));
-    let tint_noise = foliage_noise3(local * 1.75);
-    if (geometry == 2u || geometry == 3u || geometry == 5u) {
-        // Fronds are opaque; their generated outline supplies the silhouette.
-        let green = max(in.albedo.g, 0.025);
-        let palm_green = vec3<f32>(green * 0.42, green * 0.76, green * 0.25);
-        let palette = mix(in.albedo, palm_green, 0.65);
-        let tint = mix(vec3<f32>(0.86, 0.94, 0.80), vec3<f32>(1.05, 1.02, 0.84), tint_noise);
-        let color = tree_foliage_lit(palette * tint, n, in.world_position,
-            view.world_position.xyz - in.world_position, 0.92, 0.36);
-        return vec4<f32>(tree_finish_color(tree_apply_fog(color,in.world_position)), 1.0);
+// Keep unusual authored hues (violet, cyan, red, gold) instead of rebuilding
+// every species from its green channel. Natural greens receive the ochre wash.
+fn foliage_painted_palette(source:vec3<f32>,warmth:f32)->vec3<f32> {
+    let green=max(source.g,0.025);
+    let other=max(max(source.r,source.b),0.015);
+    let accent=1.0-smoothstep(1.08,1.55,green/other);
+    let cool=mix(vec3<f32>(green*0.24,green*0.66,green*0.57),source*vec3<f32>(0.72,0.80,1.02),accent);
+    let warm=mix(vec3<f32>(green*1.18,green*1.30,green*0.32),source*1.13,accent);
+    return mix(mix(cool,warm,warmth),source,0.18);
+}
+
+fn authored_fragment(in: LeafVertexOutput, front: bool, footprint:f32) -> vec4<f32> {
+    let coverage=authored_coverage(in,footprint);
+    let local=in.interior;
+    let geometry=u32(in.pack.z+0.5)-2u;
+    let n=normalize(select(-in.world_normal,in.world_normal,front));
+    let variation=hash_u32_to_unit(u32(in.pack.y)^0xa0761d65u);
+    if (geometry==2u || geometry==3u || geometry==5u) {
+        // Continuous painted frond planes, with a restrained warm tip wash.
+        let tip=smoothstep(0.24,0.94,in.uv.y);
+        let palette=foliage_painted_palette(in.albedo,0.42+tip*0.32);
+        let color=tree_foliage_lit(palette*mix(0.94,1.04,variation),n,in.world_position,
+            view.world_position.xyz-in.world_position,0.95,0.30);
+        return vec4<f32>(tree_finish_color(tree_apply_fog(color,in.world_position)),1.0);
     }
-    let seed=foliage_hash13(vec3<f32>(in.pack.y,17.0,43.0));
     var brush=coverage.y;
-    if (geometry==6u) {brush=foliage_noise3(local*2.8+vec3<f32>(seed*7.0));}
-    let green=max(in.albedo.g,0.025);
-    let cool=vec3<f32>(green*0.18,green*0.66,green*0.48);
-    let warm=vec3<f32>(green*1.30,green*1.42,green*0.17);
-    let tip=smoothstep(0.30,0.88,length(local));
-    let top=smoothstep(-0.25,0.65,local.y);
-    // Broad flattened paint patches, with a warm outer wash over blue-green
-    // interior groups. Strong colour separation supplies detail without bumps.
-    let paint_group=smoothstep(0.35,0.59,brush);
-    let warmth=smoothstep(0.35,0.65,tip*0.35+top*0.20+paint_group*0.45);
-    var albedo=mix(mix(cool,warm,warmth),in.albedo,0.10);
-    var plane=in.uv;
-    if (geometry==6u) {plane=foliage_mask_plane(local,in.mask_normal);}
-    let cell=vec2<i32>(floor(plane*vec2<f32>(2.6,3.2)*authored_leaf_frequency(in.pack.x)));
-    let cell_seed=hash_u32(u32(in.pack.y)^hash_u32(u32(cell.x+173)*374761393u)^(u32(cell.y+91)*668265263u));
-    let tint=hash_u32_to_unit(cell_seed);
-    albedo*=mix(vec3<f32>(0.85,0.94,1.04),vec3<f32>(1.16,1.09,0.78),tint);
-    let outer=smoothstep(0.25,0.76,length(local));
-    let upper=smoothstep(-0.65,0.70,n.y);
-    var occ=mix(0.72,1.0,outer)*mix(0.83,1.0,upper);
-    var transmission=0.24;
+    if (geometry==6u) {brush=foliage_noise3(local*1.8+vec3<f32>(variation*7.0));}
+    let tip=smoothstep(0.22,0.92,in.uv.y/0.78);
+    let upper=smoothstep(-0.50,0.75,n.y);
+    // Large contiguous strokes follow crown and bough groups. Avoid independent
+    // bright miniature leaves, which read as glitter or embossed scales.
+    let paint_group=smoothstep(0.28,0.72,brush);
+    let warmth=smoothstep(0.22,0.82,paint_group*0.56+tip*0.24+upper*0.20);
+    var albedo=foliage_painted_palette(in.albedo,warmth)*mix(0.95,1.04,variation);
+    let outer=smoothstep(0.28,0.80,length(local));
+    var occ=mix(0.76,1.0,outer)*mix(0.88,1.0,upper);
+    var transmission=0.18;
     if (geometry==6u) {
-        albedo=mix(albedo,vec3<f32>(green*0.78,green*1.05,green*0.35),0.38);
-        occ=0.97;
-        transmission=0.50;
+        albedo=foliage_painted_palette(in.albedo,0.42+paint_group*0.30);
+        occ=0.98;
+        transmission=0.40;
     }
-    let color = tree_foliage_lit(albedo, n, in.world_position,
-        view.world_position.xyz - in.world_position, occ, transmission);
-    return vec4<f32>(tree_finish_color(tree_apply_fog(color,in.world_position)), 1.0);
+    let color=tree_foliage_lit(albedo,n,in.world_position,
+        view.world_position.xyz-in.world_position,occ,transmission);
+    return vec4<f32>(tree_finish_color(tree_apply_fog(color,in.world_position)),1.0);
 }
 
 // Shared color/depth coverage. No lighting/atlas bindings are accessed here.
@@ -406,12 +417,19 @@ fn authored_leaf_frequency(scale:f32)->f32 {
 
 // x is coverage, y is the surviving macro paint group. Evaluate the shared
 // field once per fragment, rejecting large voids before the nine-leaf stencil.
-fn authored_coverage(in:LeafVertexOutput)->vec2<f32> {
+fn authored_coverage(in:LeafVertexOutput,footprint:f32)->vec2<f32> {
     let geometry=u32(in.pack.z+0.5)-2u;
     let seed=u32(in.pack.y);
+    let detail=1.0-smoothstep(0.055,0.22,footprint);
     if (geometry==2u || geometry==3u || geometry==5u) {return vec2<f32>(1.0,0.5);}
     if (geometry==6u) {
-        let occupancy=foliage_hanging_mask(in.uv,seed,HangingMaskParams(20.0,26.0,38.0,0.72,1.0));
+        var params=HangingMaskParams(20.0,26.0,38.0,0.72,1.0);
+        var leaf_spread=1.0;
+        if (in.pack.w>0.5) {
+            params=HangingMaskParams(6.0,12.0,19.0,0.78,1.0);
+            leaf_spread=2.2;
+        }
+        let occupancy=foliage_hanging_mask_profile(in.uv,seed,params,detail,leaf_spread);
         if (occupancy<0.44) {discard;}
         return vec2<f32>(1.0,0.5);
     }
@@ -422,18 +440,29 @@ fn authored_coverage(in:LeafVertexOutput)->vec2<f32> {
         CanopyFieldParams(1.0,mix(0.16,0.32,porosity),0.42,mix(0.06,0.18,porosity),0.06));
     let supported=canopy_supported_density(field.density,in.interior,0.22,0.62);
     if (supported<0.5) {discard;}
-    let p=in.uv*vec2<f32>(2.6,3.2)
-        *authored_leaf_frequency(in.pack.x);
-    let leaves=foliage_leaf_field(p,seed,vec2<f32>(0.65,0.82));
-    let grain=foliage_noise3(in.interior*(19.0*authored_leaf_frequency(in.pack.x))
-        +vec3<f32>(f32(seed%127u)*0.17));
-    let occupancy=leaves*smoothstep(0.18,0.38,grain);
+    let lobe_uv=in.uv/vec2<f32>(0.40,0.78);
+    let envelope=max(pow(max(sin(clamp(lobe_uv.y,0.0,1.0)*3.14159265),0.0),0.65),0.16);
+    let edge=abs(lobe_uv.x)/envelope;
+    // Dense interior/attachment strokes survive fine coverage. Larger outer
+    // voids remain governed by the shared field; leaf roughness lives at edges.
+    let interior=(1.0-smoothstep(0.28,0.62,length(in.interior)))
+        *(1.0-smoothstep(0.45,0.88,edge));
+    if (interior>0.48) {return vec2<f32>(1.0,field.paint);}
+    let rough=foliage_noise3(in.interior*3.7+vec3<f32>(f32(seed%127u)*0.17));
+    let coarse=smoothstep(-0.05,0.08,0.83+rough*0.18-edge);
+    var occupancy=coarse;
+    if (detail>0.2) {
+        let p=in.uv*vec2<f32>(2.6,3.2)*authored_leaf_frequency(in.pack.x);
+        let leaves=foliage_leaf_field(p,seed,vec2<f32>(0.65,0.82));
+        occupancy=mix(coarse,leaves,smoothstep(0.2,0.85,detail));
+    }
+    occupancy=max(occupancy,interior*0.55);
     if (occupancy<0.24) {discard;}
     return vec2<f32>(1.0,field.paint);
 }
 
-fn foliage_coverage(in:LeafVertexOutput)->f32 {
-    if (in.pack.z>=3.0) { return authored_coverage(in).x; }
+fn foliage_coverage(in:LeafVertexOutput,footprint:f32)->f32 {
+    if (in.pack.z>=3.0) { return authored_coverage(in,footprint).x; }
     let detail=in.pack.x;let seed=u32(in.pack.y);let style=u32(in.pack.w+0.5);
     var alpha=leaf_cluster_alpha_for_style(in.uv,seed,detail,style);
     if (in.pack.z>0.5) {alpha=drape_strand_mask(in.uv,seed,detail,style);}
@@ -446,6 +475,7 @@ fn foliage_coverage(in:LeafVertexOutput)->f32 {
 @if(TREE_SHADOW_DEPTH)
 @fragment
 fn shadow_fragment(in: LeafVertexOutput) -> @builtin(frag_depth) f32 {
-    let coverage = foliage_coverage(in);
+    let footprint=max(length(dpdx(in.world_position)),length(dpdy(in.world_position)));
+    let coverage = foliage_coverage(in,footprint);
     return in.unclipped_depth;
 }

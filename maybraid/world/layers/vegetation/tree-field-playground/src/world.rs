@@ -298,15 +298,15 @@ mod tests {
 				let visuals = host.gpu_visuals();
 				visuals.trees.as_ref().map(|grove| grove.0.plants.len()).unwrap_or(0)
 					+ visuals.bushes.as_ref().map(|patch| patch.samples.len()).unwrap_or(0)
-					+ visuals.grass.as_ref().map(|patch| patch.samples.len()).unwrap_or(0)
+					+ visuals.grass_patches().map(|patch| patch.samples.len()).sum::<usize>()
 			})
 			.sum();
 		GroveGpuVisuals::admit(false);
 		assert!(sites > 100, "walk strip should be planted, sites={sites}");
 		assert_eq!(gpu, eligible, "eligible GPU samples should match planted sites");
 		assert!(
-			hosts.iter().any(|host| !host.gpu_visuals().replaces_kits()),
-			"walk must retain nonselected legacy groves"
+			hosts.iter().all(|host| host.gpu_visuals().replaces_kits()),
+			"all authored walk recipes should use the integrated GPU path"
 		);
 	}
 }

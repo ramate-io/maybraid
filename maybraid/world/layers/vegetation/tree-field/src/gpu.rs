@@ -9,10 +9,10 @@ use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
 
 use bevy::core_pipeline::core_3d::{
-	CORE_3D_DEPTH_FORMAT, Opaque3d, Opaque3dBatchSetKey, Opaque3dBinKey,
+	Opaque3d, Opaque3dBatchSetKey, Opaque3dBinKey, CORE_3D_DEPTH_FORMAT,
 };
 use bevy::core_pipeline::schedule::camera_driver;
-use bevy::ecs::system::{SystemParamItem, lifetimeless::SRes};
+use bevy::ecs::system::{lifetimeless::SRes, SystemParamItem};
 use bevy::mesh::VertexBufferLayout;
 use bevy::prelude::*;
 use bevy::render::camera::{DirtySpecializations, PendingQueues};
@@ -41,26 +41,25 @@ use bevy::render::view::{ExtractedView, RenderVisibleEntities, RetainedViewEntit
 use bevy::render::{Render, RenderApp, RenderStartup, RenderSystems};
 use vegetation_components::CanopyShadowMode;
 use vegetation_grass_field::{
-	CatalogApply, GrassGpuCapability, GrassGpuMode, GroveEncodeStats, GroveId, GroveRetainPolicy,
-	GroveSubmit, GroveVisibleSpan, INITIAL_LIST_ITEMS, PendingBufferCopy, PendingBufferWrite,
-	RetainedGroveFrame, cull_woody_groves, encode_arena_copies, grow_list_buffers,
-	grow_storage_buffer, remember_bands, select_dispatch_size, stage_buffer_write,
-	upload_visible_spans,
+	cull_woody_groves, encode_arena_copies, grow_list_buffers, grow_storage_buffer, remember_bands,
+	select_dispatch_size, stage_buffer_write, upload_visible_spans, CatalogApply,
+	GrassGpuCapability, GrassGpuMode, GroveEncodeStats, GroveId, GroveRetainPolicy, GroveSubmit,
+	GroveVisibleSpan, PendingBufferCopy, PendingBufferWrite, RetainedGroveFrame,
+	INITIAL_LIST_ITEMS,
 };
 use vegetation_groves::temperate_lower_massives::StorybookFieldArea;
 use vegetation_shaders::wesl::{
-	DRAW_INDEXED_INDIRECT_STRIDE, GRASS_VIEW_KIND_CAMERA, GRASS_VIEW_KIND_SHADOW, GrassDrawParams,
-	GrassViewUniform, LodThresholds,
+	GrassDrawParams, GrassViewUniform, LodThresholds, DRAW_INDEXED_INDIRECT_STRIDE,
+	GRASS_VIEW_KIND_CAMERA, GRASS_VIEW_KIND_SHADOW,
 };
 
-use crate::SELECT_WORKGROUP;
 use crate::catalog::{TreeCatalogOps, TreeGroveCatalog};
 use crate::diagnostics::{
 	TreeFieldStats, TreeGpuDiagnostics, TreeGpuSnapshot, TreeViewBufferStats,
 };
 use crate::layout::{
-	BRANCH_DESCRIPTOR_STRIDE, LEAF_DESCRIPTOR_STRIDE, PLANT_DESCRIPTOR_STRIDE, TREE_LOD_COUNT,
-	WoodLod,
+	WoodLod, BRANCH_DESCRIPTOR_STRIDE, LEAF_DESCRIPTOR_STRIDE, PLANT_DESCRIPTOR_STRIDE,
+	TREE_LOD_COUNT,
 };
 use crate::plugin::{ExtractedTreeField, TreeFieldPresenter};
 use crate::select::TreeSelector;
@@ -69,6 +68,7 @@ use crate::shaders::{
 };
 use crate::template::{LeafTemplate, WoodTemplate};
 use crate::topology::MAX_LEAVES_PER_PLANT;
+use crate::SELECT_WORKGROUP;
 
 pub struct TreeGpuPlugin;
 
@@ -151,20 +151,23 @@ fn detect_capability(
 	device: Res<RenderDevice>,
 ) {
 	let mut capability = GrassGpuCapability::detect(&adapter);
-	if let Some(mode) = requested_world_tree_mode() {
-		if mode == GrassGpuMode::GpuDriven {
-			capability.mode = if supports_world_tree_field(
-				&adapter,
-				&device,
-				StorybookFieldArea::from_env().unwrap_or(StorybookFieldArea::Neighborhood),
-			) {
-				GrassGpuMode::GpuDriven
-			} else {
-				GrassGpuMode::Unsupported
-			};
-		}
-		info!(target: "maybraid.tree_field", ?mode, actual = ?capability.mode, "render backend selection");
-	}
+	// The normal native world uses GPU fields too. Never admit geometry on
+	// a backend lacking the storage or indirect limits required to draw it.
+	let mode = requested_world_tree_mode().unwrap_or(GrassGpuMode::GpuDriven);
+	capability.mode = if supports_world_tree_field(
+		&adapter,
+		&device,
+		StorybookFieldArea::from_env().unwrap_or(StorybookFieldArea::Neighborhood),
+	) {
+		mode
+	} else {
+		GrassGpuMode::Unsupported
+	};
+	info!(target: "maybraid.tree_field", ?mode, actual = ?capability.mode, "render backend selection");
+	readiness.configure(
+		device.limits().max_storage_buffer_binding_size,
+		device.limits().max_buffer_size,
+	);
 	readiness.report(capability.submits());
 	commands.insert_resource(capability);
 }
@@ -644,6 +647,11 @@ fn prepare_tree_buffers(
 	if catalog.is_empty() {
 		state.views.clear();
 		state.active_views.clear();
+		state.plants = None;
+		state.branches = None;
+		state.leaves = None;
+		state.pending_copies.clear();
+		state.pending_writes.clear();
 		if let Some(diagnostics) = &diagnostics {
 			diagnostics.publish(state.buffer_snapshot(extracted.grove_residency), upload);
 		}

@@ -20,6 +20,7 @@ use crate::diagnostics::GrassFieldStats;
 use crate::field::{GrassField, GrassFieldSettings};
 use crate::gpu::GrassGpuPlugin;
 use crate::grove_catalog::{GrassCatalogOp, GrassCatalogOps, GrassGroveCatalog};
+use crate::parting::{ExtractedPartingOccluder, GrassPartingDebug, GrassPartingOccluder};
 use crate::patch::GrassPatch;
 use crate::shaders::GrassShadersPlugin;
 
@@ -46,6 +47,7 @@ pub struct ExtractedGrassField {
 	pub blade_count: u32,
 	pub patch_count: u32,
 	pub grove_residency: bool,
+	pub occluders: Vec<ExtractedPartingOccluder>,
 }
 
 /// Registers grass field rendering. Existing turf/frond materials are untouched.
@@ -61,11 +63,17 @@ impl Plugin for GrassFieldPlugin {
 		app.init_resource::<GrassField>();
 		app.init_resource::<GrassFieldStats>();
 		app.init_resource::<GrassGroveCatalog>();
+		app.init_resource::<crate::GrassGpuReadiness>();
+		if app.get_sub_app(RenderApp).is_some() {
+			let readiness = app.world().resource::<crate::GrassGpuReadiness>().clone();
+			app.world_mut().resource_mut::<GrassGroveCatalog>().set_backend(readiness);
+		}
 		app.init_resource::<GrassCatalogOps>();
 		app.init_resource::<GrassGpuCapability>();
 		app.init_resource::<PrevGrassTime>();
 		app.init_resource::<ExtractedGrassField>();
 		crate::grove_retain::GroveRetainPolicy::install(app);
+		app.init_resource::<GrassPartingDebug>();
 		app.add_plugins(ExtractResourcePlugin::<ExtractedGrassField>::default());
 		app.add_plugins(ExtractComponentPlugin::<GrassFieldPresenter>::default());
 		app.add_systems(Startup, spawn_presenter);
@@ -190,6 +198,7 @@ fn snapshot_extracted_frame(
 	mut prev: ResMut<PrevGrassTime>,
 	lights: Query<&GlobalTransform, With<DirectionalLight>>,
 	shadow_mode: Option<Res<CanopyShadowMode>>,
+	occluders: Query<(&GrassPartingOccluder, &GlobalTransform)>,
 ) {
 	let time_s = settings.freeze_time_s.unwrap_or(time.elapsed_secs());
 	let prev_time_s = settings.freeze_time_s.unwrap_or(prev.0);
@@ -207,6 +216,12 @@ fn snapshot_extracted_frame(
 	extracted.blade_count = catalog.resident_blades() as u32;
 	extracted.patch_count = catalog.patches.len() as u32;
 	extracted.grove_residency = catalog.grove_residency;
+	extracted.occluders = occluders
+		.iter()
+		.map(|(occluder, transform)| {
+			ExtractedPartingOccluder::from_transform(*occluder, *transform)
+		})
+		.collect();
 }
 
 fn sync_presenter_bounds(

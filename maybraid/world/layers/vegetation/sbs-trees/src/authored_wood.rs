@@ -134,6 +134,15 @@ mod tests {
 		check!(crate::BraidOakTree);
 		check!(crate::StorybookTree);
 		check!(crate::RorysHeadTrained);
+		check!(crate::FriendsConifer);
+		check!(crate::NorthernConifer);
+		check!(crate::LiamsConifer);
+		check!(crate::TemperateConifer);
+		check!(crate::VaseTree);
+		check!(crate::PenmarchTorch);
+		check!(crate::KamakuraTorch);
+		check!(crate::HighBushShoots);
+
 		Ok(())
 	}
 }

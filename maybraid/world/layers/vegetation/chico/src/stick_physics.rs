@@ -369,7 +369,7 @@ mod tests {
 	use vegetation_components::{StickCollection, StickGeometry, StickMember};
 
 	#[test]
-	fn pilot_physics_survives_visual_retirement_and_releases_with_host() -> anyhow::Result<()> {
+	fn authored_physics_survives_visual_retirement_and_releases_with_host() -> anyhow::Result<()> {
 		use crate::{
 			ChicoGroveHost, ForestGroveKind, ForestGroveRecipe, ForestLayer, GroveGpuVisuals,
 		};
@@ -385,7 +385,7 @@ mod tests {
 			.gpu_visuals()
 			.authored
 			.as_ref()
-			.ok_or_else(|| anyhow::anyhow!("pilot did not admit"))?;
+			.ok_or_else(|| anyhow::anyhow!("authored grove did not admit"))?;
 		let plant_count = catalog.plants.len();
 		let expected_bodies = catalog
 			.plants
@@ -419,6 +419,41 @@ mod tests {
 		assert_eq!(sources.iter(app.world()).count(), 0);
 		assert_eq!(bodies.iter(app.world()).count(), 0);
 		Ok(())
+	}
+
+	#[test]
+	fn pure_grass_gpu_groves_never_create_physics_sources_or_colliders() {
+		use crate::{
+			ChicoGroveHost, ForestGroveKind, ForestGroveRecipe, ForestLayer, GroveGpuVisuals,
+		};
+		let _lock = GroveGpuVisuals::lock_admission();
+		GroveGpuVisuals::admit(true);
+		let mut app = App::new();
+		app.add_plugins(StickPhysicsPlugin);
+		let extent = vegetation_groves::GroveExtent::new(Vec3::ZERO, Vec3::new(100.0, 1.0, 100.0));
+		for kind in [
+			ForestGroveKind::BraidGrass,
+			ForestGroveKind::CommonTufts,
+			ForestGroveKind::MonsterGrass,
+			ForestGroveKind::TallGrass,
+			ForestGroveKind::WildGrass,
+		] {
+			let tile =
+				ForestGroveRecipe::uniform(kind, extent).grow(&crate::grove::forest_world_sample());
+			let host = ChicoGroveHost::new(tile, ForestLayer::Tufts);
+			assert!(host.gpu_visuals().replaces_kits());
+			assert!(
+				host.gpu_visuals().authored.is_none(),
+				"{kind:?} must not contain woody physics source"
+			);
+			app.world_mut().spawn((host, LodSceneLevel::High, Transform::IDENTITY));
+		}
+		GroveGpuVisuals::admit(false);
+		app.update();
+		let mut sources = app.world_mut().query_filtered::<Entity, With<AuthoredTreePhysics>>();
+		assert_eq!(sources.iter(app.world()).count(), 0);
+		let mut bodies = app.world_mut().query_filtered::<Entity, With<StickPhysicsCompound>>();
+		assert_eq!(bodies.iter(app.world()).count(), 0);
 	}
 
 	#[test]

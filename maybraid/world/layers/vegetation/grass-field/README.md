@@ -4,36 +4,96 @@ Working field renderer for moderate-height grass plus the reusable WESL
 vegetation library in [`vegetation-shaders`](../shaders/README.md). Tracks
 [#1637](https://github.com/ramate-io/maybraid/issues/1637).
 
-Existing terrain POM turf (~9.5 cm) and authored frond/tuft plants stay in
-place. This crate fills the gap with GPU-selected tapered ribbons.
+Terrain POM turf (~9.5 cm) remains the ground layer. Production grove tufts
+can use compact GPU-expanded grass sites; sampled playground fields also use
+this renderer. Grass creates no physics colliders.
 
 ## Architecture
 
 ```text
-CPU GrassPatch (bounds, seed, species, surface samples)
-        │ compact BladeDescriptor[]  (no per-blade ECS, no expanded mesh)
+CPU GrassPatch (bounds, seed, species, authored tuft sites)
+        │ compact BladeDescriptor[] (one per tuft with with_gpu_tufts())
         ▼
 persistent GPU storage  ──►  compute select (frustum, nested density, LOD)
                             ──►  compute finalize (draw_indexed_indirect)
-                            ──►  Opaque3d ribbons (near / mid / card templates)
+                            ──►  Opaque3d procedural tuft and meadow ribbons
 ```
 
 | Piece | Role |
 | --- | --- |
-| `GrassPatch` | CPU ownership. SDF/height samples, conservative AABB including wind. |
+| `GrassPatch` | CPU ownership. SDF/height samples, conservative AABB including tuft spread, wind and parting. |
 | `GrassField` | Compact descriptor + patch-header snapshot. Generation bumps on change. |
 | `GrassSelector` | CPU mirror of `select.wesl`. Tests drive this path end to end. |
-| `select.wesl` | Per-view compaction into three LOD lists. Rank overflow is deterministic. |
+| `select.wesl` | Per-view compaction into three LOD lists. Exact lane quotas prevent scheduling-dependent overflow. |
 | `finalize.wesl` | Writes 20-byte `DrawIndexedIndirect` args. No CPU readback. |
-| `blade.wesl` | Vertex-generated ribbons importing `curve` / `wind` / `shading`. |
+| `blade.wesl` | Vertex-generated ribbons importing `curve` / `wind` / `shading` / `parting`. |
 | `GrassPatchLod` | Thin adapter onto existing `LodSceneLevel`. UltraLow emits no blades. |
 
-Shadow policy follows [`CanopyShadowMode`](../components/src/shadow_proxy.rs):
-default **proxy** does not put grass in shadow views; playground **full** does.
-Camera-visible lists are not reused for off-camera casters.
+`CanopyShadowMode` controls supplemental-view eligibility. This renderer uses
+the opaque phase; native directional shadow-map casting is not implemented
+here. Tree-field has its own native shadow integration.
 
 Adapter fallback: `GpuDriven` when compute shaders exist, otherwise `CpuSelect`
 (same math, `draw_indexed`). `Unsupported` is reserved.
+
+## Compact production tufts
+
+```rust,ignore
+let patch = GrassPatch::from_oriented_height_sites(seed, sites)
+    .with_species(GrassSpecies::tropical())
+    .with_gpu_tufts()
+    .with_grove_residency();
+```
+
+Each site supplies `(world_root, surface_normal, authored_height_m)`. The CPU
+stores and uploads one 80-byte descriptor per site on catalog admission, with
+no CPU blade expansion or per-frame descriptor regeneration. `palette.w < 0`
+marks a tuft and stores its spread radius; sampled blades retain their original
+nonnegative value. The GPU select pass packs the site index and blade lane into
+the instance list. Vertex expansion derives stable facing, position, height,
+width, bend and color from the site seed and lane. Roots follow the site plane.
+
+Ordinary tufts have 8 / 4 / 2 nested blades in the near / mid / card bands.
+`with_ground_cover(radius_m)` turns sparse sites into wider meadow patches
+with 64 / 16 / 4 lanes. Common Tufts use a 2.15 m disk and Wild Grass uses
+1.6 m. Steep slopes narrow the footprint. The disk edge is shorter and cooler.
+The bend sign in `shape.x` selects meadow expansion. A tagged instance index
+reserves six low bits for a stable blade lane and 25 bits for the site.
+Grove LOD uses retained patch spans, while standalone fields use per-site
+distance and projected height. Both also apply site-density rules. Species
+recipes include `meadow`, `shade`, `dry`, `marsh`, `alpine`, `fern` and `tropical`.
+Authored site heights override recipe height. Tropical undergrowth uses a
+broad fern ribbon with paired cuts along the central stem. The sign of
+`shape.y` flags this profile. Cuts close as their pitch approaches one pixel
+and only the near band evaluates them. Wind, root darkening and subtle backlight
+are evaluated per generated ribbon. `with_gpu_tufts()` is opt-in: existing
+sampled patches still emit one ribbon per descriptor.
+
+`max_blades` limits admitted descriptors/sites per rebuilt field.
+`max_per_lod` limits actual ribbon instances in each view's LOD list. Before
+compaction, capacity is divided among logical candidate sites in lane-major
+order: every candidate receives its first lane before any receives its second.
+The remainder goes to the first candidate ordinals in the retained span list.
+CPU and GPU use the same ordinals, including sparse arena offsets. Consequently
+capacity never depends on GPU invocation order. Culled/density-rejected sites
+and lanes absent at coarse LOD can leave unused reservations; no extra packing
+pass recovers them. Counts are bounded by the same cap even when all sites are
+near. GPU list allocation grows to at most eight candidates per site (rounded
+by the shared allocator); the uniform enforces the configured cap exactly.
+Resident “blade” counters count descriptors/sites; submitted counts and indirect
+arguments count expanded ribbon instances.
+
+## Parting
+
+`GrassFieldSettings::parting` controls visual deformation; it adds no collision
+shapes. `World` (default) samples tagged `GrassPartingOccluder` capsules. `Depth`
+uses a camera depth prepass for opaque geometry; `Raster` uploads a bounded
+world-XZ occupancy mask from tagged occluders; `Off` disables the effect.
+Strength, influence radius, depth falloff and camera-distance cutoff are
+configurable. Roots remain anchored; parting operates after wind so the rest
+curve is not evaluated twice. Tuft bounds include spread and maximum parting
+for each site's authored height. Attach `GrassPartingOccluder` to actors or
+props that should bend grass; world mode does not require per-blade CPU work.
 
 ## WESL modules (reusable, including [#1638](https://github.com/ramate-io/maybraid/issues/1638))
 

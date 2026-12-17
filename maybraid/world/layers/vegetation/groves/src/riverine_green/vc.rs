@@ -70,6 +70,8 @@ remixed_bush_plant!(RiverineRedTwig, RED_TWIG_RIVER_BUSH);
 
 #[derive(Clone)]
 pub struct RiverineGreenPlant {
+	varietal: &'static str,
+	variant: u32,
 	pub placement: Placement,
 	pub(crate) bush: Arc<HighBushShoots>,
 	stick_material: MaterialRef,
@@ -86,6 +88,26 @@ pub struct RiverineGreen {
 }
 
 impl RiverineGreen {
+	/// Existing generated species, pose, materials and true wood graph for GPU presentation.
+	pub fn gpu_authored_plants(&self) -> Vec<crate::grove::authored::AuthoredGrovePlant> {
+		self.plants
+			.iter()
+			.filter_map(|plant| {
+				Some(crate::grove::authored::AuthoredGrovePlant::from_vegetation(
+					crate::grove::authored::AuthoredSpecies::HighBushShoots,
+					plant.varietal,
+					plant.variant,
+					Arc::clone(&plant.bush),
+					plant.placement,
+					&plant.stick_material,
+					&plant.ball_material,
+					&plant.frond_material,
+					true,
+				))
+			})
+			.collect()
+	}
+
 	pub fn from_placements(
 		placements: &[GroveCellVariant<RiverineGreenCell>],
 		grove_noise: NoiseParams,
@@ -130,6 +152,13 @@ fn grow_plant(
 	grove_noise: NoiseParams,
 	tree_variants: u32,
 ) -> RiverineGreenPlant {
+	let varietal = match placed.variant {
+		RiverineGreenCell::WetGreenBush => "WetGreenBush",
+		RiverineGreenCell::BrightBankBush => "BrightBankBush",
+		RiverineGreenCell::DeepShadeBush => "DeepShadeBush",
+		RiverineGreenCell::PaleRiparianBush => "PaleRiparianBush",
+		RiverineGreenCell::RedTwigRiverBush => "RedTwigRiverBush",
+	};
 	let variant = patch_variant_index(placed.position, tree_variants);
 	let palette_noise = placement_noise(grove_noise, placed.position);
 	let stick_seed = palette_noise.seed;
@@ -151,7 +180,15 @@ fn grow_plant(
 	let placement = Placement::new(placed.position, 0.0)
 		.with_scale(Vec3::splat((placed.scale * world_size).max(1e-4)));
 
-	RiverineGreenPlant { placement, bush, stick_material, ball_material, frond_material }
+	RiverineGreenPlant {
+		varietal,
+		variant,
+		placement,
+		bush,
+		stick_material,
+		ball_material,
+		frond_material,
+	}
 }
 
 crate::impl_woody_grove_lod!(RiverineGreen, WOODY_LOD);

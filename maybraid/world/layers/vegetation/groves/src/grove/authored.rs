@@ -22,6 +22,16 @@ pub enum AuthoredSpecies {
 	BraidOak = 6,
 	Storybook = 7,
 	RorysHeadTrained = 8,
+	FriendsConifer = 9,
+	NorthernConifer = 10,
+	LiamsConifer = 11,
+	TemperateConifer = 12,
+	VaseTree = 13,
+	PenmarchTorch = 14,
+	KamakuraTorch = 15,
+	HighBushShoots = 16,
+	SimplemansHedge = 17,
+	PalmBush = 18,
 }
 
 impl AuthoredSpecies {
@@ -35,6 +45,16 @@ impl AuthoredSpecies {
 			Self::BraidOak => "Braid Oak",
 			Self::Storybook => "Storybook",
 			Self::RorysHeadTrained => "Rory's Head-Trained",
+			Self::FriendsConifer => "Friends Conifer",
+			Self::NorthernConifer => "Northern Conifer",
+			Self::LiamsConifer => "Liams Conifer",
+			Self::TemperateConifer => "Temperate Conifer",
+			Self::VaseTree => "Vase Tree",
+			Self::PenmarchTorch => "Penmarch Torch",
+			Self::KamakuraTorch => "Kamakura Torch",
+			Self::HighBushShoots => "High Bush Shoots",
+			Self::SimplemansHedge => "Simplemans Hedge",
+			Self::PalmBush => "Palm Bush",
 		}
 	}
 }
@@ -117,7 +137,6 @@ impl AuthoredGrovePlant {
 
 #[cfg(test)]
 mod tests {
-	use super::*;
 	use crate::palm_shade::PalmShadeCell;
 	use crate::{GroveCellVariant, GroveExtent, PalmShade};
 	use bevy_math::Vec3;

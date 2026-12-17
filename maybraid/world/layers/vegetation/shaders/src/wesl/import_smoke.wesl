@@ -6,10 +6,12 @@
 //! import vegetation_shaders::wesl::wind::{wind_field, deform_along_curve};
 //! import vegetation_shaders::wesl::lod::{projected_height_px, lod_bucket, nested_keep};
 //! import vegetation_shaders::wesl::shading::{grass_albedo, painterly_lit};
-//! import vegetation_shaders::wesl::layout::{BladeDescriptor, GrassViewUniform};
+//! import vegetation_shaders::wesl::layout::{BladeDescriptor, GrassViewUniform, GrassPartingUniform};
+//! import vegetation_shaders::wesl::parting::{part_along_curve, part_along_length, depth_gap_weight};
 //! ```
 
 import vegetation_shaders::wesl::hash::{hash_u32, density_rank, plant_id};
+import vegetation_shaders::wesl::bark::{bark_depth, bark_parallax, bark_wash, BARK_RING};
 import vegetation_shaders::wesl::canopy::{canopy_field, canopy_supported_density, CanopyFieldParams};
 import vegetation_shaders::wesl::tuft::tuft_vertex;
 import vegetation_shaders::wesl::foliage_mask::{
@@ -54,10 +56,26 @@ import vegetation_shaders::wesl::shading::{
     drape_strand_tint,
     VegetationPalette,
 };
-import vegetation_shaders::wesl::layout::{BladeDescriptor, GrassViewUniform};
+import vegetation_shaders::wesl::layout::{BladeDescriptor, GrassViewUniform, GrassPartingUniform};
+import vegetation_shaders::wesl::parting::{
+    part_along_curve,
+    part_along_length,
+    depth_gap_weight,
+    parting_along,
+    PARTING_MODE_DEPTH,
+    PARTING_MODE_RASTER,
+};
 
-fn smoke_eval(blade: BladeDescriptor, view: GrassViewUniform, t: f32, side: f32) -> vec4<f32> {
+fn smoke_eval(
+    blade: BladeDescriptor,
+    view: GrassViewUniform,
+    parting: GrassPartingUniform,
+    t: f32,
+    side: f32,
+) -> vec4<f32> {
     let id = plant_id(blade.plant_id, 0u);
+    let uv = bark_parallax(vec2<f32>(t, side), vec2<f32>(0.02), BARK_RING);
+    let _wash = bark_wash(blade.palette.xyz, BARK_RING, uv, bark_depth(uv, BARK_RING));
     let rank = density_rank(id);
     let _h = hash_u32(id);
     let rest = blade_rest_sample(
@@ -78,7 +96,16 @@ fn smoke_eval(blade: BladeDescriptor, view: GrassViewUniform, t: f32, side: f32)
         blade.root.xz,
         WindInputs(view.wind.xy, view.lod_distances.x, view.wind.w, view.world_position.w),
     );
-    let deformed = deform_along_curve(pos, blade.root, t, wind, blade.shape.z);
+    let winded = deform_along_curve(pos, blade.root, t, wind, blade.shape.z);
+    let gap = depth_gap_weight(2.0, 2.4, parting.params.z);
+    let part_xz = vec2<f32>(parting.params.x, 0.0) * gap * parting_along(t, blade.shape.z);
+    var deformed = part_along_curve(winded, blade.root, t, part_xz, blade.shape.z);
+    if (u32(parting.params.w) == PARTING_MODE_RASTER) {
+        deformed = part_along_length(winded, blade.root, t, part_xz, blade.shape.z);
+    }
+    if (u32(parting.params.w) == PARTING_MODE_DEPTH) {
+        deformed = deformed;
+    }
     let thresholds = LodThresholds(
         view.lod_distances.y,
         view.lod_distances.z,
@@ -180,5 +207,13 @@ fn fragment() -> @location(0) vec4<f32> {
     span.lod = 0u;
     let _step = span_step(span, 0u, 0u, 0u);
     let _mapped = span.branch_off + span.leaf_off + span.leaf_count + span.lod + SPAN_ITEM_NONE + _step.x;
-    return smoke_eval(blade, view, 0.5, 1.0);
+    var parting: GrassPartingUniform;
+    parting.camera_clip_from_world = view.clip_from_world;
+    parting.camera_world_from_clip = view.world_from_clip;
+    parting.params = vec4<f32>(0.35, 0.85, 1.6, 1.0);
+    parting.extras = vec4<f32>(28.0, 0.22, 3.0, 0.0);
+    parting.camera_right = vec4<f32>(1.0, 0.0, 0.0, 0.0);
+    parting.camera_forward = vec4<f32>(0.0, 0.0, 1.0, 0.0);
+    parting.camera_position = view.world_position;
+    return smoke_eval(blade, view, parting, 0.5, 1.0);
 }

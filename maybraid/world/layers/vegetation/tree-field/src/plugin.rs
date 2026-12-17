@@ -103,6 +103,9 @@ impl Plugin for TreeFieldPlugin {
 		app.add_plugins(TreeGpuPlugin);
 		let diagnostics = app.world().resource::<TreeGpuDiagnostics>().clone();
 		let readiness = app.world().resource::<TreeGpuReadiness>().clone();
+		if app.get_sub_app(RenderApp).is_some() {
+			readiness.require_device();
+		}
 		if let Some(render_app) = app.get_sub_app_mut(RenderApp) {
 			render_app
 				.init_resource::<TreeCatalogOps>()
@@ -139,6 +142,7 @@ pub fn collect_catalog_ops(
 	groves: Query<(Entity, &TreeGrove), (Changed<TreeGrove>, Allow<Disabled>)>,
 	mut removed_groves: RemovedComponents<TreeGrove>,
 	settings: Res<TreeFieldSettings>,
+	readiness: Option<Res<TreeGpuReadiness>>,
 	mut ops: ResMut<TreeCatalogOps>,
 	mut catalog: ResMut<TreeGroveCatalog>,
 ) {
@@ -170,6 +174,46 @@ pub fn collect_catalog_ops(
 	}
 	let mut batch = std::mem::take(&mut catalog.pending);
 	batch.extend(fresh);
+	if let Some(backend) = readiness.filter(|backend| backend.device_required()) {
+		if backend.pending() {
+			catalog.pending = batch;
+			return;
+		}
+		// Native procedural/fixture sources also use the bounded address pool.
+		// Chico has already reserved before deciding whether to replace its kits.
+		let mut claimed = std::collections::HashSet::new();
+		batch.retain_mut(|op| {
+			let TreeCatalogOp::Admit { id, field, .. } = op else {
+				return true;
+			};
+			let counts = [field.plants.len(), field.branches.len(), field.leaves.len()];
+			if let Some(lease) = &field.gpu_reservation {
+				let address = Arc::as_ptr(lease) as usize;
+				let same_owner = catalog
+					.source(*id)
+					.and_then(|source| source.gpu_reservation.as_ref())
+					.is_some_and(|old| Arc::ptr_eq(old, lease));
+				let other_owner = !same_owner
+					&& catalog.sources().any(|source| {
+						source
+							.field
+							.gpu_reservation
+							.as_ref()
+							.is_some_and(|old| Arc::ptr_eq(old, lease))
+					});
+				if backend.owns(lease, counts) && !other_owner && claimed.insert(address) {
+					return true;
+				}
+			}
+			let Some(lease) = backend.reserve(counts) else {
+				warn!("tree field exceeds native residency capacity; admission rejected");
+				return false;
+			};
+			claimed.insert(Arc::as_ptr(&lease) as usize);
+			Arc::make_mut(field).gpu_reservation = Some(lease);
+			true
+		});
+	}
 	let CatalogApply { applied, leftover } = catalog.apply(batch, ADMISSION_BUDGET);
 	ops.ops.extend(applied);
 	catalog.pending = leftover;

@@ -10,6 +10,7 @@ pub struct GrassSpecies {
 	pub height_m: f32,
 	pub width_m: f32,
 	pub bend: f32,
+	/// Negative exponents select a pinnate frond. The magnitude controls taper.
 	pub taper: f32,
 	pub stiffness: f32,
 	pub height_jitter: f32,
@@ -43,6 +44,76 @@ impl GrassSpecies {
 				root_rgb: Vec3::new(0.04, 0.18, 0.07),
 				tip_rgb: Vec3::new(0.28, 0.54, 0.16),
 			},
+		}
+	}
+
+	/// Warm straw and olive, flexible arid grass.
+	pub fn dry() -> Self {
+		Self {
+			width_m: 0.055,
+			bend: 1.05,
+			stiffness: 0.12,
+			palette: VegetationPalette {
+				root_rgb: Vec3::new(0.14, 0.16, 0.035),
+				tip_rgb: Vec3::new(0.62, 0.48, 0.16),
+			},
+			..Self::meadow()
+		}
+	}
+
+	pub fn marsh() -> Self {
+		Self {
+			height_m: 1.0,
+			width_m: 0.06,
+			bend: 0.42,
+			stiffness: 0.25,
+			palette: VegetationPalette {
+				root_rgb: Vec3::new(0.025, 0.12, 0.08),
+				tip_rgb: Vec3::new(0.22, 0.47, 0.32),
+			},
+			..Self::meadow()
+		}
+	}
+
+	pub fn alpine() -> Self {
+		Self {
+			height_m: 0.32,
+			width_m: 0.065,
+			bend: 0.55,
+			stiffness: 0.18,
+			palette: VegetationPalette {
+				root_rgb: Vec3::new(0.035, 0.12, 0.12),
+				tip_rgb: Vec3::new(0.28, 0.49, 0.43),
+			},
+			..Self::meadow()
+		}
+	}
+
+	/// Arching fronds with a continuous rachis and paired, staggered pinnae.
+	pub fn fern() -> Self {
+		Self {
+			width_m: 0.26,
+			bend: 0.92,
+			taper: -0.55,
+			palette: VegetationPalette {
+				root_rgb: Vec3::new(0.016, 0.13, 0.094),
+				tip_rgb: Vec3::new(0.32, 0.72, 0.24),
+			},
+			..Self::tropical()
+		}
+	}
+
+	pub fn tropical() -> Self {
+		Self {
+			height_m: 1.15,
+			width_m: 0.11,
+			bend: 0.95,
+			stiffness: 0.06,
+			palette: VegetationPalette {
+				root_rgb: Vec3::new(0.025, 0.13, 0.035),
+				tip_rgb: Vec3::new(0.39, 0.62, 0.11),
+			},
+			..Self::meadow()
 		}
 	}
 

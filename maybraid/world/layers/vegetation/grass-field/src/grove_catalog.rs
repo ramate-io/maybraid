@@ -1,6 +1,6 @@
 //! One CPU catalog of grass groves. Prepare uploads only admitted blade ranges.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use bevy::math::Vec3;
@@ -72,6 +72,8 @@ impl LiveGrove {
 
 #[derive(Resource, Clone, Debug)]
 pub struct GrassGroveCatalog {
+	backend: Option<crate::GrassGpuReadiness>,
+	capacity_rejections: HashSet<GroveId>,
 	pub patches: Vec<GrassPatchHeader>,
 	live: HashMap<GroveId, LiveGrove>,
 	blades_arena: RangeArena,
@@ -96,6 +98,8 @@ impl Default for GrassGroveCatalog {
 impl GrassGroveCatalog {
 	fn empty(consume_ops: bool) -> Self {
 		Self {
+			backend: None,
+			capacity_rejections: HashSet::new(),
 			patches: Vec::new(),
 			live: HashMap::new(),
 			blades_arena: RangeArena::with_cap(8_192),
@@ -118,6 +122,16 @@ impl GrassGroveCatalog {
 
 	pub fn render() -> Self {
 		Self::empty(true)
+	}
+
+	pub(crate) fn set_backend(&mut self, backend: crate::GrassGpuReadiness) {
+		self.backend = Some(backend);
+	}
+
+	pub(crate) fn render_with_backend(backend: crate::GrassGpuReadiness) -> Self {
+		let mut catalog = Self::render();
+		catalog.set_backend(backend);
+		catalog
 	}
 
 	pub fn is_empty(&self) -> bool {
@@ -171,7 +185,12 @@ impl GrassGroveCatalog {
 	}
 
 	pub fn blade_slots(&self) -> usize {
-		self.blades_arena.used as usize
+		self.live
+			.values()
+			.map(|live| live.blades.offset as usize + live.blades.count as usize)
+			.max()
+			.unwrap_or(0)
+			.max(self.blades_arena.used as usize)
 	}
 
 	pub fn encode_plan() -> GroveEncodeStats {
@@ -195,19 +214,74 @@ impl GrassGroveCatalog {
 		self.last_write_bytes = 0;
 		self.last_writes = 0;
 		self.last_uploads.clear();
-		CatalogApply::budgeted_mut(ops, budget, |op| match op {
-			GrassCatalogOp::Retire { id } => self.retire(*id),
-			GrassCatalogOp::Admit { id, field, truncated_plants } => {
-				self.admit(*id, Arc::clone(field), *truncated_plants);
+		let mut applied = Vec::new();
+		let mut leftover: Vec<GrassCatalogOp> = Vec::new();
+		let mut admits = 0;
+		for mut op in ops {
+			match &mut op {
+				GrassCatalogOp::Retire { id } => {
+					self.retire(*id);
+					leftover.retain(|pending| pending.grove_id() != *id);
+				}
+				GrassCatalogOp::Admit { id, field, truncated_plants } => {
+					if admits >= budget {
+						leftover.push(op);
+						continue;
+					}
+					if !self.reserve_field(field) {
+						if self
+							.backend
+							.as_ref()
+							.is_some_and(|backend| backend.supports_submission())
+							&& self.capacity_rejections.insert(*id)
+						{
+							warn!(?id, sites = field.blades.len(), "grass aggregate device capacity exceeded; admission deferred before upload");
+						}
+						leftover.push(op);
+						continue;
+					}
+					self.capacity_rejections.remove(id);
+					self.admit(*id, Arc::clone(field), *truncated_plants);
+					admits += 1;
+				}
 			}
-		})
+			applied.push(op);
+		}
+		CatalogApply { applied, leftover }
+	}
+
+	fn reserve_field(&self, field: &mut Arc<GrassField>) -> bool {
+		if let Some(backend) = &self.backend {
+			if self.blades_arena.used > 0 {
+				return false;
+			}
+			if let Some(lease) = &field.gpu_reservation {
+				return backend.owns(lease, field.blades.len());
+			}
+			let Some(lease) = backend.reserve(field.blades.len()) else {
+				return false;
+			};
+			Arc::make_mut(field).gpu_reservation = Some(lease);
+			return true;
+		}
+		// A headless catalog must not overlap independent reserved/unreserved arenas.
+		let reserved = field.gpu_reservation.is_some();
+		self.live.values().all(|live| live.field.gpu_reservation.is_some() == reserved)
+			&& field
+				.gpu_reservation
+				.as_ref()
+				.is_none_or(|lease| lease.span.count as usize == field.blades.len())
 	}
 
 	fn admit(&mut self, id: GroveId, field: Arc<GrassField>, truncated_plants: u32) {
 		self.retire(id);
 		self.truncated_plants = self.truncated_plants.saturating_add(truncated_plants);
 		self.grove_residency |= field.grove_residency;
-		let span = self.blades_arena.alloc(field.blades.len() as u32);
+		let span = field
+			.gpu_reservation
+			.as_ref()
+			.map(|lease| lease.span)
+			.unwrap_or_else(|| self.blades_arena.alloc(field.blades.len() as u32));
 		let slot = self.alloc_slot();
 		let (aabb_min, aabb_max) = if field.bounds.is_empty() {
 			(Vec3::ZERO, Vec3::ZERO)
@@ -236,13 +310,14 @@ impl GrassGroveCatalog {
 	}
 
 	fn retire(&mut self, id: GroveId) {
+		self.capacity_rejections.remove(&id);
 		let Some(live) = self.live.remove(&id) else {
 			return;
 		};
 		if let Some(header) = self.patches.get_mut(live.slot as usize) {
 			header.flags = 0;
 		}
-		if self.consume_ops {
+		if self.consume_ops && !self.live.values().any(|other| other.blades == live.blades) {
 			self.last_uploads.push(CatalogUpload {
 				id,
 				blades: live.blades,
@@ -250,7 +325,9 @@ impl GrassGroveCatalog {
 			});
 		}
 		self.last_write_bytes += live.blades.byte_len(BLADE_DESCRIPTOR_STRIDE).max(16);
-		self.blades_arena.free(live.blades);
+		if live.field.gpu_reservation.is_none() {
+			self.blades_arena.free(live.blades);
+		}
 		self.free_slots.push(live.slot);
 		self.last_writes += 1;
 		self.generation = self.generation.wrapping_add(1);
@@ -294,6 +371,53 @@ fn inactive_blade() -> BladeDescriptor {
 
 #[cfg(test)]
 mod tests {
+	#[test]
+	fn native_aggregate_rejection_never_reaches_render_and_retirement_releases_lease(
+	) -> anyhow::Result<()> {
+		let backend = crate::GrassGpuReadiness::default();
+		backend.configure(640, 640, true);
+		let mut main = GrassGroveCatalog::with_descriptors();
+		main.set_backend(backend.clone());
+		let mut render = GrassGroveCatalog::render_with_backend(backend.clone());
+		let patch = crate::GrassPatch::from_height_sites(7, [(Vec3::ZERO, 0.5); 4]);
+		let field = Arc::new(GrassField::rebuild([&patch], &crate::GrassFieldSettings::default()));
+		let ops = (1..=3).map(|id| GrassCatalogOp::Admit {
+			id: GroveId(id),
+			field: Arc::clone(&field),
+			truncated_plants: 0,
+		});
+		let result = main.apply(ops, 16);
+		assert_eq!(result.applied.len(), 2);
+		assert_eq!(result.leftover.len(), 1);
+		assert_eq!(main.blade_slots(), 8);
+		let replay = render.apply(result.applied, 16);
+		assert_eq!(render.blade_slots(), 8);
+		drop(replay);
+		let retired = main.apply([GrassCatalogOp::Retire { id: GroveId(1) }], 16);
+		assert!(backend.reserve(1).is_none(), "render still owns the retired address");
+		let replay = render.apply(retired.applied, 16);
+		drop(replay);
+		let retried = main.apply(result.leftover, 16);
+		assert!(retried.leftover.is_empty());
+		assert_eq!(
+			main.live
+				.get(&GroveId(3))
+				.ok_or_else(|| anyhow::anyhow!("replacement missing"))?
+				.blades
+				.offset,
+			0
+		);
+		assert_eq!(
+			main.live
+				.get(&GroveId(2))
+				.ok_or_else(|| anyhow::anyhow!("neighbor missing"))?
+				.blades
+				.offset,
+			4
+		);
+		Ok(())
+	}
+
 	use super::*;
 	use crate::catalog::ADMISSION_BUDGET;
 	use crate::field::GrassFieldSettings;

@@ -4,6 +4,7 @@ import vegetation_shaders::wesl::lod::{catalog_select_index, lod_bucket, nested_
 import vegetation_shaders::wesl::layout::{BladeDescriptor, GrassViewUniform};
 import vegetation_shaders::wesl::wind::max_wind_displacement_m;
 import vegetation_shaders::wesl::grove::{GroveVisibleSpan, span_step, SPAN_ITEM_NONE};
+import vegetation_shaders::wesl::parting::max_parting_displacement_m;
 
 @group(0) @binding(0) var<uniform> view: GrassViewUniform;
 @group(0) @binding(1) var<storage, read> blades: array<BladeDescriptor>;
@@ -41,7 +42,8 @@ fn select(
     @builtin(global_invocation_id) gid: vec3<u32>,
     @builtin(num_workgroups) nwg: vec3<u32>,
 ) {
-    var blade_index = catalog_select_index(gid, nwg);
+    let ordinal = catalog_select_index(gid, nwg);
+    var blade_index = ordinal;
     var blade_count = u32(view.counts.x);
     let span_count = u32(view.light_direction.w);
     var bucket = 3u;
@@ -72,14 +74,11 @@ fn select(
         return;
     }
     let capacity = u32(view.counts.y);
-    let keep_fraction = min(1.0, f32(capacity) / max(f32(blade_count), 1.0));
-    if (blade.shape.w >= keep_fraction) {
-        return;
-    }
     if (span_count == 0u) {
         let radius = max_wind_displacement_m(blade.height_m, view.wind.w, blade.shape.z)
+            + max_parting_displacement_m(blade.height_m, view.counts.z, blade.shape.z)
             + blade.height_m
-            + blade.width_m * 2.4;
+            + blade.width_m * 5.8 + max(-blade.palette.w, 0.0);
         let center = blade.root + blade.normal * (blade.height_m * 0.5);
         if (!sphere_in_frustum(center, radius, view.clip_from_world)) {
             return;
@@ -109,5 +108,20 @@ fn select(
     if (!nested_keep(blade.shape.w, view.lod_density[bucket])) {
         return;
     }
-    append_list(bucket, blade_index, capacity);
+    // Exact lane-major quotas: no winner depends on atomic invocation order.
+    let total = max(blade_count, 1u);
+    let base = min(capacity / total, 64u);
+    var quota = base;
+    if (base < 64u && ordinal < capacity % total) { quota += 1u; }
+    if (quota == 0u) { return; }
+    if (blade.palette.w < 0.0) {
+        var requested = 8u >> bucket;
+        if (blade.shape.x < 0.0) { requested = 64u >> (2u * bucket); }
+        let lanes = min(requested, quota);
+        for (var lane = 0u; lane < lanes; lane++) {
+            append_list(bucket, 0x80000000u | (blade_index << 6u) | lane, capacity);
+        }
+    } else {
+        append_list(bucket, blade_index, capacity);
+    }
 }

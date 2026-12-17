@@ -87,6 +87,11 @@ fn tuft_vertex(seed:u32,flattened:bool,lod:u32,index:u32)->TuftVertex {
     // Smooth normals share the parent gesture instead of exposing triangle fans.
     let slope=camber*3.14159265*cos(t*3.14159265)/max(length,0.01);
     var normal=normalize(facing-along*slope-across*(uv.x*0.12));
+    // Group normals paint a bough as a broad plane, while the rolled geometry
+    // still supplies volume and a rough silhouette from every viewpoint.
+    // Keep each child's roll: pulling all normals toward world-up would make
+    // the lower crown shade edge-on from a ground-level camera.
+    normal=normalize(mix(normal,facing,0.42));
     let yaw=hash_u32_to_unit(seed^0x9e3779b9u)*6.2831853;
     position=tuft_yaw(position*1.18,yaw);
     normal=tuft_yaw(normal,yaw);

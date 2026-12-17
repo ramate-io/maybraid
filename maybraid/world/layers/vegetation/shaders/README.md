@@ -14,6 +14,8 @@ are `vegetation_shaders::wesl::<stem>`:
 | `canopy` | Shared regional macro openings, branching tuft density, and correlated paint groups; CPU reference in `canopy.rs` |
 | `tuft` | Six unequal groups of three curved foliage lobes, with persistent LOD landmarks; CPU reference in `tuft.rs` |
 | `foliage_mask` | Pure fine-leaf occupancy, hanging strands, dominant-axis projection, and stable paint noise |
+| `bark` | Wrapped furrows, plates, rings, fluting, paper bark, pigment, lichen and optional five-layer parallax |
+| `parting` | Root-pinned displacement for world, depth and raster grass interaction |
 | `curve` | Rest curves, taper, `stable_frame`, `attachment_frame`, ribbons, woody tubes, teardrop leaves |
 | `wind` | Root-anchored field + stiffness-aware deformation |
 | `lod` | Projected height (actual render resolution), nested keep, buckets |

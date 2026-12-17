@@ -21,6 +21,21 @@ pub enum ArenaGrow {
 }
 
 impl ArenaBufferPlan {
+	/// Preserve geometric growth while using the remaining device capacity.
+	/// A request that itself exceeds the cap is rejected without changing the plan.
+	pub fn ensure_capped(&mut self, needed: u64, min_stride: u64, limit: u64) -> Option<ArenaGrow> {
+		if needed.max(min_stride) > limit {
+			return None;
+		}
+		match self.ensure(needed, min_stride) {
+			ArenaGrow::Fit => Some(ArenaGrow::Fit),
+			ArenaGrow::Grew { previous_cap, new_cap } => {
+				self.cap = new_cap.min(limit);
+				Some(ArenaGrow::Grew { previous_cap, new_cap: self.cap })
+			}
+		}
+	}
+
 	pub fn ensure(&mut self, needed: u64, min_stride: u64) -> ArenaGrow {
 		let needed = needed.max(min_stride);
 		if self.cap >= needed {
@@ -106,7 +121,16 @@ pub fn grow_storage_buffer(
 ) -> bool {
 	let mut plan =
 		ArenaBufferPlan { cap: current.as_ref().map(|buffer| buffer.size()).unwrap_or(0) };
-	match plan.ensure(needed, min_stride) {
+	let limit = device
+		.limits()
+		.max_storage_buffer_binding_size
+		.min(device.limits().max_buffer_size);
+	// Bounded native catalogs reject oversized sources before reaching here.
+	// Preserve other callers' existing behavior for an oversized request.
+	let growth = plan
+		.ensure_capped(needed, min_stride, limit)
+		.unwrap_or_else(|| plan.ensure(needed, min_stride));
+	match growth {
 		ArenaGrow::Fit => false,
 		ArenaGrow::Grew { new_cap, .. } => {
 			let new_buf = storage_buffer(device, new_cap, label);
@@ -231,6 +255,17 @@ pub fn upload_visible_spans(
 
 #[cfg(test)]
 mod tests {
+	#[test]
+	fn capped_growth_uses_remaining_device_capacity_without_overshoot() {
+		let mut plan = super::ArenaBufferPlan { cap: 96 };
+		assert_eq!(
+			plan.ensure_capped(112, 16, 128),
+			Some(super::ArenaGrow::Grew { previous_cap: 96, new_cap: 128 })
+		);
+		assert_eq!(plan.ensure_capped(129, 16, 128), None);
+		assert_eq!(plan.cap, 128);
+	}
+
 	use super::*;
 
 	#[test]

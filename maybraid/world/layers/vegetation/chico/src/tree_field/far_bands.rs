@@ -44,8 +44,8 @@ fn look_view(origin: Vec3, target: Vec3, thresholds: LodThresholds) -> GrassView
 }
 
 #[test]
-fn authored_palms_and_banyans_keep_every_structural_record_across_detail_bands(
-) -> anyhow::Result<()> {
+fn authored_palms_and_banyans_keep_every_structural_record_across_detail_bands()
+-> anyhow::Result<()> {
 	let _lock = GroveGpuVisuals::lock_admission();
 	GroveGpuVisuals::admit(true);
 	let world = forest_world_sample();

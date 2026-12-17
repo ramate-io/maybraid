@@ -8,6 +8,7 @@
 //! lifecycle, GPU buffers, and grass entry points. The existing terrain turf mat
 //! and frond tuft path stay available.
 
+mod backend;
 mod bounds;
 mod capability;
 mod catalog;
@@ -20,6 +21,7 @@ mod grove_cull;
 mod grove_record;
 mod grove_retain;
 mod host;
+mod parting;
 mod patch;
 mod plugin;
 mod select;
@@ -27,6 +29,7 @@ mod shaders;
 mod species;
 mod template;
 
+pub use backend::{GrassGpuReadiness, GrassGpuReservation};
 pub use bounds::GrassBounds;
 pub use capability::{requested_vegetation_gpu_mode, GrassGpuCapability, GrassGpuMode};
 pub use catalog::{
@@ -51,6 +54,11 @@ pub use grove_record::{
 };
 pub use grove_retain::{remember_bands, GroveRetainPolicy, GroveSubmit, RetainedGroveFrame};
 pub use host::GrassPatchLod;
+pub use parting::{
+	ExtractedPartingOccluder, GrassPartingDebug, GrassPartingMode, GrassPartingOccluder,
+	GrassPartingSettings, PartingMask, PARTING_MASK_EXTENT_M, PARTING_MASK_HEIGHT,
+	PARTING_MASK_WIDTH,
+};
 pub use patch::{GrassPatch, SurfaceSample};
 pub use plugin::{collect_catalog_ops, GrassFieldPlugin, GrassGrove};
 pub use select::{

@@ -2,8 +2,8 @@
 //!
 //! [`PalmBushParams::build`] resolves ring anchors into [`PalmBush`], which implements
 //! [`VegetationComponents`]: per-frond collections at High/Medium; shared five-chord Low
-//! star at Low/UltraLow (no sticks). Probe and collection nodes are baked at build
-//! so produce / grove emit do not rebuild rings.
+//! star at Low/UltraLow (no sticks). Analytic rings stay unsampled until legacy
+//! presentation requests its cached probe and collection nodes.
 //!
 //! [`PalmBush::unit_from_num`] / [`PalmBushParams::into_unit_from_num`] normalize to
 //! unit height and key foliage noise by a variant index. No sticks; frond collections
@@ -89,16 +89,28 @@ impl PalmBushParams {
 	}
 }
 
-/// Built Palm Bush: geometry plus baked unit probe / collection nodes.
+/// Built Palm Bush: unsampled analytic rings plus lazy legacy presentation.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PalmBush {
 	pub geometry: PalmBushSbs,
-	structural_lod: StructuralLod,
-	high_nodes: Vec<FoliageNode>,
-	low_nodes: Vec<FoliageNode>,
+	structural_lod: std::sync::OnceLock<StructuralLod>,
+	rings: Vec<(Vec3, FrondCrownShape)>,
+	high_nodes: std::sync::OnceLock<Vec<FoliageNode>>,
+	low_nodes: std::sync::OnceLock<Vec<FoliageNode>>,
 }
 
 impl PalmBush {
+	fn legacy_lod(&self) -> StructuralLod {
+		*self.structural_lod.get_or_init(|| {
+			let (center, radius) = crown_lod_probe(&self.rings, None);
+			StructuralLod::new(center, radius).with_factors(
+				STRUCTURAL_HIGH_FACTOR,
+				STRUCTURAL_MEDIUM_FACTOR,
+				STRUCTURAL_LOW_FACTOR,
+			)
+		})
+	}
+
 	pub fn from_params(params: &PalmBushParams) -> Self {
 		let geometry = params.geometry.clone();
 		let seed = geometry.foliage_noise.seed;
@@ -114,21 +126,13 @@ impl PalmBush {
 				(anchor, world_space_frond_shape(local, scale))
 			})
 			.collect();
-		let (center, radius) = crown_lod_probe(&rings, None);
-		let structural_lod = StructuralLod::new(center, radius).with_factors(
-			STRUCTURAL_HIGH_FACTOR,
-			STRUCTURAL_MEDIUM_FACTOR,
-			STRUCTURAL_LOW_FACTOR,
-		);
-		let high_nodes = frond_collection_nodes(&rings, center, radius);
-		let height = geometry.height();
-		let low_nodes = low_star_nodes_for_rings(
-			&rings,
-			DETAIL_FROND_LENGTH_FRACTION * height,
-			DETAIL_FROND_WIDTH_FRACTION * height,
-			None,
-		);
-		Self { geometry, structural_lod, high_nodes, low_nodes }
+		Self {
+			geometry,
+			rings,
+			structural_lod: std::sync::OnceLock::new(),
+			high_nodes: std::sync::OnceLock::new(),
+			low_nodes: std::sync::OnceLock::new(),
+		}
 	}
 
 	/// Unit-height bush whose foliage noise is keyed solely by `num`.
@@ -138,24 +142,48 @@ impl PalmBush {
 }
 
 impl VegetationComponents for PalmBush {
+	fn authored_wood(&self) -> Option<Vec<vegetation_components::WoodBranch>> {
+		Some(Vec::new())
+	}
+	fn analytic_fronds(&self) -> Option<Vec<vegetation_components::AnalyticFrond>> {
+		Some(crate::palm_tree::analytic_fronds(&self.rings))
+	}
+
 	fn stick_nodes_for_level(&self, _level: LodSceneLevel) -> Layers<StickNode> {
 		Layers::new()
 	}
 
 	fn foliage_nodes_for_level(&self, level: LodSceneLevel) -> Layers<FoliageNode> {
 		match level {
-			LodSceneLevel::High | LodSceneLevel::Medium => {
-				Layers::from_free(self.high_nodes.clone())
-			}
+			LodSceneLevel::High | LodSceneLevel::Medium => Layers::from_free(
+				self.high_nodes
+					.get_or_init(|| {
+						let lod = self.legacy_lod();
+						frond_collection_nodes(&self.rings, lod.center, lod.tree_radius)
+					})
+					.clone(),
+			),
 			LodSceneLevel::Low
 			| LodSceneLevel::UltraLow
 			| LodSceneLevel::Distance(_)
-			| LodSceneLevel::Resolution(_) => Layers::from_free(self.low_nodes.clone()),
+			| LodSceneLevel::Resolution(_) => Layers::from_free(
+				self.low_nodes
+					.get_or_init(|| {
+						let height = self.geometry.height();
+						low_star_nodes_for_rings(
+							&self.rings,
+							DETAIL_FROND_LENGTH_FRACTION * height,
+							DETAIL_FROND_WIDTH_FRACTION * height,
+							None,
+						)
+					})
+					.clone(),
+			),
 		}
 	}
 
 	fn structural_lod(&self) -> Option<StructuralLod> {
-		Some(self.structural_lod)
+		Some(self.legacy_lod())
 	}
 }
 
@@ -221,6 +249,29 @@ mod tests {
 		assert!((size - 2.5).abs() < 1e-5);
 		assert!((unit.geometry.height() - 1.0).abs() < 1e-5);
 		assert_eq!(unit.geometry.foliage_noise.seed, 7);
+		Ok(())
+	}
+}
+
+#[cfg(test)]
+mod analytic_source_tests {
+	use super::*;
+
+	#[test]
+	fn analytic_bush_does_not_sample_legacy_rachis() -> anyhow::Result<()> {
+		let bush = PalmBush::unit_from_num(7);
+		let fronds = bush
+			.analytic_fronds()
+			.ok_or_else(|| anyhow::anyhow!("missing analytic crown"))?;
+		assert!(!fronds.is_empty());
+		assert_eq!(bush.authored_wood(), Some(Vec::new()));
+		assert!(bush.high_nodes.get().is_none());
+		assert!(bush.low_nodes.get().is_none());
+		assert!(bush.structural_lod.get().is_none());
+		assert!(fronds.iter().all(|frond| frond.length > 0.0 && frond.origin.is_finite()));
+		let legacy = bush.foliage_nodes_for_level(LodSceneLevel::High);
+		assert!(!legacy.flatten().is_empty());
+		assert!(bush.high_nodes.get().is_some());
 		Ok(())
 	}
 }

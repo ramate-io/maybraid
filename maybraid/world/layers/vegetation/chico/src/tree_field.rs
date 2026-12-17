@@ -1,5 +1,5 @@
-//! Species pilot: three explicit grove recipes share their authored CPU structure
-//! with one High-resident GPU catalog per logical grove. Other groves keep kits.
+//! Every grove recipe shares authored woody structure and compact grass sites
+//! with one High-resident GPU owner per logical grove.
 
 pub mod authored;
 #[cfg(test)]
@@ -10,7 +10,6 @@ mod visuals;
 
 use bevy::prelude::*;
 use vegetation_bush_field::BushFieldPlugin;
-use vegetation_components::CanopyShadowMode;
 use vegetation_grass_field::GrassFieldPlugin;
 use vegetation_groves::temperate_lower_massives::{
 	configure_storybook_field_area, scout_storybook_field_tile, StorybookFieldArea,
@@ -23,9 +22,9 @@ pub use visuals::{GpuFieldKind, GroveGpuVisuals};
 
 const OWNER_DESCRIPTOR_CAPACITY: u32 = 262_144;
 
-pub(crate) fn owner_settings() -> TreeFieldSettings {
+pub fn owner_settings() -> TreeFieldSettings {
 	TreeFieldSettings {
-		max_plants: 512,
+		max_plants: 8192,
 		max_branches: OWNER_DESCRIPTOR_CAPACITY,
 		max_leaves: OWNER_DESCRIPTOR_CAPACITY,
 		max_per_lod: OWNER_DESCRIPTOR_CAPACITY,
@@ -61,16 +60,20 @@ struct GpuForestTrial {
 	area: StorybookFieldArea,
 }
 
-impl GpuForestTrial {
-	/// Native directional casting is implemented for full geometry. The GPU
-	/// catalog does not yet emit the legacy canopy proxy geometry.
-	fn supports_shadows(shadows_enabled: bool, canopy: CanopyShadowMode) -> bool {
-		!shadows_enabled || matches!(canopy, CanopyShadowMode::Full | CanopyShadowMode::Off)
+// Native production uses GPU fields when supported. Explicit capture modes also
+// work headlessly, while legacy/scout/tile trials retain their comparison arm.
+fn requests_gpu_ownership(mode: Option<&str>, native: bool, legacy_trial: bool) -> bool {
+	match mode {
+		Some("gpu" | "cpu") => true,
+		Some(_) => false,
+		None => native && !legacy_trial,
 	}
 }
 
 pub(super) fn register_world_tree_field(app: &mut App) {
 	let mode = requested_world_tree_mode();
+	let configured_mode = std::env::var("MAYBRAID_EXPERIMENT_TREE_FIELD").ok();
+	let native = app.get_sub_app(bevy::render::RenderApp).is_some();
 	if mode.is_none() && std::env::var("MAYBRAID_EXPERIMENT_TREE_FIELD_SCOUT").as_deref() == Ok("1")
 	{
 		scout_storybook_field_tile();
@@ -81,20 +84,10 @@ pub(super) fn register_world_tree_field(app: &mut App) {
 		.as_deref()
 		.and_then(parse_tile);
 	let area = StorybookFieldArea::from_env().unwrap_or(StorybookFieldArea::Neighborhood);
-	if mode.is_none() {
+	if !requests_gpu_ownership(configured_mode.as_deref(), native, tile.is_some()) {
 		if let Some(tile) = tile {
 			configure_storybook_field_area(tile, area, false);
 		}
-		return;
-	}
-	let shadows_enabled = std::env::var("MAYBRAID_SHADOWS").as_deref() != Ok("off");
-	let canopy = app
-		.world()
-		.get_resource::<CanopyShadowMode>()
-		.copied()
-		.unwrap_or_else(CanopyShadowMode::from_env);
-	if !GpuForestTrial::supports_shadows(shadows_enabled, canopy) {
-		warn!("GPU forest directional shadows require canopy full or off; proxy mode keeps grove kits");
 		return;
 	}
 	// Catalogs, presenters, and High Admit live on the main world. GPU encode
@@ -102,7 +95,7 @@ pub(super) fn register_world_tree_field(app: &mut App) {
 	// main-world RenderAdapter at Startup (that resource lives in RenderApp).
 	GroveGpuVisuals::admit(true);
 	if let Some(tile) = tile {
-		// The pilot wrapper owns complete replacement. Keep the older per-tree
+		// The grove wrapper owns complete replacement. Keep the older per-tree
 		// Storybook experiment in inventory-only mode so a capacity rejection
 		// (or a typed /show grove) still renders every legacy plant.
 		let _ = configure_storybook_field_area(tile, area, false);
@@ -112,9 +105,12 @@ pub(super) fn register_world_tree_field(app: &mut App) {
 		.add_plugins(GrassFieldPlugin)
 		.insert_resource(GpuForestTrial { tile, area })
 		.add_systems(Startup, apply_owner_forest_settings);
-	if app.get_sub_app(bevy::render::RenderApp).is_some() {
+	if native {
 		GroveGpuVisuals::require_backend(
 			app.world().resource::<vegetation_tree_field::TreeGpuReadiness>().clone(),
+		);
+		GroveGpuVisuals::require_grass_backend(
+			app.world().resource::<vegetation_grass_field::GrassGpuReadiness>().clone(),
 		);
 	}
 }
@@ -133,7 +129,7 @@ fn apply_owner_forest_settings(
 	info!(
 		target: "maybraid.tree_field",
 		tile = ?trial.tile, area = ?trial.area, capacity = settings.max_plants,
-		"GPU visual pilot admitted for Palm Shade, Jungle Massives, and Temperate Lower Massives"
+		"GPU visual ownership admitted for all 41 grove recipes"
 	);
 }
 
@@ -156,11 +152,14 @@ mod tests {
 	}
 
 	#[test]
-	fn directional_shadow_admission_keeps_unimplemented_proxy_mode_on_legacy() {
-		assert!(GpuForestTrial::supports_shadows(false, CanopyShadowMode::Proxy));
-		assert!(!GpuForestTrial::supports_shadows(true, CanopyShadowMode::Proxy));
-		assert!(GpuForestTrial::supports_shadows(true, CanopyShadowMode::Full));
-		assert!(GpuForestTrial::supports_shadows(true, CanopyShadowMode::Off));
+	fn native_defaults_require_renderer_and_preserve_explicit_legacy_trials() {
+		assert!(requests_gpu_ownership(None, true, false));
+		assert!(!requests_gpu_ownership(None, false, false));
+		assert!(!requests_gpu_ownership(None, true, true));
+		assert!(!requests_gpu_ownership(Some("legacy"), true, false));
+		assert!(!requests_gpu_ownership(Some("off"), true, false));
+		assert!(requests_gpu_ownership(Some("gpu"), false, true));
+		assert!(requests_gpu_ownership(Some("cpu"), false, true));
 	}
 
 	#[test]
@@ -171,7 +170,7 @@ mod tests {
 	}
 
 	#[test]
-	fn omitted_env_keeps_legacy_kits() {
+	fn omitted_env_keeps_headless_legacy_kits() {
 		let _lock = GroveGpuVisuals::lock_admission();
 		let previous_mode = std::env::var("MAYBRAID_EXPERIMENT_TREE_FIELD").ok();
 		let previous_shadows = std::env::var("MAYBRAID_SHADOWS").ok();
@@ -337,34 +336,44 @@ mod tests {
 	}
 
 	#[test]
-	fn gpu_claim_only_swaps_three_allowlisted_groves() {
+	fn all_41_groves_admit_complete_authored_wood_and_grass_sites() {
 		let _lock = GroveGpuVisuals::lock_admission();
 		GroveGpuVisuals::admit(true);
-		let mut swapped = 0;
+		let mut admitted = 0;
 		for kind in ForestGroveKind::ALL {
 			let tile = grow(*kind);
-			let expected = matches!(
-				kind,
-				ForestGroveKind::PalmShade
-					| ForestGroveKind::JungleMassives
-					| ForestGroveKind::TemperateLowerMassives
-			);
-			assert_eq!(GroveGpuVisuals::allows(&tile), expected, "{kind:?}");
+			let expected_grass = GroveGpuVisuals::grass_sites(&tile).len();
+			let expected_plants = tile.plant_sites().len();
+			assert!(GroveGpuVisuals::allows(&tile), "{kind:?}");
 			let host = crate::ChicoGroveHost::new(tile, kind.gpu_layer());
-			assert_eq!(host.gpu_visuals().replaces_kits(), expected, "{kind:?}");
-			if expected {
-				assert_empty_kit_chunks(&host);
-				assert!(host.gpu_visuals().bushes.is_none());
-				assert!(host.gpu_visuals().grass.is_none());
-				swapped += 1;
+			let visuals = host.gpu_visuals();
+			assert!(visuals.replaces_kits(), "{kind:?} did not admit complete source");
+			assert_empty_kit_chunks(&host);
+			assert!(visuals.bushes.is_none(), "woodyshrubs must retain authored species");
+			assert_eq!(
+				visuals.grass_patches().map(|patch| patch.samples.len()).sum::<usize>(),
+				expected_grass,
+				"{kind:?}"
+			);
+			assert_eq!(
+				visuals.authored.as_ref().map_or(0, |source| source.plants.len()) + expected_grass,
+				expected_plants,
+				"{kind:?} lost or duplicated an authored plant"
+			);
+			if let Some(source) = &visuals.authored {
+				assert_eq!(
+					visuals.trees.as_ref().map(|grove| grove.0.plants.len()),
+					Some(source.plants.len())
+				);
 			}
+			admitted += 1;
 		}
-		assert_eq!(swapped, 3);
+		assert_eq!(admitted, 41);
 		GroveGpuVisuals::admit(false);
 	}
 
 	#[test]
-	fn pilot_admission_never_truncates_to_fit_capacity() {
+	fn grove_admission_never_truncates_to_fit_capacity() {
 		let _lock = GroveGpuVisuals::lock_admission();
 		GroveGpuVisuals::admit(true);
 		let tile = grow(ForestGroveKind::PalmShade);
@@ -376,26 +385,31 @@ mod tests {
 	}
 
 	#[test]
-	fn mixed_grove_has_one_pilot_owner_and_keeps_nonselected_presentations() {
+	fn mixed_grove_has_one_owner_for_all_authored_and_grass_contributions() {
 		let _lock = GroveGpuVisuals::lock_admission();
 		GroveGpuVisuals::admit(true);
 		let tiles = [
 			grow(ForestGroveKind::PalmShade),
-			grow(ForestGroveKind::JungleMassives),
 			grow(ForestGroveKind::Orchard),
+			grow(ForestGroveKind::LowBush),
+			grow(ForestGroveKind::TropicalTufts),
+			grow(ForestGroveKind::TallGrass),
 		];
-		let expected = tiles[..2].iter().map(|tile| tile.plant_sites().len()).sum::<usize>();
-		let hosts = crate::ChicoGroveHost::for_tiles(&tiles, ForestLayer::UpperCanopy);
-		assert_eq!(hosts.len(), 2);
-		assert_eq!(hosts.iter().filter(|host| host.gpu_visuals().replaces_kits()).count(), 1);
-		assert!(hosts.iter().any(|host| matches!(host.tile, ForestGroveTile::Orchard(_))
-			&& !host.gpu_visuals().replaces_kits()));
-		let plants = hosts
-			.iter()
-			.filter_map(|host| host.gpu_visuals().trees.as_ref())
-			.map(|grove| grove.0.plants.len())
-			.sum::<usize>();
-		assert_eq!(plants, expected);
+		let expected_grass =
+			tiles.iter().map(|tile| GroveGpuVisuals::grass_sites(tile).len()).sum::<usize>();
+		let hosts = crate::ChicoGroveHost::for_tiles(&tiles, ForestLayer::LowerCanopy);
+		assert_eq!(hosts.len(), 1);
+		let visuals = hosts[0].gpu_visuals();
+		assert!(visuals.trees.is_some());
+		assert!(visuals.grass.is_some());
+		assert_eq!(
+			visuals.grass_patches().map(|patch| patch.samples.len()).sum::<usize>(),
+			expected_grass
+		);
+		assert_empty_kit_chunks(&hosts[0]);
 		GroveGpuVisuals::admit(false);
+		let legacy = crate::ChicoGroveHost::for_tiles(&tiles, ForestLayer::LowerCanopy);
+		assert_eq!(legacy.len(), tiles.len());
+		assert!(legacy.iter().all(|host| !host.gpu_visuals().replaces_kits()));
 	}
 }

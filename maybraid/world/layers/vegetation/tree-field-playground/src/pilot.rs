@@ -4,10 +4,7 @@
 //! scene path. No replacement trees or primitive proxy meshes enter this fixture.
 
 use bevy::prelude::*;
-use chico::{
-	ChicoGroveHost, ForestGroveKind, ForestGroveRecipe, ForestGroveTile, ForestLayer,
-	GroveGpuVisuals,
-};
+use chico::{ChicoGroveHost, ForestGroveKind, ForestGroveRecipe, ForestGroveTile, GroveGpuVisuals};
 use lod::{lod_ref::LodRef, LodSceneLevel};
 use std::collections::BTreeMap;
 use vegetation_components::scene_children;
@@ -28,30 +25,79 @@ pub enum PilotGrove {
 	PatchJungle,
 	PatchTemperate,
 	PatchMixed,
+	PatchConifer,
+	PatchOrchard,
+	PatchRiparian,
+	PatchIntegrated,
+	PatchGroundCover,
 }
 
 impl PilotGrove {
 	pub const fn is_patch(self) -> bool {
 		matches!(
 			self,
-			Self::PatchPalm | Self::PatchJungle | Self::PatchTemperate | Self::PatchMixed
+			Self::PatchPalm
+				| Self::PatchJungle
+				| Self::PatchTemperate
+				| Self::PatchMixed
+				| Self::PatchConifer
+				| Self::PatchOrchard
+				| Self::PatchRiparian
+				| Self::PatchIntegrated
+				| Self::PatchGroundCover
 		)
 	}
 
+	// A solid 600 m orchard alone exceeds a 128 MiB storage binding on
+	// common adapters. Keep its authored density and show a 3x3 block.
+	fn tile_side(self) -> i32 {
+		match self {
+			Self::PatchGroundCover => 2,
+			Self::PatchOrchard => 3,
+			_ => 6,
+		}
+	}
+
 	pub fn tiles(self) -> Vec<(ForestGroveKind, Vec3)> {
+		if self == Self::PatchGroundCover {
+			return (0..2)
+				.flat_map(|z| {
+					(0..2).flat_map(move |x| {
+						let origin = Vec3::new(x as f32 * 100.0, 0.0, z as f32 * 100.0);
+						[
+							ForestGroveKind::RollingOaks,
+							ForestGroveKind::CommonTufts,
+							ForestGroveKind::SpottyBushes,
+						]
+						.map(|kind| (kind, origin))
+					})
+				})
+				.collect();
+		}
 		if self.is_patch() {
 			let anchor = if matches!(self, Self::PatchJungle | Self::PatchMixed) {
 				Vec3::new(1400.0, 0.0, 1600.0)
 			} else {
 				Vec3::ZERO
 			};
-			return (0..6)
+			let mut tiles: Vec<_> = (0..self.tile_side())
 				.flat_map(|z| {
-					(0..6).map(move |x| {
+					(0..self.tile_side()).map(move |x| {
 						let kind = match self {
 							Self::PatchPalm => ForestGroveKind::PalmShade,
 							Self::PatchJungle => ForestGroveKind::JungleMassives,
 							Self::PatchTemperate => ForestGroveKind::TemperateLowerMassives,
+							Self::PatchConifer => ForestGroveKind::ConiferMassives,
+							Self::PatchOrchard => ForestGroveKind::Orchard,
+							Self::PatchRiparian => ForestGroveKind::RiparianMix,
+							Self::PatchIntegrated => [
+								ForestGroveKind::RollingOaks,
+								ForestGroveKind::ConiferSapling,
+								ForestGroveKind::RiparianMix,
+								ForestGroveKind::PalmShade,
+								ForestGroveKind::Orchard,
+								ForestGroveKind::Dryland,
+							][((x / 2) + 3 * (z / 3)) as usize],
 							// Four contiguous 300m quadrants retain their original recipe density.
 							_ => match (x < 3, z < 3) {
 								(true, true) => ForestGroveKind::JungleMassives,
@@ -64,12 +110,33 @@ impl PilotGrove {
 					})
 				})
 				.collect();
+			if self == Self::PatchIntegrated {
+				let cover: Vec<_> = tiles
+					.iter()
+					.flat_map(|(_, origin)| {
+						[
+							(ForestGroveKind::CommonTufts, *origin),
+							(ForestGroveKind::SpottyBushes, *origin),
+						]
+					})
+					.collect();
+				tiles.extend(cover);
+			}
+			return tiles;
 		}
 		match self {
 			Self::Palm => vec![(ForestGroveKind::PalmShade, Vec3::ZERO)],
 			Self::Jungle => vec![(ForestGroveKind::JungleMassives, Vec3::new(1600.0, 0.0, 1800.0))],
 			Self::Temperate => vec![(ForestGroveKind::TemperateLowerMassives, Vec3::ZERO)],
-			Self::PatchPalm | Self::PatchJungle | Self::PatchTemperate | Self::PatchMixed => {
+			Self::PatchPalm
+			| Self::PatchJungle
+			| Self::PatchTemperate
+			| Self::PatchMixed
+			| Self::PatchConifer
+			| Self::PatchOrchard
+			| Self::PatchRiparian
+			| Self::PatchIntegrated
+			| Self::PatchGroundCover => {
 				unreachable!("patch handled above")
 			}
 			Self::Mixed => vec![
@@ -95,18 +162,19 @@ pub fn authored_plants(tile: &ForestGroveTile) -> Vec<AuthoredGrovePlant> {
 		ForestGroveTile::PalmShade(g) => g.authored_plants(),
 		ForestGroveTile::JungleMassives(g) => g.authored_plants(),
 		ForestGroveTile::TemperateLowerMassives(g) => g.authored_plants(),
-		_ => Vec::new(),
+		_ => gpu_authored_plants(tile),
 	}
 }
 
 /// GPU capture metadata/colliders must not materialize legacy palm frond samples.
 /// Palms carry complete analytic frond controls and an empty sampled foliage IR.
 pub fn gpu_authored_plants(tile: &ForestGroveTile) -> Vec<AuthoredGrovePlant> {
-	match tile {
-		ForestGroveTile::PalmShade(g) => g.gpu_authored_plants(),
-		ForestGroveTile::JungleMassives(g) => g.gpu_authored_plants(),
-		ForestGroveTile::TemperateLowerMassives(g) => g.gpu_authored_plants(),
-		_ => Vec::new(),
+	match chico::AuthoredGroveCatalog::from_tile(tile, &chico::grove_gpu_owner_settings()) {
+		Ok(catalog) => catalog.plants,
+		Err(error) => {
+			error!("authored capture inventory failed: {error}");
+			Vec::new()
+		}
 	}
 }
 
@@ -134,6 +202,9 @@ impl PatchFixture {
 	/// Art edge views move to the perimeter for foreground crowns; ordinary
 	/// patch views and full-patch art overviews preserve their original poses.
 	pub fn art_pose(self, edge: bool) -> (Vec3, Vec3) {
+		if self.kind == PilotGrove::PatchGroundCover {
+			return (Vec3::new(25.0, 1.4, 25.0), Vec3::new(25.0, 1.4, 55.0));
+		}
 		if !edge {
 			return self.pose(false);
 		}
@@ -202,7 +273,13 @@ impl PatchFixture {
 	}
 }
 
-pub fn spawn(world: &mut World, kind: PilotGrove, gpu: bool, isolated_species: Option<&str>) {
+pub fn spawn(
+	world: &mut World,
+	kind: PilotGrove,
+	gpu: bool,
+	isolated_species: Option<&str>,
+	wood_only: bool,
+) {
 	crate::scene::clear_patches(world);
 	if !kind.is_patch() {
 		crate::world::prepare_pilot_ground(world, kind.tiles()[0].1 + Vec3::new(50.0, 0.0, 50.0));
@@ -284,9 +361,18 @@ pub fn spawn(world: &mut World, kind: PilotGrove, gpu: bool, isolated_species: O
 		let collider_ms = collider_started.elapsed().as_secs_f64() * 1000.0;
 		let catalog_started = std::time::Instant::now();
 		if let Some(species) = isolated_species {
+			if wood_only {
+				inventory.push_str(
+					"material_study: wood_only=true foliage_omitted=true original_skeleton=true\n",
+				);
+				for plant in &mut plants {
+					plant.foliage.clear();
+					plant.fronds = None;
+				}
+			}
 			let catalog = match chico::AuthoredGroveCatalog::from_authored_plants(
 				plants,
-				&vegetation_tree_field::TreeFieldSettings::default(),
+				&chico::grove_gpu_owner_settings(),
 			) {
 				Ok(catalog) => catalog,
 				Err(error) => {
@@ -324,10 +410,25 @@ pub fn spawn(world: &mut World, kind: PilotGrove, gpu: bool, isolated_species: O
 			));
 			continue;
 		}
-		let host = ChicoGroveHost::new(tile, ForestLayer::UpperCanopy);
+		let host = ChicoGroveHost::new(tile, grove_kind.gpu_layer());
 		let catalog_ms = catalog_started.elapsed().as_secs_f64() * 1000.0;
 		inventory.push_str(&format!("  one_time_generation_ms={generation_ms:.3} authored_extraction_ms={extraction_ms:.3} collider_construction_and_spawn_ms={collider_ms:.3} wrapper_catalog_build_ms={catalog_ms:.3}\n"));
 		if gpu && host.gpu_visuals().replaces_kits() {
+			for (index, patch) in host.gpu_visuals().grass_patches().enumerate() {
+				inventory.push_str(&format!("  ground_cover: recipe={grove_kind:?} patch={index} source_sites={} gpu_tuft_expansion=true\n", patch.samples.len()));
+				world.spawn((
+					WorldForest,
+					Name::new(format!("pilot-{grove_kind:?}-grass-{index}")),
+					patch.clone(),
+				));
+			}
+			if let Some(patch) = host.gpu_visuals().bushes.clone() {
+				world.spawn((
+					WorldForest,
+					Name::new(format!("pilot-{grove_kind:?}-bushes")),
+					patch,
+				));
+			}
 			if let Some(grove) = host.gpu_visuals().trees.clone() {
 				let field = &grove.0;
 				bounds = bounds.union(field.bounds);
@@ -351,7 +452,7 @@ pub fn spawn(world: &mut World, kind: PilotGrove, gpu: bool, isolated_species: O
 	}
 	GroveGpuVisuals::admit(false);
 	if kind.is_patch() && !bounds.is_empty() {
-		// Include the entire authored tile footprint, including the legacy Orchard quadrant.
+		// Include every authored tile footprint, including layered ground cover.
 		for (_, origin) in kind.tiles() {
 			bounds.min = bounds.min.min(origin);
 			bounds.max = bounds.max.max(origin + Vec3::new(100.0, 0.0, 100.0));
@@ -365,7 +466,7 @@ pub fn spawn(world: &mut World, kind: PilotGrove, gpu: bool, isolated_species: O
 			Vec2::new(bounds.max.x - bounds.min.x, bounds.max.z - bounds.min.z)
 				+ Vec2::splat(drop * 2.0),
 		);
-		inventory.push_str(&format!("patch_summary: tiles={} footprint_m=600 total_plants={total_plants} selected_species={total_species:?} expected_gpu_plants={expected_gpu_plants} expected_gpu_catalogs={expected_gpu_catalogs} bounds={bounds:?} preview_drop_m={drop} non_benchmark=true\n", kind.tiles().len()));
+		inventory.push_str(&format!("patch_summary: tiles={} footprint_m={} total_plants={total_plants} selected_species={total_species:?} expected_gpu_plants={expected_gpu_plants} expected_gpu_catalogs={expected_gpu_catalogs} bounds={bounds:?} preview_drop_m={drop} non_benchmark=true\n", kind.tiles().len(), kind.tile_side() * 100));
 		world.insert_resource(fixture);
 	} else {
 		world.remove_resource::<PatchFixture>();
@@ -476,7 +577,7 @@ impl FringeView {
 		let (kind, origin) = PilotGrove::Jungle.tiles()[0];
 		let catalog = chico::AuthoredGroveCatalog::from_tile(
 			&grown_tile(kind, origin),
-			&vegetation_tree_field::TreeFieldSettings::default(),
+			&chico::grove_gpu_owner_settings(),
 		)?;
 		let index = catalog
 			.plants
@@ -542,13 +643,11 @@ pub fn pose(shot: &CaptureShot) -> (Vec3, Vec3) {
 		let tiles: Vec<_> = kind
 			.tiles()
 			.into_iter()
-			.filter(|(grove_kind, _)| !matches!(grove_kind, ForestGroveKind::Orchard))
 			.map(|(grove_kind, origin)| grown_tile(grove_kind, origin))
 			.collect();
-		if let Ok(catalog) = chico::AuthoredGroveCatalog::from_tiles(
-			&tiles,
-			&vegetation_tree_field::TreeFieldSettings::default(),
-		) {
+		if let Ok(catalog) =
+			chico::AuthoredGroveCatalog::from_tiles(&tiles, &chico::grove_gpu_owner_settings())
+		{
 			let bounds = catalog.field.bounds;
 			let min = Vec3::new(bounds.min.x, bounds.min.y.max(0.0), bounds.min.z);
 			let center = (min + bounds.max) * 0.5;
@@ -557,7 +656,7 @@ pub fn pose(shot: &CaptureShot) -> (Vec3, Vec3) {
 		}
 	}
 	if !shot.name.starts_with("shadow-")
-		&& !["-close-", "-mid-", "-far-", "-structure-", "-canopy-detail-", "-underside-"]
+		&& !["-close-", "-mid-", "-far-", "-structure-", "-canopy-detail-", "-underside-", "-bark-"]
 			.iter()
 			.any(|part| shot.name.contains(part))
 	{
@@ -566,10 +665,9 @@ pub fn pose(shot: &CaptureShot) -> (Vec3, Vec3) {
 	}
 	let (grove_kind, origin) = kind.tiles()[0];
 	let tile = grown_tile(grove_kind, origin);
-	let Ok(catalog) = chico::AuthoredGroveCatalog::from_tile(
-		&tile,
-		&vegetation_tree_field::TreeFieldSettings::default(),
-	) else {
+	let Ok(catalog) =
+		chico::AuthoredGroveCatalog::from_tile(&tile, &chico::grove_gpu_owner_settings())
+	else {
 		return (shot.camera + origin, shot.look_at + origin);
 	};
 	if shot.name.contains("-mid-") || shot.name.contains("-far-") {
@@ -599,6 +697,23 @@ pub fn pose(shot: &CaptureShot) -> (Vec3, Vec3) {
 	let Some(plant) = selected.and_then(|index| catalog.field.plants.get(index)) else {
 		return (shot.camera + origin, shot.look_at + origin);
 	};
+	if shot.name.contains("-bark-") {
+		let branches = &catalog.field.branches
+			[plant.branch_offset as usize..(plant.branch_offset + plant.branch_count) as usize];
+		if let Some(branch) = branches
+			.iter()
+			.filter(|branch| branch.p0.y >= plant.root.y - 0.1)
+			.max_by(|a, b| a.root_radius_m.total_cmp(&b.root_radius_m))
+		{
+			// The material study isolates the actual skeleton. Frame the
+			// sunlit side where relief is resolved even for massive trunks.
+			let mut center = branch.p0.lerp(branch.p2, 0.08);
+			center.y = center.y.max(plant.root.y + 0.65);
+			let distance = (branch.root_radius_m * 2.55).max(0.85);
+			let direction = Vec3::new(-0.6, 0.0, 0.8);
+			return (center + direction * distance, center);
+		}
+	}
 	if shot.name.contains("-underside-") {
 		// Keep the lens outside the exact crown footprint; Sope's source crown
 		// is hundreds of metres wide, so a fixed root-relative offset is buried
@@ -788,7 +903,7 @@ mod tests {
 			let (grove_kind, origin) = kind.tiles()[0];
 			let catalog = chico::AuthoredGroveCatalog::from_tile(
 				&grown_tile(grove_kind, origin),
-				&vegetation_tree_field::TreeFieldSettings::default(),
+				&chico::grove_gpu_owner_settings(),
 			)
 			.map_err(anyhow::Error::msg)?;
 			let index = catalog
@@ -845,7 +960,7 @@ mod tests {
 		let original_root = source.placement.translation;
 		let isolated = chico::AuthoredGroveCatalog::from_authored_plants(
 			vec![source],
-			&vegetation_tree_field::TreeFieldSettings::default(),
+			&chico::grove_gpu_owner_settings(),
 		)
 		.map_err(anyhow::Error::msg)?;
 		assert_eq!(isolated.plants.len(), 1);
@@ -915,7 +1030,7 @@ mod tests {
 			let (grove_kind, origin) = kind.tiles()[0];
 			let catalog = chico::AuthoredGroveCatalog::from_tile(
 				&grown_tile(grove_kind, origin),
-				&vegetation_tree_field::TreeFieldSettings::default(),
+				&chico::grove_gpu_owner_settings(),
 			)
 			.map_err(anyhow::Error::msg)?;
 			let index = catalog
@@ -973,6 +1088,25 @@ mod tests {
 	}
 
 	#[test]
+	fn integrated_patch_keeps_distinct_layered_source_tiles() {
+		let tiles = PilotGrove::PatchIntegrated.tiles();
+		assert_eq!(tiles.len(), 108);
+		let origins: std::collections::BTreeSet<_> =
+			tiles.iter().map(|(_, p)| (p.x as i32, p.z as i32)).collect();
+		assert_eq!(origins.len(), 36);
+		assert_eq!(
+			tiles.iter().filter(|(kind, _)| *kind == ForestGroveKind::CommonTufts).count(),
+			36
+		);
+		assert_eq!(
+			tiles.iter().filter(|(kind, _)| *kind == ForestGroveKind::SpottyBushes).count(),
+			36
+		);
+		let kinds: std::collections::HashSet<_> = tiles.iter().map(|(kind, _)| *kind).collect();
+		assert_eq!(kinds.len(), 8);
+	}
+
+	#[test]
 	fn large_patch_sources_report_actual_inventory_and_bounds() -> anyhow::Result<()> {
 		use std::collections::BTreeSet;
 		for kind in [
@@ -980,12 +1114,17 @@ mod tests {
 			PilotGrove::PatchTemperate,
 			PilotGrove::PatchJungle,
 			PilotGrove::PatchMixed,
+			PilotGrove::PatchConifer,
+			PilotGrove::PatchOrchard,
+			PilotGrove::PatchRiparian,
 		] {
 			let tiles = kind.tiles();
-			assert_eq!(tiles.len(), 36);
+			let side = if kind == PilotGrove::PatchOrchard { 3 } else { 6 };
+			let count = (side * side) as usize;
+			assert_eq!(tiles.len(), count);
 			let origins: BTreeSet<_> =
 				tiles.iter().map(|(_, origin)| (origin.x as i32, origin.z as i32)).collect();
-			assert_eq!(origins.len(), 36);
+			assert_eq!(origins.len(), count);
 			assert_eq!(
 				origins
 					.iter()
@@ -993,7 +1132,7 @@ mod tests {
 					.max()
 					.zip(origins.iter().map(|p| p.0).min())
 					.map(|(max, min)| max - min),
-				Some(500)
+				Some((side - 1) * 100)
 			);
 			assert_eq!(
 				origins
@@ -1002,7 +1141,7 @@ mod tests {
 					.max()
 					.zip(origins.iter().map(|p| p.1).min())
 					.map(|(max, min)| max - min),
-				Some(500)
+				Some((side - 1) * 100)
 			);
 			let mut bounds = vegetation_tree_field::TreeBounds::empty();
 			let mut total = 0;
@@ -1013,12 +1152,9 @@ mod tests {
 			for (grove_kind, origin) in tiles {
 				let tile = grown_tile(grove_kind, origin);
 				total += tile.plant_sites().len();
-				if grove_kind == ForestGroveKind::Orchard {
-					continue;
-				}
 				let catalog = chico::AuthoredGroveCatalog::from_tile(
 					&tile,
-					&vegetation_tree_field::TreeFieldSettings::default(),
+					&chico::grove_gpu_owner_settings(),
 				)
 				.map_err(anyhow::Error::msg)?;
 				selected += catalog.plants.len();
@@ -1060,7 +1196,7 @@ mod tests {
 				}
 			}
 			println!(
-				"PATCH {kind:?} tiles=36 total={total} selected={selected} branches={branches} leaves={leaves} inventory={species:?} bounds={bounds:?} overall={:?} edge={:?} drop_m={}",
+				"PATCH {kind:?} tiles={count} total={total} selected={selected} branches={branches} leaves={leaves} inventory={species:?} bounds={bounds:?} overall={:?} edge={:?} drop_m={}",
 				fixture.pose(false),
 				fixture.pose(true),
 				fixture.drop_distance()
@@ -1118,11 +1254,9 @@ mod tests {
 		}
 		// Camera framing uses this same analytic catalog, even for paired legacy
 		// cameras; it does not ask for legacy foliage to determine its bounds.
-		let catalog = chico::AuthoredGroveCatalog::from_tile(
-			&tile,
-			&vegetation_tree_field::TreeFieldSettings::default(),
-		)
-		.map_err(anyhow::Error::msg)?;
+		let catalog =
+			chico::AuthoredGroveCatalog::from_tile(&tile, &chico::grove_gpu_owner_settings())
+				.map_err(anyhow::Error::msg)?;
 		assert!(catalog.plants.iter().all(|plant| plant.foliage.is_empty()));
 		assert_eq!(
 			catalog.plants.iter().map(AuthoredGrovePlant::stable_id).collect::<Vec<_>>(),
@@ -1178,7 +1312,7 @@ mod tests {
 			let (grove_kind, origin) = kind.tiles()[0];
 			let catalog = chico::AuthoredGroveCatalog::from_tile(
 				&grown_tile(grove_kind, origin),
-				&vegetation_tree_field::TreeFieldSettings::default(),
+				&chico::grove_gpu_owner_settings(),
 			)
 			.map_err(anyhow::Error::msg)?;
 			let (camera, look_at) = pose(shot);
@@ -1205,7 +1339,7 @@ mod tests {
 			let (grove_kind, origin) = kind.tiles()[0];
 			let catalog = chico::AuthoredGroveCatalog::from_tile(
 				&grown_tile(grove_kind, origin),
-				&vegetation_tree_field::TreeFieldSettings::default(),
+				&chico::grove_gpu_owner_settings(),
 			)
 			.map_err(anyhow::Error::msg)?;
 			let bounds = catalog.field.bounds;

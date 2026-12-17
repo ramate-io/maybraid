@@ -105,6 +105,7 @@ pub fn tuft_vertex(seed: u32, flattened: bool, lod: u32, index: u32) -> TuftVert
 		+ facing * (camber * arch * (1.0 - 0.28 * uv.x * uv.x));
 	let slope = camber * std::f32::consts::PI * (t * std::f32::consts::PI).cos() / length.max(0.01);
 	let mut normal = (facing - along * slope - across * (uv.x * 0.12)).normalize();
+	normal = normal.lerp(facing, 0.42).normalize();
 	let angle = hash_u32_to_unit(seed ^ 0x9e37_79b9) * std::f32::consts::TAU;
 	position = yaw(position * 1.18, angle);
 	normal = yaw(normal, angle);

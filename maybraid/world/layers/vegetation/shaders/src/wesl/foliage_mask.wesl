@@ -96,6 +96,20 @@ fn foliage_hanging_leaf(uv:vec2<f32>,row:i32,seed:u32,rows:f32)->f32 {
 }
 
 fn foliage_hanging_mask(uv:vec2<f32>,seed:u32,params:HangingMaskParams)->f32 {
+    return foliage_hanging_mask_filtered(uv,seed,params,1.0);
+}
+
+// The caller supplies sample-footprint detail: one for resolved tiny leaves,
+// zero for their narrow strand silhouette. Anchors, row phase and endpoints
+// never change. No camera or derivative operations belong in this library.
+fn foliage_hanging_mask_filtered(uv:vec2<f32>,seed:u32,params:HangingMaskParams,detail:f32)->f32 {
+    return foliage_hanging_mask_profile(uv,seed,params,detail,1.0);
+}
+
+// Leaf spread separates fine willow strands from fewer, broader vine leaves.
+// Stem phase and end positions stay fixed; spread changes only leaf occupancy.
+fn foliage_hanging_mask_profile(uv:vec2<f32>,seed:u32,params:HangingMaskParams,detail:f32,leaf_spread:f32)->f32 {
+    let resolved=clamp(detail,0.0,1.0);
     let strands=max(params.strands,1.0);
     let base=i32(floor((uv.x*0.5+0.5)*strands));
     var occupancy=0.0;
@@ -107,15 +121,18 @@ fn foliage_hanging_mask(uv:vec2<f32>,seed:u32,params:HangingMaskParams)->f32 {
         let center=(f32(strand)+0.2+0.6*hash_u32_to_unit(h^0x27d4eb2du))/strands*2.0-1.0
             +sin(uv.y*5.0+phase)*0.014+sin(uv.y*13.0+phase)*0.006;
         let relative=vec2<f32>(uv.x-center,uv.y);
-        let stem=(1.0-smoothstep(0.0015,0.0035,abs(relative.x)))
+        let stem=(1.0-smoothstep(mix(0.004,0.0015,resolved),mix(0.009,0.0035,resolved),abs(relative.x)))
             *(1.0-smoothstep(end-0.02,end,uv.y));
         let rows=max(mix(params.rows_min,params.rows_max,hash_u32_to_unit(h^0xa0761d65u)),1.0);
         let row=i32(floor(uv.y*rows));
         var leaves=0.0;
-        for (var j=-1;j<=1;j++) {
-            leaves=max(leaves,foliage_hanging_leaf(relative,row+j,h,rows));
+        if (resolved>0.2) {
+            for (var j=-1;j<=1;j++) {
+                let leaf_uv=vec2<f32>(relative.x/max(leaf_spread,0.1),relative.y);
+                leaves=max(leaves,foliage_hanging_leaf(leaf_uv,row+j,h,rows));
+            }
         }
-        leaves*=1.0-smoothstep(end-0.04,end,uv.y);
+        leaves*=resolved*(1.0-smoothstep(end-0.04,end,uv.y));
         occupancy=max(occupancy,max(stem,leaves));
     }
     return occupancy;

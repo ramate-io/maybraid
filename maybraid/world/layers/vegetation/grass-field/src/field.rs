@@ -4,6 +4,7 @@ use bevy::prelude::*;
 use vegetation_shaders::wesl::{BladeDescriptor, GrassPatchHeader, LodThresholds, WindInputs};
 
 use crate::bounds::GrassBounds;
+use crate::parting::GrassPartingSettings;
 use crate::patch::GrassPatch;
 
 /// Tunables for GPU list capacities and wind. Authoring budgets live here, not in WESL.
@@ -16,6 +17,7 @@ pub struct GrassFieldSettings {
 	pub diagnostics: bool,
 	/// When set, select/draw use this time instead of `Time` (deterministic captures).
 	pub freeze_time_s: Option<f32>,
+	pub parting: GrassPartingSettings,
 }
 
 impl GrassFieldSettings {
@@ -42,6 +44,7 @@ impl Default for GrassFieldSettings {
 			lod: LodThresholds::field_default(),
 			diagnostics: false,
 			freeze_time_s: None,
+			parting: GrassPartingSettings::default(),
 		}
 	}
 }
@@ -49,6 +52,7 @@ impl Default for GrassFieldSettings {
 /// CPU mirror of the persistent GPU blade/patch buffers.
 #[derive(Resource, Clone, Debug, Default)]
 pub struct GrassField {
+	pub gpu_reservation: Option<std::sync::Arc<crate::GrassGpuReservation>>,
 	pub blades: Vec<BladeDescriptor>,
 	pub patches: Vec<GrassPatchHeader>,
 	pub bounds: GrassBounds,
@@ -62,6 +66,8 @@ impl GrassField {
 		settings: &GrassFieldSettings,
 	) -> Self {
 		let patches: Vec<_> = patches.into_iter().collect();
+		let gpu_reservation =
+			if patches.len() == 1 { patches[0].gpu_reservation.clone() } else { None };
 		let grove_residency = patches.iter().any(|patch| patch.grove_residency);
 		let mut blades = Vec::new();
 		let mut headers = Vec::new();
@@ -80,7 +86,7 @@ impl GrassField {
 			blades.extend(desc);
 			headers.push(header);
 		}
-		Self { blades, patches: headers, bounds, generation: 0, grove_residency }
+		Self { blades, patches: headers, bounds, generation: 0, grove_residency, gpu_reservation }
 	}
 
 	pub fn with_generation(mut self, generation: u64) -> Self {

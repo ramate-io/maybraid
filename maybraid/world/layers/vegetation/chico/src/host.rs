@@ -30,53 +30,60 @@ impl ChicoGroveHost {
 	}
 
 	fn presentation_bounds(legacy: Aabb3d, visuals: &crate::GroveGpuVisuals) -> Aabb3d {
-		visuals
+		let mut bounds = visuals
 			.trees
 			.as_ref()
 			.filter(|grove| !grove.0.bounds.is_empty())
-			.map_or(legacy, |grove| Aabb3d::from_min_max(grove.0.bounds.min, grove.0.bounds.max))
+			.map(|grove| (grove.0.bounds.min, grove.0.bounds.max));
+		for patch in visuals.grass_patches() {
+			let grass = patch.bounds(&vegetation_grass_field::GrassFieldSettings::default());
+			if grass.is_empty() {
+				continue;
+			}
+			bounds = Some(bounds.map_or((grass.min, grass.max), |(min, max)| {
+				(min.min(grass.min), max.max(grass.max))
+			}));
+		}
+		bounds.map_or(legacy, |(min, max)| Aabb3d::from_min_max(min, max))
 	}
 
-	/// A blended HCSG grove has one GPU owner for all allowlisted contributions.
-	/// Nonselected contributions retain their original presentation independently.
+	/// All recipe contributions share one logical High/unloaded owner. Each
+	/// grass recipe keeps its own palette; woody species share one authored catalog.
 	pub fn for_tiles(tiles: &[ForestGroveTile], layer: ForestLayer) -> Vec<Self> {
-		if !crate::GroveGpuVisuals::admitted() {
-			return tiles.iter().cloned().map(|tile| Self::new(tile, layer)).collect();
-		}
-		let (selected, legacy): (Vec<_>, Vec<_>) =
-			tiles.iter().cloned().partition(crate::GroveGpuVisuals::allows);
-		let mut hosts: Vec<_> = legacy.into_iter().map(|tile| Self::new(tile, layer)).collect();
-		if let Some(tile) = selected.first() {
-			let visuals = crate::GroveGpuVisuals::claim_tiles(
-				&selected,
-				&crate::tree_field::owner_settings(),
-			);
+		let Some(first) = tiles.first() else {
+			return Vec::new();
+		};
+		if crate::GroveGpuVisuals::admitted() {
+			let visuals =
+				crate::GroveGpuVisuals::claim_tiles(tiles, &crate::tree_field::owner_settings());
 			if visuals.replaces_kits() {
-				let bounds = selected.iter().skip(1).fold(tile.scene_bounds(), |bounds, tile| {
+				let legacy = tiles.iter().skip(1).fold(first.scene_bounds(), |bounds, tile| {
 					let other = tile.scene_bounds();
 					Aabb3d::from_min_max(
 						Vec3::from(bounds.min).min(Vec3::from(other.min)),
 						Vec3::from(bounds.max).max(Vec3::from(other.max)),
 					)
 				});
-				let bounds = Self::presentation_bounds(bounds, &visuals);
-				hosts.push(Self { tile: tile.clone(), layer, visuals, bounds });
-			} else {
-				// Failed admission is atomic across all contributions: never drop a recipe.
-				hosts.extend(selected.into_iter().map(|tile| {
-					let bounds = tile.scene_bounds();
-					Self { tile, layer, visuals: Default::default(), bounds }
-				}));
+				let bounds = Self::presentation_bounds(legacy, &visuals);
+				return vec![Self { tile: first.clone(), layer, visuals, bounds }];
 			}
 		}
-		hosts
+		// Capacity/source failure is atomic, including mixed woody/grass recipes.
+		tiles
+			.iter()
+			.cloned()
+			.map(|tile| {
+				let bounds = tile.scene_bounds();
+				Self { tile, layer, visuals: Default::default(), bounds }
+			})
+			.collect()
 	}
 
 	pub fn drop_out(&self) -> LayerDropOut {
 		LayerDropOut::for_stacked(self.layer, self.tile.is_tuft())
 	}
 
-	/// GPU field snapshot that replaces kit meshes when the experiment is on.
+	/// GPU field snapshot that replaces kit meshes after backend admission.
 	pub fn gpu_visuals(&self) -> &crate::tree_field::GroveGpuVisuals {
 		&self.visuals
 	}
@@ -105,16 +112,19 @@ impl ChicoGroveHost {
 	}
 
 	fn catalog_scene(&self) -> Box<dyn Scene> {
-		if let Some(field) = self.visuals.trees.clone() {
-			return Box::new(bsn! { ~{field} });
+		let children: Vec<Box<dyn Scene>> = self
+			.visuals
+			.additional_grass
+			.iter()
+			.cloned()
+			.map(|patch| Box::new(bsn! {~{patch}}) as Box<dyn Scene>)
+			.collect();
+		match (self.visuals.trees.clone(), self.visuals.grass.clone()) {
+			(Some(field), Some(patch)) => Box::new(bsn! {~{field} ~{patch} Children[{children}]}),
+			(Some(field), None) => Box::new(bsn! {~{field}}),
+			(None, Some(patch)) => Box::new(bsn! {~{patch} Children[{children}]}),
+			(None, None) => Box::new(Self::empty_scene()),
 		}
-		if let Some(patch) = self.visuals.bushes.clone() {
-			return Box::new(bsn! { ~{patch} });
-		}
-		if let Some(patch) = self.visuals.grass.clone() {
-			return Box::new(bsn! { ~{patch} });
-		}
-		Box::new(Self::empty_scene())
 	}
 
 	fn level_scene(&self, level: LodSceneLevel) -> Box<dyn Scene> {
@@ -314,7 +324,7 @@ mod tests {
 	}
 
 	#[test]
-	fn pilot_host_bounds_cover_authored_overhang_and_blended_contributions() -> anyhow::Result<()> {
+	fn gpu_host_bounds_cover_authored_overhang_and_blended_contributions() -> anyhow::Result<()> {
 		use vegetation_groves::jungle_massives::JungleMassivesCell;
 		use vegetation_groves::{GroveCellVariant, JungleMassives};
 		let _lock = crate::GroveGpuVisuals::lock_admission();
@@ -341,7 +351,7 @@ mod tests {
 				.gpu_visuals()
 				.trees
 				.as_ref()
-				.ok_or_else(|| anyhow::anyhow!("missing pilot field"))?;
+				.ok_or_else(|| anyhow::anyhow!("missing authored field"))?;
 			let actual = host.scene_bounds();
 			assert_eq!(Vec3::from(actual.min), field.0.bounds.min);
 			assert_eq!(Vec3::from(actual.max), field.0.bounds.max);
@@ -391,7 +401,7 @@ mod tests {
 	}
 
 	#[test]
-	fn gpu_host_suppresses_kit_chunks_for_all_pilot_groves() {
+	fn gpu_host_suppresses_kit_chunks_for_authored_groves() {
 		let _lock = crate::GroveGpuVisuals::lock_admission();
 		crate::GroveGpuVisuals::admit(true);
 		let extent = GroveExtent::new(Vec3::ZERO, Vec3::new(100.0, 1.0, 100.0));
@@ -665,5 +675,56 @@ mod tests {
 			assert_eq!(host.scene_lod_status(lod_ref), LodSceneStatus::Changed(far_level));
 		});
 		assert_eq!(host.scene_lod_level_from_levels(&[]), LodSceneLevel::UltraLow);
+	}
+	#[test]
+	fn mixed_high_owner_admits_and_retires_all_woody_and_grass_catalogs() -> anyhow::Result<()> {
+		let _lock = crate::GroveGpuVisuals::lock_admission();
+		crate::GroveGpuVisuals::admit(true);
+		let extent = GroveExtent::new(Vec3::ZERO, Vec3::new(100.0, 1.0, 100.0));
+		let tiles: Vec<_> =
+			[ForestGroveKind::PalmShade, ForestGroveKind::TallGrass, ForestGroveKind::WildGrass]
+				.into_iter()
+				.map(|kind| ForestGroveRecipe::uniform(kind, extent).grow(&forest_world_sample()))
+				.collect();
+		let hosts = ChicoGroveHost::for_tiles(&tiles, ForestLayer::LowerCanopy);
+		crate::GroveGpuVisuals::admit(false);
+		assert_eq!(hosts.len(), 1);
+		let host = &hosts[0];
+		let grass_count = host.gpu_visuals().grass_patches().count();
+		assert!(grass_count >= 2);
+		with_lod(Vec3::new(50.0, 20.0, 40.0), |lod_ref| -> anyhow::Result<()> {
+			let mut app = scene_app();
+			app.init_resource::<TreeFieldSettings>()
+				.init_resource::<TreeGroveCatalog>()
+				.init_resource::<TreeCatalogOps>()
+				.init_resource::<GrassFieldSettings>()
+				.init_resource::<GrassGroveCatalog>()
+				.init_resource::<GrassCatalogOps>();
+			let owner = app
+				.world_mut()
+				.spawn_scene(host.scene_with_level(lod_ref, LodSceneLevel::High))?
+				.id();
+			assert_eq!(entities_with::<TreeGrove>(app.world_mut()).len(), 1);
+			assert_eq!(entities_with::<GrassPatch>(app.world_mut()).len(), grass_count);
+			assert_no_kit_or_plant_render_children(app.world_mut(), ForestGroveKind::TallGrass);
+			app.world_mut()
+				.run_system_once(collect_tree_catalog_ops)
+				.map_err(|error| anyhow::anyhow!("catalog collection failed: {error:?}"))?;
+			app.world_mut()
+				.run_system_once(collect_grass_catalog_ops)
+				.map_err(|error| anyhow::anyhow!("catalog collection failed: {error:?}"))?;
+			assert_eq!(app.world().resource::<TreeGroveCatalog>().live_grove_count(), 1);
+			assert_eq!(app.world().resource::<GrassGroveCatalog>().live_grove_count(), grass_count);
+			app.world_mut().despawn(owner);
+			app.world_mut()
+				.run_system_once(collect_tree_catalog_ops)
+				.map_err(|error| anyhow::anyhow!("catalog collection failed: {error:?}"))?;
+			app.world_mut()
+				.run_system_once(collect_grass_catalog_ops)
+				.map_err(|error| anyhow::anyhow!("catalog collection failed: {error:?}"))?;
+			assert_eq!(app.world().resource::<TreeGroveCatalog>().live_grove_count(), 0);
+			assert_eq!(app.world().resource::<GrassGroveCatalog>().live_grove_count(), 0);
+			Ok(())
+		})
 	}
 }

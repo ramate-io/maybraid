@@ -320,8 +320,8 @@ impl<G: ForestGround> hcsg::GenerationScheme for GrownGrove<G> {
 	}
 }
 
-/// One High-only GPU owner combines the allowlisted recipe contributions.
-/// Other recipe contributions keep their original nested host and LOD policy.
+/// One High-only GPU owner combines all admitted recipe contributions.
+/// A rejected group keeps its complete legacy presentation.
 impl<G: ForestGround> LodScene for GrownGrove<G> {
 	fn scene_lod_status(&self, _lod_ref: &LodRef) -> LodSceneStatus {
 		LodSceneStatus::Unchanged
@@ -517,6 +517,19 @@ mod tests {
 		settle_presentation(app, SettlePresentation::layer_integration(IDLE)).map_err(Into::into)
 	}
 
+	// Under contention the worker can idle before all four covered tiles
+	// reach presentation. Wait for the actual fixture before inspecting it.
+	fn settle_origin(app: &mut App) -> anyhow::Result<()> {
+		settle(app)?;
+		let expected = selected_layers(LayeringKind::LushJungle);
+		SettlePresentation::layer_integration(IDLE).wait_until(app, 64, |app| {
+			covered_layers(app).is_ok_and(|tiles| {
+				tiles.len() == 4 && tiles.values().all(|layers| layers == &expected)
+			})
+		})?;
+		Ok(())
+	}
+
 	fn nested_hosts(app: &mut App) -> usize {
 		app.world_mut()
 			.query_filtered::<(), (With<ChicoGroveHost>, Allow<Disabled>)>()
@@ -572,7 +585,7 @@ mod tests {
 	#[test]
 	fn the_neighborhood_grows_the_selected_layers_on_the_ground() -> anyhow::Result<()> {
 		let (mut app, _lock) = app(Vec3::ZERO);
-		settle(&mut app)?;
+		settle_origin(&mut app)?;
 
 		let hosts = grown(&mut app);
 		assert!(!hosts.is_empty(), "the patch grows groves");
@@ -607,7 +620,7 @@ mod tests {
 	#[test]
 	fn groves_stand_on_the_surface() -> anyhow::Result<()> {
 		let (mut app, _lock) = app(Vec3::ZERO);
-		settle(&mut app)?;
+		settle_origin(&mut app)?;
 
 		let storage = app.world().resource::<hcsg::HcsgStorage>().clone();
 		let mut checked = 0;
@@ -644,7 +657,7 @@ mod tests {
 	#[test]
 	fn high_band_trees_present_full_canopy() -> anyhow::Result<()> {
 		let (mut app, _lock) = app(Vec3::ZERO);
-		settle(&mut app)?;
+		settle_origin(&mut app)?;
 		let tiles: usize = grown(&mut app).iter().map(|node| node.value.tiles.len()).sum();
 		assert!(tiles > 0, "origin patch must grow groves before the High-edge move");
 
@@ -697,7 +710,7 @@ mod tests {
 	#[test]
 	fn leaving_the_neighborhood_retires_its_hosts() -> anyhow::Result<()> {
 		let (mut app, _lock) = app(Vec3::ZERO);
-		settle(&mut app)?;
+		settle_origin(&mut app)?;
 		assert!(!grown(&mut app).is_empty());
 
 		let away = Transform::from_xyz(5_000.0, 0.0, 5_000.0);
@@ -711,7 +724,7 @@ mod tests {
 	#[test]
 	fn a_restart_reselects_every_grove() -> anyhow::Result<()> {
 		let (mut app, _lock) = app(Vec3::ZERO);
-		settle(&mut app)?;
+		settle_origin(&mut app)?;
 		let before: BTreeMap<Id, Version> = versions(&mut app).into_iter().collect();
 
 		select(&mut app, LayeringKind::Meadowland);
@@ -787,7 +800,7 @@ mod tests {
 	#[test]
 	fn the_grove_hole_hides_bump_outs() -> anyhow::Result<()> {
 		let (mut app, _lock) = app(Vec3::ZERO);
-		settle(&mut app)?;
+		settle_origin(&mut app)?;
 		assert_eq!(bumped_out(&mut app).len(), 4, "the hole keeps its bump-outs warm");
 		assert_eq!(shown_bump_outs(&mut app), 0);
 

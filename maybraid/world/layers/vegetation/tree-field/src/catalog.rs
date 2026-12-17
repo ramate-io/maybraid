@@ -204,15 +204,30 @@ impl TreeGroveCatalog {
 	}
 
 	pub fn plant_slots(&self) -> usize {
-		self.plants_arena.used as usize
+		self.live
+			.values()
+			.map(|live| live.plants.offset as usize + live.plants.count as usize)
+			.max()
+			.unwrap_or(0)
+			.max(self.plants_arena.used as usize)
 	}
 
 	pub fn branch_slots(&self) -> usize {
-		self.branches_arena.used as usize
+		self.live
+			.values()
+			.map(|live| live.branches.offset as usize + live.branches.count as usize)
+			.max()
+			.unwrap_or(0)
+			.max(self.branches_arena.used as usize)
 	}
 
 	pub fn leaf_slots(&self) -> usize {
-		self.leaves_arena.used as usize
+		self.live
+			.values()
+			.map(|live| live.leaves.offset as usize + live.leaves.count as usize)
+			.max()
+			.unwrap_or(0)
+			.max(self.leaves_arena.used as usize)
 	}
 
 	pub fn contains(&self, id: GroveId) -> bool {
@@ -293,9 +308,40 @@ impl TreeGroveCatalog {
 	fn admit(&mut self, id: GroveId, field: Arc<TreeField>, truncated_plants: u32) {
 		self.retire(id);
 		self.truncated_plants = self.truncated_plants.saturating_add(truncated_plants);
-		let plant_span = self.plants_arena.alloc(field.plants.len() as u32);
-		let branch_span = self.branches_arena.alloc(field.branches.len() as u32);
-		let leaf_span = self.leaves_arena.alloc(field.leaves.len() as u32);
+		let reserved = field.gpu_reservation.is_some();
+		// Native collect reserves every source. Reject manually mixed catalogs
+		// rather than letting independent local and device allocators overlap.
+		if self.live.values().any(|live| live.field.gpu_reservation.is_some() != reserved) {
+			warn!("cannot mix reserved and unreserved tree catalog addresses");
+			return;
+		}
+		let [plant_span, branch_span, leaf_span] = if let Some(lease) = &field.gpu_reservation {
+			if lease
+				.spans
+				.iter()
+				.zip([field.plants.len(), field.branches.len(), field.leaves.len()])
+				.any(|(span, count)| span.count as usize != count)
+			{
+				warn!("tree descriptors do not fit their reserved addresses");
+				return;
+			}
+			if self.live.values().any(|live| {
+				live.field
+					.gpu_reservation
+					.as_ref()
+					.is_some_and(|other| Arc::ptr_eq(other, lease))
+			}) {
+				warn!("cannot admit the same tree address lease under two live owners");
+				return;
+			}
+			lease.spans
+		} else {
+			[
+				self.plants_arena.alloc(field.plants.len() as u32),
+				self.branches_arena.alloc(field.branches.len() as u32),
+				self.leaves_arena.alloc(field.leaves.len() as u32),
+			]
+		};
 		let slot = self.alloc_slot();
 		let (aabb_min, aabb_max) = if field.bounds.is_empty() {
 			(Vec3::ZERO, Vec3::ZERO)
@@ -381,9 +427,11 @@ impl TreeGroveCatalog {
 			});
 		}
 		self.last_write_bytes += live.plants.byte_len(PLANT_DESCRIPTOR_STRIDE).max(16);
-		self.plants_arena.free(live.plants);
-		self.branches_arena.free(live.branches);
-		self.leaves_arena.free(live.leaves);
+		if live.field.gpu_reservation.is_none() {
+			self.plants_arena.free(live.plants);
+			self.branches_arena.free(live.branches);
+			self.leaves_arena.free(live.leaves);
+		}
 		self.free_slots.push(live.slot);
 		self.last_writes += 1;
 		self.generation = self.generation.wrapping_add(1);
@@ -435,6 +483,82 @@ impl TreeGroveCatalog {
 
 #[cfg(test)]
 mod tests {
+	#[test]
+	fn reserved_addresses_survive_reordered_admission_and_release_after_both_catalogs(
+	) -> anyhow::Result<()> {
+		let backend = crate::backend::TreeGpuReadiness::default();
+		backend.configure(2 * PLANT_DESCRIPTOR_STRIDE, 2 * PLANT_DESCRIPTOR_STRIDE);
+		backend.report(true);
+		let make = || -> anyhow::Result<Arc<TreeField>> {
+			Ok(Arc::new(TreeField {
+				plants: vec![PlantDescriptor::inactive()],
+				gpu_reservation: Some(
+					backend.reserve([1, 0, 0]).ok_or_else(|| anyhow::anyhow!("lease"))?,
+				),
+				..Default::default()
+			}))
+		};
+		let first = make()?;
+		let second = make()?;
+		let first_id = GroveId(901);
+		let second_id = GroveId(902);
+		let op = |id, field| TreeCatalogOp::Admit { id, field, truncated_plants: 0 };
+		let mut main = TreeGroveCatalog::with_descriptors();
+		let mut render = TreeGroveCatalog::render();
+		main.apply([op(first_id, Arc::clone(&first)), op(second_id, Arc::clone(&second))], 8);
+		render.apply([op(second_id, second), op(first_id, first)], 8);
+		for id in [first_id, second_id] {
+			let main_record = main
+				.live_records()
+				.find(|(key, _)| *key == id)
+				.ok_or_else(|| anyhow::anyhow!("main record"))?
+				.1;
+			let render_record = render
+				.live_records()
+				.find(|(key, _)| *key == id)
+				.ok_or_else(|| anyhow::anyhow!("render record"))?
+				.1;
+			assert_eq!(main_record.plant_off, render_record.plant_off);
+		}
+		assert!(backend.reserve([1, 0, 0]).is_none());
+		main.apply([TreeCatalogOp::Retire { id: first_id }], 8);
+		assert!(backend.reserve([1, 0, 0]).is_none());
+		render.apply([TreeCatalogOp::Retire { id: first_id }], 8);
+		let reused = backend
+			.reserve([1, 0, 0])
+			.ok_or_else(|| anyhow::anyhow!("retired lease not released"))?;
+		assert_eq!(reused.spans[0].offset, 0);
+		assert_eq!(render.plant_slots(), 2);
+		Ok(())
+	}
+
+	#[test]
+	fn reserved_catalog_rejects_unreserved_address_overlap() -> anyhow::Result<()> {
+		let backend = crate::backend::TreeGpuReadiness::default();
+		backend.configure(1024, 1024);
+		backend.report(true);
+		let reserved = Arc::new(TreeField {
+			plants: vec![PlantDescriptor::inactive()],
+			gpu_reservation: Some(
+				backend.reserve([1, 0, 0]).ok_or_else(|| anyhow::anyhow!("lease"))?,
+			),
+			..Default::default()
+		});
+		let plain =
+			Arc::new(TreeField { plants: vec![PlantDescriptor::inactive()], ..Default::default() });
+		let mut catalog = TreeGroveCatalog::render();
+		catalog.apply(
+			[
+				TreeCatalogOp::Admit { id: GroveId(1), field: reserved, truncated_plants: 0 },
+				TreeCatalogOp::Admit { id: GroveId(2), field: plain, truncated_plants: 0 },
+			],
+			8,
+		);
+		assert!(catalog.contains(GroveId(1)));
+		assert!(!catalog.contains(GroveId(2)));
+		Ok(())
+	}
+
 	use super::*;
 	use crate::field::TreeFieldSettings;
 	use crate::patch::TreePatch;

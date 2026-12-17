@@ -12,9 +12,9 @@ use bevy::prelude::*;
 use vegetation_components::{FoliageGeometry, FrondKit, Placement};
 use vegetation_groves::{AuthoredGrovePlant, AuthoredSpecies};
 use vegetation_tree_field::{
-	BranchDescriptor, LeafDescriptor, PalmFrondParameters, PlantDescriptor, TreeField,
-	TreeFieldSettings, TreePlant, LEAF_GEOMETRY_BALL, LEAF_GEOMETRY_FROND_SEGMENT,
-	LEAF_GEOMETRY_FROND_TIP, LEAF_GEOMETRY_HANGING, LEAF_GEOMETRY_LAYERED_BALL, PARENT_NONE,
+	BranchDescriptor, LEAF_GEOMETRY_BALL, LEAF_GEOMETRY_FROND_SEGMENT, LEAF_GEOMETRY_FROND_TIP,
+	LEAF_GEOMETRY_HANGING, LEAF_GEOMETRY_LAYERED_BALL, LeafDescriptor, PARENT_NONE,
+	PalmFrondParameters, PlantDescriptor, TreeField, TreeFieldSettings, TreePlant,
 };
 
 use crate::ForestGroveTile;
@@ -38,10 +38,47 @@ impl AuthoredGroveCatalog {
 		let mut plants = Vec::new();
 		for tile in tiles {
 			plants.extend(match tile {
-				ForestGroveTile::PalmShade(grove) => grove.gpu_authored_plants(),
+				ForestGroveTile::Alpine(grove) => grove.gpu_authored_plants(),
+				ForestGroveTile::AridConiferSapling(grove) => grove.gpu_authored_plants(),
+				ForestGroveTile::BushScrub(grove) => grove.gpu_authored_plants(),
+				ForestGroveTile::ChristmasTaiga(grove) => grove.gpu_authored_plants(),
+				ForestGroveTile::ConiferMassives(grove) => grove.gpu_authored_plants(),
+				ForestGroveTile::ConiferSapling(grove) => grove.gpu_authored_plants(),
+				ForestGroveTile::DateGrove(grove) => grove.gpu_authored_plants(),
+				ForestGroveTile::Dryland(grove) => grove.gpu_authored_plants(),
+				ForestGroveTile::ForlornSavanna(grove) => grove.gpu_authored_plants(),
+				ForestGroveTile::GoettingenFollow(grove) => grove.gpu_authored_plants(),
+				ForestGroveTile::HighBush(grove) => grove.gpu_authored_plants(),
+				ForestGroveTile::JerrysChaparral(grove) => grove.gpu_authored_plants(),
+				ForestGroveTile::JungleLowerMassives(grove) => grove.gpu_authored_plants(),
 				ForestGroveTile::JungleMassives(grove) => grove.gpu_authored_plants(),
+				ForestGroveTile::Leeward(grove) => grove.gpu_authored_plants(),
+				ForestGroveTile::LevantineScrub(grove) => grove.gpu_authored_plants(),
+				ForestGroveTile::LowBush(grove) => grove.gpu_authored_plants(),
+				ForestGroveTile::Orchard(grove) => grove.gpu_authored_plants(),
+				ForestGroveTile::PalmShade(grove) => grove.gpu_authored_plants(),
+				ForestGroveTile::RiparianGeneral(grove) => grove.gpu_authored_plants(),
+				ForestGroveTile::RiparianMix(grove) => grove.gpu_authored_plants(),
+				ForestGroveTile::RiverineGreen(grove) => grove.gpu_authored_plants(),
+				ForestGroveTile::RollingOaks(grove) => grove.gpu_authored_plants(),
+				ForestGroveTile::Shamanhome(grove) => grove.gpu_authored_plants(),
+				ForestGroveTile::SpottyBushes(grove) => grove.gpu_authored_plants(),
+				ForestGroveTile::Storytellers(grove) => grove.gpu_authored_plants(),
+				ForestGroveTile::StrangeOasis(grove) => grove.gpu_authored_plants(),
 				ForestGroveTile::TemperateLowerMassives(grove) => grove.gpu_authored_plants(),
-				_ => return Err("grove kind is outside the species pilot allowlist".into()),
+				ForestGroveTile::TemperateMassives(grove) => grove.gpu_authored_plants(),
+				ForestGroveTile::TradeWinds(grove) => grove.gpu_authored_plants(),
+				ForestGroveTile::TropicalThicket(grove) => grove.gpu_authored_plants(),
+				ForestGroveTile::TropicalTufts(grove) => grove.gpu_authored_plants(),
+				ForestGroveTile::TropicalUndergrowth(grove) => grove.gpu_authored_plants(),
+				ForestGroveTile::UnendingJungle(grove) => grove.gpu_authored_plants(),
+				ForestGroveTile::Vineyard(grove) => grove.gpu_authored_plants(),
+				ForestGroveTile::WanderingAcacia(grove) => grove.gpu_authored_plants(),
+				ForestGroveTile::BraidGrass(_)
+				| ForestGroveTile::CommonTufts(_)
+				| ForestGroveTile::MonsterGrass(_)
+				| ForestGroveTile::TallGrass(_)
+				| ForestGroveTile::WildGrass(_) => Vec::new(),
 			});
 		}
 		Self::from_authored_plants(plants, settings)
@@ -69,15 +106,7 @@ impl AuthoredGroveCatalog {
 			min = min.min(wood_min);
 			max = max.max(wood_max);
 		}
-		if branches.is_empty()
-			&& (!source.foliage.is_empty()
-				|| source.fronds.as_ref().is_some_and(|fronds| !fronds.is_empty()))
-		{
-			return Err(format!(
-				"{} has foliage but no authoritative wood",
-				source.species.label()
-			));
-		}
+
 		for node in &source.foliage {
 			let palette = Self::palette(&node.material.palette);
 			let mut append = |placement: Mat4, geometry| {
@@ -101,7 +130,7 @@ impl AuthoredGroveCatalog {
 				max = max.max(leaf_max);
 				// Authored foliage has its complete world anchor/frame. The renderer
 				// does not use this reserved root reference to infer an attachment.
-				leaf.parent_branch = 0;
+				leaf.parent_branch = if branches.is_empty() { PARENT_NONE } else { 0 };
 				leaves.push(leaf);
 			};
 			match &node.geometry {
@@ -152,7 +181,7 @@ impl AuthoredGroveCatalog {
 				}
 				let leaf = LeafDescriptor::palm_frond(
 					0,
-					0,
+					if branches.is_empty() { PARENT_NONE } else { 0 },
 					frond.id,
 					PalmFrondParameters {
 						origin: frond.origin,
@@ -389,6 +418,47 @@ mod tests {
 		TemperateLowerMassives,
 	};
 
+	#[test]
+	fn all_grove_kinds_admit_their_generated_woody_catalogs() -> anyhow::Result<()> {
+		let extent =
+			GroveExtent::new(Vec3::new(1600.0, 0.0, 1800.0), Vec3::new(1700.0, 1.0, 1900.0));
+		let mut species = std::collections::BTreeSet::new();
+		for &kind in crate::ForestGroveKind::ALL {
+			let tile =
+				crate::grow_tile(kind, extent, &vegetation_groves::FlatTerrainSample::default());
+			let catalog = AuthoredGroveCatalog::from_tile(&tile, &super::super::owner_settings())
+				.map_err(|error| anyhow::anyhow!("{kind:?}: {error}"))?;
+			assert_eq!(catalog.plants.len(), catalog.field.plants.len());
+			for (source, descriptor) in catalog.plants.iter().zip(&catalog.field.plants) {
+				species.insert(source.species);
+				assert_eq!(descriptor.root, source.placement.translation);
+				assert_eq!(descriptor.plant_id, source.stable_id());
+				assert_eq!(
+					descriptor.branch_count as usize,
+					source.wood.as_ref().map_or(0, Vec::len)
+				);
+				assert!(!source.varietal.is_empty());
+				if source.species == AuthoredSpecies::PalmBush {
+					assert!(source.foliage.is_empty(), "palms bypass sampled legacy rachis");
+					assert!(source.fronds.is_some());
+					assert_eq!(descriptor.branch_count, 0);
+				}
+			}
+		}
+		for expected in [
+			AuthoredSpecies::FriendsConifer,
+			AuthoredSpecies::NorthernConifer,
+			AuthoredSpecies::LiamsConifer,
+			AuthoredSpecies::TemperateConifer,
+			AuthoredSpecies::HighBushShoots,
+			AuthoredSpecies::PalmBush,
+			AuthoredSpecies::PenmarchTorch,
+		] {
+			assert!(species.contains(&expected), "missing {expected:?}");
+		}
+		Ok(())
+	}
+
 	fn placements<T: Copy>(variants: &[T]) -> Vec<GroveCellVariant<T>> {
 		variants
 			.iter()
@@ -400,8 +470,8 @@ mod tests {
 	}
 
 	#[test]
-	fn every_pilot_varietal_preserves_authoritative_geometry_and_legacy_collisions(
-	) -> anyhow::Result<()> {
+	fn every_pilot_varietal_preserves_authoritative_geometry_and_legacy_collisions()
+	-> anyhow::Result<()> {
 		let extent = GroveExtent::new(Vec3::ZERO, Vec3::new(100.0, 1.0, 100.0));
 		let tiles = [
 			ForestGroveTile::PalmShade(PalmShade::from_placements(
@@ -481,10 +551,14 @@ mod tests {
 			assert!(leaf_count > 0);
 			if matches!(source.species, AuthoredSpecies::WaialeaPalm | AuthoredSpecies::DatePalm) {
 				assert!(source.foliage.is_empty(), "GPU palm must bypass sampled High foliage");
-				assert!(catalog.field.leaves
-					[descriptor.leaf_range().start as usize..descriptor.leaf_range().end as usize]
-					.iter()
-					.all(|leaf| leaf.geometry == vegetation_tree_field::LEAF_GEOMETRY_PALM_FROND));
+				assert!(
+					catalog.field.leaves[descriptor.leaf_range().start as usize
+						..descriptor.leaf_range().end as usize]
+						.iter()
+						.all(
+							|leaf| leaf.geometry == vegetation_tree_field::LEAF_GEOMETRY_PALM_FROND
+						)
+				);
 			}
 		}
 		let legacy: Vec<_> = tiles
@@ -722,13 +796,15 @@ mod tests {
 			AuthoredSpecies::RorysHeadTrained,
 		] {
 			source.species = species;
-			assert!(AuthoredGroveCatalog::hanging_accents(
-				&source,
-				&baseline.leaves,
-				baseline.descriptor.aabb_min,
-				baseline.descriptor.aabb_max
-			)
-			.is_empty());
+			assert!(
+				AuthoredGroveCatalog::hanging_accents(
+					&source,
+					&baseline.leaves,
+					baseline.descriptor.aabb_min,
+					baseline.descriptor.aabb_max
+				)
+				.is_empty()
+			);
 		}
 		// Underground wood bounds must never let a low canopy's accent cross ground.
 		source.species = AuthoredSpecies::SopesBanyan;

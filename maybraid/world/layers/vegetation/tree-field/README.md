@@ -7,7 +7,35 @@ the same requirements as
 [#1638](https://github.com/ramate-io/maybraid/issues/1638), scaled up to trees.
 
 Reuses the WESL library and grass/bush patch / select / indirect infrastructure.
-Wood and foliage are distinct draw buckets. Tree recipes stay in this crate.
+Wood and foliage are distinct draw buckets. For world groves, Chico adapts
+the authored skeletons and species colors in [its catalog](../chico/src/tree_field/authored.rs).
+The playground also supports the procedural recipes in this crate.
+
+## Integrated groves
+
+Native worlds with a supported renderer use GPU fields by default. Use
+`MAYBRAID_EXPERIMENT_TREE_FIELD=legacy` for the kit control. Headless tests
+can opt into field ownership with `MAYBRAID_EXPERIMENT_TREE_FIELD=gpu`.
+Each logical grove presents its woody and grass layers together. Unsupported
+adapters and rejected owners keep their full kit path. The production catalog
+covers 36 woody recipes (including the mixed understories) and five grass-only
+recipes. [Ground cover](../grass-field/README.md) expands tufts from surface
+sites. Only structural wood contributes tree colliders.
+
+The palette starts from authored pigments. Overlapping clumps share broad
+paint groups and gaps. Keep the center of a crown legible while allowing
+openings around the rim. Below pixel scale the fine cutouts fade. Sope has
+trailing willow curtains, Honu has leafy vines and palms expand curved fronds
+from controls. The source scale of the massives is retained.
+
+The [bark module](../shaders/src/wesl/bark.wesl) wraps the stem by interpolating
+the unit circle. The distant band keeps broad stain and lichen. Near and mid
+add pigment along resolved seams, fading between 35 and 95 m. Only close,
+thick wood in the near bucket pays for parallax, fading between 6 and 19 m.
+Relief changes the shading coordinates and leaves collision and depth intact.
+
+See the [integrated review scenes](../tree-field-playground/PILOT.md) for
+reproducible large patches and isolated bark views.
 
 ## Architecture
 

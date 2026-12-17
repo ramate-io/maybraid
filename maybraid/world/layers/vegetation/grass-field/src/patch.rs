@@ -44,6 +44,7 @@ impl SurfaceSample {
 /// Bounded spatial patch. Upload compact roots when this changes.
 #[derive(Component, Clone, Debug)]
 pub struct GrassPatch {
+	pub gpu_reservation: Option<std::sync::Arc<crate::GrassGpuReservation>>,
 	pub seed: u32,
 	pub species: GrassSpecies,
 	pub coverage: f32,
@@ -51,6 +52,10 @@ pub struct GrassPatch {
 	pub lod: GrassPatchLod,
 	/// Grove-owned patches keep presence to the 1 km present ring.
 	pub grove_residency: bool,
+	/// Store one site; select/vertex expand bounded procedural blades on the GPU.
+	pub gpu_tufts: bool,
+	/// Optional meadow footprint in the local tangent plane.
+	pub cover_radius_m: Option<f32>,
 }
 
 impl GrassPatch {
@@ -61,12 +66,15 @@ impl GrassPatch {
 		samples: Vec<SurfaceSample>,
 	) -> Self {
 		Self {
+			gpu_reservation: None,
 			seed,
 			species,
 			coverage: coverage.clamp(0.0, 1.0),
 			samples,
 			lod: GrassPatchLod::High,
 			grove_residency: false,
+			gpu_tufts: false,
+			cover_radius_m: None,
 		}
 	}
 
@@ -156,6 +164,24 @@ impl GrassPatch {
 		self
 	}
 
+	pub fn with_gpu_tufts(mut self) -> Self {
+		self.gpu_tufts = true;
+		self
+	}
+
+	/// Spread sparse authored sites into overlapping meadow patches. Keep the
+	/// footprint small on steeper surfaces where the tangent is less reliable.
+	pub fn with_ground_cover(mut self, radius_m: f32) -> Self {
+		self.gpu_tufts = true;
+		self.cover_radius_m = Some(radius_m.clamp(0.1, 2.5));
+		self
+	}
+
+	fn tuft_radius(&self, height: f32, up: Vec3) -> f32 {
+		self.cover_radius_m
+			.map_or(height * 0.35, |radius| radius * (0.3 + 0.7 * up.y.clamp(0.0, 1.0).powi(4)))
+	}
+
 	pub fn with_species(mut self, species: GrassSpecies) -> Self {
 		self.species = species;
 		self
@@ -167,12 +193,23 @@ impl GrassPatch {
 
 	pub fn bounds(&self, settings: &GrassFieldSettings) -> GrassBounds {
 		let fallback = self.species.height_m * (1.0 + self.species.height_jitter);
-		GrassBounds::from_samples(
+		let mut bounds = GrassBounds::from_samples_with_parting(
 			&self.samples,
 			fallback,
 			settings.wind.strength_m,
+			settings.parting.strength,
 			self.species.stiffness,
-		)
+		);
+		if self.gpu_tufts {
+			let radius = self
+				.samples
+				.iter()
+				.map(|s| self.tuft_radius(s.blade_height_m(fallback), s.normal))
+				.fold(0.0_f32, f32::max);
+			bounds.min -= Vec3::splat(radius);
+			bounds.max += Vec3::splat(radius);
+		}
+		bounds
 	}
 
 	/// Compact descriptors for this patch. Identity is `plant_id(seed, i)`.
@@ -241,8 +278,22 @@ impl GrassPatch {
 			width_m: width,
 			facing,
 			plant_id: id,
-			shape: Vec4::new(bend, self.species.taper, self.species.stiffness, rank),
-			palette: Vec4::new(pal.tip_rgb.x, pal.tip_rgb.y, pal.tip_rgb.z, index as f32),
+			shape: Vec4::new(
+				if self.cover_radius_m.is_some() { -bend } else { bend },
+				self.species.taper,
+				self.species.stiffness,
+				rank,
+			),
+			palette: Vec4::new(
+				pal.tip_rgb.x,
+				pal.tip_rgb.y,
+				pal.tip_rgb.z,
+				if self.gpu_tufts {
+					-self.tuft_radius(height.max(0.05), sample.normal)
+				} else {
+					index as f32
+				},
+			),
 		}
 	}
 }
@@ -286,6 +337,24 @@ fn grid_samples(
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn gpu_tufts_keep_one_upload_record_per_authored_site() {
+		let patch = GrassPatch::from_oriented_height_sites(
+			31,
+			[(Vec3::ZERO, Vec3::Y, 0.8), (Vec3::new(2.0, 0.0, 0.0), Vec3::Y, 1.2)],
+		)
+		.with_gpu_tufts();
+		let descriptors = patch.descriptors();
+		assert_eq!(patch.samples.len(), 2);
+		assert_eq!(descriptors.len(), 2);
+		assert!(descriptors.iter().all(|site| site.palette.w < 0.0));
+		let bounds = patch.bounds(&GrassFieldSettings::default());
+		for site in descriptors {
+			assert!(bounds.contains_deformed(site.root + Vec3::X * -site.palette.w));
+			assert!(bounds.contains_deformed(site.root - Vec3::X * -site.palette.w));
+		}
+	}
 
 	#[test]
 	fn zero_coverage_emits_no_blades() -> anyhow::Result<()> {

@@ -19,12 +19,16 @@ use crate::{
 #[derive(Component)]
 struct ArtSky;
 
+/// Capture readiness checks the real stage assets and camera visibility.
+#[derive(Component)]
+pub(crate) struct ArtStageMesh;
+
 #[derive(Component)]
 struct ArtGround(Handle<StandardMaterial>);
 
 #[derive(Resource)]
 struct ArtAssets {
-	meadow: Handle<Image>,
+	meadow_material: Handle<StandardMaterial>,
 	sky_mesh: Handle<Mesh>,
 	sky_material: Handle<StandardMaterial>,
 }
@@ -47,7 +51,11 @@ pub fn clear(world: &mut World) {
 		.map(|(entity, original)| (entity, original.0.clone()))
 		.collect();
 	for (entity, original) in ground {
-		world.entity_mut(entity).insert(MeshMaterial3d(original)).remove::<ArtGround>();
+		world
+			.entity_mut(entity)
+			.insert(MeshMaterial3d(original))
+			.remove::<ArtGround>()
+			.remove::<ArtStageMesh>();
 	}
 	let skies: Vec<_> = world.query_filtered::<Entity, With<ArtSky>>().iter(world).collect();
 	for entity in skies {
@@ -116,22 +124,25 @@ pub fn apply(world: &mut World, shot: &CaptureShot) {
 			falloff: FogFalloff::Linear { start: fog_start, end: fog_end },
 		});
 	}
-	let meadow = world.resource::<ArtAssets>().meadow.clone();
+	let meadow_material = world.resource::<ArtAssets>().meadow_material.clone();
 	let ground: Vec<_> = world
-		.query::<(Entity, &Name, &Mesh3d, &MeshMaterial3d<StandardMaterial>)>()
+		.query::<(Entity, &Name, &Mesh3d, &MeshMaterial3d<StandardMaterial>, Option<&ArtGround>)>()
 		.iter(world)
-		.filter(|(_, name, _, _)| name.as_str() == "world-forest-ground")
-		.map(|(entity, _, mesh, material)| (entity, mesh.0.clone(), material.0.clone()))
+		.filter(|(_, name, _, _, _)| name.as_str() == "world-forest-ground")
+		.map(|(entity, _, mesh, material, original)| {
+			(
+				entity,
+				mesh.0.clone(),
+				original.map_or_else(|| material.0.clone(), |original| original.0.clone()),
+			)
+		})
 		.collect();
 	for (entity, _mesh, original) in ground {
-		let material = world.resource_mut::<Assets<StandardMaterial>>().add(StandardMaterial {
-			base_color: Color::WHITE,
-			base_color_texture: Some(meadow.clone()),
-			uv_transform: Affine2::IDENTITY,
-			perceptual_roughness: 1.0,
-			..default()
-		});
-		world.entity_mut(entity).insert((ArtGround(original), MeshMaterial3d(material)));
+		world.entity_mut(entity).insert((
+			ArtGround(original),
+			ArtStageMesh,
+			MeshMaterial3d(meadow_material.clone()),
+		));
 	}
 	let far = world
 		.query_filtered::<&Projection, With<Camera3d>>()
@@ -143,14 +154,22 @@ pub fn apply(world: &mut World, shot: &CaptureShot) {
 		.unwrap_or(2000.0);
 	let assets = world.resource::<ArtAssets>();
 	let (mesh, material) = (assets.sky_mesh.clone(), assets.sky_material.clone());
-	world.spawn((
-		ArtSky,
-		Name::new("art-review-gradient-sky"),
-		Mesh3d(mesh),
-		MeshMaterial3d(material),
-		Transform::from_translation(camera).with_scale(Vec3::splat(far * 0.94)),
-		NotShadowCaster,
-	));
+	let sky_transform = Transform::from_translation(camera).with_scale(Vec3::splat(far * 0.94));
+	let existing = world.query_filtered::<Entity, With<ArtSky>>().iter(world).next();
+	if let Some(entity) = existing {
+		world.entity_mut(entity).insert(sky_transform);
+	} else {
+		world.spawn((
+			ArtSky,
+			ArtStageMesh,
+			Name::new("art-review-gradient-sky"),
+			Mesh3d(mesh),
+			MeshMaterial3d(material),
+			sky_transform,
+			NotShadowCaster,
+		));
+	}
+
 	if let Some(mut inventory) = world.get_resource_mut::<crate::pilot::PilotInventory>() {
 		// Inventory is retained between views; replace the previous stage receipt.
 		inventory.0 = inventory
@@ -225,5 +244,12 @@ fn install_assets(world: &mut World) {
 		fog_enabled: false,
 		..default()
 	});
-	world.insert_resource(ArtAssets { meadow, sky_mesh, sky_material });
+	let meadow_material = world.resource_mut::<Assets<StandardMaterial>>().add(StandardMaterial {
+		base_color: Color::WHITE,
+		base_color_texture: Some(meadow.clone()),
+		uv_transform: Affine2::IDENTITY,
+		perceptual_roughness: 1.0,
+		..default()
+	});
+	world.insert_resource(ArtAssets { meadow_material, sky_mesh, sky_material });
 }

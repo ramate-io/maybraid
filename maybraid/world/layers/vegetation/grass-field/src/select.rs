@@ -103,11 +103,16 @@ impl CompactedLists {
 	}
 }
 
+// A packed instance uses one tag bit, 25 bits of site index and six bits
+// of blade identity. Keep in sync with select.wesl and blade.wesl.
+pub(crate) const MAX_SITE_LANES: u32 = 64;
+
 /// Mirrors `select.wesl`. Rank-based overflow keeps identity deterministic.
 pub struct GrassSelector {
 	pub view: GrassViewUniform,
 	pub thresholds: LodThresholds,
 	pub capacities: [u32; GRASS_LOD_COUNT],
+	pub parting_strength_m: f32,
 }
 
 impl GrassSelector {
@@ -124,6 +129,7 @@ impl GrassSelector {
 			},
 			view,
 			capacities: [settings.max_per_lod; GRASS_LOD_COUNT],
+			parting_strength_m: settings.parting.strength,
 		}
 	}
 
@@ -147,7 +153,9 @@ impl GrassSelector {
 			return nested_keep(blade.density_rank(), density).then_some(bucket);
 		}
 		let camera = self.view.world_position.truncate();
-		let radius = blade.conservative_extent_m(self.view.wind.w);
+		let radius = blade
+			.conservative_extent_with_parting_m(self.view.wind.w, self.parting_strength_m)
+			+ (-blade.palette.w).max(0.0);
 		let frustum = WorldFrustum::from_clip(self.view.clip_from_world);
 		if !frustum.contains_sphere(blade.root + blade.normal * (blade.height_m * 0.5), radius) {
 			return None;
@@ -182,30 +190,32 @@ impl GrassSelector {
 		}
 		let blade_total: u32 = match spans {
 			Some(spans) => spans.iter().map(|span| span.branch_count).sum(),
-			None => catalog.sources().map(|source| source.blades.len() as u32).sum(),
-		};
-		let keep_fraction = if blade_total == 0 {
-			1.0
-		} else {
-			(self.capacities[0] as f32 / blade_total as f32).min(1.0)
+			None => catalog.blade_slots() as u32,
 		};
 		let mut lists = CompactedLists::default();
 		for source in catalog.sources() {
-			let grove_lod = match spans {
-				None => None,
+			let (grove_lod, ordinal_start) = match spans {
+				None => (None, source.blade_off),
 				Some(spans) => {
 					let Some(span) = spans.iter().find(|span| span.branch_off == source.blade_off)
 					else {
 						continue;
 					};
-					Some(span.lod)
+					(
+						Some(span.lod),
+						spans
+							.iter()
+							.take_while(|item| item.branch_off != source.blade_off)
+							.map(|item| item.branch_count)
+							.sum(),
+					)
 				}
 			};
 			self.append_field_blades(
 				source.blades,
 				source.blade_off,
 				grove_lod,
-				keep_fraction,
+				(ordinal_start, blade_total),
 				&mut lists,
 			);
 		}
@@ -225,11 +235,6 @@ impl GrassSelector {
 		let blade_total = spans
 			.map(|spans| spans.iter().map(|span| span.branch_count).sum::<u32>())
 			.unwrap_or(blades.len() as u32);
-		let keep_fraction = if blade_total == 0 {
-			1.0
-		} else {
-			(self.capacities[0] as f32 / blade_total as f32).min(1.0)
-		};
 		match spans {
 			None => {
 				for patch in patches {
@@ -240,20 +245,22 @@ impl GrassSelector {
 						blades,
 						patch.blade_range(),
 						None,
-						keep_fraction,
+						(patch.blade_offset, blade_total),
 						&mut lists,
 					);
 				}
 			}
 			Some(spans) => {
+				let mut ordinal_start = 0;
 				for span in spans {
 					self.append_blades(
 						blades,
 						span.branch_range(),
 						Some(span.lod),
-						keep_fraction,
+						(ordinal_start, blade_total),
 						&mut lists,
 					);
+					ordinal_start += span.branch_count;
 				}
 			}
 		}
@@ -265,26 +272,62 @@ impl GrassSelector {
 		blades: &[BladeDescriptor],
 		range: std::ops::Range<u32>,
 		grove_lod: Option<u32>,
-		keep_fraction: f32,
+		candidates: (u32, u32),
 		lists: &mut CompactedLists,
 	) {
+		let first = range.start;
 		for index in range {
 			let Some(blade) = blades.get(index as usize) else {
 				continue;
 			};
 			lists.considered += 1;
-			if blade.density_rank() >= keep_fraction {
-				continue;
-			}
 			let Some(bucket) = self.classify_with_lod(blade, grove_lod) else {
 				continue;
 			};
-			let lod = bucket as usize;
+			self.append_site(
+				blade,
+				index,
+				bucket,
+				(candidates.0 + index - first, candidates.1),
+				lists,
+			);
+		}
+	}
+
+	/// Lane-major quotas are exact and independent of GPU invocation order.
+	fn site_lane_budget(ordinal: u32, total: u32, capacity: u32) -> u32 {
+		if total == 0 || ordinal >= total {
+			return 0;
+		}
+		(capacity / total).min(MAX_SITE_LANES)
+			+ u32::from(capacity / total < MAX_SITE_LANES && ordinal < capacity % total)
+	}
+
+	fn append_site(
+		&self,
+		blade: &BladeDescriptor,
+		index: u32,
+		bucket: u32,
+		candidates: (u32, u32),
+		lists: &mut CompactedLists,
+	) {
+		let tuft = blade.palette.w < 0.0;
+		let lanes = if !tuft {
+			1
+		} else if blade.shape.x < 0.0 {
+			MAX_SITE_LANES >> (2 * bucket)
+		} else {
+			8 >> bucket
+		};
+		let lod = bucket as usize;
+		let lanes =
+			lanes.min(Self::site_lane_budget(candidates.0, candidates.1, self.capacities[lod]));
+		for lane in 0..lanes {
 			if lists.indices[lod].len() as u32 >= self.capacities[lod] {
 				lists.overflow[lod] += 1;
 				continue;
 			}
-			lists.indices[lod].push(index);
+			lists.indices[lod].push(if tuft { 0x80000000 | (index << 6) | lane } else { index });
 			lists.submitted += 1;
 		}
 	}
@@ -294,24 +337,21 @@ impl GrassSelector {
 		blades: &[BladeDescriptor],
 		blade_off: u32,
 		grove_lod: Option<u32>,
-		keep_fraction: f32,
+		candidates: (u32, u32),
 		lists: &mut CompactedLists,
 	) {
 		for (local, blade) in blades.iter().enumerate() {
 			lists.considered += 1;
-			if blade.density_rank() >= keep_fraction {
-				continue;
-			}
 			let Some(bucket) = self.classify_with_lod(blade, grove_lod) else {
 				continue;
 			};
-			let lod = bucket as usize;
-			if lists.indices[lod].len() as u32 >= self.capacities[lod] {
-				lists.overflow[lod] += 1;
-				continue;
-			}
-			lists.indices[lod].push(blade_off + local as u32);
-			lists.submitted += 1;
+			self.append_site(
+				blade,
+				blade_off + local as u32,
+				bucket,
+				(candidates.0 + local as u32, candidates.1),
+				lists,
+			);
 		}
 	}
 }
@@ -322,7 +362,7 @@ mod tests {
 	use crate::field::{GrassField, GrassFieldSettings};
 	use crate::patch::GrassPatch;
 	use bevy::camera::CameraProjection;
-	use bevy::math::{Vec2, Vec4};
+	use bevy::math::{Vec2, Vec3Swizzles, Vec4};
 	use bevy::prelude::{PerspectiveProjection, Transform};
 
 	fn look_view(origin: Vec3, target: Vec3, height_px: f32) -> GrassViewUniform {
@@ -359,6 +399,106 @@ mod tests {
 	}
 
 	#[test]
+	fn compact_tuft_lanes_are_nested_bounded_and_decode_to_original_site() {
+		let patch = GrassPatch::from_height_sites(7, [(Vec3::ZERO, 0.8)]).with_gpu_tufts();
+		let settings = GrassFieldSettings::default();
+		let field = GrassField::rebuild([&patch], &settings);
+		assert_eq!(field.blades.len(), 1);
+		let mut view = look_view(Vec3::new(0.0, 1.0, 4.0), Vec3::ZERO, 720.0);
+		view.lod_density = Vec4::new(1.0, 1.0, 1.0, 0.0);
+		let mut selector = GrassSelector::from_view(view, &settings);
+		for (lod, expected) in [(0, 8), (1, 4), (2, 2)] {
+			let span = GroveVisibleSpan {
+				branch_off: 0,
+				branch_count: 1,
+				leaf_off: 0,
+				leaf_count: 0,
+				lod,
+			};
+			let lists = selector.compact_spans(&field.blades, &field.patches, Some(&[span]));
+			assert_eq!(lists.submitted, expected);
+			for (lane, packed) in lists.indices[lod as usize].iter().enumerate() {
+				assert_eq!(packed & 0x80000000, 0x80000000);
+				assert_eq!((packed & 0x7fffffff) >> 6, 0);
+				assert_eq!(packed & 63, lane as u32);
+			}
+		}
+		selector.capacities = [3; GRASS_LOD_COUNT];
+		let mut lists = CompactedLists::default();
+		selector.append_site(&field.blades[0], 123, 0, (0, 1), &mut lists);
+		assert_eq!(lists.submitted, 3);
+		assert_eq!(lists.overflow[0], 0);
+		assert!(lists.indices[0].iter().all(|packed| (packed & 0x7fffffff) >> 6 == 123));
+		assert_eq!(selector.compact_spans(&field.blades, &field.patches, Some(&[])).submitted, 0);
+	}
+
+	#[test]
+	fn meadow_sites_use_nested_disks_without_uploading_extra_descriptors() {
+		let patch = GrassPatch::from_height_sites(7, [(Vec3::ZERO, 0.8)]).with_ground_cover(2.15);
+		let settings = GrassFieldSettings::default();
+		let field = GrassField::rebuild([&patch], &settings);
+		assert_eq!(field.blades.len(), 1);
+		let blade = &field.blades[0];
+		assert_eq!(blade.palette.w, -2.15);
+		assert!(patch.bounds(&settings).max.x >= 2.15);
+		let selector = GrassSelector::from_view(
+			look_view(Vec3::new(0.0, 1.0, 4.0), Vec3::ZERO, 720.0),
+			&settings,
+		);
+		for (bucket, count) in [(0, 64), (1, 16), (2, 4)] {
+			let mut lists = CompactedLists::default();
+			selector.append_site(blade, 123, bucket, (0, 1), &mut lists);
+			assert_eq!(lists.submitted, count);
+			for (i, packed) in lists.indices[bucket as usize].iter().enumerate() {
+				assert_eq!(*packed, 0x80000000 | (123 << 6) | i as u32);
+			}
+		}
+	}
+
+	#[test]
+	fn lane_quotas_bound_all_invocation_orders_and_sparse_span_offsets() {
+		for total in [1, 3, 257, 1000] {
+			for capacity in
+				[0, 1, total - 1, total, total + 3, total * 64 - 1, total * 64, total * 128]
+			{
+				let forward: u32 =
+					(0..total).map(|i| GrassSelector::site_lane_budget(i, total, capacity)).sum();
+				let reverse: u32 = (0..total)
+					.rev()
+					.map(|i| GrassSelector::site_lane_budget(i, total, capacity))
+					.sum();
+				assert_eq!(forward, capacity.min(total * 64));
+				assert_eq!(forward, reverse);
+			}
+		}
+		let patch =
+			GrassPatch::from_height_sites(7, [(Vec3::ZERO, 0.8), (Vec3::X, 0.8)]).with_gpu_tufts();
+		let settings = GrassFieldSettings::default();
+		let field = GrassField::rebuild([&patch], &settings);
+		let mut view = look_view(Vec3::new(0.0, 1.0, 4.0), Vec3::ZERO, 720.0);
+		view.lod_density = Vec4::new(1.0, 1.0, 1.0, 0.0);
+		let mut selector = GrassSelector::from_view(view, &settings);
+		selector.capacities = [5; GRASS_LOD_COUNT];
+		let mut sparse = vec![field.blades[0]; 13];
+		sparse[12] = field.blades[1];
+		let spans = [
+			GroveVisibleSpan {
+				branch_off: 12,
+				branch_count: 1,
+				leaf_off: 0,
+				leaf_count: 0,
+				lod: 0,
+			},
+			GroveVisibleSpan { branch_off: 3, branch_count: 1, leaf_off: 0, leaf_count: 0, lod: 0 },
+		];
+		let lists = selector.compact_spans(&sparse, &[], Some(&spans));
+		assert_eq!(lists.submitted, 5);
+		assert_eq!(lists.overflow, [0; GRASS_LOD_COUNT]);
+		assert_eq!(lists.indices[0].iter().filter(|i| (**i & 0x7fffffff) >> 6 == 12).count(), 3);
+		assert_eq!(lists.indices[0].iter().filter(|i| (**i & 0x7fffffff) >> 6 == 3).count(), 2);
+	}
+
+	#[test]
 	fn zero_blades_submits_nothing() -> anyhow::Result<()> {
 		let settings = GrassFieldSettings::default();
 		let selector = GrassSelector::from_view(
@@ -368,6 +508,26 @@ mod tests {
 		let lists = selector.compact(&[], &[]);
 		assert_eq!(lists.submitted, 0);
 		assert_eq!(lists.triangle_count(), 0);
+		Ok(())
+	}
+
+	#[test]
+	fn wind_then_parting_keeps_roots_and_does_not_reapply_arch() -> anyhow::Result<()> {
+		use vegetation_shaders::wesl::{
+			deform_along_curve, part_along_curve, PartingCapsule, WindInputs,
+		};
+		let root = Vec3::new(0.18, 0.0, 2.4);
+		let rest = root + Vec3::Y * 0.6;
+		let wind = vegetation_shaders::wesl::wind_field(root.xz(), WindInputs::gentle_botw(0.85));
+		let winded = deform_along_curve(rest, root, 1.0, wind, 0.05);
+		let capsule = PartingCapsule::character(Vec3::new(0.0, 0.9, 3.15));
+		let part =
+			capsule.sample_world(root, Vec3::new(0.0, 0.6, 0.0), Vec3::Z, Vec3::X, 0.85, 1.6, 0.22);
+		let composed = part_along_curve(winded, root, 1.0, part, 0.05);
+		let rooted = part_along_curve(winded, root, 0.0, part, 0.05);
+		assert_eq!(rooted, root);
+		assert!(composed.distance(winded) > 0.02, "tip should swath on top of wind");
+		assert!((composed.y - winded.y).abs() < 0.08, "parting must not re-arch the rest curve");
 		Ok(())
 	}
 

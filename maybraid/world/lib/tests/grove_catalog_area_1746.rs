@@ -1,4 +1,4 @@
-//! Allowlisted GPU catalogs and retained legacy groves through `WorldLayersPlugin`.
+//! Authored woody and grass GPU catalogs through `WorldLayersPlugin`.
 //!
 //! This is the Discovery world `GamePlugin` / `WorldPlugin::game` installs
 //! (`maybraid` binary, Tracy, `profiling/grove-lifecycle.py`). It is not the
@@ -235,7 +235,8 @@ fn spawn_pilot_high(app: &mut App) -> anyhow::Result<Vec<Entity>> {
 	Ok(owners)
 }
 
-fn assert_area_1746_nonselected_keeps_legacy() -> anyhow::Result<()> {
+fn spawn_understory(app: &mut App) -> anyhow::Result<(Entity, Entity)> {
+	let mut owners = Vec::new();
 	let tile = area_1746_tile();
 	let world = FlatTerrainSample::default();
 	let xf = Transform::from_translation(AREA_1746);
@@ -251,37 +252,23 @@ fn assert_area_1746_nonselected_keeps_legacy() -> anyhow::Result<()> {
 		(ForestGroveKind::TallGrass, ForestLayer::Tufts),
 	] {
 		let tile = ForestGroveRecipe::uniform(kind, tile).grow(&world);
-		anyhow::ensure!(
-			!tile.plant_sites().is_empty(),
-			"{kind:?} legacy fixture must contain plants"
-		);
-		// Compare the complete legacy host policy, including tuft height filtering.
-		GroveGpuVisuals::admit(false);
-		let legacy = ChicoGroveHost::new(tile.clone(), layer);
-		GroveGpuVisuals::admit(true);
-		let expected = legacy.scene_chunks_with_level(&lod_ref, LodSceneLevel::High);
+		anyhow::ensure!(!tile.plant_sites().is_empty(), "{kind:?} fixture must contain plants");
 		let host = ChicoGroveHost::new(tile, layer);
-		anyhow::ensure!(
-			!host.gpu_visuals().replaces_kits(),
-			"{kind:?} is outside the pilot allowlist"
-		);
-		let actual = host.scene_chunks_with_level(&lod_ref, LodSceneLevel::High);
-		anyhow::ensure!(actual.total_weight() > 1, "{kind:?} lost its legacy High content");
-		anyhow::ensure!(
-			actual.total_weight() == expected.total_weight(),
-			"{kind:?} changed legacy High weight"
-		);
-		anyhow::ensure!(
-			actual.total_primitives() == expected.total_primitives(),
-			"{kind:?} changed legacy High primitives"
-		);
+		let owner = app
+			.world_mut()
+			.spawn_scene(host.scene_with_level(&lod_ref, LodSceneLevel::High))?
+			.id();
+		assert_no_kit_hierarchy(app.world(), owner)?;
+		let grass = kind == ForestGroveKind::TallGrass;
+		anyhow::ensure!(app.world().get::<GrassPatch>(owner).is_some() == grass);
+		anyhow::ensure!(app.world().get::<TreeGrove>(owner).is_some() != grass);
+		owners.push(owner);
 	}
-	Ok(())
+	Ok((owners[0], owners[1]))
 }
 
 #[test]
-fn gpu_env_world_layers_admits_only_pilot_groves_and_preserves_area_1746_legacy(
-) -> anyhow::Result<()> {
+fn gpu_env_world_layers_admits_woody_and_grass_catalogs() -> anyhow::Result<()> {
 	let _env = ExperimentEnv::set_gpu();
 	let mut app = world_app();
 
@@ -291,6 +278,9 @@ fn gpu_env_world_layers_admits_only_pilot_groves_and_preserves_area_1746_legacy(
 	anyhow::ensure!(app.world().get_resource::<GrassGroveCatalog>().is_some());
 
 	app.update();
+	app.world_mut()
+		.query_filtered::<&vegetation_grass_field::GrassPartingOccluder, With<WorldPlayer>>()
+		.single(app.world())?;
 	let names = presenter_names(&mut app);
 	for expected in [
 		"TreeFieldWood",
@@ -317,23 +307,18 @@ fn gpu_env_world_layers_admits_only_pilot_groves_and_preserves_area_1746_legacy(
 			false
 		}
 	};
-	// Area 1746 is a real world-stream wiring probe, not a pinned pilot biome.
-	// Any nonselected recipes discovered here must retain their legacy path.
-	let mut hosts = app.world_mut().query_filtered::<&ChicoGroveHost, Allow<Disabled>>();
-	for host in hosts.iter(app.world()) {
-		anyhow::ensure!(
-			host.gpu_visuals().replaces_kits() == GroveGpuVisuals::allows(&host.tile),
-			"streamed host violated the pilot allowlist"
-		);
-	}
-	assert_area_1746_nonselected_keeps_legacy()?;
-	let owners = spawn_pilot_high(&mut app)?;
+	let (bush_owner, grass_owner) = spawn_understory(&mut app)?;
+	let mut owners = spawn_pilot_high(&mut app)?;
+	owners.push(bush_owner);
+	let grass_id = GroveId::from_entity(grass_owner);
 	// Catalog admission is budgeted. Poll the actual owner receipts without
 	// waiting for unrelated terrain/world generation to become globally idle.
 	let deadline = std::time::Instant::now() + Duration::from_secs(30);
 	for _ in 0..48 {
 		let catalog = app.world().resource::<TreeGroveCatalog>();
-		if owners.iter().all(|owner| catalog.contains(GroveId::from_entity(*owner))) {
+		if owners.iter().all(|owner| catalog.contains(GroveId::from_entity(*owner)))
+			&& app.world().resource::<GrassGroveCatalog>().contains(grass_id)
+		{
 			break;
 		}
 		anyhow::ensure!(std::time::Instant::now() < deadline, "pilot catalog admission timed out");
@@ -342,10 +327,10 @@ fn gpu_env_world_layers_admits_only_pilot_groves_and_preserves_area_1746_legacy(
 
 	let (trees, bushes, grass) = live_counts(&app);
 	anyhow::ensure!(trees >= owners.len(), "every pilot fixture must admit a tree catalog");
-	anyhow::ensure!(bushes == 0 && grass == 0, "nonselected world groves entered GPU catalogs");
+	anyhow::ensure!(bushes == 0 && grass > 0, "expected authored shrubs and a grass catalog");
 	let (tree_admits, bush_admits, grass_admits) = admit_counts(&app);
 	anyhow::ensure!(tree_admits >= owners.len(), "missing TreeCatalogOp::Admit");
-	anyhow::ensure!(bush_admits == 0 && grass_admits == 0, "nonselected GPU admits");
+	anyhow::ensure!(bush_admits == 0 && grass_admits > 0, "expected a grass admit");
 	for owner in owners {
 		let id = GroveId::from_entity(owner);
 		anyhow::ensure!(
@@ -368,13 +353,15 @@ fn gpu_env_world_layers_admits_only_pilot_groves_and_preserves_area_1746_legacy(
 			.iter(app.world())
 			.count() == 0
 	);
+	anyhow::ensure!(app.world().resource::<GrassGroveCatalog>().contains(grass_id));
+	let grass_ops = &app.world().resource::<GrassCatalogOps>().ops;
 	anyhow::ensure!(
-		app.world_mut()
-			.query_filtered::<(), (With<GrassPatch>, Allow<Disabled>)>()
-			.iter(app.world())
-			.count() == 0
+		grass_ops
+			.iter()
+			.filter(|op| matches!(op, GrassCatalogOp::Admit { id, .. } if *id == grass_id))
+			.count() == 1
 	);
-
+	assert_no_kit_hierarchy(app.world(), grass_owner)?;
 	eprintln!("area-1746 pilot world: streamed={streamed} hosts={} trees={trees} bushes={bushes} grass={grass} admits={tree_admits}/{bush_admits}/{grass_admits}", nested_hosts(&mut app));
 	Ok(())
 }
