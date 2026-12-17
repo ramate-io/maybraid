@@ -57,7 +57,7 @@ impl NormalizeChunk for WaterMesh {
 }
 impl IdentifiedMesh for WaterMesh {
 	fn id(&self) -> MeshId {
-		self.water.id().with_suffix(":water-visual-v2-falls-v1")
+		self.water.id().with_suffix(":water-visual-v3-adaptive-v1")
 	}
 
 	fn custom_vertex_attributes(&self) -> &'static [bevy::mesh::MeshVertexAttribute] {
@@ -66,7 +66,13 @@ impl IdentifiedMesh for WaterMesh {
 }
 impl MeshBuilder for WaterMesh {
 	fn build_mesh_impl(&self, chunk: &CascadeChunk) -> Option<Mesh> {
-		let mut mesh = self.water.cpu_chunk_mesh(chunk, &CpuShotOptions::default())?;
+		let grid = if self.water.volume_terrain { None } else { self.water.terrain.grid(chunk) };
+		let (mut mesh, columns) = if let Some(grid) = grid {
+			let (mesh, columns) = grid.water(&self.water, chunk)?;
+			(mesh, Some(columns))
+		} else {
+			(self.water.cpu_chunk_mesh(chunk, &CpuShotOptions::default())?, None)
+		};
 		let VertexAttributeValues::Float32x3(positions) =
 			mesh.attribute(Mesh::ATTRIBUTE_POSITION)?
 		else {
@@ -81,14 +87,21 @@ impl MeshBuilder for WaterMesh {
 		// A flat 32² patch therefore has 4096 vertices but only 33² XZ samples.
 		// Memoize exact query inputs for this build only (including dry results).
 		// No quantization, cross-cell state, or iteration-dependent output.
-		let mut surface_samples =
-			HashMap::with_capacity(positions.len().min((chunk.resolution() + 1).pow(2)));
-		for position in positions {
+		let mut surface_samples = if columns.is_none() {
+			HashMap::with_capacity(positions.len().min((chunk.resolution() + 1).pow(2)))
+		} else {
+			HashMap::new()
+		};
+		for (i, position) in positions.iter().enumerate() {
 			let local = Vec3::from_array(*position);
 			let world = local + chunk.origin;
-			let sample = *surface_samples
-				.entry((world.x.to_bits(), world.z.to_bits()))
-				.or_insert_with(|| self.water.surface_at(world.x, world.z));
+			let sample = if let Some(columns) = &columns {
+				columns[i].map(|column| self.water.surface_for_column(world.x, world.z, column))
+			} else {
+				*surface_samples
+					.entry((world.x.to_bits(), world.z.to_bits()))
+					.or_insert_with(|| self.water.surface_at(world.x, world.z))
+			};
 			// MC also emits vertical carve walls below W. Never give these a
 			// surface normal or displace them as if they were free water.
 			if let Some(sample) = sample.filter(|s| (s.surface - world.y).abs() <= 0.1) {
@@ -152,7 +165,8 @@ mod tests {
 		let chunk = CascadeChunk {
 			origin: Vec3::new(-32.0, 0.0, -32.0),
 			size: 80.0,
-			extent: Some(Vec3::new(64.0, 80.0, 64.0)),
+			// A rectangular chunk exercises shared CpuShot cube corners.
+			extent: Some(Vec3::new(64.0, 80.0, 48.0)),
 			res_2: 3,
 			..default()
 		};
@@ -192,7 +206,7 @@ mod tests {
 		assert_eq!(WaterMesh::edge_envelope(Vec3::splat(500.0), Vec3::splat(1000.0), 100.0), 0.0);
 		Ok(())
 	}
-	/// Production HCSG + CpuShot cost at the seed-42 regional lake used by the
+	/// Production HCSG and extraction cost at the seed-71 regional lake used by the
 	/// capture route. Three cells only; no renderer, actor loop or streamed window.
 	#[test]
 	#[ignore = "manual generated lake mesh CPU/memory diagnostic; --ignored --nocapture"]
@@ -209,8 +223,8 @@ mod tests {
 		};
 		use std::{hint::black_box, time::Instant};
 
-		let seed = 42;
-		let center = Vec3::new(14_743.0, -348.0, 25_824.0);
+		let seed = 71;
+		let center = Vec3::new(100_108., -556., 85_628.);
 		eprintln!("generated_lake_mesh seed={seed} route_center={center:?} build_profile={} rayon_threads_env={:?} samples_per_variant=2; vertex_bytes=CPU-packed-buffer index_bytes=CPU-packed-buffer; HCSG caches cold for each ring; no GPU timing", if cfg!(debug_assertions) { "debug" } else { "release" }, std::env::var("RAYON_NUM_THREADS").ok());
 		for (cell_size, expected_res_2) in [(160.0, 5), (320.0, 4), (640.0, 3)] {
 			let storage = HcsgStorage::default();
@@ -257,25 +271,40 @@ mod tests {
 			eprintln!("generated_lake_mesh cell_size={cell_size} res2={} origin={:?} terrain_hcsg_cold_us={} water_hcsg_additional_us={} water_hcsg_warm_lookup_ns={warm_lookup_ns} fills={} stores={:?}", terrain.res_2, chunk.origin, terrain_generation.as_micros(), water_generation.as_micros(), water.fills.len(), storage.store_sizes());
 
 			let start = Instant::now();
+			let reference = render_item::sdf::cpu_shot::CpuShotBuilder::new(terrain.sdf.clone())
+				.with_wall_faces(terrain.wall_faces)
+				.build_mesh(&chunk)
+				.ok_or_else(|| anyhow::anyhow!("missing terrain reference"))?;
+			eprintln!("generated_lake_mesh cell_size={cell_size} variant=terrain_cpu elapsed_us={} vertices={}", start.elapsed().as_micros(), reference.count_vertices());
+			drop(reference);
+			let start = Instant::now();
 			let terrain_mesh = terrain
 				.mesh_builder()
 				.build_mesh(&chunk)
 				.ok_or_else(|| anyhow::anyhow!("generated terrain mesh empty"))?;
 			eprintln!("generated_lake_mesh cell_size={cell_size} variant=terrain elapsed_us={} vertices={} vertex_bytes={} index_bytes={} bytes_per_vertex={}", start.elapsed().as_micros(), terrain_mesh.count_vertices(), terrain_mesh.get_vertex_buffer_size(), terrain_mesh.get_index_buffer_bytes().map_or(0,|v|v.len()), terrain_mesh.get_vertex_size());
 			drop(terrain_mesh);
+			let grid = terrain
+				.sdf
+				.terrain()
+				.grid(&chunk)
+				.ok_or_else(|| anyhow::anyhow!("missing adaptive grid"))?;
+			eprintln!(
+				"generated_lake_mesh cell_size={cell_size} grid_samples={}",
+				grid.elevation_samples
+			);
 
 			// Alternate order to avoid giving either variant the first allocation /
 			// instruction-cache warmup on both samples. Both build actual geometry;
-			// baseline is this same generated water without the new visual channels.
+			// both paths include the same visual channels.
 			for trial in 0..2 {
-				for visual in [trial == 1, trial == 0] {
+				for adaptive in [trial == 1, trial == 0] {
 					let start = Instant::now();
-					let mesh = if visual {
-						WaterMesh::new(water.sdf.clone()).build_mesh(&chunk)
-					} else {
-						water.sdf.cpu_chunk_mesh(&chunk, &CpuShotOptions::default())
-					}
-					.ok_or_else(|| anyhow::anyhow!("generated water mesh empty"))?;
+					let mut model = water.sdf.clone();
+					model.volume_terrain = !adaptive;
+					let mesh = WaterMesh::new(model)
+						.build_mesh(&chunk)
+						.ok_or_else(|| anyhow::anyhow!("generated water mesh empty"))?;
 					let elapsed = start.elapsed();
 					let unique_xz_samples = match mesh.attribute(Mesh::ATTRIBUTE_POSITION) {
 						Some(VertexAttributeValues::Float32x3(positions)) => positions
@@ -296,13 +325,11 @@ mod tests {
 						}
 						_ => 0,
 					};
-					if visual {
-						anyhow::ensure!(
-							wet_vertices > 0,
-							"fixture must contain actual exposed water at {cell:?}"
-						);
-					}
-					eprintln!("generated_lake_mesh cell_size={cell_size} variant={} trial={trial} elapsed_us={} vertices={} unique_xz_samples={unique_xz_samples} wet_vertices={wet_vertices} vertex_bytes={} index_bytes={} bytes_per_vertex={}", if visual { "water_visual" } else { "water_geometry_baseline" }, elapsed.as_micros(), mesh.count_vertices(), mesh.get_vertex_buffer_size(), mesh.get_index_buffer_bytes().map_or(0,|v|v.len()), mesh.get_vertex_size());
+					anyhow::ensure!(
+						wet_vertices > 0,
+						"fixture must contain actual exposed water at {cell:?}"
+					);
+					eprintln!("generated_lake_mesh cell_size={cell_size} variant={} trial={trial} elapsed_us={} vertices={} unique_xz_samples={unique_xz_samples} wet_vertices={wet_vertices} vertex_bytes={} index_bytes={} bytes_per_vertex={}", if adaptive { "water_adaptive" } else { "water_cpu" }, elapsed.as_micros(), mesh.count_vertices(), mesh.get_vertex_buffer_size(), mesh.get_index_buffer_bytes().map_or(0,|v|v.len()), mesh.get_vertex_size());
 					black_box(mesh);
 				}
 			}

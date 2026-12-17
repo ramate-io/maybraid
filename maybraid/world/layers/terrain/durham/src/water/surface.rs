@@ -90,6 +90,15 @@ impl ComposedWater {
 	/// construction or explicit actor contacts, never to animate the mesh.
 	pub fn surface_at(&self, x: f32, z: f32) -> Option<WaterSurfaceSample> {
 		let column = self.column_at(x, z)?;
+		Some(self.surface_for_column(x, z, column))
+	}
+
+	pub(super) fn surface_for_column(
+		&self,
+		x: f32,
+		z: f32,
+		column: crate::water::WaterColumn,
+	) -> WaterSurfaceSample {
 		let p = Vec2::new(x, z);
 		let mut sample = WaterSurfaceSample {
 			surface: column.surface,
@@ -124,7 +133,7 @@ impl ComposedWater {
 			}
 			break;
 		}
-		Some(sample)
+		sample
 	}
 }
 
