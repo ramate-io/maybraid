@@ -188,6 +188,7 @@ impl Shore {
 					0.0,
 				)
 				.with_body_key(child.hydraulic_body_key())
+				.with_backfill(shore.backfill)
 				.with_reserved_clearance(Self::CHANNEL_CLEARANCE),
 			);
 		}

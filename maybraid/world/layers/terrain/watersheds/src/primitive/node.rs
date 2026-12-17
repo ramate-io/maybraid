@@ -683,6 +683,11 @@ impl HydroNode {
 					}
 					.max(1e-3);
 					let taper = node.shore_blend_half().max(2.0).min(core_width * 0.5).max(1e-3);
+					let taper = if node.river_section.is_some() {
+						crate::primitive::channel::RiverSection::clearance_taper(core_width, taper)
+					} else {
+						taper
+					};
 					let inset = -node.phi(p);
 					let mut weight =
 						Smoothstep01::eval(inset / taper) * (1.0 - node.bank_fill_weight(p, inset));

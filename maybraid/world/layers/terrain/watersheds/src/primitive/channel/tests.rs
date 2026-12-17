@@ -456,3 +456,23 @@ fn irregular_fill_emerges_without_bars_and_preserves_a_clear_thread() {
 	}
 	assert!(exposed > 0 && submerged > 0, "dry={exposed}, shallow={submerged}");
 }
+
+#[test]
+fn creek_entry_grades_into_the_protected_core_without_sediment() {
+	let path = [Vec2::ZERO, Vec2::X * 1000.0];
+	let mut params = HydroParams::default();
+	params.shore_blend = 0.45 * 6.0;
+	params.rim.minimum_containment = true;
+	let mut nodes = nodes_from_polyline(&path, &[30.0; 2], 6.0, 3.5, &params, 0.0, None);
+	HydroNode::apply_river_sections(&mut nodes, &path, 2.0e6, Vec2::ZERO, 17);
+	let creek = nodes.remove(0).with_reserved_clearance(3.0);
+	let center = Vec2::X * 500.0;
+	let width = creek.reach_half_width(center);
+	let depth = |fraction: f32| {
+		let p = center + Vec2::Y * (width * fraction);
+		30.0 - HydroNode::elevation_blend(&[&creek], 31.5, p)
+	};
+	assert!(depth(0.0) >= 2.99 && depth(0.25) >= 2.99);
+	assert!((0.5..2.0).contains(&depth(0.6)));
+	assert!(depth(1.0) < 0.0);
+}
