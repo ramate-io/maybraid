@@ -146,17 +146,25 @@ impl ChicoGroveHost {
 	}
 
 	fn catalog_scene(&self) -> Box<dyn Scene> {
+		if self.visuals.streamed {
+			let source = crate::tree_field::residency::Resident::new(&self.visuals);
+			return Box::new(bsn! { Visibility::Inherited ~{source} });
+		}
 		let children: Vec<Box<dyn Scene>> = self
 			.visuals
 			.additional_grass
 			.iter()
 			.cloned()
-			.map(|patch| Box::new(bsn! {~{patch}}) as Box<dyn Scene>)
+			.map(|patch| Box::new(bsn! {Visibility::Inherited ~{patch}}) as Box<dyn Scene>)
 			.collect();
 		match (self.visuals.trees.clone(), self.visuals.grass.clone()) {
-			(Some(field), Some(patch)) => Box::new(bsn! {~{field} ~{patch} Children[{children}]}),
-			(Some(field), None) => Box::new(bsn! {~{field}}),
-			(None, Some(patch)) => Box::new(bsn! {~{patch} Children[{children}]}),
+			(Some(field), Some(patch)) => {
+				Box::new(bsn! {Visibility::Inherited ~{field} ~{patch} Children[{children}]})
+			}
+			(Some(field), None) => Box::new(bsn! {Visibility::Inherited ~{field}}),
+			(None, Some(patch)) => {
+				Box::new(bsn! {Visibility::Inherited ~{patch} Children[{children}]})
+			}
 			(None, None) => Box::new(Self::empty_scene()),
 		}
 	}

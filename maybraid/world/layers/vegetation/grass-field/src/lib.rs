@@ -62,7 +62,7 @@ pub use parting::{
 	PARTING_MASK_WIDTH,
 };
 pub use patch::{GrassPatch, SurfaceSample};
-pub use plugin::{collect_catalog_ops, GrassFieldPlugin, GrassGrove};
+pub use plugin::{collect_catalog_ops, CatalogSources, GrassFieldPlugin, GrassGrove};
 pub use population::{GrassHabitat, Population};
 pub use select::{
 	aabb_nearest_distance, frustum_planes, CompactedLists, GrassSelector, WorldFrustum,

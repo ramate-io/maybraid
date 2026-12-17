@@ -4,7 +4,6 @@ use std::sync::Arc;
 
 use bevy::camera::primitives::Aabb;
 use bevy::camera::visibility::{self, NoFrustumCulling, VisibilityClass};
-use bevy::ecs::{entity_disabling::Disabled, query::Allow};
 use bevy::light::NotShadowCaster;
 use bevy::math::Vec3A;
 use bevy::prelude::*;
@@ -13,7 +12,8 @@ use bevy::render::extract_resource::{ExtractResource, ExtractResourcePlugin};
 use bevy::render::{ExtractSchedule, MainWorld, RenderApp};
 use vegetation_components::CanopyShadowMode;
 use vegetation_grass_field::{
-	CatalogApply, GrassGpuCapability, GroveId, GroveRetainPolicy, ADMISSION_BUDGET,
+	CatalogApply, CatalogSources, GrassGpuCapability, GroveCatalogOp, GroveId, GroveRetainPolicy,
+	ADMISSION_BUDGET,
 };
 use vegetation_shaders::VegetationWeslPlugin;
 
@@ -93,7 +93,7 @@ impl Plugin for TreeFieldPlugin {
 		app.add_systems(
 			Update,
 			(
-				collect_catalog_ops,
+				collect_catalog_ops.after(lod::LodRefreshSystems::VisDrain),
 				snapshot_extracted_frame,
 				sync_presenter_bounds,
 				sync_presenter_shadows,
@@ -137,10 +137,8 @@ fn spawn_presenter(mut commands: Commands) {
 }
 
 pub fn collect_catalog_ops(
-	patches: Query<(Entity, &TreePatch), Changed<TreePatch>>,
-	mut removed_patches: RemovedComponents<TreePatch>,
-	groves: Query<(Entity, &TreeGrove), (Changed<TreeGrove>, Allow<Disabled>)>,
-	mut removed_groves: RemovedComponents<TreeGrove>,
+	mut patches: CatalogSources<TreePatch>,
+	mut groves: CatalogSources<TreeGrove>,
 	settings: Res<TreeFieldSettings>,
 	readiness: Option<Res<TreeGpuReadiness>>,
 	mut ops: ResMut<TreeCatalogOps>,
@@ -148,20 +146,24 @@ pub fn collect_catalog_ops(
 ) {
 	let started = settings.diagnostics.then(std::time::Instant::now);
 	let mut fresh = Vec::new();
-	for id in removed_patches.read() {
-		fresh.push(TreeCatalogOp::Retire { id: GroveId::from_entity(id) });
+	let retired: std::collections::HashSet<_> = patches.retired().chain(groves.retired()).collect();
+	if !retired.is_empty() {
+		// Cancel before allocating addresses or consuming the next admission budget.
+		catalog.pending.retain(|op| op.is_retire() || !retired.contains(&op.grove_id()));
+		for id in retired {
+			if catalog.contains(id) {
+				fresh.push(TreeCatalogOp::Retire { id });
+			}
+		}
 	}
-	for id in removed_groves.read() {
-		fresh.push(TreeCatalogOp::Retire { id: GroveId::from_entity(id) });
-	}
-	for (entity, patch) in &patches {
+	for (entity, patch) in patches.admits() {
 		fresh.push(admit_from_field(
 			GroveId::from_entity(entity),
 			TreeField::rebuild([patch], &settings),
 			patch.samples.len(),
 		));
 	}
-	for (entity, grove) in &groves {
+	for (entity, grove) in groves.admits() {
 		catalog.grove_residency = true;
 		fresh.push(admit_from_grove(GroveId::from_entity(entity), Arc::clone(&grove.0)));
 	}
@@ -180,12 +182,18 @@ pub fn collect_catalog_ops(
 			return;
 		}
 		// Native procedural/fixture sources also use the bounded address pool.
-		// Chico has already reserved before deciding whether to replace its kits.
+		// Only validate leases for admits that can run this frame. Checking
+		// every queued owner against every live source on every drain frame
+		// is particularly expensive during the initial 1 km stream-in.
+		let mut remaining = ADMISSION_BUDGET;
 		let mut claimed = std::collections::HashSet::new();
 		batch.retain_mut(|op| {
 			let TreeCatalogOp::Admit { id, field, .. } = op else {
 				return true;
 			};
+			if remaining == 0 {
+				return true;
+			}
 			let counts = [field.plants.len(), field.branches.len(), field.leaves.len()];
 			if let Some(lease) = &field.gpu_reservation {
 				let address = Arc::as_ptr(lease) as usize;
@@ -202,6 +210,7 @@ pub fn collect_catalog_ops(
 							.is_some_and(|old| Arc::ptr_eq(old, lease))
 					});
 				if backend.owns(lease, counts) && !other_owner && claimed.insert(address) {
+					remaining -= 1;
 					return true;
 				}
 			}
@@ -209,6 +218,7 @@ pub fn collect_catalog_ops(
 				warn!("tree field exceeds native residency capacity; admission rejected");
 				return false;
 			};
+			remaining -= 1;
 			claimed.insert(Arc::as_ptr(&lease) as usize);
 			Arc::make_mut(field).gpu_reservation = Some(lease);
 			true
@@ -416,6 +426,46 @@ mod tests {
 		let catalog = app.world().resource::<TreeGroveCatalog>();
 		assert!(catalog.grove_residency);
 		assert_eq!(catalog.live_grove_count(), 1);
+	}
+
+	#[test]
+	fn warm_tree_grove_only_presents_while_enabled() {
+		use bevy::ecs::entity_disabling::Disabled;
+
+		let mut app = App::new();
+		app.init_resource::<TreeFieldSettings>()
+			.init_resource::<TreeGroveCatalog>()
+			.init_resource::<TreeCatalogOps>()
+			.add_systems(Update, collect_catalog_ops);
+		let patch = TreePatch::isolated(1, Vec3::ZERO, TreeRecipe::storybook());
+		let field = Arc::new(TreeField::rebuild([&patch], &TreeFieldSettings::default()));
+		let owner = app.world_mut().spawn((TreeGrove(field.clone()), Disabled)).id();
+		let id = GroveId::from_entity(owner);
+		let mut render = TreeGroveCatalog::render();
+		app.update();
+		assert!(app.world().resource::<TreeCatalogOps>().is_empty());
+		assert!(!app.world().resource::<TreeGroveCatalog>().contains(id));
+
+		for _ in 0..2 {
+			app.world_mut().entity_mut(owner).remove::<Disabled>();
+			app.update();
+			let ops = app.world_mut().resource_mut::<TreeCatalogOps>().take();
+			assert_eq!(ops.len(), 1);
+			render.apply(ops, ADMISSION_BUDGET);
+			assert!(Arc::ptr_eq(render.source(id).unwrap(), &field));
+			assert!(app.world().resource::<TreeGroveCatalog>().contains(id));
+
+			app.world_mut().entity_mut(owner).insert(Disabled);
+			app.update();
+			let ops = app.world_mut().resource_mut::<TreeCatalogOps>().take();
+			assert_eq!(ops.len(), 1);
+			render.apply(ops, ADMISSION_BUDGET);
+			assert!(!render.contains(id));
+			assert!(!app.world().resource::<TreeGroveCatalog>().contains(id));
+		}
+		app.world_mut().entity_mut(owner).despawn();
+		app.update();
+		assert!(app.world().resource::<TreeCatalogOps>().is_empty());
 	}
 
 	#[test]

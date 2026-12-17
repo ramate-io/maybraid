@@ -1591,6 +1591,7 @@ impl<P: PhaseItem> RenderCommand<P> for DrawTreeWoodCommand {
 		let Some(work) = state.views.get(&view.retained_view_entity) else {
 			return RenderCommandResult::Skip;
 		};
+		pass.insert_debug_marker("grove/wood");
 		for lod in 0..TREE_LOD_COUNT {
 			pass.set_bind_group(0, &work.wood_draw_bgs[lod], &[]);
 			pass.set_vertex_buffer(0, templates.wood[lod].vertices.slice(..));
@@ -1633,6 +1634,7 @@ impl<P: PhaseItem> RenderCommand<P> for DrawTreeFoliageCommand {
 		let Some(work) = state.views.get(&view.retained_view_entity) else {
 			return RenderCommandResult::Skip;
 		};
+		pass.insert_debug_marker("grove/foliage");
 		for lod in 0..TREE_LOD_COUNT {
 			pass.set_bind_group(0, &work.foliage_draw_bgs[lod], &[]);
 			pass.set_vertex_buffer(0, templates.leaf[lod].vertices.slice(..));

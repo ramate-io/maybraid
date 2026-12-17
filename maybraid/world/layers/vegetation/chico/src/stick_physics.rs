@@ -153,6 +153,7 @@ fn attach_gpu_grove_physics(
 		commands.spawn((
 			AuthoredTreePhysics { catalog: Arc::clone(catalog), plant_index },
 			ChildOf(insert.entity),
+			Visibility::Hidden,
 			Transform::IDENTITY,
 			StickPhysicsProducer(|world, entity, _level| {
 				world

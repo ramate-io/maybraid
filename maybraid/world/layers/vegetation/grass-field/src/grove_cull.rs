@@ -239,9 +239,9 @@ mod tests {
 	#[test]
 	fn band_hysteresis_holds_near_past_nominal_edge() {
 		let t = LodThresholds::grove_tree();
-		assert_eq!(grove_lod_band(399.0, t, None), Some(0));
-		assert_eq!(grove_lod_band(410.0, t, None), Some(1));
-		assert_eq!(grove_lod_band(410.0, t, Some(0)), Some(0));
+		assert_eq!(grove_lod_band(t.near_m - 1.0, t, None), Some(0));
+		assert_eq!(grove_lod_band(t.near_m + 10.0, t, None), Some(1));
+		assert_eq!(grove_lod_band(t.near_m + 10.0, t, Some(0)), Some(0));
 		assert_eq!(grove_lod_band(t.card_m + 1.0, t, Some(2)), Some(2));
 		assert_eq!(grove_lod_band(t.card_m + GROVE_BAND_HYSTERESIS_M + 1.0, t, Some(2)), None);
 	}

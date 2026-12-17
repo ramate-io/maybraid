@@ -5,6 +5,7 @@ import vegetation_shaders::wesl::layout::GrassViewUniform;
 import vegetation_shaders::wesl::wind::max_wind_displacement_m;
 import vegetation_shaders::wesl::grove::{GroveVisibleSpan, span_step, SPAN_ITEM_NONE};
 import vegetation_tree_field::shaders::layout::{PlantDescriptor, BranchDescriptor};
+import vegetation_tree_field::shaders::authored_lod::authored_wood_bucket;
 
 @group(0) @binding(0) var<uniform> view: GrassViewUniform;
 @group(0) @binding(1) var<storage, read> plants: array<PlantDescriptor>;
@@ -121,12 +122,17 @@ fn select(
     if (bucket > 2u) {
         return;
     }
-    if ((plant.flags & 8u) == 0u && branch.depth > max_depth_for(bucket)) {
+    if ((plant.flags & 8u) != 0u) {
+        bucket = authored_wood_bucket(view, plant, branch, bucket);
+        if (bucket < 3u) { append_list(bucket, branch_index, u32(view.counts.y)); }
+        return;
+    }
+    if (branch.depth > max_depth_for(bucket)) {
         return;
     }
     let capacity = u32(view.counts.y);
     let keep_fraction = min(1.0, f32(capacity) / max(f32(branch_count), 1.0));
-    if ((plant.flags & 8u) == 0u && branch.keep_rank >= keep_fraction && branch.parent_index != PARENT_NONE) {
+    if (branch.keep_rank >= keep_fraction && branch.parent_index != PARENT_NONE) {
         return;
     }
     append_list(bucket, branch_index, capacity);

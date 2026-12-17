@@ -261,7 +261,9 @@ pub struct BranchDescriptor {
 	pub root_radius_m: f32,
 	pub tip_radius_m: f32,
 	pub stiffness: f32,
-	/// `0` = load-bearing (never independently dropped). Higher = twig.
+	/// Procedural twig rank (zero for load-bearing branches). Authored
+	/// records use the same slot for subtree size in metres, increasing
+	/// towards the root. Zero indicates missing authored pruning metadata.
 	pub keep_rank: f32,
 	pub twist: f32,
 	pub depth: u32,
