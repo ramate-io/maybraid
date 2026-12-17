@@ -1,5 +1,6 @@
 //! Per-blade visibility, nested density, and LOD. Compacts survivors into per-LOD lists.
 
+import vegetation_grass_field::shaders::stand::{POPULATION_BIAS, HABITAT_MARK, GROUND_STROKE};
 import vegetation_shaders::wesl::lod::{catalog_select_index, lod_bucket, nested_keep, LodThresholds};
 import vegetation_shaders::wesl::layout::{BladeDescriptor, GrassViewUniform};
 import vegetation_shaders::wesl::wind::max_wind_displacement_m;
@@ -83,6 +84,10 @@ fn select(
         if (!sphere_in_frustum(center, radius, view.clip_from_world)) {
             return;
         }
+    }
+    // Retained spans cull whole groves. Populated sites on opposite sides
+    // of a streaming boundary must still use the same distance bands.
+    if (span_count == 0u || blade.shape.z >= POPULATION_BIAS) {
         let distance = length(view.world_position.xyz - blade.root);
         let thresholds = LodThresholds(
             view.lod_distances.y,
@@ -102,18 +107,25 @@ fn select(
             thresholds,
         );
     }
-    if (bucket > 2u) {
-        return;
-    }
-    if (!nested_keep(blade.shape.w, view.lod_density[bucket])) {
-        return;
-    }
     // Exact lane-major quotas: no winner depends on atomic invocation order.
     let total = max(blade_count, 1u);
     let base = min(capacity / total, 64u);
     var quota = base;
     if (base < 64u && ordinal < capacity % total) { quota += 1u; }
     if (quota == 0u) { return; }
+    // The distant wash uses one two-triangle card per colony. Reserve a
+    // card-list slot independently of blade thinning. The address has < 25
+    // bits even at maximum arena size. Bit 30 tags this unexpanded card.
+    if (blade.shape.z >= POPULATION_BIAS && blade.shape.z < HABITAT_MARK && blade.palette.w < -0.4) {
+        let distance_m = length(view.world_position.xyz - blade.root);
+        if (distance_m > 9.0 && distance_m < view.lod_distances.w && quota > 1u) {
+            append_list(2u, GROUND_STROKE | blade_index, capacity);
+            if (bucket == 2u) { quota -= 1u; }
+        }
+    }
+    if (bucket > 2u || !nested_keep(blade.shape.w, view.lod_density[bucket])) {
+        return;
+    }
     if (blade.palette.w < 0.0) {
         var requested = 8u >> bucket;
         if (blade.shape.x < 0.0) { requested = 64u >> (2u * bucket); }

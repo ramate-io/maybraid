@@ -2,7 +2,6 @@
 //!
 //! One entity per patch. Blades are compact descriptors, never ECS entities.
 
-use bevy::math::Vec3Swizzles;
 use bevy::prelude::*;
 use vegetation_shaders::wesl::{hash_u32, plant_id, BladeDescriptor, GrassPatchHeader};
 
@@ -45,6 +44,7 @@ impl SurfaceSample {
 #[derive(Component, Clone, Debug)]
 pub struct GrassPatch {
 	pub gpu_reservation: Option<std::sync::Arc<crate::GrassGpuReservation>>,
+	pub population: Option<std::sync::Arc<crate::Population>>,
 	pub seed: u32,
 	pub species: GrassSpecies,
 	pub coverage: f32,
@@ -67,6 +67,7 @@ impl GrassPatch {
 	) -> Self {
 		Self {
 			gpu_reservation: None,
+			population: None,
 			seed,
 			species,
 			coverage: coverage.clamp(0.0, 1.0),
@@ -188,10 +189,13 @@ impl GrassPatch {
 	}
 
 	pub fn is_empty(&self) -> bool {
-		self.samples.is_empty() || self.coverage <= 0.0 || self.lod.density_scale() <= 0.0
+		self.slot_count() == 0 || self.coverage <= 0.0 || self.lod.density_scale() <= 0.0
 	}
 
 	pub fn bounds(&self, settings: &GrassFieldSettings) -> GrassBounds {
+		if let Some(population) = &self.population {
+			return population.bounds(settings);
+		}
 		let fallback = self.species.height_m * (1.0 + self.species.height_jitter);
 		let mut bounds = GrassBounds::from_samples_with_parting(
 			&self.samples,
@@ -270,7 +274,7 @@ impl GrassPatch {
 		let bend = self.species.bend * (0.48 + 1.22 * bend_u);
 		let width_u = vegetation_shaders::wesl::hash_u32_to_unit(id ^ 0xa0761d65);
 		let width = self.species.width_m * (0.82 + 0.36 * width_u);
-		let pal = self.species.palette.varied(sample.root.xz(), id);
+		let pal = self.species.palette;
 		BladeDescriptor {
 			root: sample.root,
 			height_m: height.max(0.05),
@@ -280,7 +284,7 @@ impl GrassPatch {
 			plant_id: id,
 			shape: Vec4::new(
 				if self.cover_radius_m.is_some() { -bend } else { bend },
-				self.species.taper,
+				self.species.packed_form_taper(),
 				self.species.stiffness,
 				rank,
 			),

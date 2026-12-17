@@ -185,8 +185,14 @@ impl TemperateConifer {
 	pub fn from_params(params: &TemperateConiferParams) -> Self {
 		let mut geometry = params.geometry.clone();
 		geometry.inner.apply_temperate_preset();
+		let mut chain = geometry.inner.build_chain();
+		crate::conifer_silhouette::ConiferSilhouette::apply(
+			&mut chain,
+			geometry.height(),
+			geometry.canopy_noise.seed,
+		);
 		Self {
-			chain: geometry.inner.build_chain(),
+			chain,
 			geometry,
 			frond_world_scale: params.frond_world_scale,
 			fronds_per_joint: params.fronds_per_joint,
@@ -302,24 +308,48 @@ impl TemperateConifer {
 		))
 	}
 
+	/// Unsampled crowns shared by the legacy collection and analytic GPU paths.
+	fn joint_frond_placements(
+		&self,
+		bands: AzimuthHeightBands,
+	) -> Vec<(Vec3, Quat, FrondCrownShape)> {
+		self.sampled_joints(bands)
+			.into_iter()
+			.filter_map(|(node_idx, position)| {
+				let node = self.chain.nodes.get(node_idx)?;
+				let local = frond_shape_for_joint(
+					&self.geometry.inner,
+					self.frond_world_scale,
+					node_idx,
+					node,
+					&self.fronds_per_joint,
+					&self.frond_length_fraction,
+				);
+				Some((
+					position,
+					align_frond_direction(branch_direction(&self.chain, node_idx, node)),
+					world_space_frond_shape(local, self.frond_world_scale),
+				))
+			})
+			.collect()
+	}
+
+	fn analytic_rotated_fronds(
+		origin: Vec3,
+		rotation: Quat,
+		shape: &FrondCrownShape,
+	) -> Vec<vegetation_components::AnalyticFrond> {
+		let placement = Placement::new(origin, 0.0).with_rotation(rotation);
+		crate::palm_tree::analytic_fronds(&[(Vec3::ZERO, shape.clone())])
+			.into_iter()
+			.map(|record| record.transformed(placement))
+			.collect()
+	}
+
 	/// One [`FrondCollection`] per branch ring from structurally sampled joints.
 	fn ring_frond_collections(&self, bands: AzimuthHeightBands) -> Vec<FoliageNode> {
-		let scale = self.frond_world_scale;
 		let mut rings: BTreeMap<i32, Vec<FrondRun>> = BTreeMap::new();
-		for (node_idx, position) in self.sampled_joints(bands) {
-			let Some(node) = self.chain.nodes.get(node_idx) else {
-				continue;
-			};
-			let local = frond_shape_for_joint(
-				&self.geometry.inner,
-				scale,
-				node_idx,
-				node,
-				&self.fronds_per_joint,
-				&self.frond_length_fraction,
-			);
-			let shape = world_space_frond_shape(local, scale);
-			let rotation = align_frond_direction(branch_direction(&self.chain, node_idx, node));
+		for (position, rotation, shape) in self.joint_frond_placements(bands) {
 			let key = self.ring_key(position.y);
 			rings
 				.entry(key)
@@ -349,6 +379,19 @@ impl TemperateConifer {
 impl VegetationComponents for TemperateConifer {
 	fn authored_wood(&self) -> Option<Vec<vegetation_components::WoodBranch>> {
 		Some(crate::authored_wood::AuthoredWood::from_chain(&self.chain))
+	}
+
+	fn analytic_fronds(&self) -> Option<Vec<vegetation_components::AnalyticFrond>> {
+		let mut crowns = self.joint_frond_placements(HIGH_JOINT_BANDS);
+		crowns.extend(self.apex_frond_placement());
+		let mut records = Vec::new();
+		for (origin, rotation, shape) in crowns {
+			for mut record in Self::analytic_rotated_fronds(origin, rotation, &shape) {
+				record.id = records.len() as u32;
+				records.push(record);
+			}
+		}
+		Some(records)
 	}
 
 	fn stick_nodes_for_level(&self, level: LodSceneLevel) -> Layers<StickNode> {
@@ -397,6 +440,43 @@ impl VegetationComponents for TemperateConifer {
 mod tests {
 	use super::*;
 	use anyhow::Result;
+
+	#[test]
+	fn analytic_export_preserves_joint_frames_and_ignores_spine_sampling() -> Result<()> {
+		let tree = TemperateConifer::unit_from_num(13);
+		let mut crowns = tree.joint_frond_placements(HIGH_JOINT_BANDS);
+		crowns.extend(tree.apex_frond_placement());
+		let records = tree
+			.analytic_fronds()
+			.ok_or_else(|| anyhow::anyhow!("missing analytic fronds"))?;
+		assert!(!records.is_empty());
+		assert_eq!(
+			records.len(),
+			crowns.iter().map(|(_, _, shape)| shape.frond_count as usize).sum::<usize>()
+		);
+		let repeated = tree
+			.analytic_fronds()
+			.ok_or_else(|| anyhow::anyhow!("missing repeated fronds"))?;
+		assert_eq!(records, repeated);
+		let mut offset = 0;
+		for (origin, rotation, mut shape) in crowns {
+			let parameters = shape.frond_parameters_at(Vec3::ZERO);
+			for (record, parameter) in records[offset..].iter().zip(&parameters) {
+				assert_eq!(record.id as usize, offset);
+				assert_eq!(record.seed, parameter.seed);
+				assert!(record.origin.abs_diff_eq(origin + rotation * parameter.origin, 1e-5));
+				assert!(record.forward.abs_diff_eq(rotation * parameter.rotation * Vec3::X, 1e-5));
+				assert_eq!(record.length, parameter.config.length);
+				offset += 1;
+			}
+			shape.spine_segments = 1;
+			let sparse = TemperateConifer::analytic_rotated_fronds(origin, rotation, &shape);
+			shape.spine_segments = 128;
+			assert_eq!(sparse, TemperateConifer::analytic_rotated_fronds(origin, rotation, &shape));
+		}
+		assert_eq!(offset, records.len());
+		Ok(())
+	}
 
 	#[test]
 	fn unit_from_num_is_unit_height_and_stable() -> Result<()> {

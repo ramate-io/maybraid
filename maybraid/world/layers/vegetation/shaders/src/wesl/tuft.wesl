@@ -100,3 +100,35 @@ fn tuft_vertex(seed:u32,flattened:bool,lod:u32,index:u32)->TuftVertex {
     normal=normalize(vec3<f32>(normal.x,normal.y/squash,normal.z));
     return TuftVertex(position,normal,uv,group);
 }
+
+// Three spatially staggered needle tiers around an authored branch-aligned Y
+// axis. Eighteen persistent sprays retain full volume at every detail band.
+// Fits the same unit bounds and 432/216/108 slots as the broadleaf assembly.
+fn conifer_tuft_vertex(seed:u32,lod:u32,index:u32)->TuftVertex {
+    let per_lobe=tuft_triangles(lod)*3u;
+    let lobe=index/per_lobe;
+    if (lobe>=18u) {
+        return TuftVertex(vec3<f32>(0.0),vec3<f32>(0.0,1.0,0.0),vec2<f32>(0.0),0u);
+    }
+    let tier=lobe/6u;
+    let spoke=lobe%6u;
+    let angle=f32(spoke)*1.04719755+f32(tier)*0.43+hash_u32_to_unit(seed)*6.2831853;
+    let radial=vec3<f32>(cos(angle),0.0,sin(angle));
+    let side=vec3<f32>(-sin(angle),0.0,cos(angle));
+    let reach=0.66-f32(tier)*0.15;
+    let lift=0.20+f32(tier)*0.04;
+    let along=normalize(radial*reach+vec3<f32>(0.0,lift,0.0));
+    let facing=normalize(cross(side,along));
+    let roll=select(-0.52,0.52,(spoke%2u)==0u);
+    let across=side*cos(roll)+facing*sin(roll);
+    let plane=facing*cos(roll)-side*sin(roll);
+    let uv=tuft_parameter(lod,index%per_lobe);
+    let t=uv.y;
+    let arch=sin(t*3.14159265);
+    let root=vec3<f32>(0.0,-0.50+f32(tier)*0.38,0.0)+radial*0.035;
+    let width=(0.20-f32(tier)*0.03)*(1.0-0.45*t);
+    let position=root+radial*(reach*t)+vec3<f32>(0.0,lift*t,0.0)
+        +across*(uv.x*width)+plane*(0.055*arch);
+    let normal=normalize(plane-along*(0.12*cos(t*3.14159265))-across*(uv.x*0.08));
+    return TuftVertex(position,normal,uv,spoke);
+}

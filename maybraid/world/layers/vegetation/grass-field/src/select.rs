@@ -654,6 +654,22 @@ mod tests {
 	}
 
 	#[test]
+	fn indirect_draws_reach_the_tip_of_every_template() {
+		let args = CompactedLists::default().indirect_args();
+		for (bucket, draw) in args.iter().enumerate() {
+			let lod = GeometryLod::from_bucket(bucket as u32).expect("valid grass bucket");
+			let mesh = crate::template::BladeTemplate::for_lod(lod);
+			assert_eq!(draw.instance_count, 0);
+			assert_eq!(draw.index_count as usize, mesh.indices.len());
+			let tip = mesh.indices[draw.index_count as usize - 1];
+			assert_eq!(mesh.vertices[tip as usize].t, 1.0);
+		}
+		// A second hard-coded index count in the GPU finalizer used to
+		// truncate near and middle ribbons to five and two segments.
+		assert!(!include_str!("shaders/finalize.wesl").contains("index_count"));
+	}
+
+	#[test]
 	fn compact_writes_tight_indirect_args() -> anyhow::Result<()> {
 		let settings = GrassFieldSettings::default();
 		let patch = GrassPatch::isolated_clump(1, Vec3::ZERO, 12);

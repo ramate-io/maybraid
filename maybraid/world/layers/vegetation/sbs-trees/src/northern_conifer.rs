@@ -138,8 +138,14 @@ impl NorthernConifer {
 	pub fn from_params(params: &NorthernConiferParams) -> Self {
 		let mut geometry = params.geometry.clone();
 		geometry.apply_northern_preset();
+		let mut chain = geometry.build_chain();
+		crate::conifer_silhouette::ConiferSilhouette::apply(
+			&mut chain,
+			geometry.height(),
+			geometry.liams.canopy_noise.seed,
+		);
 		Self {
-			chain: geometry.build_chain(),
+			chain,
 			geometry,
 			splay_radius_fraction_of_height: params.splay_radius_fraction_of_height,
 			splay_spawn_fraction: params.splay_spawn_fraction,

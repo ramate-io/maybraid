@@ -111,7 +111,11 @@ impl BraidOakTree {
 		let mut geometry = params.geometry.clone();
 		geometry.apply_braid_preset();
 		Self {
-			chain: geometry.build_chain(),
+			chain: crate::sculpted_wood::SculptedWood::broadleaf(
+				geometry.build_chain(),
+				geometry.height(),
+				geometry.canopy_noise.seed,
+			),
 			geometry,
 			stick_surface_noise: params.stick_surface_noise,
 		}

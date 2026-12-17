@@ -3,11 +3,9 @@
 //! Rest curve → wind → view-dependent parting. Parting is applied on the already
 //! wind-deformed point so arch and gusts are not evaluated twice.
 
-import vegetation_shaders::wesl::hash::{hash_u32, hash_u32_to_unit};
+import vegetation_grass_field::shaders::stand::{HABITAT_MARK, GROUND_STROKE, stroke_radius};
+import vegetation_grass_field::shaders::cover::{cover_plant, cover_surface, cover_color, FERN};
 
-import vegetation_shaders::wesl::curve::{
-    blade_rest_sample, blade_width_at, ribbon_normal, ribbon_vertex,
-};
 import vegetation_shaders::wesl::wind::{deform_along_curve, wind_field, WindInputs};
 import vegetation_shaders::wesl::shading::{
     grass_albedo, grass_variation_palette, painterly_lit,
@@ -201,49 +199,35 @@ fn parting_offset_xz(tip: vec3<f32>, root: vec3<f32>, plant_id: u32, distance_m:
 fn vertex(vert: TemplateVertex, @builtin(instance_index) instance_index: u32) -> BladeVertexOutput {
     var out: BladeVertexOutput;
     let packed = compacted[instance_index];
+    if ((packed & 0xc0000000u) == GROUND_STROKE) {
+        let b = blades[packed & 0x3fffffffu];
+        let d = length(view.world_position.xyz - b.root);
+        let drop = view.lod_distances.w;
+        let uv = vec2<f32>(vert.t_side.x * 2.0 - 1.0, vert.t_side.y);
+        let radius = stroke_radius(-b.palette.w, d, drop) * b.normal.y;
+        let offset = b.facing * uv.x + cross(b.normal, b.facing) * (uv.y * 0.72);
+        let point = b.root + radius * offset + b.normal * (0.052 + 0.024 * b.shape.w);
+        let hue = mix(vec3<f32>(0.14,0.19,0.07), b.palette.xyz, 0.44) * 0.74;
+        return BladeVertexOutput(view.clip_from_world * vec4<f32>(point,1.0),point,
+            b.normal,uv.x,hue,point,vec2<f32>(uv.y,-1.0));
+    }
     let tuft = (packed & 0x80000000u) != 0u;
     let blade_index = select(packed, (packed & 0x7fffffffu) >> 6u, tuft);
-    var blade = blades[blade_index];
-    if (tuft) {
-        let lane = packed & 63u;
-        let id = hash_u32(blade.plant_id ^ (lane * 0x9e3779b9u));
-        let angle = f32(lane) * 2.39996323 + hash_u32_to_unit(blade.plant_id) * 6.2831853;
-        let tangent = normalize(blade.facing);
-        let across = normalize(cross(blade.normal, tangent));
-        let facing = tangent * cos(angle) + across * sin(angle);
-        let radius = -blade.palette.w * sqrt(hash_u32_to_unit(id ^ 0x27d4eb2du));
-        blade.root += facing * radius;
-        blade.facing = facing;
-        blade.height_m *= 0.65 + 0.35 * hash_u32_to_unit(id ^ 0xa0761d65u);
-        blade.width_m *= 0.8 + 0.4 * hash_u32_to_unit(id ^ 0x165667b1u);
-        // The outer growth is shorter, like a wash surrounding a few tall accents.
-        if (blade.shape.x < 0.0) {
-            let edge = smoothstep(0.20, 1.0, radius / -blade.palette.w);
-            blade.height_m *= 1.0 - 0.43 * edge;
-            blade.width_m *= 1.22 - 0.27 * edge;
-            blade.palette = vec4<f32>(blade.palette.xyz * mix(vec3<f32>(1.14,1.02,0.86), vec3<f32>(0.83,0.93,1.12), edge), blade.palette.w);
-        }
-        blade.shape.x = abs(blade.shape.x) * (0.7 + 0.6 * hash_u32_to_unit(id ^ 0x3c6ef372u));
-        blade.plant_id = id;
-        blade.palette = vec4<f32>(blade.palette.xyz * (0.87 + 0.26 * hash_u32_to_unit(id ^ 0x85ebca6bu)), blade.palette.w);
+    let descriptor = blades[blade_index];
+    if (descriptor.shape.z >= HABITAT_MARK) {
+        // Top-down population inspection uses one mark per accepted site.
+        let point = descriptor.root + vec3<f32>(vert.t_side.y * 1.25, 0.2 + f32(descriptor.plant_id & 255u)*0.001, (vert.t_side.x - 0.5) * 2.5);
+        return BladeVertexOutput(view.clip_from_world * vec4<f32>(point,1.0),point,
+            vec3<f32>(0.0,1.0,0.0),1.0,descriptor.palette.xyz,point,vec2<f32>(0.0));
     }
-    let t = vert.t_side.x;
+    let plant = cover_plant(descriptor, packed & 63u, tuft, draw.lod_bucket);
+    let blade = plant.blade;
+    let surface = cover_surface(plant, vert.t_side.x, vert.t_side.y, draw.lod_bucket);
+    let t = surface.weight;
     let side = vert.t_side.y;
-    let rest = blade_rest_sample(
-        blade.root,
-        blade.normal,
-        blade.facing,
-        blade.height_m,
-        blade.shape.x,
-        t,
-    );
-    let width_scale = select(select(1.0, 2.35, draw.lod_bucket == 1u), 5.8, draw.lod_bucket == 2u);
-    let fern = blade.shape.y < 0.0;
-    let profile = select(width_scale, min(width_scale, 1.75) * smoothstep(0.0, 0.22, t), fern);
-    let half_w = 0.5 * blade_width_at(blade.width_m, abs(blade.shape.y), t) * profile;
-    let close = select(0.0, 1.0, fern && draw.lod_bucket == 0u);
-    out.frond = vec2<f32>(side, close);
-    let rest_pos = ribbon_vertex(rest, side, half_w);
+    let fern = plant.kind == FERN;
+    out.frond = vec2<f32>(side, select(0.0, 1.0, fern && draw.lod_bucket == 0u));
+    let rest_pos = surface.position;
     let wind_now = wind_field(
         blade.root.xz,
         WindInputs(view.wind.xy, view.lod_distances.x, view.wind.w, view.world_position.w),
@@ -267,13 +251,13 @@ fn vertex(vert: TemplateVertex, @builtin(instance_index) instance_index: u32) ->
         world = part_along_curve(world, blade.root, t, lean, blade.shape.z);
         prev = part_along_curve(prev, blade.root, t, lean, blade.shape.z);
     }
-    let n = ribbon_normal(rest, side);
+    let n = surface.normal;
     let pal = grass_variation_palette(blade.palette.xyz, blade.root.xz, blade.plant_id);
     out.position = view.clip_from_world * vec4<f32>(world, 1.0);
     out.world_position = world;
     out.world_normal = n;
     out.t = t;
-    out.albedo = grass_albedo(pal, t, 0.55);
+    out.albedo = cover_color(grass_albedo(pal, t, 0.55), surface.accent, blade.plant_id, vert.t_side.x);
     out.prev_position = prev;
     return out;
 }
@@ -286,6 +270,12 @@ fn fragment(in: BladeVertexOutput) -> @location(0) vec4<f32> {
     // The central stem connects staggered pairs of leaflets. Close the
     // gaps as the row pitch approaches a pixel or we leave the near band.
     let pitch = fwidth(in.t) * 13.0;
+    if (in.frond.y < -0.5) {
+        let uv = vec2<f32>(in.t, in.frond.x);
+        let r2 = dot(uv, uv) + 0.08 * sin(uv.y * 19.0 + uv.x * 4.0);
+        if (r2 > 1.0) { discard; }
+        return vec4<f32>(in.albedo * (0.92 + 0.16 * smoothstep(0.4, 1.0, r2)), 1.0);
+    }
     if (in.frond.y > 0.5 && pitch < 0.5) {
         let x = abs(in.frond.x);
         let row = fract(in.t * 13.0 - x * 0.62 + 0.13 * sign(in.frond.x));

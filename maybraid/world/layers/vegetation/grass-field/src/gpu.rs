@@ -1,5 +1,7 @@
 //! Render-world compute compaction, indirect args, and opaque draws.
 
+mod populate;
+
 use std::borrow::Cow;
 use std::collections::HashMap;
 
@@ -49,6 +51,7 @@ use vegetation_shaders::wesl::{
 use crate::capability::{GrassGpuCapability, GrassGpuMode};
 use crate::catalog::{select_dispatch_size, CatalogApply, GroveEncodeStats, GroveId};
 use crate::diagnostics::GrassFieldStats;
+use crate::gpu::populate::{PendingPopulations, PopulatePipeline};
 use crate::gpu_arena::{
 	encode_arena_copies, grow_list_buffers, grow_storage_buffer, stage_buffer_write,
 	upload_visible_spans, PendingBufferCopy, PendingBufferWrite, INITIAL_LIST_ITEMS,
@@ -59,7 +62,7 @@ use crate::grove_record::GroveVisibleSpan;
 use crate::grove_retain::{remember_bands, GroveRetainPolicy, GroveSubmit, RetainedGroveFrame};
 use crate::parting::{GrassPartingMode, PartingMask, PARTING_MASK_HEIGHT, PARTING_MASK_WIDTH};
 use crate::plugin::{ExtractedGrassField, GrassFieldPresenter};
-use crate::select::GrassSelector;
+use crate::select::{CompactedLists, GrassSelector};
 use crate::shaders::{BLADE_SHADER, FINALIZE_SHADER, SELECT_SHADER};
 use crate::template::BladeTemplate;
 use crate::SELECT_WORKGROUP;
@@ -111,11 +114,13 @@ fn detect_capability(
 		limits.max_buffer_size,
 		capability.submits(),
 	);
+	readiness.set_population_capable(capability.mode == GrassGpuMode::GpuDriven);
 	commands.insert_resource(capability);
 }
 
 #[derive(Resource)]
 struct GrassPipelines {
+	populate: PopulatePipeline,
 	select_layout: BindGroupLayoutDescriptor,
 	finalize_layout: BindGroupLayoutDescriptor,
 	draw_layout: BindGroupLayoutDescriptor,
@@ -153,6 +158,7 @@ impl Specializer<RenderPipeline> for GrassDrawSpecializer {
 
 fn init_grass_pipelines(
 	mut commands: Commands,
+	device: Res<RenderDevice>,
 	asset_server: Res<AssetServer>,
 	pipeline_cache: Res<PipelineCache>,
 ) {
@@ -265,6 +271,7 @@ fn init_grass_pipelines(
 	};
 
 	commands.insert_resource(GrassPipelines {
+		populate: PopulatePipeline::new(&device, &pipeline_cache, &asset_server),
 		select_layout,
 		finalize_layout,
 		draw_layout,
@@ -364,6 +371,7 @@ struct GrassGpuState {
 	generation: u64,
 	pending_copies: Vec<PendingBufferCopy>,
 	pending_writes: Vec<PendingBufferWrite>,
+	pending_populations: PendingPopulations,
 	views: std::collections::HashMap<RetainedViewEntity, ViewWork>,
 	parting_uniform: Option<Buffer>,
 	parting_bind_group: Option<BindGroup>,
@@ -392,6 +400,7 @@ struct ViewWork {
 	cpu_instance_counts: [u32; GRASS_LOD_COUNT],
 	span_buffer: Buffer,
 	dirty: bool,
+	selection_position: Vec3,
 	retained: RetainedGroveFrame,
 	last_bands: std::collections::HashMap<GroveId, u32>,
 	visible_blades: u32,
@@ -443,6 +452,7 @@ fn prepare_grass_buffers(
 	let mut pending_writes = std::mem::take(&mut state.pending_writes);
 	let mut grew = false;
 	if catalog.last_writes > 0 {
+		state.pending_populations.update(&catalog);
 		let blade_bytes =
 			(catalog.blade_slots() as u64 * BLADE_DESCRIPTOR_STRIDE).max(BLADE_DESCRIPTOR_STRIDE);
 		grew = grow_storage_buffer(
@@ -565,7 +575,7 @@ fn make_view_uniform(view: &ExtractedView, extracted: &ExtractedGrassField) -> G
 		GRASS_VIEW_KIND_SHADOW
 	};
 	let thresholds = if extracted.grove_residency {
-		LodThresholds::grove_grass()
+		extracted.settings.grove_lod_override.unwrap_or_else(LodThresholds::grove_grass)
 	} else {
 		extracted.settings.lod
 	};
@@ -643,14 +653,16 @@ fn create_view_work(
 			mapped_at_creation: false,
 		})
 	});
-	let indirect = device.create_buffer(&BufferDescriptor {
+	// Seed static mesh ranges from the same topology as the direct draw.
+	// The GPU only overwrites instance counts after each compaction.
+	let draws = CompactedLists::default().indirect_args().map(|args| args.to_bytes());
+	let indirect = device.create_buffer_with_data(&BufferInitDescriptor {
 		label: Some("grass_indirect"),
-		size: DRAW_INDEXED_INDIRECT_STRIDE * GRASS_LOD_COUNT as u64,
+		contents: draws.as_flattened(),
 		usage: BufferUsages::STORAGE
 			| BufferUsages::INDIRECT
 			| BufferUsages::COPY_DST
 			| BufferUsages::COPY_SRC,
-		mapped_at_creation: false,
 	});
 	let draw_params = [0u32, 1, 2].map(|lod| {
 		let params = GrassDrawParams {
@@ -723,6 +735,7 @@ fn create_view_work(
 		cpu_instance_counts: [0; GRASS_LOD_COUNT],
 		span_buffer,
 		dirty: true,
+		selection_position: Vec3::ZERO,
 		retained: RetainedGroveFrame::default(),
 		last_bands: std::collections::HashMap::new(),
 		visible_blades: 0,
@@ -840,7 +853,7 @@ fn stamp_grass_view(
 	pending_copies: &mut Vec<PendingBufferCopy>,
 ) -> (bool, bool) {
 	let thresholds = if extracted.grove_residency {
-		LodThresholds::grove_grass()
+		extracted.settings.grove_lod_override.unwrap_or_else(LodThresholds::grove_grass)
 	} else {
 		extracted.settings.lod
 	};
@@ -877,7 +890,16 @@ fn stamp_grass_view(
 			upload_visible_spans(device, queue, span_buffer, groves, "grass_visible_spans")
 		})
 	};
-	work.dirty |= stamped.dirty;
+	// Populated sites choose distance bands within the retained spans.
+	// Measure motion since selection so small movements accumulate.
+	let position = probe.world_position.truncate();
+	work.dirty |= stamped.dirty
+		|| (stamped.work_branches > 0
+			&& work.selection_position.distance_squared(position) > 2.0_f32.powi(2)
+			&& catalog.has_populations());
+	if work.dirty {
+		work.selection_position = position;
+	}
 	work.visible_blades = stamped.work_branches;
 	work.span_count = stamped.span_count;
 	let list_grew = grow_list_buffers(
@@ -1011,6 +1033,7 @@ fn view_submits_grass(view: &ExtractedView, shadow_mode: CanopyShadowMode) -> bo
 
 fn grass_compute(
 	mut render_context: RenderContext,
+	catalog: Res<GrassGroveCatalog>,
 	pipelines: Option<Res<GrassPipelines>>,
 	pipeline_cache: Res<PipelineCache>,
 	mut state: Option<ResMut<GrassGpuState>>,
@@ -1038,7 +1061,23 @@ fn grass_compute(
 	let Some(extracted) = extracted else {
 		return;
 	};
-	if capability.mode != GrassGpuMode::GpuDriven || extracted.blade_count == 0 {
+	if capability.mode != GrassGpuMode::GpuDriven {
+		return;
+	}
+	let Some(blades) = state.blades.as_ref() else {
+		return;
+	};
+	// Grow copies and CPU range writes precede population. All views share the result.
+	if !state.pending_populations.dispatch(
+		render_context.command_encoder(),
+		&device,
+		&pipeline_cache,
+		&pipelines.populate,
+		&catalog,
+		blades,
+		encode.as_deref_mut(),
+	) || extracted.blade_count == 0
+	{
 		return;
 	}
 	match pipeline_cache.get_compute_pipeline_state(pipelines.select_pipeline) {
@@ -1196,6 +1235,10 @@ impl<P: PhaseItem> RenderCommand<P> for DrawGrassCommand {
 		let Some(work) = state.views.get(&view.retained_view_entity) else {
 			return RenderCommandResult::Skip;
 		};
+		// A pending compute pipeline can leave last frame's indirect ranges stale.
+		if capability.mode == GrassGpuMode::GpuDriven && work.dirty {
+			return RenderCommandResult::Skip;
+		}
 		let Some(parting_bg) = state.parting_bind_group.as_ref() else {
 			return RenderCommandResult::Skip;
 		};

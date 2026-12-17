@@ -4,6 +4,7 @@
 pub mod authored;
 #[cfg(test)]
 mod far_bands;
+mod ground_cover;
 #[cfg(test)]
 mod parity;
 mod visuals;

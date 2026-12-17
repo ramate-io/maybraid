@@ -11,9 +11,9 @@ import vegetation_shaders::wesl::curve::{
 import vegetation_shaders::wesl::wind::{deform_along_curve, wind_field, WindInputs};
 import vegetation_shaders::wesl::hash::{hash_u32, hash_u32_to_unit};
 import vegetation_shaders::wesl::canopy::{canopy_field, canopy_supported_density, CanopyFieldParams};
-import vegetation_shaders::wesl::tuft::tuft_vertex;
+import vegetation_shaders::wesl::tuft::{TuftVertex, tuft_vertex, conifer_tuft_vertex};
 import vegetation_shaders::wesl::foliage_mask::{
-    foliage_noise3, foliage_leaf_field,
+    foliage_noise3, foliage_leaf_field, foliage_needle_mask,
     foliage_hanging_mask_profile, HangingMaskParams,
 };
 import vegetation_shaders::wesl::shading::{
@@ -167,8 +167,15 @@ fn authored_vertex(vertex_index: u32, leaf: LeafDescriptor) -> LeafVertexOutput 
     var kit = foliage_kit(leaf.geometry, draw.lod_bucket, vertex_index);
     var tuft_grid=vec2<f32>(0.0);
     var tuft_group=0u;
+    // AuthoredSpecies::FriendsConifer through TemperateConifer.
+    let conifer = plant.species >= 8.5 && plant.species < 12.5;
     if (leaf.geometry==1u || leaf.geometry==4u) {
-        let tuft=tuft_vertex(leaf.leaf_id,leaf.geometry==4u,draw.lod_bucket,vertex_index);
+        var tuft: TuftVertex;
+        if (conifer) {
+            tuft = conifer_tuft_vertex(leaf.leaf_id, draw.lod_bucket, vertex_index);
+        } else {
+            tuft = tuft_vertex(leaf.leaf_id, leaf.geometry == 4u, draw.lod_bucket, vertex_index);
+        }
         kit=KitVertex(tuft.position,tuft.normal);
         // Continuous lobe coordinates avoid switching mask projections across
         // curved normals. Approximate unit-space width/length sets leaf scale.
@@ -211,6 +218,9 @@ fn authored_vertex(vertex_index: u32, leaf: LeafDescriptor) -> LeafVertexOutput 
     out.clump_out = world - plants[leaf.plant_index].root;
     out.pack = vec4<f32>(scale,
         f32(leaf.leaf_id)+f32(tuft_group)*131.0, f32(leaf.geometry + 2u), 0.0);
+    if ((leaf.geometry==1u || leaf.geometry==4u) && conifer) {
+        out.pack.w=2.0;
+    }
     if (leaf.geometry==6u) {
         out.uv=hanging_uv(leaf,draw.lod_bucket,vertex_index);
         out.pack.y+=f32(hanging_panel(draw.lod_bucket,vertex_index))*65537.0;
@@ -423,7 +433,7 @@ fn authored_coverage(in:LeafVertexOutput,footprint:f32)->vec2<f32> {
     let detail=1.0-smoothstep(0.055,0.22,footprint);
     if (geometry==2u || geometry==3u || geometry==5u) {return vec2<f32>(1.0,0.5);}
     if (geometry==6u) {
-        var params=HangingMaskParams(20.0,26.0,38.0,0.72,1.0);
+        var params=HangingMaskParams(20.0,26.0,38.0,0.60,1.0);
         var leaf_spread=1.0;
         if (in.pack.w>0.5) {
             params=HangingMaskParams(6.0,12.0,19.0,0.78,1.0);
@@ -432,6 +442,12 @@ fn authored_coverage(in:LeafVertexOutput,footprint:f32)->vec2<f32> {
         let occupancy=foliage_hanging_mask_profile(in.uv,seed,params,detail,leaf_spread);
         if (occupancy<0.44) {discard;}
         return vec2<f32>(1.0,0.5);
+    }
+    if (in.pack.w>1.5) {
+        let uv=in.uv/vec2<f32>(0.40,0.78);
+        let needles=foliage_needle_mask(uv,seed,detail,18.0);
+        if (needles<0.30) {discard;}
+        return vec2<f32>(1.0,0.28+0.50*smoothstep(0.12,0.92,uv.y));
     }
     // Stable variation mixes lush crowns with more open ones. Retain the
     // attachment neighborhood so the large outer cuts cannot detach every tuft.

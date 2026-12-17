@@ -30,6 +30,11 @@ pub enum PilotGrove {
 	PatchRiparian,
 	PatchIntegrated,
 	PatchGroundCover,
+	StudyAncient,
+	StudyConifer,
+	StudyMeadow,
+	StudyWilderness,
+	StudySpiritual,
 }
 
 impl PilotGrove {
@@ -45,20 +50,88 @@ impl PilotGrove {
 				| Self::PatchRiparian
 				| Self::PatchIntegrated
 				| Self::PatchGroundCover
+				| Self::StudyAncient
+				| Self::StudyConifer
+				| Self::StudyMeadow
+				| Self::StudyWilderness
+				| Self::StudySpiritual
 		)
+	}
+
+	pub const fn is_study(self) -> bool {
+		matches!(
+			self,
+			Self::StudyAncient
+				| Self::StudyConifer
+				| Self::StudyMeadow
+				| Self::StudyWilderness
+				| Self::StudySpiritual
+		)
+	}
+
+	pub fn footprint_m(self) -> i32 {
+		self.tile_side() * 100
 	}
 
 	// A solid 600 m orchard alone exceeds a 128 MiB storage binding on
 	// common adapters. Keep its authored density and show a 3x3 block.
 	fn tile_side(self) -> i32 {
 		match self {
-			Self::PatchGroundCover => 2,
+			Self::PatchGroundCover
+			| Self::StudyAncient
+			| Self::StudyConifer
+			| Self::StudyMeadow
+			| Self::StudyWilderness
+			| Self::StudySpiritual => 2,
 			Self::PatchOrchard => 3,
 			_ => 6,
 		}
 	}
 
 	pub fn tiles(self) -> Vec<(ForestGroveKind, Vec3)> {
+		if self.is_study() {
+			let anchor = if self == Self::StudyAncient {
+				Vec3::new(1600.0, 0.0, 1800.0)
+			} else {
+				Vec3::ZERO
+			};
+			return (0..2)
+				.flat_map(|z| {
+					(0..2).flat_map(move |x| {
+						let origin = anchor + Vec3::new(x as f32 * 100.0, 0.0, z as f32 * 100.0);
+						let kinds = match self {
+							Self::StudyAncient => {
+								vec![ForestGroveKind::JungleMassives, ForestGroveKind::CommonTufts]
+							}
+							Self::StudyConifer => {
+								vec![
+									ForestGroveKind::ConiferMassives,
+									ForestGroveKind::ChristmasTaiga,
+									ForestGroveKind::CommonTufts,
+								]
+							}
+							Self::StudyMeadow => vec![
+								ForestGroveKind::TemperateLowerMassives,
+								ForestGroveKind::CommonTufts,
+							],
+							Self::StudyWilderness => vec![if (x + z) % 2 == 0 {
+								ForestGroveKind::TallGrass
+							} else {
+								ForestGroveKind::MonsterGrass
+							}],
+							Self::StudySpiritual => {
+								vec![
+									ForestGroveKind::TemperateLowerMassives,
+									ForestGroveKind::BraidGrass,
+								]
+							}
+							_ => unreachable!("study handled above"),
+						};
+						kinds.into_iter().map(move |kind| (kind, origin))
+					})
+				})
+				.collect();
+		}
 		if self == Self::PatchGroundCover {
 			return (0..2)
 				.flat_map(|z| {
@@ -136,7 +209,12 @@ impl PilotGrove {
 			| Self::PatchOrchard
 			| Self::PatchRiparian
 			| Self::PatchIntegrated
-			| Self::PatchGroundCover => {
+			| Self::PatchGroundCover
+			| Self::StudyAncient
+			| Self::StudyConifer
+			| Self::StudyMeadow
+			| Self::StudyWilderness
+			| Self::StudySpiritual => {
 				unreachable!("patch handled above")
 			}
 			Self::Mixed => vec![
@@ -196,6 +274,7 @@ pub struct PatchFixture {
 	pub bounds: vegetation_tree_field::TreeBounds,
 	pub expected_gpu_plants: usize,
 	pub expected_gpu_catalogs: usize,
+	pub expected_grass_catalogs: usize,
 }
 
 impl PatchFixture {
@@ -204,6 +283,42 @@ impl PatchFixture {
 	pub fn art_pose(self, edge: bool) -> (Vec3, Vec3) {
 		if self.kind == PilotGrove::PatchGroundCover {
 			return (Vec3::new(25.0, 1.4, 25.0), Vec3::new(25.0, 1.4, 55.0));
+		}
+		// Repeatable sight lines through the fixed procedural tiles. The grass
+		// overview stays inside its draw range. The distant woodland views
+		// leave room for the tall crowns without framing empty AABB corners.
+		match (self.kind, edge) {
+			(PilotGrove::StudyWilderness, false) => {
+				return (Vec3::new(84.0, 9.0, 66.0), Vec3::new(104.0, 1.0, 101.0))
+			}
+			(PilotGrove::StudyWilderness, true) => {
+				return (Vec3::new(97.0, 1.7, 44.0), Vec3::new(101.0, 1.35, 64.0))
+			}
+			(PilotGrove::StudySpiritual, false) => {
+				return (Vec3::new(35.0, 9.0, 43.0), Vec3::new(57.0, 4.0, 83.0));
+			}
+			(PilotGrove::StudySpiritual, true) => {
+				return (Vec3::new(38.0, 1.7, 51.0), Vec3::new(55.0, 3.5, 82.0))
+			}
+			(PilotGrove::StudyConifer, true) => {
+				return (Vec3::new(151.0, 1.7, 49.0), Vec3::new(168.0, 9.0, 78.0))
+			}
+			(PilotGrove::StudyConifer, false) => {
+				return (Vec3::new(197.0, 64.0, -112.0), Vec3::new(130.0, 63.0, 89.0))
+			}
+			(PilotGrove::StudyMeadow, true) => {
+				return (Vec3::new(117.0, 1.7, 19.0), Vec3::new(129.0, 5.0, 37.0))
+			}
+			(PilotGrove::StudyMeadow, false) => {
+				return (Vec3::new(131.0, 16.0, -12.0), Vec3::new(97.0, 5.0, 85.0))
+			}
+			(PilotGrove::StudyAncient, true) => {
+				return (Vec3::new(1620.0, 1.7, 1810.0), Vec3::new(1649.0, 17.0, 1860.0))
+			}
+			(PilotGrove::StudyAncient, false) => {
+				return (Vec3::new(1245.0, 248.0, 2330.0), Vec3::new(1645.0, 160.0, 1850.0))
+			}
+			_ => {}
 		}
 		if !edge {
 			return self.pose(false);
@@ -289,6 +404,7 @@ pub fn spawn(
 	let mut total_plants = 0usize;
 	let mut expected_gpu_plants = 0usize;
 	let mut expected_gpu_catalogs = 0usize;
+	let mut expected_grass_catalogs = 0usize;
 	let mut total_species = BTreeMap::new();
 	let mut inventory = String::from(
 		"Recipe: ForestGroveRecipe::uniform; flat terrain; default cellular grove seed 1337; WORLD_FOREST_TREE_VARIANTS=32; 100m tiles.\n",
@@ -415,6 +531,13 @@ pub fn spawn(
 		inventory.push_str(&format!("  one_time_generation_ms={generation_ms:.3} authored_extraction_ms={extraction_ms:.3} collider_construction_and_spawn_ms={collider_ms:.3} wrapper_catalog_build_ms={catalog_ms:.3}\n"));
 		if gpu && host.gpu_visuals().replaces_kits() {
 			for (index, patch) in host.gpu_visuals().grass_patches().enumerate() {
+				let grass_bounds =
+					patch.bounds(world.resource::<vegetation_grass_field::GrassFieldSettings>());
+				bounds = bounds.union(vegetation_tree_field::TreeBounds {
+					min: grass_bounds.min,
+					max: grass_bounds.max,
+				});
+				expected_grass_catalogs += 1;
 				inventory.push_str(&format!("  ground_cover: recipe={grove_kind:?} patch={index} source_sites={} gpu_tuft_expansion=true\n", patch.samples.len()));
 				world.spawn((
 					WorldForest,
@@ -457,7 +580,13 @@ pub fn spawn(
 			bounds.min = bounds.min.min(origin);
 			bounds.max = bounds.max.max(origin + Vec3::new(100.0, 0.0, 100.0));
 		}
-		let fixture = PatchFixture { kind, bounds, expected_gpu_plants, expected_gpu_catalogs };
+		let fixture = PatchFixture {
+			kind,
+			bounds,
+			expected_gpu_plants,
+			expected_gpu_catalogs,
+			expected_grass_catalogs,
+		};
 		let drop = fixture.drop_distance();
 		let center = (bounds.min + bounds.max) * 0.5;
 		crate::world::prepare_pilot_ground_sized(
@@ -467,6 +596,26 @@ pub fn spawn(
 				+ Vec2::splat(drop * 2.0),
 		);
 		inventory.push_str(&format!("patch_summary: tiles={} footprint_m={} total_plants={total_plants} selected_species={total_species:?} expected_gpu_plants={expected_gpu_plants} expected_gpu_catalogs={expected_gpu_catalogs} bounds={bounds:?} preview_drop_m={drop} non_benchmark=true\n", kind.tiles().len(), kind.tile_side() * 100));
+		if kind.is_study() {
+			let (camera, target) = fixture.art_pose(true);
+			let forward = (target - camera).with_y(0.0).normalize_or(Vec3::Z);
+			let position = camera + forward * 6.0 + forward.cross(Vec3::Y) * 2.0;
+			let mesh = world.resource_mut::<Assets<Mesh>>().add(Cuboid::new(0.14, 1.8, 0.14));
+			let material = world.resource_mut::<Assets<StandardMaterial>>().add(StandardMaterial {
+				base_color: Color::srgb(0.8, 0.29, 0.09),
+				perceptual_roughness: 0.85,
+				..default()
+			});
+			world.spawn((
+				WorldForest,
+				Name::new("1.8m human-height calibration post"),
+				Mesh3d(mesh),
+				MeshMaterial3d(material),
+				Transform::from_translation(Vec3::new(position.x, 0.9, position.z)),
+			));
+			inventory.push_str("study_scale_marker: height_m=1.8 width_m=0.14 terracotta_calibration_post=true nonvegetation=true player_eye_height_m=1.7\n");
+		}
+		inventory.push_str(&format!("expected_grass_catalogs={expected_grass_catalogs}\n"));
 		world.insert_resource(fixture);
 	} else {
 		world.remove_resource::<PatchFixture>();
@@ -1088,6 +1237,52 @@ mod tests {
 	}
 
 	#[test]
+	fn study_recipes_keep_real_tiles_and_grass_only_wilderness() -> anyhow::Result<()> {
+		use std::collections::BTreeSet;
+		for kind in [
+			PilotGrove::StudyAncient,
+			PilotGrove::StudyConifer,
+			PilotGrove::StudyMeadow,
+			PilotGrove::StudyWilderness,
+			PilotGrove::StudySpiritual,
+		] {
+			let tiles = kind.tiles();
+			let origins: BTreeSet<_> =
+				tiles.iter().map(|(_, origin)| (origin.x as i32, origin.z as i32)).collect();
+			assert_eq!(origins.len(), 4);
+			assert_eq!(kind.footprint_m(), 200);
+			assert!(kind.is_patch());
+			let mut woody = 0;
+			let mut grass = 0;
+			for (recipe, origin) in tiles {
+				let tile = grown_tile(recipe, origin);
+				grass += GroveGpuVisuals::grass_sites(&tile).len();
+				let catalog = chico::AuthoredGroveCatalog::from_tile(
+					&tile,
+					&chico::grove_gpu_owner_settings(),
+				)
+				.map_err(anyhow::Error::msg)?;
+				woody += catalog.plants.len();
+			}
+			assert!(grass > 0, "{kind:?} needs actual grass roots");
+			if kind == PilotGrove::StudyWilderness {
+				assert_eq!(woody, 0);
+			} else if kind == PilotGrove::StudyConifer {
+				assert!(woody > 10, "include a stand beneath the massive");
+			} else {
+				assert!(woody > 0, "{kind:?} needs real authored trees");
+			}
+		}
+		let tiles = PilotGrove::StudyWilderness.tiles();
+		assert_eq!(tiles.iter().filter(|(kind, _)| *kind == ForestGroveKind::TallGrass).count(), 2);
+		assert_eq!(
+			tiles.iter().filter(|(kind, _)| *kind == ForestGroveKind::MonsterGrass).count(),
+			2
+		);
+		Ok(())
+	}
+
+	#[test]
 	fn integrated_patch_keeps_distinct_layered_source_tiles() {
 		let tiles = PilotGrove::PatchIntegrated.tiles();
 		assert_eq!(tiles.len(), 108);
@@ -1178,6 +1373,7 @@ mod tests {
 				bounds,
 				expected_gpu_plants: selected,
 				expected_gpu_catalogs: 0,
+				expected_grass_catalogs: 0,
 			};
 			for edge in [false, true] {
 				let (camera, target) = fixture.pose(edge);

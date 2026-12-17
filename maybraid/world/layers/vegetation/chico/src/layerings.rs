@@ -1,4 +1,4 @@
-//! Well-known forest layerings ([RFC-183 §3.5.4]). Ground cover is omitted.
+//! Well-known forest layerings ([RFC-183 §3.5.4]). Tufts include GPU ground cover.
 //! Missing groves (Conifer Lower Massives) are dropped, not aliased.
 
 use super::{ForestGroveKind, ForestLayering, LayeringKind, WeightedGrove};
@@ -28,7 +28,7 @@ pub fn lush_jungle() -> ForestLayering {
 		understory: vec![
 			none(1.0),
 			grove(ForestGroveKind::BraidGrass, 0.5),
-			grove(ForestGroveKind::MonsterGrass, 0.1),
+			grove(ForestGroveKind::MonsterGrass, 0.75),
 			grove(ForestGroveKind::TropicalUndergrowth, 1.0),
 			grove(ForestGroveKind::TropicalThicket, 1.0),
 			grove(ForestGroveKind::SpottyBushes, 1.0),
@@ -56,7 +56,7 @@ pub fn riparian() -> ForestLayering {
 		kind: LayeringKind::Riparian,
 		tufts: vec![
 			none(1.5),
-			grove(ForestGroveKind::TallGrass, 1.0),
+			grove(ForestGroveKind::TallGrass, 2.0),
 			grove(ForestGroveKind::WildGrass, 1.0),
 			grove(ForestGroveKind::CommonTufts, 0.5),
 		],
@@ -308,7 +308,12 @@ pub fn temperate_holy() -> ForestLayering {
 	ForestLayering {
 		kind: LayeringKind::TemperateHoly,
 		tufts: vec![none(8.0), grove(ForestGroveKind::CommonTufts, 0.25)],
-		understory: vec![none(8.0), grove(ForestGroveKind::LowBush, 0.25)],
+		// Occasional clearings carpeted in coral beneath the massives.
+		understory: vec![
+			none(8.0),
+			grove(ForestGroveKind::LowBush, 0.25),
+			grove(ForestGroveKind::BraidGrass, 1.25),
+		],
 		lower_canopy: vec![none(1.0), grove(ForestGroveKind::TemperateLowerMassives, 2.0)],
 		upper_canopy: vec![
 			none(2.0),
@@ -404,9 +409,9 @@ pub fn storybook() -> ForestLayering {
 	ForestLayering {
 		kind: LayeringKind::Storybook,
 		tufts: vec![
-			none(2.0),
+			none(1.5),
 			grove(ForestGroveKind::WildGrass, 1.0),
-			grove(ForestGroveKind::CommonTufts, 0.75),
+			grove(ForestGroveKind::CommonTufts, 1.5),
 		],
 		understory: vec![
 			none(2.0),
@@ -434,9 +439,10 @@ pub fn meadowland() -> ForestLayering {
 	ForestLayering {
 		kind: LayeringKind::Meadowland,
 		tufts: vec![
-			none(3.0),
+			none(1.0),
+			grove(ForestGroveKind::CommonTufts, 0.75),
 			grove(ForestGroveKind::WildGrass, 1.0),
-			grove(ForestGroveKind::TallGrass, 0.75),
+			grove(ForestGroveKind::TallGrass, 1.25),
 		],
 		understory: vec![none(8.0), grove(ForestGroveKind::LowBush, 0.25)],
 		lower_canopy: vec![none(9.0)],

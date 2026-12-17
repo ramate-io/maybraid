@@ -3,6 +3,9 @@
 //! This does not grow another tree or expand a render mesh. Collection boundaries
 //! remain intact so physics can apply the same collision policy as the kit path.
 
+#[path = "authored_roots.rs"]
+mod roots;
+
 use lod::scene::LodSceneLevel;
 use material_ref::MaterialRef;
 use vegetation_components::{
@@ -66,11 +69,11 @@ pub struct AuthoredGrovePlant {
 	pub varietal: &'static str,
 	pub variant: u32,
 	pub placement: Placement,
-	/// Exact legacy High wood IR retained only for existing collision policy.
+	/// High wood IR plus structural root aprons, using the existing collision policy.
 	pub sticks: Vec<StickNode>,
 	/// True generated graph, with IDs distinct from vector indices.
 	pub wood: Option<Vec<WoodBranch>>,
-	/// Complete unsampled palms; when Some, GPU foliage bypasses High frond IR.
+	/// Complete unsampled fronds; when Some, GPU foliage bypasses High frond IR.
 	pub fronds: Option<Vec<AnalyticFrond>>,
 	pub stick_material: MaterialRef,
 	pub frond_material: MaterialRef,
@@ -89,9 +92,20 @@ impl AuthoredGrovePlant {
 		frond_material: &MaterialRef,
 		gpu: bool,
 	) -> Self {
-		let wood = gpu.then(|| vegetation.authored_wood()).flatten().map(|branches| {
-			branches.into_iter().map(|branch| branch.transformed(placement)).collect()
+		let mut structural = vegetation.authored_wood().map(|branches| {
+			branches
+				.into_iter()
+				.map(|branch| branch.transformed(placement))
+				.collect::<Vec<_>>()
 		});
+		let root_edges = structural
+			.as_ref()
+			.map(|wood| roots::apron(species, variant, wood, placement))
+			.unwrap_or_default();
+		if let Some(wood) = &mut structural {
+			wood.extend(root_edges.iter().copied());
+		}
+		let wood = gpu.then_some(structural).flatten();
 		let fronds = gpu
 			.then(|| vegetation.analytic_fronds())
 			.flatten()
@@ -103,12 +117,17 @@ impl AuthoredGrovePlant {
 			ball_material.clone(),
 			frond_material.clone(),
 		);
+		let mut sticks = posed.stick_nodes_for_level(LodSceneLevel::High).flatten();
+		sticks.extend(root_edges.iter().filter_map(|edge| {
+			StickNode::from_segment(edge.start, edge.end, edge.start_radius)
+				.map(|node| node.with_material(stick_material.clone()))
+		}));
 		Self {
 			species,
 			varietal,
 			variant,
 			placement,
-			sticks: posed.stick_nodes_for_level(LodSceneLevel::High).flatten(),
+			sticks,
 			foliage: if fronds.is_some() {
 				Vec::new()
 			} else {

@@ -58,10 +58,6 @@ impl BlendSlot {
 		slots.iter().filter_map(|slot| slot.kind)
 	}
 
-	pub fn has_planted(slots: &[Self]) -> bool {
-		slots.iter().any(|slot| slot.kind.is_some())
-	}
-
 	/// `Some(k)` when every slot is `Some(k)` — no empty votes, one kind.
 	pub fn uniform_planted_kind(slots: &[Self]) -> Option<ForestGroveKind> {
 		let first = slots.first()?.kind?;

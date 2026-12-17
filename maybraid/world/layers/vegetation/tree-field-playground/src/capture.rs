@@ -19,6 +19,7 @@ use vegetation_tree_field::{
 };
 
 use crate::camera::{yaw_pitch, CameraController};
+use crate::ecology;
 use crate::kit;
 use crate::scene;
 use crate::world;
@@ -75,6 +76,7 @@ pub enum CaptureScene {
 	WorldWalk,
 	WorldFar,
 	Pilot(crate::pilot::PilotGrove),
+	Ecology(ecology::Study, ecology::View),
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -105,7 +107,8 @@ impl CaptureShot {
 			"art-sope-underside-gpu"
 			| "art-sope-fringe-gpu"
 			| "art-sope-fringe-sunward-gpu"
-			| "integrate-sope-bark-gpu" => Some("sope"),
+			| "integrate-sope-bark-gpu"
+			| "study-sope-skeleton-close-gpu" => Some("sope"),
 			"art-honu-close-gpu" => Some("honu"),
 			_ => None,
 		}
@@ -115,7 +118,11 @@ impl CaptureShot {
 	}
 
 	pub const fn visual_review(self) -> bool {
-		self.is_patch() || self.art_stage
+		self.is_patch() || self.art_stage || self.is_ecology()
+	}
+
+	pub const fn is_ecology(self) -> bool {
+		matches!(self.scene, CaptureScene::Ecology(..))
 	}
 
 	pub const fn with_art_stage(mut self) -> Self {
@@ -125,7 +132,7 @@ impl CaptureShot {
 	}
 
 	pub const fn resolution(self) -> (u32, u32) {
-		if self.visual_review() {
+		if self.visual_review() && !self.is_ecology() {
 			(PATCH_WIDTH, PATCH_HEIGHT)
 		} else {
 			(CAPTURE_WIDTH, CAPTURE_HEIGHT)
@@ -250,7 +257,7 @@ impl CaptureShot {
 						kind,
 						self.mode == CaptureMode::Gpu,
 						self.isolated_species(),
-						self.name.contains("-bark-"),
+						self.name.contains("-bark-") || self.name.contains("-skeleton-"),
 					);
 					if self.is_fringe() {
 						if let Ok(view) = crate::pilot::FringeView::for_shot(&self) {
@@ -358,6 +365,10 @@ impl CaptureShot {
 					world::spawn_world_far(world, true);
 				}
 				CaptureScene::Pilot(_) => unreachable!("pilot handled above"),
+				CaptureScene::Ecology(study, view) => {
+					study.apply(world, view, &self);
+					return;
+				}
 				CaptureScene::Default => {
 					scene::clear_patches(world);
 					scene::spawn_default_scene_in_world(world);
@@ -1069,6 +1080,87 @@ pub const INTEGRATION_CAPTURE_SHOTS: &[CaptureShot] = &[
 	.with_shadows(),
 ];
 
+/// Compact real-recipe visual studies; deliberately no frame-time benchmark.
+pub const STUDY_CAPTURE_SHOTS: &[CaptureShot] = &[
+	CaptureShot::gpu(
+		"study-ancient-overall-gpu",
+		(Vec3::ZERO, Vec3::Y),
+		CaptureScene::Pilot(crate::pilot::PilotGrove::StudyAncient),
+	)
+	.with_art_stage()
+	.with_shadows(),
+	CaptureShot::gpu(
+		"study-ancient-edge-gpu",
+		(Vec3::ZERO, Vec3::Y),
+		CaptureScene::Pilot(crate::pilot::PilotGrove::StudyAncient),
+	)
+	.with_art_stage()
+	.with_shadows(),
+	CaptureShot::gpu(
+		"study-conifer-overall-gpu",
+		(Vec3::ZERO, Vec3::Y),
+		CaptureScene::Pilot(crate::pilot::PilotGrove::StudyConifer),
+	)
+	.with_art_stage()
+	.with_shadows(),
+	CaptureShot::gpu(
+		"study-conifer-edge-gpu",
+		(Vec3::ZERO, Vec3::Y),
+		CaptureScene::Pilot(crate::pilot::PilotGrove::StudyConifer),
+	)
+	.with_art_stage()
+	.with_shadows(),
+	CaptureShot::gpu(
+		"study-meadow-overall-gpu",
+		(Vec3::ZERO, Vec3::Y),
+		CaptureScene::Pilot(crate::pilot::PilotGrove::StudyMeadow),
+	)
+	.with_art_stage()
+	.with_shadows(),
+	CaptureShot::gpu(
+		"study-meadow-edge-gpu",
+		(Vec3::ZERO, Vec3::Y),
+		CaptureScene::Pilot(crate::pilot::PilotGrove::StudyMeadow),
+	)
+	.with_art_stage()
+	.with_shadows(),
+	CaptureShot::gpu(
+		"study-wilderness-overall-gpu",
+		(Vec3::ZERO, Vec3::Y),
+		CaptureScene::Pilot(crate::pilot::PilotGrove::StudyWilderness),
+	)
+	.with_art_stage()
+	.with_shadows(),
+	CaptureShot::gpu(
+		"study-wilderness-edge-gpu",
+		(Vec3::ZERO, Vec3::Y),
+		CaptureScene::Pilot(crate::pilot::PilotGrove::StudyWilderness),
+	)
+	.with_art_stage()
+	.with_shadows(),
+	CaptureShot::gpu(
+		"study-spiritual-overall-gpu",
+		(Vec3::ZERO, Vec3::Y),
+		CaptureScene::Pilot(crate::pilot::PilotGrove::StudySpiritual),
+	)
+	.with_art_stage()
+	.with_shadows(),
+	CaptureShot::gpu(
+		"study-spiritual-edge-gpu",
+		(Vec3::ZERO, Vec3::Y),
+		CaptureScene::Pilot(crate::pilot::PilotGrove::StudySpiritual),
+	)
+	.with_art_stage()
+	.with_shadows(),
+	CaptureShot::gpu(
+		"study-sope-skeleton-close-gpu",
+		(Vec3::ZERO, Vec3::Y),
+		CaptureScene::Pilot(crate::pilot::PilotGrove::Jungle),
+	)
+	.with_art_stage()
+	.with_shadows(),
+];
+
 /// Shared render/main-world readiness signal: zero means no render observation yet,
 /// otherwise it is one plus the number of pending or failed pipelines.
 #[derive(Resource, Clone, Default)]
@@ -1214,6 +1306,8 @@ pub(crate) struct CaptureReadiness<'w, 's> {
 	diagnostics: Option<Res<'w, TreeGpuDiagnostics>>,
 	pipelines: Option<Res<'w, CapturePipelineReadiness>>,
 	patch: Option<Res<'w, crate::pilot::PatchFixture>>,
+	ecology: Option<Res<'w, ecology::Fixture>>,
+	grass_backend: Res<'w, vegetation_grass_field::GrassGpuReadiness>,
 	stage: Query<
 		'w,
 		's,
@@ -1261,7 +1355,12 @@ pub(crate) fn tick_capture(
 			}
 			if frames + 1
 				>= if session.shots[0].visual_review() {
-					PATCH_WARMUP_FRAMES
+					if session.shots[0].is_ecology() || session.shots[0].name.starts_with("study-")
+					{
+						4
+					} else {
+						PATCH_WARMUP_FRAMES
+					}
 				} else {
 					WARMUP_FRAMES
 				} {
@@ -1271,10 +1370,16 @@ pub(crate) fn tick_capture(
 			}
 		}
 		CapturePhase::Settle { index, frames } => {
-			let patch = session.shots[index].is_patch();
-			let review = session.shots[index].visual_review();
+			let shot = session.shots[index];
+			let review = shot.visual_review();
 			let skip = if review { 1 } else { SETTLE_SKIP_FRAMES };
-			let settle = if review { PATCH_READY_FRAMES + 1 } else { SETTLE_FRAMES };
+			let settle = if shot.is_ecology() {
+				ecology::READY_FRAMES + 1
+			} else if review {
+				PATCH_READY_FRAMES + 1
+			} else {
+				SETTLE_FRAMES
+			};
 			if frames == 0 {
 				session.reset_frames();
 				session.metric_baseline = CaptureMetricBaseline {
@@ -1293,24 +1398,8 @@ pub(crate) fn tick_capture(
 			} else if readiness.pending.iter().next().is_some()
 				|| trees.last_write_bytes > 0
 				|| !grass.pending.is_empty()
-				|| (session.shots[index].art_stage
-					&& (readiness.stage.iter().count() < 2
-						|| readiness.stage.iter().any(|(mesh, material, visible)| {
-							!visible.get()
-								|| readiness.stage_meshes.get(&mesh.0).is_none()
-								|| readiness.stage_materials.get(&material.0).is_none()
-						}))) || (review
-				&& (!readiness.pipelines.as_ref().is_some_and(|p| p.ready())
-					|| !readiness
-						.diagnostics
-						.as_ref()
-						.and_then(|d| d.snapshot())
-						.is_some_and(|gpu| CaptureSession::selection_ready(&gpu))
-					|| (patch
-						&& readiness.patch.as_ref().is_none_or(|fixture| {
-							trees.resident_plants() != fixture.expected_gpu_plants
-								|| trees.live_grove_count() != fixture.expected_gpu_catalogs
-						})))) {
+				|| (review && !readiness.review_ready(shot, &trees, &grass))
+			{
 				session.dt_ms.clear();
 				session.loading_frames += 1;
 				if session.loading_frames > 600 {
@@ -1365,8 +1454,20 @@ pub(crate) fn tick_capture(
                 shot.shadows,
                 if shot.shadows { "full" } else { "off" },
             ));
-			if shot.art_stage {
-				stats.push_str("art_stage=true capture_purpose=visual_review non_benchmark=true resolution=1600x900 sample_frames=0 ready_frames=8 atmosphere=native_distance_fog sky=vertex_gradient ground=procedural_meadow_albedo\n");
+			if shot.is_ecology() {
+				if let Some(fixture) = &readiness.ecology {
+					stats.push_str(&fixture.receipt(&grass));
+				}
+			}
+			if shot.art_stage || shot.is_ecology() {
+				let (width, height) = shot.resolution();
+				let ready =
+					if shot.is_ecology() { ecology::READY_FRAMES } else { PATCH_READY_FRAMES };
+				stats.push_str(&format!("art_stage={} capture_purpose=visual_review non_benchmark=true resolution={width}x{height} sample_frames=0 ready_frames={ready}", shot.art_stage));
+				if shot.art_stage {
+					stats.push_str(" atmosphere=native_distance_fog sky=vertex_gradient ground=procedural_meadow_albedo");
+				}
+				stats.push('\n');
 			}
 			if shot.is_patch() {
 				if let Some(fixture) = &readiness.patch {
@@ -1375,7 +1476,7 @@ pub(crate) fn tick_capture(
 					} else {
 						fixture.pose(shot.name.contains("-edge-"))
 					};
-					stats.push_str(&format!("capture_purpose=visual_review non_benchmark=true resolution=1600x900 sample_frames=0 pipeline_queue_ready={} ready_frames=8 camera={camera:?} target={target:?} bounds={:?} footprint_m={} tiles={} preview_lod_near_m=400 preview_lod_mid_m=1200 preview_drop_m={} expected_gpu_plants={} expected_gpu_catalogs={} resident_gpu_catalogs={}\n", readiness.pipelines.as_ref().is_some_and(|p| p.ready()), fixture.bounds, if fixture.kind == crate::pilot::PilotGrove::PatchGroundCover {200} else {600}, fixture.kind.tiles().len(), fixture.drop_distance(), fixture.expected_gpu_plants, fixture.expected_gpu_catalogs, trees.live_grove_count()));
+					stats.push_str(&format!("capture_purpose=visual_review non_benchmark=true resolution=1600x900 sample_frames=0 pipeline_queue_ready={} ready_frames=8 camera={camera:?} target={target:?} bounds={:?} footprint_m={} tiles={} preview_lod_near_m=400 preview_lod_mid_m=1200 preview_drop_m={} expected_gpu_plants={} expected_gpu_catalogs={} resident_gpu_catalogs={}\n", readiness.pipelines.as_ref().is_some_and(|p| p.ready()), fixture.bounds, fixture.kind.footprint_m(), fixture.kind.tiles().len(), fixture.drop_distance(), fixture.expected_gpu_plants, fixture.expected_gpu_catalogs, trees.live_grove_count()));
 				}
 			}
 			if shot.visual_review() {
@@ -1457,6 +1558,54 @@ pub(crate) fn tick_capture(
 }
 
 impl CaptureReadiness<'_, '_> {
+	fn review_ready(
+		&self,
+		shot: CaptureShot,
+		trees: &TreeGroveCatalog,
+		grass: &GrassGroveCatalog,
+	) -> bool {
+		if !self.pipelines.as_ref().is_some_and(|p| p.ready()) {
+			return false;
+		}
+		if shot.art_stage
+			&& (self.stage.iter().count() < 2
+				|| self.stage.iter().any(|(mesh, material, visible)| {
+					!visible.get()
+						|| self.stage_meshes.get(&mesh.0).is_none()
+						|| self.stage_materials.get(&material.0).is_none()
+				})) {
+			return false;
+		}
+		if shot.is_ecology() {
+			let Some(fixture) = &self.ecology else { return false };
+			if !self.grass_backend.supports_population()
+				|| !fixture.ready(grass)
+				|| trees.resident_plants() != fixture.tree_count()
+			{
+				return false;
+			}
+			if fixture.tree_count() == 0 {
+				return true;
+			}
+		}
+		if shot.is_patch() {
+			let Some(fixture) = &self.patch else { return false };
+			if trees.resident_plants() != fixture.expected_gpu_plants
+				|| trees.live_grove_count() != fixture.expected_gpu_catalogs
+				|| grass.live_grove_count() != fixture.expected_grass_catalogs
+			{
+				return false;
+			}
+			if fixture.expected_gpu_plants == 0 {
+				return true;
+			}
+		}
+		self.diagnostics
+			.as_ref()
+			.and_then(|d| d.snapshot())
+			.is_some_and(|gpu| CaptureSession::selection_ready(&gpu))
+	}
+
 	fn memory_receipt(&self, trees: &TreeGroveCatalog, baseline: &CaptureMetricBaseline) -> String {
 		use std::fmt::Write;
 		let cpu = trees.resident_descriptor_memory();
@@ -1547,6 +1696,8 @@ fn selected_shots() -> Vec<CaptureShot> {
 		.chain(PATCH_CAPTURE_SHOTS)
 		.chain(ART_CAPTURE_SHOTS)
 		.chain(INTEGRATION_CAPTURE_SHOTS)
+		.chain(STUDY_CAPTURE_SHOTS)
+		.chain(ecology::SHOTS)
 		.copied()
 		.filter(|shot| {
 			names.iter().any(|name| {
@@ -1576,7 +1727,12 @@ impl CaptureView<'_, '_> {
 		if let Ok((mut transform, mut controller, mut projection)) = self.cameras.single_mut() {
 			let (camera, look_at) =
 				fringe.map_or_else(|| crate::pilot::pose(shot), |view| (view.camera, view.target));
-			*transform = Transform::from_translation(camera).looking_at(look_at, Vec3::Y);
+			let up = if matches!(shot.scene, CaptureScene::Ecology(_, ecology::View::Habitat)) {
+				Vec3::NEG_Z
+			} else {
+				Vec3::Y
+			};
+			*transform = Transform::from_translation(camera).looking_at(look_at, up);
 			let (yaw, pitch) = yaw_pitch(transform.rotation);
 			controller.yaw = yaw;
 			controller.pitch = pitch;
@@ -1602,6 +1758,21 @@ impl CaptureView<'_, '_> {
 
 #[cfg(test)]
 mod tests {
+	#[test]
+	fn compact_studies_include_five_player_views_and_an_explicit_skeleton() {
+		assert_eq!(STUDY_CAPTURE_SHOTS.len(), 11);
+		assert_eq!(
+			STUDY_CAPTURE_SHOTS.iter().filter(|shot| shot.name.contains("-edge-")).count(),
+			5
+		);
+		assert!(STUDY_CAPTURE_SHOTS
+			.iter()
+			.all(|shot| shot.visual_review() && shot.art_stage && shot.shadows));
+		let skeleton = &STUDY_CAPTURE_SHOTS[10];
+		assert_eq!(skeleton.isolated_species(), Some("sope"));
+		assert!(skeleton.name.contains("-skeleton-"));
+	}
+
 	#[test]
 	fn art_reviews_keep_overviews_comparable_and_enable_quick_heroes() -> anyhow::Result<()> {
 		assert_eq!(ART_CAPTURE_SHOTS.len(), 18);

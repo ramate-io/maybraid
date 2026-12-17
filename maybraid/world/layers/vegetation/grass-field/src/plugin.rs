@@ -146,7 +146,8 @@ pub fn collect_catalog_ops(
 		fresh.push(GrassCatalogOp::Retire { id: GroveId::from_entity(id) });
 	}
 	for (entity, patch) in &patches {
-		let requested = patch.descriptors().len();
+		let requested =
+			if patch.population.is_some() { patch.slot_count() } else { patch.descriptors().len() };
 		fresh.push(admit_from_field(
 			GroveId::from_entity(entity),
 			GrassField::rebuild([patch], &settings),
@@ -176,12 +177,12 @@ fn admit_from_field(id: GroveId, field: GrassField, requested: usize) -> GrassCa
 }
 
 fn admit_from_grove(id: GroveId, field: Arc<GrassField>) -> GrassCatalogOp {
-	let requested = field.blades.len();
+	let requested = field.slot_count();
 	admit_from_arc(id, field, requested)
 }
 
 fn admit_from_arc(id: GroveId, field: Arc<GrassField>, requested: usize) -> GrassCatalogOp {
-	let truncated = requested.saturating_sub(field.blades.len()) as u32;
+	let truncated = requested.saturating_sub(field.slot_count()) as u32;
 	GrassCatalogOp::Admit { id, field, truncated_plants: truncated }
 }
 

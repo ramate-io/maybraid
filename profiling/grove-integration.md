@@ -54,6 +54,30 @@ profiling/grove-integration.sh --collector tracy --repeats 3 \
 
 The order becomes legacy → previous GPU → current GPU and then its reverse.
 
+## Silhouette and ground cover comparison
+
+For the visual pass stacked on [#1715](https://github.com/ramate-io/maybraid/pull/1715),
+use the same baseline procedure with `d937a6266` in place of `ad49bf2`.
+Count sites, branch records, collision capsules and emitted instances by band.
+Report habitat changes alongside timing differences since layer weights changed.
+Pay particular attention to near-band overdraw in mixed Tall Grass and Monster
+Grass, transitions through 54/72/90 m, and cold construction of a new grove.
+The GPU path should upload one site per grass placement and leave legacy blade
+runs and proxy kits unbuilt. Check that distant blades keep area when the card
+template has just two endpoints. Use the [study shots](../maybraid/world/layers/vegetation/tree-field-playground/PILOT.md)
+to compare silhouettes independently of the timed routes.
+
+## Neighborhood populations
+
+Use the same procedure with the [silhouette baseline](https://github.com/ramate-io/maybraid/pull/1717)
+at `e802b55d8`. Separate admission from stationary and moving frames. Record
+the population dispatches on new tile admission, the 4,420-byte input per tile,
+the 180 KiB reserved descriptor range per tile and the resulting list sizes.
+Check that crossing a boundary with both neighbors resident reuses both
+populations. Camera motion should only refresh selection. Check card overdraw
+at the 54/72/90 m transitions. The [ecology shots](../maybraid/world/layers/vegetation/tree-field-playground/README.md#grass-populations)
+override distance bands for inspection and are unsuitable for timing.
+
 ## Metal and shadows
 
 After Tracy, run Metal separately. Use the same `--baseline` if applicable.

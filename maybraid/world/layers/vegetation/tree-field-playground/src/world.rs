@@ -249,6 +249,9 @@ pub const WALK_END: (Vec3, Vec3) = (Vec3::new(50.0, 2.8, 472.0), Vec3::new(50.0,
 mod tests {
 	use super::*;
 
+	// Both fixture builders toggle the same process-wide admission switch.
+	static ADMISSION: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 	#[test]
 	fn cameras_sit_outside_the_canopy_footprint() {
 		assert!(VISTA.0.x < 0.0 && VISTA.0.z < 0.0);
@@ -272,6 +275,7 @@ mod tests {
 
 	#[test]
 	fn far_hosts_cover_the_one_km_present_ring() {
+		let _guard = ADMISSION.lock().expect("admission lock");
 		GroveGpuVisuals::admit(true);
 		let hosts = far_hosts();
 		let max_z = hosts.iter().fold(0.0_f32, |max_z, host| {
@@ -284,6 +288,7 @@ mod tests {
 
 	#[test]
 	fn walk_hosts_place_plants_on_the_playground_strip() {
+		let _guard = ADMISSION.lock().expect("admission lock");
 		GroveGpuVisuals::admit(true);
 		let hosts = walk_hosts();
 		let sites: usize = hosts.iter().map(|host| host.tile.plant_sites().len()).sum();

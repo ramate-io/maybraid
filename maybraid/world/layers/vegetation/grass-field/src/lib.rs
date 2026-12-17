@@ -1,6 +1,7 @@
 //! GPU-driven moderate-height grass fields.
 //!
-//! CPU patches own surface samples and compact blade descriptors. A compute pass
+//! Patches supply surface samples or a terrain grid and nine habitat IDs. A residency
+//! pass expands habitat patches into persistent descriptors. A second pass
 //! selects stable density subsets, assigns geometry LOD, and writes indirect draw
 //! arguments. Vertex shaders generate tapered ribbons from those descriptors.
 //!
@@ -24,6 +25,7 @@ mod host;
 mod parting;
 mod patch;
 mod plugin;
+mod population;
 mod select;
 mod shaders;
 mod species;
@@ -61,10 +63,11 @@ pub use parting::{
 };
 pub use patch::{GrassPatch, SurfaceSample};
 pub use plugin::{collect_catalog_ops, GrassFieldPlugin, GrassGrove};
+pub use population::{GrassHabitat, Population};
 pub use select::{
 	aabb_nearest_distance, frustum_planes, CompactedLists, GrassSelector, WorldFrustum,
 };
-pub use species::GrassSpecies;
+pub use species::{GrassForm, GrassSpecies};
 pub use template::BladeTemplate;
 pub use vegetation_shaders::wesl::{
 	BladeDescriptor, GeometryLod, GrassPatchHeader, GrassViewUniform, VegetationPalette,

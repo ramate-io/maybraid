@@ -4,19 +4,20 @@ Working field renderer for moderate-height grass plus the reusable WESL
 vegetation library in [`vegetation-shaders`](../shaders/README.md). Tracks
 [#1637](https://github.com/ramate-io/maybraid/issues/1637).
 
-Terrain POM turf (~9.5 cm) remains the ground layer. Production grove tufts
-can use compact GPU-expanded grass sites; sampled playground fields also use
-this renderer. Grass creates no physics colliders.
+Terrain POM turf (~9.5 cm) remains the ground layer. Streamed groves generate
+grass on the GPU. Sampled fields and the CPU selection fallback also use this
+renderer. Grass creates no physics colliders.
 
 ## Architecture
 
 ```text
-CPU GrassPatch (bounds, seed, species, authored tuft sites)
-        │ compact BladeDescriptor[] (one per tuft with with_gpu_tufts())
-        ▼
-persistent GPU storage  ──►  compute select (frustum, nested density, LOD)
-                            ──►  compute finalize (draw_indexed_indirect)
-                            ──►  Opaque3d procedural tuft and meadow ribbons
+Terrain grid + habitat IDs ──► compute populate ──┐
+Sampled patches ──► authored BladeDescriptor[] ───┴─► persistent GPU storage
+                                                           │
+  per view ◄───────────────────────────────────────────────┘
+     ├─► compute select (frustum, nested density, LOD)
+     ├─► compute finalize (draw_indexed_indirect)
+     └─► Opaque3d procedural tuft and meadow ribbons
 ```
 
 | Piece | Role |
@@ -36,7 +37,38 @@ here. Tree-field has its own native shadow integration.
 Adapter fallback: `GpuDriven` when compute shaders exist, otherwise `CpuSelect`
 (same math, `draw_indexed`). `Unsupported` is reserved.
 
-## Compact production tufts
+## Streamed populations
+
+Chico looks up the producing forests of nine 100 m groves, including diagonals.
+The input is independent of which neighbors have streamed in. Each tile and
+layer supplies a seed shared with its neighbors, nine habitat IDs in +X then
++Z order and a 33 × 33 elevation grid with shared endpoints. Missing samples
+exclude the adjacent quads. With the header this costs 4,420 bytes per admitted
+tile. The shared table in `population.rs` supplies three recipes per habitat.
+
+`populate.wesl` runs on admission or replacement. Each tile owns the roots in
+its unwarped half-open footprint. The [ecology module](../shaders/src/wesl/ecology.wesl)
+warps only the recipe lookup. Its displacement stays below half a tile, so the
+four contributing centers always fit within the nine IDs. World-space noise
+correlates nearby draws into colonies. Each accepted candidate keeps one whole
+species, including its growth form and palette. A uniform neighborhood skips
+the categorical lookup.
+
+Independent 40 × 40, 24 × 24 and 16 × 8 lattices provide primary growth,
+low cover and accents. Each tile leases 2,304 descriptor slots (180 KiB).
+Rejected sites have zero height. Counts refer to reserved candidates, since
+selection and drawing require no readback. Capacity failure keeps the legacy
+presentation together with the matching wood. On adapters using CPU selection
+Chico resolves the existing authored sites instead.
+
+Coarse culling retains grove spans. Movement beyond 2 m refreshes per-site
+bands inside those spans without repopulating grass. Accents and tall spears
+use lower density ranks. At distance, one extra two-triangle ground stroke
+per eligible site carries its color between the ribbons. This uses the card
+list budget and fades before the drop distance. The shared tags and fade live
+in `shaders/stand.wesl`. See the [review fixtures](../tree-field-playground/README.md#grass-populations).
+
+## Sampled tufts
 
 ```rust,ignore
 let patch = GrassPatch::from_oriented_height_sites(seed, sites)
@@ -55,11 +87,12 @@ width, bend and color from the site seed and lane. Roots follow the site plane.
 
 Ordinary tufts have 8 / 4 / 2 nested blades in the near / mid / card bands.
 `with_ground_cover(radius_m)` turns sparse sites into wider meadow patches
-with 64 / 16 / 4 lanes. Common Tufts use a 2.15 m disk and Wild Grass uses
-1.6 m. Steep slopes narrow the footprint. The disk edge is shorter and cooler.
+with 64 / 16 / 4 lanes. Common Tufts use a 2.4 m disk and Wild Grass uses
+1.65 m on the sampled path. Steep slopes narrow the footprint. The disk edge
+is shorter and cooler.
 The bend sign in `shape.x` selects meadow expansion. A tagged instance index
 reserves six low bits for a stable blade lane and 25 bits for the site.
-Grove LOD uses retained patch spans, while standalone fields use per-site
+Sampled groves use retained patch spans. Standalone fields use per-site
 distance and projected height. Both also apply site-density rules. Species
 recipes include `meadow`, `shade`, `dry`, `marsh`, `alpine`, `fern` and `tropical`.
 Authored site heights override recipe height. Tropical undergrowth uses a
