@@ -316,7 +316,7 @@ impl PatchFixture {
 				return (Vec3::new(1620.0, 1.7, 1810.0), Vec3::new(1649.0, 17.0, 1860.0))
 			}
 			(PilotGrove::StudyAncient, false) => {
-				return (Vec3::new(1820.0, 137.0, 1440.0), Vec3::new(1610.0, 140.0, 1850.0))
+				return (Vec3::new(1245.0, 248.0, 2330.0), Vec3::new(1645.0, 160.0, 1850.0))
 			}
 			_ => {}
 		}
