@@ -9,15 +9,8 @@ import vegetation_shaders::wesl::layout::{DrawIndexedIndirect, GrassViewUniform}
 @compute @workgroup_size(1, 1, 1)
 fn finalize() {
     let capacity = u32(view.counts.y);
-    var index_counts = array<u32, 3>(30u, 12u, 6u);
+    // Static draw ranges come from GeometryLod when the view is created.
     for (var lod = 0u; lod < 3u; lod++) {
-        let count = min(atomicLoad(&counters[lod]), capacity);
-        var args: DrawIndexedIndirect;
-        args.index_count = index_counts[lod];
-        args.instance_count = count;
-        args.first_index = 0u;
-        args.base_vertex = 0;
-        args.first_instance = 0u;
-        indirect[lod] = args;
+        indirect[lod].instance_count = min(atomicLoad(&counters[lod]), capacity);
     }
 }

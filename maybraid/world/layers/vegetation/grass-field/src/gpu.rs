@@ -59,7 +59,7 @@ use crate::grove_record::GroveVisibleSpan;
 use crate::grove_retain::{remember_bands, GroveRetainPolicy, GroveSubmit, RetainedGroveFrame};
 use crate::parting::{GrassPartingMode, PartingMask, PARTING_MASK_HEIGHT, PARTING_MASK_WIDTH};
 use crate::plugin::{ExtractedGrassField, GrassFieldPresenter};
-use crate::select::GrassSelector;
+use crate::select::{CompactedLists, GrassSelector};
 use crate::shaders::{BLADE_SHADER, FINALIZE_SHADER, SELECT_SHADER};
 use crate::template::BladeTemplate;
 use crate::SELECT_WORKGROUP;
@@ -643,14 +643,16 @@ fn create_view_work(
 			mapped_at_creation: false,
 		})
 	});
-	let indirect = device.create_buffer(&BufferDescriptor {
+	// Seed static mesh ranges from the same topology as the direct draw.
+	// The GPU only overwrites instance counts after each compaction.
+	let draws = CompactedLists::default().indirect_args().map(|args| args.to_bytes());
+	let indirect = device.create_buffer_with_data(&BufferInitDescriptor {
 		label: Some("grass_indirect"),
-		size: DRAW_INDEXED_INDIRECT_STRIDE * GRASS_LOD_COUNT as u64,
+		contents: draws.as_flattened(),
 		usage: BufferUsages::STORAGE
 			| BufferUsages::INDIRECT
 			| BufferUsages::COPY_DST
 			| BufferUsages::COPY_SRC,
-		mapped_at_creation: false,
 	});
 	let draw_params = [0u32, 1, 2].map(|lod| {
 		let params = GrassDrawParams {

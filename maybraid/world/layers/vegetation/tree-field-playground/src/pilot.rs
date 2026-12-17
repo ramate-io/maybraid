@@ -295,10 +295,10 @@ impl PatchFixture {
 				return (Vec3::new(97.0, 1.7, 44.0), Vec3::new(101.0, 1.35, 64.0))
 			}
 			(PilotGrove::StudySpiritual, false) => {
-				return (Vec3::new(61.0, 8.0, 33.0), Vec3::new(57.0, 4.0, 83.0));
+				return (Vec3::new(35.0, 9.0, 43.0), Vec3::new(57.0, 4.0, 83.0));
 			}
 			(PilotGrove::StudySpiritual, true) => {
-				return (Vec3::new(52.0, 1.7, 20.0), Vec3::new(55.0, 3.0, 50.0))
+				return (Vec3::new(38.0, 1.7, 51.0), Vec3::new(55.0, 3.5, 82.0))
 			}
 			(PilotGrove::StudyConifer, true) => {
 				return (Vec3::new(151.0, 1.7, 49.0), Vec3::new(168.0, 9.0, 78.0))
