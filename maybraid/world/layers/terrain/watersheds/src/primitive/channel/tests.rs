@@ -476,3 +476,21 @@ fn creek_entry_grades_into_the_protected_core_without_sediment() {
 	assert!((0.5..2.0).contains(&depth(0.6)));
 	assert!(depth(1.0) < 0.0);
 }
+
+#[test]
+fn trunk_retains_a_larger_share_of_dilute_sediment_than_a_creek() -> anyhow::Result<()> {
+	let path = [Vec2::ZERO, Vec2::X * 5000.0];
+	let reach = river(&path, Vec2::ZERO).remove(0).with_bank_fill(0.2);
+	let section = reach
+		.river_section
+		.as_ref()
+		.ok_or_else(|| anyhow::anyhow!("missing river section"))?;
+	let weight = |radius| {
+		let segment = super::ReachSegment { a: path[0], b: path[1], half_width: radius };
+		section.fill_weight(&segment, Vec2::X * 2500., radius * 0.1)
+	};
+	assert!(weight(100.) > 0.99);
+	assert!(weight(100.) > weight(50.));
+	assert!(weight(50.) > weight(6.));
+	Ok(())
+}

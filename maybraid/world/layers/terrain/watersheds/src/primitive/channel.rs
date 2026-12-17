@@ -354,7 +354,11 @@ impl RiverSection {
 	}
 
 	pub(super) fn fill_weight(&self, segment: &ReachSegment, p: Vec2, inset: f32) -> f32 {
-		const FULL_SUPPLY: f32 = 0.35;
+		// Catchment averaging dilutes the sediment fraction on trunk
+		// rivers. Let them build a full shelf at a lower retained load.
+		const CREEK_SUPPLY: f32 = 0.35;
+		const TRUNK_SUPPLY: f32 = 0.20;
+		const TRUNK_RADIUS_M: f32 = 100.0;
 		const CREEK_FILL: f32 = 0.25;
 		if self.bank_fill <= 0.0 || inset <= 0.0 || inset >= segment.half_width * Self::FILL_LIMIT {
 			return 0.0;
@@ -365,9 +369,11 @@ impl RiverSection {
 			- Smoothstep01::eval(
 				(inset / width - Self::FREE_MARGIN) / (Self::FILL_LIMIT - Self::FREE_MARGIN),
 			);
+		let full_supply = CREEK_SUPPLY
+			.lerp(TRUNK_SUPPLY, Smoothstep01::eval(segment.half_width / TRUNK_RADIUS_M));
 		margin
 			* self.end_fade(self.distance(t), segment.half_width)
-			* Smoothstep01::eval(self.bank_fill / FULL_SUPPLY)
+			* Smoothstep01::eval(self.bank_fill / full_supply)
 			* CREEK_FILL
 				.lerp(1.0, Smoothstep01::eval(segment.half_width / Self::FULL_FILL_RADIUS_M))
 	}
