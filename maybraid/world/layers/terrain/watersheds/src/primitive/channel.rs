@@ -341,7 +341,9 @@ impl RiverSection {
 
 	// The outer part of the bed may emerge. Restore full clearance
 	// towards the thalweg, even under another segment's deposit.
-	const FREE_MARGIN: f32 = 0.38;
+	// Let the strongest deposits reach nearly halfway across a bank,
+	// then restore the original clearance before the inner 30%.
+	const FREE_MARGIN: f32 = 0.48;
 	const FILL_LIMIT: f32 = 0.70;
 	const FULL_FILL_RADIUS_M: f32 = 22.0;
 

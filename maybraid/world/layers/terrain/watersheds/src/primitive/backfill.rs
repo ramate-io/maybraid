@@ -169,10 +169,10 @@ impl RimBackfill {
 		let relief = depth + (radius * MAX_LIFT_SHARE).min(MAX_LIFT_M);
 		let field = self.margin_field(p, radius, relief);
 		let unit = field / self.noise.noise.params().amplitude.max(0.001);
-		// The broad shelf still slopes towards the water. Both signs of
-		// the noise can now raise hummocks above that shelf. Limit them to
-		// the same bank relief before applying scour and the core taper.
-		let shelf = relief * Smoothstep01::eval(0.5 + unit);
+		// Positive lobes form shelves and either sign can raise hummocks.
+		// Leave open water at zero noise. A constant half-height shelf
+		// there would make both banks follow the same straight ledge.
+		let shelf = relief * Smoothstep01::eval(unit / CREST_UNIT);
 		let mound = crest_amplitude(depth, CREST_HEIGHT_M, CREST_UNIT) * unit.abs();
 		shelf.max(mound.min(relief))
 	}
@@ -521,16 +521,16 @@ mod tests {
 		};
 		let (depth, radius) = (8.0, 100.0);
 		let mut emerged = false;
-		let mut submerged = false;
+		let mut open = false;
 		for i in 0..800 {
 			let p = Vec2::new(i as f32 * 5.0, 23.);
 			let lift = rim.channel_fill(p, radius, depth);
 			let unit = rim.margin_field(p, radius, 13.) / 4.;
 			emerged |= unit < -0.4 && lift > depth;
-			submerged |= lift < depth;
+			open |= unit.abs() < 0.05 && lift < depth * 0.15;
 			assert!((0.0..=13.0).contains(&lift));
 		}
-		assert!(emerged && submerged);
+		assert!(emerged && open);
 	}
 
 	#[test]
