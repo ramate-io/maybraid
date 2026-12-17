@@ -27,6 +27,17 @@ pub fn spawn_kit_from_patches(world: &mut World) {
 	if patches.is_empty() {
 		return;
 	}
+	spawn_kit_plants(world, &patches);
+}
+
+struct KitMeshes {
+	cylinder: Handle<Mesh>,
+	sphere: Handle<Mesh>,
+	wood: Handle<StandardMaterial>,
+	leaf: Handle<StandardMaterial>,
+}
+
+fn kit_meshes(world: &mut World) -> KitMeshes {
 	let mut meshes = world.resource_mut::<Assets<Mesh>>();
 	let cylinder = meshes.add(Mesh::from(Cylinder::new(1.0, 1.0)));
 	let sphere = meshes.add(Mesh::from(Sphere::new(1.0)));
@@ -44,9 +55,12 @@ pub fn spawn_kit_from_patches(world: &mut World) {
 		double_sided: true,
 		..default()
 	});
-	drop(materials);
+	KitMeshes { cylinder, sphere, wood, leaf }
+}
 
-	for patch in &patches {
+fn spawn_kit_plants(world: &mut World, patches: &[TreePatch]) {
+	let meshes = kit_meshes(world);
+	for patch in patches {
 		for plant in patch.plants() {
 			let mut geometry = StorybookTreeSbs::default();
 			geometry.scale.tree_height = plant.descriptor.height_m.max(1.0);
@@ -56,23 +70,53 @@ pub fn spawn_kit_from_patches(world: &mut World) {
 			for node in tree.stick_nodes_for_level(LodSceneLevel::High).flatten() {
 				if let Some(collection) = node.collection {
 					for member in collection.members {
-						spawn_stick(world, cylinder.clone(), wood.clone(), root, member.placement);
+						spawn_stick(
+							world,
+							meshes.cylinder.clone(),
+							meshes.wood.clone(),
+							root,
+							member.placement,
+						);
 					}
 				} else {
-					spawn_stick(world, cylinder.clone(), wood.clone(), root, node.placement);
+					spawn_stick(
+						world,
+						meshes.cylinder.clone(),
+						meshes.wood.clone(),
+						root,
+						node.placement,
+					);
 				}
 			}
 			for node in tree.foliage_nodes_for_level(LodSceneLevel::High).flatten() {
 				match node.geometry {
 					FoliageGeometry::CheapBall | FoliageGeometry::LayeredBall => {
-						spawn_ball(world, sphere.clone(), leaf.clone(), root, node.placement);
+						spawn_ball(
+							world,
+							meshes.sphere.clone(),
+							meshes.leaf.clone(),
+							root,
+							node.placement,
+						);
 					}
 					FoliageGeometry::CheapBallCollection(collection) => {
 						for placement in collection.placements {
-							spawn_ball(world, sphere.clone(), leaf.clone(), root, placement);
+							spawn_ball(
+								world,
+								meshes.sphere.clone(),
+								meshes.leaf.clone(),
+								root,
+								placement,
+							);
 						}
 					}
-					_ => spawn_ball(world, sphere.clone(), leaf.clone(), root, node.placement),
+					_ => spawn_ball(
+						world,
+						meshes.sphere.clone(),
+						meshes.leaf.clone(),
+						root,
+						node.placement,
+					),
 				}
 			}
 		}

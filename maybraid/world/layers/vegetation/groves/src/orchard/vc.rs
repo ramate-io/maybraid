@@ -86,6 +86,8 @@ impl QuantizedPlant for OrchardPaleBloom {
 
 #[derive(Clone)]
 pub struct OrchardPlant {
+	varietal: &'static str,
+	variant: u32,
 	pub placement: Placement,
 	pub(crate) tree: Arc<StorybookTree>,
 	stick_material: MaterialRef,
@@ -102,6 +104,26 @@ pub struct Orchard {
 }
 
 impl Orchard {
+	/// Existing generated species, pose, materials and true wood graph for GPU presentation.
+	pub fn gpu_authored_plants(&self) -> Vec<crate::grove::authored::AuthoredGrovePlant> {
+		self.plants
+			.iter()
+			.filter_map(|plant| {
+				Some(crate::grove::authored::AuthoredGrovePlant::from_vegetation(
+					crate::grove::authored::AuthoredSpecies::Storybook,
+					plant.varietal,
+					plant.variant,
+					Arc::clone(&plant.tree),
+					plant.placement,
+					&plant.stick_material,
+					&plant.ball_material,
+					&plant.frond_material,
+					true,
+				))
+			})
+			.collect()
+	}
+
 	pub fn from_placements(
 		placements: &[GroveCellVariant<OrchardCell>],
 		grove_noise: NoiseParams,
@@ -147,6 +169,10 @@ fn grow_plant(
 	grove_noise: NoiseParams,
 	tree_variants: u32,
 ) -> OrchardPlant {
+	let varietal = match placed.variant {
+		OrchardCell::FruitingStorybook => "FruitingStorybook",
+		OrchardCell::PaleBloomStorybook => "PaleBloomStorybook",
+	};
 	let variant = patch_variant_index(placed.position, tree_variants);
 	let palette_noise = placement_noise(grove_noise, placed.position);
 	let stick_seed = palette_noise.seed;
@@ -165,7 +191,15 @@ fn grow_plant(
 	let placement = Placement::new(placed.position, 0.0)
 		.with_scale(Vec3::splat((placed.scale * world_size).max(1e-4)));
 
-	OrchardPlant { placement, tree, stick_material, ball_material, frond_material }
+	OrchardPlant {
+		varietal,
+		variant,
+		placement,
+		tree,
+		stick_material,
+		ball_material,
+		frond_material,
+	}
 }
 
 crate::impl_woody_grove_lod!(Orchard, WOODY_LOD);

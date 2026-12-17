@@ -1,8 +1,9 @@
 //! Per-leaf visibility. Dropped twigs reattach foliage to `major_parent`.
 
-import vegetation_shaders::wesl::lod::{lod_bucket, nested_keep, LodThresholds};
+import vegetation_shaders::wesl::lod::{catalog_select_index, lod_bucket, nested_keep, projected_height_px, LodThresholds};
 import vegetation_shaders::wesl::layout::GrassViewUniform;
 import vegetation_shaders::wesl::wind::max_wind_displacement_m;
+import vegetation_shaders::wesl::grove::{GroveVisibleSpan, span_step, SPAN_ITEM_NONE};
 import vegetation_tree_field::shaders::layout::{PlantDescriptor, BranchDescriptor, LeafDescriptor};
 
 @group(0) @binding(0) var<uniform> view: GrassViewUniform;
@@ -13,6 +14,7 @@ import vegetation_tree_field::shaders::layout::{PlantDescriptor, BranchDescripto
 @group(0) @binding(5) var<storage, read_write> list_near: array<u32>;
 @group(0) @binding(6) var<storage, read_write> list_mid: array<u32>;
 @group(0) @binding(7) var<storage, read_write> list_far: array<u32>;
+@group(0) @binding(8) var<storage, read> visible_spans: array<GroveVisibleSpan>;
 
 const PARENT_NONE: u32 = 0xFFFFFFFFu;
 
@@ -20,10 +22,13 @@ fn sphere_in_frustum(center: vec3<f32>, radius: f32, clip: mat4x4<f32>) -> bool 
     let p = clip * vec4<f32>(center, 1.0);
     let slack = radius * length(clip[0].xyz) + 0.05;
     let w = p.w + slack;
-    return w > 0.0 && abs(p.x) <= w && abs(p.y) <= w && p.z >= -slack && p.z <= w;
+    return w > 0.0 && abs(p.x) <= w && abs(p.y) <= w && p.z >= -slack && (view.resolution.w > 0.5 || p.z <= w);
 }
 
 fn plant_bucket(plant: PlantDescriptor) -> u32 {
+    if ((plant.flags & 1u) == 0u) {
+        return 3u;
+    }
     let radius = max_wind_displacement_m(plant.height_m, view.wind.w, plant.wood_stiffness)
         + max(plant.height_m, plant.crown_radius_m)
         + plant.crown_radius_m * 0.35;
@@ -49,6 +54,25 @@ fn plant_bucket(plant: PlantDescriptor) -> u32 {
         view.resolution.z,
         thresholds,
     );
+}
+
+// Mirrors TreeSelector::foliage_bucket; promotion follows existing visibility/drop checks.
+fn foliage_bucket(leaf: LeafDescriptor, bucket: u32) -> u32 {
+    if (bucket > 2u || (leaf.geometry != 1u && leaf.geometry != 4u && leaf.geometry != 6u) || view.resolution.w > 0.5) {
+        return bucket;
+    }
+    var radius = sqrt(dot(leaf.axis_x, leaf.axis_x)
+        + dot(leaf.axis_y, leaf.axis_y) + dot(leaf.axis_z, leaf.axis_z));
+    if (leaf.geometry == 6u) { radius *= 1.35; }
+    let radius_px = 0.5 * projected_height_px(2.0 * radius,
+        distance(view.world_position.xyz, leaf.origin), view.resolution.y, view.resolution.z);
+    if (radius_px > 18.0) {
+        return 0u;
+    }
+    if (radius_px > 7.0) {
+        return min(bucket, 1u);
+    }
+    return bucket;
 }
 
 fn max_depth_for(lod: u32) -> u32 {
@@ -87,16 +111,49 @@ fn append_list(lod: u32, index: u32, capacity: u32) {
 }
 
 @compute @workgroup_size(64, 1, 1)
-fn select(@builtin(global_invocation_id) gid: vec3<u32>) {
-    let leaf_index = gid.x;
-    let leaf_count = u32(view.counts.z);
-    if (leaf_index >= leaf_count) {
+fn select(
+    @builtin(global_invocation_id) gid: vec3<u32>,
+    @builtin(num_workgroups) nwg: vec3<u32>,
+) {
+    var leaf_index = catalog_select_index(gid, nwg);
+    var leaf_count = u32(view.counts.z);
+    let span_count = u32(view.light_direction.w);
+    var bucket = 3u;
+    if (span_count > 0u) {
+        if (leaf_index >= leaf_count) {
+            return;
+        }
+        var mapped_index = SPAN_ITEM_NONE;
+        var cursor = 0u;
+        for (var i = 0u; i < span_count; i++) {
+            let step = span_step(visible_spans[i], leaf_index, cursor, 1u);
+            if (step.x == 1u) {
+                mapped_index = step.y;
+                bucket = step.z;
+                break;
+            }
+            cursor += step.y;
+        }
+        if (mapped_index == SPAN_ITEM_NONE) {
+            return;
+        }
+        leaf_index = mapped_index;
+    } else if (leaf_index >= leaf_count) {
         return;
     }
     let leaf = leaves[leaf_index];
     let plant = plants[leaf.plant_index];
-    let bucket = plant_bucket(plant);
+    if (span_count == 0u) {
+        bucket = plant_bucket(plant);
+    } else if ((plant.flags & 1u) == 0u) {
+        return;
+    }
     if (bucket > 2u) {
+        return;
+    }
+    if (leaf.geometry != 0u) {
+        bucket = foliage_bucket(leaf, bucket);
+        append_list(bucket, leaf_index, u32(view.counts.y));
         return;
     }
     var parent_index = leaf.parent_branch;

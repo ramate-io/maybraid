@@ -70,6 +70,8 @@ remixed_bush_plant!(LowBushRedStem, RED_STEM_LOW_BUSH);
 
 #[derive(Clone)]
 pub struct LowBushPlant {
+	varietal: &'static str,
+	variant: u32,
 	pub placement: Placement,
 	pub(crate) bush: Arc<HighBushShoots>,
 	stick_material: MaterialRef,
@@ -86,6 +88,26 @@ pub struct LowBush {
 }
 
 impl LowBush {
+	/// Existing generated species, pose, materials and true wood graph for GPU presentation.
+	pub fn gpu_authored_plants(&self) -> Vec<crate::grove::authored::AuthoredGrovePlant> {
+		self.plants
+			.iter()
+			.filter_map(|plant| {
+				Some(crate::grove::authored::AuthoredGrovePlant::from_vegetation(
+					crate::grove::authored::AuthoredSpecies::HighBushShoots,
+					plant.varietal,
+					plant.variant,
+					Arc::clone(&plant.bush),
+					plant.placement,
+					&plant.stick_material,
+					&plant.ball_material,
+					&plant.frond_material,
+					true,
+				))
+			})
+			.collect()
+	}
+
 	pub fn from_placements(
 		placements: &[GroveCellVariant<LowBushCell>],
 		grove_noise: NoiseParams,
@@ -130,6 +152,13 @@ fn grow_plant(
 	grove_noise: NoiseParams,
 	tree_variants: u32,
 ) -> LowBushPlant {
+	let varietal = match placed.variant {
+		LowBushCell::GreenLowBush => "GreenLowBush",
+		LowBushCell::DryLowBush => "DryLowBush",
+		LowBushCell::LeafyLowBush => "LeafyLowBush",
+		LowBushCell::FloweringLowBush => "FloweringLowBush",
+		LowBushCell::RedStemLowBush => "RedStemLowBush",
+	};
 	let variant = patch_variant_index(placed.position, tree_variants);
 	let palette_noise = placement_noise(grove_noise, placed.position);
 	let stick_seed = palette_noise.seed;
@@ -151,7 +180,15 @@ fn grow_plant(
 	let placement = Placement::new(placed.position, 0.0)
 		.with_scale(Vec3::splat((placed.scale * world_size).max(1e-4)));
 
-	LowBushPlant { placement, bush, stick_material, ball_material, frond_material }
+	LowBushPlant {
+		varietal,
+		variant,
+		placement,
+		bush,
+		stick_material,
+		ball_material,
+		frond_material,
+	}
 }
 
 crate::impl_woody_grove_lod!(LowBush, WOODY_LOD);

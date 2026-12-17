@@ -106,6 +106,7 @@ threat-intelligence-damage = { workspace = true }
 threat-management-intelligence = { workspace = true }
 terrain-layer-model = { workspace = true }
 urbanization-layer-model = { workspace = true }
+vegetation-grass-field = { workspace = true }
 vegetation-layer-model = { workspace = true }
 
 [dev-dependencies]
@@ -114,6 +115,9 @@ lubikans = { workspace = true, features = ["test-support"] }
 maybraid-audio = { workspace = true }
 maybraid-gameplay = { workspace = true }
 tempfile = { workspace = true }
+vegetation-bush-field = { workspace = true }
+vegetation-groves = { workspace = true }
+vegetation-tree-field = { workspace = true }
 
 [lints]
 workspace = true

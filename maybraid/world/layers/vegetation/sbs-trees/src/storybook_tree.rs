@@ -88,7 +88,15 @@ pub struct StorybookTree {
 
 impl StorybookTree {
 	pub fn from_params(params: &StorybookTreeParams) -> Self {
-		Self { geometry: params.geometry.clone(), chain: params.geometry.build_chain() }
+		let geometry = params.geometry.clone();
+		Self {
+			chain: crate::sculpted_wood::SculptedWood::broadleaf(
+				geometry.build_chain(),
+				geometry.height(),
+				geometry.canopy_noise.seed,
+			),
+			geometry,
+		}
 	}
 
 	/// Unit-height tree whose layout noise is keyed solely by `num`.
@@ -132,6 +140,10 @@ pub(crate) fn merge_cheap_ball_foliage(nodes: Vec<FoliageNode>) -> Vec<FoliageNo
 }
 
 impl VegetationComponents for StorybookTree {
+	fn authored_wood(&self) -> Option<Vec<vegetation_components::authored::WoodBranch>> {
+		Some(crate::authored_wood::AuthoredWood::from_chain(&self.chain))
+	}
+
 	fn stick_nodes_for_level(&self, level: LodSceneLevel) -> Layers<StickNode> {
 		let nodes = match level {
 			LodSceneLevel::High => stick_nodes_high(&self.chain),

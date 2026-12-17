@@ -119,6 +119,8 @@ enum TropicalThicketKind {
 
 #[derive(Clone)]
 pub struct TropicalThicketPlant {
+	varietal: &'static str,
+	variant: u32,
 	pub placement: Placement,
 	kind: TropicalThicketKind,
 	stick_material: MaterialRef,
@@ -135,6 +137,54 @@ pub struct TropicalThicket {
 }
 
 impl TropicalThicket {
+	/// Existing generated species, pose, materials and true wood graph for GPU presentation.
+	pub fn gpu_authored_plants(&self) -> Vec<crate::grove::authored::AuthoredGrovePlant> {
+		self.plants
+			.iter()
+			.filter_map(|plant| match &plant.kind {
+				TropicalThicketKind::Palm(tree) => {
+					Some(crate::grove::authored::AuthoredGrovePlant::from_vegetation(
+						crate::grove::authored::AuthoredSpecies::PalmBush,
+						plant.varietal,
+						plant.variant,
+						Arc::clone(tree),
+						plant.placement,
+						&plant.stick_material,
+						&plant.ball_material,
+						&plant.frond_material,
+						true,
+					))
+				}
+				TropicalThicketKind::Banyan(tree) => {
+					Some(crate::grove::authored::AuthoredGrovePlant::from_vegetation(
+						crate::grove::authored::AuthoredSpecies::HonuBanyan,
+						plant.varietal,
+						plant.variant,
+						Arc::clone(tree),
+						plant.placement,
+						&plant.stick_material,
+						&plant.ball_material,
+						&plant.frond_material,
+						true,
+					))
+				}
+				TropicalThicketKind::Bush(tree) => {
+					Some(crate::grove::authored::AuthoredGrovePlant::from_vegetation(
+						crate::grove::authored::AuthoredSpecies::HighBushShoots,
+						plant.varietal,
+						plant.variant,
+						Arc::clone(tree),
+						plant.placement,
+						&plant.stick_material,
+						&plant.ball_material,
+						&plant.frond_material,
+						true,
+					))
+				}
+			})
+			.collect()
+	}
+
 	pub fn from_placements(
 		placements: &[GroveCellVariant<TropicalThicketCell>],
 		grove_noise: NoiseParams,
@@ -239,6 +289,14 @@ fn grow_plant(
 	grove_noise: NoiseParams,
 	tree_variants: u32,
 ) -> TropicalThicketPlant {
+	let varietal = match placed.variant {
+		TropicalThicketCell::LargePalmBush => "LargePalmBush",
+		TropicalThicketCell::BroadWetPalmBush => "BroadWetPalmBush",
+		TropicalThicketCell::MiniHonuBanyan => "MiniHonuBanyan",
+		TropicalThicketCell::ModerateHighBush => "ModerateHighBush",
+		TropicalThicketCell::FloweringHighBush => "FloweringHighBush",
+		TropicalThicketCell::RedStemPalmBush => "RedStemPalmBush",
+	};
 	let variant = patch_variant_index(placed.position, tree_variants);
 	let palette_noise = placement_noise(grove_noise, placed.position);
 	let stick_seed = palette_noise.seed;
@@ -280,6 +338,8 @@ fn grow_plant(
 	};
 
 	TropicalThicketPlant {
+		varietal,
+		variant,
 		placement: Placement::new(placed.position, 0.0)
 			.with_scale(Vec3::splat((placed.scale * world_size).max(1e-4))),
 		kind,

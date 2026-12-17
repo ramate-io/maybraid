@@ -1,13 +1,15 @@
 //! CPU selection matching the wood/foliage compute shaders.
 
-use vegetation_grass_field::WorldFrustum;
+use vegetation_grass_field::{GroveVisibleSpan, WorldFrustum};
 use vegetation_shaders::wesl::{
-	lod_bucket, nested_keep, DrawIndexedIndirect, GrassViewUniform, LodThresholds,
+	lod_bucket, nested_keep, projected_height_px, DrawIndexedIndirect, GrassViewUniform,
+	LodThresholds,
 };
 
+use crate::catalog::{GroveSource, TreeGroveCatalog};
 use crate::field::TreeFieldSettings;
 use crate::layout::{
-	BranchDescriptor, LeafDescriptor, PlantDescriptor, WoodLod, TREE_LOD_COUNT, PARENT_NONE,
+	BranchDescriptor, LeafDescriptor, PlantDescriptor, WoodLod, PARENT_NONE, TREE_LOD_COUNT,
 };
 use crate::template::LeafTemplate;
 
@@ -38,7 +40,9 @@ impl CompactedTreeLists {
 		for lod in 0..TREE_LOD_COUNT {
 			let wood = WoodLod::from_bucket(lod as u32).map(|w| w.index_count() / 3).unwrap_or(0);
 			tris += wood * self.wood_count(lod);
-			tris += (LeafTemplate::TEARDROP_INDEX_COUNT / 3) * self.foliage_count(lod);
+			tris += (LeafTemplate::index_count_for(
+				WoodLod::from_bucket(lod as u32).unwrap_or(WoodLod::Far),
+			) / 3) * self.foliage_count(lod);
 		}
 		tris
 	}
@@ -49,21 +53,20 @@ impl CompactedTreeLists {
 
 	pub fn wood_indirect_args(&self) -> [DrawIndexedIndirect; TREE_LOD_COUNT] {
 		[
-			DrawIndexedIndirect::empty(WoodLod::Near.index_count()).with_instances(self.wood_count(0)),
-			DrawIndexedIndirect::empty(WoodLod::Mid.index_count()).with_instances(self.wood_count(1)),
-			DrawIndexedIndirect::empty(WoodLod::Far.index_count()).with_instances(self.wood_count(2)),
+			DrawIndexedIndirect::empty(WoodLod::Near.index_count())
+				.with_instances(self.wood_count(0)),
+			DrawIndexedIndirect::empty(WoodLod::Mid.index_count())
+				.with_instances(self.wood_count(1)),
+			DrawIndexedIndirect::empty(WoodLod::Far.index_count())
+				.with_instances(self.wood_count(2)),
 		]
 	}
 
 	pub fn foliage_indirect_args(&self) -> [DrawIndexedIndirect; TREE_LOD_COUNT] {
-		[
-			DrawIndexedIndirect::empty(LeafTemplate::TEARDROP_INDEX_COUNT)
-				.with_instances(self.foliage_count(0)),
-			DrawIndexedIndirect::empty(LeafTemplate::TEARDROP_INDEX_COUNT)
-				.with_instances(self.foliage_count(1)),
-			DrawIndexedIndirect::empty(LeafTemplate::TEARDROP_INDEX_COUNT)
-				.with_instances(self.foliage_count(2)),
-		]
+		[WoodLod::Near, WoodLod::Mid, WoodLod::Far].map(|lod| {
+			DrawIndexedIndirect::empty(LeafTemplate::index_count_for(lod))
+				.with_instances(self.foliage_count(lod.bucket() as usize))
+		})
 	}
 }
 
@@ -77,18 +80,49 @@ pub struct TreeSelector {
 impl TreeSelector {
 	pub fn from_view(view: GrassViewUniform, settings: &TreeFieldSettings) -> Self {
 		Self {
-			thresholds: LodThresholds::tree_default(),
+			thresholds: LodThresholds {
+				near_m: view.lod_distances.y,
+				mid_m: view.lod_distances.z,
+				card_m: view.lod_distances.w,
+				near_density: view.lod_density.x,
+				mid_density: view.lod_density.y,
+				card_density: view.lod_density.z,
+				min_height_px: view.lod_density.w,
+			},
 			view,
-			capacities: [settings.max_per_lod; TREE_LOD_COUNT],
+			capacities: [settings.max_per_lod.max(view.counts.y as u32); TREE_LOD_COUNT],
 		}
 	}
 
 	pub fn plant_bucket(&self, plant: &PlantDescriptor) -> Option<u32> {
+		self.plant_bucket_with_lod(plant, None)
+	}
+
+	fn plant_bucket_with_lod(
+		&self,
+		plant: &PlantDescriptor,
+		grove_lod: Option<u32>,
+	) -> Option<u32> {
+		if !plant.is_active() {
+			return None;
+		}
+		if let Some(lod) = grove_lod {
+			return WoodLod::from_bucket(lod).map(|lod| lod.bucket());
+		}
 		let camera = self.view.world_position.truncate();
 		let radius = plant.conservative_extent_m(self.view.wind.w);
 		let frustum = WorldFrustum::from_clip(self.view.clip_from_world);
 		let center = plant.root + plant.up * (plant.height_m * 0.5);
-		if !frustum.contains_sphere(center, radius) {
+		let visible = if self.view.resolution.w > 0.5 {
+			let clip = self.view.clip_from_world;
+			let p = clip * center.extend(1.0);
+			let slack = radius * clip.x_axis.truncate().length() + 0.05;
+			let w = p.w + slack;
+			w > 0.0 && p.x.abs() <= w && p.y.abs() <= w && p.z >= -slack
+		} else {
+			frustum.contains_sphere(center, radius)
+		};
+		if !visible {
 			return None;
 		}
 		let distance = camera.distance(plant.root);
@@ -103,31 +137,105 @@ impl TreeSelector {
 		WoodLod::from_bucket(bucket).map(|lod| lod.bucket())
 	}
 
+	/// Promote visible broadleaf masses and hanging sprays without changing list limits.
+	fn foliage_bucket(&self, leaf: &LeafDescriptor, bucket: u32) -> u32 {
+		if bucket > 2 || !matches!(leaf.geometry, 1 | 4 | 6) || self.view.resolution.w > 0.5 {
+			return bucket;
+		}
+		// Frobenius norm bounds the transformed unit sphere even with sheared axes.
+		// Hanging sprays use a 1.35-radius envelope including their downward reach.
+		let radius = (leaf.axis_x.length_squared()
+			+ leaf.axis_y.length_squared()
+			+ leaf.axis_z.length_squared())
+		.sqrt() * if leaf.geometry == 6 { 1.35 } else { 1.0 };
+		let radius_px = 0.5
+			* projected_height_px(
+				2.0 * radius,
+				self.view.world_position.truncate().distance(leaf.origin),
+				self.view.render_height_px(),
+				self.view.fov_y_radians(),
+			);
+		if radius_px > 18.0 {
+			0
+		} else if radius_px > 7.0 {
+			bucket.min(1)
+		} else {
+			bucket
+		}
+	}
+
 	pub fn compact(
 		&self,
 		plants: &[PlantDescriptor],
 		branches: &[BranchDescriptor],
 		leaves: &[LeafDescriptor],
 	) -> CompactedTreeLists {
+		self.compact_spans(plants, branches, leaves, None)
+	}
+
+	pub fn compact_catalog(
+		&self,
+		catalog: &TreeGroveCatalog,
+		spans: Option<&[GroveVisibleSpan]>,
+	) -> CompactedTreeLists {
+		let (branch_total, leaf_total): (u32, u32) = match spans {
+			Some(spans) => (
+				spans.iter().map(|span| span.branch_count).sum(),
+				spans.iter().map(|span| span.leaf_count).sum(),
+			),
+			None => catalog.sources().fold((0u32, 0u32), |acc, source| {
+				(
+					acc.0 + source.field.branches.len() as u32,
+					acc.1 + source.field.leaves.len() as u32,
+				)
+			}),
+		};
+		let wood_keep = keep_fraction(self.capacities[0], branch_total);
+		let leaf_keep = keep_fraction(self.capacities[0], leaf_total);
 		let mut lists = CompactedTreeLists::default();
-		let wood_keep = keep_fraction(self.capacities[0], branches.len() as u32);
-		let leaf_keep = keep_fraction(self.capacities[0], leaves.len() as u32);
-		for (branch_index, branch) in branches.iter().enumerate() {
+		for source in catalog.sources() {
+			let grove_lod = match spans {
+				None => None,
+				Some(spans) => {
+					let Some(span) = spans.iter().find(|span| span.branch_off == source.branch_off)
+					else {
+						continue;
+					};
+					Some(span.lod)
+				}
+			};
+			self.append_grove(source, grove_lod, wood_keep, leaf_keep, &mut lists);
+		}
+		lists
+	}
+
+	fn append_grove(
+		&self,
+		source: GroveSource<'_>,
+		grove_lod: Option<u32>,
+		wood_keep: f32,
+		leaf_keep: f32,
+		lists: &mut CompactedTreeLists,
+	) {
+		let plants = &source.field.plants;
+		let branches = &source.field.branches;
+		let leaves = &source.field.leaves;
+		for (local, branch) in branches.iter().enumerate() {
 			lists.considered_wood += 1;
 			let Some(plant) = plants.get(branch.plant_index as usize) else {
 				continue;
 			};
-			let Some(bucket) = self.plant_bucket(plant) else {
+			let Some(bucket) = self.plant_bucket_with_lod(plant, grove_lod) else {
 				continue;
 			};
 			let lod = WoodLod::from_bucket(bucket).unwrap_or(WoodLod::Far);
-			if branch.depth > lod.max_depth() {
+			if !plant.is_authored() && branch.depth > lod.max_depth() {
 				continue;
 			}
 			if !branch.parent_is_resolvable(branches.len() as u32) {
 				continue;
 			}
-			if branch.keep_rank >= wood_keep && !branch.is_trunk() {
+			if !plant.is_authored() && branch.keep_rank >= wood_keep && !branch.is_trunk() {
 				continue;
 			}
 			let slot = bucket as usize;
@@ -135,17 +243,18 @@ impl TreeSelector {
 				lists.wood_overflow[slot] += 1;
 				continue;
 			}
-			lists.wood[slot].push(branch_index as u32);
+			lists.wood[slot].push(source.branch_off + local as u32);
 			lists.submitted_wood += 1;
 		}
-		for (leaf_index, leaf) in leaves.iter().enumerate() {
+		for (local, leaf) in leaves.iter().enumerate() {
 			lists.considered_foliage += 1;
 			let Some(plant) = plants.get(leaf.plant_index as usize) else {
 				continue;
 			};
-			let Some(bucket) = self.plant_bucket(plant) else {
+			let Some(bucket) = self.plant_bucket_with_lod(plant, grove_lod) else {
 				continue;
 			};
+			let bucket = self.foliage_bucket(leaf, bucket);
 			let lod = WoodLod::from_bucket(bucket).unwrap_or(WoodLod::Far);
 			let mut parent_index = leaf.parent_branch;
 			let mut hops = 0u32;
@@ -154,7 +263,7 @@ impl TreeSelector {
 					parent_index = PARENT_NONE;
 					break;
 				};
-				if parent.depth <= lod.max_depth() {
+				if leaf.is_authored() || parent.depth <= lod.max_depth() {
 					break;
 				}
 				if parent.major_parent == PARENT_NONE || hops >= 3 {
@@ -172,7 +281,103 @@ impl TreeSelector {
 				WoodLod::Mid => self.thresholds.mid_density,
 				WoodLod::Far => self.thresholds.card_density,
 			};
-			if !nested_keep(leaf.density_rank, density.min(leaf_keep)) {
+			if !leaf.is_authored() && !nested_keep(leaf.density_rank, density.min(leaf_keep)) {
+				continue;
+			}
+			let slot = bucket as usize;
+			if lists.foliage[slot].len() as u32 >= self.capacities[slot] {
+				lists.foliage_overflow[slot] += 1;
+				continue;
+			}
+			lists.foliage[slot].push(source.leaf_off + local as u32);
+			lists.submitted_foliage += 1;
+		}
+	}
+
+	pub fn compact_spans(
+		&self,
+		plants: &[PlantDescriptor],
+		branches: &[BranchDescriptor],
+		leaves: &[LeafDescriptor],
+		spans: Option<&[GroveVisibleSpan]>,
+	) -> CompactedTreeLists {
+		let mut lists = CompactedTreeLists::default();
+		let branch_total = spans
+			.map(|spans| spans.iter().map(|span| span.branch_count).sum::<u32>())
+			.unwrap_or(branches.len() as u32);
+		let leaf_total = spans
+			.map(|spans| spans.iter().map(|span| span.leaf_count).sum::<u32>())
+			.unwrap_or(leaves.len() as u32);
+		let wood_keep = keep_fraction(self.capacities[0], branch_total);
+		let leaf_keep = keep_fraction(self.capacities[0], leaf_total);
+		for (branch_index, grove_lod) in span_items(spans, branches.len(), true) {
+			let Some(branch) = branches.get(branch_index) else {
+				continue;
+			};
+			lists.considered_wood += 1;
+			let Some(plant) = plants.get(branch.plant_index as usize) else {
+				continue;
+			};
+			let Some(bucket) = self.plant_bucket_with_lod(plant, grove_lod) else {
+				continue;
+			};
+			let lod = WoodLod::from_bucket(bucket).unwrap_or(WoodLod::Far);
+			if !plant.is_authored() && branch.depth > lod.max_depth() {
+				continue;
+			}
+			if !branch.parent_is_resolvable(branches.len() as u32) {
+				continue;
+			}
+			if !plant.is_authored() && branch.keep_rank >= wood_keep && !branch.is_trunk() {
+				continue;
+			}
+			let slot = bucket as usize;
+			if lists.wood[slot].len() as u32 >= self.capacities[slot] {
+				lists.wood_overflow[slot] += 1;
+				continue;
+			}
+			lists.wood[slot].push(branch_index as u32);
+			lists.submitted_wood += 1;
+		}
+		for (leaf_index, grove_lod) in span_items(spans, leaves.len(), false) {
+			let Some(leaf) = leaves.get(leaf_index) else {
+				continue;
+			};
+			lists.considered_foliage += 1;
+			let Some(plant) = plants.get(leaf.plant_index as usize) else {
+				continue;
+			};
+			let Some(bucket) = self.plant_bucket_with_lod(plant, grove_lod) else {
+				continue;
+			};
+			let bucket = self.foliage_bucket(leaf, bucket);
+			let lod = WoodLod::from_bucket(bucket).unwrap_or(WoodLod::Far);
+			let mut parent_index = leaf.parent_branch;
+			let mut hops = 0u32;
+			loop {
+				let Some(parent) = branches.get(parent_index as usize) else {
+					parent_index = PARENT_NONE;
+					break;
+				};
+				if leaf.is_authored() || parent.depth <= lod.max_depth() {
+					break;
+				}
+				if parent.major_parent == PARENT_NONE || hops >= 3 {
+					parent_index = PARENT_NONE;
+					break;
+				}
+				parent_index = parent.major_parent;
+				hops += 1;
+			}
+			if parent_index == PARENT_NONE {
+				continue;
+			}
+			let density = match lod {
+				WoodLod::Near => self.thresholds.near_density,
+				WoodLod::Mid => self.thresholds.mid_density,
+				WoodLod::Far => self.thresholds.card_density,
+			};
+			if !leaf.is_authored() && !nested_keep(leaf.density_rank, density.min(leaf_keep)) {
 				continue;
 			}
 			let slot = bucket as usize;
@@ -209,6 +414,24 @@ impl TreeSelector {
 			}
 		}
 		true
+	}
+}
+
+fn span_items(
+	spans: Option<&[GroveVisibleSpan]>,
+	fallback_len: usize,
+	branch: bool,
+) -> Vec<(usize, Option<u32>)> {
+	match spans {
+		None => (0..fallback_len).map(|index| (index, None)).collect(),
+		Some(spans) => {
+			let mut out = Vec::new();
+			for span in spans {
+				let range = if branch { span.branch_range() } else { span.leaf_range() };
+				out.extend(range.map(|index| (index as usize, Some(span.lod))));
+			}
+			out
+		}
 	}
 }
 
@@ -258,6 +481,76 @@ mod tests {
 	}
 
 	#[test]
+	fn authored_broadleaf_promotes_by_projected_radius_without_reviving_drops() {
+		let settings = TreeFieldSettings::default();
+		let view = look_view(Vec3::ZERO, Vec3::NEG_Z, 1000.0);
+		let selector = TreeSelector::from_view(view, &settings);
+		let mut leaf = LeafDescriptor {
+			geometry: 1,
+			origin: Vec3::new(0.0, 0.0, -1000.0),
+			..Default::default()
+		};
+		// At 1 km, convert each desired screen radius back to a spherical axis scale.
+		for (radius_px, expected) in [(6.9, 2), (7.1, 1), (17.9, 1), (18.1, 0), (100.0, 0)] {
+			let axis = radius_px * 2.0 * 0.5_f32.tan() / 3.0_f32.sqrt();
+			for geometry in [1, 4, 6] {
+				let scale = axis / if geometry == 6 { 1.35 } else { 1.0 };
+				leaf.axis_x = Vec3::X * scale;
+				leaf.axis_y = Vec3::Y * scale;
+				leaf.axis_z = Vec3::Z * scale;
+				leaf.geometry = geometry;
+				assert_eq!(selector.foliage_bucket(&leaf, 2), expected);
+				assert_eq!(selector.foliage_bucket(&leaf, 0), 0);
+				assert_eq!(selector.foliage_bucket(&leaf, 3), 3);
+			}
+		}
+		for geometry in [0, 2, 3, 5] {
+			leaf.geometry = geometry;
+			assert_eq!(selector.foliage_bucket(&leaf, 2), 2);
+		}
+		leaf.geometry = 1;
+		let mut shadow_view = view;
+		shadow_view.resolution.w = 1.0;
+		assert_eq!(TreeSelector::from_view(shadow_view, &settings).foliage_bucket(&leaf, 2), 2);
+		// Rejected plants and absent visible spans cannot be revived by large clumps.
+		let plant = PlantDescriptor::inactive();
+		assert_eq!(selector.compact(&[plant], &[], &[leaf]).submitted_foliage, 0);
+		assert_eq!(
+			selector
+				.compact_spans(&[plant.with_active()], &[], &[leaf], Some(&[]))
+				.submitted_foliage,
+			0
+		);
+	}
+
+	#[test]
+	fn resident_grove_keeps_wood_and_canopy_beyond_playground_range() {
+		let settings = TreeFieldSettings::default();
+		let patch = TreePatch::isolated(42, Vec3::ZERO, crate::TreeRecipe::storybook());
+		let field = TreeField::rebuild([&patch], &settings);
+		let camera = Vec3::new(0., 10., 600.);
+		let mut view = look_view(camera, Vec3::new(0., 8., 0.), 720.);
+		let transform =
+			Transform::from_translation(camera).looking_at(Vec3::new(0., 8., 0.), Vec3::Y);
+		let projection = PerspectiveProjection {
+			fov: 1.,
+			aspect_ratio: 16. / 9.,
+			near: 0.1,
+			far: 10000.,
+			..Default::default()
+		};
+		view.clip_from_world = projection.get_clip_from_view() * transform.to_matrix().inverse();
+		view.world_from_clip = view.clip_from_world.inverse();
+		assert_eq!(TreeSelector::from_view(view, &settings).plant_bucket(&field.plants[0]), None);
+		view.lod_distances.w = f32::MAX;
+		let selector = TreeSelector::from_view(view, &settings);
+		assert_eq!(selector.plant_bucket(&field.plants[0]), Some(2));
+		let lists = selector.compact(&field.plants, &field.branches, &field.leaves);
+		assert!(lists.submitted_wood > 0);
+		assert!(lists.submitted_foliage > 0);
+	}
+
+	#[test]
 	fn pruning_does_not_leave_floating_children() -> anyhow::Result<()> {
 		let settings = TreeFieldSettings::default();
 		let patch = TreePatch::grove(4, Vec3::ZERO, Vec2::splat(24.0), 12.0);
@@ -294,9 +587,31 @@ mod tests {
 	}
 
 	#[test]
+	fn directional_caster_beyond_near_plane_is_retained_but_side_planes_still_cull() {
+		let settings = TreeFieldSettings::default();
+		let mut view = look_view(Vec3::ZERO, Vec3::NEG_Z, 1024.0);
+		view.clip_from_world = bevy::math::Mat4::IDENTITY;
+		view.wind.w = 0.0;
+		let mut plant = PlantDescriptor::inactive().with_active();
+		plant.root = Vec3::new(0.0, 0.0, 10.0);
+		plant.up = Vec3::Y;
+		plant.height_m = 0.1;
+		plant.crown_radius_m = 0.1;
+		assert!(TreeSelector::from_view(view, &settings).plant_bucket(&plant).is_none());
+		view.resolution.w = 1.0;
+		assert!(TreeSelector::from_view(view, &settings).plant_bucket(&plant).is_some());
+		plant.root.x = 10.0;
+		assert!(TreeSelector::from_view(view, &settings).plant_bucket(&plant).is_none());
+	}
+
+	#[test]
 	fn off_camera_shadow_view_keeps_casters() -> anyhow::Result<()> {
 		let settings = TreeFieldSettings::default();
-		let patch = TreePatch::isolated(2, Vec3::new(40.0, 0.0, 0.0), crate::recipe::TreeRecipe::storybook());
+		let patch = TreePatch::isolated(
+			2,
+			Vec3::new(40.0, 0.0, 0.0),
+			crate::recipe::TreeRecipe::storybook(),
+		);
 		let field = TreeField::rebuild([&patch], &settings);
 		let camera = TreeSelector::from_view(
 			look_view(Vec3::new(-40.0, 6.0, 0.0), Vec3::new(-80.0, 0.0, 0.0), 720.0),
@@ -332,6 +647,75 @@ mod tests {
 		)
 		.compact(&field.plants, &field.branches, &field.leaves);
 		assert!(far.triangle_count() < near.triangle_count());
+		Ok(())
+	}
+
+	#[test]
+	fn culled_grove_span_list_is_zero_select_work() -> anyhow::Result<()> {
+		let settings = TreeFieldSettings::default();
+		let patch = TreePatch::isolated(1, Vec3::ZERO, crate::recipe::TreeRecipe::storybook());
+		let field = TreeField::rebuild([&patch], &settings);
+		let selector = TreeSelector::from_view(
+			look_view(Vec3::new(6.0, 8.0, 14.0), Vec3::ZERO, 720.0),
+			&settings,
+		);
+		let lists =
+			selector.compact_spans(&field.plants, &field.branches, &field.leaves, Some(&[]));
+		assert_eq!(lists.considered_wood, 0);
+		assert_eq!(lists.considered_foliage, 0);
+		assert_eq!(lists.submitted(), 0);
+		Ok(())
+	}
+
+	#[test]
+	fn authored_catalog_retains_all_parts_across_bands_and_multiple_groves() -> anyhow::Result<()> {
+		use crate::{TreeCatalogOp, TreeGroveCatalog, TreePlant, TreeRecipe};
+		use std::sync::Arc;
+		use vegetation_grass_field::GroveId;
+		let mut source =
+			TreePlant::generate(7, 0, Vec3::ZERO, Vec3::Y, 1.0, &TreeRecipe::storybook());
+		source.descriptor = source.descriptor.with_authored_geometry();
+		for leaf in &mut source.leaves {
+			leaf.geometry = crate::LEAF_GEOMETRY_FROND_SEGMENT;
+			// Every segment must survive, even when generic density would drop it.
+			leaf.density_rank = 1.0;
+		}
+		let part_count = source.branches.len().max(source.leaves.len()) as u32;
+		let settings = TreeFieldSettings { max_per_lod: part_count, ..Default::default() };
+		let field =
+			Arc::new(TreeField::from_plants(vec![source], &settings).map_err(anyhow::Error::msg)?);
+		let mut catalog = TreeGroveCatalog::default();
+		catalog.apply(
+			(0..3).map(|id| TreeCatalogOp::Admit {
+				id: GroveId(id),
+				field: Arc::clone(&field),
+				truncated_plants: 0,
+			}),
+			3,
+		);
+		assert_eq!(catalog.live_grove_count(), 3);
+		for band in 0..3 {
+			let spans: Vec<_> = catalog
+				.live_records()
+				.map(|(_, record)| GroveVisibleSpan {
+					branch_off: record.branch_off,
+					branch_count: record.branch_count,
+					leaf_off: record.leaf_off,
+					leaf_count: record.leaf_count,
+					lod: band,
+				})
+				.collect();
+			let mut view = look_view(Vec3::new(6.0, 8.0, 14.0), Vec3::ZERO, 720.0);
+			// refresh_tree_view grows each list to all visible work, independently
+			// of the per-owner admission limit in TreeFieldSettings.
+			view.counts.y = (3 * part_count) as f32;
+			let lists =
+				TreeSelector::from_view(view, &settings).compact_catalog(&catalog, Some(&spans));
+			assert_eq!(lists.submitted_wood, 3 * field.branches.len() as u32);
+			assert_eq!(lists.submitted_foliage, 3 * field.leaves.len() as u32);
+			assert_eq!(lists.wood_overflow, [0; 3]);
+			assert_eq!(lists.foliage_overflow, [0; 3]);
+		}
 		Ok(())
 	}
 }
