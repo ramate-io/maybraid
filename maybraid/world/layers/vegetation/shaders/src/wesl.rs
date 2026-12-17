@@ -98,6 +98,7 @@ impl Plugin for VegetationWeslPlugin {
 			app.init_asset::<Shader>();
 		}
 		load_shader_library!(app, "wesl/hash.wesl");
+		load_shader_library!(app, "wesl/ecology.wesl");
 		load_shader_library!(app, "wesl/bark.wesl");
 		load_shader_library!(app, "wesl/canopy.wesl");
 		load_shader_library!(app, "wesl/tuft.wesl");
@@ -163,9 +164,10 @@ mod tests {
 	#[test]
 	fn import_smoke_source_imports_each_library_module() -> anyhow::Result<()> {
 		let smoke = include_str!("wesl/import_smoke.wesl");
-		for stem in
-			["hash", "curve", "wind", "lod", "grove", "shading", "layout", "parting", "bark"]
-		{
+		for stem in [
+			"hash", "ecology", "curve", "wind", "lod", "grove", "shading", "layout", "parting",
+			"bark",
+		] {
 			assert!(
 				smoke.contains(&format!("import vegetation_shaders::wesl::{stem}")),
 				"import_smoke.wesl must import {stem}"
@@ -173,6 +175,7 @@ mod tests {
 		}
 		let _modules = [
 			include_str!("wesl/hash.wesl"),
+			include_str!("wesl/ecology.wesl"),
 			include_str!("wesl/bark.wesl"),
 			include_str!("wesl/curve.wesl"),
 			include_str!("wesl/wind.wesl"),

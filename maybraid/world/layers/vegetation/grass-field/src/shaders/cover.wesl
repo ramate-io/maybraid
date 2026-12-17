@@ -1,4 +1,5 @@
 //! Constructive ground cover. One immutable site produces bounded GPU parts.
+import vegetation_grass_field::shaders::stand::{POPULATION_BIAS};
 import vegetation_shaders::wesl::layout::BladeDescriptor;
 import vegetation_shaders::wesl::hash::{hash_u32, hash_u32_to_unit};
 import vegetation_shaders::wesl::curve::{blade_rest_sample, blade_width_at, ribbon_vertex, ribbon_normal};
@@ -30,6 +31,8 @@ fn cover_kind(taper: f32) -> u32 {
 
 fn cover_plant(source: BladeDescriptor, lane: u32, tuft: bool, lod: u32) -> CoverPlant {
     var blade = source;
+    // Decode the population flag before evaluating the wind response.
+    if (blade.shape.z >= POPULATION_BIAS) { blade.shape.z -= POPULATION_BIAS; }
     let form = cover_kind(source.shape.y);
     var kind = form;
     var part = 0u;

@@ -3,6 +3,7 @@
 //! Rest curve → wind → view-dependent parting. Parting is applied on the already
 //! wind-deformed point so arch and gusts are not evaluated twice.
 
+import vegetation_grass_field::shaders::stand::{HABITAT_MARK, GROUND_STROKE, stroke_radius};
 import vegetation_grass_field::shaders::cover::{cover_plant, cover_surface, cover_color, FERN};
 
 import vegetation_shaders::wesl::wind::{deform_along_curve, wind_field, WindInputs};
@@ -198,9 +199,28 @@ fn parting_offset_xz(tip: vec3<f32>, root: vec3<f32>, plant_id: u32, distance_m:
 fn vertex(vert: TemplateVertex, @builtin(instance_index) instance_index: u32) -> BladeVertexOutput {
     var out: BladeVertexOutput;
     let packed = compacted[instance_index];
+    if ((packed & 0xc0000000u) == GROUND_STROKE) {
+        let b = blades[packed & 0x3fffffffu];
+        let d = length(view.world_position.xyz - b.root);
+        let drop = view.lod_distances.w;
+        let uv = vec2<f32>(vert.t_side.x * 2.0 - 1.0, vert.t_side.y);
+        let radius = stroke_radius(-b.palette.w, d, drop) * b.normal.y;
+        let offset = b.facing * uv.x + cross(b.normal, b.facing) * (uv.y * 0.72);
+        let point = b.root + radius * offset + b.normal * (0.052 + 0.024 * b.shape.w);
+        let hue = mix(vec3<f32>(0.14,0.19,0.07), b.palette.xyz, 0.44) * 0.74;
+        return BladeVertexOutput(view.clip_from_world * vec4<f32>(point,1.0),point,
+            b.normal,uv.x,hue,point,vec2<f32>(uv.y,-1.0));
+    }
     let tuft = (packed & 0x80000000u) != 0u;
     let blade_index = select(packed, (packed & 0x7fffffffu) >> 6u, tuft);
-    let plant = cover_plant(blades[blade_index], packed & 63u, tuft, draw.lod_bucket);
+    let descriptor = blades[blade_index];
+    if (descriptor.shape.z >= HABITAT_MARK) {
+        // Top-down population inspection uses one mark per accepted site.
+        let point = descriptor.root + vec3<f32>(vert.t_side.y * 1.25, 0.2 + f32(descriptor.plant_id & 255u)*0.001, (vert.t_side.x - 0.5) * 2.5);
+        return BladeVertexOutput(view.clip_from_world * vec4<f32>(point,1.0),point,
+            vec3<f32>(0.0,1.0,0.0),1.0,descriptor.palette.xyz,point,vec2<f32>(0.0));
+    }
+    let plant = cover_plant(descriptor, packed & 63u, tuft, draw.lod_bucket);
     let blade = plant.blade;
     let surface = cover_surface(plant, vert.t_side.x, vert.t_side.y, draw.lod_bucket);
     let t = surface.weight;
@@ -250,6 +270,12 @@ fn fragment(in: BladeVertexOutput) -> @location(0) vec4<f32> {
     // The central stem connects staggered pairs of leaflets. Close the
     // gaps as the row pitch approaches a pixel or we leave the near band.
     let pitch = fwidth(in.t) * 13.0;
+    if (in.frond.y < -0.5) {
+        let uv = vec2<f32>(in.t, in.frond.x);
+        let r2 = dot(uv, uv) + 0.08 * sin(uv.y * 19.0 + uv.x * 4.0);
+        if (r2 > 1.0) { discard; }
+        return vec4<f32>(in.albedo * (0.92 + 0.16 * smoothstep(0.4, 1.0, r2)), 1.0);
+    }
     if (in.frond.y > 0.5 && pitch < 0.5) {
         let x = abs(in.frond.x);
         let row = fract(in.t * 13.0 - x * 0.62 + 0.13 * sign(in.frond.x));

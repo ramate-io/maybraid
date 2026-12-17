@@ -197,6 +197,15 @@ impl GrassGroveCatalog {
 		GroveEncodeStats::grass_kind()
 	}
 
+	pub(crate) fn has_populations(&self) -> bool {
+		self.live.values().any(|live| !live.field.populations.is_empty())
+	}
+
+	pub(crate) fn upload_field(&self, upload: &CatalogUpload) -> Option<&GrassField> {
+		let live = self.live.get(&upload.id)?;
+		(live.blades == upload.blades && live.slot == upload.patch_slot).then_some(&live.field)
+	}
+
 	pub fn encode_blades(&self, upload: &CatalogUpload) -> Vec<u8> {
 		match self.live.get(&upload.id) {
 			Some(live) if live.blades == upload.blades => live.blade_bytes(),
@@ -241,7 +250,7 @@ impl GrassGroveCatalog {
 							.is_some_and(|backend| backend.supports_submission())
 							&& self.capacity_rejections.insert(*id)
 						{
-							warn!(?id, sites = field.blades.len(), "grass aggregate device capacity exceeded; admission deferred before upload");
+							warn!(?id, sites = field.slot_count(), "grass aggregate device capacity exceeded; admission deferred before upload");
 						}
 						leftover.push(op);
 						continue;
@@ -262,9 +271,9 @@ impl GrassGroveCatalog {
 				return false;
 			}
 			if let Some(lease) = &field.gpu_reservation {
-				return backend.owns(lease, field.blades.len());
+				return backend.owns(lease, field.slot_count());
 			}
-			let Some(lease) = backend.reserve(field.blades.len()) else {
+			let Some(lease) = backend.reserve(field.slot_count()) else {
 				return false;
 			};
 			Arc::make_mut(field).gpu_reservation = Some(lease);
@@ -276,7 +285,7 @@ impl GrassGroveCatalog {
 			&& field
 				.gpu_reservation
 				.as_ref()
-				.is_none_or(|lease| lease.span.count as usize == field.blades.len())
+				.is_none_or(|lease| lease.span.count as usize == field.slot_count())
 	}
 
 	fn admit(&mut self, id: GroveId, field: Arc<GrassField>, truncated_plants: u32) {
@@ -287,7 +296,7 @@ impl GrassGroveCatalog {
 			.gpu_reservation
 			.as_ref()
 			.map(|lease| lease.span)
-			.unwrap_or_else(|| self.blades_arena.alloc(field.blades.len() as u32));
+			.unwrap_or_else(|| self.blades_arena.alloc(field.slot_count() as u32));
 		let slot = self.alloc_slot();
 		let (aabb_min, aabb_max) = if field.bounds.is_empty() {
 			(Vec3::ZERO, Vec3::ZERO)
@@ -307,7 +316,9 @@ impl GrassGroveCatalog {
 		};
 		self.generation = self.generation.wrapping_add(1);
 		self.last_writes += 1;
-		self.last_write_bytes += span.byte_len(BLADE_DESCRIPTOR_STRIDE) + 48;
+		self.last_write_bytes += field.blades.len() as u64 * BLADE_DESCRIPTOR_STRIDE
+			+ field.populations.len() as u64 * crate::population::TILE_BYTES as u64
+			+ 48;
 		if self.consume_ops {
 			self.last_uploads.push(CatalogUpload { id, blades: span, patch_slot: slot });
 		}

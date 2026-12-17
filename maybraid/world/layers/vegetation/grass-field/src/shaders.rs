@@ -4,6 +4,8 @@ use bevy::asset::embedded_asset;
 use bevy::prelude::*;
 use bevy::shader::load_shader_library;
 
+pub const POPULATE_SHADER: &str =
+	concat!("embedded://", env!("CARGO_CRATE_NAME"), "/shaders/populate.wesl");
 pub const SELECT_SHADER: &str =
 	concat!("embedded://", env!("CARGO_CRATE_NAME"), "/shaders/select.wesl");
 pub const FINALIZE_SHADER: &str =
@@ -15,7 +17,9 @@ pub struct GrassShadersPlugin;
 
 impl Plugin for GrassShadersPlugin {
 	fn build(&self, app: &mut App) {
+		load_shader_library!(app, "shaders/stand.wesl");
 		load_shader_library!(app, "shaders/cover.wesl");
+		embedded_asset!(app, "shaders/populate.wesl");
 		embedded_asset!(app, "shaders/select.wesl");
 		embedded_asset!(app, "shaders/finalize.wesl");
 		embedded_asset!(app, "shaders/blade.wesl");

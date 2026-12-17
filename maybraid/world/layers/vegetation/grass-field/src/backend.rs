@@ -8,6 +8,7 @@ use vegetation_shaders::wesl::BLADE_DESCRIPTOR_STRIDE;
 #[derive(Debug, Default)]
 struct Budget {
 	ready: bool,
+	population: bool,
 	limit: u32,
 	arena: RangeArena,
 }
@@ -30,6 +31,16 @@ impl Drop for GrassGpuReservation {
 }
 
 impl GrassGpuReadiness {
+	pub fn supports_population(&self) -> bool {
+		self.0.lock().is_ok_and(|b| b.ready && b.population)
+	}
+
+	pub(crate) fn set_population_capable(&self, enabled: bool) {
+		if let Ok(mut budget) = self.0.lock() {
+			budget.population = enabled;
+		}
+	}
+
 	pub fn supports_submission(&self) -> bool {
 		self.0.lock().is_ok_and(|budget| budget.ready)
 	}
