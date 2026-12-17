@@ -4,6 +4,7 @@ mod art;
 mod camera;
 mod capture;
 mod commands;
+mod ecology;
 mod ground;
 mod kit;
 mod pilot;

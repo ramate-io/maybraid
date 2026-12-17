@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use bevy::prelude::*;
 use lod::scene::{LodSceneCull, LodSceneCulls, LodSceneLevel, LodSceneStatus};
 use vegetation_bush_field::BushPatch;
-use vegetation_grass_field::GrassPatch;
+use vegetation_grass_field::{GrassGpuReadiness, GrassPatch};
 use vegetation_tree_field::{TreeFieldSettings, TreeGpuReadiness, TreeGrove};
 
 use super::authored::AuthoredGroveCatalog;
@@ -17,8 +17,7 @@ use crate::{ForestGroveTile, ForestLayer};
 
 static GPU_FOREST_VISUALS: AtomicBool = AtomicBool::new(false);
 static GPU_FOREST_BACKEND: Mutex<Option<TreeGpuReadiness>> = Mutex::new(None);
-static GPU_GRASS_BACKEND: Mutex<Option<vegetation_grass_field::GrassGpuReadiness>> =
-	Mutex::new(None);
+static GPU_GRASS_BACKEND: Mutex<Option<GrassGpuReadiness>> = Mutex::new(None);
 #[cfg(test)]
 static ADMIT_LOCK: Mutex<()> = Mutex::new(());
 
@@ -51,7 +50,7 @@ impl GroveGpuVisuals {
 		}
 	}
 
-	pub(super) fn require_grass_backend(readiness: vegetation_grass_field::GrassGpuReadiness) {
+	pub(super) fn require_grass_backend(readiness: GrassGpuReadiness) {
 		if let Ok(mut backend) = GPU_GRASS_BACKEND.lock() {
 			*backend = Some(readiness);
 		}
@@ -62,10 +61,18 @@ impl GroveGpuVisuals {
 			&& GPU_FOREST_BACKEND.lock().is_ok_and(|backend| {
 				backend.as_ref().is_none_or(TreeGpuReadiness::supports_submission)
 			}) && GPU_GRASS_BACKEND.lock().is_ok_and(|backend| {
-			backend
-				.as_ref()
-				.is_none_or(vegetation_grass_field::GrassGpuReadiness::supports_submission)
+			backend.as_ref().is_none_or(GrassGpuReadiness::supports_submission)
 		})
+	}
+
+	/// The ordinary grass renderer can also present CPU-authored sites.
+	/// Use the procedural source on compute adapters. The render queue holds
+	/// new populations while the pipeline compiles.
+	pub(crate) fn population_admitted() -> bool {
+		Self::admitted()
+			&& GPU_GRASS_BACKEND.lock().is_ok_and(|backend| {
+				backend.as_ref().is_some_and(GrassGpuReadiness::supports_population)
+			})
 	}
 
 	/// Hold this while flipping admission so parallel tests do not race.
@@ -133,6 +140,26 @@ impl GroveGpuVisuals {
 		if !Self::admitted() || tiles.is_empty() {
 			return Self::default();
 		}
+		let grass = tiles
+			.iter()
+			.filter_map(|tile| {
+				let sites = Self::grass_sites(tile);
+				(!sites.is_empty()).then(|| super::ground_cover::patch(tile, sites))
+			})
+			.collect();
+		Self::claim_fields(tiles, settings, grass)
+	}
+
+	pub(crate) fn claim_fields(
+		tiles: &[ForestGroveTile],
+		settings: &TreeFieldSettings,
+		mut grass: Vec<GrassPatch>,
+	) -> Self {
+		let slots = grass.iter().map(GrassPatch::slot_count).sum::<usize>();
+		if slots > vegetation_grass_field::GrassFieldSettings::default().max_blades as usize {
+			warn!("grass site capacity exceeded; retaining complete legacy presentation");
+			return Self::default();
+		}
 		let mut catalog = match AuthoredGroveCatalog::from_tiles(tiles, settings) {
 			Ok(catalog) => catalog,
 			Err(reason) => {
@@ -158,26 +185,10 @@ impl GroveGpuVisuals {
 				Arc::make_mut(&mut catalog.field).gpu_reservation = Some(lease);
 			}
 		}
-		let mut grass = Vec::new();
-		let mut sites_total = 0usize;
-		for tile in tiles {
-			let sites = Self::grass_sites(tile);
-			if sites.is_empty() {
-				continue;
-			}
-			sites_total += sites.len();
-			if sites_total
-				> vegetation_grass_field::GrassFieldSettings::default().max_blades as usize
-			{
-				warn!("grass site capacity exceeded; retaining complete legacy presentation");
-				return Self::default();
-			}
-			grass.push(super::ground_cover::patch(tile, sites));
-		}
 		if let Ok(backend) = GPU_GRASS_BACKEND.lock() {
 			if let Some(backend) = backend.as_ref() {
 				for patch in &mut grass {
-					let Some(lease) = backend.reserve(patch.samples.len()) else {
+					let Some(lease) = backend.reserve(patch.slot_count()) else {
 						warn!("grass residency capacity exceeded; retaining complete legacy presentation");
 						return Self::default();
 					};

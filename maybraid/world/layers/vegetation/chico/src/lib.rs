@@ -21,6 +21,7 @@ mod layer;
 pub mod layerings;
 mod material;
 mod plugin;
+mod population;
 mod recipe;
 mod stick_physics;
 mod stream;

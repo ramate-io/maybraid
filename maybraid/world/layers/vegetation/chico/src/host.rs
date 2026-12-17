@@ -68,7 +68,41 @@ impl ChicoGroveHost {
 				return vec![Self { tile: first.clone(), layer, visuals, bounds }];
 			}
 		}
-		// Capacity/source failure is atomic, including mixed woody/grass recipes.
+		Self::legacy_tiles(tiles, layer)
+	}
+
+	pub(crate) fn for_population(
+		wood: &[ForestGroveTile],
+		grove: &crate::ChicoGrove,
+		patch: Option<&vegetation_grass_field::GrassPatch>,
+	) -> Option<Self> {
+		if !crate::GroveGpuVisuals::population_admitted() {
+			return None;
+		}
+		let visuals = crate::GroveGpuVisuals::claim_fields(
+			wood,
+			&crate::tree_field::owner_settings(),
+			patch.into_iter().cloned().collect(),
+		);
+		if !visuals.replaces_kits() {
+			return None;
+		}
+		// A pure population needs only the typed LodScene shell. An explicit
+		// empty selection bypasses all cell generation and plant construction.
+		let tile = match wood.first() {
+			Some(tile) => tile.clone(),
+			None => grove.recipes.first()?.kind.grow_on_cells(
+				grove.extent,
+				&[],
+				&vegetation_groves::FlatTerrainSample::default(),
+			),
+		};
+		let bounds = Self::presentation_bounds(tile.scene_bounds(), &visuals);
+		Some(Self { tile, layer: grove.layer, visuals, bounds })
+	}
+
+	// Capacity/source failure is atomic, including mixed woody/grass recipes.
+	pub(crate) fn legacy_tiles(tiles: &[ForestGroveTile], layer: ForestLayer) -> Vec<Self> {
 		tiles
 			.iter()
 			.cloned()
