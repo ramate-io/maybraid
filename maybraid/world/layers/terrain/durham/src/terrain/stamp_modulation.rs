@@ -36,6 +36,13 @@ impl ElevationModulation for StampModulation {
 }
 
 impl ElevationModulation for ComposedElevationOp {
+	fn hydrology(&self) -> &[terrain_watersheds::HydroNode] {
+		match self {
+			Self::Stamp(_) => &[],
+			Self::Hydro(h) => &h.hydrology,
+		}
+	}
+
 	fn modify_elevation(
 		&self,
 		_terrain: &TerrainSdf,
@@ -56,6 +63,10 @@ impl ElevationModulation for ComposedElevationOp {
 }
 
 impl ElevationModulation for HydroComplex {
+	fn hydrology(&self) -> &[terrain_watersheds::HydroNode] {
+		&self.hydrology
+	}
+
 	fn modify_elevation(
 		&self,
 		_terrain: &TerrainSdf,

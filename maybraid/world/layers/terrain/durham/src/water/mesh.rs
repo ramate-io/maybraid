@@ -57,7 +57,7 @@ impl NormalizeChunk for WaterMesh {
 }
 impl IdentifiedMesh for WaterMesh {
 	fn id(&self) -> MeshId {
-		self.water.id().with_suffix(":water-visual-v2-falls-v1")
+		self.water.id().with_suffix(":water-visual-v3-falls-v1")
 	}
 
 	fn custom_vertex_attributes(&self) -> &'static [bevy::mesh::MeshVertexAttribute] {
@@ -66,7 +66,10 @@ impl IdentifiedMesh for WaterMesh {
 }
 impl MeshBuilder for WaterMesh {
 	fn build_mesh_impl(&self, chunk: &CascadeChunk) -> Option<Mesh> {
-		let mut mesh = self.water.cpu_chunk_mesh(chunk, &CpuShotOptions::default())?;
+		let mut mesh = match crate::terrain::river_mesh::Grid::new(&self.water.terrain, chunk) {
+			Some(grid) => grid.water(&self.water, chunk)?,
+			None => self.water.cpu_chunk_mesh(chunk, &CpuShotOptions::default())?,
+		};
 		let VertexAttributeValues::Float32x3(positions) =
 			mesh.attribute(Mesh::ATTRIBUTE_POSITION)?
 		else {
