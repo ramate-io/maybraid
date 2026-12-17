@@ -1,6 +1,6 @@
 //! Opt-in river cross-sections within the existing hydraulic capsule.
 
-use bevy_math::Vec2;
+use bevy_math::{FloatExt, Vec2};
 use procedural_common::Smoothstep01;
 
 use crate::primitive::hydro::{transverse_bowl, ReachSegment};
@@ -30,6 +30,7 @@ pub struct RiverSection {
 	discharge: f32,
 	phase: f32,
 	sediment: f32,
+	bank_fill: f32,
 }
 
 /// Cross-section of a deposited bank. The dry crest sits inside the
@@ -207,12 +208,27 @@ impl HydroNode {
 		});
 	}
 
-	/// Enable alluvial bars after the network solves sediment transport.
-	pub fn with_sediment(mut self, supply: f32) -> Self {
+	fn retained_supply(&self, supply: f32) -> f32 {
 		const SCOUR_GRADE: f32 = 0.035;
 		let retention = 1.0 - Smoothstep01::eval(self.reach_grade() / SCOUR_GRADE);
+		supply.clamp(0.0, 1.0) * retention
+	}
+
+	/// Raise the margins of the existing carve using the exposed rim's
+	/// world-space noise. Keep this independent of optional alluvial bars.
+	pub fn with_bank_fill(mut self, supply: f32) -> Self {
+		let retained = self.retained_supply(supply);
 		if let Some(section) = &mut self.river_section {
-			section.sediment = supply.clamp(0.0, 1.0) * retention;
+			section.bank_fill = retained;
+		}
+		self
+	}
+
+	/// Enable alluvial bars after the network solves sediment transport.
+	pub fn with_sediment(mut self, supply: f32) -> Self {
+		let retained = self.retained_supply(supply);
+		if let Some(section) = &mut self.river_section {
+			section.sediment = retained;
 		}
 		self
 	}
@@ -272,6 +288,7 @@ impl HydroNode {
 				junction: junction.clamp(Vec2::ZERO, Vec2::ONE),
 				discharge: (area.max(0.0).sqrt() / FULL_DISCHARGE_LENGTH).clamp(MIN_DISCHARGE, 1.0),
 				sediment: 0.0,
+				bank_fill: 0.0,
 				phase: (seed % PHASE_STEPS) as f32 * (std::f32::consts::TAU / PHASE_STEPS as f32),
 			});
 		}
@@ -320,6 +337,30 @@ impl RiverSection {
 		let blend = f * f * f * (10.0 + f * (-15.0 + 6.0 * f));
 		let start = hash(interval);
 		start + (hash(interval.wrapping_add(1)) - start) * blend
+	}
+
+	// The outer part of the bed may emerge. Restore full clearance
+	// towards the thalweg, even under another segment's deposit.
+	const FREE_MARGIN: f32 = 0.38;
+	const FILL_LIMIT: f32 = 0.70;
+
+	pub(super) fn fill_weight(&self, segment: &ReachSegment, p: Vec2, inset: f32) -> f32 {
+		const FULL_SUPPLY: f32 = 0.35;
+		const FULL_FILL_RADIUS_M: f32 = 22.0;
+		const CREEK_FILL: f32 = 0.25;
+		if self.bank_fill <= 0.0 || inset <= 0.0 || inset >= segment.half_width * Self::FILL_LIMIT {
+			return 0.0;
+		}
+		let (t, _) = segment.frame(p);
+		let width = self.width_at(segment, t);
+		let margin = 1.0
+			- Smoothstep01::eval(
+				(inset / width - Self::FREE_MARGIN) / (Self::FILL_LIMIT - Self::FREE_MARGIN),
+			);
+		margin
+			* self.end_fade(self.distance(t), segment.half_width)
+			* Smoothstep01::eval(self.bank_fill / FULL_SUPPLY)
+			* CREEK_FILL.lerp(1.0, Smoothstep01::eval(segment.half_width / FULL_FILL_RADIUS_M))
 	}
 
 	/// Favor the inside of a bend. On straighter stretches, gravel bars
@@ -388,11 +429,7 @@ impl RiverSection {
 		let (t, cross) = segment.frame(p);
 		let distance = self.distance(t);
 		let fade = self.end_fade(distance, segment.half_width.max(Self::MIN_RADIUS));
-		// Keep small surface texture on a broad deposit without piling a
-		// second, metre-scale gravel ridge on top of it.
-		const BAR_GRIT_REDUCTION: f32 = 0.85;
-		(1.0 + self.bank_bias(segment, t, cross) * fade)
-			* (1.0 - BAR_GRIT_REDUCTION * self.bar_strength(segment, p))
+		1.0 + self.bank_bias(segment, t, cross) * fade
 	}
 
 	/// Smooth nonperiodic variation stays inside the reserved capsule. Shared
