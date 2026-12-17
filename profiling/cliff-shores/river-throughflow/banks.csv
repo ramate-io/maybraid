@@ -1,0 +1,9 @@
+version,reach,side,longest_4m_strip_m,most_stations_in_any_4m_strip,total_stations,min_depth_m
+Checkpoint,271 m reach,1,182.49,37,41,10.334
+Checkpoint,271 m reach,-1,70.97,15,41,10.334
+Checkpoint,97 m reach,1,28.7,15,41,8.157
+Checkpoint,97 m reach,-1,21.53,15,41,8.157
+Variable passage,271 m reach,1,50.69,13,41,3.0
+Variable passage,271 m reach,-1,70.97,15,41,3.0
+Variable passage,97 m reach,1,28.7,15,41,3.0
+Variable passage,97 m reach,-1,17.94,15,41,3.0

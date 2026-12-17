@@ -425,20 +425,29 @@ fn wide_gravel_bars_can_leave_a_wet_side_channel() {
 }
 
 #[test]
-fn irregular_fill_emerges_without_bars_and_preserves_a_clear_thread() {
+fn irregular_fill_emerges_without_bars_and_preserves_a_clear_thread() -> anyhow::Result<()> {
 	let path = [Vec2::ZERO, Vec2::X * 5000.0];
 	let original = river(&path, Vec2::ZERO).remove(0);
 	let filled = original.clone().with_bank_fill(1.0);
 	let height = |n: &HydroNode, p| HydroNode::elevation_blend(&[n], 110.0, p);
+	let super::HydroFootprint::Reach(segment) = &filled.primitive.footprint else {
+		anyhow::bail!("expected a reach");
+	};
+	let section = filled
+		.river_section
+		.as_ref()
+		.ok_or_else(|| anyhow::anyhow!("missing section"))?;
 	let mut exposed = 0;
 	let mut submerged = 0;
 	for i in 0..=100 {
 		let p = Vec2::X * (i as f32 * 50.0);
 		let width = filled.reach_half_width(p);
 		let level = filled.surface_level(p);
+		let passage = section.passage(segment, i as f32 / 100.0);
+		assert!(height(&filled, p) <= level - 2.99);
 		for side in [Vec2::Y, Vec2::NEG_Y] {
-			let core = p + side * (0.25 * width);
-			assert!(height(&filled, core) <= level - 2.99);
+			let edge = p + Vec2::Y * passage.offset + side * passage.radius;
+			assert!(height(&filled, edge) <= level - 2.99);
 			let q = p + side * (0.75 * width);
 			let before = height(&original, q);
 			let after = height(&filled, q);
@@ -455,6 +464,93 @@ fn irregular_fill_emerges_without_bars_and_preserves_a_clear_thread() {
 		}
 	}
 	assert!(exposed > 0 && submerged > 0, "dry={exposed}, shallow={submerged}");
+	Ok(())
+}
+
+#[test]
+fn sediment_can_cross_the_old_core_and_leave_water_behind_it() {
+	let node = river(&[Vec2::ZERO, Vec2::X * 5000.0], Vec2::ZERO).remove(0).with_bank_fill(1.0);
+	let mut incursions = 0;
+	let mut detached = 0;
+	for i in 1..250 {
+		let center = Vec2::X * (i as f32 * 20.0);
+		let width = node.reach_half_width(center);
+		let level = node.surface_level(center);
+		for side in [Vec2::Y, Vec2::NEG_Y] {
+			let mut exposed = false;
+			for distance in 1..width as i32 {
+				let p = center + side * distance as f32;
+				let dry = HydroNode::elevation_blend(&[&node], 110.0, p) >= level;
+				if dry && !exposed && (distance as f32) < 0.30 * width {
+					incursions += 1;
+				}
+				if exposed && !dry {
+					detached += 1;
+					break;
+				}
+				exposed |= dry;
+			}
+		}
+	}
+	assert!(incursions > 0, "the inner 30% remained completely off limits");
+	assert!(detached > 0, "all deposits were attached to the bank");
+}
+
+#[test]
+fn passage_varies_along_the_reach_independently_of_collinear_splits() -> anyhow::Result<()> {
+	let end = Vec2::X * 5000.0;
+	let whole = river(&[Vec2::ZERO, end], Vec2::ZERO);
+	let split = river(&[Vec2::ZERO, end * 0.5, end], Vec2::ZERO);
+	let at = |node: &HydroNode, t| -> anyhow::Result<super::Passage> {
+		let super::HydroFootprint::Reach(segment) = &node.primitive.footprint else {
+			anyhow::bail!("expected a reach");
+		};
+		let section =
+			node.river_section.as_ref().ok_or_else(|| anyhow::anyhow!("missing section"))?;
+		Ok(section.passage(segment, t))
+	};
+	let mut left = false;
+	let mut right = false;
+	let mut varying = false;
+	let initial_radius = at(&whole[0], 0.0)?.radius;
+	for i in 0..=100 {
+		let t = i as f32 / 100.0;
+		let a = at(&whole[0], t)?;
+		let b = if i <= 50 { at(&split[0], 2.0 * t)? } else { at(&split[1], 2.0 * t - 1.0)? };
+		assert!((a.radius - b.radius).abs() < 0.001);
+		assert!((a.offset - b.offset).abs() < 0.001);
+		assert!(a.offset.abs() + 3.0 <= a.radius);
+		left |= a.offset > 1.0;
+		right |= a.offset < -1.0;
+		varying |= (a.radius - initial_radius).abs() > 3.0;
+	}
+	assert!(left && right && varying);
+	Ok(())
+}
+
+#[test]
+fn overlapping_fills_and_bars_leave_a_clear_path_around_a_corner() -> anyhow::Result<()> {
+	let corner = Vec2::X * 500.0;
+	let path = [Vec2::ZERO, corner, corner + Vec2::Y * 500.0];
+	let nodes: Vec<_> = river(&path, Vec2::ZERO)
+		.into_iter()
+		.map(|node| node.with_bank_fill(1.0).with_sediment(1.0))
+		.collect();
+	let refs = [&nodes[0], &nodes[1]];
+	for i in 0..=100 {
+		let distance = i as f32;
+		for center in [corner - Vec2::X * distance, corner + Vec2::Y * distance] {
+			// The passage includes a disc at the shared endpoint, even on
+			// the outside of the bend beyond both segment projections.
+			for offset in [Vec2::ZERO, Vec2::X, Vec2::NEG_Y, Vec2::new(0.7, -0.7)] {
+				let p = center + offset * 3.0;
+				let surface = HydroNode::blend_surface_elevation(&refs, p)
+					.ok_or_else(|| anyhow::anyhow!("missing surface at {p:?}"))?;
+				assert!(HydroNode::elevation_blend(&refs, 110.0, p) <= surface - 2.99);
+			}
+		}
+	}
+	Ok(())
 }
 
 #[test]

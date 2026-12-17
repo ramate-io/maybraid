@@ -163,18 +163,18 @@ impl RimBackfill {
 			+ gain * self.noise.noise.params().amplitude * grain
 	}
 
-	pub(super) fn channel_fill(&self, p: Vec2, radius: f32, depth: f32) -> f32 {
+	pub(super) fn channel_fill(&self, p: Vec2, radius: f32, depth: f32, supply: f32) -> f32 {
 		const MAX_LIFT_SHARE: f32 = 0.09;
 		const MAX_LIFT_M: f32 = 5.0;
 		let relief = depth + (radius * MAX_LIFT_SHARE).min(MAX_LIFT_M);
 		let field = self.margin_field(p, radius, relief);
 		let unit = field / self.noise.noise.params().amplitude.max(0.001);
-		// Positive lobes form shelves and either sign can raise hummocks.
-		// Leave open water at zero noise. A constant half-height shelf
-		// there would make both banks follow the same straight ledge.
+		// Keep the broad positive shelves. Both signs also raise bog-like
+		// mounds. Scale by supply before capping so strong patches can
+		// emerge even on a reach with moderate average supply.
 		let shelf = relief * Smoothstep01::eval(unit / CREST_UNIT);
 		let mound = crest_amplitude(depth, CREST_HEIGHT_M, CREST_UNIT) * unit.abs();
-		shelf.max(mound.min(relief))
+		(supply * shelf.max(mound)).min(relief)
 	}
 
 	/// The exposed rim and restored island shores share one field, independent
@@ -524,7 +524,7 @@ mod tests {
 		let mut open = false;
 		for i in 0..800 {
 			let p = Vec2::new(i as f32 * 5.0, 23.);
-			let lift = rim.channel_fill(p, radius, depth);
+			let lift = rim.channel_fill(p, radius, depth, 1.0);
 			let unit = rim.margin_field(p, radius, 13.) / 4.;
 			emerged |= unit < -0.4 && lift > depth;
 			open |= unit.abs() < 0.05 && lift < depth * 0.15;
@@ -542,7 +542,7 @@ mod tests {
 		};
 		// At this radius the reach-relative bands barely curve over 10 m.
 		// A five-metre second difference isolates the fine deposit.
-		let fill = |x| rim.channel_fill(Vec2::new(x, 23.0), 500.0, 4.0);
+		let fill = |x| rim.channel_fill(Vec2::new(x, 23.0), 500.0, 4.0, 1.0);
 		let mut peak = 0.0_f32;
 		for i in 0..80 {
 			let x = i as f32 * 5.0;
