@@ -1,5 +1,6 @@
 //! Heightfield SDF terrain with elevation modulations.
 
+use crate::terrain::sampling::{RefinementHint, SamplingDomain};
 use bevy::prelude::*;
 use chunk::cascade::CascadeChunk;
 use procedural_common::{NoiseConfig, NoiseParams, NoiseType};
@@ -19,6 +20,9 @@ pub trait ElevationModulation: Send + Sync + Debug {
 		z: f32,
 		index: usize,
 	) -> f32;
+
+	/// Emit hints in world coordinates. Include any inputs in mesh_identity.
+	fn refinement_hints(&self, _domain: SamplingDomain, _emit: &mut dyn FnMut(RefinementHint)) {}
 
 	/// Deterministic CpuShot identity fragment.
 	///
@@ -141,6 +145,14 @@ impl TerrainSdf {
 		height * self.height_scale
 	}
 
+	pub(super) fn bedrock_level(&self) -> f32 {
+		-self.height_scale * 4.0
+	}
+
+	pub(super) fn modulations(&self) -> &[Arc<dyn ElevationModulation>] {
+		&self.elevation_modulations
+	}
+
 	pub fn height_at_with_all_modulations(&self, world_x: f32, world_z: f32) -> f32 {
 		let mut terrain_height = self.height_at(world_x, world_z);
 		for modulation in &self.elevation_modulations {
@@ -153,7 +165,7 @@ impl TerrainSdf {
 impl Sdf for TerrainSdf {
 	fn distance(&self, p: Vec3) -> f32 {
 		let terrain_height = self.height_at_with_all_modulations(p.x, p.z);
-		let bedrock_level = -self.height_scale * 4.0;
+		let bedrock_level = self.bedrock_level();
 		let d_surface = p.y - terrain_height;
 		let d_bedrock = bedrock_level - p.y;
 		d_surface.max(d_bedrock)
@@ -162,7 +174,7 @@ impl Sdf for TerrainSdf {
 	fn sign_uniform_on_y(&self, x: f32, z: f32) -> SignUniformIntervals {
 		let mut intervals = SignUniformIntervals::default();
 		intervals.insert_boundary(SignBoundary { min: f32::NEG_INFINITY, sign: Sign::Positive });
-		let bedrock_level = -self.height_scale * 4.0;
+		let bedrock_level = self.bedrock_level();
 		intervals.insert_boundary(SignBoundary { min: bedrock_level, sign: Sign::Negative });
 		let height = self.height_at_with_all_modulations(x, z);
 		intervals.insert_boundary(SignBoundary { min: height, sign: Sign::Positive });
@@ -206,6 +218,10 @@ impl ComposedTerrain {
 
 	pub fn terrain(&self) -> &TerrainSdf {
 		&self.terrain
+	}
+
+	pub(super) fn tube(&self) -> Option<&sdf::TubeSdf> {
+		self.tube.as_ref()
 	}
 
 	pub fn with_tube(mut self, tube: sdf::TubeSdf) -> Self {

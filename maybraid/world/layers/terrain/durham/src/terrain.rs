@@ -11,6 +11,7 @@ pub mod mesh;
 pub mod plugin;
 pub mod regional;
 pub mod render;
+pub mod sampling;
 pub mod sdf;
 pub mod stamp_modulation;
 pub mod stamps;
