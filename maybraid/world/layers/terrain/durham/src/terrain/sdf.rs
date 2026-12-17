@@ -37,6 +37,7 @@ pub trait ElevationModulation: Send + Sync + Debug {
 /// `f(p) = p.y - height(p.x, p.z)` intersected with bedrock.
 #[derive(Clone)]
 pub struct TerrainSdf {
+	pub(super) grid_cache: super::adaptive::GridCache,
 	noise: NoiseConfig,
 	height_scale: f32,
 	character: Option<terrain_stamps::TerrainCharacterField>,
@@ -72,22 +73,26 @@ impl TerrainSdf {
 			noise,
 			height_scale,
 			character: None,
+			grid_cache: Default::default(),
 			elevation_modulations: Vec::new(),
 			bounds: None,
 		}
 	}
 
 	pub fn with_character(mut self, field: terrain_stamps::TerrainCharacterField) -> Self {
+		self.grid_cache = Default::default();
 		self.character = Some(field);
 		self
 	}
 
 	pub fn with_bounds(mut self, bounds: [Vec2; 4]) -> Self {
+		self.grid_cache = Default::default();
 		self.bounds = Some(bounds);
 		self
 	}
 
 	pub fn add_elevation_modulation(&mut self, modulation: Box<dyn ElevationModulation>) {
+		self.grid_cache = Default::default();
 		self.elevation_modulations.push(Arc::from(modulation));
 	}
 
