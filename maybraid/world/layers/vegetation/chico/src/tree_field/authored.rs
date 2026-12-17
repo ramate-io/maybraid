@@ -259,10 +259,16 @@ impl AuthoredGroveCatalog {
 			let radius =
 				(leaf.axis_x.xz().length() + leaf.axis_y.xz().length() + leaf.axis_z.xz().length())
 					* 0.5;
-			let vertical_radius =
-				(leaf.axis_x.y.abs() + leaf.axis_y.y.abs() + leaf.axis_z.y.abs()) * 0.5;
-			let origin = leaf.origin - Vec3::Y * (vertical_radius * 0.85)
-				+ radial.normalize_or_zero() * (radius * 0.35);
+			// Anchor at the center of the downward lobe, shared by near
+			// and mid geometry. A radial offset from the old solid shell
+			// can fall completely outside a porous crown. Only this one
+			// attachment point is needed on the CPU.
+			let local = vegetation_shaders::wesl::tuft::lower_attachment(
+				leaf.leaf_id,
+				leaf.geometry == LEAF_GEOMETRY_LAYERED_BALL,
+			);
+			let origin =
+				leaf.origin + leaf.axis_x * local.x + leaf.axis_y * local.y + leaf.axis_z * local.z;
 			let length = (radius * length_ratio)
 				.min(length_cap)
 				.min((origin.y - root.y.max(min.y) - 0.1) / 1.1);
@@ -765,10 +771,22 @@ mod tests {
 				assert_eq!(accent.axis_y.z, 0.0);
 				assert!(accent.axis_y.y > 0.0 && accent.axis_y.y <= length_cap);
 				let parent = &baseline.leaves[(accent.leaf_id & 0x007f_ffff) as usize];
-				assert!(
-					accent.origin.y <= parent.origin.y - parent.axis_y.length() * 0.4,
-					"spray starts near lower canopy surface rather than buried at center"
-				);
+				assert!(accent.origin.y < parent.origin.y);
+				// Near and middle use 24 and 12 vertices per lobe respectively.
+				for (lod, stride) in [(0, 24), (1, 12)] {
+					let local = vegetation_shaders::wesl::tuft_vertex(
+						parent.leaf_id,
+						parent.geometry == LEAF_GEOMETRY_LAYERED_BALL,
+						lod,
+						10 * stride,
+					)
+					.position;
+					let point = parent.origin
+						+ parent.axis_x * local.x
+						+ parent.axis_y * local.y
+						+ parent.axis_z * local.z;
+					assert!(point.distance(accent.origin) < 1e-4);
+				}
 				let (min, max) = accent.world_kit_bounds();
 				assert!(min.cmpge(plant.descriptor.aabb_min).all());
 				assert!(max.cmple(plant.descriptor.aabb_max).all());

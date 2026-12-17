@@ -52,6 +52,14 @@ fn parameter(lod: u32, index: u32) -> Vec2 {
 	perimeter[((index / 3 * step + if corner == 2 { step } else { 0 }) % 8) as usize]
 }
 
+/// The center of the second lobe of the fourth group points down and
+/// stays inside the protected portion of the tuft. Both detailed bands
+/// use this same fan vertex. No ribbon or branch samples are retained.
+pub fn lower_attachment(seed: u32, flattened: bool) -> Vec3 {
+	let lobe = 3 * 3 + 1;
+	tuft_vertex(seed, flattened, 0, lobe * triangles(0) * 3).position
+}
+
 pub fn tuft_vertex(seed: u32, flattened: bool, lod: u32, index: u32) -> TuftVertex {
 	let per_lobe = triangles(lod) * 3;
 	let lobe = index / per_lobe;
