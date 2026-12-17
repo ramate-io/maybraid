@@ -5,7 +5,7 @@ mod tests;
 
 use crate::basin::BasinPlanningConfig;
 use bevy_math::Vec2;
-use procedural_common::Bounds2;
+use procedural_common::{Bounds2, Smoothstep01};
 
 #[derive(Debug, Clone)]
 pub struct ChannelBend {
@@ -286,8 +286,14 @@ impl ChannelRoute {
 	) -> Self {
 		let budget = budget.clamp(2, 192);
 		let length = valley.length();
-		let clearance = half_width + 20.0;
-		let buffer = (half_width * 4.0 + 100.0).min(length * 0.2);
+		const BANK_MARGIN_M: f32 = 20.0;
+		const ROCK_RISE_M: std::ops::Range<f32> = 20.0..80.0;
+		// Meet the fixed node on the valley tangent, with only a short
+		// straight collar for the join. The Hermite offset also has zero
+		// derivative at the first and last bend.
+		const JOIN_RADII: f32 = 0.75;
+		const MAX_JOIN_SHARE: f32 = 0.1;
+		let buffer = (half_width * JOIN_RADII).min(length * MAX_JOIN_SHARE);
 		let usable = (length - 2.0 * buffer).max(0.0);
 		let count = ((usable / (half_width * 12.0).clamp(500.0, 2100.0)).round() as usize)
 			.min(12)
@@ -313,8 +319,10 @@ impl ChannelRoute {
 			let strong = random(i * 7 + 101) > 0.78;
 			let skew = (random(i * 3 + 2) - 0.5) * 0.30;
 			let proposed_loop = (end - start) * (0.5 + skew.abs()) * 0.235;
-			let max_distance = (half_width * 6.0).min((end - start) * 0.65);
+			const MIN_SURVEY_M: f32 = 105.0;
+			let max_distance = (half_width * 6.0).max(MIN_SURVEY_M).min((end - start) * 0.65);
 			let mut available = [max_distance; 2];
+			let mut exposure = [0.0f32; 2];
 			let mut floors = [0.0; 3];
 			// Share the center/frame between both banks. Three sections, each
 			// one center plus at most five probes per bank: <=33 queries.
@@ -330,9 +338,18 @@ impl ChannelRoute {
 				for side_index in 0..2 {
 					let sign = if side_index == 0 { 1.0 } else { -1.0 };
 					let normal = Vec2::new(-tangent.y, tangent.x) * sign;
-					let fits = |offset: f32| {
+					let mut rock = 0.0_f32;
+					let mut fits = |offset: f32| {
 						let q = p + normal * offset;
 						let h = field(q);
+						// Only real terrain can take the place of a bank.
+						// Infinity marks a protected lake, not a rock face.
+						if h.is_finite() {
+							let rise = h - center;
+							rock = rock.max(Smoothstep01::eval(
+								(rise - ROCK_RISE_M.start) / (ROCK_RISE_M.end - ROCK_RISE_M.start),
+							));
+						}
 						h.is_finite()
 							&& h - center <= (6.0 + half_width * 0.08).min(20.0)
 							&& bounds.contains(q - Vec2::splat(reserve + half_width))
@@ -356,11 +373,31 @@ impl ChannelRoute {
 							break;
 						}
 					}
-					available[side_index] = available[side_index].min(local);
+					// The narrowest surveyed section limits the bend. A
+					// distant cliff cannot waive a nearer floodplain's setback.
+					if local < available[side_index] {
+						available[side_index] = local;
+						exposure[side_index] = rock;
+					} else if local == available[side_index] {
+						exposure[side_index] = exposure[side_index].min(rock);
+					}
 				}
 			}
 			let sign = if (i + (key & 1) as usize) % 2 == 0 { 1.0 } else { -1.0 };
-			let bank = if sign > 0.0 { available[0] } else { available[1] };
+			let margin = BANK_MARGIN_M.min(half_width * 0.4);
+			let clearance_at = |side: usize| half_width + margin * (1.0 - exposure[side]);
+			let preferred = usize::from(sign < 0.0);
+			let other = 1 - preferred;
+			let side = if available[preferred] <= clearance_at(preferred)
+				&& available[other] > clearance_at(other)
+			{
+				other
+			} else {
+				preferred
+			};
+			let sign = if side == preferred { sign } else { -sign };
+			let bank = available[side];
+			let clearance = clearance_at(side);
 			// Shared group strength creates quiet/active runs instead of an
 			// identically energetic wave at every station.
 			let activity = if random((i / 3) * 11 + 300) < 0.28 {
@@ -498,6 +535,148 @@ impl ChannelRoute {
 			path[end] = *last;
 		}
 		Self { path, distances, bends: bends.to_vec() }
+	}
+
+	/// Longest straight runs first, so a limited vertex budget goes where
+	/// the channel has the least existing curvature.
+	fn straight_runs(&self) -> Vec<(usize, usize, f32)> {
+		const MIN_CHORD_M: f32 = 420.0;
+		// Grade samples can split a single straight into many short
+		// segments. Group by direction, keeping every station for grading.
+		const MAX_TURN_SINE: f32 = 0.02;
+		let mut spans = Vec::new();
+		let mut i = 0;
+		while i + 1 < self.path.len() {
+			let axis = (self.path[i + 1] - self.path[i]).normalize_or_zero();
+			let mut end = i + 1;
+			while end + 1 < self.path.len() {
+				let next = self.path[end + 1] - self.path[end];
+				if next.dot(axis) <= 0.0
+					|| next.perp_dot(axis).abs() > MAX_TURN_SINE * next.length()
+				{
+					break;
+				}
+				end += 1;
+			}
+			let length = self.path[i].distance(self.path[end]);
+			if length >= MIN_CHORD_M {
+				spans.push((i, end, length));
+			}
+			i = end;
+		}
+		spans.sort_by(|a, b| b.2.total_cmp(&a.2));
+		spans
+	}
+
+	/// Fit smaller bows into long chords left between the primary bends.
+	/// Preserve the valley station of each offset for the subsequent grade
+	/// solve. No extra work on already well resolved sections.
+	pub(super) fn follow_banks(
+		&self,
+		valley: &ValleyRoute,
+		radius: f32,
+		key: u64,
+		budget: usize,
+		field: impl Fn(Vec2) -> f32,
+	) -> Option<Self> {
+		const KNOT_GAP_M: f32 = 5.0;
+		const MAX_BOW_M: f32 = 950.0;
+		const SHOULDERS_AND_PEAK: [f32; 3] = [0.25, 0.5, 0.75];
+		const MAX_GRADE: f32 = 0.045;
+		const MAX_RISE_M: f32 = 8.0;
+		const MAX_AMPLITUDE_SHARE: f32 = 0.08;
+		const MAX_AMPLITUDE_RADII: f32 = 1.4;
+		const BOW_SALT: u32 = 0x6ba3;
+		let seed = procedural_common::SeededHash::new((key ^ (key >> 32)) as u32 ^ BOW_SALT);
+		let mut room = budget.saturating_sub(self.path.len());
+		let mut path = self.path.clone();
+		let mut additions = Vec::new();
+		let mut changed = false;
+		for (i, end, length) in self.straight_runs() {
+			let start = self.distances[i];
+			let extent = self.distances[end] - start;
+			let grade = (valley.sample(&valley.levels, start)
+				- valley.sample(&valley.levels, self.distances[end]))
+			.abs() / length;
+			let mobility = 1.0 - Smoothstep01::eval(grade / MAX_GRADE);
+			if mobility <= 0.0 || extent <= 0.0 {
+				continue;
+			}
+			let a = self.path[i];
+			let b = self.path[end];
+			let normal = (b - a).normalize().perp();
+			let count = (length / MAX_BOW_M).ceil() as usize;
+			// A bow needs three stations, including any it can reuse.
+			if room + (end - i - 1) < SHOULDERS_AND_PEAK.len() {
+				continue;
+			}
+			let span = length / count as f32;
+			for j in 0..count {
+				let at = |t: f32| (j as f32 + t) / count as f32;
+				let center = a.lerp(b, at(0.5));
+				let floor = field(center);
+				if !floor.is_finite() {
+					continue;
+				}
+				let phase = seed.unit_i32(i as i32, j as i32);
+				let sign = if (i + j + key as usize) % 2 == 0 { 1.0 } else { -1.0 };
+				let amplitude = (span * MAX_AMPLITUDE_SHARE).min(radius * MAX_AMPLITUDE_RADII)
+					* mobility * (0.45 + 0.55 * phase);
+				let skew = (phase - 0.5) * 0.24;
+				let offset = |f: f32| {
+					let wave = (std::f32::consts::PI * f).sin();
+					amplitude * wave * wave * (1.0 + skew * (f - 0.5) * 4.0)
+				};
+				// Move interior samples laterally at their original valley
+				// stations. Add only the missing shoulders and apex.
+				let first =
+					self.distances.partition_point(|&s| s <= start + extent * at(0.0)).max(i + 1);
+				let last =
+					self.distances.partition_point(|&s| s < start + extent * at(1.0)).min(end);
+				let mut knots = Vec::with_capacity(SHOULDERS_AND_PEAK.len());
+				for f in SHOULDERS_AND_PEAK {
+					let t = at(f);
+					let s = start + extent * t;
+					if self.distances[i..=end].iter().all(|d| (s - d).abs() > KNOT_GAP_M) {
+						knots.push((s, a.lerp(b, t), offset(f)));
+					}
+				}
+				if knots.len() > room {
+					continue;
+				}
+				let move_knot = |k: usize, side: f32| {
+					let f = (self.distances[k] - start) / extent * count as f32 - j as f32;
+					self.path[k] + normal * (side * offset(f))
+				};
+				// Reject the whole excursion if a shoulder enters a lake
+				// or a bank crosses a wall. Try the other side once.
+				for side in [sign, -sign] {
+					let bank = center + normal * (side * (amplitude + radius));
+					if field(bank) > floor + MAX_RISE_M
+						|| knots
+							.iter()
+							.any(|&(_, p, h)| !field(p + normal * (side * h)).is_finite())
+						|| (first..last).any(|k| !field(move_knot(k, side)).is_finite())
+					{
+						continue;
+					}
+					for k in first..last {
+						path[k] = move_knot(k, side);
+					}
+					room -= knots.len();
+					additions.extend(knots.iter().map(|&(s, p, h)| (s, p + normal * (side * h))));
+					changed = true;
+					break;
+				}
+			}
+		}
+		if !changed {
+			return None;
+		}
+		additions.extend(self.distances.iter().copied().zip(path));
+		additions.sort_by(|a, b| a.0.total_cmp(&b.0));
+		let (distances, path) = additions.into_iter().unzip();
+		Some(Self { path, distances, bends: self.bends.clone() })
 	}
 
 	pub fn self_crosses(path: &[Vec2]) -> bool {

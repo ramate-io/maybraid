@@ -15,6 +15,17 @@ use bevy_math::Vec2;
 use procedural_common::Smoothstep01;
 use terrain_stamps::RegionNoise;
 
+/// Raise-only deposits at the rich end of the range share the bog crest
+/// calibration. At 40% noise a mound reaches the resting surface. Very
+/// shallow beds still have room for a low emergent crest.
+pub(crate) const CREST_UNIT: f32 = 0.4;
+pub(crate) const CREST_HEIGHT_M: f32 = 0.95;
+
+pub(crate) fn crest_amplitude(depth: f32, height: f32, unit: f32) -> f32 {
+	let depth = depth.max(0.0);
+	(depth / unit.clamp(0.05, 1.0)).max(depth + height.max(0.0))
+}
+
 /// Which footprint a backfill weights within (along occupancy \(\phi\)).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HydroBackfillKind {
@@ -67,6 +78,7 @@ impl HydroBackfill {
 				(Some(section), crate::HydroFootprint::Reach(segment)) => {
 					b.delta(p) * section.gravel_factor(segment, p)
 				}
+				(_, crate::HydroFootprint::Ellipse(_)) => b.lake_fill(p),
 				_ => b.delta(p),
 			},
 			Self::Node(b) => b.delta(p),
@@ -132,15 +144,71 @@ pub struct RimBackfill {
 }
 
 impl RimBackfill {
+	/// Keep broad deposits relative to the reserved reach radius or shared
+	/// lake band. Sample the fine layer in metres on an independent noise
+	/// slice, so its grain stays fixed even on the widest rivers.
+	fn margin_field(&self, p: Vec2, scale: f32, relief: f32) -> f32 {
+		const MIN_SCALE_M: f32 = 12.0;
+		const BROAD_RADII: f32 = 2.4;
+		const DETAIL_RADII: f32 = 0.63;
+		const DETAIL_GAIN: f32 = 0.45;
+		const GRAIN_M: f32 = 10.0;
+		const GRAIN_GAIN: f32 = 0.25;
+		const MAX_GRAIN_RELIEF_M: f32 = 1.0;
+		let q = p * (self.band / scale.max(MIN_SCALE_M));
+		let grain = self.noise.noise.raw_3d(p.x / GRAIN_M, p.y / GRAIN_M, 0.5);
+		let gain = GRAIN_GAIN.min(MAX_GRAIN_RELIEF_M / relief.max(0.001));
+		self.noise.sample_height(q / BROAD_RADII)
+			+ DETAIL_GAIN * self.noise.sample_height(q.perp() / DETAIL_RADII)
+			+ gain * self.noise.noise.params().amplitude * grain
+	}
+
+	pub(super) fn channel_fill(&self, p: Vec2, radius: f32, depth: f32) -> f32 {
+		const MAX_LIFT_SHARE: f32 = 0.09;
+		const MAX_LIFT_M: f32 = 5.0;
+		let relief = depth + (radius * MAX_LIFT_SHARE).min(MAX_LIFT_M);
+		let field = self.margin_field(p, radius, relief);
+		let unit = field / self.noise.noise.params().amplitude.max(0.001);
+		// Positive lobes form shelves and either sign can raise hummocks.
+		// Leave open water at zero noise. A constant half-height shelf
+		// there would make both banks follow the same straight ledge.
+		let shelf = relief * Smoothstep01::eval(unit / CREST_UNIT);
+		let mound = crest_amplitude(depth, CREST_HEIGHT_M, CREST_UNIT) * unit.abs();
+		shelf.max(mound.min(relief))
+	}
+
+	/// The exposed rim and restored island shores share one field, independent
+	/// of the sizes, orientations and ordering of the overlapping bowls.
+	fn lake_fill(&self, p: Vec2) -> f32 {
+		let field = self.margin_field(p, self.band, self.noise.noise.params().amplitude);
+		if self.add_only {
+			field.abs().min(Self::beach_depth(self.band) + CREST_HEIGHT_M)
+		} else {
+			field
+		}
+	}
+
+	const BEACH_GRADE: f32 = 0.15;
+
+	// The depth halfway down a shared beach band is independent of the
+	// owning lobe. Scaling by bowl depth would create tall piles and seams.
+	fn beach_depth(band: f32) -> f32 {
+		0.5 * band * Self::BEACH_GRADE
+	}
+
+	/// Noise amplitude for sediment-rich, emergent lake margins.
+	pub fn beach_amplitude(band: f32) -> f32 {
+		crest_amplitude(Self::beach_depth(band), CREST_HEIGHT_M, CREST_UNIT)
+	}
+
 	/// Vertical projection onto an emergent shore. A gentle beach gets a
 	/// broad deposit; on steep cliffs only the toe receives sediment.
 	pub(crate) fn waterline_delta(&self, height_above_water: f32, p: Vec2) -> f32 {
-		const BEACH_GRADE: f32 = 0.15;
-		let vertical_band = self.band * BEACH_GRADE;
+		let vertical_band = self.band * Self::BEACH_GRADE;
 		if height_above_water.abs() >= vertical_band {
 			return 0.0;
 		}
-		self.delta(p) * (1.0 - Smoothstep01::eval(height_above_water.abs() / vertical_band))
+		self.lake_fill(p) * (1.0 - Smoothstep01::eval(height_above_water.abs() / vertical_band))
 	}
 
 	pub fn weight(&self, node: &HydroNode, p: Vec2) -> f32 {
@@ -225,8 +293,7 @@ impl BasinBackfillParams {
 	/// Near-surface peaking: depth_frac large enough that unit noise crests at \(W\).
 	pub fn near_surface(mut self, freeboard: f32, peak_above_w: f32, crest_unit: f32) -> Self {
 		let fb = freeboard.max(1e-3);
-		let u = crest_unit.clamp(0.05, 1.0);
-		let amp = (fb / u).max(fb + peak_above_w.max(0.0));
+		let amp = crest_amplitude(fb, peak_above_w, crest_unit);
 		self.depth_frac = amp / fb;
 		self.add_only = true;
 		self
@@ -421,6 +488,113 @@ mod tests {
 		anyhow::ensure!((p.amp_for_freeboard(8.0) - 10.0).abs() < 1e-4);
 		anyhow::ensure!((p.amp_for_freeboard(4.0) - 5.0).abs() < 1e-4);
 		Ok(())
+	}
+
+	#[test]
+	fn rich_shores_use_bog_crest_strength_but_limit_exposed_height() {
+		let band = 60.0;
+		let depth = RimBackfill::beach_depth(band);
+		let bog = crate::BogBasinFill::default();
+		let amplitude = RimBackfill::beach_amplitude(band);
+		assert!((amplitude - depth * bog.depth_frac(depth)).abs() < 1e-5);
+		assert!((amplitude * 0.4 - depth).abs() < 1e-5);
+		let rim = RimBackfill {
+			noise: RegionNoise::from_seed(42, band.recip(), amplitude),
+			band,
+			add_only: true,
+		};
+		let mut peak = 0.0_f32;
+		for i in 0..400 {
+			let p = Vec2::new(i as f32, 23.);
+			peak = peak.max(rim.waterline_delta(0., p));
+			assert_eq!(rim.waterline_delta(-rim.band * RimBackfill::BEACH_GRADE, p), 0.);
+		}
+		assert!(peak > depth && peak <= depth + bog.peak_above_w, "peak={peak}");
+	}
+
+	#[test]
+	fn negative_noise_can_raise_a_deep_margin_without_raising_the_whole_shelf() {
+		let rim = RimBackfill {
+			noise: RegionNoise::from_seed(42, 1.0 / 60.0, 4.0),
+			band: 60.0,
+			add_only: true,
+		};
+		let (depth, radius) = (8.0, 100.0);
+		let mut emerged = false;
+		let mut open = false;
+		for i in 0..800 {
+			let p = Vec2::new(i as f32 * 5.0, 23.);
+			let lift = rim.channel_fill(p, radius, depth);
+			let unit = rim.margin_field(p, radius, 13.) / 4.;
+			emerged |= unit < -0.4 && lift > depth;
+			open |= unit.abs() < 0.05 && lift < depth * 0.15;
+			assert!((0.0..=13.0).contains(&lift));
+		}
+		assert!(emerged && open);
+	}
+
+	#[test]
+	fn broad_rivers_keep_local_detail_and_continuous_fill() {
+		let rim = RimBackfill {
+			noise: RegionNoise::from_seed(42, 1.0 / 60.0, 4.0),
+			band: 60.0,
+			add_only: true,
+		};
+		// At this radius the reach-relative bands barely curve over 10 m.
+		// A five-metre second difference isolates the fine deposit.
+		let fill = |x| rim.channel_fill(Vec2::new(x, 23.0), 500.0, 4.0);
+		let mut peak = 0.0_f32;
+		for i in 0..80 {
+			let x = i as f32 * 5.0;
+			let h = fill(x);
+			assert!((0.0..=9.0).contains(&h));
+			assert!((fill(x + 0.01) - h).abs() < 0.02);
+			peak = peak.max((fill(x - 5.0) + fill(x + 5.0) - 2.0 * h).abs());
+		}
+		assert!(peak > 0.2, "fine deposit missing: {peak}");
+	}
+
+	#[test]
+	fn lake_rim_and_restored_shore_share_detail_across_different_lobes() {
+		use crate::primitive::hydro::{Ellipse, RadialBowl};
+		let rim = RimBackfill {
+			noise: RegionNoise::from_seed(42, 1.0 / 60.0, 4.0),
+			band: 60.0,
+			add_only: true,
+		};
+		let shore = HydroBackfill::ExposedRim(rim.clone());
+		let lobe = |radius| {
+			HydroNode::new(
+				HydroPrimitive {
+					footprint: HydroFootprint::Ellipse(Ellipse {
+						center: Vec2::X * radius,
+						radii: Vec2::splat(radius),
+						rotation: 0.0,
+					}),
+					elevation: HydroElevation::Radial(RadialBowl {
+						surface: 30.0,
+						center_depth: 25.0,
+					}),
+					influence_pad: 0.0,
+				},
+				HydroParams::default(),
+				0.0,
+			)
+		};
+		let a = lobe(200.0);
+		let b = lobe(800.0);
+		let mut peak = 0.0_f32;
+		for i in 0..80 {
+			let p = Vec2::new(2.0, i as f32);
+			let h = shore.delta(&a, p);
+			assert_eq!(h, shore.delta(&b, p));
+			assert_eq!(h, rim.waterline_delta(0.0, p));
+			assert!(h >= 0.0);
+			assert_eq!(rim.waterline_delta(10.0, p), 0.0);
+			assert_eq!(rim.waterline_delta(-10.0, p), 0.0);
+			peak = peak.max((h - rim.delta(p)).abs());
+		}
+		assert!(peak > 0.2, "expected more than the original rim noise");
 	}
 
 	#[test]

@@ -90,6 +90,35 @@ impl BasinReach {
 		}
 	}
 
+	/// Convert accumulated drainage area into a bankfull radius. The smallest
+	/// surveyed spring already represents tens of square kilometres, so it
+	/// gets a lower runoff coefficient than a developed tributary. The
+	/// reservation remains a hard upper bound at every scale.
+	fn size_channel(&mut self, config: &BasinPlanningConfig, grade: f32, scale: f32) {
+		const SOURCE_YIELD: f32 = 0.24;
+		const MATURE_LENGTH_KM: f32 = 16.0;
+		const RADIUS_PER_KM: f32 = 2.5;
+		const CONFINED_GRADE: f32 = 0.05;
+		const MAX_CONTRACTION: f32 = 0.24;
+		const MIN_RADIUS_M: f32 = 3.5;
+		const MIN_DEPTH_M: f32 = 3.5;
+		const DEPTH_RATIO: f32 = 0.32;
+		const MIN_BANK_M: f32 = 1.5;
+		const BANK_RATIO: f32 = 0.14;
+		let length_km = self.contributing_area.max(0.0).sqrt() / 1000.0;
+		let maturity = procedural_common::Smoothstep01::eval(length_km / MATURE_LENGTH_KM);
+		let yield_factor = SOURCE_YIELD + (1.0 - SOURCE_YIELD) * maturity;
+		let confinement = procedural_common::Smoothstep01::eval(grade / CONFINED_GRADE);
+		let radius =
+			RADIUS_PER_KM * length_km * yield_factor * (1.0 - MAX_CONTRACTION * confinement);
+		self.channel_half_width =
+			radius.max(MIN_RADIUS_M).min(BasinPlan::width_cap(config) * scale);
+		self.depth = (self.depth * scale.sqrt())
+			.min((self.channel_half_width * DEPTH_RATIO).max(MIN_DEPTH_M));
+		self.valley_floor_clearance = (self.valley_floor_clearance * scale)
+			.min((self.channel_half_width * BANK_RATIO).max(MIN_BANK_M));
+	}
+
 	fn lake_interval(
 		path: &[Vec2],
 		width: f32,
@@ -746,10 +775,7 @@ impl BasinPlan {
 				);
 				load[j] += r.contributing_area * r.sediment;
 				self.points[j].contributing_area += r.contributing_area;
-				r.channel_half_width = (18.0 * scale + r.contributing_area.sqrt() * 0.006 / scale)
-					.clamp(30.0 * scale * scale, Self::width_cap(config) * scale);
-				r.depth *= scale.sqrt();
-				r.valley_floor_clearance *= scale;
+				r.size_channel(config, slope, scale);
 				let original_path = r.path.clone();
 				let terrain: Vec<_> = original_path.iter().map(|&p| height(p)).collect();
 				let relief = terrain
@@ -802,39 +828,61 @@ impl BasinPlan {
 					r.valley_reference.clone(),
 				);
 				let grading = r.valley_grading();
-				let channel = routing::ChannelRoute::build(
+				let field = |p| {
+					// Lake interiors retain their existing neck and residual
+					// terrain. Reject local bends there rather than moving
+					// a narrow carve through an island at a flat water datum.
+					let inside_lake = self.points.iter().any(|point| {
+						point.radii.min_element() > 0.0
+							&& point.lake_group.is_some()
+							&& crate::Ellipse {
+								center: point.position,
+								radii: point.radii
+									+ Vec2::splat(r.channel_half_width + lake::MOUTH_PAD),
+								rotation: point.rotation,
+							}
+							.radial_norm(p) <= 1.0
+					});
+					if inside_lake {
+						f32::INFINITY
+					} else {
+						grading.modify_elevation(height(p), p.x, p.y)
+					}
+				};
+				let budget = config.max_path_vertices.clamp(2, 192).max(valley.path.len());
+				let fits = |c: &routing::ChannelRoute| {
+					let pad = Vec2::splat(config.reserve() + r.channel_half_width);
+					c.path
+						.iter()
+						.all(|&p| self.bounds.contains(p - pad) && self.bounds.contains(p + pad))
+						&& network::Corridor::new(r, &c.path, r.channel_half_width, &self.points)
+							.fits(reserved.values())
+				};
+				let mut channel = routing::ChannelRoute::build(
 					&valley,
 					self.bounds,
 					r.channel_half_width,
 					config.reserve(),
 					r.key,
-					config.max_path_vertices.max(valley.path.len()),
-					|p| {
-						// Lake interiors retain their existing neck and residual
-						// terrain. Reject local bends there rather than moving
-						// a narrow carve through an island at a flat water datum.
-						let inside_lake = self.points.iter().any(|point| {
-							point.radii.min_element() > 0.0
-								&& point.lake_group.is_some()
-								&& crate::Ellipse {
-									center: point.position,
-									radii: point.radii
-										+ Vec2::splat(r.channel_half_width + lake::MOUTH_PAD),
-									rotation: point.rotation,
-								}
-								.radial_norm(p) <= 1.0
-						});
-						if inside_lake {
-							f32::INFINITY
-						} else {
-							grading.modify_elevation(height(p), p.x, p.y)
-						}
-					},
+					budget,
+					field,
 				);
-				if !channel.bends.is_empty()
-					&& network::Corridor::new(r, &channel.path, r.channel_half_width, &self.points)
-						.fits(reserved.values())
+				if !channel.bends.is_empty() && !fits(&channel) {
+					channel = routing::ChannelRoute {
+						path: valley.path.clone(),
+						distances: valley.distances.clone(),
+						bends: Vec::new(),
+					};
+				}
+				// Test the smaller deflections separately. A crowded junction
+				// must not discard an otherwise valid set of broad bends.
+				if let Some(refined) = channel
+					.follow_banks(&valley, r.channel_half_width, r.key, budget, field)
+					.filter(fits)
 				{
+					channel = refined;
+				}
+				if channel.path != valley.path {
 					let survey_path = channel.path.clone();
 					let reference: Vec<_> = channel
 						.distances
@@ -1043,6 +1091,27 @@ mod tests {
 		}
 		BasinPlan::resolve(bounds, seed, &proposals, &config, height)
 	}
+	#[test]
+	fn creek_and_trunk_cross_sections_follow_catchment_and_grade() {
+		let config = BasinPlanningConfig::default();
+		let reach = |area_km2: f32, grade: f32| {
+			let mut r = BasinReach::proposed(BasinPointKey(1), BasinPointKey(2), Vec::new());
+			r.contributing_area = area_km2 * 1.0e6;
+			r.size_channel(&config, grade, 1.0);
+			r
+		};
+		let creek = reach(26.0, 0.001);
+		let tributary = reach(400.0, 0.001);
+		let trunk = reach(2500.0, 0.001);
+		assert!((3.0..10.0).contains(&creek.channel_half_width));
+		assert!(creek.depth < tributary.depth);
+		assert!(creek.valley_floor_clearance < tributary.valley_floor_clearance);
+		assert!(tributary.channel_half_width < 60.0);
+		assert!(reach(400.0, 0.05).channel_half_width < tributary.channel_half_width);
+		assert!(trunk.channel_half_width > 100.0);
+		assert_eq!(reach(10000.0, 0.0).channel_half_width, BasinPlan::width_cap(&config));
+	}
+
 	#[test]
 	fn drainage_conserves_catchment_across_open_and_closed_layouts() {
 		for seed in 0..32 {
@@ -1324,7 +1393,7 @@ mod tests {
 			radii: Vec2::ZERO,
 			rotation: 0.0,
 			depth: 8.0,
-			contributing_area: 1.0,
+			contributing_area: 400.0e6, // Mature reach with the full 8 m bed depth.
 			lake_group: None,
 		};
 		let from = point(1, Vec2::ZERO, 894.0);
@@ -1350,7 +1419,7 @@ mod tests {
 			valley_sections: Vec::new(),
 			grade_falloff: 700.0,
 			depth: 8.0,
-			contributing_area: 1.0,
+			contributing_area: 400.0e6, // Mature reach with the full 8 m bed depth.
 		};
 		let mut plan = BasinPlan::empty(Bounds2::from_xz(-10000.0, -10000.0, 10000.0, 10000.0), 0);
 		plan.points = vec![from, to];

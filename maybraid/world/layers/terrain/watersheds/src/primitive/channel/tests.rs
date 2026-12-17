@@ -355,3 +355,142 @@ fn gravel_favors_inside_bends_and_fades_at_confluences() -> anyhow::Result<()> {
 	assert_eq!(factor(0.0, 80.0), 1.0);
 	Ok(())
 }
+
+#[test]
+fn deposited_banks_cross_the_waterline_without_filling_the_flow_core() {
+	let path = [Vec2::ZERO, Vec2::X * 5000.0];
+	let original = river(&path, Vec2::ZERO).remove(0);
+	let filled = original.clone().with_sediment(1.0);
+	let height = |n: &HydroNode, p| HydroNode::elevation_blend(&[n], 110.0, p);
+	let mut asymmetric = false;
+	for i in 0..=50 {
+		let p = Vec2::X * (i as f32 * 100.0);
+		let width = filled.reach_half_width(p);
+		let surface = filled.surface_level(p);
+		let mut saw_beach = false;
+		let mut saw_rock = false;
+		for side in [Vec2::Y, Vec2::NEG_Y] {
+			for fraction in [0.0, 0.125, 0.25] {
+				let core = p + side * (width * fraction);
+				assert!(height(&filled, core) <= surface - 2.99);
+			}
+			let bank = p + side * (width + 1.0);
+			assert!(height(&filled, bank) >= filled.params.bank_target(surface, bank));
+			let dry = p + side * (width - 8.0);
+			let shallow = p + side * (width - 18.0);
+			let depth = surface - height(&filled, shallow);
+			// The inner sample is beyond the 12 m shore blend. The outer
+			// sample is inside it and need only stay wet on the bare side.
+			saw_beach |= height(&filled, dry) > surface
+				&& height(&original, dry) < surface
+				&& (0.0..1.5).contains(&depth);
+			saw_rock |= depth >= 2.99
+				&& height(&filled, dry) < surface
+				&& height(&filled, dry) == height(&original, dry);
+			if i == 0 || i == 50 {
+				assert_eq!(height(&filled, shallow), height(&original, shallow));
+			}
+		}
+		asymmetric |= saw_beach && saw_rock;
+	}
+	assert!(asymmetric, "expected a beach opposite an unchanged bank");
+}
+
+#[test]
+fn wide_gravel_bars_can_leave_a_wet_side_channel() {
+	let path = [Vec2::ZERO, Vec2::X * 24000.0];
+	let mut nodes =
+		nodes_from_polyline(&path, &[100.0, 98.0], 160.0, 10.0, &HydroParams::default(), 0.0, None);
+	HydroNode::apply_river_sections(&mut nodes, &path, 4.0e9, Vec2::ZERO, 42);
+	let original = nodes.remove(0).with_reserved_clearance(3.0);
+	let filled = original.clone().with_sediment(1.0);
+	let height = |n: &HydroNode, p| HydroNode::elevation_blend(&[n], 110.0, p);
+	let mut split = false;
+	for i in 1..240 {
+		let p = Vec2::X * (i as f32 * 100.0);
+		let width = filled.reach_half_width(p);
+		let surface = filled.surface_level(p);
+		for side in [Vec2::Y, Vec2::NEG_Y] {
+			let point = |fraction| p + side * (width * fraction);
+			let core = point(0.25);
+			assert!(height(&filled, core) <= surface - 2.99);
+			let gravel = point(0.74);
+			let chute = point(0.84);
+			split |= height(&filled, gravel) > surface
+				&& height(&original, gravel) < surface
+				&& height(&filled, chute) < surface - 0.5;
+		}
+	}
+	assert!(split, "expected exposed sediment between two wet channels");
+}
+
+#[test]
+fn irregular_fill_emerges_without_bars_and_preserves_a_clear_thread() {
+	let path = [Vec2::ZERO, Vec2::X * 5000.0];
+	let original = river(&path, Vec2::ZERO).remove(0);
+	let filled = original.clone().with_bank_fill(1.0);
+	let height = |n: &HydroNode, p| HydroNode::elevation_blend(&[n], 110.0, p);
+	let mut exposed = 0;
+	let mut submerged = 0;
+	for i in 0..=100 {
+		let p = Vec2::X * (i as f32 * 50.0);
+		let width = filled.reach_half_width(p);
+		let level = filled.surface_level(p);
+		for side in [Vec2::Y, Vec2::NEG_Y] {
+			let core = p + side * (0.25 * width);
+			assert!(height(&filled, core) <= level - 2.99);
+			let q = p + side * (0.75 * width);
+			let before = height(&original, q);
+			let after = height(&filled, q);
+			assert!(after >= before - 1e-4);
+			if i == 0 || i == 100 {
+				assert_eq!(before, after);
+			}
+			if before < level && after >= level {
+				exposed += 1;
+			}
+			if before < after && after < level {
+				submerged += 1;
+			}
+		}
+	}
+	assert!(exposed > 0 && submerged > 0, "dry={exposed}, shallow={submerged}");
+}
+
+#[test]
+fn creek_entry_grades_into_the_protected_core_without_sediment() {
+	let path = [Vec2::ZERO, Vec2::X * 1000.0];
+	let mut params = HydroParams::default();
+	params.shore_blend = 0.45 * 6.0;
+	params.rim.minimum_containment = true;
+	let mut nodes = nodes_from_polyline(&path, &[30.0; 2], 6.0, 3.5, &params, 0.0, None);
+	HydroNode::apply_river_sections(&mut nodes, &path, 2.0e6, Vec2::ZERO, 17);
+	let creek = nodes.remove(0).with_reserved_clearance(3.0);
+	let center = Vec2::X * 500.0;
+	let width = creek.reach_half_width(center);
+	let depth = |fraction: f32| {
+		let p = center + Vec2::Y * (width * fraction);
+		30.0 - HydroNode::elevation_blend(&[&creek], 31.5, p)
+	};
+	assert!(depth(0.0) >= 2.99 && depth(0.25) >= 2.99);
+	assert!((0.5..2.0).contains(&depth(0.6)));
+	assert!(depth(1.0) < 0.0);
+}
+
+#[test]
+fn trunk_retains_a_larger_share_of_dilute_sediment_than_a_creek() -> anyhow::Result<()> {
+	let path = [Vec2::ZERO, Vec2::X * 5000.0];
+	let reach = river(&path, Vec2::ZERO).remove(0).with_bank_fill(0.2);
+	let section = reach
+		.river_section
+		.as_ref()
+		.ok_or_else(|| anyhow::anyhow!("missing river section"))?;
+	let weight = |radius| {
+		let segment = super::ReachSegment { a: path[0], b: path[1], half_width: radius };
+		section.fill_weight(&segment, Vec2::X * 2500., radius * 0.1)
+	};
+	assert!(weight(100.) > 0.99);
+	assert!(weight(100.) > weight(50.));
+	assert!(weight(50.) > weight(6.));
+	Ok(())
+}

@@ -362,6 +362,22 @@ impl HydroNode {
 		self.shore_terrain_candidate(elevation, p)
 	}
 
+	fn river_bar(&self, p: Vec2, inset: f32) -> Option<crate::primitive::channel::RiverBar> {
+		let HydroFootprint::Reach(segment) = &self.primitive.footprint else {
+			return None;
+		};
+		self.river_section.as_ref()?.bar(segment, p, inset)
+	}
+
+	fn bank_fill_weight(&self, p: Vec2, inset: f32) -> f32 {
+		match (&self.river_section, &self.primitive.footprint, &self.backfill) {
+			(Some(section), HydroFootprint::Reach(segment), Some(HydroBackfill::ExposedRim(_))) => {
+				section.fill_weight(segment, p, inset)
+			}
+			_ => 0.0,
+		}
+	}
+
 	/// Soft carve↔rim height for \(\phi \in [-\mu, +\mu]\); outside that, bed or bank.
 	fn shore_terrain_candidate(&self, elevation: f32, p: Vec2) -> f32 {
 		let phi = self.phi(p);
@@ -379,7 +395,22 @@ impl HydroNode {
 		} else {
 			Smoothstep01::eval((phi + mu) / (2.0 * mu))
 		};
-		let candidate = bed * (1.0 - t) + bank * t;
+		let mut candidate = bed * (1.0 - t) + bank * t;
+		// Deposit before taking the wet union's minimum so a neighboring
+		// segment's bar cannot bridge a deeper through-channel.
+		let fill = self.bank_fill_weight(p, -phi);
+		if fill > 0.0 {
+			if let (Some(HydroBackfill::ExposedRim(rim)), HydroFootprint::Reach(segment)) =
+				(&self.backfill, &self.primitive.footprint)
+			{
+				let depth = (self.surface_level(p) - bed).max(0.0);
+				let lift = rim.channel_fill(p, segment.half_width, depth);
+				candidate += fill * lift.min((bank - candidate).max(0.0));
+			}
+		}
+		if let Some(bar) = self.river_bar(p, -phi) {
+			candidate = bar.deposit(candidate, bank, self.surface_level(p));
+		}
 		if self.params.rim.minimum_containment && phi >= 0.0 {
 			candidate.max(elevation)
 		} else {
@@ -399,12 +430,8 @@ impl HydroNode {
 		let u = ((d - rim_edge) / apron_w).clamp(0.0, 1.0);
 		let fade = u * u * (3.0 - 2.0 * u);
 		let bank = self.params.bank_target(self.surface_level(p), p);
-		// A child has no separate regional valley stamp. Grade its short
-		// valley into the island with the same fade used for deposition.
-		if self.receiving_body.is_some() {
-			return elevation * fade + bank * (1.0 - fade);
-		}
-		// Raise-only: never cut below the incoming elevation while grading out.
+		// This is also raise-only on islands. An existing rock face
+		// already supplies the bank and needs no graded shelf.
 		(elevation * fade + bank * (1.0 - fade)).max(elevation)
 	}
 
@@ -475,7 +502,13 @@ impl HydroNode {
 			}
 			let surface = node.surface_level(p);
 			let bank = base.max(surface + 0.75);
-			let delta = (section.bank_height(segment, surface, bank, p) - bank) * weight;
+			let mut shaped = section.bank_height(segment, surface, bank, p);
+			if shaped < bank && node.params.rim.minimum_containment {
+				// A depositional shelf can trim a high toe, never the
+				// required rim. Do not add height outside the rim here.
+				shaped = shaped.max(node.params.bank_target(surface, p).min(bank));
+			}
+			let delta = (shaped - bank) * weight;
 			if delta != 0.0 {
 				water = water.max(surface);
 				lower = lower.min(delta);
@@ -650,7 +683,17 @@ impl HydroNode {
 					}
 					.max(1e-3);
 					let taper = node.shore_blend_half().max(2.0).min(core_width * 0.5).max(1e-3);
-					let weight = Smoothstep01::eval(-node.phi(p) / taper);
+					let taper = if node.river_section.is_some() {
+						crate::primitive::channel::RiverSection::clearance_taper(core_width, taper)
+					} else {
+						taper
+					};
+					let inset = -node.phi(p);
+					let mut weight =
+						Smoothstep01::eval(inset / taper) * (1.0 - node.bank_fill_weight(p, inset));
+					if let Some(bar) = node.river_bar(p, inset) {
+						weight *= bar.clearance_weight();
+					}
 					let cap = surface - node.reserved_clearance * weight;
 					// Weight the correction itself, avoiding a cut at phi=0.
 					h = h.min(unprotected - (unprotected - cap).max(0.0) * weight);
@@ -949,6 +992,24 @@ mod tests {
 			params,
 			12.0,
 		)
+	}
+
+	#[test]
+	fn a_cliff_satisfies_the_rim_on_both_mainland_and_island() {
+		let mut node = reach_node(8.0);
+		node.params.rim.minimum_containment = true;
+		for parent in [None, Some(1)] {
+			node.receiving_body = parent;
+			for y in [8.0, 9.0, 12.0, 15.0, 19.0] {
+				let p = Vec2::new(20.0, y);
+				assert_eq!(HydroNode::elevation_blend(&[&node], 90.0, p), 90.0);
+			}
+			let rim = Vec2::new(20.0, 9.0);
+			assert!(
+				HydroNode::elevation_blend(&[&node], 18.0, rim)
+					>= node.params.bank_target(30.0, rim)
+			);
+		}
 	}
 
 	#[test]

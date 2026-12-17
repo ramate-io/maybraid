@@ -9,7 +9,7 @@ use bevy_math::Vec2;
 use procedural_common::{NoiseParams, NoiseType, SeededHash};
 use std::f32::consts::TAU;
 use std::sync::Arc;
-use terrain_stamps::{LandformEnvelopeModulation, LandformLobe, RegionNoise};
+use terrain_stamps::{LakeShore, LandformEnvelopeModulation, LandformLobe, RegionNoise};
 
 // The low byte is reserved by BasinPlan::spatial_key. The two main arms
 // and optional bays use consecutive slots above GROUP_SLOT.
@@ -36,6 +36,10 @@ const CONTOUR_OCTAVES: u32 = 3;
 const CONTOUR_WARP: f32 = 0.92;
 const ROOT_DEPTH: f32 = 75.0;
 const GRADE_INSET: f32 = 180.0;
+const SHORE_EXPOSURE_M: f32 = 1_600.0;
+const BEACH_PATCH_M: f32 = 900.0;
+const BEACH_SALT: u32 = 0xbeac;
+const SHORE_SALT: u32 = 0x51de;
 const CORE_FRACTION: f32 = 0.56;
 const DATUM_QUANTILE: f32 = 0.8;
 const BAY_RISE_LIMIT: f32 = 0.8;
@@ -96,9 +100,25 @@ impl BasinLakeGrade {
 	/// relief compounds at overlaps. Keep the whole fade inside the water
 	/// support, leaving room for shore noise and the minimum-containment rim.
 	pub fn modulation(&self, points: &[BasinPoint]) -> LandformEnvelopeModulation {
-		let lobes = points
+		let bowls = points
 			.iter()
-			.filter(|p| p.lake_group == Some(self.group) && p.radii.min_element() > 0.0)
+			.filter(|p| p.lake_group == Some(self.group) && p.radii.min_element() > 0.0);
+		let shore = bowls.clone().next().map(|root| {
+			Arc::new(LakeShore {
+				water: root.surface,
+				sediment: RegionNoise::from_seed(
+					(self.group ^ (self.group >> 32)) as u32 ^ BEACH_SALT,
+					BEACH_PATCH_M.recip(),
+					1.0,
+				),
+				exposure: RegionNoise::from_seed(
+					(self.group ^ (self.group >> 32)) as u32 ^ SHORE_SALT,
+					SHORE_EXPOSURE_M.recip(),
+					1.0,
+				),
+			})
+		});
+		let lobes = bowls
 			.map(|p| {
 				let inset = GRADE_INSET.min(p.radii.min_element() * (1.0 - CORE_FRACTION));
 				LandformLobe {
@@ -116,6 +136,7 @@ impl BasinLakeGrade {
 			retained_relief: self.retained_relief,
 			crest: None,
 			bluff: None,
+			shore,
 			contour: Some(self.contour.clone()),
 		}
 	}

@@ -190,6 +190,7 @@ impl RegionalLandformCell {
 			lobes: range_lobes,
 			retained_relief: 0.68,
 			contour: None,
+			shore: None,
 			bluff: Some(BluffProfile::RANGE.build(hash.seed, size)),
 			crest: Some(LandformCrest {
 				path: path.to_vec(),
@@ -225,6 +226,7 @@ impl RegionalLandformCell {
 			],
 			retained_relief: 0.3,
 			contour: None,
+			shore: None,
 			bluff: None,
 			crest: None,
 		}
@@ -285,6 +287,7 @@ impl RegionalLandformCell {
 				(size * CONTOUR_SCALE).recip(),
 				CONTOUR_WARP,
 			))),
+			shore: None,
 			bluff: Some(BluffProfile::PLATEAU.build(hash.seed, size)),
 		}
 	}

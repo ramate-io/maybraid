@@ -108,8 +108,17 @@ impl Waterfall {
 		let neighbor_spacing = reach.path[start - 1]
 			.distance(reach.path[start])
 			.max(reach.path[end].distance(reach.path[end + 1]));
-		let maximum_span =
-			(width * 3.0).max(neighbor_spacing * 1.25).min(width * 12.0).clamp(80.0, 800.0);
+		// Narrow creeks can descend a whole valley wall. Require several
+		// consecutive steep samples before allowing this longer cascade.
+		const MIN_CASCADE_SEGMENTS: usize = 3;
+		const CASCADE_SPAN_M: f32 = 160.0;
+		const SINGLE_DROP_SPAN_M: f32 = 80.0;
+		let span_limit =
+			if end - start >= MIN_CASCADE_SEGMENTS { CASCADE_SPAN_M } else { SINGLE_DROP_SPAN_M };
+		let maximum_span = (width * 3.0)
+			.max(neighbor_spacing * 1.25)
+			.min(width * 12.0)
+			.clamp(span_limit, 800.0);
 		if chord < 4.0
 			|| chord < arc * 0.95
 			|| arc > maximum_span

@@ -11,6 +11,7 @@ pub mod mesh;
 pub mod plugin;
 pub mod regional;
 pub mod render;
+pub mod sampling;
 pub mod sdf;
 pub mod stamp_modulation;
 pub mod stamps;
@@ -31,7 +32,7 @@ use lod::hcsg::{self, GenerationContext};
 use lod::lod_ref::LodRef;
 use lod::scene::{LodScene, LodSceneLevel, LodSceneStatus};
 use render_item::mesh::handle::Cached;
-use render_item::sdf::cpu_shot::{CpuShotBuilder, WallFaces};
+use render_item::sdf::cpu_shot::WallFaces;
 use std::sync::Arc;
 use terrain_shaders::TerrainShader;
 use terrain_stamps::StampModulation;
@@ -101,8 +102,8 @@ pub use watersheds::{
 	PrePocketLowPassCell as PrePocketCell, PrePocketLowPassLayout as PrePocketLayout,
 };
 
-/// CpuShot wrapper stored on [`Terrain`] and used by Durham fill + overlay presenters.
-pub type TerrainMeshBuilder = CpuShotBuilder<Arc<ComposedTerrain>>;
+pub(crate) mod adaptive;
+pub use adaptive::TerrainMeshBuilder;
 
 /// Stamp-composed terrain **before** watershed stamps.
 #[derive(Debug, Clone, Component)]
@@ -174,9 +175,9 @@ impl Terrain {
 		ComposedTerrain::from_terrain(sdf)
 	}
 
-	/// Shared CpuShot identity for fill [`Cached`] dispatch and overlay chunk refs.
+	/// Shared terrain mesh identity for fill [`Cached`] dispatch and overlay chunk refs.
 	pub fn mesh_builder(&self) -> TerrainMeshBuilder {
-		CpuShotBuilder::new(Arc::clone(&self.sdf)).with_wall_faces(self.wall_faces)
+		TerrainMeshBuilder::new(Arc::clone(&self.sdf)).with_wall_faces(self.wall_faces)
 	}
 
 	/// World pose for CpuShot verts, which are local to the cascade origin.

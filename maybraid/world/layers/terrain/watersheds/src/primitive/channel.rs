@@ -1,6 +1,6 @@
 //! Opt-in river cross-sections within the existing hydraulic capsule.
 
-use bevy_math::Vec2;
+use bevy_math::{FloatExt, Vec2};
 use procedural_common::Smoothstep01;
 
 use crate::primitive::hydro::{transverse_bowl, ReachSegment};
@@ -29,6 +29,41 @@ pub struct RiverSection {
 	junction: Vec2,
 	discharge: f32,
 	phase: f32,
+	sediment: f32,
+	bank_fill: f32,
+}
+
+/// Cross-section of a deposited bank. The dry crest sits inside the
+/// original rim. Large rivers can build farther across their flood channel,
+/// while the thalweg always retains at least a quarter of its local radius.
+pub(crate) struct RiverBar {
+	strength: f32,
+	span: f32,
+	inset: f32,
+	grade: f32,
+	exposed: f32,
+	chute: f32,
+}
+
+impl RiverBar {
+	const CLEARANCE_START: f32 = 0.6;
+	const TOE_START: f32 = 0.75;
+
+	pub fn deposit(&self, bed: f32, bank: f32, surface: f32) -> f32 {
+		// Cap the actual surface by the existing bank, rather than clipping
+		// the entire wedge to its height at the rim.
+		let target = (surface + (self.span * self.exposed - self.inset) * self.grade).min(bank);
+		let target = target - self.chute;
+		let toe = Smoothstep01::eval((1.0 - self.inset / self.span) / (1.0 - Self::TOE_START));
+		bed + self.strength * toe * (target - bed).max(0.0)
+	}
+
+	pub fn clearance_weight(&self) -> f32 {
+		let core = Smoothstep01::eval(
+			(self.inset / self.span - Self::CLEARANCE_START) / (1.0 - Self::CLEARANCE_START),
+		);
+		1.0 - self.strength * (1.0 - core)
+	}
 }
 
 impl HydroNode {
@@ -173,6 +208,31 @@ impl HydroNode {
 		});
 	}
 
+	fn retained_supply(&self, supply: f32) -> f32 {
+		const SCOUR_GRADE: f32 = 0.035;
+		let retention = 1.0 - Smoothstep01::eval(self.reach_grade() / SCOUR_GRADE);
+		supply.clamp(0.0, 1.0) * retention
+	}
+
+	/// Raise the margins of the existing carve using the exposed rim's
+	/// world-space noise. Keep this independent of optional alluvial bars.
+	pub fn with_bank_fill(mut self, supply: f32) -> Self {
+		let retained = self.retained_supply(supply);
+		if let Some(section) = &mut self.river_section {
+			section.bank_fill = retained;
+		}
+		self
+	}
+
+	/// Enable alluvial bars after the network solves sediment transport.
+	pub fn with_sediment(mut self, supply: f32) -> Self {
+		let retained = self.retained_supply(supply);
+		if let Some(section) = &mut self.river_section {
+			section.sediment = retained;
+		}
+		self
+	}
+
 	/// Attach morphology to the ordered nodes emitted by `nodes_from_polyline`.
 	/// Stations and curvature are computed once; work is linear in path length.
 	pub fn apply_river_sections(
@@ -227,6 +287,8 @@ impl HydroNode {
 					.clamp(Vec2::splat(-MAX_BEND), Vec2::splat(MAX_BEND)),
 				junction: junction.clamp(Vec2::ZERO, Vec2::ONE),
 				discharge: (area.max(0.0).sqrt() / FULL_DISCHARGE_LENGTH).clamp(MIN_DISCHARGE, 1.0),
+				sediment: 0.0,
+				bank_fill: 0.0,
 				phase: (seed % PHASE_STEPS) as f32 * (std::f32::consts::TAU / PHASE_STEPS as f32),
 			});
 		}
@@ -263,6 +325,123 @@ impl RiverSection {
 		side * self.bend_at(t) * self.discharge
 	}
 
+	fn variation(&self, q: f32) -> f32 {
+		// Mix adjacent station indices and retain 24 bits for an exact f32 numerator.
+		let interval = q.floor() as u32;
+		let hash = |i: u32| {
+			let mut h = i.wrapping_add(self.phase.to_bits()).wrapping_mul(0x9e37_79b9);
+			h = (h ^ (h >> 16)).wrapping_mul(0x85eb_ca6b);
+			((h ^ (h >> 13)) >> 8) as f32 / (u32::MAX >> 8) as f32
+		};
+		let f = q - q.floor();
+		let blend = f * f * f * (10.0 + f * (-15.0 + 6.0 * f));
+		let start = hash(interval);
+		start + (hash(interval.wrapping_add(1)) - start) * blend
+	}
+
+	// The outer part of the bed may emerge. Restore full clearance
+	// towards the thalweg, even under another segment's deposit.
+	// Let the strongest deposits reach nearly halfway across a bank,
+	// then restore the original clearance before the inner 30%.
+	const FREE_MARGIN: f32 = 0.48;
+	const FILL_LIMIT: f32 = 0.70;
+	const FULL_FILL_RADIUS_M: f32 = 22.0;
+
+	/// Narrow creeks have little sediment to soften the entry into the
+	/// protected channel. Spread that transition over the available margin,
+	/// retaining full clearance in the same core as the bank fill.
+	pub(super) fn clearance_taper(width: f32, taper: f32) -> f32 {
+		let mature = Smoothstep01::eval(width / Self::FULL_FILL_RADIUS_M);
+		taper + (width * Self::FILL_LIMIT - taper).max(0.0) * (1.0 - mature)
+	}
+
+	pub(super) fn fill_weight(&self, segment: &ReachSegment, p: Vec2, inset: f32) -> f32 {
+		// Catchment averaging dilutes the sediment fraction on trunk
+		// rivers. Let them build a full shelf at a lower retained load.
+		const CREEK_SUPPLY: f32 = 0.35;
+		const TRUNK_SUPPLY: f32 = 0.20;
+		const TRUNK_RADIUS_M: f32 = 100.0;
+		const CREEK_FILL: f32 = 0.25;
+		if self.bank_fill <= 0.0 || inset <= 0.0 || inset >= segment.half_width * Self::FILL_LIMIT {
+			return 0.0;
+		}
+		let (t, _) = segment.frame(p);
+		let width = self.width_at(segment, t);
+		let margin = 1.0
+			- Smoothstep01::eval(
+				(inset / width - Self::FREE_MARGIN) / (Self::FILL_LIMIT - Self::FREE_MARGIN),
+			);
+		let full_supply = CREEK_SUPPLY
+			.lerp(TRUNK_SUPPLY, Smoothstep01::eval(segment.half_width / TRUNK_RADIUS_M));
+		margin
+			* self.end_fade(self.distance(t), segment.half_width)
+			* Smoothstep01::eval(self.bank_fill / full_supply)
+			* CREEK_FILL
+				.lerp(1.0, Smoothstep01::eval(segment.half_width / Self::FULL_FILL_RADIUS_M))
+	}
+
+	/// Favor the inside of a bend. On straighter stretches, gravel bars
+	/// alternate banks over several channel widths. Keep graph ends clear.
+	fn bar_strength(&self, segment: &ReachSegment, p: Vec2) -> f32 {
+		const BAR_LENGTH_RADII: f32 = 12.0;
+		const MIN_LENGTH_M: f32 = 180.0;
+		const BEND_GAIN: f32 = 2.5;
+		const FULL_LOAD: f32 = 0.32;
+		const BAR_ONSET: f32 = -0.28;
+		const FULL_BAR: f32 = 0.45;
+		if self.sediment <= 0.0 {
+			return 0.0;
+		}
+		let (t, cross) = segment.frame(p);
+		let station = self.distance(t);
+		let width = segment.half_width.max(Self::MIN_RADIUS);
+		let wavelength = (width * BAR_LENGTH_RADII).max(MIN_LENGTH_M);
+		const PHASE_WARP: f32 = 1.25;
+		let q = station / wavelength;
+		let phase = q * std::f32::consts::TAU + self.phase + PHASE_WARP * (self.variation(q) - 0.5);
+		let side = (cross / (0.5 * width)).clamp(-1.0, 1.0);
+		let bias = side * (phase.sin() + BEND_GAIN * self.bend_at(t));
+		Smoothstep01::eval((bias - BAR_ONSET) / (FULL_BAR - BAR_ONSET))
+			* Smoothstep01::eval(self.sediment / FULL_LOAD)
+			* self.end_fade(station, width)
+	}
+
+	pub(crate) fn bar(&self, segment: &ReachSegment, p: Vec2, inset: f32) -> Option<RiverBar> {
+		const BROAD_RADIUS_M: f32 = 105.0;
+		const BAR_SHARE: Vec2 = Vec2::new(0.48, 0.75);
+		const GRADE_RANGE: Vec2 = Vec2::new(0.06, 0.105);
+		const EXPOSED_SHARE: Vec2 = Vec2::new(0.27, 0.54);
+		const CHUTE_DEPTH_M: f32 = 2.0;
+		const CHUTE_ONSET: f32 = 0.45;
+		const CHUTE_TRANSITION: f32 = 0.3;
+		const CHUTE_CENTER: f32 = 0.21;
+		const CHUTE_HALF_WIDTH: f32 = 0.12;
+		if self.sediment <= 0.0 || inset < 0.0 || inset >= segment.half_width * BAR_SHARE.y {
+			return None;
+		}
+		let t = segment.frame(p).0;
+		let width = self.width_at(segment, t);
+		let broad = Smoothstep01::eval(width / BROAD_RADIUS_M);
+		let span = width * (BAR_SHARE.x + (BAR_SHARE.y - BAR_SHARE.x) * broad);
+		if inset >= span {
+			return None;
+		}
+		let strength = self.bar_strength(segment, p);
+		let q = self.distance(t)
+			/ (segment.half_width * Self::WIDTH_SCALE_RADII).max(Self::MIN_WIDTH_SCALE);
+		let grade = GRADE_RANGE.x + (GRADE_RANGE.y - GRADE_RANGE.x) * self.variation(q);
+		let patch = self.variation(q * 2.0 + self.phase);
+		let exposed = EXPOSED_SHARE.x + (EXPOSED_SHARE.y - EXPOSED_SHARE.x) * patch;
+		// Leave a secondary thread between the bank and some wide gravel
+		// bars. Only withhold sediment here, never excavate below the bed.
+		let lateral = (inset / span - CHUTE_CENTER).abs() / CHUTE_HALF_WIDTH;
+		let chute = broad
+			* Smoothstep01::eval((patch - CHUTE_ONSET) / CHUTE_TRANSITION)
+			* (1.0 - Smoothstep01::eval(lateral))
+			* (CHUTE_DEPTH_M + span * exposed * grade);
+		Some(RiverBar { strength, span, inset, grade, exposed, chute })
+	}
+
 	pub(crate) fn gravel_factor(&self, segment: &ReachSegment, p: Vec2) -> f32 {
 		let (t, cross) = segment.frame(p);
 		let distance = self.distance(t);
@@ -281,17 +460,7 @@ impl RiverSection {
 		let nominal = segment.half_width.max(Self::MIN_RADIUS);
 		let q =
 			station / (nominal * Self::WIDTH_SCALE_RADII).max(Self::MIN_WIDTH_SCALE) + self.phase;
-		// Mix adjacent station indices and retain 24 bits for an exact f32 numerator.
-		let interval = q.floor() as u32;
-		let hash = |i: u32| {
-			let mut h = i.wrapping_add(self.phase.to_bits()).wrapping_mul(0x9e37_79b9);
-			h = (h ^ (h >> 16)).wrapping_mul(0x85eb_ca6b);
-			((h ^ (h >> 13)) >> 8) as f32 / (u32::MAX >> 8) as f32
-		};
-		let f = q - q.floor();
-		let blend = f * f * f * (10.0 + f * (-15.0 + 6.0 * f));
-		let start = hash(interval);
-		let variation = start + (hash(interval.wrapping_add(1)) - start) * blend;
+		let variation = self.variation(q);
 		let bend = self.bend_at(t).abs();
 		let fade = Smoothstep01::eval(
 			station.min(self.length - station) / (nominal * Self::WIDTH_FADE_RADII),

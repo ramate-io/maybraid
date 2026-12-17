@@ -15,7 +15,9 @@ use crate::authored::lake::shelf::{
 };
 use crate::authored::lake::{LakeBandBudget, LakeParams};
 use crate::authored::noise::scale_noise_freq;
-use crate::primitive::backfill::BasinBackfillParams;
+use crate::primitive::backfill::{
+	crest_amplitude, BasinBackfillParams, CREST_HEIGHT_M, CREST_UNIT,
+};
 use crate::primitive::complex::HydroComplex;
 use bevy_math::Vec2;
 use procedural_common::Bounds2;
@@ -40,8 +42,8 @@ impl Default for BogBasinFill {
 	fn default() -> Self {
 		Self {
 			// Short islands — frequent but not tall (~15% shorter than prior).
-			peak_above_w: 0.95,
-			crest_unit: 0.4,
+			peak_above_w: CREST_HEIGHT_M,
+			crest_unit: CREST_UNIT,
 		}
 	}
 }
@@ -50,10 +52,7 @@ impl BogBasinFill {
 	/// Depth-incentive fraction: `amp / freeboard`.
 	pub fn depth_frac(&self, freeboard: f32) -> f32 {
 		let fb = freeboard.max(1e-3);
-		let u = self.crest_unit.clamp(0.05, 1.0);
-		let peak = self.peak_above_w.max(0.0);
-		let amp = (fb / u).max(fb + peak);
-		amp / fb
+		crest_amplitude(fb, self.peak_above_w, self.crest_unit) / fb
 	}
 }
 

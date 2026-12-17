@@ -371,6 +371,7 @@ fn submerged_trough_preserves_dry_ridges_and_shallow_transition() {
 	let trough = terrain_watersheds::basin::BasinBedFeature {
 		path: vec![Vec2::new(-1000.0, 0.0), Vec2::new(1000.0, 0.0)],
 		reference: vec![-80.0; 2],
+		head_level: -240.0,
 		level: -240.0,
 		water_level: 0.0,
 		half_width: 180.0,
@@ -831,6 +832,7 @@ fn basin_generation_diagnostic() -> anyhow::Result<()> {
 }
 
 mod channel_metrics;
+mod shore_scan;
 
 #[test]
 fn split_spillway_stays_below_its_source_lake() -> anyhow::Result<()> {
@@ -1070,3 +1072,4 @@ fn island_networks_drain_to_the_parent_across_streaming_cells() -> anyhow::Resul
 	assert!(branching && pond);
 	Ok(())
 }
+mod river_scale;
