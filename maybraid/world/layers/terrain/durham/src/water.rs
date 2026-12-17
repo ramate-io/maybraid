@@ -199,7 +199,9 @@ impl Water {
 		if fills.is_empty() {
 			return None;
 		}
-		let sdf = ComposedWater::compose(terrain_sdf.clone(), fills.clone());
+		use crate::terrain::sampling::{SurfaceModel, SurfaceTopology};
+		let mut sdf = ComposedWater::compose(terrain_sdf.clone(), fills.clone());
+		sdf.volume_terrain = terrain.sdf.topology(cell) != SurfaceTopology::Heightfield;
 		Some(Self {
 			cell,
 			terrain: terrain_sdf,

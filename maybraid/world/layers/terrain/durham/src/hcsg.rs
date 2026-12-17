@@ -409,7 +409,16 @@ mod tests {
 	}
 
 	fn settle(app: &mut App) -> anyhow::Result<()> {
-		settle_presentation(app, SettlePresentation::durham_integration(IDLE)).map_err(Into::into)
+		let opts = SettlePresentation::durham_integration(IDLE);
+		settle_presentation(app, opts)?;
+		// The worker may be idle before the first publication is presented.
+		// Never take an empty patch as the baseline for a restart.
+		let layout = app.world().resource::<TerrainCellLayout>();
+		let expected = layout.cell_ids(layout.request_region()).into_iter().count();
+		opts.wait_until(app, SettlePresentation::PLUGIN_TEST_REPLACE_FRAMES, |app| {
+			hcsg_hosts::<Terrain>(app).len() == expected
+		})?;
+		Ok(())
 	}
 
 	/// Height inside the patch, off the noise lattice (noise is zero on it).
@@ -465,7 +474,11 @@ mod tests {
 
 		seed_resources(&mut app, 2);
 		settle(&mut app)?;
-		let after = hcsg_hosts::<Terrain>(&mut app);
+		let after = SettlePresentation::durham_integration(IDLE).wait_replaced::<Terrain>(
+			&mut app,
+			&before,
+			SettlePresentation::PLUGIN_TEST_REPLACE_FRAMES,
+		)?;
 
 		assert_eq!(after.len(), before.len());
 		for ((id, old), (new_id, new)) in before.iter().zip(&after) {

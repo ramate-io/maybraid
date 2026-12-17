@@ -25,6 +25,11 @@ impl ComposedWater {
 	/// Union of fills uses max \(W\), matching [`Self::sign_uniform_on_y`].
 	pub fn column_at(&self, x: f32, z: f32) -> Option<WaterColumn> {
 		let bed = self.terrain.height_at_with_all_modulations(x, z);
+		self.column_above(x, z, bed)
+	}
+
+	/// Reuse the exact elevation already sampled at a shared mesh vertex.
+	pub(crate) fn column_above(&self, x: f32, z: f32, bed: f32) -> Option<WaterColumn> {
 		let mut wet_top = f32::NEG_INFINITY;
 		let mut any_wet = false;
 		for fill in &self.fills {

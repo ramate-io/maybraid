@@ -343,10 +343,18 @@ impl RiverSection {
 	// towards the thalweg, even under another segment's deposit.
 	const FREE_MARGIN: f32 = 0.38;
 	const FILL_LIMIT: f32 = 0.70;
+	const FULL_FILL_RADIUS_M: f32 = 22.0;
+
+	/// Narrow creeks have little sediment to soften the entry into the
+	/// protected channel. Spread that transition over the available margin,
+	/// retaining full clearance in the same core as the bank fill.
+	pub(super) fn clearance_taper(width: f32, taper: f32) -> f32 {
+		let mature = Smoothstep01::eval(width / Self::FULL_FILL_RADIUS_M);
+		taper + (width * Self::FILL_LIMIT - taper).max(0.0) * (1.0 - mature)
+	}
 
 	pub(super) fn fill_weight(&self, segment: &ReachSegment, p: Vec2, inset: f32) -> f32 {
 		const FULL_SUPPLY: f32 = 0.35;
-		const FULL_FILL_RADIUS_M: f32 = 22.0;
 		const CREEK_FILL: f32 = 0.25;
 		if self.bank_fill <= 0.0 || inset <= 0.0 || inset >= segment.half_width * Self::FILL_LIMIT {
 			return 0.0;
@@ -360,7 +368,8 @@ impl RiverSection {
 		margin
 			* self.end_fade(self.distance(t), segment.half_width)
 			* Smoothstep01::eval(self.bank_fill / FULL_SUPPLY)
-			* CREEK_FILL.lerp(1.0, Smoothstep01::eval(segment.half_width / FULL_FILL_RADIUS_M))
+			* CREEK_FILL
+				.lerp(1.0, Smoothstep01::eval(segment.half_width / Self::FULL_FILL_RADIUS_M))
 	}
 
 	/// Favor the inside of a bend. On straighter stretches, gravel bars
