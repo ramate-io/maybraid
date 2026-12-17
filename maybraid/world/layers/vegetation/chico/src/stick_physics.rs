@@ -369,6 +369,31 @@ mod tests {
 	use vegetation_components::{StickCollection, StickGeometry, StickMember};
 
 	#[test]
+	fn palm_structural_apron_edges_have_matching_playable_capsules() -> anyhow::Result<()> {
+		use crate::{AuthoredGroveCatalog, ForestGroveKind, ForestGroveRecipe};
+		let extent = vegetation_groves::GroveExtent::new(Vec3::ZERO, Vec3::new(100.0, 1.0, 100.0));
+		let tile = ForestGroveRecipe::uniform(ForestGroveKind::PalmShade, extent)
+			.grow(&crate::grove::forest_world_sample());
+		let catalog = AuthoredGroveCatalog::from_tile(&tile, &crate::tree_field::owner_settings())
+			.map_err(anyhow::Error::msg)?;
+		assert!(!catalog.plants.is_empty());
+		for plant in &catalog.plants {
+			let wood = plant.wood.as_ref().ok_or_else(|| anyhow::anyhow!("missing wood"))?;
+			assert!(wood.len() >= 9 && plant.sticks.len() >= 9);
+			let edges = &wood[wood.len() - 9..];
+			let sticks = &plant.sticks[plant.sticks.len() - 9..];
+			let poses = authored_stick_collider_poses(sticks);
+			assert_eq!(poses.len(), 9, "every structural apron edge is playable");
+			for ((edge, stick), (pose, radius, _)) in edges.iter().zip(sticks).zip(poses) {
+				assert!(stick.placement.translation.distance(edge.start) < 1e-4);
+				assert!(pose.translation.distance((edge.start + edge.end) * 0.5) < 1e-3);
+				assert!((radius - edge.start_radius.max(MIN_STICK_COLLIDER_RADIUS_M)).abs() < 1e-3);
+			}
+		}
+		Ok(())
+	}
+
+	#[test]
 	fn authored_physics_survives_visual_retirement_and_releases_with_host() -> anyhow::Result<()> {
 		use crate::{
 			ChicoGroveHost, ForestGroveKind, ForestGroveRecipe, ForestLayer, GroveGpuVisuals,

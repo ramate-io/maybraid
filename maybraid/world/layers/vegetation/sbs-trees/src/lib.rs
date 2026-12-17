@@ -2,6 +2,7 @@
 mod authored_wood;
 pub mod braid_oak_tree;
 mod conifer_canopy_apex;
+mod conifer_silhouette;
 pub mod date_palm;
 pub mod friends_conifer;
 pub mod high_bush_shoots;
@@ -19,6 +20,7 @@ mod palm_tree;
 pub mod penmarch_torch;
 pub mod quantized;
 pub mod rorys_head_trained;
+mod sculpted_wood;
 pub mod simplemans_hedge;
 pub mod skipped_mesh_material;
 pub mod sopes_banyan;

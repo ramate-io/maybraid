@@ -54,6 +54,19 @@ profiling/grove-integration.sh --collector tracy --repeats 3 \
 
 The order becomes legacy → previous GPU → current GPU and then its reverse.
 
+## Silhouette and ground cover comparison
+
+For the visual pass stacked on [#1715](https://github.com/ramate-io/maybraid/pull/1715),
+use the same baseline procedure with `d937a6266` in place of `ad49bf2`.
+Count sites, branch records, collision capsules and emitted instances by band.
+Report habitat changes alongside timing differences since layer weights changed.
+Pay particular attention to near-band overdraw in mixed Tall Grass and Monster
+Grass, transitions through 54/72/90 m, and cold construction of a new grove.
+The GPU path should upload one site per grass placement and leave legacy blade
+runs and proxy kits unbuilt. Check that distant blades keep area when the card
+template has just two endpoints. Use the [study shots](../maybraid/world/layers/vegetation/tree-field-playground/PILOT.md)
+to compare silhouettes independently of the timed routes.
+
 ## Metal and shadows
 
 After Tracy, run Metal separately. Use the same `--baseline` if applicable.

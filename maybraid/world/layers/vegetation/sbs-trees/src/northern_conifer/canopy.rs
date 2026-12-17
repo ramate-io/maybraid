@@ -4,7 +4,7 @@
 //! stretches full canopy height (top-anchored) with reduced XZ extent. Low emits the
 //! proxy twice at a 90° yaw offset for cross-layered thickness.
 
-use bevy::prelude::Vec3;
+use bevy::prelude::{Quat, Vec3};
 use sbs_geometry::render::mix_seed::mix_seed_below_fraction;
 use sbs_geometry::{
 	liams_stalk_tip_from_chain, sample_max_horizontal_radius_by_azimuth_height, AzimuthHeightBands,
@@ -39,32 +39,63 @@ const PROXY_HEIGHT_STRETCH: f32 = 1.20;
 #[derive(Clone, Copy)]
 struct FoliageCandidate {
 	position: Vec3,
-	radius: f32,
+	relative_height: f32,
+	direction: Vec3,
+	variation: f32,
 }
 
 fn world_ball_radius(c: &FoliageCandidate, splay_radius_world: f32) -> f32 {
-	let scale = splay_radius_world / c.radius.max(1e-4);
-	c.radius * scale
+	// Keep lower whorls full without letting fixed-size sprays cap the spire.
+	splay_radius_world * (1.20 - 0.80 * c.relative_height.powi(3))
+}
+
+fn foliage_placement(c: &FoliageCandidate, splay_radius_world: f32) -> Placement {
+	let radius = world_ball_radius(c, splay_radius_world);
+	// Local Y follows the real bough: GPU needle sprays and legacy clusters share a frame.
+	Placement::new(c.position, 0.0)
+		.with_rotation(
+			Quat::from_rotation_arc(Vec3::Y, c.direction)
+				* Quat::from_rotation_y(c.variation * std::f32::consts::TAU),
+		)
+		.with_scale(Vec3::new(
+			radius * (0.70 + 0.20 * c.variation),
+			radius * 1.35,
+			radius * (0.78 + 0.17 * (1.0 - c.variation)),
+		))
 }
 
 fn foliage_node_from_candidate(c: &FoliageCandidate, splay_radius_world: f32) -> FoliageNode {
-	FoliageNode::cheap_ball(Placement::foliage_uniform(
-		c.position,
-		world_ball_radius(c, splay_radius_world),
-	))
+	FoliageNode::cheap_ball(foliage_placement(c, splay_radius_world))
 }
 
 fn collect_candidates(
 	chain: &BallStickChain<LiamsConiferChain>,
 	splay_spawn_fraction: f32,
 ) -> Vec<FoliageCandidate> {
+	let height = liams_stalk_tip_from_chain(chain).position.y.max(1e-4);
+	let mut incoming = vec![None; chain.nodes.len()];
+	for (parent, children) in chain.children.iter().enumerate() {
+		for &child in children {
+			incoming[child] = Some(chain.nodes[child].position - chain.nodes[parent].position);
+		}
+	}
 	chain
 		.nodes_with_hysteresis_enumerated()
-		.filter_map(|(idx, node, _)| {
+		.filter_map(|(idx, node, state)| {
 			if !mix_seed_below_fraction(idx, node.position, splay_spawn_fraction) {
 				return None;
 			}
-			Some(FoliageCandidate { position: node.position, radius: node.radius })
+			let fallback = match &state.phase {
+				sbs_geometry::LiamsConiferPhase::BranchOut(branch) => branch.inner.incoming_ray,
+				sbs_geometry::LiamsConiferPhase::Stalk(_) => Vec3::Y,
+			};
+			let direction = incoming[idx].unwrap_or(fallback).try_normalize().unwrap_or(Vec3::Y);
+			Some(FoliageCandidate {
+				position: node.position,
+				relative_height: (node.position.y / height).clamp(0.0, 1.0),
+				direction,
+				variation: ((idx as f32 + 1.0) * 0.618_034).fract(),
+			})
 		})
 		.collect()
 }
@@ -90,7 +121,10 @@ fn maybe_apex_ball(
 	if !mix_seed_below_fraction(0, tip.position, apex_spawn_fraction) {
 		return None;
 	}
-	Some(FoliageNode::cheap_ball(Placement::foliage_uniform(tip.position, apex_radius_world)))
+	Some(FoliageNode::cheap_ball(
+		Placement::new(tip.position, 0.0)
+			.with_scale(Vec3::new(0.44, 1.25, 0.44) * apex_radius_world),
+	))
 }
 
 /// Thin layered proxy: full canopy height (top-anchored at stalk tip), reduced XZ.
@@ -243,4 +277,24 @@ pub(crate) fn foliage_nodes_low_single_proxy(
 		0.0,
 		1,
 	)
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn needle_cluster_frame_follows_source_bough_with_volume() {
+		let geometry = sbs_geometry::LiamsConiferSbs::default();
+		let chain = geometry.build_chain();
+		let candidates = collect_candidates(&chain, 1.0);
+		assert!(!candidates.is_empty());
+		for candidate in candidates {
+			let placement = foliage_placement(&candidate, 0.1);
+			assert!((placement.rotation() * Vec3::Y).dot(candidate.direction) > 0.999);
+			assert!(placement.scale.y > placement.scale.x);
+			assert!(placement.scale.y > placement.scale.z);
+			assert!(placement.scale.min_element() >= 0.027);
+		}
+	}
 }

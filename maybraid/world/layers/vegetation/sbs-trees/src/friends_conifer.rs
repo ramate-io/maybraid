@@ -132,8 +132,14 @@ pub struct FriendsConifer {
 
 impl FriendsConifer {
 	pub fn from_params(params: &FriendsConiferParams) -> Self {
+		let mut chain = params.geometry.build_chain();
+		crate::conifer_silhouette::ConiferSilhouette::apply(
+			&mut chain,
+			params.geometry.height(),
+			params.geometry.canopy_noise.seed,
+		);
 		Self {
-			chain: params.geometry.build_chain(),
+			chain,
 			geometry: params.geometry.clone(),
 			splay_radius_fraction_of_height: params.splay_radius_fraction_of_height,
 			splay_spawn_fraction: params.splay_spawn_fraction,

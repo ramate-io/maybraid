@@ -64,7 +64,7 @@ pub use plugin::{collect_catalog_ops, GrassFieldPlugin, GrassGrove};
 pub use select::{
 	aabb_nearest_distance, frustum_planes, CompactedLists, GrassSelector, WorldFrustum,
 };
-pub use species::GrassSpecies;
+pub use species::{GrassForm, GrassSpecies};
 pub use template::BladeTemplate;
 pub use vegetation_shaders::wesl::{
 	BladeDescriptor, GeometryLod, GrassPatchHeader, GrassViewUniform, VegetationPalette,

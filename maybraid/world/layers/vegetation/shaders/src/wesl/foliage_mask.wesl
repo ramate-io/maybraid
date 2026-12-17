@@ -16,6 +16,20 @@ struct HangingMaskParams {
     end_max: f32,
 }
 
+// Continuous needle-bearing stem with alternating tapered side sprays. The
+// fine comb fades to a grouped outline once unresolved; no cell search needed.
+fn foliage_needle_mask(uv:vec2<f32>,seed:u32,detail:f32,rows:f32)->f32 {
+    let t=clamp(uv.y,0.0,1.0);
+    let envelope=max(pow(max(sin(t*3.14159265),0.0),0.65),0.12);
+    let edge=abs(uv.x)/envelope;
+    let phase=hash_u32_to_unit(seed^0xa0761d65u)*6.2831853;
+    let needles=abs(sin(t*rows*3.14159265+abs(uv.x)*2.8+phase));
+    let tooth_edge=0.70+0.27*mix(0.75,needles,clamp(detail,0.0,1.0));
+    let tips=1.0-smoothstep(tooth_edge-0.06,tooth_edge+0.04,edge);
+    let stem=1.0-smoothstep(0.08,0.15,abs(uv.x));
+    return max(stem,tips);
+}
+
 fn foliage_hash13(p: vec3<f32>) -> f32 {
     let p3 = fract(p * vec3<f32>(0.1031, 0.1030, 0.0973));
     let d = dot(p3, p3.yzx + vec3<f32>(33.33, 33.33, 33.33));

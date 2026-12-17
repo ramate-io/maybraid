@@ -2,7 +2,6 @@
 //!
 //! One entity per patch. Blades are compact descriptors, never ECS entities.
 
-use bevy::math::Vec3Swizzles;
 use bevy::prelude::*;
 use vegetation_shaders::wesl::{hash_u32, plant_id, BladeDescriptor, GrassPatchHeader};
 
@@ -270,7 +269,7 @@ impl GrassPatch {
 		let bend = self.species.bend * (0.48 + 1.22 * bend_u);
 		let width_u = vegetation_shaders::wesl::hash_u32_to_unit(id ^ 0xa0761d65);
 		let width = self.species.width_m * (0.82 + 0.36 * width_u);
-		let pal = self.species.palette.varied(sample.root.xz(), id);
+		let pal = self.species.palette;
 		BladeDescriptor {
 			root: sample.root,
 			height_m: height.max(0.05),
@@ -280,7 +279,7 @@ impl GrassPatch {
 			plant_id: id,
 			shape: Vec4::new(
 				if self.cover_radius_m.is_some() { -bend } else { bend },
-				self.species.taper,
+				self.species.packed_form_taper(),
 				self.species.stiffness,
 				rank,
 			),

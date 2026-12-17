@@ -88,7 +88,15 @@ pub struct StorybookTree {
 
 impl StorybookTree {
 	pub fn from_params(params: &StorybookTreeParams) -> Self {
-		Self { geometry: params.geometry.clone(), chain: params.geometry.build_chain() }
+		let geometry = params.geometry.clone();
+		Self {
+			chain: crate::sculpted_wood::SculptedWood::broadleaf(
+				geometry.build_chain(),
+				geometry.height(),
+				geometry.canopy_noise.seed,
+			),
+			geometry,
+		}
 	}
 
 	/// Unit-height tree whose layout noise is keyed solely by `num`.

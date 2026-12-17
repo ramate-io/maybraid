@@ -107,7 +107,11 @@ impl JungleStorybookTree {
 		let mut geometry = params.geometry.clone();
 		geometry.apply_jungle_preset();
 		Self {
-			chain: geometry.build_chain(),
+			chain: crate::sculpted_wood::SculptedWood::broadleaf(
+				geometry.build_chain(),
+				geometry.height(),
+				geometry.canopy_noise.seed,
+			),
 			geometry,
 			growth_spawn_fraction: params.growth_spawn_fraction,
 			jungle_growth_radius_scale: params.jungle_growth_radius_scale,

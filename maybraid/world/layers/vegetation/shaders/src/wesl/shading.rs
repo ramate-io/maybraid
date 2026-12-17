@@ -57,19 +57,14 @@ pub fn grass_variation_palette(
 	let field = meadow_color_field(world_xz);
 	let u = hash_u32_to_unit(plant_id ^ 0x7feb352d);
 	let v = hash_u32_to_unit(plant_id ^ 0x27d4eb2d);
-	let deep = Vec3::new(0.05, 0.22, 0.08);
-	let lush = Vec3::new(0.12, 0.40, 0.10);
-	let yellow = Vec3::new(0.38, 0.52, 0.10);
-	let gold = Vec3::new(0.52, 0.44, 0.12);
-	let yellow_amt = (field * 0.82 + u * 0.38).clamp(0.0, 1.0);
-	let mut mid = deep.lerp(lush.lerp(yellow, yellow_amt), 0.38 + 0.55 * field);
-	mid = mid.lerp(species_mid, 0.16);
+	// Modulate the authored hue with a continuous cool-to-warm wash.
+	let wash = Vec3::new(0.46, 0.72, 1.04).lerp(Vec3::new(1.26, 1.08, 0.72), field);
+	let mut tip_rgb = species_mid * wash * (0.83 + 0.27 * u);
 	if v > 0.93 {
-		mid = mid.lerp(gold, 0.78);
+		tip_rgb = tip_rgb.lerp(Vec3::new(0.80, 0.64, 0.21), 0.49);
 	}
-	let root_rgb = mid * Vec3::new(0.32, 0.48, 0.62);
-	let tip_rgb = (mid * Vec3::new(1.38, 1.22, 0.78) + Vec3::new(0.06, 0.10, 0.02))
-		.clamp(Vec3::ZERO, Vec3::ONE);
+	let tip_rgb = tip_rgb.clamp(Vec3::ZERO, Vec3::ONE);
+	let root_rgb = tip_rgb * Vec3::new(0.19, 0.29, 0.50) + Vec3::new(0.01, 0.024, 0.027);
 	VegetationPalette { root_rgb, tip_rgb }
 }
 
@@ -370,6 +365,16 @@ mod tests {
 		let lit = painterly_lit(albedo, n, l, 0.6);
 		assert!(lit.length() > 0.05);
 		Ok(())
+	}
+
+	#[test]
+	fn field_wash_preserves_coral_and_marsh_hues() {
+		for i in 0..64 {
+			let point = Vec2::new(i as f32, -4.0);
+			let coral = grass_variation_palette(Vec3::new(0.88, 0.13, 0.27), point, i);
+			let reed = grass_variation_palette(Vec3::new(0.22, 0.47, 0.32), point, i);
+			assert!(coral.tip_rgb.x > reed.tip_rgb.x && coral.tip_rgb.y < reed.tip_rgb.y);
+		}
 	}
 
 	#[test]

@@ -1,3 +1,34 @@
+## Compact visual studies
+
+Run the production recipes on the flat playground stage with the same GPU
+ownership and shader modules used in the world.
+
+```bash
+MAYBRAID_CAPTURE_DIR="$HOME/grove-studies" MAYBRAID_CAPTURE_FILTER='study-*' \
+  cargo run --locked -p vegetation-tree-field-playground
+```
+
+Each 200 m scene uses four distinct 100 m origins. Select either view with
+`study-<name>-overall-gpu` or `study-<name>-edge-gpu`. The 1.7 m eye views
+include a terracotta 1.8 m scale post. The post is separate from vegetation.
+The wilderness overview looks across the stand from within grass draw range.
+
+| Scene | Forest recipes |
+|---|---|
+| ancient | Jungle Massives with Common Tufts |
+| conifer | Christmas Taiga and Conifer Massives with Common Tufts |
+| meadow | Temperate Lower Massives with Common Tufts |
+| wilderness | Two Tall Grass and two Monster Grass tiles |
+| spiritual | Temperate Lower Massives with coral Braid Grass |
+
+`study-sope-skeleton-close-gpu` isolates a massive Sope with its collision
+geometry and omits foliage. The inventory records the original placement.
+Studies use four initial warmup frames and eight ready frames at 1600×900.
+Capture waits for stage assets, pipeline completion, uploads and exact catalog
+counts. Grass-only scenes skip the tree selection check. This is visual review.
+Use [the native profiling procedure](../../../../../profiling/grove-integration.md)
+for timing.
+
 ## Integrated recipe review
 
 The `integrate-*` opt-in captures exercise 600 m patches of Conifer Massives

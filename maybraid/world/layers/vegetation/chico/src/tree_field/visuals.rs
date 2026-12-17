@@ -172,30 +172,7 @@ impl GroveGpuVisuals {
 				warn!("grass site capacity exceeded; retaining complete legacy presentation");
 				return Self::default();
 			}
-			let seed = vegetation_tree_field::TreePatch::seed_from_origin(sites[0].root);
-			use vegetation_grass_field::GrassSpecies;
-			let species = match tile {
-				ForestGroveTile::TropicalUndergrowth(_) => GrassSpecies::fern(),
-				ForestGroveTile::TropicalTufts(_) | ForestGroveTile::MonsterGrass(_) => {
-					GrassSpecies::tropical()
-				}
-				ForestGroveTile::BushScrub(_) | ForestGroveTile::WildGrass(_) => {
-					GrassSpecies::dry()
-				}
-				ForestGroveTile::TallGrass(_) => GrassSpecies::marsh(),
-				_ => GrassSpecies::meadow(),
-			};
-			let patch = GrassPatch::from_oriented_height_sites(
-				seed,
-				sites.into_iter().map(|site| site.oriented_height()),
-			)
-			.with_species(species)
-			.with_grove_residency();
-			grass.push(match tile {
-				ForestGroveTile::CommonTufts(_) => patch.with_ground_cover(2.15),
-				ForestGroveTile::WildGrass(_) => patch.with_ground_cover(1.6),
-				_ => patch.with_gpu_tufts(),
-			});
+			grass.push(super::ground_cover::patch(tile, sites));
 		}
 		if let Ok(backend) = GPU_GRASS_BACKEND.lock() {
 			if let Some(backend) = backend.as_ref() {
