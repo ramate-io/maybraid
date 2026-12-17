@@ -21,6 +21,23 @@ WASD + mouse look (`L` toggles look). `/` opens commands. `F1` toggles the drawe
 | `shadows proxy\|full\|off` | Production default is proxy |
 | `compare turf\|gpu\|kit on\|off` | Terrain mat vs GPU vs Storybook kit preview |
 
+## Integrated review
+
+Use the [large-patch fixtures](PILOT.md) for camera-matched reviews. This
+short selection covers the meadow, a crown, hanging foliage, palm and jungle
+edges and two wood-only material studies. For all integrated scenes use
+`MAYBRAID_CAPTURE_FILTER='integrate-*'` and a fresh output directory.
+
+```bash
+MAYBRAID_TREE_DIAGNOSTICS=1 MAYBRAID_CAPTURE_DIR=/tmp/grove-review \
+  MAYBRAID_CAPTURE_FILTER='integrate-groundcover-edge-gpu,art-oak-canopy-detail-gpu,art-sope-fringe-sunward-gpu,art-palm-edge-gpu,art-jungle-edge-gpu,integrate-oak-bark-gpu,integrate-sope-bark-gpu' \
+  nix develop --command cargo run -p vegetation-tree-field-playground --release --locked
+```
+
+Each 1600 × 900 PNG has inventory and render statistics beside it. These shots
+use frozen time. See the [native benchmark handoff](../../../../../profiling/grove-integration.md)
+for timing.
+
 ## Captures
 
 960×540 stills in [`captures/`](captures/). `kit-*` shots use the same camera as

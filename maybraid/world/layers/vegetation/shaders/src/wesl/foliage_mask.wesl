@@ -137,4 +137,3 @@ fn foliage_hanging_mask_profile(uv:vec2<f32>,seed:u32,params:HangingMaskParams,d
     }
     return occupancy;
 }
-
