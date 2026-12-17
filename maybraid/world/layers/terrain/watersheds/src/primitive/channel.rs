@@ -295,6 +295,15 @@ impl HydroNode {
 	}
 }
 
+/// A station on the continuous wet passage through a depositional reach.
+/// Measurements are in metres along the signed transverse axis.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Passage {
+	pub(super) offset: f32,
+	pub(super) radius: f32,
+	transition: f32,
+}
+
 impl RiverSection {
 	const MIN_RADIUS: f32 = 0.001;
 	const MIN_CONTRACTION: f32 = 0.02;
@@ -339,20 +348,62 @@ impl RiverSection {
 		start + (hash(interval.wrapping_add(1)) - start) * blend
 	}
 
-	// The outer part of the bed may emerge. Restore full clearance
-	// towards the thalweg, even under another segment's deposit.
-	// Let the strongest deposits reach nearly halfway across a bank,
-	// then restore the original clearance before the inner 30%.
-	const FREE_MARGIN: f32 = 0.48;
-	const FILL_LIMIT: f32 = 0.70;
 	const FULL_FILL_RADIUS_M: f32 = 22.0;
+	const CREEK_TAPER_SHARE: f32 = 0.70;
 
-	/// Narrow creeks have little sediment to soften the entry into the
-	/// protected channel. Spread that transition over the available margin,
-	/// retaining full clearance in the same core as the bank fill.
+	/// Narrow creeks need a longer transition from the bank to the bed.
 	pub(super) fn clearance_taper(width: f32, taper: f32) -> f32 {
 		let mature = Smoothstep01::eval(width / Self::FULL_FILL_RADIUS_M);
-		taper + (width * Self::FILL_LIMIT - taper).max(0.0) * (1.0 - mature)
+		taper + (width * Self::CREEK_TAPER_SHARE - taper).max(0.0) * (1.0 - mature)
+	}
+
+	pub fn has_bank_fill(&self) -> bool {
+		self.bank_fill > 0.0
+	}
+
+	/// Vary the two banks independently of the outer hydraulic footprint.
+	/// The signed offset favours the outer bend. Limit its magnitude so the
+	/// surveyed centreline always lies inside the full-clearance passage.
+	/// Thus even at sharp corners both incident passages share a wet disc.
+	pub(super) fn passage(&self, segment: &ReachSegment, t: f32) -> Passage {
+		const MIN_SPACING_M: f32 = 36.0;
+		const SPACING_RADII: f32 = 1.65;
+		const MIN_RADIUS_SHARE: f32 = 0.12;
+		const MAX_RADIUS_SHARE: f32 = 0.28;
+		const MIN_OVERLAP_SHARE: f32 = 0.06;
+		const MIN_OVERLAP_M: f32 = 3.0;
+		const BEND_BIAS: f32 = 0.65;
+		const WIDTH_PHASE: f32 = 71.0;
+		const OFFSET_PHASE: f32 = 137.0;
+		const TRANSITION_PHASE: f32 = 211.0;
+		const MIN_TRANSITION: f32 = 0.14;
+		const MAX_TRANSITION: f32 = 0.30;
+
+		let w = self.width_at(segment, t);
+		let station = self.distance(t);
+		let q = station / (segment.half_width * SPACING_RADII).max(MIN_SPACING_M);
+		let fade = self.end_fade(station, segment.half_width.max(Self::MIN_RADIUS));
+		let overlap = (w * MIN_OVERLAP_SHARE).max(MIN_OVERLAP_M).min(w * MAX_RADIUS_SHARE);
+		let radius = (w * MIN_RADIUS_SHARE.lerp(MAX_RADIUS_SHARE, self.variation(q + WIDTH_PHASE)))
+			.max(overlap);
+		let wander = 2.0 * self.variation(q + OFFSET_PHASE) - 1.0;
+		let bias = (wander - self.bend_at(t) * BEND_BIAS).clamp(-1.0, 1.0);
+		Passage {
+			offset: (radius - overlap) * bias * fade,
+			radius,
+			transition: w * MIN_TRANSITION
+				.lerp(MAX_TRANSITION, self.variation(q + TRANSITION_PHASE)),
+		}
+	}
+
+	/// Project onto the finite segment so its ends get round caps rather
+	/// than stripes extending through neighbouring deposits.
+	pub(super) fn passage_weight(&self, segment: &ReachSegment, p: Vec2) -> f32 {
+		let (t, _) = segment.frame(p);
+		let passage = self.passage(segment, t);
+		let normal = (segment.b - segment.a).normalize_or_zero().perp();
+		let center = segment.a.lerp(segment.b, t) + normal * passage.offset;
+		1.0 - Smoothstep01::eval((p.distance(center) - passage.radius) / passage.transition)
 	}
 
 	pub(super) fn fill_weight(&self, segment: &ReachSegment, p: Vec2, inset: f32) -> f32 {
@@ -362,19 +413,15 @@ impl RiverSection {
 		const TRUNK_SUPPLY: f32 = 0.20;
 		const TRUNK_RADIUS_M: f32 = 100.0;
 		const CREEK_FILL: f32 = 0.25;
-		if self.bank_fill <= 0.0 || inset <= 0.0 || inset >= segment.half_width * Self::FILL_LIMIT {
+		if self.bank_fill <= 0.0 || inset <= 0.0 {
 			return 0.0;
 		}
 		let (t, _) = segment.frame(p);
-		let width = self.width_at(segment, t);
-		let margin = 1.0
-			- Smoothstep01::eval(
-				(inset / width - Self::FREE_MARGIN) / (Self::FILL_LIMIT - Self::FREE_MARGIN),
-			);
+		// Supply controls the entire carved footprint. The connected
+		// passage is enforced separately after all overlapping deposits.
 		let full_supply = CREEK_SUPPLY
 			.lerp(TRUNK_SUPPLY, Smoothstep01::eval(segment.half_width / TRUNK_RADIUS_M));
-		margin
-			* self.end_fade(self.distance(t), segment.half_width)
+		self.end_fade(self.distance(t), segment.half_width)
 			* Smoothstep01::eval(self.bank_fill / full_supply)
 			* CREEK_FILL
 				.lerp(1.0, Smoothstep01::eval(segment.half_width / Self::FULL_FILL_RADIUS_M))

@@ -79,13 +79,24 @@ impl ElevationModulation for HydroComplex {
 		};
 		for node in &self.hydrology {
 			match &node.primitive.footprint {
-				HydroFootprint::Reach(seg) => emit(RefinementHint::segment(
-					seg.a,
-					seg.b,
-					seg.half_width,
-					CHANNEL_BAND * seg.half_width + node.params.boundary_noise_amp(),
-					target(seg.half_width),
-				)),
+				HydroFootprint::Reach(seg) => {
+					// Banks and islands can now emerge anywhere inside a
+					// depositional reach. Cover its centre as well as its rim.
+					let inner = if node.river_section.as_ref().is_some_and(|s| s.has_bank_fill()) {
+						0.0
+					} else {
+						seg.half_width
+					};
+					emit(RefinementHint::segment(
+						seg.a,
+						seg.b,
+						inner,
+						(seg.half_width - inner)
+							+ CHANNEL_BAND * seg.half_width
+							+ node.params.boundary_noise_amp(),
+						target(seg.half_width),
+					));
+				}
 				HydroFootprint::Ellipse(e) => emit(RefinementHint::ellipse(
 					e.center,
 					e.radii,
@@ -111,7 +122,7 @@ impl ElevationModulation for HydroComplex {
 	fn mesh_identity(&self) -> String {
 		// Skip `index` (HashMap buckets) so CpuShot ids stay process-stable.
 		format!(
-			"HydroComplex {{ backfill: 2, bounds: {:?}, seed: {}, hydrology: {:?} }}",
+			"HydroComplex {{ backfill: 3, bounds: {:?}, seed: {}, hydrology: {:?} }}",
 			self.bounds, self.seed, self.hydrology
 		)
 	}

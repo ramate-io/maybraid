@@ -404,8 +404,8 @@ impl HydroNode {
 				(&self.backfill, &self.primitive.footprint)
 			{
 				let depth = (self.surface_level(p) - bed).max(0.0);
-				let lift = rim.channel_fill(p, segment.half_width, depth);
-				candidate += fill * lift.min((bank - candidate).max(0.0));
+				let lift = rim.channel_fill(p, segment.half_width, depth, fill);
+				candidate += lift.min((bank - candidate).max(0.0));
 			}
 		}
 		if let Some(bar) = self.river_bar(p, -phi) {
@@ -693,6 +693,15 @@ impl HydroNode {
 						Smoothstep01::eval(inset / taper) * (1.0 - node.bank_fill_weight(p, inset));
 					if let Some(bar) = node.river_bar(p, inset) {
 						weight *= bar.clearance_weight();
+					}
+					// The passage survives overlapping deposits and optional
+					// bars. Never lower the bed outside the existing wet union.
+					if let (Some(section), HydroFootprint::Reach(segment)) =
+						(&node.river_section, &node.primitive.footprint)
+					{
+						if section.has_bank_fill() {
+							weight = weight.max(section.passage_weight(segment, p));
+						}
 					}
 					let cap = surface - node.reserved_clearance * weight;
 					// Weight the correction itself, avoiding a cut at phi=0.
