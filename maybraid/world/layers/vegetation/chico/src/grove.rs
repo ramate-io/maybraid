@@ -5,6 +5,7 @@ use bevy::shape::Aabb3d;
 use lod::gen::Id;
 use vegetation_groves::{GroveExtent, GroveWorldSample};
 
+use crate::population::GrassSelection;
 use crate::{ForestGroveRecipe, ForestGroveTile, ForestLayer};
 
 /// One layer on a 100 m tile: the blend recipes it grows from. Growing them
@@ -13,7 +14,9 @@ use crate::{ForestGroveRecipe, ForestGroveTile, ForestLayer};
 pub struct ChicoGrove {
 	pub extent: GroveExtent,
 	pub layer: ForestLayer,
+	/// Wood recipes and the distinct ground-cover kinds for naming and occupancy.
 	pub recipes: Vec<ForestGroveRecipe>,
+	pub(crate) grass: Option<GrassSelection>,
 }
 
 impl ChicoGrove {
@@ -22,7 +25,7 @@ impl ChicoGrove {
 		layer: ForestLayer,
 		recipes: Vec<ForestGroveRecipe>,
 	) -> Self {
-		Self { extent, layer, recipes }
+		Self { extent, layer, recipes, grass: None }
 	}
 
 	pub fn id(&self) -> Id {
@@ -34,7 +37,16 @@ impl ChicoGrove {
 	}
 
 	pub fn grow(&self, world: &impl GroveWorldSample) -> Vec<ForestGroveTile> {
-		self.recipes.iter().map(|recipe| recipe.grow(world)).collect()
+		// Only legacy callers need the old cardinal blend resolved for grass.
+		let legacy;
+		let recipes = if let Some(grass) = &self.grass {
+			legacy =
+				crate::assemble::recipes_from_slots(self.extent, &grass.legacy_slots, |_| true);
+			&legacy
+		} else {
+			&self.recipes
+		};
+		recipes.iter().map(|recipe| recipe.grow(world)).collect()
 	}
 }
 

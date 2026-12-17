@@ -30,6 +30,7 @@ use richmond::{
 use terrain_layer_model::OnTerrain;
 use terrain_layer_model::TerrainStreaming;
 use urbanization_layer_model::Urbanization;
+use vegetation_grass_field::GrassPartingOccluder;
 
 type Ground = OnTerrain<Durham>;
 type Urban = Urbanization<richmond::Richmond<Ground>>;
@@ -111,7 +112,21 @@ impl Plugin for WorldLayersPlugin {
 			OnEnter(ActiveGenerationMode::of::<Discovery>()),
 			request_hcsg_session_restart,
 		);
+		if app.is_plugin_added::<vegetation_grass_field::GrassFieldPlugin>() {
+			app.add_systems(Update, part_grass_around_player);
+		}
 		register_session_seed(app, reset_homeostatic_session);
+	}
+}
+
+// Parting is purely visual. Do not add collision shapes to the grass or
+// change a character's existing physics capsule.
+fn part_grass_around_player(
+	mut commands: Commands,
+	players: Query<Entity, (Added<world_player::Player>, Without<GrassPartingOccluder>)>,
+) {
+	for entity in &players {
+		commands.entity(entity).try_insert(GrassPartingOccluder::character());
 	}
 }
 

@@ -4,6 +4,7 @@ use bevy::prelude::*;
 use vegetation_shaders::wesl::{BladeDescriptor, GrassPatchHeader, LodThresholds, WindInputs};
 
 use crate::bounds::GrassBounds;
+use crate::parting::GrassPartingSettings;
 use crate::patch::GrassPatch;
 
 /// Tunables for GPU list capacities and wind. Authoring budgets live here, not in WESL.
@@ -13,9 +14,12 @@ pub struct GrassFieldSettings {
 	pub max_per_lod: u32,
 	pub wind: WindInputs,
 	pub lod: LodThresholds,
+	/// Optional inspection bands for the grove playground.
+	pub grove_lod_override: Option<LodThresholds>,
 	pub diagnostics: bool,
 	/// When set, select/draw use this time instead of `Time` (deterministic captures).
 	pub freeze_time_s: Option<f32>,
+	pub parting: GrassPartingSettings,
 }
 
 impl GrassFieldSettings {
@@ -40,8 +44,10 @@ impl Default for GrassFieldSettings {
 			max_per_lod: 1_048_576,
 			wind: WindInputs::gentle_botw(0.0),
 			lod: LodThresholds::field_default(),
+			grove_lod_override: None,
 			diagnostics: false,
 			freeze_time_s: None,
+			parting: GrassPartingSettings::default(),
 		}
 	}
 }
@@ -49,7 +55,11 @@ impl Default for GrassFieldSettings {
 /// CPU mirror of the persistent GPU blade/patch buffers.
 #[derive(Resource, Clone, Debug, Default)]
 pub struct GrassField {
+	pub gpu_reservation: Option<std::sync::Arc<crate::GrassGpuReservation>>,
 	pub blades: Vec<BladeDescriptor>,
+	/// CPU-authored descriptors occupy the prefix. GPU populations own disjoint
+	/// ranges after it, with offsets relative to the leased field.
+	pub(crate) populations: Vec<(u32, std::sync::Arc<crate::Population>)>,
 	pub patches: Vec<GrassPatchHeader>,
 	pub bounds: GrassBounds,
 	pub generation: u64,
@@ -62,11 +72,13 @@ impl GrassField {
 		settings: &GrassFieldSettings,
 	) -> Self {
 		let patches: Vec<_> = patches.into_iter().collect();
+		let gpu_reservation =
+			if patches.len() == 1 { patches[0].gpu_reservation.clone() } else { None };
 		let grove_residency = patches.iter().any(|patch| patch.grove_residency);
 		let mut blades = Vec::new();
 		let mut headers = Vec::new();
 		let mut bounds = GrassBounds::empty();
-		for patch in patches {
+		for patch in patches.iter().copied().filter(|p| p.population.is_none()) {
 			if blades.len() as u32 >= settings.max_blades {
 				break;
 			}
@@ -80,7 +92,32 @@ impl GrassField {
 			blades.extend(desc);
 			headers.push(header);
 		}
-		Self { blades, patches: headers, bounds, generation: 0, grove_residency }
+		let mut populations = Vec::new();
+		let mut next = blades.len();
+		for patch in patches {
+			let Some(population) = &patch.population else { continue };
+			if patch.is_empty() || next + crate::population::SLOTS > settings.max_blades as usize {
+				continue;
+			}
+			let header = patch.header(next as u32, crate::population::SLOTS as u32, settings);
+			let mut population = population.clone();
+			if header.coverage != 1.0 {
+				std::sync::Arc::make_mut(&mut population).coverage = header.coverage;
+			}
+			populations.push((next as u32, population));
+			headers.push(header);
+			bounds = bounds.union(patch.bounds(settings));
+			next += crate::population::SLOTS;
+		}
+		Self {
+			blades,
+			populations,
+			patches: headers,
+			bounds,
+			generation: 0,
+			grove_residency,
+			gpu_reservation,
+		}
 	}
 
 	pub fn with_generation(mut self, generation: u64) -> Self {
@@ -88,7 +125,11 @@ impl GrassField {
 		self
 	}
 
+	pub fn slot_count(&self) -> usize {
+		self.blades.len() + self.populations.len() * crate::population::SLOTS
+	}
+
 	pub fn is_empty(&self) -> bool {
-		self.blades.is_empty()
+		self.slot_count() == 0
 	}
 }

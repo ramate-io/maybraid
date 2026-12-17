@@ -17,8 +17,7 @@ fn meadow_color_field(world_xz: vec2<f32>) -> f32 {
     return saturate(n0 * 0.62 + n1 * 0.38);
 }
 
-/// Per-blade / per-patch palette: cooler dark roots, warm light tips, yellow-green
-/// and deep-green patches, occasional dry gold. `species_mid` tints the mix.
+/// A cool-to-warm wash over each species, with occasional dry gold.
 fn grass_variation_palette(
     species_mid: vec3<f32>,
     world_xz: vec2<f32>,
@@ -27,19 +26,14 @@ fn grass_variation_palette(
     let field = meadow_color_field(world_xz);
     let u = hash_u32_to_unit(plant_id ^ 0x7feb352du);
     let v = hash_u32_to_unit(plant_id ^ 0x27d4eb2du);
-    let deep = vec3<f32>(0.05, 0.22, 0.08);
-    let lush = vec3<f32>(0.12, 0.40, 0.10);
-    let yellow = vec3<f32>(0.38, 0.52, 0.10);
-    let gold = vec3<f32>(0.52, 0.44, 0.12);
-    let yellow_amt = saturate(field * 0.82 + u * 0.38);
-    var mid = mix(deep, mix(lush, yellow, yellow_amt), 0.38 + 0.55 * field);
-    mid = mix(mid, species_mid, 0.16);
+    let wash = mix(vec3<f32>(0.46, 0.72, 1.04), vec3<f32>(1.26, 1.08, 0.72), field);
+    var tip_rgb = species_mid * wash * (0.83 + 0.27 * u);
     if (v > 0.93) {
-        mid = mix(mid, gold, 0.78);
+        tip_rgb = mix(tip_rgb, vec3<f32>(0.80, 0.64, 0.21), 0.49);
     }
-    let root_rgb = mid * vec3<f32>(0.32, 0.48, 0.62);
-    let tip_rgb = mid * vec3<f32>(1.38, 1.22, 0.78) + vec3<f32>(0.06, 0.10, 0.02);
-    return VegetationPalette(root_rgb, saturate(tip_rgb));
+    tip_rgb = saturate(tip_rgb);
+    let root_rgb = tip_rgb * vec3<f32>(0.19, 0.29, 0.50) + vec3<f32>(0.01, 0.024, 0.027);
+    return VegetationPalette(root_rgb, tip_rgb);
 }
 
 fn grass_albedo(palette: VegetationPalette, t: f32, variation: f32) -> vec3<f32> {

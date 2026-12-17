@@ -4,7 +4,7 @@ mod config;
 mod crown;
 mod spine;
 
-use bevy_math::Vec3;
+use bevy_math::{Quat, Vec3};
 
 pub use config::FrondConfig;
 pub use crown::{align_frond_direction, crown_directions, length_scale};
@@ -71,6 +71,31 @@ impl Default for FrondCrownShape {
 	}
 }
 
+/// One unsampled rachis anchored in a crown. Generation chooses its frame and
+/// deterministic length; rendering chooses tessellation independently.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FrondRachisParameters {
+	pub origin: Vec3,
+	pub rotation: Quat,
+	pub config: FrondConfig,
+	pub seed: u32,
+	pub index: u32,
+	pub leaflet_length_scale: f32,
+}
+
+impl FrondRachisParameters {
+	/// Coefficient bound, without sampling the rachis or expanding leaf geometry.
+	pub fn conservative_bounds(&self) -> (Vec3, Vec3) {
+		let forward = self.rotation * Vec3::X;
+		let up = self.rotation * Vec3::Y;
+		let right = self.rotation * Vec3::Z;
+		let reach = forward.abs() * self.config.length
+			+ up.abs() * (self.config.arch_lift.abs() + self.config.droop.abs())
+			+ right.abs() * self.config.width * self.leaflet_length_scale.max(1.0) * 0.5;
+		(self.origin - reach, self.origin + reach)
+	}
+}
+
 /// One straight frond segment along a drooping rachis (VegetationComponents GLB emission).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FrondRachisSegment {
@@ -91,6 +116,34 @@ impl FrondCrownShape {
 			twist: self.twist,
 			leaflet_count: self.leaflet_count.max(2),
 		}
+	}
+
+	/// Compact crown controls only: does not evaluate `spine_at`, sample a
+	/// polyline, or create any leaflet/rachis surface geometry.
+	pub fn frond_parameters_at(&self, origin: Vec3) -> Vec<FrondRachisParameters> {
+		let config = self.frond_config(1.0);
+		crown_directions(
+			self.frond_count,
+			self.seed,
+			self.downward_tilt_radians,
+			self.outward_spread_radians,
+			self.emission_lift_radians,
+		)
+		.into_iter()
+		.enumerate()
+		.map(|(i, direction)| {
+			let mut config = config;
+			config.length *= length_scale(i as u32, self.seed, 0.82, 1.08);
+			FrondRachisParameters {
+				origin,
+				rotation: align_frond_direction(direction),
+				config,
+				seed: self.seed as u32,
+				index: i as u32,
+				leaflet_length_scale: self.leaflet_length_scale,
+			}
+		})
+		.collect()
 	}
 
 	/// Connected rachis runs (one chain per frond) for VegetationComponents at `origin`.
@@ -174,5 +227,49 @@ mod tests {
 				first.direction
 			);
 		}
+	}
+}
+
+#[cfg(test)]
+mod analytic_tests {
+	use super::*;
+
+	#[test]
+	fn compact_controls_match_original_rachis_equations_and_seeded_directions() -> anyhow::Result<()>
+	{
+		let shape = FrondCrownShape {
+			seed: 1_073_127_521,
+			arch_lift: 0.4,
+			droop: 0.7,
+			spine_segments: 11,
+			..Default::default()
+		};
+		let origin = Vec3::new(7.0, 3.0, -8.0);
+		let parameters = shape.frond_parameters_at(origin);
+		let runs = shape.frond_runs_at(origin);
+		assert_eq!(parameters.len(), runs.len());
+		for (curve, run) in parameters.iter().zip(&runs) {
+			let (lo, hi) = curve.conservative_bounds();
+			for (i, segment) in run.iter().enumerate() {
+				let t = i as f32 / shape.spine_segments as f32;
+				let expected = curve.origin + curve.rotation * spine_at(&curve.config, t);
+				assert!((segment.start - expected).length() < 1e-5);
+				assert!(expected.cmpge(lo).all() && expected.cmple(hi).all());
+			}
+			let tip = curve.origin + curve.rotation * spine_at(&curve.config, 1.0);
+			let last = run.last().ok_or_else(|| anyhow::anyhow!("empty original frond"))?;
+			assert!((last.start + last.direction * last.length - tip).length() < 1e-5);
+		}
+		let mut denser = shape.clone();
+		denser.spine_segments = 1000;
+		let denser = denser.frond_parameters_at(origin);
+		assert_eq!(parameters.len(), denser.len());
+		for (a, b) in parameters.iter().zip(&denser) {
+			assert_eq!(a.rotation, b.rotation);
+			assert_eq!(a.config.length, b.config.length);
+			assert_eq!(a.config.arch_lift, b.config.arch_lift);
+			assert_eq!(a.config.droop, b.config.droop);
+		}
+		Ok(())
 	}
 }

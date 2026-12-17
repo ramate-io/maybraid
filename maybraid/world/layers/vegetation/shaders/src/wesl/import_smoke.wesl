@@ -6,10 +6,19 @@
 //! import vegetation_shaders::wesl::wind::{wind_field, deform_along_curve};
 //! import vegetation_shaders::wesl::lod::{projected_height_px, lod_bucket, nested_keep};
 //! import vegetation_shaders::wesl::shading::{grass_albedo, painterly_lit};
-//! import vegetation_shaders::wesl::layout::{BladeDescriptor, GrassViewUniform};
+//! import vegetation_shaders::wesl::layout::{BladeDescriptor, GrassViewUniform, GrassPartingUniform};
+//! import vegetation_shaders::wesl::parting::{part_along_curve, part_along_length, depth_gap_weight};
 //! ```
 
 import vegetation_shaders::wesl::hash::{hash_u32, density_rank, plant_id};
+import vegetation_shaders::wesl::ecology::{candidate_uv, habitat_index};
+import vegetation_shaders::wesl::bark::{bark_depth, bark_parallax, bark_wash, BARK_RING};
+import vegetation_shaders::wesl::canopy::{canopy_field, canopy_supported_density, CanopyFieldParams};
+import vegetation_shaders::wesl::tuft::tuft_vertex;
+import vegetation_shaders::wesl::foliage_mask::{
+    foliage_hash13, foliage_noise3, foliage_leaf_field, foliage_mask_plane,
+    foliage_hanging_mask, HangingMaskParams,
+};
 import vegetation_shaders::wesl::curve::{
     blade_rest_sample,
     ribbon_vertex,
@@ -48,10 +57,27 @@ import vegetation_shaders::wesl::shading::{
     drape_strand_tint,
     VegetationPalette,
 };
-import vegetation_shaders::wesl::layout::{BladeDescriptor, GrassViewUniform};
+import vegetation_shaders::wesl::layout::{BladeDescriptor, GrassViewUniform, GrassPartingUniform};
+import vegetation_shaders::wesl::parting::{
+    part_along_curve,
+    part_along_length,
+    depth_gap_weight,
+    parting_along,
+    PARTING_MODE_DEPTH,
+    PARTING_MODE_RASTER,
+};
 
-fn smoke_eval(blade: BladeDescriptor, view: GrassViewUniform, t: f32, side: f32) -> vec4<f32> {
+fn smoke_eval(
+    blade: BladeDescriptor,
+    view: GrassViewUniform,
+    parting: GrassPartingUniform,
+    t: f32,
+    side: f32,
+) -> vec4<f32> {
     let id = plant_id(blade.plant_id, 0u);
+    let _habitat = habitat_index(candidate_uv(0u, vec2<u32>(1u), id), blade.root.xz, id);
+    let uv = bark_parallax(vec2<f32>(t, side), vec2<f32>(0.02), BARK_RING);
+    let _wash = bark_wash(blade.palette.xyz, BARK_RING, uv, bark_depth(uv, BARK_RING));
     let rank = density_rank(id);
     let _h = hash_u32(id);
     let rest = blade_rest_sample(
@@ -72,7 +98,16 @@ fn smoke_eval(blade: BladeDescriptor, view: GrassViewUniform, t: f32, side: f32)
         blade.root.xz,
         WindInputs(view.wind.xy, view.lod_distances.x, view.wind.w, view.world_position.w),
     );
-    let deformed = deform_along_curve(pos, blade.root, t, wind, blade.shape.z);
+    let winded = deform_along_curve(pos, blade.root, t, wind, blade.shape.z);
+    let gap = depth_gap_weight(2.0, 2.4, parting.params.z);
+    let part_xz = vec2<f32>(parting.params.x, 0.0) * gap * parting_along(t, blade.shape.z);
+    var deformed = part_along_curve(winded, blade.root, t, part_xz, blade.shape.z);
+    if (u32(parting.params.w) == PARTING_MODE_RASTER) {
+        deformed = part_along_length(winded, blade.root, t, part_xz, blade.shape.z);
+    }
+    if (u32(parting.params.w) == PARTING_MODE_DEPTH) {
+        deformed = deformed;
+    }
     let thresholds = LodThresholds(
         view.lod_distances.y,
         view.lod_distances.z,
@@ -115,6 +150,15 @@ fn smoke_eval(blade: BladeDescriptor, view: GrassViewUniform, t: f32, side: f32)
     let _drape = drape_strand_mask(vec2<f32>(side, t), blade.plant_id, 1.0, 2u);
     let _dtint = drape_strand_tint(vec2<f32>(side, t), blade.plant_id);
     let _n2 = leaf_cluster_outward_normal(n, blade.normal, vec2<f32>(side, t), 1.0);
+    let hierarchy=canopy_field(blade.root,id,CanopyFieldParams(1.0,0.44,0.24,0.25,0.05));
+    let supported=canopy_supported_density(hierarchy.density,blade.root,0.22,0.62);
+    let tuft=tuft_vertex(id,false,bucket,0u);
+    let mask_plane=foliage_mask_plane(tuft.position,tuft.normal);
+    let fine_leaf=foliage_leaf_field(mask_plane*vec2<f32>(5.0,6.0),id,vec2<f32>(0.43,0.58));
+    let hanging=foliage_hanging_mask(vec2<f32>(side,t),id,HangingMaskParams(20.0,26.0,38.0,0.72,1.0));
+    let paint_noise=foliage_noise3(tuft.position)+foliage_hash13(tuft.position);
+    color+=vec3<f32>(hierarchy.density+hierarchy.macro_density+hierarchy.tuft_density
+        +hierarchy.paint+supported+fine_leaf+hanging+paint_noise+f32(tuft.group_id)+tuft.uv.y)*0.0;
     color = color + _n2 * 0.0 * select(0.0, 1.0, _keep) * select(0.0, 1.0, _keep_s) * _interior * _tint * _drape * _dtint;
     let _teardrop = leaf_teardrop_width(t);
     if (!keep || bucket > 2u) {
@@ -165,5 +209,13 @@ fn fragment() -> @location(0) vec4<f32> {
     span.lod = 0u;
     let _step = span_step(span, 0u, 0u, 0u);
     let _mapped = span.branch_off + span.leaf_off + span.leaf_count + span.lod + SPAN_ITEM_NONE + _step.x;
-    return smoke_eval(blade, view, 0.5, 1.0);
+    var parting: GrassPartingUniform;
+    parting.camera_clip_from_world = view.clip_from_world;
+    parting.camera_world_from_clip = view.world_from_clip;
+    parting.params = vec4<f32>(0.35, 0.85, 1.6, 1.0);
+    parting.extras = vec4<f32>(28.0, 0.22, 3.0, 0.0);
+    parting.camera_right = vec4<f32>(1.0, 0.0, 0.0, 0.0);
+    parting.camera_forward = vec4<f32>(0.0, 0.0, 1.0, 0.0);
+    parting.camera_position = view.world_position;
+    return smoke_eval(blade, view, parting, 0.5, 1.0);
 }

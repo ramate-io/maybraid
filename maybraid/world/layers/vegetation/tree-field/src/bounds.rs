@@ -25,6 +25,13 @@ impl TreeBounds {
 	}
 
 	pub fn from_plant(plant: &PlantDescriptor, wind_strength_m: f32) -> Self {
+		// Authored records already bound all source-kit LODs and structural wood.
+		// Bounded coherent motion needs only a metre-scale margin; using total
+		// height here also inflated banyan crowns by their below-ground roots.
+		if plant.is_authored() {
+			let pad = Vec3::splat(wind_strength_m.abs() * 1.2);
+			return Self { min: plant.aabb_min - pad, max: plant.aabb_max + pad };
+		}
 		let pad = plant.conservative_extent_m(wind_strength_m);
 		Self {
 			min: plant.root - Vec3::new(pad, 0.05, pad),
@@ -56,11 +63,7 @@ impl TreeBounds {
 		point.cmpge(self.min).all() && point.cmple(self.max).all()
 	}
 
-	pub fn covers_wind(
-		plant: &PlantDescriptor,
-		wind_strength_m: f32,
-		stiffness: f32,
-	) -> bool {
+	pub fn covers_wind(plant: &PlantDescriptor, wind_strength_m: f32, stiffness: f32) -> bool {
 		let pad = max_wind_displacement_m(plant.height_m, wind_strength_m, stiffness);
 		pad <= plant.conservative_extent_m(wind_strength_m) + 1e-4
 	}
@@ -73,6 +76,26 @@ mod tests {
 	use crate::topology::TreePlant;
 	use bevy::math::Vec3Swizzles;
 	use vegetation_shaders::wesl::{deform_along_curve, wind_field, WindInputs};
+
+	#[test]
+	fn authored_bounds_do_not_expand_the_crown_by_underground_root_depth() {
+		let mut plant = PlantDescriptor::inactive().with_active().with_authored_geometry();
+		plant.root = Vec3::new(1600.0, 0.0, 1800.0);
+		plant.height_m = 1200.0;
+		plant.aabb_min = Vec3::new(1200.0, -780.0, 1450.0);
+		plant.aabb_max = Vec3::new(2100.0, 440.0, 2330.0);
+		assert_eq!(
+			TreeBounds::from_plant(&plant, 0.0),
+			TreeBounds { min: plant.aabb_min, max: plant.aabb_max }
+		);
+		assert_eq!(
+			TreeBounds::from_plant(&plant, 1.0),
+			TreeBounds {
+				min: plant.aabb_min - Vec3::splat(1.2),
+				max: plant.aabb_max + Vec3::splat(1.2),
+			}
+		);
+	}
 
 	#[test]
 	fn bounds_cover_deformed_tip() -> anyhow::Result<()> {

@@ -30,10 +30,25 @@ impl GrassBounds {
 		wind_strength_m: f32,
 		stiffness: f32,
 	) -> Self {
+		Self::from_samples_with_parting(samples, height_m, wind_strength_m, 0.0, stiffness)
+	}
+
+	pub fn from_samples_with_parting(
+		samples: &[SurfaceSample],
+		height_m: f32,
+		wind_strength_m: f32,
+		parting_strength_m: f32,
+		stiffness: f32,
+	) -> Self {
 		let mut bounds = Self::empty();
 		for sample in samples {
 			let blade = sample.blade_height_m(height_m);
-			let pad = max_wind_displacement_m(blade, wind_strength_m, stiffness) + blade + 0.08;
+			let pad = max_wind_displacement_m(blade, wind_strength_m, stiffness)
+				+ vegetation_shaders::wesl::max_parting_displacement_m(
+					blade,
+					parting_strength_m,
+					stiffness,
+				) + blade + 0.08;
 			bounds.include_point(sample.root, pad, blade);
 		}
 		if samples.is_empty() {

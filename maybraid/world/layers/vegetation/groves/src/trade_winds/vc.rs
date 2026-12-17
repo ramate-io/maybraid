@@ -87,6 +87,8 @@ enum TradeWindsKind {
 
 #[derive(Clone)]
 pub struct TradeWindsPlant {
+	varietal: &'static str,
+	variant: u32,
 	pub placement: Placement,
 	kind: TradeWindsKind,
 	stick_material: MaterialRef,
@@ -103,6 +105,67 @@ pub struct TradeWinds {
 }
 
 impl TradeWinds {
+	/// Existing generated species, pose, materials and true wood graph for GPU presentation.
+	pub fn gpu_authored_plants(&self) -> Vec<crate::grove::authored::AuthoredGrovePlant> {
+		self.plants
+			.iter()
+			.filter_map(|plant| match &plant.kind {
+				TradeWindsKind::Storybook(tree) => {
+					Some(crate::grove::authored::AuthoredGrovePlant::from_vegetation(
+						crate::grove::authored::AuthoredSpecies::Storybook,
+						plant.varietal,
+						plant.variant,
+						Arc::clone(tree),
+						plant.placement,
+						&plant.stick_material,
+						&plant.ball_material,
+						&plant.frond_material,
+						true,
+					))
+				}
+				TradeWindsKind::Honu(tree) => {
+					Some(crate::grove::authored::AuthoredGrovePlant::from_vegetation(
+						crate::grove::authored::AuthoredSpecies::HonuBanyan,
+						plant.varietal,
+						plant.variant,
+						Arc::clone(tree),
+						plant.placement,
+						&plant.stick_material,
+						&plant.ball_material,
+						&plant.frond_material,
+						true,
+					))
+				}
+				TradeWindsKind::Sope(tree) => {
+					Some(crate::grove::authored::AuthoredGrovePlant::from_vegetation(
+						crate::grove::authored::AuthoredSpecies::SopesBanyan,
+						plant.varietal,
+						plant.variant,
+						Arc::clone(tree),
+						plant.placement,
+						&plant.stick_material,
+						&plant.ball_material,
+						&plant.frond_material,
+						true,
+					))
+				}
+				TradeWindsKind::Waialea(tree) => {
+					Some(crate::grove::authored::AuthoredGrovePlant::from_vegetation(
+						crate::grove::authored::AuthoredSpecies::WaialeaPalm,
+						plant.varietal,
+						plant.variant,
+						Arc::clone(tree),
+						plant.placement,
+						&plant.stick_material,
+						&plant.ball_material,
+						&plant.frond_material,
+						true,
+					))
+				}
+			})
+			.collect()
+	}
+
 	pub fn from_placements(
 		placements: &[GroveCellVariant<TradeWindsCell>],
 		grove_noise: NoiseParams,
@@ -231,6 +294,13 @@ fn grow_plant(
 	grove_noise: NoiseParams,
 	tree_variants: u32,
 ) -> TradeWindsPlant {
+	let varietal = match placed.variant {
+		TradeWindsCell::TradeStorybook => "TradeStorybook",
+		TradeWindsCell::TradeSopesBanyan => "TradeSopesBanyan",
+		TradeWindsCell::TradeHonuBanyan => "TradeHonuBanyan",
+		TradeWindsCell::RareTallTradeStorybook => "RareTallTradeStorybook",
+		TradeWindsCell::RareTradeWaialeaPalm => "RareTradeWaialeaPalm",
+	};
 	let variant = patch_variant_index(placed.position, tree_variants);
 	let build_noise = variant_noise(grove_noise, variant);
 	let palette_noise = placement_noise(grove_noise, placed.position);
@@ -253,6 +323,8 @@ fn grow_plant(
 			let placement = Placement::new(placed.position, 0.0)
 				.with_scale(Vec3::splat((placed.scale * world_size).max(1e-4)));
 			TradeWindsPlant {
+				varietal,
+				variant,
 				placement,
 				kind: TradeWindsKind::Storybook(tree),
 				stick_material,
@@ -269,6 +341,8 @@ fn grow_plant(
 			let placement = Placement::new(placed.position, 0.0)
 				.with_scale(Vec3::splat((placed.scale * world_size).max(1e-4)));
 			TradeWindsPlant {
+				varietal,
+				variant,
 				placement,
 				kind: TradeWindsKind::Honu(HonuBanyan::grow_num(variant).0),
 				stick_material,
@@ -285,6 +359,8 @@ fn grow_plant(
 			let placement = Placement::new(placed.position, 0.0)
 				.with_scale(Vec3::splat((placed.scale * world_size).max(1e-4)));
 			TradeWindsPlant {
+				varietal,
+				variant,
 				placement,
 				kind: TradeWindsKind::Sope(SopesBanyan::grow_num(variant).0),
 				stick_material,
@@ -297,6 +373,8 @@ fn grow_plant(
 			let placement = Placement::new(placed.position, 0.0)
 				.with_scale(Vec3::splat((placed.scale * world_size).max(1e-4)));
 			TradeWindsPlant {
+				varietal,
+				variant,
 				placement,
 				kind: TradeWindsKind::Waialea(tree),
 				stick_material,

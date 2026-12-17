@@ -111,7 +111,11 @@ impl BraidOakTree {
 		let mut geometry = params.geometry.clone();
 		geometry.apply_braid_preset();
 		Self {
-			chain: geometry.build_chain(),
+			chain: crate::sculpted_wood::SculptedWood::broadleaf(
+				geometry.build_chain(),
+				geometry.height(),
+				geometry.canopy_noise.seed,
+			),
 			geometry,
 			stick_surface_noise: params.stick_surface_noise,
 		}
@@ -137,6 +141,10 @@ impl BraidOakTree {
 }
 
 impl VegetationComponents for BraidOakTree {
+	fn authored_wood(&self) -> Option<Vec<vegetation_components::authored::WoodBranch>> {
+		Some(crate::authored_wood::AuthoredWood::from_chain(&self.chain))
+	}
+
 	fn stick_nodes_for_level(&self, level: LodSceneLevel) -> Layers<StickNode> {
 		let nodes = match level {
 			LodSceneLevel::High => {

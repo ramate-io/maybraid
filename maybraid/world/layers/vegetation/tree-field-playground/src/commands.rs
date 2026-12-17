@@ -6,7 +6,7 @@ use game_commands::command::{CommandScript, GameCommand};
 use vegetation_components::CanopyShadowMode;
 use vegetation_tree_field::{LeafCloseStyle, TreeFieldSettings, TreePatch, TreePatchLod};
 
-use crate::camera::{yaw_pitch, CameraController};
+use crate::camera::{CameraController, yaw_pitch};
 use crate::ground::TurfPlane;
 use crate::kit;
 use crate::scene::{self, PatchKind};

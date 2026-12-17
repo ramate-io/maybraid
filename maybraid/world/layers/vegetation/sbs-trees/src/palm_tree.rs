@@ -143,6 +143,33 @@ pub(crate) fn crown_lod_probe(
 	(center, radius)
 }
 
+/// One compact analytic record per original crown direction, no rachis samples.
+pub(crate) fn analytic_fronds(
+	rings: &[(Vec3, FrondCrownShape)],
+) -> Vec<vegetation_components::AnalyticFrond> {
+	let mut records = Vec::new();
+	for (anchor, shape) in rings {
+		for curve in shape.frond_parameters_at(*anchor) {
+			records.push(vegetation_components::AnalyticFrond {
+				id: records.len() as u32,
+				seed: curve.seed,
+				origin: curve.origin,
+				forward: curve.rotation * Vec3::X,
+				up: curve.rotation * Vec3::Y,
+				right: curve.rotation * Vec3::Z,
+				length: curve.config.length,
+				width: curve.config.width,
+				arch_lift: curve.config.arch_lift,
+				droop: curve.config.droop,
+				twist: curve.config.twist,
+				leaflet_count: curve.config.leaflet_count,
+				leaflet_length_scale: curve.leaflet_length_scale,
+			});
+		}
+	}
+	records
+}
+
 /// AABB of rachis polylines for the given ring shapes / anchors.
 pub(crate) fn crown_aabb_from_rings(rings: &[(Vec3, FrondCrownShape)]) -> (Vec3, Vec3) {
 	let mut min = Vec3::splat(f32::INFINITY);

@@ -1,38 +1,78 @@
-//! GPU forest recomposition: trees, bushes, and grass at existing grove roots.
+//! Authored woody and compact grass presentation for every forest grove recipe.
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
 #[cfg(test)]
-use std::sync::{Mutex, MutexGuard};
+use std::sync::MutexGuard;
+use std::sync::{Arc, Mutex};
 
 use bevy::prelude::*;
 use lod::scene::{LodSceneCull, LodSceneCulls, LodSceneLevel, LodSceneStatus};
-use vegetation_bush_field::{BushPatch, BushRecipe};
-use vegetation_grass_field::GrassPatch;
-use vegetation_groves::GrovePlantSite;
-use vegetation_tree_field::{TreeField, TreeFieldSettings, TreeGrove, TreePatch, TreeRecipe};
+use vegetation_bush_field::BushPatch;
+use vegetation_grass_field::{GrassGpuReadiness, GrassPatch};
+use vegetation_tree_field::{TreeFieldSettings, TreeGpuReadiness, TreeGrove};
+
+use super::authored::AuthoredGroveCatalog;
 
 use crate::{ForestGroveTile, ForestLayer};
 
 static GPU_FOREST_VISUALS: AtomicBool = AtomicBool::new(false);
+static GPU_FOREST_BACKEND: Mutex<Option<TreeGpuReadiness>> = Mutex::new(None);
+static GPU_GRASS_BACKEND: Mutex<Option<GrassGpuReadiness>> = Mutex::new(None);
 #[cfg(test)]
 static ADMIT_LOCK: Mutex<()> = Mutex::new(());
 
-/// Persistent GPU visuals that replace grove kit meshes when the experiment is on.
+/// Persistent GPU visuals that replace grove kit meshes after backend admission.
 #[derive(Clone, Default)]
 pub struct GroveGpuVisuals {
+	/// The authoritative source remains alive for physics while the host is resident.
+	pub authored: Option<Arc<AuthoredGroveCatalog>>,
 	pub trees: Option<TreeGrove>,
 	pub bushes: Option<BushPatch>,
 	pub grass: Option<GrassPatch>,
+	/// Additional recipe contributions retain their biome-specific grass palettes.
+	pub additional_grass: Vec<GrassPatch>,
 }
 
 impl GroveGpuVisuals {
 	pub fn admit(admitted: bool) {
+		if let Ok(mut backend) = GPU_FOREST_BACKEND.lock() {
+			*backend = None;
+		}
+		if let Ok(mut backend) = GPU_GRASS_BACKEND.lock() {
+			*backend = None;
+		}
 		GPU_FOREST_VISUALS.store(admitted, Ordering::Relaxed);
+	}
+
+	pub(super) fn require_backend(readiness: TreeGpuReadiness) {
+		if let Ok(mut backend) = GPU_FOREST_BACKEND.lock() {
+			*backend = Some(readiness);
+		}
+	}
+
+	pub(super) fn require_grass_backend(readiness: GrassGpuReadiness) {
+		if let Ok(mut backend) = GPU_GRASS_BACKEND.lock() {
+			*backend = Some(readiness);
+		}
 	}
 
 	pub fn admitted() -> bool {
 		GPU_FOREST_VISUALS.load(Ordering::Relaxed)
+			&& GPU_FOREST_BACKEND.lock().is_ok_and(|backend| {
+				backend.as_ref().is_none_or(TreeGpuReadiness::supports_submission)
+			}) && GPU_GRASS_BACKEND.lock().is_ok_and(|backend| {
+			backend.as_ref().is_none_or(GrassGpuReadiness::supports_submission)
+		})
+	}
+
+	/// The ordinary grass renderer can also present CPU-authored sites.
+	/// Use the procedural source on compute adapters. The render queue holds
+	/// new populations while the pipeline compiles.
+	pub(crate) fn population_admitted() -> bool {
+		Self::admitted()
+			&& GPU_GRASS_BACKEND.lock().is_ok_and(|backend| {
+				backend.as_ref().is_some_and(GrassGpuReadiness::supports_population)
+			})
 	}
 
 	/// Hold this while flipping admission so parallel tests do not race.
@@ -69,84 +109,122 @@ impl GroveGpuVisuals {
 		.with_customs()
 	}
 
-	pub fn claim(tile: &ForestGroveTile, layer: ForestLayer, settings: &TreeFieldSettings) -> Self {
-		if !Self::admitted() {
-			return Self::default();
-		}
-		let sites = tile.plant_sites();
-		if sites.is_empty() {
-			return Self::default();
-		}
-		let seed = TreePatch::seed_from_origin(sites[0].root);
-		match Self::field_kind(tile, layer) {
-			GpuFieldKind::Tree => {
-				Self { trees: Self::tree_grove(&sites, seed, settings), ..Self::default() }
-			}
-			GpuFieldKind::Bush => {
-				Self { bushes: Some(Self::bush_patch(&sites, seed)), ..Self::default() }
-			}
-			GpuFieldKind::Grass => Self {
-				grass: Some(
-					GrassPatch::from_oriented_height_sites(
-						seed,
-						sites.iter().copied().map(GrovePlantSite::oriented_height),
-					)
-					.with_grove_residency(),
-				),
-				..Self::default()
-			},
+	pub fn allows(_tile: &ForestGroveTile) -> bool {
+		true
+	}
+
+	pub fn grass_patches(&self) -> impl Iterator<Item = &GrassPatch> {
+		self.grass.iter().chain(&self.additional_grass)
+	}
+
+	/// Grass-only sites, excluding woody plants in mixed recipes.
+	pub fn grass_sites(tile: &ForestGroveTile) -> Vec<vegetation_groves::GrovePlantSite> {
+		match tile {
+			ForestGroveTile::TropicalTufts(grove) => grove.plant_sites(),
+			ForestGroveTile::BushScrub(grove) => grove.grass_plant_sites(),
+			ForestGroveTile::TropicalUndergrowth(grove) => grove.grass_plant_sites(),
+			_ if tile.is_tuft() => tile.plant_sites(),
+			_ => Vec::new(),
 		}
 	}
 
-	/// Tuft tiles are always grass. Other plants follow the stacked forest layer:
-	/// understory and leftover tuft-layer woody become bushes; canopy becomes trees.
-	pub fn field_kind(tile: &ForestGroveTile, layer: ForestLayer) -> GpuFieldKind {
-		if tile.is_tuft() {
-			return GpuFieldKind::Grass;
-		}
-		match layer {
-			ForestLayer::Tufts | ForestLayer::Understory => GpuFieldKind::Bush,
-			ForestLayer::LowerCanopy | ForestLayer::UpperCanopy => GpuFieldKind::Tree,
-		}
-	}
-
-	fn tree_grove(
-		sites: &[GrovePlantSite],
-		seed: u32,
+	pub fn claim(
+		tile: &ForestGroveTile,
+		_layer: ForestLayer,
 		settings: &TreeFieldSettings,
-	) -> Option<TreeGrove> {
-		let recipe = TreeRecipe::storybook().pin_authored_size();
-		let patch = TreePatch::from_oriented_height_sites(
-			seed,
-			&Self::capped_sites(sites, settings.max_plants),
-			recipe,
-		);
-		match TreeField::from_plants(patch.plants(), settings) {
-			Ok(field) => Some(TreeGrove(Arc::new(field))),
+	) -> Self {
+		Self::claim_tiles(std::slice::from_ref(tile), settings)
+	}
+
+	pub fn claim_tiles(tiles: &[ForestGroveTile], settings: &TreeFieldSettings) -> Self {
+		if !Self::admitted() || tiles.is_empty() {
+			return Self::default();
+		}
+		let grass = tiles
+			.iter()
+			.filter_map(|tile| {
+				let sites = Self::grass_sites(tile);
+				(!sites.is_empty()).then(|| super::ground_cover::patch(tile, sites))
+			})
+			.collect();
+		Self::claim_fields(tiles, settings, grass)
+	}
+
+	pub(crate) fn claim_fields(
+		tiles: &[ForestGroveTile],
+		settings: &TreeFieldSettings,
+		mut grass: Vec<GrassPatch>,
+	) -> Self {
+		let slots = grass.iter().map(GrassPatch::slot_count).sum::<usize>();
+		if slots > vegetation_grass_field::GrassFieldSettings::default().max_blades as usize {
+			warn!("grass site capacity exceeded; retaining complete legacy presentation");
+			return Self::default();
+		}
+		let mut catalog = match AuthoredGroveCatalog::from_tiles(tiles, settings) {
+			Ok(catalog) => catalog,
 			Err(reason) => {
-				warn!(target: "maybraid.tree_field", reason, "grove retained legacy visuals");
-				None
+				warn!(target: "maybraid.tree_field", reason, "grove admission failed; retaining complete legacy presentation");
+				return Self::default();
 			}
+		};
+		// Reserve real address ranges before suppressing legacy kits. Native GPU
+		// catalogs use these same offsets, so fragmentation cannot evade the cap.
+		if let Ok(backend) = GPU_FOREST_BACKEND.lock() {
+			if let Some(backend) = backend.as_ref() {
+				let counts = [
+					catalog.field.plants.len(),
+					catalog.field.branches.len(),
+					catalog.field.leaves.len(),
+				];
+				let Some(lease) = backend.reserve(counts) else {
+					warn!(
+						"tree residency capacity exceeded; retaining complete legacy presentation"
+					);
+					return Self::default();
+				};
+				Arc::make_mut(&mut catalog.field).gpu_reservation = Some(lease);
+			}
+		}
+		if let Ok(backend) = GPU_GRASS_BACKEND.lock() {
+			if let Some(backend) = backend.as_ref() {
+				for patch in &mut grass {
+					let Some(lease) = backend.reserve(patch.slot_count()) else {
+						warn!("grass residency capacity exceeded; retaining complete legacy presentation");
+						return Self::default();
+					};
+					patch.gpu_reservation = Some(lease);
+				}
+			}
+		}
+		let has_wood = !catalog.plants.is_empty();
+		// Empty recipes still own an empty catalog, preventing accidental legacy
+		// activation when another contribution streams into the logical grove.
+		let trees = (has_wood || grass.is_empty()).then(|| TreeGrove(Arc::clone(&catalog.field)));
+		let authored = has_wood.then(|| Arc::new(catalog));
+		let mut patches = grass.into_iter();
+		Self {
+			trees,
+			authored,
+			grass: patches.next(),
+			additional_grass: patches.collect(),
+			..Self::default()
 		}
 	}
 
-	fn bush_patch(sites: &[GrovePlantSite], seed: u32) -> BushPatch {
-		let recipe = BushRecipe::small_scrub().pin_authored_size();
-		BushPatch::from_oriented_height_sites(seed, &Self::capped_sites(sites, 4_096), recipe)
-			.with_grove_residency()
-	}
-
-	fn capped_sites(sites: &[GrovePlantSite], max_plants: u32) -> Vec<(Vec3, Vec3, f32)> {
-		sites
-			.iter()
-			.take(max_plants as usize)
-			.map(|site| site.oriented_height())
-			.collect()
+	/// Primary render field. Mixed groves also emit their compact grass patches;
+	/// woody shrubs share the species-preserving authored tree renderer.
+	pub fn field_kind(tile: &ForestGroveTile, _layer: ForestLayer) -> GpuFieldKind {
+		if tile.is_tuft() && !matches!(tile, ForestGroveTile::TropicalTufts(_)) {
+			GpuFieldKind::Grass
+		} else {
+			// Woody shrubs use the authored tree renderer, not generic bush recipes.
+			GpuFieldKind::Tree
+		}
 	}
 }
 
-/// Which GPU field a forest layer uses. Large canopies become storybook trees;
-/// understory becomes bushes; tufts become grass.
+/// Semantic field classification. Production authored woody shrubs use `Tree`;
+/// `Bush` remains available for the procedural bush-field experiment.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GpuFieldKind {
 	Tree,

@@ -1,13 +1,17 @@
 //! Render-world compute compaction, indirect args, and opaque draws.
 
+mod populate;
+
 use std::borrow::Cow;
 use std::collections::HashMap;
 
 use bevy::core_pipeline::core_3d::{
 	Opaque3d, Opaque3dBatchSetKey, Opaque3dBinKey, CORE_3D_DEPTH_FORMAT,
 };
+use bevy::core_pipeline::prepass::ViewPrepassTextures;
 use bevy::core_pipeline::schedule::camera_driver;
 use bevy::ecs::system::{lifetimeless::SRes, SystemParamItem};
+use bevy::math::Vec3Swizzles;
 use bevy::mesh::VertexBufferLayout;
 use bevy::prelude::*;
 use bevy::render::camera::{DirtySpecializations, PendingQueues};
@@ -17,16 +21,19 @@ use bevy::render::render_phase::{
 	RenderCommand, RenderCommandResult, SetItemPipeline, TrackedRenderPass, ViewBinnedRenderPhases,
 };
 use bevy::render::render_resource::binding_types::{
-	storage_buffer_read_only_sized, storage_buffer_sized, uniform_buffer,
+	sampler, storage_buffer_read_only_sized, storage_buffer_sized, texture_2d, texture_depth_2d,
+	uniform_buffer,
 };
 use bevy::render::render_resource::{
-	BindGroup, BindGroupEntries, BindGroupLayoutDescriptor, BindGroupLayoutEntries, Buffer,
-	BufferDescriptor, BufferInitDescriptor, BufferUsages, CachedComputePipelineId,
+	AddressMode, BindGroup, BindGroupEntries, BindGroupLayoutDescriptor, BindGroupLayoutEntries,
+	Buffer, BufferDescriptor, BufferInitDescriptor, BufferUsages, CachedComputePipelineId,
 	CachedPipelineState, Canonical, ColorTargetState, ColorWrites, CompareFunction,
-	ComputePassDescriptor, ComputePipelineDescriptor, DepthStencilState, FragmentState,
-	IndexFormat, PipelineCache, PrimitiveState, RenderPipeline, RenderPipelineDescriptor,
-	ShaderStages, Specializer, SpecializerKey, TextureFormat, Variants, VertexAttribute,
-	VertexFormat, VertexState, VertexStepMode,
+	ComputePassDescriptor, ComputePipelineDescriptor, DepthStencilState, Extent3d, FilterMode,
+	FragmentState, IndexFormat, MipmapFilterMode, Origin3d, PipelineCache, PrimitiveState,
+	RenderPipeline, RenderPipelineDescriptor, Sampler, SamplerBindingType, SamplerDescriptor,
+	ShaderStages, Specializer, SpecializerKey, TexelCopyBufferLayout, TexelCopyTextureInfo,
+	Texture, TextureDescriptor, TextureDimension, TextureFormat, TextureSampleType, TextureUsages,
+	TextureView, Variants, VertexAttribute, VertexFormat, VertexState, VertexStepMode,
 };
 use bevy::render::renderer::{
 	RenderAdapter, RenderContext, RenderDevice, RenderGraph, RenderQueue,
@@ -36,13 +43,15 @@ use bevy::render::view::{ExtractedView, RenderVisibleEntities, RetainedViewEntit
 use bevy::render::{Render, RenderApp, RenderStartup, RenderSystems};
 use vegetation_components::CanopyShadowMode;
 use vegetation_shaders::wesl::{
-	GeometryLod, GrassDrawParams, GrassViewUniform, LodThresholds, BLADE_DESCRIPTOR_STRIDE,
-	DRAW_INDEXED_INDIRECT_STRIDE, GRASS_LOD_COUNT, GRASS_VIEW_KIND_CAMERA, GRASS_VIEW_KIND_SHADOW,
+	GeometryLod, GrassDrawParams, GrassPartingUniform, GrassViewUniform, LodThresholds,
+	BLADE_DESCRIPTOR_STRIDE, DRAW_INDEXED_INDIRECT_STRIDE, GRASS_LOD_COUNT, GRASS_VIEW_KIND_CAMERA,
+	GRASS_VIEW_KIND_SHADOW,
 };
 
 use crate::capability::{GrassGpuCapability, GrassGpuMode};
 use crate::catalog::{select_dispatch_size, CatalogApply, GroveEncodeStats, GroveId};
 use crate::diagnostics::GrassFieldStats;
+use crate::gpu::populate::{PendingPopulations, PopulatePipeline};
 use crate::gpu_arena::{
 	encode_arena_copies, grow_list_buffers, grow_storage_buffer, stage_buffer_write,
 	upload_visible_spans, PendingBufferCopy, PendingBufferWrite, INITIAL_LIST_ITEMS,
@@ -51,8 +60,9 @@ use crate::grove_catalog::{GrassCatalogOps, GrassGroveCatalog};
 use crate::grove_cull::cull_grass_patches;
 use crate::grove_record::GroveVisibleSpan;
 use crate::grove_retain::{remember_bands, GroveRetainPolicy, GroveSubmit, RetainedGroveFrame};
+use crate::parting::{GrassPartingMode, PartingMask, PARTING_MASK_HEIGHT, PARTING_MASK_WIDTH};
 use crate::plugin::{ExtractedGrassField, GrassFieldPresenter};
-use crate::select::GrassSelector;
+use crate::select::{CompactedLists, GrassSelector};
 use crate::shaders::{BLADE_SHADER, FINALIZE_SHADER, SELECT_SHADER};
 use crate::template::BladeTemplate;
 use crate::SELECT_WORKGROUP;
@@ -61,20 +71,26 @@ pub struct GrassGpuPlugin;
 
 impl Plugin for GrassGpuPlugin {
 	fn build(&self, app: &mut App) {
+		let readiness = app.world().resource::<crate::GrassGpuReadiness>().clone();
 		let Some(render_app) = app.get_sub_app_mut(RenderApp) else {
 			return;
 		};
 		render_app
 			.init_resource::<PendingGrassQueues>()
 			.init_resource::<GrassGpuState>()
-			.insert_resource(GrassGroveCatalog::render())
+			.insert_resource(GrassGroveCatalog::render_with_backend(readiness.clone()))
+			.insert_resource(readiness)
 			.init_resource::<GroveEncodeStats>()
 			.add_render_command::<Opaque3d, DrawGrass>()
-			.add_systems(RenderStartup, (detect_capability, init_grass_pipelines, init_templates))
+			.add_systems(
+				RenderStartup,
+				(detect_capability, init_grass_pipelines, init_templates, init_parting_gpu),
+			)
 			.add_systems(
 				Render,
 				(
 					prepare_grass_buffers.in_set(RenderSystems::PrepareResources),
+					prepare_parting_bind_group.in_set(RenderSystems::PrepareBindGroups),
 					queue_grass.in_set(RenderSystems::Queue),
 				),
 			)
@@ -85,15 +101,30 @@ impl Plugin for GrassGpuPlugin {
 #[derive(Default, Deref, DerefMut, Resource)]
 struct PendingGrassQueues(PendingQueues);
 
-fn detect_capability(mut commands: Commands, adapter: Res<RenderAdapter>) {
-	commands.insert_resource(GrassGpuCapability::detect(&adapter));
+fn detect_capability(
+	mut commands: Commands,
+	adapter: Res<RenderAdapter>,
+	device: Res<RenderDevice>,
+	readiness: Res<crate::GrassGpuReadiness>,
+) {
+	let capability = GrassGpuCapability::detect(&adapter);
+	let limits = device.limits();
+	readiness.configure(
+		u64::from(limits.max_storage_buffer_binding_size),
+		limits.max_buffer_size,
+		capability.submits(),
+	);
+	readiness.set_population_capable(capability.mode == GrassGpuMode::GpuDriven);
+	commands.insert_resource(capability);
 }
 
 #[derive(Resource)]
 struct GrassPipelines {
+	populate: PopulatePipeline,
 	select_layout: BindGroupLayoutDescriptor,
 	finalize_layout: BindGroupLayoutDescriptor,
 	draw_layout: BindGroupLayoutDescriptor,
+	parting_layout: BindGroupLayoutDescriptor,
 	select_pipeline: CachedComputePipelineId,
 	finalize_pipeline: CachedComputePipelineId,
 	draw_variants: Variants<RenderPipeline, GrassDrawSpecializer>,
@@ -127,6 +158,7 @@ impl Specializer<RenderPipeline> for GrassDrawSpecializer {
 
 fn init_grass_pipelines(
 	mut commands: Commands,
+	device: Res<RenderDevice>,
 	asset_server: Res<AssetServer>,
 	pipeline_cache: Res<PipelineCache>,
 ) {
@@ -168,6 +200,18 @@ fn init_grass_pipelines(
 			),
 		),
 	);
+	let parting_layout = BindGroupLayoutDescriptor::new(
+		"grass_parting_layout",
+		&BindGroupLayoutEntries::sequential(
+			ShaderStages::VERTEX,
+			(
+				uniform_buffer::<GrassPartingUniform>(false),
+				texture_depth_2d(),
+				texture_2d(TextureSampleType::Float { filterable: true }),
+				sampler(SamplerBindingType::Filtering),
+			),
+		),
+	);
 
 	let select_shader = asset_server.load(SELECT_SHADER);
 	let finalize_shader = asset_server.load(FINALIZE_SHADER);
@@ -189,9 +233,10 @@ fn init_grass_pipelines(
 	});
 
 	let draw_layout_for_pipeline = draw_layout.clone();
+	let parting_layout_for_pipeline = parting_layout.clone();
 	let base_descriptor = RenderPipelineDescriptor {
 		label: Some("grass_blade".into()),
-		layout: vec![draw_layout_for_pipeline],
+		layout: vec![draw_layout_for_pipeline, parting_layout_for_pipeline],
 		vertex: VertexState {
 			shader: blade_shader.clone(),
 			buffers: vec![VertexBufferLayout {
@@ -226,9 +271,11 @@ fn init_grass_pipelines(
 	};
 
 	commands.insert_resource(GrassPipelines {
+		populate: PopulatePipeline::new(&device, &pipeline_cache, &asset_server),
 		select_layout,
 		finalize_layout,
 		draw_layout,
+		parting_layout,
 		select_pipeline,
 		finalize_pipeline,
 		draw_variants: Variants::new(GrassDrawSpecializer, base_descriptor),
@@ -267,6 +314,56 @@ fn init_templates(mut commands: Commands, device: Res<RenderDevice>) {
 	commands.insert_resource(GrassTemplates { meshes });
 }
 
+fn init_parting_gpu(mut commands: Commands, device: Res<RenderDevice>) {
+	let dummy_depth_tex = device.create_texture(&TextureDescriptor {
+		label: Some("grass_parting_dummy_depth"),
+		size: Extent3d { width: 1, height: 1, depth_or_array_layers: 1 },
+		mip_level_count: 1,
+		sample_count: 1,
+		dimension: TextureDimension::D2,
+		format: TextureFormat::Depth32Float,
+		usage: TextureUsages::TEXTURE_BINDING | TextureUsages::RENDER_ATTACHMENT,
+		view_formats: &[],
+	});
+	let dummy_depth = dummy_depth_tex.create_view(&Default::default());
+	let raster = device.create_texture(&TextureDescriptor {
+		label: Some("grass_parting_raster"),
+		size: Extent3d {
+			width: PARTING_MASK_WIDTH,
+			height: PARTING_MASK_HEIGHT,
+			depth_or_array_layers: 1,
+		},
+		mip_level_count: 1,
+		sample_count: 1,
+		dimension: TextureDimension::D2,
+		format: TextureFormat::Rgba32Float,
+		usage: TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST,
+		view_formats: &[],
+	});
+	let raster_view = raster.create_view(&Default::default());
+	let raster_sampler = device.create_sampler(&SamplerDescriptor {
+		label: Some("grass_parting_raster_sampler"),
+		address_mode_u: AddressMode::ClampToEdge,
+		address_mode_v: AddressMode::ClampToEdge,
+		address_mode_w: AddressMode::ClampToEdge,
+		mag_filter: FilterMode::Linear,
+		min_filter: FilterMode::Linear,
+		mipmap_filter: MipmapFilterMode::Nearest,
+		lod_min_clamp: 0.0,
+		lod_max_clamp: 32.0,
+		compare: None,
+		anisotropy_clamp: 1,
+		border_color: None,
+	});
+	commands.insert_resource(GrassPartingGpu {
+		dummy_depth,
+		raster,
+		raster_view,
+		raster_sampler,
+		mask: PartingMask::default_size(),
+	});
+}
+
 #[derive(Resource, Default)]
 struct GrassGpuState {
 	blades: Option<Buffer>,
@@ -274,7 +371,19 @@ struct GrassGpuState {
 	generation: u64,
 	pending_copies: Vec<PendingBufferCopy>,
 	pending_writes: Vec<PendingBufferWrite>,
+	pending_populations: PendingPopulations,
 	views: std::collections::HashMap<RetainedViewEntity, ViewWork>,
+	parting_uniform: Option<Buffer>,
+	parting_bind_group: Option<BindGroup>,
+}
+
+#[derive(Resource)]
+struct GrassPartingGpu {
+	dummy_depth: TextureView,
+	raster: Texture,
+	raster_view: TextureView,
+	raster_sampler: Sampler,
+	mask: PartingMask,
 }
 
 struct ViewWork {
@@ -291,6 +400,7 @@ struct ViewWork {
 	cpu_instance_counts: [u32; GRASS_LOD_COUNT],
 	span_buffer: Buffer,
 	dirty: bool,
+	selection_position: Vec3,
 	retained: RetainedGroveFrame,
 	last_bands: std::collections::HashMap<GroveId, u32>,
 	visible_blades: u32,
@@ -342,6 +452,7 @@ fn prepare_grass_buffers(
 	let mut pending_writes = std::mem::take(&mut state.pending_writes);
 	let mut grew = false;
 	if catalog.last_writes > 0 {
+		state.pending_populations.update(&catalog);
 		let blade_bytes =
 			(catalog.blade_slots() as u64 * BLADE_DESCRIPTOR_STRIDE).max(BLADE_DESCRIPTOR_STRIDE);
 		grew = grow_storage_buffer(
@@ -464,7 +575,7 @@ fn make_view_uniform(view: &ExtractedView, extracted: &ExtractedGrassField) -> G
 		GRASS_VIEW_KIND_SHADOW
 	};
 	let thresholds = if extracted.grove_residency {
-		LodThresholds::grove_grass()
+		extracted.settings.grove_lod_override.unwrap_or_else(LodThresholds::grove_grass)
 	} else {
 		extracted.settings.lod
 	};
@@ -500,7 +611,7 @@ fn make_view_uniform(view: &ExtractedView, extracted: &ExtractedGrassField) -> G
 		counts: Vec4::new(
 			extracted.blade_count as f32,
 			extracted.settings.max_per_lod as f32,
-			0.0,
+			extracted.settings.parting.strength,
 			0.0,
 		),
 		light_direction: extracted.light_direction.extend(0.0),
@@ -542,14 +653,16 @@ fn create_view_work(
 			mapped_at_creation: false,
 		})
 	});
-	let indirect = device.create_buffer(&BufferDescriptor {
+	// Seed static mesh ranges from the same topology as the direct draw.
+	// The GPU only overwrites instance counts after each compaction.
+	let draws = CompactedLists::default().indirect_args().map(|args| args.to_bytes());
+	let indirect = device.create_buffer_with_data(&BufferInitDescriptor {
 		label: Some("grass_indirect"),
-		size: DRAW_INDEXED_INDIRECT_STRIDE * GRASS_LOD_COUNT as u64,
+		contents: draws.as_flattened(),
 		usage: BufferUsages::STORAGE
 			| BufferUsages::INDIRECT
 			| BufferUsages::COPY_DST
 			| BufferUsages::COPY_SRC,
-		mapped_at_creation: false,
 	});
 	let draw_params = [0u32, 1, 2].map(|lod| {
 		let params = GrassDrawParams {
@@ -622,6 +735,7 @@ fn create_view_work(
 		cpu_instance_counts: [0; GRASS_LOD_COUNT],
 		span_buffer,
 		dirty: true,
+		selection_position: Vec3::ZERO,
 		retained: RetainedGroveFrame::default(),
 		last_bands: std::collections::HashMap::new(),
 		visible_blades: 0,
@@ -632,6 +746,99 @@ fn create_view_work(
 
 fn write_view_uniform(queue: &RenderQueue, buffer: &Buffer, uniform: &GrassViewUniform) {
 	queue.write_buffer(buffer, 0, &uniform.to_std140_bytes());
+}
+
+fn prepare_parting_bind_group(
+	extracted: Option<Res<ExtractedGrassField>>,
+	pipelines: Option<Res<GrassPipelines>>,
+	pipeline_cache: Res<PipelineCache>,
+	device: Res<RenderDevice>,
+	queue: Res<RenderQueue>,
+	views: Query<(&ExtractedView, Option<&ViewPrepassTextures>)>,
+	mut parting_gpu: Option<ResMut<GrassPartingGpu>>,
+	mut state: ResMut<GrassGpuState>,
+) {
+	let Some(extracted) = extracted else {
+		return;
+	};
+	let Some(pipelines) = pipelines else {
+		return;
+	};
+	let Some(parting_gpu) = parting_gpu.as_mut() else {
+		return;
+	};
+
+	let camera = views
+		.iter()
+		.find(|(view, prepass)| view.retained_view_entity.subview_index == 0 && prepass.is_some())
+		.or_else(|| views.iter().find(|(view, _)| view.retained_view_entity.subview_index == 0));
+	let (clip_from_world, camera_pos, camera_right, camera_forward, depth_view) =
+		if let Some((view, prepass)) = camera {
+			let world_from_view = view.world_from_view.to_matrix();
+			let view_from_world = world_from_view.inverse();
+			let clip = view.clip_from_world.unwrap_or(view.clip_from_view * view_from_world);
+			let right = world_from_view.x_axis.truncate().normalize_or(Vec3::X);
+			let forward = (-world_from_view.z_axis.truncate()).normalize_or(Vec3::NEG_Z);
+			let depth = prepass
+				.and_then(ViewPrepassTextures::depth_only_view)
+				.cloned()
+				.unwrap_or_else(|| parting_gpu.dummy_depth.clone());
+			(clip, view.world_from_view.translation(), right, forward, depth)
+		} else {
+			(Mat4::IDENTITY, Vec3::ZERO, Vec3::X, Vec3::Z, parting_gpu.dummy_depth.clone())
+		};
+
+	if extracted.settings.parting.mode == GrassPartingMode::Raster {
+		parting_gpu
+			.mask
+			.splat(&extracted.occluders, camera_pos.xz(), extracted.settings.parting);
+		queue.write_texture(
+			TexelCopyTextureInfo {
+				texture: &parting_gpu.raster,
+				mip_level: 0,
+				origin: Origin3d::ZERO,
+				aspect: bevy::render::render_resource::TextureAspect::All,
+			},
+			&parting_gpu.mask.pixel_bytes_rgba32(),
+			TexelCopyBufferLayout {
+				offset: 0,
+				bytes_per_row: Some(PARTING_MASK_WIDTH * 16),
+				rows_per_image: Some(PARTING_MASK_HEIGHT),
+			},
+			Extent3d {
+				width: PARTING_MASK_WIDTH,
+				height: PARTING_MASK_HEIGHT,
+				depth_or_array_layers: 1,
+			},
+		);
+	}
+
+	let uniform = extracted.settings.parting.pack(
+		clip_from_world,
+		camera_pos,
+		camera_right,
+		camera_forward,
+		&extracted.occluders,
+	);
+	let parting_uniform = state.parting_uniform.get_or_insert_with(|| {
+		device.create_buffer(&BufferDescriptor {
+			label: Some("grass_parting_uniform"),
+			size: GrassPartingUniform::STRIDE,
+			usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
+			mapped_at_creation: false,
+		})
+	});
+	queue.write_buffer(parting_uniform, 0, &uniform.to_std140_bytes());
+	state.parting_bind_group = Some(device.create_bind_group(
+		Some("grass_parting_bg"),
+		&pipeline_cache.get_bind_group_layout(&pipelines.parting_layout),
+		&BindGroupEntries::sequential((
+			parting_uniform.as_entire_buffer_binding(),
+			&depth_view,
+			&parting_gpu.raster_view,
+			&parting_gpu.raster_sampler,
+		)),
+	));
 }
 
 fn stamp_grass_view(
@@ -646,7 +853,7 @@ fn stamp_grass_view(
 	pending_copies: &mut Vec<PendingBufferCopy>,
 ) -> (bool, bool) {
 	let thresholds = if extracted.grove_residency {
-		LodThresholds::grove_grass()
+		extracted.settings.grove_lod_override.unwrap_or_else(LodThresholds::grove_grass)
 	} else {
 		extracted.settings.lod
 	};
@@ -683,13 +890,26 @@ fn stamp_grass_view(
 			upload_visible_spans(device, queue, span_buffer, groves, "grass_visible_spans")
 		})
 	};
-	work.dirty = stamped.dirty;
+	// Populated sites choose distance bands within the retained spans.
+	// Measure motion since selection so small movements accumulate.
+	let position = probe.world_position.truncate();
+	work.dirty |= stamped.dirty
+		|| (stamped.work_branches > 0
+			&& work.selection_position.distance_squared(position) > 2.0_f32.powi(2)
+			&& catalog.has_populations());
+	if work.dirty {
+		work.selection_position = position;
+	}
 	work.visible_blades = stamped.work_branches;
 	work.span_count = stamped.span_count;
 	let list_grew = grow_list_buffers(
 		device,
 		work.lists.iter_mut(),
-		stamped.work_branches.max(1),
+		stamped
+			.work_branches
+			.saturating_mul(crate::select::MAX_SITE_LANES)
+			.min(extracted.settings.max_per_lod)
+			.max(1),
 		"grass_instance_list",
 		pending_copies,
 	);
@@ -698,7 +918,7 @@ fn stamp_grass_view(
 	}
 	let mut uniform = make_view_uniform(view, extracted);
 	uniform.counts.x = stamped.work_branches as f32;
-	uniform.counts.y = work.list_capacity as f32;
+	uniform.counts.y = work.list_capacity.min(extracted.settings.max_per_lod) as f32;
 	uniform.light_direction.w = stamped.span_count as f32;
 	write_view_uniform(queue, &work.view_uniform, &uniform);
 	(stamped.span_grew, list_grew)
@@ -771,6 +991,7 @@ fn cpu_fill_lists<'a>(
 			}
 			work.cpu_instance_counts[lod] = indices.len() as u32;
 		}
+		work.dirty = false;
 		if extracted.settings.diagnostics {
 			record_lists(extracted, &lists, stats.as_deref_mut());
 		}
@@ -812,6 +1033,7 @@ fn view_submits_grass(view: &ExtractedView, shadow_mode: CanopyShadowMode) -> bo
 
 fn grass_compute(
 	mut render_context: RenderContext,
+	catalog: Res<GrassGroveCatalog>,
 	pipelines: Option<Res<GrassPipelines>>,
 	pipeline_cache: Res<PipelineCache>,
 	mut state: Option<ResMut<GrassGpuState>>,
@@ -830,7 +1052,7 @@ fn grass_compute(
 	let Some(pipelines) = pipelines else {
 		return;
 	};
-	let Some(state) = state.as_deref() else {
+	let Some(state) = state.as_deref_mut() else {
 		return;
 	};
 	let Some(capability) = capability else {
@@ -839,7 +1061,23 @@ fn grass_compute(
 	let Some(extracted) = extracted else {
 		return;
 	};
-	if capability.mode != GrassGpuMode::GpuDriven || extracted.blade_count == 0 {
+	if capability.mode != GrassGpuMode::GpuDriven {
+		return;
+	}
+	let Some(blades) = state.blades.as_ref() else {
+		return;
+	};
+	// Grow copies and CPU range writes precede population. All views share the result.
+	if !state.pending_populations.dispatch(
+		render_context.command_encoder(),
+		&device,
+		&pipeline_cache,
+		&pipelines.populate,
+		&catalog,
+		blades,
+		encode.as_deref_mut(),
+	) || extracted.blade_count == 0
+	{
 		return;
 	}
 	match pipeline_cache.get_compute_pipeline_state(pipelines.select_pipeline) {
@@ -856,10 +1094,11 @@ fn grass_compute(
 	};
 
 	let max_dim = device.limits().max_compute_workgroups_per_dimension.max(1);
-	for work in state.views.values() {
+	for work in state.views.values_mut() {
 		if !work.dirty {
 			continue;
 		}
+		work.dirty = false;
 		let groups = select_dispatch_size(work.visible_blades, SELECT_WORKGROUP, max_dim);
 		render_context.command_encoder().clear_buffer(&work.counters, 0, None);
 		{
@@ -996,8 +1235,16 @@ impl<P: PhaseItem> RenderCommand<P> for DrawGrassCommand {
 		let Some(work) = state.views.get(&view.retained_view_entity) else {
 			return RenderCommandResult::Skip;
 		};
+		// A pending compute pipeline can leave last frame's indirect ranges stale.
+		if capability.mode == GrassGpuMode::GpuDriven && work.dirty {
+			return RenderCommandResult::Skip;
+		}
+		let Some(parting_bg) = state.parting_bind_group.as_ref() else {
+			return RenderCommandResult::Skip;
+		};
 		for lod in 0..GRASS_LOD_COUNT {
 			pass.set_bind_group(0, &work.draw_bind_groups[lod], &[]);
+			pass.set_bind_group(1, parting_bg, &[]);
 			pass.set_vertex_buffer(0, templates.meshes[lod].vertices.slice(..));
 			pass.set_index_buffer(templates.meshes[lod].indices.slice(..), IndexFormat::Uint32);
 			match capability.mode {

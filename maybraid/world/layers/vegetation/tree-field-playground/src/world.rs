@@ -4,11 +4,10 @@
 //! `(-4950, 3150)` (Temperate Lower Massives, LowBush, TallGrass), translated
 //! to the playground so cameras can stand outside the canopies.
 
-use crate::kit;
 use bevy::prelude::*;
 use chico::{
 	ChicoGroveHost, ForestExtent, ForestGroveKind, ForestGroveRecipe, ForestLayer, ForestSelection,
-	GpuFieldKind, GroveGpuVisuals, LayeringKind, SelectedLayers, select_layering,
+	GroveGpuVisuals, LayeringKind, SelectedLayers, select_layering,
 };
 use vegetation_groves::{FlatTerrainSample, GroveExtent};
 
@@ -41,7 +40,7 @@ fn spawn_hosts(world: &mut World, gpu: bool, hosts: fn() -> Vec<ChicoGroveHost>)
 	ensure_forest_ground(world);
 	GroveGpuVisuals::admit(gpu);
 	for host in hosts() {
-		if gpu {
+		if gpu && host.gpu_visuals().replaces_kits() {
 			spawn_gpu_host(world, &host);
 		} else {
 			spawn_legacy_host(world, &host);
@@ -166,15 +165,7 @@ fn spawn_gpu_host(world: &mut World, host: &ChicoGroveHost) {
 }
 
 fn spawn_legacy_host(world: &mut World, host: &ChicoGroveHost) {
-	let sites = host.tile.plant_sites();
-	if sites.is_empty() {
-		return;
-	}
-	match GroveGpuVisuals::field_kind(&host.tile, host.layer) {
-		GpuFieldKind::Tree => kit::spawn_kit_from_height_sites(world, &sites),
-		GpuFieldKind::Bush => kit::spawn_kit_bushes(world, &sites),
-		GpuFieldKind::Grass => kit::spawn_kit_grass(world, &sites),
-	}
+	crate::pilot::spawn_legacy(world, &host.tile);
 }
 
 fn hide_default_cover(world: &mut World, hide: bool) {
@@ -258,6 +249,9 @@ pub const WALK_END: (Vec3, Vec3) = (Vec3::new(50.0, 2.8, 472.0), Vec3::new(50.0,
 mod tests {
 	use super::*;
 
+	// Both fixture builders toggle the same process-wide admission switch.
+	static ADMISSION: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 	#[test]
 	fn cameras_sit_outside_the_canopy_footprint() {
 		assert!(VISTA.0.x < 0.0 && VISTA.0.z < 0.0);
@@ -281,14 +275,11 @@ mod tests {
 
 	#[test]
 	fn far_hosts_cover_the_one_km_present_ring() {
+		let _guard = ADMISSION.lock().expect("admission lock");
 		GroveGpuVisuals::admit(true);
 		let hosts = far_hosts();
 		let max_z = hosts.iter().fold(0.0_f32, |max_z, host| {
-			host.tile
-				.plant_sites()
-				.iter()
-				.map(|site| site.root.z)
-				.fold(max_z, f32::max)
+			host.tile.plant_sites().iter().map(|site| site.root.z).fold(max_z, f32::max)
 		});
 		GroveGpuVisuals::admit(false);
 		assert_eq!(hosts.len(), 12);
@@ -297,20 +288,50 @@ mod tests {
 
 	#[test]
 	fn walk_hosts_place_plants_on_the_playground_strip() {
+		let _guard = ADMISSION.lock().expect("admission lock");
 		GroveGpuVisuals::admit(true);
 		let hosts = walk_hosts();
 		let sites: usize = hosts.iter().map(|host| host.tile.plant_sites().len()).sum();
+		let eligible: usize = hosts
+			.iter()
+			.filter(|host| host.gpu_visuals().replaces_kits())
+			.map(|host| host.tile.plant_sites().len())
+			.sum();
 		let gpu: usize = hosts
 			.iter()
 			.map(|host| {
 				let visuals = host.gpu_visuals();
 				visuals.trees.as_ref().map(|grove| grove.0.plants.len()).unwrap_or(0)
 					+ visuals.bushes.as_ref().map(|patch| patch.samples.len()).unwrap_or(0)
-					+ visuals.grass.as_ref().map(|patch| patch.samples.len()).unwrap_or(0)
+					+ visuals.grass_patches().map(|patch| patch.samples.len()).sum::<usize>()
 			})
 			.sum();
 		GroveGpuVisuals::admit(false);
 		assert!(sites > 100, "walk strip should be planted, sites={sites}");
-		assert_eq!(gpu, sites, "GPU samples should match planted sites");
+		assert_eq!(gpu, eligible, "eligible GPU samples should match planted sites");
+		assert!(
+			hosts.iter().all(|host| host.gpu_visuals().replaces_kits()),
+			"all authored walk recipes should use the integrated GPU path"
+		);
 	}
+}
+
+/// Flat review stage; no procedural ground cover contaminates species comparison.
+pub(crate) fn prepare_pilot_ground(world: &mut World, center: Vec3) {
+	prepare_pilot_ground_sized(world, center, Vec2::splat(4000.0));
+}
+
+/// Review patches may span crowns much wider than their source tile footprint.
+pub(crate) fn prepare_pilot_ground_sized(world: &mut World, center: Vec3, size: Vec2) {
+	hide_default_cover(world, true);
+	let cover: Vec<_> = world
+		.query::<(Entity, &Name)>()
+		.iter(world)
+		.filter(|(_, name)| name.as_str() == "gpu-grass-cover")
+		.map(|(entity, _)| entity)
+		.collect();
+	for entity in cover {
+		world.entity_mut(entity).despawn();
+	}
+	ensure_forest_ground_sized(world, size, center + Vec3::new(0.0, -0.05, 0.0));
 }

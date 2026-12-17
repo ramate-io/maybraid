@@ -17,9 +17,10 @@ use vegetation_grass_field::{
 };
 use vegetation_shaders::VegetationWeslPlugin;
 
+use crate::backend::TreeGpuReadiness;
 use crate::catalog::{TreeCatalogOp, TreeCatalogOps, TreeGroveCatalog};
-use crate::diagnostics::TreeFieldStats;
-use crate::field::{TreeField, TreeFieldSettings};
+use crate::diagnostics::{TreeFieldStats, TreeGpuDiagnostics};
+use crate::field::{TreeField, TreeFieldSettings, TreeGroveLodOverride};
 use crate::gpu::{requested_world_tree_mode, TreeGpuPlugin};
 use crate::patch::TreePatch;
 use crate::shaders::TreeShadersPlugin;
@@ -51,6 +52,19 @@ pub struct ExtractedTreeField {
 	pub branch_count: u32,
 	pub leaf_count: u32,
 	pub grove_residency: bool,
+	pub grove_lod_override: Option<vegetation_shaders::wesl::LodThresholds>,
+}
+
+impl ExtractedTreeField {
+	/// Keep CPU grove culling and the GPU selector on the same explicit policy.
+	pub(crate) fn selection_lod(&self) -> vegetation_shaders::wesl::LodThresholds {
+		if self.grove_residency {
+			self.grove_lod_override
+				.unwrap_or_else(vegetation_shaders::wesl::LodThresholds::grove_tree)
+		} else {
+			self.settings.lod
+		}
+	}
 }
 
 /// Registers GPU tree-canopy field rendering. Existing kit trees stay available.
@@ -65,6 +79,8 @@ impl Plugin for TreeFieldPlugin {
 		app.insert_resource(TreeFieldSettings::from_env());
 		app.init_resource::<TreeField>();
 		app.init_resource::<TreeFieldStats>();
+		app.init_resource::<TreeGpuDiagnostics>();
+		app.init_resource::<TreeGpuReadiness>();
 		app.init_resource::<TreeGroveCatalog>();
 		app.init_resource::<TreeCatalogOps>();
 		app.init_resource::<GrassGpuCapability>();
@@ -85,9 +101,16 @@ impl Plugin for TreeFieldPlugin {
 				.chain(),
 		);
 		app.add_plugins(TreeGpuPlugin);
+		let diagnostics = app.world().resource::<TreeGpuDiagnostics>().clone();
+		let readiness = app.world().resource::<TreeGpuReadiness>().clone();
+		if app.get_sub_app(RenderApp).is_some() {
+			readiness.require_device();
+		}
 		if let Some(render_app) = app.get_sub_app_mut(RenderApp) {
 			render_app
 				.init_resource::<TreeCatalogOps>()
+				.insert_resource(diagnostics)
+				.insert_resource(readiness)
 				.add_systems(ExtractSchedule, extract_catalog_ops);
 		}
 	}
@@ -119,9 +142,11 @@ pub fn collect_catalog_ops(
 	groves: Query<(Entity, &TreeGrove), (Changed<TreeGrove>, Allow<Disabled>)>,
 	mut removed_groves: RemovedComponents<TreeGrove>,
 	settings: Res<TreeFieldSettings>,
+	readiness: Option<Res<TreeGpuReadiness>>,
 	mut ops: ResMut<TreeCatalogOps>,
 	mut catalog: ResMut<TreeGroveCatalog>,
 ) {
+	let started = settings.diagnostics.then(std::time::Instant::now);
 	let mut fresh = Vec::new();
 	for id in removed_patches.read() {
 		fresh.push(TreeCatalogOp::Retire { id: GroveId::from_entity(id) });
@@ -149,9 +174,55 @@ pub fn collect_catalog_ops(
 	}
 	let mut batch = std::mem::take(&mut catalog.pending);
 	batch.extend(fresh);
+	if let Some(backend) = readiness.filter(|backend| backend.device_required()) {
+		if backend.pending() {
+			catalog.pending = batch;
+			return;
+		}
+		// Native procedural/fixture sources also use the bounded address pool.
+		// Chico has already reserved before deciding whether to replace its kits.
+		let mut claimed = std::collections::HashSet::new();
+		batch.retain_mut(|op| {
+			let TreeCatalogOp::Admit { id, field, .. } = op else {
+				return true;
+			};
+			let counts = [field.plants.len(), field.branches.len(), field.leaves.len()];
+			if let Some(lease) = &field.gpu_reservation {
+				let address = Arc::as_ptr(lease) as usize;
+				let same_owner = catalog
+					.source(*id)
+					.and_then(|source| source.gpu_reservation.as_ref())
+					.is_some_and(|old| Arc::ptr_eq(old, lease));
+				let other_owner = !same_owner
+					&& catalog.sources().any(|source| {
+						source
+							.field
+							.gpu_reservation
+							.as_ref()
+							.is_some_and(|old| Arc::ptr_eq(old, lease))
+					});
+				if backend.owns(lease, counts) && !other_owner && claimed.insert(address) {
+					return true;
+				}
+			}
+			let Some(lease) = backend.reserve(counts) else {
+				warn!("tree field exceeds native residency capacity; admission rejected");
+				return false;
+			};
+			claimed.insert(Arc::as_ptr(&lease) as usize);
+			Arc::make_mut(field).gpu_reservation = Some(lease);
+			true
+		});
+	}
 	let CatalogApply { applied, leftover } = catalog.apply(batch, ADMISSION_BUDGET);
 	ops.ops.extend(applied);
 	catalog.pending = leftover;
+	if let Some(started) = started {
+		let elapsed = started.elapsed().as_secs_f64() * 1000.0;
+		catalog.admission_cpu_ms_total += elapsed;
+		catalog.admission_cpu_ms_max = catalog.admission_cpu_ms_max.max(elapsed);
+		catalog.admission_batches_total += 1;
+	}
 }
 
 fn admit_from_field(id: GroveId, field: TreeField, requested: usize) -> TreeCatalogOp {
@@ -199,6 +270,7 @@ fn snapshot_extracted_frame(
 	mut prev: ResMut<PrevTreeTime>,
 	lights: Query<&GlobalTransform, With<DirectionalLight>>,
 	shadow_mode: Option<Res<CanopyShadowMode>>,
+	grove_lod_override: Option<Res<TreeGroveLodOverride>>,
 ) {
 	let time_s = settings.freeze_time_s.unwrap_or(time.elapsed_secs());
 	let prev_time_s = settings.freeze_time_s.unwrap_or(prev.0);
@@ -217,6 +289,7 @@ fn snapshot_extracted_frame(
 	extracted.branch_count = catalog.resident_branches() as u32;
 	extracted.leaf_count = catalog.resident_leaves() as u32;
 	extracted.grove_residency = catalog.grove_residency;
+	extracted.grove_lod_override = grove_lod_override.map(|lod| lod.0);
 	if requested_world_tree_mode().is_some() && catalog.is_changed() {
 		info!(
 			target: "maybraid.tree_field",
@@ -255,6 +328,23 @@ mod tests {
 	use super::*;
 	use crate::patch::TreePatch;
 	use crate::recipe::TreeRecipe;
+
+	#[test]
+	fn grove_preview_policy_is_explicit_and_does_not_change_world_or_patch_defaults() {
+		use vegetation_shaders::wesl::LodThresholds;
+		let mut extracted = ExtractedTreeField { grove_residency: true, ..Default::default() };
+		let world = LodThresholds::grove_tree();
+		assert_eq!(extracted.selection_lod().card_m, world.card_m);
+		let preview = LodThresholds { near_m: 400.0, mid_m: 1200.0, card_m: 4000.0, ..world };
+		extracted.grove_lod_override = Some(preview);
+		assert_eq!(extracted.selection_lod().mid_m, 1200.0);
+		assert_eq!(extracted.selection_lod().card_m, 4000.0);
+		extracted.grove_residency = false;
+		assert_eq!(extracted.selection_lod().card_m, extracted.settings.lod.card_m);
+		extracted.grove_residency = true;
+		extracted.grove_lod_override = None;
+		assert_eq!(extracted.selection_lod().card_m, world.card_m);
+	}
 
 	#[test]
 	fn wood_and_foliage_have_separate_presenter_entities() -> anyhow::Result<()> {

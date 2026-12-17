@@ -13355,14 +13355,17 @@ name = "vegetation-tree-field-playground"
 version = "0.1.5"
 dependencies = [
  "anyhow",
+ "avian3d",
  "bevy",
  "camera-controls",
  "chico",
  "clap",
  "game-commands",
  "lod",
+ "material-ref",
  "sbs-geometry",
  "sbs-trees",
+ "scene-ref",
  "terrain-shaders",
  "vegetation-bush-field",
  "vegetation-components",

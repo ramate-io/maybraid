@@ -1,5 +1,12 @@
 //! Vertex-generated tapered tubes. Opaque painterly bark.
 
+import vegetation_tree_field::shaders::lighting::{tree_wood_lit, tree_finish_color};
+import vegetation_tree_field::shaders::shadows::tree_apply_fog;
+
+import vegetation_shaders::wesl::bark::{
+    BARK_RING, BARK_FLUTE, BARK_FURROW, BARK_PLATE, BARK_PAPER,
+    bark_depth, bark_parallax, bark_wash, bark_grain,
+};
 import vegetation_shaders::wesl::curve::{
     attachment_frame, branch_radius_at, branch_rest_sample, stable_frame, woody_surface_normal,
     woody_surface_vertex, CurveSample, LocalFrame,
@@ -8,6 +15,7 @@ import vegetation_shaders::wesl::wind::{deform_along_curve, wind_field, WindInpu
 import vegetation_shaders::wesl::shading::{painterly_lit, wood_albedo, VegetationPalette};
 import vegetation_shaders::wesl::layout::{GrassDrawParams, GrassViewUniform};
 import vegetation_tree_field::shaders::layout::{BranchDescriptor, PlantDescriptor};
+import vegetation_tree_field::shaders::authored::authored_sample;
 
 @group(0) @binding(0) var<uniform> view: GrassViewUniform;
 @group(0) @binding(1) var<storage, read> plants: array<PlantDescriptor>;
@@ -22,10 +30,26 @@ struct TemplateVertex {
 }
 
 struct WoodVertexOutput {
+    @if(TREE_SHADOW_DEPTH)
+    @location(5) unclipped_depth: f32,
     @builtin(position) position: vec4<f32>,
     @location(0) world_normal: vec3<f32>,
-    @location(1) t: f32,
+    @location(1) tangent: vec3<f32>,
+    @location(6) @interpolate(flat) kind: u32,
     @location(2) albedo: vec3<f32>,
+    @location(3) world_position: vec3<f32>,
+    @location(4) bark: vec4<f32>,
+}
+
+// AuthoredSpecies ids live in vegetation_groves::grove::authored.
+fn bark_kind(species: u32) -> u32 {
+    switch species {
+        case 1u, 2u, 18u: { return BARK_RING; }
+        case 3u, 4u, 5u: { return BARK_FLUTE; }
+        case 9u, 10u, 11u, 12u: { return BARK_PLATE; }
+        case 13u, 14u, 15u, 16u, 17u: { return BARK_PAPER; }
+        default: { return BARK_FURROW; }
+    }
 }
 
 fn deform_trunk(branch: BranchDescriptor, root: vec3<f32>, t: f32, wind_xz: vec2<f32>) -> CurveSample {
@@ -60,6 +84,9 @@ fn deform_child(
 
 fn world_sample(branch: BranchDescriptor, t: f32, wind_xz: vec2<f32>) -> CurveSample {
     let plant = plants[branch.plant_index];
+    if ((plant.flags & 8u) != 0u) {
+        return authored_sample(branch, plant, t, wind_xz);
+    }
     if (branch.parent_index == PARENT_NONE) {
         return deform_trunk(branch, branch.p0, t, wind_xz);
     }
@@ -102,25 +129,87 @@ fn vertex(vert: TemplateVertex, @builtin(instance_index) instance_index: u32) ->
     );
     let sample = world_sample(branch, t, wind_now);
     var radius = branch_radius_at(branch.root_radius_m, branch.tip_radius_m, t);
+    let collar=select(0.18,branch._padding,(plant.flags & 8u)!=0u);
     // Bounded junction collar: child tubes overlap the parent a little at t≈0.
     if (branch.parent_index != PARENT_NONE) {
-        radius = radius * (1.0 + (1.0 - t) * 0.18);
+        radius = radius * (1.0 + (1.0 - t) * collar);
     }
+    let kind = bark_kind(u32(plant.species));
+    let angle = max(radial, 0.0) * 6.2831853;
+    // Carve shallow channels inside the existing conservative radius. Keep
+    // the joint rings unchanged, including for curved multi-segment trunks.
+    let flute = select(0.028, 0.095, kind == BARK_FLUTE);
+    radius *= 1.0 - flute * (0.5 + 0.5 * sin(3.0 * angle + t)) * (4.0 * t * (1.0 - t));
     if (radial < 0.0) {
         radius = 0.0;
     }
     let world = woody_surface_vertex(sample, radius, max(radial, 0.0));
-    let n = woody_surface_normal(sample, max(radial, 0.0));
+    let radial_normal = woody_surface_normal(sample, max(radial, 0.0));
+    var radius_derivative = branch.tip_radius_m-branch.root_radius_m;
+    if (branch.parent_index!=PARENT_NONE) {
+        radius_derivative=radius_derivative*(1.0+(1.0-t)*collar)-collar*branch_radius_at(branch.root_radius_m,branch.tip_radius_m,t);
+    }
+    let n=normalize(radial_normal-sample.frame.along*(radius_derivative/max(length(branch.p2-branch.p0),1e-4)));
     let pal = VegetationPalette(vec3<f32>(0.18, 0.10, 0.055), vec3<f32>(0.50, 0.34, 0.16));
     out.position = view.clip_from_world * vec4<f32>(world, 1.0);
+    @if(TREE_SHADOW_DEPTH) {
+        // Bevy's portable orthographic depth-clamp emulation retains casters
+        // upstream of the cascade near plane, without an optional GPU feature.
+        out.unclipped_depth = out.position.z;
+        out.position.z = min(out.position.z, 1.0);
+    }
     out.world_normal = n;
-    out.t = t;
+    out.world_position = world;
+    // Interpolate the unit circle rather than a wrapped angle. The last
+    // triangle in each ring otherwise traverses the entire bark pattern.
+    let width = max(0.11, branch.root_radius_m + branch.tip_radius_m);
+    out.bark = vec4<f32>(cos(angle), sin(angle), t * length(branch.p2 - branch.p0) / width, radius);
+    out.tangent = sample.frame.along;
+    out.kind = kind;
     out.albedo = wood_albedo(pal, t, branch.keep_rank);
+    if ((plant.flags & 8u) != 0u) {
+        out.albedo = branch.palette;
+    }
     return out;
 }
 
 @fragment
 fn fragment(in: WoodVertexOutput) -> @location(0) vec4<f32> {
-    let color = painterly_lit(in.albedo, in.world_normal, view.light_direction.xyz, in.t);
-    return vec4<f32>(color, 1.0);
+    let uv = vec2<f32>(atan2(in.bark.y, in.bark.x), in.bark.z);
+    let footprint = max(length(fwidth(in.bark.xy)), fwidth(in.bark.z));
+    let to_eye = view.world_position.xyz - in.world_position;
+    let distance_m = length(to_eye);
+    let v = to_eye / max(distance_m, 0.001);
+    let n = normalize(in.world_normal);
+    var painted = bark_wash(in.albedo, in.kind, uv, n.y);
+    // Far draws keep the wash only. Reject unresolved cuts even for near
+    // groves where distant twigs and large trunks share a draw.
+    let detail = (1.0 - smoothstep(0.035, 0.14, footprint))
+        * (1.0 - smoothstep(35.0, 95.0, distance_m));
+    if (draw.lod_bucket < 2u && detail > 0.0) {
+        var surface = uv;
+        let relief = (1.0 - smoothstep(6.0, 19.0, distance_m))
+            * smoothstep(0.08, 0.32, in.bark.w) * detail;
+        if (draw.lod_bucket == 0u && relief > 0.0) {
+            let along = normalize(in.tangent);
+            let ray = vec2<f32>(dot(v, cross(n, along)) * 2.0, dot(v, along));
+            surface = bark_parallax(uv, ray * (0.021 * relief / max(0.36, dot(n, v))), in.kind);
+        }
+        let depth = bark_depth(surface, in.kind);
+        let gold = smoothstep(0.04, 0.19, depth) * (1.0 - smoothstep(0.19, 0.36, depth));
+        painted *= 1.0 + detail * (0.36 * gold - 0.63 * depth);
+        let grain = detail * (1.0 - smoothstep(0.009, 0.046, footprint));
+        if (draw.lod_bucket == 0u && grain > 0.0) {
+            painted = mix(painted, bark_grain(surface, painted, in.kind), grain);
+        }
+    }
+    let color = tree_wood_lit(painted, in.world_normal, in.world_position,
+        view.world_position.xyz - in.world_position);
+    return vec4<f32>(tree_finish_color(tree_apply_fog(color, in.world_position)), 1.0);
+}
+
+@if(TREE_SHADOW_DEPTH)
+@fragment
+fn shadow_fragment(in: WoodVertexOutput) -> @builtin(frag_depth) f32 {
+    return in.unclipped_depth;
 }

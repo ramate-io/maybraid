@@ -3,7 +3,7 @@
 use bevy::math::{Vec3, Vec3Swizzles};
 use vegetation_shaders::wesl::{hash_u32, hash_u32_to_unit, plant_id};
 
-use crate::layout::{BranchDescriptor, LeafDescriptor, PARENT_NONE, PlantDescriptor};
+use crate::layout::{BranchDescriptor, LeafDescriptor, PlantDescriptor, PARENT_NONE};
 use crate::recipe::TreeRecipe;
 
 /// Explicit capacity so shaders never walk an unbounded graph.
@@ -171,6 +171,7 @@ impl CanopyLayer {
 					leaf_id,
 					palette: pal.tip_rgb,
 					shape: self.shell_unit(),
+					..Default::default()
 				});
 			}
 		}
@@ -243,6 +244,7 @@ impl TreePlant {
 			depth: 0,
 			branch_id: id,
 			major_parent: PARENT_NONE,
+			..Default::default()
 		});
 
 		for limb_i in 0..limb_count {
@@ -278,6 +280,7 @@ impl TreePlant {
 				depth: 1,
 				branch_id: limb_id,
 				major_parent: 0,
+				..Default::default()
 			});
 
 			limb_sites.push((limb_index, limb_id, dir, leaf_size));
@@ -328,6 +331,7 @@ impl TreePlant {
 					depth: 2,
 					branch_id: fork_id,
 					major_parent: limb_index,
+					..Default::default()
 				});
 				fork_sites.push((fork_index, fork_id, fork_dir, leaf_size * 0.92));
 
@@ -363,6 +367,7 @@ impl TreePlant {
 					depth: 3,
 					branch_id: twig_id,
 					major_parent: limb_index,
+					..Default::default()
 				});
 				twig_sites.push((twig_index, twig_id, twig_dir, leaf_size * 0.82));
 			}
@@ -472,6 +477,7 @@ impl TreePlant {
 				leaf_id,
 				palette: pal.tip_rgb,
 				shape: if i % 3 == 0 { 0.0 } else { 0.5 },
+				..Default::default()
 			});
 		}
 	}
@@ -515,6 +521,7 @@ impl TreePlant {
 					leaf_id: drape_id,
 					palette: pal.tip_rgb,
 					shape: 2.0,
+					..Default::default()
 				});
 				// A second thin strand, slightly offset, so the hanging mass stays dense from afar.
 				if leaves.len() as u32 >= MAX_LEAVES_PER_PLANT {
@@ -535,6 +542,7 @@ impl TreePlant {
 					leaf_id: mate,
 					palette: pal.tip_rgb,
 					shape: 2.0,
+					..Default::default()
 				});
 			}
 		}
@@ -577,6 +585,7 @@ impl TreePlant {
 			depth: 2,
 			branch_id: twig_id,
 			major_parent: limb_index,
+			..Default::default()
 		});
 	}
 
@@ -590,7 +599,7 @@ impl TreePlant {
 	/// Parent walk stays inside the shader hop budget and recorded depths.
 	pub fn attachment_is_bounded(&self) -> bool {
 		self.branches.iter().enumerate().all(|(index, branch)| {
-			if branch.depth > MAX_BRANCH_DEPTH {
+			if !self.descriptor.is_authored() && branch.depth > MAX_BRANCH_DEPTH {
 				return false;
 			}
 			let parent = (branch.parent_index != PARENT_NONE)

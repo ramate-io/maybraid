@@ -147,3 +147,6 @@ pub use vineyard::{Vineyard, VineyardParams};
 pub use wandering_acacia::{WanderingAcacia, WanderingAcaciaParams};
 #[cfg(feature = "render")]
 pub use wild_grass::{WildGrass, WildGrassParams};
+
+#[cfg(feature = "render")]
+pub use grove::authored::{AuthoredGrovePlant, AuthoredSpecies};

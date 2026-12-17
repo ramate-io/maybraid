@@ -132,8 +132,14 @@ pub struct FriendsConifer {
 
 impl FriendsConifer {
 	pub fn from_params(params: &FriendsConiferParams) -> Self {
+		let mut chain = params.geometry.build_chain();
+		crate::conifer_silhouette::ConiferSilhouette::apply(
+			&mut chain,
+			params.geometry.height(),
+			params.geometry.canopy_noise.seed,
+		);
 		Self {
-			chain: params.geometry.build_chain(),
+			chain,
 			geometry: params.geometry.clone(),
 			splay_radius_fraction_of_height: params.splay_radius_fraction_of_height,
 			splay_spawn_fraction: params.splay_spawn_fraction,
@@ -166,6 +172,10 @@ impl FriendsConifer {
 }
 
 impl VegetationComponents for FriendsConifer {
+	fn authored_wood(&self) -> Option<Vec<vegetation_components::WoodBranch>> {
+		Some(crate::authored_wood::AuthoredWood::from_chain(&self.chain))
+	}
+
 	fn stick_nodes_for_level(&self, level: LodSceneLevel) -> Layers<StickNode> {
 		let nodes = match level {
 			LodSceneLevel::High => stick_nodes_high(&self.chain),

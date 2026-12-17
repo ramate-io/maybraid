@@ -147,6 +147,10 @@ impl HighBushShoots {
 }
 
 impl VegetationComponents for HighBushShoots {
+	fn authored_wood(&self) -> Option<Vec<vegetation_components::WoodBranch>> {
+		Some(crate::authored_wood::AuthoredWood::from_chain(&self.chain))
+	}
+
 	fn stick_nodes_for_level(&self, level: LodSceneLevel) -> Layers<StickNode> {
 		let stride = match level {
 			LodSceneLevel::High => 1,

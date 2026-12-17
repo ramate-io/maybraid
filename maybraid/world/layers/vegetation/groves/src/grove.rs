@@ -12,6 +12,9 @@
 //! v1 exposes direct assembly constructors; [`gimme_gen::CellGenerator`] integration follows
 //! once the spatial index lands in gimme.
 
+#[cfg(feature = "render")]
+pub mod authored;
+
 mod distribution;
 mod extent;
 mod frontend;
@@ -21,6 +24,8 @@ mod sampling;
 mod terrain;
 mod tuft_patch;
 
+#[cfg(feature = "render")]
+mod plant_site;
 #[cfg(test)]
 pub(crate) mod populate_checks;
 #[cfg(feature = "render")]
@@ -35,8 +40,6 @@ pub mod vc_compose;
 pub mod vc_tuft;
 #[cfg(all(test, feature = "render"))]
 pub(crate) mod woody_checks;
-#[cfg(feature = "render")]
-mod plant_site;
 #[cfg(feature = "render")]
 mod woody_lod;
 
@@ -59,6 +62,8 @@ pub use tuft_patch::GroveTuftPatch;
 
 #[cfg(feature = "render")]
 pub use palette::{patch_spawned_leaf_material, resolve_palette_color, WithPalette};
+#[cfg(feature = "render")]
+pub use plant_site::GrovePlantSite;
 #[cfg(feature = "render")]
 pub use preview::GrovePreviewParams;
 #[cfg(feature = "render")]
@@ -86,8 +91,6 @@ pub use vc_compose::{
 };
 #[cfg(feature = "render")]
 pub use vc_tuft::{remixed_blade_tuft_unit, remixed_spear_tuft_unit, remixed_tuft_unit};
-#[cfg(feature = "render")]
-pub use plant_site::GrovePlantSite;
 #[cfg(feature = "render")]
 pub use woody_lod::{WoodyCanopyPolicy, WoodyGroveLod};
 

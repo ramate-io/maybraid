@@ -34,6 +34,12 @@ struct BranchDescriptor {
     depth: u32,
     branch_id: u32,
     major_parent: u32,
+    palette: vec3<f32>,
+    _padding: f32,
+    tangent_start: vec3<f32>,
+    _pad_start: f32,
+    tangent_end: vec3<f32>,
+    _pad_end: f32,
 }
 
 struct LeafDescriptor {
@@ -49,4 +55,12 @@ struct LeafDescriptor {
     leaf_id: u32,
     palette: vec3<f32>,
     shape: f32,
+    origin: vec3<f32>,
+    geometry: u32,
+    axis_x: vec3<f32>,
+    _pad_x: f32,
+    axis_y: vec3<f32>,
+    _pad_y: f32,
+    axis_z: vec3<f32>,
+    _pad_z: f32,
 }
