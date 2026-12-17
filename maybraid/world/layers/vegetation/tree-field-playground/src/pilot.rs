@@ -1165,7 +1165,13 @@ mod tests {
 					*species.entry((plant.species.label(), plant.varietal)).or_insert(0usize) += 1;
 				}
 			}
-			assert!(selected > 20, "large fixture must have many actual selected plants");
+			assert_eq!(selected, total, "all authored plants must be represented in {kind:?}");
+			if kind == PilotGrove::PatchConifer {
+				// The seed-1337 conifer massives are deliberately sparse.
+				assert_eq!(selected, 10);
+			} else {
+				assert!(selected > 20, "large fixture must have many actual selected plants");
+			}
 			assert!(!bounds.is_empty());
 			let fixture = PatchFixture {
 				kind,
@@ -1354,7 +1360,7 @@ mod tests {
 	}
 
 	#[test]
-	fn mixed_fixture_contains_every_migrated_grove_and_legacy_orchard() {
+	fn mixed_fixture_contains_four_populated_source_groves() {
 		let tiles = PilotGrove::Mixed.tiles();
 		assert_eq!(tiles.len(), 4);
 		for (kind, origin) in tiles {

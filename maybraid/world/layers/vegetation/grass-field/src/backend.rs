@@ -84,9 +84,11 @@ mod tests {
 		let reused = backend.reserve(4).ok_or_else(|| anyhow::anyhow!("reused hole"))?;
 		assert_eq!(reused.span.offset, 0);
 		let mut growth = ArenaBufferPlan::default();
-		growth.ensure(5 * BLADE_DESCRIPTOR_STRIDE, BLADE_DESCRIPTOR_STRIDE);
-		growth.ensure(8 * BLADE_DESCRIPTOR_STRIDE, BLADE_DESCRIPTOR_STRIDE);
-		assert!(growth.cap <= 640);
+		for sites in [5, 8] {
+			let bytes = sites * BLADE_DESCRIPTOR_STRIDE;
+			assert!(growth.ensure_capped(bytes, BLADE_DESCRIPTOR_STRIDE, 640).is_some());
+			assert!((bytes..=640).contains(&growth.cap));
+		}
 		assert!(backend.reserve(9).is_none());
 		Ok(())
 	}

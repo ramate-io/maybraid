@@ -41,7 +41,7 @@ reproducible large patches and isolated bark views.
 
 ```text
 CPU TreePatch (seed, storybook recipe, surface samples)
-        │ compact Plant 96 B / Branch 80 B / Leaf 64 B  (no per-branch ECS)
+        │ compact Plant 96 B / Branch 128 B / Leaf 128 B  (no per-branch ECS)
         ▼
 persistent GPU storage
         │ compute select_wood  — frustum, LOD, topology-preserving prune

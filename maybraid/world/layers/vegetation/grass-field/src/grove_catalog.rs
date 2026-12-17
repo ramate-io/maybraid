@@ -199,10 +199,16 @@ impl GrassGroveCatalog {
 
 	pub fn encode_blades(&self, upload: &CatalogUpload) -> Vec<u8> {
 		match self.live.get(&upload.id) {
-			Some(live) => live.blade_bytes(),
-			None => (0..upload.blades.count)
-				.flat_map(|_| inactive_blade().to_std430_bytes())
-				.collect(),
+			Some(live) if live.blades == upload.blades => live.blade_bytes(),
+			_ => {
+				// Retire and replace can land in the same batch, including
+				// before the first upload. Clear holes inside the final arena
+				// only. A retired tail may never have had GPU storage.
+				let remaining = self.blade_slots().saturating_sub(upload.blades.offset as usize);
+				(0..remaining.min(upload.blades.count as usize))
+					.flat_map(|_| inactive_blade().to_std430_bytes())
+					.collect()
+			}
 		}
 	}
 
@@ -371,6 +377,33 @@ fn inactive_blade() -> BladeDescriptor {
 
 #[cfg(test)]
 mod tests {
+	#[test]
+	fn native_same_batch_retirement_never_writes_past_live_storage() {
+		let backend = crate::GrassGpuReadiness::default();
+		backend.configure(4096, 4096, true);
+		let mut catalog = GrassGroveCatalog::render_with_backend(backend);
+		let make = |count| {
+			let patch = crate::GrassPatch::isolated_clump(1, Vec3::ZERO, count);
+			GrassCatalogOp::Admit {
+				id: GroveId(1),
+				field: Arc::new(GrassField::rebuild(
+					[&patch],
+					&crate::GrassFieldSettings::default(),
+				)),
+				truncated_plants: 0,
+			}
+		};
+		catalog.apply([make(4), GrassCatalogOp::Retire { id: GroveId(1) }], 16);
+		assert_eq!(catalog.blade_slots(), 0);
+		assert!(catalog.last_uploads.iter().all(|u| catalog.encode_blades(u).is_empty()));
+		catalog.apply([make(4), make(12)], 16);
+		assert_eq!(catalog.resident_blades(), 12);
+		for u in &catalog.last_uploads {
+			let bytes = catalog.encode_blades(u);
+			assert!(bytes.len() as u64 <= u.blades.byte_len(BLADE_DESCRIPTOR_STRIDE));
+		}
+	}
+
 	#[test]
 	fn native_aggregate_rejection_never_reaches_render_and_retirement_releases_lease(
 	) -> anyhow::Result<()> {

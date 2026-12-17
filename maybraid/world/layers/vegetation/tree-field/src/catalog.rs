@@ -269,19 +269,32 @@ impl TreeGroveCatalog {
 
 	pub fn encode_plants(&self, upload: &CatalogUpload) -> Vec<u8> {
 		match self.live.get(&upload.id) {
-			Some(live) => live.plant_bytes(),
-			None => (0..upload.plants.count)
-				.flat_map(|_| PlantDescriptor::inactive().to_std430_bytes())
-				.collect(),
+			Some(live) if live.plants == upload.plants => live.plant_bytes(),
+			_ => {
+				// An owner can retire or move addresses before the first
+				// upload. Only holes within the final arena need clearing.
+				let remaining = self.plant_slots().saturating_sub(upload.plants.offset as usize);
+				(0..remaining.min(upload.plants.count as usize))
+					.flat_map(|_| PlantDescriptor::inactive().to_std430_bytes())
+					.collect()
+			}
 		}
 	}
 
 	pub fn encode_branches(&self, upload: &CatalogUpload) -> Vec<u8> {
-		self.live.get(&upload.id).map(LiveGrove::branch_bytes).unwrap_or_default()
+		self.live
+			.get(&upload.id)
+			.filter(|live| live.branches == upload.branches)
+			.map(LiveGrove::branch_bytes)
+			.unwrap_or_default()
 	}
 
 	pub fn encode_leaves(&self, upload: &CatalogUpload) -> Vec<u8> {
-		self.live.get(&upload.id).map(LiveGrove::leaf_bytes).unwrap_or_default()
+		self.live
+			.get(&upload.id)
+			.filter(|live| live.leaves == upload.leaves)
+			.map(LiveGrove::leaf_bytes)
+			.unwrap_or_default()
 	}
 
 	pub fn apply(
