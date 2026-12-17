@@ -142,6 +142,14 @@ impl GrassGroveCatalog {
 		self.live.len()
 	}
 
+	/// Deferred owners have no live entry to retire, but can have a rejection marker.
+	pub(crate) fn cancel_pending(&mut self, retired: &HashSet<GroveId>) {
+		self.pending.retain(|op| op.is_retire() || !retired.contains(&op.grove_id()));
+		for id in retired {
+			self.capacity_rejections.remove(id);
+		}
+	}
+
 	pub fn contains(&self, id: GroveId) -> bool {
 		self.live.contains_key(&id)
 	}

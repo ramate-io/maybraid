@@ -1242,6 +1242,7 @@ impl<P: PhaseItem> RenderCommand<P> for DrawGrassCommand {
 		let Some(parting_bg) = state.parting_bind_group.as_ref() else {
 			return RenderCommandResult::Skip;
 		};
+		pass.insert_debug_marker("grove/ground-cover");
 		for lod in 0..GRASS_LOD_COUNT {
 			pass.set_bind_group(0, &work.draw_bind_groups[lod], &[]);
 			pass.set_bind_group(1, parting_bg, &[]);

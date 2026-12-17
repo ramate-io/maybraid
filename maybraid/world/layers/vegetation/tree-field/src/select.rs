@@ -2,14 +2,16 @@
 
 use vegetation_grass_field::{GroveVisibleSpan, WorldFrustum};
 use vegetation_shaders::wesl::{
-	lod_bucket, nested_keep, projected_height_px, DrawIndexedIndirect, GrassViewUniform,
-	LodThresholds,
+	density_rank, lod_bucket, nested_keep, projected_height_px, DrawIndexedIndirect,
+	GrassViewUniform, LodThresholds,
 };
 
 use crate::catalog::{GroveSource, TreeGroveCatalog};
 use crate::field::TreeFieldSettings;
 use crate::layout::{
-	BranchDescriptor, LeafDescriptor, PlantDescriptor, WoodLod, PARENT_NONE, TREE_LOD_COUNT,
+	BranchDescriptor, LeafDescriptor, PlantDescriptor, WoodLod, LEAF_GEOMETRY_BALL,
+	LEAF_GEOMETRY_HANGING, LEAF_GEOMETRY_LAYERED_BALL, LEAF_GEOMETRY_PALM_FROND, PARENT_NONE,
+	TREE_LOD_COUNT,
 };
 use crate::template::LeafTemplate;
 
@@ -137,31 +139,90 @@ impl TreeSelector {
 		WoodLod::from_bucket(bucket).map(|lod| lod.bucket())
 	}
 
-	/// Promote visible broadleaf masses and hanging sprays without changing list limits.
-	fn foliage_bucket(&self, leaf: &LeafDescriptor, bucket: u32) -> u32 {
-		if bucket > 2 || !matches!(leaf.geometry, 1 | 4 | 6) || self.view.resolution.w > 0.5 {
-			return bucket;
+	// The authored path mirrors shaders/authored_lod.wesl. Keep projection
+	// tied to view position, independent of camera rotation and list order.
+	fn pixels(&self, size: f32, distance: f32) -> f32 {
+		projected_height_px(size, distance, self.view.render_height_px(), self.view.fov_y_radians())
+	}
+
+	fn wood_bucket(
+		&self,
+		plant: &PlantDescriptor,
+		branch: &BranchDescriptor,
+		band: u32,
+		wood_keep: f32,
+	) -> Option<u32> {
+		if !plant.is_authored() {
+			return (branch.depth <= WoodLod::from_bucket(band)?.max_depth()
+				&& (branch.is_trunk() || branch.keep_rank < wood_keep))
+				.then_some(band);
 		}
-		// Frobenius norm bounds the transformed unit sphere even with sheared axes.
-		// Hanging sprays use a 1.35-radius envelope including their downward reach.
-		let radius = (leaf.axis_x.length_squared()
-			+ leaf.axis_y.length_squared()
-			+ leaf.axis_z.length_squared())
-		.sqrt() * if leaf.geometry == 6 { 1.35 } else { 1.0 };
-		let radius_px = 0.5
-			* projected_height_px(
-				2.0 * radius,
-				self.view.world_position.truncate().distance(leaf.origin),
-				self.view.render_height_px(),
-				self.view.fov_y_radians(),
-			);
-		if radius_px > 18.0 {
-			0
-		} else if radius_px > 7.0 {
-			bucket.min(1)
+		if self.view.resolution.w > 0.5 {
+			return Some(band);
+		}
+		let camera = self.view.world_position.truncate();
+		let nearest = camera.distance(camera.clamp(plant.aabb_min, plant.aabb_max));
+		if nearest > 24.0
+			&& !branch.is_trunk()
+			&& branch.keep_rank > 0.0
+			&& branch.keep_rank < 1.0 / self.pixels(1.0, nearest)
+		{
+			return None;
+		}
+		let d = camera.distance(branch.p1);
+		if d <= 24.0 {
+			return Some(band);
+		}
+		let px = self.pixels(2.0 * branch.max_radius_m(), d);
+		Some(if px < 4.0 {
+			2
+		} else if px < 16.0 {
+			band.max(1)
 		} else {
-			bucket
+			band
+		})
+	}
+
+	fn foliage_bucket(
+		&self,
+		plant: &PlantDescriptor,
+		leaf: &LeafDescriptor,
+		index: u32,
+		band: u32,
+	) -> Option<u32> {
+		if !leaf.is_authored() || self.view.resolution.w > 0.5 {
+			return Some(band);
 		}
+		let distance = self.view.world_position.truncate().distance(leaf.origin);
+		if distance <= 24.0 {
+			return Some(band);
+		}
+		let palm = leaf.geometry == LEAF_GEOMETRY_PALM_FROND;
+		let broadleaf = matches!(leaf.geometry, LEAF_GEOMETRY_BALL | LEAF_GEOMETRY_LAYERED_BALL);
+		let size = if palm { leaf.size_m * leaf.axis_x.length() } else { leaf.size_m };
+		let px = self.pixels(size, distance);
+		if leaf.geometry == LEAF_GEOMETRY_HANGING && px < 9.0 {
+			return None;
+		}
+		if index != plant.leaf_offset {
+			if palm && px < 8.0 && index.wrapping_sub(plant.leaf_offset) % 2 == 1 {
+				return None;
+			}
+			if broadleaf
+				&& px < 4.0 && density_rank(plant.plant_id ^ leaf.leaf_id) >= 0.25 + px * 0.1875
+			{
+				return None;
+			}
+		}
+		Some(if px < 15.0 {
+			2
+		} else if px < 56.0 {
+			band.max(1)
+		} else if broadleaf {
+			band.saturating_sub(1)
+		} else {
+			band
+		})
 	}
 
 	pub fn compact(
@@ -228,16 +289,12 @@ impl TreeSelector {
 			let Some(bucket) = self.plant_bucket_with_lod(plant, grove_lod) else {
 				continue;
 			};
-			let lod = WoodLod::from_bucket(bucket).unwrap_or(WoodLod::Far);
-			if !plant.is_authored() && branch.depth > lod.max_depth() {
-				continue;
-			}
 			if !branch.parent_is_resolvable(branches.len() as u32) {
 				continue;
 			}
-			if !plant.is_authored() && branch.keep_rank >= wood_keep && !branch.is_trunk() {
+			let Some(bucket) = self.wood_bucket(plant, branch, bucket, wood_keep) else {
 				continue;
-			}
+			};
 			let slot = bucket as usize;
 			if lists.wood[slot].len() as u32 >= self.capacities[slot] {
 				lists.wood_overflow[slot] += 1;
@@ -254,16 +311,18 @@ impl TreeSelector {
 			let Some(bucket) = self.plant_bucket_with_lod(plant, grove_lod) else {
 				continue;
 			};
-			let bucket = self.foliage_bucket(leaf, bucket);
+			let Some(bucket) = self.foliage_bucket(plant, leaf, local as u32, bucket) else {
+				continue;
+			};
 			let lod = WoodLod::from_bucket(bucket).unwrap_or(WoodLod::Far);
 			let mut parent_index = leaf.parent_branch;
 			let mut hops = 0u32;
-			loop {
+			while !leaf.is_authored() {
 				let Some(parent) = branches.get(parent_index as usize) else {
 					parent_index = PARENT_NONE;
 					break;
 				};
-				if leaf.is_authored() || parent.depth <= lod.max_depth() {
+				if parent.depth <= lod.max_depth() {
 					break;
 				}
 				if parent.major_parent == PARENT_NONE || hops >= 3 {
@@ -273,7 +332,7 @@ impl TreeSelector {
 				parent_index = parent.major_parent;
 				hops += 1;
 			}
-			if parent_index == PARENT_NONE {
+			if !leaf.is_authored() && parent_index == PARENT_NONE {
 				continue;
 			}
 			let density = match lod {
@@ -321,16 +380,12 @@ impl TreeSelector {
 			let Some(bucket) = self.plant_bucket_with_lod(plant, grove_lod) else {
 				continue;
 			};
-			let lod = WoodLod::from_bucket(bucket).unwrap_or(WoodLod::Far);
-			if !plant.is_authored() && branch.depth > lod.max_depth() {
-				continue;
-			}
 			if !branch.parent_is_resolvable(branches.len() as u32) {
 				continue;
 			}
-			if !plant.is_authored() && branch.keep_rank >= wood_keep && !branch.is_trunk() {
+			let Some(bucket) = self.wood_bucket(plant, branch, bucket, wood_keep) else {
 				continue;
-			}
+			};
 			let slot = bucket as usize;
 			if lists.wood[slot].len() as u32 >= self.capacities[slot] {
 				lists.wood_overflow[slot] += 1;
@@ -350,16 +405,18 @@ impl TreeSelector {
 			let Some(bucket) = self.plant_bucket_with_lod(plant, grove_lod) else {
 				continue;
 			};
-			let bucket = self.foliage_bucket(leaf, bucket);
+			let Some(bucket) = self.foliage_bucket(plant, leaf, leaf_index as u32, bucket) else {
+				continue;
+			};
 			let lod = WoodLod::from_bucket(bucket).unwrap_or(WoodLod::Far);
 			let mut parent_index = leaf.parent_branch;
 			let mut hops = 0u32;
-			loop {
+			while !leaf.is_authored() {
 				let Some(parent) = branches.get(parent_index as usize) else {
 					parent_index = PARENT_NONE;
 					break;
 				};
-				if leaf.is_authored() || parent.depth <= lod.max_depth() {
+				if parent.depth <= lod.max_depth() {
 					break;
 				}
 				if parent.major_parent == PARENT_NONE || hops >= 3 {
@@ -369,7 +426,7 @@ impl TreeSelector {
 				parent_index = parent.major_parent;
 				hops += 1;
 			}
-			if parent_index == PARENT_NONE {
+			if !leaf.is_authored() && parent_index == PARENT_NONE {
 				continue;
 			}
 			let density = match lod {
@@ -481,37 +538,30 @@ mod tests {
 	}
 
 	#[test]
-	fn authored_broadleaf_promotes_by_projected_radius_without_reviving_drops() {
+	fn authored_lod_respects_screen_size_anchors_and_close_views() {
 		let settings = TreeFieldSettings::default();
 		let view = look_view(Vec3::ZERO, Vec3::NEG_Z, 1000.0);
 		let selector = TreeSelector::from_view(view, &settings);
+		let plant = PlantDescriptor::inactive().with_active().with_authored_geometry();
 		let mut leaf = LeafDescriptor {
-			geometry: 1,
+			geometry: LEAF_GEOMETRY_BALL,
 			origin: Vec3::new(0.0, 0.0, -1000.0),
 			..Default::default()
 		};
-		// At 1 km, convert each desired screen radius back to a spherical axis scale.
-		for (radius_px, expected) in [(6.9, 2), (7.1, 1), (17.9, 1), (18.1, 0), (100.0, 0)] {
-			let axis = radius_px * 2.0 * 0.5_f32.tan() / 3.0_f32.sqrt();
-			for geometry in [1, 4, 6] {
-				let scale = axis / if geometry == 6 { 1.35 } else { 1.0 };
-				leaf.axis_x = Vec3::X * scale;
-				leaf.axis_y = Vec3::Y * scale;
-				leaf.axis_z = Vec3::Z * scale;
-				leaf.geometry = geometry;
-				assert_eq!(selector.foliage_bucket(&leaf, 2), expected);
-				assert_eq!(selector.foliage_bucket(&leaf, 0), 0);
-				assert_eq!(selector.foliage_bucket(&leaf, 3), 3);
-			}
+		for (px, expected) in [(0.1, 2), (14.9, 2), (15.1, 1), (55.9, 1), (56.1, 0)] {
+			leaf.size_m = px * 2.0 * 0.5_f32.tan();
+			assert_eq!(selector.foliage_bucket(&plant, &leaf, 0, 0), Some(expected));
 		}
-		for geometry in [0, 2, 3, 5] {
-			leaf.geometry = geometry;
-			assert_eq!(selector.foliage_bucket(&leaf, 2), 2);
-		}
-		leaf.geometry = 1;
+		assert_eq!(selector.foliage_bucket(&plant, &leaf, 0, 2), Some(1));
+		leaf.geometry = LEAF_GEOMETRY_HANGING;
+		leaf.size_m = 0.1;
+		assert_eq!(selector.foliage_bucket(&plant, &leaf, 2, 2), None);
 		let mut shadow_view = view;
 		shadow_view.resolution.w = 1.0;
-		assert_eq!(TreeSelector::from_view(shadow_view, &settings).foliage_bucket(&leaf, 2), 2);
+		let shadow = TreeSelector::from_view(shadow_view, &settings);
+		assert_eq!(shadow.foliage_bucket(&plant, &leaf, 2, 1), Some(1));
+		leaf.origin = Vec3::NEG_Z;
+		assert_eq!(selector.foliage_bucket(&plant, &leaf, 2, 0), Some(0));
 		// Rejected plants and absent visible spans cannot be revived by large clumps.
 		let plant = PlantDescriptor::inactive();
 		assert_eq!(selector.compact(&[plant], &[], &[leaf]).submitted_foliage, 0);
@@ -668,7 +718,7 @@ mod tests {
 	}
 
 	#[test]
-	fn authored_catalog_retains_all_parts_across_bands_and_multiple_groves() -> anyhow::Result<()> {
+	fn close_authored_frond_segments_stay_connected_across_multiple_groves() -> anyhow::Result<()> {
 		use crate::{TreeCatalogOp, TreeGroveCatalog, TreePlant, TreeRecipe};
 		use std::sync::Arc;
 		use vegetation_grass_field::GroveId;

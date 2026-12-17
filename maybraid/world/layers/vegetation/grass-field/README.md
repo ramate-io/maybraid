@@ -57,9 +57,10 @@ the categorical lookup.
 Independent 40 × 40, 24 × 24 and 16 × 8 lattices provide primary growth,
 low cover and accents. Each tile leases 2,304 descriptor slots (180 KiB).
 Rejected sites have zero height. Counts refer to reserved candidates, since
-selection and drawing require no readback. Capacity failure keeps the legacy
-presentation together with the matching wood. On adapters using CPU selection
-Chico resolves the existing authored sites instead.
+selection and drawing require no readback. Native hosts prewarm grass inside
+120 m and release it beyond 150 m, outside the 90 m draw limit. A denied
+lease retries without switching the woody owner to legacy. Adapters using
+CPU selection resolve the existing authored sites.
 
 Coarse culling retains grove spans. Movement beyond 2 m refreshes per-site
 bands inside those spans without repopulating grass. Accents and tall spears

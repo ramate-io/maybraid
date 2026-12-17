@@ -12,6 +12,7 @@ use std::sync::Arc;
 use bevy::ecs::system::SystemParam;
 use bevy::math::DVec3;
 use bevy::prelude::*;
+use bevy::scene::prelude::bsn;
 use bevy::shape::Aabb3d;
 use durham::{TerrainCellLayout, TerrainMeshBuilder};
 use lod::gen::{Id, OriginalId};
@@ -326,6 +327,7 @@ impl<G: ForestGround> GroveWorldSample for GroundSurface<G> {
 
 /// A [`ChicoGrove`] grown on ground `G`'s surface, under the grove's id.
 pub struct GrownGrove<G: ForestGround> {
+	id: Id,
 	pub layer: ForestLayer,
 	pub tiles: Vec<ForestGroveTile>,
 	population: Option<PopulationSource<G>>,
@@ -375,7 +377,7 @@ impl<G: ForestGround> hcsg::GenerationScheme for GrownGrove<G> {
 				.chain(grass_bounds)
 				.filter(|bounds| bounds.min.is_finite() && bounds.max.is_finite()),
 		)?;
-		Some((Self { layer, tiles, population }, bounds))
+		Some((Self { id, layer, tiles, population }, bounds))
 	}
 }
 
@@ -394,18 +396,25 @@ impl<G: ForestGround> GrownGrove<G> {
 }
 
 /// One High-only GPU owner combines all admitted recipe contributions.
-/// A rejected group keeps its complete legacy presentation.
+/// Active native roots use compact coverage while full detail is pending.
 impl<G: ForestGround> LodScene for GrownGrove<G> {
 	fn scene_lod_status(&self, _lod_ref: &LodRef) -> LodSceneStatus {
 		LodSceneStatus::Unchanged
 	}
 
 	fn scene_with_level(&self, lod_ref: &LodRef, _level: LodSceneLevel) -> impl Scene + 'static {
-		scene_children(
-			self.hosts()
-				.into_iter()
-				.map(|host| Box::new(host.scene(lod_ref)) as Box<dyn Scene>)
-				.collect(),
+		let hosts = self.hosts();
+		let gpu = hosts.iter().any(|host| host.gpu_visuals().replaces_kits());
+		debug_assert!(!gpu || hosts.len() == 1, "mixed GPU and legacy ownership");
+		let owner = crate::tree_field::ownership::GroveOwner { id: self.id, gpu };
+		(
+			bsn! {~{owner}},
+			scene_children(
+				hosts
+					.into_iter()
+					.map(|host| Box::new(host.scene(lod_ref)) as Box<dyn Scene>)
+					.collect(),
+			),
 		)
 	}
 }

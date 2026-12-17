@@ -12,9 +12,9 @@ use bevy::prelude::*;
 use vegetation_components::{FoliageGeometry, FrondKit, Placement};
 use vegetation_groves::{AuthoredGrovePlant, AuthoredSpecies};
 use vegetation_tree_field::{
-	BranchDescriptor, LEAF_GEOMETRY_BALL, LEAF_GEOMETRY_FROND_SEGMENT, LEAF_GEOMETRY_FROND_TIP,
-	LEAF_GEOMETRY_HANGING, LEAF_GEOMETRY_LAYERED_BALL, LeafDescriptor, PARENT_NONE,
-	PalmFrondParameters, PlantDescriptor, TreeField, TreeFieldSettings, TreePlant,
+	BranchDescriptor, LeafDescriptor, PalmFrondParameters, PlantDescriptor, TreeField,
+	TreeFieldSettings, TreePlant, LEAF_GEOMETRY_BALL, LEAF_GEOMETRY_FROND_SEGMENT,
+	LEAF_GEOMETRY_FROND_TIP, LEAF_GEOMETRY_HANGING, LEAF_GEOMETRY_LAYERED_BALL, PARENT_NONE,
 };
 
 use crate::ForestGroveTile;
@@ -24,6 +24,7 @@ use crate::ForestGroveTile;
 pub struct AuthoredGroveCatalog {
 	pub field: Arc<TreeField>,
 	pub plants: Vec<AuthoredGrovePlant>,
+	pub(super) detail_counts: [usize; 3],
 }
 
 impl AuthoredGroveCatalog {
@@ -34,6 +35,14 @@ impl AuthoredGroveCatalog {
 	pub fn from_tiles(
 		tiles: &[ForestGroveTile],
 		settings: &TreeFieldSettings,
+	) -> Result<Self, String> {
+		Self::build(tiles, settings, false)
+	}
+
+	pub(super) fn build(
+		tiles: &[ForestGroveTile],
+		settings: &TreeFieldSettings,
+		streamed: bool,
 	) -> Result<Self, String> {
 		let mut plants = Vec::new();
 		for tile in tiles {
@@ -81,7 +90,22 @@ impl AuthoredGroveCatalog {
 				| ForestGroveTile::WildGrass(_) => Vec::new(),
 			});
 		}
-		Self::from_authored_plants(plants, settings)
+		if !streamed {
+			return Self::from_authored_plants(plants, settings);
+		}
+		let mut detail_counts = [plants.len(), 0, 0];
+		let records = plants
+			.iter()
+			.map(|source| {
+				let mut record = Self::geometry(source, true)?;
+				detail_counts[1] += source.wood.as_ref().map_or(0, Vec::len);
+				detail_counts[2] += record.leaves.len();
+				super::compact::simplify(&mut record);
+				Ok(record)
+			})
+			.collect::<Result<Vec<_>, String>>()?;
+		let field = TreeField::from_plants(records, settings).map_err(str::to_owned)?;
+		Ok(Self { field: Arc::new(field), plants, detail_counts })
 	}
 
 	/// Build a catalog from already generated source plants without changing
@@ -90,13 +114,29 @@ impl AuthoredGroveCatalog {
 		plants: Vec<AuthoredGrovePlant>,
 		settings: &TreeFieldSettings,
 	) -> Result<Self, String> {
+		let field = Self::detail(&plants, settings)?;
+		let detail_counts = [field.plants.len(), field.branches.len(), field.leaves.len()];
+		Ok(Self { field: Arc::new(field), plants, detail_counts })
+	}
+
+	pub(super) fn detail(
+		plants: &[AuthoredGrovePlant],
+		settings: &TreeFieldSettings,
+	) -> Result<TreeField, String> {
 		let records = plants.iter().map(Self::plant).collect::<Result<Vec<_>, _>>()?;
-		let field = TreeField::from_plants(records, settings).map_err(str::to_owned)?;
-		Ok(Self { field: Arc::new(field), plants })
+		TreeField::from_plants(records, settings).map_err(str::to_owned)
 	}
 
 	fn plant(source: &AuthoredGrovePlant) -> Result<TreePlant, String> {
-		let branches = Self::wood(source)?;
+		Self::geometry(source, false)
+	}
+
+	fn geometry(source: &AuthoredGrovePlant, compact: bool) -> Result<TreePlant, String> {
+		let branches = if compact {
+			super::compact::trunk(source, Self::palette(&source.stick_material.palette))?
+		} else {
+			Self::wood(source)?
+		};
 		let mut leaves = Vec::new();
 		let root = source.placement.translation;
 		let mut min = root;
@@ -396,6 +436,25 @@ impl AuthoredGroveCatalog {
 		if branches.len() != wood.len() {
 			return Err("cyclic source branch graph".into());
 		}
+		// Reverse parent order encodes a conservative size per subtree. A
+		// 1 px cutoff can remove a tip at most six pixels long, never a
+		// parent with a surviving child. Reserve the path to the tallest
+		// point, including the entire stem of a narrow distant palm.
+		if let Some((top, _)) =
+			branches.iter().enumerate().max_by(|(_, a), (_, b)| a.p2.y.total_cmp(&b.p2.y))
+		{
+			branches[top].keep_rank = f32::MAX;
+		}
+		for i in (0..branches.len()).rev() {
+			let b = &branches[i];
+			let size = (b.keep_rank + b.p0.distance(b.p2) / 6.0).max(2.0 * b.max_radius_m());
+			let parent = b.parent_index;
+			branches[i].keep_rank = size;
+			if parent != PARENT_NONE {
+				let parent = &mut branches[parent as usize];
+				parent.keep_rank = parent.keep_rank.max(size);
+			}
+		}
 		Ok(branches)
 	}
 
@@ -476,8 +535,8 @@ mod tests {
 	}
 
 	#[test]
-	fn every_pilot_varietal_preserves_authoritative_geometry_and_legacy_collisions()
-	-> anyhow::Result<()> {
+	fn every_pilot_varietal_preserves_authoritative_geometry_and_legacy_collisions(
+	) -> anyhow::Result<()> {
 		let extent = GroveExtent::new(Vec3::ZERO, Vec3::new(100.0, 1.0, 100.0));
 		let tiles = [
 			ForestGroveTile::PalmShade(PalmShade::from_placements(
@@ -557,14 +616,10 @@ mod tests {
 			assert!(leaf_count > 0);
 			if matches!(source.species, AuthoredSpecies::WaialeaPalm | AuthoredSpecies::DatePalm) {
 				assert!(source.foliage.is_empty(), "GPU palm must bypass sampled High foliage");
-				assert!(
-					catalog.field.leaves[descriptor.leaf_range().start as usize
-						..descriptor.leaf_range().end as usize]
-						.iter()
-						.all(
-							|leaf| leaf.geometry == vegetation_tree_field::LEAF_GEOMETRY_PALM_FROND
-						)
-				);
+				assert!(catalog.field.leaves
+					[descriptor.leaf_range().start as usize..descriptor.leaf_range().end as usize]
+					.iter()
+					.all(|leaf| leaf.geometry == vegetation_tree_field::LEAF_GEOMETRY_PALM_FROND));
 			}
 		}
 		let legacy: Vec<_> = tiles
@@ -814,15 +869,13 @@ mod tests {
 			AuthoredSpecies::RorysHeadTrained,
 		] {
 			source.species = species;
-			assert!(
-				AuthoredGroveCatalog::hanging_accents(
-					&source,
-					&baseline.leaves,
-					baseline.descriptor.aabb_min,
-					baseline.descriptor.aabb_max
-				)
-				.is_empty()
-			);
+			assert!(AuthoredGroveCatalog::hanging_accents(
+				&source,
+				&baseline.leaves,
+				baseline.descriptor.aabb_min,
+				baseline.descriptor.aabb_max
+			)
+			.is_empty());
 		}
 		// Underground wood bounds must never let a low canopy's accent cross ground.
 		source.species = AuthoredSpecies::SopesBanyan;

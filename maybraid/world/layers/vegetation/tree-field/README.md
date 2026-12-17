@@ -16,11 +16,26 @@ The playground also supports the procedural recipes in this crate.
 Native worlds with a supported renderer use GPU fields by default. Use
 `MAYBRAID_EXPERIMENT_TREE_FIELD=legacy` for the kit control. Headless tests
 can opt into field ownership with `MAYBRAID_EXPERIMENT_TREE_FIELD=gpu`.
-Each logical grove presents its woody and grass layers together. Unsupported
-adapters and rejected owners keep their full kit path. The production catalog
+Each logical grove has one presentation owner. Unsupported adapters and
+invalid source geometry keep the legacy presentation. The production catalog
 covers 36 woody recipes (including the mixed understories) and five grass-only
 recipes. [Ground cover](../grass-field/README.md) expands tufts from surface
 sites. Only structural wood contributes tree colliders.
+
+Enabled native owners lease compact tree silhouettes across the 1 km ring.
+Each plant keeps its identity, root and color. One stem supports up to four
+crown groups or eight analytic fronds. The same owner can replace that draw
+with the complete authored tree. Two worker jobs at most expand detailed
+groves within 165 m, nearest first. Moving beyond 205 m releases detail.
+The compact range stays leased while upgraded. Full detail can only occupy
+the first three quarters of each buffer, leaving address space for coverage.
+When detail admission fails, the compact version stays active. A grove that
+cannot fit even its compact version retries without drawing legacy kits.
+
+The 90/260/1000 m tree bands set template detail. Projected-size pruning
+also preserves the tallest connected wood path and the first crown anchor.
+Collision continues to use the complete source sticks. See the
+[native retest](../../../../../profiling/grove-integration.md#residency-and-geometry-retest).
 
 The palette starts from authored pigments. Overlapping clumps share broad
 paint groups and gaps. Keep the center of a crown legible while allowing

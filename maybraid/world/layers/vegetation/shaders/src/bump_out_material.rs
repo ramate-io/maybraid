@@ -156,6 +156,7 @@ impl Material for BumpOutMaterial {
 		_layout: &MeshVertexBufferLayoutRef,
 		_key: MaterialPipelineKey<Self>,
 	) -> Result<(), SpecializedMeshPipelineError> {
+		descriptor.label = Some("grove/terrain-proxy".into());
 		descriptor.primitive.cull_mode = None;
 		Ok(())
 	}

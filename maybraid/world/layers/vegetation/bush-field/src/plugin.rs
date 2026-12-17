@@ -4,7 +4,6 @@ use std::sync::Arc;
 
 use bevy::camera::primitives::Aabb;
 use bevy::camera::visibility::{self, NoFrustumCulling, VisibilityClass};
-use bevy::ecs::{entity_disabling::Disabled, query::Allow};
 use bevy::light::NotShadowCaster;
 use bevy::math::Vec3A;
 use bevy::prelude::*;
@@ -13,7 +12,8 @@ use bevy::render::extract_resource::{ExtractResource, ExtractResourcePlugin};
 use bevy::render::{ExtractSchedule, MainWorld, RenderApp};
 use vegetation_components::CanopyShadowMode;
 use vegetation_grass_field::{
-	CatalogApply, GrassGpuCapability, GroveId, GroveRetainPolicy, ADMISSION_BUDGET,
+	CatalogApply, CatalogSources, GrassGpuCapability, GroveCatalogOp, GroveId, GroveRetainPolicy,
+	ADMISSION_BUDGET,
 };
 use vegetation_shaders::VegetationWeslPlugin;
 
@@ -77,7 +77,7 @@ impl Plugin for BushFieldPlugin {
 		app.add_systems(
 			Update,
 			(
-				collect_catalog_ops,
+				collect_catalog_ops.after(lod::LodRefreshSystems::VisDrain),
 				snapshot_extracted_frame,
 				sync_presenter_bounds,
 				sync_presenter_shadows,
@@ -114,22 +114,24 @@ fn spawn_presenter(mut commands: Commands) {
 }
 
 pub fn collect_catalog_ops(
-	patches: Query<(Entity, &BushPatch), Changed<BushPatch>>,
-	mut removed_patches: RemovedComponents<BushPatch>,
-	groves: Query<(Entity, &BushGrove), (Changed<BushGrove>, Allow<Disabled>)>,
-	mut removed_groves: RemovedComponents<BushGrove>,
+	mut patches: CatalogSources<BushPatch>,
+	mut groves: CatalogSources<BushGrove>,
 	settings: Res<BushFieldSettings>,
 	mut ops: ResMut<BushCatalogOps>,
 	mut catalog: ResMut<BushGroveCatalog>,
 ) {
 	let mut fresh = Vec::new();
-	for id in removed_patches.read() {
-		fresh.push(BushCatalogOp::Retire { id: GroveId::from_entity(id) });
+	let retired: std::collections::HashSet<_> = patches.retired().chain(groves.retired()).collect();
+	if !retired.is_empty() {
+		// Cancel before allocating addresses or consuming the next admission budget.
+		catalog.pending.retain(|op| op.is_retire() || !retired.contains(&op.grove_id()));
+		for id in retired {
+			if catalog.contains(id) {
+				fresh.push(BushCatalogOp::Retire { id });
+			}
+		}
 	}
-	for id in removed_groves.read() {
-		fresh.push(BushCatalogOp::Retire { id: GroveId::from_entity(id) });
-	}
-	for (entity, patch) in &patches {
+	for (entity, patch) in patches.admits() {
 		if patch.grove_residency {
 			catalog.grove_residency = true;
 		}
@@ -139,7 +141,7 @@ pub fn collect_catalog_ops(
 			patch.samples.len(),
 		));
 	}
-	for (entity, grove) in &groves {
+	for (entity, grove) in groves.admits() {
 		catalog.grove_residency = true;
 		fresh.push(admit_from_grove(GroveId::from_entity(entity), Arc::clone(&grove.0)));
 	}
@@ -271,6 +273,30 @@ mod tests {
 		assert!(!field.branches.is_empty());
 		assert_eq!(field.patches.len(), 1);
 		Ok(())
+	}
+
+	#[test]
+	fn changing_a_revealed_bush_grove_admits_only_the_new_snapshot_once() {
+		use bevy::ecs::entity_disabling::Disabled;
+
+		let mut app = App::new();
+		app.init_resource::<BushFieldSettings>()
+			.init_resource::<BushGroveCatalog>()
+			.init_resource::<BushCatalogOps>()
+			.add_systems(Update, collect_catalog_ops);
+		let patch = BushPatch::isolated(1, Vec3::ZERO, BushRecipe::small_scrub());
+		let source = || Arc::new(BushField::rebuild([&patch], &BushFieldSettings::default()));
+		let owner = app.world_mut().spawn((BushGrove(source()), Disabled)).id();
+		app.update();
+		let field = source();
+		app.world_mut()
+			.entity_mut(owner)
+			.insert(BushGrove(field.clone()))
+			.remove::<Disabled>();
+		app.update();
+		assert_eq!(app.world().resource::<BushCatalogOps>().ops.len(), 1);
+		let catalog = app.world().resource::<BushGroveCatalog>();
+		assert!(Arc::ptr_eq(catalog.source(GroveId::from_entity(owner)).unwrap(), &field));
 	}
 
 	fn admit_id(id: u64) -> BushCatalogOp {

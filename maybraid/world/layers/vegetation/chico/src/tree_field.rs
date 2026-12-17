@@ -2,11 +2,14 @@
 //! with one High-resident GPU owner per logical grove.
 
 pub mod authored;
+mod compact;
 #[cfg(test)]
 mod far_bands;
 mod ground_cover;
+pub(crate) mod ownership;
 #[cfg(test)]
 mod parity;
+pub(crate) mod residency;
 mod visuals;
 
 use bevy::prelude::*;
@@ -72,6 +75,9 @@ fn requests_gpu_ownership(mode: Option<&str>, native: bool, legacy_trial: bool) 
 }
 
 pub(super) fn register_world_tree_field(app: &mut App) {
+	if std::env::var_os("MAYBRAID_TREE_DIAGNOSTICS").is_some() {
+		app.add_systems(PostUpdate, ownership::audit);
+	}
 	let mode = requested_world_tree_mode();
 	let configured_mode = std::env::var("MAYBRAID_EXPERIMENT_TREE_FIELD").ok();
 	let native = app.get_sub_app(bevy::render::RenderApp).is_some();
@@ -107,6 +113,7 @@ pub(super) fn register_world_tree_field(app: &mut App) {
 		.insert_resource(GpuForestTrial { tile, area })
 		.add_systems(Startup, apply_owner_forest_settings);
 	if native {
+		residency::install(app);
 		GroveGpuVisuals::require_backend(
 			app.world().resource::<vegetation_tree_field::TreeGpuReadiness>().clone(),
 		);
@@ -126,7 +133,9 @@ fn apply_owner_forest_settings(
 	trial: Res<GpuForestTrial>,
 	mut settings: ResMut<TreeFieldSettings>,
 ) {
+	let diagnostics = settings.diagnostics;
 	*settings = owner_settings();
+	settings.diagnostics = diagnostics;
 	info!(
 		target: "maybraid.tree_field",
 		tile = ?trial.tile, area = ?trial.area, capacity = settings.max_plants,
