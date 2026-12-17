@@ -17,6 +17,7 @@ pub(super) struct Shore {
 /// End members for a continuous transition from exposed rock to deposited sediment.
 #[derive(Clone, Copy)]
 struct Bank {
+	sediment: f32,
 	rim: f32,
 	apron: f32,
 	gravel_band: f32,
@@ -24,13 +25,16 @@ struct Bank {
 }
 
 impl Bank {
-	const ROCK: Self = Self { rim: 14.0, apron: 48.0, gravel_band: 12.0, gravel_height: 1.5 };
-	const ALLUVIUM: Self = Self { rim: 40.0, apron: 176.0, gravel_band: 60.0, gravel_height: 4.0 };
+	const ROCK: Self =
+		Self { sediment: 0.0, rim: 14.0, apron: 48.0, gravel_band: 12.0, gravel_height: 1.5 };
+	const ALLUVIUM: Self =
+		Self { sediment: 1.0, rim: 40.0, apron: 176.0, gravel_band: 60.0, gravel_height: 4.0 };
 
 	fn at(sediment: f32) -> Self {
 		let rock = Self::ROCK;
 		let fill = Self::ALLUVIUM;
 		Self {
+			sediment,
 			rim: rock.rim.lerp(fill.rim, sediment),
 			apron: rock.apron.lerp(fill.apron, sediment),
 			gravel_band: rock.gravel_band.lerp(fill.gravel_band, sediment),
@@ -47,13 +51,13 @@ impl Shore {
 	const MAX_BLEND: f32 = 12.0;
 	const CHANNEL_CLEARANCE: f32 = 3.0;
 
-	fn new(seed: u32, sediment: f32, relief: f32) -> Self {
+	fn new(seed: u32, relief: f32, bank: Bank) -> Self {
 		// Widths are upper limits for sediment deposition, not an
 		// excavation mandate. Keep the outer reserve unchanged.
 		const MIN_ROCK_FRACTION: f32 = 0.5;
 		const MIN_FILL_FRACTION: f32 = 0.75;
-		let bank = Bank::at(sediment);
-		let low = MIN_ROCK_FRACTION.lerp(MIN_FILL_FRACTION, sediment);
+
+		let low = MIN_ROCK_FRACTION.lerp(MIN_FILL_FRACTION, bank.sediment);
 		let span = low.lerp(1.0, SeededHash::new(seed).unit(Self::WIDTH_SALT));
 		let mut params = HydroParams::default();
 		params.rim.lift *= relief;
@@ -81,7 +85,10 @@ impl Shore {
 		const SHORE_WAVELENGTH: f32 = 250.0;
 		const SHORE_WARP: f32 = 22.0;
 		let seed = seed ^ key as u32;
-		let mut shore = Self::new(seed, SeededHash::new(seed).unit(Self::SEDIMENT_SALT), 1.0);
+		let sediment = SeededHash::new(seed).unit(Self::SEDIMENT_SALT);
+		let mut bank = Bank::at(sediment);
+		bank.gravel_height = RimBackfill::beach_amplitude(bank.gravel_band);
+		let mut shore = Self::new(seed, 1.0, bank);
 		shore.params.boundary_noise =
 			Some(RegionNoise::from_seed(seed, SHORE_WAVELENGTH.recip(), SHORE_WARP));
 		shore
@@ -106,7 +113,7 @@ impl Shore {
 		const CREEK_ROUGHNESS: f32 = 0.24;
 		let size = Smoothstep01::eval(reach.channel_half_width / CREEK_RADIUS_M);
 		let relief = CREEK_ROUGHNESS.lerp(1.0, size);
-		let mut shore = Self::new(seed, supply, relief);
+		let mut shore = Self::new(seed, relief, Bank::at(supply));
 		shore.params.shore_blend =
 			shore.params.shore_blend.min(reach.channel_half_width * MAX_BLEND_SHARE);
 		shore
@@ -164,7 +171,7 @@ impl Shore {
 		const POND_NOISE: f32 = 0.26;
 		let mut nodes = Vec::new();
 		for pond in child.points.iter().filter(|p| p.lake_group.is_some()) {
-			let mut shore = Self::new(child.seed, 0.0, 1.0);
+			let mut shore = Self::new(child.seed, 1.0, Bank::ROCK);
 			shore.params.boundary_noise = Some(RegionNoise::from_seed(
 				child.seed,
 				pond.radii.x.recip(),

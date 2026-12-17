@@ -111,7 +111,7 @@ impl ElevationModulation for HydroComplex {
 	fn mesh_identity(&self) -> String {
 		// Skip `index` (HashMap buckets) so CpuShot ids stay process-stable.
 		format!(
-			"HydroComplex {{ bounds: {:?}, seed: {}, hydrology: {:?} }}",
+			"HydroComplex {{ backfill: 2, bounds: {:?}, seed: {}, hydrology: {:?} }}",
 			self.bounds, self.seed, self.hydrology
 		)
 	}

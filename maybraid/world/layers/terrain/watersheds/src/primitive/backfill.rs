@@ -15,6 +15,17 @@ use bevy_math::Vec2;
 use procedural_common::Smoothstep01;
 use terrain_stamps::RegionNoise;
 
+/// Raise-only deposits at the rich end of the range share the bog crest
+/// calibration. At 40% noise a mound reaches the resting surface. Very
+/// shallow beds still have room for a low emergent crest.
+pub(crate) const CREST_UNIT: f32 = 0.4;
+pub(crate) const CREST_HEIGHT_M: f32 = 0.95;
+
+pub(crate) fn crest_amplitude(depth: f32, height: f32, unit: f32) -> f32 {
+	let depth = depth.max(0.0);
+	(depth / unit.clamp(0.05, 1.0)).max(depth + height.max(0.0))
+}
+
 /// Which footprint a backfill weights within (along occupancy \(\phi\)).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HydroBackfillKind {
@@ -157,9 +168,13 @@ impl RimBackfill {
 		const MAX_LIFT_M: f32 = 5.0;
 		let relief = depth + (radius * MAX_LIFT_SHARE).min(MAX_LIFT_M);
 		let field = self.margin_field(p, radius, relief);
-		let patch =
-			Smoothstep01::eval(0.5 + field / self.noise.noise.params().amplitude.max(0.001));
-		relief * patch
+		let unit = field / self.noise.noise.params().amplitude.max(0.001);
+		// Positive lobes form shelves and either sign can raise hummocks.
+		// Leave open water at zero noise. A constant half-height shelf
+		// there would make both banks follow the same straight ledge.
+		let shelf = relief * Smoothstep01::eval(unit / CREST_UNIT);
+		let mound = crest_amplitude(depth, CREST_HEIGHT_M, CREST_UNIT) * unit.abs();
+		shelf.max(mound.min(relief))
 	}
 
 	/// The exposed rim and restored island shores share one field, independent
@@ -167,17 +182,29 @@ impl RimBackfill {
 	fn lake_fill(&self, p: Vec2) -> f32 {
 		let field = self.margin_field(p, self.band, self.noise.noise.params().amplitude);
 		if self.add_only {
-			field.abs()
+			field.abs().min(Self::beach_depth(self.band) + CREST_HEIGHT_M)
 		} else {
 			field
 		}
 	}
 
+	const BEACH_GRADE: f32 = 0.15;
+
+	// The depth halfway down a shared beach band is independent of the
+	// owning lobe. Scaling by bowl depth would create tall piles and seams.
+	fn beach_depth(band: f32) -> f32 {
+		0.5 * band * Self::BEACH_GRADE
+	}
+
+	/// Noise amplitude for sediment-rich, emergent lake margins.
+	pub fn beach_amplitude(band: f32) -> f32 {
+		crest_amplitude(Self::beach_depth(band), CREST_HEIGHT_M, CREST_UNIT)
+	}
+
 	/// Vertical projection onto an emergent shore. A gentle beach gets a
 	/// broad deposit; on steep cliffs only the toe receives sediment.
 	pub(crate) fn waterline_delta(&self, height_above_water: f32, p: Vec2) -> f32 {
-		const BEACH_GRADE: f32 = 0.15;
-		let vertical_band = self.band * BEACH_GRADE;
+		let vertical_band = self.band * Self::BEACH_GRADE;
 		if height_above_water.abs() >= vertical_band {
 			return 0.0;
 		}
@@ -266,8 +293,7 @@ impl BasinBackfillParams {
 	/// Near-surface peaking: depth_frac large enough that unit noise crests at \(W\).
 	pub fn near_surface(mut self, freeboard: f32, peak_above_w: f32, crest_unit: f32) -> Self {
 		let fb = freeboard.max(1e-3);
-		let u = crest_unit.clamp(0.05, 1.0);
-		let amp = (fb / u).max(fb + peak_above_w.max(0.0));
+		let amp = crest_amplitude(fb, peak_above_w, crest_unit);
 		self.depth_frac = amp / fb;
 		self.add_only = true;
 		self
@@ -462,6 +488,49 @@ mod tests {
 		anyhow::ensure!((p.amp_for_freeboard(8.0) - 10.0).abs() < 1e-4);
 		anyhow::ensure!((p.amp_for_freeboard(4.0) - 5.0).abs() < 1e-4);
 		Ok(())
+	}
+
+	#[test]
+	fn rich_shores_use_bog_crest_strength_but_limit_exposed_height() {
+		let band = 60.0;
+		let depth = RimBackfill::beach_depth(band);
+		let bog = crate::BogBasinFill::default();
+		let amplitude = RimBackfill::beach_amplitude(band);
+		assert!((amplitude - depth * bog.depth_frac(depth)).abs() < 1e-5);
+		assert!((amplitude * 0.4 - depth).abs() < 1e-5);
+		let rim = RimBackfill {
+			noise: RegionNoise::from_seed(42, band.recip(), amplitude),
+			band,
+			add_only: true,
+		};
+		let mut peak = 0.0_f32;
+		for i in 0..400 {
+			let p = Vec2::new(i as f32, 23.);
+			peak = peak.max(rim.waterline_delta(0., p));
+			assert_eq!(rim.waterline_delta(-rim.band * RimBackfill::BEACH_GRADE, p), 0.);
+		}
+		assert!(peak > depth && peak <= depth + bog.peak_above_w, "peak={peak}");
+	}
+
+	#[test]
+	fn negative_noise_can_raise_a_deep_margin_without_raising_the_whole_shelf() {
+		let rim = RimBackfill {
+			noise: RegionNoise::from_seed(42, 1.0 / 60.0, 4.0),
+			band: 60.0,
+			add_only: true,
+		};
+		let (depth, radius) = (8.0, 100.0);
+		let mut emerged = false;
+		let mut open = false;
+		for i in 0..800 {
+			let p = Vec2::new(i as f32 * 5.0, 23.);
+			let lift = rim.channel_fill(p, radius, depth);
+			let unit = rim.margin_field(p, radius, 13.) / 4.;
+			emerged |= unit < -0.4 && lift > depth;
+			open |= unit.abs() < 0.05 && lift < depth * 0.15;
+			assert!((0.0..=13.0).contains(&lift));
+		}
+		assert!(emerged && open);
 	}
 
 	#[test]
