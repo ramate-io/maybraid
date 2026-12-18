@@ -53,9 +53,32 @@ pub struct RockField {
 
 // Workers hold only the source cells needed for this owner. A busy store or
 // missing dependency defers admission. An empty fill set on a loaded cell is dry.
-struct Ground(Vec<Arc<Terrain>>);
+pub(crate) struct Ground(Vec<Arc<Terrain>>);
 impl Ground {
-	fn gather(
+	pub(crate) fn generate(&self, world: u32, key: Owner) -> Result<Patch, Pending> {
+		let mut patch = Patch::generate(world, key, |p| self.sample(p))?;
+		let mut seen = Vec::new();
+		for terrain in &self.0 {
+			for op in &terrain.modulations {
+				if let durham::terrain::ComposedElevationOp::Coast(spine) = op {
+					if seen.contains(spine) {
+						continue;
+					}
+					seen.push(*spine);
+					// Ordinary crags must not fill the crossing or compete
+					// with the primary shoreline silhouette.
+					patch.blocks.retain(|b| {
+						let v = b.center.xz() - spine.station;
+						!(-40.0..=68.0).contains(&v.dot(spine.axis))
+							|| v.dot(spine.axis.perp()).abs() > 22.
+					});
+					crate::shore::dress(&mut patch, world, *spine, |p| self.sample(p))?;
+				}
+			}
+		}
+		Ok(patch)
+	}
+	pub(crate) fn gather(
 		storage: &HcsgStorage,
 		layout: &TerrainCellLayout,
 		cell: Owner,
@@ -78,7 +101,7 @@ impl Ground {
 		}
 		Ok(Self(cells))
 	}
-	fn sample(&self, p: Vec2) -> Samples {
+	pub(crate) fn sample(&self, p: Vec2) -> Samples {
 		let terrain = self
 			.0
 			.iter()
@@ -92,7 +115,8 @@ impl Ground {
 			.marazion_fills
 			.iter()
 			.filter_map(|f| f.wet_y_span_at(p.x, p.y, bed).map(|(_, top)| top))
-			.reduce(f32::max);
+			.reduce(f32::max)
+			.filter(|top| top.is_finite() && *top > bed);
 		Ok(Surface { bed, water })
 	}
 }
@@ -188,8 +212,7 @@ pub(crate) fn update(
 				let Ok(ground) = Ground::gather(&storage, &layout, key) else { continue };
 				jobs.active.insert(
 					key,
-					AsyncComputeTaskPool::get()
-						.spawn(async move { Patch::generate(world, key, |p| ground.sample(p)) }),
+					AsyncComputeTaskPool::get().spawn(async move { ground.generate(world, key) }),
 				);
 			}
 		}

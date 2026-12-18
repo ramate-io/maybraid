@@ -10,7 +10,7 @@
 mod distant;
 mod layers;
 
-pub use distant::{DistantGeometry, DistantHit, DistantQuery, GameplayQuery};
+pub use distant::{DistantDetail, DistantGeometry, DistantHit, DistantQuery, GameplayQuery};
 pub use layers::{AvianLodHostVolume, AvianLodQueryVolume, PhysicsInteractionLayer};
 pub use lod_gimme::{
 	GimmeLodSceneCullPlugin as AvianLodSceneCullPlugin,

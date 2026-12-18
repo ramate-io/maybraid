@@ -36,3 +36,22 @@ cargo build -p maybraid-world --lib
 Terrain edges can expose a seam between the analytical surface and a coarse
 triangle. Rock density is independent of the forest. The draft does not yet
 reserve root or grass exclusion areas across the two catalogs.
+
+## Structural play
+
+The second draft adds a Durham height operation downstream of the hydro
+correction. For each eligible large lake it picks a shoreline sector from
+the original ellipse and rejects it near a river reach. The same station,
+direction and resting level define the headland, a 14 m unmodified crossing
+and the reef. A survey override for repeatable captures is documented in
+[the review guide](../../../../../profiling/rock-field/README.md).
+Final bed and resting fill samples gate the dressing. Only water above
+the final bed counts as wet.
+
+RockActor neighborhoods hold independent references to the structural
+records and each occupied owner gets one static compound. A 48 m margin
+allows loading ahead of the actor. The same inset oriented boxes answer
+queries in loaded regions via RockIndex.0.first_hit. The shared gameplay
+query joins nonresident hits with the forest provider. It leaves resident
+hits to Avian. Queries beyond the loaded actor and visual neighborhoods
+do not request more terrain. The GPU chips are decorative.
