@@ -1,5 +1,6 @@
 //! Render-world compute compaction, indirect args, and opaque wood/foliage draws.
 
+mod audit;
 mod crown;
 mod paint;
 mod shadows;
@@ -336,6 +337,7 @@ fn init_tree_pipelines(
 				texture_2d(filterable),
 				texture_3d(filterable),
 				sampler(SamplerBindingType::Filtering),
+				texture_2d(filterable),
 			),
 		),
 	);
@@ -344,6 +346,10 @@ fn init_tree_pipelines(
 		label: Some("tree_select_wood".into()),
 		layout: vec![select_wood_layout.clone()],
 		shader: asset_server.load(SELECT_WOOD_SHADER),
+		shader_defs: vec![bevy::shader::ShaderDefVal::Bool(
+			"TREE_CLUSTER_CULL".into(),
+			crate::select::cluster_culling(),
+		)],
 		entry_point: Some(Cow::from("select")),
 		..default()
 	});
@@ -351,6 +357,10 @@ fn init_tree_pipelines(
 		label: Some("tree_select_foliage".into()),
 		layout: vec![select_foliage_layout.clone()],
 		shader: asset_server.load(SELECT_FOLIAGE_SHADER),
+		shader_defs: vec![bevy::shader::ShaderDefVal::Bool(
+			"TREE_CLUSTER_CULL".into(),
+			crate::select::cluster_culling(),
+		)],
 		entry_point: Some(Cow::from("select")),
 		..default()
 	});
@@ -553,7 +563,7 @@ struct TreeGpuState {
 struct TreeSelectionState {
 	pending: bool,
 	submissions: u64,
-	camera_position: Option<Vec3>,
+	camera: Option<(Vec3, Mat4, f32)>,
 	cascade: Option<(Mat4, f32)>,
 }
 
@@ -577,11 +587,14 @@ impl TreeSelectionState {
 		self.pending = true;
 		self.cascade = Some((clip, wind.abs()));
 	}
-	fn observe_camera(&mut self, position: Vec3) {
-		// Projected foliage size changes even while the grove set/bands stay
-		// retained. Reselect lists without reuploading those unchanged spans.
-		self.pending |= self.camera_position != Some(position);
-		self.camera_position = Some(position);
+	fn observe_camera(&mut self, position: Vec3, clip: Mat4, wind: f32) {
+		let key = if crate::select::cluster_culling() {
+			(position, clip, wind.abs())
+		} else {
+			(position, Mat4::IDENTITY, 0.)
+		};
+		self.pending |= self.camera != Some(key);
+		self.camera = Some(key);
 	}
 	fn submitted(&mut self) {
 		self.pending = false;
@@ -589,7 +602,34 @@ impl TreeSelectionState {
 	}
 }
 
+/// Exact inputs of CPU span selection. Wind time and lighting are draw-only.
+/// Catalog generations cover descriptor replacements. A pose can also move
+/// bounds without changing generation, so pose uploads bypass reuse.
+#[derive(Clone, Copy, PartialEq)]
+struct CullKey {
+	generation: u64,
+	clip: Mat4,
+	camera: Vec3,
+	resolution: Vec4,
+	thresholds: LodThresholds,
+	wind: f32,
+}
+
+impl CullKey {
+	fn from_view(generation: u64, view: &GrassViewUniform, thresholds: LodThresholds) -> Self {
+		Self {
+			generation,
+			clip: view.clip_from_world,
+			camera: view.world_position.truncate(),
+			resolution: view.resolution,
+			thresholds,
+			wind: view.wind.w.abs(),
+		}
+	}
+}
+
 struct ViewWork {
+	cull_key: Option<CullKey>,
 	pass: TreePass,
 	core: bool,
 	view_uniform: Buffer,
@@ -1171,11 +1211,13 @@ fn create_view_work(
 				&pipelines.paint.plane,
 				&pipelines.paint.volume,
 				&pipelines.paint.sampler,
+				&pipelines.paint.atlas,
 			)),
 		)
 	});
 
 	ViewWork {
+		cull_key: None,
 		pass: TreePass::for_view(view, extracted.shadow_mode),
 		core: false,
 		view_uniform,
@@ -1229,6 +1271,20 @@ fn refresh_tree_view(
 ) -> (bool, bool) {
 	let thresholds = extracted.selection_lod();
 	let uniform_probe = make_view_uniform(view, extracted, catalog, work.list_capacity, 0, 0, 0);
+	let key = CullKey::from_view(catalog.generation, &uniform_probe, thresholds);
+	let previous = std::mem::replace(&mut work.cull_key, extracted.grove_residency.then_some(key));
+	if !force_rebuild
+		&& extracted.grove_residency
+		&& previous == Some(key)
+		&& catalog.pose_uploads.is_empty()
+	{
+		// The compute submission can still be pending. Keep its dirty bit,
+		// spans and counts intact while refreshing animation and lighting.
+		encode.uniform_writes += 1;
+		encode.retained_clean += 1;
+		write_tree_view(queue, work, uniform_probe);
+		return (false, false);
+	}
 	let groves = if extracted.grove_residency && view.target_format == CORE_3D_SHADOW_MAP_FORMAT {
 		shadows::visible_groves(view, &uniform_probe, catalog, extracted.settings.wind.strength_m)
 	} else if extracted.grove_residency {
@@ -1280,7 +1336,7 @@ fn refresh_tree_view(
 	}
 	work.pass = pass;
 	if work.pass == TreePass::Camera {
-		work.selection.observe_camera(view.world_from_view.translation());
+		work.selection.observe_camera(key.camera, key.clip, key.wind);
 	} else if matches!(pass, TreePass::DetailedCrown | TreePass::Fitted) {
 		work.selection
 			.observe_cascade(uniform_probe.clip_from_world, uniform_probe.wind.w);
@@ -1299,22 +1355,20 @@ fn refresh_tree_view(
 	if list_grew {
 		work.list_capacity = (work.wood_lists[0].size() / 4) as u32;
 	}
-	let mut uniform = make_view_uniform(
-		view,
-		extracted,
-		catalog,
-		work.list_capacity,
-		stamped.work_branches,
-		stamped.work_leaves,
-		stamped.span_count,
-	);
-	// Negative tags are partitioned camera lists. Positive tags remain
-	// reserved for the three directional shadow modes.
+	write_tree_view(queue, work, uniform_probe);
+	(stamped.span_grew, list_grew)
+}
+
+fn write_tree_view(queue: &RenderQueue, work: &ViewWork, mut uniform: GrassViewUniform) {
+	uniform.counts.x = work.visible_branches as f32;
+	uniform.counts.y = work.list_capacity as f32;
+	uniform.counts.z = work.visible_leaves as f32;
+	uniform.light_direction.w = work.span_count as f32;
+	// Negative tags are partitioned cameras, positive tags are light views.
 	if work.core {
 		uniform.resolution.w = -1.0;
 	}
 	write_view_uniform(queue, &work.view_uniform, &uniform);
-	(stamped.span_grew, list_grew)
 }
 
 fn rebind_tree_select(
@@ -1382,6 +1436,7 @@ fn rebind_tree_select(
 				&pipelines.paint.plane,
 				&pipelines.paint.volume,
 				&pipelines.paint.sampler,
+				&pipelines.paint.atlas,
 			)),
 		)
 	});
@@ -1609,6 +1664,9 @@ fn tree_compute(
 			pass.dispatch_workgroups(1, 1, 1);
 		}
 		work.selection.submitted();
+		if *audit::ENABLED && work.pass == TreePass::Camera {
+			audit::sample(&device, render_context.command_encoder(), work);
+		}
 		if let Some(encode) = encode.as_deref_mut() {
 			GroveSubmit::record_select(
 				encode,
@@ -2019,14 +2077,42 @@ mod tests {
 	}
 
 	#[test]
+	fn span_reuse_tracks_projection_residency_and_wind_but_ignores_animation_time() {
+		let thresholds = LodThresholds::grove_tree();
+		let mut view = look(Vec3::ZERO, Vec3::NEG_Z, thresholds);
+		let key = CullKey::from_view(1, &view, thresholds);
+		view.world_position.w += 1.;
+		view.light_direction.x += 1.;
+		assert!(key == CullKey::from_view(1, &view, thresholds));
+		assert!(key != CullKey::from_view(2, &view, thresholds));
+		let mut changed = thresholds;
+		changed.near_m += 1.;
+		assert!(key != CullKey::from_view(1, &view, changed));
+		for i in 0..5 {
+			let mut v = view;
+			match i {
+				0 => v.resolution.y *= 0.5,
+				1 => v.resolution.w += 1.,
+				2 => v.clip_from_world *= Mat4::from_rotation_y(0.01),
+				3 => v.wind.w = v.wind.w.abs() + 0.5,
+				_ => v.world_position.x += 0.1,
+			}
+			assert!(key != CullKey::from_view(1, &v, thresholds));
+		}
+	}
+
+	#[test]
 	fn moving_camera_reselects_foliage_without_invalidating_static_frames() {
 		let mut selection = TreeSelectionState::default();
-		selection.observe_camera(Vec3::ZERO);
+		selection.observe_camera(Vec3::ZERO, Mat4::IDENTITY, 0.0);
 		assert!(selection.pending);
 		selection.submitted();
-		selection.observe_camera(Vec3::ZERO);
+		selection.observe_camera(Vec3::ZERO, Mat4::IDENTITY, 0.0);
 		assert!(!selection.pending);
-		selection.observe_camera(Vec3::X);
+		selection.observe_camera(Vec3::ZERO, Mat4::from_rotation_y(0.1), 0.);
+		assert_eq!(selection.pending, crate::select::cluster_culling());
+		selection.submitted();
+		selection.observe_camera(Vec3::X, Mat4::IDENTITY, 0.0);
 		assert!(selection.pending);
 		selection.invalidate(false);
 		assert!(selection.pending, "retained grove spans must not erase camera invalidation");

@@ -3,7 +3,7 @@
 import vegetation_shaders::wesl::lod::{catalog_select_index, lod_bucket, nested_keep, LodThresholds};
 import vegetation_shaders::wesl::layout::GrassViewUniform;
 import vegetation_shaders::wesl::wind::max_wind_displacement_m;
-import vegetation_shaders::wesl::grove::{GroveVisibleSpan, span_step, SPAN_ITEM_NONE};
+import vegetation_shaders::wesl::grove::GroveVisibleSpan;
 import vegetation_tree_field::shaders::layout::{pose_vector, PlantDescriptor, BranchDescriptor, LeafDescriptor};
 import vegetation_tree_field::shaders::authored_lod::{authored_leaf_bucket, is_conifer};
 
@@ -115,21 +115,19 @@ fn select(
         if (leaf_index >= leaf_count) {
             return;
         }
-        var mapped_index = SPAN_ITEM_NONE;
-        var cursor = 0u;
-        for (var i = 0u; i < span_count; i++) {
-            let step = span_step(visible_spans[i], leaf_index, cursor, 1u);
-            if (step.x == 1u) {
-                mapped_index = step.y;
-                bucket = step.z;
-                break;
-            }
-            cursor += step.y;
+        // First exclusive end beyond the dense ordinal. Repeated ends
+        // represent empty ranges. Catalog offsets need not be ordered.
+        var lo = 0u;
+        var hi = span_count;
+        while (lo < hi) {
+            let mid = (lo + hi) >> 1u;
+            if (visible_spans[mid].leaf_end <= leaf_index) { lo = mid + 1u; }
+            else { hi = mid; }
         }
-        if (mapped_index == SPAN_ITEM_NONE) {
-            return;
-        }
-        leaf_index = mapped_index;
+        if (lo == span_count) { return; }
+        let span = visible_spans[lo];
+        leaf_index = span.leaf_off + (leaf_index - (span.leaf_end - span.leaf_count));
+        bucket = span.lod;
     } else if (leaf_index >= leaf_count) {
         return;
     }

@@ -1,7 +1,7 @@
 //! One CPU catalog of grove instances. Prepare uploads only admitted ranges.
 
-use std::collections::HashMap;
-use std::sync::Arc;
+use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, OnceLock};
 
 use bevy::math::Vec3;
 use bevy::prelude::*;
@@ -116,10 +116,21 @@ impl LiveGrove {
 	}
 }
 
+/// Counts and exclusive high-water addresses are different for sparse leases.
+/// Compute all six in one walk, once per changed catalog, even across views.
+#[derive(Clone, Debug, Default)]
+struct Inventory {
+	counts: [usize; 3],
+	ends: [usize; 3],
+}
+
 #[derive(Resource, Clone, Debug)]
 pub struct TreeGroveCatalog {
 	pub groves: Vec<WoodyGroveRecord>,
 	live: HashMap<GroveId, LiveGrove>,
+	inventory: OnceLock<Inventory>,
+	// Every key has a strong owner in live. Remove it before dropping that Arc.
+	lease_ids: HashSet<usize>,
 	plants_arena: RangeArena,
 	branches_arena: RangeArena,
 	leaves_arena: RangeArena,
@@ -161,6 +172,8 @@ impl TreeGroveCatalog {
 		Self {
 			groves: Vec::new(),
 			live: HashMap::new(),
+			inventory: OnceLock::new(),
+			lease_ids: HashSet::new(),
 			plants_arena: RangeArena::with_cap(1_024),
 			branches_arena: RangeArena::with_cap(8_192),
 			leaves_arena: RangeArena::with_cap(16_384),
@@ -200,43 +213,36 @@ impl TreeGroveCatalog {
 		self.live.len()
 	}
 
+	fn inventory(&self) -> &Inventory {
+		self.inventory.get_or_init(|| {
+			let mut result = Inventory::default();
+			for live in self.live.values() {
+				for (i, span) in [live.plants, live.branches, live.leaves].into_iter().enumerate() {
+					result.counts[i] += span.count as usize;
+					result.ends[i] = result.ends[i].max(span.offset as usize + span.count as usize);
+				}
+			}
+			result
+		})
+	}
+
 	pub fn resident_plants(&self) -> usize {
-		self.live.values().map(|live| live.plants.count as usize).sum()
+		self.inventory().counts[0]
 	}
-
 	pub fn resident_branches(&self) -> usize {
-		self.live.values().map(|live| live.branches.count as usize).sum()
+		self.inventory().counts[1]
 	}
-
 	pub fn resident_leaves(&self) -> usize {
-		self.live.values().map(|live| live.leaves.count as usize).sum()
+		self.inventory().counts[2]
 	}
-
 	pub fn plant_slots(&self) -> usize {
-		self.live
-			.values()
-			.map(|live| live.plants.offset as usize + live.plants.count as usize)
-			.max()
-			.unwrap_or(0)
-			.max(self.plants_arena.used as usize)
+		self.inventory().ends[0].max(self.plants_arena.used as usize)
 	}
-
 	pub fn branch_slots(&self) -> usize {
-		self.live
-			.values()
-			.map(|live| live.branches.offset as usize + live.branches.count as usize)
-			.max()
-			.unwrap_or(0)
-			.max(self.branches_arena.used as usize)
+		self.inventory().ends[1].max(self.branches_arena.used as usize)
 	}
-
 	pub fn leaf_slots(&self) -> usize {
-		self.live
-			.values()
-			.map(|live| live.leaves.offset as usize + live.leaves.count as usize)
-			.max()
-			.unwrap_or(0)
-			.max(self.leaves_arena.used as usize)
+		self.inventory().ends[2].max(self.leaves_arena.used as usize)
 	}
 
 	pub fn contains(&self, id: GroveId) -> bool {
@@ -412,7 +418,7 @@ impl TreeGroveCatalog {
 		let reserved = field.gpu_reservation.is_some();
 		// Native collect reserves every source. Reject manually mixed catalogs
 		// rather than letting independent local and device allocators overlap.
-		if self.live.values().any(|live| live.field.gpu_reservation.is_some() != reserved) {
+		if !self.live.is_empty() && reserved != !self.lease_ids.is_empty() {
 			warn!("cannot mix reserved and unreserved tree catalog addresses");
 			return;
 		}
@@ -426,12 +432,7 @@ impl TreeGroveCatalog {
 				warn!("tree descriptors do not fit their reserved addresses");
 				return;
 			}
-			if self.live.values().any(|live| {
-				live.field
-					.gpu_reservation
-					.as_ref()
-					.is_some_and(|other| Arc::ptr_eq(other, lease))
-			}) {
+			if !self.lease_ids.insert(Arc::as_ptr(lease) as usize) {
 				warn!("cannot admit the same tree address lease under two live owners");
 				return;
 			}
@@ -443,6 +444,7 @@ impl TreeGroveCatalog {
 				self.leaves_arena.alloc(field.leaves.len() as u32),
 			]
 		};
+		self.inventory.take();
 		let slot = self.alloc_slot();
 		let (aabb_min, aabb_max) = if field.bounds.is_empty() {
 			(Vec3::ZERO, Vec3::ZERO)
@@ -517,6 +519,10 @@ impl TreeGroveCatalog {
 		let Some(live) = self.live.remove(&id) else {
 			return;
 		};
+		self.inventory.take();
+		if let Some(lease) = &live.field.gpu_reservation {
+			self.lease_ids.remove(&(Arc::as_ptr(lease) as usize));
+		}
 		if let Some(record) = self.groves.get_mut(live.slot as usize) {
 			record.flags = 0;
 		}
@@ -585,6 +591,35 @@ impl TreeGroveCatalog {
 
 #[cfg(test)]
 mod tests {
+	#[test]
+	fn inventory_tracks_sparse_reuse_and_rejected_duplicate_leases() {
+		let backend = crate::backend::TreeGpuReadiness::default();
+		backend.configure(8192, 8192);
+		backend.report(true);
+		let make = || {
+			Arc::new(TreeField {
+				plants: vec![PlantDescriptor::inactive()],
+				gpu_reservation: Some(backend.reserve([1, 0, 0]).unwrap()),
+				..Default::default()
+			})
+		};
+		let mut c = TreeGroveCatalog::default();
+		let a = make();
+		let b = make();
+		assert_eq!(c.plant_slots(), 0);
+		c.admit(GroveId(1), a.clone(), 0);
+		c.admit(GroveId(2), b.clone(), 0);
+		c.admit(GroveId(3), a.clone(), 0);
+		assert_eq!((c.resident_plants(), c.plant_slots()), (2, 2));
+		c.retire(GroveId(1));
+		assert_eq!((c.resident_plants(), c.plant_slots()), (1, 2));
+		c.admit(GroveId(2), a, 0);
+		assert_eq!((c.resident_plants(), c.plant_slots()), (1, 1));
+		c.retire(GroveId(2));
+		assert_eq!((c.resident_plants(), c.plant_slots()), (0, 0));
+		assert!(c.lease_ids.is_empty());
+	}
+
 	#[test]
 	fn reserved_addresses_survive_reordered_admission_and_release_after_both_catalogs(
 	) -> anyhow::Result<()> {
@@ -875,3 +910,7 @@ mod tests {
 		assert_same_live(&main, &render, (1..=ADMISSION_BUDGET as u64).chain([100]));
 	}
 }
+
+#[cfg(test)]
+#[path = "catalog_bench.rs"]
+mod catalog_bench;

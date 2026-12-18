@@ -1,13 +1,14 @@
 //! One immutable pair of filterable scalar lattices for all trees and views.
 //! Use the original signed hash coordinates around zero, wrapping at the
 //! boundary. No per-species or per-patch textures are allocated.
-use bevy::prelude::{IVec2, IVec3};
+use bevy::prelude::{IVec2, IVec3, Vec2};
 use bevy::render::render_resource::*;
 use bevy::render::renderer::{RenderDevice, RenderQueue};
 use vegetation_shaders::wesl::hash::{hash_lattice, volume_lattice};
 
 pub(super) struct Paint {
 	pub plane: TextureView,
+	pub atlas: TextureView,
 	pub volume: TextureView,
 	pub sampler: Sampler,
 }
@@ -27,6 +28,55 @@ fn lattice(side: i32, volume: bool) -> Vec<u8> {
 				data.push((value * 255.).round() as u8);
 			}
 		}
+	}
+	data
+}
+
+pub(super) static ATLAS: std::sync::LazyLock<bool> =
+	std::sync::LazyLock::new(|| std::env::var("MAYBRAID_CROWN_BRUSH").as_deref() == Ok("atlas"));
+
+const TILE: usize = 64;
+const SIDE: usize = TILE * 4;
+const LEVELS: u32 = 3;
+
+/// Build one RG8 atlas per device, independent of catalog size. Downsample
+/// signed coverage before thresholding so tiny fans keep a coherent edge.
+fn brush_atlas() -> Vec<u8> {
+	use vegetation_shaders::wesl::canopy::brush_sample;
+	let mut data = Vec::with_capacity(2 * (SIDE * SIDE) * 21 / 16);
+	for y in 0..SIDE {
+		for x in 0..SIDE {
+			let variant = (y / TILE) * 4 + x / TILE;
+			let phase = (variant as f32 + 0.5) / 16.;
+			let uv =
+				(Vec2::new((x % TILE) as f32, (y % TILE) as f32) + Vec2::splat(0.5)) / TILE as f32;
+			let brush = brush_sample(
+				uv + Vec2::new(phase * 23., phase * 59.),
+				Vec2::new(2. * uv.x - 1., uv.y),
+				7. + 5. * phase,
+				phase,
+				1.,
+			);
+			data.extend([
+				(brush.x.clamp(-0.5, 0.5) * 255. + 127.5).round() as u8,
+				(brush.y * 255.).round() as u8,
+			]);
+		}
+	}
+	let mut offset = 0;
+	for level in 1..LEVELS {
+		let prev = SIDE >> (level - 1);
+		for y in (0..prev).step_by(2) {
+			for x in (0..prev).step_by(2) {
+				for channel in 0..2 {
+					let at = offset + (y * prev + x) * 2 + channel;
+					let sum: u16 =
+						[0, 2, prev * 2, prev * 2 + 2].iter().map(|i| data[at + i] as u16).sum();
+					data.push(((sum + 2) / 4) as u8);
+				}
+			}
+		}
+		offset += prev * prev * 2;
 	}
 	data
 }
@@ -56,14 +106,42 @@ impl Paint {
 				)
 				.create_view(&TextureViewDescriptor::default())
 		};
+		let plane = create(256, false);
+		let atlas = if *ATLAS {
+			device
+				.create_texture_with_data(
+					queue,
+					&TextureDescriptor {
+						label: Some("tree/fan_atlas"),
+						size: Extent3d {
+							width: SIDE as u32,
+							height: SIDE as u32,
+							depth_or_array_layers: 1,
+						},
+						mip_level_count: LEVELS,
+						sample_count: 1,
+						dimension: TextureDimension::D2,
+						format: TextureFormat::Rg8Unorm,
+						usage: TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST,
+						view_formats: &[],
+					},
+					TextureDataOrder::default(),
+					&brush_atlas(),
+				)
+				.create_view(&TextureViewDescriptor::default())
+		} else {
+			plane.clone()
+		};
 		Self {
-			plane: create(256, false),
+			plane,
+			atlas,
 			volume: create(96, true),
 			sampler: device.create_sampler(&SamplerDescriptor {
 				address_mode_u: AddressMode::Repeat,
 				address_mode_v: AddressMode::Repeat,
 				address_mode_w: AddressMode::Repeat,
 				mag_filter: FilterMode::Linear,
+				mipmap_filter: MipmapFilterMode::Linear,
 				min_filter: FilterMode::Linear,
 				..Default::default()
 			}),
@@ -115,6 +193,10 @@ impl Stage {
 	pub fn configure(self, d: &mut RenderPipelineDescriptor) {
 		let Some(f) = d.fragment.as_mut() else { return };
 		let mask = vegetation_grass_field::GroveDrawMask::camera();
+		if *ATLAS && !matches!(self, Self::Wood | Self::Reference) {
+			f.shader_defs
+				.push(bevy::shader::ShaderDefVal::Bool("TREE_BRUSH_ATLAS".into(), true));
+		}
 		if matches!(self, Self::BodyDepth | Self::FringeDepth | Self::CrownVisible) {
 			let core = bevy::shader::ShaderDefVal::Bool("TREE_CORE".into(), true);
 			d.vertex.entry_point = Some("crown_vertex".into());
@@ -176,6 +258,29 @@ impl Stage {
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn fan_mips_keep_open_edges_and_occupied_interiors() {
+		let data = brush_atlas();
+		let mut offset = 0;
+		for level in 0..LEVELS {
+			let side = SIDE >> level;
+			let tile = TILE >> level;
+			for id in 0..16 {
+				let mut covered = 0;
+				for y in 0..tile {
+					for x in 0..tile {
+						let pixel = (y + id / 4 * tile) * side + x + id % 4 * tile;
+						covered += usize::from(data[offset + 2 * pixel] >= 128);
+					}
+				}
+				let fraction = covered as f32 / (tile * tile) as f32;
+				assert!((0.1..0.8).contains(&fraction), "variant {id} mip {level}: {fraction}");
+			}
+			offset += 2 * side * side;
+		}
+		assert_eq!(offset, data.len());
+	}
 
 	#[test]
 	fn wrapping_preserves_signed_hashes_to_half_a_quantization_step() {
