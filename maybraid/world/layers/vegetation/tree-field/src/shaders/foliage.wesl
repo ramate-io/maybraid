@@ -9,11 +9,11 @@ import vegetation_shaders::wesl::curve::{
     CurveSample, LocalFrame,
 };
 import vegetation_shaders::wesl::wind::{deform_along_curve, wind_field, WindInputs};
-import vegetation_shaders::wesl::hash::{hash_u32, hash_u32_to_unit};
-import vegetation_shaders::wesl::canopy::{canopy_field, canopy_supported_density, CanopyFieldParams};
-import vegetation_shaders::wesl::tuft::{TuftVertex, tuft_vertex, conifer_tuft_vertex};
+import vegetation_shaders::wesl::hash::{hash_u32_to_unit, value_noise_2};
+import vegetation_shaders::wesl::canopy::{canopy_brush, crown_paint};
+import vegetation_shaders::wesl::tuft::{crown_vertices, TuftVertex, tuft_vertex, conifer_tuft_vertex};
 import vegetation_shaders::wesl::foliage_mask::{
-    foliage_noise3, foliage_leaf_field, foliage_needle_mask,
+    foliage_needle_mask,
     foliage_hanging_mask_profile, HangingMaskParams,
 };
 import vegetation_shaders::wesl::shading::{
@@ -23,7 +23,7 @@ import vegetation_shaders::wesl::shading::{
     leaf_cluster_tint, leaf_painterly_lit,
 };
 import vegetation_shaders::wesl::layout::{GrassDrawParams, GrassViewUniform};
-import vegetation_tree_field::shaders::layout::{BranchDescriptor, LeafDescriptor, PlantDescriptor};
+import vegetation_tree_field::shaders::layout::{BranchDescriptor, LeafDescriptor, PlantDescriptor, pose_point, pose_vector};
 import vegetation_tree_field::shaders::foliage_kits::{foliage_kit, KitVertex};
 import vegetation_tree_field::shaders::authored::{authored_wind, authored_normal};
 import vegetation_tree_field::shaders::palm::palm_vertex;
@@ -51,17 +51,16 @@ struct LeafVertexOutput {
     @location(0) world_normal: vec3<f32>,
     @location(1) uv: vec2<f32>,
     @location(2) albedo: vec3<f32>,
-    @location(3) clump_out: vec3<f32>,
     // Per-leaf categorical data must not be perspective interpolated: rounding
     // authored CheapBall's tag 3.0 below 3 sent alternating fragments through
     // the experimental drape branch, producing a screen-grid artifact.
     @location(4) @interpolate(flat) pack: vec4<f32>,
     @location(5) interior: vec3<f32>,
-    @location(6) mask_normal: vec3<f32>,
     @location(7) world_position: vec3<f32>,
-    // Shared, pre-wind plant coordinates keep gaps coherent across leaf poses.
-    @location(9) canopy_position: vec3<f32>,
-    @location(10) @interpolate(flat) canopy_seed: u32,
+    // Pre-wind plant coordinates for the wash (xy) and skylight (z).
+    @location(3) canopy_position: vec3<f32>,
+    // Stable washes by plant and bough, shared by both sides of each fan.
+    @location(6) @interpolate(flat) canopy_tone: vec2<f32>,
 }
 
 fn deform_trunk(branch: BranchDescriptor, root: vec3<f32>, t: f32, wind_xz: vec2<f32>) -> CurveSample {
@@ -146,41 +145,51 @@ fn lod_detail(lod: u32) -> f32 {
 }
 
 // The GPU expands compact poses; no per-plant surface mesh is allocated.
+fn is_conifer(species: f32) -> bool {
+    return species >= 8.5 && species < 12.5;
+}
+
 fn authored_vertex(vertex_index: u32, leaf: LeafDescriptor) -> LeafVertexOutput {
     var out: LeafVertexOutput;
     let plant = plants[leaf.plant_index];
+    let conifer = is_conifer(plant.species);
+    if (!conifer && (leaf.geometry==1u || leaf.geometry==4u)
+        && vertex_index>=crown_vertices(draw.lod_bucket)) {
+        out.position=vec4<f32>(0.0,0.0,0.0,1.0);
+        return out;
+    }
     let wind = wind_field(plant.root.xz,WindInputs(view.wind.xy,view.lod_distances.x,view.wind.w,view.world_position.w));
+    out.canopy_position=vec3<f32>(0.0);
+    out.canopy_tone=vec2<f32>(hash_u32_to_unit(plant.seed^plant.plant_id),
+        hash_u32_to_unit(leaf.leaf_id^0xa0761d65u));
     if (leaf.geometry == 5u) {
         let surface=palm_vertex(leaf,plant,draw.lod_bucket,vertex_index,wind,view.world_position.w,view.wind.w);
-        out.position=view.clip_from_world*vec4<f32>(surface.position,1.0);
+        out.world_position = pose_point(plant, surface.position);
+        out.position = view.clip_from_world * vec4<f32>(out.world_position, 1.0);
         @if(TREE_SHADOW_DEPTH) {
             out.unclipped_depth = out.position.z;
             out.position.z = min(out.position.z, 1.0);
         }
-        out.world_position=surface.position;out.world_normal=surface.normal;out.mask_normal=surface.normal;
+        out.world_normal = pose_vector(plant, surface.normal);
         out.albedo=leaf.palette;
         out.uv=vec2<f32>(0.5,saturate(length(surface.position-leaf.origin)/max(leaf.size_m*length(leaf.axis_x),0.001)));
-        out.clump_out=surface.position-plant.root;
         out.pack=vec4<f32>(0.0,f32(leaf.leaf_id),7.0,0.0);out.interior=vec3<f32>(0.5);
-        out.canopy_position=vec3<f32>(0.0);out.canopy_seed=0u;
         return out;
     }
-    var kit = foliage_kit(leaf.geometry, draw.lod_bucket, vertex_index);
+    var kit: KitVertex;
     var tuft_grid=vec2<f32>(0.0);
     var tuft_group=0u;
-    // AuthoredSpecies::FriendsConifer through TemperateConifer.
-    let conifer = plant.species >= 8.5 && plant.species < 12.5;
     if (leaf.geometry==1u || leaf.geometry==4u) {
         var tuft: TuftVertex;
         if (conifer) {
             tuft = conifer_tuft_vertex(leaf.leaf_id, draw.lod_bucket, vertex_index);
         } else {
-            tuft = tuft_vertex(leaf.leaf_id, leaf.geometry == 4u, draw.lod_bucket, vertex_index);
+            tuft = tuft_vertex(plant.seed ^ leaf.leaf_id, leaf.geometry == 4u, draw.lod_bucket, vertex_index);
         }
         kit=KitVertex(tuft.position,tuft.normal);
         // Continuous lobe coordinates avoid switching mask projections across
-        // curved normals. Approximate unit-space width/length sets leaf scale.
-        tuft_grid=tuft.uv*vec2<f32>(0.40,0.78);
+        // curved normals.
+        tuft_grid=tuft.uv;
         tuft_group=tuft.group_id;
     } else if (leaf.geometry==6u) {
         kit=hanging_spray(leaf,draw.lod_bucket,vertex_index);
@@ -193,6 +202,8 @@ fn authored_vertex(vertex_index: u32, leaf: LeafDescriptor) -> LeafVertexOutput 
         // taper ends at a point; both treatments remain inside source bounds.
         kit.position=vec3<f32>(kit.position.x*spread,kit.position.y,kit.position.z*spread);
         kit.normal=normalize(kit.normal/vec3<f32>(max(spread,0.08),1.0,max(spread,0.08)));
+    } else {
+        kit=foliage_kit(leaf.geometry,draw.lod_bucket,vertex_index);
     }
     let local = kit.position;
     let rest=leaf.origin + leaf.axis_x * local.x + leaf.axis_y * local.y + leaf.axis_z * local.z;
@@ -202,39 +213,49 @@ fn authored_vertex(vertex_index: u32, leaf: LeafDescriptor) -> LeafVertexOutput 
         + cross(leaf.axis_z, leaf.axis_x) * kit.normal.y
         + cross(leaf.axis_x, leaf.axis_y) * kit.normal.z)
         * sign(dot(leaf.axis_x, cross(leaf.axis_y, leaf.axis_z)));
-    let scale = max(max(length(leaf.axis_x), length(leaf.axis_y)), length(leaf.axis_z));
-    out.position = view.clip_from_world * vec4<f32>(world, 1.0);
+    out.world_position = pose_point(plant, world);
+    out.position = view.clip_from_world * vec4<f32>(out.world_position, 1.0);
     @if(TREE_SHADOW_DEPTH) {
         // Bevy's portable orthographic depth-clamp emulation retains casters
         // upstream of the cascade near plane, without an optional GPU feature.
         out.unclipped_depth = out.position.z;
         out.position.z = min(out.position.z, 1.0);
     }
-    out.world_position = world;
-    out.world_normal = authored_normal(n,rest,plant,wind);
-    out.mask_normal = kit.normal;
+    out.world_normal = pose_vector(plant, authored_normal(n,rest,plant,wind));
     out.uv = local.xy;
     if (leaf.geometry==1u || leaf.geometry==4u) {out.uv=tuft_grid;}
     out.albedo = leaf.palette;
-    out.clump_out = world - plants[leaf.plant_index].root;
-    out.pack = vec4<f32>(scale,
+    out.pack = vec4<f32>(leaf.size_m,
         f32(leaf.leaf_id)+f32(tuft_group)*131.0, f32(leaf.geometry + 2u), 0.0);
-    if ((leaf.geometry==1u || leaf.geometry==4u) && conifer) {
-        out.pack.w=2.0;
+    if (leaf.geometry==1u || leaf.geometry==4u) {
+        // Painted body -1, fringe 0, needle spray 2.
+        out.pack.w=select(select(0.0,-1.0,tuft_group==0u),2.0,conifer);
     }
     if (leaf.geometry==6u) {
         out.uv=hanging_uv(leaf,draw.lod_bucket,vertex_index);
         out.pack.y+=f32(hanging_panel(draw.lod_bucket,vertex_index))*65537.0;
         out.pack.w=select(0.0,1.0,plant.species>2.5 && plant.species<3.5);
     }
-    out.canopy_seed=plant.seed^plant.plant_id;
-    let angle=hash_u32_to_unit(out.canopy_seed)*6.2831853;
-    let frame=stable_frame(plant.up,vec3<f32>(cos(angle),0.0,sin(angle)));
-    let relative=rest-plant.root;
-    // Major gaps scale with the crown, while keeping readable tufts on massives.
-    let region_scale=clamp(plant.crown_radius_m*0.22,1.0,20.0);
-    out.canopy_position=vec3<f32>(dot(relative,frame.across),dot(relative,frame.along),
-        dot(relative,frame.facing))/region_scale;
+    out.canopy_tone.y=hash_u32_to_unit(u32(out.pack.y)^0xa0761d65u);
+    if ((leaf.geometry==1u || leaf.geometry==4u) && !conifer) {
+        // Shared, oblique projection in the original plant frame. Project
+        // before wind and pose so the washes follow the crown through a fall.
+        // The seed slot is free after computing canopy_tone for broadleaf.
+        // Convert its authored span to pixels once for the whole clump.
+        let clip = view.clip_from_world;
+        let scale = length(vec3<f32>(clip[0].y,clip[1].y,clip[2].y));
+        let range_m = distance(view.world_position.xyz,pose_point(plant,leaf.origin));
+        let depth = select(max(0.01,range_m),1.0,view.resolution.w>0.5);
+        out.pack.y = 0.5 * scale * view.resolution.y * leaf.size_m / depth;
+        let relative=rest-plant.root;
+        let region_scale=clamp(plant.crown_radius_m*0.22,1.0,20.0);
+        // A stable skylight gradient across the whole plant carries the
+        // shade under higher boughs beyond the last shadow cascade.
+        let skylight=smoothstep(0.36,0.94,relative.y/max(plant.aabb_max.y-plant.root.y,0.01));
+        let wash=vec2<f32>(relative.x-0.63*relative.z,
+            dot(relative,plant.up)+0.28*relative.x)/region_scale+vec2<f32>(out.canopy_tone.x*64.0);
+        out.canopy_position=vec3<f32>(wash,skylight);
+    }
     out.interior = local;
     return out;
 }
@@ -324,19 +345,17 @@ fn vertex(vert: TemplateVertex, @builtin(instance_index) instance_index: u32, @b
         albedo = albedo * mix(vec3<f32>(0.82, 0.90, 0.88), vec3<f32>(1.14, 1.06, 0.90), tint);
     }
     albedo = albedo * canopy_interior_shade(height_frac, radial, shell, n);
-    out.position = view.clip_from_world * vec4<f32>(world, 1.0);
+    out.world_position = pose_point(plant, world);
+    out.position = view.clip_from_world * vec4<f32>(out.world_position, 1.0);
     @if(TREE_SHADOW_DEPTH) {
         // Bevy's portable orthographic depth-clamp emulation retains casters
         // upstream of the cascade near plane, without an optional GPU feature.
         out.unclipped_depth = out.position.z;
         out.position.z = min(out.position.z, 1.0);
     }
-    out.world_position = world;
-    out.world_normal = n;
-    out.mask_normal = n;
+    out.world_normal = pose_vector(plant, n);
     out.uv = vec2<f32>(u, v);
     out.albedo = albedo;
-    out.clump_out = outward;
     out.pack = vec4<f32>(
         lod_detail(draw.lod_bucket),
         f32(leaf.leaf_id),
@@ -344,7 +363,7 @@ fn vertex(vert: TemplateVertex, @builtin(instance_index) instance_index: u32, @b
         f32(style),
     );
     out.interior = vec3<f32>(height_frac, radial, shell);
-    out.canopy_position=vec3<f32>(0.0);out.canopy_seed=0u;
+    out.canopy_position=vec3<f32>(0.0);out.canopy_tone=vec2<f32>(0.0);
     return out;
 }
 
@@ -372,67 +391,30 @@ fn fragment(in: LeafVertexOutput, @builtin(front_facing) front: bool) -> @locati
     return vec4<f32>(tree_finish_color(apply_fog(color,in.world_position)), alpha);
 }
 
-// Keep unusual authored hues (violet, cyan, red, gold) instead of rebuilding
-// every species from its green channel. Natural greens receive the ochre wash.
-fn foliage_painted_palette(source:vec3<f32>,warmth:f32)->vec3<f32> {
-    let green=max(source.g,0.025);
-    let other=max(max(source.r,source.b),0.015);
-    let accent=1.0-smoothstep(1.08,1.55,green/other);
-    let cool=mix(vec3<f32>(green*0.24,green*0.66,green*0.57),source*vec3<f32>(0.72,0.80,1.02),accent);
-    let warm=mix(vec3<f32>(green*1.18,green*1.30,green*0.32),source*1.13,accent);
-    return mix(mix(cool,warm,warmth),source,0.18);
+// Mix pigments in linear color. Give each green crown its own jade-to-ochre
+// range, while letting red, gold, violet and cyan retain their authored hue.
+fn foliage_painted_palette(source:vec3<f32>,tone:f32,warmth:f32)->vec3<f32> {
+    let green=smoothstep(-0.04,0.21,(source.g-max(source.r,source.b))/max(source.g,0.025));
+    let cool=source*vec3<f32>(0.34,0.42,0.76);
+    let warm=source*vec3<f32>(1.27,1.15,0.91);
+    // Keep an ocean-blue understory across the grove. Broad breaks of
+    // light carry the stronger lemon, celadon and occasional copper hue.
+    let shade=mix(vec3<f32>(0.06,0.38,0.64),vec3<f32>(0.16,0.32,0.32),tone);
+    let leaf=mix(vec3<f32>(0.08,0.96,0.85),vec3<f32>(1.12,1.04,0.20),tone);
+    let copper=mix(vec3<f32>(0.34,0.075,0.24),vec3<f32>(1.70,0.45,0.10),warmth);
+    let light=mix(shade,leaf,smoothstep(0.14,0.88,warmth));
+    let gold=vec3<f32>(0.89,0.61,0.14)*smoothstep(0.75,1.0,warmth);
+    let wash=mix(light+gold,copper,smoothstep(0.86,0.99,tone))*source.g;
+    return mix(mix(cool,warm,warmth),wash,0.87*green);
 }
 
-fn authored_fragment(in: LeafVertexOutput, front: bool, footprint:f32) -> vec4<f32> {
-    let coverage=authored_coverage(in,footprint);
-    let local=in.interior;
-    let geometry=u32(in.pack.z+0.5)-2u;
-    let n=normalize(select(-in.world_normal,in.world_normal,front));
-    let variation=hash_u32_to_unit(u32(in.pack.y)^0xa0761d65u);
-    if (geometry==2u || geometry==3u || geometry==5u) {
-        // Continuous painted frond planes, with a restrained warm tip wash.
-        let tip=smoothstep(0.24,0.94,in.uv.y);
-        let palette=foliage_painted_palette(in.albedo,0.42+tip*0.32);
-        let color=tree_foliage_lit(palette*mix(0.94,1.04,variation),n,in.world_position,
-            view.world_position.xyz-in.world_position,0.95,0.30);
-        return vec4<f32>(tree_finish_color(apply_fog(color,in.world_position)),1.0);
-    }
-    var brush=coverage.y;
-    if (geometry==6u) {brush=foliage_noise3(local*1.8+vec3<f32>(variation*7.0));}
-    let tip=smoothstep(0.22,0.92,in.uv.y/0.78);
-    let upper=smoothstep(-0.50,0.75,n.y);
-    // Large contiguous strokes follow crown and bough groups. Avoid independent
-    // bright miniature leaves, which read as glitter or embossed scales.
-    let paint_group=smoothstep(0.28,0.72,brush);
-    let warmth=smoothstep(0.22,0.82,paint_group*0.56+tip*0.24+upper*0.20);
-    var albedo=foliage_painted_palette(in.albedo,warmth)*mix(0.95,1.04,variation);
-    let outer=smoothstep(0.28,0.80,length(local));
-    var occ=mix(0.76,1.0,outer)*mix(0.88,1.0,upper);
-    var transmission=0.18;
-    if (geometry==6u) {
-        albedo=foliage_painted_palette(in.albedo,0.42+paint_group*0.30);
-        occ=0.98;
-        transmission=0.40;
-    }
-    let color=tree_foliage_lit(albedo,n,in.world_position,
-        view.world_position.xyz-in.world_position,occ,transmission);
-    return vec4<f32>(tree_finish_color(apply_fog(color,in.world_position)),1.0);
-}
-
-// Shared color/depth coverage. No lighting/atlas bindings are accessed here.
-// Keep brush leaves at a comparable physical size on oaks and 200m+ crowns.
-// The affine scale is shared by color/shadow; no camera-distance dependence.
-fn authored_leaf_frequency(scale:f32)->f32 {
-    return clamp(scale*1.4,1.5,96.0);
-}
-
-// x is coverage, y is the surviving macro paint group. Evaluate the shared
-// field once per fragment, rejecting large voids before the nine-leaf stencil.
+// Shared color/depth cutouts. Return the pigment and highlight of the
+// surviving cluster, so the color pass never resamples a coverage field.
 fn authored_coverage(in:LeafVertexOutput,footprint:f32)->vec2<f32> {
     let geometry=u32(in.pack.z+0.5)-2u;
     let seed=u32(in.pack.y);
     let detail=1.0-smoothstep(0.055,0.22,footprint);
-    if (geometry==2u || geometry==3u || geometry==5u) {return vec2<f32>(1.0,0.5);}
+    if (geometry==2u || geometry==3u || geometry==5u) {return vec2<f32>(0.5,0.0);}
     if (geometry==6u) {
         var params=HangingMaskParams(20.0,26.0,38.0,0.60,1.0);
         var leaf_spread=1.0;
@@ -442,40 +424,65 @@ fn authored_coverage(in:LeafVertexOutput,footprint:f32)->vec2<f32> {
         }
         let occupancy=foliage_hanging_mask_profile(in.uv,seed,params,detail,leaf_spread);
         if (occupancy<0.44) {discard;}
-        return vec2<f32>(1.0,0.5);
+        return vec2<f32>(0.5,0.0);
     }
     if (in.pack.w>1.5) {
-        let uv=in.uv/vec2<f32>(0.40,0.78);
-        let needles=foliage_needle_mask(uv,seed,detail,18.0);
+        let needles=foliage_needle_mask(in.uv,seed,detail,18.0);
         if (needles<0.30) {discard;}
-        return vec2<f32>(1.0,0.28+0.50*smoothstep(0.12,0.92,uv.y));
+        return vec2<f32>(0.28+0.50*smoothstep(0.12,0.92,in.uv.y),0.0);
     }
-    // Stable variation mixes lush crowns with more open ones. Retain the
-    // attachment neighborhood so the large outer cuts cannot detach every tuft.
-    let porosity=hash_u32_to_unit(in.canopy_seed^0x6a09e667u);
-    let field=canopy_field(in.canopy_position,in.canopy_seed,
-        CanopyFieldParams(1.0,mix(0.16,0.32,porosity),0.42,mix(0.06,0.18,porosity),0.06));
-    let supported=canopy_supported_density(field.density,in.interior,0.22,0.62);
-    if (supported<0.5) {discard;}
-    let lobe_uv=in.uv/vec2<f32>(0.40,0.78);
-    let envelope=max(pow(max(sin(clamp(lobe_uv.y,0.0,1.0)*3.14159265),0.0),0.65),0.16);
-    let edge=abs(lobe_uv.x)/envelope;
-    // Dense interior/attachment strokes survive fine coverage. Larger outer
-    // voids remain governed by the shared field; leaf roughness lives at edges.
-    let interior=(1.0-smoothstep(0.28,0.62,length(in.interior)))
-        *(1.0-smoothstep(0.45,0.88,edge));
-    if (interior>0.48) {return vec2<f32>(1.0,field.paint);}
-    let rough=foliage_noise3(in.interior*3.7+vec3<f32>(f32(seed%127u)*0.17));
-    let coarse=smoothstep(-0.05,0.08,0.83+rough*0.18-edge);
-    var occupancy=coarse;
-    if (detail>0.2) {
-        let p=in.uv*vec2<f32>(2.6,3.2)*authored_leaf_frequency(in.pack.x);
-        let leaves=foliage_leaf_field(p,seed,vec2<f32>(0.65,0.82));
-        occupancy=mix(coarse,leaves,smoothstep(0.2,0.85,detail));
+    if (in.pack.w<0.0) {
+        let toward=select(view.world_position.xyz-in.world_position,
+            view.world_from_clip[2].xyz,view.resolution.w>0.5);
+        let facing=abs(dot(normalize(in.world_normal),normalize(toward)));
+        let paint=crown_paint(in.interior,in.canopy_tone.y,facing,in.pack.y);
+        if (paint.x<0.0) {discard;}
+        return paint.yz;
     }
-    occupancy=max(occupancy,interior*0.55);
-    if (occupancy<0.24) {discard;}
-    return vec2<f32>(1.0,field.paint);
+    let fringe=smoothstep(12.0,65.0,in.pack.y);
+    let brush=canopy_brush(in.canopy_position.xy,in.uv,clamp(in.pack.x,7.0,12.0),in.canopy_tone.y,fringe);
+    if (brush.x<0.0) {discard;}
+    return vec2<f32>(brush.y,fringe*smoothstep(0.49,0.78,brush.y));
+}
+
+fn authored_fragment(in: LeafVertexOutput, front: bool, footprint:f32) -> vec4<f32> {
+    let paint_sample=authored_coverage(in,footprint);
+    let pigment=paint_sample.x;
+    let fleck=paint_sample.y;
+    let geometry=u32(in.pack.z+0.5)-2u;
+    let broadleaf=(geometry==1u || geometry==4u) && in.pack.w<1.5;
+    // Broadleaf normals encode a volume. Only thin fronds and sprays should
+    // reverse their lighting when seen from the other side of the surface.
+    let n=normalize(select(-in.world_normal,in.world_normal,front || broadleaf));
+    let tip=smoothstep(0.22,0.92,in.uv.y);
+    let upper=smoothstep(-0.55,0.76,n.y);
+    let variation=in.canopy_tone.y;
+    let group=smoothstep(0.37,0.63,pigment);
+    var warmth=saturate(0.50*group+0.40*upper+0.25*tip+0.24*(variation-0.5)-0.10);
+    var occ=mix(0.68,1.0,smoothstep(0.12,0.72,length(in.interior)));
+    var transmission=0.21;
+    if (broadleaf) {
+        // Cool interior, illuminated shoulders and a broken warm rim.
+        let outside=smoothstep(0.21,0.56,length(in.interior));
+        warmth=saturate(0.43*group+0.42*upper+0.16*outside+0.27*fleck
+            +0.27*in.canopy_position.z+0.24*(variation-0.5)-0.19);
+        occ=0.34+0.22*upper+0.12*outside+0.12*group+0.20*in.canopy_position.z;
+        transmission=0.33;
+    } else if (geometry==2u || geometry==3u || geometry==5u) {
+        warmth=0.30+tip*0.39+0.18*variation;
+        occ=0.95;
+        transmission=0.30;
+    } else if (geometry==6u) {
+        // Long ribbons share the crown wash and pick up light as they separate.
+        warmth=0.28+0.33*tip+0.28*value_noise_2(in.uv*vec2<f32>(4.1,2.5)+vec2<f32>(variation));
+        occ=0.98;
+        transmission=0.40;
+    }
+    let albedo=foliage_painted_palette(in.albedo,in.canopy_tone.x,warmth)*mix(0.91,1.09,variation);
+    let color=tree_foliage_lit(albedo,n,in.world_position,
+        view.world_position.xyz-in.world_position,occ,transmission);
+    let paint=color*select(1.0,1.19+0.72*fleck+0.49*in.canopy_position.z,broadleaf);
+    return vec4<f32>(tree_finish_color(apply_fog(paint,in.world_position)),1.0);
 }
 
 fn foliage_coverage(in:LeafVertexOutput,footprint:f32)->f32 {
@@ -517,7 +524,9 @@ fn proxy_vertex(vert: TemplateVertex, @builtin(instance_index) instance: u32) ->
         let s = 0.45 * leaf.size_m;
         envelope.axes = mat3x3<f32>(vec3<f32>(s,0,0),vec3<f32>(0,s,0),vec3<f32>(0,0,s));
     }
-    let world = center + silhouette(view.clip_from_world, envelope.axes, vert.v_u);
+    let axes = mat3x3<f32>(pose_vector(plant, envelope.axes[0]),
+        pose_vector(plant, envelope.axes[1]), pose_vector(plant, envelope.axes[2]));
+    let world = pose_point(plant, center) + silhouette(view.clip_from_world, axes, vert.v_u);
     var clip = view.clip_from_world * vec4<f32>(world, 1.0);
     clip.z = min(clip.z, clip.w);
     return CrownShadow(clip, vert.v_u, 97.0 * hash_u32_to_unit(leaf.leaf_id ^ plant.seed));

@@ -4,7 +4,7 @@ import vegetation_shaders::wesl::lod::{catalog_select_index, lod_bucket, LodThre
 import vegetation_shaders::wesl::layout::GrassViewUniform;
 import vegetation_shaders::wesl::wind::max_wind_displacement_m;
 import vegetation_shaders::wesl::grove::{GroveVisibleSpan, span_step, SPAN_ITEM_NONE};
-import vegetation_tree_field::shaders::layout::{PlantDescriptor, BranchDescriptor};
+import vegetation_tree_field::shaders::layout::{pose_vector, PlantDescriptor, BranchDescriptor};
 import vegetation_tree_field::shaders::authored_lod::authored_wood_bucket;
 
 @group(0) @binding(0) var<uniform> view: GrassViewUniform;
@@ -32,11 +32,11 @@ fn plant_bucket(plant: PlantDescriptor) -> u32 {
     let radius = max_wind_displacement_m(plant.height_m, view.wind.w, plant.wood_stiffness)
         + max(plant.height_m, plant.crown_radius_m)
         + plant.crown_radius_m * 0.35;
-    let center = plant.root + plant.up * (plant.height_m * 0.5);
+    let center = plant.root + plant.pose_translation + pose_vector(plant, plant.up) * (plant.height_m * 0.5);
     if (!sphere_in_frustum(center, radius, view.clip_from_world)) {
         return 3u;
     }
-    let distance = length(view.world_position.xyz - plant.root);
+    let distance = length(view.world_position.xyz - (plant.root + plant.pose_translation));
     let thresholds = LodThresholds(
         view.lod_distances.y,
         view.lod_distances.z,
@@ -119,7 +119,7 @@ fn select(
     } else if ((plant.flags & 1u) == 0u) {
         return;
     }
-    if (bucket > 2u) {
+    if (bucket > 2u || plant.pose_state == 2u) {
         return;
     }
     if ((plant.flags & 8u) != 0u) {

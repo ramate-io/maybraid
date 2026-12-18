@@ -14,7 +14,7 @@ import vegetation_shaders::wesl::curve::{
 import vegetation_shaders::wesl::wind::{deform_along_curve, wind_field, WindInputs};
 import vegetation_shaders::wesl::shading::{painterly_lit, wood_albedo, VegetationPalette};
 import vegetation_shaders::wesl::layout::{GrassDrawParams, GrassViewUniform};
-import vegetation_tree_field::shaders::layout::{BranchDescriptor, PlantDescriptor};
+import vegetation_tree_field::shaders::layout::{BranchDescriptor, PlantDescriptor, pose_point, pose_vector};
 import vegetation_tree_field::shaders::authored::authored_sample;
 
 @group(0) @binding(0) var<uniform> view: GrassViewUniform;
@@ -143,7 +143,7 @@ fn vertex(vert: TemplateVertex, @builtin(instance_index) instance_index: u32) ->
     if (radial < 0.0) {
         radius = 0.0;
     }
-    let world = woody_surface_vertex(sample, radius, max(radial, 0.0));
+    let world = pose_point(plant, woody_surface_vertex(sample, radius, max(radial, 0.0)));
     let radial_normal = woody_surface_normal(sample, max(radial, 0.0));
     var radius_derivative = branch.tip_radius_m-branch.root_radius_m;
     if (branch.parent_index!=PARENT_NONE) {
@@ -158,13 +158,13 @@ fn vertex(vert: TemplateVertex, @builtin(instance_index) instance_index: u32) ->
         out.unclipped_depth = out.position.z;
         out.position.z = min(out.position.z, 1.0);
     }
-    out.world_normal = n;
+    out.world_normal = pose_vector(plant, n);
     out.world_position = world;
     // Interpolate the unit circle rather than a wrapped angle. The last
     // triangle in each ring otherwise traverses the entire bark pattern.
     let width = max(0.11, branch.root_radius_m + branch.tip_radius_m);
     out.bark = vec4<f32>(cos(angle), sin(angle), t * length(branch.p2 - branch.p0) / width, radius);
-    out.tangent = sample.frame.along;
+    out.tangent = pose_vector(plant, sample.frame.along);
     out.kind = kind;
     out.albedo = wood_albedo(pal, t, branch.keep_rank);
     if ((plant.flags & 8u) != 0u) {
@@ -222,8 +222,8 @@ fn proxy_vertex(vert: TemplateVertex, @builtin(instance_index) instance: u32) ->
     let branch = branches[compacted[instance]];
     let plant = plants[branch.plant_index];
     let wind = wind_field(plant.root.xz, WindInputs(view.wind.xy,view.lod_distances.x,view.wind.w,view.world_position.w));
-    let a = world_sample(branch, 0.0, wind).position;
-    let b = world_sample(branch, 1.0, wind).position;
+    let a = pose_point(plant, world_sample(branch, 0.0, wind).position);
+    let b = pose_point(plant, world_sample(branch, 1.0, wind).position);
     let light = normalize(view.world_from_clip[2].xyz);
     var across = cross(light, b - a);
     if (dot(across, across) < 1e-8) { across = view.world_from_clip[0].xyz; }

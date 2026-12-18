@@ -13,6 +13,7 @@ mod forest;
 mod generation;
 mod ground;
 mod grove;
+pub mod grove_physics;
 pub mod hcsg;
 pub(crate) mod hopscotch;
 mod host;

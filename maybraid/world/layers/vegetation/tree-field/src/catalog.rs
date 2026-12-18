@@ -15,6 +15,7 @@ use crate::layout::{
 	PlantDescriptor, BRANCH_DESCRIPTOR_STRIDE, LEAF_DESCRIPTOR_STRIDE, PARENT_NONE,
 	PLANT_DESCRIPTOR_STRIDE,
 };
+use crate::pose::{PoseUpload, TreePose, TreePoses};
 
 /// Grown descriptors for one grove, shared (not cloned) through extract.
 #[derive(Clone, Debug)]
@@ -41,6 +42,7 @@ impl GroveCatalogOp for TreeCatalogOp {
 #[derive(Clone, Copy, Debug)]
 pub struct GroveSource<'a> {
 	pub field: &'a TreeField,
+	pub(crate) poses: &'a [TreePose],
 	pub plant_off: u32,
 	pub branch_off: u32,
 	pub leaf_off: u32,
@@ -53,6 +55,8 @@ struct LiveGrove {
 	branches: RangeSpan,
 	leaves: RangeSpan,
 	content_gen: u64,
+	// Allocated only if a tree in this grove has changed.
+	poses: Vec<TreePose>,
 	field: Arc<TreeField>,
 }
 
@@ -60,6 +64,7 @@ impl LiveGrove {
 	fn source(&self) -> GroveSource<'_> {
 		GroveSource {
 			field: self.field.as_ref(),
+			poses: &self.poses,
 			plant_off: self.plants.offset,
 			branch_off: self.branches.offset,
 			leaf_off: self.leaves.offset,
@@ -131,6 +136,8 @@ pub struct TreeGroveCatalog {
 	pub clones: u32,
 	pub pending: Vec<TreeCatalogOp>,
 	pub last_uploads: Vec<CatalogUpload>,
+	pub(crate) pose_uploads: Vec<PoseUpload>,
+	pose_replay: Vec<(GroveId, u32, TreePose)>,
 	pub grove_residency: bool,
 }
 
@@ -169,6 +176,8 @@ impl TreeGroveCatalog {
 			clones: 0,
 			pending: Vec::new(),
 			last_uploads: Vec::new(),
+			pose_uploads: Vec::new(),
+			pose_replay: Vec::new(),
 			grove_residency: false,
 		}
 	}
@@ -307,7 +316,10 @@ impl TreeGroveCatalog {
 		self.last_uploads.clear();
 		let grove_residency = self.grove_residency;
 		let result = CatalogApply::budgeted_mut(ops, budget, |op| match op {
-			TreeCatalogOp::Retire { id } => self.retire(*id),
+			TreeCatalogOp::Retire { id } => {
+				self.pose_replay.retain(|(owner, _, _)| *owner != *id);
+				self.retire(*id);
+			}
 			TreeCatalogOp::Admit { id, field, truncated_plants } => {
 				self.admit(*id, Arc::clone(field), *truncated_plants);
 			}
@@ -318,7 +330,83 @@ impl TreeGroveCatalog {
 		result
 	}
 
+	/// Resolve only against current addresses, after this world's budgeted
+	/// admissions. A delayed owner keeps its latest pose until it is admitted.
+	pub(crate) fn apply_poses(
+		&mut self,
+		poses: &mut TreePoses,
+		pending: Option<&[TreeCatalogOp]>,
+		wind: f32,
+	) {
+		self.pose_uploads.clear();
+		for (id, plant_id, pose) in self.pose_replay.drain(..) {
+			poses.0.entry((id, plant_id)).or_insert(pose);
+		}
+		let pending = pending.unwrap_or(&self.pending);
+		let mut dirty = std::collections::HashSet::new();
+		poses.0.retain(|&(id, plant_id), pose| {
+			let delayed = pending.iter().any(|op| op.grove_id() == id && !op.is_retire());
+			let Some(live) = self.live.get_mut(&id) else {
+				return delayed;
+			};
+			let Some(index) = live.field.plants.iter().position(|plant| plant.plant_id == plant_id)
+			else {
+				return delayed;
+			};
+			let previous = live.poses.get(index).copied().unwrap_or_default();
+			if previous != *pose {
+				if live.poses.is_empty() {
+					live.poses.resize(live.field.plants.len(), TreePose::default());
+				}
+				live.poses[index] = *pose;
+				dirty.insert(id);
+				self.pose_uploads.push(PoseUpload {
+					id,
+					plant_id,
+					slot: live.plants.offset + index as u32,
+					pose: *pose,
+					reselect: previous.state() != pose.state(),
+				});
+			}
+			delayed
+		});
+		for id in dirty {
+			let live = &self.live[&id];
+			let bounds = live
+				.field
+				.plants
+				.iter()
+				.zip(&live.poses)
+				.fold(crate::TreeBounds::empty(), |bounds, (plant, pose)| {
+					bounds.union(pose.bounds(plant, wind))
+				});
+			let record = &mut self.groves[live.slot as usize];
+			if bounds.is_empty() {
+				record.flags = 0;
+			} else {
+				record.flags = WoodyGroveRecord::FLAG_ACTIVE;
+				record.aabb_min = bounds.min;
+				record.aabb_max = bounds.max;
+			}
+		}
+	}
+
+	/// Pose-only bytes staged this frame, separate from admission uploads.
+	pub fn pose_upload_bytes(&self) -> u64 {
+		self.pose_uploads.len() as u64
+			* (PLANT_DESCRIPTOR_STRIDE - crate::layout::PLANT_POSE_OFFSET)
+	}
+
 	fn admit(&mut self, id: GroveId, field: Arc<TreeField>, truncated_plants: u32) {
+		// A cover/detail swap may reorder the plants and move the arena.
+		// Reapply by stable ID unless the producer has supplied a newer pose.
+		if let Some(live) = self.live.get(&id) {
+			for (plant, &pose) in live.field.plants.iter().zip(&live.poses) {
+				if pose != TreePose::default() {
+					self.pose_replay.push((id, plant.plant_id, pose));
+				}
+			}
+		}
 		self.retire(id);
 		self.truncated_plants = self.truncated_plants.saturating_add(truncated_plants);
 		let reserved = field.gpu_reservation.is_some();
@@ -393,6 +481,7 @@ impl TreeGroveCatalog {
 				branches: branch_span,
 				leaves: leaf_span,
 				content_gen: self.generation,
+				poses: Vec::new(),
 				field,
 			},
 		);

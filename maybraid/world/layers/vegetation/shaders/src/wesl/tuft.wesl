@@ -1,6 +1,4 @@
-//! Fixed-depth leafy assembly: six unequal parent axes, three curved lobes each.
-//! Broad curved fans overlap through a shared interior while unequal tips keep
-//! the crown edge irregular. All dominant landmarks persist across LOD.
+//! Closed broadleaf body with a nested fringe, or tiered conifer sprays.
 //! Coordinates fit [-1,1]^3 before the caller applies its authored affine frame.
 import vegetation_shaders::wesl::hash::hash_u32_to_unit;
 
@@ -14,10 +12,6 @@ struct TuftVertex {
 
 fn tuft_triangles(lod:u32)->u32 {
     return select(select(8u,4u,lod==1u),2u,lod>=2u);
-}
-
-fn tuft_yaw(p:vec3<f32>,angle:f32)->vec3<f32> {
-    return vec3<f32>(p.x*cos(angle)-p.z*sin(angle),p.y,p.x*sin(angle)+p.z*cos(angle));
 }
 
 fn tuft_parameter(lod:u32,index:u32)->vec2<f32> {
@@ -37,73 +31,86 @@ fn tuft_parameter(lod:u32,index:u32)->vec2<f32> {
     return perimeter[(edge+select(0u,step,corner==2u))%8u];
 }
 
+// Four triangles per sector connect a staggered pair of rings and two
+// offset poles. Vertex zero is the lower pole in every detail band.
+fn crown_sectors(lod:u32)->u32 {
+    return select(select(10u,7u,lod==1u),6u,lod>=2u);
+}
+
+fn crown_vertices(lod:u32)->u32 {
+    let sprays=select(select(22u,12u,lod==1u),8u,lod>=2u);
+    return crown_sectors(lod)*12u+sprays*select(6u,12u,lod==0u);
+}
+
 fn tuft_vertex(seed:u32,flattened:bool,lod:u32,index:u32)->TuftVertex {
-    let per_lobe=tuft_triangles(lod)*3u;
-    let lobe=index/per_lobe;
-    if (lobe>=18u) {
+    if (index>=crown_vertices(lod)) {
         return TuftVertex(vec3<f32>(0.0),vec3<f32>(0.0,1.0,0.0),vec2<f32>(0.0),0u);
     }
-    let group=lobe/3u;
-    let child=lobe%3u;
-    // Unequal parent axes grow broad overlapping fans from the same interior.
-    // Their rolled surfaces supply crown volume rather than detached islands.
-    let centers=array<vec3<f32>,6>(
-        vec3<f32>(-0.31,0.16,-0.23),vec3<f32>(0.28,0.22,-0.18),
-        vec3<f32>(-0.08,-0.03,0.30),vec3<f32>(0.28,-0.20,0.20),
-        vec3<f32>(-0.30,-0.24,0.08),vec3<f32>(0.0,0.38,0.04));
-    let parent_axes=array<vec3<f32>,6>(
-        vec3<f32>(-0.86,0.24,0.34),vec3<f32>(0.68,0.31,-0.52),
-        vec3<f32>(0.48,-0.18,0.86),vec3<f32>(0.71,-0.28,0.48),
-        vec3<f32>(-0.61,0.15,-0.73),vec3<f32>(-0.27,0.15,-0.94));
-    let group_scale=array<f32,6>(1.0,0.87,0.94,0.78,0.89,0.74);
-    let group_seed=seed^(group*747796405u);
-    let axis=normalize(parent_axes[group]);
-    let side=normalize(cross(vec3<f32>(0.0,1.0,0.0),axis));
-    let fork=array<f32,3>(-0.66,0.18,0.79);
-    let rises=array<f32,3>(0.23,-0.20,0.08);
-    let along=normalize(axis+side*fork[child]+vec3<f32>(0.0,rises[child],0.0));
-    let base_across=normalize(cross(along,vec3<f32>(0.0,1.0,0.0)));
-    let base_facing=normalize(cross(base_across,along));
-    // Roll the children around their parent gesture so the assembly presents
-    // broad leafy surfaces from ground level as well as from above.
-    let rolls=array<f32,3>(-0.85,0.12,0.95);
-    let roll_seed=group_seed^(child*2891336453u)^0xa511e9b3u;
-    let roll=rolls[child]+(hash_u32_to_unit(roll_seed)-0.5)*0.24;
-    let across=base_across*cos(roll)+base_facing*sin(roll);
-    let facing=base_facing*cos(roll)-base_across*sin(roll);
-    let child_scale=array<f32,3>(1.0,0.86,0.72);
-    let scale=group_scale[group]*child_scale[child];
-    let root=centers[group]*0.5+axis*(f32(child)*0.04-0.14)
-        +side*select(-0.018,0.015,child==1u);
-    let length=mix(0.60,0.70,hash_u32_to_unit(group_seed+11u))*scale;
-    let width=mix(0.30,0.36,hash_u32_to_unit(group_seed+29u))*scale;
-    let uv=tuft_parameter(lod,index%per_lobe);
-    let t=uv.y;
-    let arch=sin(t*3.14159265);
-    let camber=0.075*scale;
-    let sweep=0.026*scale;
-    var position=root+along*(length*t)+across*(uv.x*width+sweep*arch)
-        +facing*(camber*arch*(1.0-0.28*uv.x*uv.x));
-    // Smooth normals share the parent gesture instead of exposing triangle fans.
-    let slope=camber*3.14159265*cos(t*3.14159265)/max(length,0.01);
-    var normal=normalize(facing-along*slope-across*(uv.x*0.12));
-    // Group normals paint a bough as a broad plane, while the rolled geometry
-    // still supplies volume and a rough silhouette from every viewpoint.
-    // Keep each child's roll: pulling all normals toward world-up would make
-    // the lower crown shade edge-on from a ground-level camera.
-    normal=normalize(mix(normal,facing,0.42));
+    let sectors=crown_sectors(lod);
     let yaw=hash_u32_to_unit(seed^0x9e3779b9u)*6.2831853;
-    position=tuft_yaw(position*1.18,yaw);
-    normal=tuft_yaw(normal,yaw);
+    var position:vec3<f32>;
+    var uv:vec2<f32>;
+    var group=0u;
+    var normal_origin=vec3<f32>(0.0);
+    if (index<sectors*12u) {
+        // 0 bottom, 1/2 lower ring, 3/4 upper ring, 5 top.
+        let v=array<u32,12>(0u,1u,2u,2u,1u,3u,2u,3u,4u,4u,3u,5u)[index%12u];
+        if (v==0u) {
+            position=vec3<f32>(0.08,-0.35,-0.05);
+        } else if (v==5u) {
+            position=vec3<f32>(0.12*cos(yaw),0.37,0.12*sin(yaw));
+        } else {
+            let upper=v>=3u;
+            let spoke=(index/12u+((v-1u)%2u))%sectors;
+            let turn=(f32(spoke)+select(0.0,0.46,upper))/f32(sectors);
+            let angle=yaw+turn*6.2831853;
+            let vigor=hash_u32_to_unit(seed^(spoke*747796405u)^select(0u,12345u,upper));
+            normal_origin.y=0.13*(0.5-vigor);
+            let radius=0.312+0.122*vigor;
+            let height=select(-0.15,0.14,upper)+0.155*(vigor-0.5);
+            position=vec3<f32>(cos(angle)*radius,height,sin(angle)*radius);
+        }
+        uv=vec2<f32>(0.0,position.y+0.5);
+    } else {
+        // Eight uneven leaders persist through every band. Four companions
+        // return in the middle band. Close up, each leader has a companion
+        // and six also carry a shorter fork turning the other way.
+        let fringe=index-sectors*12u;
+        let stride=select(6u,12u,lod==0u);
+        group=1u+fringe/stride;
+        uv=tuft_parameter(select(2u,1u,lod==0u),fringe%stride);
+        let branch=(group-1u)%8u;
+        let fork=(group-1u)/8u;
+        let vigor=hash_u32_to_unit(seed^(branch*747796405u));
+        let angle=yaw+f32(branch)*2.399963+0.44*(vigor-0.5);
+        let radial=vec3<f32>(cos(angle),0.0,sin(angle));
+        let side=vec3<f32>(-radial.z,0.0,radial.x);
+        let up=vec3<f32>(0.0,1.0,0.0);
+        let lift=array<f32,8>(0.38,-0.32,0.62,-0.49,0.06,0.77,-0.68,0.23)[branch]
+            +0.38*(vigor-0.5);
+        let along=radial*(1.0-0.38*abs(lift))+up*lift;
+        let handed=select(-1.0,1.0,branch%2u==0u);
+        let spread=side*array<f32,3>(0.158,0.125,0.108)[fork]
+            +up*(handed*array<f32,3>(0.079,-0.122,0.069)[fork]);
+        let root=array<f32,3>(0.238,0.325,0.373)[fork];
+        let reach=array<f32,3>(0.385,0.236,0.195)[fork]*(0.82+0.44*vigor);
+        let sweep=side*(handed*array<f32,3>(0.05,-0.16,0.132)[fork])
+            +up*array<f32,3>(0.0,0.084,-0.10)[fork];
+        let arch=select(0.0,0.065*handed,lod==0u && fringe%3u==0u);
+        position=along*(root+uv.y*reach)+sweep*uv.y+spread*uv.x+up*arch;
+        // Give the bough one center for light and shade. Its small forks
+        // turn away from the leader as they approach their tips.
+        normal_origin=along*0.20;
+    }
     let squash=select(1.0,0.76,flattened);
+    let normal=normalize((position-normal_origin)*vec3<f32>(1.0,1.42/squash,1.0));
     position.y*=squash;
-    normal=normalize(vec3<f32>(normal.x,normal.y/squash,normal.z));
     return TuftVertex(position,normal,uv,group);
 }
 
 // Three spatially staggered needle tiers around an authored branch-aligned Y
 // axis. Eighteen persistent sprays retain full volume at every detail band.
-// Fits the same unit bounds and 432/216/108 slots as the broadleaf assembly.
+// Uses the full 432/216/108 slots in the common template.
 fn conifer_tuft_vertex(seed:u32,lod:u32,index:u32)->TuftVertex {
     let per_lobe=tuft_triangles(lod)*3u;
     let lobe=index/per_lobe;

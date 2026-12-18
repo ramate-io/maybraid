@@ -6,8 +6,8 @@ use bevy::prelude::{PerspectiveProjection, Transform};
 use vegetation_groves::temperate_lower_massives;
 use vegetation_shaders::wesl::{GrassViewUniform, LodThresholds};
 use vegetation_tree_field::{
-	CanopyLayer, LeafCloseStyle, LeafTemplate, TreeField, TreeFieldSettings, TreePatch, TreePatchLod,
-	TreeRecipe, TreeSelector, WoodLod,
+	CanopyLayer, LeafCloseStyle, LeafTemplate, TreeField, TreeFieldSettings, TreePatch,
+	TreePatchLod, TreeRecipe, TreeSelector, WoodLod,
 };
 
 fn look_view(origin: Vec3, target: Vec3, height_px: f32) -> GrassViewUniform {
@@ -85,8 +85,8 @@ fn lod_reduces_branch_and_leaf_work() -> anyhow::Result<()> {
 #[test]
 fn ultralow_host_keeps_a_crown_proxy() -> anyhow::Result<()> {
 	let settings = TreeFieldSettings::default();
-	let patch = TreePatch::grove(5, Vec3::ZERO, Vec2::splat(24.0), 12.0)
-		.with_lod(TreePatchLod::UltraLow);
+	let patch =
+		TreePatch::grove(5, Vec3::ZERO, Vec2::splat(24.0), 12.0).with_lod(TreePatchLod::UltraLow);
 	let field = TreeField::rebuild([&patch], &settings);
 	assert!(!field.plants.is_empty());
 	assert!(!field.branches.is_empty());
@@ -155,9 +155,6 @@ fn cpu_select_reports_grove_work() -> anyhow::Result<()> {
 		&settings,
 	)
 	.compact(&field.plants, &field.branches, &field.leaves);
-	let plant_bytes = field.plants.len() * 96;
-	let branch_bytes = field.branches.len() * 80;
-	let leaf_bytes = field.leaves.len() * 64;
 	eprintln!(
 		"cpu-select 36m@12m: plants={} wood={} leaves={} submitted_wood={} submitted_foliage={} tris={} resident_B={}",
 		field.plants.len(),
@@ -166,7 +163,7 @@ fn cpu_select_reports_grove_work() -> anyhow::Result<()> {
 		lists.submitted_wood,
 		lists.submitted_foliage,
 		lists.triangle_count(),
-		plant_bytes + branch_bytes + leaf_bytes,
+		field.upload_bytes(),
 	);
 	assert!(!field.plants.is_empty());
 	assert!(lists.submitted_wood > 0);

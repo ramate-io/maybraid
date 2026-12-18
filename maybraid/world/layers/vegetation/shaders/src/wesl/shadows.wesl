@@ -79,6 +79,9 @@ fn directional_shadow(light_index: u32, world: vec3<f32>, normal: vec3<f32>) -> 
             visibility = mix(visibility, cascade_shadow(light_index, index + 1u, world, normal),
                 saturate((depth - near) / max(far - near, 1e-5)));
         }
+    } else {
+        let far = light.cascades[index].far_bound;
+        visibility = mix(visibility, 1.0, smoothstep(0.72 * far, far, depth));
     }
     return visibility;
 }

@@ -112,7 +112,7 @@ impl AuthoredGroveCatalog {
 				let mut record = Self::geometry(source, true)?;
 				detail_counts[1] += source.wood.as_ref().map_or(0, |w| w.len());
 				detail_counts[2] += record.leaves.len();
-				super::compact::simplify(&mut record);
+				super::compact::simplify(&mut record, source);
 				Ok(record)
 			})
 			.collect::<Result<Vec<_>, String>>()?;
@@ -294,6 +294,7 @@ impl AuthoredGroveCatalog {
 		let (stride, limit, length_ratio, length_cap) = match source.species {
 			AuthoredSpecies::SopesBanyan => (2, 24, 1.05, 18.0),
 			AuthoredSpecies::HonuBanyan => (4, 12, 0.70, 10.0),
+			_ if source.varietal == "RareRiparianHighBush" => (2, 12, 1.40, 6.0),
 			_ => return Vec::new(),
 		};
 		let masses: Vec<_> = leaves
@@ -875,13 +876,13 @@ mod tests {
 				assert!(accent.axis_y.y > 0.0 && accent.axis_y.y <= length_cap);
 				let parent = &baseline.leaves[(accent.leaf_id & 0x007f_ffff) as usize];
 				assert!(accent.origin.y < parent.origin.y);
-				// Near and middle use 24 and 12 vertices per lobe respectively.
-				for (lod, stride) in [(0, 24), (1, 12)] {
+				// The bottom pole anchors the drape at every level of detail.
+				for lod in 0..=2 {
 					let local = vegetation_shaders::wesl::tuft_vertex(
 						parent.leaf_id,
 						parent.geometry == LEAF_GEOMETRY_LAYERED_BALL,
 						lod,
-						10 * stride,
+						0,
 					)
 					.position;
 					let point = parent.origin

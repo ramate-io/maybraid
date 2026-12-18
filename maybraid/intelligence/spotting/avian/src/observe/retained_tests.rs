@@ -346,7 +346,7 @@ fn close_cover_can_leave_eye_visibility_clear_while_blocking_muzzle_segment() ->
 	app.update();
 	let (eye_clear, muzzle_clear) = app
 		.world_mut()
-		.run_system_once(|spatial: SpatialQuery| {
+		.run_system_once(|spatial: GameplayQuery| {
 			let target = Vec3::new(5.0, 1.0, 0.0);
 			let filter = PhysicsInteractionLayer::Fixed.query_filter();
 			(
@@ -357,5 +357,70 @@ fn close_cover_can_leave_eye_visibility_clear_while_blocking_muzzle_segment() ->
 		.map_err(|error| anyhow::anyhow!("{error:?}"))?;
 	assert!(eye_clear);
 	assert!(!muzzle_clear);
+	Ok(())
+}
+
+#[test]
+fn distant_and_resident_cover_and_pending_visibility() -> anyhow::Result<()> {
+	use crate::{segment_visibility, SegmentVisibility};
+	use bevy::ecs::system::RunSystemOnce;
+	use lod_avian::{DistantGeometry, DistantHit, DistantQuery};
+
+	struct Index(DistantHit);
+
+	impl DistantQuery for Index {
+		fn cast(&self, _: Vec3, _: Dir3, distance: f32, _: f32) -> Option<DistantHit> {
+			(self.0.distance() <= distance).then_some(self.0)
+		}
+	}
+
+	let mut app = app(1, 1);
+	let wall = app
+		.world_mut()
+		.spawn((
+			Transform::from_xyz(4.0, 0.0, 0.0),
+			RigidBody::Static,
+			Collider::cuboid(1.0, 1.0, 1.0),
+			PhysicsInteractionLayer::fixed_layers(),
+		))
+		.id();
+	let tree = app.world_mut().spawn_empty().id();
+	app.update();
+	app.update();
+	for (distance, expected) in [(2.0, tree), (5.0, wall)] {
+		app.insert_resource(DistantGeometry(std::sync::Arc::new(Index(DistantHit::Solid {
+			entity: tree,
+			normal: Vec3::NEG_X,
+			distance,
+		}))));
+		let hit = app
+			.world_mut()
+			.run_system_once(|query: GameplayQuery| {
+				query.cast_ray(
+					Vec3::ZERO,
+					Dir3::X,
+					10.0,
+					true,
+					&PhysicsInteractionLayer::Fixed.query_filter(),
+				)
+			})
+			.map_err(|err| anyhow::anyhow!("{err}"))?;
+		assert!(matches!(hit, Some(DistantHit::Solid {entity, ..}) if entity == expected));
+	}
+	app.insert_resource(DistantGeometry(std::sync::Arc::new(Index(DistantHit::Pending {
+		distance: 2.0,
+	}))));
+	let visibility = app
+		.world_mut()
+		.run_system_once(|query: GameplayQuery| {
+			segment_visibility(
+				Vec3::ZERO,
+				Vec3::X * 10.0,
+				&query,
+				&PhysicsInteractionLayer::Fixed.query_filter(),
+			)
+		})
+		.map_err(|err| anyhow::anyhow!("{err}"))?;
+	assert_eq!(visibility, SegmentVisibility::Pending);
 	Ok(())
 }

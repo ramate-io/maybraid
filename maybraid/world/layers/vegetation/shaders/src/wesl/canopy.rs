@@ -103,6 +103,52 @@ fn smoothstep(low: f32, high: f32, value: f32) -> f32 {
 	t * t * (3.0 - 2.0 * t)
 }
 
+/// Test-only mirror of the broadleaf silhouette in `canopy_brush`.
+/// The render path evaluates both coverage and pigment in the fragment.
+#[cfg(test)]
+pub(super) fn brush_coverage(regional: Vec2, uv: Vec2, scale: f32, phase: f32, detail: f32) -> f32 {
+	let wash = value_noise_2(regional);
+	let frequency = (scale * 0.68).clamp(2.8, 16.0);
+	let stroke = Vec2::new(uv.x + 0.57 * uv.y, 1.36 * uv.y - 0.25 * uv.x) * frequency
+		+ Vec2::splat(phase * 31.0);
+	let pigment = value_noise_2(stroke);
+	let q = Vec2::new(uv.x * if uv.x >= 0.0 { 1.0 } else { 1.16 }, uv.y * 2.0 - 1.0);
+	let radius = q.length_squared() * (0.48 + 0.52 * smoothstep(0.08, 0.34, uv.y));
+	let edge = 0.40 - radius + (wash - 0.5) * 0.44 + (pigment - 0.5) * 0.85;
+	if detail > 0.0 && edge.abs() < 0.24 {
+		let p = stroke * Vec2::new(4.3, 2.9) + Vec2::new(pigment, wash) * 1.8;
+		let dab = p - p.floor() - Vec2::splat(0.5);
+		let tip = dab.x * (1.0 + 0.85 * dab.y);
+		return edge + detail * (0.14 - 0.86 * (tip * tip + dab.y * dab.y)).clamp(-0.23, 0.14);
+	}
+	edge
+}
+
+/// Signed silhouette coverage in crown_paint, used only by projection tests.
+#[cfg(test)]
+pub(super) fn crown_coverage(p: Vec3, phase: f32, facing: f32, pixels: f32) -> f32 {
+	let broad = smoothstep(6.0, 25.0, pixels);
+	let fine = smoothstep(26.0, 95.0, pixels);
+	use crate::wesl::hash::volume_noise;
+	let wash = volume_noise(p * 11.0 + Vec3::splat(phase * 31.0));
+	let stroke = p * Vec3::new(32.0, 39.0, 31.0)
+		+ Vec3::new(wash * 1.4, -1.2 * wash, 0.6 * wash)
+		+ Vec3::splat(phase * 53.0);
+	let dab = volume_noise(stroke);
+	let stroke = stroke.truncate() + Vec2::new(0.67, -0.45) * stroke.z;
+	let pigment = wash + (dab - wash) * (0.32 + fine * 0.20);
+	let cell =
+		(stroke * Vec2::new(1.2, 1.6) + Vec2::new(dab, wash) * 2.5).fract_gl() - Vec2::splat(0.5);
+	let edge = (cell.x + 0.48 * cell.y).abs() + 2.6 * cell.y * cell.y;
+	let tip = fine * (1.0 - smoothstep(0.14, 0.36, edge));
+	let close = smoothstep(70.0, 235.0, pixels);
+	let signed = facing * (0.58 - 0.27 * close)
+		+ (pigment - 0.58) * 0.93
+		+ (tip - 0.20 * fine) * 0.28
+		+ close * (wash - 0.62) * 0.60;
+	0.35 + broad * (signed - 0.35)
+}
+
 #[cfg(test)]
 mod tests {
 	use crate::wesl::canopy::{canopy_supported_density, CanopyFieldParams};

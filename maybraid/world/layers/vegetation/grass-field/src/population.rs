@@ -1,13 +1,13 @@
 //! A residency input describes terrain and habitat, never individual plants.
 //! Coordinates in the 3×3 stencil and the elevation grid run +X, then +Z.
 use crate::{GrassBounds, GrassFieldSettings, GrassPatch, GrassSpecies};
-use bevy::math::{Vec2, Vec3};
+use bevy::math::{Vec2, Vec3, Vec4};
 use std::sync::Arc;
 
 /// Three independent stratified lattices. See populate.wesl.
 pub(crate) const SLOTS: usize = 40 * 40 + 24 * 24 + 16 * 8;
 const GRID: usize = 33;
-pub(crate) const TILE_BYTES: usize = (16 + GRID * GRID) * 4;
+pub(crate) const TILE_BYTES: usize = (20 + GRID * GRID) * 4;
 const HOLE: f32 = -1.0e20;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -31,6 +31,8 @@ pub struct Population {
 	side_m: f32,
 	seed: u32,
 	habitats: [GrassHabitat; 9],
+	// Four corner samples, packed as unorm8 arid, meadow, jungle, woodland.
+	climate: [u32; 4],
 	heights: Arc<[f32]>,
 	y_range: Vec2,
 	debug: bool,
@@ -69,6 +71,7 @@ impl GrassPatch {
 				side_m,
 				seed,
 				habitats,
+				climate: [0; 4],
 				heights,
 				y_range,
 				debug: false,
@@ -76,6 +79,19 @@ impl GrassPatch {
 			}));
 		}
 		patch
+	}
+
+	/// Add a continuous forest wash to a populated patch. Corner order is
+	/// minimum, +X, +Z, maximum. Zero weights leave authored species alone.
+	pub fn with_ground_weights(mut self, weights: [Vec4; 4]) -> Self {
+		if let Some(pop) = &mut self.population {
+			Arc::make_mut(pop).climate = weights.map(|w| {
+				u32::from_le_bytes(
+					(w.clamp(Vec4::ZERO, Vec4::ONE) * 255.).round().to_array().map(|v| v as u8),
+				)
+			});
+		}
+		self
 	}
 
 	pub fn with_population_debug(mut self) -> Self {
@@ -129,6 +145,7 @@ impl Population {
 		]
 		.into_iter()
 		.chain(self.habitats.map(|h| h as u32))
+		.chain(self.climate)
 		.chain(self.heights.iter().map(|y| y.to_bits()))
 		{
 			bytes.extend_from_slice(&word.to_le_bytes());
@@ -236,9 +253,20 @@ mod tests {
 		assert_eq!(word(4), 900);
 		assert_eq!(word(5), 0);
 		assert_eq!(word(15), Coral as u32);
-		assert_eq!(f32::from_bits(word(16)), 12.5);
+		assert_eq!(f32::from_bits(word(20)), 12.5);
 		assert_eq!(b.encode(0)[20], 1);
 		assert_eq!(recipe_bytes().len(), 9 * 3 * 48);
+	}
+
+	#[test]
+	fn ground_sample_packing_matches_shader_channel_and_corner_order() {
+		let tile = GrassPatch::population(Vec2::ZERO, 100., 7, [GrassHabitat::Meadow; 9], terrain)
+			.with_ground_weights([Vec4::X, Vec4::Y, Vec4::Z, Vec4::W]);
+		let bytes = tile.population.unwrap().encode(0);
+		for corner in 0..4 {
+			let start = 64 + corner * 4;
+			assert_eq!(bytes[start..start + 4], (255u32 << (8 * corner)).to_le_bytes());
+		}
 	}
 
 	#[test]

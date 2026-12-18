@@ -15,8 +15,8 @@
 //   - Grass POM uses its own 35–50 m range; cracks keep
 //     the 60–150 m fade plus the far pattern.
 //
-// Preserves original material bindings, palette, fog,
-// and prepass outlines.
+// Forest layers tint both the mineral palette and turf
+// before lighting, distance fog and prepass outlines.
 //
 // Color-only relief: no silhouette change, displaced depth,
 // or self-shadow ray.
@@ -71,6 +71,36 @@ struct DurhamTerrainGrass {
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(3)
 var<uniform> grass: DurhamTerrainGrass;
+
+struct DurhamTerrainGround {
+    grid: vec4<f32>,
+    weights: array<vec4<f32>, 81>,
+}
+
+@group(constants::MATERIAL_BIND_GROUP) @binding(4)
+var<uniform> habitats: DurhamTerrainGround;
+
+// Keep interpolation in signed world coordinates. Recentring the 9x9
+// sample window changes only the array indices, never the blend.
+fn ground_weights(p: vec2<f32>) -> vec4<f32> {
+    if (habitats.grid.z <= 0.0) {
+        return vec4<f32>(0.0);
+    }
+    let grid = p * habitats.grid.z;
+    let origin = floor(grid) - habitats.grid.xy;
+    let slot = vec2<u32>(clamp(origin, vec2<f32>(0.0), vec2<f32>(7.0)));
+    let base = slot.y * 9u + slot.x;
+    let f = smoothstep(
+        vec2<f32>(0.5 - habitats.grid.w),
+        vec2<f32>(0.5 + habitats.grid.w),
+        origin - vec2<f32>(slot) + fract(grid)
+    );
+    return mix(
+        mix(habitats.weights[base], habitats.weights[base + 1u], f.x),
+        mix(habitats.weights[base + 9u], habitats.weights[base + 10u], f.x),
+        f.y
+    );
+}
 
 
 fn spread_noise(t: f32, amount: f32) -> f32 {
@@ -1232,11 +1262,25 @@ fn fragment(
     // Base palette
     //-----------------------------------------------------
 
-    let base_palette =
+    let strata =
         ground_color_at(
             relief_p
             + WORLD_COLOR_SHIFT
         );
+
+    // Arid ochre, meadow, shaded understory and cool woodland.
+    // Retain mineral band contrast and leave cliff faces exposed.
+    let cover = ground_weights(relief_p);
+    let grass_slope = smoothstep(0.40, 0.70, macro_n.y);
+    let climate = dot(cover, vec4<f32>(1.0));
+    let soil =
+        vec3<f32>(0.620, 0.335, 0.135) * cover.x
+        + vec3<f32>(0.131, 0.187, 0.092) * cover.y
+        + vec3<f32>(0.046, 0.120, 0.081) * cover.z
+        + vec3<f32>(0.078, 0.143, 0.123) * cover.w;
+    let mineral_light = clamp(dot(strata, vec3<f32>(0.55, 1.55, 0.25)), 0.35, 1.5);
+    let base_palette = strata
+        + (soil * mineral_light - strata * climate) * (0.94 * grass_slope);
 
     let base_ground =
         base_palette
@@ -1269,11 +1313,14 @@ fn fragment(
 
     // Do not stamp terrain-style cracks onto vertical
     // cliff faces.
+    // Exposed mineral ground keeps its fissures. Humus fills them in
+    // under grass and woodland, in both the flat and parallax paths.
+    let fissures = 1.0 - grass_slope * dot(cover.yzw, vec3<f32>(0.87, 0.93, 0.78));
     let pattern_cavity =
         mix(
             1.0,
             visual_cavity,
-            slope_w
+            slope_w * fissures
         );
 
     var ground =
@@ -1296,14 +1343,14 @@ fn fragment(
     //-----------------------------------------------------
 
     let authored_coverage =
-        grass_authored_coverage();
-
-    let grass_slope =
-        smoothstep(
-            0.40,
-            0.70,
-            macro_n.y
-        );
+        grass_authored_coverage()
+        * (1.0 - smoothstep(0.40, 0.90, cover.x))
+        * (1.0 - 0.18 * cover.z - 0.25 * cover.w);
+    let turf_tint = vec3<f32>(1.0)
+        + vec3<f32>(0.23, -0.26, -0.22) * cover.x
+        + vec3<f32>(-0.41, -0.42, 0.38) * cover.y
+        + vec3<f32>(-0.67, -0.52, 0.48) * cover.z
+        + vec3<f32>(-0.52, -0.50, 0.40) * cover.w;
 
     var regional_lushness = 0.0;
     var local_threshold = 0.0;
@@ -1315,7 +1362,8 @@ fn fragment(
         grass_prepare_eval();
 
         regional_lushness =
-            grass_region(relief_p);
+            grass_region(relief_p) * (1.0 - 0.55 * climate)
+            + dot(cover, vec4<f32>(0.0, 0.49, 0.55, 0.28));
 
         local_threshold =
             grass_threshold(regional_lushness);
@@ -1352,7 +1400,8 @@ fn fragment(
     // on the dirt underneath.
     //-----------------------------------------------------
 
-    if (pom_w > 1e-4 && uncovered > GRASS_CRACK_SKIP) {
+    let relief_weight = pom_w * fissures;
+    if (relief_weight > 1e-4 && uncovered * fissures > GRASS_CRACK_SKIP) {
         let hit =
             trace_relief(
                 relief_p,
@@ -1399,7 +1448,7 @@ fn fragment(
                 mix(
                     soft_n,
                     relief_n,
-                    pom_w
+                    relief_weight
                 )
             );
 
@@ -1436,7 +1485,7 @@ fn fragment(
             mix(
                 ground,
                 hit_ground,
-                pom_w
+                relief_weight
             );
     }
 
@@ -1450,7 +1499,7 @@ fn fragment(
     //-----------------------------------------------------
 
     if (grass_cover > 1e-4) {
-        let tint = grass_tint();
+        let tint = grass_tint() * turf_tint;
         let gust = grass_wind_at(relief_p);
         let gust_resolved =
             1.0 - smoothstep(0.8, 2.0, footprint);
@@ -1575,7 +1624,7 @@ fn fragment(
                 let q = relief_p + hit.offset.xz;
                 let height_ratio =
                     saturate(hit.height / GRASS_HEIGHT_M);
-                let tint = grass_tint();
+                let tint = grass_tint() * turf_tint;
                 let hit_palette = grass_palette_at(
                     regional_lushness,
                     tint,
