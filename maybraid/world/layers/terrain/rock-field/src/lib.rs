@@ -1,0 +1,23 @@
+//! Independent terrain detail over published Durham columns.
+mod gpu;
+mod recipe;
+mod stream;
+pub use recipe::{
+	origin, owner, Block, FeatureId, Owner, Patch, Pending, Recipe, Samples, Surface, CAPACITY,
+	SIDE,
+};
+pub use stream::{RockField, RockSettings, RockSystems};
+
+use bevy::prelude::*;
+
+pub struct RockFieldPlugin;
+
+impl Plugin for RockFieldPlugin {
+	fn build(&self, app: &mut App) {
+		app.init_resource::<RockSettings>().init_resource::<RockField>().add_systems(
+			Update,
+			stream::update.in_set(RockSystems).after(lod::hcsg::HcsgSessionRestarted),
+		);
+		gpu::install(app);
+	}
+}
