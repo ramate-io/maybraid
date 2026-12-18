@@ -76,3 +76,52 @@ The folded stand extends 30% of tree height below the root. Three meters
 is the burial allowance for a 10 m tree. These counts precede site rejection
 and omit local terrain modifications, mesh simplification and streaming.
 They do not count floating trees in the rendered world.
+
+## Area 1746 visual comparison
+
+Left is [#1731](https://github.com/ramate-io/maybraid/pull/1731) at `d19788327`.
+Right is the split foliage path. Each side comes from a separate Discovery
+launch on software Vulkan at 800 × 450, Sharp, Low proxy shadows, noon
+paused and GPU vegetation retained. These are visual checks only. The
+screen size affects LOD and the cameras are the repository's forest views,
+not a reconstruction of the private Metal capture.
+
+Both launches started at XZ (1746.8, 1037.9) and replayed the noon and
+approach poses from [forest.jsonl](../../maybraid/world/layers/vegetation/tree-field-playground/captures/horizon/forest.jsonl).
+A local capture harness raised the chunk spawn budget to 80 ms and paused
+3D camera drawing during streaming from frame 116 until frame 520. Both
+resumed drawing with the same 68,141 plant, 131,866 branch and 173,964 leaf
+selection inputs. These are submitted counts. There is no GPU instance
+readback. Simulation time and streaming order can differ between launches.
+
+The candidate capture predates the final draw labels, shadow isolation
+switch and fitted-cascade cache invalidation fix. Recheck moving shadows
+on native hardware. Do not time the capture harness.
+
+### Forest at player height
+
+![Forest before and after](noon-settled.jpg)
+
+### Ground cover
+
+![Grass before and after](noon-grass.jpg)
+
+### Crown openings
+
+![Crowns before and after](noon-crowns.jpg)
+
+### Approach
+
+![Approach before and after](approach.jpg)
+
+### Canopy from above
+
+![Close canopy before and after](canopy.jpg)
+
+The logged global translations and rotations matched for all six pairs,
+including the repeated forest view. In the original PNGs the share of
+pixels with any 8-bit RGB channel changing by more than 32 was 0.53% for
+the first forest view, 0.60% for the repeat, 0.26% for grass, 0.22% for
+the wide crowns, 1.89% for approach and 2.74% for the close canopy.
+These are whole-image differences, including wind and any movement.
+Trees against the steep wall remain visible in both wide crown views.
