@@ -17,6 +17,7 @@ mod field;
 mod foliage_kits;
 mod gpu;
 mod host;
+mod junction;
 mod layout;
 mod patch;
 mod plugin;

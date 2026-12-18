@@ -9,7 +9,7 @@ import vegetation_shaders::wesl::layout::{DrawIndexedIndirect, GrassViewUniform}
 @compute @workgroup_size(1, 1, 1)
 fn finalize() {
     let capacity = u32(view.counts.y);
-    var wood_indices = array<u32, 3>(264u, 126u, 60u);
+    var wood_indices = array<u32, 3>(282u, 138u, 66u);
     var foliage_indices = array<u32, 3>(432u, 228u, 120u);
     // TreePass in gpu/shadows.rs. Fitted draws bind a four-corner quad.
     if (view.resolution.w >= 2.0) { wood_indices = array<u32, 3>(6u, 6u, 6u); }
