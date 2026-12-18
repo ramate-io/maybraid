@@ -76,7 +76,11 @@ impl HydroBackfill {
 			Self::Rim(b) => b.delta(p),
 			Self::ExposedRim(b) => match (&node.river_section, &node.primitive.footprint) {
 				(Some(section), crate::HydroFootprint::Reach(segment)) => {
-					b.delta(p) * section.gravel_factor(segment, p)
+					// Quiet the exposed gravel with the submerged detail, but
+					// keep the existing upper bound on dry bank relief.
+					b.delta(p)
+						* section.gravel_factor(segment, p)
+						* section.bank_detail(segment, p).min(1.0)
 				}
 				(_, crate::HydroFootprint::Ellipse(_)) => b.lake_fill(p),
 				_ => b.delta(p),
@@ -147,7 +151,7 @@ impl RimBackfill {
 	/// Keep broad deposits relative to the reserved reach radius or shared
 	/// lake band. Sample the fine layer in metres on an independent noise
 	/// slice, so its grain stays fixed even on the widest rivers.
-	fn margin_field(&self, p: Vec2, scale: f32, relief: f32) -> f32 {
+	fn margin_field(&self, p: Vec2, scale: f32, relief: f32, detail: f32) -> f32 {
 		const MIN_SCALE_M: f32 = 12.0;
 		const BROAD_RADII: f32 = 2.4;
 		const DETAIL_RADII: f32 = 0.63;
@@ -157,17 +161,24 @@ impl RimBackfill {
 		const MAX_GRAIN_RELIEF_M: f32 = 1.0;
 		let q = p * (self.band / scale.max(MIN_SCALE_M));
 		let grain = self.noise.noise.raw_3d(p.x / GRAIN_M, p.y / GRAIN_M, 0.5);
-		let gain = GRAIN_GAIN.min(MAX_GRAIN_RELIEF_M / relief.max(0.001));
+		let gain = (GRAIN_GAIN * detail).min(MAX_GRAIN_RELIEF_M / relief.max(0.001));
 		self.noise.sample_height(q / BROAD_RADII)
-			+ DETAIL_GAIN * self.noise.sample_height(q.perp() / DETAIL_RADII)
+			+ DETAIL_GAIN * detail * self.noise.sample_height(q.perp() / DETAIL_RADII)
 			+ gain * self.noise.noise.params().amplitude * grain
 	}
 
-	pub(super) fn channel_fill(&self, p: Vec2, radius: f32, depth: f32, supply: f32) -> f32 {
+	pub(super) fn channel_fill(
+		&self,
+		p: Vec2,
+		radius: f32,
+		depth: f32,
+		supply: f32,
+		detail: f32,
+	) -> f32 {
 		const MAX_LIFT_SHARE: f32 = 0.09;
 		const MAX_LIFT_M: f32 = 5.0;
 		let relief = depth + (radius * MAX_LIFT_SHARE).min(MAX_LIFT_M);
-		let field = self.margin_field(p, radius, relief);
+		let field = self.margin_field(p, radius, relief, detail);
 		let unit = field / self.noise.noise.params().amplitude.max(0.001);
 		// Keep the broad positive shelves. Both signs also raise bog-like
 		// mounds. Scale by supply before capping so strong patches can
@@ -180,7 +191,7 @@ impl RimBackfill {
 	/// The exposed rim and restored island shores share one field, independent
 	/// of the sizes, orientations and ordering of the overlapping bowls.
 	fn lake_fill(&self, p: Vec2) -> f32 {
-		let field = self.margin_field(p, self.band, self.noise.noise.params().amplitude);
+		let field = self.margin_field(p, self.band, self.noise.noise.params().amplitude, 1.0);
 		if self.add_only {
 			field.abs().min(Self::beach_depth(self.band) + CREST_HEIGHT_M)
 		} else {
@@ -524,8 +535,8 @@ mod tests {
 		let mut open = false;
 		for i in 0..800 {
 			let p = Vec2::new(i as f32 * 5.0, 23.);
-			let lift = rim.channel_fill(p, radius, depth, 1.0);
-			let unit = rim.margin_field(p, radius, 13.) / 4.;
+			let lift = rim.channel_fill(p, radius, depth, 1.0, 1.0);
+			let unit = rim.margin_field(p, radius, 13., 1.0) / 4.;
 			emerged |= unit < -0.4 && lift > depth;
 			open |= unit.abs() < 0.05 && lift < depth * 0.15;
 			assert!((0.0..=13.0).contains(&lift));
@@ -542,7 +553,7 @@ mod tests {
 		};
 		// At this radius the reach-relative bands barely curve over 10 m.
 		// A five-metre second difference isolates the fine deposit.
-		let fill = |x| rim.channel_fill(Vec2::new(x, 23.0), 500.0, 4.0, 1.0);
+		let fill = |x| rim.channel_fill(Vec2::new(x, 23.0), 500.0, 4.0, 1.0, 1.0);
 		let mut peak = 0.0_f32;
 		for i in 0..80 {
 			let x = i as f32 * 5.0;
@@ -552,6 +563,31 @@ mod tests {
 			peak = peak.max((fill(x - 5.0) + fill(x + 5.0) - 2.0 * h).abs());
 		}
 		assert!(peak > 0.2, "fine deposit missing: {peak}");
+	}
+
+	#[test]
+	fn bank_detail_changes_short_scale_relief_within_the_same_deposit_cap() {
+		let rim = RimBackfill {
+			noise: RegionNoise::from_seed(42, 1.0 / 60.0, 4.0),
+			band: 60.0,
+			add_only: true,
+		};
+		// Sum second differences at 5 m intervals to exclude the mean
+		// height and local grade. Compare the exact same transect.
+		let roughness = |gain| {
+			let lift = |x| rim.channel_fill(Vec2::new(x, 23.0), 80.0, 4.0, 1.0, gain);
+			let mut total = 0.0;
+			for i in 1..1000 {
+				let x = i as f32 * 5.0;
+				let h = lift(x);
+				assert!((0.0..=9.0).contains(&h));
+				total += (lift(x - 5.0) + lift(x + 5.0) - 2.0 * h).abs();
+			}
+			total
+		};
+		let reference = roughness(1.0);
+		assert!(roughness(0.15) < reference);
+		assert!(roughness(1.85) > reference);
 	}
 
 	#[test]

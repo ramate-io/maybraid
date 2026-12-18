@@ -529,6 +529,42 @@ fn passage_varies_along_the_reach_independently_of_collinear_splits() -> anyhow:
 }
 
 #[test]
+fn opposite_banks_vary_independently_across_collinear_splits() -> anyhow::Result<()> {
+	let end = Vec2::X * 16000.0;
+	let whole = river(&[Vec2::ZERO, end], Vec2::ZERO);
+	let split = river(&[Vec2::ZERO, end * 0.5, end], Vec2::ZERO);
+	let detail = |node: &HydroNode, p| -> anyhow::Result<f32> {
+		let super::HydroFootprint::Reach(segment) = &node.primitive.footprint else {
+			anyhow::bail!("expected a reach");
+		};
+		let section =
+			node.river_section.as_ref().ok_or_else(|| anyhow::anyhow!("missing section"))?;
+		Ok(section.bank_detail(segment, p))
+	};
+	let mut rough_left = false;
+	let mut rough_right = false;
+	for i in 0..=800 {
+		let center = Vec2::X * (20.0 * i as f32);
+		let offset = Vec2::Y * 60.0;
+		let left = detail(&whole[0], center + offset)?;
+		let right = detail(&whole[0], center - offset)?;
+		rough_left |= left > 1.3 && right < 0.7;
+		rough_right |= right > 1.3 && left < 0.7;
+		assert_eq!(detail(&whole[0], center)?, 1.0);
+		for (p, gain) in [(center + offset, left), (center - offset, right)] {
+			let piece = &split[usize::from(i > 400)];
+			assert!((detail(piece, p)? - gain).abs() < 0.0001);
+			assert!((detail(&whole[0], p + Vec2::X * 0.1)? - gain).abs() < 0.002);
+			if i == 0 || i == 800 {
+				assert_eq!(gain, 1.0);
+			}
+		}
+	}
+	assert!(rough_left && rough_right);
+	Ok(())
+}
+
+#[test]
 fn overlapping_fills_and_bars_leave_a_clear_path_around_a_corner() -> anyhow::Result<()> {
 	let corner = Vec2::X * 500.0;
 	let path = [Vec2::ZERO, corner, corner + Vec2::Y * 500.0];
