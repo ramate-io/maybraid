@@ -67,17 +67,21 @@ variants are ready.
 Chico looks up the producing forests of nine 100 m groves, including diagonals.
 The input is independent of which neighbors have streamed in. Each tile and
 layer supplies a seed shared with its neighbors, nine habitat IDs in +X then
-+Z order and a 33 × 33 elevation grid with shared endpoints. Missing samples
-exclude the adjacent quads. With the header this costs 4,420 bytes per admitted
-tile. The shared table in `population.rs` supplies three recipes per habitat.
++Z order, four packed ground weight vectors and a 33 × 33 elevation grid with shared
+endpoints. Missing samples exclude the adjacent quads. With the header this
+costs 4,436 bytes per admitted tile. The shared table in `population.rs`
+supplies three recipes per habitat.
 
 `populate.wesl` runs on admission or replacement. Each tile owns the roots in
 its unwarped half-open footprint. The [ecology module](../shaders/src/wesl/ecology.wesl)
 warps only the recipe lookup. Its displacement stays below half a tile, so the
 four contributing centers always fit within the nine IDs. World-space noise
 correlates nearby draws into colonies. Each accepted candidate keeps one whole
-species, including its growth form and palette. A uniform neighborhood skips
-the categorical lookup.
+species, including its growth form and base palette. A uniform neighborhood
+skips the categorical lookup. The GPU interpolates the four corner weights
+for arid soil, meadow, understory and woodland once per accepted site. The
+same forest layers guide the terrain material. World-space noise adds drifts
+of jade and rose to the meadow palette.
 
 Independent 40 × 40, 24 × 24 and 16 × 8 lattices provide primary growth,
 low cover and accents. Each tile leases 2,304 descriptor slots (180 KiB).

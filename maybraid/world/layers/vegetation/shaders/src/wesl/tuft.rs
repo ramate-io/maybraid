@@ -74,11 +74,12 @@ pub fn tuft_vertex(seed: u32, flattened: bool, lod: u32, index: u32) -> TuftVert
 	let mut position;
 	let uv;
 	let mut group = 0u32;
+	let mut normal_origin = Vec3::ZERO;
 	if index < sectors * 12 {
 		let v = [0, 1, 2, 2, 1, 3, 2, 3, 4, 4, 3, 5][(index % 12) as usize];
 		position = match v {
 			0 => lower_attachment(seed, false),
-			5 => Vec3::new(-0.09, 0.37, 0.07),
+			5 => Vec3::new(0.12 * yaw.cos(), 0.37, 0.12 * yaw.sin()),
 			_ => {
 				let upper = v >= 3;
 				let spoke = (index / 12 + (v - 1) % 2) % sectors;
@@ -87,8 +88,9 @@ pub fn tuft_vertex(seed: u32, flattened: bool, lod: u32, index: u32) -> TuftVert
 				let vigor = hash_u32_to_unit(
 					seed ^ spoke.wrapping_mul(747_796_405) ^ if upper { 12345 } else { 0 },
 				);
-				let radius = 0.33 + 0.095 * vigor;
-				let height = if upper { 0.14 } else { -0.15 } + 0.11 * (vigor - 0.5);
+				normal_origin.y = 0.13 * (0.5 - vigor);
+				let radius = 0.312 + 0.122 * vigor;
+				let height = if upper { 0.14 } else { -0.15 } + 0.155 * (vigor - 0.5);
 				Vec3::new(angle.cos() * radius, height, angle.sin() * radius)
 			}
 		};
@@ -98,21 +100,32 @@ pub fn tuft_vertex(seed: u32, flattened: bool, lod: u32, index: u32) -> TuftVert
 		let stride = if lod == 0 { 12 } else { 6 };
 		group = 1 + fringe / stride;
 		uv = parameter(if lod == 0 { 1 } else { 2 }, fringe % stride);
-		let angle = yaw + group as f32 * 2.399963;
+		// The coarse band keeps all eight leaders. Smaller fans fork
+		// from the same axes instead of occupying unrelated positions.
+		let branch = (group - 1) % 8;
+		let fork = ((group - 1) / 8) as usize;
+		let vigor = hash_u32_to_unit(seed ^ branch.wrapping_mul(747_796_405));
+		let angle = yaw + branch as f32 * 2.399963 + 0.44 * (vigor - 0.5);
 		let radial = Vec3::new(angle.cos(), 0.0, angle.sin());
 		let side = Vec3::new(-radial.z, 0.0, radial.x);
-		let vigor = hash_u32_to_unit(seed ^ group.wrapping_mul(747_796_405));
-		let lift = (group as f32 * 0.41421356 + 0.37 * vigor).fract() - 0.5;
-		let reach = 0.274 + 0.10 * vigor - 0.20 * lift.abs();
-		let spread = side * (0.13 + 0.05 * vigor)
-			+ Vec3::Y * if group.is_multiple_of(2) { 0.08 } else { -0.08 };
-		let arch = if lod == 0 && fringe.is_multiple_of(3) { 0.045 } else { 0.0 };
-		position = radial * (0.286 + uv.y * reach)
-			+ spread * uv.x
-			+ Vec3::Y * (lift * (0.37 + 0.44 * uv.y) + arch);
+		let lift = [0.38, -0.32, 0.62, -0.49, 0.06, 0.77, -0.68, 0.23][branch as usize]
+			+ 0.38 * (vigor - 0.5);
+		let along = radial * (1.0 - 0.38 * lift.abs()) + Vec3::Y * lift;
+		let handed = if branch.is_multiple_of(2) { 1.0 } else { -1.0 };
+		let spread =
+			side * [0.158, 0.125, 0.108][fork] + Vec3::Y * (handed * [0.079, -0.122, 0.069][fork]);
+		let root = [0.238, 0.325, 0.373][fork];
+		let reach = [0.385, 0.236, 0.195][fork] * (0.82 + 0.44 * vigor);
+		let sweep =
+			side * (handed * [0.05, -0.16, 0.132][fork]) + Vec3::Y * [0.0, 0.084, -0.10][fork];
+		let arch = if lod == 0 && fringe.is_multiple_of(3) { 0.065 * handed } else { 0.0 };
+		position = along * (root + uv.y * reach) + sweep * uv.y + spread * uv.x + Vec3::Y * arch;
+		// Cup each bough around its own center for a shared patch of
+		// light. The flanking sprays turn away at the tip.
+		normal_origin = along * 0.20;
 	}
 	let squash = if flattened { 0.76 } else { 1.0 };
-	let normal = (position * Vec3::new(1.0, 1.42 / squash, 1.0)).normalize();
+	let normal = ((position - normal_origin) * Vec3::new(1.0, 1.42 / squash, 1.0)).normalize();
 	position.y *= squash;
 	TuftVertex { position, normal, uv, group_id: group }
 }
@@ -224,6 +237,32 @@ mod tests {
 						assert!((near..near + 12).any(|j| tuft_vertex(seed, flattened, 0, j) == v));
 						assert_eq!(v.group_id, 1 + i / stride);
 					}
+				}
+			}
+		}
+	}
+
+	#[test]
+	fn small_sprays_fork_from_their_persistent_leader() {
+		let start = crown_sectors(0) * 12;
+		for seed in 0..32 {
+			for flattened in [false, true] {
+				let point = |spray: u32, corner: u32| {
+					tuft_vertex(seed, flattened, 0, start + spray * 12 + corner).position
+				};
+				for spray in 8..22 {
+					let leader = spray % 8;
+					// The first fan triangle contains the root and the
+					// second ends at the tip. Test against the leader chord.
+					let root = point(leader, 1);
+					let axis = point(leader, 5) - root;
+					let distance = |p: Vec3| {
+						let offset = p - root;
+						let t = axis.dot(offset) / axis.length_squared();
+						offset.distance(t.clamp(0.0, 1.0) * axis)
+					};
+					assert!(distance(point(spray, 1)) < 0.03);
+					assert!(distance(point(spray, 5)) > 0.08);
 				}
 			}
 		}

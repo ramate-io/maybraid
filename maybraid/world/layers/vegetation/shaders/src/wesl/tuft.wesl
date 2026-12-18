@@ -51,44 +51,59 @@ fn tuft_vertex(seed:u32,flattened:bool,lod:u32,index:u32)->TuftVertex {
     var position:vec3<f32>;
     var uv:vec2<f32>;
     var group=0u;
+    var normal_origin=vec3<f32>(0.0);
     if (index<sectors*12u) {
         // 0 bottom, 1/2 lower ring, 3/4 upper ring, 5 top.
         let v=array<u32,12>(0u,1u,2u,2u,1u,3u,2u,3u,4u,4u,3u,5u)[index%12u];
         if (v==0u) {
             position=vec3<f32>(0.08,-0.35,-0.05);
         } else if (v==5u) {
-            position=vec3<f32>(-0.09,0.37,0.07);
+            position=vec3<f32>(0.12*cos(yaw),0.37,0.12*sin(yaw));
         } else {
             let upper=v>=3u;
             let spoke=(index/12u+((v-1u)%2u))%sectors;
             let turn=(f32(spoke)+select(0.0,0.46,upper))/f32(sectors);
             let angle=yaw+turn*6.2831853;
             let vigor=hash_u32_to_unit(seed^(spoke*747796405u)^select(0u,12345u,upper));
-            let radius=0.33+0.095*vigor;
-            let height=select(-0.15,0.14,upper)+0.11*(vigor-0.5);
+            normal_origin.y=0.13*(0.5-vigor);
+            let radius=0.312+0.122*vigor;
+            let height=select(-0.15,0.14,upper)+0.155*(vigor-0.5);
             position=vec3<f32>(cos(angle)*radius,height,sin(angle)*radius);
         }
         uv=vec2<f32>(0.0,position.y+0.5);
     } else {
-        // A prefix of the same spiralling boughs survives at distance.
-        // The middle and far fans share the four corners of the arched fan.
+        // Eight uneven leaders persist through every band. Four companions
+        // return in the middle band. Close up, each leader has a companion
+        // and six also carry a shorter fork turning the other way.
         let fringe=index-sectors*12u;
         let stride=select(6u,12u,lod==0u);
         group=1u+fringe/stride;
         uv=tuft_parameter(select(2u,1u,lod==0u),fringe%stride);
-        let angle=yaw+f32(group)*2.399963;
+        let branch=(group-1u)%8u;
+        let fork=(group-1u)/8u;
+        let vigor=hash_u32_to_unit(seed^(branch*747796405u));
+        let angle=yaw+f32(branch)*2.399963+0.44*(vigor-0.5);
         let radial=vec3<f32>(cos(angle),0.0,sin(angle));
         let side=vec3<f32>(-radial.z,0.0,radial.x);
-        let vigor=hash_u32_to_unit(seed^(group*747796405u));
-        let lift=fract(f32(group)*0.41421356+0.37*vigor)-0.5;
-        let reach=0.274+0.10*vigor-0.20*abs(lift);
-        let spread=side*(0.13+0.05*vigor)+vec3<f32>(0.0,select(-0.08,0.08,group%2u==0u),0.0);
-        let arch=select(0.0,0.045,lod==0u && fringe%3u==0u);
-        position=radial*(0.286+uv.y*reach)+spread*uv.x
-            +vec3<f32>(0.0,lift*(0.37+0.44*uv.y)+arch,0.0);
+        let up=vec3<f32>(0.0,1.0,0.0);
+        let lift=array<f32,8>(0.38,-0.32,0.62,-0.49,0.06,0.77,-0.68,0.23)[branch]
+            +0.38*(vigor-0.5);
+        let along=radial*(1.0-0.38*abs(lift))+up*lift;
+        let handed=select(-1.0,1.0,branch%2u==0u);
+        let spread=side*array<f32,3>(0.158,0.125,0.108)[fork]
+            +up*(handed*array<f32,3>(0.079,-0.122,0.069)[fork]);
+        let root=array<f32,3>(0.238,0.325,0.373)[fork];
+        let reach=array<f32,3>(0.385,0.236,0.195)[fork]*(0.82+0.44*vigor);
+        let sweep=side*(handed*array<f32,3>(0.05,-0.16,0.132)[fork])
+            +up*array<f32,3>(0.0,0.084,-0.10)[fork];
+        let arch=select(0.0,0.065*handed,lod==0u && fringe%3u==0u);
+        position=along*(root+uv.y*reach)+sweep*uv.y+spread*uv.x+up*arch;
+        // Give the bough one center for light and shade. Its small forks
+        // turn away from the leader as they approach their tips.
+        normal_origin=along*0.20;
     }
     let squash=select(1.0,0.76,flattened);
-    let normal=normalize(position*vec3<f32>(1.0,1.42/squash,1.0));
+    let normal=normalize((position-normal_origin)*vec3<f32>(1.0,1.42/squash,1.0));
     position.y*=squash;
     return TuftVertex(position,normal,uv,group);
 }

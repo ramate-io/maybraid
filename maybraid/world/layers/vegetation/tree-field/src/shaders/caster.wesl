@@ -9,7 +9,7 @@ struct Envelope {
     axes: mat3x3<f32>,
 }
 
-fn crown_envelope(leaf: LeafDescriptor, conifer: bool) -> Envelope {
+fn crown_envelope(leaf: LeafDescriptor) -> Envelope {
     let x = leaf.axis_x;
     let y = leaf.axis_y;
     let z = leaf.axis_z;
@@ -25,12 +25,6 @@ fn crown_envelope(leaf: LeafDescriptor, conifer: bool) -> Envelope {
     }
     if (leaf.geometry == 2u || leaf.geometry == 3u) {
         return Envelope(leaf.origin + 0.5*y, mat3x3<f32>(0.1*x, 0.52*y, 0.1*z));
-    }
-    // Match the broadleaf fringe. Oversized proxies shade the entire
-    // top of the neighbouring bough instead of leaving shafts of light.
-    if ((leaf.geometry == 1u || leaf.geometry == 4u) && !conifer) {
-        let height = select(0.40, 0.304, leaf.geometry == 4u);
-        return Envelope(leaf.origin, mat3x3<f32>(0.54*x, height*y, 0.54*z));
     }
     return Envelope(leaf.origin, mat3x3<f32>(0.78*x, 0.65*y, 0.78*z));
 }
