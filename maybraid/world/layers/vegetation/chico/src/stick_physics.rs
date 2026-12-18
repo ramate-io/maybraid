@@ -25,10 +25,28 @@ use vegetation_components::{
 	Placement, StickMember, StickNode, VegetationComponents, STICK_KIT_HALF,
 };
 
-/// Four inches. Gate and floor use world-space girth after plant [`Placement`] scale.
-pub const MIN_STICK_COLLIDER_RADIUS_M: f32 = 4.0 * 0.0254;
-/// 10cm. Gates the min length of the stick capsule.
-pub const MIN_STICK_COLLIDER_LENGTH_M: f32 = 0.1;
+use vegetation_groves::{
+	AuthoredGrovePlant, MIN_STICK_COLLIDER_LENGTH_M, MIN_STICK_COLLIDER_RADIUS_M,
+};
+
+/// Structural segments are authored in metres. No kit transforms or render
+/// materials are needed when realizing the collision graph.
+pub fn plant_collider_poses(plant: &AuthoredGrovePlant) -> Vec<(Transform, f32, f32)> {
+	if plant.wood.is_none() {
+		return authored_stick_collider_poses(&plant.sticks);
+	}
+	plant
+		.collision_edges()
+		.filter_map(|edge| {
+			let axis = edge.end - edge.start;
+			let direction = axis.try_normalize()?;
+			let radius = edge.start_radius.max(MIN_STICK_COLLIDER_RADIUS_M);
+			let pose = Transform::from_translation((edge.start + edge.end) * 0.5)
+				.with_rotation(Quat::from_rotation_arc(Vec3::Y, direction));
+			Some((pose, radius, (axis.length() - 2.0 * radius).max(0.02)))
+		})
+		.collect()
+}
 
 /// How many pending High/Medium hosts may build compounds in one frame.
 #[derive(Resource, Debug, Clone, Copy, PartialEq, Eq)]
@@ -159,7 +177,7 @@ fn attach_gpu_grove_physics(
 				world
 					.get::<AuthoredTreePhysics>(entity)
 					.and_then(|source| source.catalog.plants.get(source.plant_index))
-					.map(|plant| authored_stick_collider_poses(&plant.sticks))
+					.map(plant_collider_poses)
 					.unwrap_or_default()
 			}),
 		));
@@ -378,15 +396,13 @@ mod tests {
 		let catalog = AuthoredGroveCatalog::from_tile(&tile, &crate::tree_field::owner_settings())
 			.map_err(anyhow::Error::msg)?;
 		assert!(!catalog.plants.is_empty());
-		for plant in &catalog.plants {
+		for plant in catalog.plants.iter() {
 			let wood = plant.wood.as_ref().ok_or_else(|| anyhow::anyhow!("missing wood"))?;
-			assert!(wood.len() >= 9 && plant.sticks.len() >= 9);
-			let edges = &wood[wood.len() - 9..];
-			let sticks = &plant.sticks[plant.sticks.len() - 9..];
-			let poses = authored_stick_collider_poses(sticks);
-			assert_eq!(poses.len(), 9, "every structural apron edge is playable");
-			for ((edge, stick), (pose, radius, _)) in edges.iter().zip(sticks).zip(poses) {
-				assert!(stick.placement.translation.distance(edge.start) < 1e-4);
+			assert!(wood.len() >= 9 && plant.sticks.is_empty());
+			let poses = plant_collider_poses(plant);
+			let edges = wood.iter().skip(wood.len() - 9);
+			assert!(poses.len() >= 9);
+			for (edge, (pose, radius, _)) in edges.zip(&poses[poses.len() - 9..]) {
 				assert!(pose.translation.distance((edge.start + edge.end) * 0.5) < 1e-3);
 				assert!((radius - edge.start_radius.max(MIN_STICK_COLLIDER_RADIUS_M)).abs() < 1e-3);
 			}
@@ -416,7 +432,7 @@ mod tests {
 		let expected_bodies = catalog
 			.plants
 			.iter()
-			.filter(|plant| !authored_stick_collider_poses(&plant.sticks).is_empty())
+			.filter(|plant| plant.collision_edges().next().is_some())
 			.count();
 		assert!(expected_bodies > 0);
 		let visual = host

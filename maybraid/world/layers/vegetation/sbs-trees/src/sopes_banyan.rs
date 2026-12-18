@@ -16,7 +16,7 @@
 //! - **Low** — `20…32 ×` radius: trunk + ~1/4 descenders; cheap-ball outer foliage + mid proxy
 
 mod canopy;
-mod stick;
+pub(crate) mod stick;
 
 use bevy::prelude::*;
 use clap::Args;

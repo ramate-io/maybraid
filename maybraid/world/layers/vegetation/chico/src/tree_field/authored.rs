@@ -2,8 +2,8 @@
 //!
 //! Wood endpoints, radii, and parent identities come from the generated skeleton.
 //! Shared tangents blend unambiguous corners without sampling a new CPU centerline.
-//! Palm leaves stay compact analytic fronds; legacy stick records remain separate
-//! for unchanged collision policy and never include decorative rachis geometry.
+//! Palm leaves stay compact analytic fronds; physics reads the same local graph and
+//! never includes decorative rachis geometry.
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
@@ -23,7 +23,7 @@ use crate::ForestGroveTile;
 #[derive(Clone, Debug)]
 pub struct AuthoredGroveCatalog {
 	pub field: Arc<TreeField>,
-	pub plants: Vec<AuthoredGrovePlant>,
+	pub plants: Arc<[AuthoredGrovePlant]>,
 	pub(super) detail_counts: [usize; 3],
 }
 
@@ -44,6 +44,10 @@ impl AuthoredGroveCatalog {
 		settings: &TreeFieldSettings,
 		streamed: bool,
 	) -> Result<Self, String> {
+		Self::from_shared(Self::grow(tiles), settings, streamed)
+	}
+
+	pub(crate) fn grow(tiles: &[ForestGroveTile]) -> Arc<[AuthoredGrovePlant]> {
 		let mut plants = Vec::new();
 		for tile in tiles {
 			plants.extend(match tile {
@@ -90,15 +94,23 @@ impl AuthoredGroveCatalog {
 				| ForestGroveTile::WildGrass(_) => Vec::new(),
 			});
 		}
+		plants.into()
+	}
+
+	pub(crate) fn from_shared(
+		plants: Arc<[AuthoredGrovePlant]>,
+		settings: &TreeFieldSettings,
+		streamed: bool,
+	) -> Result<Self, String> {
 		if !streamed {
-			return Self::from_authored_plants(plants, settings);
+			return Self::full(plants, settings);
 		}
 		let mut detail_counts = [plants.len(), 0, 0];
 		let records = plants
 			.iter()
 			.map(|source| {
 				let mut record = Self::geometry(source, true)?;
-				detail_counts[1] += source.wood.as_ref().map_or(0, Vec::len);
+				detail_counts[1] += source.wood.as_ref().map_or(0, |w| w.len());
 				detail_counts[2] += record.leaves.len();
 				super::compact::simplify(&mut record);
 				Ok(record)
@@ -112,6 +124,13 @@ impl AuthoredGroveCatalog {
 	/// their world poses or regenerating their structural records.
 	pub fn from_authored_plants(
 		plants: Vec<AuthoredGrovePlant>,
+		settings: &TreeFieldSettings,
+	) -> Result<Self, String> {
+		Self::full(plants.into(), settings)
+	}
+
+	fn full(
+		plants: Arc<[AuthoredGrovePlant]>,
 		settings: &TreeFieldSettings,
 	) -> Result<Self, String> {
 		let field = Self::detail(&plants, settings)?;
@@ -351,6 +370,10 @@ impl AuthoredGroveCatalog {
 			.wood
 			.as_ref()
 			.ok_or_else(|| format!("{} has no authoritative wood graph", source.species.label()))?;
+		// Only a detail upgrade needs a world-space copy. Decode once for
+		// validation, tangent continuity and parent-first GPU emission.
+		let skeleton = wood;
+		let wood: Vec<_> = skeleton.iter().collect();
 		let mut by_id = HashMap::with_capacity(wood.len());
 		for (index, branch) in wood.iter().enumerate() {
 			if by_id.insert(branch.id, index).is_some() {
@@ -388,7 +411,15 @@ impl AuthoredGroveCatalog {
 					if let Some(direction) =
 						(before.normalize() + after.normalize()).try_normalize()
 					{
-						let tangent = direction * before.length().min(after.length());
+						// The absolute Hermite tangent weights sum to t(1-t) <= 1/4.
+						// Bound transverse change to 0.8 m, hence at most 20 cm
+						// of rest-space centerline displacement from the chord.
+						let chord = before.length().min(after.length());
+						let turn = direction
+							.cross(before.normalize())
+							.length()
+							.max(direction.cross(after.normalize()).length());
+						let tangent = direction * chord.min(0.8 / turn.max(1e-6));
 						tangent_end[parent] = tangent;
 						tangent_start[*child] = tangent;
 					}
@@ -400,6 +431,13 @@ impl AuthoredGroveCatalog {
 		let mut branches: Vec<BranchDescriptor> = Vec::with_capacity(wood.len());
 		while let Some(index) = roots.pop_front() {
 			let branch = &wood[index];
+			let bend = skeleton.bend(index);
+			if bend != Vec3::ZERO {
+				// Quadratic through the shared midpoint, expressed as Hermite derivatives.
+				let axis = branch.end - branch.start;
+				tangent_start[index] = axis + 4.0 * bend;
+				tangent_end[index] = axis - 4.0 * bend;
+			}
 			let parent = branch.parent.and_then(|id| emitted.get(&id).copied());
 			let depth = parent.map_or(0, |parent| branches[parent as usize].depth + 1);
 			let descriptor = BranchDescriptor {
@@ -500,7 +538,7 @@ mod tests {
 				assert_eq!(descriptor.plant_id, source.stable_id());
 				assert_eq!(
 					descriptor.branch_count as usize,
-					source.wood.as_ref().map_or(0, Vec::len)
+					source.wood.as_ref().map_or(0, |w| w.len())
 				);
 				assert!(!source.varietal.is_empty());
 				if source.species == AuthoredSpecies::PalmBush {
@@ -633,12 +671,22 @@ mod tests {
 			.collect();
 		for (gpu, legacy) in catalog.plants.iter().zip(&legacy) {
 			assert_eq!(gpu.stable_id(), legacy.stable_id());
-			assert_eq!(
-				crate::authored_stick_collider_poses(&gpu.sticks),
-				crate::authored_stick_collider_poses(&legacy.sticks),
-				"{} collision policy changed",
-				gpu.species.label()
-			);
+			assert!(gpu.sticks.is_empty());
+			let graph: std::collections::HashSet<_> = gpu
+				.wood
+				.as_ref()
+				.ok_or_else(|| anyhow::anyhow!("missing GPU skeleton"))?
+				.iter()
+				.map(|b| b.id)
+				.collect();
+			let poses = crate::plant_collider_poses(gpu);
+			assert!(!poses.is_empty(), "{}", gpu.species.label());
+			assert_eq!(poses.len(), gpu.collision_edges().count());
+			for ((pose, radius, _), edge) in poses.iter().zip(gpu.collision_edges()) {
+				assert!(graph.contains(&edge.id));
+				assert!(pose.translation.distance((edge.start + edge.end) * 0.5) < 0.002);
+				assert!(*radius >= vegetation_groves::MIN_STICK_COLLIDER_RADIUS_M);
+			}
 		}
 		let again = AuthoredGroveCatalog::from_tiles(&tiles, &super::super::owner_settings())
 			.map_err(anyhow::Error::msg)?;
@@ -710,7 +758,7 @@ mod tests {
 			placement: Placement::new(Vec3::ZERO, 0.0),
 			sticks: vec![],
 			foliage: vec![],
-			wood: Some(wood),
+			wood: Some(wood.into()),
 			fronds: None,
 			stick_material: Default::default(),
 			frond_material: Default::default(),

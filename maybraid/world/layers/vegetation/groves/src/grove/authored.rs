@@ -1,10 +1,17 @@
 //! Presentation-neutral snapshot of the existing generated High plant IR.
 //!
-//! This does not grow another tree or expand a render mesh. Collection boundaries
-//! remain intact so physics can apply the same collision policy as the kit path.
+//! Both gameplay and GPU visuals consume one immutable tree-local skeleton.
 
 #[path = "authored_roots.rs"]
 mod roots;
+#[path = "wood_skeleton.rs"]
+mod skeleton;
+
+pub use skeleton::{WoodSkeleton, MIN_STICK_COLLIDER_LENGTH_M, MIN_STICK_COLLIDER_RADIUS_M};
+
+use bevy_math::Vec3;
+use sbs_trees::grove_wood::GroveWood;
+use std::sync::Arc;
 
 use lod::scene::LodSceneLevel;
 use material_ref::MaterialRef;
@@ -62,17 +69,17 @@ impl AuthoredSpecies {
 	}
 }
 
-/// One original plant, with world-posed structural and foliage collections.
+/// One original plant with a shared structural graph and posed foliage.
 #[derive(Clone, Debug)]
 pub struct AuthoredGrovePlant {
 	pub species: AuthoredSpecies,
 	pub varietal: &'static str,
 	pub variant: u32,
 	pub placement: Placement,
-	/// High wood IR plus structural root aprons, using the existing collision policy.
+	/// Posed kits for legacy presentation only. Empty on the shared path.
 	pub sticks: Vec<StickNode>,
 	/// True generated graph, with IDs distinct from vector indices.
-	pub wood: Option<Vec<WoodBranch>>,
+	pub wood: Option<WoodSkeleton>,
 	/// Complete unsampled fronds; when Some, GPU foliage bypasses High frond IR.
 	pub fronds: Option<Vec<AnalyticFrond>>,
 	pub stick_material: MaterialRef,
@@ -81,31 +88,33 @@ pub struct AuthoredGrovePlant {
 }
 
 impl AuthoredGrovePlant {
-	pub(crate) fn from_vegetation<T: VegetationComponents + Send + Sync + 'static>(
+	pub(crate) fn from_vegetation<T: GroveWood + Send + Sync + 'static>(
 		species: AuthoredSpecies,
 		varietal: &'static str,
 		variant: u32,
-		vegetation: T,
+		vegetation: Arc<T>,
 		placement: Placement,
 		stick_material: &MaterialRef,
 		ball_material: &MaterialRef,
 		frond_material: &MaterialRef,
 		gpu: bool,
 	) -> Self {
-		let mut structural = vegetation.authored_wood().map(|branches| {
-			branches
-				.into_iter()
-				.map(|branch| branch.transformed(placement))
-				.collect::<Vec<_>>()
-		});
-		let root_edges = structural
-			.as_ref()
-			.map(|wood| roots::apron(species, variant, wood, placement))
-			.unwrap_or_default();
-		if let Some(wood) = &mut structural {
-			wood.extend(root_edges.iter().copied());
-		}
-		let wood = gpu.then_some(structural).flatten();
+		let branches = vegetation.authored_wood();
+		let (wood, root_edges) = if gpu {
+			let wood = branches.map(|edges| {
+				WoodSkeleton::grow(species, variant, edges, vegetation.wood_profile(), placement)
+			});
+			(wood, Vec::new())
+		} else {
+			let apron = branches
+				.map(|edges| {
+					let world: Vec<_> =
+						edges.into_iter().map(|edge| edge.transformed(placement)).collect();
+					roots::apron(species, variant, &world, placement)
+				})
+				.unwrap_or_default();
+			(None, apron)
+		};
 		let fronds = gpu
 			.then(|| vegetation.analytic_fronds())
 			.flatten()
@@ -117,7 +126,11 @@ impl AuthoredGrovePlant {
 			ball_material.clone(),
 			frond_material.clone(),
 		);
-		let mut sticks = posed.stick_nodes_for_level(LodSceneLevel::High).flatten();
+		let mut sticks = if gpu {
+			Vec::new()
+		} else {
+			posed.stick_nodes_for_level(LodSceneLevel::High).flatten()
+		};
 		sticks.extend(root_edges.iter().filter_map(|edge| {
 			StickNode::from_segment(edge.start, edge.end, edge.start_radius)
 				.map(|node| node.with_material(stick_material.clone()))
@@ -138,6 +151,16 @@ impl AuthoredGrovePlant {
 			stick_material: stick_material.clone(),
 			frond_material: frond_material.clone(),
 		}
+	}
+
+	/// World-space playable spans, including the individual halves of crooked hops.
+	pub fn collision_edges(&self) -> impl Iterator<Item = WoodBranch> + '_ {
+		self.wood.iter().flat_map(WoodSkeleton::collision_edges)
+	}
+
+	/// Conservative world-space bounds for collision admission, cached at growth.
+	pub fn collision_bounds(&self) -> Option<(Vec3, Vec3)> {
+		self.wood.as_ref().and_then(WoodSkeleton::collision_bounds)
 	}
 
 	/// Stable identity from authored pose/species/variant, never a transient index.
@@ -172,7 +195,8 @@ mod tests {
 		assert_eq!(gpu.len(), 2);
 		for plant in &gpu {
 			assert!(plant.foliage.is_empty());
-			assert!(!plant.sticks.is_empty());
+			assert!(plant.sticks.is_empty());
+			assert!(plant.collision_bounds().is_some());
 			assert!(!plant
 				.wood
 				.as_ref()
@@ -189,7 +213,9 @@ mod tests {
 		for (old, new) in legacy.iter().zip(&gpu) {
 			assert!(!old.foliage.is_empty());
 			assert!(old.fronds.is_none());
-			assert_eq!(old.sticks, new.sticks);
+			assert!(!old.sticks.is_empty());
+			assert!(old.wood.is_none());
+			assert!(new.collision_edges().count() >= 9);
 			assert_eq!(old.stable_id(), new.stable_id());
 		}
 		Ok(())

@@ -141,6 +141,14 @@ impl GroveGpuVisuals {
 		if !Self::admitted() || tiles.is_empty() {
 			return Self::default();
 		}
+		Self::claim_shared(tiles, settings, AuthoredGroveCatalog::grow(tiles))
+	}
+
+	pub(crate) fn claim_shared(
+		tiles: &[ForestGroveTile],
+		settings: &TreeFieldSettings,
+		plants: Arc<[vegetation_groves::AuthoredGrovePlant]>,
+	) -> Self {
 		let grass = tiles
 			.iter()
 			.filter_map(|tile| {
@@ -148,11 +156,11 @@ impl GroveGpuVisuals {
 				(!sites.is_empty()).then(|| super::ground_cover::patch(tile, sites))
 			})
 			.collect();
-		Self::claim_fields(tiles, settings, grass)
+		Self::claim_fields(plants, settings, grass)
 	}
 
 	pub(crate) fn claim_fields(
-		tiles: &[ForestGroveTile],
+		plants: Arc<[vegetation_groves::AuthoredGrovePlant]>,
 		settings: &TreeFieldSettings,
 		grass: Vec<GrassPatch>,
 	) -> Self {
@@ -162,7 +170,7 @@ impl GroveGpuVisuals {
 			return Self::default();
 		}
 		let streamed = GPU_FOREST_BACKEND.lock().is_ok_and(|backend| backend.is_some());
-		let catalog = match AuthoredGroveCatalog::build(tiles, settings, streamed) {
+		let catalog = match AuthoredGroveCatalog::from_shared(plants, settings, streamed) {
 			Ok(catalog) => catalog,
 			Err(reason) => {
 				warn!(target: "maybraid.tree_field", reason, "grove admission failed; retaining complete legacy presentation");
