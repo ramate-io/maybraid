@@ -1,5 +1,6 @@
 //! Render-world compute compaction, indirect args, and opaque wood/foliage draws.
 
+mod crown;
 mod paint;
 mod shadows;
 use shadows::TreePass;
@@ -187,6 +188,7 @@ struct TreePipelines {
 	// Camera color pipeline -> matching coverage pipeline. Retained across
 	// frames and shared by views with the same target format.
 	coverage: HashMap<CachedRenderPipelineId, CachedRenderPipelineId>,
+	crowns: HashMap<CachedRenderPipelineId, [CachedRenderPipelineId; 3]>,
 	paint: paint::Paint,
 	select_wood_layout: BindGroupLayoutDescriptor,
 	select_foliage_layout: BindGroupLayoutDescriptor,
@@ -383,6 +385,7 @@ fn init_tree_pipelines(
 
 	commands.insert_resource(TreePipelines {
 		coverage: HashMap::new(),
+		crowns: HashMap::new(),
 		paint: paint::Paint::new(&device, &queue),
 		wood_proxy,
 		foliage_proxy,
@@ -438,6 +441,7 @@ fn foliage_pipeline_descriptor(
 	layout: Vec<BindGroupLayoutDescriptor>,
 ) -> RenderPipelineDescriptor {
 	let mut descriptor = opaque_descriptor(label, shader, layout);
+	descriptor.vertex.entry_point = Some("vertex".into());
 	descriptor.multisample = MultisampleState { alpha_to_coverage_enabled: true, ..default() };
 	descriptor
 }
@@ -447,6 +451,7 @@ struct TreeTemplates {
 	proxy: GpuTemplate,
 	wood: [GpuTemplate; TREE_LOD_COUNT],
 	leaf: [GpuTemplate; TREE_LOD_COUNT],
+	crowns: Option<[Buffer; TREE_LOD_COUNT]>,
 }
 
 struct GpuTemplate {
@@ -486,7 +491,19 @@ fn init_templates(mut commands: Commands, device: Res<RenderDevice>) {
 		indices.len() as u32,
 		"tree_shadow_quad",
 	);
-	commands.insert_resource(TreeTemplates { wood, leaf, proxy });
+	let crowns = paint::core(1).then(|| {
+		std::array::from_fn(|lod| {
+			device.create_buffer_with_data(&BufferInitDescriptor {
+				label: Some("tree_crown_indices"),
+				contents: &crown::indices(lod as u32)
+					.into_iter()
+					.flat_map(u32::to_le_bytes)
+					.collect::<Vec<_>>(),
+				usage: BufferUsages::INDEX,
+			})
+		})
+	});
+	commands.insert_resource(TreeTemplates { wood, leaf, proxy, crowns });
 }
 
 fn gpu_template(
@@ -574,6 +591,7 @@ impl TreeSelectionState {
 
 struct ViewWork {
 	pass: TreePass,
+	core: bool,
 	view_uniform: Buffer,
 	counters: Buffer,
 	wood_lists: [Buffer; TREE_LOD_COUNT],
@@ -691,7 +709,7 @@ fn prepare_tree_buffers(
 	pipeline_cache: Res<PipelineCache>,
 	device: Res<RenderDevice>,
 	queue: Res<RenderQueue>,
-	views: Query<(&ExtractedView, Has<Camera3d>, Option<&bevy::pbr::LightEntity>)>,
+	views: Query<(&ExtractedView, Has<Camera3d>, Option<&bevy::pbr::LightEntity>, Option<&Msaa>)>,
 	mut stats: Option<ResMut<TreeFieldStats>>,
 	diagnostics: Option<Res<TreeGpuDiagnostics>>,
 	mut encode: ResMut<GroveEncodeStats>,
@@ -766,13 +784,17 @@ fn prepare_tree_buffers(
 	// Only these views have a matching render phase. Point/spot lights and
 	// UI cameras otherwise allocate and compact additional copies of the grove.
 	let submitted_views = || {
-		views.iter().filter_map(|(view, camera, light)| {
+		views.iter().filter_map(|(view, camera, light, msaa)| {
+			let core = camera
+				&& capability.mode == GrassGpuMode::GpuDriven
+				&& msaa.is_some_and(|m| paint::core(m.samples()));
 			let sun = matches!(light, Some(bevy::pbr::LightEntity::Directional { .. }));
-			(camera || (sun && extracted.shadow_mode != CanopyShadowMode::Off)).then_some(view)
+			(camera || (sun && extracted.shadow_mode != CanopyShadowMode::Off))
+				.then_some((view, core))
 		})
 	};
 	let mut live = HashSet::new();
-	for view in submitted_views() {
+	for (view, _) in submitted_views() {
 		let retained = view.retained_view_entity;
 		live.insert(retained);
 		state.views.entry(retained).or_insert_with(|| {
@@ -794,10 +816,12 @@ fn prepare_tree_buffers(
 	state.active_views = live;
 
 	let mut pending_copies = std::mem::take(&mut state.pending_copies);
-	for view in submitted_views() {
+	for (view, core) in submitted_views() {
 		let Some(work) = state.views.get_mut(&view.retained_view_entity) else {
 			continue;
 		};
+		work.selection.invalidate(work.core != core);
+		work.core = core;
 		let (span_grew, list_grew) = refresh_tree_view(
 			&device,
 			&queue,
@@ -829,14 +853,16 @@ fn prepare_tree_buffers(
 			state.as_mut(),
 			&extracted,
 			&catalog,
-			submitted_views(),
+			submitted_views().map(|(view, _)| view),
 			stats.as_deref_mut(),
 		);
 	} else if extracted.settings.diagnostics && stats.is_some() {
 		record_cpu_stats(
 			&extracted,
 			&catalog,
-			submitted_views().filter(|view| view.target_format != CORE_3D_SHADOW_MAP_FORMAT),
+			submitted_views()
+				.map(|(view, _)| view)
+				.filter(|view| view.target_format != CORE_3D_SHADOW_MAP_FORMAT),
 			stats.as_deref_mut(),
 		);
 	}
@@ -1049,7 +1075,7 @@ fn create_view_work(
 	});
 	let indirect = device.create_buffer(&BufferDescriptor {
 		label: Some("tree_indirect"),
-		size: DRAW_INDEXED_INDIRECT_STRIDE * 6,
+		size: DRAW_INDEXED_INDIRECT_STRIDE * if paint::core(1) { 15 } else { 6 },
 		usage: BufferUsages::STORAGE
 			| BufferUsages::INDIRECT
 			| BufferUsages::COPY_DST
@@ -1151,6 +1177,7 @@ fn create_view_work(
 
 	ViewWork {
 		pass: TreePass::for_view(view, extracted.shadow_mode),
+		core: false,
 		view_uniform,
 		counters,
 		wood_lists,
@@ -1272,7 +1299,7 @@ fn refresh_tree_view(
 	if list_grew {
 		work.list_capacity = (work.wood_lists[0].size() / 4) as u32;
 	}
-	let uniform = make_view_uniform(
+	let mut uniform = make_view_uniform(
 		view,
 		extracted,
 		catalog,
@@ -1281,6 +1308,11 @@ fn refresh_tree_view(
 		stamped.work_leaves,
 		stamped.span_count,
 	);
+	// Negative tags are partitioned camera lists. Positive tags remain
+	// reserved for the three directional shadow modes.
+	if work.core {
+		uniform.resolution.w = -1.0;
+	}
 	write_view_uniform(queue, &work.view_uniform, &uniform);
 	(stamped.span_grew, list_grew)
 }
@@ -1688,6 +1720,17 @@ fn queue_tree(
 				) else {
 					continue;
 				};
+				if capability.mode == GrassGpuMode::GpuDriven && paint::core(msaa.samples()) {
+					use paint::Stage::{BodyDepth, CrownVisible, FringeDepth};
+					let [Ok(body), Ok(fringe), Ok(shade)] = [BodyDepth, FringeDepth, CrownVisible]
+						.map(|stage| {
+							variants.specialize(&pipeline_cache, TreeDrawKey { stage, ..key })
+						})
+					else {
+						continue;
+					};
+					pipelines.crowns.insert(pipeline, [body, fringe, shade]);
+				}
 				pipelines.coverage.insert(pipeline, coverage);
 			}
 			// Specialize even in measurement runs. Only suppress the opaque
@@ -1715,6 +1758,13 @@ fn queue_tree(
 				BinnedRenderPhaseType::NonMesh,
 			);
 			encode.draws += stage.draw_count();
+			if pipelines.crowns.contains_key(&pipeline) {
+				let mask = vegetation_grass_field::GroveDrawMask::camera();
+				let passes = u32::from(!mask.body)
+					+ u32::from(!mask.fringe)
+					+ u32::from(crown::visible(mask).is_some());
+				encode.draws += TREE_LOD_COUNT as u32 * passes;
+			}
 		}
 	}
 }
@@ -1766,6 +1816,7 @@ impl<P: PhaseItem> RenderCommand<P> for DrawTreeWoodCommand {
 			capability,
 			&work.cpu_wood_counts,
 			false,
+			false,
 		);
 		RenderCommandResult::Success
 	}
@@ -1797,20 +1848,24 @@ impl<P: bevy::render::render_phase::CachedRenderPipelinePhaseItem> RenderCommand
 		let Some(work) = state.views.get(&view.retained_view_entity) else {
 			return RenderCommandResult::Skip;
 		};
-		let draw = |pass: &mut TrackedRenderPass<'w>| {
+		let draw = |pass: &mut TrackedRenderPass<'w>, base: usize| {
 			for lod in 0..TREE_LOD_COUNT {
 				let template =
 					if work.pass.fitted_leaves() { &templates.proxy } else { &templates.leaf[lod] };
 				pass.set_bind_group(0, &work.foliage_draw_bgs[lod], &[]);
 				pass.set_vertex_buffer(0, template.vertices.slice(..));
-				pass.set_index_buffer(template.indices.slice(..), IndexFormat::Uint32);
+				let indices = match &templates.crowns {
+					Some(buffers) if base >= crown::BODY => &buffers[lod],
+					_ => &template.indices,
+				};
+				pass.set_index_buffer(indices.slice(..), IndexFormat::Uint32);
 				draw_lod(
 					pass,
 					capability,
 					work,
 					template.index_count,
 					work.cpu_foliage_counts[lod],
-					lod + TREE_LOD_COUNT,
+					lod + base,
 				);
 			}
 		};
@@ -1826,9 +1881,37 @@ impl<P: bevy::render::render_phase::CachedRenderPipelinePhaseItem> RenderCommand
 			else {
 				return RenderCommandResult::Skip;
 			};
+			let mask = vegetation_grass_field::GroveDrawMask::camera();
+			let mut crown_shade = None;
+			if work.core {
+				let Some(ids) = pipelines.crowns.get(&color) else {
+					return RenderCommandResult::Skip;
+				};
+				let [Some(body), Some(fringe), Some(visible)] =
+					ids.map(|id| cache.get_render_pipeline(id))
+				else {
+					return RenderCommandResult::Skip;
+				};
+				if !mask.body {
+					pass.insert_debug_marker("grove/crown-body-depth");
+					pass.set_render_pipeline(body);
+					draw(pass, crown::BODY);
+				}
+				if !mask.fringe {
+					pass.insert_debug_marker("grove/crown-fringe-depth");
+					pass.set_render_pipeline(fringe);
+					draw(pass, crown::FRINGE);
+				}
+				crown_shade = crown::visible(mask).map(|base| (visible, base));
+			}
 			pass.insert_debug_marker("grove/foliage-coverage");
 			pass.set_render_pipeline(depth);
-			draw(pass);
+			draw(pass, TREE_LOD_COUNT);
+			if let Some((visible, base)) = crown_shade {
+				pass.insert_debug_marker("grove/crown-visible");
+				pass.set_render_pipeline(visible);
+				draw(pass, base);
+			}
 			pass.set_render_pipeline(shade);
 			pass.insert_debug_marker("grove/foliage-visible");
 		} else {
@@ -1838,7 +1921,7 @@ impl<P: bevy::render::render_phase::CachedRenderPipelinePhaseItem> RenderCommand
 				"grove/foliage"
 			});
 		}
-		draw(pass);
+		draw(pass, TREE_LOD_COUNT);
 		if work.pass != TreePass::Camera {
 			return RenderCommandResult::Success;
 		}
@@ -1849,6 +1932,7 @@ impl<P: bevy::render::render_phase::CachedRenderPipelinePhaseItem> RenderCommand
 			capability,
 			&work.cpu_foliage_counts,
 			coverage.is_some(),
+			work.core,
 		);
 		RenderCommandResult::Success
 	}
@@ -1861,6 +1945,7 @@ fn report_world_draw(
 	capability: &GrassGpuCapability,
 	cpu_counts: &[u32; TREE_LOD_COUNT],
 	split_depth: bool,
+	split_crowns: bool,
 ) {
 	if reported.get().is_some()
 		|| state.plant_count == 0
@@ -1874,7 +1959,7 @@ fn report_world_draw(
 	reported.get_or_init(|| {
 		info!(
 			target: "maybraid.tree_field",
-			kind, mode = ?capability.mode, generation = state.generation, plants = state.plant_count, split_depth,
+			kind, mode = ?capability.mode, generation = state.generation, plants = state.plant_count, split_depth, split_crowns,
 			"camera draw encoded"
 		);
 	});
