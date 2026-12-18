@@ -3,6 +3,7 @@
 //! Rest curve → wind → view-dependent parting. Parting is applied on the already
 //! wind-deformed point so arch and gusts are not evaluated twice.
 
+import vegetation_shaders::wesl::hash::value_noise_2;
 import vegetation_grass_field::shaders::stand::{HABITAT_MARK, GROUND_STROKE, stroke_radius};
 import vegetation_grass_field::shaders::cover::{cover_plant, cover_surface, cover_color, FERN};
 
@@ -210,7 +211,9 @@ fn vertex(vert: TemplateVertex, @builtin(instance_index) instance_index: u32) ->
         let radius = stroke_radius(-b.palette.w, d, drop) * b.normal.y;
         let offset = b.facing * uv.x + cross(b.normal, b.facing) * (uv.y * 0.72);
         let point = b.root + radius * offset + b.normal * (0.052 + 0.024 * b.shape.w);
-        let hue = mix(vec3<f32>(0.14,0.19,0.07), b.palette.xyz, 0.44) * 0.74;
+        // Keep the low wash close to the root color. The reed tips
+        // carry the bright pigment above it.
+        let hue = mix(vec3<f32>(0.17,0.17,0.09), b.palette.xyz, 0.38) * 0.88;
         return BladeVertexOutput(view.clip_from_world * vec4<f32>(point,1.0),point,
             b.normal,uv.x,hue,point,vec2<f32>(uv.y,-1.0));
     }
@@ -274,9 +277,14 @@ fn fragment(in: BladeVertexOutput) -> @location(0) vec4<f32> {
     var color = in.albedo;
     if (stroke) {
         let uv = vec2<f32>(in.t, in.frond.x);
-        let r2 = dot(uv, uv) + 0.08 * sin(uv.y * 19.0 + uv.x * 4.0);
-        if (r2 > 1.0) { discard; }
-        color *= 0.92 + 0.16 * smoothstep(0.4, 1.0, r2);
+        // Two fixed world pitches join overlapping strokes. A single
+        // colony no longer leaves a solid elliptical stamp on bare soil.
+        let p = in.world_position.xz;
+        let meadow = value_noise_2(p * 0.58);
+        let fleck = value_noise_2(p * vec2<f32>(3.6, 5.1));
+        let cover = meadow * 0.57 + fleck * 0.43;
+        if (cover < 0.29 + 0.46 * dot(uv,uv)) { discard; }
+        color *= 0.86 + 0.32 * meadow;
     } else if (in.frond.y > 0.5 && pitch < 0.5) {
         let x = abs(in.frond.x);
         let row = fract(in.t * 13.0 - x * 0.62 + 0.13 * sign(in.frond.x));

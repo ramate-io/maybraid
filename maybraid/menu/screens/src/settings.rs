@@ -440,7 +440,7 @@ impl InGameSettingsChoice {
 	pub fn description(self) -> &'static str {
 		match self {
 			Self::Shadows => {
-				"Sun shadows reach 60 m on Low and 150 m on High."
+				"Sun shadows reach 120 m on Low and 300 m on High."
 			}
 			Self::VisualStyle => {
 				"Presentation mode: native (window) or sharp (1080p offscreen, height-fit). First run auto-picks Sharp on weaker machines. Stylized modes are opt-in: impressionist / watercolor (painterly), retro / antediluvian (nearest-neighbor), or pre-post-modern (color-print)."

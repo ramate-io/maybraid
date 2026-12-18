@@ -60,9 +60,22 @@ impl WoodSkeleton {
 	pub(super) fn grow(
 		species: AuthoredSpecies,
 		variant: u32,
+		edges: Vec<WoodBranch>,
+		profile: WoodProfile,
+		placement: Placement,
+	) -> Self {
+		Self::assemble(species, variant, edges, profile, placement, false)
+	}
+
+	/// Bounded recipes have already chosen their crown anchors. Retain
+	/// every edge and skip silhouette sampling in that case.
+	pub(super) fn assemble(
+		species: AuthoredSpecies,
+		variant: u32,
 		mut edges: Vec<WoodBranch>,
 		mut profile: WoodProfile,
 		placement: Placement,
+		bounded: bool,
 	) -> Self {
 		let radial_scale = placement.scale.abs().max_element();
 		for edge in &mut edges {
@@ -75,7 +88,7 @@ impl WoodSkeleton {
 			*bend *= placement.scale;
 		}
 		let apron = roots::apron(species, variant, &edges, Placement::IDENTITY);
-		let mut flags = Self::select(species, &edges, &profile);
+		let mut flags = Self::select(species, &edges, &profile, bounded);
 		// Standalone root sticks bypass the girth gate. Prop parents may
 		// be inner canopy joints, so mark them before closing the ancestry.
 		for edge in &apron {
@@ -126,14 +139,20 @@ impl WoodSkeleton {
 	/// Keep the outer spokes at several heights and the complete path to the
 	/// apex. The largest forests retain more crown anchors. Banyan props,
 	/// spreading arms and palm stems keep their full authored rhythm.
-	fn select(species: AuthoredSpecies, edges: &[WoodBranch], profile: &WoodProfile) -> Vec<u32> {
+	fn select(
+		species: AuthoredSpecies,
+		edges: &[WoodBranch],
+		profile: &WoodProfile,
+		bounded: bool,
+	) -> Vec<u32> {
 		let mut flags = vec![0; profile.roles.len()];
 		let Some(apex) = edges.iter().max_by(|a, b| a.end.y.total_cmp(&b.end.y)) else {
 			return flags;
 		};
 		let height = apex.end.y;
 		flags[apex.id as usize] = KEEP;
-		if edges.len() <= 32
+		if bounded
+			|| edges.len() <= 32
 			|| matches!(species, AuthoredSpecies::HonuBanyan | AuthoredSpecies::SopesBanyan)
 		{
 			flags.fill(KEEP);

@@ -34,6 +34,32 @@ fn hash_lattice(cell: vec2<i32>) -> f32 {
     return hash_u32_to_unit(x ^ y ^ 0x9e3779b9u);
 }
 
+// Sample the four corners of the tetrahedron containing p. Order the
+// fractional axes with consistent tie breaks, then walk from 000 to 111.
+// This avoids a preferred projection on curved surfaces at the same
+// number of lattice samples as the 2D bilinear field.
+fn volume_noise(p: vec3<f32>) -> f32 {
+    let base = vec3<i32>(floor(p));
+    let f = fract(p);
+    let xy = select(0,1,f.x >= f.y);
+    let yz = select(0,1,f.y >= f.z);
+    let xz = select(0,1,f.x >= f.z);
+    let rank = vec3<i32>(xy+xz,1-xy+yz,2-yz-xz);
+    let hi = max(f.x,max(f.y,f.z));
+    let lo = min(f.x,min(f.y,f.z));
+    let mid = f.x+f.y+f.z-hi-lo;
+    let a = base + max(rank-1,vec3<i32>(0));
+    let b = base + min(rank,vec3<i32>(1));
+    let values = vec4<f32>(volume_lattice(base), volume_lattice(a),
+        volume_lattice(b), volume_lattice(base+vec3<i32>(1)));
+    return dot(values,vec4<f32>(1.0-hi,hi-mid,mid-lo,lo));
+}
+
+fn volume_lattice(cell: vec3<i32>) -> f32 {
+    let xyz = vec3<u32>(cell) * vec3<u32>(374761393u,668265263u,2246822519u);
+    return hash_u32_to_unit(xyz.x ^ xyz.y ^ xyz.z);
+}
+
 /// Smooth value noise in `[0, 1)` for low-frequency meadow colour patches.
 fn value_noise_2(p: vec2<f32>) -> f32 {
     let cell = vec2<i32>(floor(p));

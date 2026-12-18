@@ -2,6 +2,8 @@
 //!
 //! Both gameplay and GPU visuals consume one immutable tree-local skeleton.
 
+#[path = "crown_tree.rs"]
+mod crown_tree;
 #[path = "authored_roots.rs"]
 mod roots;
 #[path = "wood_skeleton.rs"]
@@ -99,6 +101,26 @@ impl AuthoredGrovePlant {
 		frond_material: &MaterialRef,
 		gpu: bool,
 	) -> Self {
+		// Build directly from the same placement, variation and materials.
+		// No per-instance chain export, High sampling or kit realization.
+		if gpu {
+			if let Some(tree) = crown_tree::CrownTree::build(species, varietal, variant, placement)
+			{
+				let (wood, foliage) = tree.finish(species, variant, placement, ball_material);
+				return Self {
+					species,
+					varietal,
+					variant,
+					placement,
+					sticks: Vec::new(),
+					wood: Some(wood),
+					fronds: None,
+					stick_material: stick_material.clone(),
+					frond_material: frond_material.clone(),
+					foliage: vec![foliage],
+				};
+			}
+		}
 		let branches = vegetation.authored_wood();
 		let (wood, root_edges) = if gpu {
 			let wood = branches.map(|edges| {

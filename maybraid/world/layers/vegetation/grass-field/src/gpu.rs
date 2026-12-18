@@ -1183,6 +1183,12 @@ fn queue_grass(
 			else {
 				continue;
 			};
+			// Specialize even in measurement runs. Only suppress the opaque
+			// phase item, leaving compute and any shadow queues unchanged.
+			let masked = crate::GroveDrawMask::camera().grass;
+			if masked {
+				continue;
+			}
 			phase.add(
 				Opaque3dBatchSetKey {
 					draw_function: draw_grass,

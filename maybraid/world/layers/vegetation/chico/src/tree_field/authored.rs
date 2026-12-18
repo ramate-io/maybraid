@@ -876,13 +876,13 @@ mod tests {
 				assert!(accent.axis_y.y > 0.0 && accent.axis_y.y <= length_cap);
 				let parent = &baseline.leaves[(accent.leaf_id & 0x007f_ffff) as usize];
 				assert!(accent.origin.y < parent.origin.y);
-				// Near and middle use 24 and 12 vertices per lobe respectively.
-				for (lod, stride) in [(0, 24), (1, 12)] {
+				// The bottom pole anchors the drape at every level of detail.
+				for lod in 0..=2 {
 					let local = vegetation_shaders::wesl::tuft_vertex(
 						parent.leaf_id,
 						parent.geometry == LEAF_GEOMETRY_LAYERED_BALL,
 						lod,
-						10 * stride,
+						0,
 					)
 					.position;
 					let point = parent.origin

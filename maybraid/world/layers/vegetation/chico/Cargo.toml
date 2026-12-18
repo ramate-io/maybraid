@@ -36,6 +36,7 @@ richmond = { workspace = true }
 scene-ref = { workspace = true }
 terrain-chunk-ref = { workspace = true }
 terrain-layer-model = { workspace = true }
+terrain-shaders = { workspace = true }
 urbanization-layer-model = { workspace = true }
 vegetation-layer-model = { workspace = true }
 futures = { workspace = true }

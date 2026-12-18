@@ -1,6 +1,6 @@
 //! **Liam's Conifer** — sparse dry conifer ([RFC-183 §3.1.7.2](https://github.com/ramate-io/maybraid/tree/main/rfc/rfc-000-000-183-chico-vegetation/03-01-stalk-and-ball-stick-trees/07-well-known-tree-constructions/02-liam-s-conifer/README.md), [#244](https://github.com/ramate-io/maybraid/issues/244)).
 //!
-//! [`LiamsConiferParams::build`] grows the ball-stick chain once into [`LiamsConifer`], which
+//! [`LiamsConiferParams::build`] defers the ball-stick chain in [`LiamsConifer`], which
 //! implements [`VegetationComponents`]. Sticks reuse Northern / Liam banding; foliage uses
 //! cheap-ball joint clusters sized by [`LiamsConiferSbs::tuft_world_scale`] (no SucculentTuft
 //! mesh under VegetationComponents).
@@ -13,7 +13,7 @@
 use bevy::prelude::*;
 use clap::Args;
 use lod::scene::LodSceneLevel;
-use sbs_geometry::{BallStickChain, LiamsConiferChain, LiamsConiferSbs};
+use sbs_geometry::{LiamsConiferChain, LiamsConiferSbs};
 use vegetation_components::{
 	leaf_material_ref, stick_material_ref, FoliageNode, Layers, StickNode, StructuralLod,
 	VegetationComponents,
@@ -69,21 +69,27 @@ impl LiamsConiferParams {
 	}
 }
 
-/// Built Liam's Conifer: params plus a single grown [`BallStickChain`].
+/// Built Liam's Conifer: params plus a shared, lazy [`crate::quantized::KitChain`].
 #[derive(Clone)]
 pub struct LiamsConifer {
 	pub geometry: LiamsConiferSbs,
-	pub chain: BallStickChain<LiamsConiferChain>,
+	pub chain: crate::quantized::KitChain<LiamsConiferChain>,
 }
 
 impl LiamsConifer {
 	pub fn from_params(params: &LiamsConiferParams) -> Self {
-		let mut chain = params.geometry.build_chain();
-		crate::conifer_silhouette::ConiferSilhouette::apply(
-			&mut chain,
-			params.geometry.scale.stalk_height,
-			params.geometry.canopy_noise.seed,
-		);
+		let chain = crate::quantized::KitChain::new({
+			let geometry = params.geometry.clone();
+			move || {
+				let mut chain = geometry.build_chain();
+				crate::conifer_silhouette::ConiferSilhouette::apply(
+					&mut chain,
+					geometry.scale.stalk_height,
+					geometry.canopy_noise.seed,
+				);
+				chain
+			}
+		});
 		Self { geometry: params.geometry.clone(), chain }
 	}
 
