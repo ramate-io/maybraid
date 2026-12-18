@@ -12,30 +12,64 @@ use bevy::scene::prelude::{bsn, Scene};
 use crate::{BumpOut, BumpOutMaterial};
 
 const SITES: u16 = 12;
-const HEIGHT_SIDE: usize = 6;
+const RAW_SIDE: usize = 6;
+const MAX_SIDE: usize = 12;
+const RASTER_WORDS: usize = RAW_SIDE * RAW_SIDE;
 
-/// World-space terrain samples in the last three unused raster channels.
+/// Small patches keep exact heights. Wider patches use three unsigned
+/// bytes per word, exactly representable as a finite f32 in the existing
+/// material. Only the vertex stage unpacks them.
 #[derive(Clone)]
 pub struct StandPatch {
-	height: [f32; HEIGHT_SIDE * HEIGHT_SIDE],
+	words: [f32; MAX_SIDE * MAX_SIDE / 3],
+	side: usize,
+	low: f32,
+	high: f32,
 	width: f32,
 }
 
 impl StandPatch {
 	pub fn sample(width: f32, height_at: impl Fn(f32, f32) -> f32) -> Self {
-		let step = width / (HEIGHT_SIDE - 1) as f32;
-		let height = std::array::from_fn(|i| {
-			height_at((i % HEIGHT_SIDE) as f32 * step, (i / HEIGHT_SIDE) as f32 * step)
-		});
-		Self { height, width }
+		let side = if width <= 160. {
+			RAW_SIDE
+		} else if width <= 320. {
+			9
+		} else {
+			MAX_SIDE
+		};
+		let step = width / (side - 1) as f32;
+		let mut samples = [0.; MAX_SIDE * MAX_SIDE];
+		let mut low = f32::INFINITY;
+		let mut high = f32::NEG_INFINITY;
+		let heights = &mut samples[..side * side];
+		for (i, h) in heights.iter_mut().enumerate() {
+			*h = height_at((i % side) as f32 * step, (i / side) as f32 * step);
+			low = low.min(*h);
+			high = high.max(*h);
+		}
+		let mut words = [0.; MAX_SIDE * MAX_SIDE / 3];
+		if side == RAW_SIDE {
+			words[..RASTER_WORDS].copy_from_slice(heights);
+		} else if high > low {
+			for (dst, triple) in words.iter_mut().zip(heights.chunks_exact(3)) {
+				let byte = |v: f32| (((v - low) / (high - low)) * 255.).round() as u32;
+				*dst = (byte(triple[0]) | byte(triple[1]) << 8 | byte(triple[2]) << 16) as f32;
+			}
+		}
+		Self { words, side, low, high, width }
 	}
 
 	fn material(&self, canopy: &BumpOut) -> BumpOutMaterial {
 		let mut material = BumpOutMaterial::from_material_ref(&canopy.material);
 		let uniform = &mut material.uniform;
-		uniform.scalars[2] = Vec4::new(self.width, f32::from(SITES), 0., 0.);
-		for (i, h) in self.height.iter().enumerate() {
-			uniform.rasters[5 + i / 12][i / 4 % 3][i % 4] = *h;
+		uniform.scalars[2] =
+			Vec4::new(self.width, f32::from(SITES), self.low, (self.high - self.low) / 255.);
+		uniform.scalars[3].x = self.side as f32;
+		for (i, &value) in self.words[..RASTER_WORDS].iter().enumerate() {
+			uniform.rasters[5 + i / 12][i / 4 % 3][i % 4] = value;
+		}
+		for (i, &value) in self.words[RASTER_WORDS..].iter().enumerate() {
+			uniform.scalars[4 + i / 4][i % 4] = value;
 		}
 		material
 	}
@@ -44,12 +78,10 @@ impl StandPatch {
 	/// terrain heights in the global recipe cache.
 	pub fn scene(&self, canopy: &BumpOut, origin: Vec2) -> impl Scene + 'static {
 		let material = self.material(canopy);
-		let low = self.height.iter().copied().fold(f32::INFINITY, f32::min);
-		let high = self.height.iter().copied().fold(f32::NEG_INFINITY, f32::max);
 		let pad = Vec3::splat(canopy.max_vertical_displacement.max(1.0));
 		let bounds = Aabb::from_min_max(
-			Vec3::new(0., low, 0.) - pad,
-			Vec3::new(self.width, high, self.width) + pad,
+			Vec3::new(0., self.low, 0.) - pad,
+			Vec3::new(self.width, self.high, self.width) + pad,
 		);
 		let transform = Transform::from_xyz(origin.x, 0., origin.y);
 		bsn! {
@@ -141,6 +173,36 @@ mod tests {
 				l.rasters[channel][(offset + 5) / 4][(offset + 5) % 4],
 				r.rasters[channel][offset / 4][offset % 4]
 			);
+		}
+	}
+
+	#[test]
+	fn wide_patch_heights_round_trip_through_the_material() {
+		let canopy = BumpOut::from_neighborhood(
+			BumpOutNeighborhood::uniform(0.31, 9., 0.6, 23., 8.),
+			[Color::WHITE],
+			Default::default(),
+		);
+		for (width, side) in [(320., 9usize), (640., 12)] {
+			for slope in [0., 0.33] {
+				let height = |x: f32, z: f32| -500. + slope * (x + z);
+				let patch = StandPatch::sample(width, height);
+				let u = patch.material(&canopy).uniform;
+				assert_eq!(u.scalars[3].x as usize, side);
+				let step = width / (side - 1) as f32;
+				for i in 0..side * side {
+					let word = i / 3;
+					let value = if word < 36 {
+						u.rasters[5 + word / 12][word / 4 % 3][word % 4]
+					} else {
+						u.scalars[4 + (word - 36) / 4][word % 4]
+					};
+					let byte = (value as u32 >> (8 * (i % 3))) & 255;
+					let decoded = u.scalars[2].z + u.scalars[2].w * byte as f32;
+					let expected = height((i % side) as f32 * step, (i / side) as f32 * step);
+					assert!((decoded - expected).abs() <= u.scalars[2].w * 0.5 + 1e-4);
+				}
+			}
 		}
 	}
 

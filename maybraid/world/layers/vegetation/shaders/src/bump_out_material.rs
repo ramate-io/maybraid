@@ -168,6 +168,10 @@ pub struct BumpOutMaterialPlugin;
 
 impl Plugin for BumpOutMaterialPlugin {
 	fn build(&self, app: &mut App) {
+		// Standalone terrain previews also compile the stand vertex path.
+		if !app.is_plugin_added::<crate::VegetationWeslPlugin>() {
+			app.add_plugins(crate::VegetationWeslPlugin);
+		}
 		embedded_asset!(app, "bump_out_material.wesl");
 		app.add_plugins(MaterialPlugin::<BumpOutMaterial>::default())
 			.add_systems(PostUpdate, disable_bump_out_shadow_casters);
