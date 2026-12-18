@@ -10,6 +10,8 @@ use bevy::shape::Aabb3d;
 use lod::lod_ref::LodRef;
 use lod::scene::LodScene;
 use lod::{lod_host_scene_pending, LodSceneCulls, LodSceneLevel, LodSceneStatus, SceneChunk};
+use std::sync::Arc;
+use vegetation_groves::AuthoredGrovePlant;
 
 use crate::{ForestGroveTile, ForestLayer, LayerDropOut};
 
@@ -50,12 +52,26 @@ impl ChicoGroveHost {
 	/// All recipe contributions share one logical High/unloaded owner. Each
 	/// grass recipe keeps its own palette; woody species share one authored catalog.
 	pub fn for_tiles(tiles: &[ForestGroveTile], layer: ForestLayer) -> Vec<Self> {
+		if !crate::GroveGpuVisuals::admitted() {
+			return Self::legacy_tiles(tiles, layer);
+		}
+		Self::with_plants(tiles, layer, crate::AuthoredGroveCatalog::grow(tiles))
+	}
+
+	pub(crate) fn with_plants(
+		tiles: &[ForestGroveTile],
+		layer: ForestLayer,
+		plants: Arc<[AuthoredGrovePlant]>,
+	) -> Vec<Self> {
 		let Some(first) = tiles.first() else {
 			return Vec::new();
 		};
 		if crate::GroveGpuVisuals::admitted() {
-			let visuals =
-				crate::GroveGpuVisuals::claim_tiles(tiles, &crate::tree_field::owner_settings());
+			let visuals = crate::GroveGpuVisuals::claim_shared(
+				tiles,
+				&crate::tree_field::owner_settings(),
+				plants,
+			);
 			if visuals.replaces_kits() {
 				let legacy = tiles.iter().skip(1).fold(first.scene_bounds(), |bounds, tile| {
 					let other = tile.scene_bounds();
@@ -75,12 +91,13 @@ impl ChicoGroveHost {
 		wood: &[ForestGroveTile],
 		grove: &crate::ChicoGrove,
 		patch: Option<&vegetation_grass_field::GrassPatch>,
+		plants: Arc<[AuthoredGrovePlant]>,
 	) -> Option<Self> {
 		if !crate::GroveGpuVisuals::population_admitted() {
 			return None;
 		}
 		let visuals = crate::GroveGpuVisuals::claim_fields(
-			wood,
+			plants,
 			&crate::tree_field::owner_settings(),
 			patch.into_iter().cloned().collect(),
 		);

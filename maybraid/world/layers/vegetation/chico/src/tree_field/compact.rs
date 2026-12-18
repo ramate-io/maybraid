@@ -13,19 +13,28 @@ pub(super) fn trunk(
 	palette: Vec3,
 ) -> Result<Vec<BranchDescriptor>, String> {
 	let wood = source.wood.as_ref().ok_or("missing authored wood")?;
-	let Some(base) = wood
-		.iter()
-		.filter(|b| b.parent.is_none())
-		.max_by(|a, b| a.start_radius.total_cmp(&b.start_radius))
-	else {
-		return if wood.is_empty() { Ok(Vec::new()) } else { Err("missing root branch".into()) };
-	};
-	let top = wood.iter().max_by(|a, b| a.end.y.total_cmp(&b.end.y)).unwrap_or(base);
+	// Decode and pose each local edge just once.
+	let mut base = None;
+	let mut top = None;
+	for branch in wood.iter() {
+		if branch.parent.is_none()
+			&& base.is_none_or(|b: vegetation_components::WoodBranch| {
+				branch.start_radius.total_cmp(&b.start_radius).is_ge()
+			})
+		{
+			base = Some(branch);
+		}
+		if top.is_none_or(|p: Vec3| branch.end.y.total_cmp(&p.y).is_ge()) {
+			top = Some(branch.end);
+		}
+	}
+	let Some(top) = top else { return Ok(Vec::new()) };
+	let base = base.ok_or("missing root branch")?;
 	let radius = base.start_radius.max(base.end_radius);
 	Ok(vec![BranchDescriptor {
 		p0: base.start,
-		p1: (base.start + top.end) * 0.5,
-		p2: top.end,
+		p1: (base.start + top) * 0.5,
+		p2: top,
 		root_radius_m: radius,
 		tip_radius_m: radius * 0.32,
 		stiffness: 1.0,

@@ -243,7 +243,9 @@ mod tests {
 		GroveGpuVisuals::admit(true);
 		assert!(!GroveGpuVisuals::population_admitted());
 		let grove = uniform(ForestGroveKind::CommonTufts, ForestLayer::Tufts);
-		assert!(crate::ChicoGroveHost::for_population(&[], &grove, None).is_none());
+		assert!(
+			crate::ChicoGroveHost::for_population(&[], &grove, None, Default::default()).is_none()
+		);
 		let fallback = grove.grow(&forest_world_sample());
 		let hosts = crate::ChicoGroveHost::legacy_tiles(&fallback, grove.layer);
 		assert_eq!(hosts.len(), 1);

@@ -327,7 +327,9 @@ impl<G: ForestGround> GroveWorldSample for GroundSurface<G> {
 
 /// A [`ChicoGrove`] grown on ground `G`'s surface, under the grove's id.
 pub struct GrownGrove<G: ForestGround> {
-	id: Id,
+	pub(crate) id: Id,
+	// One realization per generated value, shared even when physics arrives first.
+	plants: std::sync::OnceLock<Arc<[vegetation_groves::AuthoredGrovePlant]>>,
 	pub layer: ForestLayer,
 	pub tiles: Vec<ForestGroveTile>,
 	population: Option<PopulationSource<G>>,
@@ -377,18 +379,33 @@ impl<G: ForestGround> hcsg::GenerationScheme for GrownGrove<G> {
 				.chain(grass_bounds)
 				.filter(|bounds| bounds.min.is_finite() && bounds.max.is_finite()),
 		)?;
-		Some((Self { id, layer, tiles, population }, bounds))
+		let value = Self { id, layer, tiles, population, plants: Default::default() };
+		if GroveGpuVisuals::admitted() {
+			// Run the expensive generator on the HCSG worker.
+			value.plants();
+		}
+		Some((value, bounds))
 	}
 }
 
 impl<G: ForestGround> GrownGrove<G> {
+	pub(crate) fn plants(&self) -> &Arc<[vegetation_groves::AuthoredGrovePlant]> {
+		self.plants.get_or_init(|| crate::AuthoredGroveCatalog::grow(&self.tiles))
+	}
+
 	fn hosts(&self) -> Vec<ChicoGroveHost> {
+		if !GroveGpuVisuals::admitted() && self.population.is_none() {
+			return ChicoGroveHost::legacy_tiles(&self.tiles, self.layer);
+		}
 		let Some(source) = &self.population else {
-			return ChicoGroveHost::for_tiles(&self.tiles, self.layer);
+			return ChicoGroveHost::with_plants(&self.tiles, self.layer, self.plants().clone());
 		};
-		if let Some(host) =
-			ChicoGroveHost::for_population(&self.tiles, &source.grove, source.patch.as_ref())
-		{
+		if let Some(host) = ChicoGroveHost::for_population(
+			&self.tiles,
+			&source.grove,
+			source.patch.as_ref(),
+			self.plants().clone(),
+		) {
 			return vec![host];
 		}
 		ChicoGroveHost::legacy_tiles(&source.grove.grow(&source.surface), self.layer)

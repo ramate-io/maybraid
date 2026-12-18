@@ -13,7 +13,7 @@
 //! - **Low** — trunk + ~1/4 descenders; cheap canopy balls + mid proxy
 
 mod canopy;
-mod stick;
+pub(crate) mod stick;
 
 use bevy::prelude::*;
 use clap::Args;
