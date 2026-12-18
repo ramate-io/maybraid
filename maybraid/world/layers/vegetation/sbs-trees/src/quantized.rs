@@ -110,3 +110,33 @@ mod tests {
 		assert!(!Arc::ptr_eq(&a, &c));
 	}
 }
+
+/// A shared kit chain. Dense GPU recipes need the variant's original shape
+/// parameters for placement but never traverse the potentially large graph.
+/// A preview, legacy host or explicit graph export grows it once on demand.
+#[derive(Clone)]
+pub struct KitChain<H: sbs_geometry::Hysteresis>(
+	Arc<std::sync::LazyLock<sbs_geometry::BallStickChain<H>, ChainBuilder<H>>>,
+);
+
+type ChainBuilder<H> = Box<dyn FnOnce() -> sbs_geometry::BallStickChain<H> + Send + Sync>;
+
+impl<H: sbs_geometry::Hysteresis> KitChain<H> {
+	pub(crate) fn new(
+		build: impl FnOnce() -> sbs_geometry::BallStickChain<H> + Send + Sync + 'static,
+	) -> Self {
+		Self(Arc::new(std::sync::LazyLock::new(Box::new(build))))
+	}
+
+	pub fn is_grown(&self) -> bool {
+		std::sync::LazyLock::get(&self.0).is_some()
+	}
+}
+
+impl<H: sbs_geometry::Hysteresis> std::ops::Deref for KitChain<H> {
+	type Target = sbs_geometry::BallStickChain<H>;
+
+	fn deref(&self) -> &Self::Target {
+		&self.0
+	}
+}

@@ -7,10 +7,7 @@ use barking::{
 	HomeostaticMobsPlugin, MobNeighborhood, MobScenePresentationPlugin,
 };
 use bevy::prelude::*;
-use chico::{
-	BumpOutPresentationPlugin, BumpOutRing, CanopyBumpOut, ChicoPresentationPlugin,
-	GroveNeighborhood, MediumCanopyBumpOut,
-};
+use chico::{BumpOutPresentationPlugin, BumpOutRing, ChicoPresentationPlugin, GroveNeighborhood};
 use durham::{
 	BackgroundStream, Durham, DurhamWorldPlugin, FarStream, NearStream, StreamPresentationPlugin,
 	StreamRing, Water,
@@ -64,8 +61,9 @@ impl Plugin for WorldLayersPlugin {
 			HcsgBoundsPlugin::<Ring<BackgroundStream>>::default(),
 			HcsgBoundsPlugin::<InDiscovery<DevelopmentNeighborhood>>::default(),
 			HcsgBoundsPlugin::<InDiscovery<GroveNeighborhood>>::default(),
-			HcsgBoundsPlugin::<InDiscovery<BumpOutRing<CanopyBumpOut>>>::default(),
-			HcsgBoundsPlugin::<InDiscovery<BumpOutRing<MediumCanopyBumpOut>>>::default(),
+			HcsgBoundsPlugin::<InDiscovery<BumpOutRing<NearStream>>>::default(),
+			HcsgBoundsPlugin::<InDiscovery<BumpOutRing<FarStream>>>::default(),
+			HcsgBoundsPlugin::<InDiscovery<BumpOutRing<BackgroundStream>>>::default(),
 			HcsgBoundsPlugin::<InDiscovery<MobNeighborhood>>::default(),
 			HcsgBoundsPlugin::<InDiscovery<FurnitureNeighborhood>>::default(),
 			HcsgBoundsPlugin::<InDiscovery<LanguageNeighborhood>>::default(),
@@ -86,13 +84,18 @@ impl Plugin for WorldLayersPlugin {
 			BuiltPresentationPlugin::<InDiscovery<DevelopmentNeighborhood>, Ground>::default(),
 			ChicoPresentationPlugin::<InDiscovery<GroveNeighborhood>, Urban>::default(),
 			BumpOutPresentationPlugin::<
-				InDiscovery<BumpOutRing<CanopyBumpOut>>,
-				CanopyBumpOut,
+				InDiscovery<BumpOutRing<NearStream>>,
+				NearStream,
 				Urban,
 			>::default(),
 			BumpOutPresentationPlugin::<
-				InDiscovery<BumpOutRing<MediumCanopyBumpOut>>,
-				MediumCanopyBumpOut,
+				InDiscovery<BumpOutRing<FarStream>>,
+				FarStream,
+				Urban,
+			>::default(),
+			BumpOutPresentationPlugin::<
+				InDiscovery<BumpOutRing<BackgroundStream>>,
+				BackgroundStream,
 				Urban,
 			>::default(),
 			MaputoPresentationPlugin::<InDiscovery<FurnitureNeighborhood>, Urban>::default(),

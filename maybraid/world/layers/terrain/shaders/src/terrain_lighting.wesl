@@ -14,15 +14,24 @@ const LUMA: vec3<f32> = vec3<f32>(0.2126, 0.7152, 0.0722);
 // Bevy evaluates visibility inside apply_pbr_lighting. Compare its result
 // with the sun's diffuse contribution to find deep shade without sampling
 // the cascades again. Albedo and slope cancel out for sunlit ground.
-fn terrain_shade(surface: PbrInput, lit: vec3<f32>) -> f32 {
+struct GroundLight {
+    lit: vec3<f32>,
+    shade: f32,
+}
+
+fn terrain_shade(surface: PbrInput, lit: vec3<f32>) -> GroundLight {
     if ((surface.flags & MESH_FLAGS_SHADOW_RECEIVER_BIT) == 0u) {
-        return 0.0;
+        return GroundLight(lit, 0.0);
     }
     // The unshadowed fill can precede the sun in the light array.
+    var far_bound = 0.0;
     var irradiance = vec3<f32>(0.0);
     for (var i = 0u; i < lights.n_directional_lights; i += 1u) {
         let light = &lights.directional_lights[i];
         if (((*light).flags & DIRECTIONAL_LIGHT_FLAGS_SHADOWS_ENABLED_BIT) != 0u) {
+            if ((*light).num_cascades > 0u) {
+                far_bound = max(far_bound, (*light).cascades[(*light).num_cascades - 1u].far_bound);
+            }
             let cosine = saturate(dot(surface.N, (*light).direction_to_light));
             irradiance += (*light).color.rgb * cosine;
         }
@@ -30,9 +39,21 @@ fn terrain_shade(surface: PbrInput, lit: vec3<f32>) -> f32 {
     let diffuse = surface.material.base_color.rgb * irradiance / 3.14159265;
     let sunlight = dot(diffuse, LUMA) * view.exposure;
     if (sunlight <= 1e-5) {
-        return 0.0;
+        return GroundLight(lit, 0.0);
     }
-    return 1.0 - smoothstep(0.35, 0.85, dot(lit, LUMA) / sunlight);
+    // Bevy stops sampling at the last split. In that interval restore the
+    // missing diffuse light and relax the painted shade tint together.
+    // This estimate uses the existing lighting result, with no extra PCF.
+    let shade = 1.0 - smoothstep(0.35, 0.85, dot(lit, LUMA) / sunlight);
+    if (far_bound > 0.0) {
+        let depth = -(view.view_from_world * surface.world_position).z;
+        if (depth > 0.72 * far_bound && depth < far_bound) {
+            let fade = smoothstep(0.72 * far_bound, far_bound, depth);
+            let fill = max(diffuse * view.exposure - lit, vec3<f32>(0.0));
+            return GroundLight(lit + fill * shade * fade, shade * (1.0 - fade));
+        }
+    }
+    return GroundLight(lit, shade);
 }
 
 fn with_distance_fog(color: vec3<f32>, surface: PbrInput) -> vec4<f32> {
@@ -57,14 +78,14 @@ fn depth_edge_laplacian(pos: vec4<f32>, strength: f32) -> f32 {
 }
 
 fn terrain_lighting(surface: PbrInput, style: vec4<f32>) -> vec4<f32> {
-    let lit = fns::apply_pbr_lighting(surface).rgb;
-    let shade = terrain_shade(surface, lit);
+    let ground = terrain_shade(surface, fns::apply_pbr_lighting(surface).rgb);
+    let shade = ground.shade;
     let edge_ink = saturate(depth_edge_laplacian(surface.frag_coord, style.y) * 1000.0);
     let edge_intensity = mix(1.0, saturate(style.z), edge_ink);
 
     // Cool both layers before fog so the atmosphere keeps its own color.
     let tint = mix(vec3<f32>(1.0), vec3<f32>(0.64, 0.93, 1.36), shade);
-    let shaded = with_distance_fog(lit * tint * edge_intensity, surface);
+    let shaded = with_distance_fog(ground.lit * tint * edge_intensity, surface);
     let toned = tone_mapping(shaded, view.color_grading);
 
     // Keep the daylight palette readable in shade without washing out shadows.

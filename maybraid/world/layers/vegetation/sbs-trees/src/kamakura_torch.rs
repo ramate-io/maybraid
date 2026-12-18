@@ -1,6 +1,6 @@
 //! **Kamakura Torch** — near-vertical flame variant (linear 48°→70° crown); same vase profile as Penmarch.
 //!
-//! [`KamakuraTorchParams::build`] grows the ball-stick chain once into [`KamakuraTorch`],
+//! [`KamakuraTorchParams::build`] defers the ball-stick chain in [`KamakuraTorch`],
 //! which implements [`VegetationComponents`].
 //!
 //! [`KamakuraTorch::unit_from_num`] / [`KamakuraTorchParams::into_unit_from_num`] normalize to
@@ -11,7 +11,7 @@
 use bevy::prelude::*;
 use clap::Args;
 use lod::scene::LodSceneLevel;
-use sbs_geometry::{BallStickChain, KamakuraTorchChain, KamakuraTorchSbs};
+use sbs_geometry::{KamakuraTorchChain, KamakuraTorchSbs};
 use vegetation_components::{
 	leaf_material_ref, stick_material_ref, FoliageNode, Layers, StickNode, StructuralLod,
 	VegetationComponents,
@@ -44,7 +44,7 @@ impl Default for KamakuraTorchParams {
 }
 
 impl KamakuraTorchParams {
-	/// Grow the ball-stick chain once for presentation / LOD emission.
+	/// Defer chain growth until the first kit or graph query.
 	pub fn build(&self) -> KamakuraTorch {
 		KamakuraTorch::from_params(self)
 	}
@@ -69,16 +69,22 @@ impl KamakuraTorchParams {
 	}
 }
 
-/// Built Kamakura Torch: params plus a single grown [`BallStickChain`].
+/// Built Kamakura Torch: params plus a shared, lazy [`crate::quantized::KitChain`].
 #[derive(Clone)]
 pub struct KamakuraTorch {
 	pub geometry: KamakuraTorchSbs,
-	pub chain: BallStickChain<KamakuraTorchChain>,
+	pub chain: crate::quantized::KitChain<KamakuraTorchChain>,
 }
 
 impl KamakuraTorch {
 	pub fn from_params(params: &KamakuraTorchParams) -> Self {
-		Self { geometry: params.geometry.clone(), chain: params.geometry.build_chain() }
+		Self {
+			geometry: params.geometry.clone(),
+			chain: crate::quantized::KitChain::new({
+				let geometry = params.geometry.clone();
+				move || geometry.build_chain()
+			}),
+		}
 	}
 
 	fn footprint_radius(&self) -> f32 {

@@ -171,15 +171,15 @@ impl TreeSelector {
 		}
 		let d = camera.distance(branch.p1);
 		if d <= 24.0 {
-			return Some(band);
+			return Some(0);
 		}
 		let px = self.pixels(2.0 * branch.max_radius_m(), d);
 		Some(if px < 4.0 {
 			2
 		} else if px < 16.0 {
-			band.max(1)
+			1
 		} else {
-			band
+			0
 		})
 	}
 
@@ -210,9 +210,6 @@ impl TreeSelector {
 			return Some(band);
 		}
 		let distance = self.view.world_position.truncate().distance(leaf.origin);
-		if distance <= 24.0 {
-			return Some(band);
-		}
 		let palm = leaf.geometry == LEAF_GEOMETRY_PALM_FROND;
 		let broadleaf = matches!(leaf.geometry, LEAF_GEOMETRY_BALL | LEAF_GEOMETRY_LAYERED_BALL);
 		let size = if palm { leaf.size_m * leaf.axis_x.length() } else { leaf.size_m };
@@ -230,12 +227,21 @@ impl TreeSelector {
 				return None;
 			}
 		}
+		// Authored ball and layered-ball frames already carry their world
+		// scale. A distant grove can contain an enormous foreground crown.
+		if broadleaf {
+			return Some(if px < 10.0 {
+				2
+			} else if px < 36.0 {
+				1
+			} else {
+				0
+			});
+		}
 		Some(if px < 15.0 {
 			2
 		} else if px < 56.0 {
 			band.max(1)
-		} else if broadleaf {
-			band.saturating_sub(1)
 		} else {
 			band
 		})
@@ -591,6 +597,25 @@ mod tests {
 	}
 
 	#[test]
+	fn projected_size_promotes_large_limbs_and_crowns_in_the_same_far_grove() {
+		let plant = PlantDescriptor::inactive().with_active().with_authored_geometry();
+		let branch =
+			BranchDescriptor { p1: Vec3::NEG_Z * 500.0, root_radius_m: 5.0, ..Default::default() };
+		let leaf = LeafDescriptor {
+			geometry: LEAF_GEOMETRY_BALL,
+			origin: branch.p1,
+			size_m: 25.0,
+			..Default::default()
+		};
+		for (height, expected) in [(1080., 0), (540., 1), (180., 2)] {
+			let view = look_view(Vec3::ZERO, Vec3::NEG_Z, height);
+			let selector = TreeSelector::from_view(view, &TreeFieldSettings::default());
+			assert_eq!(selector.wood_bucket(&plant, &branch, 2, 1.0), Some(expected));
+			assert_eq!(selector.foliage_bucket(&plant, &leaf, 0, 2), Some(expected));
+		}
+	}
+
+	#[test]
 	fn authored_lod_respects_screen_size_anchors_and_close_views() {
 		let settings = TreeFieldSettings::default();
 		let view = look_view(Vec3::ZERO, Vec3::NEG_Z, 1000.0);
@@ -601,11 +626,15 @@ mod tests {
 			origin: Vec3::new(0.0, 0.0, -1000.0),
 			..Default::default()
 		};
-		for (px, expected) in [(0.1, 2), (14.9, 2), (15.1, 1), (55.9, 1), (56.1, 0)] {
+		for (px, expected) in [(0.1, 2), (9.9, 2), (10.1, 1), (35.9, 1), (36.1, 0), (190.0, 0)] {
 			leaf.size_m = px * 2.0 * 0.5_f32.tan();
-			assert_eq!(selector.foliage_bucket(&plant, &leaf, 0, 0), Some(expected));
+			for geometry in [LEAF_GEOMETRY_BALL, LEAF_GEOMETRY_LAYERED_BALL] {
+				leaf.geometry = geometry;
+				for band in 0..=2 {
+					assert_eq!(selector.foliage_bucket(&plant, &leaf, 0, band), Some(expected));
+				}
+			}
 		}
-		assert_eq!(selector.foliage_bucket(&plant, &leaf, 0, 2), Some(1));
 		leaf.geometry = LEAF_GEOMETRY_HANGING;
 		leaf.size_m = 0.1;
 		assert_eq!(selector.foliage_bucket(&plant, &leaf, 2, 2), None);
@@ -613,6 +642,10 @@ mod tests {
 		shadow_view.resolution.w = 1.0;
 		let shadow = TreeSelector::from_view(shadow_view, &settings);
 		assert_eq!(shadow.foliage_bucket(&plant, &leaf, 2, 1), Some(1));
+		// The same spray can be below the pixel threshold even inside
+		// the 24 m wood contact range.
+		leaf.origin = Vec3::NEG_Z * 20.0;
+		assert_eq!(selector.foliage_bucket(&plant, &leaf, 2, 0), None);
 		leaf.origin = Vec3::NEG_Z;
 		assert_eq!(selector.foliage_bucket(&plant, &leaf, 2, 0), Some(0));
 		// Rejected plants and absent visible spans cannot be revived by large clumps.

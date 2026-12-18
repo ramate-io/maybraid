@@ -19,12 +19,12 @@ fn authored_wood_bucket(view: GrassViewUniform, plant: PlantDescriptor, branch: 
         if (branch.keep_rank < 1.0 / px_per_m) { return 3u; }
     }
     let d = distance(camera, branch.p1);
-    if (d <= 24.0) { return band; }
+    if (d <= 24.0) { return 0u; }
     let diameter = 2.0 * max(branch.root_radius_m, branch.tip_radius_m);
     let px = projected_height_px(diameter, d, view.resolution.y, view.resolution.z);
     if (px < 4.0) { return 2u; }
-    if (px < 16.0) { return max(band, 1u); }
-    return band;
+    if (px < 16.0) { return 1u; }
+    return 0u;
 }
 
 fn authored_leaf_bucket(view: GrassViewUniform, plant: PlantDescriptor, leaf: LeafDescriptor, index: u32, band: u32) -> u32 {
@@ -42,7 +42,6 @@ fn authored_leaf_bucket(view: GrassViewUniform, plant: PlantDescriptor, leaf: Le
     }
     if (view.resolution.w > 0.5) { return band; }
     let d = distance(view.world_position.xyz, leaf.origin);
-    if (d <= 24.0) { return band; }
     // Palm size is spine length in the local frame. Its density_rank slot
     // stores the count of leaflet pairs, so use a stable identity hash here.
     var size = leaf.size_m;
@@ -57,9 +56,15 @@ fn authored_leaf_bucket(view: GrassViewUniform, plant: PlantDescriptor, leaf: Le
             if (density_rank(plant.plant_id ^ leaf.leaf_id) >= 0.25 + px * 0.1875) { return 3u; }
         }
     }
+    // The span admits the grove. A broadleaf crown can occupy the screen
+    // even in the far span of a massive tree. size_m already includes the
+    // longest transformed axis. Keep the test invariant under camera yaw.
+    if (leaf.geometry == 1u || leaf.geometry == 4u) {
+        if (px < 10.0) { return 2u; }
+        if (px < 36.0) { return 1u; }
+        return 0u;
+    }
     if (px < 15.0) { return 2u; }
     if (px < 56.0) { return max(band, 1u); }
-    // Large skyline masses can earn one extra detail band.
-    if (leaf.geometry == 1u || leaf.geometry == 4u) { return max(1u, band) - 1u; }
     return band;
 }
