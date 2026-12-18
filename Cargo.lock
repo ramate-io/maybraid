@@ -13277,7 +13277,6 @@ dependencies = [
  "anyhow",
  "bevy",
  "lod",
- "vegetation-components",
  "vegetation-shaders",
 ]
 

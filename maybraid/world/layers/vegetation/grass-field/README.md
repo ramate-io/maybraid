@@ -30,9 +30,11 @@ Sampled patches ──► authored BladeDescriptor[] ───┴─► persiste
 | `blade.wesl` | Vertex-generated ribbons importing `curve` / `wind` / `shading` / `parting`. |
 | `GrassPatchLod` | Thin adapter onto existing `LodSceneLevel`. UltraLow emits no blades. |
 
-`CanopyShadowMode` controls supplemental-view eligibility. This renderer uses
-the opaque phase; native directional shadow-map casting is not implemented
-here. Tree-field has its own native shadow integration.
+Grass receives directional shadows in the opaque phase. Ribbons and distant
+ground strokes sample the same Bevy cascades as tree-field, using the first
+shadowed sun and a cool skylight tint. Each surviving fragment needs one
+filtered comparison, with a second only where cascades blend. Grass stays
+out of shadow passes and runs selection only for 3D cameras.
 
 Adapter fallback: `GpuDriven` when compute shaders exist, otherwise `CpuSelect`
 (same math, `draw_indexed`). `Unsupported` is reserved.

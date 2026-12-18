@@ -2,7 +2,7 @@
 //! Close-up style is packed in plant flags: smooth clumps, hashed dither, or crisp cutout.
 
 import vegetation_tree_field::shaders::lighting::{tree_foliage_lit, tree_finish_color};
-import vegetation_tree_field::shaders::shadows::tree_apply_fog;
+import vegetation_shaders::wesl::shadows::apply_fog;
 
 import vegetation_shaders::wesl::curve::{
     attachment_frame, branch_rest_sample, leaf_surface_normal, leaf_surface_vertex, stable_frame,
@@ -27,6 +27,7 @@ import vegetation_tree_field::shaders::layout::{BranchDescriptor, LeafDescriptor
 import vegetation_tree_field::shaders::foliage_kits::{foliage_kit, KitVertex};
 import vegetation_tree_field::shaders::authored::{authored_wind, authored_normal};
 import vegetation_tree_field::shaders::palm::palm_vertex;
+import vegetation_tree_field::shaders::caster::{crown_envelope, silhouette, crown_coverage};
 import vegetation_tree_field::shaders::hanging::{hanging_spray, hanging_uv, hanging_panel};
 
 @group(0) @binding(0) var<uniform> view: GrassViewUniform;
@@ -368,7 +369,7 @@ fn fragment(in: LeafVertexOutput, @builtin(front_facing) front: bool) -> @locati
     let n = normalize(select(-in.world_normal, in.world_normal, front));
     let color = tree_foliage_lit(in.albedo, n, in.world_position,
         view.world_position.xyz - in.world_position, 1.0, 0.35);
-    return vec4<f32>(tree_finish_color(tree_apply_fog(color,in.world_position)), alpha);
+    return vec4<f32>(tree_finish_color(apply_fog(color,in.world_position)), alpha);
 }
 
 // Keep unusual authored hues (violet, cyan, red, gold) instead of rebuilding
@@ -394,7 +395,7 @@ fn authored_fragment(in: LeafVertexOutput, front: bool, footprint:f32) -> vec4<f
         let palette=foliage_painted_palette(in.albedo,0.42+tip*0.32);
         let color=tree_foliage_lit(palette*mix(0.94,1.04,variation),n,in.world_position,
             view.world_position.xyz-in.world_position,0.95,0.30);
-        return vec4<f32>(tree_finish_color(tree_apply_fog(color,in.world_position)),1.0);
+        return vec4<f32>(tree_finish_color(apply_fog(color,in.world_position)),1.0);
     }
     var brush=coverage.y;
     if (geometry==6u) {brush=foliage_noise3(local*1.8+vec3<f32>(variation*7.0));}
@@ -415,7 +416,7 @@ fn authored_fragment(in: LeafVertexOutput, front: bool, footprint:f32) -> vec4<f
     }
     let color=tree_foliage_lit(albedo,n,in.world_position,
         view.world_position.xyz-in.world_position,occ,transmission);
-    return vec4<f32>(tree_finish_color(tree_apply_fog(color,in.world_position)),1.0);
+    return vec4<f32>(tree_finish_color(apply_fog(color,in.world_position)),1.0);
 }
 
 // Shared color/depth coverage. No lighting/atlas bindings are accessed here.
@@ -494,4 +495,36 @@ fn shadow_fragment(in: LeafVertexOutput) -> @builtin(frag_depth) f32 {
     let footprint=max(length(dpdx(in.world_position)),length(dpdy(in.world_position)));
     let coverage = foliage_coverage(in,footprint);
     return in.unclipped_depth;
+}
+
+struct CrownShadow {
+    @builtin(position) position: vec4<f32>,
+    @location(0) uv: vec2<f32>,
+    @location(1) @interpolate(flat) seed: f32,
+}
+
+@if(TREE_SHADOW_DEPTH)
+@vertex
+fn proxy_vertex(vert: TemplateVertex, @builtin(instance_index) instance: u32) -> CrownShadow {
+    let leaf = leaves[compacted[instance]];
+    let plant = plants[leaf.plant_index];
+    let wind = wind_field(plant.root.xz, WindInputs(view.wind.xy, view.lod_distances.x, view.wind.w, view.world_position.w));
+    var envelope = crown_envelope(leaf);
+    var center = authored_wind(envelope.center, plant, wind);
+    if (leaf.geometry == 0u) {
+        let branch = branches[leaf.parent_branch];
+        center = world_sample(branch, leaf.attach_t, wind).position + leaf.facing * (0.38 * leaf.size_m);
+        let s = 0.45 * leaf.size_m;
+        envelope.axes = mat3x3<f32>(vec3<f32>(s,0,0),vec3<f32>(0,s,0),vec3<f32>(0,0,s));
+    }
+    let world = center + silhouette(view.clip_from_world, envelope.axes, vert.v_u);
+    var clip = view.clip_from_world * vec4<f32>(world, 1.0);
+    clip.z = min(clip.z, clip.w);
+    return CrownShadow(clip, vert.v_u, 97.0 * hash_u32_to_unit(leaf.leaf_id ^ plant.seed));
+}
+
+@if(TREE_SHADOW_DEPTH)
+@fragment
+fn proxy_fragment(in: CrownShadow) {
+    if (!crown_coverage(in.uv, in.seed)) { discard; }
 }

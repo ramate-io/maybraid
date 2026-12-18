@@ -18,6 +18,7 @@ mod bump_out_material;
 mod frond_material;
 mod leaf_material;
 mod material_lib;
+pub mod shadows;
 mod stick_material;
 pub mod wesl;
 

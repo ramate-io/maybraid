@@ -124,7 +124,8 @@ the crown.
 
 See [PILOT.md](PILOT.md) for the authored Palm Shade / Jungle Massives / Temperate Lower Massives fixtures, actual species inventories, matched GLB/GPU captures, and measurement limits.
 
-The experimental world switch supports directional shadows with explicit
-`MAYBRAID_CANOPY_SHADOWS=full` or `off`; default/proxy retains legacy presentation.
+The GPU world path supports [directional shadows](../tree-field/README.md#sun-shadows).
+The default `proxy` mode uses fitted GPU casters. Select
+`MAYBRAID_CANOPY_SHADOWS=full` for mesh casting or `off` to omit tree casters.
 The isolated `shadow-palm-edge-*` captures compare casting off/on. Point and spot
 shadow maps are outside this custom path's current support.

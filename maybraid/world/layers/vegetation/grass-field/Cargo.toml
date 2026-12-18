@@ -12,7 +12,6 @@ rust-version = { workspace = true }
 [dependencies]
 bevy = { workspace = true }
 lod = { workspace = true }
-vegetation-components = { workspace = true }
 vegetation-shaders = { workspace = true }
 
 [dev-dependencies]

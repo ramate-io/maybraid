@@ -1,0 +1,81 @@
+{"cmd": "start", "xz": [1746.8, 1037.9]}
+{"cmd": "console", "line": "sky noon"}
+{"cmd": "console", "line": "sky pause"}
+{"cmd": "console", "line": "diagnostics health 1000000"}
+{"cmd": "wait", "secs": 30}
+{"cmd": "console", "line": "mode free"}
+{"cmd": "wait", "secs": 3}
+{"cmd": "console", "line": "diagnostics camera 1763.0 -347.5 1053.0 -2.45 0.055"}
+{"cmd": "wait", "secs": 3}
+{"cmd": "console", "line": "diagnostics camera 1763.0 -347.5 1053.0 -2.45 0.055"}
+{"cmd": "wait", "secs": 3}
+{"cmd": "console", "line": "diagnostics camera"}
+{"cmd": "screenshot", "path": "noon-stand.png"}
+{"cmd": "wait", "secs": 3}
+{"cmd": "console", "line": "diagnostics camera 1746.8 -350.35 1040.0 -2.56 -0.12"}
+{"cmd": "wait", "secs": 3}
+{"cmd": "console", "line": "diagnostics camera"}
+{"cmd": "screenshot", "path": "noon-grass.png"}
+{"cmd": "wait", "secs": 3}
+{"cmd": "console", "line": "diagnostics camera 1782.0 -325.0 1030.0 3.12 -0.31"}
+{"cmd": "wait", "secs": 3}
+{"cmd": "console", "line": "diagnostics camera"}
+{"cmd": "screenshot", "path": "noon-crowns.png"}
+{"cmd": "wait", "secs": 3}
+{"cmd": "console", "line": "sky golden"}
+{"cmd": "wait", "secs": 3}
+{"cmd": "console", "line": "diagnostics camera 1763.0 -347.5 1053.0 -2.45 0.055"}
+{"cmd": "wait", "secs": 3}
+{"cmd": "console", "line": "diagnostics camera"}
+{"cmd": "screenshot", "path": "gold-stand.png"}
+{"cmd": "wait", "secs": 3}
+{"cmd": "console", "line": "diagnostics camera 1746.8 -350.35 1040.0 -2.56 -0.12"}
+{"cmd": "wait", "secs": 3}
+{"cmd": "console", "line": "diagnostics camera"}
+{"cmd": "screenshot", "path": "gold-grass.png"}
+{"cmd": "wait", "secs": 3}
+{"cmd": "console", "line": "diagnostics camera 1782.0 -325.0 1030.0 3.12 -0.31"}
+{"cmd": "wait", "secs": 3}
+{"cmd": "console", "line": "diagnostics camera"}
+{"cmd": "screenshot", "path": "gold-crowns.png"}
+{"cmd": "wait", "secs": 3}
+{"cmd": "console", "line": "diagnostics camera 1775 -349.8 1067 -2.6 0.12"}
+{"cmd": "wait", "secs": 3}
+{"cmd": "console", "line": "diagnostics camera"}
+{"cmd": "screenshot", "path": "sunwalk.png"}
+{"cmd": "wait", "secs": 3}
+{"cmd": "console", "line": "diagnostics camera 1788 -350 1071 2.52 0.04"}
+{"cmd": "wait", "secs": 3}
+{"cmd": "console", "line": "diagnostics camera"}
+{"cmd": "screenshot", "path": "roots.png"}
+{"cmd": "wait", "secs": 3}
+{"cmd": "wait", "secs": 3}
+{"cmd": "console", "line": "sky noon"}
+{"cmd": "console", "line": "diagnostics camera 1775 -349.8 1067 -2.6 0.12"}
+{"cmd": "wait", "secs": 3}
+{"cmd": "console", "line": "diagnostics camera"}
+{"cmd": "screenshot", "path": "noon-walk.png"}
+{"cmd": "wait", "secs": 3}
+{"cmd": "console", "line": "diagnostics camera 1788 -350 1071 2.52 0.04"}
+{"cmd": "wait", "secs": 3}
+{"cmd": "console", "line": "diagnostics camera"}
+{"cmd": "screenshot", "path": "noon-roots.png"}
+{"cmd": "wait", "secs": 3}
+{"cmd": "wait", "secs": 3}
+{"cmd": "console", "line": "sky at 0.529"}
+{"cmd": "console", "line": "diagnostics camera 1763.0 -347.5 1053.0 -2.45 0.055"}
+{"cmd": "wait", "secs": 3}
+{"cmd": "console", "line": "diagnostics camera"}
+{"cmd": "screenshot", "path": "afternoon.png"}
+{"cmd": "wait", "secs": 3}
+{"cmd": "console", "line": "diagnostics camera 1772 -349 1064 -2.7 0.051"}
+{"cmd": "wait", "secs": 3}
+{"cmd": "console", "line": "diagnostics camera"}
+{"cmd": "screenshot", "path": "afternoon-edge.png"}
+{"cmd": "wait", "secs": 3}
+{"cmd": "console", "line": "diagnostics camera 1775 -348 1066 -2.53 -0.215"}
+{"cmd": "wait", "secs": 3}
+{"cmd": "console", "line": "diagnostics camera"}
+{"cmd": "screenshot", "path": "shade.png"}
+{"cmd": "wait", "secs": 3}
+{"cmd": "quit"}

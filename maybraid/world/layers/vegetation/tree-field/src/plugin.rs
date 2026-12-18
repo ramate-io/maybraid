@@ -260,7 +260,7 @@ fn sync_presenter_shadows(
 	casters: Query<Entity, (With<TreeFieldPresenter>, Without<NotShadowCaster>)>,
 	non_casters: Query<Entity, (With<TreeFieldPresenter>, With<NotShadowCaster>)>,
 ) {
-	let casts = mode.is_some_and(|mode| mode.canopy_casts());
+	let casts = mode.as_deref().copied().unwrap_or_default() != CanopyShadowMode::Off;
 	if casts {
 		for entity in &non_casters {
 			commands.entity(entity).remove::<NotShadowCaster>();

@@ -1,7 +1,7 @@
 //! Vertex-generated tapered tubes. Opaque painterly bark.
 
 import vegetation_tree_field::shaders::lighting::{tree_wood_lit, tree_finish_color};
-import vegetation_tree_field::shaders::shadows::tree_apply_fog;
+import vegetation_shaders::wesl::shadows::apply_fog;
 
 import vegetation_shaders::wesl::bark::{
     BARK_RING, BARK_FLUTE, BARK_FURROW, BARK_PLATE, BARK_PAPER,
@@ -205,7 +205,7 @@ fn fragment(in: WoodVertexOutput) -> @location(0) vec4<f32> {
     }
     let color = tree_wood_lit(painted, in.world_normal, in.world_position,
         view.world_position.xyz - in.world_position);
-    return vec4<f32>(tree_finish_color(tree_apply_fog(color, in.world_position)), 1.0);
+    return vec4<f32>(tree_finish_color(apply_fog(color, in.world_position)), 1.0);
 }
 
 @if(TREE_SHADOW_DEPTH)
@@ -213,3 +213,30 @@ fn fragment(in: WoodVertexOutput) -> @location(0) vec4<f32> {
 fn shadow_fragment(in: WoodVertexOutput) -> @builtin(frag_depth) f32 {
     return in.unclipped_depth;
 }
+
+// Tapered strip in the sun's image plane. Extend the ends by the joint
+// radius so even an upright trunk under a noon sun has a footprint.
+@if(TREE_SHADOW_DEPTH)
+@vertex
+fn proxy_vertex(vert: TemplateVertex, @builtin(instance_index) instance: u32) -> @builtin(position) vec4<f32> {
+    let branch = branches[compacted[instance]];
+    let plant = plants[branch.plant_index];
+    let wind = wind_field(plant.root.xz, WindInputs(view.wind.xy,view.lod_distances.x,view.wind.w,view.world_position.w));
+    let a = world_sample(branch, 0.0, wind).position;
+    let b = world_sample(branch, 1.0, wind).position;
+    let light = normalize(view.world_from_clip[2].xyz);
+    var across = cross(light, b - a);
+    if (dot(across, across) < 1e-8) { across = view.world_from_clip[0].xyz; }
+    across = normalize(across);
+    let along = cross(across, light);
+    let tip = vert.t_radial.y > 0.0;
+    let radius = select(branch.root_radius_m, branch.tip_radius_m, tip);
+    let world = select(a, b, tip) + radius * (across * vert.t_radial.x + along * vert.t_radial.y);
+    var clip = view.clip_from_world * vec4<f32>(world, 1.0);
+    clip.z = min(clip.z, clip.w);
+    return clip;
+}
+
+@if(TREE_SHADOW_DEPTH)
+@fragment
+fn proxy_fragment() {}
