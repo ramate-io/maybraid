@@ -148,7 +148,7 @@ fn cover_surface(plant: CoverPlant, t: f32, side: f32, lod: u32) -> CoverSurface
 
 fn cover_color(base: vec3<f32>, accent: f32, id: u32, t: f32) -> vec3<f32> {
     if (accent > 1.5) {
-        let petals = mix(vec3<f32>(0.86,0.39,0.43), vec3<f32>(0.95,0.77,0.35), hash_u32_to_unit(id));
+        let petals = mix(vec3<f32>(1.0,0.60,0.51), vec3<f32>(1.0,0.94,0.58), hash_u32_to_unit(id));
         return mix(vec3<f32>(0.40,0.24,0.07), petals, smoothstep(0.04,0.20,abs(t-0.5)));
     }
     if (accent > 0.5) { return mix(vec3<f32>(0.34,0.23,0.14),vec3<f32>(0.72,0.59,0.37),t); }

@@ -42,6 +42,7 @@ use crate::{
 };
 
 mod bump_outs;
+mod ground_palette;
 
 pub use bump_outs::{BumpOutPresentationPlugin, BumpOutRing, BumpedOut, CanopyProxy};
 
@@ -265,7 +266,31 @@ impl hcsg::GenerationScheme for ChicoGrove {
 			layer,
 		);
 		let seed = cx.get::<ForestSelection>(Id::Universal)?.noise.seed as u32;
-		let grove = Self::streamed(extent, layer, neighbors.kinds(extent, layer), seed, slots);
+		let mut grove = Self::streamed(extent, layer, neighbors.kinds(extent, layer), seed, slots);
+		if let Some(grass) = &mut grove.grass {
+			// Use the already resolved neighborhood. No additional forest
+			// generation or CPU blade placement at the edge of a biome.
+			let (x, z) = ForestExtent::cell_index_containing(forest_extent.center());
+			grass.climate = std::array::from_fn(|i| {
+				let min = extent.min().xz();
+				let max = extent.max().xz();
+				let at = Vec2::new(
+					if i & 1 == 0 { min.x } else { max.x },
+					if i & 2 == 0 { min.y } else { max.y },
+				);
+				terrain_shaders::TerrainGroundUniform::interpolate(
+					at,
+					DEFAULT_FOREST_EXTENT_XZ,
+					crate::GROVE_BLEND_INFLUENCE,
+					|idx| {
+						let local = idx - IVec2::new(x, z) + IVec2::ONE;
+						neighbors.0[(local.y * 3 + local.x) as usize]
+							.unwrap_or(forest.layers)
+							.ground_weights()
+					},
+				)
+			});
+		}
 		let bounds = grove.aabb();
 		Some((grove, bounds))
 	}
@@ -390,7 +415,10 @@ impl<G: ForestGround> hcsg::GenerationScheme for GrownGrove<G> {
 
 impl<G: ForestGround> GrownGrove<G> {
 	pub(crate) fn plants(&self) -> &Arc<[vegetation_groves::AuthoredGrovePlant]> {
-		self.plants.get_or_init(|| crate::AuthoredGroveCatalog::grow(&self.tiles))
+		self.plants.get_or_init(|| {
+			let _span = bevy::log::info_span!("grove grow skeletons").entered();
+			crate::AuthoredGroveCatalog::grow(&self.tiles)
+		})
 	}
 
 	fn hosts(&self) -> Vec<ChicoGroveHost> {
@@ -507,6 +535,9 @@ impl<C: Send + Sync + 'static, G: ForestGround> Plugin for ChicoPresentationPlug
 		register_vegetation_view(app);
 		app.init_resource::<ForestSelection>();
 		register_session_seed(app, seed_chico_hcsg_roots::<G>);
+		if !app.is_plugin_added::<ground_palette::GroundPalettePlugin>() {
+			app.add_plugins(ground_palette::GroundPalettePlugin);
+		}
 		app.add_plugins(PresentationPlugin::<C, GrownGrove<G>>::default());
 		if app.is_plugin_added::<vegetation_tree_field::TreeFieldPlugin>() {
 			crate::grove_physics::install::<G>(app);

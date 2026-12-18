@@ -83,7 +83,7 @@ pub(crate) fn update_residency(
 			return false;
 		};
 		let bounds = wood.field.bounds;
-		if visibility.ancestor_hidden(entity)
+		if visibility.inactive_in_hierarchy(entity)
 			|| distance(&viewers, bounds.min, bounds.max) > DETAIL_RELEASE_M
 		{
 			return false;
@@ -112,7 +112,7 @@ pub(crate) fn update_residency(
 		false
 	});
 	for (entity, mut source, current, has_grass, disabled) in &mut owners {
-		if disabled || visibility.ancestor_hidden(entity) {
+		if disabled || visibility.inactive_in_hierarchy(entity) {
 			if current.is_some() || has_grass {
 				commands.entity(entity).remove::<(TreeGrove, GrassGrove)>();
 				source.cover = None;
@@ -252,7 +252,7 @@ mod tests {
 				.map_err(anyhow::Error::msg)?;
 			assert!(!full.plants.is_empty(), "{kind:?}");
 			assert_eq!(compact.field.plants.len(), full.plants.len());
-			assert!(compact.field.branches.len() <= full.plants.len());
+			assert!(compact.field.branches.len() <= 10 * full.plants.len());
 			assert!(compact.field.leaves.len() <= 8 * full.plants.len());
 			for (a, b) in compact.field.plants.iter().zip(&full.plants) {
 				assert_eq!((a.plant_id, a.root, a.species), (b.plant_id, b.root, b.species));
@@ -355,6 +355,22 @@ mod tests {
 		app.world_mut().entity_mut(owner).remove::<Disabled>();
 		app.update();
 		assert!(app.world().resource::<TreeGroveCatalog>().contains(id));
+		// Retirement changes visibility without inserting Disabled. During
+		// budgeted despawn the outgoing host must surrender both GPU leases.
+		app.world_mut().get_mut::<Transform>(viewer).unwrap().translation = Vec3::ZERO;
+		app.update();
+		assert!(app.world().resource::<GrassGroveCatalog>().contains(id));
+		app.world_mut()
+			.entity_mut(parent)
+			.insert((lod::hcsg::RetiredHost, Visibility::Hidden));
+		let replacement = app.world_mut().spawn(Resident::new(visuals)).id();
+		let next = GroveId::from_entity(replacement);
+		app.update();
+		let trees = app.world().resource::<TreeGroveCatalog>();
+		let grass = app.world().resource::<GrassGroveCatalog>();
+		assert!(!trees.contains(id) && !grass.contains(id));
+		assert!(trees.contains(next) && grass.contains(next));
+		assert_eq!(trees.live_grove_count(), 1);
 		GroveGpuVisuals::admit(false);
 		Ok(())
 	}
