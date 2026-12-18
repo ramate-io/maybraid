@@ -31,7 +31,7 @@ track the clock. Also `MAYBRAID_SKY_PHASE` and `MAYBRAID_SKY_RATE`.
 ```
 
 The sun's cascade shadows are [`ShadowQuality`](lib/src/shadows.rs): High
-(Bevy default, four maps to 150 m), Low (four maps to 60 m, 512²), or Off.
+(four maps to 300 m, 2048²), Low (four maps to 120 m, 512²), or Off.
 Cascade count stays at four so cycling quality does not trip Bevy 0.19's
 stale per-thread visibility queues. The in-game Settings menu cycles that
 resource.

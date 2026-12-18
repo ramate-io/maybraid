@@ -55,6 +55,7 @@ struct BumpOutVertexOutput {
     @location(8) density: f32,
     @location(9) bite_size: f32,
     @location(10) bite_size_deviation: f32,
+    @location(11) crown: f32,
 }
 
 fn hash21(p: vec2<f32>) -> f32 {
@@ -133,9 +134,27 @@ fn vertex(packed_vertex: Vertex) -> BumpOutVertexOutput {
         out.world_position.xz * bump.noise.x,
         bump.noise.z,
     );
-    out.world_position.y += average_height
-        + (displacement_noise - 0.5) * 2.0 * height_deviation;
+    // Crest and clearings share a world-space field at all terrain pitches.
+    // Depress the edge of each stand toward the ground to break up the
+    // skyline. Remain inside the CPU's height +/- deviation envelope.
+    out.crown = smoothstep(0.30, 0.72, displacement_noise);
+    // Match tree selection at the root, before canopy displacement. The
+    // last fifth of the range trades individual trees for connected stands.
+    // Standalone overlays do not opt into the playable distance cutoff.
+    let radius = bump.scalars[1].w;
+    var cover = 1.0;
+    if (radius > 0.0) {
+        let distance_m = distance(view.world_position.xyz, out.world_position.xyz);
+        cover = smoothstep(0.8 * radius, radius, distance_m);
+    }
+    out.density *= cover;
+    out.world_position.y += cover * (average_height + (out.crown * 2.0 - 1.0) * height_deviation);
     out.position = position_world_to_clip(out.world_position.xyz);
+    // Reverse Z. Cull fully faded triangles at the far clip plane before
+    // rasterization, especially the ground immediately under the camera.
+    if (cover == 0.0) {
+        out.position.z = -0.00001;
+    }
 
     @if(VERTEX_NORMALS)
     out.world_normal = mesh_functions::mesh_normal_local_to_world(
@@ -168,28 +187,28 @@ fn fragment(
     mesh: BumpOutVertexOutput,
 ) -> @location(0) vec4<f32> {
     let world = mesh.world_position.xyz;
-    if (mesh.density <= 0.001) {
+    // Terrain skirts are vertical. Painting them produces kilometre-high
+    // green streaks wherever the coarser surface meets the next ring.
+    let surface = cross(dpdx(world), dpdy(world));
+    let slope = abs(surface.y) / max(length(surface), 0.000001);
+    if (mesh.density <= 0.001 || slope < 0.035) {
         discard;
     }
 
-    // Foliage-style swiss cheese: broad FBM bites mixed with a smaller breakup field.
-    let bite_scale_noise = value_noise_2d(
-        world.xz * bump.noise.x * 0.23,
-        bump.noise.z + 73.1,
-    );
-    let bite_size = mesh.bite_size * exp2(
-        (bite_scale_noise - 0.5) * 2.0 * mesh.bite_size_deviation,
-    );
-    let cheese_position = world.xz / max(bite_size, 0.01) * bump.scalars[1].x;
-    let broad_bites = fbm_2d_3(cheese_position, bump.noise.z + 91.7);
-    let fine_bites = value_noise_2d(cheese_position * 3.7, bump.noise.z + 151.3);
-    let bite_field = mix(
-        broad_bites,
-        broad_bites * 0.62 + fine_bites * 0.38,
-        bump.scalars[0].w,
-    );
-    let bite_threshold = mix(0.88, 0.12, mesh.density)
-        + bump.scalars[0].w * mix(0.08, 0.04, mesh.density);
+    // Interpolate between fixed world pitches. Dividing a world position
+    // by a spatially variable wavelength stretches the pattern with distance
+    // from the origin and turns forest transitions into noisy radial lines.
+    let p = world.xz * bump.scalars[1].x;
+    let stand = value_noise_2d(p * 0.03125, bump.noise.z + 91.7);
+    let clump = value_noise_2d(p * 0.125, bump.noise.z + 151.3);
+    let spray = value_noise_2d(p * 0.38, bump.noise.z + 73.1);
+    let wide = smoothstep(1.5, 20.0, mesh.bite_size);
+    let broad_bites = mix(clump, stand, wide);
+    let fine_bites = mix(spray, clump, wide);
+    let detail = clamp(mesh.bite_size_deviation * bump.scalars[0].w, 0.0, 0.6);
+    let bite_field = mix(mix(broad_bites, fine_bites, detail), mesh.crown, 0.42);
+    // Fade even the highest noise peaks as density goes to zero.
+    let bite_threshold = 0.73 - 0.94 * mesh.density + 0.40 * (1.0 - smoothstep(0.0, 0.16, mesh.density));
     let softness = bump.scalars[0].x;
     let bite_width = max(
         fwidth(bite_field) * (1.0 + softness * 8.0),
@@ -204,7 +223,7 @@ fn fragment(
         discard;
     }
 
-    let tint_noise = value_noise_2d(world.xz * bump.noise.x * 0.31, bump.noise.z + 37.0);
+    let tint_noise = saturate(0.50 * mesh.crown + 0.36 * stand + 0.14 * fine_bites);
     let color01 = mix(bump.colors[0].rgb, bump.colors[1].rgb, saturate(tint_noise * 2.0));
     let color12 = mix(bump.colors[1].rgb, bump.colors[2].rgb, saturate(tint_noise * 2.0 - 1.0));
     var albedo = mix(color01, color12, step(0.5, tint_noise));
@@ -214,12 +233,12 @@ fn fragment(
         tint_noise,
     );
     let brightness = mix(0.94, 1.08, tint_noise);
-    let wash = mix(0.90, 1.0, saturate(bite_alpha * 1.25));
+    let wash = mix(vec3<f32>(0.64, 0.77, 0.91), vec3<f32>(1.12, 1.08, 0.96), mesh.crown);
     albedo *= warm_cool * brightness * wash;
 
     // Static fragment-scale apparent height adds sub-triangle relief without extra vertices.
     let detail_height = (
-        fbm_2d_3(
+        value_noise_2d(
             world.xz * bump.noise.x * bump.scalars[1].y,
             bump.noise.z + 211.9,
         ) - 0.5

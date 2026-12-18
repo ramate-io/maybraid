@@ -210,9 +210,6 @@ impl TreeSelector {
 			return Some(band);
 		}
 		let distance = self.view.world_position.truncate().distance(leaf.origin);
-		if distance <= 24.0 {
-			return Some(band);
-		}
 		let palm = leaf.geometry == LEAF_GEOMETRY_PALM_FROND;
 		let broadleaf = matches!(leaf.geometry, LEAF_GEOMETRY_BALL | LEAF_GEOMETRY_LAYERED_BALL);
 		let size = if palm { leaf.size_m * leaf.axis_x.length() } else { leaf.size_m };
@@ -613,6 +610,10 @@ mod tests {
 		shadow_view.resolution.w = 1.0;
 		let shadow = TreeSelector::from_view(shadow_view, &settings);
 		assert_eq!(shadow.foliage_bucket(&plant, &leaf, 2, 1), Some(1));
+		// The same spray can be below the pixel threshold even inside
+		// the 24 m wood contact range.
+		leaf.origin = Vec3::NEG_Z * 20.0;
+		assert_eq!(selector.foliage_bucket(&plant, &leaf, 2, 0), None);
 		leaf.origin = Vec3::NEG_Z;
 		assert_eq!(selector.foliage_bucket(&plant, &leaf, 2, 0), Some(0));
 		// Rejected plants and absent visible spans cannot be revived by large clumps.

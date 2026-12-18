@@ -42,7 +42,6 @@ fn authored_leaf_bucket(view: GrassViewUniform, plant: PlantDescriptor, leaf: Le
     }
     if (view.resolution.w > 0.5) { return band; }
     let d = distance(view.world_position.xyz, leaf.origin);
-    if (d <= 24.0) { return band; }
     // Palm size is spine length in the local frame. Its density_rank slot
     // stores the count of leaflet pairs, so use a stable identity hash here.
     var size = leaf.size_m;

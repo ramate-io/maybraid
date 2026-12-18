@@ -11,7 +11,7 @@ import vegetation_shaders::wesl::curve::{
 import vegetation_shaders::wesl::wind::{deform_along_curve, wind_field, WindInputs};
 import vegetation_shaders::wesl::hash::{hash_u32_to_unit, value_noise_2};
 import vegetation_shaders::wesl::canopy::canopy_brush;
-import vegetation_shaders::wesl::tuft::{TuftVertex, tuft_vertex, conifer_tuft_vertex};
+import vegetation_shaders::wesl::tuft::{crown_vertices, TuftVertex, tuft_vertex, conifer_tuft_vertex};
 import vegetation_shaders::wesl::foliage_mask::{
     foliage_needle_mask,
     foliage_hanging_mask_profile, HangingMaskParams,
@@ -148,6 +148,12 @@ fn lod_detail(lod: u32) -> f32 {
 fn authored_vertex(vertex_index: u32, leaf: LeafDescriptor) -> LeafVertexOutput {
     var out: LeafVertexOutput;
     let plant = plants[leaf.plant_index];
+    let conifer = plant.species >= 8.5 && plant.species < 12.5;
+    if (!conifer && (leaf.geometry==1u || leaf.geometry==4u)
+        && vertex_index>=crown_vertices(draw.lod_bucket)) {
+        out.position=vec4<f32>(0.0,0.0,0.0,1.0);
+        return out;
+    }
     let wind = wind_field(plant.root.xz,WindInputs(view.wind.xy,view.lod_distances.x,view.wind.w,view.world_position.w));
     out.canopy_position=vec2<f32>(0.0);
     out.canopy_tone=vec2<f32>(hash_u32_to_unit(plant.seed^plant.plant_id),
@@ -169,8 +175,6 @@ fn authored_vertex(vertex_index: u32, leaf: LeafDescriptor) -> LeafVertexOutput 
     var kit: KitVertex;
     var tuft_grid=vec2<f32>(0.0);
     var tuft_group=0u;
-    // AuthoredSpecies::FriendsConifer through TemperateConifer.
-    let conifer = plant.species >= 8.5 && plant.species < 12.5;
     if (leaf.geometry==1u || leaf.geometry==4u) {
         var tuft: TuftVertex;
         if (conifer) {
@@ -219,8 +223,9 @@ fn authored_vertex(vertex_index: u32, leaf: LeafDescriptor) -> LeafVertexOutput 
     out.albedo = leaf.palette;
     out.pack = vec4<f32>(leaf.size_m,
         f32(leaf.leaf_id)+f32(tuft_group)*131.0, f32(leaf.geometry + 2u), 0.0);
-    if ((leaf.geometry==1u || leaf.geometry==4u) && conifer) {
-        out.pack.w=2.0;
+    if (leaf.geometry==1u || leaf.geometry==4u) {
+        // Opaque body -1, fringe 0, needle spray 2.
+        out.pack.w=select(select(0.0,-1.0,tuft_group==0u),2.0,conifer);
     }
     if (leaf.geometry==6u) {
         out.uv=hanging_uv(leaf,draw.lod_bucket,vertex_index);
@@ -374,13 +379,14 @@ fn fragment(in: LeafVertexOutput, @builtin(front_facing) front: bool) -> @locati
 // Mix pigments in linear color. Give each green crown its own jade-to-ochre
 // range, while letting red, gold, violet and cyan retain their authored hue.
 fn foliage_painted_palette(source:vec3<f32>,tone:f32,warmth:f32)->vec3<f32> {
-    let green=smoothstep(0.02,0.42,(source.g-max(source.r,source.b))/max(source.g,0.025));
-    let cool=source*vec3<f32>(0.63,0.77,1.03);
+    let green=smoothstep(-0.04,0.21,(source.g-max(source.r,source.b))/max(source.g,0.025));
+    let cool=source*vec3<f32>(0.34,0.42,0.76);
     let warm=source*vec3<f32>(1.27,1.15,0.91);
-    let shade=mix(vec3<f32>(0.05,0.54,0.69),vec3<f32>(0.34,0.62,0.20),tone);
-    let sun=mix(vec3<f32>(0.36,1.30,0.48),vec3<f32>(1.55,1.15,0.09),tone);
-    let wash=mix(shade,sun,warmth)*source.g;
-    return mix(mix(cool,warm,warmth),wash,0.66*green);
+    let shade=mix(vec3<f32>(0.03,0.18,0.47),vec3<f32>(0.17,0.32,0.055),tone);
+    let sun=mix(vec3<f32>(0.045,1.06,0.64),vec3<f32>(1.45,0.86,0.035),tone);
+    let copper=mix(vec3<f32>(0.26,0.035,0.21),vec3<f32>(1.75,0.34,0.06),warmth);
+    let wash=mix(mix(shade,sun,warmth),copper,smoothstep(0.84,0.99,tone))*source.g;
+    return mix(mix(cool,warm,warmth),wash,0.83*green);
 }
 
 // Shared color/depth cutouts. The return value is the pigment of the
@@ -406,13 +412,37 @@ fn authored_coverage(in:LeafVertexOutput,footprint:f32)->f32 {
         if (needles<0.30) {discard;}
         return 0.28+0.50*smoothstep(0.12,0.92,in.uv.y);
     }
+    if (in.pack.w<0.0) {return 1.0;}
     let brush=canopy_brush(in.canopy_position,in.uv,in.pack.x,in.canopy_tone.y,detail);
-    if (brush.x<0.0) {discard;}
+    // The sprays converge to a geometric point. Chip the last third into
+    // short, staggered leaves, keeping a continuous base against the shell.
+    let tooth=abs(fract(in.uv.x*3.0+in.uv.y*1.7+brush.y*2.3)-0.5);
+    let taper=smoothstep(0.46,0.92,in.uv.y);
+    let nick=taper*(0.34+detail*(tooth-0.25)*1.5);
+    if (brush.x<nick) {discard;}
     return brush.y;
 }
 
 fn authored_fragment(in: LeafVertexOutput, front: bool, footprint:f32) -> vec4<f32> {
-    let pigment=authored_coverage(in,footprint);
+    var pigment=authored_coverage(in,footprint);
+    var fleck=0.0;
+    if (in.pack.w<0.0) {
+        // Break the broad wash into overlapping slanted marks. Their
+        // coordinates follow the branch through wind, pose and LOD changes.
+        let wash=value_noise_2(in.canopy_position*2.5);
+        let p=in.interior;
+        let plane=vec2<f32>(p.x-p.z*0.61+p.y*0.48,p.y*1.55+p.x*0.37+p.z*0.56);
+        let scale=clamp(in.pack.x*1.7,12.0,36.0);
+        let stroke=plane*scale+vec2<f32>(wash*3.0,in.canopy_tone.y*37.0);
+        let dab=value_noise_2(stroke);
+        let detail=1.0-smoothstep(0.10,0.38,footprint);
+        pigment=mix(wash,dab,0.32+0.23*detail);
+        if (detail>0.0) {
+            let brush=fract(stroke*vec2<f32>(1.65,2.1)+vec2<f32>(dab,wash)*2.3)-0.5;
+            let edge=abs(brush.x+brush.y*0.43)+brush.y*brush.y*2.7;
+            fleck=detail*(1.0-smoothstep(0.12,0.34,edge))*smoothstep(0.47,0.78,dab);
+        }
+    }
     let geometry=u32(in.pack.z+0.5)-2u;
     let broadleaf=(geometry==1u || geometry==4u) && in.pack.w<1.5;
     // Broadleaf normals encode a volume. Only thin fronds and sprays should
@@ -421,11 +451,14 @@ fn authored_fragment(in: LeafVertexOutput, front: bool, footprint:f32) -> vec4<f
     let tip=smoothstep(0.22,0.92,in.uv.y);
     let upper=smoothstep(-0.55,0.76,n.y);
     let variation=in.canopy_tone.y;
-    let group=smoothstep(0.33,0.67,pigment);
-    var warmth=saturate(0.44*group+0.32*upper+0.24*tip+0.21*(variation-0.5));
+    let group=smoothstep(0.39,0.61,pigment);
+    var warmth=saturate(0.50*group+0.40*upper+0.25*tip+0.24*(variation-0.5)-0.10);
     var occ=mix(0.68,1.0,smoothstep(0.12,0.72,length(in.interior)));
     var transmission=0.21;
-    if (geometry==2u || geometry==3u || geometry==5u) {
+    if (broadleaf) {
+        warmth=saturate(warmth+0.11+0.29*fleck);
+        occ=mix(occ,1.0,0.36);
+    } else if (geometry==2u || geometry==3u || geometry==5u) {
         warmth=0.30+tip*0.39+0.18*variation;
         occ=0.95;
         transmission=0.30;
@@ -438,7 +471,8 @@ fn authored_fragment(in: LeafVertexOutput, front: bool, footprint:f32) -> vec4<f
     let albedo=foliage_painted_palette(in.albedo,in.canopy_tone.x,warmth)*mix(0.91,1.09,variation);
     let color=tree_foliage_lit(albedo,n,in.world_position,
         view.world_position.xyz-in.world_position,occ,transmission);
-    return vec4<f32>(tree_finish_color(apply_fog(color,in.world_position)),1.0);
+    let paint=color*select(1.0,1.12+0.50*fleck,broadleaf);
+    return vec4<f32>(tree_finish_color(apply_fog(paint,in.world_position)),1.0);
 }
 
 fn foliage_coverage(in:LeafVertexOutput,footprint:f32)->f32 {
