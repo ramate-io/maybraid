@@ -335,10 +335,14 @@ impl RiverSection {
 	}
 
 	fn variation(&self, q: f32) -> f32 {
+		self.salted_variation(q, 0)
+	}
+
+	fn salted_variation(&self, q: f32, salt: u32) -> f32 {
 		// Mix adjacent station indices and retain 24 bits for an exact f32 numerator.
 		let interval = q.floor() as u32;
 		let hash = |i: u32| {
-			let mut h = i.wrapping_add(self.phase.to_bits()).wrapping_mul(0x9e37_79b9);
+			let mut h = i.wrapping_add(self.phase.to_bits() ^ salt).wrapping_mul(0x9e37_79b9);
 			h = (h ^ (h >> 16)).wrapping_mul(0x85eb_ca6b);
 			((h ^ (h >> 13)) >> 8) as f32 / (u32::MAX >> 8) as f32
 		};
@@ -487,6 +491,28 @@ impl RiverSection {
 			* (1.0 - Smoothstep01::eval(lateral))
 			* (CHUTE_DEPTH_M + span * exposed * grade);
 		Some(RiverBar { strength, span, inset, grade, exposed, chute })
+	}
+
+	/// Independent short-scale detail on the two banks. Use reach station
+	/// rather than segment index so adding vertices cannot restart the mix.
+	/// Return to the original field at the centreline and graph endpoints.
+	pub(super) fn bank_detail(&self, segment: &ReachSegment, p: Vec2) -> f32 {
+		const LEFT_SALT: u32 = 0x5b8d_921f;
+		const RIGHT_SALT: u32 = 0xd9a4_3567;
+		const PATCH_RADII: f32 = 6.0;
+		const MIN_PATCH_M: f32 = 100.0;
+		const CROSS_FADE_SHARE: f32 = 0.35;
+		const QUIET: f32 = 0.15;
+		const ROUGH: f32 = 1.85;
+
+		let (t, cross) = segment.frame(p);
+		let station = self.distance(t);
+		let radius = segment.half_width.max(Self::MIN_RADIUS);
+		let q = station / (PATCH_RADII * radius).max(MIN_PATCH_M);
+		let salt = if cross >= 0.0 { LEFT_SALT } else { RIGHT_SALT };
+		let mix = Smoothstep01::eval(self.salted_variation(q, salt));
+		let lateral = Smoothstep01::eval(cross.abs() / (CROSS_FADE_SHARE * radius));
+		1.0_f32.lerp(QUIET.lerp(ROUGH, mix), lateral * self.end_fade(station, radius))
 	}
 
 	pub(crate) fn gravel_factor(&self, segment: &ReachSegment, p: Vec2) -> f32 {

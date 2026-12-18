@@ -400,11 +400,20 @@ impl HydroNode {
 		// segment's bar cannot bridge a deeper through-channel.
 		let fill = self.bank_fill_weight(p, -phi);
 		if fill > 0.0 {
-			if let (Some(HydroBackfill::ExposedRim(rim)), HydroFootprint::Reach(segment)) =
-				(&self.backfill, &self.primitive.footprint)
+			if let (
+				Some(HydroBackfill::ExposedRim(rim)),
+				HydroFootprint::Reach(segment),
+				Some(section),
+			) = (&self.backfill, &self.primitive.footprint, &self.river_section)
 			{
 				let depth = (self.surface_level(p) - bed).max(0.0);
-				let lift = rim.channel_fill(p, segment.half_width, depth, fill);
+				let lift = rim.channel_fill(
+					p,
+					segment.half_width,
+					depth,
+					fill,
+					section.bank_detail(segment, p),
+				);
 				candidate += lift.min((bank - candidate).max(0.0));
 			}
 		}
