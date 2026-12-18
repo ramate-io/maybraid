@@ -13278,6 +13278,7 @@ dependencies = [
  "anyhow",
  "bevy",
  "lod",
+ "terrain-shaders",
  "vegetation-shaders",
 ]
 

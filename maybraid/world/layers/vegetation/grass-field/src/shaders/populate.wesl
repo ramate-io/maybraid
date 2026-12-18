@@ -1,5 +1,6 @@
 //! One invocation owns one persistent candidate address. Inactive slots are
 //! explicitly overwritten so a retiring stand cannot leak into a new lease.
+import terrain_shaders::ground_cover::ground_pigment;
 import vegetation_grass_field::shaders::stand::{POPULATION_BIAS, HABITAT_MARK};
 import vegetation_shaders::wesl::ecology::{candidate_uv, habitat_index};
 import vegetation_shaders::wesl::hash::{hash_u32, hash_u32_to_unit, plant_id, density_rank, value_noise_2};
@@ -47,17 +48,10 @@ fn stand_pigment(uv: vec2<f32>, p: vec2<f32>, tint: vec3<f32>, habitat: u32, lay
     let a = mix(unpack4x8unorm(tile.climate.x), unpack4x8unorm(tile.climate.y), uv.x);
     let b = mix(unpack4x8unorm(tile.climate.z), unpack4x8unorm(tile.climate.w), uv.x);
     let climate = mix(a,b,uv.y);
-    let field = value_noise_2(p*0.022 + vec2<f32>(15.2,8.7));
-    let jade = mix(vec3<f32>(0.055,0.54,0.58),vec3<f32>(0.62,0.91,0.13),smoothstep(0.31,0.68,field));
-    let bloom = smoothstep(0.60,0.74,field);
-    let rose = mix(vec3<f32>(0.70,0.035,0.21),vec3<f32>(1.0,0.23,0.47),field);
-    let meadow = mix(jade,rose,bloom);
-    let wash = climate.x * vec3<f32>(0.76,0.48,0.12) + climate.y * meadow
-        + climate.z * mix(vec3<f32>(0.05,0.46,0.47),jade,0.45)
-        + climate.w * vec3<f32>(0.16,0.57,0.49);
+    let pigment = ground_pigment(p,climate);
     let strength = saturate(dot(climate,vec4<f32>(1.0)));
-    let base = mix(tint,wash,strength * select(0.52,0.83,habitat==1u));
-    if (habitat==5u) {return mix(rose,base,select(0.09,0.38,layer==1u));}
+    let base = mix(tint,pigment.wash,strength * select(0.52,0.83,habitat==1u));
+    if (habitat==5u) {return mix(pigment.rose,base,select(0.09,0.38,layer==1u));}
     return base;
 }
 
@@ -100,7 +94,7 @@ fn populate(@builtin(global_invocation_id) gid: vec3<u32>) {
     let width = growth.y * select(1.0, 1.42, height < 1.05) * (0.85 + 0.30 * hash_u32_to_unit(id ^ 0xa0761d65u));
     let bend = recipe.shape.x * (0.60 + 0.80 * hash_u32_to_unit(id ^ 0x3c6ef372u));
     let radius = growth.w * ground.y * ground.y;
-    let tip = stand_pigment(uv,p,recipe.tint.xyz,habitat,layer) * mix(vec3<f32>(0.76,0.89,1.04),vec3<f32>(1.16,1.05,0.80),vigor);
+    let tip = stand_pigment(uv,world,recipe.tint.xyz,habitat,layer) * mix(vec3<f32>(0.76,0.89,1.04),vec3<f32>(1.16,1.05,0.80),vigor);
     // The encoded stiffness flag requests per-site LOD on retained spans.
     // Ferns and accents use the small 8/4/2 lane budget.
     let rank = density_rank(id) * select(1.0, 0.52, layer == 2u || height > 2.5);

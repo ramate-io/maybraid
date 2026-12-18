@@ -17,6 +17,9 @@ pub struct GrassShadersPlugin;
 
 impl Plugin for GrassShadersPlugin {
 	fn build(&self, app: &mut App) {
+		if !app.is_plugin_added::<terrain_shaders::GroundCoverPlugin>() {
+			app.add_plugins(terrain_shaders::GroundCoverPlugin);
+		}
 		load_shader_library!(app, "shaders/stand.wesl");
 		load_shader_library!(app, "shaders/cover.wesl");
 		embedded_asset!(app, "shaders/populate.wesl");

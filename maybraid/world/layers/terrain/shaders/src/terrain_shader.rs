@@ -31,11 +31,23 @@ use bevy::{
 	shader::{load_shader_library, ShaderRef},
 };
 
+/// Shared pigment functions for both the turf material and grass compute shader.
+pub struct GroundCoverPlugin;
+
+impl Plugin for GroundCoverPlugin {
+	fn build(&self, app: &mut App) {
+		load_shader_library!(app, "ground_cover.wesl");
+	}
+}
+
 /// Registers the embedded WESL and [`MaterialPlugin`] for [`TerrainShader`].
 pub struct TerrainShaderPlugin;
 
 impl Plugin for TerrainShaderPlugin {
 	fn build(&self, app: &mut App) {
+		if !app.is_plugin_added::<GroundCoverPlugin>() {
+			app.add_plugins(GroundCoverPlugin);
+		}
 		load_shader_library!(app, "terrain_lighting.wesl");
 		embedded_asset!(app, "terrain_shader.wesl");
 		app.add_plugins(MaterialPlugin::<TerrainShader>::default());

@@ -1,6 +1,6 @@
 //---------------------------------------------------------
-// Chico bump outs: terrain-topology displacement, profile
-// interpolation, and opaque stochastic fragment dropout.
+// Playable GPU stands and standalone terrain bump outs.
+// Only the standalone path displaces the terrain mesh.
 //---------------------------------------------------------
 
 import bevy_pbr::render::forward_io::{Vertex, UncompressedVertex, decompress_vertex};
@@ -57,6 +57,8 @@ struct BumpOutVertexOutput {
     @location(10) bite_size_deviation: f32,
     @location(11) crown: f32,
     @location(12) stand_uv: vec2<f32>,
+    @location(13) stand_light: vec3<f32>,
+    @location(14) @interpolate(flat) stand_species: u32,
 }
 
 fn hash21(p: vec2<f32>) -> f32 {
@@ -138,26 +140,28 @@ fn stand_vertex(slot: vec3<f32>, origin: vec3<f32>) -> BumpOutVertexOutput {
     let xz = (key + 0.08 + jitter * 0.84) * (pitch / stride);
     let uv = (xz - origin.xz) / span;
     let root = vec3<f32>(xz.x, ground_at(uv), xz.y);
-    let density = sample_grid(bump.rasters[RASTER_DENSITY], uv);
-    let average = sample_grid(bump.rasters[RASTER_AVERAGE_HEIGHT], uv);
     let distance_m = distance(root, view.world_position.xyz);
     let radius = bump.scalars[1].w;
     let growth = smoothstep(0.90 * radius, 1.06 * radius, distance_m);
+    // Stochastic bilinear selection keeps an orchard tree small next to
+    // a massive. Shared neighborhoods give matching odds at patch edges.
+    let pick = vec2<u32>(uv + 0.5 + vec2<f32>(hash21(key - 61.6), hash21(key + 44.9)));
+    let species = u32(bump.rasters[RASTER_BITE_SIZE][pick.y][pick.x]);
+    let average = bump.rasters[RASTER_AVERAGE_HEIGHT][pick.y][pick.x];
+    let density = bump.rasters[RASTER_DENSITY][pick.y][pick.x];
     // Give giant crowns room. A shared low-frequency field leaves clearings
     // without changing the population when the camera turns.
     let grove = value_noise_2d(xz * 0.009, bump.noise.z + 91.7);
     let spacing = min(1.0, pitch / max(1.0, average * 0.49));
     let chance = density * (1.2 + 3.7 * grove) * spacing * spacing;
-    if (growth <= 0.0 || average < 6.0 || hash21(key + 86.2) > chance) {
+    if (growth <= 0.0 || species == 0u || hash21(key + 86.2) > chance) {
         out.position = vec4<f32>(0.0, 0.0, -1.0, 1.0);
         return out;
     }
-    let conifers = sample_grid(array<vec4<f32>, 3>(
-        bump.scalars[3], vec4<f32>(bump.scalars[3].w, bump.scalars[4].xy, 0.0),
-        vec4<f32>(bump.scalars[4].zw, bump.scalars[5].x, 0.0)), uv);
-    let spire = hash21(key - 61.6) < conifers;
-    let h = growth * (average + sample_grid(bump.rasters[RASTER_HEIGHT_DEVIATION], uv) * (1.6 * seed - 0.77));
-    let w = h * select(0.40, 0.24, spire) * (0.85 + 0.27 * jitter.x);
+    let deviation = bump.rasters[RASTER_HEIGHT_DEVIATION][pick.y][pick.x];
+    let h = growth * (average + deviation * (1.6 * seed - 0.77));
+    let spread = select(0.42, 0.54, species == 6u);
+    let w = h * select(spread, 0.24, species == 2u || species == 5u) * (0.85 + 0.27 * jitter.x);
     let corner = round(slot.y);
     let side = floor(corner * 0.5) - 1.0;
     let t = corner % 2.0;
@@ -170,11 +174,27 @@ fn stand_vertex(slot: vec3<f32>, origin: vec3<f32>) -> BumpOutVertexOutput {
     let offset = w * (across * (side + lean) + facing * (1.0 - abs(side)) * 0.28);
     out.world_position = vec4<f32>(root + vec3<f32>(offset.x, h * (1.30 * t - 0.30), offset.y), 1.0);
     out.position = position_world_to_clip(out.world_position.xyz);
-    out.world_normal = vec3<f32>(facing.x, 0.0, facing.y);
+    // Match the fruiting-to-pale ratio of OrchardCell. Choose the
+    // palette once per plant, leaving its silhouette and size unchanged.
+    let bloom = species == 3u && hash21(key + 37.6) < 1.0 / 3.0;
+    let leaves = bump.colors[select(species, 0u, bloom)].rgb;
+    let warmth = saturate(0.64 * grove + 0.36 * jitter.y);
+    let tint = mix(vec3<f32>(0.44, 0.95, 1.38), vec3<f32>(1.42, 1.08, 0.72), warmth);
+    let pigment = leaves * select(tint, vec3<f32>(1.0), bloom);
+    // Shade the two faces and tip in the vertex stage. Avoid per-pixel
+    // normal reconstruction on overlapping crowns.
+    let plane = 0.60 * facing + side * across;
+    let normal = normalize(vec3<f32>(plane.x, 1.3 * t - 0.34, plane.y));
+    let sun = select(0.5, saturate(dot(normal, lights.directional_lights[0].direction_to_light)),
+        lights.n_directional_lights > 0u);
+    let day = saturate((dot(lights.ambient_color.rgb, vec3<f32>(0.2126, 0.7152, 0.0722)) - 20.0) / 600.0);
+    let light = mix(vec3<f32>(0.34, 0.56, 0.84), vec3<f32>(1.82, 1.46, 1.06), sun * t);
+    let sky = vec3<f32>(0.018, 0.065, 0.10) * (1.0 - 0.45 * sun);
+    out.stand_light = (pigment * light + sky) * mix(0.08, 1.0, day);
+    out.stand_species = species;
     out.stand_uv = vec2<f32>(side, t);
     out.crown = seed;
-    out.density = grove;
-    out.bite_size = select(0.0, 1.0, spire);
+    out.density = mix(0.08, 1.0, day);
     return out;
 }
 
@@ -219,27 +239,8 @@ fn vertex(packed_vertex: Vertex) -> BumpOutVertexOutput {
     // Depress the edge of each stand toward the ground to break up the
     // skyline. Remain inside the CPU's height +/- deviation envelope.
     out.crown = smoothstep(0.30, 0.72, displacement_noise);
-    // Match tree selection at the root, before canopy displacement. Start
-    // small stands just inside the last resident ring, letting them grow
-    // into the continuous horizon beyond it.
-    // Standalone overlays do not opt into the playable distance cutoff.
-    let radius = bump.scalars[1].w;
-    var cover = 1.0;
-    if (radius > 0.0) {
-        let distance_m = distance(view.world_position.xyz, out.world_position.xyz);
-        cover = 0.63 * smoothstep(0.89 * radius, radius, distance_m)
-            + 0.37 * smoothstep(radius, 1.37 * radius, distance_m);
-    }
-    out.density *= cover;
-    // The playable understory lies below the emergent tree layer.
-    let understory = select(1.0, mix(0.18, 0.49, out.crown), radius > 0.0);
-    out.world_position.y += cover * understory * (average_height + (out.crown * 2.0 - 1.0) * height_deviation);
+    out.world_position.y += average_height + (out.crown * 2.0 - 1.0) * height_deviation;
     out.position = position_world_to_clip(out.world_position.xyz);
-    // Reverse Z. Cull fully faded triangles at the far clip plane before
-    // rasterization, especially the ground immediately under the camera.
-    if (cover == 0.0) {
-        out.position.z = -0.00001;
-    }
 
     @if(VERTEX_NORMALS)
     out.world_normal = mesh_functions::mesh_normal_local_to_world(
@@ -270,37 +271,42 @@ fn stand_color(mesh: BumpOutVertexOutput) -> vec4<f32> {
     let seed = mesh.crown;
     let t = mesh.stand_uv.y;
     let x = mesh.stand_uv.x;
-    // Offset lobes for broadleaf crowns, tiered shoulders for spires.
-    let branch = fract(t * 5.0 + seed + x * 0.14);
-    let needle = (1.0 - t) * 1.46 * (1.0 - 0.32 * branch);
-    let fleck = value_noise_2d(vec2<f32>(x * 8.0, t * 19.0), seed * 9.7);
-    let edge = fleck - 0.5;
-    let y = (t - 0.71 - 0.04 * x + edge * 0.11) * 3.45;
-    let round_width = sqrt(max(0.0, 1.0 - y * y));
-    let broad = round_width * (0.89 + 0.10 * sin(21.0 * t + x * 3.0 + seed * 17.0));
-    let trunk = abs(x) < (0.063 - t * 0.062) && t < 0.67;
-    let bush = t > 0.34 && abs(x) < mix(broad, needle, mesh.bite_size) * (0.96 + 0.38 * edge);
-    if (!trunk && !bush) {
+    let a = abs(x);
+    // One angular scallop field cuts both the contour and the paint
+    // breaks. No texture, trigonometry or fragment noise octaves.
+    let edge = abs(fract(x * 3.2 + t * 4.1 + seed) - 0.5) - 0.25;
+    var cover: f32;
+    if (mesh.stand_species == 2u) {
+        // Stagger the two sides of the whorls around a continuous leader.
+        let tier = fract(t * (5.0 + 2.0 * seed) + x * 0.27 + seed);
+        cover = (1.0 - t) * (1.55 - 0.53 * tier) - a + 0.10 * edge;
+    } else if (mesh.stand_species == 5u) {
+        // Two arcs of drooping palm fronds atop a long bare stem.
+        let arc = t + 0.20 * a * a - 0.89;
+        cover = 0.09 - abs(arc) - 0.072 * a + 0.13 * edge;
+    } else {
+        // Overlap a central dome with asymmetric shoulders. Savanna
+        // acacias have a shallower, high umbrella over an open trunk.
+        let umbrella = mesh.stand_species == 6u;
+        let y = (t - select(0.72, 0.82, umbrella)) * select(3.70, 7.0, umbrella);
+        let shoulder = y + 0.22 + x * (seed - 0.5) * 0.66;
+        let dome = 1.0 - (2.3 * x * x + y * y);
+        let lobe = 0.49 - (2.7 * (a - 0.54) * (a - 0.54) + shoulder * shoulder);
+        cover = max(dome, lobe) + 0.50 * edge;
+    }
+    let leaves = t > 0.34 && cover > 0.0;
+    let trunk = a < (0.070 - t * 0.055) && t < 0.90;
+    if (!trunk && !leaves) {
         discard;
     }
-    let across = vec3<f32>(mesh.world_normal.z, 0.0, -mesh.world_normal.x);
-    let normal = normalize(mesh.world_normal * 0.52 + vec3<f32>(0., 1., 0.) * (0.2 + 0.75 * t) + x * across);
-    let sun = select(0.5, saturate(dot(normal, lights.directional_lights[0].direction_to_light)),
-        lights.n_directional_lights > 0u);
-    let tint = saturate(0.80 * t + 0.32 * seed + 0.20 * mesh.density - 0.21);
-    let low = mix(bump.colors[0].rgb, bump.colors[1].rgb, saturate(tint * 2.0));
-    let leaves = mix(low, bump.colors[2].rgb, saturate(2.0 * tint - 1.0));
-    let day = saturate((dot(lights.ambient_color.rgb, vec3<f32>(0.2126, 0.7152, 0.0722)) - 20.0) / 600.0);
-    let light = mix(vec3<f32>(0.23, 0.38, 0.48), vec3<f32>(1.53, 1.42, 1.17), sun * t);
-    let albedo = select(vec3<f32>(0.069, 0.044, 0.032), leaves, bush);
-    // Cluster light into a few broad washes, with a cool sky reflection
-    // on shaded foliage. Preserve the time-of-day exposure.
-    let bright = smoothstep(0.62, 0.90, t + 0.24 * edge - 0.11 * x);
-    let sky = mix(vec3<f32>(0.036, 0.099, 0.140), vec3<f32>(0.18, 0.22, 0.13), bright);
-    let pigment = albedo * light * (0.77 + bright + 0.47 * edge);
-    let lit = (pigment + select(vec3<f32>(0.0), sky, bush)) * mix(0.08, 1.0, day);
+    let highlight = smoothstep(0.60, 0.95, t + 0.32 * edge - 0.10 * x);
+    let foliage = mesh.stand_light * (0.66 + 0.78 * highlight + 0.36 * edge);
+    let lit = select(vec3<f32>(0.067, 0.040, 0.031) * mesh.density, foliage, leaves);
     let fogged = with_distance_fog(vec4<f32>(lit, 1.0), mesh.world_position.xyz, mesh.position.xy);
+    @if(TONEMAP_IN_SHADER)
     return tone_mapping(fogged, view.color_grading);
+    @if(!TONEMAP_IN_SHADER)
+    return fogged;
 }
 
 @fragment
