@@ -11,7 +11,7 @@ import vegetation_shaders::wesl::curve::{
 import vegetation_shaders::wesl::wind::{deform_along_curve, wind_field, WindInputs};
 import vegetation_shaders::wesl::hash::{hash_u32_to_unit, value_noise_2};
 import vegetation_tree_field::shaders::authored_lod::is_conifer;
-import vegetation_shaders::wesl::canopy::{canopy_brush, crown_paint};
+import vegetation_shaders::wesl::canopy::{baked_brush, canopy_brush, crown_paint};
 import vegetation_shaders::wesl::tuft::{crown_vertices, TuftVertex, crown_surface, tuft_vertex, conifer_tuft_vertex};
 import vegetation_shaders::wesl::foliage_mask::{
     foliage_needle_mask,
@@ -41,6 +41,7 @@ import vegetation_tree_field::shaders::hanging::{hanging_spray, hanging_uv, hang
 @group(0) @binding(6) var brush_field: texture_2d<f32>;
 @group(0) @binding(7) var crown_field: texture_3d<f32>;
 @group(0) @binding(8) var paint_filter: sampler;
+@group(0) @binding(9) var fan_atlas: texture_2d<f32>;
 
 const PARENT_NONE: u32 = 0xFFFFFFFFu;
 const DRAPE_SHAPE: f32 = 1.5;
@@ -440,6 +441,13 @@ fn authored_coverage(in:LeafVertexOutput,footprint:f32)->vec2<f32> {
     return broadleaf_paint(in);
 }
 
+fn fan_paint(in:LeafVertexOutput, detail:f32) -> vec2<f32> {
+    @if(TREE_BRUSH_ATLAS)
+    return baked_brush(fan_atlas,paint_filter,in.uv,in.canopy_tone.y,in.pack.y);
+    @if(!TREE_BRUSH_ATLAS)
+    return canopy_brush(brush_field,paint_filter,in.canopy_position.xy,in.uv,clamp(in.pack.x,7.0,12.0),in.canopy_tone.y,detail);
+}
+
 fn broadleaf_paint(in:LeafVertexOutput) -> vec2<f32> {
     if (in.pack.w<0.0) {
         let toward=select(view.world_position.xyz-in.world_position,
@@ -451,7 +459,7 @@ fn broadleaf_paint(in:LeafVertexOutput) -> vec2<f32> {
         return paint.yz;
     }
     let fringe=smoothstep(12.0,65.0,in.pack.y);
-    let brush=canopy_brush(brush_field,paint_filter,in.canopy_position.xy,in.uv,clamp(in.pack.x,7.0,12.0),in.canopy_tone.y,fringe);
+    let brush=fan_paint(in,fringe);
     @if(!TREE_SHADE_VISIBLE)
     if (brush.x<0.0) {discard;}
     return vec2<f32>(brush.y,fringe*smoothstep(0.49,0.78,brush.y));
@@ -522,8 +530,7 @@ fn solid_fragment() -> @location(0) vec4<f32> {
 
 @fragment
 fn fringe_fragment(in: LeafVertexOutput) -> @location(0) vec4<f32> {
-    let brush = canopy_brush(brush_field, paint_filter, in.canopy_position.xy,
-        in.uv, clamp(in.pack.x, 7.0, 12.0), in.canopy_tone.y, 1.0);
+    let brush = fan_paint(in,1.0);
     if (brush.x < 0.0) { discard; }
     return vec4<f32>(1.0);
 }

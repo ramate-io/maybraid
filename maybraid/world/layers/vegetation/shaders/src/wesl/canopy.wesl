@@ -141,3 +141,16 @@ fn crown_paint(field:texture_3d<f32>, filter_s:sampler, p: vec3<f32>, phase: f32
         + (tip-0.20*fine)*0.28 + close*(wash-0.62)*0.60;
     return vec3<f32>(mix(0.35,edge,broad),pigment,tip*smoothstep(0.40,0.83,dab));
 }
+
+// Four by four seeded fan variants, each with a one-texel center-to-edge
+// clamp. R encodes signed coverage around 0.5, G carries the paint weight.
+// Interpolate between two prefiltered scales without sampling adjacent tiles.
+fn baked_brush(atlas:texture_2d<f32>,filter_s:sampler,uv:vec2<f32>,phase:f32,pixels:f32) -> vec2<f32> {
+    let variant = min(15u,u32(phase * 16.0));
+    let tile = vec2<f32>(f32(variant % 4u), f32(variant / 4u));
+    let local = saturate(vec2<f32>(uv.x * 0.5 + 0.5,uv.y));
+    // Clamp to centers at the coarsest (16x16) mip as well.
+    let p = (tile + clamp(local,vec2<f32>(0.03125),vec2<f32>(0.96875))) * 0.25;
+    let mip = 2.0 - 2.0*smoothstep(24.0,192.0,pixels);
+    return textureSampleLevel(atlas,filter_s,p,mip).rg - vec2<f32>(0.5,0.0);
+}
