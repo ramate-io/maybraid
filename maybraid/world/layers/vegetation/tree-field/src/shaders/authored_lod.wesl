@@ -68,3 +68,7 @@ fn authored_leaf_bucket(view: GrassViewUniform, plant: PlantDescriptor, leaf: Le
     if (px < 56.0) { return max(band, 1u); }
     return band;
 }
+
+fn is_conifer(species: f32) -> bool {
+    return species >= 8.5 && species < 12.5;
+}

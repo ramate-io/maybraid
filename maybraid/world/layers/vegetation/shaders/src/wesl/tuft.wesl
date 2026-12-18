@@ -43,6 +43,10 @@ fn crown_vertices(lod:u32)->u32 {
 }
 
 fn tuft_vertex(seed:u32,flattened:bool,lod:u32,index:u32)->TuftVertex {
+    return crown_surface(seed,flattened,lod,index,1.0,1.0);
+}
+
+fn crown_surface(seed:u32,flattened:bool,lod:u32,index:u32,body_scale:f32,fan_width:f32)->TuftVertex {
     if (index>=crown_vertices(lod)) {
         return TuftVertex(vec3<f32>(0.0),vec3<f32>(0.0,1.0,0.0),vec2<f32>(0.0),0u);
     }
@@ -70,6 +74,8 @@ fn tuft_vertex(seed:u32,flattened:bool,lod:u32,index:u32)->TuftVertex {
             let height=select(-0.15,0.14,upper)+0.155*(vigor-0.5);
             position=vec3<f32>(cos(angle)*radius,height,sin(angle)*radius);
         }
+        // The authored branch meets the lower pole in every band.
+        if (v != 0u) { position *= body_scale; }
         uv=vec2<f32>(0.0,position.y+0.5);
     } else {
         // Eight uneven leaders persist through every band. Four companions
@@ -79,6 +85,9 @@ fn tuft_vertex(seed:u32,flattened:bool,lod:u32,index:u32)->TuftVertex {
         let stride=select(6u,12u,lod==0u);
         group=1u+fringe/stride;
         uv=tuft_parameter(select(2u,1u,lod==0u),fringe%stride);
+        // Trim empty corners in geometry. Preserve the original brush
+        // coordinates at every surviving point, including the full tips.
+        uv.x *= fan_width;
         let branch=(group-1u)%8u;
         let fork=(group-1u)/8u;
         let vigor=hash_u32_to_unit(seed^(branch*747796405u));

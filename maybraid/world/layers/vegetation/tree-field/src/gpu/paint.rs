@@ -79,12 +79,20 @@ pub(super) enum Stage {
 	Single,
 	Coverage,
 	Visible,
+	BodyDepth,
+	FringeDepth,
+	CrownVisible,
+}
+
+static MODE: std::sync::LazyLock<String> =
+	std::sync::LazyLock::new(|| std::env::var("MAYBRAID_FOLIAGE_PATH").unwrap_or_default());
+
+pub fn core(samples: u32) -> bool {
+	samples == 1 && MODE.as_str() == "core"
 }
 
 impl Stage {
 	pub fn for_view(foliage: bool, samples: u32) -> Self {
-		static MODE: std::sync::LazyLock<String> =
-			std::sync::LazyLock::new(|| std::env::var("MAYBRAID_FOLIAGE_PATH").unwrap_or_default());
 		Self::choose(foliage, samples, &MODE)
 	}
 
@@ -95,7 +103,7 @@ impl Stage {
 		match mode {
 			"reference" => Self::Reference,
 			"single" => Self::Single,
-			"" | "depth" if samples == 1 => Self::Visible,
+			"" | "depth" | "core" if samples == 1 => Self::Visible,
 			_ => Self::Single,
 		}
 	}
@@ -106,6 +114,12 @@ impl Stage {
 
 	pub fn configure(self, d: &mut RenderPipelineDescriptor) {
 		let Some(f) = d.fragment.as_mut() else { return };
+		let mask = vegetation_grass_field::GroveDrawMask::camera();
+		if matches!(self, Self::BodyDepth | Self::FringeDepth | Self::CrownVisible) {
+			let core = bevy::shader::ShaderDefVal::Bool("TREE_CORE".into(), true);
+			d.vertex.entry_point = Some("crown_vertex".into());
+			f.shader_defs.push(core);
+		}
 		match self {
 			Self::Wood => {
 				if std::env::var("MAYBRAID_SKIP_CAMERA_DRAWS")
@@ -121,15 +135,33 @@ impl Stage {
 					.push(bevy::shader::ShaderDefVal::Bool("TREE_HASH_PAINT".into(), true));
 			}
 			Self::Single => d.label = Some("tree_foliage_single".into()),
-			Self::Coverage => {
-				d.label = Some("tree_foliage_coverage".into());
-				f.entry_point = Some("coverage_fragment".into());
+			Self::Coverage | Self::BodyDepth | Self::FringeDepth => {
+				let (label, entry) = match self {
+					Self::BodyDepth => ("tree_crown_body", "solid_fragment"),
+					Self::FringeDepth => ("tree_crown_fringe", "fringe_fragment"),
+					_ => ("tree_foliage_coverage", "coverage_fragment"),
+				};
+				d.label = Some(label.into());
+				f.entry_point = Some(if mask.coverage { "solid_fragment" } else { entry }.into());
 				for target in f.targets.iter_mut().flatten() {
 					target.write_mask = ColorWrites::empty();
 				}
 			}
-			Self::Visible => {
-				d.label = Some("tree_foliage_visible".into());
+			Self::Visible | Self::CrownVisible => {
+				d.label = Some(
+					if self == Self::Visible {
+						"tree_foliage_visible"
+					} else {
+						"tree_crown_visible"
+					}
+					.into(),
+				);
+				if self == Self::CrownVisible {
+					f.entry_point = Some("crown_fragment".into());
+				}
+				if mask.lighting {
+					f.entry_point = Some("flat_fragment".into());
+				}
 				f.shader_defs
 					.push(bevy::shader::ShaderDefVal::Bool("TREE_SHADE_VISIBLE".into(), true));
 				if let Some(depth) = d.depth_stencil.as_mut() {
@@ -167,11 +199,12 @@ mod tests {
 
 	#[test]
 	fn split_path_preserves_multisample_and_wood_draws() {
-		for mode in ["", "depth", "single", "reference"] {
+		for mode in ["", "depth", "single", "reference", "core"] {
 			assert_eq!(Stage::choose(false, 1, mode), Stage::Wood);
 			assert_ne!(Stage::choose(true, 4, mode), Stage::Visible);
 		}
 		assert_eq!(Stage::choose(true, 1, "depth"), Stage::Visible);
+		assert_eq!(Stage::choose(true, 1, "core"), Stage::Visible);
 		assert_eq!(Stage::choose(true, 1, ""), Stage::Visible);
 		assert_eq!(Stage::Wood.draw_count() + Stage::Visible.draw_count(), 9);
 		assert_eq!(Stage::Wood.draw_count() + Stage::Single.draw_count(), 6);
@@ -198,5 +231,26 @@ mod tests {
 			visible.fragment.unwrap().targets[0].as_ref().unwrap().write_mask,
 			ColorWrites::ALL
 		);
+	}
+	#[test]
+	fn crown_depth_and_color_share_vertex_specialization() {
+		let pipeline = |stage: Stage| {
+			let mut d = super::super::opaque_descriptor("test", Default::default(), vec![]);
+			stage.configure(&mut d);
+			d
+		};
+		let color = pipeline(Stage::CrownVisible);
+		assert_eq!(color.vertex.entry_point.as_deref(), Some("crown_vertex"));
+		for (stage, entry) in
+			[(Stage::BodyDepth, "solid_fragment"), (Stage::FringeDepth, "fringe_fragment")]
+		{
+			let depth = pipeline(stage);
+			assert_eq!(depth.vertex.entry_point, color.vertex.entry_point);
+			let f = depth.fragment.unwrap();
+			assert_eq!(f.entry_point.as_deref(), Some(entry));
+			assert!(f.targets[0].as_ref().unwrap().write_mask.is_empty());
+			assert_eq!(depth.depth_stencil.unwrap().depth_write_enabled, Some(true));
+		}
+		assert_eq!(color.depth_stencil.unwrap().depth_compare, Some(CompareFunction::Equal));
 	}
 }
