@@ -1,7 +1,10 @@
 //! Independent terrain detail over published Durham columns.
 mod gpu;
+mod physics;
 mod recipe;
+mod shore;
 mod stream;
+pub use physics::{RockActor, RockBody, RockIndex, RockQuery};
 pub use recipe::{
 	origin, owner, Block, FeatureId, Owner, Patch, Pending, Recipe, Samples, Surface, CAPACITY,
 	SIDE,
@@ -19,5 +22,6 @@ impl Plugin for RockFieldPlugin {
 			stream::update.in_set(RockSystems).after(lod::hcsg::HcsgSessionRestarted),
 		);
 		gpu::install(app);
+		physics::install(app);
 	}
 }

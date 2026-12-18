@@ -76,3 +76,42 @@ impl GameplayQuery<'_, '_> {
 		}
 	}
 }
+
+/// Optional secondary fixed geometry, composed once when the main index
+/// publishes. A closer unresolved region still wins ties with a solid hit.
+#[derive(Resource)]
+pub struct DistantDetail(pub Arc<dyn DistantQuery>);
+
+struct Joined(Arc<dyn DistantQuery>, Arc<dyn DistantQuery>);
+
+impl DistantGeometry {
+	pub fn with_detail(primary: Arc<dyn DistantQuery>, detail: Option<&DistantDetail>) -> Self {
+		match detail {
+			None => Self(primary),
+			Some(other) => Self(Arc::new(Joined(primary, other.0.clone()))),
+		}
+	}
+}
+
+impl DistantQuery for Joined {
+	fn cast(
+		&self,
+		origin: Vec3,
+		direction: Dir3,
+		distance: f32,
+		radius: f32,
+	) -> Option<DistantHit> {
+		let first = self.0.cast(origin, direction, distance, radius);
+		let limit = first.map_or(distance, DistantHit::distance);
+		match self.1.cast(origin, direction, limit, radius) {
+			Some(hit)
+				if first.is_none()
+					|| hit.distance() < limit
+					|| matches!(hit, DistantHit::Pending { .. }) =>
+			{
+				Some(hit)
+			}
+			_ => first,
+		}
+	}
+}
