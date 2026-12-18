@@ -16,9 +16,9 @@ pub struct TuftVertex {
 pub fn tuft_vertex_count(lod: u32) -> u32 {
 	crown_sectors(lod) * 12
 		+ match lod {
-			0 => 72,
-			1 => 36,
-			_ => 18,
+			0 => 264,
+			1 => 72,
+			_ => 48,
 		}
 }
 
@@ -87,7 +87,7 @@ pub fn tuft_vertex(seed: u32, flattened: bool, lod: u32, index: u32) -> TuftVert
 				let vigor = hash_u32_to_unit(
 					seed ^ spoke.wrapping_mul(747_796_405) ^ if upper { 12345 } else { 0 },
 				);
-				let radius = 0.37 + 0.11 * vigor;
+				let radius = 0.33 + 0.095 * vigor;
 				let height = if upper { 0.14 } else { -0.15 } + 0.11 * (vigor - 0.5);
 				Vec3::new(angle.cos() * radius, height, angle.sin() * radius)
 			}
@@ -95,16 +95,21 @@ pub fn tuft_vertex(seed: u32, flattened: bool, lod: u32, index: u32) -> TuftVert
 		uv = Vec2::new(0.0, position.y + 0.5);
 	} else {
 		let fringe = index - sectors * 12;
-		group = 1 + fringe / 6;
-		uv = parameter(2, fringe % 6);
+		let stride = if lod == 0 { 12 } else { 6 };
+		group = 1 + fringe / stride;
+		uv = parameter(if lod == 0 { 1 } else { 2 }, fringe % stride);
 		let angle = yaw + group as f32 * 2.399963;
 		let radial = Vec3::new(angle.cos(), 0.0, angle.sin());
 		let side = Vec3::new(-radial.z, 0.0, radial.x);
-		let rise = hash_u32_to_unit(seed ^ group.wrapping_mul(747_796_405)) - 0.5;
-		let spread = side * 0.11 + Vec3::Y * if group.is_multiple_of(2) { 0.09 } else { -0.09 };
-		position = radial * (0.28 + uv.y * (0.40 + 0.15 * rise))
+		let vigor = hash_u32_to_unit(seed ^ group.wrapping_mul(747_796_405));
+		let lift = (group as f32 * 0.41421356 + 0.37 * vigor).fract() - 0.5;
+		let reach = 0.274 + 0.10 * vigor - 0.20 * lift.abs();
+		let spread = side * (0.13 + 0.05 * vigor)
+			+ Vec3::Y * if group.is_multiple_of(2) { 0.08 } else { -0.08 };
+		let arch = if lod == 0 && fringe.is_multiple_of(3) { 0.045 } else { 0.0 };
+		position = radial * (0.286 + uv.y * reach)
 			+ spread * uv.x
-			+ Vec3::Y * (rise * (0.22 + 0.49 * uv.y));
+			+ Vec3::Y * (lift * (0.37 + 0.44 * uv.y) + arch);
 	}
 	let squash = if flattened { 0.76 } else { 1.0 };
 	let normal = (position * Vec3::new(1.0, 1.42 / squash, 1.0)).normalize();
@@ -206,17 +211,18 @@ mod tests {
 	fn bands_keep_the_lower_pole_and_reduce_fringe_without_moving_sprays() {
 		for seed in [0, 17, 1337, u32::MAX] {
 			for flattened in [false, true] {
-				for (lod, sprays) in [(0, 12), (1, 6), (2, 3)] {
+				for (lod, sprays, stride) in [(0, 22, 12), (1, 12, 6), (2, 8, 6)] {
 					assert_eq!(
 						tuft_vertex(seed, flattened, lod, 0).position,
 						lower_attachment(seed, flattened)
 					);
 					let start = crown_sectors(lod) * 12;
-					assert_eq!(tuft_vertex_count(lod) - start, sprays * 6);
-					for i in 0..sprays * 6 {
+					assert_eq!(tuft_vertex_count(lod) - start, sprays * stride);
+					for i in 0..sprays * stride {
 						let v = tuft_vertex(seed, flattened, lod, start + i);
-						assert_eq!(v, tuft_vertex(seed, flattened, 0, crown_sectors(0) * 12 + i));
-						assert_eq!(v.group_id, 1 + i / 6);
+						let near = crown_sectors(0) * 12 + (i / stride) * 12;
+						assert!((near..near + 12).any(|j| tuft_vertex(seed, flattened, 0, j) == v));
+						assert_eq!(v.group_id, 1 + i / stride);
 					}
 				}
 			}
@@ -300,9 +306,6 @@ mod tests {
 					// an orthographic render. Geometry alone can hide a broken mask.
 					let area = signs.iter().sum::<f32>();
 					let v = &vertices[3 * i..3 * i + 3];
-					if v[0].group_id == 0 {
-						return true;
-					}
 					let uv = (v[0].uv * signs[1] + v[1].uv * signs[2] + v[2].uv * signs[0]) / area;
 					let p = (v[0].position * signs[1]
 						+ v[1].position * signs[2]
@@ -311,6 +314,16 @@ mod tests {
 					let regional = Vec2::new(p.x - 0.63 * p.z, p.y + 0.28 * p.x) * 3.0;
 					let phase =
 						hash_u32_to_unit(seed.wrapping_add(v[0].group_id * 131) ^ 0xa076_1d65);
+					if v[0].group_id == 0 {
+						let normal = (v[0].normal * signs[1]
+							+ v[1].normal * signs[2]
+							+ v[2].normal * signs[0])
+							.normalize();
+						let facing = normal[[1, 2, 0][plane]].abs();
+						let pixels = [110.0, 25.0, 8.0][lod as usize];
+						return crate::wesl::canopy::crown_coverage(p, phase, facing, pixels)
+							>= 0.0;
+					}
 					let detail = if lod == 0 { 1.0 } else { 0.0 };
 					crate::wesl::canopy::brush_coverage(regional, uv, 8.0, phase, detail) >= 0.0
 				})
@@ -354,7 +367,7 @@ mod tests {
 	}
 
 	#[test]
-	fn opaque_bodies_form_connected_crowns_with_open_edges_in_three_planes() {
+	fn painted_bodies_form_connected_crowns_with_open_edges_in_three_planes() {
 		for seed in [0, 17, 1337, u32::MAX] {
 			for flattened in [false, true] {
 				for lod in 0..3 {

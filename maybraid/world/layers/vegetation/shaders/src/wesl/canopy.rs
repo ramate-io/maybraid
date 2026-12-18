@@ -114,7 +114,7 @@ pub(super) fn brush_coverage(regional: Vec2, uv: Vec2, scale: f32, phase: f32, d
 	let pigment = value_noise_2(stroke);
 	let q = Vec2::new(uv.x * if uv.x >= 0.0 { 1.0 } else { 1.16 }, uv.y * 2.0 - 1.0);
 	let radius = q.length_squared() * (0.48 + 0.52 * smoothstep(0.08, 0.34, uv.y));
-	let edge = 0.70 - radius + (wash - 0.5) * 0.38 + (pigment - 0.5) * 0.54;
+	let edge = 0.40 - radius + (wash - 0.5) * 0.44 + (pigment - 0.5) * 0.85;
 	if detail > 0.0 && edge.abs() < 0.24 {
 		let p = stroke * Vec2::new(4.3, 2.9) + Vec2::new(pigment, wash) * 1.8;
 		let dab = p - p.floor() - Vec2::splat(0.5);
@@ -122,6 +122,27 @@ pub(super) fn brush_coverage(regional: Vec2, uv: Vec2, scale: f32, phase: f32, d
 		return edge + detail * (0.14 - 0.86 * (tip * tip + dab.y * dab.y)).clamp(-0.23, 0.14);
 	}
 	edge
+}
+
+/// Signed silhouette coverage in crown_paint, used only by projection tests.
+#[cfg(test)]
+pub(super) fn crown_coverage(p: Vec3, phase: f32, facing: f32, pixels: f32) -> f32 {
+	let broad = smoothstep(6.0, 25.0, pixels);
+	let fine = smoothstep(26.0, 95.0, pixels);
+	use crate::wesl::hash::volume_noise;
+	let wash = volume_noise(p * 11.0 + Vec3::splat(phase * 31.0));
+	let stroke = p * Vec3::new(32.0, 39.0, 31.0)
+		+ Vec3::new(wash * 1.4, -1.2 * wash, 0.6 * wash)
+		+ Vec3::splat(phase * 53.0);
+	let dab = volume_noise(stroke);
+	let stroke = stroke.truncate() + Vec2::new(0.67, -0.45) * stroke.z;
+	let pigment = wash + (dab - wash) * (0.32 + fine * 0.20);
+	let cell =
+		(stroke * Vec2::new(1.2, 1.6) + Vec2::new(dab, wash) * 2.5).fract_gl() - Vec2::splat(0.5);
+	let edge = (cell.x + 0.48 * cell.y).abs() + 2.6 * cell.y * cell.y;
+	let tip = fine * (1.0 - smoothstep(0.14, 0.36, edge));
+	let signed = facing * 0.58 + (pigment - 0.58) * 0.93 + (tip - 0.20 * fine) * 0.28;
+	0.35 + broad * (signed - 0.35)
 }
 
 #[cfg(test)]

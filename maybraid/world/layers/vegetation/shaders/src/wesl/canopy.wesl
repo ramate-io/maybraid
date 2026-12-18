@@ -1,11 +1,11 @@
 //! Hierarchical canopy density in a shared, immutable regional frame.
 //!
-//! XY is the gap plane; Z is depth through that region. Both density levels
+//! In canopy_field, XY is the gap plane; Z is depth through that region. Both density levels
 //! deliberately ignore Z: overlapping front/rear clumps cannot fill a gap.
 //! Callers choose the frame/region size, seed and final coverage threshold.
 //! No descriptors, bindings, camera/time, derivatives, noise loops or discard.
 
-import vegetation_shaders::wesl::hash::{hash_u32_to_unit, value_noise_2};
+import vegetation_shaders::wesl::hash::{hash_u32_to_unit, value_noise_2, volume_noise};
 
 struct CanopyFieldParams {
     macro_scale: f32,
@@ -73,11 +73,11 @@ fn canopy_brush(
     let frequency=clamp(scale*0.68,2.8,16.0);
     let stroke=vec2<f32>(uv.x+0.57*uv.y,1.36*uv.y-0.25*uv.x)*frequency+vec2<f32>(phase*31.0);
     let pigment=value_noise_2(stroke);
-    // The asymmetric fan has more room on its right. Protect the narrow
+    // Round off the four corners of the fan. Protect the narrow
     // root and lobe center, including the attachment of hanging sprays.
     let q=vec2<f32>(uv.x*select(1.16,1.0,uv.x>=0.0),uv.y*2.0-1.0);
     let radius=dot(q,q)*mix(0.48,1.0,smoothstep(0.08,0.34,uv.y));
-    let edge=0.70-radius+(wash-0.5)*0.38+(pigment-0.5)*0.54;
+    let edge=0.40-radius+(wash-0.5)*0.44+(pigment-0.5)*0.85;
     var coverage=edge;
     if (detail>0.0 && abs(edge)<0.24) {
         // One tapered dab on the fringe. Displace the rows with both washes
@@ -86,6 +86,29 @@ fn canopy_brush(
         let tip=dab.x*(1.0+0.85*dab.y);
         coverage+=detail*clamp(0.14-0.86*(tip*tip+dab.y*dab.y),-0.23,0.14);
     }
-    let paint=mix(wash,pigment,0.33);
+    let paint=mix(wash,pigment,0.62);
     return vec2<f32>(coverage,paint);
+}
+
+// Radial normals supply a smooth silhouette even on faceted geometry.
+// Work in the immutable clump frame, so the cutouts, pigments and small
+// flecks travel together. x = signed coverage, y = wash, z = leaf tips.
+fn crown_paint(p: vec3<f32>, phase: f32, facing: f32, pixels: f32) -> vec3<f32> {
+    let broad = smoothstep(6.0, 25.0, pixels);
+    let fine = smoothstep(26.0, 95.0, pixels);
+    let wash = volume_noise(p*11.0 + phase*31.0);
+    let stroke = p*vec3<f32>(32.0,39.0,31.0)
+        + vec3<f32>(wash*1.4, -1.2*wash, 0.6*wash) + phase*53.0;
+    let dab = volume_noise(stroke);
+    let pigment = mix(wash,dab,0.32 + fine*0.20);
+    // Irregular pairs of slanted, pointed leaf strokes. Fade to the
+    // coarser painted patches before they can shimmer at a distance.
+    var tip = 0.0;
+    if (fine > 0.0) {
+        let cell = fract((stroke.xy+stroke.z*vec2<f32>(0.67,-0.45))*vec2<f32>(1.2,1.6) + vec2<f32>(dab,wash)*2.5)-0.5;
+        let edge = abs(cell.x + 0.48*cell.y) + 2.6*cell.y*cell.y;
+        tip = fine*(1.0-smoothstep(0.14,0.36,edge));
+    }
+    let edge = facing*0.58 + (pigment-0.58)*0.93 + (tip-0.20*fine)*0.28;
+    return vec3<f32>(mix(0.35,edge,broad),pigment,tip*smoothstep(0.40,0.83,dab));
 }

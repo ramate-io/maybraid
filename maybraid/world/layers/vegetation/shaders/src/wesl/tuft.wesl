@@ -38,8 +38,8 @@ fn crown_sectors(lod:u32)->u32 {
 }
 
 fn crown_vertices(lod:u32)->u32 {
-    let sprays=select(select(12u,6u,lod==1u),3u,lod>=2u);
-    return crown_sectors(lod)*12u+sprays*6u;
+    let sprays=select(select(22u,12u,lod==1u),8u,lod>=2u);
+    return crown_sectors(lod)*12u+sprays*select(6u,12u,lod==0u);
 }
 
 fn tuft_vertex(seed:u32,flattened:bool,lod:u32,index:u32)->TuftVertex {
@@ -64,24 +64,28 @@ fn tuft_vertex(seed:u32,flattened:bool,lod:u32,index:u32)->TuftVertex {
             let turn=(f32(spoke)+select(0.0,0.46,upper))/f32(sectors);
             let angle=yaw+turn*6.2831853;
             let vigor=hash_u32_to_unit(seed^(spoke*747796405u)^select(0u,12345u,upper));
-            let radius=0.37+0.11*vigor;
+            let radius=0.33+0.095*vigor;
             let height=select(-0.15,0.14,upper)+0.11*(vigor-0.5);
             position=vec3<f32>(cos(angle)*radius,height,sin(angle)*radius);
         }
         uv=vec2<f32>(0.0,position.y+0.5);
     } else {
-        // Consecutive golden-angle sprays are retained as a prefix at
-        // coarser levels. Only these thin, sloping tips receive cutouts.
+        // A prefix of the same spiralling boughs survives at distance.
+        // The middle and far fans share the four corners of the arched fan.
         let fringe=index-sectors*12u;
-        group=1u+fringe/6u;
-        uv=tuft_parameter(2u,fringe%6u);
+        let stride=select(6u,12u,lod==0u);
+        group=1u+fringe/stride;
+        uv=tuft_parameter(select(2u,1u,lod==0u),fringe%stride);
         let angle=yaw+f32(group)*2.399963;
         let radial=vec3<f32>(cos(angle),0.0,sin(angle));
         let side=vec3<f32>(-radial.z,0.0,radial.x);
-        let rise=hash_u32_to_unit(seed^(group*747796405u))-0.5;
-        let spread=side*0.11+vec3<f32>(0.0,select(-0.09,0.09,group%2u==0u),0.0);
-        position=radial*(0.28+uv.y*(0.40+0.15*rise))+spread*uv.x
-            +vec3<f32>(0.0,rise*(0.22+0.49*uv.y),0.0);
+        let vigor=hash_u32_to_unit(seed^(group*747796405u));
+        let lift=fract(f32(group)*0.41421356+0.37*vigor)-0.5;
+        let reach=0.274+0.10*vigor-0.20*abs(lift);
+        let spread=side*(0.13+0.05*vigor)+vec3<f32>(0.0,select(-0.08,0.08,group%2u==0u),0.0);
+        let arch=select(0.0,0.045,lod==0u && fringe%3u==0u);
+        position=radial*(0.286+uv.y*reach)+spread*uv.x
+            +vec3<f32>(0.0,lift*(0.37+0.44*uv.y)+arch,0.0);
     }
     let squash=select(1.0,0.76,flattened);
     let normal=normalize(position*vec3<f32>(1.0,1.42/squash,1.0));
