@@ -83,6 +83,7 @@ impl Plugin for WorldLayersPlugin {
 		.add_plugins((
 			BuiltPresentationPlugin::<InDiscovery<DevelopmentNeighborhood>, Ground>::default(),
 			ChicoPresentationPlugin::<InDiscovery<GroveNeighborhood>, Urban>::default(),
+			terrain_rock_field::RockFieldPlugin,
 			BumpOutPresentationPlugin::<
 				InDiscovery<BumpOutRing<NearStream>>,
 				NearStream,
@@ -109,6 +110,7 @@ impl Plugin for WorldLayersPlugin {
 			sync_homeostatic_lifetime
 				.after(SessionCapabilitySystems)
 				.after(HcsgSessionRestarted)
+				.before(terrain_rock_field::RockSystems)
 				.before(HomeostaticMobSystems::Lifecycle),
 		)
 		.add_systems(
@@ -163,11 +165,15 @@ fn sync_homeostatic_lifetime(
 	streaming: Res<TerrainStreaming<Durham>>,
 	mode: Res<State<ActiveGenerationMode>>,
 	mut lifecycle: ResMut<HomeostaticMobLifecycle>,
+	rocks: Option<ResMut<terrain_rock_field::RockSettings>>,
 ) {
 	let installed = session
 		.as_deref()
 		.is_none_or(|session| session.gameplay().is_installed() && session.streaming_enabled());
 	let enabled = installed && streaming.enabled && mode.get().is::<Discovery>();
+	if let Some(mut rocks) = rocks {
+		rocks.active = enabled;
+	}
 	if lifecycle.enabled != enabled {
 		lifecycle.enabled = enabled;
 	}
