@@ -109,6 +109,10 @@ fn crown_paint(p: vec3<f32>, phase: f32, facing: f32, pixels: f32) -> vec3<f32> 
         let edge = abs(cell.x + 0.48*cell.y) + 2.6*cell.y*cell.y;
         tip = fine*(1.0-smoothstep(0.14,0.36,edge));
     }
-    let edge = facing*0.58 + (pigment-0.58)*0.93 + (tip-0.20*fine)*0.28;
+    // Open connected gaps in a large clump. Reuse the broad wash so
+    // the cutouts and the pigment agree as finer marks resolve.
+    let close = smoothstep(70.0, 235.0, pixels);
+    let edge = facing*(0.58 - 0.27*close) + (pigment-0.58)*0.93
+        + (tip-0.20*fine)*0.28 + close*(wash-0.62)*0.60;
     return vec3<f32>(mix(0.35,edge,broad),pigment,tip*smoothstep(0.40,0.83,dab));
 }

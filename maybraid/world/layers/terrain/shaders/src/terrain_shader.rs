@@ -6,11 +6,13 @@
 
 mod band;
 mod grass;
+mod ground;
 mod noise_uniform;
 mod swatch;
 
 pub use band::TerrainBandUniform;
 pub use grass::TerrainGrassUniform;
+pub use ground::TerrainGroundUniform;
 pub use noise_uniform::{TerrainNoiseUniform, EVEN_BAND_BLEND_WEIGHT};
 pub use swatch::{TerrainSwatchUniform, EVEN_SWATCH_FOLD_WEIGHT};
 
@@ -89,6 +91,9 @@ pub struct TerrainShader {
 	/// Authored grass coverage and lush/dry blade palette.
 	#[uniform(3)]
 	pub grass: TerrainGrassUniform,
+	/// Continuous ground palette shared across all terrain meshes.
+	#[uniform(4)]
+	pub ground: TerrainGroundUniform,
 }
 
 impl Default for TerrainShader {
@@ -98,6 +103,7 @@ impl Default for TerrainShader {
 			style_params: Vec4::new(0.35, 2.0, 0.05, 0.82),
 			base_color: Vec4::new(1.0, 1.0, 1.0, 1.0),
 			grass: TerrainGrassUniform::default(),
+			ground: TerrainGroundUniform::default(),
 		}
 	}
 }

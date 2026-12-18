@@ -2,7 +2,7 @@
 //!
 //! Keep the first cascade close for contact detail. Spend the outer two
 //! on the transition from individual trees to forest silhouettes.
-//! Low uses 512² maps to 120 m and High uses 2048² maps to 300 m.
+//! Low uses 512² maps to 360 m and High uses 2048² maps to 640 m.
 //!
 //! Cascade **count** stays at 4 for every preset. Bevy 0.19's directional
 //! visibility pass keeps a per-thread queue sized to the last cascade count;
@@ -92,8 +92,8 @@ impl ShadowQuality {
 		// Preserve the original contact ranges on both presets. The last
 		// interval leaves room for a soft exit from direct shadows.
 		config.bounds = match self {
-			Self::High | Self::Off => vec![10., 25., 90., 300.],
-			Self::Low => vec![10., 18., 46., 120.],
+			Self::High | Self::Off => vec![10., 25., 150., 640.],
+			Self::Low => vec![10., 18., 84., 360.],
 		};
 		config
 	}
@@ -135,12 +135,12 @@ mod tests {
 	}
 
 	#[test]
-	fn low_keeps_four_near_cascades() {
+	fn low_keeps_four_cascades_with_a_distant_shadow_band() {
 		let low = ShadowQuality::Low.cascade_config();
 		let high = ShadowQuality::High.cascade_config();
 		assert_eq!(low.bounds.len(), high.bounds.len());
 		assert_eq!(low.bounds.len(), 4);
-		assert!((low.bounds[3] - 120.0).abs() < 1e-3);
+		assert!((low.bounds[3] - 360.0).abs() < 1e-3);
 		assert_eq!(ShadowQuality::Low.shadow_map_size(), 512);
 		assert!(ShadowQuality::Low.maps_enabled());
 	}
@@ -160,7 +160,7 @@ mod tests {
 		let high = ShadowQuality::High.cascade_config();
 		let bevy = CascadeShadowConfigBuilder::default().build();
 		assert_eq!(high.bounds[0], bevy.bounds[0]);
-		assert_eq!(high.bounds[3], 300.);
+		assert_eq!(high.bounds[3], 640.);
 		for config in [high, ShadowQuality::Low.cascade_config()] {
 			assert!(config.bounds.windows(2).all(|w| w[1] > w[0]));
 		}

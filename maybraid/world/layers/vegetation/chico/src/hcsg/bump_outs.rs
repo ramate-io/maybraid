@@ -24,7 +24,7 @@ use lod::scene::{LodScene, LodSceneLevel, LodSceneStatus};
 use lod::{LodSceneRefreshRegionPlugin, LodViewer};
 use lod_gimme::GimmeLodSceneRefreshPlugin;
 use terrain_chunk_ref::{TerrainChunkRef, TerrainChunkRefPlugin};
-use vegetation_bumpout::{BumpOut, BumpOutPlugin};
+use vegetation_bumpout::{BumpOut, BumpOutPlugin, StandPatch};
 use vegetation_components::scene_children;
 
 use super::{ForestGround, GROVE_COLUMN_Y};
@@ -153,6 +153,7 @@ pub struct BumpedOut<P, G: ForestGround> {
 	pub cell: Aabb3d,
 	pub bump_out: BumpOut,
 	pub terrain: TerrainChunkRef<G::Mesh>,
+	stand: Option<StandPatch>,
 	_proxy: PhantomData<fn() -> P>,
 }
 
@@ -212,13 +213,30 @@ impl<P: CanopyProxy, G: ForestGround> hcsg::GenerationScheme for BumpedOut<P, G>
 		let selection = cx.get::<ForestSelection>(Id::Universal)?;
 		let proxy = P::select(*selection, cell)?;
 		let mut bump_out = bump_out_from_cell(&proxy, bump_out_noise(&selection.noise))?;
+		let mut stand = None;
 		if P::STREAM.is_some() {
 			// Blend at the 3D tree cutoff. A square XZ hole would leave bare
 			// corners and exposed slopes well beyond the last visible tree.
 			let profile = bump_out.style().as_values();
-			bump_out.material = bump_out
-				.material
-				.with_scalars(profile.into_iter().chain([GROVE_PRESENT_RADIUS_M]));
+			if proxy.samples.iter().any(|s| s.height_m >= 8.0) {
+				stand = Some(StandPatch::sample(cell.max.x - cell.min.x, |x, z| {
+					G::height_at(&surface, cell.min.x + x, cell.min.z + z)
+				}));
+			}
+			// Interpolate growth habit with the same neighbourhood as height.
+			use crate::ForestGroveKind::*;
+			let spires = proxy.samples.map(|sample| match sample.kind {
+				Some(
+					Alpine | ChristmasTaiga | ConiferMassives | AridConiferSapling | ConiferSapling,
+				) => 1.0,
+				_ => 0.0,
+			});
+			bump_out.material = bump_out.material.with_scalars(
+				profile
+					.into_iter()
+					.chain([GROVE_PRESENT_RADIUS_M, 0.0, 0.0, 0.0, 0.0])
+					.chain(spires),
+			);
 		}
 		let footprint = G::footprint(&surface);
 		let bounds = Aabb3d::from_min_max(
@@ -226,7 +244,7 @@ impl<P: CanopyProxy, G: ForestGround> hcsg::GenerationScheme for BumpedOut<P, G>
 			Vec3::new(cell.max.x, footprint.max.y + bump_out.max_vertical_displacement, cell.max.z),
 		);
 		let terrain = G::chunk_ref(&surface);
-		Some((Self { cell, bump_out, terrain, _proxy: PhantomData }, bounds))
+		Some((Self { cell, bump_out, terrain, stand, _proxy: PhantomData }, bounds))
 	}
 }
 
@@ -248,6 +266,9 @@ impl<P: CanopyProxy, G: ForestGround> LodScene for BumpedOut<P, G> {
 		let mut children: Vec<Box<dyn Scene>> = Vec::new();
 		if level == LodSceneLevel::Low {
 			children.push(Box::new(self.bump_out.clone().scene(self.terrain.clone())));
+			if let Some(stand) = &self.stand {
+				children.push(Box::new(stand.scene(&self.bump_out, self.cell.min.xz())));
+			}
 		}
 		scene_children(children)
 	}

@@ -141,7 +141,11 @@ pub(super) fn crown_coverage(p: Vec3, phase: f32, facing: f32, pixels: f32) -> f
 		(stroke * Vec2::new(1.2, 1.6) + Vec2::new(dab, wash) * 2.5).fract_gl() - Vec2::splat(0.5);
 	let edge = (cell.x + 0.48 * cell.y).abs() + 2.6 * cell.y * cell.y;
 	let tip = fine * (1.0 - smoothstep(0.14, 0.36, edge));
-	let signed = facing * 0.58 + (pigment - 0.58) * 0.93 + (tip - 0.20 * fine) * 0.28;
+	let close = smoothstep(70.0, 235.0, pixels);
+	let signed = facing * (0.58 - 0.27 * close)
+		+ (pigment - 0.58) * 0.93
+		+ (tip - 0.20 * fine) * 0.28
+		+ close * (wash - 0.62) * 0.60;
 	0.35 + broad * (signed - 0.35)
 }
 

@@ -45,7 +45,7 @@ fn tree_foliage_lit(
     let v = normalize(view_direction);
     // Broad skylight keeps layered foliage readable beneath enormous crowns.
     // This scales the scene's ambient radiance, so dark scenes stay dark.
-    var color = albedo * tree_ambient(n, occlusion) * vec3<f32>(2.05, 2.40, 2.82);
+    var color = albedo * tree_ambient(n, occlusion) * vec3<f32>(2.25, 2.90, 3.64);
     for (var i = 0u; i < directional_count(); i += 1u) {
         let l = directional_direction(i);
         let visibility = directional_shadow(i, position, n);
@@ -56,7 +56,9 @@ fn tree_foliage_lit(
         let alignment = saturate(dot(v, -l));
         let through = back * (0.35 + 0.65 * alignment * alignment);
         let transmitted = vec3<f32>(1.02, 0.98, 0.72) * through * transmission * 0.24;
-        let cavity = mix(0.55, 1.0, saturate(occlusion));
+        // Layered crowns keep their cool recesses even beyond the last
+        // shadow map. The open tips retain the full sun response.
+        let cavity = mix(0.20, 1.0, smoothstep(0.32, 0.95, occlusion));
         color += albedo * directional_color(i) * visibility * cavity * (vec3<f32>(1.12, 1.02, 0.85) * diffuse + transmitted);
     }
     return color;

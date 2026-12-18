@@ -397,12 +397,15 @@ fn foliage_painted_palette(source:vec3<f32>,tone:f32,warmth:f32)->vec3<f32> {
     let green=smoothstep(-0.04,0.21,(source.g-max(source.r,source.b))/max(source.g,0.025));
     let cool=source*vec3<f32>(0.34,0.42,0.76);
     let warm=source*vec3<f32>(1.27,1.15,0.91);
-    let shade=mix(vec3<f32>(0.03,0.18,0.47),vec3<f32>(0.17,0.32,0.055),tone);
-    let sun=mix(vec3<f32>(0.025,1.20,0.68),vec3<f32>(1.55,1.03,0.025),tone);
-    let copper=mix(vec3<f32>(0.26,0.035,0.21),vec3<f32>(1.75,0.34,0.06),warmth);
-    let gold=vec3<f32>(0.73,0.42,0.0)*smoothstep(0.78,1.0,warmth);
-    let wash=mix(mix(shade,sun,warmth)+gold,copper,smoothstep(0.84,0.99,tone))*source.g;
-    return mix(mix(cool,warm,warmth),wash,0.83*green);
+    // Keep an ocean-blue understory across the grove. Broad breaks of
+    // light carry the stronger lemon, celadon and occasional copper hue.
+    let shade=mix(vec3<f32>(0.06,0.38,0.64),vec3<f32>(0.16,0.32,0.32),tone);
+    let leaf=mix(vec3<f32>(0.08,0.96,0.85),vec3<f32>(1.12,1.04,0.20),tone);
+    let copper=mix(vec3<f32>(0.34,0.075,0.24),vec3<f32>(1.70,0.45,0.10),warmth);
+    let light=mix(shade,leaf,smoothstep(0.14,0.88,warmth));
+    let gold=vec3<f32>(0.89,0.61,0.14)*smoothstep(0.75,1.0,warmth);
+    let wash=mix(light+gold,copper,smoothstep(0.86,0.99,tone))*source.g;
+    return mix(mix(cool,warm,warmth),wash,0.87*green);
 }
 
 // Shared color/depth cutouts. Return the pigment and highlight of the
@@ -454,15 +457,15 @@ fn authored_fragment(in: LeafVertexOutput, front: bool, footprint:f32) -> vec4<f
     let tip=smoothstep(0.22,0.92,in.uv.y);
     let upper=smoothstep(-0.55,0.76,n.y);
     let variation=in.canopy_tone.y;
-    let group=smoothstep(0.42,0.58,pigment);
+    let group=smoothstep(0.37,0.63,pigment);
     var warmth=saturate(0.50*group+0.40*upper+0.25*tip+0.24*(variation-0.5)-0.10);
     var occ=mix(0.68,1.0,smoothstep(0.12,0.72,length(in.interior)));
     var transmission=0.21;
     if (broadleaf) {
         // Cool interior, illuminated shoulders and a broken warm rim.
         let outside=smoothstep(0.21,0.56,length(in.interior));
-        warmth=saturate(0.54*group+0.36*upper+0.16*outside+0.30*fleck
-            +0.24*in.canopy_position.z+0.14*(variation-0.5)-0.16);
+        warmth=saturate(0.43*group+0.42*upper+0.16*outside+0.27*fleck
+            +0.27*in.canopy_position.z+0.24*(variation-0.5)-0.19);
         occ=0.34+0.22*upper+0.12*outside+0.12*group+0.20*in.canopy_position.z;
         transmission=0.33;
     } else if (geometry==2u || geometry==3u || geometry==5u) {
@@ -513,7 +516,7 @@ fn proxy_vertex(vert: TemplateVertex, @builtin(instance_index) instance: u32) ->
     let leaf = leaves[compacted[instance]];
     let plant = plants[leaf.plant_index];
     let wind = wind_field(plant.root.xz, WindInputs(view.wind.xy, view.lod_distances.x, view.wind.w, view.world_position.w));
-    var envelope = crown_envelope(leaf, is_conifer(plant.species));
+    var envelope = crown_envelope(leaf);
     var center = authored_wind(envelope.center, plant, wind);
     if (leaf.geometry == 0u) {
         let branch = branches[leaf.parent_branch];
