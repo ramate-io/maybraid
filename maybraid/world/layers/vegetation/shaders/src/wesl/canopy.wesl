@@ -61,3 +61,31 @@ fn canopy_supported_density(field_density:f32,rest:vec3<f32>,inner_radius:f32,ou
     let support=1.0-smoothstep(inner_radius,max(inner_radius+0.001,outer_radius),length(rest));
     return max(field_density,support);
 }
+
+// Broadleaf fast path. The same two washes break up the silhouette and
+// color the bough. The large one is in shared rest space, so adjacent fans
+// open together. The second follows the brush direction on each curved fan.
+// Return signed coverage and paint weight; the caller owns the cutout.
+fn canopy_brush(
+    regional:vec2<f32>,uv:vec2<f32>,scale:f32,phase:f32,detail:f32,
+)->vec2<f32> {
+    let wash=value_noise_2(regional);
+    let frequency=clamp(scale*0.68,2.8,16.0);
+    let stroke=vec2<f32>(uv.x+0.57*uv.y,1.36*uv.y-0.25*uv.x)*frequency+vec2<f32>(phase*31.0);
+    let pigment=value_noise_2(stroke);
+    // The asymmetric fan has more room on its right. Protect the narrow
+    // root and lobe center, including the attachment of hanging sprays.
+    let q=vec2<f32>(uv.x*select(1.16,1.0,uv.x>=0.0),uv.y*2.0-1.0);
+    let radius=dot(q,q)*mix(0.48,1.0,smoothstep(0.08,0.34,uv.y));
+    let edge=0.70-radius+(wash-0.5)*0.38+(pigment-0.5)*0.54;
+    var coverage=edge;
+    if (detail>0.0 && abs(edge)<0.24) {
+        // One tapered dab on the fringe. Displace the rows with both washes
+        // so they cluster without searching nine neighboring leaf centers.
+        let dab=fract(stroke*vec2<f32>(4.3,2.9)+vec2<f32>(pigment,wash)*1.8)-0.5;
+        let tip=dab.x*(1.0+0.85*dab.y);
+        coverage+=detail*clamp(0.14-0.86*(tip*tip+dab.y*dab.y),-0.23,0.14);
+    }
+    let paint=mix(wash,pigment,0.33);
+    return vec2<f32>(coverage,paint);
+}

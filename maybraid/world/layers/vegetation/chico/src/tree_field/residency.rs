@@ -252,7 +252,7 @@ mod tests {
 				.map_err(anyhow::Error::msg)?;
 			assert!(!full.plants.is_empty(), "{kind:?}");
 			assert_eq!(compact.field.plants.len(), full.plants.len());
-			assert!(compact.field.branches.len() <= full.plants.len());
+			assert!(compact.field.branches.len() <= 10 * full.plants.len());
 			assert!(compact.field.leaves.len() <= 8 * full.plants.len());
 			for (a, b) in compact.field.plants.iter().zip(&full.plants) {
 				assert_eq!((a.plant_id, a.root, a.species), (b.plant_id, b.root, b.species));

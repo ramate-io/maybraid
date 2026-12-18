@@ -25,11 +25,6 @@ fn triangles(lod: u32) -> u32 {
 	}
 }
 
-fn yaw(p: Vec3, angle: f32) -> Vec3 {
-	let (sin, cos) = angle.sin_cos();
-	Vec3::new(p.x * cos - p.z * sin, p.y, p.x * sin + p.z * cos)
-}
-
 fn parameter(lod: u32, index: u32) -> Vec2 {
 	let perimeter = [
 		Vec2::new(0.0, 0.0),
@@ -68,58 +63,29 @@ pub fn tuft_vertex(seed: u32, flattened: bool, lod: u32, index: u32) -> TuftVert
 	}
 	let group = (lobe / 3) as usize;
 	let child = (lobe % 3) as usize;
-	let centers = [
-		Vec3::new(-0.31, 0.16, -0.23),
-		Vec3::new(0.28, 0.22, -0.18),
-		Vec3::new(-0.08, -0.03, 0.30),
-		Vec3::new(0.28, -0.20, 0.20),
-		Vec3::new(-0.30, -0.24, 0.08),
-		Vec3::new(0.0, 0.38, 0.04),
-	];
-	let axes = [
-		Vec3::new(-0.86, 0.24, 0.34),
-		Vec3::new(0.68, 0.31, -0.52),
-		Vec3::new(0.48, -0.18, 0.86),
-		Vec3::new(0.71, -0.28, 0.48),
-		Vec3::new(-0.61, 0.15, -0.73),
-		Vec3::new(-0.27, 0.15, -0.94),
-	];
-	let group_scale = [1.0, 0.87, 0.94, 0.78, 0.89, 0.74];
+	let angles = [0.0, 1.09, 2.14, 3.38, 4.12, 5.33];
+	let lifts = [0.38, -0.28, 0.64, -0.58, 0.22, -0.09];
 	let group_seed = seed ^ (group as u32).wrapping_mul(747_796_405);
-	let axis = axes[group].normalize();
-	let side = Vec3::Y.cross(axis).normalize();
-	let along = (axis + side * [-0.66, 0.18, 0.79][child] + Vec3::Y * [0.23, -0.20, 0.08][child])
-		.normalize();
-	let base_across = along.cross(Vec3::Y).normalize();
-	let base_facing = base_across.cross(along).normalize();
-	let roll_seed = group_seed ^ (child as u32).wrapping_mul(2_891_336_453) ^ 0xa511_e9b3;
-	let roll = [-0.85, 0.12, 0.95][child] + (hash_u32_to_unit(roll_seed) - 0.5) * 0.24;
-	let across = base_across * roll.cos() + base_facing * roll.sin();
-	let facing = base_facing * roll.cos() - base_across * roll.sin();
-	let scale = group_scale[group] * [1.0, 0.86, 0.72][child];
-	let root = centers[group] * 0.5
-		+ axis * (child as f32 * 0.04 - 0.14)
-		+ side * if child == 1 { 0.015 } else { -0.018 };
-	let length = (0.60 + 0.10 * hash_u32_to_unit(group_seed.wrapping_add(11))) * scale;
-	let width = (0.30 + 0.06 * hash_u32_to_unit(group_seed.wrapping_add(29))) * scale;
+	let angle = angles[group] + hash_u32_to_unit(seed ^ 0x9e37_79b9) * std::f32::consts::TAU;
+	let radial = Vec3::new(angle.cos(), 0.0, angle.sin());
+	let side = Vec3::new(-radial.z, 0.0, radial.x);
+	let up = Vec3::Y;
 	let uv = parameter(lod, index % per_lobe);
-	let t = uv.y;
-	let arch = (t * std::f32::consts::PI).sin();
-	let camber = 0.075 * scale;
-	let sweep = 0.026 * scale;
-	let mut position = root
-		+ along * (length * t)
-		+ across * (uv.x * width + sweep * arch)
-		+ facing * (camber * arch * (1.0 - 0.28 * uv.x * uv.x));
-	let slope = camber * std::f32::consts::PI * (t * std::f32::consts::PI).cos() / length.max(0.01);
-	let mut normal = (facing - along * slope - across * (uv.x * 0.12)).normalize();
-	normal = normal.lerp(facing, 0.42).normalize();
-	let angle = hash_u32_to_unit(seed ^ 0x9e37_79b9) * std::f32::consts::TAU;
-	position = yaw(position * 1.18, angle);
-	normal = yaw(normal, angle);
+	let vigor = 0.85 + 0.22 * hash_u32_to_unit(group_seed);
+	let bend = 4.0 * uv.y * (1.0 - uv.y);
+	let along = radial + up * lifts[group];
+	let root = along * [-0.25, 0.035, 0.10][child];
+	let reach = along * [0.91, 0.72, 0.54][child]
+		+ side * [0.0, -0.28, 0.31][child]
+		+ up * [0.0, -0.09, 0.17][child];
+	let across = side * [0.35, 0.25, 0.12][child] + up * [-0.32, 0.15, 0.23][child];
+	let camber = up * [0.07, -0.07, 0.08][child];
+	let mut position = root + (reach * uv.y + across * uv.x + camber * bend) * vigor;
+	let mut normal = position + along * 0.32 + up * (bend * 0.09);
 	let squash = if flattened { 0.76 } else { 1.0 };
 	position.y *= squash;
-	normal = Vec3::new(normal.x, normal.y / squash, normal.z).normalize();
+	normal.y /= squash;
+	let normal = normal.normalize();
 	TuftVertex { position, normal, uv, group_id: group as u32 }
 }
 
@@ -251,7 +217,13 @@ mod tests {
 
 	const PROJECTION_GRID: usize = 32;
 
-	fn projected_occupancy(vertices: &[TuftVertex], plane: usize, half_extent: f32) -> Vec<bool> {
+	fn projected_occupancy(
+		vertices: &[TuftVertex],
+		plane: usize,
+		half_extent: f32,
+		seed: u32,
+		lod: u32,
+	) -> Vec<bool> {
 		let project = |p: Vec3| match plane {
 			0 => Vec2::new(p.x, p.z),
 			1 => Vec2::new(p.x, p.y),
@@ -275,14 +247,30 @@ mod tests {
 				) / PROJECTION_GRID as f32
 					- Vec2::splat(0.5))
 					* half_extent * 2.0;
-				triangles.iter().any(|[a, b, c]| {
+				triangles.iter().enumerate().any(|(i, [a, b, c])| {
 					let cross = |a: Vec2, b: Vec2| a.x * b.y - a.y * b.x;
 					let signs = [
 						cross(*b - *a, point - *a),
 						cross(*c - *b, point - *b),
 						cross(*a - *c, point - *c),
 					];
-					signs.iter().all(|s| *s > 0.0) || signs.iter().all(|s| *s < 0.0)
+					if !signs.iter().all(|s| *s > 0.0) && !signs.iter().all(|s| *s < 0.0) {
+						return false;
+					}
+					// Interpolate the same fan UV and pre-wind coordinates as
+					// an orthographic render. Geometry alone can hide a broken mask.
+					let area = signs.iter().sum::<f32>();
+					let v = &vertices[3 * i..3 * i + 3];
+					let uv = (v[0].uv * signs[1] + v[1].uv * signs[2] + v[2].uv * signs[0]) / area;
+					let p = (v[0].position * signs[1]
+						+ v[1].position * signs[2]
+						+ v[2].position * signs[0])
+						/ area;
+					let regional = Vec2::new(p.x - 0.63 * p.z, p.y + 0.28 * p.x) * 3.0;
+					let phase =
+						hash_u32_to_unit(seed.wrapping_add(v[0].group_id * 131) ^ 0xa076_1d65);
+					let detail = if lod == 0 { 1.0 } else { 0.0 };
+					crate::wesl::canopy::brush_coverage(regional, uv, 8.0, phase, detail) >= 0.0
 				})
 			})
 			.collect()
@@ -332,13 +320,17 @@ mod tests {
 						.map(|index| tuft_vertex(seed, flattened, lod, index))
 						.collect();
 					for plane in 0..3 {
-						let central = projected_occupancy(&vertices, plane, 0.32);
+						let central = projected_occupancy(&vertices, plane, 0.32, seed, lod);
 						let filled = central.iter().filter(|filled| **filled).count();
-						assert!(filled*100>=central.len()*55,
-							"shared interior must have majority coverage: seed={seed}, flat={flattened}, lod={lod}, plane={plane}, filled={filled}");
-						assert!(largest_component(&central)*100>=filled*95,
-							"crown must read as one mass rather than detached islands: seed={seed}, flat={flattened}, lod={lod}, plane={plane}");
-						let outer = projected_occupancy(&vertices, plane, 0.65);
+						assert!(
+							filled * 100 >= central.len() * 70,
+							"shared interior must have majority coverage: seed={seed}, flat={flattened}, lod={lod}, plane={plane}, filled={filled}"
+						);
+						assert!(
+							largest_component(&central) * 100 >= filled * 98,
+							"crown must read as one mass rather than detached islands: seed={seed}, flat={flattened}, lod={lod}, plane={plane}"
+						);
+						let outer = projected_occupancy(&vertices, plane, 0.65, seed, lod);
 						let mut edge_samples = 0;
 						let mut edge_filled = 0;
 						for (cell, filled) in outer.iter().enumerate() {
@@ -352,8 +344,10 @@ mod tests {
 								edge_filled += usize::from(*filled);
 							}
 						}
-						assert!(edge_filled>0 && edge_filled*100<edge_samples*80,
-							"outer fans must retain irregular openings instead of a solid rectangular edge");
+						assert!(
+							edge_filled > 0 && edge_filled * 100 < edge_samples * 80,
+							"outer fans must retain irregular openings instead of a solid rectangular edge"
+						);
 					}
 				}
 			}

@@ -112,7 +112,7 @@ impl AuthoredGroveCatalog {
 				let mut record = Self::geometry(source, true)?;
 				detail_counts[1] += source.wood.as_ref().map_or(0, |w| w.len());
 				detail_counts[2] += record.leaves.len();
-				super::compact::simplify(&mut record);
+				super::compact::simplify(&mut record, source);
 				Ok(record)
 			})
 			.collect::<Result<Vec<_>, String>>()?;
@@ -294,6 +294,7 @@ impl AuthoredGroveCatalog {
 		let (stride, limit, length_ratio, length_cap) = match source.species {
 			AuthoredSpecies::SopesBanyan => (2, 24, 1.05, 18.0),
 			AuthoredSpecies::HonuBanyan => (4, 12, 0.70, 10.0),
+			_ if source.varietal == "RareRiparianHighBush" => (2, 12, 1.40, 6.0),
 			_ => return Vec::new(),
 		};
 		let masses: Vec<_> = leaves
