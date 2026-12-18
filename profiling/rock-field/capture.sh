@@ -17,12 +17,13 @@ case "$scene" in
     reef) set -- --seed 71 --cell-size 180 --camera 100305 -557 85776 --target 100287 -562 85766 ;;
     plan) set -- --seed 71 --cell-size 180 --camera 100278 -454 85759 --target 100264 -561 85745 ;;
     eye) set -- --seed 71 --cell-size 180 --camera 100305 -560.3 85776 --target 100277 -560 85755 ;;
+    walk) set -- --seed 42 --cell-size 180 --camera 29552 -99 29077 --target 29532 -101 29049 --camera-end 29549 -99 29073 --frames 8 --fps 2 ;;
     trip) set -- --seed 42 --cell-size 180 --camera 29602 -79 29121 --target 29532 -102 29049 --camera-end 29543 -101 29064 --frames 24 --fps 8 ;;
     *) exit 2 ;;
 esac
 case "$scene" in
     headland|reef|plan|eye) export MAYBRAID_ROCK_SHORE=100252,85736,0.8,0.6 ;;
-    trip) size=(--width 640 --height 360) ;;
+    walk|trip) size=(--width 640 --height 360) ;;
 esac
 export MAYBRAID_EXPERIMENT_TREE_FIELD=gpu MAYBRAID_ROCKS=$mode MAYBRAID_ROCK_STATS=1
 "${CARGO_TARGET_DIR:-target}/debug/durham-playground" capture --output "$out" \

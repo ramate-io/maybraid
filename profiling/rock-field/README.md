@@ -65,12 +65,14 @@ profiling/rock-field/combined.sh "$PWD/../rock-review"
 cd ../rock-review
 cargo test -p terrain-watersheds --lib --test joined_hydrology
 cargo build -p durham-playground --bin durham-playground
-for scene in grove rough quiet beach inlet headland reef plan eye trip; do
+for scene in grove rough quiet beach inlet headland reef plan eye walk trip; do
     for mode in off on; do
         profiling/rock-field/capture.sh "$scene" "$mode" "$PWD/$scene-$mode" >"$scene-$mode.log" 2>&1
     done
 done
 python3 profiling/rock-field/verify.py reef-off.log reef-on.log > survey.csv
+python3 profiling/rock-field/measure.py walk-off.log walk-on.log > walking.csv
+python3 profiling/rock-field/measure.py trip-off.log trip-on.log > approach.csv
 ffmpeg -framerate 8 -i trip-on/frame-%05d.png -pix_fmt yuv420p -c:v libx264 -crf 17 crossing.mp4
 ```
 
@@ -142,8 +144,14 @@ The 115 unchanged-slot samples had median preparation of 1.086 ms.
 The 13 changing-slot samples had median preparation of 1.781 ms. Those
 samples include initial admission and the switch from target to camera
 focus as well as travel. They measure stability and turnover within one
-short flight. Separate sustained walking, rapid travel and GPU timestamp
-measurements on hardware remain outstanding.
+short flight.
+
+A separate [walking-speed pair](walking.csv) follows a 5 m line at 1.43 m/s
+within one owner, sampled at 2 Hz. All eight recorded poses and 128 tree
+roots matched. The rock camera selected 70–73 instances. The 44 samples
+with unchanged slots each uploaded 560 bytes, with median preparation
+of 0.8125 ms. Samples during admission are included separately in the CSV.
+Sustained gameplay and GPU timestamps on hardware remain outstanding.
 
 ## Art direction
 
