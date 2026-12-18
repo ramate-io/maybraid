@@ -57,7 +57,7 @@ struct BumpOutVertexOutput {
     @location(10) bite_size_deviation: f32,
     @location(11) crown: f32,
     @location(12) stand_uv: vec2<f32>,
-    @location(13) stand_light: vec3<f32>,
+    @location(13) stand_pigment: vec3<f32>,
     @location(14) @interpolate(flat) stand_species: u32,
 }
 
@@ -181,20 +181,15 @@ fn stand_vertex(slot: vec3<f32>, origin: vec3<f32>) -> BumpOutVertexOutput {
     let warmth = saturate(0.64 * grove + 0.36 * jitter.y);
     let tint = mix(vec3<f32>(0.44, 0.95, 1.38), vec3<f32>(1.42, 1.08, 0.72), warmth);
     let pigment = leaves * select(tint, vec3<f32>(1.0), bloom);
-    // Shade the two faces and tip in the vertex stage. Avoid per-pixel
-    // normal reconstruction on overlapping crowns.
+    // Interpolate normals across the fold. The view lights are visible
+    // only to the fragment stage in the material pipeline.
     let plane = 0.60 * facing + side * across;
     let normal = normalize(vec3<f32>(plane.x, 1.3 * t - 0.34, plane.y));
-    let sun = select(0.5, saturate(dot(normal, lights.directional_lights[0].direction_to_light)),
-        lights.n_directional_lights > 0u);
-    let day = saturate((dot(lights.ambient_color.rgb, vec3<f32>(0.2126, 0.7152, 0.0722)) - 20.0) / 600.0);
-    let light = mix(vec3<f32>(0.34, 0.56, 0.84), vec3<f32>(1.82, 1.46, 1.06), sun * t);
-    let sky = vec3<f32>(0.018, 0.065, 0.10) * (1.0 - 0.45 * sun);
-    out.stand_light = (pigment * light + sky) * mix(0.08, 1.0, day);
+    out.world_normal = normal;
+    out.stand_pigment = pigment;
     out.stand_species = species;
     out.stand_uv = vec2<f32>(side, t);
     out.crown = seed;
-    out.density = mix(0.08, 1.0, day);
     return out;
 }
 
@@ -299,9 +294,14 @@ fn stand_color(mesh: BumpOutVertexOutput) -> vec4<f32> {
     if (!trunk && !leaves) {
         discard;
     }
+    let sun = select(0.5, saturate(dot(mesh.world_normal, lights.directional_lights[0].direction_to_light)),
+        lights.n_directional_lights > 0u);
+    let day = saturate((dot(lights.ambient_color.rgb, vec3<f32>(0.2126, 0.7152, 0.0722)) - 20.0) / 600.0);
+    let light = mix(vec3<f32>(0.34, 0.56, 0.84), vec3<f32>(1.82, 1.46, 1.06), sun * t);
+    let sky = vec3<f32>(0.018, 0.065, 0.10) * (1.0 - 0.45 * sun);
     let highlight = smoothstep(0.60, 0.95, t + 0.32 * edge - 0.10 * x);
-    let foliage = mesh.stand_light * (0.66 + 0.78 * highlight + 0.36 * edge);
-    let lit = select(vec3<f32>(0.067, 0.040, 0.031) * mesh.density, foliage, leaves);
+    let foliage = (mesh.stand_pigment * light + sky) * (0.66 + 0.78 * highlight + 0.36 * edge);
+    let lit = select(vec3<f32>(0.067, 0.040, 0.031), foliage, leaves) * mix(0.08, 1.0, day);
     let fogged = with_distance_fog(vec4<f32>(lit, 1.0), mesh.world_position.xyz, mesh.position.xy);
     @if(TONEMAP_IN_SHADER)
     return tone_mapping(fogged, view.color_grading);
