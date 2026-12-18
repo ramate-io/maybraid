@@ -390,7 +390,10 @@ impl<G: ForestGround> hcsg::GenerationScheme for GrownGrove<G> {
 
 impl<G: ForestGround> GrownGrove<G> {
 	pub(crate) fn plants(&self) -> &Arc<[vegetation_groves::AuthoredGrovePlant]> {
-		self.plants.get_or_init(|| crate::AuthoredGroveCatalog::grow(&self.tiles))
+		self.plants.get_or_init(|| {
+			let _span = bevy::log::info_span!("grove grow skeletons").entered();
+			crate::AuthoredGroveCatalog::grow(&self.tiles)
+		})
 	}
 
 	fn hosts(&self) -> Vec<ChicoGroveHost> {

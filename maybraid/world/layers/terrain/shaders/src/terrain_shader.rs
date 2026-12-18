@@ -16,9 +16,16 @@ pub use swatch::{TerrainSwatchUniform, EVEN_SWATCH_FOLD_WEIGHT};
 
 use bevy::{
 	asset::embedded_asset,
+	core_pipeline::{core_3d::Opaque3d, deferred::Opaque3dDeferred, prepass::Opaque3dPrepass},
+	mesh::MeshVertexBufferLayoutRef,
+	pbr::{MaterialPipeline, MaterialPipelineKey, RenderMaterialInstances},
 	prelude::*,
 	reflect::TypePath,
-	render::render_resource::AsBindGroup,
+	render::{
+		render_phase::ViewBinnedRenderPhases,
+		render_resource::{AsBindGroup, RenderPipelineDescriptor, SpecializedMeshPipelineError},
+		Render, RenderApp, RenderSystems,
+	},
 	shader::{load_shader_library, ShaderRef},
 };
 
@@ -31,6 +38,41 @@ impl Plugin for TerrainShaderPlugin {
 		embedded_asset!(app, "terrain_shader.wesl");
 		app.add_plugins(MaterialPlugin::<TerrainShader>::default());
 		app.add_plugins(crate::RefractionWaterPlugin);
+		if std::env::var("MAYBRAID_SKIP_CAMERA_DRAWS")
+			.is_ok_and(|value| value.split(',').any(|name| name.trim() == "terrain"))
+		{
+			if let Some(render) = app.get_sub_app_mut(RenderApp) {
+				render.add_systems(Render, skip_terrain_draws.in_set(RenderSystems::QueueSweep));
+			}
+		}
+	}
+}
+
+/// Measurement only. Remove terrain after specialization and camera queuing,
+/// leaving mesh extraction, visibility, physics and shadow phases untouched.
+fn skip_terrain_draws(
+	materials: Res<RenderMaterialInstances>,
+	mut opaque: ResMut<ViewBinnedRenderPhases<Opaque3d>>,
+	mut prepass: Option<ResMut<ViewBinnedRenderPhases<Opaque3dPrepass>>>,
+	mut deferred: Option<ResMut<ViewBinnedRenderPhases<Opaque3dDeferred>>>,
+) {
+	for (&entity, material) in materials.instances.iter() {
+		if material.asset_id.type_id() != std::any::TypeId::of::<TerrainShader>() {
+			continue;
+		}
+		for phase in opaque.0.values_mut() {
+			phase.remove(entity);
+		}
+		if let Some(phases) = prepass.as_deref_mut() {
+			for phase in phases.0.values_mut() {
+				phase.remove(entity);
+			}
+		}
+		if let Some(phases) = deferred.as_deref_mut() {
+			for phase in phases.0.values_mut() {
+				phase.remove(entity);
+			}
+		}
 	}
 }
 
@@ -99,6 +141,16 @@ impl TerrainShader {
 impl Material for TerrainShader {
 	fn fragment_shader() -> ShaderRef {
 		concat!("embedded://", env!("CARGO_CRATE_NAME"), "/", "terrain_shader.wesl",).into()
+	}
+
+	fn specialize(
+		_pipeline: &MaterialPipeline,
+		descriptor: &mut RenderPipelineDescriptor,
+		_layout: &MeshVertexBufferLayoutRef,
+		_key: MaterialPipelineKey<Self>,
+	) -> Result<(), SpecializedMeshPipelineError> {
+		descriptor.label = Some("terrain/ground".into());
+		Ok(())
 	}
 
 	fn alpha_mode(&self) -> AlphaMode {

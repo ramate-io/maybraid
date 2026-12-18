@@ -1654,6 +1654,17 @@ fn queue_tree(
 			let Ok(pipeline) = variants.specialize(&pipeline_cache, key) else {
 				continue;
 			};
+			// Specialize even in measurement runs. Only suppress the opaque
+			// phase item, leaving compute and any shadow queues unchanged.
+			let masked = match presenter {
+				TreeFieldPresenter::Wood => vegetation_grass_field::GroveDrawMask::camera().wood,
+				TreeFieldPresenter::Foliage => {
+					vegetation_grass_field::GroveDrawMask::camera().foliage
+				}
+			};
+			if masked {
+				continue;
+			}
 			phase.add(
 				Opaque3dBatchSetKey {
 					draw_function,

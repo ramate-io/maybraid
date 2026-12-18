@@ -39,6 +39,29 @@ out of shadow passes and runs selection only for 3D cameras.
 Adapter fallback: `GpuDriven` when compute shaders exist, otherwise `CpuSelect`
 (same math, `draw_indexed`). `Unsupported` is reserved.
 
+## Measuring camera draws
+
+Capture an unmasked baseline, then restart with
+`MAYBRAID_SKIP_CAMERA_DRAWS=foliage` or a comma-separated combination of
+`wood`, `foliage`, `grass` and `terrain`. Use the same camera, resolution,
+shadow settings and warmup interval. In Metal captures compare `tree_wood`,
+`tree_foliage`, `grass_blade` and `terrain/ground`. The vegetation switches
+target GPU fields, while terrain covers Durham ground and its embedded turf,
+including camera depth passes. Selection, population, mesh extraction,
+pipeline specialization and shadow queues remain enabled. Removing a layer
+can expose extra fragments in other draws, so timing differences need not add up.
+
+For CPU attribution, compare the Tracy zones `grove grow skeletons` (cache
+misses), `grove index skeletons` (physics source registration), and
+`grove build compound` (collider creation). Report counts alongside totals
+and match the actor populations before interpreting a CPU comparison.
+
+Use [pipeline-profile](../../../../diagnostics/pipeline-profile/README.md)
+in a separate run to check first-use variants. Compute and tree shadow
+pipelines queue at render startup. Camera variants specialize with the actual
+target format and MSAA sample count. Compare steady frames after those
+variants are ready.
+
 ## Streamed populations
 
 Chico looks up the producing forests of nine 100 m groves, including diagonals.

@@ -75,6 +75,7 @@ impl ForestPhysics {
 		if self.sources.contains_key(&id) {
 			return;
 		}
+		let _span = bevy::log::info_span!("grove index skeletons").entered();
 		self.rays.insert(id, plants.clone());
 		self.sources.insert(id, plants.clone());
 		for (&key, pose) in &self.changes {
@@ -139,6 +140,7 @@ fn capsule(edge: WoodBranch) -> (Vec3, Vec3, f32) {
 }
 
 fn compound(plant: &AuthoredGrovePlant) -> Option<(Collider, usize)> {
+	let _span = bevy::log::info_span!("grove build compound").entered();
 	let root = plant.placement.translation;
 	let shapes: Vec<_> = plant
 		.collision_edges()
