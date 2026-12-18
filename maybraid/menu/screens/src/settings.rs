@@ -46,8 +46,9 @@ pub struct InGameSettingsScreen;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum InGameShadowQuality {
-	#[default]
+	/// Diagnostic override via MAYBRAID_SHADOWS=off.
 	Off,
+	#[default]
 	Low,
 	High,
 }
@@ -55,9 +56,8 @@ pub enum InGameShadowQuality {
 impl InGameShadowQuality {
 	pub fn cycle(self) -> Self {
 		match self {
-			Self::High => Self::Low,
-			Self::Low => Self::Off,
-			Self::Off => Self::High,
+			Self::High | Self::Off => Self::Low,
+			Self::Low => Self::High,
 		}
 	}
 
@@ -440,7 +440,7 @@ impl InGameSettingsChoice {
 	pub fn description(self) -> &'static str {
 		match self {
 			Self::Shadows => {
-				"Sun cascade shadows. High is four maps to 150 m. Low is four maps to 60 m. Off disables the sun's shadow maps."
+				"Sun shadows reach 60 m on Low and 150 m on High."
 			}
 			Self::VisualStyle => {
 				"Presentation mode: native (window) or sharp (1080p offscreen, height-fit). First run auto-picks Sharp on weaker machines. Stylized modes are opt-in: impressionist / watercolor (painterly), retro / antediluvian (nearest-neighbor), or pre-post-modern (color-print)."
@@ -774,12 +774,12 @@ mod tests {
 	}
 
 	#[test]
-	fn shadows_start_off_and_cycle() {
-		assert_eq!(InGameSettings::default().shadows, InGameShadowQuality::Off);
+	fn shadows_start_low_and_cycle_between_enabled_presets() {
+		assert_eq!(InGameSettings::default().shadows, InGameShadowQuality::Low);
 		assert_eq!(InGameShadowQuality::High.cycle(), InGameShadowQuality::Low);
-		assert_eq!(InGameShadowQuality::Low.cycle(), InGameShadowQuality::Off);
-		assert_eq!(InGameShadowQuality::Off.cycle(), InGameShadowQuality::High);
-		assert_eq!(InGameSettings::default().state_label(InGameSettingsChoice::Shadows), "Off");
+		assert_eq!(InGameShadowQuality::Low.cycle(), InGameShadowQuality::High);
+		assert_eq!(InGameShadowQuality::Off.cycle(), InGameShadowQuality::Low);
+		assert_eq!(InGameSettings::default().state_label(InGameSettingsChoice::Shadows), "Low");
 	}
 
 	#[test]
