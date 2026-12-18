@@ -97,7 +97,16 @@ fn resolve_stands(
 	mut shared: Local<Option<Handle<Mesh>>>,
 	patches: Query<(Entity, &PendingStand)>,
 ) {
+	// Stand meshes are already non-casters. Hide only these instances,
+	// preserving patch selection, ground sampling and material allocation.
+	static HIDE: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| {
+		std::env::var("MAYBRAID_SKIP_CAMERA_DRAWS")
+			.is_ok_and(|value| value.split(',').any(|name| name.trim() == "stands"))
+	});
 	for (entity, patch) in &patches {
+		if *HIDE {
+			commands.entity(entity).try_insert(Visibility::Hidden);
+		}
 		let mesh = shared.get_or_insert_with(|| meshes.add(StandPatch::template()));
 		commands
 			.entity(entity)

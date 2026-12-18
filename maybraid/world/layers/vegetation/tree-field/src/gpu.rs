@@ -1,5 +1,6 @@
 //! Render-world compute compaction, indirect args, and opaque wood/foliage draws.
 
+mod paint;
 mod shadows;
 use shadows::TreePass;
 
@@ -183,6 +184,10 @@ fn tree_backend_available(capability: Res<GrassGpuCapability>) -> bool {
 
 #[derive(Resource)]
 struct TreePipelines {
+	// Camera color pipeline -> matching coverage pipeline. Retained across
+	// frames and shared by views with the same target format.
+	coverage: HashMap<CachedRenderPipelineId, CachedRenderPipelineId>,
+	paint: paint::Paint,
 	select_wood_layout: BindGroupLayoutDescriptor,
 	select_foliage_layout: BindGroupLayoutDescriptor,
 	finalize_layout: BindGroupLayoutDescriptor,
@@ -204,6 +209,7 @@ struct TreeDrawKey {
 	msaa: u32,
 	format: TextureFormat,
 	alpha_to_coverage: bool,
+	stage: paint::Stage,
 }
 
 struct TreeDrawSpecializer;
@@ -216,6 +222,7 @@ impl Specializer<RenderPipeline> for TreeDrawSpecializer {
 		key: Self::Key,
 		descriptor: &mut RenderPipelineDescriptor,
 	) -> Result<Canonical<Self::Key>, BevyError> {
+		key.stage.configure(descriptor);
 		descriptor.multisample.count = key.msaa;
 		descriptor.multisample.alpha_to_coverage_enabled = key.alpha_to_coverage && key.msaa > 1;
 		if let Some(fragment) = descriptor.fragment.as_mut() {
@@ -244,6 +251,8 @@ fn vertex_layout() -> VertexBufferLayout {
 }
 
 fn init_tree_pipelines(
+	device: Res<RenderDevice>,
+	queue: Res<RenderQueue>,
 	shadow_layout: Res<ShadowReceiverLayout>,
 	mut commands: Commands,
 	asset_server: Res<AssetServer>,
@@ -306,6 +315,11 @@ fn init_tree_pipelines(
 			),
 		),
 	);
+	use bevy::render::render_resource::{
+		binding_types::{sampler, texture_2d, texture_3d},
+		SamplerBindingType, TextureSampleType,
+	};
+	let filterable = TextureSampleType::Float { filterable: true };
 	let foliage_draw_layout = BindGroupLayoutDescriptor::new(
 		"tree_foliage_draw_layout",
 		&BindGroupLayoutEntries::sequential(
@@ -317,6 +331,9 @@ fn init_tree_pipelines(
 				storage_buffer_read_only_sized(false, None),
 				storage_buffer_read_only_sized(false, None),
 				uniform_buffer::<GrassDrawParams>(false),
+				texture_2d(filterable),
+				texture_3d(filterable),
+				sampler(SamplerBindingType::Filtering),
 			),
 		),
 	);
@@ -365,6 +382,8 @@ fn init_tree_pipelines(
 		.queue_render_pipeline(shadows::depth_pipeline(foliage_descriptor.clone(), true));
 
 	commands.insert_resource(TreePipelines {
+		coverage: HashMap::new(),
+		paint: paint::Paint::new(&device, &queue),
 		wood_proxy,
 		foliage_proxy,
 		wood_shadow,
@@ -1123,6 +1142,9 @@ fn create_view_work(
 				leaves.as_entire_buffer_binding(),
 				foliage_lists[lod].as_entire_buffer_binding(),
 				foliage_params[lod].as_entire_buffer_binding(),
+				&pipelines.paint.plane,
+				&pipelines.paint.volume,
+				&pipelines.paint.sampler,
 			)),
 		)
 	});
@@ -1232,7 +1254,7 @@ fn refresh_tree_view(
 	work.pass = pass;
 	if work.pass == TreePass::Camera {
 		work.selection.observe_camera(view.world_from_view.translation());
-	} else if pass == TreePass::DetailedCrown {
+	} else if matches!(pass, TreePass::DetailedCrown | TreePass::Fitted) {
 		work.selection
 			.observe_cascade(uniform_probe.clip_from_world, uniform_probe.wind.w);
 	}
@@ -1325,6 +1347,9 @@ fn rebind_tree_select(
 				leaves.as_entire_buffer_binding(),
 				work.foliage_lists[lod].as_entire_buffer_binding(),
 				work.foliage_params[lod].as_entire_buffer_binding(),
+				&pipelines.paint.plane,
+				&pipelines.paint.volume,
+				&pipelines.paint.sampler,
 			)),
 		)
 	});
@@ -1578,7 +1603,7 @@ fn queue_tree(
 	dirty: Res<DirtySpecializations>,
 	mut pending: ResMut<PendingTreeQueues>,
 	mut queued: Local<MainEntityHashSet>,
-	mut queued_format: Local<HashMap<RetainedViewEntity, TextureFormat>>,
+	mut queued_format: Local<HashMap<RetainedViewEntity, (TextureFormat, u32)>>,
 	extracted: Option<Res<ExtractedTreeField>>,
 	capability: Option<Res<GrassGpuCapability>>,
 	mut encode: ResMut<GroveEncodeStats>,
@@ -1608,8 +1633,9 @@ fn queue_tree(
 			continue;
 		};
 		let format = tree_color_format(view, view_target);
-		let format_changed =
-			queued_format.insert(view.retained_view_entity, format) != Some(format);
+		let format_changed = queued_format
+			.insert(view.retained_view_entity, (format, msaa.samples()))
+			!= Some((format, msaa.samples()));
 		let pending_queues = pending.prepare_for_new_frame(view.retained_view_entity);
 		for &main_entity in dirty.iter_to_dequeue(view.retained_view_entity, visible_entities) {
 			phase.remove(main_entity);
@@ -1650,10 +1676,20 @@ fn queue_tree(
 					true,
 				),
 			};
-			let key = TreeDrawKey { msaa: msaa.samples(), format, alpha_to_coverage };
+			let stage = paint::Stage::for_view(alpha_to_coverage, msaa.samples());
+			let key = TreeDrawKey { msaa: msaa.samples(), format, alpha_to_coverage, stage };
 			let Ok(pipeline) = variants.specialize(&pipeline_cache, key) else {
 				continue;
 			};
+			if stage == paint::Stage::Visible {
+				let Ok(coverage) = variants.specialize(
+					&pipeline_cache,
+					TreeDrawKey { stage: paint::Stage::Coverage, ..key },
+				) else {
+					continue;
+				};
+				pipelines.coverage.insert(pipeline, coverage);
+			}
 			// Specialize even in measurement runs. Only suppress the opaque
 			// phase item, leaving compute and any shadow queues unchanged.
 			let masked = match presenter {
@@ -1678,7 +1714,7 @@ fn queue_tree(
 				InputUniformIndex::default(),
 				BinnedRenderPhaseType::NonMesh,
 			);
-			encode.draws += TREE_LOD_COUNT as u32;
+			encode.draws += stage.draw_count();
 		}
 	}
 }
@@ -1729,21 +1765,30 @@ impl<P: PhaseItem> RenderCommand<P> for DrawTreeWoodCommand {
 			state,
 			capability,
 			&work.cpu_wood_counts,
+			false,
 		);
 		RenderCommandResult::Success
 	}
 }
 
-impl<P: PhaseItem> RenderCommand<P> for DrawTreeFoliageCommand {
-	type Param = (SRes<TreeGpuState>, SRes<TreeTemplates>, SRes<GrassGpuCapability>);
+impl<P: bevy::render::render_phase::CachedRenderPipelinePhaseItem> RenderCommand<P>
+	for DrawTreeFoliageCommand
+{
+	type Param = (
+		SRes<TreeGpuState>,
+		SRes<TreeTemplates>,
+		SRes<GrassGpuCapability>,
+		SRes<TreePipelines>,
+		SRes<PipelineCache>,
+	);
 	type ViewQuery = &'static ExtractedView;
 	type ItemQuery = ();
 
 	fn render<'w>(
-		_item: &P,
+		item: &P,
 		view: bevy::ecs::query::ROQueryItem<'w, '_, Self::ViewQuery>,
 		_entity: Option<bevy::ecs::query::ROQueryItem<'w, '_, Self::ItemQuery>>,
-		(state, templates, capability): SystemParamItem<'w, '_, Self::Param>,
+		(state, templates, capability, pipelines, cache): SystemParamItem<'w, '_, Self::Param>,
 		pass: &mut TrackedRenderPass<'w>,
 	) -> RenderCommandResult {
 		let state = state.into_inner();
@@ -1752,26 +1797,48 @@ impl<P: PhaseItem> RenderCommand<P> for DrawTreeFoliageCommand {
 		let Some(work) = state.views.get(&view.retained_view_entity) else {
 			return RenderCommandResult::Skip;
 		};
-		pass.insert_debug_marker(if work.pass.fitted_leaves() {
-			"grove/foliage-proxy"
+		let draw = |pass: &mut TrackedRenderPass<'w>| {
+			for lod in 0..TREE_LOD_COUNT {
+				let template =
+					if work.pass.fitted_leaves() { &templates.proxy } else { &templates.leaf[lod] };
+				pass.set_bind_group(0, &work.foliage_draw_bgs[lod], &[]);
+				pass.set_vertex_buffer(0, template.vertices.slice(..));
+				pass.set_index_buffer(template.indices.slice(..), IndexFormat::Uint32);
+				draw_lod(
+					pass,
+					capability,
+					work,
+					template.index_count,
+					work.cpu_foliage_counts[lod],
+					lod + TREE_LOD_COUNT,
+				);
+			}
+		};
+		let color = item.cached_pipeline();
+		let coverage = pipelines.coverage.get(&color).copied();
+		if let Some(coverage) = coverage {
+			// Both stages run inside this phase item. Nothing can modify
+			// depth between them. Never write depth without a ready color
+			// pipeline, including during initial specialization.
+			let cache = cache.into_inner();
+			let (Some(depth), Some(shade)) =
+				(cache.get_render_pipeline(coverage), cache.get_render_pipeline(color))
+			else {
+				return RenderCommandResult::Skip;
+			};
+			pass.insert_debug_marker("grove/foliage-coverage");
+			pass.set_render_pipeline(depth);
+			draw(pass);
+			pass.set_render_pipeline(shade);
+			pass.insert_debug_marker("grove/foliage-visible");
 		} else {
-			"grove/foliage"
-		});
-		for lod in 0..TREE_LOD_COUNT {
-			let template =
-				if work.pass.fitted_leaves() { &templates.proxy } else { &templates.leaf[lod] };
-			pass.set_bind_group(0, &work.foliage_draw_bgs[lod], &[]);
-			pass.set_vertex_buffer(0, template.vertices.slice(..));
-			pass.set_index_buffer(template.indices.slice(..), IndexFormat::Uint32);
-			draw_lod(
-				pass,
-				capability,
-				work,
-				template.index_count,
-				work.cpu_foliage_counts[lod],
-				lod + TREE_LOD_COUNT,
-			);
+			pass.insert_debug_marker(if work.pass.fitted_leaves() {
+				"grove/foliage-proxy"
+			} else {
+				"grove/foliage"
+			});
 		}
+		draw(pass);
 		if work.pass != TreePass::Camera {
 			return RenderCommandResult::Success;
 		}
@@ -1781,6 +1848,7 @@ impl<P: PhaseItem> RenderCommand<P> for DrawTreeFoliageCommand {
 			state,
 			capability,
 			&work.cpu_foliage_counts,
+			coverage.is_some(),
 		);
 		RenderCommandResult::Success
 	}
@@ -1792,6 +1860,7 @@ fn report_world_draw(
 	state: &TreeGpuState,
 	capability: &GrassGpuCapability,
 	cpu_counts: &[u32; TREE_LOD_COUNT],
+	split_depth: bool,
 ) {
 	if reported.get().is_some()
 		|| state.plant_count == 0
@@ -1805,7 +1874,7 @@ fn report_world_draw(
 	reported.get_or_init(|| {
 		info!(
 			target: "maybraid.tree_field",
-			kind, mode = ?capability.mode, generation = state.generation, plants = state.plant_count,
+			kind, mode = ?capability.mode, generation = state.generation, plants = state.plant_count, split_depth,
 			"camera draw encoded"
 		);
 	});

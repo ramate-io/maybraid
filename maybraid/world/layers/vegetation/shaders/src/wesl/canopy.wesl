@@ -62,17 +62,42 @@ fn canopy_supported_density(field_density:f32,rest:vec3<f32>,inner_radius:f32,ou
     return max(field_density,support);
 }
 
+// Integer coordinates address texel centers. Preserve the existing Hermite
+// interpolation in 2D. The volume uses hardware trilinear filtering instead
+// of a four-corner tetrahedron. Restore contrast from the ratio of expected
+// squared interpolation weights, sqrt((2/5)/(8/27)).
+fn brush_wash(field:texture_2d<f32>, filter_s:sampler, p:vec2<f32>)->f32 {
+    @if(TREE_HASH_PAINT)
+    return value_noise_2(p);
+    @if(!TREE_HASH_PAINT) {
+        let f = fract(p);
+        let uv = (floor(p)+f*f*(3.0-2.0*f)+0.5)/vec2<f32>(textureDimensions(field));
+        return textureSampleLevel(field,filter_s,uv,0.0).r;
+    }
+}
+
+fn volume_wash(field:texture_3d<f32>, filter_s:sampler, p:vec3<f32>)->f32 {
+    @if(TREE_HASH_PAINT)
+    return volume_noise(p);
+    @if(!TREE_HASH_PAINT) {
+        let uv = (p+0.5)/vec3<f32>(textureDimensions(field));
+        let sample_value = textureSampleLevel(field,filter_s,uv,0.0).r;
+        return saturate(0.5+1.162*(sample_value-0.5));
+    }
+}
+
 // Broadleaf fast path. The same two washes break up the silhouette and
 // color the bough. The large one is in shared rest space, so adjacent fans
 // open together. The second follows the brush direction on each curved fan.
 // Return signed coverage and paint weight; the caller owns the cutout.
 fn canopy_brush(
+    field:texture_2d<f32>, filter_s:sampler,
     regional:vec2<f32>,uv:vec2<f32>,scale:f32,phase:f32,detail:f32,
 )->vec2<f32> {
-    let wash=value_noise_2(regional);
+    let wash=brush_wash(field,filter_s,regional);
     let frequency=clamp(scale*0.68,2.8,16.0);
     let stroke=vec2<f32>(uv.x+0.57*uv.y,1.36*uv.y-0.25*uv.x)*frequency+vec2<f32>(phase*31.0);
-    let pigment=value_noise_2(stroke);
+    let pigment=brush_wash(field,filter_s,stroke);
     // Round off the four corners of the fan. Protect the narrow
     // root and lobe center, including the attachment of hanging sprays.
     let q=vec2<f32>(uv.x*select(1.16,1.0,uv.x>=0.0),uv.y*2.0-1.0);
@@ -93,13 +118,13 @@ fn canopy_brush(
 // Radial normals supply a smooth silhouette even on faceted geometry.
 // Work in the immutable clump frame, so the cutouts, pigments and small
 // flecks travel together. x = signed coverage, y = wash, z = leaf tips.
-fn crown_paint(p: vec3<f32>, phase: f32, facing: f32, pixels: f32) -> vec3<f32> {
+fn crown_paint(field:texture_3d<f32>, filter_s:sampler, p: vec3<f32>, phase: f32, facing: f32, pixels: f32) -> vec3<f32> {
     let broad = smoothstep(6.0, 25.0, pixels);
     let fine = smoothstep(26.0, 95.0, pixels);
-    let wash = volume_noise(p*11.0 + phase*31.0);
+    let wash = volume_wash(field,filter_s,p*11.0 + phase*31.0);
     let stroke = p*vec3<f32>(32.0,39.0,31.0)
         + vec3<f32>(wash*1.4, -1.2*wash, 0.6*wash) + phase*53.0;
-    let dab = volume_noise(stroke);
+    let dab = volume_wash(field,filter_s,stroke);
     let pigment = mix(wash,dab,0.32 + fine*0.20);
     // Irregular pairs of slanted, pointed leaf strokes. Fade to the
     // coarser painted patches before they can shimmer at a distance.

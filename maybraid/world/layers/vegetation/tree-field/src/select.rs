@@ -191,7 +191,7 @@ impl TreeSelector {
 		band: u32,
 	) -> Option<u32> {
 		// Mirror the padded light-space test in authored_lod.wesl.
-		if self.view.resolution.w == 2.0
+		if self.view.resolution.w >= 2.0
 			&& leaf.is_authored()
 			&& leaf.geometry != LEAF_GEOMETRY_PALM_FROND
 		{
@@ -576,24 +576,26 @@ mod tests {
 	}
 
 	#[test]
-	fn detailed_cascade_keeps_upstream_casters_and_overlapping_edges() {
+	fn proxy_and_detailed_cascades_keep_upstream_casters_and_overlapping_edges() {
 		let mut view = look_view(Vec3::ZERO, Vec3::NEG_Z, 2048.0);
 		view.clip_from_world = bevy::math::Mat4::IDENTITY;
 		view.wind.w = 0.0;
-		view.resolution.w = 2.0;
-		let selector = TreeSelector::from_view(view, &TreeFieldSettings::default());
-		let plant = PlantDescriptor::inactive().with_active().with_authored_geometry();
-		let mut leaf = LeafDescriptor {
-			geometry: LEAF_GEOMETRY_BALL,
-			origin: Vec3::new(1.22, 0.0, 100.0),
-			axis_x: Vec3::X * 0.1,
-			..Default::default()
-		};
-		assert_eq!(selector.foliage_bucket(&plant, &leaf, 0, 1), Some(1));
-		leaf.origin.x = 1.30;
-		assert_eq!(selector.foliage_bucket(&plant, &leaf, 0, 1), None);
-		leaf.geometry = LEAF_GEOMETRY_PALM_FROND;
-		assert_eq!(selector.foliage_bucket(&plant, &leaf, 0, 1), Some(1));
+		for pass in [2.0, 3.0] {
+			view.resolution.w = pass;
+			let selector = TreeSelector::from_view(view, &TreeFieldSettings::default());
+			let plant = PlantDescriptor::inactive().with_active().with_authored_geometry();
+			let mut leaf = LeafDescriptor {
+				geometry: LEAF_GEOMETRY_BALL,
+				origin: Vec3::new(1.22, 0.0, 100.0),
+				axis_x: Vec3::X * 0.1,
+				..Default::default()
+			};
+			assert_eq!(selector.foliage_bucket(&plant, &leaf, 0, 1), Some(1));
+			leaf.origin.x = 1.30;
+			assert_eq!(selector.foliage_bucket(&plant, &leaf, 0, 1), None);
+			leaf.geometry = LEAF_GEOMETRY_PALM_FROND;
+			assert_eq!(selector.foliage_bucket(&plant, &leaf, 0, 1), Some(1));
+		}
 	}
 
 	#[test]

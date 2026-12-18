@@ -29,10 +29,10 @@ fn authored_wood_bucket(view: GrassViewUniform, plant: PlantDescriptor, branch: 
 
 fn authored_leaf_bucket(view: GrassViewUniform, plant: PlantDescriptor, leaf: LeafDescriptor, index: u32, band: u32) -> u32 {
     if (plant.pose_state == 1u) { return band; }
-    // Only the detailed sun cascade expands hundreds of vertices per clump.
+    // Both detailed and fitted cascades receive whole grove spans.
     // Cull in light XY with an extra 1/8 clip unit for retained selection.
     // Keep upstream casters and analytic palms (their axes encode a curve).
-    if (view.resolution.w == 2.0 && leaf.geometry != 5u) {
+    if (view.resolution.w >= 2.0 && leaf.geometry != 5u) {
         let clip = view.clip_from_world;
         let center = (clip * vec4<f32>(leaf.origin, 1.0)).xy;
         let extent = 1.25 * (abs(leaf.axis_x) + abs(leaf.axis_y) + abs(leaf.axis_z))
