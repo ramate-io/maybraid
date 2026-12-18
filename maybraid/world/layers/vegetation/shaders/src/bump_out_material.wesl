@@ -138,14 +138,16 @@ fn vertex(packed_vertex: Vertex) -> BumpOutVertexOutput {
     // Depress the edge of each stand toward the ground to break up the
     // skyline. Remain inside the CPU's height +/- deviation envelope.
     out.crown = smoothstep(0.30, 0.72, displacement_noise);
-    // Match tree selection at the root, before canopy displacement. The
-    // last fifth of the range trades individual trees for connected stands.
+    // Match tree selection at the root, before canopy displacement. Start
+    // small stands just inside the last resident ring, letting them grow
+    // into the continuous horizon beyond it.
     // Standalone overlays do not opt into the playable distance cutoff.
     let radius = bump.scalars[1].w;
     var cover = 1.0;
     if (radius > 0.0) {
         let distance_m = distance(view.world_position.xyz, out.world_position.xyz);
-        cover = smoothstep(0.8 * radius, radius, distance_m);
+        cover = 0.63 * smoothstep(0.89 * radius, radius, distance_m)
+            + 0.37 * smoothstep(radius, 1.37 * radius, distance_m);
     }
     out.density *= cover;
     out.world_position.y += cover * (average_height + (out.crown * 2.0 - 1.0) * height_deviation);
@@ -198,7 +200,10 @@ fn fragment(
     // Interpolate between fixed world pitches. Dividing a world position
     // by a spatially variable wavelength stretches the pattern with distance
     // from the origin and turns forest transitions into noisy radial lines.
-    let p = world.xz * bump.scalars[1].x;
+    // Offset the sample plane with elevation so the pattern does not
+    // stretch down cliff faces. Group distant leaves into broad masses.
+    let plane = world.xz + world.y * vec2<f32>(0.47, -0.65);
+    let p = plane * bump.scalars[1].x * 0.54;
     let stand = value_noise_2d(p * 0.03125, bump.noise.z + 91.7);
     let clump = value_noise_2d(p * 0.125, bump.noise.z + 151.3);
     let spray = value_noise_2d(p * 0.38, bump.noise.z + 73.1);
@@ -206,9 +211,9 @@ fn fragment(
     let broad_bites = mix(clump, stand, wide);
     let fine_bites = mix(spray, clump, wide);
     let detail = clamp(mesh.bite_size_deviation * bump.scalars[0].w, 0.0, 0.6);
-    let bite_field = mix(mix(broad_bites, fine_bites, detail), mesh.crown, 0.42);
+    let bite_field = mix(mix(broad_bites, fine_bites, detail), mesh.crown, 0.20);
     // Fade even the highest noise peaks as density goes to zero.
-    let bite_threshold = 0.73 - 0.94 * mesh.density + 0.40 * (1.0 - smoothstep(0.0, 0.16, mesh.density));
+    let bite_threshold = 0.72 - 1.05 * mesh.density + 0.40 * (1.0 - smoothstep(0.0, 0.16, mesh.density));
     let softness = bump.scalars[0].x;
     let bite_width = max(
         fwidth(bite_field) * (1.0 + softness * 8.0),
@@ -234,12 +239,15 @@ fn fragment(
     );
     let brightness = mix(0.94, 1.08, tint_noise);
     let wash = mix(vec3<f32>(0.64, 0.77, 0.91), vec3<f32>(1.12, 1.08, 0.96), mesh.crown);
-    albedo *= warm_cool * brightness * wash;
+    // Cool pooled shade between stands remains after the last cascade.
+    let canopy_light = smoothstep(0.29, 0.75, 0.64 * stand + 0.36 * clump);
+    let shade = mix(vec3<f32>(0.36, 0.54, 0.72), vec3<f32>(1.07, 1.01, 0.87), canopy_light);
+    albedo *= warm_cool * brightness * wash * shade;
 
     // Static fragment-scale apparent height adds sub-triangle relief without extra vertices.
     let detail_height = (
         value_noise_2d(
-            world.xz * bump.noise.x * bump.scalars[1].y,
+            plane * bump.noise.x * bump.scalars[1].y,
             bump.noise.z + 211.9,
         ) - 0.5
     ) * 2.0 * bump.scalars[1].z * mesh.density;
