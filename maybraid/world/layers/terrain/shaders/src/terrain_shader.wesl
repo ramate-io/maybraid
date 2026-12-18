@@ -24,36 +24,9 @@
 
 import bevy_pbr::render::forward_io::VertexOutput;
 import bevy_pbr::render::mesh_view_bindings::view;
-import bevy_pbr::render::mesh_view_bindings::lights;
 import bevy_pbr::render::mesh_view_bindings::globals;
-import bevy_pbr::prepass::utils::prepass_depth;
-import bevy_pbr::render::pbr_types::PbrInput;
-import bevy_pbr::render::pbr_types::pbr_input_new;
-import bevy_pbr::render::pbr_types::STANDARD_MATERIAL_FLAGS_DOUBLE_SIDED_BIT;
-import bevy_pbr::render::pbr_functions as fns;
-import bevy_core_pipeline::tonemapping::tone_mapping;
-
-@if(DISTANCE_FOG)
-import bevy_pbr::render::mesh_view_bindings::fog;
-
-
-fn with_distance_fog(
-    color: vec4<f32>,
-    world_position: vec3<f32>,
-    frag_xy: vec2<f32>
-) -> vec4<f32> {
-    @if(DISTANCE_FOG)
-    return fns::apply_fog(
-        fog,
-        color,
-        world_position,
-        view.world_position.xyz,
-        frag_xy
-    );
-    @if(!DISTANCE_FOG)
-    return color;
-}
-
+import bevy_pbr::render::pbr_fragment::pbr_input_from_vertex_output;
+import terrain_shaders::terrain_lighting::terrain_lighting;
 
 //---------------------------------------------------------
 // Terrain palette
@@ -1150,90 +1123,6 @@ fn grass_palette_at(
 
 
 //---------------------------------------------------------
-// Prepass outline helpers
-//---------------------------------------------------------
-
-fn depth_at(
-    pos: vec4<f32>
-) -> f32 {
-    return prepass_depth(
-        pos,
-        0
-    );
-}
-
-
-fn depth_edge_laplacian(
-    pos: vec4<f32>,
-    strength: f32
-) -> f32 {
-    let d0 =
-        depth_at(pos);
-
-    let dR =
-        depth_at(
-            pos
-            + vec4<f32>(
-                1.0,
-                0.0,
-                0.0,
-                0.0
-            )
-        );
-
-    let dL =
-        depth_at(
-            pos
-            + vec4<f32>(
-                -1.0,
-                0.0,
-                0.0,
-                0.0
-            )
-        );
-
-    let dU =
-        depth_at(
-            pos
-            + vec4<f32>(
-                0.0,
-                1.0,
-                0.0,
-                0.0
-            )
-        );
-
-    let dD =
-        depth_at(
-            pos
-            + vec4<f32>(
-                0.0,
-                -1.0,
-                0.0,
-                0.0
-            )
-        );
-
-    let lap =
-        abs(
-            (dR + dL + dU + dD)
-            - (4.0 * d0)
-        );
-
-    let scale =
-        max(
-            0.05,
-            abs(1000.0 * d0)
-        );
-
-    return saturate(
-        (lap / scale)
-        * strength
-    );
-}
-
-
-//---------------------------------------------------------
 // Fragment
 //---------------------------------------------------------
 
@@ -1242,23 +1131,11 @@ fn fragment(
     @builtin(front_facing) is_front: bool,
     mesh: VertexOutput
 ) -> @location(0) vec4<f32> {
-    var pbr_input: PbrInput =
-        pbr_input_new();
-
-    let double_sided =
-        (
-            pbr_input.material.flags
-            &
-            STANDARD_MATERIAL_FLAGS_DOUBLE_SIDED_BIT
-        ) != 0u;
-
-    pbr_input.world_normal =
-        fns::prepare_world_normal(
-            normalize(mesh.world_normal),
-            double_sided,
-            is_front
-        );
-
+    // Carry mesh receiver flags into Bevy's shadow pass. Keep the geometric
+    // normal for shadow bias and use the relief normal only for shading.
+    var pbr_input = pbr_input_from_vertex_output(mesh, is_front, false);
+    let macro_n = normalize(pbr_input.world_normal);
+    pbr_input.world_normal = macro_n;
 
     //-----------------------------------------------------
     // Macro lighting normal
@@ -1281,23 +1158,8 @@ fn fragment(
     // View / world coordinates
     //-----------------------------------------------------
 
-    pbr_input.is_orthographic =
-        view.clip_from_view[3].w == 1.0;
-
-    let V =
-        fns::calculate_view(
-            mesh.world_position,
-            pbr_input.is_orthographic
-        );
-
-    let P =
-        mesh.world_position.xyz;
-
-    let macro_n =
-        normalize(
-            pbr_input.world_normal
-        );
-
+    let V = pbr_input.V;
+    let P = mesh.world_position.xyz;
     let relief_p =
         P.xz;
 
@@ -1797,121 +1659,6 @@ fn fragment(
     pbr_input.material.perceptual_roughness =
         grass_roughness;
 
-    pbr_input.frag_coord =
-        mesh.position;
-
-    pbr_input.world_position =
-        mesh.world_position;
-
-    pbr_input.world_normal =
-        n;
-
-    pbr_input.N =
-        n;
-
-    pbr_input.V =
-        V;
-
-    let lit_color =
-        fns::apply_pbr_lighting(
-            pbr_input
-        );
-
-
-    //-----------------------------------------------------
-    // Prepass outlines
-    //-----------------------------------------------------
-
-    let edge =
-        depth_edge_laplacian(
-            mesh.position,
-            style_params.y
-        );
-
-    let edge_ink =
-        saturate(
-            edge * 1000.0
-        );
-
-    let edge_intensity =
-        mix(
-            1.0,
-            saturate(style_params.z),
-            edge_ink
-        );
-
-
-    //-----------------------------------------------------
-    // Fog / tone mapping
-    //-----------------------------------------------------
-
-    let shaded =
-        lit_color.rgb
-        * edge_intensity;
-
-    let lit =
-        with_distance_fog(
-            vec4<f32>(
-                shaded,
-                1.0
-            ),
-            mesh.world_position.xyz,
-            mesh.position.xy
-        );
-
-    let toned =
-        tone_mapping(
-            lit,
-            view.color_grading
-        );
-
-    let unlit =
-        with_distance_fog(
-            vec4<f32>(
-                ground
-                * edge_intensity,
-                1.0
-            ),
-            mesh.world_position.xyz,
-            mesh.position.xy
-        );
-
-    let lit_mix =
-        saturate(style_params.w);
-
-    // Unlit albedo is a daylight stamp.
-    // Scale it with ambient so night terrain follows
-    // the key instead of remaining readable at range.
-    let day =
-        saturate(
-            (
-                dot(
-                    lights.ambient_color.rgb,
-                    vec3<f32>(
-                        0.2126,
-                        0.7152,
-                        0.0722
-                    )
-                )
-                - 15.0
-            )
-            / 500.0
-        );
-
-    let final_color =
-        mix(
-            unlit.rgb
-            * mix(
-                0.16,
-                1.0,
-                day
-            ),
-            toned.rgb,
-            lit_mix
-        );
-
-    return vec4<f32>(
-        final_color,
-        1.0
-    );
+    pbr_input.N = n;
+    return terrain_lighting(pbr_input, style_params);
 }

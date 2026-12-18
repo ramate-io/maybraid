@@ -41,11 +41,12 @@ use bevy::render::renderer::{
 use bevy::render::sync_world::MainEntityHashSet;
 use bevy::render::view::{ExtractedView, RenderVisibleEntities, RetainedViewEntity, ViewTarget};
 use bevy::render::{Render, RenderApp, RenderStartup, RenderSystems};
-use vegetation_components::CanopyShadowMode;
+use vegetation_shaders::shadows::{
+	SetVegetationShadowReceive, ShadowReceiverLayout, ShadowReceiverPlugin,
+};
 use vegetation_shaders::wesl::{
 	GeometryLod, GrassDrawParams, GrassPartingUniform, GrassViewUniform, LodThresholds,
 	BLADE_DESCRIPTOR_STRIDE, DRAW_INDEXED_INDIRECT_STRIDE, GRASS_LOD_COUNT, GRASS_VIEW_KIND_CAMERA,
-	GRASS_VIEW_KIND_SHADOW,
 };
 
 use crate::capability::{GrassGpuCapability, GrassGpuMode};
@@ -71,6 +72,9 @@ pub struct GrassGpuPlugin;
 
 impl Plugin for GrassGpuPlugin {
 	fn build(&self, app: &mut App) {
+		if !app.is_plugin_added::<ShadowReceiverPlugin>() {
+			app.add_plugins(ShadowReceiverPlugin);
+		}
 		let readiness = app.world().resource::<crate::GrassGpuReadiness>().clone();
 		let Some(render_app) = app.get_sub_app_mut(RenderApp) else {
 			return;
@@ -157,6 +161,7 @@ impl Specializer<RenderPipeline> for GrassDrawSpecializer {
 }
 
 fn init_grass_pipelines(
+	shadow_layout: Res<ShadowReceiverLayout>,
 	mut commands: Commands,
 	device: Res<RenderDevice>,
 	asset_server: Res<AssetServer>,
@@ -236,7 +241,11 @@ fn init_grass_pipelines(
 	let parting_layout_for_pipeline = parting_layout.clone();
 	let base_descriptor = RenderPipelineDescriptor {
 		label: Some("grass_blade".into()),
-		layout: vec![draw_layout_for_pipeline, parting_layout_for_pipeline],
+		layout: vec![
+			draw_layout_for_pipeline,
+			shadow_layout.0.clone(),
+			parting_layout_for_pipeline,
+		],
 		vertex: VertexState {
 			shader: blade_shader.clone(),
 			buffers: vec![VertexBufferLayout {
@@ -417,7 +426,7 @@ fn prepare_grass_buffers(
 	pipeline_cache: Res<PipelineCache>,
 	device: Res<RenderDevice>,
 	queue: Res<RenderQueue>,
-	views: Query<&ExtractedView>,
+	views: Query<&ExtractedView, With<Camera3d>>,
 	mut stats: Option<ResMut<GrassFieldStats>>,
 	mut encode: ResMut<GroveEncodeStats>,
 	mut state: ResMut<GrassGpuState>,
@@ -502,9 +511,6 @@ fn prepare_grass_buffers(
 	let mut live = std::collections::HashSet::new();
 	let mut missing = Vec::new();
 	for view in &views {
-		if !view_submits_grass(view, extracted.shadow_mode) {
-			continue;
-		}
 		live.insert(view.retained_view_entity);
 		if !state.views.contains_key(&view.retained_view_entity) {
 			missing.push(view.retained_view_entity);
@@ -526,9 +532,6 @@ fn prepare_grass_buffers(
 	}
 	state.views.retain(|key, _| live.contains(key));
 	for view in &views {
-		if !view_submits_grass(view, extracted.shadow_mode) {
-			continue;
-		}
 		let Some(work) = state.views.get_mut(&view.retained_view_entity) else {
 			continue;
 		};
@@ -569,11 +572,6 @@ fn make_view_uniform(view: &ExtractedView, extracted: &ExtractedGrassField) -> G
 	let view_from_world = world_from_view.inverse();
 	let clip_from_world = view.clip_from_world.unwrap_or(view.clip_from_view * view_from_world);
 	let world_from_clip = clip_from_world.inverse();
-	let kind = if view.retained_view_entity.subview_index == 0 {
-		GRASS_VIEW_KIND_CAMERA
-	} else {
-		GRASS_VIEW_KIND_SHADOW
-	};
 	let thresholds = if extracted.grove_residency {
 		extracted.settings.grove_lod_override.unwrap_or_else(LodThresholds::grove_grass)
 	} else {
@@ -588,7 +586,7 @@ fn make_view_uniform(view: &ExtractedView, extracted: &ExtractedGrassField) -> G
 			view.viewport.z as f32,
 			view.viewport.w as f32,
 			fov_y(&view.clip_from_view),
-			kind as f32,
+			GRASS_VIEW_KIND_CAMERA as f32,
 		),
 		wind: Vec4::new(
 			extracted.settings.wind.direction_xz.x,
@@ -614,7 +612,8 @@ fn make_view_uniform(view: &ExtractedView, extracted: &ExtractedGrassField) -> G
 			extracted.settings.parting.strength,
 			0.0,
 		),
-		light_direction: extracted.light_direction.extend(0.0),
+		// Preserve the painterly fallback for cameras with no directional light.
+		light_direction: Vec3::new(0.4, 0.8, 0.3).normalize().extend(0.0),
 	}
 }
 
@@ -754,7 +753,7 @@ fn prepare_parting_bind_group(
 	pipeline_cache: Res<PipelineCache>,
 	device: Res<RenderDevice>,
 	queue: Res<RenderQueue>,
-	views: Query<(&ExtractedView, Option<&ViewPrepassTextures>)>,
+	views: Query<(&ExtractedView, Option<&ViewPrepassTextures>), With<Camera3d>>,
 	mut parting_gpu: Option<ResMut<GrassPartingGpu>>,
 	mut state: ResMut<GrassGpuState>,
 ) {
@@ -967,9 +966,6 @@ fn cpu_fill_lists<'a>(
 	mut stats: Option<&mut GrassFieldStats>,
 ) {
 	for view in views {
-		if !view_submits_grass(view, extracted.shadow_mode) {
-			continue;
-		}
 		let Some(work) = state.views.get_mut(&view.retained_view_entity) else {
 			continue;
 		};
@@ -1001,18 +997,14 @@ fn cpu_fill_lists<'a>(
 fn record_cpu_stats<'a>(
 	extracted: &ExtractedGrassField,
 	catalog: &GrassGroveCatalog,
-	views: impl Iterator<Item = &'a ExtractedView>,
-	mut stats: Option<&mut GrassFieldStats>,
+	mut views: impl Iterator<Item = &'a ExtractedView>,
+	stats: Option<&mut GrassFieldStats>,
 ) {
-	for view in views {
-		if !view_submits_grass(view, extracted.shadow_mode) {
-			continue;
-		}
+	if let Some(view) = views.next() {
 		let uniform = make_view_uniform(view, extracted);
 		let selector = GrassSelector::from_view(uniform, &extracted.settings);
 		let lists = selector.compact_catalog(catalog, None);
-		record_lists(extracted, &lists, stats.as_deref_mut());
-		break;
+		record_lists(extracted, &lists, stats);
 	}
 }
 
@@ -1025,10 +1017,6 @@ fn record_lists(
 		*stats =
 			GrassFieldStats::from_lists(extracted.blade_count, extracted.patch_count, 0, lists);
 	}
-}
-
-fn view_submits_grass(view: &ExtractedView, shadow_mode: CanopyShadowMode) -> bool {
-	view.retained_view_entity.subview_index == 0 || shadow_mode.canopy_casts()
 }
 
 fn grass_compute(
@@ -1131,7 +1119,10 @@ fn queue_grass(
 	mut pipelines: Option<ResMut<GrassPipelines>>,
 	mut opaque_phases: ResMut<ViewBinnedRenderPhases<Opaque3d>>,
 	opaque_draw_functions: Res<DrawFunctions<Opaque3d>>,
-	views: Query<(&ExtractedView, &RenderVisibleEntities, &Msaa, Option<&ViewTarget>)>,
+	views: Query<
+		(&ExtractedView, &RenderVisibleEntities, &Msaa, Option<&ViewTarget>),
+		With<Camera3d>,
+	>,
 	dirty: Res<DirtySpecializations>,
 	mut pending: ResMut<PendingGrassQueues>,
 	mut queued: Local<MainEntityHashSet>,
@@ -1154,9 +1145,6 @@ fn queue_grass(
 	}
 	let draw_grass = opaque_draw_functions.read().id::<DrawGrass>();
 	for (view, visible, msaa, view_target) in &views {
-		if !view_submits_grass(view, extracted.shadow_mode) {
-			continue;
-		}
 		let Some(phase) = opaque_phases.get_mut(&view.retained_view_entity) else {
 			continue;
 		};
@@ -1213,7 +1201,7 @@ fn queue_grass(
 	}
 }
 
-type DrawGrass = (SetItemPipeline, DrawGrassCommand);
+type DrawGrass = (SetItemPipeline, SetVegetationShadowReceive, DrawGrassCommand);
 
 struct DrawGrassCommand;
 
@@ -1245,7 +1233,7 @@ impl<P: PhaseItem> RenderCommand<P> for DrawGrassCommand {
 		pass.insert_debug_marker("grove/ground-cover");
 		for lod in 0..GRASS_LOD_COUNT {
 			pass.set_bind_group(0, &work.draw_bind_groups[lod], &[]);
-			pass.set_bind_group(1, parting_bg, &[]);
+			pass.set_bind_group(2, parting_bg, &[]);
 			pass.set_vertex_buffer(0, templates.meshes[lod].vertices.slice(..));
 			pass.set_index_buffer(templates.meshes[lod].indices.slice(..), IndexFormat::Uint32);
 			match capability.mode {

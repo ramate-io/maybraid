@@ -118,7 +118,7 @@ budgets. Broad paint patches group warm yellow-green highlights against cooler
 blue-green interiors, with leaf-shaped surface variation. Selective, gravity-curved hanging foliage borrows
 from willow forms for Sope and Honu banyans; oak remains a non-weeping contrast.
 These decorative accents expand into three gravity-curved ribbons, cut into fine
-pendulous strands and leaves in the fragment shader. Both color and directional
+pendulous strands and leaves in the fragment shader. Color and detailed directional
 shadow passes evaluate the same stable local cutout; no screen-pixel random
 dither is used for authored foliage. Compact anchors and parameters remain on
 the CPU, with no foliage colliders or CPU-expanded surface meshes. Screen-size detail
@@ -133,3 +133,33 @@ lighting of Breath of the Wild. The production tree renderer uses scene lights,
 directional shadow maps and native camera fog; the art-review playground adds a
 meadow stage to evaluate the trees together. Capture commands and limitations
 live in the playground's `PILOT.md`.
+
+
+## Sun shadows
+
+Set world shadows to Low or High in settings. For a reproducible launch use
+`MAYBRAID_SHADOWS=high`. Off skips sun cascades. The separate
+`MAYBRAID_CANOPY_SHADOWS` switch selects GPU tree casting independently of
+the camera meshes, terrain and grass receivers.
+
+| Canopy mode | Stem and branch casters | Foliage casters |
+| --- | --- | --- |
+| `proxy` (default), Low | Tapered strips | Fitted crowns in all cascades |
+| `proxy`, High | Tapered strips | Cutout foliage in cascade zero, fitted crowns farther away |
+| `full` | Wood templates | Foliage templates with cutouts throughout |
+| `off` | None | None |
+
+The High path uses the first cascade for detailed foliage when the atlas
+resolution is at least 1024. In streamed groves this uses the middle template.
+A padded light-space test keeps upstream casters and rejects clumps outside
+the cascade before expansion. Selection can be reused while translation
+remains inside that padding. A rotated sun, a wider wind envelope or a changed
+pass invalidates selection.
+
+Each fitted caster uses four vertices and six indices. The crown shader
+projects the authored axes into the light plane and breaks up the silhouette
+with deterministic clumps. It fits palms to their spine and hanging sprays
+to their downward reach. This adapts the fitted bounds idea from
+[#1649](https://github.com/ramate-io/maybraid/pull/1649) without spawning
+a parallel scene of caster meshes. Tree and ground-cover lighting share
+Bevy directional maps. Ground cover never enters the shadow pass.

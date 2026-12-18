@@ -11,6 +11,9 @@ fn finalize() {
     let capacity = u32(view.counts.y);
     var wood_indices = array<u32, 3>(264u, 126u, 60u);
     var foliage_indices = array<u32, 3>(432u, 228u, 120u);
+    // TreePass in gpu/shadows.rs. Fitted draws bind a four-corner quad.
+    if (view.resolution.w >= 2.0) { wood_indices = array<u32, 3>(6u, 6u, 6u); }
+    if (view.resolution.w >= 3.0) { foliage_indices = array<u32, 3>(6u, 6u, 6u); }
     for (var lod = 0u; lod < 3u; lod++) {
         var wood: DrawIndexedIndirect;
         wood.index_count = wood_indices[lod];

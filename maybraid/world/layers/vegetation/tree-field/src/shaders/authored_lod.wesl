@@ -26,6 +26,17 @@ fn authored_wood_bucket(view: GrassViewUniform, plant: PlantDescriptor, branch: 
 }
 
 fn authored_leaf_bucket(view: GrassViewUniform, plant: PlantDescriptor, leaf: LeafDescriptor, index: u32, band: u32) -> u32 {
+    // Only the detailed sun cascade expands hundreds of vertices per clump.
+    // Cull in light XY with an extra 1/8 clip unit for retained selection.
+    // Keep upstream casters and analytic palms (their axes encode a curve).
+    if (view.resolution.w == 2.0 && leaf.geometry != 5u) {
+        let clip = view.clip_from_world;
+        let center = (clip * vec4<f32>(leaf.origin, 1.0)).xy;
+        let extent = 1.25 * (abs(leaf.axis_x) + abs(leaf.axis_y) + abs(leaf.axis_z))
+            + vec3<f32>(abs(view.wind.w) * 1.2);
+        let radius = abs(clip[0].xy)*extent.x + abs(clip[1].xy)*extent.y + abs(clip[2].xy)*extent.z;
+        if (any(abs(center) > vec2<f32>(1.125) + radius)) { return 3u; }
+    }
     if (view.resolution.w > 0.5) { return band; }
     let d = distance(view.world_position.xyz, leaf.origin);
     if (d <= 24.0) { return band; }

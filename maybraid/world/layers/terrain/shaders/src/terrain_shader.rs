@@ -15,8 +15,11 @@ pub use noise_uniform::{TerrainNoiseUniform, EVEN_BAND_BLEND_WEIGHT};
 pub use swatch::{TerrainSwatchUniform, EVEN_SWATCH_FOLD_WEIGHT};
 
 use bevy::{
-	asset::embedded_asset, prelude::*, reflect::TypePath, render::render_resource::AsBindGroup,
-	shader::ShaderRef,
+	asset::embedded_asset,
+	prelude::*,
+	reflect::TypePath,
+	render::render_resource::AsBindGroup,
+	shader::{load_shader_library, ShaderRef},
 };
 
 /// Registers the embedded WESL and [`MaterialPlugin`] for [`TerrainShader`].
@@ -24,6 +27,7 @@ pub struct TerrainShaderPlugin;
 
 impl Plugin for TerrainShaderPlugin {
 	fn build(&self, app: &mut App) {
+		load_shader_library!(app, "terrain_lighting.wesl");
 		embedded_asset!(app, "terrain_shader.wesl");
 		app.add_plugins(MaterialPlugin::<TerrainShader>::default());
 		app.add_plugins(crate::RefractionWaterPlugin);
@@ -219,33 +223,37 @@ mod tests {
 	#[test]
 	#[ignore = "requires GPU / wgpu adapter"]
 	fn durham_terrain_shader_plugin_smoke_gpu() {
-		use bevy::core_pipeline::CorePipelinePlugin;
-		use bevy::image::ImagePlugin;
-		use bevy::mesh::MeshPlugin;
-		use bevy::pbr::PbrPlugin;
-		use bevy::render::settings::{RenderCreation, WgpuSettings, WgpuSettingsPriority};
+		use bevy::render::pipelined_rendering::PipelinedRenderingPlugin;
+		use bevy::render::settings::{RenderCreation, WgpuSettings};
 		use bevy::render::RenderPlugin;
-		use bevy::window::WindowPlugin;
 
+		// Use Bevy's normal plugin ordering, including the glTF handlers PBR
+		// depends on, while keeping the fallback-adapter check headless.
 		let mut app = App::new();
-		app.add_plugins((
-			MinimalPlugins,
-			WindowPlugin::default(),
-			AssetPlugin::default(),
-			ImagePlugin::default(),
-			MeshPlugin::default(),
-			RenderPlugin {
-				render_creation: RenderCreation::Automatic(Box::new(WgpuSettings {
-					force_fallback_adapter: true,
-					priority: WgpuSettingsPriority::WebGL2,
+		app.add_plugins(
+			DefaultPlugins
+				.build()
+				.disable::<bevy::winit::WinitPlugin>()
+				.disable::<PipelinedRenderingPlugin>()
+				.set(WindowPlugin {
+					primary_window: None,
+					exit_condition: bevy::window::ExitCondition::DontExit,
 					..default()
-				})),
-				..default()
-			},
-			CorePipelinePlugin::default(),
-			PbrPlugin::default(),
-			TerrainShaderPlugin,
-		));
+				})
+				.set(RenderPlugin {
+					render_creation: RenderCreation::Automatic(Box::new(WgpuSettings {
+						force_fallback_adapter: true,
+						..default()
+					})),
+					..default()
+				}),
+		);
+		app.add_plugins(TerrainShaderPlugin);
+		while app.plugins_state() == bevy::app::PluginsState::Adding {
+			bevy::tasks::tick_global_task_pools_on_main_thread();
+		}
+		app.finish();
+		app.cleanup();
 		app.update();
 	}
 }

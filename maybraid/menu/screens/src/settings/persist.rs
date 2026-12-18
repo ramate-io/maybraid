@@ -124,6 +124,11 @@ pub fn load_machine_settings_ex(root: &SaveRoot, class: DeviceClass) -> LoadedMa
 		};
 	};
 	overlay_machine_fields(&mut settings, &file.fields);
+	// Older versions wrote Off on exit even if the player never touched the menu.
+	// Apply the new minimum before the session-only environment override.
+	if settings.shadows == InGameShadowQuality::Off {
+		settings.shadows = InGameShadowQuality::Low;
+	}
 	migrate_v1_sharp_to_native(&mut settings, file.version);
 	LoadedMachineSettings {
 		settings,
@@ -267,11 +272,11 @@ mod tests {
 	}
 
 	#[test]
-	fn missing_file_uses_modest_off_native() {
+	fn missing_file_uses_modest_low_native() {
 		let dir = tempfile::tempdir().expect("tempdir");
 		let root = SaveRoot::at(dir.path());
 		let settings = load_machine_settings(&root, DeviceClass::Modest);
-		assert_eq!(settings.shadows, InGameShadowQuality::Off);
+		assert_eq!(settings.shadows, InGameShadowQuality::Low);
 		assert_eq!(settings.visual_style, InGameVisualStyle::Native);
 		assert!(!settings.mob_hud);
 		assert!(settings.map_overlay);
@@ -346,29 +351,43 @@ mod tests {
 	}
 
 	#[test]
+	fn legacy_off_loads_as_low_but_benchmarks_can_disable_shadows() {
+		let dir = tempfile::tempdir().expect("tempdir");
+		let root = SaveRoot::at(dir.path());
+		write_fields(&root, r#"{ "version": 2, "fields": { "shadows": "off" } }"#);
+		let (machine, live, _) = apply_seed(false, Some(&root), None).expect("seed");
+		assert_eq!(machine.shadows, InGameShadowQuality::Low);
+		assert_eq!(live.shadows, InGameShadowQuality::Low);
+
+		let (machine, live, _) = apply_seed(false, Some(&root), Some("off")).expect("override");
+		assert_eq!(machine.shadows, InGameShadowQuality::Low);
+		assert_eq!(live.shadows, InGameShadowQuality::Off);
+	}
+
+	#[test]
 	fn user_cycle_persists_and_later_seed_does_not_reset() {
 		let dir = tempfile::tempdir().expect("tempdir");
 		let root = SaveRoot::at(dir.path());
 		let (machine, live, mut provenance) = apply_seed(false, Some(&root), None).expect("seed");
-		assert_eq!(live.shadows, InGameShadowQuality::Off);
-		assert_eq!(machine.shadows, InGameShadowQuality::Off);
+		assert_eq!(live.shadows, InGameShadowQuality::Low);
+		assert_eq!(machine.shadows, InGameShadowQuality::Low);
 		assert_eq!(provenance, VisualStyleProvenance::PendingAuto);
 
 		let mut stored = MachineSettings { settings: machine };
 		write_machine_preference::<Shadows>(
 			Some(&mut stored),
 			&mut provenance,
-			InGameShadowQuality::Low,
+			InGameShadowQuality::High,
 			Some(&root),
 		);
-		assert_eq!(stored.settings.shadows, InGameShadowQuality::Low);
+		assert_eq!(stored.settings.shadows, InGameShadowQuality::High);
 		assert_eq!(provenance, VisualStyleProvenance::PendingAuto);
-		assert!(read_raw(&root).contains("\"low\""));
+		assert!(read_raw(&root).contains("\"high\""));
 		assert!(!read_raw(&root).contains("\"visual_style\""));
 
 		assert!(apply_seed(true, Some(&root), None).is_none());
 		let (_, live, still_unsaved) = apply_seed(false, Some(&root), None).expect("reload");
-		assert_eq!(live.shadows, InGameShadowQuality::Low);
+		assert_eq!(live.shadows, InGameShadowQuality::High);
 		assert_eq!(still_unsaved, VisualStyleProvenance::PendingAuto);
 	}
 

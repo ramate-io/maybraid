@@ -62,6 +62,7 @@ mod tests {
 		assert!(blade.contains("import vegetation_shaders::wesl::wind"));
 		assert!(blade.contains("import vegetation_shaders::wesl::shading"));
 		assert!(blade.contains("import vegetation_shaders::wesl::parting"));
+		assert!(blade.contains("import vegetation_shaders::wesl::shadows"));
 		assert!(!blade.contains("fn vertex(template:"), "WESL reserves `template` as a keyword");
 		assert!(finalize.contains("DrawIndexedIndirect"));
 		Ok(())

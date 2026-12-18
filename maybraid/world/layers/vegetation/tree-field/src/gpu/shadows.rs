@@ -1,47 +1,72 @@
-//! Native directional cascade casting and Bevy light, shadow, and distance fog bindings.
-//!
-//! Geometry remains descriptor-instanced; no per-branch or per-leaf mesh exists.
+//! Native directional cascade casting with descriptor-instanced geometry.
 
-use bevy::ecs::system::SystemParamItem;
-use bevy::pbr::CORE_3D_SHADOW_MAP_FORMAT;
-use bevy::pbr::{
-	FogMeta, GpuFog, GpuLights, LightEntity, LightMeta, Shadow, ShadowBatchSetKey, ShadowBinKey,
-	ShadowSamplers, ViewFogUniformOffset, ViewLightsUniformOffset, ViewShadowBindings,
-};
+use bevy::pbr::{LightEntity, Shadow, ShadowBatchSetKey, ShadowBinKey, CORE_3D_SHADOW_MAP_FORMAT};
 use bevy::prelude::*;
 use bevy::render::mesh::allocator::MeshSlabs;
 use bevy::render::render_phase::{
-	BinnedRenderPhaseType, DrawFunctions, InputUniformIndex, PhaseItem, RenderCommand,
-	RenderCommandResult, TrackedRenderPass, ViewBinnedRenderPhases,
+	BinnedRenderPhaseType, DrawFunctions, InputUniformIndex, ViewBinnedRenderPhases,
 };
-use bevy::render::render_resource::binding_types::{sampler, texture_2d_array, uniform_buffer};
 use bevy::render::render_resource::*;
-use bevy::render::renderer::{RenderDevice, RenderQueue};
 use bevy::render::sync_world::MainEntity;
-use bevy::render::view::{ExtractedView, ViewUniform, ViewUniformOffset, ViewUniforms};
+use bevy::render::view::ExtractedView;
 
 use crate::gpu::{DrawTreeFoliageCommand, DrawTreeWoodCommand, TreePipelines};
 use crate::plugin::{ExtractedTreeField, TreeFieldPresenter};
+use vegetation_components::CanopyShadowMode;
 
 pub(super) type DrawTreeWoodShadow =
 	(bevy::render::render_phase::SetItemPipeline, DrawTreeWoodCommand);
 pub(super) type DrawTreeFoliageShadow =
 	(bevy::render::render_phase::SetItemPipeline, DrawTreeFoliageCommand);
 
-pub(super) fn receive_layout() -> BindGroupLayoutDescriptor {
-	BindGroupLayoutDescriptor::new(
-		"tree_directional_shadows",
-		&BindGroupLayoutEntries::sequential(
-			ShaderStages::FRAGMENT,
-			(
-				uniform_buffer::<ViewUniform>(true),
-				uniform_buffer::<GpuLights>(true),
-				texture_2d_array(TextureSampleType::Depth),
-				sampler(SamplerBindingType::Comparison),
-				uniform_buffer::<GpuFog>(true),
-			),
-		),
-	)
+/// Stored in resolution.w for the indirect finalizer. The orthographic
+/// cascade viewport is the configured map resolution, independent of the window.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u32)]
+pub(super) enum TreePass {
+	Camera = 0,
+	Full = 1,
+	DetailedCrown = 2,
+	Fitted = 3,
+}
+
+impl TreePass {
+	fn cascade(mode: CanopyShadowMode, size: u32, cascade: u32) -> Self {
+		match mode {
+			CanopyShadowMode::Full => Self::Full,
+			CanopyShadowMode::Proxy if size >= 1024 && cascade == 0 => Self::DetailedCrown,
+			_ => Self::Fitted,
+		}
+	}
+
+	pub(super) fn for_view(view: &ExtractedView, mode: CanopyShadowMode) -> Self {
+		if view.target_format == CORE_3D_SHADOW_MAP_FORMAT {
+			Self::cascade(mode, view.viewport.z, view.retained_view_entity.subview_index)
+		} else {
+			Self::Camera
+		}
+	}
+
+	pub(super) fn fitted_wood(self) -> bool {
+		matches!(self, Self::DetailedCrown | Self::Fitted)
+	}
+
+	pub(super) fn fitted_leaves(self) -> bool {
+		self == Self::Fitted
+	}
+}
+
+pub(super) fn proxy_pipeline(
+	descriptor: RenderPipelineDescriptor,
+	foliage: bool,
+) -> RenderPipelineDescriptor {
+	let mut depth = depth_pipeline(descriptor, foliage);
+	depth.label = Some(if foliage { "tree_crown_proxy" } else { "tree_stem_proxy" }.into());
+	depth.vertex.entry_point = Some("proxy_vertex".into());
+	if let Some(fragment) = &mut depth.fragment {
+		fragment.entry_point = Some("proxy_fragment".into());
+	}
+	depth
 }
 
 pub(super) fn depth_pipeline(
@@ -53,6 +78,7 @@ pub(super) fn depth_pipeline(
 	// Shadow entrypoints use only geometry group 0; they never sample the map
 	// currently being written, including when foliage applies its alpha mask.
 	descriptor.layout.truncate(1);
+	descriptor.vertex.entry_point = Some("vertex".into());
 	descriptor.multisample = MultisampleState::default();
 	descriptor
 		.vertex
@@ -69,97 +95,6 @@ pub(super) fn depth_pipeline(
 		depth.format = CORE_3D_SHADOW_MAP_FORMAT;
 	}
 	descriptor
-}
-
-#[derive(Component)]
-pub(super) struct TreeShadowReceive {
-	bind_group: BindGroup,
-	view_offset: u32,
-	lights_offset: u32,
-	fog_offset: u32,
-}
-
-pub(super) fn prepare_receive_bindings(
-	mut commands: Commands,
-	device: Res<RenderDevice>,
-	queue: Res<RenderQueue>,
-	cache: Res<PipelineCache>,
-	pipelines: Option<Res<TreePipelines>>,
-	uniforms: Res<ViewUniforms>,
-	lights: Res<LightMeta>,
-	fog: Res<FogMeta>,
-	mut no_fog: Local<UniformBuffer<GpuFog>>,
-	samplers: Res<ShadowSamplers>,
-	views: Query<(
-		Entity,
-		&ViewShadowBindings,
-		&ViewUniformOffset,
-		&ViewLightsUniformOffset,
-		Option<&ViewFogUniformOffset>,
-	)>,
-) {
-	let Some(pipelines) = pipelines else {
-		return;
-	};
-	let (Some(view_binding), Some(light_binding)) =
-		(uniforms.uniforms.binding(), lights.view_gpu_lights.binding())
-	else {
-		return;
-	};
-	// Bevy only allocates fog uniforms for views carrying DistanceFog. A zeroed
-	// native GpuFog has mode Off, so other cameras still use this same pipeline.
-	if no_fog.buffer().is_none() {
-		no_fog.set_label(Some("tree_no_distance_fog"));
-		no_fog.write_buffer(&device, &queue);
-	}
-	let Some(no_fog_binding) = no_fog.binding() else {
-		return;
-	};
-	for (entity, shadows, view, lights, fog_offset) in &views {
-		let (fog_binding, fog_offset) = match (fog_offset, fog.gpu_fogs.binding()) {
-			(Some(offset), Some(binding)) => (binding, offset.offset),
-			_ => (no_fog_binding.clone(), 0),
-		};
-		let bind_group = device.create_bind_group(
-			Some("tree_directional_shadow_receive"),
-			&cache.get_bind_group_layout(&pipelines.shadow_receive_layout),
-			&BindGroupEntries::sequential((
-				view_binding.clone(),
-				light_binding.clone(),
-				&shadows.directional_light_depth_texture_view,
-				&samplers.directional_light_comparison_sampler,
-				fog_binding,
-			)),
-		);
-		commands.entity(entity).insert(TreeShadowReceive {
-			bind_group,
-			view_offset: view.offset,
-			lights_offset: lights.offset,
-			fog_offset,
-		});
-	}
-}
-
-pub(super) struct SetTreeShadowReceive;
-
-impl<P: PhaseItem> RenderCommand<P> for SetTreeShadowReceive {
-	type Param = ();
-	type ViewQuery = &'static TreeShadowReceive;
-	type ItemQuery = ();
-	fn render<'w>(
-		_item: &P,
-		view: bevy::ecs::query::ROQueryItem<'w, '_, Self::ViewQuery>,
-		_entity: Option<bevy::ecs::query::ROQueryItem<'w, '_, Self::ItemQuery>>,
-		_param: SystemParamItem<'w, '_, Self::Param>,
-		pass: &mut TrackedRenderPass<'w>,
-	) -> RenderCommandResult {
-		pass.set_bind_group(
-			1,
-			&view.bind_group,
-			&[view.view_offset, view.lights_offset, view.fog_offset],
-		);
-		RenderCommandResult::Success
-	}
 }
 
 pub(super) fn queue_shadows(
@@ -183,17 +118,22 @@ pub(super) fn queue_shadows(
 		};
 		for (render, main, kind) in &presenters {
 			phase.remove(*main);
-			if !extracted.shadow_mode.canopy_casts() {
+			if extracted.shadow_mode == CanopyShadowMode::Off {
 				continue;
 			}
+			let pass = TreePass::for_view(view, extracted.shadow_mode);
 			let (pipeline, draw_function, asset_id) = match kind {
 				TreeFieldPresenter::Wood => (
-					pipelines.wood_shadow,
+					if pass.fitted_wood() { pipelines.wood_proxy } else { pipelines.wood_shadow },
 					functions.id::<DrawTreeWoodShadow>(),
 					AssetId::<Mesh>::default().untyped(),
 				),
 				TreeFieldPresenter::Foliage => (
-					pipelines.foliage_shadow,
+					if pass.fitted_leaves() {
+						pipelines.foliage_proxy
+					} else {
+						pipelines.foliage_shadow
+					},
 					functions.id::<DrawTreeFoliageShadow>(),
 					AssetId::<StandardMaterial>::default().untyped(),
 				),
@@ -228,7 +168,12 @@ pub(super) fn visible_groves(
 	// upstream of that plane and still shadow receivers inside the cascade.
 	frustum.planes[5] = Vec4::ZERO;
 	let pad = Vec3::splat((wind_strength.abs() * 1.2).max(0.5));
-	let lod = view.retained_view_entity.subview_index.min(2);
+	// Keep real tuft and frond cutouts close, with the mid template.
+	let lod = if uniform.resolution.w == TreePass::DetailedCrown as u32 as f32 {
+		1
+	} else {
+		view.retained_view_entity.subview_index.min(2)
+	};
 	catalog
 		.live_records()
 		.filter_map(|(id, record)| {
@@ -252,10 +197,24 @@ pub(super) fn visible_groves(
 
 #[cfg(test)]
 mod tests {
-	use crate::gpu::shadows::{depth_pipeline, receive_layout};
+	use super::{depth_pipeline, proxy_pipeline, CanopyShadowMode, TreePass};
 	use bevy::pbr::CORE_3D_SHADOW_MAP_FORMAT;
 	use bevy::prelude::*;
 	use bevy::render::render_resource::BindGroupLayoutDescriptor;
+	use vegetation_shaders::shadows::receive_layout;
+
+	#[test]
+	fn proxy_spends_detail_only_on_the_first_high_cascade() {
+		for cascade in 0..4 {
+			let low = TreePass::cascade(CanopyShadowMode::Proxy, 512, cascade);
+			assert!(low.fitted_wood() && low.fitted_leaves());
+			let high = TreePass::cascade(CanopyShadowMode::Proxy, 2048, cascade);
+			assert!(high.fitted_wood());
+			assert_eq!(high.fitted_leaves(), cascade > 0);
+			assert_eq!(TreePass::cascade(CanopyShadowMode::Full, 2048, cascade), TreePass::Full);
+		}
+		assert!(!TreePass::Camera.fitted_wood() && !TreePass::Camera.fitted_leaves());
+	}
 
 	#[test]
 	fn cascade_pipeline_cannot_bind_the_shadow_atlas_it_writes() -> anyhow::Result<()> {
@@ -269,8 +228,17 @@ mod tests {
 			color.fragment.as_ref().and_then(|fragment| fragment.entry_point.as_deref()),
 			Some("fragment")
 		);
+		for is_crown in [false, true] {
+			let fitted = proxy_pipeline(color.clone(), is_crown);
+			assert_eq!(fitted.layout.len(), 1);
+			assert_eq!(fitted.vertex.entry_point.as_deref(), Some("proxy_vertex"));
+			let frag = fitted.fragment.ok_or_else(|| anyhow::anyhow!("missing proxy fragment"))?;
+			assert_eq!(frag.entry_point.as_deref(), Some("proxy_fragment"));
+			assert!(frag.targets.is_empty());
+		}
 		let foliage = depth_pipeline(color.clone(), true);
 		assert_eq!(foliage.layout.len(), 1);
+		assert_eq!(foliage.vertex.entry_point.as_deref(), Some("vertex"));
 		assert_eq!(foliage.multisample.count, 1);
 		assert!(!foliage.multisample.alpha_to_coverage_enabled);
 		let fragment =
