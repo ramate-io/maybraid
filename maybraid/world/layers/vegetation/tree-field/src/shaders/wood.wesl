@@ -190,6 +190,7 @@ fn fragment(in: WoodVertexOutput) -> @location(0) vec4<f32> {
         var surface = uv;
         let relief = (1.0 - smoothstep(6.0, 19.0, distance_m))
             * smoothstep(0.08, 0.32, in.bark.w) * detail;
+        @if(!SKIP_BARK_POM)
         if (draw.lod_bucket == 0u && relief > 0.0) {
             let along = normalize(in.tangent);
             let ray = vec2<f32>(dot(v, cross(n, along)) * 2.0, dot(v, along));

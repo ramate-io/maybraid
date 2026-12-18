@@ -109,6 +109,7 @@ pub(super) fn queue_shadows(
 		return;
 	};
 	let functions = draw_functions.read();
+	let mask = vegetation_grass_field::GroveDrawMask::shadow();
 	for (view, light) in &views {
 		if !matches!(light, LightEntity::Directional { .. }) {
 			continue;
@@ -118,7 +119,11 @@ pub(super) fn queue_shadows(
 		};
 		for (render, main, kind) in &presenters {
 			phase.remove(*main);
-			if extracted.shadow_mode == CanopyShadowMode::Off {
+			let hidden = match kind {
+				TreeFieldPresenter::Wood => mask.wood,
+				TreeFieldPresenter::Foliage => mask.foliage,
+			};
+			if hidden || extracted.shadow_mode == CanopyShadowMode::Off {
 				continue;
 			}
 			let pass = TreePass::for_view(view, extracted.shadow_mode);

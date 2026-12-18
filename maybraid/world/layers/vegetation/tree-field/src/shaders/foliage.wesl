@@ -37,6 +37,10 @@ import vegetation_tree_field::shaders::hanging::{hanging_spray, hanging_uv, hang
 @group(0) @binding(4) var<storage, read> compacted: array<u32>;
 @group(0) @binding(5) var<uniform> draw: GrassDrawParams;
 
+@group(0) @binding(6) var brush_field: texture_2d<f32>;
+@group(0) @binding(7) var crown_field: texture_3d<f32>;
+@group(0) @binding(8) var paint_filter: sampler;
+
 const PARENT_NONE: u32 = 0xFFFFFFFFu;
 const DRAPE_SHAPE: f32 = 1.5;
 
@@ -47,7 +51,7 @@ struct TemplateVertex {
 struct LeafVertexOutput {
     @if(TREE_SHADOW_DEPTH)
     @location(8) unclipped_depth: f32,
-    @builtin(position) position: vec4<f32>,
+    @builtin(position) @invariant position: vec4<f32>,
     @location(0) world_normal: vec3<f32>,
     @location(1) uv: vec2<f32>,
     @location(2) albedo: vec3<f32>,
@@ -373,17 +377,9 @@ fn fragment(in: LeafVertexOutput, @builtin(front_facing) front: bool) -> @locati
     if (in.pack.z >= 3.0) {
         return authored_fragment(in, front, footprint);
     }
-    let detail = in.pack.x;
-    let seed = u32(in.pack.y);
-    let style = u32(in.pack.w + 0.5);
-    var alpha = leaf_cluster_alpha_for_style(in.uv, seed, detail, style);
-    if (in.pack.z > 0.5) {
-        // Drapes always use the strand mask: far fills the curtain, near is stem + leaves.
-        // Smooth/dither/crisp only change how those small leaves are cut.
-        alpha = drape_strand_mask(in.uv, seed, detail, style);
-    }
-    if (!leaf_cluster_keep_for_style(alpha, in.position.xy, seed, detail, style)) {
-        discard;
+    var alpha = 1.0;
+    @if(!TREE_SHADE_VISIBLE) {
+        alpha = foliage_coverage(in,footprint);
     }
     let n = normalize(select(-in.world_normal, in.world_normal, front));
     let color = tree_foliage_lit(in.albedo, n, in.world_position,
@@ -409,38 +405,44 @@ fn foliage_painted_palette(source:vec3<f32>,tone:f32,warmth:f32)->vec3<f32> {
 }
 
 // Shared color/depth cutouts. Return the pigment and highlight of the
-// surviving cluster, so the color pass never resamples a coverage field.
+// surviving cluster. The equal-depth variant needs only the pigments.
 fn authored_coverage(in:LeafVertexOutput,footprint:f32)->vec2<f32> {
     let geometry=u32(in.pack.z+0.5)-2u;
     let seed=u32(in.pack.y);
     let detail=1.0-smoothstep(0.055,0.22,footprint);
     if (geometry==2u || geometry==3u || geometry==5u) {return vec2<f32>(0.5,0.0);}
     if (geometry==6u) {
-        var params=HangingMaskParams(20.0,26.0,38.0,0.60,1.0);
-        var leaf_spread=1.0;
-        if (in.pack.w>0.5) {
-            params=HangingMaskParams(6.0,12.0,19.0,0.78,1.0);
-            leaf_spread=2.2;
+        @if(!TREE_SHADE_VISIBLE) {
+            var params=HangingMaskParams(20.0,26.0,38.0,0.60,1.0);
+            var leaf_spread=1.0;
+            if (in.pack.w>0.5) {
+                params=HangingMaskParams(6.0,12.0,19.0,0.78,1.0);
+                leaf_spread=2.2;
+            }
+            let occupancy=foliage_hanging_mask_profile(in.uv,seed,params,detail,leaf_spread);
+            if (occupancy<0.44) {discard;}
         }
-        let occupancy=foliage_hanging_mask_profile(in.uv,seed,params,detail,leaf_spread);
-        if (occupancy<0.44) {discard;}
         return vec2<f32>(0.5,0.0);
     }
     if (in.pack.w>1.5) {
-        let needles=foliage_needle_mask(in.uv,seed,detail,18.0);
-        if (needles<0.30) {discard;}
+        @if(!TREE_SHADE_VISIBLE) {
+            let needles=foliage_needle_mask(in.uv,seed,detail,18.0);
+            if (needles<0.30) {discard;}
+        }
         return vec2<f32>(0.28+0.50*smoothstep(0.12,0.92,in.uv.y),0.0);
     }
     if (in.pack.w<0.0) {
         let toward=select(view.world_position.xyz-in.world_position,
             view.world_from_clip[2].xyz,view.resolution.w>0.5);
         let facing=abs(dot(normalize(in.world_normal),normalize(toward)));
-        let paint=crown_paint(in.interior,in.canopy_tone.y,facing,in.pack.y);
+        let paint=crown_paint(crown_field,paint_filter,in.interior,in.canopy_tone.y,facing,in.pack.y);
+        @if(!TREE_SHADE_VISIBLE)
         if (paint.x<0.0) {discard;}
         return paint.yz;
     }
     let fringe=smoothstep(12.0,65.0,in.pack.y);
-    let brush=canopy_brush(in.canopy_position.xy,in.uv,clamp(in.pack.x,7.0,12.0),in.canopy_tone.y,fringe);
+    let brush=canopy_brush(brush_field,paint_filter,in.canopy_position.xy,in.uv,clamp(in.pack.x,7.0,12.0),in.canopy_tone.y,fringe);
+    @if(!TREE_SHADE_VISIBLE)
     if (brush.x<0.0) {discard;}
     return vec2<f32>(brush.y,fringe*smoothstep(0.49,0.78,brush.y));
 }
@@ -492,6 +494,15 @@ fn foliage_coverage(in:LeafVertexOutput,footprint:f32)->f32 {
     if (in.pack.z>0.5) {alpha=drape_strand_mask(in.uv,seed,detail,style);}
     if (!leaf_cluster_keep_for_style(alpha,in.position.xy,seed,detail,style)) {discard;}
     return alpha;
+}
+
+// Camera depth uses the exact same vertex stage and cutouts. Color writes
+// are masked in the pipeline. No shadow sampling or lighting runs here.
+@fragment
+fn coverage_fragment(in: LeafVertexOutput) -> @location(0) vec4<f32> {
+    let footprint=max(length(dpdx(in.world_position)),length(dpdy(in.world_position)));
+    let alpha=foliage_coverage(in,footprint);
+    return vec4<f32>(0.0,0.0,0.0,alpha);
 }
 
 // Depth-only cascade pass: identical geometry and cutouts, with no light or

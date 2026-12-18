@@ -41,8 +41,8 @@ impl GrassFieldStats {
 	}
 }
 
-/// Camera-only ablation for independent draw-cost measurements. Keep the
-/// descriptors, compute work and all light views identical between runs.
+/// Independent camera and caster ablations. Both keep descriptors and
+/// compute selection active. Camera masks leave all light views alone.
 #[derive(Default)]
 pub struct GroveDrawMask {
 	pub wood: bool,
@@ -54,6 +54,14 @@ impl GroveDrawMask {
 	pub fn camera() -> &'static Self {
 		static MASK: std::sync::LazyLock<GroveDrawMask> = std::sync::LazyLock::new(|| {
 			GroveDrawMask::parse(&std::env::var("MAYBRAID_SKIP_CAMERA_DRAWS").unwrap_or_default())
+		});
+		&MASK
+	}
+
+	/// Only wood and foliage are directional casters.
+	pub fn shadow() -> &'static Self {
+		static MASK: std::sync::LazyLock<GroveDrawMask> = std::sync::LazyLock::new(|| {
+			GroveDrawMask::parse(&std::env::var("MAYBRAID_SKIP_SHADOW_DRAWS").unwrap_or_default())
 		});
 		&MASK
 	}

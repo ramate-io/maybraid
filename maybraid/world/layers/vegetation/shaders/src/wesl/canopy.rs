@@ -124,12 +124,42 @@ pub(super) fn brush_coverage(regional: Vec2, uv: Vec2, scale: f32, phase: f32, d
 	edge
 }
 
+/// Mirror the normalized, repeating R8 texture and linear sampler in volume_wash.
+#[cfg(test)]
+fn filtered_volume(p: Vec3) -> f32 {
+	let base = p.floor().as_ivec3();
+	let f = p.fract_gl();
+	let mut value = 0.0;
+	for z in 0..2 {
+		for y in 0..2 {
+			for x in 0..2 {
+				let corner = bevy::math::IVec3::new(x, y, z);
+				let lattice = (base + corner).map(|i| (i + 24).rem_euclid(96) - 24);
+				let sample = crate::wesl::hash::volume_lattice(lattice);
+				let weight = Vec3::ONE - (corner.as_vec3() - f).abs();
+				value += weight.x * weight.y * weight.z * (sample * 255.0).round() / 255.0;
+			}
+		}
+	}
+	(0.5 + 1.162 * (value - 0.5)).clamp(0.0, 1.0)
+}
+
 /// Signed silhouette coverage in crown_paint, used only by projection tests.
 #[cfg(test)]
 pub(super) fn crown_coverage(p: Vec3, phase: f32, facing: f32, pixels: f32) -> f32 {
+	crown_sample(p, phase, facing, pixels, filtered_volume)
+}
+
+#[cfg(test)]
+fn crown_sample(
+	p: Vec3,
+	phase: f32,
+	facing: f32,
+	pixels: f32,
+	volume_noise: fn(Vec3) -> f32,
+) -> f32 {
 	let broad = smoothstep(6.0, 25.0, pixels);
 	let fine = smoothstep(26.0, 95.0, pixels);
-	use crate::wesl::hash::volume_noise;
 	let wash = volume_noise(p * 11.0 + Vec3::splat(phase * 31.0));
 	let stroke = p * Vec3::new(32.0, 39.0, 31.0)
 		+ Vec3::new(wash * 1.4, -1.2 * wash, 0.6 * wash)
@@ -153,6 +183,30 @@ pub(super) fn crown_coverage(p: Vec3, phase: f32, facing: f32, pixels: f32) -> f
 mod tests {
 	use crate::wesl::canopy::{canopy_supported_density, CanopyFieldParams};
 	use bevy::math::Vec3;
+
+	#[test]
+	fn filtered_paint_preserves_projected_crown_coverage() {
+		use crate::wesl::hash::{hash_u32_to_unit as unit, volume_noise};
+		// Sample the projected disc uniformly, from distant to screen-filling.
+		const SAMPLES: u32 = 16384;
+		for pixels in [8., 25., 75., 110., 235., 500.] {
+			let mut delta = 0i32;
+			for i in 0..SAMPLES {
+				let phase = unit(3 * i);
+				let r = unit(3 * i + 1).sqrt();
+				let facing = (1.0 - r * r).sqrt();
+				let (s, c) = (std::f32::consts::TAU * unit(3 * i + 2)).sin_cos();
+				let p = Vec3::new(c * r, s * r, facing) * 0.45;
+				let reference = super::crown_sample(p, phase, facing, pixels, volume_noise);
+				let filtered = super::crown_coverage(p, phase, facing, pixels);
+				delta += i32::from(filtered >= 0.) - i32::from(reference >= 0.);
+			}
+			assert!(
+				delta.unsigned_abs() * 100 < SAMPLES,
+				"{pixels}px coverage delta {delta}/{SAMPLES}"
+			);
+		}
+	}
 
 	fn region_points() -> impl Iterator<Item = Vec3> {
 		(0..40).flat_map(|y| {

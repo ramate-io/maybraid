@@ -65,16 +65,18 @@ pub fn value_noise_2(p: Vec2) -> f32 {
 	x0 + (x1 - x0) * u.y
 }
 
+pub fn volume_lattice(c: bevy::math::IVec3) -> f32 {
+	let x = (c.x as u32).wrapping_mul(374_761_393);
+	let y = (c.y as u32).wrapping_mul(668_265_263);
+	let z = (c.z as u32).wrapping_mul(2_246_822_519);
+	hash_u32_to_unit(x ^ y ^ z)
+}
+
 /// CPU reference for the four-corner tetrahedral field in hash.wesl.
 #[cfg(test)]
 pub(super) fn volume_noise(p: bevy::math::Vec3) -> f32 {
 	use bevy::math::IVec3;
-	let sample = |c: IVec3| {
-		let x = (c.x as u32).wrapping_mul(374_761_393);
-		let y = (c.y as u32).wrapping_mul(668_265_263);
-		let z = (c.z as u32).wrapping_mul(2_246_822_519);
-		hash_u32_to_unit(x ^ y ^ z)
-	};
+	let sample = volume_lattice;
 	let base = p.floor().as_ivec3();
 	let f = p.fract_gl();
 	let mut axes = [0, 1, 2];
