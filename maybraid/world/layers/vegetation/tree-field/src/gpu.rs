@@ -506,6 +506,8 @@ struct TreeGpuState {
 	leaf_count: usize,
 	pending_copies: Vec<PendingBufferCopy>,
 	pending_writes: Vec<PendingBufferWrite>,
+	pose_stage: Option<Buffer>,
+	pending_pose_slots: Vec<u32>,
 	views: HashMap<RetainedViewEntity, ViewWork>,
 }
 
@@ -580,6 +582,37 @@ struct ViewWork {
 }
 
 impl TreeGpuState {
+	/// A single queue upload for all changed plants in a frame. Scatter the
+	/// contiguous staging data after descriptor admission and arena growth.
+	fn stage_poses(
+		&mut self,
+		device: &RenderDevice,
+		queue: &RenderQueue,
+		catalog: &TreeGroveCatalog,
+	) -> u64 {
+		let size = catalog.pose_upload_bytes();
+		if size == 0 {
+			return 0;
+		}
+		if self.pose_stage.as_ref().is_none_or(|buffer| buffer.size() < size) {
+			self.pose_stage = Some(device.create_buffer(&BufferDescriptor {
+				label: Some("tree_pose_stage"),
+				size: size.next_power_of_two(),
+				usage: BufferUsages::COPY_SRC | BufferUsages::COPY_DST,
+				mapped_at_creation: false,
+			}));
+		}
+		let mut bytes = Vec::with_capacity(size as usize);
+		for update in &catalog.pose_uploads {
+			self.pending_pose_slots.push(update.slot);
+			bytes.extend_from_slice(&update.pose.bytes());
+		}
+		if let Some(stage) = &self.pose_stage {
+			queue.write_buffer(stage, 0, &bytes);
+		}
+		size
+	}
+
 	fn buffer_snapshot(&self, grove_residency: bool) -> TreeGpuSnapshot {
 		let mut views: Vec<_> = self
 			.views
@@ -632,6 +665,7 @@ impl TreeGpuState {
 fn prepare_tree_buffers(
 	extracted: Option<Res<ExtractedTreeField>>,
 	mut ops: ResMut<TreeCatalogOps>,
+	mut poses: ResMut<crate::TreePoses>,
 	mut catalog: ResMut<TreeGroveCatalog>,
 	capability: Option<Res<GrassGpuCapability>>,
 	pipelines: Option<Res<TreePipelines>>,
@@ -654,6 +688,7 @@ fn prepare_tree_buffers(
 	}
 	let CatalogApply { leftover, .. } = catalog.apply(ops.take(), crate::ADMISSION_BUDGET);
 	ops.ops.extend(leftover);
+	catalog.apply_poses(&mut poses, Some(&ops.ops), extracted.settings.wind.strength_m);
 	encode.catalog_writes = catalog.last_writes;
 	encode.catalog_bytes = catalog.last_write_bytes;
 	encode.catalog_clones = catalog.clones;
@@ -674,6 +709,7 @@ fn prepare_tree_buffers(
 		grew = buffers_grew;
 		upload = started.map(|start| (bytes, start.elapsed().as_secs_f64() * 1000.0));
 	}
+	let pose_bytes = state.stage_poses(&device, &queue, &catalog);
 	if extracted.settings.diagnostics {
 		if let Some(stats) = stats.as_deref_mut() {
 			*stats = TreeFieldStats::default();
@@ -691,8 +727,14 @@ fn prepare_tree_buffers(
 		state.leaves = None;
 		state.pending_copies.clear();
 		state.pending_writes.clear();
+		state.pose_stage = None;
+		state.pending_pose_slots.clear();
 		if let Some(diagnostics) = &diagnostics {
-			diagnostics.publish(state.buffer_snapshot(extracted.grove_residency), upload);
+			diagnostics.publish(
+				state.buffer_snapshot(extracted.grove_residency),
+				upload,
+				pose_bytes,
+			);
 		}
 		return;
 	}
@@ -780,7 +822,7 @@ fn prepare_tree_buffers(
 		);
 	}
 	if let Some(diagnostics) = &diagnostics {
-		diagnostics.publish(state.buffer_snapshot(extracted.grove_residency), upload);
+		diagnostics.publish(state.buffer_snapshot(extracted.grove_residency), upload, pose_bytes);
 	}
 }
 
@@ -1176,7 +1218,14 @@ fn refresh_tree_view(
 		})
 	};
 	let pass = TreePass::for_view(view, extracted.shadow_mode);
-	work.selection.invalidate(stamped.dirty || work.pass != pass);
+	// Pose transitions can change compaction without changing descriptor
+	// addresses. Subsequent motion only changes the grove cull and band.
+	let membership_changed = catalog
+		.pose_uploads
+		.iter()
+		.any(|update| update.reselect && work.last_bands.contains_key(&update.id));
+	work.selection
+		.invalidate(stamped.dirty || work.pass != pass || membership_changed);
 	if work.selection.pending {
 		work.selection.cascade = None;
 	}
@@ -1419,6 +1468,19 @@ fn tree_compute(
 			&mut state.pending_copies,
 			&mut state.pending_writes,
 		);
+		if let (Some(stage), Some(plants)) = (&state.pose_stage, &state.plants) {
+			let stride = PLANT_DESCRIPTOR_STRIDE - crate::layout::PLANT_POSE_OFFSET;
+			for (i, slot) in state.pending_pose_slots.drain(..).enumerate() {
+				let dst = slot as u64 * PLANT_DESCRIPTOR_STRIDE + crate::layout::PLANT_POSE_OFFSET;
+				render_context.command_encoder().copy_buffer_to_buffer(
+					stage,
+					i as u64 * stride,
+					plants,
+					dst,
+					stride,
+				);
+			}
+		}
 	}
 	let Some(pipelines) = pipelines else {
 		return;

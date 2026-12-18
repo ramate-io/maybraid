@@ -57,7 +57,7 @@ const MAX_JOBS: usize = 2;
 
 type DetailJobs = EntityHashMap<Task<Result<Option<TreeGrove>, String>>>;
 
-fn update_residency(
+pub(crate) fn update_residency(
 	mut commands: Commands,
 	cameras: Query<&Transform, With<LodViewer>>,
 	mut viewers: Local<Vec<Vec2>>,

@@ -11,7 +11,7 @@ use vegetation_tree_field::TreeGroveCatalog;
 // LodScene stamps the root immediately and budgets the descendant walk.
 // A global field presenter must not keep submitting children during that gap.
 #[derive(SystemParam)]
-pub(super) struct GroveVisibility<'w, 's> {
+pub(crate) struct GroveVisibility<'w, 's> {
 	parents: Query<'w, 's, &'static ChildOf, Allow<Disabled>>,
 	disabled: Query<'w, 's, (), With<Disabled>>,
 }

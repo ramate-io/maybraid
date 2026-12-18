@@ -20,6 +20,7 @@ mod host;
 mod layout;
 mod patch;
 mod plugin;
+mod pose;
 mod recipe;
 mod select;
 mod shaders;
@@ -46,6 +47,7 @@ pub use layout::{
 };
 pub use patch::{TreePatch, TreeSample};
 pub use plugin::{collect_catalog_ops, TreeFieldPlugin, TreeGrove};
+pub use pose::{TreePose, TreePoses};
 pub use recipe::{TreeForm, TreeRecipe};
 pub use select::{CompactedTreeLists, TreeSelector};
 pub use template::{LeafTemplate, WoodTemplate};

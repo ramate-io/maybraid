@@ -294,21 +294,36 @@ impl TreeSelector {
 		leaf_keep: f32,
 		lists: &mut CompactedTreeLists,
 	) {
-		let plants = &source.field.plants;
+		let plant_bucket = |index: u32| {
+			let plant = source.field.plants.get(index as usize)?;
+			let pose = source.poses.get(index as usize).copied().unwrap_or_default();
+			if pose.destroyed {
+				return None;
+			}
+			let mut posed = *plant;
+			posed.root += pose.translation;
+			posed.up = pose.rotation * posed.up;
+			Some((
+				plant,
+				self.plant_bucket_with_lod(&posed, grove_lod)?,
+				pose != crate::TreePose::default(),
+			))
+		};
 		let branches = &source.field.branches;
 		let leaves = &source.field.leaves;
 		for (local, branch) in branches.iter().enumerate() {
 			lists.considered_wood += 1;
-			let Some(plant) = plants.get(branch.plant_index as usize) else {
-				continue;
-			};
-			let Some(bucket) = self.plant_bucket_with_lod(plant, grove_lod) else {
+			let Some((plant, bucket, moved)) = plant_bucket(branch.plant_index) else {
 				continue;
 			};
 			if !branch.parent_is_resolvable(branches.len() as u32) {
 				continue;
 			}
-			let Some(bucket) = self.wood_bucket(plant, branch, bucket, wood_keep) else {
+			let bucket = if moved && plant.is_authored() {
+				bucket
+			} else if let Some(detail) = self.wood_bucket(plant, branch, bucket, wood_keep) {
+				detail
+			} else {
 				continue;
 			};
 			let slot = bucket as usize;
@@ -321,13 +336,14 @@ impl TreeSelector {
 		}
 		for (local, leaf) in leaves.iter().enumerate() {
 			lists.considered_foliage += 1;
-			let Some(plant) = plants.get(leaf.plant_index as usize) else {
+			let Some((plant, bucket, moved)) = plant_bucket(leaf.plant_index) else {
 				continue;
 			};
-			let Some(bucket) = self.plant_bucket_with_lod(plant, grove_lod) else {
-				continue;
-			};
-			let Some(bucket) = self.foliage_bucket(plant, leaf, local as u32, bucket) else {
+			let bucket = if moved {
+				bucket
+			} else if let Some(detail) = self.foliage_bucket(plant, leaf, local as u32, bucket) {
+				detail
+			} else {
 				continue;
 			};
 			let lod = WoodLod::from_bucket(bucket).unwrap_or(WoodLod::Far);
@@ -752,6 +768,42 @@ mod tests {
 		assert_eq!(lists.considered_foliage, 0);
 		assert_eq!(lists.submitted(), 0);
 		Ok(())
+	}
+
+	#[test]
+	fn destroyed_plants_leave_neither_wood_nor_foliage_in_a_retained_span() {
+		use crate::{GroveId, TreeCatalogOp, TreePose, TreePoses, TreeRecipe};
+		use std::sync::Arc;
+		let settings = TreeFieldSettings::default();
+		let patch = TreePatch::isolated(11, Vec3::ZERO, TreeRecipe::storybook());
+		let field = Arc::new(TreeField::rebuild([&patch], &settings));
+		let id = GroveId(7);
+		let plant = field.plants[0].plant_id;
+		let selector = TreeSelector::from_view(
+			look_view(Vec3::new(6.0, 8.0, 14.0), Vec3::ZERO, 720.0),
+			&settings,
+		);
+		let spans = [GroveVisibleSpan {
+			branch_off: 0,
+			leaf_off: 0,
+			branch_count: field.branch_count(),
+			leaf_count: field.leaf_count(),
+			lod: 0,
+		}];
+		let mut catalog = TreeGroveCatalog::render();
+		catalog.apply([TreeCatalogOp::Admit { id, field, truncated_plants: 0 }], 1);
+		let initial = selector.compact_catalog(&catalog, Some(&spans));
+		assert!(initial.submitted_wood > 0 && initial.submitted_foliage > 0);
+		let mut poses = TreePoses::default();
+		poses.set(id, plant, TreePose { destroyed: true, ..Default::default() });
+		catalog.apply_poses(&mut poses, None, 0.5);
+		assert_eq!(selector.compact_catalog(&catalog, Some(&spans)).submitted(), 0);
+		assert!(catalog.active_bounds().is_none());
+		assert!(catalog.pose_uploads[0].reselect);
+		poses.set(id, plant, TreePose::default());
+		catalog.apply_poses(&mut poses, None, 0.5);
+		assert_eq!(selector.compact_catalog(&catalog, Some(&spans)), initial);
+		assert!(catalog.active_bounds().is_some());
 	}
 
 	#[test]

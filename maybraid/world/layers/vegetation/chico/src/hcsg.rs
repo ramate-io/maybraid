@@ -508,6 +508,9 @@ impl<C: Send + Sync + 'static, G: ForestGround> Plugin for ChicoPresentationPlug
 		app.init_resource::<ForestSelection>();
 		register_session_seed(app, seed_chico_hcsg_roots::<G>);
 		app.add_plugins(PresentationPlugin::<C, GrownGrove<G>>::default());
+		if app.is_plugin_added::<vegetation_tree_field::TreeFieldPlugin>() {
+			crate::grove_physics::install::<G>(app);
+		}
 	}
 }
 

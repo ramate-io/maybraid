@@ -23,7 +23,7 @@ import vegetation_shaders::wesl::shading::{
     leaf_cluster_tint, leaf_painterly_lit,
 };
 import vegetation_shaders::wesl::layout::{GrassDrawParams, GrassViewUniform};
-import vegetation_tree_field::shaders::layout::{BranchDescriptor, LeafDescriptor, PlantDescriptor};
+import vegetation_tree_field::shaders::layout::{BranchDescriptor, LeafDescriptor, PlantDescriptor, pose_point, pose_vector};
 import vegetation_tree_field::shaders::foliage_kits::{foliage_kit, KitVertex};
 import vegetation_tree_field::shaders::authored::{authored_wind, authored_normal};
 import vegetation_tree_field::shaders::palm::palm_vertex;
@@ -152,12 +152,12 @@ fn authored_vertex(vertex_index: u32, leaf: LeafDescriptor) -> LeafVertexOutput 
     let wind = wind_field(plant.root.xz,WindInputs(view.wind.xy,view.lod_distances.x,view.wind.w,view.world_position.w));
     if (leaf.geometry == 5u) {
         let surface=palm_vertex(leaf,plant,draw.lod_bucket,vertex_index,wind,view.world_position.w,view.wind.w);
-        out.position=view.clip_from_world*vec4<f32>(surface.position,1.0);
+        out.position=view.clip_from_world*vec4<f32>(pose_point(plant,surface.position),1.0);
         @if(TREE_SHADOW_DEPTH) {
             out.unclipped_depth = out.position.z;
             out.position.z = min(out.position.z, 1.0);
         }
-        out.world_position=surface.position;out.world_normal=surface.normal;out.mask_normal=surface.normal;
+        out.world_position=pose_point(plant,surface.position);out.world_normal=pose_vector(plant,surface.normal);out.mask_normal=surface.normal;
         out.albedo=leaf.palette;
         out.uv=vec2<f32>(0.5,saturate(length(surface.position-leaf.origin)/max(leaf.size_m*length(leaf.axis_x),0.001)));
         out.clump_out=surface.position-plant.root;
@@ -203,15 +203,15 @@ fn authored_vertex(vertex_index: u32, leaf: LeafDescriptor) -> LeafVertexOutput 
         + cross(leaf.axis_x, leaf.axis_y) * kit.normal.z)
         * sign(dot(leaf.axis_x, cross(leaf.axis_y, leaf.axis_z)));
     let scale = max(max(length(leaf.axis_x), length(leaf.axis_y)), length(leaf.axis_z));
-    out.position = view.clip_from_world * vec4<f32>(world, 1.0);
+    out.position = view.clip_from_world * vec4<f32>(pose_point(plant, world), 1.0);
     @if(TREE_SHADOW_DEPTH) {
         // Bevy's portable orthographic depth-clamp emulation retains casters
         // upstream of the cascade near plane, without an optional GPU feature.
         out.unclipped_depth = out.position.z;
         out.position.z = min(out.position.z, 1.0);
     }
-    out.world_position = world;
-    out.world_normal = authored_normal(n,rest,plant,wind);
+    out.world_position = pose_point(plant, world);
+    out.world_normal = pose_vector(plant, authored_normal(n,rest,plant,wind));
     out.mask_normal = kit.normal;
     out.uv = local.xy;
     if (leaf.geometry==1u || leaf.geometry==4u) {out.uv=tuft_grid;}
@@ -324,15 +324,15 @@ fn vertex(vert: TemplateVertex, @builtin(instance_index) instance_index: u32, @b
         albedo = albedo * mix(vec3<f32>(0.82, 0.90, 0.88), vec3<f32>(1.14, 1.06, 0.90), tint);
     }
     albedo = albedo * canopy_interior_shade(height_frac, radial, shell, n);
-    out.position = view.clip_from_world * vec4<f32>(world, 1.0);
+    out.position = view.clip_from_world * vec4<f32>(pose_point(plant, world), 1.0);
     @if(TREE_SHADOW_DEPTH) {
         // Bevy's portable orthographic depth-clamp emulation retains casters
         // upstream of the cascade near plane, without an optional GPU feature.
         out.unclipped_depth = out.position.z;
         out.position.z = min(out.position.z, 1.0);
     }
-    out.world_position = world;
-    out.world_normal = n;
+    out.world_position = pose_point(plant, world);
+    out.world_normal = pose_vector(plant, n);
     out.mask_normal = n;
     out.uv = vec2<f32>(u, v);
     out.albedo = albedo;
@@ -517,7 +517,9 @@ fn proxy_vertex(vert: TemplateVertex, @builtin(instance_index) instance: u32) ->
         let s = 0.45 * leaf.size_m;
         envelope.axes = mat3x3<f32>(vec3<f32>(s,0,0),vec3<f32>(0,s,0),vec3<f32>(0,0,s));
     }
-    let world = center + silhouette(view.clip_from_world, envelope.axes, vert.v_u);
+    let axes = mat3x3<f32>(pose_vector(plant, envelope.axes[0]),
+        pose_vector(plant, envelope.axes[1]), pose_vector(plant, envelope.axes[2]));
+    let world = pose_point(plant, center) + silhouette(view.clip_from_world, axes, vert.v_u);
     var clip = view.clip_from_world * vec4<f32>(world, 1.0);
     clip.z = min(clip.z, clip.w);
     return CrownShadow(clip, vert.v_u, 97.0 * hash_u32_to_unit(leaf.leaf_id ^ plant.seed));

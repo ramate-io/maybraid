@@ -52,11 +52,27 @@ Relief changes the shading coordinates and leaves collision and depth intact.
 See the [integrated review scenes](../tree-field-playground/PILOT.md) for
 reproducible large patches and isolated bark views.
 
+## Rigid motion
+
+Submit `TreePoses::set` before `collect_catalog_ops` with the current owner’s
+`GroveId` and the stable plant ID. A pose rotates about the authored root
+and translates in world metres. The same transform follows wind deformation
+for wood, leaves, fronds and their shadow geometry. Explicit retirement drops
+the visual pose. Replay persistent state on the next admission. A detail
+swap on the same owner preserves it automatically.
+
+Each changed tree stages only the 32-byte tail of its GPU record. The render
+snapshot counts these writes in `pose_upload_bytes_total`. Bounds are refit
+for affected groves. Moved trees use the whole selected grove band, including
+small branches and foliage normally pruned by projected size. This can draw
+more detail but permits retained lists while the tree rotates. Switching
+between rest, moved and destroyed states reselects affected views.
+
 ## Architecture
 
 ```text
 CPU TreePatch (seed, storybook recipe, surface samples)
-        │ compact Plant 96 B / Branch 128 B / Leaf 128 B  (no per-branch ECS)
+        │ Plant 96 B + pose 32 B / Branch 128 B / Leaf 128 B  (no per-branch ECS)
         ▼
 persistent GPU storage
         │ compute select_wood  — frustum, LOD, topology-preserving prune

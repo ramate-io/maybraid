@@ -66,7 +66,8 @@ pub const TREE_LOD_MID: u32 = 1;
 pub const TREE_LOD_FAR: u32 = 2;
 pub const TREE_LOD_COUNT: usize = 3;
 
-pub const PLANT_DESCRIPTOR_STRIDE: u64 = 96;
+pub(crate) const PLANT_POSE_OFFSET: u64 = 96;
+pub const PLANT_DESCRIPTOR_STRIDE: u64 = PLANT_POSE_OFFSET + 32;
 pub const BRANCH_DESCRIPTOR_STRIDE: u64 = 128;
 pub const LEAF_DESCRIPTOR_STRIDE: u64 = 128;
 
@@ -121,7 +122,8 @@ impl TreePatchHeader {
 	}
 }
 
-/// One woody plant. World metres. std430, 96 bytes.
+/// One woody plant. The immutable 96-byte prefix of a GPU plant record.
+/// The mutable 32-byte pose lives in the catalog, outside the shared source.
 #[derive(Clone, Copy, Debug, ShaderType, PartialEq)]
 pub struct PlantDescriptor {
 	pub root: Vec3,
@@ -156,7 +158,7 @@ impl PlantDescriptor {
 	pub fn is_authored(self) -> bool {
 		self.flags & Self::FLAG_AUTHORED != 0
 	}
-	/// Packed into `flags` bits 8..=31 so layout stride stays 96 bytes.
+	/// Packed into `flags` bits 8..=31.
 	pub const GROVE_SHIFT: u32 = 8;
 
 	pub fn is_active(self) -> bool {
@@ -245,6 +247,7 @@ impl PlantDescriptor {
 		pack_f32(&mut out, 84, self.wood_stiffness);
 		pack_f32(&mut out, 88, self.foliage_density);
 		pack_f32(&mut out, 92, self.species);
+		out[PLANT_POSE_OFFSET as usize..].copy_from_slice(&crate::TreePose::default().bytes());
 		out
 	}
 }
@@ -658,7 +661,11 @@ mod tests {
 
 	#[test]
 	fn storage_strides_match_std430() -> anyhow::Result<()> {
-		assert_eq!(PlantDescriptor::SHADER_SIZE.get(), PLANT_DESCRIPTOR_STRIDE);
+		assert_eq!(PlantDescriptor::SHADER_SIZE.get(), PLANT_POSE_OFFSET);
+		assert_eq!(
+			PLANT_POSE_OFFSET + crate::TreePose::default().bytes().len() as u64,
+			PLANT_DESCRIPTOR_STRIDE
+		);
 		assert_eq!(BranchDescriptor::SHADER_SIZE.get(), BRANCH_DESCRIPTOR_STRIDE);
 		assert_eq!(LeafDescriptor::SHADER_SIZE.get(), LEAF_DESCRIPTOR_STRIDE);
 		assert_eq!(WoodLod::Near.index_count(), 264);

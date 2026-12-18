@@ -6,10 +6,12 @@ import vegetation_shaders::wesl::lod::projected_height_px;
 import vegetation_shaders::wesl::hash::density_rank;
 import vegetation_tree_field::shaders::layout::{PlantDescriptor, BranchDescriptor, LeafDescriptor};
 
+// Retain the whole band on moved trees. Rest-space twig distances and
+// light-space leaf tests are invalid while a trunk is rotating.
 // Branches in one tree share a projection scale for pruning. Changing the
 // scale per branch could drop a parent while a closer child remains visible.
 fn authored_wood_bucket(view: GrassViewUniform, plant: PlantDescriptor, branch: BranchDescriptor, band: u32) -> u32 {
-    if (view.resolution.w > 0.5) { return band; }
+    if (plant.pose_state == 1u || view.resolution.w > 0.5) { return band; }
     let camera = view.world_position.xyz;
     let nearest = distance(camera, clamp(camera, plant.aabb_min, plant.aabb_max));
     if (nearest > 24.0 && branch.parent_index != 0xffffffffu && branch.keep_rank > 0.0) {
@@ -26,6 +28,7 @@ fn authored_wood_bucket(view: GrassViewUniform, plant: PlantDescriptor, branch: 
 }
 
 fn authored_leaf_bucket(view: GrassViewUniform, plant: PlantDescriptor, leaf: LeafDescriptor, index: u32, band: u32) -> u32 {
+    if (plant.pose_state == 1u) { return band; }
     // Only the detailed sun cascade expands hundreds of vertices per clump.
     // Cull in light XY with an extra 1/8 clip unit for retained selection.
     // Keep upstream casters and analytic palms (their axes encode a curve).

@@ -7,7 +7,7 @@ use avian3d::prelude::*;
 use avian3d::schedule::PhysicsSchedulePlugin;
 use bevy::ecs::entity::EntityHashMap;
 use bevy::prelude::*;
-use lod_avian::PhysicsInteractionLayer;
+use lod_avian::{DistantGeometry, DistantHit, GameplayQuery, PhysicsInteractionLayer};
 
 /// Capsule bolt. Gravity off.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -268,6 +268,47 @@ fn visit_sweep_segments(start: Vec3, end: Vec3, max_len: f32, mut visit: impl Fn
 		let a = start + dir * (step * index as f32);
 		let b = start + dir * (step * (index + 1) as f32);
 		visit(a, b);
+	}
+}
+
+/// Nonresident geometry is a hard stop. Keep the travel distance of the
+/// projectile center separate from the contact point on the distant surface.
+struct DistantStop {
+	travel: f32,
+	contact: Option<(Entity, Vec3, Vec3)>,
+}
+
+impl DistantStop {
+	fn cast(
+		index: &DistantGeometry,
+		collider: &Collider,
+		rotation: Quat,
+		start: Vec3,
+		end: Vec3,
+	) -> Option<Self> {
+		let (direction, distance) = Dir3::new_and_length(end - start).ok()?;
+		let shape = collider.shape_scaled();
+		// Project the capsule onto the flight path, extending the sweep at
+		// both ends. Include lateral extent if gravity has bent the path
+		// away from the locked axis. This is exact for straight bolts.
+		let (half_length, radius) = if let Some(capsule) = shape.as_capsule() {
+			let axis = rotation * Vec3::Y * capsule.half_height();
+			(axis.dot(*direction).abs(), capsule.radius + axis.cross(*direction).length())
+		} else {
+			(0.0, shape.compute_local_bounding_sphere().radius)
+		};
+		let origin = start - *direction * half_length;
+		let hit = index.0.cast(origin, direction, distance + 2.0 * half_length, radius)?;
+		let travel = (hit.distance() - 2.0 * half_length).clamp(0.0, distance);
+		let contact = match hit {
+			DistantHit::Pending { .. } => None,
+			DistantHit::Solid { entity, distance, normal } => {
+				let normal = normal.normalize_or(-*direction);
+				let point = origin + *direction * distance - normal * radius;
+				Some((entity, point, normal))
+			}
+		};
+		Some(Self { travel, contact })
 	}
 }
 
@@ -632,6 +673,7 @@ impl SweepScratch {
 		&mut self,
 		mode: SpanMode,
 		spatial: &SpatialQuery,
+		distant: Option<&DistantGeometry>,
 		costs: &Query<&PenetrationCost>,
 		contacts: &mut MessageWriter<ProjectileContact>,
 		entity: Entity,
@@ -647,9 +689,20 @@ impl SweepScratch {
 		let delta = pos - flight.last;
 		let ds = delta.length();
 		let allowed = allowed_step_distance(flight, ds, dt);
-		let end = if ds <= 1e-5 { flight.last } else { flight.last + delta / ds * allowed };
+		let direction = delta.normalize_or_zero();
+		let stop = distant.and_then(|index| {
+			DistantStop::cast(
+				index,
+				collider,
+				rotation,
+				flight.last,
+				flight.last + direction * allowed,
+			)
+		});
+		let travel = stop.as_ref().map_or(allowed, |stop| stop.travel);
+		let end = flight.last + direction * travel;
 		flight.age = (flight.age + dt).min(flight.max_age);
-		flight.path += allowed;
+		flight.path += travel;
 		let mut budget_exhausted = false;
 		visit_sweep_segments(flight.last, end, MAX_SWEEP_METERS, |start, end| {
 			if budget_exhausted {
@@ -662,6 +715,10 @@ impl SweepScratch {
 			self.collect_spans(spatial, collider, start, end, rotation, costs, mode);
 			for hit in &self.hits {
 				let to_hit = hit.distance.clamp(0.0, segment_length);
+				// A pending boundary at the same distance cannot certify a target.
+				if stop.is_some() && start.distance(flight.last) + to_hit >= travel {
+					break;
+				}
 				let through_before = penetration_at(&self.spans, to_hit);
 				if flight.through + through_before > flight.max_through {
 					break;
@@ -679,8 +736,23 @@ impl SweepScratch {
 			flight.through += penetration_at(&self.spans, segment_length);
 			budget_exhausted = flight.through > flight.max_through;
 		});
-		flight.last = pos;
-		budget_exhausted || allowed < ds - 1e-5
+		let Some(stop) = stop else {
+			flight.last = pos;
+			return budget_exhausted || allowed < ds - 1e-5;
+		};
+		flight.last = end;
+		if let Some((target, point, normal)) = stop.contact {
+			if !budget_exhausted && flight.note_contact(target) {
+				contacts.write(ProjectileContact {
+					projectile: entity,
+					source,
+					target,
+					point,
+					normal,
+				});
+			}
+		}
+		true
 	}
 }
 
@@ -837,7 +909,7 @@ pub fn spawn_flight_sim(
 
 fn tick_flights(
 	time: Res<Time>,
-	spatial: SpatialQuery,
+	query: GameplayQuery,
 	costs: Query<&PenetrationCost>,
 	mut contacts: MessageWriter<ProjectileContact>,
 	mut commands: Commands,
@@ -849,7 +921,8 @@ fn tick_flights(
 		let source = source.map(|source| source.0);
 		if scratch.sweep_flight(
 			SpanMode::Vectors,
-			&spatial,
+			&query.spatial,
+			query.distant.as_deref(),
 			&costs,
 			&mut contacts,
 			entity,
@@ -1109,6 +1182,74 @@ mod tests {
 		app.world_mut().resource_mut::<Messages<ProjectileContact>>().drain().collect()
 	}
 
+	// An unloaded fixed surface normal to the test shots, or an unresolved boundary.
+	struct DistantPlane {
+		x: f32,
+		target: Option<Entity>,
+	}
+
+	impl lod_avian::DistantQuery for DistantPlane {
+		fn cast(
+			&self,
+			origin: Vec3,
+			direction: Dir3,
+			limit: f32,
+			radius: f32,
+		) -> Option<DistantHit> {
+			let distance = (self.x - origin.x - radius) / direction.x;
+			if !(0.0..=limit).contains(&distance) {
+				return None;
+			}
+			Some(match self.target {
+				Some(entity) => DistantHit::Solid { distance, normal: Vec3::NEG_X, entity },
+				None => DistantHit::Pending { distance },
+			})
+		}
+	}
+
+	#[test]
+	fn distant_surface_stops_the_capsule_nose() -> anyhow::Result<()> {
+		let target = Entity::from_bits(1);
+		let index =
+			DistantGeometry(std::sync::Arc::new(DistantPlane { x: 3.0, target: Some(target) }));
+		let stop = DistantStop::cast(
+			&index,
+			&Collider::capsule(0.1, 0.6),
+			Quat::from_rotation_arc(Vec3::Y, Vec3::X),
+			Vec3::ZERO,
+			Vec3::X * 2.7,
+		)
+		.ok_or_else(|| anyhow::anyhow!("missed the nose"))?;
+		anyhow::ensure!((stop.travel - 2.6).abs() < 1e-4);
+		let (entity, point, normal) =
+			stop.contact.ok_or_else(|| anyhow::anyhow!("missing impact"))?;
+		assert_eq!(entity, target);
+		assert_eq!(normal, Vec3::NEG_X);
+		anyhow::ensure!(point.distance(Vec3::X * 3.0) < 1e-4);
+		Ok(())
+	}
+
+	#[test]
+	fn distant_stop_preserves_only_reachable_contacts() {
+		for (pending, penetration) in [(false, 10.0), (false, 0.01), (true, 10.0)] {
+			let mut app = sweep_app();
+			let near = spawn_wall(&mut app, 1.0);
+			let tree = app.world_mut().spawn_empty().id();
+			spawn_wall(&mut app, 4.0);
+			app.insert_resource(DistantGeometry(std::sync::Arc::new(DistantPlane {
+				x: 3.0,
+				target: (!pending).then_some(tree),
+			})));
+			app.update();
+			let flight = spawn_flight_along(&mut app, Vec3::ZERO, Vec3::X * 6.0, penetration);
+			app.update();
+			let targets: Vec<_> = drain_contacts(&mut app).iter().map(|c| c.target).collect();
+			let reaches_tree = !pending && penetration > 1.0;
+			assert_eq!(targets, if reaches_tree { vec![near, tree] } else { vec![near] });
+			assert!(app.world().get_entity(flight).is_err());
+		}
+	}
+
 	#[test]
 	fn tick_flights_emits_distance_ordered_contacts() -> anyhow::Result<()> {
 		let mut app = sweep_app();
@@ -1244,6 +1385,7 @@ mod tests {
 							scratch.sweep_flight(
 								mode,
 								&spatial,
+								None,
 								&costs,
 								&mut contacts,
 								entity,
@@ -1326,6 +1468,7 @@ mod tests {
 					scratch.0.sweep_flight(
 						mode.0,
 						&spatial,
+						None,
 						&costs,
 						&mut contacts,
 						entity,

@@ -115,7 +115,26 @@ impl Plugin for WorldLayersPlugin {
 		if app.is_plugin_added::<vegetation_grass_field::GrassFieldPlugin>() {
 			app.add_systems(Update, part_grass_around_player);
 		}
+		if app.world().contains_resource::<chico::grove_physics::GrovePhysicsStats>() {
+			app.add_systems(PreUpdate, track_grove_actors);
+		}
 		register_session_seed(app, reset_homeostatic_session);
+	}
+}
+
+// Physics follows the bodies that can interact with trees, even offscreen.
+fn track_grove_actors(
+	mut commands: Commands,
+	actors: Query<
+		Entity,
+		(
+			Or<(Added<world_player::Player>, Added<mob_characters::CharacterSceneRecipe>)>,
+			Without<chico::grove_physics::GroveActor>,
+		),
+	>,
+) {
+	for entity in &actors {
+		commands.entity(entity).try_insert(chico::grove_physics::GroveActor);
 	}
 }
 
