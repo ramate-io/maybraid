@@ -1315,7 +1315,11 @@ fn fragment(
     // Carry the color of the blade tips through the distance cutoff.
     // Keep open soil and the needle/litter beds quieter than the turf.
     let stain = mix(loam, pigment.wash * 0.32, 0.44 * cover.y + 0.26 * cover.z);
-    let species_color = pigment.rose * habitat.x
+    // Let cool loam show through the sparse end of a rose drift. Use
+    // the same gradient as the grass population, including beyond its LOD.
+    let rose_cover = smoothstep(0.13333, 0.76667, pigment.drift);
+    let rose_bed = mix(vec3<f32>(0.20,0.32,0.30), pigment.rose * vec3<f32>(0.88,0.65,1.15), rose_cover);
+    let species_color = rose_bed * habitat.x
         + vec3<f32>(0.13,0.62,0.32) * habitat.y
         + vec3<f32>(0.26,0.40,0.33) * habitat.z
         + vec3<f32>(0.58,0.32,0.15) * habitat.w;

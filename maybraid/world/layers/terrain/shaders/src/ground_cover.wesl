@@ -3,6 +3,7 @@
 struct GroundPigment {
     wash: vec3<f32>,
     rose: vec3<f32>,
+    drift: f32,
 }
 
 fn ground_pigment(p: vec2<f32>, climate: vec4<f32>) -> GroundPigment {
@@ -19,5 +20,5 @@ fn ground_pigment(p: vec2<f32>, climate: vec4<f32>) -> GroundPigment {
     let wash = climate.x * vec3<f32>(0.76,0.48,0.12) + climate.y * meadow
         + climate.z * mix(vec3<f32>(0.05,0.46,0.47),jade,0.45)
         + climate.w * vec3<f32>(0.16,0.57,0.49);
-    return GroundPigment(wash, rose);
+    return GroundPigment(wash, rose, field);
 }

@@ -178,8 +178,8 @@ fn stand_vertex(slot: vec3<f32>, origin: vec3<f32>) -> BumpOutVertexOutput {
     // palette once per plant, leaving its silhouette and size unchanged.
     let bloom = species == 3u && hash21(key + 37.6) < 1.0 / 3.0;
     let leaves = bump.colors[select(species, 0u, bloom)].rgb;
-    let warmth = saturate(0.64 * grove + 0.36 * jitter.y);
-    let tint = mix(vec3<f32>(0.44, 0.95, 1.38), vec3<f32>(1.42, 1.08, 0.72), warmth);
+    let warmth = smoothstep(0.18, 0.80, 0.53 * grove + 0.47 * jitter.y);
+    let tint = mix(vec3<f32>(0.40, 0.83, 1.55), vec3<f32>(2.05, 1.22, 0.53), warmth);
     let pigment = leaves * select(tint, vec3<f32>(1.0), bloom);
     // Interpolate normals across the fold. The view lights are visible
     // only to the fragment stage in the material pipeline.
@@ -269,7 +269,8 @@ fn stand_color(mesh: BumpOutVertexOutput) -> vec4<f32> {
     let a = abs(x);
     // One angular scallop field cuts both the contour and the paint
     // breaks. No texture, trigonometry or fragment noise octaves.
-    let edge = abs(fract(x * 3.2 + t * 4.1 + seed) - 0.5) - 0.25;
+    let rake = select(-1.0, 1.0, seed > 0.5);
+    let edge = abs(fract(x * (3.3 + seed) + t * 5.7 * rake + seed) - 0.5) - 0.25;
     var cover: f32;
     if (mesh.stand_species == 2u) {
         // Stagger the two sides of the whorls around a continuous leader.
@@ -299,8 +300,9 @@ fn stand_color(mesh: BumpOutVertexOutput) -> vec4<f32> {
     let day = saturate((dot(lights.ambient_color.rgb, vec3<f32>(0.2126, 0.7152, 0.0722)) - 20.0) / 600.0);
     let light = mix(vec3<f32>(0.34, 0.56, 0.84), vec3<f32>(1.82, 1.46, 1.06), sun * t);
     let sky = vec3<f32>(0.018, 0.065, 0.10) * (1.0 - 0.45 * sun);
-    let highlight = smoothstep(0.60, 0.95, t + 0.32 * edge - 0.10 * x);
-    let foliage = (mesh.stand_pigment * light + sky) * (0.66 + 0.78 * highlight + 0.36 * edge);
+    let highlight = smoothstep(0.58, 0.95, t + 0.46 * edge - 0.16 * x * rake);
+    let glint = vec3<f32>(0.13,0.10,0.028) * highlight * (0.2 + seed);
+    let foliage = (mesh.stand_pigment * light + sky) * (0.62 + 0.88 * highlight + 0.40 * edge) + glint;
     let lit = select(vec3<f32>(0.067, 0.040, 0.031), foliage, leaves) * mix(0.08, 1.0, day);
     let fogged = with_distance_fog(vec4<f32>(lit, 1.0), mesh.world_position.xyz, mesh.position.xy);
     @if(TONEMAP_IN_SHADER)
