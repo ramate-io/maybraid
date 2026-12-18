@@ -100,3 +100,35 @@ also checks that the lower attachment remains fixed.
 These are geometry measurements. A covered pixel can still cost more
 with a solid body, and actual vertex reuse depends on hardware. The
 native check above determines whether the additional draws pay off.
+
+## Area 1746 captures
+
+All three pairs show `depth` on the left and `core` on the right. Both
+launches used the same capture binary, 800 × 450 Sharp, noon, Low proxy
+shadows and software Vulkan. The local capture harness increased the
+streaming budget to 80 ms and paused camera rendering during fixed-step
+warmup. It restored real time and camera rendering before screenshots.
+These captures preceded the final grass queue refinement that reuses a
+matching bin. They use the committed crown rendering code. The normal
+game binary was also built without the harness.
+
+| Pair | Free camera position | Yaw and pitch |
+| --- | --- | --- |
+| [Forest](noon-settled.jpg) | 1763, −347.5, 1053 | −2.45, 0.055 |
+| [Foreground](noon-grass.jpg) | 1746.8, −350.35, 1040 | −2.56, −0.12 |
+| [Above the crowns](noon-crowns.jpg) | 1782, −325, 1030 | 3.12, −0.31 |
+
+Recorded camera translations and rotations match exactly for each pair.
+Both runs reached 1,387 groves, 64,264 plants, 127,326 branch records and
+165,953 leaf records with zero truncation. GPU logs confirmed the split
+crown draw only on the candidate. The first populated grass selection
+in each launch had 13,824 sites, 2,166 generated sites with positive height
+and 40,936 / 4,920 / 2,387 selected instances. Indirect counts matched
+with zero overflow. This sample is from the arrival camera before the
+three poses. The short capture did not span a second 60-frame receipt
+on that view. Foreground grass is visible in the images. A native cold
+launch is still needed to investigate the intermittent loss.
+
+The smaller shell reveals more wood and changes the gaps between
+clusters. Distant vegetation appears detached against some cliffs in
+both modes. Wind and simulation time can differ across launches.
