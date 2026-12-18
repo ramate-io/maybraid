@@ -5,7 +5,7 @@ mod terrain_shader;
 
 pub use refraction_water::{RefractionWater, RefractionWaterPlugin};
 pub use terrain_shader::{
-	TerrainBandUniform, TerrainGrassUniform, TerrainGroundUniform, TerrainNoiseUniform,
-	TerrainShader, TerrainShaderPlugin, TerrainSwatchUniform, EVEN_BAND_BLEND_WEIGHT,
-	EVEN_SWATCH_FOLD_WEIGHT,
+	GroundCoverPlugin, TerrainBandUniform, TerrainGrassUniform, TerrainGroundUniform,
+	TerrainNoiseUniform, TerrainShader, TerrainShaderPlugin, TerrainSwatchUniform,
+	EVEN_BAND_BLEND_WEIGHT, EVEN_SWATCH_FOLD_WEIGHT,
 };

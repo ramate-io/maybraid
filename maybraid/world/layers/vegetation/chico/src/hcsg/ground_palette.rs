@@ -12,6 +12,33 @@ use crate::{
 };
 
 impl SelectedLayers {
+	/// Ground plants dominate the immediate surface. Repeated canopies
+	/// contribute once, so a tall tree above a sapling won't double the litter.
+	fn habitat_weights(self) -> Vec4 {
+		use ForestGroveKind::*;
+		let mut profile = Vec4::ZERO;
+		for kind in [self.tufts, self.understory, self.lower_canopy, self.upper_canopy]
+			.into_iter()
+			.flatten()
+		{
+			let layer = match kind {
+				BraidGrass => Vec4::X,
+				TropicalTufts | TropicalUndergrowth | TropicalThicket => Vec4::Y * 0.95,
+				JungleMassives | JungleLowerMassives | RiparianMix | UnendingJungle => {
+					Vec4::Y * 0.55
+				}
+				Alpine | ChristmasTaiga | ConiferMassives | ConiferSapling => Vec4::Z * 0.95,
+				AridConiferSapling => Vec4::Z * 0.25,
+				TemperateMassives | TemperateLowerMassives | RollingOaks => Vec4::W * 0.68,
+				HighBush | LowBush | SpottyBushes | RiverineGreen => Vec4::W * 0.36,
+				Orchard | Vineyard => Vec4::W * 0.15,
+				_ => Vec4::ZERO,
+			};
+			profile = profile.max(layer);
+		}
+		profile / profile.element_sum().max(1.0)
+	}
+
 	/// Linear mixture of arid soil, meadow, understory and cool woodland.
 	/// The layering carries climate even when every bucket selected None.
 	/// Low vegetation has more influence on the floor than isolated trees.
@@ -111,12 +138,16 @@ fn update_ground_palette(
 	let Some(mut material) = materials.get_mut(&terrain.material) else { return };
 	// Pinned layering trials are spatially uniform. Natural selection only
 	// runs when entering another 1600 m forest or changing the world seed.
-	let pinned = selection.layering.map(|kind| kind.layering().typical_layers().ground_weights());
-	material.ground = TerrainGroundUniform::around(
+	let pinned = selection.layering.map(|kind| kind.layering().typical_layers());
+	material.ground = TerrainGroundUniform::around_habitats(
 		anchor,
 		DEFAULT_FOREST_EXTENT_XZ,
 		GROVE_BLEND_INFLUENCE,
-		|p| pinned.unwrap_or_else(|| selection.ground_sample(p)),
+		|p| {
+			let layers = pinned
+				.unwrap_or_else(|| selection.layers_for(ForestExtent::from_cell_index(p.x, p.y)));
+			(layers.ground_weights(), layers.habitat_weights())
+		},
 	);
 	*previous = Some(key);
 }
@@ -128,6 +159,8 @@ mod tests {
 	#[test]
 	fn forest_climate_and_realized_lower_layers_both_color_the_ground() {
 		for &kind in LayeringKind::ALL {
+			let profile = kind.layering().typical_layers().habitat_weights();
+			assert!(profile.min_element() >= 0.0 && profile.element_sum() <= 1.00001);
 			let weights = kind.layering().typical_layers().ground_weights();
 			assert!((weights.element_sum() - 1.0).abs() < 1e-5 && weights.min_element() >= 0.0);
 		}
@@ -140,6 +173,21 @@ mod tests {
 		assert!(meadow.y > 0.65 && jungle.z > 0.5);
 		bare.understory = Some(ForestGroveKind::TropicalUndergrowth);
 		assert!(bare.ground_weights().z > 0.0);
+	}
+
+	#[test]
+	fn surface_species_survive_layering() {
+		use ForestGroveKind::*;
+		let mut layers = LayeringKind::Meadowland.layering().typical_layers();
+		layers.tufts = Some(BraidGrass);
+		layers.understory = None;
+		layers.lower_canopy = Some(Orchard);
+		layers.upper_canopy = None;
+		assert!(layers.habitat_weights().x > 0.85);
+		layers.tufts = None;
+		layers.lower_canopy = Some(ConiferSapling);
+		layers.upper_canopy = Some(ConiferMassives);
+		assert_eq!(layers.habitat_weights(), Vec4::Z * 0.95);
 	}
 
 	#[test]
