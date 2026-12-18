@@ -14,7 +14,20 @@ pub struct TuftVertex {
 }
 
 pub fn tuft_vertex_count(lod: u32) -> u32 {
-	18 * triangles(lod) * 3
+	crown_sectors(lod) * 12
+		+ match lod {
+			0 => 264,
+			1 => 72,
+			_ => 48,
+		}
+}
+
+fn crown_sectors(lod: u32) -> u32 {
+	match lod {
+		0 => 10,
+		1 => 7,
+		_ => 6,
+	}
 }
 
 fn triangles(lod: u32) -> u32 {
@@ -47,46 +60,61 @@ fn parameter(lod: u32, index: u32) -> Vec2 {
 	perimeter[((index / 3 * step + if corner == 2 { step } else { 0 }) % 8) as usize]
 }
 
-/// The center of the second lobe of the fourth group points down and
-/// stays inside the protected portion of the tuft. Both detailed bands
-/// use this same fan vertex. No ribbon or branch samples are retained.
-pub fn lower_attachment(seed: u32, flattened: bool) -> Vec3 {
-	let lobe = 3 * 3 + 1;
-	tuft_vertex(seed, flattened, 0, lobe * triangles(0) * 3).position
+/// Lower pole of the solid body, shared by every detail band.
+pub fn lower_attachment(_seed: u32, flattened: bool) -> Vec3 {
+	Vec3::new(0.08, -0.35 * if flattened { 0.76 } else { 1.0 }, -0.05)
 }
 
 pub fn tuft_vertex(seed: u32, flattened: bool, lod: u32, index: u32) -> TuftVertex {
-	let per_lobe = triangles(lod) * 3;
-	let lobe = index / per_lobe;
-	if lobe >= 18 {
+	if index >= tuft_vertex_count(lod) {
 		return TuftVertex { position: Vec3::ZERO, normal: Vec3::Y, uv: Vec2::ZERO, group_id: 0 };
 	}
-	let group = (lobe / 3) as usize;
-	let child = (lobe % 3) as usize;
-	let angles = [0.0, 1.09, 2.14, 3.38, 4.12, 5.33];
-	let lifts = [0.38, -0.28, 0.64, -0.58, 0.22, -0.09];
-	let group_seed = seed ^ (group as u32).wrapping_mul(747_796_405);
-	let angle = angles[group] + hash_u32_to_unit(seed ^ 0x9e37_79b9) * std::f32::consts::TAU;
-	let radial = Vec3::new(angle.cos(), 0.0, angle.sin());
-	let side = Vec3::new(-radial.z, 0.0, radial.x);
-	let up = Vec3::Y;
-	let uv = parameter(lod, index % per_lobe);
-	let vigor = 0.85 + 0.22 * hash_u32_to_unit(group_seed);
-	let bend = 4.0 * uv.y * (1.0 - uv.y);
-	let along = radial + up * lifts[group];
-	let root = along * [-0.25, 0.035, 0.10][child];
-	let reach = along * [0.91, 0.72, 0.54][child]
-		+ side * [0.0, -0.28, 0.31][child]
-		+ up * [0.0, -0.09, 0.17][child];
-	let across = side * [0.35, 0.25, 0.12][child] + up * [-0.32, 0.15, 0.23][child];
-	let camber = up * [0.07, -0.07, 0.08][child];
-	let mut position = root + (reach * uv.y + across * uv.x + camber * bend) * vigor;
-	let mut normal = position + along * 0.32 + up * (bend * 0.09);
+	let sectors = crown_sectors(lod);
+	let yaw = hash_u32_to_unit(seed ^ 0x9e37_79b9) * std::f32::consts::TAU;
+	let mut position;
+	let uv;
+	let mut group = 0u32;
+	if index < sectors * 12 {
+		let v = [0, 1, 2, 2, 1, 3, 2, 3, 4, 4, 3, 5][(index % 12) as usize];
+		position = match v {
+			0 => lower_attachment(seed, false),
+			5 => Vec3::new(-0.09, 0.37, 0.07),
+			_ => {
+				let upper = v >= 3;
+				let spoke = (index / 12 + (v - 1) % 2) % sectors;
+				let turn = (spoke as f32 + if upper { 0.46 } else { 0.0 }) / sectors as f32;
+				let angle = yaw + turn * std::f32::consts::TAU;
+				let vigor = hash_u32_to_unit(
+					seed ^ spoke.wrapping_mul(747_796_405) ^ if upper { 12345 } else { 0 },
+				);
+				let radius = 0.33 + 0.095 * vigor;
+				let height = if upper { 0.14 } else { -0.15 } + 0.11 * (vigor - 0.5);
+				Vec3::new(angle.cos() * radius, height, angle.sin() * radius)
+			}
+		};
+		uv = Vec2::new(0.0, position.y + 0.5);
+	} else {
+		let fringe = index - sectors * 12;
+		let stride = if lod == 0 { 12 } else { 6 };
+		group = 1 + fringe / stride;
+		uv = parameter(if lod == 0 { 1 } else { 2 }, fringe % stride);
+		let angle = yaw + group as f32 * 2.399963;
+		let radial = Vec3::new(angle.cos(), 0.0, angle.sin());
+		let side = Vec3::new(-radial.z, 0.0, radial.x);
+		let vigor = hash_u32_to_unit(seed ^ group.wrapping_mul(747_796_405));
+		let lift = (group as f32 * 0.41421356 + 0.37 * vigor).fract() - 0.5;
+		let reach = 0.274 + 0.10 * vigor - 0.20 * lift.abs();
+		let spread = side * (0.13 + 0.05 * vigor)
+			+ Vec3::Y * if group.is_multiple_of(2) { 0.08 } else { -0.08 };
+		let arch = if lod == 0 && fringe.is_multiple_of(3) { 0.045 } else { 0.0 };
+		position = radial * (0.286 + uv.y * reach)
+			+ spread * uv.x
+			+ Vec3::Y * (lift * (0.37 + 0.44 * uv.y) + arch);
+	}
 	let squash = if flattened { 0.76 } else { 1.0 };
+	let normal = (position * Vec3::new(1.0, 1.42 / squash, 1.0)).normalize();
 	position.y *= squash;
-	normal.y /= squash;
-	let normal = normal.normalize();
-	TuftVertex { position, normal, uv, group_id: group as u32 }
+	TuftVertex { position, normal, uv, group_id: group }
 }
 
 /// CPU reference for the GPU-only branch-aligned conifer spray assembly.
@@ -154,10 +182,7 @@ mod tests {
 				assert!(radius(tips[0]) > radius(tips[1]) + 0.1);
 				assert!(radius(tips[1]) > radius(tips[2]) + 0.1);
 				assert!(tips[2].y - tips[0].y > 0.7, "tiers must not collapse into a disk");
-				assert_eq!(
-					conifer_tuft_vertex(seed, lod, tuft_vertex_count(lod)).position,
-					Vec3::ZERO
-				);
+				assert_eq!(conifer_tuft_vertex(seed, lod, 18 * count).position, Vec3::ZERO);
 			}
 		}
 	}
@@ -183,17 +208,21 @@ mod tests {
 	}
 
 	#[test]
-	fn all_detail_bands_keep_the_same_eighteen_lobe_landmarks() {
+	fn bands_keep_the_lower_pole_and_reduce_fringe_without_moving_sprays() {
 		for seed in [0, 17, 1337, u32::MAX] {
-			for lobe in 0..18 {
-				let near: Vec<_> =
-					(0..24).map(|i| tuft_vertex(seed, false, 0, lobe * 24 + i)).collect();
-				for lod in [1, 2] {
-					let count = triangles(lod) * 3;
-					for i in 0..count {
-						let v = tuft_vertex(seed, false, lod, lobe * count + i);
-						assert!(near.iter().any(|n| n.position == v.position && n.uv == v.uv));
-						assert_eq!(v.group_id, lobe / 3);
+			for flattened in [false, true] {
+				for (lod, sprays, stride) in [(0, 22, 12), (1, 12, 6), (2, 8, 6)] {
+					assert_eq!(
+						tuft_vertex(seed, flattened, lod, 0).position,
+						lower_attachment(seed, flattened)
+					);
+					let start = crown_sectors(lod) * 12;
+					assert_eq!(tuft_vertex_count(lod) - start, sprays * stride);
+					for i in 0..sprays * stride {
+						let v = tuft_vertex(seed, flattened, lod, start + i);
+						let near = crown_sectors(0) * 12 + (i / stride) * 12;
+						assert!((near..near + 12).any(|j| tuft_vertex(seed, flattened, 0, j) == v));
+						assert_eq!(v.group_id, 1 + i / stride);
 					}
 				}
 			}
@@ -201,17 +230,33 @@ mod tests {
 	}
 
 	#[test]
-	fn canopy_lobes_present_broad_surfaces_from_ground_level() {
-		for seed in 0..32 {
-			for flattened in [false, true] {
-				let facing_sideways = (0..18)
-					.filter(|lobe| {
-						let normal = tuft_vertex(seed, flattened, 0, lobe * 24).normal;
-						Vec2::new(normal.x, normal.z).length() > 0.5
-					})
-					.count();
-				assert!(facing_sideways >= 8, "the crown must not become edge-on from below");
+	fn every_body_edge_has_one_reversed_neighbor() {
+		for lod in 0..3 {
+			let mut edges = Vec::new();
+			for i in (0..crown_sectors(lod) * 12).step_by(3) {
+				let v = |j| tuft_vertex(17, false, lod, i + j).position;
+				edges.extend([(v(0), v(1)), (v(1), v(2)), (v(2), v(0))]);
 			}
+			for &(a, b) in &edges {
+				assert_ne!(a, b);
+				assert_eq!(edges.iter().filter(|&&e| e == (b, a)).count(), 1);
+			}
+		}
+	}
+
+	#[test]
+	fn summed_projected_triangle_area_stays_below_half_the_crossing_fans() {
+		// Baseline means over 128 seeds and three orthographic projections
+		// of each unflattened crown. Sum both sides before depth or cutout.
+		for (lod, baseline) in [(0, 2.895), (1, 2.273), (2, 2.268)] {
+			let mut area = 0.0;
+			for seed in 0..128 {
+				for i in (0..tuft_vertex_count(lod)).step_by(3) {
+					let v = |j| tuft_vertex(seed, false, lod, i + j).position;
+					area += (v(1) - v(0)).cross(v(2) - v(0)).abs().element_sum() * 0.5;
+				}
+			}
+			assert!(area / (128.0 * 3.0) < 0.5 * baseline);
 		}
 	}
 
@@ -220,7 +265,7 @@ mod tests {
 	fn projected_occupancy(
 		vertices: &[TuftVertex],
 		plane: usize,
-		half_extent: f32,
+		half_extent: Vec2,
 		seed: u32,
 		lod: u32,
 	) -> Vec<bool> {
@@ -269,6 +314,16 @@ mod tests {
 					let regional = Vec2::new(p.x - 0.63 * p.z, p.y + 0.28 * p.x) * 3.0;
 					let phase =
 						hash_u32_to_unit(seed.wrapping_add(v[0].group_id * 131) ^ 0xa076_1d65);
+					if v[0].group_id == 0 {
+						let normal = (v[0].normal * signs[1]
+							+ v[1].normal * signs[2]
+							+ v[2].normal * signs[0])
+							.normalize();
+						let facing = normal[[1, 2, 0][plane]].abs();
+						let pixels = [110.0, 25.0, 8.0][lod as usize];
+						return crate::wesl::canopy::crown_coverage(p, phase, facing, pixels)
+							>= 0.0;
+					}
 					let detail = if lod == 0 { 1.0 } else { 0.0 };
 					crate::wesl::canopy::brush_coverage(regional, uv, 8.0, phase, detail) >= 0.0
 				})
@@ -312,7 +367,7 @@ mod tests {
 	}
 
 	#[test]
-	fn overlapping_fans_form_connected_crowns_with_open_edges_in_three_planes() {
+	fn painted_bodies_form_connected_crowns_with_open_edges_in_three_planes() {
 		for seed in [0, 17, 1337, u32::MAX] {
 			for flattened in [false, true] {
 				for lod in 0..3 {
@@ -320,7 +375,15 @@ mod tests {
 						.map(|index| tuft_vertex(seed, flattened, lod, index))
 						.collect();
 					for plane in 0..3 {
-						let central = projected_occupancy(&vertices, plane, 0.32, seed, lod);
+						// Measure the same local central region after the height squash.
+						let height = if flattened && plane != 0 { 0.76 } else { 1.0 };
+						let central = projected_occupancy(
+							&vertices,
+							plane,
+							Vec2::new(0.32, 0.32 * height),
+							seed,
+							lod,
+						);
 						let filled = central.iter().filter(|filled| **filled).count();
 						assert!(
 							filled * 100 >= central.len() * 70,
@@ -330,7 +393,8 @@ mod tests {
 							largest_component(&central) * 100 >= filled * 98,
 							"crown must read as one mass rather than detached islands: seed={seed}, flat={flattened}, lod={lod}, plane={plane}"
 						);
-						let outer = projected_occupancy(&vertices, plane, 0.65, seed, lod);
+						let outer =
+							projected_occupancy(&vertices, plane, Vec2::splat(0.65), seed, lod);
 						let mut edge_samples = 0;
 						let mut edge_filled = 0;
 						for (cell, filled) in outer.iter().enumerate() {
@@ -346,7 +410,7 @@ mod tests {
 						}
 						assert!(
 							edge_filled > 0 && edge_filled * 100 < edge_samples * 80,
-							"outer fans must retain irregular openings instead of a solid rectangular edge"
+							"outer sprays must retain irregular openings instead of a solid rectangular edge"
 						);
 					}
 				}
