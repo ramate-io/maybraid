@@ -82,3 +82,26 @@ crowns, occlusion-culling views and auxiliary attachment configurations
 keep local rendering. The main foliage command skips local coverage only
 when its view encoded the earlier draw. The resulting copied depth is also
 visible to terrain edges and grass parting. Shadows keep independent lists.
+
+## Area 1746 visual check
+
+These pairs show the archived #1737 clustered control on the left and
+the shared-depth experiment on the right. Both used software Vulkan at
+800 × 450 with the noon sun paused, Sharp and Low proxy shadows.
+The local capture harness temporarily muted the camera during streaming
+and increased the spawn budget. It is unsuitable for performance timing.
+Camera translations and rotations matched exactly. All three pairs
+reported identical selection counts at generation 1523 and zero overflow.
+
+| View | Near / mid / far wood | Near / mid / far foliage |
+| --- | --- | --- |
+| [Grass](noon-grass.jpg) | 32 / 56 / 3591 | 118 / 192 / 1677 |
+| [Crowns](noon-crowns.jpg) | 0 / 45 / 2868 | 122 / 162 / 900 |
+| [Forest](noon-settled.jpg) | 48 / 442 / 7444 | 151 / 247 / 5933 |
+
+The ground view retained grass. The initial grass readbacks after camera
+activation matched at 40,936 / 4,920 / 2,387 indirect instances. This
+does not resolve the intermittent loss on Metal. Look closely at foliage
+against the cliff. Shared depth introduces a dark fringe consistent with
+the terrain edge filter reading tree depth. Compare with and without
+`edges-off` before considering a change to the default.
