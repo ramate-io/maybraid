@@ -79,6 +79,13 @@ pub struct TreeSelector {
 	pub capacities: [u32; TREE_LOD_COUNT],
 }
 
+pub(crate) fn cluster_culling() -> bool {
+	static ENABLED: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| {
+		std::env::var("MAYBRAID_TREE_VISIBILITY").as_deref() != Ok("groves")
+	});
+	*ENABLED
+}
+
 impl TreeSelector {
 	pub fn from_view(view: GrassViewUniform, settings: &TreeFieldSettings) -> Self {
 		Self {
@@ -139,8 +146,17 @@ impl TreeSelector {
 		WoodLod::from_bucket(bucket).map(|lod| lod.bucket())
 	}
 
-	// The authored path mirrors shaders/authored_lod.wesl. Keep projection
-	// tied to view position, independent of camera rotation and list order.
+	// Mirror the conservatively expanded homogeneous interval in authored_lod.wesl.
+	fn outside_camera(&self, center: bevy::math::Vec3, half_size: bevy::math::Vec3) -> bool {
+		let clip = self.view.clip_from_world;
+		let c = clip * center.extend(1.);
+		let extent = half_size + bevy::math::Vec3::splat(self.view.wind.w.abs() * 1.2 + 0.05);
+		let r = clip.x_axis.abs() * extent.x
+			+ clip.y_axis.abs() * extent.y
+			+ clip.z_axis.abs() * extent.z;
+		c.x.abs() > r.x + (c.w + r.w) || c.y.abs() > r.y + (c.w + r.w)
+	}
+
 	fn pixels(&self, size: f32, distance: f32) -> f32 {
 		projected_height_px(size, distance, self.view.render_height_px(), self.view.fov_y_radians())
 	}
@@ -161,6 +177,13 @@ impl TreeSelector {
 			return Some(band);
 		}
 		let camera = self.view.world_position.truncate();
+		if cluster_culling() {
+			let (lo, hi) = branch.authored_bounds();
+			let extra = bevy::math::Vec3::splat(0.8 * branch.max_radius_m());
+			if self.outside_camera((lo + hi) * 0.5, (hi - lo) * 0.5 + extra) {
+				return None;
+			}
+		}
 		let nearest = camera.distance(camera.clamp(plant.aabb_min, plant.aabb_max));
 		if nearest > 24.0
 			&& !branch.is_trunk()
@@ -212,6 +235,14 @@ impl TreeSelector {
 		let distance = self.view.world_position.truncate().distance(leaf.origin);
 		let palm = leaf.geometry == LEAF_GEOMETRY_PALM_FROND;
 		let broadleaf = matches!(leaf.geometry, LEAF_GEOMETRY_BALL | LEAF_GEOMETRY_LAYERED_BALL);
+		if broadleaf
+			&& cluster_culling()
+			&& self.outside_camera(
+				leaf.origin,
+				leaf.axis_x.abs() + leaf.axis_y.abs() + leaf.axis_z.abs(),
+			) {
+			return None;
+		}
 		let size = if palm { leaf.size_m * leaf.axis_x.length() } else { leaf.size_m };
 		let px = self.pixels(size, distance);
 		if leaf.geometry == LEAF_GEOMETRY_HANGING && px < 9.0 {
@@ -596,6 +627,57 @@ mod tests {
 			leaf.geometry = LEAF_GEOMETRY_PALM_FROND;
 			assert_eq!(selector.foliage_bucket(&plant, &leaf, 0, 1), Some(1));
 		}
+	}
+
+	#[test]
+	fn camera_culling_keeps_crossings_and_rejects_offscreen_clusters() {
+		let mut view = look_view(Vec3::ZERO, Vec3::NEG_Z, 1080.);
+		view.wind.w = 0.;
+		let sel = TreeSelector::from_view(view, &TreeFieldSettings::default());
+		assert!(sel.outside_camera(Vec3::Z * 10., Vec3::ONE));
+		assert!(sel.outside_camera(Vec3::new(100., 0., -10.), Vec3::ONE));
+		assert!(!sel.outside_camera(Vec3::Z, Vec3::splat(2.)));
+		assert!(!sel.outside_camera(Vec3::new(150., 0., -100.), Vec3::splat(200.)));
+		assert!(!sel.outside_camera(Vec3::new(0., 0., -5.), Vec3::ONE));
+		view.wind.w = 10.;
+		assert!(!TreeSelector::from_view(view, &TreeFieldSettings::default())
+			.outside_camera(Vec3::Z * 10., Vec3::ONE));
+	}
+
+	#[test]
+	fn cluster_visibility_preserves_curved_limbs_palms_and_shadow_casters() {
+		let mut view = look_view(Vec3::ZERO, Vec3::NEG_Z, 1080.);
+		view.wind.w = 0.;
+		let sel = TreeSelector::from_view(view, &TreeFieldSettings::default());
+		let plant = PlantDescriptor::inactive().with_active().with_authored_geometry();
+		let off = Vec3::new(40., 0., -10.);
+		let mut branch = BranchDescriptor {
+			p0: off,
+			p1: off,
+			p2: off + Vec3::Y,
+			root_radius_m: 1.,
+			..Default::default()
+		};
+		let mut leaf = LeafDescriptor {
+			geometry: LEAF_GEOMETRY_BALL,
+			origin: off,
+			axis_x: Vec3::X,
+			size_m: 5.,
+			..Default::default()
+		};
+		assert_eq!(sel.wood_bucket(&plant, &branch, 1, 1.).is_none(), cluster_culling());
+		assert_eq!(sel.foliage_bucket(&plant, &leaf, 0, 1).is_none(), cluster_culling());
+		view.resolution.w = 1.;
+		let light = TreeSelector::from_view(view, &TreeFieldSettings::default());
+		assert_eq!(light.wood_bucket(&plant, &branch, 1, 1.), Some(1));
+		assert_eq!(light.foliage_bucket(&plant, &leaf, 0, 1), Some(1));
+		branch.tangent_start = -Vec3::X * 300.;
+		assert!(sel.wood_bucket(&plant, &branch, 1, 1.).is_some());
+		leaf.geometry = LEAF_GEOMETRY_PALM_FROND;
+		assert!(sel.foliage_bucket(&plant, &leaf, 0, 1).is_some());
+		leaf.geometry = LEAF_GEOMETRY_LAYERED_BALL;
+		leaf.axis_x = 50. * Vec3::X;
+		assert!(sel.foliage_bucket(&plant, &leaf, 0, 1).is_some());
 	}
 
 	#[test]
