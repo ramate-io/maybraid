@@ -211,8 +211,8 @@ those acceptance criteria complete using these still-image stats.
 The world switch is `MAYBRAID_EXPERIMENT_TREE_FIELD=gpu`; unset it for legacy.
 Use `MAYBRAID_SHADOWS=off` for shadow-free comparisons. With directional shadows
 enabled, explicitly select `MAYBRAID_CANOPY_SHADOWS=full` for custom tree casting,
-or `MAYBRAID_CANOPY_SHADOWS=off` to disable canopy casting. The default/proxy mode
-retains the legacy presentation until a custom proxy path exists. Only Palm Shade,
+or `MAYBRAID_CANOPY_SHADOWS=off` to disable canopy casting. The [current GPU renderer](../tree-field/README.md#sun-shadows)
+uses fitted casters by default. The following limits describe the historical pilot. Only Palm Shade,
 Jungle Massives and Temperate Lower Massives are eligible. Selected recipe
 contributions in a blended HCSG grove share one catalog owner; nonselected
 contributions retain their original presentation. High realizes the catalog,

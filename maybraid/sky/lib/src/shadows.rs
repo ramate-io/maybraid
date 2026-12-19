@@ -1,9 +1,8 @@
 //! Sun cascade quality for the sky directional light.
 //!
-//! High matches Bevy's default (4 cascades to 150 m, 2048²). Low is the
-//! integrated-GPU step from [#824](https://github.com/ramate-io/maybraid/issues/824):
-//! the same four cascades to 60 m and a 512² map. Off disables the sun's
-//! shadow maps.
+//! Keep the first cascade close for contact detail. Spend the outer two
+//! on the transition from individual trees to forest silhouettes.
+//! Low uses 512² maps to 360 m and High uses 2048² maps to 640 m.
 //!
 //! Cascade **count** stays at 4 for every preset. Bevy 0.19's directional
 //! visibility pass keeps a per-thread queue sized to the last cascade count;
@@ -89,16 +88,14 @@ impl ShadowQuality {
 	}
 
 	pub fn cascade_config(self) -> CascadeShadowConfig {
-		match self {
-			Self::High | Self::Off => CascadeShadowConfigBuilder::default().build(),
-			Self::Low => CascadeShadowConfigBuilder {
-				num_cascades: 4,
-				maximum_distance: 60.0,
-				first_cascade_far_bound: 10.0,
-				..default()
-			}
-			.build(),
-		}
+		let mut config = CascadeShadowConfigBuilder::default().build();
+		// Preserve the original contact ranges on both presets. The last
+		// interval leaves room for a soft exit from direct shadows.
+		config.bounds = match self {
+			Self::High | Self::Off => vec![10., 25., 150., 640.],
+			Self::Low => vec![10., 18., 84., 360.],
+		};
+		config
 	}
 
 	pub fn shadow_map(self) -> DirectionalLightShadowMap {
@@ -138,12 +135,12 @@ mod tests {
 	}
 
 	#[test]
-	fn low_keeps_four_near_cascades() {
+	fn low_keeps_four_cascades_with_a_distant_shadow_band() {
 		let low = ShadowQuality::Low.cascade_config();
 		let high = ShadowQuality::High.cascade_config();
 		assert_eq!(low.bounds.len(), high.bounds.len());
 		assert_eq!(low.bounds.len(), 4);
-		assert!((low.bounds[3] - 60.0).abs() < 1e-3);
+		assert!((low.bounds[3] - 360.0).abs() < 1e-3);
 		assert_eq!(ShadowQuality::Low.shadow_map_size(), 512);
 		assert!(ShadowQuality::Low.maps_enabled());
 	}
@@ -159,10 +156,14 @@ mod tests {
 	}
 
 	#[test]
-	fn high_keeps_bevy_defaults() {
+	fn high_preserves_contacts_and_extends_the_outer_cascades() {
 		let high = ShadowQuality::High.cascade_config();
 		let bevy = CascadeShadowConfigBuilder::default().build();
-		assert_eq!(high.bounds, bevy.bounds);
+		assert_eq!(high.bounds[0], bevy.bounds[0]);
+		assert_eq!(high.bounds[3], 640.);
+		for config in [high, ShadowQuality::Low.cascade_config()] {
+			assert!(config.bounds.windows(2).all(|w| w[1] > w[0]));
+		}
 		assert_eq!(ShadowQuality::High.shadow_map_size(), 2048);
 		assert!(ShadowQuality::High.maps_enabled());
 		assert!(!ShadowQuality::Off.maps_enabled());

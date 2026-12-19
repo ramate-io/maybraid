@@ -6,27 +6,87 @@
 
 mod band;
 mod grass;
+mod ground;
 mod noise_uniform;
 mod swatch;
 
 pub use band::TerrainBandUniform;
 pub use grass::TerrainGrassUniform;
+pub use ground::TerrainGroundUniform;
 pub use noise_uniform::{TerrainNoiseUniform, EVEN_BAND_BLEND_WEIGHT};
 pub use swatch::{TerrainSwatchUniform, EVEN_SWATCH_FOLD_WEIGHT};
 
 use bevy::{
-	asset::embedded_asset, prelude::*, reflect::TypePath, render::render_resource::AsBindGroup,
-	shader::ShaderRef,
+	asset::embedded_asset,
+	core_pipeline::{core_3d::Opaque3d, deferred::Opaque3dDeferred, prepass::Opaque3dPrepass},
+	mesh::MeshVertexBufferLayoutRef,
+	pbr::{MaterialPipeline, MaterialPipelineKey, RenderMaterialInstances},
+	prelude::*,
+	reflect::TypePath,
+	render::{
+		render_phase::ViewBinnedRenderPhases,
+		render_resource::{AsBindGroup, RenderPipelineDescriptor, SpecializedMeshPipelineError},
+		Render, RenderApp, RenderSystems,
+	},
+	shader::{load_shader_library, ShaderRef},
 };
+
+/// Shared pigment functions for both the turf material and grass compute shader.
+pub struct GroundCoverPlugin;
+
+impl Plugin for GroundCoverPlugin {
+	fn build(&self, app: &mut App) {
+		load_shader_library!(app, "ground_cover.wesl");
+	}
+}
 
 /// Registers the embedded WESL and [`MaterialPlugin`] for [`TerrainShader`].
 pub struct TerrainShaderPlugin;
 
 impl Plugin for TerrainShaderPlugin {
 	fn build(&self, app: &mut App) {
+		if !app.is_plugin_added::<GroundCoverPlugin>() {
+			app.add_plugins(GroundCoverPlugin);
+		}
+		load_shader_library!(app, "terrain_lighting.wesl");
 		embedded_asset!(app, "terrain_shader.wesl");
 		app.add_plugins(MaterialPlugin::<TerrainShader>::default());
 		app.add_plugins(crate::RefractionWaterPlugin);
+		if std::env::var("MAYBRAID_SKIP_CAMERA_DRAWS")
+			.is_ok_and(|value| value.split(',').any(|name| name.trim() == "terrain"))
+		{
+			if let Some(render) = app.get_sub_app_mut(RenderApp) {
+				render.add_systems(Render, skip_terrain_draws.in_set(RenderSystems::QueueSweep));
+			}
+		}
+	}
+}
+
+/// Measurement only. Remove terrain after specialization and camera queuing,
+/// leaving mesh extraction, visibility, physics and shadow phases untouched.
+fn skip_terrain_draws(
+	materials: Res<RenderMaterialInstances>,
+	mut opaque: ResMut<ViewBinnedRenderPhases<Opaque3d>>,
+	mut prepass: Option<ResMut<ViewBinnedRenderPhases<Opaque3dPrepass>>>,
+	mut deferred: Option<ResMut<ViewBinnedRenderPhases<Opaque3dDeferred>>>,
+) {
+	for (&entity, material) in materials.instances.iter() {
+		if material.asset_id.type_id() != std::any::TypeId::of::<TerrainShader>() {
+			continue;
+		}
+		for phase in opaque.0.values_mut() {
+			phase.remove(entity);
+		}
+		if let Some(phases) = prepass.as_deref_mut() {
+			for phase in phases.0.values_mut() {
+				phase.remove(entity);
+			}
+		}
+		if let Some(phases) = deferred.as_deref_mut() {
+			for phase in phases.0.values_mut() {
+				phase.remove(entity);
+			}
+		}
 	}
 }
 
@@ -43,6 +103,9 @@ pub struct TerrainShader {
 	/// Authored grass coverage and lush/dry blade palette.
 	#[uniform(3)]
 	pub grass: TerrainGrassUniform,
+	/// Continuous ground palette shared across all terrain meshes.
+	#[uniform(4)]
+	pub ground: TerrainGroundUniform,
 }
 
 impl Default for TerrainShader {
@@ -52,6 +115,7 @@ impl Default for TerrainShader {
 			style_params: Vec4::new(0.35, 2.0, 0.05, 0.82),
 			base_color: Vec4::new(1.0, 1.0, 1.0, 1.0),
 			grass: TerrainGrassUniform::default(),
+			ground: TerrainGroundUniform::default(),
 		}
 	}
 }
@@ -95,6 +159,26 @@ impl TerrainShader {
 impl Material for TerrainShader {
 	fn fragment_shader() -> ShaderRef {
 		concat!("embedded://", env!("CARGO_CRATE_NAME"), "/", "terrain_shader.wesl",).into()
+	}
+
+	fn specialize(
+		_pipeline: &MaterialPipeline,
+		descriptor: &mut RenderPipelineDescriptor,
+		_layout: &MeshVertexBufferLayoutRef,
+		_key: MaterialPipelineKey<Self>,
+	) -> Result<(), SpecializedMeshPipelineError> {
+		descriptor.label = Some("terrain/ground".into());
+		// Keep all meshes, flat surface color and terrain shadow draws. Only
+		// specialize out the two near-field ray marches for attribution.
+		if let Some(fragment) = &mut descriptor.fragment {
+			let skip = std::env::var("MAYBRAID_SKIP_CAMERA_DRAWS").unwrap_or_default();
+			for (name, flag) in [("crack-pom", "SKIP_CRACK_POM"), ("grass-pom", "SKIP_GRASS_POM")] {
+				if skip.split(',').map(str::trim).any(|v| v == "pom" || v == name) {
+					fragment.shader_defs.push(bevy::shader::ShaderDefVal::Bool(flag.into(), true));
+				}
+			}
+		}
+		Ok(())
 	}
 
 	fn alpha_mode(&self) -> AlphaMode {
@@ -219,33 +303,37 @@ mod tests {
 	#[test]
 	#[ignore = "requires GPU / wgpu adapter"]
 	fn durham_terrain_shader_plugin_smoke_gpu() {
-		use bevy::core_pipeline::CorePipelinePlugin;
-		use bevy::image::ImagePlugin;
-		use bevy::mesh::MeshPlugin;
-		use bevy::pbr::PbrPlugin;
-		use bevy::render::settings::{RenderCreation, WgpuSettings, WgpuSettingsPriority};
+		use bevy::render::pipelined_rendering::PipelinedRenderingPlugin;
+		use bevy::render::settings::{RenderCreation, WgpuSettings};
 		use bevy::render::RenderPlugin;
-		use bevy::window::WindowPlugin;
 
+		// Use Bevy's normal plugin ordering, including the glTF handlers PBR
+		// depends on, while keeping the fallback-adapter check headless.
 		let mut app = App::new();
-		app.add_plugins((
-			MinimalPlugins,
-			WindowPlugin::default(),
-			AssetPlugin::default(),
-			ImagePlugin::default(),
-			MeshPlugin::default(),
-			RenderPlugin {
-				render_creation: RenderCreation::Automatic(Box::new(WgpuSettings {
-					force_fallback_adapter: true,
-					priority: WgpuSettingsPriority::WebGL2,
+		app.add_plugins(
+			DefaultPlugins
+				.build()
+				.disable::<bevy::winit::WinitPlugin>()
+				.disable::<PipelinedRenderingPlugin>()
+				.set(WindowPlugin {
+					primary_window: None,
+					exit_condition: bevy::window::ExitCondition::DontExit,
 					..default()
-				})),
-				..default()
-			},
-			CorePipelinePlugin::default(),
-			PbrPlugin::default(),
-			TerrainShaderPlugin,
-		));
+				})
+				.set(RenderPlugin {
+					render_creation: RenderCreation::Automatic(Box::new(WgpuSettings {
+						force_fallback_adapter: true,
+						..default()
+					})),
+					..default()
+				}),
+		);
+		app.add_plugins(TerrainShaderPlugin);
+		while app.plugins_state() == bevy::app::PluginsState::Adding {
+			bevy::tasks::tick_global_task_pools_on_main_thread();
+		}
+		app.finish();
+		app.cleanup();
 		app.update();
 	}
 }

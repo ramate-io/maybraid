@@ -30,29 +30,58 @@ Sampled patches ──► authored BladeDescriptor[] ───┴─► persiste
 | `blade.wesl` | Vertex-generated ribbons importing `curve` / `wind` / `shading` / `parting`. |
 | `GrassPatchLod` | Thin adapter onto existing `LodSceneLevel`. UltraLow emits no blades. |
 
-`CanopyShadowMode` controls supplemental-view eligibility. This renderer uses
-the opaque phase; native directional shadow-map casting is not implemented
-here. Tree-field has its own native shadow integration.
+Grass receives directional shadows in the opaque phase. Ribbons and distant
+ground strokes sample the same Bevy cascades as tree-field, using the first
+shadowed sun and a cool skylight tint. Each surviving fragment needs one
+filtered comparison, with a second only where cascades blend. Grass stays
+out of shadow passes and runs selection only for 3D cameras.
 
 Adapter fallback: `GpuDriven` when compute shaders exist, otherwise `CpuSelect`
 (same math, `draw_indexed`). `Unsupported` is reserved.
+
+## Measuring camera draws
+
+Capture an unmasked baseline, then restart with
+`MAYBRAID_SKIP_CAMERA_DRAWS=foliage` or a comma-separated combination of
+`wood`, `foliage`, `grass` and `terrain`. Use the same camera, resolution,
+shadow settings and warmup interval. In Metal captures compare `tree_wood`,
+`tree_foliage`, `grass_blade` and `terrain/ground`. The vegetation switches
+target GPU fields, while terrain covers Durham ground and its embedded turf,
+including camera depth passes. Selection, population, mesh extraction,
+pipeline specialization and shadow queues remain enabled. Removing a layer
+can expose extra fragments in other draws, so timing differences need not add up.
+
+For CPU attribution, compare the Tracy zones `grove grow skeletons` (cache
+misses), `grove index skeletons` (physics source registration), and
+`grove build compound` (collider creation). Report counts alongside totals
+and match the actor populations before interpreting a CPU comparison.
+
+Use [pipeline-profile](../../../../diagnostics/pipeline-profile/README.md)
+in a separate run to check first-use variants. Compute and tree shadow
+pipelines queue at render startup. Camera variants specialize with the actual
+target format and MSAA sample count. Compare steady frames after those
+variants are ready.
 
 ## Streamed populations
 
 Chico looks up the producing forests of nine 100 m groves, including diagonals.
 The input is independent of which neighbors have streamed in. Each tile and
 layer supplies a seed shared with its neighbors, nine habitat IDs in +X then
-+Z order and a 33 × 33 elevation grid with shared endpoints. Missing samples
-exclude the adjacent quads. With the header this costs 4,420 bytes per admitted
-tile. The shared table in `population.rs` supplies three recipes per habitat.
++Z order, four packed ground weight vectors and a 33 × 33 elevation grid with shared
+endpoints. Missing samples exclude the adjacent quads. With the header this
+costs 4,436 bytes per admitted tile. The shared table in `population.rs`
+supplies three recipes per habitat.
 
 `populate.wesl` runs on admission or replacement. Each tile owns the roots in
 its unwarped half-open footprint. The [ecology module](../shaders/src/wesl/ecology.wesl)
 warps only the recipe lookup. Its displacement stays below half a tile, so the
 four contributing centers always fit within the nine IDs. World-space noise
 correlates nearby draws into colonies. Each accepted candidate keeps one whole
-species, including its growth form and palette. A uniform neighborhood skips
-the categorical lookup.
+species, including its growth form and base palette. A uniform neighborhood
+skips the categorical lookup. The GPU interpolates the four corner weights
+for arid soil, meadow, understory and woodland once per accepted site. The
+same forest layers guide the terrain material. World-space noise adds drifts
+of jade and rose to the meadow palette.
 
 Independent 40 × 40, 24 × 24 and 16 × 8 lattices provide primary growth,
 low cover and accents. Each tile leases 2,304 descriptor slots (180 KiB).

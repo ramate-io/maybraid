@@ -149,4 +149,7 @@ pub use wandering_acacia::{WanderingAcacia, WanderingAcaciaParams};
 pub use wild_grass::{WildGrass, WildGrassParams};
 
 #[cfg(feature = "render")]
-pub use grove::authored::{AuthoredGrovePlant, AuthoredSpecies};
+pub use grove::authored::{
+	AuthoredGrovePlant, AuthoredSpecies, WoodSkeleton, MIN_STICK_COLLIDER_LENGTH_M,
+	MIN_STICK_COLLIDER_RADIUS_M,
+};

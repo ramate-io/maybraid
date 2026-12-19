@@ -6,15 +6,15 @@ struct GroveVisibleSpan {
     leaf_off: u32,
     leaf_count: u32,
     lod: u32,
-    _pad0: u32,
-    _pad1: u32,
+    branch_end: u32,
+    leaf_end: u32,
     _pad2: u32,
 }
 
 const SPAN_ITEM_NONE: u32 = 0xFFFFFFFFu;
 
 /// One step of the visible-span walk. Naga rejects storage-array pointers as
-/// function arguments, so the five `select` entry points keep the short loop
+/// function arguments, so the grass and bush selectors keep the short loop
 /// and call this per loaded span.
 ///
 /// `.x == 1`: hit, catalog index in `.y`, grove lod in `.z`.

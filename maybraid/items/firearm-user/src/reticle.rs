@@ -1,6 +1,6 @@
 //! Emissive open-cross reticle at the first fixed hit along the firearm barrel.
 
-use avian3d::prelude::{SpatialQuery, SpatialQueryFilter};
+use avian3d::prelude::SpatialQueryFilter;
 use bevy::light::NotShadowCaster;
 #[cfg(test)]
 use bevy::mesh::VertexAttributeValues;
@@ -8,7 +8,7 @@ use bevy::mesh::{Indices, Mesh, PrimitiveTopology};
 use bevy::prelude::*;
 use damage::DamageApplied;
 use firearms::{muzzle_world, BoneMap, FirearmMembers, FirearmRoot, RigRoot};
-use lod_avian::PhysicsInteractionLayer;
+use lod_avian::{DistantHit, GameplayQuery, PhysicsInteractionLayer};
 
 use player::CameraFollow;
 
@@ -125,7 +125,7 @@ pub(crate) fn ingest_hit_markers(
 
 pub(crate) fn update_reticle(
 	time: Res<Time>,
-	spatial: SpatialQuery,
+	spatial: GameplayQuery,
 	cameras: Query<&GlobalTransform, With<Camera3d>>,
 	users: Query<&FirearmUser, With<CameraFollow>>,
 	guns: Query<&FirearmMembers, (With<HeldFirearm>, With<FirearmRoot>)>,
@@ -153,14 +153,16 @@ pub(crate) fn update_reticle(
 	};
 
 	let filter = SpatialQueryFilter::from_mask(PhysicsInteractionLayer::Fixed);
-	let (target, normal) = if let Some(hit) =
-		spatial.cast_ray(origin, direction, reticle.aim_distance, true, &filter)
-	{
-		(origin + *direction * hit.distance, hit.normal)
-	} else {
-		(origin + *direction * reticle.aim_distance, -*direction)
-	};
-	let target = target + normal * reticle.surface_lift;
+	let (range, normal) =
+		match spatial.cast_ray(origin, direction, reticle.aim_distance, true, &filter) {
+			Some(DistantHit::Solid { distance, normal, .. }) => (distance, normal),
+			Some(DistantHit::Pending { .. }) => {
+				*visibility = Visibility::Hidden;
+				return;
+			}
+			None => (reticle.aim_distance, -*direction),
+		};
+	let target = origin + *direction * range + normal * reticle.surface_lift;
 	let distance = camera.translation().distance(target);
 	let flashing = reticle.flashing(time.elapsed_secs());
 	let size = (distance * reticle.angular_size).clamp(0.04, 1.8);

@@ -2,7 +2,8 @@
 //! Shares Bevy's shadow textures, light uniforms, biases, and cascade transitions.
 import bevy_render::view::View;
 import bevy_pbr::render::mesh_view_types::{
-    Lights, Fog, FOG_MODE_OFF, FOG_MODE_LINEAR, FOG_MODE_EXPONENTIAL,
+    Lights, DIRECTIONAL_LIGHT_FLAGS_SHADOWS_ENABLED_BIT,
+    Fog, FOG_MODE_OFF, FOG_MODE_LINEAR, FOG_MODE_EXPONENTIAL,
     FOG_MODE_EXPONENTIAL_SQUARED, FOG_MODE_ATMOSPHERIC,
 };
 import bevy_pbr::render::fog::{
@@ -15,26 +16,37 @@ import bevy_pbr::render::fog::{
 @group(1) @binding(3) var directional_compare: sampler_comparison;
 @group(1) @binding(4) var<uniform> distance_fog: Fog;
 
-fn tree_directional_count() -> u32 { return lights.n_directional_lights; }
+fn directional_count() -> u32 { return lights.n_directional_lights; }
 
-fn tree_directional_direction(index: u32) -> vec3<f32> {
+fn has_cascades(index: u32) -> bool {
+    let light = lights.directional_lights[index];
+    return (light.flags & DIRECTIONAL_LIGHT_FLAGS_SHADOWS_ENABLED_BIT) != 0u && light.num_cascades > 0u;
+}
+
+// Single-sun surfaces can skip unshadowed fills without sampling a second light.
+fn sun_index() -> u32 {
+    if (lights.n_directional_lights <= 1u) { return 0u; }
+    for (var i = 0u; i < lights.n_directional_lights; i += 1u) {
+        if (has_cascades(i)) { return i; }
+    }
+    return 0u;
+}
+
+fn directional_direction(index: u32) -> vec3<f32> {
     if (index >= lights.n_directional_lights) { return vec3<f32>(0.0, 1.0, 0.0); }
     return lights.directional_lights[index].direction_to_light;
 }
 
-fn tree_directional_color(index: u32) -> vec3<f32> {
+fn directional_color(index: u32) -> vec3<f32> {
     if (index >= lights.n_directional_lights) { return vec3<f32>(0.0); }
     return lights.directional_lights[index].color.rgb * camera.exposure;
 }
 
-fn tree_sun_direction() -> vec3<f32> { return tree_directional_direction(0u); }
-fn tree_sun_color() -> vec3<f32> { return tree_directional_color(0u); }
-
-fn tree_ambient_color() -> vec3<f32> {
+fn ambient_color() -> vec3<f32> {
     return lights.ambient_color.rgb * camera.exposure;
 }
 
-fn tree_cascade_shadow(light_index: u32, index: u32, world: vec3<f32>, normal: vec3<f32>) -> f32 {
+fn cascade_shadow(light_index: u32, index: u32, world: vec3<f32>, normal: vec3<f32>) -> f32 {
     let light = lights.directional_lights[light_index];
     let cascade = light.cascades[index];
     let offset = world + normal * (light.shadow_normal_bias * cascade.texel_size)
@@ -49,10 +61,9 @@ fn tree_cascade_shadow(light_index: u32, index: u32, world: vec3<f32>, normal: v
         i32(light.depth_texture_base_index + index), ndc.z);
 }
 
-fn tree_directional_shadow(light_index: u32, world: vec3<f32>, normal: vec3<f32>) -> f32 {
-    if (light_index >= lights.n_directional_lights) { return 1.0; }
+fn directional_shadow(light_index: u32, world: vec3<f32>, normal: vec3<f32>) -> f32 {
+    if (light_index >= lights.n_directional_lights || !has_cascades(light_index)) { return 1.0; }
     let light = lights.directional_lights[light_index];
-    if ((light.flags & 1u) == 0u || light.num_cascades == 0u) { return 1.0; }
     let depth = -(camera.view_from_world * vec4<f32>(world, 1.0)).z;
     var index = 0u;
     loop {
@@ -60,26 +71,25 @@ fn tree_directional_shadow(light_index: u32, world: vec3<f32>, normal: vec3<f32>
         if (depth < light.cascades[index].far_bound) { break; }
         index += 1u;
     }
-    var visibility = tree_cascade_shadow(light_index, index, world, normal);
+    var visibility = cascade_shadow(light_index, index, world, normal);
     if (index + 1u < light.num_cascades) {
         let far = light.cascades[index].far_bound;
         let near = (1.0 - light.cascades_overlap_proportion) * far;
         if (depth >= near) {
-            visibility = mix(visibility, tree_cascade_shadow(light_index, index + 1u, world, normal),
+            visibility = mix(visibility, cascade_shadow(light_index, index + 1u, world, normal),
                 saturate((depth - near) / max(far - near, 1e-5)));
         }
+    } else {
+        let far = light.cascades[index].far_bound;
+        visibility = mix(visibility, 1.0, smoothstep(0.72 * far, far, depth));
     }
     return visibility;
-}
-
-fn tree_shadow(world: vec3<f32>, normal: vec3<f32>) -> f32 {
-    return tree_directional_shadow(0u, world, normal);
 }
 
 // Apply after exposure-scaled surface lighting and before tone mapping. Use the
 // native Bevy fog formulas and camera settings, including shadowed directional
 // inscattering. Views without DistanceFog bind the native mode-Off uniform.
-fn tree_apply_fog(linear_color: vec3<f32>, world_position: vec3<f32>) -> vec3<f32> {
+fn apply_fog(linear_color: vec3<f32>, world_position: vec3<f32>) -> vec3<f32> {
     if (distance_fog.mode == FOG_MODE_OFF) { return linear_color; }
     let view_to_world = world_position - camera.world_position;
     let distance = length(view_to_world);
@@ -90,8 +100,8 @@ fn tree_apply_fog(linear_color: vec3<f32>, world_position: vec3<f32>) -> vec3<f3
             let contribution = pow(
                 max(dot(direction, lights.directional_lights[i].direction_to_light), 0.0),
                 distance_fog.directional_light_exponent,
-            ) * tree_directional_color(i);
-            scattering += contribution * tree_directional_shadow(i, world_position, -direction);
+            ) * directional_color(i);
+            scattering += contribution * directional_shadow(i, world_position, -direction);
         }
     }
     let input_color = vec4<f32>(linear_color, 1.0);

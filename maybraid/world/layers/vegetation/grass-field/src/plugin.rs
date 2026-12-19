@@ -11,7 +11,6 @@ use bevy::prelude::*;
 use bevy::render::extract_component::{ExtractComponent, ExtractComponentPlugin};
 use bevy::render::extract_resource::{ExtractResource, ExtractResourcePlugin};
 use bevy::render::{ExtractSchedule, MainWorld, RenderApp};
-use vegetation_components::CanopyShadowMode;
 use vegetation_shaders::VegetationWeslPlugin;
 
 use crate::capability::GrassGpuCapability;
@@ -42,8 +41,6 @@ pub struct ExtractedGrassField {
 	pub settings: GrassFieldSettings,
 	pub time_s: f32,
 	pub prev_time_s: f32,
-	pub light_direction: Vec3,
-	pub shadow_mode: CanopyShadowMode,
 	pub blade_count: u32,
 	pub patch_count: u32,
 	pub grove_residency: bool,
@@ -83,7 +80,6 @@ impl Plugin for GrassFieldPlugin {
 				collect_catalog_ops.after(lod::LodRefreshSystems::VisDrain),
 				snapshot_extracted_frame,
 				sync_presenter_bounds,
-				sync_presenter_shadows,
 			)
 				.chain(),
 		);
@@ -109,24 +105,6 @@ fn spawn_presenter(mut commands: Commands) {
 		NoFrustumCulling,
 		NotShadowCaster,
 	));
-}
-
-fn sync_presenter_shadows(
-	mode: Option<Res<CanopyShadowMode>>,
-	mut commands: Commands,
-	casters: Query<Entity, (With<GrassFieldPresenter>, Without<NotShadowCaster>)>,
-	non_casters: Query<Entity, (With<GrassFieldPresenter>, With<NotShadowCaster>)>,
-) {
-	let casts = mode.is_some_and(|mode| mode.canopy_casts());
-	if casts {
-		for entity in &non_casters {
-			commands.entity(entity).remove::<NotShadowCaster>();
-		}
-	} else {
-		for entity in &casters {
-			commands.entity(entity).insert(NotShadowCaster);
-		}
-	}
 }
 
 /// Presenters are global, so disabling an owning scene must explicitly retire its
@@ -227,23 +205,14 @@ fn snapshot_extracted_frame(
 	settings: Res<GrassFieldSettings>,
 	time: Res<Time>,
 	mut prev: ResMut<PrevGrassTime>,
-	lights: Query<&GlobalTransform, With<DirectionalLight>>,
-	shadow_mode: Option<Res<CanopyShadowMode>>,
 	occluders: Query<(&GrassPartingOccluder, &GlobalTransform)>,
 ) {
 	let time_s = settings.freeze_time_s.unwrap_or(time.elapsed_secs());
 	let prev_time_s = settings.freeze_time_s.unwrap_or(prev.0);
 	prev.0 = time_s;
-	let light_direction = lights
-		.iter()
-		.next()
-		.map(|transform| *transform.back())
-		.unwrap_or(Vec3::new(0.4, 0.8, 0.3));
 	extracted.settings = settings.clone();
 	extracted.time_s = time_s;
 	extracted.prev_time_s = prev_time_s;
-	extracted.light_direction = light_direction.normalize_or(Vec3::Y);
-	extracted.shadow_mode = shadow_mode.map(|mode| *mode).unwrap_or_default();
 	extracted.blade_count = catalog.resident_blades() as u32;
 	extracted.patch_count = catalog.patches.len() as u32;
 	extracted.grove_residency = catalog.grove_residency;
@@ -277,6 +246,18 @@ fn sync_presenter_bounds(
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn grass_presenter_is_excluded_from_shadow_casting() -> anyhow::Result<()> {
+		let mut app = App::new();
+		app.add_systems(Startup, spawn_presenter);
+		app.update();
+		let world = app.world_mut();
+		let mut presenters =
+			world.query_filtered::<Has<NotShadowCaster>, With<GrassFieldPresenter>>();
+		assert!(presenters.single(world)?);
+		Ok(())
+	}
 
 	#[test]
 	fn rebuild_uploads_compact_descriptors_not_meshes() -> anyhow::Result<()> {

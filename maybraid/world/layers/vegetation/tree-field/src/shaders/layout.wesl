@@ -17,6 +17,21 @@ struct PlantDescriptor {
     wood_stiffness: f32,
     foliage_density: f32,
     species: f32,
+    // Mutable 32-byte tail. State 0 = rest, 1 = moved, 2 = destroyed.
+    pose_rotation: vec4<f32>,
+    pose_translation: vec3<f32>,
+    pose_state: u32,
+}
+
+fn pose_vector(plant: PlantDescriptor, v: vec3<f32>) -> vec3<f32> {
+    if (plant.pose_state == 0u) { return v; }
+    let q = plant.pose_rotation;
+    return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v);
+}
+
+fn pose_point(plant: PlantDescriptor, p: vec3<f32>) -> vec3<f32> {
+    if (plant.pose_state == 0u) { return p; }
+    return plant.root + plant.pose_translation + pose_vector(plant, p - plant.root);
 }
 
 struct BranchDescriptor {
@@ -35,11 +50,11 @@ struct BranchDescriptor {
     branch_id: u32,
     major_parent: u32,
     palette: vec3<f32>,
-    _padding: f32,
+    collar: f32,
     tangent_start: vec3<f32>,
-    _pad_start: f32,
+    guide_start: u32,
     tangent_end: vec3<f32>,
-    _pad_end: f32,
+    guide_end: u32,
 }
 
 struct LeafDescriptor {

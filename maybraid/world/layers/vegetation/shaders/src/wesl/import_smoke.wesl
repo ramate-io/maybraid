@@ -11,6 +11,8 @@
 //! ```
 
 import vegetation_shaders::wesl::hash::{hash_u32, density_rank, plant_id};
+import vegetation_shaders::wesl::junction::{ring_frame, collar_profile};
+import vegetation_shaders::wesl::stand::{half_spread, crown_mask};
 import vegetation_shaders::wesl::ecology::{candidate_uv, habitat_index};
 import vegetation_shaders::wesl::bark::{bark_depth, bark_parallax, bark_wash, BARK_RING};
 import vegetation_shaders::wesl::canopy::{canopy_field, canopy_supported_density, CanopyFieldParams};
@@ -131,6 +133,10 @@ fn smoke_eval(
     var color = painterly_lit(albedo, n, view.light_direction.xyz, t);
     let wood = branch_rest_sample(blade.root, blade.root + blade.normal * 0.3, blade.root + blade.normal * blade.height_m, t);
     let _wood_n = woody_surface_normal(wood, 0.25);
+    let _joint_frame = ring_frame(wood.frame.along, 0u, 0u, t);
+    let _collar = collar_profile(t, side, 0.18);
+    let _stand_width = half_spread(2u, t, 0.5);
+    let _stand_cover = crown_mask(2u, side, t, 0.5, 0.0);
     let _wood_p = woody_surface_vertex(wood, branch_radius_at(0.03, 0.01, t), 0.25);
     let leaf_frame = attachment_frame(wood, 0.2);
     let _leaf_p = leaf_surface_vertex(wood.position, leaf_frame, 0.08, 0.5, 0.6, 0.4);
