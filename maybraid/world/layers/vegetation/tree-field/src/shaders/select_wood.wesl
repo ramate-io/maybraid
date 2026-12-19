@@ -3,7 +3,7 @@
 import vegetation_shaders::wesl::lod::{catalog_select_index, lod_bucket, LodThresholds};
 import vegetation_shaders::wesl::layout::GrassViewUniform;
 import vegetation_shaders::wesl::wind::max_wind_displacement_m;
-import vegetation_shaders::wesl::grove::{GroveVisibleSpan, span_step, SPAN_ITEM_NONE};
+import vegetation_shaders::wesl::grove::GroveVisibleSpan;
 import vegetation_tree_field::shaders::layout::{pose_vector, PlantDescriptor, BranchDescriptor};
 import vegetation_tree_field::shaders::authored_lod::authored_wood_bucket;
 
@@ -94,21 +94,19 @@ fn select(
         if (branch_index >= branch_count) {
             return;
         }
-        var mapped_index = SPAN_ITEM_NONE;
-        var cursor = 0u;
-        for (var i = 0u; i < span_count; i++) {
-            let step = span_step(visible_spans[i], branch_index, cursor, 0u);
-            if (step.x == 1u) {
-                mapped_index = step.y;
-                bucket = step.z;
-                break;
-            }
-            cursor += step.y;
+        // First exclusive end beyond the dense ordinal. Repeated ends
+        // represent empty ranges. Catalog offsets need not be ordered.
+        var lo = 0u;
+        var hi = span_count;
+        while (lo < hi) {
+            let mid = (lo + hi) >> 1u;
+            if (visible_spans[mid].branch_end <= branch_index) { lo = mid + 1u; }
+            else { hi = mid; }
         }
-        if (mapped_index == SPAN_ITEM_NONE) {
-            return;
-        }
-        branch_index = mapped_index;
+        if (lo == span_count) { return; }
+        let span = visible_spans[lo];
+        branch_index = span.branch_off + (branch_index - (span.branch_end - span.branch_count));
+        bucket = span.lod;
     } else if (branch_index >= branch_count) {
         return;
     }

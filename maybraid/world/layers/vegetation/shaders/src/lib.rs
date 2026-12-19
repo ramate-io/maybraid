@@ -42,12 +42,10 @@ pub struct VegetationShadersPlugin;
 
 impl Plugin for VegetationShadersPlugin {
 	fn build(&self, app: &mut App) {
-		app.add_plugins((
-			VegetationWeslPlugin,
-			StickMaterialPlugin,
-			LeafMaterialPlugin,
-			FrondMaterialPlugin,
-		));
+		if !app.is_plugin_added::<VegetationWeslPlugin>() {
+			app.add_plugins(VegetationWeslPlugin);
+		}
+		app.add_plugins((StickMaterialPlugin, LeafMaterialPlugin, FrondMaterialPlugin));
 		if !app.is_plugin_added::<BumpOutMaterialPlugin>() {
 			app.add_plugins(BumpOutMaterialPlugin);
 		}
