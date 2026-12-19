@@ -139,7 +139,9 @@ fn track_grove_actors(
 	>,
 ) {
 	for entity in &actors {
-		commands.entity(entity).try_insert(chico::grove_physics::GroveActor);
+		commands
+			.entity(entity)
+			.try_insert((chico::grove_physics::GroveActor, terrain_rock_field::RockActor));
 	}
 }
 

@@ -12170,9 +12170,11 @@ name = "terrain-rock-field"
 version = "0.1.5"
 dependencies = [
  "anyhow",
+ "avian3d",
  "bevy",
  "durham",
  "lod",
+ "lod-avian",
  "vegetation-grass-field",
  "vegetation-shaders",
 ]

@@ -23,6 +23,8 @@ pub enum Recipe {
 	Talus,
 	Crag,
 	Shore,
+	Headland,
+	Reef,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

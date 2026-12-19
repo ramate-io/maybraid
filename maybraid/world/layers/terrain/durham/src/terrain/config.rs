@@ -7,11 +7,12 @@ use bevy::prelude::*;
 pub struct TerrainConfig {
 	pub seed: u32,
 	pub height_scale: f32,
+	pub coast: Option<super::coast::CoastPolicy>,
 }
 
 impl TerrainConfig {
 	/// Naturescapes-scale defaults (`seed=42`, `height_scale=500`).
 	pub fn new(seed: u32) -> Self {
-		Self { seed, height_scale: 500.0 }
+		Self { seed, height_scale: 500.0, coast: super::coast::CoastPolicy::from_env() }
 	}
 }
