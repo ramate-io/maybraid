@@ -1,5 +1,8 @@
 //! Render-world compute compaction, indirect args, and opaque wood/foliage draws.
 
+mod audit;
+mod crown;
+mod paint;
 mod shadows;
 use shadows::TreePass;
 
@@ -183,6 +186,11 @@ fn tree_backend_available(capability: Res<GrassGpuCapability>) -> bool {
 
 #[derive(Resource)]
 struct TreePipelines {
+	// Camera color pipeline -> matching coverage pipeline. Retained across
+	// frames and shared by views with the same target format.
+	coverage: HashMap<CachedRenderPipelineId, CachedRenderPipelineId>,
+	crowns: HashMap<CachedRenderPipelineId, [CachedRenderPipelineId; 3]>,
+	paint: paint::Paint,
 	select_wood_layout: BindGroupLayoutDescriptor,
 	select_foliage_layout: BindGroupLayoutDescriptor,
 	finalize_layout: BindGroupLayoutDescriptor,
@@ -204,6 +212,7 @@ struct TreeDrawKey {
 	msaa: u32,
 	format: TextureFormat,
 	alpha_to_coverage: bool,
+	stage: paint::Stage,
 }
 
 struct TreeDrawSpecializer;
@@ -216,6 +225,7 @@ impl Specializer<RenderPipeline> for TreeDrawSpecializer {
 		key: Self::Key,
 		descriptor: &mut RenderPipelineDescriptor,
 	) -> Result<Canonical<Self::Key>, BevyError> {
+		key.stage.configure(descriptor);
 		descriptor.multisample.count = key.msaa;
 		descriptor.multisample.alpha_to_coverage_enabled = key.alpha_to_coverage && key.msaa > 1;
 		if let Some(fragment) = descriptor.fragment.as_mut() {
@@ -244,6 +254,8 @@ fn vertex_layout() -> VertexBufferLayout {
 }
 
 fn init_tree_pipelines(
+	device: Res<RenderDevice>,
+	queue: Res<RenderQueue>,
 	shadow_layout: Res<ShadowReceiverLayout>,
 	mut commands: Commands,
 	asset_server: Res<AssetServer>,
@@ -306,6 +318,11 @@ fn init_tree_pipelines(
 			),
 		),
 	);
+	use bevy::render::render_resource::{
+		binding_types::{sampler, texture_2d, texture_3d},
+		SamplerBindingType, TextureSampleType,
+	};
+	let filterable = TextureSampleType::Float { filterable: true };
 	let foliage_draw_layout = BindGroupLayoutDescriptor::new(
 		"tree_foliage_draw_layout",
 		&BindGroupLayoutEntries::sequential(
@@ -317,6 +334,10 @@ fn init_tree_pipelines(
 				storage_buffer_read_only_sized(false, None),
 				storage_buffer_read_only_sized(false, None),
 				uniform_buffer::<GrassDrawParams>(false),
+				texture_2d(filterable),
+				texture_3d(filterable),
+				sampler(SamplerBindingType::Filtering),
+				texture_2d(filterable),
 			),
 		),
 	);
@@ -325,6 +346,10 @@ fn init_tree_pipelines(
 		label: Some("tree_select_wood".into()),
 		layout: vec![select_wood_layout.clone()],
 		shader: asset_server.load(SELECT_WOOD_SHADER),
+		shader_defs: vec![bevy::shader::ShaderDefVal::Bool(
+			"TREE_CLUSTER_CULL".into(),
+			crate::select::cluster_culling(),
+		)],
 		entry_point: Some(Cow::from("select")),
 		..default()
 	});
@@ -332,6 +357,10 @@ fn init_tree_pipelines(
 		label: Some("tree_select_foliage".into()),
 		layout: vec![select_foliage_layout.clone()],
 		shader: asset_server.load(SELECT_FOLIAGE_SHADER),
+		shader_defs: vec![bevy::shader::ShaderDefVal::Bool(
+			"TREE_CLUSTER_CULL".into(),
+			crate::select::cluster_culling(),
+		)],
 		entry_point: Some(Cow::from("select")),
 		..default()
 	});
@@ -365,6 +394,9 @@ fn init_tree_pipelines(
 		.queue_render_pipeline(shadows::depth_pipeline(foliage_descriptor.clone(), true));
 
 	commands.insert_resource(TreePipelines {
+		coverage: HashMap::new(),
+		crowns: HashMap::new(),
+		paint: paint::Paint::new(&device, &queue),
 		wood_proxy,
 		foliage_proxy,
 		wood_shadow,
@@ -419,6 +451,7 @@ fn foliage_pipeline_descriptor(
 	layout: Vec<BindGroupLayoutDescriptor>,
 ) -> RenderPipelineDescriptor {
 	let mut descriptor = opaque_descriptor(label, shader, layout);
+	descriptor.vertex.entry_point = Some("vertex".into());
 	descriptor.multisample = MultisampleState { alpha_to_coverage_enabled: true, ..default() };
 	descriptor
 }
@@ -428,6 +461,7 @@ struct TreeTemplates {
 	proxy: GpuTemplate,
 	wood: [GpuTemplate; TREE_LOD_COUNT],
 	leaf: [GpuTemplate; TREE_LOD_COUNT],
+	crowns: Option<[Buffer; TREE_LOD_COUNT]>,
 }
 
 struct GpuTemplate {
@@ -467,7 +501,19 @@ fn init_templates(mut commands: Commands, device: Res<RenderDevice>) {
 		indices.len() as u32,
 		"tree_shadow_quad",
 	);
-	commands.insert_resource(TreeTemplates { wood, leaf, proxy });
+	let crowns = paint::core(1).then(|| {
+		std::array::from_fn(|lod| {
+			device.create_buffer_with_data(&BufferInitDescriptor {
+				label: Some("tree_crown_indices"),
+				contents: &crown::indices(lod as u32)
+					.into_iter()
+					.flat_map(u32::to_le_bytes)
+					.collect::<Vec<_>>(),
+				usage: BufferUsages::INDEX,
+			})
+		})
+	});
+	commands.insert_resource(TreeTemplates { wood, leaf, proxy, crowns });
 }
 
 fn gpu_template(
@@ -517,7 +563,7 @@ struct TreeGpuState {
 struct TreeSelectionState {
 	pending: bool,
 	submissions: u64,
-	camera_position: Option<Vec3>,
+	camera: Option<(Vec3, Mat4, f32)>,
 	cascade: Option<(Mat4, f32)>,
 }
 
@@ -541,11 +587,14 @@ impl TreeSelectionState {
 		self.pending = true;
 		self.cascade = Some((clip, wind.abs()));
 	}
-	fn observe_camera(&mut self, position: Vec3) {
-		// Projected foliage size changes even while the grove set/bands stay
-		// retained. Reselect lists without reuploading those unchanged spans.
-		self.pending |= self.camera_position != Some(position);
-		self.camera_position = Some(position);
+	fn observe_camera(&mut self, position: Vec3, clip: Mat4, wind: f32) {
+		let key = if crate::select::cluster_culling() {
+			(position, clip, wind.abs())
+		} else {
+			(position, Mat4::IDENTITY, 0.)
+		};
+		self.pending |= self.camera != Some(key);
+		self.camera = Some(key);
 	}
 	fn submitted(&mut self) {
 		self.pending = false;
@@ -553,8 +602,36 @@ impl TreeSelectionState {
 	}
 }
 
+/// Exact inputs of CPU span selection. Wind time and lighting are draw-only.
+/// Catalog generations cover descriptor replacements. A pose can also move
+/// bounds without changing generation, so pose uploads bypass reuse.
+#[derive(Clone, Copy, PartialEq)]
+struct CullKey {
+	generation: u64,
+	clip: Mat4,
+	camera: Vec3,
+	resolution: Vec4,
+	thresholds: LodThresholds,
+	wind: f32,
+}
+
+impl CullKey {
+	fn from_view(generation: u64, view: &GrassViewUniform, thresholds: LodThresholds) -> Self {
+		Self {
+			generation,
+			clip: view.clip_from_world,
+			camera: view.world_position.truncate(),
+			resolution: view.resolution,
+			thresholds,
+			wind: view.wind.w.abs(),
+		}
+	}
+}
+
 struct ViewWork {
+	cull_key: Option<CullKey>,
 	pass: TreePass,
+	core: bool,
 	view_uniform: Buffer,
 	counters: Buffer,
 	wood_lists: [Buffer; TREE_LOD_COUNT],
@@ -672,7 +749,7 @@ fn prepare_tree_buffers(
 	pipeline_cache: Res<PipelineCache>,
 	device: Res<RenderDevice>,
 	queue: Res<RenderQueue>,
-	views: Query<(&ExtractedView, Has<Camera3d>, Option<&bevy::pbr::LightEntity>)>,
+	views: Query<(&ExtractedView, Has<Camera3d>, Option<&bevy::pbr::LightEntity>, Option<&Msaa>)>,
 	mut stats: Option<ResMut<TreeFieldStats>>,
 	diagnostics: Option<Res<TreeGpuDiagnostics>>,
 	mut encode: ResMut<GroveEncodeStats>,
@@ -747,13 +824,17 @@ fn prepare_tree_buffers(
 	// Only these views have a matching render phase. Point/spot lights and
 	// UI cameras otherwise allocate and compact additional copies of the grove.
 	let submitted_views = || {
-		views.iter().filter_map(|(view, camera, light)| {
+		views.iter().filter_map(|(view, camera, light, msaa)| {
+			let core = camera
+				&& capability.mode == GrassGpuMode::GpuDriven
+				&& msaa.is_some_and(|m| paint::core(m.samples()));
 			let sun = matches!(light, Some(bevy::pbr::LightEntity::Directional { .. }));
-			(camera || (sun && extracted.shadow_mode != CanopyShadowMode::Off)).then_some(view)
+			(camera || (sun && extracted.shadow_mode != CanopyShadowMode::Off))
+				.then_some((view, core))
 		})
 	};
 	let mut live = HashSet::new();
-	for view in submitted_views() {
+	for (view, _) in submitted_views() {
 		let retained = view.retained_view_entity;
 		live.insert(retained);
 		state.views.entry(retained).or_insert_with(|| {
@@ -775,10 +856,12 @@ fn prepare_tree_buffers(
 	state.active_views = live;
 
 	let mut pending_copies = std::mem::take(&mut state.pending_copies);
-	for view in submitted_views() {
+	for (view, core) in submitted_views() {
 		let Some(work) = state.views.get_mut(&view.retained_view_entity) else {
 			continue;
 		};
+		work.selection.invalidate(work.core != core);
+		work.core = core;
 		let (span_grew, list_grew) = refresh_tree_view(
 			&device,
 			&queue,
@@ -810,14 +893,16 @@ fn prepare_tree_buffers(
 			state.as_mut(),
 			&extracted,
 			&catalog,
-			submitted_views(),
+			submitted_views().map(|(view, _)| view),
 			stats.as_deref_mut(),
 		);
 	} else if extracted.settings.diagnostics && stats.is_some() {
 		record_cpu_stats(
 			&extracted,
 			&catalog,
-			submitted_views().filter(|view| view.target_format != CORE_3D_SHADOW_MAP_FORMAT),
+			submitted_views()
+				.map(|(view, _)| view)
+				.filter(|view| view.target_format != CORE_3D_SHADOW_MAP_FORMAT),
 			stats.as_deref_mut(),
 		);
 	}
@@ -1030,7 +1115,7 @@ fn create_view_work(
 	});
 	let indirect = device.create_buffer(&BufferDescriptor {
 		label: Some("tree_indirect"),
-		size: DRAW_INDEXED_INDIRECT_STRIDE * 6,
+		size: DRAW_INDEXED_INDIRECT_STRIDE * if paint::core(1) { 15 } else { 6 },
 		usage: BufferUsages::STORAGE
 			| BufferUsages::INDIRECT
 			| BufferUsages::COPY_DST
@@ -1123,12 +1208,18 @@ fn create_view_work(
 				leaves.as_entire_buffer_binding(),
 				foliage_lists[lod].as_entire_buffer_binding(),
 				foliage_params[lod].as_entire_buffer_binding(),
+				&pipelines.paint.plane,
+				&pipelines.paint.volume,
+				&pipelines.paint.sampler,
+				&pipelines.paint.atlas,
 			)),
 		)
 	});
 
 	ViewWork {
+		cull_key: None,
 		pass: TreePass::for_view(view, extracted.shadow_mode),
+		core: false,
 		view_uniform,
 		counters,
 		wood_lists,
@@ -1180,6 +1271,20 @@ fn refresh_tree_view(
 ) -> (bool, bool) {
 	let thresholds = extracted.selection_lod();
 	let uniform_probe = make_view_uniform(view, extracted, catalog, work.list_capacity, 0, 0, 0);
+	let key = CullKey::from_view(catalog.generation, &uniform_probe, thresholds);
+	let previous = std::mem::replace(&mut work.cull_key, extracted.grove_residency.then_some(key));
+	if !force_rebuild
+		&& extracted.grove_residency
+		&& previous == Some(key)
+		&& catalog.pose_uploads.is_empty()
+	{
+		// The compute submission can still be pending. Keep its dirty bit,
+		// spans and counts intact while refreshing animation and lighting.
+		encode.uniform_writes += 1;
+		encode.retained_clean += 1;
+		write_tree_view(queue, work, uniform_probe);
+		return (false, false);
+	}
 	let groves = if extracted.grove_residency && view.target_format == CORE_3D_SHADOW_MAP_FORMAT {
 		shadows::visible_groves(view, &uniform_probe, catalog, extracted.settings.wind.strength_m)
 	} else if extracted.grove_residency {
@@ -1231,8 +1336,8 @@ fn refresh_tree_view(
 	}
 	work.pass = pass;
 	if work.pass == TreePass::Camera {
-		work.selection.observe_camera(view.world_from_view.translation());
-	} else if pass == TreePass::DetailedCrown {
+		work.selection.observe_camera(key.camera, key.clip, key.wind);
+	} else if matches!(pass, TreePass::DetailedCrown | TreePass::Fitted) {
 		work.selection
 			.observe_cascade(uniform_probe.clip_from_world, uniform_probe.wind.w);
 	}
@@ -1250,17 +1355,20 @@ fn refresh_tree_view(
 	if list_grew {
 		work.list_capacity = (work.wood_lists[0].size() / 4) as u32;
 	}
-	let uniform = make_view_uniform(
-		view,
-		extracted,
-		catalog,
-		work.list_capacity,
-		stamped.work_branches,
-		stamped.work_leaves,
-		stamped.span_count,
-	);
-	write_view_uniform(queue, &work.view_uniform, &uniform);
+	write_tree_view(queue, work, uniform_probe);
 	(stamped.span_grew, list_grew)
+}
+
+fn write_tree_view(queue: &RenderQueue, work: &ViewWork, mut uniform: GrassViewUniform) {
+	uniform.counts.x = work.visible_branches as f32;
+	uniform.counts.y = work.list_capacity as f32;
+	uniform.counts.z = work.visible_leaves as f32;
+	uniform.light_direction.w = work.span_count as f32;
+	// Negative tags are partitioned cameras, positive tags are light views.
+	if work.core {
+		uniform.resolution.w = -1.0;
+	}
+	write_view_uniform(queue, &work.view_uniform, &uniform);
 }
 
 fn rebind_tree_select(
@@ -1325,6 +1433,10 @@ fn rebind_tree_select(
 				leaves.as_entire_buffer_binding(),
 				work.foliage_lists[lod].as_entire_buffer_binding(),
 				work.foliage_params[lod].as_entire_buffer_binding(),
+				&pipelines.paint.plane,
+				&pipelines.paint.volume,
+				&pipelines.paint.sampler,
+				&pipelines.paint.atlas,
 			)),
 		)
 	});
@@ -1552,6 +1664,9 @@ fn tree_compute(
 			pass.dispatch_workgroups(1, 1, 1);
 		}
 		work.selection.submitted();
+		if *audit::ENABLED && work.pass == TreePass::Camera {
+			audit::sample(&device, render_context.command_encoder(), work);
+		}
 		if let Some(encode) = encode.as_deref_mut() {
 			GroveSubmit::record_select(
 				encode,
@@ -1578,7 +1693,7 @@ fn queue_tree(
 	dirty: Res<DirtySpecializations>,
 	mut pending: ResMut<PendingTreeQueues>,
 	mut queued: Local<MainEntityHashSet>,
-	mut queued_format: Local<HashMap<RetainedViewEntity, TextureFormat>>,
+	mut queued_format: Local<HashMap<RetainedViewEntity, (TextureFormat, u32)>>,
 	extracted: Option<Res<ExtractedTreeField>>,
 	capability: Option<Res<GrassGpuCapability>>,
 	mut encode: ResMut<GroveEncodeStats>,
@@ -1608,8 +1723,9 @@ fn queue_tree(
 			continue;
 		};
 		let format = tree_color_format(view, view_target);
-		let format_changed =
-			queued_format.insert(view.retained_view_entity, format) != Some(format);
+		let format_changed = queued_format
+			.insert(view.retained_view_entity, (format, msaa.samples()))
+			!= Some((format, msaa.samples()));
 		let pending_queues = pending.prepare_for_new_frame(view.retained_view_entity);
 		for &main_entity in dirty.iter_to_dequeue(view.retained_view_entity, visible_entities) {
 			phase.remove(main_entity);
@@ -1650,10 +1766,31 @@ fn queue_tree(
 					true,
 				),
 			};
-			let key = TreeDrawKey { msaa: msaa.samples(), format, alpha_to_coverage };
+			let stage = paint::Stage::for_view(alpha_to_coverage, msaa.samples());
+			let key = TreeDrawKey { msaa: msaa.samples(), format, alpha_to_coverage, stage };
 			let Ok(pipeline) = variants.specialize(&pipeline_cache, key) else {
 				continue;
 			};
+			if stage == paint::Stage::Visible {
+				let Ok(coverage) = variants.specialize(
+					&pipeline_cache,
+					TreeDrawKey { stage: paint::Stage::Coverage, ..key },
+				) else {
+					continue;
+				};
+				if capability.mode == GrassGpuMode::GpuDriven && paint::core(msaa.samples()) {
+					use paint::Stage::{BodyDepth, CrownVisible, FringeDepth};
+					let [Ok(body), Ok(fringe), Ok(shade)] = [BodyDepth, FringeDepth, CrownVisible]
+						.map(|stage| {
+							variants.specialize(&pipeline_cache, TreeDrawKey { stage, ..key })
+						})
+					else {
+						continue;
+					};
+					pipelines.crowns.insert(pipeline, [body, fringe, shade]);
+				}
+				pipelines.coverage.insert(pipeline, coverage);
+			}
 			// Specialize even in measurement runs. Only suppress the opaque
 			// phase item, leaving compute and any shadow queues unchanged.
 			let masked = match presenter {
@@ -1678,7 +1815,14 @@ fn queue_tree(
 				InputUniformIndex::default(),
 				BinnedRenderPhaseType::NonMesh,
 			);
-			encode.draws += TREE_LOD_COUNT as u32;
+			encode.draws += stage.draw_count();
+			if pipelines.crowns.contains_key(&pipeline) {
+				let mask = vegetation_grass_field::GroveDrawMask::camera();
+				let passes = u32::from(!mask.body)
+					+ u32::from(!mask.fringe)
+					+ u32::from(crown::visible(mask).is_some());
+				encode.draws += TREE_LOD_COUNT as u32 * passes;
+			}
 		}
 	}
 }
@@ -1729,21 +1873,31 @@ impl<P: PhaseItem> RenderCommand<P> for DrawTreeWoodCommand {
 			state,
 			capability,
 			&work.cpu_wood_counts,
+			false,
+			false,
 		);
 		RenderCommandResult::Success
 	}
 }
 
-impl<P: PhaseItem> RenderCommand<P> for DrawTreeFoliageCommand {
-	type Param = (SRes<TreeGpuState>, SRes<TreeTemplates>, SRes<GrassGpuCapability>);
+impl<P: bevy::render::render_phase::CachedRenderPipelinePhaseItem> RenderCommand<P>
+	for DrawTreeFoliageCommand
+{
+	type Param = (
+		SRes<TreeGpuState>,
+		SRes<TreeTemplates>,
+		SRes<GrassGpuCapability>,
+		SRes<TreePipelines>,
+		SRes<PipelineCache>,
+	);
 	type ViewQuery = &'static ExtractedView;
 	type ItemQuery = ();
 
 	fn render<'w>(
-		_item: &P,
+		item: &P,
 		view: bevy::ecs::query::ROQueryItem<'w, '_, Self::ViewQuery>,
 		_entity: Option<bevy::ecs::query::ROQueryItem<'w, '_, Self::ItemQuery>>,
-		(state, templates, capability): SystemParamItem<'w, '_, Self::Param>,
+		(state, templates, capability, pipelines, cache): SystemParamItem<'w, '_, Self::Param>,
 		pass: &mut TrackedRenderPass<'w>,
 	) -> RenderCommandResult {
 		let state = state.into_inner();
@@ -1752,26 +1906,80 @@ impl<P: PhaseItem> RenderCommand<P> for DrawTreeFoliageCommand {
 		let Some(work) = state.views.get(&view.retained_view_entity) else {
 			return RenderCommandResult::Skip;
 		};
-		pass.insert_debug_marker(if work.pass.fitted_leaves() {
-			"grove/foliage-proxy"
+		let draw = |pass: &mut TrackedRenderPass<'w>, base: usize| {
+			for lod in 0..TREE_LOD_COUNT {
+				let template =
+					if work.pass.fitted_leaves() { &templates.proxy } else { &templates.leaf[lod] };
+				pass.set_bind_group(0, &work.foliage_draw_bgs[lod], &[]);
+				pass.set_vertex_buffer(0, template.vertices.slice(..));
+				let indices = match &templates.crowns {
+					Some(buffers) if base >= crown::BODY => &buffers[lod],
+					_ => &template.indices,
+				};
+				pass.set_index_buffer(indices.slice(..), IndexFormat::Uint32);
+				draw_lod(
+					pass,
+					capability,
+					work,
+					template.index_count,
+					work.cpu_foliage_counts[lod],
+					lod + base,
+				);
+			}
+		};
+		let color = item.cached_pipeline();
+		let coverage = pipelines.coverage.get(&color).copied();
+		if let Some(coverage) = coverage {
+			// Both stages run inside this phase item. Nothing can modify
+			// depth between them. Never write depth without a ready color
+			// pipeline, including during initial specialization.
+			let cache = cache.into_inner();
+			let (Some(depth), Some(shade)) =
+				(cache.get_render_pipeline(coverage), cache.get_render_pipeline(color))
+			else {
+				return RenderCommandResult::Skip;
+			};
+			let mask = vegetation_grass_field::GroveDrawMask::camera();
+			let mut crown_shade = None;
+			if work.core {
+				let Some(ids) = pipelines.crowns.get(&color) else {
+					return RenderCommandResult::Skip;
+				};
+				let [Some(body), Some(fringe), Some(visible)] =
+					ids.map(|id| cache.get_render_pipeline(id))
+				else {
+					return RenderCommandResult::Skip;
+				};
+				if !mask.body {
+					pass.insert_debug_marker("grove/crown-body-depth");
+					pass.set_render_pipeline(body);
+					draw(pass, crown::BODY);
+				}
+				if !mask.fringe {
+					pass.insert_debug_marker("grove/crown-fringe-depth");
+					pass.set_render_pipeline(fringe);
+					draw(pass, crown::FRINGE);
+				}
+				crown_shade = crown::visible(mask).map(|base| (visible, base));
+			}
+			pass.insert_debug_marker("grove/foliage-coverage");
+			pass.set_render_pipeline(depth);
+			draw(pass, TREE_LOD_COUNT);
+			if let Some((visible, base)) = crown_shade {
+				pass.insert_debug_marker("grove/crown-visible");
+				pass.set_render_pipeline(visible);
+				draw(pass, base);
+			}
+			pass.set_render_pipeline(shade);
+			pass.insert_debug_marker("grove/foliage-visible");
 		} else {
-			"grove/foliage"
-		});
-		for lod in 0..TREE_LOD_COUNT {
-			let template =
-				if work.pass.fitted_leaves() { &templates.proxy } else { &templates.leaf[lod] };
-			pass.set_bind_group(0, &work.foliage_draw_bgs[lod], &[]);
-			pass.set_vertex_buffer(0, template.vertices.slice(..));
-			pass.set_index_buffer(template.indices.slice(..), IndexFormat::Uint32);
-			draw_lod(
-				pass,
-				capability,
-				work,
-				template.index_count,
-				work.cpu_foliage_counts[lod],
-				lod + TREE_LOD_COUNT,
-			);
+			pass.insert_debug_marker(if work.pass.fitted_leaves() {
+				"grove/foliage-proxy"
+			} else {
+				"grove/foliage"
+			});
 		}
+		draw(pass, TREE_LOD_COUNT);
 		if work.pass != TreePass::Camera {
 			return RenderCommandResult::Success;
 		}
@@ -1781,6 +1989,8 @@ impl<P: PhaseItem> RenderCommand<P> for DrawTreeFoliageCommand {
 			state,
 			capability,
 			&work.cpu_foliage_counts,
+			coverage.is_some(),
+			work.core,
 		);
 		RenderCommandResult::Success
 	}
@@ -1792,6 +2002,8 @@ fn report_world_draw(
 	state: &TreeGpuState,
 	capability: &GrassGpuCapability,
 	cpu_counts: &[u32; TREE_LOD_COUNT],
+	split_depth: bool,
+	split_crowns: bool,
 ) {
 	if reported.get().is_some()
 		|| state.plant_count == 0
@@ -1805,7 +2017,7 @@ fn report_world_draw(
 	reported.get_or_init(|| {
 		info!(
 			target: "maybraid.tree_field",
-			kind, mode = ?capability.mode, generation = state.generation, plants = state.plant_count,
+			kind, mode = ?capability.mode, generation = state.generation, plants = state.plant_count, split_depth, split_crowns,
 			"camera draw encoded"
 		);
 	});
@@ -1865,14 +2077,42 @@ mod tests {
 	}
 
 	#[test]
+	fn span_reuse_tracks_projection_residency_and_wind_but_ignores_animation_time() {
+		let thresholds = LodThresholds::grove_tree();
+		let mut view = look(Vec3::ZERO, Vec3::NEG_Z, thresholds);
+		let key = CullKey::from_view(1, &view, thresholds);
+		view.world_position.w += 1.;
+		view.light_direction.x += 1.;
+		assert!(key == CullKey::from_view(1, &view, thresholds));
+		assert!(key != CullKey::from_view(2, &view, thresholds));
+		let mut changed = thresholds;
+		changed.near_m += 1.;
+		assert!(key != CullKey::from_view(1, &view, changed));
+		for i in 0..5 {
+			let mut v = view;
+			match i {
+				0 => v.resolution.y *= 0.5,
+				1 => v.resolution.w += 1.,
+				2 => v.clip_from_world *= Mat4::from_rotation_y(0.01),
+				3 => v.wind.w = v.wind.w.abs() + 0.5,
+				_ => v.world_position.x += 0.1,
+			}
+			assert!(key != CullKey::from_view(1, &v, thresholds));
+		}
+	}
+
+	#[test]
 	fn moving_camera_reselects_foliage_without_invalidating_static_frames() {
 		let mut selection = TreeSelectionState::default();
-		selection.observe_camera(Vec3::ZERO);
+		selection.observe_camera(Vec3::ZERO, Mat4::IDENTITY, 0.0);
 		assert!(selection.pending);
 		selection.submitted();
-		selection.observe_camera(Vec3::ZERO);
+		selection.observe_camera(Vec3::ZERO, Mat4::IDENTITY, 0.0);
 		assert!(!selection.pending);
-		selection.observe_camera(Vec3::X);
+		selection.observe_camera(Vec3::ZERO, Mat4::from_rotation_y(0.1), 0.);
+		assert_eq!(selection.pending, crate::select::cluster_culling());
+		selection.submitted();
+		selection.observe_camera(Vec3::X, Mat4::IDENTITY, 0.0);
 		assert!(selection.pending);
 		selection.invalidate(false);
 		assert!(selection.pending, "retained grove spans must not erase camera invalidation");

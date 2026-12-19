@@ -230,6 +230,21 @@ pub fn resize_storage_buffer(
 	}
 }
 
+// Inclusive prefix sums give a pair of exclusive ends in the dense
+// dispatch. Reuse two std430 padding words. Sparse descriptor addresses
+// and the ordering used by the CPU reference stay unchanged.
+fn encode_visible_spans(groves: &[VisibleGrove]) -> Vec<u8> {
+	let mut ends = [0u32; 2];
+	let mut bytes = Vec::with_capacity(groves.len() * GroveVisibleSpan::STRIDE as usize);
+	for grove in groves {
+		let span = grove.span;
+		ends[0] += span.branch_count;
+		ends[1] += span.leaf_count;
+		bytes.extend_from_slice(&span.encode_with_ends(ends));
+	}
+	bytes
+}
+
 /// Rewrite the visible-span list. Grows this view's buffer only.
 pub fn upload_visible_spans(
 	device: &RenderDevice,
@@ -241,7 +256,7 @@ pub fn upload_visible_spans(
 	if groves.is_empty() {
 		return false;
 	}
-	let bytes: Vec<u8> = groves.iter().flat_map(|grove| grove.span.to_std430_bytes()).collect();
+	let bytes = encode_visible_spans(groves);
 	let grew = resize_storage_buffer(
 		device,
 		current,
@@ -255,6 +270,46 @@ pub fn upload_visible_spans(
 
 #[cfg(test)]
 mod tests {
+	#[test]
+	fn prefix_search_preserves_sparse_addresses_and_skips_empty_ranges() {
+		use super::*;
+		let groves: Vec<_> = (0..97u32)
+			.map(|i| VisibleGrove {
+				id: crate::GroveId(i as u64),
+				lod: i % 3,
+				content_gen: 1,
+				span: GroveVisibleSpan {
+					branch_off: (98 - i) * 12,
+					branch_count: i % 5,
+					leaf_off: i * 9,
+					leaf_count: (i + 3) % 7,
+					lod: i % 3,
+				},
+			})
+			.collect();
+		let bytes = encode_visible_spans(&groves);
+		let records: Vec<_> = bytes.chunks_exact(32).collect();
+		let spans: Vec<_> = groves.iter().map(|g| g.span).collect();
+		for wood in [true, false] {
+			let end = |r: &[u8]| {
+				let pos = if wood { 20 } else { 24 };
+				u32::from_le_bytes(r[pos..pos + 4].try_into().unwrap())
+			};
+			for ordinal in 0..=end(records.last().unwrap()) {
+				let at = records.partition_point(|r| end(r) <= ordinal);
+				let found = spans.get(at).map(|s| {
+					let (off, count) = if wood {
+						(s.branch_off, s.branch_count)
+					} else {
+						(s.leaf_off, s.leaf_count)
+					};
+					(off + ordinal - (end(records[at]) - count), s.lod)
+				});
+				assert_eq!(found, crate::grove_cull::map_work_item(&spans, ordinal, wood));
+			}
+		}
+	}
+
 	#[test]
 	fn capped_growth_uses_remaining_device_capacity_without_overshoot() {
 		let mut plan = super::ArenaBufferPlan { cap: 96 };

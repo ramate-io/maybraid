@@ -6,6 +6,7 @@ mod compact;
 #[cfg(test)]
 mod far_bands;
 mod ground_cover;
+mod junction;
 pub(crate) mod ownership;
 #[cfg(test)]
 mod parity;
