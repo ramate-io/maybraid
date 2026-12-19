@@ -48,6 +48,10 @@ pub struct GroveDrawMask {
 	pub wood: bool,
 	pub foliage: bool,
 	pub grass: bool,
+	pub body: bool,
+	pub fringe: bool,
+	pub coverage: bool,
+	pub lighting: bool,
 }
 
 impl GroveDrawMask {
@@ -73,6 +77,10 @@ impl GroveDrawMask {
 				"wood" => mask.wood = true,
 				"foliage" => mask.foliage = true,
 				"grass" => mask.grass = true,
+				"body" => mask.body = true,
+				"fringe" => mask.fringe = true,
+				"coverage" => mask.coverage = true,
+				"lighting" => mask.lighting = true,
 				_ => {}
 			}
 		}
@@ -92,6 +100,9 @@ mod mask_tests {
 		}
 		let mask = GroveDrawMask::parse("wood, terrain, grass");
 		assert!(mask.wood && !mask.foliage && mask.grass);
+		let mask = GroveDrawMask::parse("body, fringe, lighting, coverage");
+		assert!(mask.body && mask.fringe && mask.lighting && mask.coverage);
+		assert!(!mask.wood && !mask.foliage && !mask.grass);
 		let mask = GroveDrawMask::parse("foliage");
 		assert!(!mask.wood && mask.foliage && !mask.grass);
 	}

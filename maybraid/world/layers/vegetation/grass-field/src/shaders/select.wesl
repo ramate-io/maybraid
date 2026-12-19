@@ -74,6 +74,10 @@ fn select(
     if (blade.height_m <= 0.0) {
         return;
     }
+    @if(GRASS_AUDIT) {
+        atomicAdd(&counters[3], 1u);
+        if (blade.shape.z >= POPULATION_BIAS) { atomicAdd(&counters[7], 1u); }
+    }
     let capacity = u32(view.counts.y);
     if (span_count == 0u) {
         let radius = max_wind_displacement_m(blade.height_m, view.wind.w, blade.shape.z)

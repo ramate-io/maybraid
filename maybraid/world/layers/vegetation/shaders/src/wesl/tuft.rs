@@ -22,7 +22,7 @@ pub fn tuft_vertex_count(lod: u32) -> u32 {
 		}
 }
 
-fn crown_sectors(lod: u32) -> u32 {
+pub fn crown_sectors(lod: u32) -> u32 {
 	match lod {
 		0 => 10,
 		1 => 7,
@@ -66,13 +66,24 @@ pub fn lower_attachment(_seed: u32, flattened: bool) -> Vec3 {
 }
 
 pub fn tuft_vertex(seed: u32, flattened: bool, lod: u32, index: u32) -> TuftVertex {
+	crown_surface(seed, flattened, lod, index, 1.0, 1.0)
+}
+
+pub fn crown_surface(
+	seed: u32,
+	flattened: bool,
+	lod: u32,
+	index: u32,
+	body_scale: f32,
+	fan_width: f32,
+) -> TuftVertex {
 	if index >= tuft_vertex_count(lod) {
 		return TuftVertex { position: Vec3::ZERO, normal: Vec3::Y, uv: Vec2::ZERO, group_id: 0 };
 	}
 	let sectors = crown_sectors(lod);
 	let yaw = hash_u32_to_unit(seed ^ 0x9e37_79b9) * std::f32::consts::TAU;
 	let mut position;
-	let uv;
+	let mut uv;
 	let mut group = 0u32;
 	let mut normal_origin = Vec3::ZERO;
 	if index < sectors * 12 {
@@ -94,12 +105,16 @@ pub fn tuft_vertex(seed: u32, flattened: bool, lod: u32, index: u32) -> TuftVert
 				Vec3::new(angle.cos() * radius, height, angle.sin() * radius)
 			}
 		};
+		if v != 0 {
+			position *= body_scale;
+		}
 		uv = Vec2::new(0.0, position.y + 0.5);
 	} else {
 		let fringe = index - sectors * 12;
 		let stride = if lod == 0 { 12 } else { 6 };
 		group = 1 + fringe / stride;
 		uv = parameter(if lod == 0 { 1 } else { 2 }, fringe % stride);
+		uv.x *= fan_width;
 		// The coarse band keeps all eight leaders. Smaller fans fork
 		// from the same axes instead of occupying unrelated positions.
 		let branch = (group - 1) % 8;
@@ -296,6 +311,29 @@ mod tests {
 				}
 			}
 			assert!(area / (128.0 * 3.0) < 0.5 * baseline);
+		}
+	}
+
+	#[test]
+	fn inset_crown_preserves_attachment_and_reduces_projected_work() {
+		for lod in 0..3 {
+			let mut original = 0.;
+			let mut inset = 0.;
+			for seed in 0..128 {
+				for flat in [false, true] {
+					let core = |i| crown_surface(seed, flat, lod, i, 0.84, 0.80).position;
+					assert_eq!(core(0), lower_attachment(seed, flat));
+					for i in (0..tuft_vertex_count(lod)).step_by(3) {
+						let area =
+							|a: Vec3, b: Vec3, c: Vec3| (b - a).cross(c - a).abs().element_sum();
+						let v = |j| tuft_vertex(seed, flat, lod, i + j).position;
+						original += area(v(0), v(1), v(2));
+						inset += area(core(i), core(i + 1), core(i + 2));
+					}
+				}
+			}
+			eprintln!("band {lod} inset projected area ratio {}", inset / original);
+			assert!(inset < 0.85 * original);
 		}
 	}
 

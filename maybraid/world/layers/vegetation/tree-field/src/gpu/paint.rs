@@ -1,13 +1,14 @@
 //! One immutable pair of filterable scalar lattices for all trees and views.
 //! Use the original signed hash coordinates around zero, wrapping at the
 //! boundary. No per-species or per-patch textures are allocated.
-use bevy::prelude::{IVec2, IVec3};
+use bevy::prelude::{IVec2, IVec3, Vec2};
 use bevy::render::render_resource::*;
 use bevy::render::renderer::{RenderDevice, RenderQueue};
 use vegetation_shaders::wesl::hash::{hash_lattice, volume_lattice};
 
 pub(super) struct Paint {
 	pub plane: TextureView,
+	pub atlas: TextureView,
 	pub volume: TextureView,
 	pub sampler: Sampler,
 }
@@ -27,6 +28,55 @@ fn lattice(side: i32, volume: bool) -> Vec<u8> {
 				data.push((value * 255.).round() as u8);
 			}
 		}
+	}
+	data
+}
+
+pub(super) static ATLAS: std::sync::LazyLock<bool> =
+	std::sync::LazyLock::new(|| std::env::var("MAYBRAID_CROWN_BRUSH").as_deref() == Ok("atlas"));
+
+const TILE: usize = 64;
+const SIDE: usize = TILE * 4;
+const LEVELS: u32 = 3;
+
+/// Build one RG8 atlas per device, independent of catalog size. Downsample
+/// signed coverage before thresholding so tiny fans keep a coherent edge.
+fn brush_atlas() -> Vec<u8> {
+	use vegetation_shaders::wesl::canopy::brush_sample;
+	let mut data = Vec::with_capacity(2 * (SIDE * SIDE) * 21 / 16);
+	for y in 0..SIDE {
+		for x in 0..SIDE {
+			let variant = (y / TILE) * 4 + x / TILE;
+			let phase = (variant as f32 + 0.5) / 16.;
+			let uv =
+				(Vec2::new((x % TILE) as f32, (y % TILE) as f32) + Vec2::splat(0.5)) / TILE as f32;
+			let brush = brush_sample(
+				uv + Vec2::new(phase * 23., phase * 59.),
+				Vec2::new(2. * uv.x - 1., uv.y),
+				7. + 5. * phase,
+				phase,
+				1.,
+			);
+			data.extend([
+				(brush.x.clamp(-0.5, 0.5) * 255. + 127.5).round() as u8,
+				(brush.y * 255.).round() as u8,
+			]);
+		}
+	}
+	let mut offset = 0;
+	for level in 1..LEVELS {
+		let prev = SIDE >> (level - 1);
+		for y in (0..prev).step_by(2) {
+			for x in (0..prev).step_by(2) {
+				for channel in 0..2 {
+					let at = offset + (y * prev + x) * 2 + channel;
+					let sum: u16 =
+						[0, 2, prev * 2, prev * 2 + 2].iter().map(|i| data[at + i] as u16).sum();
+					data.push(((sum + 2) / 4) as u8);
+				}
+			}
+		}
+		offset += prev * prev * 2;
 	}
 	data
 }
@@ -56,14 +106,42 @@ impl Paint {
 				)
 				.create_view(&TextureViewDescriptor::default())
 		};
+		let plane = create(256, false);
+		let atlas = if *ATLAS {
+			device
+				.create_texture_with_data(
+					queue,
+					&TextureDescriptor {
+						label: Some("tree/fan_atlas"),
+						size: Extent3d {
+							width: SIDE as u32,
+							height: SIDE as u32,
+							depth_or_array_layers: 1,
+						},
+						mip_level_count: LEVELS,
+						sample_count: 1,
+						dimension: TextureDimension::D2,
+						format: TextureFormat::Rg8Unorm,
+						usage: TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST,
+						view_formats: &[],
+					},
+					TextureDataOrder::default(),
+					&brush_atlas(),
+				)
+				.create_view(&TextureViewDescriptor::default())
+		} else {
+			plane.clone()
+		};
 		Self {
-			plane: create(256, false),
+			plane,
+			atlas,
 			volume: create(96, true),
 			sampler: device.create_sampler(&SamplerDescriptor {
 				address_mode_u: AddressMode::Repeat,
 				address_mode_v: AddressMode::Repeat,
 				address_mode_w: AddressMode::Repeat,
 				mag_filter: FilterMode::Linear,
+				mipmap_filter: MipmapFilterMode::Linear,
 				min_filter: FilterMode::Linear,
 				..Default::default()
 			}),
@@ -79,12 +157,20 @@ pub(super) enum Stage {
 	Single,
 	Coverage,
 	Visible,
+	BodyDepth,
+	FringeDepth,
+	CrownVisible,
+}
+
+static MODE: std::sync::LazyLock<String> =
+	std::sync::LazyLock::new(|| std::env::var("MAYBRAID_FOLIAGE_PATH").unwrap_or_default());
+
+pub fn core(samples: u32) -> bool {
+	samples == 1 && MODE.as_str() == "core"
 }
 
 impl Stage {
 	pub fn for_view(foliage: bool, samples: u32) -> Self {
-		static MODE: std::sync::LazyLock<String> =
-			std::sync::LazyLock::new(|| std::env::var("MAYBRAID_FOLIAGE_PATH").unwrap_or_default());
 		Self::choose(foliage, samples, &MODE)
 	}
 
@@ -95,7 +181,7 @@ impl Stage {
 		match mode {
 			"reference" => Self::Reference,
 			"single" => Self::Single,
-			"" | "depth" if samples == 1 => Self::Visible,
+			"" | "depth" | "core" if samples == 1 => Self::Visible,
 			_ => Self::Single,
 		}
 	}
@@ -106,6 +192,16 @@ impl Stage {
 
 	pub fn configure(self, d: &mut RenderPipelineDescriptor) {
 		let Some(f) = d.fragment.as_mut() else { return };
+		let mask = vegetation_grass_field::GroveDrawMask::camera();
+		if *ATLAS && !matches!(self, Self::Wood | Self::Reference) {
+			f.shader_defs
+				.push(bevy::shader::ShaderDefVal::Bool("TREE_BRUSH_ATLAS".into(), true));
+		}
+		if matches!(self, Self::BodyDepth | Self::FringeDepth | Self::CrownVisible) {
+			let core = bevy::shader::ShaderDefVal::Bool("TREE_CORE".into(), true);
+			d.vertex.entry_point = Some("crown_vertex".into());
+			f.shader_defs.push(core);
+		}
 		match self {
 			Self::Wood => {
 				if std::env::var("MAYBRAID_SKIP_CAMERA_DRAWS")
@@ -121,15 +217,33 @@ impl Stage {
 					.push(bevy::shader::ShaderDefVal::Bool("TREE_HASH_PAINT".into(), true));
 			}
 			Self::Single => d.label = Some("tree_foliage_single".into()),
-			Self::Coverage => {
-				d.label = Some("tree_foliage_coverage".into());
-				f.entry_point = Some("coverage_fragment".into());
+			Self::Coverage | Self::BodyDepth | Self::FringeDepth => {
+				let (label, entry) = match self {
+					Self::BodyDepth => ("tree_crown_body", "solid_fragment"),
+					Self::FringeDepth => ("tree_crown_fringe", "fringe_fragment"),
+					_ => ("tree_foliage_coverage", "coverage_fragment"),
+				};
+				d.label = Some(label.into());
+				f.entry_point = Some(if mask.coverage { "solid_fragment" } else { entry }.into());
 				for target in f.targets.iter_mut().flatten() {
 					target.write_mask = ColorWrites::empty();
 				}
 			}
-			Self::Visible => {
-				d.label = Some("tree_foliage_visible".into());
+			Self::Visible | Self::CrownVisible => {
+				d.label = Some(
+					if self == Self::Visible {
+						"tree_foliage_visible"
+					} else {
+						"tree_crown_visible"
+					}
+					.into(),
+				);
+				if self == Self::CrownVisible {
+					f.entry_point = Some("crown_fragment".into());
+				}
+				if mask.lighting {
+					f.entry_point = Some("flat_fragment".into());
+				}
 				f.shader_defs
 					.push(bevy::shader::ShaderDefVal::Bool("TREE_SHADE_VISIBLE".into(), true));
 				if let Some(depth) = d.depth_stencil.as_mut() {
@@ -144,6 +258,29 @@ impl Stage {
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn fan_mips_keep_open_edges_and_occupied_interiors() {
+		let data = brush_atlas();
+		let mut offset = 0;
+		for level in 0..LEVELS {
+			let side = SIDE >> level;
+			let tile = TILE >> level;
+			for id in 0..16 {
+				let mut covered = 0;
+				for y in 0..tile {
+					for x in 0..tile {
+						let pixel = (y + id / 4 * tile) * side + x + id % 4 * tile;
+						covered += usize::from(data[offset + 2 * pixel] >= 128);
+					}
+				}
+				let fraction = covered as f32 / (tile * tile) as f32;
+				assert!((0.1..0.8).contains(&fraction), "variant {id} mip {level}: {fraction}");
+			}
+			offset += 2 * side * side;
+		}
+		assert_eq!(offset, data.len());
+	}
 
 	#[test]
 	fn wrapping_preserves_signed_hashes_to_half_a_quantization_step() {
@@ -167,11 +304,12 @@ mod tests {
 
 	#[test]
 	fn split_path_preserves_multisample_and_wood_draws() {
-		for mode in ["", "depth", "single", "reference"] {
+		for mode in ["", "depth", "single", "reference", "core"] {
 			assert_eq!(Stage::choose(false, 1, mode), Stage::Wood);
 			assert_ne!(Stage::choose(true, 4, mode), Stage::Visible);
 		}
 		assert_eq!(Stage::choose(true, 1, "depth"), Stage::Visible);
+		assert_eq!(Stage::choose(true, 1, "core"), Stage::Visible);
 		assert_eq!(Stage::choose(true, 1, ""), Stage::Visible);
 		assert_eq!(Stage::Wood.draw_count() + Stage::Visible.draw_count(), 9);
 		assert_eq!(Stage::Wood.draw_count() + Stage::Single.draw_count(), 6);
@@ -198,5 +336,26 @@ mod tests {
 			visible.fragment.unwrap().targets[0].as_ref().unwrap().write_mask,
 			ColorWrites::ALL
 		);
+	}
+	#[test]
+	fn crown_depth_and_color_share_vertex_specialization() {
+		let pipeline = |stage: Stage| {
+			let mut d = super::super::opaque_descriptor("test", Default::default(), vec![]);
+			stage.configure(&mut d);
+			d
+		};
+		let color = pipeline(Stage::CrownVisible);
+		assert_eq!(color.vertex.entry_point.as_deref(), Some("crown_vertex"));
+		for (stage, entry) in
+			[(Stage::BodyDepth, "solid_fragment"), (Stage::FringeDepth, "fringe_fragment")]
+		{
+			let depth = pipeline(stage);
+			assert_eq!(depth.vertex.entry_point, color.vertex.entry_point);
+			let f = depth.fragment.unwrap();
+			assert_eq!(f.entry_point.as_deref(), Some(entry));
+			assert!(f.targets[0].as_ref().unwrap().write_mask.is_empty());
+			assert_eq!(depth.depth_stencil.unwrap().depth_write_enabled, Some(true));
+		}
+		assert_eq!(color.depth_stencil.unwrap().depth_compare, Some(CompareFunction::Equal));
 	}
 }

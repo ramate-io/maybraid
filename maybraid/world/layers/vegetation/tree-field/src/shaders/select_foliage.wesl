@@ -3,9 +3,9 @@
 import vegetation_shaders::wesl::lod::{catalog_select_index, lod_bucket, nested_keep, LodThresholds};
 import vegetation_shaders::wesl::layout::GrassViewUniform;
 import vegetation_shaders::wesl::wind::max_wind_displacement_m;
-import vegetation_shaders::wesl::grove::{GroveVisibleSpan, span_step, SPAN_ITEM_NONE};
+import vegetation_shaders::wesl::grove::GroveVisibleSpan;
 import vegetation_tree_field::shaders::layout::{pose_vector, PlantDescriptor, BranchDescriptor, LeafDescriptor};
-import vegetation_tree_field::shaders::authored_lod::authored_leaf_bucket;
+import vegetation_tree_field::shaders::authored_lod::{authored_leaf_bucket, is_conifer};
 
 @group(0) @binding(0) var<uniform> view: GrassViewUniform;
 @group(0) @binding(1) var<storage, read> plants: array<PlantDescriptor>;
@@ -77,9 +77,15 @@ fn density_for(lod: u32) -> f32 {
     return view.lod_density.z;
 }
 
-fn append_list(lod: u32, index: u32, capacity: u32) {
-    let slot = atomicAdd(&counters[lod + 3u], 1u);
-    if (slot >= capacity) {
+fn append_list(lod: u32, index: u32, capacity: u32, crown: bool) {
+    // Ordinary leaves grow from the front and crowns from the back.
+    // Each input contributes to at most one list. No second arena or scan.
+    var counter = lod + 3u;
+    if (crown) { counter = lod + 12u; }
+    let rank = atomicAdd(&counters[counter], 1u);
+    var slot = rank;
+    if (crown) { slot = capacity - 1u - rank; }
+    if (rank >= capacity) {
         atomicAdd(&counters[lod + 9u], 1u);
         return;
     }
@@ -98,6 +104,10 @@ fn select(
     @builtin(num_workgroups) nwg: vec3<u32>,
 ) {
     var leaf_index = catalog_select_index(gid, nwg);
+    let split_crowns = view.resolution.w < 0.0;
+    // Bound the sum of both ends before mapping the dense ordinal to a
+    // potentially much larger sparse catalog index.
+    if (split_crowns && leaf_index >= u32(view.counts.y)) { return; }
     var leaf_count = u32(view.counts.z);
     let span_count = u32(view.light_direction.w);
     var bucket = 3u;
@@ -105,21 +115,19 @@ fn select(
         if (leaf_index >= leaf_count) {
             return;
         }
-        var mapped_index = SPAN_ITEM_NONE;
-        var cursor = 0u;
-        for (var i = 0u; i < span_count; i++) {
-            let step = span_step(visible_spans[i], leaf_index, cursor, 1u);
-            if (step.x == 1u) {
-                mapped_index = step.y;
-                bucket = step.z;
-                break;
-            }
-            cursor += step.y;
+        // First exclusive end beyond the dense ordinal. Repeated ends
+        // represent empty ranges. Catalog offsets need not be ordered.
+        var lo = 0u;
+        var hi = span_count;
+        while (lo < hi) {
+            let mid = (lo + hi) >> 1u;
+            if (visible_spans[mid].leaf_end <= leaf_index) { lo = mid + 1u; }
+            else { hi = mid; }
         }
-        if (mapped_index == SPAN_ITEM_NONE) {
-            return;
-        }
-        leaf_index = mapped_index;
+        if (lo == span_count) { return; }
+        let span = visible_spans[lo];
+        leaf_index = span.leaf_off + (leaf_index - (span.leaf_end - span.leaf_count));
+        bucket = span.lod;
     } else if (leaf_index >= leaf_count) {
         return;
     }
@@ -135,7 +143,11 @@ fn select(
     }
     if (leaf.geometry != 0u) {
         bucket = authored_leaf_bucket(view, plant, leaf, leaf_index, bucket);
-        if (bucket < 3u) { append_list(bucket, leaf_index, u32(view.counts.y)); }
+        if (bucket < 3u) {
+            let crown = split_crowns && (leaf.geometry == 1u || leaf.geometry == 4u)
+                && !is_conifer(plant.species);
+            append_list(bucket, leaf_index, u32(view.counts.y), crown);
+        }
         return;
     }
     var parent_index = leaf.parent_branch;
@@ -158,5 +170,5 @@ fn select(
     if (!nested_keep(leaf.density_rank, density_for(bucket))) {
         return;
     }
-    append_list(bucket, leaf_index, u32(view.counts.y));
+    append_list(bucket, leaf_index, u32(view.counts.y), false);
 }

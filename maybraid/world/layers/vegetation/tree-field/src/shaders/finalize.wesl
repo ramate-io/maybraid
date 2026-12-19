@@ -1,4 +1,6 @@
-//! Writes six `draw_indexed_indirect` args (wood then foliage). No CPU readback.
+//! Three LODs each for wood and ordinary foliage. Partitioned cameras
+//! also draw crown bodies, fringes and their combined visible surface.
+import vegetation_shaders::wesl::tuft::{crown_sectors, crown_vertices};
 
 import vegetation_shaders::wesl::layout::{DrawIndexedIndirect, GrassViewUniform};
 
@@ -29,5 +31,13 @@ fn finalize() {
         foliage.base_vertex = 0;
         foliage.first_instance = 0u;
         indirect[lod + 3u] = foliage;
+        if (view.resolution.w < 0.0) {
+            let count = min(atomicLoad(&counters[lod + 12u]), capacity - foliage.instance_count);
+            let body = crown_sectors(lod) * 12u;
+            let total = crown_vertices(lod);
+            indirect[lod + 6u] = DrawIndexedIndirect(body, count, 0u, 0, 0u);
+            indirect[lod + 9u] = DrawIndexedIndirect(total - body, count, body, 0, 0u);
+            indirect[lod + 12u] = DrawIndexedIndirect(total, count, 0u, 0, 0u);
+        }
     }
 }
