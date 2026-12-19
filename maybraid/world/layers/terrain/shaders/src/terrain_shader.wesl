@@ -15,8 +15,8 @@
 //   - Grass POM uses its own 35–50 m range; cracks keep
 //     the 60–150 m fade plus the far pattern.
 //
-// Preserves original material bindings, palette, fog,
-// and prepass outlines.
+// Forest layers tint both the mineral palette and turf
+// before lighting, distance fog and prepass outlines.
 //
 // Color-only relief: no silhouette change, displaced depth,
 // or self-shadow ray.
@@ -26,6 +26,7 @@ import bevy_pbr::render::forward_io::VertexOutput;
 import bevy_pbr::render::mesh_view_bindings::view;
 import bevy_pbr::render::mesh_view_bindings::globals;
 import bevy_pbr::render::pbr_fragment::pbr_input_from_vertex_output;
+import terrain_shaders::ground_cover::ground_pigment;
 import terrain_shaders::terrain_lighting::terrain_lighting;
 
 //---------------------------------------------------------
@@ -71,6 +72,50 @@ struct DurhamTerrainGrass {
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(3)
 var<uniform> grass: DurhamTerrainGrass;
+
+struct DurhamTerrainGround {
+    grid: vec4<f32>,
+    weights: array<vec4<f32>, 81>,
+    habitat: array<vec4<f32>, 81>,
+}
+
+struct GroundMix {
+    climate: vec4<f32>,
+    habitat: vec4<f32>,
+}
+
+@group(constants::MATERIAL_BIND_GROUP) @binding(4)
+var<uniform> habitats: DurhamTerrainGround;
+
+// Keep interpolation in signed world coordinates. Recentring the 9x9
+// sample window changes only the array indices, never the blend.
+fn ground_weights(p: vec2<f32>) -> GroundMix {
+    if (habitats.grid.z <= 0.0) {
+        return GroundMix(vec4<f32>(0.0), vec4<f32>(0.0));
+    }
+    // Same displacement as TerrainGroundUniform::interpolate on grass tiles.
+    let warp = sin(p.yx * vec2<f32>(0.0063,0.0057));
+    let grid = (p + warp * 96.0) * habitats.grid.z;
+    let origin = floor(grid) - habitats.grid.xy;
+    let slot = vec2<u32>(clamp(origin, vec2<f32>(0.0), vec2<f32>(7.0)));
+    let base = slot.y * 9u + slot.x;
+    let f = smoothstep(
+        vec2<f32>(0.5 - habitats.grid.w),
+        vec2<f32>(0.5 + habitats.grid.w),
+        origin - vec2<f32>(slot) + fract(grid)
+    );
+    let climate = mix(
+        mix(habitats.weights[base], habitats.weights[base + 1u], f.x),
+        mix(habitats.weights[base + 9u], habitats.weights[base + 10u], f.x),
+        f.y
+    );
+    let species = mix(
+        mix(habitats.habitat[base], habitats.habitat[base + 1u], f.x),
+        mix(habitats.habitat[base + 9u], habitats.habitat[base + 10u], f.x),
+        f.y
+    );
+    return GroundMix(climate, species);
+}
 
 
 fn spread_noise(t: f32, amount: f32) -> f32 {
@@ -718,7 +763,7 @@ const GRASS_CRACK_SKIP: f32 = 1e-3;
 
 struct GrassBladeCache {
     cell: vec2<i32>,
-    r0: f32,
+    axis: vec2<f32>,
     r1: f32,
     r2: f32,
     wind: f32,
@@ -884,7 +929,7 @@ fn grass_cached_blade(
 
     let sample = GrassBladeCache(
         cell,
-        r0,
+        axis,
         r1,
         r2,
         grass_wind_at(root),
@@ -896,21 +941,56 @@ fn grass_cached_blade(
 }
 
 
-// One compact curved blade. Neighbor-cell search is unnecessary:
-// max support radius sqrt(.047^2 + (.022+.009)^2) + .0029 < .060.
+// Blend dimensions once for the whole ray, including the normal taps.
+// Unassigned forest floor still has low leaves between species patches.
+struct GroundProfile {
+    height_m: f32,
+    root_width: f32,
+    tip_width: f32,
+    belly: f32,
+    leaf: f32,
+    fork: f32,
+    curl: f32,
+    sway: f32,
+}
+
+
+fn ground_profile(cover: vec4<f32>, habitat: vec4<f32>) -> GroundProfile {
+    // Braid, fern, conifer needles, fallen leaves. The remaining weight
+    // retains the original tapered meadow blade and its full wind response.
+    let forest = vec4<f32>(0.0, cover.z * 0.70, 0.0, cover.z * 0.30 + cover.w);
+    let w = habitat + forest * (1.0 - saturate(dot(habitat, vec4<f32>(1.0))));
+    let leaf = w.y + w.w;
+
+    return GroundProfile(
+        GRASS_HEIGHT_M * (1.0 - dot(w.yzw, vec3<f32>(0.32, 0.76, 0.84))),
+        GRASS_HALF_WIDTH_M - dot(w, vec4<f32>(0.009, 0.019, 0.016, 0.020)),
+        GRASS_HALF_WIDTH_M * 0.16 - 0.002 * leaf,
+        0.004 * w.x + 0.022 * leaf,
+        leaf,
+        0.017 * w.z,
+        0.015 * w.x + 0.004 * w.y + 0.006 * w.w,
+        GRASS_SWAY_M * (1.0 - dot(w, vec4<f32>(0.28, 0.70, 1.0, 1.0)))
+    );
+}
+
+
+// All profiles fit the shifted lattice without a neighbor search.
+// The widest leaf plus curl fits within 31 mm of the axis. Thus
+// sqrt(.047^2 + .031^2) + .0029 < half the 12 cm cell.
 fn grass_blade_height(
     p: vec2<f32>,
     shift: vec2<f32>,
     seed: u32,
-    field: i32
+    field: i32,
+    profile: GroundProfile
 ) -> f32 {
     let q = (p + shift) / GRASS_CELL_M;
     let cell = vec2<i32>(floor(q));
     let sample = grass_cached_blade(cell, shift, seed, field);
     let center = (vec2<f32>(sample.r1, sample.r2) - vec2<f32>(0.5)) * 0.004;
     let local = (fract(q) - vec2<f32>(0.5)) * GRASS_CELL_M - center;
-    let angle = sample.r0 * 6.28318530718;
-    let axis = vec2<f32>(cos(angle), sin(angle));
+    let axis = sample.axis;
     let across = vec2<f32>(-axis.y, axis.x);
     let half_length = mix(0.040, 0.047, sample.r1);
     let along = (dot(local, axis) + half_length) / (2.0 * half_length);
@@ -919,20 +999,22 @@ fn grass_blade_height(
         return 0.0;
     }
 
-    let bend = GRASS_SWAY_M * sample.wind * along * along;
-    let width = GRASS_HALF_WIDTH_M * mix(1.0, 0.16, along);
-    let lateral = 1.0 - smoothstep(
-        0.0,
-        width,
-        abs(dot(local, across) - bend)
-    );
+    // Rose blades bow sideways, broad leaves arch over a central rib,
+    // and two narrow needles splay from a single root. Fallen material
+    // stays still. Root and tip stay anchored under the static curl.
+    let arch = 4.0 * along * (1.0 - along);
+    let curl = profile.curl * arch * select(-1.0, 1.0, sample.r2 > 0.5);
+    let bend = profile.sway * sample.wind * along * along;
+    let width = mix(profile.root_width, profile.tip_width, along)
+        + profile.belly * arch;
+    let side = abs(dot(local, across) - bend - curl);
+    let lateral = 1.0 - smoothstep(0.0, width, abs(side - profile.fork * along));
     let rise = smoothstep(0.0, 0.36, along);
     let tip = 1.0 - smoothstep(0.70, 1.0, along);
 
-    return GRASS_HEIGHT_M
+    return profile.height_m
         * mix(0.70, 1.0, sample.r2)
-        * rise
-        * tip
+        * mix(rise * tip, arch, profile.leaf)
         * lateral;
 }
 
@@ -955,34 +1037,12 @@ fn grass_cell_speckle(p: vec2<f32>) -> f32 {
 }
 
 
-// Blades only. The 1 cm turf is a color underlayer, not a
-// height floor — marching to it made every meadow ray pay
-// the full step budget.
-fn grass_blades(p: vec2<f32>) -> f32 {
-    let a = grass_blade_height(
-        p,
-        vec2<f32>(0.0),
-        811u,
-        0
-    );
-
-    let b = grass_blade_height(
-        p,
-        vec2<f32>(0.061, 0.053),
-        1201u,
-        1
-    );
-
+// Both shifted fields contribute to one height map. Turf remains a
+// color underlayer so an empty sample never terminates the ray.
+fn grass_height(p: vec2<f32>, profile: GroundProfile) -> f32 {
+    let a = grass_blade_height(p, vec2<f32>(0.0), 811u, 0, profile);
+    let b = grass_blade_height(p, vec2<f32>(0.061, 0.053), 1201u, 1, profile);
     return max(a, b);
-}
-
-
-fn grass_height(p: vec2<f32>, meadow: f32) -> f32 {
-    if (meadow <= 0.0) {
-        return 0.0;
-    }
-
-    return meadow * grass_blades(p);
 }
 
 
@@ -992,11 +1052,12 @@ fn trace_grass(
     p: vec2<f32>,
     N: vec3<f32>,
     V: vec3<f32>,
-    meadow: f32
+    profile: GroundProfile
 ) -> GrassHit {
     let denom = max(dot(N, V), GRASS_RAY_DENOM_MIN);
-    let top = V * (GRASS_HEIGHT_M / denom);
-    let requested = ceil(length(top.xz) / (GRASS_HALF_WIDTH_M * 0.5));
+    let top = V * (profile.height_m / denom);
+    let half_width = GRASS_HALF_WIDTH_M - profile.fork;
+    let requested = ceil(length(top.xz) / (half_width * 0.5));
     let steps = i32(clamp(
         requested,
         f32(GRASS_MIN_STEPS),
@@ -1014,8 +1075,8 @@ fn trace_grass(
 
         let t = f32(i) / f32(steps);
         let offset = top * (1.0 - t);
-        let height = grass_height(p + offset.xz, meadow);
-        let f = height - GRASS_HEIGHT_M * (1.0 - t);
+        let height = grass_height(p + offset.xz, profile);
+        let f = height - profile.height_m * (1.0 - t);
 
         if (f >= 0.0 && height > 1e-6) {
             hi = t;
@@ -1033,8 +1094,8 @@ fn trace_grass(
     for (var i = 0; i < GRASS_REFINE_STEPS; i = i + 1) {
         let t = 0.5 * (lo + hi);
         let offset = top * (1.0 - t);
-        let f = grass_height(p + offset.xz, meadow)
-            - GRASS_HEIGHT_M * (1.0 - t);
+        let f = grass_height(p + offset.xz, profile)
+            - profile.height_m * (1.0 - t);
 
         if (f >= 0.0) {
             hi = t;
@@ -1047,20 +1108,20 @@ fn trace_grass(
 
     return GrassHit(
         offset,
-        grass_height(p + offset.xz, meadow),
+        grass_height(p + offset.xz, profile),
         true
     );
 }
 
 
-fn grass_gradient(p: vec2<f32>, meadow: f32) -> vec2<f32> {
+fn grass_gradient(p: vec2<f32>, profile: GroundProfile) -> vec2<f32> {
     let e = GRASS_NORMAL_EPS_M;
 
     return vec2<f32>(
-        grass_height(p + vec2<f32>(e, 0.0), meadow)
-            - grass_height(p - vec2<f32>(e, 0.0), meadow),
-        grass_height(p + vec2<f32>(0.0, e), meadow)
-            - grass_height(p - vec2<f32>(0.0, e), meadow)
+        grass_height(p + vec2<f32>(e, 0.0), profile)
+            - grass_height(p - vec2<f32>(e, 0.0), profile),
+        grass_height(p + vec2<f32>(0.0, e), profile)
+            - grass_height(p - vec2<f32>(0.0, e), profile)
     ) / (2.0 * e);
 }
 
@@ -1232,11 +1293,41 @@ fn fragment(
     // Base palette
     //-----------------------------------------------------
 
-    let base_palette =
+    let strata =
         ground_color_at(
             relief_p
             + WORLD_COLOR_SHIFT
         );
+
+    // Arid ochre, meadow, shaded understory and cool woodland.
+    // Retain mineral band contrast and leave cliff faces exposed.
+    let ground_mix = ground_weights(relief_p);
+    let cover = ground_mix.climate;
+    let habitat = ground_mix.habitat;
+    let pigment = ground_pigment(relief_p, cover);
+    let grass_slope = smoothstep(0.40, 0.70, macro_n.y);
+    let climate = dot(cover, vec4<f32>(1.0));
+    let loam =
+        vec3<f32>(0.620, 0.335, 0.135) * cover.x
+        + vec3<f32>(0.131, 0.187, 0.092) * cover.y
+        + vec3<f32>(0.046, 0.120, 0.081) * cover.z
+        + vec3<f32>(0.078, 0.143, 0.123) * cover.w;
+    // Carry the color of the blade tips through the distance cutoff.
+    // Keep open soil and the needle/litter beds quieter than the turf.
+    let stain = mix(loam, pigment.wash * 0.32, 0.44 * cover.y + 0.26 * cover.z);
+    // Let cool loam show through the sparse end of a rose drift. Use
+    // the same gradient as the grass population, including beyond its LOD.
+    let rose_cover = smoothstep(0.13333, 0.76667, pigment.drift);
+    let rose_bed = mix(vec3<f32>(0.20,0.32,0.30), pigment.rose * vec3<f32>(0.88,0.65,1.15), rose_cover);
+    let species_color = rose_bed * habitat.x
+        + vec3<f32>(0.13,0.62,0.32) * habitat.y
+        + vec3<f32>(0.26,0.40,0.33) * habitat.z
+        + vec3<f32>(0.58,0.32,0.15) * habitat.w;
+    let assigned = saturate(dot(habitat,vec4<f32>(1.0)));
+    let soil = stain * (1.0 - 0.78 * assigned) + species_color * 0.31;
+    let mineral_light = clamp(dot(strata, vec3<f32>(0.55, 1.55, 0.25)), 0.35, 1.5);
+    let base_palette = strata
+        + (soil * mineral_light - strata * climate) * (0.94 * grass_slope);
 
     let base_ground =
         base_palette
@@ -1269,11 +1360,14 @@ fn fragment(
 
     // Do not stamp terrain-style cracks onto vertical
     // cliff faces.
+    // Exposed mineral ground keeps its fissures. Humus fills them in
+    // under grass and woodland, in both the flat and parallax paths.
+    let fissures = 1.0 - grass_slope * dot(cover.yzw, vec3<f32>(0.87, 0.93, 0.78));
     let pattern_cavity =
         mix(
             1.0,
             visual_cavity,
-            slope_w
+            slope_w * fissures
         );
 
     var ground =
@@ -1296,14 +1390,17 @@ fn fragment(
     //-----------------------------------------------------
 
     let authored_coverage =
-        grass_authored_coverage();
-
-    let grass_slope =
-        smoothstep(
-            0.40,
-            0.70,
-            macro_n.y
-        );
+        grass_authored_coverage()
+        * (1.0 - smoothstep(0.40, 0.90, cover.x))
+        * (1.0 - 0.18 * cover.z - 0.25 * cover.w);
+    let climate_tint = vec3<f32>(1.0)
+        + vec3<f32>(0.23, -0.26, -0.22) * cover.x
+        + vec3<f32>(-0.41, -0.42, 0.38) * cover.y
+        + vec3<f32>(-0.67, -0.52, 0.48) * cover.z
+        + vec3<f32>(-0.52, -0.50, 0.40) * cover.w;
+    let drift_tint = mix(climate_tint, pigment.wash * vec3<f32>(1.6,0.85,3.8), cover.y * 0.58);
+    let turf_tint = drift_tint * (1.0 - 0.9 * assigned)
+        + species_color * vec3<f32>(1.72,0.89,3.5);
 
     var regional_lushness = 0.0;
     var local_threshold = 0.0;
@@ -1315,7 +1412,8 @@ fn fragment(
         grass_prepare_eval();
 
         regional_lushness =
-            grass_region(relief_p);
+            grass_region(relief_p) * (1.0 - 0.55 * climate)
+            + dot(cover, vec4<f32>(0.0, 0.49, 0.55, 0.28));
 
         local_threshold =
             grass_threshold(regional_lushness);
@@ -1352,7 +1450,9 @@ fn fragment(
     // on the dirt underneath.
     //-----------------------------------------------------
 
-    if (pom_w > 1e-4 && uncovered > GRASS_CRACK_SKIP) {
+    let relief_weight = pom_w * fissures;
+    @if(!SKIP_CRACK_POM)
+    if (relief_weight > 1e-4 && uncovered * fissures > GRASS_CRACK_SKIP) {
         let hit =
             trace_relief(
                 relief_p,
@@ -1399,7 +1499,7 @@ fn fragment(
                 mix(
                     soft_n,
                     relief_n,
-                    pom_w
+                    relief_weight
                 )
             );
 
@@ -1436,7 +1536,7 @@ fn fragment(
             mix(
                 ground,
                 hit_ground,
-                pom_w
+                relief_weight
             );
     }
 
@@ -1450,7 +1550,7 @@ fn fragment(
     //-----------------------------------------------------
 
     if (grass_cover > 1e-4) {
-        let tint = grass_tint();
+        let tint = grass_tint() * turf_tint;
         let gust = grass_wind_at(relief_p);
         let gust_resolved =
             1.0 - smoothstep(0.8, 2.0, footprint);
@@ -1499,12 +1599,18 @@ fn fragment(
     // single surface sample instead of a ray.
     //-----------------------------------------------------
 
-    if (authored_coverage > 1e-4) {
+    if (grass_patch_w > 1e-4) {
+        var profile = ground_profile(cover, habitat);
+        let species_height = profile.height_m;
+        profile.height_m *= surface_meadow;
+
+        // Resolve split needles only while their narrow ridges are visible.
+        let half_width = GRASS_HALF_WIDTH_M - profile.fork;
         let grass_resolution =
             1.0
             - smoothstep(
-                GRASS_HALF_WIDTH_M * 0.6,
-                GRASS_HALF_WIDTH_M * 1.8,
+                half_width * 0.6,
+                half_width * 1.8,
                 footprint
             );
 
@@ -1526,37 +1632,24 @@ fn fragment(
             grass_resolution
             * grass_distance
             * grass_facing
-            * grass_slope;
+            * grass_slope
+            * smoothstep(0.0, 0.18, surface_meadow);
 
+        // Use the same steep-view cutoff for all species. The march
+        // itself only searches up to the local canopy height.
         let grass_reach =
             GRASS_HEIGHT_M
             * length(V.xz)
             / max(dot(macro_n, V), GRASS_RAY_DENOM_MIN);
 
-        // Cubic value-noise gradient <= 1.5*sqrt(2);
-        // smoothstep slope <= 1.5.
-        let threshold_gradient_bound =
-            (GRASS_DRY_THRESHOLD - GRASS_PATCH_LOW)
-            * 1.5
-            / (GRASS_REGION_LUSH - GRASS_REGION_DRY)
-            * 2.122
-            / GRASS_REGION_SCALE_M;
-
-        let meadow_upper_bound =
-            local_meadow_noise
-            - local_threshold
-            + grass_reach * (
-                2.122 / GRASS_PATCH_SCALE_M
-                + threshold_gradient_bound
-            );
-
-        if (grass_pom_w > 1e-4 && meadow_upper_bound > 0.0) {
+        @if(!SKIP_GRASS_POM)
+        if (grass_pom_w > 1e-4) {
             var hit = GrassHit(vec3<f32>(0.0), 0.0, false);
 
             if (grass_reach <= GRASS_SURFACE_REACH_M) {
                 let height = grass_height(
                     relief_p,
-                    surface_meadow
+                    profile
                 );
 
                 if (height > 1e-6) {
@@ -1567,15 +1660,15 @@ fn fragment(
                     relief_p,
                     macro_n,
                     V,
-                    surface_meadow
+                    profile
                 );
             }
 
             if (hit.found) {
                 let q = relief_p + hit.offset.xz;
                 let height_ratio =
-                    saturate(hit.height / GRASS_HEIGHT_M);
-                let tint = grass_tint();
+                    saturate(hit.height / species_height);
+                let tint = grass_tint() * turf_tint;
                 let hit_palette = grass_palette_at(
                     regional_lushness,
                     tint,
@@ -1586,7 +1679,7 @@ fn fragment(
                     hit_palette.turf,
                     hit_palette.tip,
                     smoothstep(
-                        GRASS_TURF_HEIGHT_M / GRASS_HEIGHT_M,
+                        GRASS_TURF_HEIGHT_M / species_height,
                         0.90,
                         height_ratio
                     )
@@ -1610,7 +1703,7 @@ fn fragment(
 
                 let gradient = grass_gradient(
                     q,
-                    surface_meadow
+                    profile
                 );
                 let compression =
                     max(dot(macro_n, V), 0.0)

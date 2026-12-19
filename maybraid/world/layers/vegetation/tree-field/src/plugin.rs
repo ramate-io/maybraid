@@ -23,6 +23,7 @@ use crate::diagnostics::{TreeFieldStats, TreeGpuDiagnostics};
 use crate::field::{TreeField, TreeFieldSettings, TreeGroveLodOverride};
 use crate::gpu::{requested_world_tree_mode, TreeGpuPlugin};
 use crate::patch::TreePatch;
+use crate::pose::TreePoses;
 use crate::shaders::TreeShadersPlugin;
 
 /// Marker extracted into the render world. CPU frustum cull uses the catalog AABB.
@@ -83,6 +84,7 @@ impl Plugin for TreeFieldPlugin {
 		app.init_resource::<TreeGpuReadiness>();
 		app.init_resource::<TreeGroveCatalog>();
 		app.init_resource::<TreeCatalogOps>();
+		app.init_resource::<TreePoses>();
 		app.init_resource::<GrassGpuCapability>();
 		app.init_resource::<PrevTreeTime>();
 		app.init_resource::<ExtractedTreeField>();
@@ -94,6 +96,7 @@ impl Plugin for TreeFieldPlugin {
 			Update,
 			(
 				collect_catalog_ops.after(lod::LodRefreshSystems::VisDrain),
+				collect_poses,
 				snapshot_extracted_frame,
 				sync_presenter_bounds,
 				sync_presenter_shadows,
@@ -109,6 +112,7 @@ impl Plugin for TreeFieldPlugin {
 		if let Some(render_app) = app.get_sub_app_mut(RenderApp) {
 			render_app
 				.init_resource::<TreeCatalogOps>()
+				.init_resource::<TreePoses>()
 				.insert_resource(diagnostics)
 				.insert_resource(readiness)
 				.add_systems(ExtractSchedule, extract_catalog_ops);
@@ -249,9 +253,33 @@ fn admit_from_arc(id: GroveId, field: Arc<TreeField>, requested: usize) -> TreeC
 	TreeCatalogOp::Admit { id, field, truncated_plants: truncated }
 }
 
-fn extract_catalog_ops(mut main_world: ResMut<MainWorld>, mut render: ResMut<TreeCatalogOps>) {
+fn collect_poses(
+	mut catalog: ResMut<TreeGroveCatalog>,
+	mut poses: ResMut<TreePoses>,
+	settings: Res<TreeFieldSettings>,
+) {
+	let inner = catalog.bypass_change_detection();
+	inner.apply_poses(&mut poses, None, settings.wind.strength_m);
+	if !inner.pose_uploads.is_empty() {
+		catalog.set_changed();
+	}
+}
+
+fn extract_catalog_ops(
+	mut main_world: ResMut<MainWorld>,
+	mut render: ResMut<TreeCatalogOps>,
+	mut poses: ResMut<TreePoses>,
+) {
 	let mut main = main_world.resource_mut::<TreeCatalogOps>();
-	render.ops.extend(main.take());
+	for op in main.take() {
+		if op.is_retire() {
+			poses.0.retain(|(id, _), _| *id != op.grove_id());
+		}
+		render.ops.push(op);
+	}
+	for upload in &main_world.resource::<TreeGroveCatalog>().pose_uploads {
+		poses.set(upload.id, upload.plant_id, upload.pose);
+	}
 }
 
 fn sync_presenter_shadows(
@@ -300,7 +328,7 @@ fn snapshot_extracted_frame(
 	extracted.leaf_count = catalog.resident_leaves() as u32;
 	extracted.grove_residency = catalog.grove_residency;
 	extracted.grove_lod_override = grove_lod_override.map(|lod| lod.0);
-	if requested_world_tree_mode().is_some() && catalog.is_changed() {
+	if requested_world_tree_mode().is_some() && catalog.is_changed() && catalog.last_writes > 0 {
 		info!(
 			target: "maybraid.tree_field",
 			generation = catalog.generation,

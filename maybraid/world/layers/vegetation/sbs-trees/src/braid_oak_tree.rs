@@ -1,6 +1,6 @@
 //! **Braid Oak Tree** — gnarled broadleaf with crook-cylinder branches ([#234](https://github.com/ramate-io/maybraid/issues/234), [RFC §3.1.7.13](https://github.com/ramate-io/maybraid/tree/main/rfc/rfc-000-000-183-chico-vegetation/03-01-stalk-and-ball-stick-trees/07-well-known-tree-constructions/13-braid-oak/README.md)).
 //!
-//! [`BraidOakTreeParams::build`] applies the braid preset, grows the ball-stick chain once into
+//! [`BraidOakTreeParams::build`] applies the braid preset and defers the ball-stick chain in
 //! [`BraidOakTree`], which implements [`VegetationComponents`].
 //!
 //! [`BraidOakTree::unit_from_num`] / [`BraidOakTreeParams::into_unit_from_num`] normalize to
@@ -19,7 +19,7 @@ use bevy::prelude::*;
 use clap::Args;
 use lod::scene::LodSceneLevel;
 use procedural_common::NoiseParams;
-use sbs_geometry::{BallStickChain, BraidOakTreeSbs, StorybookTreeChain};
+use sbs_geometry::{BraidOakTreeSbs, StorybookTreeChain};
 use vegetation_components::{
 	leaf_material_ref, stick_material_ref, FoliageNode, Layers, StickNode, StructuralLod,
 	VegetationComponents,
@@ -68,7 +68,7 @@ impl Default for BraidOakTreeParams {
 }
 
 impl BraidOakTreeParams {
-	/// Apply braid preset and grow the ball-stick chain once.
+	/// Apply the braid preset and defer chain growth until first use.
 	pub fn build(&self) -> BraidOakTree {
 		BraidOakTree::from_params(self)
 	}
@@ -98,11 +98,11 @@ impl BraidOakTreeParams {
 	}
 }
 
-/// Built Braid Oak: braid-preset geometry plus a single grown [`BallStickChain`].
+/// Built Braid Oak: braid-preset geometry plus a shared, lazy [`crate::quantized::KitChain`].
 #[derive(Clone)]
 pub struct BraidOakTree {
 	pub geometry: BraidOakTreeSbs,
-	pub chain: BallStickChain<StorybookTreeChain>,
+	pub chain: crate::quantized::KitChain<StorybookTreeChain>,
 	pub stick_surface_noise: NoiseParams,
 }
 
@@ -111,11 +111,16 @@ impl BraidOakTree {
 		let mut geometry = params.geometry.clone();
 		geometry.apply_braid_preset();
 		Self {
-			chain: crate::sculpted_wood::SculptedWood::broadleaf(
-				geometry.build_chain(),
-				geometry.height(),
-				geometry.canopy_noise.seed,
-			),
+			chain: crate::quantized::KitChain::new({
+				let geometry = geometry.clone();
+				move || {
+					crate::sculpted_wood::SculptedWood::broadleaf(
+						geometry.build_chain(),
+						geometry.height(),
+						geometry.canopy_noise.seed,
+					)
+				}
+			}),
 			geometry,
 			stick_surface_noise: params.stick_surface_noise,
 		}

@@ -1,6 +1,7 @@
 //! Shared structural deformation for color and shadow vertices.
 import vegetation_tree_field::shaders::layout::{BranchDescriptor, PlantDescriptor};
-import vegetation_shaders::wesl::curve::{CurveSample, stable_frame};
+import vegetation_shaders::wesl::curve::CurveSample;
+import vegetation_shaders::wesl::junction::ring_frame;
 
 fn authored_wind(rest: vec3<f32>, plant: PlantDescriptor, wind: vec2<f32>) -> vec3<f32> {
     let h = saturate((rest.y - plant.root.y) / max(plant.aabb_max.y - plant.root.y, 1.0));
@@ -39,7 +40,7 @@ fn authored_sample(branch: BranchDescriptor, plant: PlantDescriptor, t: f32, win
         let jacobian=vec3<f32>(wind.x,-length(wind)*0.08,wind.y)*(2.0*h/height*compliance);
         tangent+=jacobian*tangent.y;
     }
-    let frame = stable_frame(tangent, vec3<f32>(0.0,1.0,0.0));
+    let frame = ring_frame(tangent, branch.guide_start, branch.guide_end, t);
     return CurveSample(position,frame.along,frame);
 }
 

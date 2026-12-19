@@ -3,24 +3,28 @@
 use super::residency::Resident;
 use bevy::ecs::{entity_disabling::Disabled, query::Allow, system::SystemParam};
 use bevy::prelude::*;
-use lod::gen::Id;
+use lod::{gen::Id, hcsg::RetiredHost};
 use std::collections::HashMap;
 use vegetation_grass_field::{GrassGroveCatalog, GroveId};
 use vegetation_tree_field::TreeGroveCatalog;
 
 // LodScene stamps the root immediately and budgets the descendant walk.
-// A global field presenter must not keep submitting children during that gap.
+// HCSG can also replace a host by marking it RetiredHost and Hidden while
+// its descendants remain enabled until budgeted despawn in Last. Both paths
+// must release catalog ownership before the replacement goes live.
 #[derive(SystemParam)]
-pub(super) struct GroveVisibility<'w, 's> {
+pub(crate) struct GroveVisibility<'w, 's> {
 	parents: Query<'w, 's, &'static ChildOf, Allow<Disabled>>,
-	disabled: Query<'w, 's, (), With<Disabled>>,
+	inactive: Query<'w, 's, (), (Allow<Disabled>, Or<(With<Disabled>, With<RetiredHost>)>)>,
 }
 
 impl GroveVisibility<'_, '_> {
-	pub(super) fn ancestor_hidden(&self, entity: Entity) -> bool {
-		self.parents
-			.iter_ancestors::<ChildOf>(entity)
-			.any(|p| self.disabled.contains(p))
+	pub(super) fn inactive_in_hierarchy(&self, entity: Entity) -> bool {
+		self.inactive.contains(entity)
+			|| self
+				.parents
+				.iter_ancestors::<ChildOf>(entity)
+				.any(|p| self.inactive.contains(p))
 	}
 }
 
@@ -42,7 +46,7 @@ pub(super) fn audit(
 ) {
 	current.clear();
 	for (entity, owner) in &owners {
-		if visibility.ancestor_hidden(entity) {
+		if visibility.inactive_in_hierarchy(entity) {
 			continue;
 		}
 		let state = (entity, owner.gpu);
@@ -94,7 +98,7 @@ pub(super) fn audit(
 		};
 		let state = (entity, wood, cover);
 		let other = live.insert(owner.id, state);
-		if !owner.gpu || other.is_some() || visibility.ancestor_hidden(entity) {
+		if !owner.gpu || other.is_some() || visibility.inactive_in_hierarchy(entity) {
 			error!(
 				target: "maybraid.grove_owner",
 				tile_layer = ?owner.id,
@@ -118,4 +122,23 @@ pub(super) fn audit(
 		}
 	}
 	*seen = live;
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn replacement_can_claim_a_tile_before_the_retired_host_is_despawned() {
+		let mut app = App::new();
+		app.add_systems(PostUpdate, audit);
+		let owner = GroveOwner { id: Id::Universal, gpu: true };
+		let root = app.world_mut().spawn_empty().id();
+		let old = app.world_mut().spawn((ChildOf(root), owner)).id();
+		app.update();
+		app.world_mut().entity_mut(root).insert((RetiredHost, Visibility::Hidden));
+		app.world_mut().spawn(owner);
+		app.update();
+		assert!(app.world().get::<GroveOwner>(old).is_some());
+	}
 }

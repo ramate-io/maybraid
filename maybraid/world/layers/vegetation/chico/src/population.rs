@@ -23,6 +23,7 @@ pub(crate) struct GrassSelection {
 	/// Producer of each 100 m grove, X fastest, increasing Z. Empty layers vote bare.
 	kinds: [Option<ForestGroveKind>; 9],
 	seed: u32,
+	pub(crate) climate: [bevy_math::Vec4; 4],
 	pub(crate) legacy_slots: Vec<BlendSlot>,
 }
 
@@ -77,6 +78,7 @@ impl ChicoGrove {
 				}
 			}
 			Some(GrassSelection {
+				climate: [bevy_math::Vec4::ZERO; 4],
 				kinds,
 				seed: seed ^ (layer.id_y() as u32).wrapping_mul(0x9e3779b9),
 				legacy_slots,
@@ -116,7 +118,7 @@ impl GrassSelection {
 			habitats,
 			height,
 		);
-		(!patch.is_empty()).then_some(patch)
+		(!patch.is_empty()).then(|| patch.with_ground_weights(self.climate))
 	}
 }
 

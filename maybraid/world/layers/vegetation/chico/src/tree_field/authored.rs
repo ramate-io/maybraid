@@ -1,7 +1,7 @@
 //! Adapt authoritative species wood graphs and decorative foliage into one GPU catalog.
 //!
 //! Wood endpoints, radii, and parent identities come from the generated skeleton.
-//! Shared tangents blend unambiguous corners without sampling a new CPU centerline.
+//! Continuing tubes share one ring after fitting the visual bends.
 //! Palm leaves stay compact analytic fronds; physics reads the same local graph and
 //! never includes decorative rachis geometry.
 
@@ -112,7 +112,7 @@ impl AuthoredGroveCatalog {
 				let mut record = Self::geometry(source, true)?;
 				detail_counts[1] += source.wood.as_ref().map_or(0, |w| w.len());
 				detail_counts[2] += record.leaves.len();
-				super::compact::simplify(&mut record);
+				super::compact::simplify(&mut record, source);
 				Ok(record)
 			})
 			.collect::<Result<Vec<_>, String>>()?;
@@ -294,6 +294,7 @@ impl AuthoredGroveCatalog {
 		let (stride, limit, length_ratio, length_cap) = match source.species {
 			AuthoredSpecies::SopesBanyan => (2, 24, 1.05, 18.0),
 			AuthoredSpecies::HonuBanyan => (4, 12, 0.70, 10.0),
+			_ if source.varietal == "RareRiparianHighBush" => (2, 12, 1.40, 6.0),
 			_ => return Vec::new(),
 		};
 		let masses: Vec<_> = leaves
@@ -399,45 +400,13 @@ impl AuthoredGroveCatalog {
 				roots.push_back(index);
 			}
 		}
-		let mut tangent_start: Vec<_> =
-			wood.iter().map(|branch| branch.end - branch.start).collect();
-		let mut tangent_end = tangent_start.clone();
-		for (parent, next) in children.iter().enumerate() {
-			if let [child] = next.as_slice() {
-				let before = wood[parent].end - wood[parent].start;
-				let after = wood[*child].end - wood[*child].start;
-				let joined = wood[parent].end.distance_squared(wood[*child].start) < 1e-8;
-				if joined && before.length_squared() > 1e-12 && after.length_squared() > 1e-12 {
-					if let Some(direction) =
-						(before.normalize() + after.normalize()).try_normalize()
-					{
-						// The absolute Hermite tangent weights sum to t(1-t) <= 1/4.
-						// Bound transverse change to 0.8 m, hence at most 20 cm
-						// of rest-space centerline displacement from the chord.
-						let chord = before.length().min(after.length());
-						let turn = direction
-							.cross(before.normalize())
-							.length()
-							.max(direction.cross(after.normalize()).length());
-						let tangent = direction * chord.min(0.8 / turn.max(1e-6));
-						tangent_end[parent] = tangent;
-						tangent_start[*child] = tangent;
-					}
-				}
-			}
-		}
 		let palette = Self::palette(&source.stick_material.palette);
 		let mut emitted = HashMap::<u32, u32>::with_capacity(wood.len());
 		let mut branches: Vec<BranchDescriptor> = Vec::with_capacity(wood.len());
 		while let Some(index) = roots.pop_front() {
 			let branch = &wood[index];
 			let bend = skeleton.bend(index);
-			if bend != Vec3::ZERO {
-				// Quadratic through the shared midpoint, expressed as Hermite derivatives.
-				let axis = branch.end - branch.start;
-				tangent_start[index] = axis + 4.0 * bend;
-				tangent_end[index] = axis - 4.0 * bend;
-			}
+			let axis = branch.end - branch.start;
 			let parent = branch.parent.and_then(|id| emitted.get(&id).copied());
 			let depth = parent.map_or(0, |parent| branches[parent as usize].depth + 1);
 			let descriptor = BranchDescriptor {
@@ -456,17 +425,7 @@ impl AuthoredGroveCatalog {
 				palette,
 				..Default::default()
 			}
-			.with_tangents(tangent_start[index], tangent_end[index])
-			.with_junction_blend(branch.parent.map_or(0.0, |id| {
-				let parent = by_id[&id];
-				if children[parent].len() > 1
-					&& wood[parent].end.distance_squared(branch.start) < 1e-8
-				{
-					0.18
-				} else {
-					0.0
-				}
-			}));
+			.with_tangents(axis + 4.0 * bend, axis - 4.0 * bend);
 			emitted.insert(branch.id, branches.len() as u32);
 			branches.push(descriptor);
 			roots.extend(children[index].iter().copied());
@@ -474,6 +433,7 @@ impl AuthoredGroveCatalog {
 		if branches.len() != wood.len() {
 			return Err("cyclic source branch graph".into());
 		}
+		super::junction::join(&mut branches);
 		// Reverse parent order encodes a conservative size per subtree. A
 		// 1 px cutoff can remove a tip at most six pixels long, never a
 		// parent with a surviving child. Reserve the path to the tallest
@@ -521,6 +481,29 @@ mod tests {
 		TemperateLowerMassives,
 	};
 
+	// Check both render catalogs. Offset attachments are intentional on
+	// some species. Only coincident endpoints should have a shared ring
+	// or a collar.
+	fn check_junctions(branches: &[BranchDescriptor]) {
+		for child in branches {
+			assert_ne!(child.guide_start, 0);
+			assert_ne!(child.guide_end, 0);
+			if child.is_trunk() {
+				continue;
+			}
+			let parent = &branches[child.parent_index as usize];
+			if parent.p2.distance_squared(child.p0) > 1e-8 {
+				assert_eq!(child.collar, 0.);
+			} else if child.collar == 0. {
+				assert_eq!(parent.p2, child.p0);
+				assert_eq!(parent.tangent_end, child.tangent_start);
+				assert_eq!(parent.tip_radius_m, child.root_radius_m);
+				assert_eq!(parent.guide_end, child.guide_start);
+				assert_eq!(parent.bark_end(), child.twist);
+			}
+		}
+	}
+
 	#[test]
 	fn all_grove_kinds_admit_their_generated_woody_catalogs() -> anyhow::Result<()> {
 		let extent =
@@ -532,6 +515,14 @@ mod tests {
 			let catalog = AuthoredGroveCatalog::from_tile(&tile, &super::super::owner_settings())
 				.map_err(|error| anyhow::anyhow!("{kind:?}: {error}"))?;
 			assert_eq!(catalog.plants.len(), catalog.field.plants.len());
+			check_junctions(&catalog.field.branches);
+			let compact = AuthoredGroveCatalog::from_shared(
+				Arc::clone(&catalog.plants),
+				&super::super::owner_settings(),
+				true,
+			)
+			.map_err(anyhow::Error::msg)?;
+			check_junctions(&compact.field.branches);
 			for (source, descriptor) in catalog.plants.iter().zip(&catalog.field.plants) {
 				species.insert(source.species);
 				assert_eq!(descriptor.root, source.placement.translation);
@@ -875,13 +866,13 @@ mod tests {
 				assert!(accent.axis_y.y > 0.0 && accent.axis_y.y <= length_cap);
 				let parent = &baseline.leaves[(accent.leaf_id & 0x007f_ffff) as usize];
 				assert!(accent.origin.y < parent.origin.y);
-				// Near and middle use 24 and 12 vertices per lobe respectively.
-				for (lod, stride) in [(0, 24), (1, 12)] {
+				// The bottom pole anchors the drape at every level of detail.
+				for lod in 0..=2 {
 					let local = vegetation_shaders::wesl::tuft_vertex(
 						parent.leaf_id,
 						parent.geometry == LEAF_GEOMETRY_LAYERED_BALL,
 						lod,
-						10 * stride,
+						0,
 					)
 					.position;
 					let point = parent.origin

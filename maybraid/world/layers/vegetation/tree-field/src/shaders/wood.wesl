@@ -3,6 +3,7 @@
 import vegetation_tree_field::shaders::lighting::{tree_wood_lit, tree_finish_color};
 import vegetation_shaders::wesl::shadows::apply_fog;
 
+import vegetation_shaders::wesl::junction::collar_profile;
 import vegetation_shaders::wesl::bark::{
     BARK_RING, BARK_FLUTE, BARK_FURROW, BARK_PLATE, BARK_PAPER,
     bark_depth, bark_parallax, bark_wash, bark_grain,
@@ -14,7 +15,7 @@ import vegetation_shaders::wesl::curve::{
 import vegetation_shaders::wesl::wind::{deform_along_curve, wind_field, WindInputs};
 import vegetation_shaders::wesl::shading::{painterly_lit, wood_albedo, VegetationPalette};
 import vegetation_shaders::wesl::layout::{GrassDrawParams, GrassViewUniform};
-import vegetation_tree_field::shaders::layout::{BranchDescriptor, PlantDescriptor};
+import vegetation_tree_field::shaders::layout::{BranchDescriptor, PlantDescriptor, pose_point, pose_vector};
 import vegetation_tree_field::shaders::authored::authored_sample;
 
 @group(0) @binding(0) var<uniform> view: GrassViewUniform;
@@ -129,13 +130,23 @@ fn vertex(vert: TemplateVertex, @builtin(instance_index) instance_index: u32) ->
     );
     let sample = world_sample(branch, t, wind_now);
     var radius = branch_radius_at(branch.root_radius_m, branch.tip_radius_m, t);
-    let collar=select(0.18,branch._padding,(plant.flags & 8u)!=0u);
-    // Bounded junction collar: child tubes overlap the parent a little at t≈0.
-    if (branch.parent_index != PARENT_NONE) {
-        radius = radius * (1.0 + (1.0 - t) * collar);
-    }
+    let authored = (plant.flags & 8u) != 0u;
     let kind = bark_kind(u32(plant.species));
     let angle = max(radial, 0.0) * 6.2831853;
+    var inset = 0.0;
+    var radius_derivative = branch.tip_radius_m - branch.root_radius_m;
+    if (authored && branch.collar > 0.0) {
+        let profile = collar_profile(t, angle, branch.collar);
+        inset = profile.y * radius;
+        let u = saturate(t / 0.65);
+        radius_derivative = radius_derivative * profile.x
+            - radius * branch.collar * (0.76 + 0.24 * cos(angle)) * 6.0 * u * (1.0 - u) / 0.65;
+        radius *= profile.x;
+    } else if (!authored && branch.parent_index != PARENT_NONE) {
+        let factor = 1.0 + (1.0 - t) * 0.18;
+        radius_derivative = radius_derivative * factor - 0.18 * radius;
+        radius *= factor;
+    }
     // Carve shallow channels inside the existing conservative radius. Keep
     // the joint rings unchanged, including for curved multi-segment trunks.
     let flute = select(0.028, 0.095, kind == BARK_FLUTE);
@@ -143,12 +154,8 @@ fn vertex(vert: TemplateVertex, @builtin(instance_index) instance_index: u32) ->
     if (radial < 0.0) {
         radius = 0.0;
     }
-    let world = woody_surface_vertex(sample, radius, max(radial, 0.0));
+    let world = pose_point(plant, woody_surface_vertex(sample, radius, max(radial, 0.0)) + sample.frame.along * inset);
     let radial_normal = woody_surface_normal(sample, max(radial, 0.0));
-    var radius_derivative = branch.tip_radius_m-branch.root_radius_m;
-    if (branch.parent_index!=PARENT_NONE) {
-        radius_derivative=radius_derivative*(1.0+(1.0-t)*collar)-collar*branch_radius_at(branch.root_radius_m,branch.tip_radius_m,t);
-    }
     let n=normalize(radial_normal-sample.frame.along*(radius_derivative/max(length(branch.p2-branch.p0),1e-4)));
     let pal = VegetationPalette(vec3<f32>(0.18, 0.10, 0.055), vec3<f32>(0.50, 0.34, 0.16));
     out.position = view.clip_from_world * vec4<f32>(world, 1.0);
@@ -158,13 +165,14 @@ fn vertex(vert: TemplateVertex, @builtin(instance_index) instance_index: u32) ->
         out.unclipped_depth = out.position.z;
         out.position.z = min(out.position.z, 1.0);
     }
-    out.world_normal = n;
+    out.world_normal = pose_vector(plant, n);
     out.world_position = world;
     // Interpolate the unit circle rather than a wrapped angle. The last
     // triangle in each ring otherwise traverses the entire bark pattern.
     let width = max(0.11, branch.root_radius_m + branch.tip_radius_m);
-    out.bark = vec4<f32>(cos(angle), sin(angle), t * length(branch.p2 - branch.p0) / width, radius);
-    out.tangent = sample.frame.along;
+    let bark_v = select(0.0, branch.twist, authored) + t * (length(branch.p2 - branch.p0) / width);
+    out.bark = vec4<f32>(cos(angle), sin(angle), bark_v, radius);
+    out.tangent = pose_vector(plant, sample.frame.along);
     out.kind = kind;
     out.albedo = wood_albedo(pal, t, branch.keep_rank);
     if ((plant.flags & 8u) != 0u) {
@@ -190,6 +198,7 @@ fn fragment(in: WoodVertexOutput) -> @location(0) vec4<f32> {
         var surface = uv;
         let relief = (1.0 - smoothstep(6.0, 19.0, distance_m))
             * smoothstep(0.08, 0.32, in.bark.w) * detail;
+        @if(!SKIP_BARK_POM)
         if (draw.lod_bucket == 0u && relief > 0.0) {
             let along = normalize(in.tangent);
             let ray = vec2<f32>(dot(v, cross(n, along)) * 2.0, dot(v, along));
@@ -222,8 +231,8 @@ fn proxy_vertex(vert: TemplateVertex, @builtin(instance_index) instance: u32) ->
     let branch = branches[compacted[instance]];
     let plant = plants[branch.plant_index];
     let wind = wind_field(plant.root.xz, WindInputs(view.wind.xy,view.lod_distances.x,view.wind.w,view.world_position.w));
-    let a = world_sample(branch, 0.0, wind).position;
-    let b = world_sample(branch, 1.0, wind).position;
+    let a = pose_point(plant, world_sample(branch, 0.0, wind).position);
+    let b = pose_point(plant, world_sample(branch, 1.0, wind).position);
     let light = normalize(view.world_from_clip[2].xyz);
     var across = cross(light, b - a);
     if (dot(across, across) < 1e-8) { across = view.world_from_clip[0].xyz; }

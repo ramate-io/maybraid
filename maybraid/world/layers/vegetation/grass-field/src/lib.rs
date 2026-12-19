@@ -39,7 +39,7 @@ pub use catalog::{
 	GroveEncodeStats, GroveId, RangeArena, RangeSpan, ADMISSION_BUDGET,
 	MAX_COMPUTE_WORKGROUPS_PER_DIM,
 };
-pub use diagnostics::GrassFieldStats;
+pub use diagnostics::{GrassFieldStats, GroveDrawMask};
 pub use field::{GrassField, GrassFieldSettings};
 pub use gpu_arena::{
 	encode_arena_copies, grow_buffer_in_place, grow_list_buffers, grow_storage_buffer,

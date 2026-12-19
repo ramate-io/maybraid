@@ -35,7 +35,7 @@ cannot fit even its compact version retries without drawing legacy kits.
 The 90/260/1000 m tree bands set template detail. Projected-size pruning
 also preserves the tallest connected wood path and the first crown anchor.
 Collision continues to use the complete source sticks. See the
-[native retest](../../../../../profiling/grove-integration.md#residency-and-geometry-retest).
+[native retest](../../../../../../profiling/grove-integration.md#residency-and-geometry-retest).
 
 The palette starts from authored pigments. Overlapping clumps share broad
 paint groups and gaps. Keep the center of a crown legible while allowing
@@ -52,18 +52,34 @@ Relief changes the shading coordinates and leaves collision and depth intact.
 See the [integrated review scenes](../tree-field-playground/PILOT.md) for
 reproducible large patches and isolated bark views.
 
+## Rigid motion
+
+Submit `TreePoses::set` before `collect_catalog_ops` with the current owner’s
+`GroveId` and the stable plant ID. A pose rotates about the authored root
+and translates in world metres. The same transform follows wind deformation
+for wood, leaves, fronds and their shadow geometry. Explicit retirement drops
+the visual pose. Replay persistent state on the next admission. A detail
+swap on the same owner preserves it automatically.
+
+Each changed tree stages only the 32-byte tail of its GPU record. The render
+snapshot counts these writes in `pose_upload_bytes_total`. Bounds are refit
+for affected groves. Moved trees use the whole selected grove band, including
+small branches and foliage normally pruned by projected size. This can draw
+more detail but permits retained lists while the tree rotates. Switching
+between rest, moved and destroyed states reselects affected views.
+
 ## Architecture
 
 ```text
 CPU TreePatch (seed, storybook recipe, surface samples)
-        │ compact Plant 96 B / Branch 128 B / Leaf 128 B  (no per-branch ECS)
+        │ Plant 96 B + pose 32 B / Branch 128 B / Leaf 128 B  (no per-branch ECS)
         ▼
 persistent GPU storage
         │ compute select_wood  — frustum, LOD, topology-preserving prune
         │ compute select_foliage — reattach to major_parent when twigs drop
-        │ compute finalize — draw_indexed_indirect × 6
+        │ compute finalize — six indirect argument records
         ▼
-Opaque3d tubes (near/mid/far) + layered canopy cards
+Opaque3d tubes + foliage coverage + visible foliage (three LODs each)
 ```
 
 | Piece | Role |
@@ -135,6 +151,31 @@ meadow stage to evaluate the trees together. Capture commands and limitations
 live in the playground's `PILOT.md`.
 
 
+## Camera foliage cost
+
+Two immutable R8 textures (256 × 256 and 96³, 928 KiB of texels total)
+store the brush and crown hash lattices for every view. The plane retains
+the Hermite weights. The volume uses trilinear filtering with a contrast
+correction, so the crown keeps similar coverage but individual openings
+can move. Neither texture depends on a tree, camera or streamed patch.
+
+Choose one camera path at launch with `MAYBRAID_FOLIAGE_PATH`.
+
+| Value | Camera work |
+| --- | --- |
+| `reference` | Original procedural hash and cutouts in one draw per LOD |
+| `single` | Filtered paint and cutouts in one draw per LOD |
+| `depth` (default for one sample) | Write cutout depth for all LODs, then shade at equal depth |
+
+The split path adds three indirect draws within the same opaque item. It
+reuses the selected lists, argument buffers and invariant vertex shader.
+The first pass masks all color writes. The second uses read-only depth and
+has no discard. Both pipelines must be ready before either draw runs.
+Multisampled views keep single-pass alpha-to-coverage. Camera path selection
+leaves shadow queues alone. Detailed shadow casters always use filtered paint.
+
+For timings and draw isolation, see the [grove benchmark notes](../../../../../profiling/grove-fragments/README.md).
+
 ## Sun shadows
 
 Set world shadows to Low or High in settings. For a reproducible launch use
@@ -151,7 +192,7 @@ the camera meshes, terrain and grass receivers.
 
 The High path uses the first cascade for detailed foliage when the atlas
 resolution is at least 1024. In streamed groves this uses the middle template.
-A padded light-space test keeps upstream casters and rejects clumps outside
+Both proxy modes use a padded light-space test that keeps upstream casters and rejects clumps outside
 the cascade before expansion. Selection can be reused while translation
 remains inside that padding. A rotated sun, a wider wind envelope or a changed
 pass invalidates selection.

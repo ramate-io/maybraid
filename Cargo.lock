@@ -3135,6 +3135,7 @@ dependencies = [
  "scene-ref",
  "terrain-chunk-ref",
  "terrain-layer-model",
+ "terrain-shaders",
  "urbanization-cells",
  "urbanization-layer-model",
  "vegetation-bumpout",
@@ -13277,6 +13278,7 @@ dependencies = [
  "anyhow",
  "bevy",
  "lod",
+ "terrain-shaders",
  "vegetation-shaders",
 ]
 

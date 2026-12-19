@@ -123,7 +123,12 @@ impl Plugin for DurhamWorldPlugin {
 		share_terrain_chunk_refs::<TerrainMeshBuilder>(app, false);
 		install_enforced_mesh_cache::<ComposedWater, RefractionWater>(app);
 		let config = TerrainConfig::new(self.seed);
-		app.insert_resource(MeshFulfillBudget::<TerrainMeshBuilder>::new(8, 16, 256))
+		// Keep publication abreast of cached builds. A two-mesh drain
+		// otherwise queues several seconds of completed ground behind
+		// already visible trees. Retain the existing main-thread time cap.
+		let mut budget = MeshFulfillBudget::<TerrainMeshBuilder>::new(8, 16, 256);
+		budget.apply_per_frame = budget.starts_per_frame;
+		app.insert_resource(budget)
 			.insert_resource(WorldBaseTerrain(BaseTerrainNoise::from_config(&config)))
 			.insert_resource(config)
 			.insert_resource(playable_world_cell_layout())

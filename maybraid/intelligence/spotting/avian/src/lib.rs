@@ -11,7 +11,7 @@ use bevy::prelude::*;
 use intelligence_lod::IntelligencePriority;
 use spotting_intelligence::{SpottingObserveLimits, SpottingSystems};
 
-pub use los::{RAY_ORIGIN_SKIP, clear_segment};
+pub use los::{clear_segment, segment_visibility, SegmentVisibility, RAY_ORIGIN_SKIP};
 #[doc(hidden)]
 pub use observe::SpottingFrameState;
 pub use observe::{discover_spotting, prepare_spotting, refresh_spotting};
