@@ -248,7 +248,7 @@ pub fn authored_plants(tile: &ForestGroveTile) -> Vec<AuthoredGrovePlant> {
 /// Palms carry complete analytic frond controls and an empty sampled foliage IR.
 pub fn gpu_authored_plants(tile: &ForestGroveTile) -> Vec<AuthoredGrovePlant> {
 	match chico::AuthoredGroveCatalog::from_tile(tile, &chico::grove_gpu_owner_settings()) {
-		Ok(catalog) => catalog.plants,
+		Ok(catalog) => catalog.plants.to_vec(),
 		Err(error) => {
 			error!("authored capture inventory failed: {error}");
 			Vec::new()
@@ -455,7 +455,7 @@ pub fn spawn(
 		}
 		let collider_started = std::time::Instant::now();
 		for plant in &plants {
-			let shapes: Vec<_> = chico::authored_stick_collider_poses(&plant.sticks)
+			let shapes: Vec<_> = chico::plant_collider_poses(plant)
 				.into_iter()
 				.map(|(pose, radius, length)| {
 					(
@@ -1356,7 +1356,7 @@ mod tests {
 				branches += catalog.field.branches.len();
 				leaves += catalog.field.leaves.len();
 				bounds = bounds.union(catalog.field.bounds);
-				for plant in &catalog.plants {
+				for plant in catalog.plants.iter() {
 					*species.entry((plant.species.label(), plant.varietal)).or_insert(0usize) += 1;
 				}
 			}
@@ -1452,7 +1452,10 @@ mod tests {
 		for plant in &plants {
 			assert!(plant.foliage.is_empty(), "GPU capture generated sampled palm foliage");
 			assert!(plant.fronds.as_ref().is_some_and(|curves| !curves.is_empty()));
-			assert!(!plant.sticks.is_empty(), "collision source must remain available");
+			assert!(
+				plant.collision_edges().next().is_some(),
+				"collision source must remain available"
+			);
 		}
 		// Camera framing uses this same analytic catalog, even for paired legacy
 		// cameras; it does not ask for legacy foliage to determine its bounds.

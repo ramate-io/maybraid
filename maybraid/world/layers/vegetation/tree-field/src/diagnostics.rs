@@ -93,6 +93,8 @@ pub struct TreeGpuSnapshot {
 	pub leaves_bytes: u64,
 	pub views: Vec<TreeViewBufferStats>,
 	pub descriptor_upload_bytes_total: u64,
+	/// Additional 32-byte pose tails, excluding initial admission.
+	pub pose_upload_bytes_total: u64,
 	pub descriptor_upload_batches_total: u64,
 	pub descriptor_upload_cpu_ms_total: f64,
 	pub descriptor_upload_cpu_ms_max: f64,
@@ -117,16 +119,23 @@ impl TreeGpuDiagnostics {
 		self.0.lock().ok().and_then(|snapshot| snapshot.clone())
 	}
 
-	pub(crate) fn publish(&self, mut snapshot: TreeGpuSnapshot, upload: Option<(u64, f64)>) {
+	pub(crate) fn publish(
+		&self,
+		mut snapshot: TreeGpuSnapshot,
+		upload: Option<(u64, f64)>,
+		pose_bytes: u64,
+	) {
 		let Ok(mut current) = self.0.lock() else {
 			return;
 		};
 		if let Some(previous) = current.as_ref() {
 			snapshot.descriptor_upload_bytes_total = previous.descriptor_upload_bytes_total;
+			snapshot.pose_upload_bytes_total = previous.pose_upload_bytes_total;
 			snapshot.descriptor_upload_batches_total = previous.descriptor_upload_batches_total;
 			snapshot.descriptor_upload_cpu_ms_total = previous.descriptor_upload_cpu_ms_total;
 			snapshot.descriptor_upload_cpu_ms_max = previous.descriptor_upload_cpu_ms_max;
 		}
+		snapshot.pose_upload_bytes_total += pose_bytes;
 		if let Some((bytes, cpu_ms)) = upload {
 			snapshot.descriptor_upload_bytes_total += bytes;
 			snapshot.descriptor_upload_batches_total += 1;
@@ -163,11 +172,13 @@ mod tests {
 				..Default::default()
 			},
 			Some((96, 2.0)),
+			0,
 		);
-		render.publish(TreeGpuSnapshot::default(), Some((32, 0.5)));
-		render.publish(TreeGpuSnapshot::default(), None);
+		render.publish(TreeGpuSnapshot::default(), Some((32, 0.5)), 32);
+		render.publish(TreeGpuSnapshot::default(), None, 0);
 		let snapshot = main.snapshot().ok_or_else(|| anyhow::anyhow!("missing render snapshot"))?;
 		assert_eq!(snapshot.descriptor_upload_bytes_total, 128);
+		assert_eq!(snapshot.pose_upload_bytes_total, 32);
 		assert_eq!(snapshot.descriptor_upload_batches_total, 2);
 		assert_eq!(snapshot.descriptor_upload_cpu_ms_total, 2.5);
 		assert_eq!(snapshot.descriptor_upload_cpu_ms_max, 2.0);

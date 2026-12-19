@@ -44,18 +44,26 @@ pub fn woody_grove_visible(
 	wind_strength_m: f32,
 	previous: Option<u32>,
 ) -> Option<u32> {
-	if !record.is_active() {
-		return None;
-	}
-	let pad = Vec3::splat(wind_strength_m.max(0.5));
-	let aabb_min = record.aabb_min - pad;
-	let aabb_max = record.aabb_max + pad;
 	let frustum = WorldFrustum::from_clip(view.clip_from_world);
-	if !frustum.contains_aabb(aabb_min, aabb_max) {
-		return None;
-	}
-	let camera = view.world_position.truncate();
-	grove_lod_band(aabb_nearest_distance(aabb_min, aabb_max, camera), thresholds, previous)
+	let distance = woody_distance(
+		&frustum,
+		view.world_position.truncate(),
+		record,
+		Vec3::splat(wind_strength_m.max(0.5)),
+	)?;
+	grove_lod_band(distance, thresholds, previous)
+}
+
+fn woody_distance(
+	frustum: &WorldFrustum,
+	camera: Vec3,
+	record: WoodyGroveRecord,
+	pad: Vec3,
+) -> Option<f32> {
+	let min = record.aabb_min - pad;
+	let max = record.aabb_max + pad;
+	(record.is_active() && frustum.contains_aabb(min, max))
+		.then(|| aabb_nearest_distance(min, max, camera))
 }
 
 pub fn grass_patch_visible(
@@ -110,10 +118,14 @@ pub fn cull_woody_groves(
 ) -> Vec<VisibleGrove> {
 	let _span = bevy::log::info_span!("grove cull").entered();
 	let mut visible = Vec::new();
+	let frustum = WorldFrustum::from_clip(view.clip_from_world);
+	let pad = Vec3::splat(wind_strength_m.max(0.5));
+	let camera = view.world_position.truncate();
 	for (id, record) in groves {
-		let Some(lod) =
-			woody_grove_visible(view, thresholds, record, wind_strength_m, previous(id))
-		else {
+		let Some(distance) = woody_distance(&frustum, camera, record, pad) else {
+			continue;
+		};
+		let Some(lod) = grove_lod_band(distance, thresholds, previous(id)) else {
 			continue;
 		};
 		visible.push(VisibleGrove {

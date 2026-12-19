@@ -1,10 +1,6 @@
-//! Canopy bump-outs on the shared runtime: a [`BumpedOut`] per proxy cell
-//! carries its [`BumpOut`] and a reference to the surface mesh it displaces.
-//!
-//! The reference shares the surface host's mesh key, so it resolves from
-//! whichever lands first. Where a bump-out shows is a level, not a bound: a
-//! cell inside its proxy's band shows, and the grove-fill hole within it is
-//! an empty level. [`BumpOutRing`] re-levels the band as the viewer moves.
+//! Standalone canopy demos displace the shared terrain mesh. Playable
+//! streams sample the same ground but present only GPU-grown stands.
+//! [`BumpOutRing`] re-levels each band as the viewer moves.
 
 use std::marker::PhantomData;
 use std::ops::RangeInclusive;
@@ -13,6 +9,7 @@ use std::sync::Arc;
 use bevy::math::DVec3;
 use bevy::prelude::*;
 use bevy::shape::Aabb3d;
+use durham::{TerrainCellLayout, TerrainCellRing, TerrainStream};
 use lod::gen::{Id, OriginalId};
 use lod::hcsg::{
 	self, GenerationContext, HcsgClass, HcsgNode, PresentationPlugin, ViewerHcsgBounds,
@@ -23,7 +20,7 @@ use lod::scene::{LodScene, LodSceneLevel, LodSceneStatus};
 use lod::{LodSceneRefreshRegionPlugin, LodViewer};
 use lod_gimme::GimmeLodSceneRefreshPlugin;
 use terrain_chunk_ref::{TerrainChunkRef, TerrainChunkRefPlugin};
-use vegetation_bumpout::{BumpOut, BumpOutPlugin};
+use vegetation_bumpout::{BumpOut, BumpOutPlugin, StandPatch, RASTER_BITE_SIZE};
 use vegetation_components::scene_children;
 
 use super::{ForestGround, GROVE_COLUMN_Y};
@@ -35,11 +32,15 @@ use crate::bump_out::{
 };
 use crate::bump_out::{bump_out_from_cell, bump_out_noise};
 use crate::material::VegetationOnTerrainMaterialRefPlugin;
-use crate::ForestSelection;
+use crate::{BumpOutSelectionSample, ForestSelection, GROVE_PRESENT_RADIUS_M};
 
 /// One canopy proxy grid: [`CanopyBumpOut`] on 160 m cells, or
 /// [`MediumCanopyBumpOut`] on the 320 m terrain grid.
 pub trait CanopyProxy: Send + Sync + 'static {
+	/// Playable stands follow the corresponding terrain lattice exactly.
+	const STREAM: Option<TerrainCellRing> = None;
+	const CLASS: HcsgClass = HcsgClass::Near;
+
 	/// Spatial index scale for [`BumpedOut`] cells of this proxy.
 	const INDEX_SCALE: DVec3;
 
@@ -101,23 +102,124 @@ impl CanopyProxy for MediumCanopyBumpOut {
 	}
 }
 
+// Terrain overlaps adjacent meshes for seam coverage. Canopy instead
+// partitions the horizon at each finer ring's outer edge. The near mesh
+// can itself be distant in 3D on cliffs, so let its vertices do the fade.
+impl<R: TerrainStream> CanopyProxy for R {
+	const STREAM: Option<TerrainCellRing> = Some(TerrainCellRing {
+		high_inner_radius: if R::RING.high_inner_radius == 0.0 {
+			0.0
+		} else {
+			R::RING.high_inner_radius + R::RING.anchor_step
+		},
+		..R::RING
+	});
+	const CLASS: HcsgClass =
+		if R::RING.high_inner_radius == 0.0 { HcsgClass::Far } else { HcsgClass::Background };
+	const INDEX_SCALE: DVec3 = DVec3::new(
+		R::RING.cell_size as f64,
+		durham::terrain::index::DURHAM_INDEX_SCALE.y,
+		R::RING.cell_size as f64,
+	);
+	const BAND: RangeInclusive<f32> = R::RING.high_inner_radius..=R::RING.high_outer_radius;
+	const STEP: f32 = R::RING.anchor_step;
+
+	fn cells_overlapping(region: Aabb3d) -> Vec<Aabb3d> {
+		R::RING
+			.cell_ids(region, 1.0)
+			.into_iter()
+			.filter_map(|id| id.0.origin_cell_bounds())
+			.collect()
+	}
+
+	fn select(selection: ForestSelection, bounds: Aabb3d) -> Option<CanopyBumpOut> {
+		let samples = crate::blend_selection_neighborhood(selection, bounds)
+			.map(BumpOutSelectionSample::stand_sample);
+		let cell = CanopyBumpOut { bounds, samples };
+		cell.samples.iter().any(|s| s.stand_species() != 0).then_some(cell)
+	}
+
+	fn carried_by(width: f32) -> bool {
+		(width - R::RING.cell_size).abs() < 0.01
+	}
+}
+
+// Palette indices double as crown shapes in stand_vertex. Zero marks a
+// treeless sample, leaving its color slot available to orchard blossoms.
+const STAND_PALETTE: [&str; 8] = [
+	"pale_blossom",
+	"broadleaf_green",
+	"cold_green",
+	"fresh_green",
+	"deep_teal",
+	"palm_green",
+	"dry_yellow_green",
+	"emerald_green",
+];
+
+impl BumpOutSelectionSample {
+	// The overlay averages heights. A stand chooses a whole tree at each
+	// site, so retain the selected species' dimensions even on mixed cells.
+	// Otherwise a tuft beside a massive can become a 70 m broadleaf.
+	fn stand_sample(self) -> Self {
+		let Some(kind) = self.kind else { return Self::empty() };
+		Self { density: self.density, ..Self::from_kind(kind) }
+	}
+
+	fn stand_species(&self) -> usize {
+		use crate::ForestGroveKind::*;
+		if self.height_m < 8.0 || self.density <= 0.001 {
+			return 0;
+		}
+		match self.kind {
+			None => 0,
+			Some(
+				Alpine | ChristmasTaiga | ConiferMassives | AridConiferSapling | ConiferSapling,
+			) => 2,
+			Some(Orchard) => 3,
+			Some(RiparianGeneral | RiparianMix | RiverineGreen | Shamanhome) => 4,
+			Some(DateGrove | Leeward | PalmShade | StrangeOasis) => 5,
+			Some(Dryland | ForlornSavanna | WanderingAcacia) => 6,
+			Some(
+				JungleLowerMassives | JungleMassives | TradeWinds | TropicalThicket
+				| UnendingJungle,
+			) => 7,
+			Some(_) => 1,
+		}
+	}
+}
+
 /// Proxy `P`'s bump-out over one cell of ground `G`'s surface.
 pub struct BumpedOut<P, G: ForestGround> {
 	/// The proxy cell.
 	pub cell: Aabb3d,
 	pub bump_out: BumpOut,
 	pub terrain: TerrainChunkRef<G::Mesh>,
+	stand: Option<StandPatch>,
 	_proxy: PhantomData<fn() -> P>,
 }
 
 impl<P: CanopyProxy, G: ForestGround> BumpedOut<P, G> {
 	/// The surface cell carrying `cell` that overlaps it most.
 	fn surface(cx: &mut GenerationContext, cell: Aabb3d) -> Option<Arc<G::Surface>> {
+		if P::STREAM.is_some() {
+			// Playable IDs already identify an exact terrain chunk. Looking up
+			// all overlapping surfaces here would also generate finer lattices.
+			return cx.get_or_generate::<G::Surface>(Id::from_cell(cell));
+		}
 		G::best_surface_at(cx, cell, P::carried_by)
 	}
 
 	/// Low inside the band, High in the hole within it, UltraLow beyond it.
 	fn level_at(&self, viewer: &Transform) -> LodSceneLevel {
+		if let Some(ring) = P::STREAM {
+			let center = Vec3::from((self.cell.min + self.cell.max) * 0.5);
+			return match ring.level_for(center, viewer.translation) {
+				level if ring.draws_level(level) => LodSceneLevel::Low,
+				LodSceneLevel::High => LodSceneLevel::High,
+				_ => LodSceneLevel::UltraLow,
+			};
+		}
 		let distance = bump_out_chebyshev_xz(self.cell, viewer.translation);
 		if distance < *P::BAND.start() {
 			LodSceneLevel::High
@@ -133,7 +235,13 @@ impl<P: CanopyProxy, G: ForestGround> hcsg::GenerationScheme for BumpedOut<P, G>
 	const INDEX_SCALE: DVec3 = P::INDEX_SCALE;
 	const RETENTION_MARGIN: DVec3 = P::INDEX_SCALE;
 
-	fn original_ids_for(_cx: &mut GenerationContext, region: Aabb3d) -> Vec<OriginalId> {
+	fn original_ids_for(cx: &mut GenerationContext, region: Aabb3d) -> Vec<OriginalId> {
+		if let Some(ring) = P::STREAM {
+			let Some(layout) = cx.get_or_generate::<TerrainCellLayout>(Id::Universal) else {
+				return Vec::new();
+			};
+			return ring.cell_ids(region, layout.vertical_half_extent);
+		}
 		P::cells_overlapping(region)
 			.into_iter()
 			.map(|cell| OriginalId(Id::from_cell(cell)))
@@ -143,17 +251,36 @@ impl<P: CanopyProxy, G: ForestGround> hcsg::GenerationScheme for BumpedOut<P, G>
 	/// `None` off the ground or where nothing is selected.
 	fn build_with_id(cx: &mut GenerationContext, id: Id) -> Option<(Self, Aabb3d)> {
 		let cell = id.origin_cell_bounds()?;
-		let surface = Self::surface(cx, cell)?;
 		let selection = cx.get::<ForestSelection>(Id::Universal)?;
 		let proxy = P::select(*selection, cell)?;
-		let bump_out = bump_out_from_cell(&proxy, bump_out_noise(&selection.noise))?;
+		let surface = Self::surface(cx, cell)?;
+		let mut bump_out = bump_out_from_cell(&proxy, bump_out_noise(&selection.noise))?;
+		let stand = if P::STREAM.is_some() {
+			// Stands have no bite mask. Reuse its nine samples to keep each
+			// crown's habit, pigment and height together across forest edges.
+			let style = bump_out.style().as_values();
+			let palette = STAND_PALETTE.map(|name| {
+				vegetation_groves::resolve_palette_color(name)
+					.unwrap_or(proxy.samples[4].palette[1])
+			});
+			bump_out.material = bump_out
+				.material
+				.with_palette(palette)
+				.with_raster(RASTER_BITE_SIZE, proxy.samples.map(|s| s.stand_species() as f32))
+				.with_scalars(style.into_iter().chain([GROVE_PRESENT_RADIUS_M]));
+			Some(StandPatch::sample(cell.max.x - cell.min.x, |x, z| {
+				G::height_at(&surface, cell.min.x + x, cell.min.z + z)
+			}))
+		} else {
+			None
+		};
 		let footprint = G::footprint(&surface);
 		let bounds = Aabb3d::from_min_max(
 			Vec3::new(cell.min.x, footprint.min.y, cell.min.z),
-			Vec3::new(cell.max.x, footprint.max.y, cell.max.z),
+			Vec3::new(cell.max.x, footprint.max.y + bump_out.max_vertical_displacement, cell.max.z),
 		);
 		let terrain = G::chunk_ref(&surface);
-		Some((Self { cell, bump_out, terrain, _proxy: PhantomData }, bounds))
+		Some((Self { cell, bump_out, terrain, stand, _proxy: PhantomData }, bounds))
 	}
 }
 
@@ -174,7 +301,11 @@ impl<P: CanopyProxy, G: ForestGround> LodScene for BumpedOut<P, G> {
 	fn scene_with_level(&self, _lod_ref: &LodRef, level: LodSceneLevel) -> impl Scene + 'static {
 		let mut children: Vec<Box<dyn Scene>> = Vec::new();
 		if level == LodSceneLevel::Low {
-			children.push(Box::new(self.bump_out.clone().scene(self.terrain.clone())));
+			if let Some(stand) = &self.stand {
+				children.push(Box::new(stand.scene(&self.bump_out, self.cell.min.xz())));
+			} else {
+				children.push(Box::new(self.bump_out.clone().scene(self.terrain.clone())));
+			}
 		}
 		scene_children(children)
 	}
@@ -207,9 +338,12 @@ impl<P: CanopyProxy> BumpOutRing<P> {
 }
 
 impl<P: CanopyProxy> ViewerHcsgBounds for BumpOutRing<P> {
-	const CLASS: HcsgClass = HcsgClass::Near;
+	const CLASS: HcsgClass = P::CLASS;
 
 	fn regions_around(viewer: Vec3) -> Vec<Aabb3d> {
+		if let Some(ring) = P::STREAM {
+			return ring.regions_around(viewer);
+		}
 		vec![Self::around(viewer, *P::BAND.end())]
 	}
 }
@@ -261,5 +395,64 @@ impl<C: Send + Sync + 'static, P: CanopyProxy, G: ForestGround> Plugin
 		app.add_plugins(
 			GimmeLodSceneRefreshPlugin::<HcsgNode<BumpedOut<P, G>>, BumpOutRing<P>>::default(),
 		);
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+	use durham::{BackgroundStream, FarStream, NearStream};
+	use std::collections::HashSet;
+
+	#[test]
+	fn playable_stands_skip_ground_cover_and_keep_grove_identity() {
+		use crate::ForestGroveKind::*;
+		let species = |kind| BumpOutSelectionSample::from_kind(kind).stand_species();
+		let mixed = BumpOutSelectionSample {
+			height_m: 70.0,
+			density: 0.22,
+			..BumpOutSelectionSample::from_kind(WildGrass)
+		};
+		assert_eq!(mixed.stand_sample().stand_species(), 0);
+		let orchard = BumpOutSelectionSample { kind: Some(Orchard), ..mixed }.stand_sample();
+		assert_eq!(orchard.height_m, 8.0);
+		assert_eq!(orchard.density, mixed.density);
+		assert_eq!(species(WildGrass), 0);
+		assert_eq!(species(LowBush), 0);
+		assert_eq!(species(ConiferMassives), species(Alpine));
+		assert_eq!(STAND_PALETTE[species(Orchard)], "fresh_green");
+		assert_eq!(STAND_PALETTE[species(RiparianMix)], "deep_teal");
+		assert_ne!(species(JungleMassives), species(TemperateMassives));
+		assert!(STAND_PALETTE
+			.iter()
+			.all(|name| vegetation_groves::resolve_palette_color(name).is_some()));
+	}
+
+	#[test]
+	fn playable_proxy_strips_partition_the_terrain_without_duplicate_meshes() {
+		for viewer in [Vec3::ZERO, Vec3::new(-321.0, 0.0, 967.0)] {
+			let mut fine_sites = HashSet::new();
+			let mut meshes = 0;
+			for ring in [NearStream::STREAM, FarStream::STREAM, BackgroundStream::STREAM]
+				.into_iter()
+				.flatten()
+			{
+				for region in ring.regions_around(viewer) {
+					for OriginalId(id) in ring.cell_ids(region, 1.0) {
+						let Some(cell) = id.origin_cell_bounds() else { continue };
+						meshes += 1;
+						assert!(ring.draws_level(
+							ring.level_for(Vec3::from((cell.min + cell.max) * 0.5), viewer)
+						));
+						for site in bump_out_cells_overlapping(cell) {
+							assert!(fine_sites.insert(site), "double canopy at {site:?}");
+						}
+					}
+				}
+			}
+			// 160 m disk (16²), 320 m strips (16² - 8²), 640 m strips (12² - 8²).
+			assert_eq!(meshes, 528);
+			assert_eq!(fine_sites.len(), 48 * 48);
+		}
 	}
 }

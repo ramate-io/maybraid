@@ -1,9 +1,9 @@
 //! Render-world compute compaction, indirect args, and opaque draws.
 
+mod audit;
 mod populate;
 
 use std::borrow::Cow;
-use std::collections::HashMap;
 
 use bevy::core_pipeline::core_3d::{
 	Opaque3d, Opaque3dBatchSetKey, Opaque3dBinKey, CORE_3D_DEPTH_FORMAT,
@@ -14,11 +14,12 @@ use bevy::ecs::system::{lifetimeless::SRes, SystemParamItem};
 use bevy::math::Vec3Swizzles;
 use bevy::mesh::VertexBufferLayout;
 use bevy::prelude::*;
-use bevy::render::camera::{DirtySpecializations, PendingQueues};
+use bevy::render::camera::DirtySpecializations;
 use bevy::render::mesh::allocator::MeshSlabs;
 use bevy::render::render_phase::{
-	AddRenderCommand, BinnedRenderPhaseType, DrawFunctions, InputUniformIndex, PhaseItem,
-	RenderCommand, RenderCommandResult, SetItemPipeline, TrackedRenderPass, ViewBinnedRenderPhases,
+	AddRenderCommand, BinnedRenderPhase, BinnedRenderPhaseType, DrawFunctionId, DrawFunctions,
+	InputUniformIndex, PhaseItem, RenderCommand, RenderCommandResult, SetItemPipeline,
+	TrackedRenderPass, ViewBinnedRenderPhases,
 };
 use bevy::render::render_resource::binding_types::{
 	sampler, storage_buffer_read_only_sized, storage_buffer_sized, texture_2d, texture_depth_2d,
@@ -27,18 +28,19 @@ use bevy::render::render_resource::binding_types::{
 use bevy::render::render_resource::{
 	AddressMode, BindGroup, BindGroupEntries, BindGroupLayoutDescriptor, BindGroupLayoutEntries,
 	Buffer, BufferDescriptor, BufferInitDescriptor, BufferUsages, CachedComputePipelineId,
-	CachedPipelineState, Canonical, ColorTargetState, ColorWrites, CompareFunction,
-	ComputePassDescriptor, ComputePipelineDescriptor, DepthStencilState, Extent3d, FilterMode,
-	FragmentState, IndexFormat, MipmapFilterMode, Origin3d, PipelineCache, PrimitiveState,
-	RenderPipeline, RenderPipelineDescriptor, Sampler, SamplerBindingType, SamplerDescriptor,
-	ShaderStages, Specializer, SpecializerKey, TexelCopyBufferLayout, TexelCopyTextureInfo,
-	Texture, TextureDescriptor, TextureDimension, TextureFormat, TextureSampleType, TextureUsages,
-	TextureView, Variants, VertexAttribute, VertexFormat, VertexState, VertexStepMode,
+	CachedPipelineState, CachedRenderPipelineId, Canonical, ColorTargetState, ColorWrites,
+	CompareFunction, ComputePassDescriptor, ComputePipelineDescriptor, DepthStencilState, Extent3d,
+	FilterMode, FragmentState, IndexFormat, MipmapFilterMode, Origin3d, PipelineCache,
+	PrimitiveState, RenderPipeline, RenderPipelineDescriptor, Sampler, SamplerBindingType,
+	SamplerDescriptor, ShaderStages, Specializer, SpecializerKey, TexelCopyBufferLayout,
+	TexelCopyTextureInfo, Texture, TextureDescriptor, TextureDimension, TextureFormat,
+	TextureSampleType, TextureUsages, TextureView, Variants, VertexAttribute, VertexFormat,
+	VertexState, VertexStepMode,
 };
 use bevy::render::renderer::{
 	RenderAdapter, RenderContext, RenderDevice, RenderGraph, RenderQueue,
 };
-use bevy::render::sync_world::MainEntityHashSet;
+use bevy::render::sync_world::MainEntity;
 use bevy::render::view::{ExtractedView, RenderVisibleEntities, RetainedViewEntity, ViewTarget};
 use bevy::render::{Render, RenderApp, RenderStartup, RenderSystems};
 use vegetation_shaders::shadows::{
@@ -80,7 +82,6 @@ impl Plugin for GrassGpuPlugin {
 			return;
 		};
 		render_app
-			.init_resource::<PendingGrassQueues>()
 			.init_resource::<GrassGpuState>()
 			.insert_resource(GrassGroveCatalog::render_with_backend(readiness.clone()))
 			.insert_resource(readiness)
@@ -101,9 +102,6 @@ impl Plugin for GrassGpuPlugin {
 			.add_systems(RenderGraph, grass_compute.before(camera_driver));
 	}
 }
-
-#[derive(Default, Deref, DerefMut, Resource)]
-struct PendingGrassQueues(PendingQueues);
 
 fn detect_capability(
 	mut commands: Commands,
@@ -226,6 +224,7 @@ fn init_grass_pipelines(
 		label: Some("grass_select".into()),
 		layout: vec![select_layout.clone()],
 		shader: select_shader,
+		shader_defs: vec![bevy::shader::ShaderDefVal::Bool("GRASS_AUDIT".into(), *audit::ENABLED)],
 		entry_point: Some(Cow::from("select")),
 		..default()
 	});
@@ -396,6 +395,7 @@ struct GrassPartingGpu {
 }
 
 struct ViewWork {
+	audit: audit::Audit,
 	view_uniform: Buffer,
 	counters: Buffer,
 	lists: [Buffer; GRASS_LOD_COUNT],
@@ -738,6 +738,7 @@ fn create_view_work(
 		retained: RetainedGroveFrame::default(),
 		last_bands: std::collections::HashMap::new(),
 		visible_blades: 0,
+		audit: Default::default(),
 		span_count: 0,
 		list_capacity: INITIAL_LIST_ITEMS,
 	}
@@ -1108,6 +1109,11 @@ fn grass_compute(
 			GroveSubmit::record_select(encode, true, false, work.visible_blades, 0);
 		}
 	}
+	if *audit::ENABLED {
+		for work in state.views.values_mut() {
+			audit::sample(&device, render_context.command_encoder(), &catalog, work);
+		}
+	}
 }
 
 fn grass_color_format(view: &ExtractedView, target: Option<&ViewTarget>) -> TextureFormat {
@@ -1124,9 +1130,6 @@ fn queue_grass(
 		With<Camera3d>,
 	>,
 	dirty: Res<DirtySpecializations>,
-	mut pending: ResMut<PendingGrassQueues>,
-	mut queued: Local<MainEntityHashSet>,
-	mut queued_format: Local<HashMap<RetainedViewEntity, TextureFormat>>,
 	extracted: Option<Res<ExtractedGrassField>>,
 	capability: Option<Res<GrassGpuCapability>>,
 	mut encode: ResMut<GroveEncodeStats>,
@@ -1140,9 +1143,7 @@ fn queue_grass(
 	let Some(pipelines) = pipelines.as_mut() else {
 		return;
 	};
-	if !capability.submits() || extracted.blade_count == 0 {
-		return;
-	}
+	let active = capability.submits() && extracted.blade_count > 0;
 	let draw_grass = opaque_draw_functions.read().id::<DrawGrass>();
 	for (view, visible, msaa, view_target) in &views {
 		let Some(phase) = opaque_phases.get_mut(&view.retained_view_entity) else {
@@ -1152,53 +1153,70 @@ fn queue_grass(
 			continue;
 		};
 		let format = grass_color_format(view, view_target);
-		let format_changed =
-			queued_format.insert(view.retained_view_entity, format) != Some(format);
-		let pending_queues = pending.prepare_for_new_frame(view.retained_view_entity);
 		for &main_entity in dirty.iter_to_dequeue(view.retained_view_entity, visible_entities) {
 			phase.remove(main_entity);
 		}
-		if format_changed {
-			for (_render_entity, main_entity) in visible_entities.iter_visible() {
+		// One presenter per field. Visibility may have arrived while the
+		// catalog was empty or the phase unavailable. Retry this single
+		// cached specialization even if visibility has since stayed clean.
+		for (render_entity, main_entity) in visible_entities.iter_visible() {
+			if !active {
 				phase.remove(*main_entity);
+				continue;
 			}
-		}
-		let queue_targets: Vec<_> = if format_changed {
-			visible_entities.iter_visible().map(|(render, main)| (*render, *main)).collect()
-		} else {
-			dirty
-				.iter_to_queue(
-					view.retained_view_entity,
-					visible_entities,
-					&pending_queues.prev_frame,
-					&mut queued,
-				)
-				.map(|(render, main)| (*render, *main))
-				.collect()
-		};
-		for (render_entity, main_entity) in &queue_targets {
 			let Ok(pipeline_id) = pipelines
 				.draw_variants
 				.specialize(&pipeline_cache, GrassDrawKey { msaa: msaa.samples(), format })
 			else {
+				phase.remove(*main_entity);
 				continue;
 			};
-			phase.add(
-				Opaque3dBatchSetKey {
-					draw_function: draw_grass,
-					pipeline: pipeline_id,
-					material_bind_group_index: None,
-					lightmap_slab: None,
-					slabs: MeshSlabs::default(),
-				},
-				Opaque3dBinKey { asset_id: AssetId::<Mesh>::default().untyped() },
-				(*render_entity, *main_entity),
-				InputUniformIndex::default(),
-				BinnedRenderPhaseType::NonMesh,
-			);
-			encode.draws += GRASS_LOD_COUNT as u32;
+			// Specialize even in measurement runs. Only suppress the opaque
+			// phase item, leaving compute and any shadow queues unchanged.
+			if crate::GroveDrawMask::camera().grass {
+				phase.remove(*main_entity);
+				continue;
+			}
+			if ensure_presenter(phase, draw_grass, pipeline_id, *render_entity, *main_entity) {
+				encode.draws += GRASS_LOD_COUNT as u32;
+			}
 		}
 	}
+}
+
+// Inspect the actual retained bin. An independent format cache can
+// outlive phase recreation. Leave a matching bin in place.
+fn ensure_presenter(
+	phase: &mut BinnedRenderPhase<Opaque3d>,
+	draw_function: DrawFunctionId,
+	pipeline: CachedRenderPipelineId,
+	render_entity: Entity,
+	main_entity: MainEntity,
+) -> bool {
+	let key = (
+		Opaque3dBatchSetKey {
+			draw_function,
+			pipeline,
+			material_bind_group_index: None,
+			lightmap_slab: None,
+			slabs: MeshSlabs::default(),
+		},
+		Opaque3dBinKey { asset_id: AssetId::<Mesh>::default().untyped() },
+	);
+	if phase.non_mesh_items.get(&key).and_then(|bin| bin.entities.get(&main_entity))
+		== Some(&render_entity)
+	{
+		return false;
+	}
+	phase.remove(main_entity);
+	phase.add(
+		key.0,
+		key.1,
+		(render_entity, main_entity),
+		InputUniformIndex::default(),
+		BinnedRenderPhaseType::NonMesh,
+	);
+	true
 }
 
 type DrawGrass = (SetItemPipeline, SetVegetationShadowReceive, DrawGrassCommand);
@@ -1252,6 +1270,43 @@ impl<P: PhaseItem> RenderCommand<P> for DrawGrassCommand {
 				GrassGpuMode::Unsupported => {}
 			}
 		}
+		if *audit::ENABLED {
+			work.audit
+				.draws
+				.fetch_add(GRASS_LOD_COUNT as u32, std::sync::atomic::Ordering::Relaxed);
+		}
 		RenderCommandResult::Success
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+	use bevy::render::batching::gpu_preprocessing::GpuPreprocessingMode;
+
+	#[test]
+	fn retained_presenter_recovers_after_camera_phase_recreation() {
+		let mut phases = ViewBinnedRenderPhases::<Opaque3d>::default();
+		let main = MainEntity::from(Entity::PLACEHOLDER);
+		let view = RetainedViewEntity::new(main, None, 0);
+		let queue = |phase: &mut BinnedRenderPhase<Opaque3d>, draw| {
+			ensure_presenter(
+				phase,
+				DrawFunctionId(draw),
+				CachedRenderPipelineId::INVALID,
+				Entity::PLACEHOLDER,
+				main,
+			)
+		};
+		for _ in 0..2 {
+			phases.prepare_for_new_frame(view, GpuPreprocessingMode::None);
+			let phase = phases.get_mut(&view).unwrap();
+			assert!(queue(phase, 0));
+			phase.prepare_for_new_frame();
+			assert!(!queue(phase, 0));
+			assert!(queue(phase, 1));
+			assert_eq!(phase.non_mesh_items.len(), 1);
+			phases.remove(&view);
+		}
 	}
 }

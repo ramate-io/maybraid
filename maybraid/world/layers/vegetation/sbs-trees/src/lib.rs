@@ -5,6 +5,7 @@ mod conifer_canopy_apex;
 mod conifer_silhouette;
 pub mod date_palm;
 pub mod friends_conifer;
+pub mod grove_wood;
 pub mod high_bush_shoots;
 pub mod honu_banyan;
 mod jungle_canopy_vc;
