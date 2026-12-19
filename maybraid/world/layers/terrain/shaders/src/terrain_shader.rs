@@ -168,6 +168,16 @@ impl Material for TerrainShader {
 		_key: MaterialPipelineKey<Self>,
 	) -> Result<(), SpecializedMeshPipelineError> {
 		descriptor.label = Some("terrain/ground".into());
+		// Keep all meshes, flat surface color and terrain shadow draws. Only
+		// specialize out the two near-field ray marches for attribution.
+		if let Some(fragment) = &mut descriptor.fragment {
+			let skip = std::env::var("MAYBRAID_SKIP_CAMERA_DRAWS").unwrap_or_default();
+			for (name, flag) in [("crack-pom", "SKIP_CRACK_POM"), ("grass-pom", "SKIP_GRASS_POM")] {
+				if skip.split(',').map(str::trim).any(|v| v == "pom" || v == name) {
+					fragment.shader_defs.push(bevy::shader::ShaderDefVal::Bool(flag.into(), true));
+				}
+			}
+		}
 		Ok(())
 	}
 

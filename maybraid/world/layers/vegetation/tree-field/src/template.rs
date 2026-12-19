@@ -40,6 +40,11 @@ impl WoodTemplate {
 				indices.extend_from_slice(&[a, c, b, b, c, d]);
 			}
 		}
+		// Close the root with existing vertices. Adjacent LODs can have
+		// different side counts even with an identical joint plane.
+		for side in 1..sides - 1 {
+			indices.extend_from_slice(&[0, side, side + 1]);
+		}
 		let last = (rings - 1) * sides;
 		for side in 0..sides {
 			let a = last + side;
@@ -152,6 +157,21 @@ mod tests {
 	}
 
 	#[test]
+	fn every_tube_edge_has_an_opposite_edge() {
+		for lod in [WoodLod::Near, WoodLod::Mid, WoodLod::Far] {
+			let template = WoodTemplate::for_lod(lod);
+			let mut edges = std::collections::HashSet::new();
+			for tri in template.indices.chunks_exact(3) {
+				for i in 0..3 {
+					let edge = (tri[i], tri[(i + 1) % 3]);
+					assert!(edges.insert(edge));
+				}
+			}
+			assert!(edges.iter().all(|&(a, b)| edges.contains(&(b, a))));
+		}
+	}
+
+	#[test]
 	fn wood_templates_match_lod_counts() -> anyhow::Result<()> {
 		for lod in [WoodLod::Near, WoodLod::Mid, WoodLod::Far] {
 			let template = WoodTemplate::for_lod(lod);
@@ -159,6 +179,7 @@ mod tests {
 			assert_eq!(template.vertices.len() as u32, lod.vertex_count());
 			assert!(template.vertices.iter().any(|v| v.radial < 0.0));
 		}
+		assert!(include_str!("shaders/finalize.wesl").contains("(282u, 138u, 66u)"));
 		Ok(())
 	}
 

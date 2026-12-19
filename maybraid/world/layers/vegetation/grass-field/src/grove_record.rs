@@ -63,7 +63,7 @@ pub struct GroveVisibleSpan {
 }
 
 impl GroveVisibleSpan {
-	/// std430 array stride: five u32s plus 12 B pad to a 16 B multiple.
+	/// std430 array stride: five fields, two dense work ends, one padding word.
 	pub const STRIDE: u64 = 32;
 
 	pub fn is_empty(self) -> bool {
@@ -79,12 +79,20 @@ impl GroveVisibleSpan {
 	}
 
 	pub fn to_std430_bytes(self) -> [u8; 32] {
+		self.encode_with_ends([self.branch_count, self.leaf_count])
+	}
+
+	/// Exclusive ends in the concatenated visible stream, independent of
+	/// the sparse catalog offsets. A standalone span starts at ordinal zero.
+	pub(crate) fn encode_with_ends(self, ends: [u32; 2]) -> [u8; 32] {
 		let mut out = [0u8; 32];
 		out[0..4].copy_from_slice(&self.branch_off.to_le_bytes());
 		out[4..8].copy_from_slice(&self.branch_count.to_le_bytes());
 		out[8..12].copy_from_slice(&self.leaf_off.to_le_bytes());
 		out[12..16].copy_from_slice(&self.leaf_count.to_le_bytes());
 		out[16..20].copy_from_slice(&self.lod.to_le_bytes());
+		out[20..24].copy_from_slice(&ends[0].to_le_bytes());
+		out[24..28].copy_from_slice(&ends[1].to_le_bytes());
 		out
 	}
 }
@@ -119,6 +127,8 @@ mod tests {
 				.to_std430_bytes();
 		assert_eq!(span.len(), GroveVisibleSpan::STRIDE as usize);
 		assert_eq!(u32::from_le_bytes(span[16..20].try_into().unwrap()), 2);
-		assert!(span[20..].iter().all(|&b| b == 0));
+		assert_eq!(u32::from_le_bytes(span[20..24].try_into().unwrap()), 2);
+		assert_eq!(u32::from_le_bytes(span[24..28].try_into().unwrap()), 4);
+		assert!(span[28..].iter().all(|&b| b == 0));
 	}
 }

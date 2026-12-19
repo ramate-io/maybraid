@@ -104,6 +104,8 @@ impl Plugin for VegetationWeslPlugin {
 		load_shader_library!(app, "wesl/tuft.wesl");
 		load_shader_library!(app, "wesl/foliage_mask.wesl");
 		load_shader_library!(app, "wesl/curve.wesl");
+		load_shader_library!(app, "wesl/junction.wesl");
+		load_shader_library!(app, "wesl/stand.wesl");
 		load_shader_library!(app, "wesl/wind.wesl");
 		load_shader_library!(app, "wesl/lod.wesl");
 		load_shader_library!(app, "wesl/grove.wesl");
@@ -167,7 +169,7 @@ mod tests {
 		let smoke = include_str!("wesl/import_smoke.wesl");
 		for stem in [
 			"hash", "ecology", "curve", "wind", "lod", "grove", "shading", "layout", "parting",
-			"bark",
+			"bark", "junction", "stand",
 		] {
 			assert!(
 				smoke.contains(&format!("import vegetation_shaders::wesl::{stem}")),
@@ -178,6 +180,8 @@ mod tests {
 			include_str!("wesl/hash.wesl"),
 			include_str!("wesl/ecology.wesl"),
 			include_str!("wesl/bark.wesl"),
+			include_str!("wesl/junction.wesl"),
+			include_str!("wesl/stand.wesl"),
 			include_str!("wesl/curve.wesl"),
 			include_str!("wesl/wind.wesl"),
 			include_str!("wesl/lod.wesl"),

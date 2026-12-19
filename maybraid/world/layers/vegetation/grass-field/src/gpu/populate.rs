@@ -134,6 +134,12 @@ impl PendingPopulations {
 			pass.set_bind_group(0, &group, &[]);
 			pass.dispatch_workgroups(SLOTS.div_ceil(64) as u32, 1, 1);
 		});
+		if *super::audit::ENABLED {
+			bevy::log::info!(
+				"grass population generation={} dispatches={dispatches}",
+				catalog.generation
+			);
+		}
 		if let Some(stats) = stats {
 			stats.passes += 1;
 			stats.dispatches += dispatches;

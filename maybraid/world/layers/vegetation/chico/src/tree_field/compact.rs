@@ -156,6 +156,7 @@ pub(super) fn trunk(
 		);
 		start = end + 1;
 	}
+	super::junction::join(&mut branches);
 	Ok(branches)
 }
 

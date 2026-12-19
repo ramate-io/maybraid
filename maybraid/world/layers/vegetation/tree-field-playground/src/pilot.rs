@@ -248,7 +248,7 @@ pub fn authored_plants(tile: &ForestGroveTile) -> Vec<AuthoredGrovePlant> {
 /// Palms carry complete analytic frond controls and an empty sampled foliage IR.
 pub fn gpu_authored_plants(tile: &ForestGroveTile) -> Vec<AuthoredGrovePlant> {
 	match chico::AuthoredGroveCatalog::from_tile(tile, &chico::grove_gpu_owner_settings()) {
-		Ok(catalog) => catalog.plants,
+		Ok(catalog) => catalog.plants.to_vec(),
 		Err(error) => {
 			error!("authored capture inventory failed: {error}");
 			Vec::new()

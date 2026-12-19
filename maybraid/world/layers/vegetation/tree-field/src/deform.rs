@@ -80,7 +80,7 @@ impl BranchDescriptor {
 				tangent += Vec3::new(wind_xz.x, -wind_xz.length() * 0.08, wind_xz.y)
 					* (2.0 * h / height * compliance * tangent.y);
 			}
-			let frame = vegetation_shaders::wesl::stable_frame(tangent, Vec3::Y);
+			let frame = self.ring_frame(tangent, t);
 			return CurveSample { position, tangent: frame.along, frame };
 		}
 		let mut chain = [self; 5];
