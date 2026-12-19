@@ -1,4 +1,6 @@
 // Shared lighting for the grass and bare-ground terrain passes.
+import world_surface::mesh::world_light;
+import bevy_pbr::render::mesh_view_types::{FOG_MODE_OFF, FOG_MODE_LINEAR};
 import bevy_core_pipeline::tonemapping::tone_mapping;
 import bevy_pbr::prepass::utils::prepass_depth;
 import bevy_pbr::render::mesh_types::MESH_FLAGS_SHADOW_RECEIVER_BIT;
@@ -56,14 +58,36 @@ fn terrain_shade(surface: PbrInput, lit: vec3<f32>) -> GroundLight {
     return GroundLight(lit, shade);
 }
 
-fn with_distance_fog(color: vec3<f32>, surface: PbrInput) -> vec4<f32> {
-    @if(DISTANCE_FOG)
-    return fns::apply_fog(
-        fog, vec4<f32>(color, 1.0), surface.world_position.xyz,
-        view.world_position.xyz, surface.frag_coord.xy,
-    );
-    @if(!DISTANCE_FOG)
-    return vec4<f32>(color, 1.0);
+struct GroundColors {
+    lit: vec3<f32>,
+    palette: vec3<f32>,
+}
+
+fn fog_ground(colors: GroundColors, surface: PbrInput) -> GroundColors {
+    @if(DISTANCE_FOG && !WORLD_NO_FOG) {
+        let world = surface.world_position.xyz;
+        let eye = view.world_position.xyz;
+        let xy = surface.frag_coord.xy;
+        @if(!WORLD_REFERENCE) {
+            if (fog.mode == FOG_MODE_OFF) { return colors; }
+            // Linear fog is affine in the incident color. Evaluate Bevy's
+            // directional scattering (including PCF) only once for both layers.
+            if (fog.mode == FOG_MODE_LINEAR && fog.be.y > fog.be.x) {
+                let distance = length(world - eye);
+                if (distance <= fog.be.x) { return colors; }
+                let clear = saturate((fog.be.y - distance) / (fog.be.y - fog.be.x));
+                let transmission = 1.0 - fog.base_color.a * (1.0 - clear);
+                let haze = fns::apply_fog(fog, vec4<f32>(0.0,0.0,0.0,1.0), world, eye, xy).rgb;
+                return GroundColors(colors.lit * transmission + haze,
+                    colors.palette * transmission + haze);
+            }
+        }
+        return GroundColors(
+            fns::apply_fog(fog, vec4<f32>(colors.lit, 1.0), world, eye, xy).rgb,
+            fns::apply_fog(fog, vec4<f32>(colors.palette, 1.0), world, eye, xy).rgb,
+        );
+    }
+    @else return colors;
 }
 
 fn depth_edge_laplacian(pos: vec4<f32>, strength: f32) -> f32 {
@@ -78,22 +102,31 @@ fn depth_edge_laplacian(pos: vec4<f32>, strength: f32) -> f32 {
 }
 
 fn terrain_lighting(surface: PbrInput, style: vec4<f32>) -> vec4<f32> {
-    let ground = terrain_shade(surface, fns::apply_pbr_lighting(surface).rgb);
+    @if(WORLD_UNLIT) return surface.material.base_color;
+    @if(WORLD_NO_RECEIVE) let ground = GroundLight(world_light(surface), 0.0);
+    @if(!WORLD_NO_RECEIVE)
+    let ground = terrain_shade(surface, world_light(surface));
     let shade = ground.shade;
-    let edge_ink = saturate(depth_edge_laplacian(surface.frag_coord, style.y) * 1000.0);
+    var edge_ink = 0.0;
+    @if(WORLD_REFERENCE && !WORLD_NO_EDGES)
+    edge_ink = saturate(depth_edge_laplacian(surface.frag_coord, style.y) * 1000.0);
+    @if(!WORLD_REFERENCE && !WORLD_NO_EDGES)
+    if (style.y > 0.0 && style.z < 1.0) {
+        edge_ink = saturate(depth_edge_laplacian(surface.frag_coord, style.y) * 1000.0);
+    }
     let edge_intensity = mix(1.0, saturate(style.z), edge_ink);
 
     // Cool both layers before fog so the atmosphere keeps its own color.
     let tint = mix(vec3<f32>(1.0), vec3<f32>(0.64, 0.93, 1.36), shade);
-    let shaded = with_distance_fog(ground.lit * tint * edge_intensity, surface);
-    let toned = tone_mapping(shaded, view.color_grading);
 
     // Keep the daylight palette readable in shade without washing out shadows.
     // A fully unlit material still shows the untouched palette.
     let lit_mix = saturate(style.w);
     let palette = surface.material.base_color.rgb * mix(vec3<f32>(1.0), tint * 0.70, shade * lit_mix);
-    let unlit = with_distance_fog(palette * edge_intensity, surface);
+    let layers = fog_ground(GroundColors(ground.lit * tint * edge_intensity,
+        palette * edge_intensity), surface);
+    let toned = tone_mapping(vec4<f32>(layers.lit, 1.0), view.color_grading);
     let day = saturate((dot(lights.ambient_color.rgb, LUMA) - 15.0) / 500.0);
-    let final_color = mix(unlit.rgb * mix(0.16, 1.0, day), toned.rgb, lit_mix);
+    let final_color = mix(layers.palette * mix(0.16, 1.0, day), toned.rgb, lit_mix);
     return vec4<f32>(final_color, 1.0);
 }

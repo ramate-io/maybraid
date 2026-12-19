@@ -120,6 +120,10 @@ fn canopy_brush(
 // flecks travel together. x = signed coverage, y = wash, z = leaf tips.
 fn crown_paint(field:texture_3d<f32>, filter_s:sampler, p: vec3<f32>, phase: f32, facing: f32, pixels: f32) -> vec3<f32> {
     let broad = smoothstep(6.0, 25.0, pixels);
+    // With no broad strokes the signed mask is exactly +0.35. The
+    // coverage-only pipeline has no use for either pigment sample.
+    @if(TREE_COVERAGE_ONLY && !WORLD_REFERENCE)
+    if (broad == 0.0) { return vec3<f32>(0.35, 0.0, 0.0); }
     let fine = smoothstep(26.0, 95.0, pixels);
     let wash = volume_wash(field,filter_s,p*11.0 + phase*31.0);
     let stroke = p*vec3<f32>(32.0,39.0,31.0)

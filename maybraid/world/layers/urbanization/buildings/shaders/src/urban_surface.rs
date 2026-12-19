@@ -42,6 +42,7 @@ pub struct UrbanSurfaceMaterialPlugin;
 
 impl Plugin for UrbanSurfaceMaterialPlugin {
 	fn build(&self, app: &mut App) {
+		world_surface::register(app);
 		embedded_asset!(app, "urban_surface.wesl");
 		app.add_plugins(MaterialPlugin::<UrbanSurfaceMaterial>::default());
 	}
@@ -185,6 +186,9 @@ impl Material for UrbanSurfaceMaterial {
 		_key: MaterialPipelineKey<Self>,
 	) -> Result<(), SpecializedMeshPipelineError> {
 		material_ref::OpaqueMaterialInputs::omit_unused_uv0(descriptor);
+		if let Some(fragment) = &mut descriptor.fragment {
+			world_surface::specialize(&mut fragment.shader_defs);
+		}
 		Ok(())
 	}
 }

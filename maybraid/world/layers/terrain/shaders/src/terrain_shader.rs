@@ -48,6 +48,7 @@ impl Plugin for TerrainShaderPlugin {
 		if !app.is_plugin_added::<GroundCoverPlugin>() {
 			app.add_plugins(GroundCoverPlugin);
 		}
+		world_surface::register(app);
 		load_shader_library!(app, "terrain_lighting.wesl");
 		embedded_asset!(app, "terrain_shader.wesl");
 		app.add_plugins(MaterialPlugin::<TerrainShader>::default());
@@ -171,6 +172,7 @@ impl Material for TerrainShader {
 		// Keep all meshes, flat surface color and terrain shadow draws. Only
 		// specialize out the two near-field ray marches for attribution.
 		if let Some(fragment) = &mut descriptor.fragment {
+			world_surface::specialize(&mut fragment.shader_defs);
 			let skip = std::env::var("MAYBRAID_SKIP_CAMERA_DRAWS").unwrap_or_default();
 			for (name, flag) in [("crack-pom", "SKIP_CRACK_POM"), ("grass-pom", "SKIP_GRASS_POM")] {
 				if skip.split(',').map(str::trim).any(|v| v == "pom" || v == name) {

@@ -150,6 +150,7 @@ impl Specializer<RenderPipeline> for GrassDrawSpecializer {
 	) -> Result<Canonical<Self::Key>, BevyError> {
 		descriptor.multisample.count = key.msaa;
 		if let Some(fragment) = descriptor.fragment.as_mut() {
+			world_surface::specialize(&mut fragment.shader_defs);
 			if let Some(Some(target)) = fragment.targets.first_mut() {
 				target.format = key.format;
 			}
@@ -224,7 +225,7 @@ fn init_grass_pipelines(
 		label: Some("grass_select".into()),
 		layout: vec![select_layout.clone()],
 		shader: select_shader,
-		shader_defs: vec![bevy::shader::ShaderDefVal::Bool("GRASS_AUDIT".into(), *audit::ENABLED)],
+		shader_defs: vec![bevy::shader::ShaderDefVal::Bool("GRASS_AUDIT".into(), *audit::DETAILED)],
 		entry_point: Some(Cow::from("select")),
 		..default()
 	});

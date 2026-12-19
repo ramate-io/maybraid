@@ -1194,6 +1194,7 @@ fn fragment(
 ) -> @location(0) vec4<f32> {
     // Carry mesh receiver flags into Bevy's shadow pass. Keep the geometric
     // normal for shadow bias and use the relief normal only for shading.
+    @if(WORLD_FLAT) return vec4<f32>(0.5, 0.5, 0.5, 1.0);
     var pbr_input = pbr_input_from_vertex_output(mesh, is_front, false);
     let macro_n = normalize(pbr_input.world_normal);
     pbr_input.world_normal = macro_n;
@@ -1451,7 +1452,7 @@ fn fragment(
     //-----------------------------------------------------
 
     let relief_weight = pom_w * fissures;
-    @if(!SKIP_CRACK_POM)
+    @if(!SKIP_CRACK_POM && !WORLD_NO_POM)
     if (relief_weight > 1e-4 && uncovered * fissures > GRASS_CRACK_SKIP) {
         let hit =
             trace_relief(
@@ -1642,7 +1643,7 @@ fn fragment(
             * length(V.xz)
             / max(dot(macro_n, V), GRASS_RAY_DENOM_MIN);
 
-        @if(!SKIP_GRASS_POM)
+        @if(!SKIP_GRASS_POM && !WORLD_NO_POM)
         if (grass_pom_w > 1e-4) {
             var hit = GrassHit(vec3<f32>(0.0), 0.0, false);
 

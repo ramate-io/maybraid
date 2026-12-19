@@ -97,6 +97,7 @@ impl Plugin for VegetationWeslPlugin {
 		if app.world().get_resource::<Assets<Shader>>().is_none() {
 			app.init_asset::<Shader>();
 		}
+		world_surface::register(app);
 		load_shader_library!(app, "wesl/hash.wesl");
 		load_shader_library!(app, "wesl/ecology.wesl");
 		load_shader_library!(app, "wesl/bark.wesl");

@@ -153,6 +153,8 @@ impl Paint {
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 pub(super) enum Stage {
 	Wood,
+	WoodDepth,
+	LeafDepth,
 	Reference,
 	Single,
 	Coverage,
@@ -191,8 +193,20 @@ impl Stage {
 	}
 
 	pub fn configure(self, d: &mut RenderPipelineDescriptor) {
+		if matches!(self, Self::WoodDepth | Self::LeafDepth) {
+			d.layout.truncate(1);
+			if self == Self::WoodDepth {
+				d.label = Some("tree_wood_prepass".into());
+				d.fragment = None;
+				return;
+			}
+		}
 		let Some(f) = d.fragment.as_mut() else { return };
 		let mask = vegetation_grass_field::GroveDrawMask::camera();
+		if matches!(self, Self::Coverage | Self::LeafDepth) {
+			f.shader_defs
+				.push(bevy::shader::ShaderDefVal::Bool("TREE_COVERAGE_ONLY".into(), true));
+		}
 		if *ATLAS && !matches!(self, Self::Wood | Self::Reference) {
 			f.shader_defs
 				.push(bevy::shader::ShaderDefVal::Bool("TREE_BRUSH_ATLAS".into(), true));
@@ -203,7 +217,12 @@ impl Stage {
 			f.shader_defs.push(core);
 		}
 		match self {
-			Self::Wood => {
+			Self::LeafDepth => {
+				d.label = Some("tree_leaf_prepass".into());
+				f.entry_point = Some("prepass_fragment".into());
+				f.targets.clear();
+			}
+			Self::Wood | Self::WoodDepth => {
 				if std::env::var("MAYBRAID_SKIP_CAMERA_DRAWS")
 					.is_ok_and(|s| s.split(',').any(|v| v.trim() == "bark-pom"))
 				{
@@ -337,6 +356,35 @@ mod tests {
 			ColorWrites::ALL
 		);
 	}
+	#[test]
+	fn prepass_keeps_camera_depth_and_drops_color_and_receivers() {
+		for stage in [Stage::LeafDepth, Stage::WoodDepth] {
+			let mut d = super::super::opaque_descriptor(
+				"test",
+				Default::default(),
+				vec![
+					BindGroupLayoutDescriptor::new("camera", &[]),
+					BindGroupLayoutDescriptor::new("receiver", &[]),
+				],
+			);
+			let vertex = d.vertex.entry_point.clone();
+			stage.configure(&mut d);
+			assert_eq!(d.layout.len(), 1);
+			assert_eq!(d.vertex.entry_point, vertex);
+			let z = d.depth_stencil.unwrap();
+			assert_eq!(z.depth_compare, Some(CompareFunction::GreaterEqual));
+			assert_eq!(z.depth_write_enabled, Some(true));
+			assert_eq!(z.format, super::super::CORE_3D_DEPTH_FORMAT);
+			if stage == Stage::WoodDepth {
+				assert!(d.fragment.is_none());
+			} else {
+				let cutout = d.fragment.unwrap();
+				assert!(cutout.targets.is_empty());
+				assert_eq!(cutout.entry_point.as_deref(), Some("prepass_fragment"));
+			}
+		}
+	}
+
 	#[test]
 	fn crown_depth_and_color_share_vertex_specialization() {
 		let pipeline = |stage: Stage| {

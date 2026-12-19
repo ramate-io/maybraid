@@ -291,6 +291,7 @@ fn fragment(in: BladeVertexOutput) -> @location(0) vec4<f32> {
         let cut = smoothstep(0.065, 0.18, x) * (1.0 - smoothstep(0.10, 0.50, pitch));
         if (abs(row - 0.5) > 0.5 - (0.085 + 0.27 * x * x) * cut) { discard; }
     }
+    @if(WORLD_UNLIT || WORLD_FLAT) return vec4<f32>(color, 1.0);
     // Sample only surviving fragments. A stable upward bias keeps both sides
     // of narrow ribbons aligned with the shadow on the ground beneath them.
     let index = sun_index();

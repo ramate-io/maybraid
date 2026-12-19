@@ -7,8 +7,13 @@ use std::sync::{
 	Arc, LazyLock,
 };
 
-pub(super) static ENABLED: LazyLock<bool> =
+pub(super) static DETAILED: LazyLock<bool> =
 	LazyLock::new(|| std::env::var("MAYBRAID_GRASS_AUDIT").as_deref() == Ok("1"));
+
+// Passive readback uses the production selection shader, without the
+// per-site audit atomics. Live and generated counts need detailed mode.
+pub(super) static ENABLED: LazyLock<bool> =
+	LazyLock::new(|| *DETAILED || std::env::var("MAYBRAID_GRASS_AUDIT").as_deref() == Ok("draw"));
 
 #[derive(Default)]
 pub(super) struct Audit {
@@ -62,7 +67,7 @@ pub(super) fn sample(
 			// Eight atomic words followed by three DrawIndexedIndirect records.
 			bevy::log::info!(
 				frame, generation, groves, selection = ?position, spans, sites,
-				live = data[3], generated = data[7], selected = ?&data[..3],
+				live = DETAILED.then_some(data[3]), generated = DETAILED.then_some(data[7]), selected = ?&data[..3],
 				overflow = ?&data[4..7], indirect = ?[data[9], data[14], data[19]],
 				prior_draw_calls = draws, "grass audit"
 			);
