@@ -10,8 +10,9 @@ import vegetation_shaders::wesl::curve::{
 };
 import vegetation_shaders::wesl::wind::{deform_along_curve, wind_field, WindInputs};
 import vegetation_shaders::wesl::hash::{hash_u32_to_unit, value_noise_2};
-import vegetation_shaders::wesl::canopy::{canopy_brush, crown_paint};
-import vegetation_shaders::wesl::tuft::{crown_vertices, TuftVertex, tuft_vertex, conifer_tuft_vertex};
+import vegetation_tree_field::shaders::authored_lod::is_conifer;
+import vegetation_shaders::wesl::canopy::{baked_brush, canopy_brush, crown_paint};
+import vegetation_shaders::wesl::tuft::{crown_vertices, TuftVertex, crown_surface, tuft_vertex, conifer_tuft_vertex};
 import vegetation_shaders::wesl::foliage_mask::{
     foliage_needle_mask,
     foliage_hanging_mask_profile, HangingMaskParams,
@@ -37,6 +38,11 @@ import vegetation_tree_field::shaders::hanging::{hanging_spray, hanging_uv, hang
 @group(0) @binding(4) var<storage, read> compacted: array<u32>;
 @group(0) @binding(5) var<uniform> draw: GrassDrawParams;
 
+@group(0) @binding(6) var brush_field: texture_2d<f32>;
+@group(0) @binding(7) var crown_field: texture_3d<f32>;
+@group(0) @binding(8) var paint_filter: sampler;
+@group(0) @binding(9) var fan_atlas: texture_2d<f32>;
+
 const PARENT_NONE: u32 = 0xFFFFFFFFu;
 const DRAPE_SHAPE: f32 = 1.5;
 
@@ -47,7 +53,7 @@ struct TemplateVertex {
 struct LeafVertexOutput {
     @if(TREE_SHADOW_DEPTH)
     @location(8) unclipped_depth: f32,
-    @builtin(position) position: vec4<f32>,
+    @builtin(position) @invariant position: vec4<f32>,
     @location(0) world_normal: vec3<f32>,
     @location(1) uv: vec2<f32>,
     @location(2) albedo: vec3<f32>,
@@ -145,15 +151,12 @@ fn lod_detail(lod: u32) -> f32 {
 }
 
 // The GPU expands compact poses; no per-plant surface mesh is allocated.
-fn is_conifer(species: f32) -> bool {
-    return species >= 8.5 && species < 12.5;
-}
-
-fn authored_vertex(vertex_index: u32, leaf: LeafDescriptor) -> LeafVertexOutput {
+fn authored_vertex(vertex_index: u32, leaf: LeafDescriptor, core: bool) -> LeafVertexOutput {
     var out: LeafVertexOutput;
     let plant = plants[leaf.plant_index];
-    let conifer = is_conifer(plant.species);
-    if (!conifer && (leaf.geometry==1u || leaf.geometry==4u)
+    let conifer = !core && is_conifer(plant.species);
+    let tufted = core || leaf.geometry==1u || leaf.geometry==4u;
+    if (!core && !conifer && tufted
         && vertex_index>=crown_vertices(draw.lod_bucket)) {
         out.position=vec4<f32>(0.0,0.0,0.0,1.0);
         return out;
@@ -162,7 +165,7 @@ fn authored_vertex(vertex_index: u32, leaf: LeafDescriptor) -> LeafVertexOutput 
     out.canopy_position=vec3<f32>(0.0);
     out.canopy_tone=vec2<f32>(hash_u32_to_unit(plant.seed^plant.plant_id),
         hash_u32_to_unit(leaf.leaf_id^0xa0761d65u));
-    if (leaf.geometry == 5u) {
+    if (!core && leaf.geometry == 5u) {
         let surface=palm_vertex(leaf,plant,draw.lod_bucket,vertex_index,wind,view.world_position.w,view.wind.w);
         out.world_position = pose_point(plant, surface.position);
         out.position = view.clip_from_world * vec4<f32>(out.world_position, 1.0);
@@ -179,9 +182,11 @@ fn authored_vertex(vertex_index: u32, leaf: LeafDescriptor) -> LeafVertexOutput 
     var kit: KitVertex;
     var tuft_grid=vec2<f32>(0.0);
     var tuft_group=0u;
-    if (leaf.geometry==1u || leaf.geometry==4u) {
+    if (tufted) {
         var tuft: TuftVertex;
-        if (conifer) {
+        if (core) {
+            tuft = crown_surface(plant.seed ^ leaf.leaf_id, leaf.geometry == 4u, draw.lod_bucket, vertex_index, 0.84, 0.80);
+        } else if (conifer) {
             tuft = conifer_tuft_vertex(leaf.leaf_id, draw.lod_bucket, vertex_index);
         } else {
             tuft = tuft_vertex(plant.seed ^ leaf.leaf_id, leaf.geometry == 4u, draw.lod_bucket, vertex_index);
@@ -191,7 +196,7 @@ fn authored_vertex(vertex_index: u32, leaf: LeafDescriptor) -> LeafVertexOutput 
         // curved normals.
         tuft_grid=tuft.uv;
         tuft_group=tuft.group_id;
-    } else if (leaf.geometry==6u) {
+    } else if (!core && leaf.geometry==6u) {
         kit=hanging_spray(leaf,draw.lod_bucket,vertex_index);
         let uv=hanging_uv(leaf,draw.lod_bucket,vertex_index);
         // Honu's short accents are sparse leafy vines; Sope keeps its longer
@@ -223,21 +228,21 @@ fn authored_vertex(vertex_index: u32, leaf: LeafDescriptor) -> LeafVertexOutput 
     }
     out.world_normal = pose_vector(plant, authored_normal(n,rest,plant,wind));
     out.uv = local.xy;
-    if (leaf.geometry==1u || leaf.geometry==4u) {out.uv=tuft_grid;}
+    if (tufted) {out.uv=tuft_grid;}
     out.albedo = leaf.palette;
     out.pack = vec4<f32>(leaf.size_m,
         f32(leaf.leaf_id)+f32(tuft_group)*131.0, f32(leaf.geometry + 2u), 0.0);
-    if (leaf.geometry==1u || leaf.geometry==4u) {
+    if (tufted) {
         // Painted body -1, fringe 0, needle spray 2.
         out.pack.w=select(select(0.0,-1.0,tuft_group==0u),2.0,conifer);
     }
-    if (leaf.geometry==6u) {
+    if (!core && leaf.geometry==6u) {
         out.uv=hanging_uv(leaf,draw.lod_bucket,vertex_index);
         out.pack.y+=f32(hanging_panel(draw.lod_bucket,vertex_index))*65537.0;
         out.pack.w=select(0.0,1.0,plant.species>2.5 && plant.species<3.5);
     }
     out.canopy_tone.y=hash_u32_to_unit(u32(out.pack.y)^0xa0761d65u);
-    if ((leaf.geometry==1u || leaf.geometry==4u) && !conifer) {
+    if (tufted && !conifer) {
         // Shared, oblique projection in the original plant frame. Project
         // before wind and pose so the washes follow the crown through a fall.
         // The seed slot is free after computing canopy_tone for broadleaf.
@@ -261,11 +266,17 @@ fn authored_vertex(vertex_index: u32, leaf: LeafDescriptor) -> LeafVertexOutput 
 }
 
 @vertex
+fn crown_vertex(@builtin(instance_index) instance_index: u32, @builtin(vertex_index) vertex_index: u32) -> LeafVertexOutput {
+    let slot = u32(view.counts.y) - 1u - instance_index;
+    return authored_vertex(vertex_index, leaves[compacted[slot]], true);
+}
+
+@vertex
 fn vertex(vert: TemplateVertex, @builtin(instance_index) instance_index: u32, @builtin(vertex_index) vertex_index: u32) -> LeafVertexOutput {
     var out: LeafVertexOutput;
     let leaf = leaves[compacted[instance_index]];
     if (leaf.geometry != 0u) {
-        return authored_vertex(vertex_index, leaf);
+        return authored_vertex(vertex_index, leaf, false);
     }
     let plant = plants[leaf.plant_index];
     var parent_index = leaf.parent_branch;
@@ -373,17 +384,9 @@ fn fragment(in: LeafVertexOutput, @builtin(front_facing) front: bool) -> @locati
     if (in.pack.z >= 3.0) {
         return authored_fragment(in, front, footprint);
     }
-    let detail = in.pack.x;
-    let seed = u32(in.pack.y);
-    let style = u32(in.pack.w + 0.5);
-    var alpha = leaf_cluster_alpha_for_style(in.uv, seed, detail, style);
-    if (in.pack.z > 0.5) {
-        // Drapes always use the strand mask: far fills the curtain, near is stem + leaves.
-        // Smooth/dither/crisp only change how those small leaves are cut.
-        alpha = drape_strand_mask(in.uv, seed, detail, style);
-    }
-    if (!leaf_cluster_keep_for_style(alpha, in.position.xy, seed, detail, style)) {
-        discard;
+    var alpha = 1.0;
+    @if(!TREE_SHADE_VISIBLE) {
+        alpha = foliage_coverage(in,footprint);
     }
     let n = normalize(select(-in.world_normal, in.world_normal, front));
     let color = tree_foliage_lit(in.albedo, n, in.world_position,
@@ -409,48 +412,67 @@ fn foliage_painted_palette(source:vec3<f32>,tone:f32,warmth:f32)->vec3<f32> {
 }
 
 // Shared color/depth cutouts. Return the pigment and highlight of the
-// surviving cluster, so the color pass never resamples a coverage field.
+// surviving cluster. The equal-depth variant needs only the pigments.
 fn authored_coverage(in:LeafVertexOutput,footprint:f32)->vec2<f32> {
     let geometry=u32(in.pack.z+0.5)-2u;
     let seed=u32(in.pack.y);
     let detail=1.0-smoothstep(0.055,0.22,footprint);
     if (geometry==2u || geometry==3u || geometry==5u) {return vec2<f32>(0.5,0.0);}
     if (geometry==6u) {
-        var params=HangingMaskParams(20.0,26.0,38.0,0.60,1.0);
-        var leaf_spread=1.0;
-        if (in.pack.w>0.5) {
-            params=HangingMaskParams(6.0,12.0,19.0,0.78,1.0);
-            leaf_spread=2.2;
+        @if(!TREE_SHADE_VISIBLE) {
+            var params=HangingMaskParams(20.0,26.0,38.0,0.60,1.0);
+            var leaf_spread=1.0;
+            if (in.pack.w>0.5) {
+                params=HangingMaskParams(6.0,12.0,19.0,0.78,1.0);
+                leaf_spread=2.2;
+            }
+            let occupancy=foliage_hanging_mask_profile(in.uv,seed,params,detail,leaf_spread);
+            if (occupancy<0.44) {discard;}
         }
-        let occupancy=foliage_hanging_mask_profile(in.uv,seed,params,detail,leaf_spread);
-        if (occupancy<0.44) {discard;}
         return vec2<f32>(0.5,0.0);
     }
     if (in.pack.w>1.5) {
-        let needles=foliage_needle_mask(in.uv,seed,detail,18.0);
-        if (needles<0.30) {discard;}
+        @if(!TREE_SHADE_VISIBLE) {
+            let needles=foliage_needle_mask(in.uv,seed,detail,18.0);
+            if (needles<0.30) {discard;}
+        }
         return vec2<f32>(0.28+0.50*smoothstep(0.12,0.92,in.uv.y),0.0);
     }
+    return broadleaf_paint(in);
+}
+
+fn fan_paint(in:LeafVertexOutput, detail:f32) -> vec2<f32> {
+    @if(TREE_BRUSH_ATLAS)
+    return baked_brush(fan_atlas,paint_filter,in.uv,in.canopy_tone.y,in.pack.y);
+    @if(!TREE_BRUSH_ATLAS)
+    return canopy_brush(brush_field,paint_filter,in.canopy_position.xy,in.uv,clamp(in.pack.x,7.0,12.0),in.canopy_tone.y,detail);
+}
+
+fn broadleaf_paint(in:LeafVertexOutput) -> vec2<f32> {
     if (in.pack.w<0.0) {
         let toward=select(view.world_position.xyz-in.world_position,
             view.world_from_clip[2].xyz,view.resolution.w>0.5);
         let facing=abs(dot(normalize(in.world_normal),normalize(toward)));
-        let paint=crown_paint(in.interior,in.canopy_tone.y,facing,in.pack.y);
+        let paint=crown_paint(crown_field,paint_filter,in.interior,in.canopy_tone.y,facing,in.pack.y);
+        @if(!TREE_SHADE_VISIBLE)
         if (paint.x<0.0) {discard;}
         return paint.yz;
     }
     let fringe=smoothstep(12.0,65.0,in.pack.y);
-    let brush=canopy_brush(in.canopy_position.xy,in.uv,clamp(in.pack.x,7.0,12.0),in.canopy_tone.y,fringe);
+    let brush=fan_paint(in,fringe);
+    @if(!TREE_SHADE_VISIBLE)
     if (brush.x<0.0) {discard;}
     return vec2<f32>(brush.y,fringe*smoothstep(0.49,0.78,brush.y));
 }
 
 fn authored_fragment(in: LeafVertexOutput, front: bool, footprint:f32) -> vec4<f32> {
-    let paint_sample=authored_coverage(in,footprint);
+    @if(TREE_CORE) let paint_sample=broadleaf_paint(in);
+    @if(!TREE_CORE) let paint_sample=authored_coverage(in,footprint);
     let pigment=paint_sample.x;
     let fleck=paint_sample.y;
     let geometry=u32(in.pack.z+0.5)-2u;
-    let broadleaf=(geometry==1u || geometry==4u) && in.pack.w<1.5;
+    @if(TREE_CORE) let broadleaf=true;
+    @if(!TREE_CORE) let broadleaf=(geometry==1u || geometry==4u) && in.pack.w<1.5;
     // Broadleaf normals encode a volume. Only thin fronds and sprays should
     // reverse their lighting when seen from the other side of the surface.
     let n=normalize(select(-in.world_normal,in.world_normal,front || broadleaf));
@@ -492,6 +514,40 @@ fn foliage_coverage(in:LeafVertexOutput,footprint:f32)->f32 {
     if (in.pack.z>0.5) {alpha=drape_strand_mask(in.uv,seed,detail,style);}
     if (!leaf_cluster_keep_for_style(alpha,in.position.xy,seed,detail,style)) {discard;}
     return alpha;
+}
+
+@fragment
+fn crown_fragment(in: LeafVertexOutput) -> @location(0) vec4<f32> {
+    return authored_fragment(in, true, 0.0);
+}
+
+// The body has no alpha test or texture dependencies. Both the depth
+// and equal-depth color draws use the same indexed vertex program.
+@fragment
+fn solid_fragment() -> @location(0) vec4<f32> {
+    return vec4<f32>(1.0);
+}
+
+@fragment
+fn fringe_fragment(in: LeafVertexOutput) -> @location(0) vec4<f32> {
+    let brush = fan_paint(in,1.0);
+    if (brush.x < 0.0) { discard; }
+    return vec4<f32>(1.0);
+}
+
+// Diagnostic for the visible-pass cost at identical coverage.
+@fragment
+fn flat_fragment(in: LeafVertexOutput) -> @location(0) vec4<f32> {
+    return vec4<f32>(in.albedo, 1.0);
+}
+
+// Camera depth uses the exact same vertex stage and cutouts. Color writes
+// are masked in the pipeline. No shadow sampling or lighting runs here.
+@fragment
+fn coverage_fragment(in: LeafVertexOutput) -> @location(0) vec4<f32> {
+    let footprint=max(length(dpdx(in.world_position)),length(dpdy(in.world_position)));
+    let alpha=foliage_coverage(in,footprint);
+    return vec4<f32>(0.0,0.0,0.0,alpha);
 }
 
 // Depth-only cascade pass: identical geometry and cutouts, with no light or

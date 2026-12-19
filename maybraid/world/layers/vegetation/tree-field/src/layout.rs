@@ -268,17 +268,18 @@ pub struct BranchDescriptor {
 	/// records use the same slot for subtree size in metres, increasing
 	/// towards the root. Zero indicates missing authored pruning metadata.
 	pub keep_rank: f32,
+	/// Procedural twist angle, or accumulated bark V for authored wood.
 	pub twist: f32,
 	pub depth: u32,
 	pub branch_id: u32,
 	pub major_parent: u32,
 	/// Linear RGB from the original part's material.
 	pub palette: Vec3,
-	pub _padding: f32,
+	pub collar: f32,
 	pub tangent_start: Vec3,
-	pub _pad_start: f32,
+	pub guide_start: u32,
 	pub tangent_end: Vec3,
-	pub _pad_end: f32,
+	pub guide_end: u32,
 }
 
 impl Default for BranchDescriptor {
@@ -299,11 +300,11 @@ impl Default for BranchDescriptor {
 			branch_id: 0,
 			major_parent: PARENT_NONE,
 			palette: Vec3::new(0.34, 0.22, 0.11),
-			_padding: 0.0,
+			collar: 0.0,
 			tangent_start: Vec3::ZERO,
-			_pad_start: 0.0,
+			guide_start: 0,
 			tangent_end: Vec3::ZERO,
-			_pad_end: 0.0,
+			guide_end: 0,
 		}
 	}
 }
@@ -314,8 +315,14 @@ impl BranchDescriptor {
 		self.tangent_end = end;
 		self
 	}
+
+	/// Longitudinal bark coordinate at the tip, in mean trunk diameters.
+	pub fn bark_end(&self) -> f32 {
+		self.twist + self.p0.distance(self.p2) / (self.root_radius_m + self.tip_radius_m).max(0.11)
+	}
+
 	pub fn with_junction_blend(mut self, fraction: f32) -> Self {
-		self._padding = fraction.clamp(0.0, 0.2);
+		self.collar = fraction.clamp(0.0, 0.2);
 		self
 	}
 
@@ -366,11 +373,11 @@ impl BranchDescriptor {
 		pack_u32(&mut out, 72, self.branch_id);
 		pack_u32(&mut out, 76, self.major_parent);
 		pack_vec3(&mut out, 80, self.palette);
-		pack_f32(&mut out, 92, self._padding);
+		pack_f32(&mut out, 92, self.collar);
 		pack_vec3(&mut out, 96, self.tangent_start);
-		pack_f32(&mut out, 108, self._pad_start);
+		pack_u32(&mut out, 108, self.guide_start);
 		pack_vec3(&mut out, 112, self.tangent_end);
-		pack_f32(&mut out, 124, self._pad_end);
+		pack_u32(&mut out, 124, self.guide_end);
 		out
 	}
 }
@@ -638,7 +645,7 @@ impl WoodLod {
 
 	pub fn index_count(self) -> u32 {
 		let segs = self.rings().saturating_sub(1);
-		segs * self.sides() * 6 + self.sides() * 3
+		segs * self.sides() * 6 + (2 * self.sides() - 2) * 3
 	}
 
 	pub fn vertex_count(self) -> u32 {
@@ -668,9 +675,9 @@ mod tests {
 		);
 		assert_eq!(BranchDescriptor::SHADER_SIZE.get(), BRANCH_DESCRIPTOR_STRIDE);
 		assert_eq!(LeafDescriptor::SHADER_SIZE.get(), LEAF_DESCRIPTOR_STRIDE);
-		assert_eq!(WoodLod::Near.index_count(), 264);
-		assert_eq!(WoodLod::Mid.index_count(), 126);
-		assert_eq!(WoodLod::Far.index_count(), 60);
+		assert_eq!(WoodLod::Near.index_count(), 282);
+		assert_eq!(WoodLod::Mid.index_count(), 138);
+		assert_eq!(WoodLod::Far.index_count(), 66);
 		Ok(())
 	}
 

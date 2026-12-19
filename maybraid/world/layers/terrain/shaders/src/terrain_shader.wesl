@@ -1451,6 +1451,7 @@ fn fragment(
     //-----------------------------------------------------
 
     let relief_weight = pom_w * fissures;
+    @if(!SKIP_CRACK_POM)
     if (relief_weight > 1e-4 && uncovered * fissures > GRASS_CRACK_SKIP) {
         let hit =
             trace_relief(
@@ -1641,6 +1642,7 @@ fn fragment(
             * length(V.xz)
             / max(dot(macro_n, V), GRASS_RAY_DENOM_MIN);
 
+        @if(!SKIP_GRASS_POM)
         if (grass_pom_w > 1e-4) {
             var hit = GrassHit(vec3<f32>(0.0), 0.0, false);
 
