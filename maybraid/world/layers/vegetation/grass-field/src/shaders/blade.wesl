@@ -283,7 +283,8 @@ fn fragment(in: BladeVertexOutput) -> @location(0) vec4<f32> {
         let meadow = value_noise_2(p * 0.58);
         let fleck = value_noise_2(p * vec2<f32>(3.6, 5.1));
         let cover = meadow * 0.57 + fleck * 0.43;
-        if (cover < 0.29 + 0.46 * dot(uv,uv)) { discard; }
+        let rim = smoothstep(0.70, 1.0, max(abs(uv.x), abs(uv.y)));
+        if (cover < 0.39 + 0.55 * rim) { discard; }
         color *= 0.86 + 0.32 * meadow;
     } else if (in.frond.y > 0.5 && pitch < 0.5) {
         let x = abs(in.frond.x);

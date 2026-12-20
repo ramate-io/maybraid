@@ -66,6 +66,16 @@ impl GroveGpuVisuals {
 		})
 	}
 
+	/// HCSG generation can precede RenderStartup. Cache the compact source
+	/// unless a CPU path is confirmed, independent of transient adapter
+	/// readiness. Admission still gates the host that consumes it.
+	pub(crate) fn population_requested() -> bool {
+		GPU_FOREST_VISUALS.load(Ordering::Relaxed)
+			&& GPU_GRASS_BACKEND.lock().is_ok_and(|backend| {
+				backend.as_ref().is_some_and(GrassGpuReadiness::wants_population)
+			})
+	}
+
 	/// The ordinary grass renderer can also present CPU-authored sites.
 	/// Use the procedural source on compute adapters. The render queue holds
 	/// new populations while the pipeline compiles.

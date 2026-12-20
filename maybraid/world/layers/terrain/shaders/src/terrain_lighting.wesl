@@ -96,7 +96,12 @@ fn depth_edge_laplacian(pos: vec4<f32>, strength: f32) -> f32 {
     let dL = prepass_depth(pos + vec4<f32>(-1.0,  0.0, 0.0, 0.0), 0);
     let dU = prepass_depth(pos + vec4<f32>( 0.0,  1.0, 0.0, 0.0), 0);
     let dD = prepass_depth(pos + vec4<f32>( 0.0, -1.0, 0.0, 0.0), 0);
-    let lap = abs((dR + dL + dU + dD) - (4.0 * d0));
+    // Reverse Z: a nearer prepass caster increases the neighbour sum.
+    // With shared tree depth, ink only the foreground side of a ridge so
+    // leaves cannot paint a dark outline onto the terrain behind them.
+    let difference = 4.0 * d0 - (dR + dL + dU + dD);
+    @if(WORLD_TREE_DEPTH && !WORLD_REFERENCE) let lap = max(difference, 0.0);
+    @if(!WORLD_TREE_DEPTH || WORLD_REFERENCE) let lap = abs(difference);
     let scale = max(0.05, abs(1000.0 * d0));
     return saturate((lap / scale) * strength);
 }

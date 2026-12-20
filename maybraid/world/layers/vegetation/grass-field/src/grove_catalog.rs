@@ -399,7 +399,7 @@ mod tests {
 	#[test]
 	fn native_same_batch_retirement_never_writes_past_live_storage() {
 		let backend = crate::GrassGpuReadiness::default();
-		backend.configure(4096, 4096, true);
+		backend.configure(4096, 4096, crate::GrassGpuMode::GpuDriven);
 		let mut catalog = GrassGroveCatalog::render_with_backend(backend);
 		let make = |count| {
 			let patch = crate::GrassPatch::isolated_clump(1, Vec3::ZERO, count);
@@ -427,7 +427,7 @@ mod tests {
 	fn native_aggregate_rejection_never_reaches_render_and_retirement_releases_lease(
 	) -> anyhow::Result<()> {
 		let backend = crate::GrassGpuReadiness::default();
-		backend.configure(640, 640, true);
+		backend.configure(640, 640, crate::GrassGpuMode::GpuDriven);
 		let mut main = GrassGroveCatalog::with_descriptors();
 		main.set_backend(backend.clone());
 		let mut render = GrassGroveCatalog::render_with_backend(backend.clone());

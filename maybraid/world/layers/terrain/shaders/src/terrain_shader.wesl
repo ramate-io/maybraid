@@ -440,9 +440,7 @@ fn relief_random(
 // geometry drive:
 //   1. physical near-field POM
 //   2. broadened far-field coloration
-fn relief_edge_distance(
-    p: vec2<f32>
-) -> f32 {
+fn relief_edge_distance(p: vec2<f32>, physical: bool) -> f32 {
     let domain = p / CRACK_CELL_M;
 
     let cell = vec2<i32>(
@@ -454,9 +452,19 @@ fn relief_edge_distance(
     var first = 1e10;
     var second = 1e10;
 
-    for (var z = -1; z <= 1; z = z + 1) {
-        for (var x = -1; x <= 1; x = x + 1) {
-            let offset = vec2<i32>(x, z);
+    // For 10 cm relief only the four cells touching the closest corner
+    // can contribute. Let u in [0,0.5] be distance to the corner along an
+    // omitted axis. With features in [0.3,0.7], the omitted distance minus
+    // the home distance is at least 1.3-u - length(vec2(0.7-u,0.7)).
+    // Its minimum is 0.07198 cells (12.95 cm). Preserve all nine for
+    // broadened visual cracks, which can exceed that margin.
+    @if(WORLD_REFERENCE) let compact = false;
+    @if(!WORLD_REFERENCE) let compact = physical && CRACK_WIDTH_M <= 0.071 * CRACK_CELL_M;
+    let origin = select(vec2<i32>(-1), select(vec2<i32>(-1), vec2<i32>(0), local >= vec2<f32>(0.5)), compact);
+    let count = select(3, 2, compact);
+    for (var z = 0; z < count; z += 1) {
+        for (var x = 0; x < count; x += 1) {
+            let offset = origin + vec2<i32>(x, z);
             let id = cell + offset;
 
             // Limited jitter keeps the local
@@ -513,7 +521,7 @@ fn relief_height(
     p: vec2<f32>
 ) -> f32 {
     return relief_height_from_edge(
-        relief_edge_distance(p)
+        relief_edge_distance(p, true)
     );
 }
 
@@ -1341,10 +1349,12 @@ fn fragment(
     // This stays active after POM disappears.
     //-----------------------------------------------------
 
-    // One 9-cell Voronoi at the surface sample. Far coloration
-    // and the POM h0 test share it; only the march walks new p.
-    let surface_edge =
-        relief_edge_distance(relief_p);
+    // Far coloration and the POM h0 test share a sample. Both terms
+    // are zero on vertical cliffs.
+    var surface_edge = CRACK_FAR_WIDTH_M;
+    if (slope_w > 0.0) {
+        surface_edge = relief_edge_distance(relief_p, camera_distance <= CRACK_FAR_WIDTH_START_M);
+    }
 
     let visual_height =
         relief_visual_height_from_edge(
@@ -1409,7 +1419,7 @@ fn fragment(
     var surface_meadow = 0.0;
     var grass_patch_w = 0.0;
 
-    if (authored_coverage > 1e-4) {
+    if (authored_coverage > 1e-4 && grass_slope > 0.0) {
         grass_prepare_eval();
 
         regional_lushness =
@@ -1471,8 +1481,18 @@ fn fragment(
         // POM normal
         //-------------------------------------------------
 
-        let gradient =
-            relief_gradient(q);
+        // Each nearest distance is 1-Lipschitz. If their difference is
+        // more than two normal steps beyond the rim, the initial hit is
+        // on a plateau and all four gradient taps are exactly one.
+        var gradient = vec2<f32>(0.0);
+        @if(WORLD_REFERENCE) gradient = relief_gradient(q);
+        @if(!WORLD_REFERENCE) {
+            // Include division and position rounding at large world offsets.
+            let margin = 2.0 * CRACK_NORMAL_EPS_M + 1e-6 * max(1.0, max(abs(q.x), abs(q.y)));
+            if (surface_edge <= CRACK_WIDTH_M + margin) {
+                gradient = relief_gradient(q);
+            }
+        }
 
         // Exact local implicit-surface gradient:
         //
