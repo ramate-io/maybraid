@@ -62,6 +62,7 @@ fn cascade_shadow(light_index: u32, index: u32, world: vec3<f32>, normal: vec3<f
 }
 
 fn directional_shadow(light_index: u32, world: vec3<f32>, normal: vec3<f32>) -> f32 {
+    @if(WORLD_NO_RECEIVE) return 1.0;
     if (light_index >= lights.n_directional_lights || !has_cascades(light_index)) { return 1.0; }
     let light = lights.directional_lights[light_index];
     let depth = -(camera.view_from_world * vec4<f32>(world, 1.0)).z;
@@ -90,9 +91,13 @@ fn directional_shadow(light_index: u32, world: vec3<f32>, normal: vec3<f32>) -> 
 // native Bevy fog formulas and camera settings, including shadowed directional
 // inscattering. Views without DistanceFog bind the native mode-Off uniform.
 fn apply_fog(linear_color: vec3<f32>, world_position: vec3<f32>) -> vec3<f32> {
+    @if(WORLD_NO_FOG) return linear_color;
     if (distance_fog.mode == FOG_MODE_OFF) { return linear_color; }
     let view_to_world = world_position - camera.world_position;
     let distance = length(view_to_world);
+    @if(!WORLD_REFERENCE)
+    if (distance_fog.mode == FOG_MODE_LINEAR && distance <= distance_fog.be.x
+        && distance_fog.be.y > distance_fog.be.x) { return linear_color; }
     let direction = view_to_world / max(distance, 1e-5);
     var scattering = vec3<f32>(0.0);
     if (distance_fog.directional_light_color.a > 0.0) {

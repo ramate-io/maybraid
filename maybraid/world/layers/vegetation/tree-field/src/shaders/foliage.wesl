@@ -389,6 +389,7 @@ fn fragment(in: LeafVertexOutput, @builtin(front_facing) front: bool) -> @locati
         alpha = foliage_coverage(in,footprint);
     }
     let n = normalize(select(-in.world_normal, in.world_normal, front));
+    @if(WORLD_UNLIT || WORLD_FLAT) return vec4<f32>(in.albedo, alpha);
     let color = tree_foliage_lit(in.albedo, n, in.world_position,
         view.world_position.xyz - in.world_position, 1.0, 0.35);
     return vec4<f32>(tree_finish_color(apply_fog(color,in.world_position)), alpha);
@@ -468,6 +469,7 @@ fn broadleaf_paint(in:LeafVertexOutput) -> vec2<f32> {
 fn authored_fragment(in: LeafVertexOutput, front: bool, footprint:f32) -> vec4<f32> {
     @if(TREE_CORE) let paint_sample=broadleaf_paint(in);
     @if(!TREE_CORE) let paint_sample=authored_coverage(in,footprint);
+    @if(WORLD_FLAT) return vec4<f32>(in.albedo, 1.0);
     let pigment=paint_sample.x;
     let fleck=paint_sample.y;
     let geometry=u32(in.pack.z+0.5)-2u;
@@ -501,6 +503,7 @@ fn authored_fragment(in: LeafVertexOutput, front: bool, footprint:f32) -> vec4<f
         transmission=0.40;
     }
     let albedo=foliage_painted_palette(in.albedo,in.canopy_tone.x,warmth)*mix(0.91,1.09,variation);
+    @if(WORLD_UNLIT) return vec4<f32>(albedo, 1.0);
     let color=tree_foliage_lit(albedo,n,in.world_position,
         view.world_position.xyz-in.world_position,occ,transmission);
     let paint=color*select(1.0,1.19+0.72*fleck+0.49*in.canopy_position.z,broadleaf);
@@ -548,6 +551,13 @@ fn coverage_fragment(in: LeafVertexOutput) -> @location(0) vec4<f32> {
     let footprint=max(length(dpdx(in.world_position)),length(dpdy(in.world_position)));
     let alpha=foliage_coverage(in,footprint);
     return vec4<f32>(0.0,0.0,0.0,alpha);
+}
+
+// Shared depth has no color attachments. Keep the same cutout function.
+@fragment
+fn prepass_fragment(in: LeafVertexOutput) {
+    let footprint=max(length(dpdx(in.world_position)),length(dpdy(in.world_position)));
+    let alpha=foliage_coverage(in,footprint);
 }
 
 // Depth-only cascade pass: identical geometry and cutouts, with no light or

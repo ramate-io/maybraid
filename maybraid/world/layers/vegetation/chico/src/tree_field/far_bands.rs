@@ -87,9 +87,15 @@ fn authored_palms_and_banyans_keep_connected_silhouettes_as_geometry_drops() -> 
 			.next()
 			.ok_or_else(|| anyhow::anyhow!("missing grove record"))?
 			.1;
-		let center = origin + Vec3::new(50., 10., 50.);
+		// The entire silhouette must fit. A fixed camera 65 m from a
+		// 200 m tree can legitimately cull a parent outside the frustum
+		// while a child crosses into view.
+		let center = (field.bounds.min + field.bounds.max) * 0.5;
+		let half = (field.bounds.max - field.bounds.min) * 0.5;
+		let fit = half.z + half.y.max(half.x * 9.0 / 16.0) / 0.5_f32.tan();
+		let near = fit.max(65.0);
 		let mut near_triangles = 0;
-		for (lod, distance) in [(0, 65.), (1, 205.), (2, 875.)] {
+		for (lod, distance) in [(0, near), (1, near + 140.), (2, near + 810.)] {
 			let selector = TreeSelector::from_view(
 				look_view(center - distance * Vec3::Z, center, LodThresholds::grove_tree()),
 				&owner_settings(),
