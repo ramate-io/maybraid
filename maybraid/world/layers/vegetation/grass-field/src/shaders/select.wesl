@@ -74,6 +74,10 @@ fn select(
     if (blade.height_m <= 0.0) {
         return;
     }
+    @if(GRASS_AUDIT) {
+        atomicAdd(&counters[3], 1u);
+        if (blade.shape.z >= POPULATION_BIAS) { atomicAdd(&counters[7], 1u); }
+    }
     let capacity = u32(view.counts.y);
     if (span_count == 0u) {
         let radius = max_wind_displacement_m(blade.height_m, view.wind.w, blade.shape.z)
@@ -116,9 +120,9 @@ fn select(
     // The distant wash uses one two-triangle card per colony. Reserve a
     // card-list slot independently of blade thinning. The address has < 25
     // bits even at maximum arena size. Bit 30 tags this unexpanded card.
-    if (blade.shape.z >= POPULATION_BIAS && blade.shape.z < HABITAT_MARK && blade.palette.w < -0.4) {
+    if (blade.shape.z >= POPULATION_BIAS && blade.shape.z < HABITAT_MARK && blade.shape.x < 0.0 && blade.palette.w < -0.4) {
         let distance_m = length(view.world_position.xyz - blade.root);
-        if (distance_m > 9.0 && distance_m < view.lod_distances.w && quota > 1u) {
+        if (distance_m > 12.0 && distance_m < view.lod_distances.w && quota > 1u) {
             append_list(2u, GROUND_STROKE | blade_index, capacity);
             if (bucket == 2u) { quota -= 1u; }
         }

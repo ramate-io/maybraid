@@ -97,34 +97,29 @@ Refresh these PNGs whenever the look changes.
 
 ## Honest measurements
 
-Taken from the CPU-mirrored select path (same math as `select_wood.wesl` /
-`select_foliage.wesl`) on a 36 m grove at 12 m spacing, 720p, 55° FOV.
-**Not** a GPU timer capture — this environment has no M1-class Apple Silicon
-sample.
+Run `cpu_select_reports_grove_work` in the tree field's `gpu_path` integration
+test to reproduce these CPU selection counts. The fixture uses a 36 m grove
+at 12 m spacing, a 720p view with a 1 radian vertical field of view, and a
+camera at (12, 8, 22) looking at (12, 7, 12).
 
-Resident memory is `plants × 96 B + branches × 80 B + leaves × 64 B` plus six
-LOD lists (`max_per_lod × 4 B`) and 120 B of indirect args per view.
+| Fixture | Count |
+| --- | ---: |
+| Resident plants / branches / leaves | 9 / 216 / 4,487 |
+| Submitted wood / foliage instances | 199 / 4,021 |
+| Submitted triangles | 596,536 |
+| Packed descriptor bytes | 603,136 |
 
-CPU-mirrored 36 m grove at 12 m spacing, 720p, looking from ~22 m:
-
-| | Count |
-| --- | --- |
-| Resident plants / branches / leaves | 9 / 216 / 4414 |
-| Submitted wood / foliage instances | 199 / 3986 |
-| Submitted triangles | 45 414 |
-| Descriptor bytes | 300 640 |
-
-Do not read triangle reduction as a raster-cost win by itself: far foliage
-uses fewer leaves but larger size scale. Apple Silicon / M1-class GPU timers:
-**not measured here**. Leaf count approaches `MAX_LEAVES_PER_PLANT` (512) per
-tree; outer canopy shells are packed across every limb first so a clamp keeps
-the crown.
+Each plant, branch and leaf record currently occupies 128 bytes. A plant
+includes a 32-byte pose. Descriptor bytes exclude allocation slack, six
+per-view LOD lists, indirect arguments and staging buffers. Far foliage
+can cover more pixels per instance, so measure raster cost separately.
 
 ## Species pilot
 
 See [PILOT.md](PILOT.md) for the authored Palm Shade / Jungle Massives / Temperate Lower Massives fixtures, actual species inventories, matched GLB/GPU captures, and measurement limits.
 
-The experimental world switch supports directional shadows with explicit
-`MAYBRAID_CANOPY_SHADOWS=full` or `off`; default/proxy retains legacy presentation.
+The GPU world path supports [directional shadows](../tree-field/README.md#sun-shadows).
+The default `proxy` mode uses fitted GPU casters. Select
+`MAYBRAID_CANOPY_SHADOWS=full` for mesh casting or `off` to omit tree casters.
 The isolated `shadow-palm-edge-*` captures compare casting off/on. Point and spot
 shadow maps are outside this custom path's current support.

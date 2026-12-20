@@ -20,6 +20,7 @@ are `vegetation_shaders::wesl::<stem>`:
 | `wind` | Root-anchored field + stiffness-aware deformation |
 | `lod` | Projected height (actual render resolution), nested keep, buckets |
 | `shading` | Painterly two-sided lighting, wood albedo, leaf wrap / crown gradient |
+| `shadows` | Camera, directional cascades and distance fog shared by tree and grass colour passes via [`ShadowReceiverPlugin`](src/shadows.rs) at group 1 |
 | `layout` | Compact Rust/WESL buffer contracts (grass). Bush descriptors live in `vegetation-bush-field`. |
 
 Grass GPU entry points (and the [#1638](https://github.com/ramate-io/maybraid/issues/1638)
@@ -47,7 +48,7 @@ macro density, and variable-width tuft groups. Evaluate this shared density
 before the finer nine-neighbor leaf mask. Map `paint` to palette groups rather
 than adding independent speckle. All coverage thresholds and `discard` decisions
 remain in the renderer; use the same inputs and policy for color and shadows.
-The library has no bindings, descriptors, camera/time inputs, or `discard`.
+The canopy module has no bindings, descriptors, camera/time inputs, or `discard`.
 
 `canopy_supported_density(field_density, local_rest, inner_radius, outer_radius)`
 retains foliage around an attachment area, fading back to the shared field toward

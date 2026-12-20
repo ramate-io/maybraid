@@ -31,6 +31,7 @@ pub struct GroveGpuVisuals {
 	pub grass: Option<GrassPatch>,
 	/// Additional recipe contributions retain their biome-specific grass palettes.
 	pub additional_grass: Vec<GrassPatch>,
+	pub(crate) streamed: bool,
 }
 
 impl GroveGpuVisuals {
@@ -63,6 +64,16 @@ impl GroveGpuVisuals {
 			}) && GPU_GRASS_BACKEND.lock().is_ok_and(|backend| {
 			backend.as_ref().is_none_or(GrassGpuReadiness::supports_submission)
 		})
+	}
+
+	/// HCSG generation can precede RenderStartup. Cache the compact source
+	/// unless a CPU path is confirmed, independent of transient adapter
+	/// readiness. Admission still gates the host that consumes it.
+	pub(crate) fn population_requested() -> bool {
+		GPU_FOREST_VISUALS.load(Ordering::Relaxed)
+			&& GPU_GRASS_BACKEND.lock().is_ok_and(|backend| {
+				backend.as_ref().is_some_and(GrassGpuReadiness::wants_population)
+			})
 	}
 
 	/// The ordinary grass renderer can also present CPU-authored sites.
@@ -140,6 +151,14 @@ impl GroveGpuVisuals {
 		if !Self::admitted() || tiles.is_empty() {
 			return Self::default();
 		}
+		Self::claim_shared(tiles, settings, AuthoredGroveCatalog::grow(tiles))
+	}
+
+	pub(crate) fn claim_shared(
+		tiles: &[ForestGroveTile],
+		settings: &TreeFieldSettings,
+		plants: Arc<[vegetation_groves::AuthoredGrovePlant]>,
+	) -> Self {
 		let grass = tiles
 			.iter()
 			.filter_map(|tile| {
@@ -147,55 +166,27 @@ impl GroveGpuVisuals {
 				(!sites.is_empty()).then(|| super::ground_cover::patch(tile, sites))
 			})
 			.collect();
-		Self::claim_fields(tiles, settings, grass)
+		Self::claim_fields(plants, settings, grass)
 	}
 
 	pub(crate) fn claim_fields(
-		tiles: &[ForestGroveTile],
+		plants: Arc<[vegetation_groves::AuthoredGrovePlant]>,
 		settings: &TreeFieldSettings,
-		mut grass: Vec<GrassPatch>,
+		grass: Vec<GrassPatch>,
 	) -> Self {
 		let slots = grass.iter().map(GrassPatch::slot_count).sum::<usize>();
 		if slots > vegetation_grass_field::GrassFieldSettings::default().max_blades as usize {
 			warn!("grass site capacity exceeded; retaining complete legacy presentation");
 			return Self::default();
 		}
-		let mut catalog = match AuthoredGroveCatalog::from_tiles(tiles, settings) {
+		let streamed = GPU_FOREST_BACKEND.lock().is_ok_and(|backend| backend.is_some());
+		let catalog = match AuthoredGroveCatalog::from_shared(plants, settings, streamed) {
 			Ok(catalog) => catalog,
 			Err(reason) => {
 				warn!(target: "maybraid.tree_field", reason, "grove admission failed; retaining complete legacy presentation");
 				return Self::default();
 			}
 		};
-		// Reserve real address ranges before suppressing legacy kits. Native GPU
-		// catalogs use these same offsets, so fragmentation cannot evade the cap.
-		if let Ok(backend) = GPU_FOREST_BACKEND.lock() {
-			if let Some(backend) = backend.as_ref() {
-				let counts = [
-					catalog.field.plants.len(),
-					catalog.field.branches.len(),
-					catalog.field.leaves.len(),
-				];
-				let Some(lease) = backend.reserve(counts) else {
-					warn!(
-						"tree residency capacity exceeded; retaining complete legacy presentation"
-					);
-					return Self::default();
-				};
-				Arc::make_mut(&mut catalog.field).gpu_reservation = Some(lease);
-			}
-		}
-		if let Ok(backend) = GPU_GRASS_BACKEND.lock() {
-			if let Some(backend) = backend.as_ref() {
-				for patch in &mut grass {
-					let Some(lease) = backend.reserve(patch.slot_count()) else {
-						warn!("grass residency capacity exceeded; retaining complete legacy presentation");
-						return Self::default();
-					};
-					patch.gpu_reservation = Some(lease);
-				}
-			}
-		}
 		let has_wood = !catalog.plants.is_empty();
 		// Empty recipes still own an empty catalog, preventing accidental legacy
 		// activation when another contribution streams into the logical grove.
@@ -207,6 +198,7 @@ impl GroveGpuVisuals {
 			authored,
 			grass: patches.next(),
 			additional_grass: patches.collect(),
+			streamed,
 			..Self::default()
 		}
 	}

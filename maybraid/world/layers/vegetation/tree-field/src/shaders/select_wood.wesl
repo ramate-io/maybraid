@@ -3,8 +3,9 @@
 import vegetation_shaders::wesl::lod::{catalog_select_index, lod_bucket, LodThresholds};
 import vegetation_shaders::wesl::layout::GrassViewUniform;
 import vegetation_shaders::wesl::wind::max_wind_displacement_m;
-import vegetation_shaders::wesl::grove::{GroveVisibleSpan, span_step, SPAN_ITEM_NONE};
-import vegetation_tree_field::shaders::layout::{PlantDescriptor, BranchDescriptor};
+import vegetation_shaders::wesl::grove::GroveVisibleSpan;
+import vegetation_tree_field::shaders::layout::{pose_vector, PlantDescriptor, BranchDescriptor};
+import vegetation_tree_field::shaders::authored_lod::authored_wood_bucket;
 
 @group(0) @binding(0) var<uniform> view: GrassViewUniform;
 @group(0) @binding(1) var<storage, read> plants: array<PlantDescriptor>;
@@ -31,11 +32,11 @@ fn plant_bucket(plant: PlantDescriptor) -> u32 {
     let radius = max_wind_displacement_m(plant.height_m, view.wind.w, plant.wood_stiffness)
         + max(plant.height_m, plant.crown_radius_m)
         + plant.crown_radius_m * 0.35;
-    let center = plant.root + plant.up * (plant.height_m * 0.5);
+    let center = plant.root + plant.pose_translation + pose_vector(plant, plant.up) * (plant.height_m * 0.5);
     if (!sphere_in_frustum(center, radius, view.clip_from_world)) {
         return 3u;
     }
-    let distance = length(view.world_position.xyz - plant.root);
+    let distance = length(view.world_position.xyz - (plant.root + plant.pose_translation));
     let thresholds = LodThresholds(
         view.lod_distances.y,
         view.lod_distances.z,
@@ -93,21 +94,19 @@ fn select(
         if (branch_index >= branch_count) {
             return;
         }
-        var mapped_index = SPAN_ITEM_NONE;
-        var cursor = 0u;
-        for (var i = 0u; i < span_count; i++) {
-            let step = span_step(visible_spans[i], branch_index, cursor, 0u);
-            if (step.x == 1u) {
-                mapped_index = step.y;
-                bucket = step.z;
-                break;
-            }
-            cursor += step.y;
+        // First exclusive end beyond the dense ordinal. Repeated ends
+        // represent empty ranges. Catalog offsets need not be ordered.
+        var lo = 0u;
+        var hi = span_count;
+        while (lo < hi) {
+            let mid = (lo + hi) >> 1u;
+            if (visible_spans[mid].branch_end <= branch_index) { lo = mid + 1u; }
+            else { hi = mid; }
         }
-        if (mapped_index == SPAN_ITEM_NONE) {
-            return;
-        }
-        branch_index = mapped_index;
+        if (lo == span_count) { return; }
+        let span = visible_spans[lo];
+        branch_index = span.branch_off + (branch_index - (span.branch_end - span.branch_count));
+        bucket = span.lod;
     } else if (branch_index >= branch_count) {
         return;
     }
@@ -118,15 +117,20 @@ fn select(
     } else if ((plant.flags & 1u) == 0u) {
         return;
     }
-    if (bucket > 2u) {
+    if (bucket > 2u || plant.pose_state == 2u) {
         return;
     }
-    if ((plant.flags & 8u) == 0u && branch.depth > max_depth_for(bucket)) {
+    if ((plant.flags & 8u) != 0u) {
+        bucket = authored_wood_bucket(view, plant, branch, bucket);
+        if (bucket < 3u) { append_list(bucket, branch_index, u32(view.counts.y)); }
+        return;
+    }
+    if (branch.depth > max_depth_for(bucket)) {
         return;
     }
     let capacity = u32(view.counts.y);
     let keep_fraction = min(1.0, f32(capacity) / max(f32(branch_count), 1.0));
-    if ((plant.flags & 8u) == 0u && branch.keep_rank >= keep_fraction && branch.parent_index != PARENT_NONE) {
+    if (branch.keep_rank >= keep_fraction && branch.parent_index != PARENT_NONE) {
         return;
     }
     append_list(bucket, branch_index, capacity);

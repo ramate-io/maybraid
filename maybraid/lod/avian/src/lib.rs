@@ -7,8 +7,10 @@
 //!
 //! Generate and present id lookup stays on [`lod::hcsg::HcsgStorage`].
 
+mod distant;
 mod layers;
 
+pub use distant::{DistantGeometry, DistantHit, DistantQuery, GameplayQuery};
 pub use layers::{AvianLodHostVolume, AvianLodQueryVolume, PhysicsInteractionLayer};
 pub use lod_gimme::{
 	GimmeLodSceneCullPlugin as AvianLodSceneCullPlugin,

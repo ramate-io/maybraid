@@ -38,7 +38,8 @@ const DEFAULT_STYLE: [f32; 7] = [0.04, 0.92, 0.25, 0.75, 1.0, 3.5, 0.18];
 
 /// Packed, fixed-layout GPU representation of one material reference.
 ///
-/// Channel meaning is a shader contract. Bump-out uses rasters 0–4 and scalars 0–6.
+/// Rasters 0–4 and scalars 0–6 describe the canopy. Playable overlays
+/// also use scalar 7 for the distance at which individual trees retire.
 #[derive(Clone, Copy, Debug, ShaderType)]
 pub struct BumpOutUniform {
 	pub colors: [Vec4; MATERIAL_PALETTE_SLOTS],
@@ -156,6 +157,7 @@ impl Material for BumpOutMaterial {
 		_layout: &MeshVertexBufferLayoutRef,
 		_key: MaterialPipelineKey<Self>,
 	) -> Result<(), SpecializedMeshPipelineError> {
+		descriptor.label = Some("grove/terrain-proxy".into());
 		descriptor.primitive.cull_mode = None;
 		Ok(())
 	}
@@ -166,6 +168,10 @@ pub struct BumpOutMaterialPlugin;
 
 impl Plugin for BumpOutMaterialPlugin {
 	fn build(&self, app: &mut App) {
+		// Standalone terrain previews also compile the stand vertex path.
+		if !app.is_plugin_added::<crate::VegetationWeslPlugin>() {
+			app.add_plugins(crate::VegetationWeslPlugin);
+		}
 		embedded_asset!(app, "bump_out_material.wesl");
 		app.add_plugins(MaterialPlugin::<BumpOutMaterial>::default())
 			.add_systems(PostUpdate, disable_bump_out_shadow_casters);

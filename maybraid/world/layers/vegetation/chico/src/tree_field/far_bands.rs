@@ -5,6 +5,7 @@ use crate::grove::forest_world_sample;
 use crate::{ChicoGroveHost, ForestGroveKind, ForestGroveRecipe, ForestLayer, GroveGpuVisuals};
 use bevy::camera::CameraProjection;
 use bevy::prelude::*;
+use std::collections::HashSet;
 use std::sync::Arc;
 use vegetation_grass_field::{GroveId, GroveVisibleSpan};
 use vegetation_groves::GroveExtent;
@@ -17,7 +18,7 @@ fn look_view(origin: Vec3, target: Vec3, thresholds: LodThresholds) -> GrassView
 		.to_matrix()
 		.inverse();
 	let projection = PerspectiveProjection {
-		fov: 2.0,
+		fov: 1.0,
 		aspect_ratio: 16.0 / 9.0,
 		near: 0.1,
 		far: 2500.0,
@@ -44,8 +45,7 @@ fn look_view(origin: Vec3, target: Vec3, thresholds: LodThresholds) -> GrassView
 }
 
 #[test]
-fn authored_palms_and_banyans_keep_every_structural_record_across_detail_bands()
--> anyhow::Result<()> {
+fn authored_palms_and_banyans_keep_connected_silhouettes_as_geometry_drops() -> anyhow::Result<()> {
 	let _lock = GroveGpuVisuals::lock_admission();
 	GroveGpuVisuals::admit(true);
 	let world = forest_world_sample();
@@ -87,15 +87,19 @@ fn authored_palms_and_banyans_keep_every_structural_record_across_detail_bands()
 			.next()
 			.ok_or_else(|| anyhow::anyhow!("missing grove record"))?
 			.1;
-		let selector = TreeSelector::from_view(
-			look_view(
-				Vec3::new(50.0, 20.0, -50.0),
-				Vec3::new(50.0, 10.0, 50.0),
-				LodThresholds::grove_tree(),
-			),
-			&owner_settings(),
-		);
-		for lod in 0..3 {
+		// The entire silhouette must fit. A fixed camera 65 m from a
+		// 200 m tree can legitimately cull a parent outside the frustum
+		// while a child crosses into view.
+		let center = (field.bounds.min + field.bounds.max) * 0.5;
+		let half = (field.bounds.max - field.bounds.min) * 0.5;
+		let fit = half.z + half.y.max(half.x * 9.0 / 16.0) / 0.5_f32.tan();
+		let near = fit.max(65.0);
+		let mut near_triangles = 0;
+		for (lod, distance) in [(0, near), (1, near + 140.), (2, near + 810.)] {
+			let selector = TreeSelector::from_view(
+				look_view(center - distance * Vec3::Z, center, LodThresholds::grove_tree()),
+				&owner_settings(),
+			);
 			let span = GroveVisibleSpan {
 				branch_off: record.branch_off,
 				branch_count: record.branch_count,
@@ -104,13 +108,42 @@ fn authored_palms_and_banyans_keep_every_structural_record_across_detail_bands()
 				lod,
 			};
 			let lists = selector.compact_catalog(&catalog, Some(&[span]));
-			assert_eq!(lists.submitted_wood as usize, field.branches.len(), "{kind:?} band {lod}");
-			assert_eq!(lists.submitted_foliage as usize, field.leaves.len(), "{kind:?} band {lod}");
+			assert_eq!(record.branch_off, 0);
+			assert_eq!(record.leaf_off, 0);
+			assert!(selector.pruning_preserves_parents(&field.plants, &field.branches, &lists));
 			assert_eq!(lists.wood_overflow, [0; 3]);
 			assert_eq!(lists.foliage_overflow, [0; 3]);
+			let wood: HashSet<_> = lists.wood.iter().flatten().copied().collect();
+			let leaves: HashSet<_> = lists.foliage.iter().flatten().copied().collect();
+			for plant in &field.plants {
+				if plant.branch_count > 0 {
+					assert!(
+						wood.contains(&plant.branch_offset),
+						"{kind:?} band {lod}: missing trunk"
+					);
+				}
+				if plant.leaf_count > 0 {
+					assert!(
+						leaves.contains(&plant.leaf_offset),
+						"{kind:?} band {lod}: missing crown"
+					);
+				}
+			}
+			eprintln!(
+				"{kind:?} {distance}m: wood {}/{}, foliage {}/{}, {} triangles",
+				lists.submitted_wood,
+				field.branches.len(),
+				lists.submitted_foliage,
+				field.leaves.len(),
+				lists.triangle_count()
+			);
+			if lod == 0 {
+				near_triangles = lists.triangle_count();
+			} else if lod == 2 {
+				assert!(lists.triangle_count() < near_triangles);
+			}
+			assert_eq!(selector.compact_catalog(&catalog, Some(&[])).submitted(), 0);
 		}
-		let culled = selector.compact_catalog(&catalog, Some(&[]));
-		assert_eq!(culled.submitted(), 0);
 	}
 	GroveGpuVisuals::admit(false);
 	Ok(())

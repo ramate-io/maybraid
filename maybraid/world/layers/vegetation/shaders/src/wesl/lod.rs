@@ -53,12 +53,11 @@ impl LodThresholds {
 		}
 	}
 
-	/// Grove-owned tree fields replace High (~400 m), Medium (~500 m), and Low
-	/// (to the 1 km present ring). `card_m` is the finite drop distance.
+	/// Tube and foliage detail use their own bands inside the 1 km host ring.
 	pub fn grove_tree() -> Self {
 		Self {
-			near_m: 400.0,
-			mid_m: 520.0,
+			near_m: 90.0,
+			mid_m: 260.0,
 			card_m: 1_000.0,
 			near_density: 1.0,
 			mid_density: 1.0,
@@ -189,8 +188,8 @@ mod tests {
 		}
 		let grove = LodThresholds::grove_tree();
 		assert_eq!(lod_bucket(50.0, 12.0, 0.0, 1080.0, 1.0, grove), GRASS_LOD_NEAR);
-		assert_eq!(lod_bucket(200.0, 12.0, 0.0, 1080.0, 1.0, grove), GRASS_LOD_NEAR);
-		assert_eq!(lod_bucket(450.0, 12.0, 0.0, 1080.0, 1.0, grove), GRASS_LOD_MID);
+		assert_eq!(lod_bucket(200.0, 12.0, 0.0, 1080.0, 1.0, grove), GRASS_LOD_MID);
+		assert_eq!(lod_bucket(450.0, 12.0, 0.0, 1080.0, 1.0, grove), GRASS_LOD_CARD);
 		assert_eq!(lod_bucket(900.0, 12.0, 0.0, 1080.0, 1.0, grove), GRASS_LOD_CARD);
 		let mut far_ids = Vec::new();
 		for i in 0..64u32 {

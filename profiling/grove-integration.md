@@ -118,3 +118,69 @@ The wrapper checks for other games and profilers before each flight and holds
 `/tmp/maybraid-grove-integration.lock` for the suite. Check its PID before
 clearing any stale lock. A one-repeat dry run prints eight flights, or 24 with
 the baseline and full shadows, without launching a profiler.
+
+## Residency and geometry retest
+
+Use the saved [bd44a27cf4](https://github.com/ramate-io/maybraid/commit/bd44a27cf43e03cbafb12bdb53e9a1e49a5ecd38)
+build as the GPU baseline, plus the candidate binary in legacy and GPU modes.
+The existing wrapper calls every previous binary `baseline-ad49bf2-gpu`.
+Record the actual executable hash and commit next to that label. Match the
+original fullscreen 1080p, VSync off, shadows off runs. Keep the resolution,
+quality, seed, clock, camera and route scripts fixed. Save the original traces.
+
+### Check correctness first
+
+Run the following with a graphics adapter. The pressure test reserves addresses
+without uploading a large dummy buffer. It checks retention and recovery, grass
+release, and retirement when either the root or its ancestor becomes disabled.
+
+```bash
+cargo test --locked -p chico tree_field::residency:: -- --include-ignored --nocapture --test-threads=1
+cargo test --locked -p chico authored_palms_and_banyans -- --nocapture
+```
+
+For a separate untimed world run, use `MAYBRAID_TREE_DIAGNOSTICS=1` and include
+`maybraid.grove_owner=info,maybraid.tree_field=info` in the logging filter.
+Launch the saved route directly with a normal release binary. The timed
+wrapper explicitly unsets diagnostics. Check the following on arrival, after
+settling, on departure and on return.
+
+- Match `grove present`, `grove catalogs` and `grove retire` by origin cell
+  (X/Z tile plus Y layer) and generation (scene entity). Wood and grass can
+  share an owner. Distinct active generations, a legacy owner with a field
+  catalog or an active hidden catalog are errors. Capture the affected keys
+  and events. These are main-world receipts. Confirm actual draws separately.
+- Check for legacy admission messages, repeated coverage waits, missing
+  InheritedVisibility and duplicate owners. Detail pressure should leave the
+  compact tree visible. Exhausting even the compact budget can delay a new
+  owner. Inspect the same viewpoints for holes and abrupt switches, including
+  90/165/205/260 m and the 1 km boundary. Compare plant counts, silhouettes,
+  collision capsules, player route and NPC counts. Grass must remain collider-free.
+- Use a Metal frame capture to identify the `grove/wood`, `grove/foliage`
+  and `grove/ground-cover` markers. Compare against `grove/kit-wood`,
+  `grove/kit-leaf`, `grove/kit-frond` and `grove/terrain-proxy` pipeline labels.
+  The last is an independent distant terrain representation. Its presence
+  alone does not establish duplicate draws for one grove.
+
+### Short first pass
+
+Start with matched origin and jungle captures using the saved scripts from
+the previous run. The stock wrapper only covers canopy-noon and biome-traverse.
+For a custom saved script use the flight launchers with the same controls and
+explicit binary, phase, and repeat. Use the original jungle pose and seed.
+If coverage differs, report the workload difference before comparing cost.
+Run both orders. Expand to the traversal and dense crossing once verified.
+
+- Compare opaque vertex and fragment GPU time, selection and total busy
+  time separately. At the origin the supplied baseline was 16.11 ms vertex,
+  14.62 ms fragment, 0.36 ms tree selection and 32.38 ms busy. Stage intervals
+  may overlap. Jungle had no equivalent Metal breakdown.
+- Separate CPU work in generation, collider creation, catalog drain,
+  selection, buffer packing and queue submission from waiting for a frame,
+  drawable or GPU completion. Check for cold upload spikes and steady-state
+  rebuilds. A long application interval alone cannot locate a CPU bottleneck.
+- Keep the original [catalog comparison](https://github.com/ramate-io/maybraid/pull/1652)
+  in view. Check one shared compute submission per kind and view, unchanged
+  frames reusing selection, and queue submissions within three of legacy.
+  Report p50/p95/p99, missed frames, resident bytes, actual workload and
+  paired deltas for all four routes. Retain traces and screenshots.

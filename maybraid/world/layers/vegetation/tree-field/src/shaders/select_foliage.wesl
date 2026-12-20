@@ -1,10 +1,11 @@
 //! Per-leaf visibility. Dropped twigs reattach foliage to `major_parent`.
 
-import vegetation_shaders::wesl::lod::{catalog_select_index, lod_bucket, nested_keep, projected_height_px, LodThresholds};
+import vegetation_shaders::wesl::lod::{catalog_select_index, lod_bucket, nested_keep, LodThresholds};
 import vegetation_shaders::wesl::layout::GrassViewUniform;
 import vegetation_shaders::wesl::wind::max_wind_displacement_m;
-import vegetation_shaders::wesl::grove::{GroveVisibleSpan, span_step, SPAN_ITEM_NONE};
-import vegetation_tree_field::shaders::layout::{PlantDescriptor, BranchDescriptor, LeafDescriptor};
+import vegetation_shaders::wesl::grove::GroveVisibleSpan;
+import vegetation_tree_field::shaders::layout::{pose_vector, PlantDescriptor, BranchDescriptor, LeafDescriptor};
+import vegetation_tree_field::shaders::authored_lod::{authored_leaf_bucket, is_conifer};
 
 @group(0) @binding(0) var<uniform> view: GrassViewUniform;
 @group(0) @binding(1) var<storage, read> plants: array<PlantDescriptor>;
@@ -32,11 +33,11 @@ fn plant_bucket(plant: PlantDescriptor) -> u32 {
     let radius = max_wind_displacement_m(plant.height_m, view.wind.w, plant.wood_stiffness)
         + max(plant.height_m, plant.crown_radius_m)
         + plant.crown_radius_m * 0.35;
-    let center = plant.root + plant.up * (plant.height_m * 0.5);
+    let center = plant.root + plant.pose_translation + pose_vector(plant, plant.up) * (plant.height_m * 0.5);
     if (!sphere_in_frustum(center, radius, view.clip_from_world)) {
         return 3u;
     }
-    let distance = length(view.world_position.xyz - plant.root);
+    let distance = length(view.world_position.xyz - (plant.root + plant.pose_translation));
     let thresholds = LodThresholds(
         view.lod_distances.y,
         view.lod_distances.z,
@@ -54,25 +55,6 @@ fn plant_bucket(plant: PlantDescriptor) -> u32 {
         view.resolution.z,
         thresholds,
     );
-}
-
-// Mirrors TreeSelector::foliage_bucket; promotion follows existing visibility/drop checks.
-fn foliage_bucket(leaf: LeafDescriptor, bucket: u32) -> u32 {
-    if (bucket > 2u || (leaf.geometry != 1u && leaf.geometry != 4u && leaf.geometry != 6u) || view.resolution.w > 0.5) {
-        return bucket;
-    }
-    var radius = sqrt(dot(leaf.axis_x, leaf.axis_x)
-        + dot(leaf.axis_y, leaf.axis_y) + dot(leaf.axis_z, leaf.axis_z));
-    if (leaf.geometry == 6u) { radius *= 1.35; }
-    let radius_px = 0.5 * projected_height_px(2.0 * radius,
-        distance(view.world_position.xyz, leaf.origin), view.resolution.y, view.resolution.z);
-    if (radius_px > 18.0) {
-        return 0u;
-    }
-    if (radius_px > 7.0) {
-        return min(bucket, 1u);
-    }
-    return bucket;
 }
 
 fn max_depth_for(lod: u32) -> u32 {
@@ -95,9 +77,15 @@ fn density_for(lod: u32) -> f32 {
     return view.lod_density.z;
 }
 
-fn append_list(lod: u32, index: u32, capacity: u32) {
-    let slot = atomicAdd(&counters[lod + 3u], 1u);
-    if (slot >= capacity) {
+fn append_list(lod: u32, index: u32, capacity: u32, crown: bool) {
+    // Ordinary leaves grow from the front and crowns from the back.
+    // Each input contributes to at most one list. No second arena or scan.
+    var counter = lod + 3u;
+    if (crown) { counter = lod + 12u; }
+    let rank = atomicAdd(&counters[counter], 1u);
+    var slot = rank;
+    if (crown) { slot = capacity - 1u - rank; }
+    if (rank >= capacity) {
         atomicAdd(&counters[lod + 9u], 1u);
         return;
     }
@@ -116,6 +104,10 @@ fn select(
     @builtin(num_workgroups) nwg: vec3<u32>,
 ) {
     var leaf_index = catalog_select_index(gid, nwg);
+    let split_crowns = view.resolution.w < 0.0;
+    // Bound the sum of both ends before mapping the dense ordinal to a
+    // potentially much larger sparse catalog index.
+    if (split_crowns && leaf_index >= u32(view.counts.y)) { return; }
     var leaf_count = u32(view.counts.z);
     let span_count = u32(view.light_direction.w);
     var bucket = 3u;
@@ -123,21 +115,19 @@ fn select(
         if (leaf_index >= leaf_count) {
             return;
         }
-        var mapped_index = SPAN_ITEM_NONE;
-        var cursor = 0u;
-        for (var i = 0u; i < span_count; i++) {
-            let step = span_step(visible_spans[i], leaf_index, cursor, 1u);
-            if (step.x == 1u) {
-                mapped_index = step.y;
-                bucket = step.z;
-                break;
-            }
-            cursor += step.y;
+        // First exclusive end beyond the dense ordinal. Repeated ends
+        // represent empty ranges. Catalog offsets need not be ordered.
+        var lo = 0u;
+        var hi = span_count;
+        while (lo < hi) {
+            let mid = (lo + hi) >> 1u;
+            if (visible_spans[mid].leaf_end <= leaf_index) { lo = mid + 1u; }
+            else { hi = mid; }
         }
-        if (mapped_index == SPAN_ITEM_NONE) {
-            return;
-        }
-        leaf_index = mapped_index;
+        if (lo == span_count) { return; }
+        let span = visible_spans[lo];
+        leaf_index = span.leaf_off + (leaf_index - (span.leaf_end - span.leaf_count));
+        bucket = span.lod;
     } else if (leaf_index >= leaf_count) {
         return;
     }
@@ -148,12 +138,16 @@ fn select(
     } else if ((plant.flags & 1u) == 0u) {
         return;
     }
-    if (bucket > 2u) {
+    if (bucket > 2u || plant.pose_state == 2u) {
         return;
     }
     if (leaf.geometry != 0u) {
-        bucket = foliage_bucket(leaf, bucket);
-        append_list(bucket, leaf_index, u32(view.counts.y));
+        bucket = authored_leaf_bucket(view, plant, leaf, leaf_index, bucket);
+        if (bucket < 3u) {
+            let crown = split_crowns && (leaf.geometry == 1u || leaf.geometry == 4u)
+                && !is_conifer(plant.species);
+            append_list(bucket, leaf_index, u32(view.counts.y), crown);
+        }
         return;
     }
     var parent_index = leaf.parent_branch;
@@ -176,5 +170,5 @@ fn select(
     if (!nested_keep(leaf.density_rank, density_for(bucket))) {
         return;
     }
-    append_list(bucket, leaf_index, u32(view.counts.y));
+    append_list(bucket, leaf_index, u32(view.counts.y), false);
 }

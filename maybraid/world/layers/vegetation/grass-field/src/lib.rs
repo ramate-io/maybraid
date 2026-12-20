@@ -39,7 +39,7 @@ pub use catalog::{
 	GroveEncodeStats, GroveId, RangeArena, RangeSpan, ADMISSION_BUDGET,
 	MAX_COMPUTE_WORKGROUPS_PER_DIM,
 };
-pub use diagnostics::GrassFieldStats;
+pub use diagnostics::{GrassFieldStats, GroveDrawMask};
 pub use field::{GrassField, GrassFieldSettings};
 pub use gpu_arena::{
 	encode_arena_copies, grow_buffer_in_place, grow_list_buffers, grow_storage_buffer,
@@ -62,7 +62,7 @@ pub use parting::{
 	PARTING_MASK_WIDTH,
 };
 pub use patch::{GrassPatch, SurfaceSample};
-pub use plugin::{collect_catalog_ops, GrassFieldPlugin, GrassGrove};
+pub use plugin::{collect_catalog_ops, CatalogSources, GrassFieldPlugin, GrassGrove};
 pub use population::{GrassHabitat, Population};
 pub use select::{
 	aabb_nearest_distance, frustum_planes, CompactedLists, GrassSelector, WorldFrustum,

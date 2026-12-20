@@ -73,6 +73,16 @@ impl TreeGpuReadiness {
 	}
 
 	pub fn reserve(&self, counts: [usize; 3]) -> Option<Arc<TreeGpuReservation>> {
+		self.reserve_bounded(counts, false)
+	}
+
+	/// Leave at least a quarter of each arena addressable by incoming compact
+	/// groves. Failed promotions keep the current coverage lease and draw list.
+	pub fn reserve_detail(&self, counts: [usize; 3]) -> Option<Arc<TreeGpuReservation>> {
+		self.reserve_bounded(counts, true)
+	}
+
+	fn reserve_bounded(&self, counts: [usize; 3], detail: bool) -> Option<Arc<TreeGpuReservation>> {
 		if !self.supports_submission() {
 			return None;
 		}
@@ -82,11 +92,13 @@ impl TreeGpuReadiness {
 		let mut spans = [RangeSpan::default(); 3];
 		for i in 0..3 {
 			let count = u32::try_from(counts[i]).ok()?;
-			if count > next.limits[i] {
+			let limit =
+				if detail { next.limits[i] - next.limits[i].div_ceil(4) } else { next.limits[i] };
+			if count > limit {
 				return None;
 			}
 			spans[i] = next.arenas[i].alloc(count);
-			if spans[i].offset.checked_add(count)? > next.limits[i] {
+			if spans[i].offset.checked_add(count)? > limit {
 				return None;
 			}
 		}
@@ -137,6 +149,21 @@ mod tests {
 		assert_eq!(reused.spans[1].offset, 0);
 		assert_eq!(neighbor.spans[1].offset, 2);
 		Ok(())
+	}
+
+	#[test]
+	fn compact_coverage_survives_detail_pressure() {
+		let backend = TreeGpuReadiness::default();
+		backend.configure(512, 512);
+		backend.report(true);
+		let cover = backend.reserve([1, 1, 1]).unwrap();
+		assert!(backend.reserve_detail([1, 3, 3]).is_none());
+		let detail = backend.reserve_detail([1, 2, 2]).unwrap();
+		assert!(backend.reserve_detail([1, 1, 1]).is_none());
+		let next = backend.reserve([1, 1, 1]).unwrap();
+		assert_ne!(cover.spans[1], next.spans[1]);
+		drop(detail);
+		assert!(backend.reserve_detail([1, 2, 2]).is_some());
 	}
 
 	#[test]

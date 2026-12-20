@@ -86,6 +86,12 @@ pub struct OasisDatePalm {
 	pub crown_local: Placement,
 }
 
+impl sbs_trees::grove_wood::GroveWood for OasisDatePalm {
+	fn wood_profile(&self) -> sbs_trees::grove_wood::WoodProfile {
+		self.trunk.wood_profile()
+	}
+}
+
 impl VegetationComponents for OasisDatePalm {
 	fn authored_wood(&self) -> Option<Vec<vegetation_components::WoodBranch>> {
 		self.trunk.authored_wood()

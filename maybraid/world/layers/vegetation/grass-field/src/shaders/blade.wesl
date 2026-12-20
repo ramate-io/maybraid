@@ -3,9 +3,13 @@
 //! Rest curve → wind → view-dependent parting. Parting is applied on the already
 //! wind-deformed point so arch and gusts are not evaluated twice.
 
+import vegetation_shaders::wesl::hash::value_noise_2;
 import vegetation_grass_field::shaders::stand::{HABITAT_MARK, GROUND_STROKE, stroke_radius};
 import vegetation_grass_field::shaders::cover::{cover_plant, cover_surface, cover_color, FERN};
 
+import vegetation_shaders::wesl::shadows::{
+    sun_index, directional_count, directional_direction, directional_shadow,
+};
 import vegetation_shaders::wesl::wind::{deform_along_curve, wind_field, WindInputs};
 import vegetation_shaders::wesl::shading::{
     grass_albedo, grass_variation_palette, painterly_lit,
@@ -26,10 +30,10 @@ import vegetation_shaders::wesl::parting::{
 @group(0) @binding(2) var<storage, read> compacted: array<u32>;
 @group(0) @binding(3) var<uniform> draw: GrassDrawParams;
 
-@group(1) @binding(0) var<uniform> parting: GrassPartingUniform;
-@group(1) @binding(1) var depth_prepass: texture_depth_2d;
-@group(1) @binding(2) var raster_mask: texture_2d<f32>;
-@group(1) @binding(3) var raster_sampler: sampler;
+@group(2) @binding(0) var<uniform> parting: GrassPartingUniform;
+@group(2) @binding(1) var depth_prepass: texture_depth_2d;
+@group(2) @binding(2) var raster_mask: texture_2d<f32>;
+@group(2) @binding(3) var raster_sampler: sampler;
 
 struct TemplateVertex {
     @location(0) t_side: vec2<f32>,
@@ -207,7 +211,9 @@ fn vertex(vert: TemplateVertex, @builtin(instance_index) instance_index: u32) ->
         let radius = stroke_radius(-b.palette.w, d, drop) * b.normal.y;
         let offset = b.facing * uv.x + cross(b.normal, b.facing) * (uv.y * 0.72);
         let point = b.root + radius * offset + b.normal * (0.052 + 0.024 * b.shape.w);
-        let hue = mix(vec3<f32>(0.14,0.19,0.07), b.palette.xyz, 0.44) * 0.74;
+        // Keep the low wash close to the root color. The reed tips
+        // carry the bright pigment above it.
+        let hue = mix(vec3<f32>(0.17,0.17,0.09), b.palette.xyz, 0.38) * 0.88;
         return BladeVertexOutput(view.clip_from_world * vec4<f32>(point,1.0),point,
             b.normal,uv.x,hue,point,vec2<f32>(uv.y,-1.0));
     }
@@ -264,25 +270,41 @@ fn vertex(vert: TemplateVertex, @builtin(instance_index) instance_index: u32) ->
 
 @fragment
 fn fragment(in: BladeVertexOutput) -> @location(0) vec4<f32> {
-    let n = normalize(in.world_normal);
-    let sun = normalize(view.light_direction.xyz);
-    let backlight = pow(max(dot(normalize(view.world_position.xyz - in.world_position), -sun), 0.0), 3.0);
     // The central stem connects staggered pairs of leaflets. Close the
     // gaps as the row pitch approaches a pixel or we leave the near band.
     let pitch = fwidth(in.t) * 13.0;
-    if (in.frond.y < -0.5) {
+    let stroke = in.frond.y < -0.5;
+    var color = in.albedo;
+    if (stroke) {
         let uv = vec2<f32>(in.t, in.frond.x);
-        let r2 = dot(uv, uv) + 0.08 * sin(uv.y * 19.0 + uv.x * 4.0);
-        if (r2 > 1.0) { discard; }
-        return vec4<f32>(in.albedo * (0.92 + 0.16 * smoothstep(0.4, 1.0, r2)), 1.0);
-    }
-    if (in.frond.y > 0.5 && pitch < 0.5) {
+        // Two fixed world pitches join overlapping strokes. A single
+        // colony no longer leaves a solid elliptical stamp on bare soil.
+        let p = in.world_position.xz;
+        let meadow = value_noise_2(p * 0.58);
+        let fleck = value_noise_2(p * vec2<f32>(3.6, 5.1));
+        let cover = meadow * 0.57 + fleck * 0.43;
+        let rim = smoothstep(0.70, 1.0, max(abs(uv.x), abs(uv.y)));
+        if (cover < 0.39 + 0.55 * rim) { discard; }
+        color *= 0.86 + 0.32 * meadow;
+    } else if (in.frond.y > 0.5 && pitch < 0.5) {
         let x = abs(in.frond.x);
         let row = fract(in.t * 13.0 - x * 0.62 + 0.13 * sign(in.frond.x));
         let cut = smoothstep(0.065, 0.18, x) * (1.0 - smoothstep(0.10, 0.50, pitch));
         if (abs(row - 0.5) > 0.5 - (0.085 + 0.27 * x * x) * cut) { discard; }
     }
-    let color = painterly_lit(in.albedo, n, sun, in.t)
-        + in.albedo * backlight * (0.04 + 0.12 * in.t);
-    return vec4<f32>(color, 1.0);
+    @if(WORLD_UNLIT || WORLD_FLAT) return vec4<f32>(color, 1.0);
+    // Sample only surviving fragments. A stable upward bias keeps both sides
+    // of narrow ribbons aligned with the shadow on the ground beneath them.
+    let index = sun_index();
+    let visibility = directional_shadow(index, in.world_position, vec3<f32>(0.0, 1.0, 0.0));
+    if (!stroke) {
+        let sun = select(view.light_direction.xyz, directional_direction(index), directional_count() > 0u);
+        let toward_camera = normalize(view.world_position.xyz - in.world_position);
+        let backlight = pow(max(dot(toward_camera, -sun), 0.0), 3.0);
+        color = painterly_lit(in.albedo, in.world_normal, sun, in.t)
+            + in.albedo * (visibility * backlight * (0.04 + 0.12 * in.t));
+    }
+    // Blue skylight and green bounce preserve the root-to-tip colour gradient.
+    let skylight = vec3<f32>(0.30, 0.52, 0.79);
+    return vec4<f32>(color * mix(skylight, vec3<f32>(1.0), visibility), 1.0);
 }

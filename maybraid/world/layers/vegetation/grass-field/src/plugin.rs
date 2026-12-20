@@ -4,14 +4,13 @@ use std::sync::Arc;
 
 use bevy::camera::primitives::Aabb;
 use bevy::camera::visibility::{self, NoFrustumCulling, VisibilityClass};
-use bevy::ecs::{entity_disabling::Disabled, query::Allow};
+use bevy::ecs::{entity_disabling::Disabled, system::SystemParam};
 use bevy::light::NotShadowCaster;
 use bevy::math::Vec3A;
 use bevy::prelude::*;
 use bevy::render::extract_component::{ExtractComponent, ExtractComponentPlugin};
 use bevy::render::extract_resource::{ExtractResource, ExtractResourcePlugin};
 use bevy::render::{ExtractSchedule, MainWorld, RenderApp};
-use vegetation_components::CanopyShadowMode;
 use vegetation_shaders::VegetationWeslPlugin;
 
 use crate::capability::GrassGpuCapability;
@@ -42,8 +41,6 @@ pub struct ExtractedGrassField {
 	pub settings: GrassFieldSettings,
 	pub time_s: f32,
 	pub prev_time_s: f32,
-	pub light_direction: Vec3,
-	pub shadow_mode: CanopyShadowMode,
 	pub blade_count: u32,
 	pub patch_count: u32,
 	pub grove_residency: bool,
@@ -80,10 +77,9 @@ impl Plugin for GrassFieldPlugin {
 		app.add_systems(
 			Update,
 			(
-				collect_catalog_ops,
+				collect_catalog_ops.after(lod::LodRefreshSystems::VisDrain),
 				snapshot_extracted_frame,
 				sync_presenter_bounds,
-				sync_presenter_shadows,
 			)
 				.chain(),
 		);
@@ -111,41 +107,53 @@ fn spawn_presenter(mut commands: Commands) {
 	));
 }
 
-fn sync_presenter_shadows(
-	mode: Option<Res<CanopyShadowMode>>,
-	mut commands: Commands,
-	casters: Query<Entity, (With<GrassFieldPresenter>, Without<NotShadowCaster>)>,
-	non_casters: Query<Entity, (With<GrassFieldPresenter>, With<NotShadowCaster>)>,
-) {
-	let casts = mode.is_some_and(|mode| mode.canopy_casts());
-	if casts {
-		for entity in &non_casters {
-			commands.entity(entity).remove::<NotShadowCaster>();
-		}
-	} else {
-		for entity in &casters {
-			commands.entity(entity).insert(NotShadowCaster);
-		}
+/// Presenters are global, so disabling an owning scene must explicitly retire its
+/// catalog entries. Revealing a warm scene leaves the source component untouched.
+#[derive(SystemParam)]
+pub struct CatalogSources<'w, 's, T: Component> {
+	changed: Query<'w, 's, (Entity, &'static T), Changed<T>>,
+	hidden: Query<'w, 's, Entity, (With<T>, Added<Disabled>)>,
+	removed: RemovedComponents<'w, 's, T>,
+	revealed: RemovedComponents<'w, 's, Disabled>,
+	enabled: Query<'w, 's, Ref<'static, T>>,
+}
+
+impl<'w, 's, T: Component> CatalogSources<'w, 's, T> {
+	pub fn retired(&mut self) -> impl Iterator<Item = GroveId> + use<'_, 'w, 's, T> {
+		self.removed.read().chain(self.hidden.iter()).map(GroveId::from_entity)
+	}
+
+	pub fn admits(&mut self) -> impl Iterator<Item = (Entity, &T)> + use<'_, 'w, 's, T> {
+		let mut seen = bevy::ecs::entity::EntityHashSet::default();
+		let enabled = &self.enabled;
+		let revealed = self.revealed.read().filter_map(move |entity| {
+			let source = enabled.get(entity).ok()?;
+			// A source may also have changed, or been toggled twice in one frame.
+			(!source.is_changed() && seen.insert(entity)).then(|| (entity, source.into_inner()))
+		});
+		self.changed.iter().chain(revealed)
 	}
 }
 
 pub fn collect_catalog_ops(
-	patches: Query<(Entity, &GrassPatch), Changed<GrassPatch>>,
-	mut removed_patches: RemovedComponents<GrassPatch>,
-	groves: Query<(Entity, &GrassGrove), (Changed<GrassGrove>, Allow<Disabled>)>,
-	mut removed_groves: RemovedComponents<GrassGrove>,
+	mut patches: CatalogSources<GrassPatch>,
+	mut groves: CatalogSources<GrassGrove>,
 	settings: Res<GrassFieldSettings>,
 	mut ops: ResMut<GrassCatalogOps>,
 	mut catalog: ResMut<GrassGroveCatalog>,
 ) {
 	let mut fresh = Vec::new();
-	for id in removed_patches.read() {
-		fresh.push(GrassCatalogOp::Retire { id: GroveId::from_entity(id) });
+	let retired: std::collections::HashSet<_> = patches.retired().chain(groves.retired()).collect();
+	if !retired.is_empty() {
+		// Cancel before allocating addresses or consuming the next admission budget.
+		catalog.cancel_pending(&retired);
+		for id in retired {
+			if catalog.contains(id) {
+				fresh.push(GrassCatalogOp::Retire { id });
+			}
+		}
 	}
-	for id in removed_groves.read() {
-		fresh.push(GrassCatalogOp::Retire { id: GroveId::from_entity(id) });
-	}
-	for (entity, patch) in &patches {
+	for (entity, patch) in patches.admits() {
 		let requested =
 			if patch.population.is_some() { patch.slot_count() } else { patch.descriptors().len() };
 		fresh.push(admit_from_field(
@@ -154,7 +162,7 @@ pub fn collect_catalog_ops(
 			requested,
 		));
 	}
-	for (entity, grove) in &groves {
+	for (entity, grove) in groves.admits() {
 		catalog.grove_residency = true;
 		fresh.push(admit_from_grove(GroveId::from_entity(entity), Arc::clone(&grove.0)));
 	}
@@ -197,23 +205,14 @@ fn snapshot_extracted_frame(
 	settings: Res<GrassFieldSettings>,
 	time: Res<Time>,
 	mut prev: ResMut<PrevGrassTime>,
-	lights: Query<&GlobalTransform, With<DirectionalLight>>,
-	shadow_mode: Option<Res<CanopyShadowMode>>,
 	occluders: Query<(&GrassPartingOccluder, &GlobalTransform)>,
 ) {
 	let time_s = settings.freeze_time_s.unwrap_or(time.elapsed_secs());
 	let prev_time_s = settings.freeze_time_s.unwrap_or(prev.0);
 	prev.0 = time_s;
-	let light_direction = lights
-		.iter()
-		.next()
-		.map(|transform| *transform.back())
-		.unwrap_or(Vec3::new(0.4, 0.8, 0.3));
 	extracted.settings = settings.clone();
 	extracted.time_s = time_s;
 	extracted.prev_time_s = prev_time_s;
-	extracted.light_direction = light_direction.normalize_or(Vec3::Y);
-	extracted.shadow_mode = shadow_mode.map(|mode| *mode).unwrap_or_default();
 	extracted.blade_count = catalog.resident_blades() as u32;
 	extracted.patch_count = catalog.patches.len() as u32;
 	extracted.grove_residency = catalog.grove_residency;
@@ -249,6 +248,18 @@ mod tests {
 	use super::*;
 
 	#[test]
+	fn grass_presenter_is_excluded_from_shadow_casting() -> anyhow::Result<()> {
+		let mut app = App::new();
+		app.add_systems(Startup, spawn_presenter);
+		app.update();
+		let world = app.world_mut();
+		let mut presenters =
+			world.query_filtered::<Has<NotShadowCaster>, With<GrassFieldPresenter>>();
+		assert!(presenters.single(world)?);
+		Ok(())
+	}
+
+	#[test]
 	fn rebuild_uploads_compact_descriptors_not_meshes() -> anyhow::Result<()> {
 		let patch = GrassPatch::isolated_clump(1, Vec3::ZERO, 16);
 		let settings = GrassFieldSettings::default();
@@ -257,6 +268,36 @@ mod tests {
 		assert_eq!(field.patches.len(), 1);
 		assert!(field.blades.len() <= 16);
 		Ok(())
+	}
+
+	#[test]
+	fn hidden_patch_cancels_deferred_admission_before_it_can_upload() {
+		let mut app = App::new();
+		app.init_resource::<GrassFieldSettings>()
+			.init_resource::<GrassGroveCatalog>()
+			.init_resource::<GrassCatalogOps>()
+			.add_systems(Update, collect_catalog_ops);
+		app.world_mut().resource_mut::<GrassGroveCatalog>().pending =
+			(0..ADMISSION_BUDGET as u64).map(|id| admit_id(200 + id)).collect();
+		let owner = app.world_mut().spawn(GrassPatch::isolated_clump(1, Vec3::ZERO, 8)).id();
+		let id = GroveId::from_entity(owner);
+		app.update();
+		assert_eq!(app.world().resource::<GrassGroveCatalog>().pending.len(), 1);
+		app.world_mut().resource_mut::<GrassCatalogOps>().take();
+
+		app.world_mut().entity_mut(owner).insert(Disabled);
+		app.update();
+		let catalog = app.world().resource::<GrassGroveCatalog>();
+		assert!(catalog.pending.is_empty());
+		assert!(!catalog.contains(id));
+		assert!(app.world().resource::<GrassCatalogOps>().is_empty());
+
+		app.world_mut().entity_mut(owner).remove::<Disabled>();
+		app.update();
+		assert!(app.world().resource::<GrassGroveCatalog>().contains(id));
+		app.world_mut().entity_mut(owner).insert(Disabled);
+		app.update();
+		assert!(!app.world().resource::<GrassGroveCatalog>().contains(id));
 	}
 
 	fn admit_id(id: u64) -> GrassCatalogOp {

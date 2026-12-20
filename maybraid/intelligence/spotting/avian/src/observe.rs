@@ -1,12 +1,12 @@
 use std::collections::{BTreeMap, HashSet, VecDeque};
 
-use avian3d::prelude::{SpatialQuery, SpatialQueryFilter};
+use avian3d::prelude::SpatialQueryFilter;
 use bevy::prelude::*;
 use bevy::transform::helper::TransformHelper;
 use intelligence_lod::{
 	IntelligenceBand, IntelligenceDueEntities, IntelligenceLod, IntelligencePriority,
 };
-use lod_avian::PhysicsInteractionLayer;
+use lod_avian::{GameplayQuery, PhysicsInteractionLayer};
 use spotting_intelligence::{SpotCandidate, SpotSubject, SpottingObserveLimits, SpottingUser};
 
 use crate::candidate::ProbeCandidate;
@@ -101,7 +101,7 @@ impl ProbeBatch {
 		discovery: bool,
 		band: IntelligenceBand,
 		sample_cap: usize,
-		spatial: &SpatialQuery,
+		spatial: &GameplayQuery,
 		fixed_filter: &SpatialQueryFilter,
 		subjects: &Query<(Entity, &SpotSubject, Option<&avian3d::prelude::LinearVelocity>)>,
 		transforms: &TransformHelper,
@@ -171,7 +171,7 @@ pub fn prepare_spotting(
 /// Bounded broadphase/hint discovery, including the observer's due contacts.
 /// Must run after Prepare and before Refresh within the parent Observe set.
 pub fn discover_spotting(
-	spatial: SpatialQuery,
+	spatial: GameplayQuery,
 	time: Res<Time>,
 	priority: Res<IntelligencePriority>,
 	limits: Res<SpottingObserveLimits>,
@@ -220,7 +220,7 @@ pub fn discover_spotting(
 			&user,
 			now,
 			observer,
-			&spatial,
+			&spatial.spatial,
 			&animated_filter,
 			&subjects,
 			&parents,
@@ -253,7 +253,7 @@ pub fn discover_spotting(
 /// Refresh only retained contacts in a persistent fair round. The independent
 /// observer/sample caps reset each Update; elapsed time never earns extra credit.
 pub fn refresh_spotting(
-	spatial: SpatialQuery,
+	spatial: GameplayQuery,
 	time: Res<Time>,
 	priority: Res<IntelligencePriority>,
 	limits: Res<SpottingObserveLimits>,

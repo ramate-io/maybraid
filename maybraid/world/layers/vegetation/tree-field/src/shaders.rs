@@ -20,9 +20,10 @@ pub struct TreeShadersPlugin;
 impl Plugin for TreeShadersPlugin {
 	fn build(&self, app: &mut App) {
 		load_shader_library!(app, "shaders/layout.wesl");
-		load_shader_library!(app, "shaders/shadows.wesl");
+		load_shader_library!(app, "shaders/caster.wesl");
 		load_shader_library!(app, "shaders/lighting.wesl");
 		load_shader_library!(app, "shaders/authored.wesl");
+		load_shader_library!(app, "shaders/authored_lod.wesl");
 		load_shader_library!(app, "shaders/palm.wesl");
 		load_shader_library!(app, "shaders/hanging.wesl");
 		load_shader_library!(app, "shaders/foliage_kits.wesl");

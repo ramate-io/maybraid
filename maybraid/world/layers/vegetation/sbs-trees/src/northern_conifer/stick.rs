@@ -20,7 +20,7 @@ pub(crate) const MEDIUM_STICK_BANDS: AzimuthHeightBands = AzimuthHeightBands::ne
 /// Liam's Medium branch samples: Northern Medium × 1.3 (10×4 → 13×4).
 pub(crate) const LIAMS_MEDIUM_STICK_BANDS: AzimuthHeightBands = AzimuthHeightBands::new(13, 4);
 
-fn is_stalk(parent: &LiamsConiferChain) -> bool {
+pub(crate) fn is_stalk(parent: &LiamsConiferChain) -> bool {
 	matches!(parent.phase, LiamsConiferPhase::Stalk(_))
 }
 

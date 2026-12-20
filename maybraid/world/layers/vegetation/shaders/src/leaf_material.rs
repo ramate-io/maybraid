@@ -85,6 +85,7 @@ impl Material for LeafMaterial {
 		_layout: &MeshVertexBufferLayoutRef,
 		_key: MaterialPipelineKey<Self>,
 	) -> Result<(), SpecializedMeshPipelineError> {
+		descriptor.label = Some("grove/kit-leaf".into());
 		// ✅ Disable backface culling → renders both sides
 		descriptor.primitive.cull_mode = None;
 

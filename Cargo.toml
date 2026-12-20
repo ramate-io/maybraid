@@ -56,6 +56,7 @@ members = [
   "maybraid/visual-geometry-core",
 
   "maybraid/world/layers/terrain/shaders",
+  "maybraid/world/materials/surface",
   "maybraid/world/layers/terrain/durham",
   "maybraid/world/layers/terrain/durham-playground",
   "maybraid/world/layers/terrain/stamps",
@@ -307,6 +308,7 @@ character-ui-menu = { path = "maybraid/menu/character-ui-menu" }
 comproc = { path = "maybraid/procedural/comproc" }
 
 terrain-shaders = { path = "maybraid/world/layers/terrain/shaders" }
+world-surface = { path = "maybraid/world/materials/surface" }
 durham = { path = "maybraid/world/layers/terrain/durham" }
 durham-playground = { path = "maybraid/world/layers/terrain/durham-playground" }
 terrain-stamps = { path = "maybraid/world/layers/terrain/stamps" }

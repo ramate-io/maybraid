@@ -1,5 +1,6 @@
 //! One invocation owns one persistent candidate address. Inactive slots are
 //! explicitly overwritten so a retiring stand cannot leak into a new lease.
+import terrain_shaders::ground_cover::ground_pigment;
 import vegetation_grass_field::shaders::stand::{POPULATION_BIAS, HABITAT_MARK};
 import vegetation_shaders::wesl::ecology::{candidate_uv, habitat_index};
 import vegetation_shaders::wesl::hash::{hash_u32, hash_u32_to_unit, plant_id, density_rank, value_noise_2};
@@ -13,6 +14,7 @@ struct PopulationTile {
     flags: u32,
     coverage: f32,
     habitats: array<u32,9>,
+    climate: vec4<u32>,
     heights: array<f32>,
 }
 
@@ -38,6 +40,19 @@ fn ground_sample(uv: vec2<f32>) -> vec4<f32> {
     let a = mix(h.xz, h.yw, f.x);
     let dx = mix(h.y-h.x, h.w-h.z, f.y);
     return vec4<f32>(normalize(vec3<f32>(-dx, tile.side / 32.0, a.x-a.y)), mix(a.x,a.y,f.y));
+}
+
+// Resolve the habitat wash only when a patch enters residency. Vary
+// pigment in connected drifts while retaining the nine producers' votes.
+fn stand_pigment(uv: vec2<f32>, p: vec2<f32>, tint: vec3<f32>, habitat: u32, layer: u32) -> vec3<f32> {
+    let a = mix(unpack4x8unorm(tile.climate.x), unpack4x8unorm(tile.climate.y), uv.x);
+    let b = mix(unpack4x8unorm(tile.climate.z), unpack4x8unorm(tile.climate.w), uv.x);
+    let climate = mix(a,b,uv.y);
+    let pigment = ground_pigment(p,climate);
+    let strength = saturate(dot(climate,vec4<f32>(1.0)));
+    let base = mix(tint,pigment.wash,strength * select(0.52,0.83,habitat==1u));
+    if (habitat==5u) {return mix(pigment.rose,base,select(0.09,0.38,layer==1u));}
+    return base;
 }
 
 fn sample_candidate(i: u32, id: u32) -> vec2<f32> {
@@ -67,7 +82,15 @@ fn populate(@builtin(global_invocation_id) gid: vec3<u32>) {
     let recipe = recipes[3u * habitat + layer];
     let vigor = value_noise_2(p / 8.5);
     let growth = recipe.growth;
-    let occupancy = tile.coverage * growth.z * (0.64 + 0.72 * vigor);
+    var occupancy = tile.coverage * growth.z * (0.64 + 0.72 * vigor);
+    if (layer != 2u && recipe.shape.y >= 0.0) {
+        // Main stand and understory share elongated swaths across tile edges.
+        // Keep authored coverage and leave isolated accents and ferns independent.
+        let flow = vec2<f32>(0.8*p.x + 0.6*p.y, 0.8*p.y - 0.6*p.x);
+        let swath = mix(value_noise_2(flow / vec2<f32>(27.0, 13.0)), vigor, 0.28);
+        let density = growth.z + 1.55 * (swath - 0.5);
+        occupancy = tile.coverage * smoothstep(0.0, 1.0, density);
+    }
     if (hash_u32_to_unit(id ^ 0xd2ab56c5u) >= occupancy) { return; }
     let ground = ground_sample(uv);
     if (ground.y < 0.68) { return; }
@@ -79,7 +102,7 @@ fn populate(@builtin(global_invocation_id) gid: vec3<u32>) {
     let width = growth.y * select(1.0, 1.42, height < 1.05) * (0.85 + 0.30 * hash_u32_to_unit(id ^ 0xa0761d65u));
     let bend = recipe.shape.x * (0.60 + 0.80 * hash_u32_to_unit(id ^ 0x3c6ef372u));
     let radius = growth.w * ground.y * ground.y;
-    let tip = recipe.tint.xyz * mix(vec3<f32>(0.76,0.89,1.04),vec3<f32>(1.16,1.05,0.80),vigor);
+    let tip = stand_pigment(uv,world,recipe.tint.xyz,habitat,layer) * mix(vec3<f32>(0.76,0.89,1.04),vec3<f32>(1.16,1.05,0.80),vigor);
     // The encoded stiffness flag requests per-site LOD on retained spans.
     // Ferns and accents use the small 8/4/2 lane budget.
     let rank = density_rank(id) * select(1.0, 0.52, layer == 2u || height > 2.5);
