@@ -13,7 +13,7 @@ shadows and VSync off. Restart per configuration. Match the Area 1746
 forest camera, sun, grass, tree inventory and streaming state. Reject a
 missing layer or changed viewpoint from the quality comparisons.
 
-1. With no draw skips, compare the default against `MAYBRAID_WORLD_RENDER=tree-depth`.
+1. With no draw skips, compare the default against `MAYBRAID_WORLD_RENDER=local-depth`.
    Confirm **tree depth encoded in camera prepass**. Inspect the ground,
    canopy rim and a slow turn for holes, grass parting and edge ink. Compare
    **total** GPU busy, depth prepass, opaque vertex and fragment, shadow
@@ -53,8 +53,9 @@ Effects interact and differences cannot be summed.
 | `flat` | Keep depth and cutouts. Return flat color or interpolated pigment before surface detail and lighting. |
 | `unlit` | Return material color after detail, before lighting, fog, ink and material tone mapping. |
 | `painted` | Replace mesh PBR with hemisphere and directional paint lighting. Retains cascade visibility and exposure. Excludes local lights, environment reflections and specular response. |
-| `tree-depth` | Move camera foliage coverage to existing depth and add wood depth. Incompatible with empty-list tests. |
-| `reference` | Restore previous fog, edge and distant coverage calculations for a same-build control. |
+| `tree-depth` | Prefer the camera depth prepass for tree coverage. This is the default for eligible cameras. Incompatible with empty-list tests. |
+| `local-depth` | Keep foliage coverage immediately before the color draw. Do not add wood to the prepass. |
+| `reference` | Restore previous fog, edge and coverage calculations with local depth. Add `tree-depth` to isolate the draw order change within this control. |
 | `fog-off` | Disable ground and descriptor tree fog. |
 | `receive-off` | Skip surface shadow reception and ground shade estimation. Bevy's terrain fog has independent shadow lookups. Pair with `fog-off` on both sides to isolate all receiver work. |
 | `pom-off` | Remove ground cracks and turf marches, bark parallax, wall relief and column fluting. Retain base textures. |
@@ -75,7 +76,7 @@ Bevy's original evaluations. Disabled edge ink skips the depth taps. Tiny
 crown interiors whose coverage is analytically constant skip pigment
 lookups in the depth shader. The color pass retains them.
 
-Shared depth is opt-in. It mirrors the actual queued presenters and reuses
+Shared depth is preferred. It mirrors the actual queued presenters and reuses
 the existing indirect lists and camera vertex programs. Only single-sample
 depth-only cameras with compatible ready pipelines participate. Core
 crowns, occlusion-culling views and auxiliary attachment configurations
@@ -83,7 +84,11 @@ keep local rendering. The main foliage command skips local coverage only
 when its view encoded the earlier draw. The resulting copied depth is also
 visible to terrain edges and grass parting. Shadows keep independent lists.
 
-## Area 1746 visual check
+The shared path keeps the full foreground line and limits background ink
+to 34% of its original strength after saturation. The [latest review](../grove-flow/README.md)
+covers both the depth change and grass distribution.
+
+## Historical Area 1746 visual check
 
 These pairs show the archived #1737 clustered control on the left and
 the shared-depth experiment on the right. Both used software Vulkan at

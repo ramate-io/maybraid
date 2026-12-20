@@ -1,4 +1,6 @@
-# Grass startup and opaque shading
+# Grass startup and opaque shading at `dc6de957a`
+
+This page records the earlier experiment. See [the current review](../grove-flow/README.md) for the new depth default, controls and grass beds.
 
 Stacked on the [world opaque probe](../world-opaque/README.md). Keep the
 default retained renderer, split foliage depth, fog and Low proxy shadows.
