@@ -157,6 +157,8 @@ enum TropicalUndergrowthKind {
 
 #[derive(Clone)]
 struct TropicalUndergrowthPlant {
+	varietal: &'static str,
+	variant: u32,
 	placement: Placement,
 	kind: TropicalUndergrowthKind,
 	stick_material: MaterialRef,
@@ -173,6 +175,110 @@ pub struct TropicalUndergrowth {
 }
 
 impl TropicalUndergrowth {
+	/// Original tuft placements only; woody constituents use the authored catalog.
+	pub fn grass_plant_sites(&self) -> Vec<crate::grove::GrovePlantSite> {
+		self.plants
+			.iter()
+			.filter_map(|plant| match &plant.kind {
+				TropicalUndergrowthKind::Tuft(patch) => {
+					Some(crate::grove::GrovePlantSite::from_placement(plant.placement).with_height(
+						patch.shape.blade_length.max(0.0)
+							* plant.placement.scale.abs().max_element(),
+					))
+				}
+				_ => None,
+			})
+			.collect()
+	}
+
+	/// Existing generated species, pose, materials and true wood graph for GPU presentation.
+	pub fn gpu_authored_plants(&self) -> Vec<crate::grove::authored::AuthoredGrovePlant> {
+		self.plants
+			.iter()
+			.filter_map(|plant| match &plant.kind {
+				TropicalUndergrowthKind::Tuft(_) => None,
+				TropicalUndergrowthKind::Palm(tree) => {
+					Some(crate::grove::authored::AuthoredGrovePlant::from_vegetation(
+						crate::grove::authored::AuthoredSpecies::PalmBush,
+						plant.varietal,
+						plant.variant,
+						Arc::clone(tree),
+						plant.placement,
+						&plant.stick_material,
+						&plant.ball_material,
+						&plant.frond_material,
+						true,
+					))
+				}
+				TropicalUndergrowthKind::Rory(tree) => {
+					Some(crate::grove::authored::AuthoredGrovePlant::from_vegetation(
+						crate::grove::authored::AuthoredSpecies::RorysHeadTrained,
+						plant.varietal,
+						plant.variant,
+						Arc::clone(tree),
+						plant.placement,
+						&plant.stick_material,
+						&plant.ball_material,
+						&plant.frond_material,
+						true,
+					))
+				}
+				TropicalUndergrowthKind::Vase(tree) => {
+					Some(crate::grove::authored::AuthoredGrovePlant::from_vegetation(
+						crate::grove::authored::AuthoredSpecies::VaseTree,
+						plant.varietal,
+						plant.variant,
+						Arc::clone(tree),
+						plant.placement,
+						&plant.stick_material,
+						&plant.ball_material,
+						&plant.frond_material,
+						true,
+					))
+				}
+				TropicalUndergrowthKind::Storybook(tree) => {
+					Some(crate::grove::authored::AuthoredGrovePlant::from_vegetation(
+						crate::grove::authored::AuthoredSpecies::Storybook,
+						plant.varietal,
+						plant.variant,
+						Arc::clone(tree),
+						plant.placement,
+						&plant.stick_material,
+						&plant.ball_material,
+						&plant.frond_material,
+						true,
+					))
+				}
+				TropicalUndergrowthKind::Penmarch(tree) => {
+					Some(crate::grove::authored::AuthoredGrovePlant::from_vegetation(
+						crate::grove::authored::AuthoredSpecies::PenmarchTorch,
+						plant.varietal,
+						plant.variant,
+						Arc::clone(tree),
+						plant.placement,
+						&plant.stick_material,
+						&plant.ball_material,
+						&plant.frond_material,
+						true,
+					))
+				}
+				TropicalUndergrowthKind::Kamakura(tree) => {
+					Some(crate::grove::authored::AuthoredGrovePlant::from_vegetation(
+						crate::grove::authored::AuthoredSpecies::KamakuraTorch,
+						plant.varietal,
+						plant.variant,
+						Arc::clone(tree),
+						plant.placement,
+						&plant.stick_material,
+						&plant.ball_material,
+						&plant.frond_material,
+						true,
+					))
+				}
+			})
+			.collect()
+	}
+
 	pub fn from_placements(
 		placements: &[GroveCellVariant<TropicalUndergrowthCell>],
 		grove_noise: NoiseParams,
@@ -367,6 +473,19 @@ fn grow_plant(
 	patch_variants: u32,
 	tree_variants: u32,
 ) -> TropicalUndergrowthPlant {
+	let varietal = match placed.variant {
+		TropicalUndergrowthCell::BrightTuft => "BrightTuft",
+		TropicalUndergrowthCell::DeepTuft => "DeepTuft",
+		TropicalUndergrowthCell::SmallPalmBush => "SmallPalmBush",
+		TropicalUndergrowthCell::MiniRoryHeadTrained => "MiniRoryHeadTrained",
+		TropicalUndergrowthCell::MiniVaseTree => "MiniVaseTree",
+		TropicalUndergrowthCell::MiniSparseStorybook => "MiniSparseStorybook",
+		TropicalUndergrowthCell::MiniPenmarchTorch => "MiniPenmarchTorch",
+		TropicalUndergrowthCell::MiniKamakuraTorch => "MiniKamakuraTorch",
+		TropicalUndergrowthCell::MiniTorchTree => "MiniTorchTree",
+		TropicalUndergrowthCell::BrightTuftPatch => "BrightTuftPatch",
+		TropicalUndergrowthCell::DeepTuftPatch => "DeepTuftPatch",
+	};
 	match placed.variant {
 		TropicalUndergrowthCell::BrightTuft
 		| TropicalUndergrowthCell::DeepTuft
@@ -388,6 +507,8 @@ fn grow_plant(
 			let (placement, patch, material) =
 				unit_plant_from_grown(patch, world_size, placed.position, placed.scale, material);
 			TropicalUndergrowthPlant {
+				varietal,
+				variant,
 				placement,
 				kind: TropicalUndergrowthKind::Tuft(patch),
 				stick_material: MaterialRef::default(),
@@ -442,6 +563,8 @@ fn grow_plant(
 				}
 			};
 			TropicalUndergrowthPlant {
+				varietal,
+				variant,
 				placement: Placement::new(placed.position, 0.0)
 					.with_scale(Vec3::splat((placed.scale * world_size).max(1e-4))),
 				kind,

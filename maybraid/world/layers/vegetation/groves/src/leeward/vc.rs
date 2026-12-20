@@ -119,6 +119,8 @@ enum LeewardKind {
 
 #[derive(Clone)]
 pub struct LeewardPlant {
+	varietal: &'static str,
+	variant: u32,
 	pub placement: Placement,
 	kind: LeewardKind,
 	stick_material: MaterialRef,
@@ -135,6 +137,41 @@ pub struct Leeward {
 }
 
 impl Leeward {
+	/// Existing generated species, pose, materials and true wood graph for GPU presentation.
+	pub fn gpu_authored_plants(&self) -> Vec<crate::grove::authored::AuthoredGrovePlant> {
+		self.plants
+			.iter()
+			.filter_map(|plant| match &plant.kind {
+				LeewardKind::Storybook(tree) => {
+					Some(crate::grove::authored::AuthoredGrovePlant::from_vegetation(
+						crate::grove::authored::AuthoredSpecies::Storybook,
+						plant.varietal,
+						plant.variant,
+						Arc::clone(tree),
+						plant.placement,
+						&plant.stick_material,
+						&plant.ball_material,
+						&plant.frond_material,
+						true,
+					))
+				}
+				LeewardKind::Temperate(tree) => {
+					Some(crate::grove::authored::AuthoredGrovePlant::from_vegetation(
+						crate::grove::authored::AuthoredSpecies::TemperateConifer,
+						plant.varietal,
+						plant.variant,
+						Arc::clone(tree),
+						plant.placement,
+						&plant.stick_material,
+						&plant.ball_material,
+						&plant.frond_material,
+						true,
+					))
+				}
+			})
+			.collect()
+	}
+
 	pub fn from_placements(
 		placements: &[GroveCellVariant<LeewardCell>],
 		grove_noise: NoiseParams,
@@ -194,6 +231,12 @@ fn grow_plant(
 	grove_noise: NoiseParams,
 	tree_variants: u32,
 ) -> LeewardPlant {
+	let varietal = match placed.variant {
+		LeewardCell::ShelteredTemperateConifer => "ShelteredTemperateConifer",
+		LeewardCell::WindbreakTemperateConifer => "WindbreakTemperateConifer",
+		LeewardCell::RoundedLeewardStorybook => "RoundedLeewardStorybook",
+		LeewardCell::HighLeewardStorybook => "HighLeewardStorybook",
+	};
 	let variant = patch_variant_index(placed.position, tree_variants);
 	let palette_noise = placement_noise(grove_noise, placed.position);
 	let stick_seed = palette_noise.seed;
@@ -225,6 +268,8 @@ fn grow_plant(
 	};
 
 	LeewardPlant {
+		varietal,
+		variant,
 		placement: Placement::new(placed.position, 0.0)
 			.with_scale(Vec3::splat((placed.scale * world_size).max(1e-4))),
 		kind,

@@ -69,6 +69,8 @@ enum GoettingenFollowKind {
 
 #[derive(Clone)]
 pub struct GoettingenFollowPlant {
+	varietal: &'static str,
+	variant: u32,
 	pub placement: Placement,
 	kind: GoettingenFollowKind,
 	stick_material: MaterialRef,
@@ -85,6 +87,41 @@ pub struct GoettingenFollow {
 }
 
 impl GoettingenFollow {
+	/// Existing generated species, pose, materials and true wood graph for GPU presentation.
+	pub fn gpu_authored_plants(&self) -> Vec<crate::grove::authored::AuthoredGrovePlant> {
+		self.plants
+			.iter()
+			.filter_map(|plant| match &plant.kind {
+				GoettingenFollowKind::Oak(tree) => {
+					Some(crate::grove::authored::AuthoredGrovePlant::from_vegetation(
+						crate::grove::authored::AuthoredSpecies::BraidOak,
+						plant.varietal,
+						plant.variant,
+						Arc::clone(tree),
+						plant.placement,
+						&plant.stick_material,
+						&plant.ball_material,
+						&plant.frond_material,
+						true,
+					))
+				}
+				GoettingenFollowKind::Storybook(tree) => {
+					Some(crate::grove::authored::AuthoredGrovePlant::from_vegetation(
+						crate::grove::authored::AuthoredSpecies::Storybook,
+						plant.varietal,
+						plant.variant,
+						Arc::clone(tree),
+						plant.placement,
+						&plant.stick_material,
+						&plant.ball_material,
+						&plant.frond_material,
+						true,
+					))
+				}
+			})
+			.collect()
+	}
+
 	pub fn from_placements(
 		placements: &[GroveCellVariant<GoettingenFollowCell>],
 		grove_noise: NoiseParams,
@@ -146,6 +183,15 @@ fn grow_plant(
 	grove_noise: NoiseParams,
 	tree_variants: u32,
 ) -> GoettingenFollowPlant {
+	let varietal = match placed.variant {
+		GoettingenFollowCell::FollowBraidOak => "FollowBraidOak",
+		GoettingenFollowCell::RedBranchBraidOak => "RedBranchBraidOak",
+		GoettingenFollowCell::MossyTrailBraidOak => "MossyTrailBraidOak",
+		GoettingenFollowCell::ParkEdgeBraidOak => "ParkEdgeBraidOak",
+		GoettingenFollowCell::TallFollowBraidOak => "TallFollowBraidOak",
+		GoettingenFollowCell::OldGrowthFollowBraidOak => "OldGrowthFollowBraidOak",
+		GoettingenFollowCell::FollowStorybook => "FollowStorybook",
+	};
 	let variant = patch_variant_index(placed.position, tree_variants);
 	let build_noise = variant_noise(grove_noise, variant);
 	let palette_noise = placement_noise(grove_noise, placed.position);
@@ -162,6 +208,8 @@ fn grow_plant(
 		GoettingenFollowItem::BraidOak(oak) => {
 			let world_size = oak.build_with_noise(build_noise).height();
 			GoettingenFollowPlant {
+				varietal,
+				variant,
 				placement: Placement::new(placed.position, 0.0)
 					.with_scale(Vec3::splat((placed.scale * world_size).max(1e-4))),
 				kind: GoettingenFollowKind::Oak(BraidOakTree::grow_num(variant).0),
@@ -173,6 +221,8 @@ fn grow_plant(
 		GoettingenFollowItem::Storybook(_) => {
 			let (tree, world_size) = FollowStorybook::grow_num(variant);
 			GoettingenFollowPlant {
+				varietal,
+				variant,
 				placement: Placement::new(placed.position, 0.0)
 					.with_scale(Vec3::splat((placed.scale * world_size).max(1e-4))),
 				kind: GoettingenFollowKind::Storybook(tree),

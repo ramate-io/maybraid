@@ -17,7 +17,7 @@
 import bevy_pbr::render::forward_io::VertexOutput;
 import bevy_pbr::render::mesh_view_bindings::view;
 import bevy_pbr::render::pbr_fragment::pbr_input_from_vertex_output;
-import bevy_pbr::render::pbr_functions as fns;
+import world_surface::mesh::world_light;
 import bevy_core_pipeline::tonemapping::tone_mapping;
 
 struct ColumnSurfaceUniform {
@@ -332,6 +332,7 @@ fn fragment(
     @builtin(front_facing) is_front: bool,
     mesh: VertexOutput,
 ) -> @location(0) vec4<f32> {
+    @if(WORLD_FLAT) return vec4<f32>(0.5, 0.5, 0.5, 1.0);
     var pbr_input = pbr_input_from_vertex_output(mesh, is_front, false);
 
     let P = mesh.world_position.xyz;
@@ -346,7 +347,8 @@ fn fragment(
     let resolution_w = 1.0 - smoothstep(style.width_uv * 0.55, style.width_uv * 1.35, footprint);
     let pom_distance_w = 1.0 - smoothstep(fade_start_m(), fade_end_m(), camera_distance);
     let facing_w = smoothstep(0.03, 0.12, dot(N, V));
-    let pom_w = select(0.0, pom_distance_w * resolution_w * facing_w, !flat);
+    @if(WORLD_NO_POM) let pom_w = 0.0;
+    @if(!WORLD_NO_POM) let pom_w = select(0.0, pom_distance_w * resolution_w * facing_w, !flat);
 
     let visual_h = select(1.0, flute_height(uv0), !flat);
     let visual_cavity = mix(style.dark, 1.0, visual_h);
@@ -375,6 +377,7 @@ fn fragment(
     pbr_input.world_normal = n;
     pbr_input.N = n;
 
-    let lit_color = fns::apply_pbr_lighting(pbr_input);
-    return tone_mapping(vec4<f32>(lit_color.rgb, 1.0), view.color_grading);
+    @if(WORLD_UNLIT) return pbr_input.material.base_color;
+    let lit_color = world_light(pbr_input);
+    return tone_mapping(vec4<f32>(lit_color, 1.0), view.color_grading);
 }

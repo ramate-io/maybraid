@@ -1,6 +1,6 @@
 //! **Penmarch Torch** — vase-profile upward flame tree ([#248](https://github.com/ramate-io/maybraid/issues/248), [RFC §3.1.7.4](https://github.com/ramate-io/maybraid/tree/main/rfc/rfc-000-000-183-chico-vegetation/03-01-stalk-and-ball-stick-trees/07-well-known-tree-constructions/04-penmarch-torch/README.md)).
 //!
-//! [`PenmarchTorchParams::build`] grows the ball-stick chain once into [`PenmarchTorch`],
+//! [`PenmarchTorchParams::build`] defers the ball-stick chain in [`PenmarchTorch`],
 //! which implements [`VegetationComponents`].
 //!
 //! [`PenmarchTorch::unit_from_num`] / [`PenmarchTorchParams::into_unit_from_num`] normalize to
@@ -11,7 +11,7 @@
 use bevy::prelude::*;
 use clap::Args;
 use lod::scene::LodSceneLevel;
-use sbs_geometry::{BallStickChain, PenmarchTorchChain, PenmarchTorchSbs};
+use sbs_geometry::{PenmarchTorchChain, PenmarchTorchSbs};
 use vegetation_components::{
 	leaf_material_ref, stick_material_ref, FoliageNode, Layers, StickNode, StructuralLod,
 	VegetationComponents,
@@ -44,7 +44,7 @@ impl Default for PenmarchTorchParams {
 }
 
 impl PenmarchTorchParams {
-	/// Grow the ball-stick chain once for presentation / LOD emission.
+	/// Defer chain growth until the first kit or graph query.
 	pub fn build(&self) -> PenmarchTorch {
 		PenmarchTorch::from_params(self)
 	}
@@ -69,16 +69,22 @@ impl PenmarchTorchParams {
 	}
 }
 
-/// Built Penmarch Torch: params plus a single grown [`BallStickChain`].
+/// Built Penmarch Torch: params plus a shared, lazy [`crate::quantized::KitChain`].
 #[derive(Clone)]
 pub struct PenmarchTorch {
 	pub geometry: PenmarchTorchSbs,
-	pub chain: BallStickChain<PenmarchTorchChain>,
+	pub chain: crate::quantized::KitChain<PenmarchTorchChain>,
 }
 
 impl PenmarchTorch {
 	pub fn from_params(params: &PenmarchTorchParams) -> Self {
-		Self { geometry: params.geometry.clone(), chain: params.geometry.build_chain() }
+		Self {
+			geometry: params.geometry.clone(),
+			chain: crate::quantized::KitChain::new({
+				let geometry = params.geometry.clone();
+				move || geometry.build_chain()
+			}),
+		}
 	}
 
 	fn footprint_radius(&self) -> f32 {
@@ -101,6 +107,10 @@ impl PenmarchTorch {
 }
 
 impl VegetationComponents for PenmarchTorch {
+	fn authored_wood(&self) -> Option<Vec<vegetation_components::WoodBranch>> {
+		Some(crate::authored_wood::AuthoredWood::from_chain(&self.chain))
+	}
+
 	fn stick_nodes_for_level(&self, level: LodSceneLevel) -> Layers<StickNode> {
 		let nodes = match level {
 			LodSceneLevel::High => stick_nodes_high(&self.chain),

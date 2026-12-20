@@ -49,6 +49,7 @@ impl Material for StickMaterial {
 		_layout: &MeshVertexBufferLayoutRef,
 		_key: MaterialPipelineKey<Self>,
 	) -> Result<(), SpecializedMeshPipelineError> {
+		descriptor.label = Some("grove/kit-wood".into());
 		// Cheap-ball trunk / column proxies are open cards; Back cull showed
 		// clear color from the far side.
 		descriptor.primitive.cull_mode = None;

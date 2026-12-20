@@ -7,10 +7,7 @@ use barking::{
 	HomeostaticMobsPlugin, MobNeighborhood, MobScenePresentationPlugin,
 };
 use bevy::prelude::*;
-use chico::{
-	BumpOutPresentationPlugin, BumpOutRing, CanopyBumpOut, ChicoPresentationPlugin,
-	GroveNeighborhood, MediumCanopyBumpOut,
-};
+use chico::{BumpOutPresentationPlugin, BumpOutRing, ChicoPresentationPlugin, GroveNeighborhood};
 use durham::{
 	BackgroundStream, Durham, DurhamWorldPlugin, FarStream, NearStream, StreamPresentationPlugin,
 	StreamRing, Water,
@@ -30,6 +27,7 @@ use richmond::{
 use terrain_layer_model::OnTerrain;
 use terrain_layer_model::TerrainStreaming;
 use urbanization_layer_model::Urbanization;
+use vegetation_grass_field::GrassPartingOccluder;
 
 type Ground = OnTerrain<Durham>;
 type Urban = Urbanization<richmond::Richmond<Ground>>;
@@ -63,8 +61,9 @@ impl Plugin for WorldLayersPlugin {
 			HcsgBoundsPlugin::<Ring<BackgroundStream>>::default(),
 			HcsgBoundsPlugin::<InDiscovery<DevelopmentNeighborhood>>::default(),
 			HcsgBoundsPlugin::<InDiscovery<GroveNeighborhood>>::default(),
-			HcsgBoundsPlugin::<InDiscovery<BumpOutRing<CanopyBumpOut>>>::default(),
-			HcsgBoundsPlugin::<InDiscovery<BumpOutRing<MediumCanopyBumpOut>>>::default(),
+			HcsgBoundsPlugin::<InDiscovery<BumpOutRing<NearStream>>>::default(),
+			HcsgBoundsPlugin::<InDiscovery<BumpOutRing<FarStream>>>::default(),
+			HcsgBoundsPlugin::<InDiscovery<BumpOutRing<BackgroundStream>>>::default(),
 			HcsgBoundsPlugin::<InDiscovery<MobNeighborhood>>::default(),
 			HcsgBoundsPlugin::<InDiscovery<FurnitureNeighborhood>>::default(),
 			HcsgBoundsPlugin::<InDiscovery<LanguageNeighborhood>>::default(),
@@ -85,13 +84,18 @@ impl Plugin for WorldLayersPlugin {
 			BuiltPresentationPlugin::<InDiscovery<DevelopmentNeighborhood>, Ground>::default(),
 			ChicoPresentationPlugin::<InDiscovery<GroveNeighborhood>, Urban>::default(),
 			BumpOutPresentationPlugin::<
-				InDiscovery<BumpOutRing<CanopyBumpOut>>,
-				CanopyBumpOut,
+				InDiscovery<BumpOutRing<NearStream>>,
+				NearStream,
 				Urban,
 			>::default(),
 			BumpOutPresentationPlugin::<
-				InDiscovery<BumpOutRing<MediumCanopyBumpOut>>,
-				MediumCanopyBumpOut,
+				InDiscovery<BumpOutRing<FarStream>>,
+				FarStream,
+				Urban,
+			>::default(),
+			BumpOutPresentationPlugin::<
+				InDiscovery<BumpOutRing<BackgroundStream>>,
+				BackgroundStream,
 				Urban,
 			>::default(),
 			MaputoPresentationPlugin::<InDiscovery<FurnitureNeighborhood>, Urban>::default(),
@@ -111,7 +115,40 @@ impl Plugin for WorldLayersPlugin {
 			OnEnter(ActiveGenerationMode::of::<Discovery>()),
 			request_hcsg_session_restart,
 		);
+		if app.is_plugin_added::<vegetation_grass_field::GrassFieldPlugin>() {
+			app.add_systems(Update, part_grass_around_player);
+		}
+		if app.world().contains_resource::<chico::grove_physics::GrovePhysicsStats>() {
+			app.add_systems(PreUpdate, track_grove_actors);
+		}
 		register_session_seed(app, reset_homeostatic_session);
+	}
+}
+
+// Physics follows the bodies that can interact with trees, even offscreen.
+fn track_grove_actors(
+	mut commands: Commands,
+	actors: Query<
+		Entity,
+		(
+			Or<(Added<world_player::Player>, Added<mob_characters::CharacterSceneRecipe>)>,
+			Without<chico::grove_physics::GroveActor>,
+		),
+	>,
+) {
+	for entity in &actors {
+		commands.entity(entity).try_insert(chico::grove_physics::GroveActor);
+	}
+}
+
+// Parting is purely visual. Do not add collision shapes to the grass or
+// change a character's existing physics capsule.
+fn part_grass_around_player(
+	mut commands: Commands,
+	players: Query<Entity, (Added<world_player::Player>, Without<GrassPartingOccluder>)>,
+) {
+	for entity in &players {
+		commands.entity(entity).try_insert(GrassPartingOccluder::character());
 	}
 }
 

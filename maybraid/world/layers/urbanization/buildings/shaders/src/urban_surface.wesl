@@ -13,7 +13,7 @@
 import bevy_pbr::render::forward_io::VertexOutput;
 import bevy_pbr::render::mesh_view_bindings::view;
 import bevy_pbr::render::pbr_fragment::pbr_input_from_vertex_output;
-import bevy_pbr::render::pbr_functions as fns;
+import world_surface::mesh::world_light;
 import bevy_core_pipeline::tonemapping::tone_mapping;
 
 struct UrbanSurfaceUniform {
@@ -469,6 +469,7 @@ fn fragment(
 ) -> @location(0) vec4<f32> {
     // Copy mesh flags (shadow receiver, etc.) plus view / frag / prepared N.
     // `pbr_input_new()` leaves `flags = 0`, so `apply_pbr_lighting` skipped shadow maps.
+    @if(WORLD_FLAT) return vec4<f32>(0.5, 0.5, 0.5, 1.0);
     var pbr_input = pbr_input_from_vertex_output(mesh, is_front, false);
 
     let P = mesh.world_position.xyz;
@@ -484,7 +485,8 @@ fn fragment(
     let resolution_w = 1.0 - smoothstep(style.width_m * 0.5, style.width_m * 1.25, footprint);
     let pom_distance_w = 1.0 - smoothstep(POM_FADE_START_M, POM_FADE_END_M, camera_distance);
     let facing_w = smoothstep(0.025, 0.10, dot(N, V));
-    let pom_w = pom_distance_w * resolution_w * facing_w;
+    @if(WORLD_NO_POM) let pom_w = 0.0;
+    @if(!WORLD_NO_POM) let pom_w = pom_distance_w * resolution_w * facing_w;
 
     // Nearby, facing, resolved walls have pom_w == 1. mix(..., 1) then
     // discards the mesh-space look and visual_height — skip both.
@@ -520,6 +522,7 @@ fn fragment(
     pbr_input.world_normal = n;
     pbr_input.N = n;
 
-    let lit_color = fns::apply_pbr_lighting(pbr_input);
-    return tone_mapping(vec4<f32>(lit_color.rgb, 1.0), view.color_grading);
+    @if(WORLD_UNLIT) return pbr_input.material.base_color;
+    let lit_color = world_light(pbr_input);
+    return tone_mapping(vec4<f32>(lit_color, 1.0), view.color_grading);
 }

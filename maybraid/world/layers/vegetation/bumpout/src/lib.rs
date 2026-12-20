@@ -11,6 +11,9 @@
 mod bump_out;
 mod material;
 mod neighborhood;
+mod stand;
+
+pub use stand::StandPatch;
 
 use bevy::prelude::{App, Plugin};
 use vegetation_shaders::BumpOutMaterialPlugin;
@@ -40,5 +43,6 @@ impl Plugin for BumpOutPlugin {
 			app.add_plugins(BumpOutMaterialPlugin);
 		}
 		init_bump_out_material_caches(app);
+		stand::install(app);
 	}
 }

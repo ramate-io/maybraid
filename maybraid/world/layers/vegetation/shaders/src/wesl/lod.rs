@@ -27,6 +27,71 @@ impl LodThresholds {
 		}
 	}
 
+	/// Small bushes keep a crown silhouette farther than grass turf.
+	pub fn bush_default() -> Self {
+		Self {
+			near_m: 12.0,
+			mid_m: 32.0,
+			card_m: 110.0,
+			near_density: 1.0,
+			mid_density: 0.60,
+			card_density: 0.28,
+			min_height_px: 2.0,
+		}
+	}
+
+	/// Trees keep height and crown silhouette well past bush card distance.
+	pub fn tree_default() -> Self {
+		Self {
+			near_m: 28.0,
+			mid_m: 72.0,
+			card_m: 220.0,
+			near_density: 1.0,
+			mid_density: 0.48,
+			card_density: 0.16,
+			min_height_px: 3.2,
+		}
+	}
+
+	/// Tube and foliage detail use their own bands inside the 1 km host ring.
+	pub fn grove_tree() -> Self {
+		Self {
+			near_m: 90.0,
+			mid_m: 260.0,
+			card_m: 1_000.0,
+			near_density: 1.0,
+			mid_density: 1.0,
+			card_density: 0.22,
+			min_height_px: 1.0,
+		}
+	}
+
+	/// Grove-owned bushes: nested High/Medium/Low inside the finite residency ring (`card_m`).
+	pub fn grove_bush() -> Self {
+		Self {
+			near_m: 60.0,
+			mid_m: 85.0,
+			card_m: 110.0,
+			near_density: 1.0,
+			mid_density: 0.85,
+			card_density: 0.28,
+			min_height_px: 1.0,
+		}
+	}
+
+	/// Grove-owned grass: nested LOD inside the finite residency ring (`card_m`).
+	pub fn grove_grass() -> Self {
+		Self {
+			near_m: 54.0,
+			mid_m: 72.0,
+			card_m: 90.0,
+			near_density: 1.0,
+			mid_density: 0.72,
+			card_density: 0.38,
+			min_height_px: 1.0,
+		}
+	}
+
 	pub fn nested_ok(self) -> bool {
 		self.near_density >= self.mid_density && self.mid_density >= self.card_density
 	}
@@ -113,6 +178,19 @@ mod tests {
 	fn nested_density_is_stable_across_distance() -> anyhow::Result<()> {
 		let t = LodThresholds::field_default();
 		assert!(t.nested_ok());
+		assert!(LodThresholds::bush_default().nested_ok());
+		assert!(LodThresholds::tree_default().nested_ok());
+		assert!(LodThresholds::grove_tree().nested_ok());
+		assert!(LodThresholds::grove_bush().nested_ok());
+		assert!(LodThresholds::grove_grass().nested_ok());
+		for t in [LodThresholds::grove_bush(), LodThresholds::grove_grass()] {
+			assert!(t.near_m < t.mid_m && t.mid_m < t.card_m);
+		}
+		let grove = LodThresholds::grove_tree();
+		assert_eq!(lod_bucket(50.0, 12.0, 0.0, 1080.0, 1.0, grove), GRASS_LOD_NEAR);
+		assert_eq!(lod_bucket(200.0, 12.0, 0.0, 1080.0, 1.0, grove), GRASS_LOD_MID);
+		assert_eq!(lod_bucket(450.0, 12.0, 0.0, 1080.0, 1.0, grove), GRASS_LOD_CARD);
+		assert_eq!(lod_bucket(900.0, 12.0, 0.0, 1080.0, 1.0, grove), GRASS_LOD_CARD);
 		let mut far_ids = Vec::new();
 		for i in 0..64u32 {
 			let rank = VegetationHash::density_rank(VegetationHash::plant_id(11, i));

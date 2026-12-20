@@ -16,7 +16,7 @@
 //! - **Low** — `20…32 ×` radius: trunk + ~1/4 descenders; cheap-ball outer foliage + mid proxy
 
 mod canopy;
-mod stick;
+pub(crate) mod stick;
 
 use bevy::prelude::*;
 use clap::Args;
@@ -96,7 +96,24 @@ pub struct SopesBanyan {
 
 impl SopesBanyan {
 	pub fn from_params(params: &SopesBanyanParams) -> Self {
-		Self { geometry: params.geometry.clone(), chain: params.geometry.build_chain() }
+		let chain = crate::sculpted_wood::SculptedWood::shape(
+			params.geometry.build_chain(),
+			params.geometry.scale.stalk_height,
+			params.geometry.canopy_noise.seed,
+			true,
+			|state, node| {
+				use sbs_geometry::SopesBanyanPhase;
+				match &mut state.phase {
+					SopesBanyanPhase::Stalk(p) => p.start = node,
+					SopesBanyanPhase::BranchOut(p) => p.inner.node = node,
+					SopesBanyanPhase::StartFlairUp(p) => p.projection.node = node,
+					SopesBanyanPhase::EndFlairUp(p) => p.node = node,
+					SopesBanyanPhase::StartDescender(p) => p.projection.node = node,
+					SopesBanyanPhase::EndDescender(p) => p.node = node,
+				}
+			},
+		);
+		Self { geometry: params.geometry.clone(), chain }
 	}
 
 	/// Unit-stalk-height tree whose layout noise is keyed solely by `num`.
@@ -174,6 +191,10 @@ impl SopesBanyan {
 }
 
 impl VegetationComponents for SopesBanyan {
+	fn authored_wood(&self) -> Option<Vec<vegetation_components::authored::WoodBranch>> {
+		Some(crate::authored_wood::AuthoredWood::from_chain(&self.chain))
+	}
+
 	fn stick_nodes_for_level(&self, level: LodSceneLevel) -> Layers<StickNode> {
 		let nodes = match level {
 			LodSceneLevel::High => self.stick_nodes_high(),

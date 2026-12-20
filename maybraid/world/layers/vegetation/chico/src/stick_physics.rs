@@ -24,10 +24,28 @@ use vegetation_components::{
 	Placement, StickMember, StickNode, VegetationComponents, STICK_KIT_HALF,
 };
 
-/// Four inches. Gate and floor use world-space girth after plant [`Placement`] scale.
-pub const MIN_STICK_COLLIDER_RADIUS_M: f32 = 4.0 * 0.0254;
-/// 10cm. Gates the min length of the stick capsule.
-pub const MIN_STICK_COLLIDER_LENGTH_M: f32 = 0.1;
+use vegetation_groves::{
+	AuthoredGrovePlant, MIN_STICK_COLLIDER_LENGTH_M, MIN_STICK_COLLIDER_RADIUS_M,
+};
+
+/// Structural segments are authored in metres. No kit transforms or render
+/// materials are needed when realizing the collision graph.
+pub fn plant_collider_poses(plant: &AuthoredGrovePlant) -> Vec<(Transform, f32, f32)> {
+	if plant.wood.is_none() {
+		return authored_stick_collider_poses(&plant.sticks);
+	}
+	plant
+		.collision_edges()
+		.filter_map(|edge| {
+			let axis = edge.end - edge.start;
+			let direction = axis.try_normalize()?;
+			let radius = edge.start_radius.max(MIN_STICK_COLLIDER_RADIUS_M);
+			let pose = Transform::from_translation((edge.start + edge.end) * 0.5)
+				.with_rotation(Quat::from_rotation_arc(Vec3::Y, direction));
+			Some((pose, radius, (axis.length() - 2.0 * radius).max(0.02)))
+		})
+		.collect()
+}
 
 /// How many pending High/Medium hosts may build compounds in one frame.
 #[derive(Resource, Debug, Clone, Copy, PartialEq, Eq)]
@@ -66,7 +84,7 @@ pub(crate) struct StickPhysicsAttached;
 struct StickPhysicsQueue {
 	pending: VecDeque<Entity>,
 	pending_entities: HashSet<Entity>,
-	inspect_cursor: u32,
+	unattached: VecDeque<Entity>,
 }
 
 impl StickPhysicsQueue {
@@ -90,6 +108,11 @@ impl Plugin for StickPhysicsPlugin {
 		app.init_resource::<StickPhysicsBudget>()
 			.init_resource::<StickPhysicsQueue>()
 			.add_observer(attach_stick_node_producer)
+			.add_observer(
+				|event: On<Insert<StickPhysicsProducer>>, mut queue: ResMut<StickPhysicsQueue>| {
+					queue.unattached.push_back(event.entity);
+				},
+			)
 			.add_systems(Update, sync_stick_colliders);
 	}
 }
@@ -118,6 +141,15 @@ where
 	}
 }
 
+/// The exact legacy High-IR capsule policy, also used by paired review fixtures.
+/// Input nodes are already posed in world space by the authored grove adapter.
+pub fn authored_stick_collider_poses(sticks: &[StickNode]) -> Vec<(Transform, f32, f32)> {
+	sticks
+		.iter()
+		.flat_map(|node| collider_poses(node, LodSceneLevel::High))
+		.collect()
+}
+
 fn attach_stick_node_producer(insert: On<Insert<StickNode>>, mut commands: Commands) {
 	if let Ok(mut entity) = commands.get_entity(insert.entity) {
 		entity.insert(StickPhysicsProducer(|world, entity, level| {
@@ -135,6 +167,9 @@ fn wants_playable_colliders(level: LodSceneLevel) -> bool {
 
 /// Playable band on this entity, or an ancestor [`LodSceneHost`] (posed grove plants).
 fn playable_level_for(world: &World, entity: Entity) -> Option<LodSceneLevel> {
+	if world.get::<bevy::ecs::entity_disabling::Disabled>(entity).is_some() {
+		return None;
+	}
 	let mut current = Some(entity);
 	while let Some(entity) = current {
 		if let Some(level) = world.get::<LodSceneLevel>(entity).copied() {
@@ -146,35 +181,22 @@ fn playable_level_for(world: &World, entity: Entity) -> Option<LodSceneLevel> {
 }
 
 fn refill_pending_producers(world: &mut World, inspect_limit: u32) {
-	if inspect_limit == 0 {
-		return;
-	}
-	let start = world.resource::<StickPhysicsQueue>().inspect_cursor;
-	let entities: Vec<Entity> = {
-		let mut sources = world
-			.query_filtered::<Entity, (With<StickPhysicsProducer>, Without<StickPhysicsAttached>)>(
-			);
-		sources.iter(world).collect()
-	};
-	let len = entities.len() as u32;
-	if len == 0 {
-		world.resource_mut::<StickPhysicsQueue>().inspect_cursor = 0;
-		return;
-	}
-	let start = start % len;
-	let take = inspect_limit.min(len);
-	let mut found = Vec::new();
-	for offset in 0..take {
-		let entity = entities[((start + offset) % len) as usize];
-		if playable_level_for(world, entity).is_some() {
-			found.push(entity);
+	world.resource_scope(|world, mut queue: Mut<StickPhysicsQueue>| {
+		let limit = queue.unattached.len().min(inspect_limit as usize);
+		for _ in 0..limit {
+			let Some(entity) = queue.unattached.pop_front() else { break };
+			if world.get::<StickPhysicsProducer>(entity).is_none()
+				|| world.get::<StickPhysicsAttached>(entity).is_some()
+			{
+				continue;
+			}
+			if playable_level_for(world, entity).is_some() {
+				queue.enqueue(entity);
+			} else {
+				queue.unattached.push_back(entity);
+			}
 		}
-	}
-	let mut queue = world.resource_mut::<StickPhysicsQueue>();
-	queue.inspect_cursor = if take < len { (start + take) % len } else { 0 };
-	for entity in found {
-		queue.enqueue(entity);
-	}
+	});
 }
 
 fn sync_stick_colliders(world: &mut World) {
@@ -193,6 +215,7 @@ fn sync_stick_colliders(world: &mut World) {
 			continue;
 		}
 		if playable_level_for(world, entity).is_none() {
+			world.resource_mut::<StickPhysicsQueue>().unattached.push_back(entity);
 			continue;
 		}
 		if world.get::<StickPhysicsAttached>(entity).is_some() && has_compound(world, entity) {
@@ -320,6 +343,64 @@ mod tests {
 	use super::*;
 	use lod::LodSceneHost;
 	use vegetation_components::{StickCollection, StickGeometry, StickMember};
+
+	#[test]
+	fn palm_structural_apron_edges_have_matching_playable_capsules() -> anyhow::Result<()> {
+		use crate::{AuthoredGroveCatalog, ForestGroveKind, ForestGroveRecipe};
+		let extent = vegetation_groves::GroveExtent::new(Vec3::ZERO, Vec3::new(100.0, 1.0, 100.0));
+		let tile = ForestGroveRecipe::uniform(ForestGroveKind::PalmShade, extent)
+			.grow(&crate::grove::forest_world_sample());
+		let catalog = AuthoredGroveCatalog::from_tile(&tile, &crate::tree_field::owner_settings())
+			.map_err(anyhow::Error::msg)?;
+		assert!(!catalog.plants.is_empty());
+		for plant in catalog.plants.iter() {
+			let wood = plant.wood.as_ref().ok_or_else(|| anyhow::anyhow!("missing wood"))?;
+			assert!(wood.len() >= 9 && plant.sticks.is_empty());
+			let poses = plant_collider_poses(plant);
+			let edges = wood.iter().skip(wood.len() - 9);
+			assert!(poses.len() >= 9);
+			for (edge, (pose, radius, _)) in edges.zip(&poses[poses.len() - 9..]) {
+				assert!(pose.translation.distance((edge.start + edge.end) * 0.5) < 1e-3);
+				assert!((radius - edge.start_radius.max(MIN_STICK_COLLIDER_RADIUS_M)).abs() < 1e-3);
+			}
+		}
+		Ok(())
+	}
+
+	#[test]
+	fn pure_grass_gpu_groves_never_create_physics_sources_or_colliders() {
+		use crate::{
+			ChicoGroveHost, ForestGroveKind, ForestGroveRecipe, ForestLayer, GroveGpuVisuals,
+		};
+		let _lock = GroveGpuVisuals::lock_admission();
+		GroveGpuVisuals::admit(true);
+		let mut app = App::new();
+		app.add_plugins(StickPhysicsPlugin);
+		let extent = vegetation_groves::GroveExtent::new(Vec3::ZERO, Vec3::new(100.0, 1.0, 100.0));
+		for kind in [
+			ForestGroveKind::BraidGrass,
+			ForestGroveKind::CommonTufts,
+			ForestGroveKind::MonsterGrass,
+			ForestGroveKind::TallGrass,
+			ForestGroveKind::WildGrass,
+		] {
+			let tile =
+				ForestGroveRecipe::uniform(kind, extent).grow(&crate::grove::forest_world_sample());
+			let host = ChicoGroveHost::new(tile, ForestLayer::Tufts);
+			assert!(host.gpu_visuals().replaces_kits());
+			assert!(
+				host.gpu_visuals().authored.is_none(),
+				"{kind:?} must not contain woody physics source"
+			);
+			app.world_mut().spawn((host, LodSceneLevel::High, Transform::IDENTITY));
+		}
+		GroveGpuVisuals::admit(false);
+		app.update();
+		let mut sources = app.world_mut().query_filtered::<Entity, With<StickPhysicsProducer>>();
+		assert_eq!(sources.iter(app.world()).count(), 0);
+		let mut bodies = app.world_mut().query_filtered::<Entity, With<StickPhysicsCompound>>();
+		assert_eq!(bodies.iter(app.world()).count(), 0);
+	}
 
 	#[test]
 	fn collection_keeps_trunks_and_drops_thin_twigs() {

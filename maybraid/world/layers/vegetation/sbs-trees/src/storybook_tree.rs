@@ -1,6 +1,6 @@
 //! **Storybook Tree** — default broadleaf ball-stick assembly ([#230](https://github.com/ramate-io/maybraid/issues/230), [RFC §3.1.7.1](https://github.com/ramate-io/maybraid/tree/main/rfc/rfc-000-000-183-chico-vegetation/03-01-stalk-and-ball-stick-trees/07-well-known-tree-constructions/01-storybook-tree/README.md)).
 //!
-//! [`StorybookTreeParams::build`] grows the ball-stick chain once into [`StorybookTree`],
+//! [`StorybookTreeParams::build`] defers the ball-stick chain in [`StorybookTree`],
 //! which implements [`VegetationComponents`].
 //!
 //! [`StorybookTree::unit_from_num`] / [`StorybookTreeParams::into_unit_from_num`]
@@ -17,7 +17,7 @@ pub(crate) mod canopy;
 use bevy::prelude::*;
 use clap::Args;
 use lod::scene::LodSceneLevel;
-use sbs_geometry::{BallStickChain, StorybookTreeChain, StorybookTreeSbs};
+use sbs_geometry::{StorybookTreeChain, StorybookTreeSbs};
 use vegetation_components::{
 	leaf_material_ref, stick_material_ref, FoliageGeometry, FoliageNode, Layers, StickNode,
 	StructuralLod, VegetationComponents,
@@ -51,7 +51,7 @@ impl Default for StorybookTreeParams {
 }
 
 impl StorybookTreeParams {
-	/// Grow the ball-stick chain once for presentation / LOD emission.
+	/// Defer chain growth until the first kit or graph query.
 	pub fn build(&self) -> StorybookTree {
 		StorybookTree::from_params(self)
 	}
@@ -79,16 +79,29 @@ impl StorybookTreeParams {
 	}
 }
 
-/// Built Storybook Tree: params plus a single grown [`BallStickChain`].
+/// Built Storybook Tree: params plus a shared, lazy [`crate::quantized::KitChain`].
 #[derive(Clone)]
 pub struct StorybookTree {
 	pub geometry: StorybookTreeSbs,
-	pub chain: BallStickChain<StorybookTreeChain>,
+	pub chain: crate::quantized::KitChain<StorybookTreeChain>,
 }
 
 impl StorybookTree {
 	pub fn from_params(params: &StorybookTreeParams) -> Self {
-		Self { geometry: params.geometry.clone(), chain: params.geometry.build_chain() }
+		let geometry = params.geometry.clone();
+		Self {
+			chain: crate::quantized::KitChain::new({
+				let geometry = geometry.clone();
+				move || {
+					crate::sculpted_wood::SculptedWood::broadleaf(
+						geometry.build_chain(),
+						geometry.height(),
+						geometry.canopy_noise.seed,
+					)
+				}
+			}),
+			geometry,
+		}
 	}
 
 	/// Unit-height tree whose layout noise is keyed solely by `num`.
@@ -132,6 +145,10 @@ pub(crate) fn merge_cheap_ball_foliage(nodes: Vec<FoliageNode>) -> Vec<FoliageNo
 }
 
 impl VegetationComponents for StorybookTree {
+	fn authored_wood(&self) -> Option<Vec<vegetation_components::authored::WoodBranch>> {
+		Some(crate::authored_wood::AuthoredWood::from_chain(&self.chain))
+	}
+
 	fn stick_nodes_for_level(&self, level: LodSceneLevel) -> Layers<StickNode> {
 		let nodes = match level {
 			LodSceneLevel::High => stick_nodes_high(&self.chain),

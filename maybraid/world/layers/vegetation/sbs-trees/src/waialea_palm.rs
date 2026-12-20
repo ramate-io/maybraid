@@ -3,8 +3,8 @@
 //! [`WaialeaPalmParams::build`] grows the arched trunk once into [`WaialeaPalm`], which
 //! implements [`VegetationComponents`]: trunk sticks at every band + per-frond
 //! collections at High/Medium and a shared five-chord Low star at Low/UltraLow
-//! (no mid-tree canopy to hide a missing stalk). Probe and collection nodes bake
-//! at build so produce / grove emit do not rebuild rings.
+//! (no mid-tree canopy to hide a missing stalk). Legacy collection nodes are lazy; GPU source extraction keeps only analytic
+//! crown controls and never samples a rachis.
 //!
 //! [`WaialeaPalm::unit_from_num`] / [`WaialeaPalmParams::into_unit_from_num`] normalize
 //! the trunk to unit height and key trunk noise by a variant index. Emission folds
@@ -74,14 +74,15 @@ impl WaialeaPalmParams {
 	}
 }
 
-/// Built Waialea Palm: geometry, arched trunk, plus baked unit probe / collection nodes.
+/// Built Waialea Palm: geometry, arched trunk, plus unsampled crown rings and lazy legacy presentation.
 #[derive(Clone)]
 pub struct WaialeaPalm {
 	pub geometry: WaialeaPalmSbs,
 	pub chain: BallStickChain<WaialeaPalmChain>,
-	structural_lod: StructuralLod,
-	high_nodes: Vec<FoliageNode>,
-	low_nodes: Vec<FoliageNode>,
+	structural_lod: std::sync::OnceLock<StructuralLod>,
+	rings: Vec<(Vec3, FrondCrownShape)>,
+	high_nodes: std::sync::OnceLock<Vec<FoliageNode>>,
+	low_nodes: std::sync::OnceLock<Vec<FoliageNode>>,
 }
 
 impl WaialeaPalm {
@@ -101,23 +102,30 @@ impl WaialeaPalm {
 				(anchor, world_space_frond_shape(local, scale))
 			})
 			.collect();
-		let height = geometry.height();
-		let footprint = chain
-			.footprint_radius_at_least(geometry.scale.stalk_base_radius_or_default().max(1e-3));
-		let (center, radius) = crown_lod_probe(&rings, Some((footprint, height)));
-		let structural_lod = StructuralLod::new(center, radius).with_factors(
-			STRUCTURAL_HIGH_FACTOR,
-			STRUCTURAL_MEDIUM_FACTOR,
-			STRUCTURAL_LOW_FACTOR,
-		);
-		let high_nodes = frond_collection_nodes(&rings, center, radius);
-		let low_nodes = low_star_nodes_for_rings(
-			&rings,
-			DETAIL_FROND_LENGTH_FRACTION * height,
-			DETAIL_FROND_WIDTH_FRACTION * height,
-			Some((footprint, height)),
-		);
-		Self { geometry, chain, structural_lod, high_nodes, low_nodes }
+		Self {
+			geometry,
+			chain,
+			structural_lod: std::sync::OnceLock::new(),
+			rings,
+			high_nodes: std::sync::OnceLock::new(),
+			low_nodes: std::sync::OnceLock::new(),
+		}
+	}
+
+	/// Legacy LOD bounds are sampled only when that representation requests them.
+	fn legacy_lod(&self) -> StructuralLod {
+		*self.structural_lod.get_or_init(|| {
+			let height = self.geometry.height();
+			let footprint = self.chain.footprint_radius_at_least(
+				self.geometry.scale.stalk_base_radius_or_default().max(1e-3),
+			);
+			let (center, radius) = crown_lod_probe(&self.rings, Some((footprint, height)));
+			StructuralLod::new(center, radius).with_factors(
+				STRUCTURAL_HIGH_FACTOR,
+				STRUCTURAL_MEDIUM_FACTOR,
+				STRUCTURAL_LOW_FACTOR,
+			)
+		})
 	}
 
 	/// Unit-height palm whose trunk noise is keyed solely by `num`.
@@ -127,6 +135,14 @@ impl WaialeaPalm {
 }
 
 impl VegetationComponents for WaialeaPalm {
+	fn analytic_fronds(&self) -> Option<Vec<vegetation_components::AnalyticFrond>> {
+		Some(crate::palm_tree::analytic_fronds(&self.rings))
+	}
+
+	fn authored_wood(&self) -> Option<Vec<vegetation_components::authored::WoodBranch>> {
+		Some(crate::authored_wood::AuthoredWood::from_chain(&self.chain))
+	}
+
 	fn stick_nodes_for_level(&self, _level: LodSceneLevel) -> Layers<StickNode> {
 		let nodes: Vec<_> = trunk_stick_nodes(&self.chain)
 			.into_iter()
@@ -137,18 +153,42 @@ impl VegetationComponents for WaialeaPalm {
 
 	fn foliage_nodes_for_level(&self, level: LodSceneLevel) -> Layers<FoliageNode> {
 		match level {
-			LodSceneLevel::High | LodSceneLevel::Medium => {
-				Layers::from_free(self.high_nodes.clone())
-			}
+			LodSceneLevel::High | LodSceneLevel::Medium => Layers::from_free(
+				self.high_nodes
+					.get_or_init(|| {
+						frond_collection_nodes(
+							&self.rings,
+							self.legacy_lod().center,
+							self.legacy_lod().tree_radius,
+						)
+					})
+					.clone(),
+			),
 			LodSceneLevel::Low
 			| LodSceneLevel::UltraLow
 			| LodSceneLevel::Distance(_)
-			| LodSceneLevel::Resolution(_) => Layers::from_free(self.low_nodes.clone()),
+			| LodSceneLevel::Resolution(_) => Layers::from_free(
+				self.low_nodes
+					.get_or_init(|| {
+						low_star_nodes_for_rings(
+							&self.rings,
+							DETAIL_FROND_LENGTH_FRACTION * self.geometry.height(),
+							DETAIL_FROND_WIDTH_FRACTION * self.geometry.height(),
+							Some((
+								self.chain.footprint_radius_at_least(
+									self.geometry.scale.stalk_base_radius_or_default().max(1e-3),
+								),
+								self.geometry.height(),
+							)),
+						)
+					})
+					.clone(),
+			),
 		}
 	}
 
 	fn structural_lod(&self) -> Option<StructuralLod> {
-		Some(self.structural_lod)
+		Some(self.legacy_lod())
 	}
 }
 
@@ -228,6 +268,39 @@ mod tests {
 		let foliage = tree.foliage_nodes_for_level(LodSceneLevel::High).flatten();
 		assert!(!foliage.is_empty());
 		assert!(foliage.iter().all(|n| n.geometry.is_frond_collection()));
+		Ok(())
+	}
+}
+
+#[cfg(test)]
+mod analytic_source_tests {
+	use super::*;
+
+	#[test]
+	fn gpu_source_never_realizes_legacy_rachis_collections() -> anyhow::Result<()> {
+		let tree = WaialeaPalm::unit_from_num(17);
+		assert!(tree.high_nodes.get().is_none());
+		assert!(tree.structural_lod.get().is_none());
+		assert!(tree.low_nodes.get().is_none());
+		let curves = tree
+			.analytic_fronds()
+			.ok_or_else(|| anyhow::anyhow!("missing analytic crown"))?;
+		let expected: usize =
+			tree.rings.iter().map(|(_, shape)| shape.frond_count.max(1) as usize).sum();
+		assert_eq!(curves.len(), expected);
+		assert!(curves.iter().all(|curve| curve.length > 0.0 && curve.width > 0.0));
+		assert!(tree.high_nodes.get().is_none());
+		assert!(tree.structural_lod.get().is_none());
+		assert!(tree.low_nodes.get().is_none());
+		let _ = tree.stick_nodes_for_level(LodSceneLevel::High);
+		let _ = tree.authored_wood();
+		assert!(tree.high_nodes.get().is_none());
+		assert!(tree.structural_lod.get().is_none());
+		assert!(tree.low_nodes.get().is_none());
+		let legacy = tree.foliage_nodes_for_level(LodSceneLevel::High).flatten();
+		assert!(!legacy.is_empty());
+		assert!(tree.high_nodes.get().is_some());
+		assert!(tree.low_nodes.get().is_none());
 		Ok(())
 	}
 }

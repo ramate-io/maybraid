@@ -18,6 +18,9 @@ vegetation-groves = { workspace = true, features = ["render"] }
 sbs-trees = { workspace = true }
 vegetation-components = { workspace = true }
 vegetation-shaders = { workspace = true }
+vegetation-tree-field = { workspace = true }
+vegetation-bush-field = { workspace = true }
+vegetation-grass-field = { workspace = true }
 durham = { workspace = true }
 gimme-gen = { workspace = true }
 layer-stack = { workspace = true }
@@ -33,6 +36,7 @@ richmond = { workspace = true }
 scene-ref = { workspace = true }
 terrain-chunk-ref = { workspace = true }
 terrain-layer-model = { workspace = true }
+terrain-shaders = { workspace = true }
 urbanization-layer-model = { workspace = true }
 vegetation-layer-model = { workspace = true }
 futures = { workspace = true }

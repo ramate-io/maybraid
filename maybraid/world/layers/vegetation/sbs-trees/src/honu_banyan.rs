@@ -13,7 +13,7 @@
 //! - **Low** — trunk + ~1/4 descenders; cheap canopy balls + mid proxy
 
 mod canopy;
-mod stick;
+pub(crate) mod stick;
 
 use bevy::prelude::*;
 use clap::Args;
@@ -116,7 +116,21 @@ impl HonuBanyan {
 	pub fn from_params(params: &HonuBanyanParams) -> Self {
 		Self {
 			geometry: params.geometry.clone(),
-			chain: params.geometry.build_chain(),
+			chain: crate::sculpted_wood::SculptedWood::shape(
+				params.geometry.build_chain(),
+				params.geometry.scale.tree_height,
+				params.geometry.canopy_noise.seed,
+				true,
+				|state, node| {
+					use sbs_geometry::HonuBanyanPhase;
+					match &mut state.phase {
+						HonuBanyanPhase::Stalk(p) => p.start = node,
+						HonuBanyanPhase::BranchOut(p) => p.inner.node = node,
+						HonuBanyanPhase::StartDescender(p) => p.projection.node = node,
+						HonuBanyanPhase::EndDescender(p) => p.node = node,
+					}
+				},
+			),
 			growth_spawn_fraction: params.growth_spawn_fraction,
 			jungle_growth_radius_scale: params.jungle_growth_radius_scale,
 		}
@@ -178,6 +192,10 @@ impl HonuBanyan {
 }
 
 impl VegetationComponents for HonuBanyan {
+	fn authored_wood(&self) -> Option<Vec<vegetation_components::authored::WoodBranch>> {
+		Some(crate::authored_wood::AuthoredWood::from_chain(&self.chain))
+	}
+
 	fn stick_nodes_for_level(&self, level: LodSceneLevel) -> Layers<StickNode> {
 		let nodes = match level {
 			LodSceneLevel::High => self.stick_nodes_high(),

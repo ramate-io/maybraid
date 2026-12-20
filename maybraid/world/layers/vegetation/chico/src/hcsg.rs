@@ -12,6 +12,7 @@ use std::sync::Arc;
 use bevy::ecs::system::SystemParam;
 use bevy::math::DVec3;
 use bevy::prelude::*;
+use bevy::scene::prelude::bsn;
 use bevy::shape::Aabb3d;
 use durham::{TerrainCellLayout, TerrainMeshBuilder};
 use lod::gen::{Id, OriginalId};
@@ -28,18 +29,20 @@ use richmond::{PaddedTerrain, Richmond, RichmondGround};
 use terrain_chunk_ref::TerrainChunkRef;
 use urbanization_layer_model::Urbanization;
 use vegetation_components::scene_children;
+use vegetation_grass_field::{GrassFieldSettings, GrassPatch};
 use vegetation_groves::{GroveExtent, GroveWorldSample};
 
 use crate::ground::overlay_chunk_ref;
 use crate::grove::{grove_from_id, grove_id};
 use crate::plugin::register_vegetation_view;
 use crate::{
-	presenting_recipes, ChicoForest, ChicoGrove, ChicoGroveHost, ForestExtent, ForestGroveTile,
-	ForestLayer, ForestSelection, NeighborLayers, DEFAULT_FOREST_EXTENT_XZ,
-	DEFAULT_FOREST_GROVE_TILE_XZ, GROVE_PRESENT_RADIUS_M,
+	ChicoForest, ChicoGrove, ChicoGroveHost, ForestExtent, ForestGroveKind, ForestGroveTile,
+	ForestLayer, ForestSelection, GroveGpuVisuals, NeighborLayers, SelectedLayers,
+	DEFAULT_FOREST_EXTENT_XZ, DEFAULT_FOREST_GROVE_TILE_XZ, GROVE_PRESENT_RADIUS_M,
 };
 
 mod bump_outs;
+mod ground_palette;
 
 pub use bump_outs::{BumpOutPresentationPlugin, BumpOutRing, BumpedOut, CanopyProxy};
 
@@ -166,36 +169,64 @@ fn forest_of(tile: GroveExtent) -> ForestExtent {
 	ForestExtent::from_cell_index(ix, iz)
 }
 
+/// The producing 1600 m forests, indexed with X fastest and increasing Z.
+/// Resolve forest ids directly so the result is independent of streamed groves.
+struct ForestSources([Option<SelectedLayers>; 9]);
+
+impl ForestSources {
+	fn cardinal(&self) -> NeighborLayers {
+		NeighborLayers { north: self.0[7], east: self.0[5], south: self.0[1], west: self.0[3] }
+	}
+
+	/// Adjacent 100 m groves usually share their producer. Only cross a forest
+	/// boundary when the *neighbor's center* belongs to the next forest.
+	fn kinds(&self, tile: GroveExtent, layer: ForestLayer) -> [Option<ForestGroveKind>; 9] {
+		let center = crate::blend::tile_center_xz(tile);
+		let (ix, iz) = ForestExtent::cell_index_containing(center);
+		std::array::from_fn(|i| {
+			let step = Vec3::new((i % 3) as f32 - 1.0, 0.0, (i / 3) as f32 - 1.0);
+			let (x, z) =
+				ForestExtent::cell_index_containing(center + step * DEFAULT_FOREST_GROVE_TILE_XZ);
+			self.0[((z - iz + 1) * 3 + (x - ix + 1)) as usize].and_then(|layers| layer.kind(layers))
+		})
+	}
+}
+
 fn push_grove_ids_for_tile(
 	ids: &mut Vec<OriginalId>,
 	tile: GroveExtent,
 	forest: &ChicoForest,
-	neighbors: &NeighborLayers,
+	neighbors: &ForestSources,
 ) {
 	for layer in ForestLayer::ALL {
-		if layer.kind(forest.layers).is_some() || neighbors.any_kind(layer) {
+		if layer.kind(forest.layers).is_some()
+			|| neighbors.cardinal().any_kind(layer)
+			|| neighbors
+				.kinds(tile, layer)
+				.into_iter()
+				.flatten()
+				.any(ForestGroveKind::has_grass)
+		{
 			ids.push(OriginalId(grove_id(tile, layer)));
 		}
 	}
 }
 
-/// The forest cell over `forest` and its four cardinal neighbors' layers.
 fn forest_with_neighbors(
 	cx: &mut GenerationContext,
 	forest: ForestExtent,
-) -> Option<(Arc<ChicoForest>, NeighborLayers)> {
+) -> Option<(Arc<ChicoForest>, ForestSources)> {
 	let selected = cx.get_or_generate::<ChicoForest>(forest.id())?;
 	let (ix, iz) = ForestExtent::cell_index_containing(forest.center());
-	let mut layers = |ix, iz| {
-		cx.get_or_generate::<ChicoForest>(ForestExtent::from_cell_index(ix, iz).id())
+	let neighbors = ForestSources(std::array::from_fn(|i| {
+		if i == 4 {
+			return Some(selected.layers);
+		}
+		let x = ix + (i % 3) as i32 - 1;
+		let z = iz + (i / 3) as i32 - 1;
+		cx.get_or_generate::<ChicoForest>(ForestExtent::from_cell_index(x, z).id())
 			.map(|neighbor| neighbor.layers)
-	};
-	let neighbors = NeighborLayers {
-		north: layers(ix, iz + 1),
-		east: layers(ix + 1, iz),
-		south: layers(ix, iz - 1),
-		west: layers(ix - 1, iz),
-	};
+	}));
 	Some((selected, neighbors))
 }
 
@@ -227,8 +258,39 @@ impl hcsg::GenerationScheme for ChicoGrove {
 		let forest_extent = forest_of(extent);
 		let (forest, neighbors) = forest_with_neighbors(cx, forest_extent)?;
 		let kind = layer.kind(forest.layers);
-		let recipes = presenting_recipes(kind, extent, forest_extent, &neighbors, layer);
-		let grove = Self::selected(extent, layer, recipes);
+		let slots = crate::assemble::blend_sources(
+			extent,
+			forest_extent,
+			kind,
+			&neighbors.cardinal(),
+			layer,
+		);
+		let seed = cx.get::<ForestSelection>(Id::Universal)?.noise.seed as u32;
+		let mut grove = Self::streamed(extent, layer, neighbors.kinds(extent, layer), seed, slots);
+		if let Some(grass) = &mut grove.grass {
+			// Use the already resolved neighborhood. No additional forest
+			// generation or CPU blade placement at the edge of a biome.
+			let (x, z) = ForestExtent::cell_index_containing(forest_extent.center());
+			grass.climate = std::array::from_fn(|i| {
+				let min = extent.min().xz();
+				let max = extent.max().xz();
+				let at = Vec2::new(
+					if i & 1 == 0 { min.x } else { max.x },
+					if i & 2 == 0 { min.y } else { max.y },
+				);
+				terrain_shaders::TerrainGroundUniform::interpolate(
+					at,
+					DEFAULT_FOREST_EXTENT_XZ,
+					crate::GROVE_BLEND_INFLUENCE,
+					|idx| {
+						let local = idx - IVec2::new(x, z) + IVec2::ONE;
+						neighbors.0[(local.y * 3 + local.x) as usize]
+							.unwrap_or(forest.layers)
+							.ground_weights()
+					},
+				)
+			});
+		}
 		let bounds = grove.aabb();
 		Some((grove, bounds))
 	}
@@ -289,10 +351,21 @@ impl<G: ForestGround> GroveWorldSample for GroundSurface<G> {
 }
 
 /// A [`ChicoGrove`] grown on ground `G`'s surface, under the grove's id.
-pub struct GrownGrove<G> {
+pub struct GrownGrove<G: ForestGround> {
+	pub(crate) id: Id,
+	// One realization per generated value, shared even when physics arrives first.
+	plants: std::sync::OnceLock<Arc<[vegetation_groves::AuthoredGrovePlant]>>,
 	pub layer: ForestLayer,
 	pub tiles: Vec<ForestGroveTile>,
-	_ground: PhantomData<fn() -> G>,
+	population: Option<PopulationSource<G>>,
+}
+
+/// The cache holds source data only. GPU leases belong to the presenting host.
+/// Keep the original terrain for exact legacy growth if admission later fails.
+struct PopulationSource<G: ForestGround> {
+	grove: Arc<ChicoGrove>,
+	surface: GroundSurface<G>,
+	patch: Option<GrassPatch>,
 }
 
 impl<G: ForestGround> hcsg::GenerationScheme for GrownGrove<G> {
@@ -309,33 +382,89 @@ impl<G: ForestGround> hcsg::GenerationScheme for GrownGrove<G> {
 		if surface.is_empty() {
 			return None;
 		}
-		let tiles = grove.grow(&surface);
+		let layer = grove.layer;
+		let (tiles, population) = if let Some(grass) =
+			grove.grass.as_ref().filter(|_| GroveGpuVisuals::population_requested())
+		{
+			let patch = grass.patch(grove.extent, |p| surface.height(p.x, p.y));
+			let tiles = grove.grow_wood(&surface);
+			(tiles, Some(PopulationSource { grove, surface, patch }))
+		} else {
+			(grove.grow(&surface), None)
+		};
+		let grass_bounds =
+			population.as_ref().and_then(|source| source.patch.as_ref()).and_then(|patch| {
+				let b = patch.bounds(&GrassFieldSettings::default());
+				(!b.is_empty()).then(|| Aabb3d::from_min_max(b.min, b.max))
+			});
 		let bounds = union_aabb3_iter(
 			tiles
 				.iter()
 				.map(ForestGroveTile::scene_bounds)
+				.chain(grass_bounds)
 				.filter(|bounds| bounds.min.is_finite() && bounds.max.is_finite()),
 		)?;
-		Some((Self { layer: grove.layer, tiles, _ground: PhantomData }, bounds))
+		let value = Self { id, layer, tiles, population, plants: Default::default() };
+		if GroveGpuVisuals::admitted() {
+			// Run the expensive generator on the HCSG worker.
+			value.plants();
+		}
+		Some((value, bounds))
 	}
 }
 
-/// One level holding a nested [`ChicoGroveHost`] per tile; each tile keeps
-/// its own levels.
+impl<G: ForestGround> GrownGrove<G> {
+	pub(crate) fn plants(&self) -> &Arc<[vegetation_groves::AuthoredGrovePlant]> {
+		self.plants.get_or_init(|| {
+			let _span = bevy::log::info_span!("grove grow skeletons").entered();
+			crate::AuthoredGroveCatalog::grow(&self.tiles)
+		})
+	}
+
+	fn hosts(&self) -> Vec<ChicoGroveHost> {
+		if !GroveGpuVisuals::admitted() && self.population.is_none() {
+			return ChicoGroveHost::legacy_tiles(&self.tiles, self.layer);
+		}
+		let Some(source) = &self.population else {
+			return ChicoGroveHost::with_plants(&self.tiles, self.layer, self.plants().clone());
+		};
+		if !GroveGpuVisuals::population_admitted() {
+			// A CPU-select device needs the authored sites. Preserve that
+			// route even if generation preceded capability detection.
+			return ChicoGroveHost::for_tiles(&source.grove.grow(&source.surface), self.layer);
+		}
+		if let Some(host) = ChicoGroveHost::for_population(
+			&self.tiles,
+			&source.grove,
+			source.patch.as_ref(),
+			self.plants().clone(),
+		) {
+			return vec![host];
+		}
+		ChicoGroveHost::legacy_tiles(&source.grove.grow(&source.surface), self.layer)
+	}
+}
+
+/// One High-only GPU owner combines all admitted recipe contributions.
+/// Active native roots use compact coverage while full detail is pending.
 impl<G: ForestGround> LodScene for GrownGrove<G> {
 	fn scene_lod_status(&self, _lod_ref: &LodRef) -> LodSceneStatus {
 		LodSceneStatus::Unchanged
 	}
 
 	fn scene_with_level(&self, lod_ref: &LodRef, _level: LodSceneLevel) -> impl Scene + 'static {
-		scene_children(
-			self.tiles
-				.iter()
-				.map(|tile| {
-					let host = ChicoGroveHost::new(tile.clone(), self.layer);
-					Box::new(host.scene(lod_ref)) as Box<dyn Scene>
-				})
-				.collect(),
+		let hosts = self.hosts();
+		let gpu = hosts.iter().any(|host| host.gpu_visuals().replaces_kits());
+		debug_assert!(!gpu || hosts.len() == 1, "mixed GPU and legacy ownership");
+		let owner = crate::tree_field::ownership::GroveOwner { id: self.id, gpu };
+		(
+			bsn! {~{owner}},
+			scene_children(
+				hosts
+					.into_iter()
+					.map(|host| Box::new(host.scene(lod_ref)) as Box<dyn Scene>)
+					.collect(),
+			),
 		)
 	}
 }
@@ -411,7 +540,13 @@ impl<C: Send + Sync + 'static, G: ForestGround> Plugin for ChicoPresentationPlug
 		register_vegetation_view(app);
 		app.init_resource::<ForestSelection>();
 		register_session_seed(app, seed_chico_hcsg_roots::<G>);
+		if !app.is_plugin_added::<ground_palette::GroundPalettePlugin>() {
+			app.add_plugins(ground_palette::GroundPalettePlugin);
+		}
 		app.add_plugins(PresentationPlugin::<C, GrownGrove<G>>::default());
+		if app.is_plugin_added::<vegetation_tree_field::TreeFieldPlugin>() {
+			crate::grove_physics::install::<G>(app);
+		}
 	}
 }
 
@@ -464,7 +599,9 @@ mod tests {
 	}
 
 	/// Groves on a 2×2 fine patch at the origin, viewed from `at`.
-	fn app(at: Vec3) -> App {
+	fn app(at: Vec3) -> (App, std::sync::MutexGuard<'static, ()>) {
+		let lock = crate::GroveGpuVisuals::lock_admission();
+		crate::GroveGpuVisuals::admit(false);
 		let mut app = App::new();
 		app.add_plugins((MinimalPlugins, StatesPlugin))
 			.add_plugins((AssetPlugin::default(), ScenePlugin))
@@ -511,11 +648,24 @@ mod tests {
 		let at = Transform::from_translation(at);
 		app.world_mut()
 			.spawn((LodViewer, at, LodNodePose { previous: at, current: at }));
-		app
+		(app, lock)
 	}
 
 	fn settle(app: &mut App) -> anyhow::Result<()> {
 		settle_presentation(app, SettlePresentation::layer_integration(IDLE)).map_err(Into::into)
+	}
+
+	// Under contention the worker can idle before all four covered tiles
+	// reach presentation. Wait for the actual fixture before inspecting it.
+	fn settle_origin(app: &mut App) -> anyhow::Result<()> {
+		settle(app)?;
+		let expected = selected_layers(LayeringKind::LushJungle);
+		SettlePresentation::layer_integration(IDLE).wait_until(app, 64, |app| {
+			covered_layers(app).is_ok_and(|tiles| {
+				tiles.len() == 4 && tiles.values().all(|layers| layers == &expected)
+			})
+		})?;
+		Ok(())
 	}
 
 	fn nested_hosts(app: &mut App) -> usize {
@@ -572,8 +722,8 @@ mod tests {
 
 	#[test]
 	fn the_neighborhood_grows_the_selected_layers_on_the_ground() -> anyhow::Result<()> {
-		let mut app = app(Vec3::ZERO);
-		settle(&mut app)?;
+		let (mut app, _lock) = app(Vec3::ZERO);
+		settle_origin(&mut app)?;
 
 		let hosts = grown(&mut app);
 		assert!(!hosts.is_empty(), "the patch grows groves");
@@ -607,8 +757,8 @@ mod tests {
 
 	#[test]
 	fn groves_stand_on_the_surface() -> anyhow::Result<()> {
-		let mut app = app(Vec3::ZERO);
-		settle(&mut app)?;
+		let (mut app, _lock) = app(Vec3::ZERO);
+		settle_origin(&mut app)?;
 
 		let storage = app.world().resource::<hcsg::HcsgStorage>().clone();
 		let mut checked = 0;
@@ -638,15 +788,30 @@ mod tests {
 	/// Grove High is hundreds of metres; plant High is ~10× tree radius. Fulfill
 	/// at the tile High edge must still pose High canopy kits — colliders already
 	/// stamp High IR from the ancestor grove band.
+	///
+	/// Grow on the origin patch first. Starting the viewer at x=280 lets
+	/// settle go idle on empty cells east of the 2×2 fine patch before those
+	/// groves generate.
 	#[test]
 	fn high_band_trees_present_full_canopy() -> anyhow::Result<()> {
-		let at = Vec3::new(280.0, 20.0, 0.0);
-		let mut app = app(at);
-		settle(&mut app)?;
-
+		let (mut app, _lock) = app(Vec3::ZERO);
+		settle_origin(&mut app)?;
 		let tiles: usize = grown(&mut app).iter().map(|node| node.value.tiles.len()).sum();
-		update_until(&mut app, |app| nested_hosts(app) >= tiles);
-		assert!(nested_hosts(&mut app) > 0, "the patch presents grove hosts");
+		assert!(tiles > 0, "origin patch must grow groves before the High-edge move");
+
+		let at = Vec3::new(280.0, 20.0, 0.0);
+		move_viewer(&mut app, at)?;
+		settle(&mut app)?;
+		for _ in 0..800 {
+			if nested_hosts(&mut app) > 0 {
+				break;
+			}
+			app.update();
+		}
+		assert!(
+			nested_hosts(&mut app) > 0,
+			"the patch presents grove hosts after moving to High-edge {at} (grown tiles {tiles})"
+		);
 		for _ in 0..240 {
 			app.update();
 		}
@@ -682,8 +847,8 @@ mod tests {
 
 	#[test]
 	fn leaving_the_neighborhood_retires_its_hosts() -> anyhow::Result<()> {
-		let mut app = app(Vec3::ZERO);
-		settle(&mut app)?;
+		let (mut app, _lock) = app(Vec3::ZERO);
+		settle_origin(&mut app)?;
 		assert!(!grown(&mut app).is_empty());
 
 		let away = Transform::from_xyz(5_000.0, 0.0, 5_000.0);
@@ -696,8 +861,8 @@ mod tests {
 
 	#[test]
 	fn a_restart_reselects_every_grove() -> anyhow::Result<()> {
-		let mut app = app(Vec3::ZERO);
-		settle(&mut app)?;
+		let (mut app, _lock) = app(Vec3::ZERO);
+		settle_origin(&mut app)?;
 		let before: BTreeMap<Id, Version> = versions(&mut app).into_iter().collect();
 
 		select(&mut app, LayeringKind::Meadowland);
@@ -748,7 +913,7 @@ mod tests {
 
 	#[test]
 	fn bump_outs_beyond_the_groves_displace_the_surface_mesh() -> anyhow::Result<()> {
-		let mut app = app(BEYOND);
+		let (mut app, _lock) = app(BEYOND);
 		settle(&mut app)?;
 
 		let nodes = bumped_out(&mut app);
@@ -772,8 +937,8 @@ mod tests {
 
 	#[test]
 	fn the_grove_hole_hides_bump_outs() -> anyhow::Result<()> {
-		let mut app = app(Vec3::ZERO);
-		settle(&mut app)?;
+		let (mut app, _lock) = app(Vec3::ZERO);
+		settle_origin(&mut app)?;
 		assert_eq!(bumped_out(&mut app).len(), 4, "the hole keeps its bump-outs warm");
 		assert_eq!(shown_bump_outs(&mut app), 0);
 
@@ -955,6 +1120,55 @@ mod tests {
 			push_grove_ids_for_tile(&mut ids, tile, &forest, &neighbors);
 		}
 		ids
+	}
+
+	#[test]
+	fn grove_neighborhood_streams_origin_tile_out_beyond_present_radius() {
+		let origin = Vec3::new(50.0, 0.0, 50.0);
+		let far = Vec3::new(50.0, 0.0, GROVE_PRESENT_RADIUS_M + 500.0);
+		let near_region = GroveNeighborhood::around(origin, GROVE_PRESENT_RADIUS_M);
+		let far_region = GroveNeighborhood::around(far, GROVE_PRESENT_RADIUS_M);
+		assert!(origin.x >= near_region.min.x && origin.x <= near_region.max.x);
+		assert!(origin.z >= near_region.min.z && origin.z <= near_region.max.z);
+		assert!(origin.z < far_region.min.z || origin.z > far_region.max.z);
+	}
+
+	#[test]
+	fn diagonal_only_grass_discovers_just_the_corner_without_resident_groves() -> anyhow::Result<()>
+	{
+		let storage = HcsgStorage::default();
+		storage.seed(ForestSelection::default(), universal_bounds());
+		for (x, z) in ForestExtent::cell_ring((0, 0), 1) {
+			let extent = ForestExtent::from_cell_index(x, z);
+			let layers = SelectedLayers {
+				layering: LayeringKind::SunsBarren,
+				tufts: ((x, z) == (1, -1)).then_some(ForestGroveKind::WildGrass),
+				understory: None,
+				lower_canopy: None,
+				upper_canopy: None,
+			};
+			storage.publish(extent.id(), Arc::new(ChicoForest { extent, layers }), extent.aabb());
+		}
+		let mut cx = GenerationContext::new(&storage);
+		let forest = ForestExtent::default_cell();
+		let tile = GroveExtent::new(Vec3::new(700.0, 0.0, -800.0), Vec3::new(800.0, 1.0, -700.0));
+		let id = grove_id(tile, ForestLayer::Tufts);
+		let ids = cx.original_ids_for::<ChicoGrove>(forest.aabb());
+		assert_eq!(ids, vec![OriginalId(id)]);
+		let (_, sources) =
+			forest_with_neighbors(&mut cx, forest).ok_or_else(|| anyhow::anyhow!("forest"))?;
+		let mut expected = [None; 9];
+		expected[2] = Some(ForestGroveKind::WildGrass);
+		assert_eq!(sources.kinds(tile, ForestLayer::Tufts), expected);
+		let grove =
+			cx.get_or_generate::<ChicoGrove>(id).ok_or_else(|| anyhow::anyhow!("corner"))?;
+		assert!(grove.grow_wood(&crate::grove::forest_world_sample()).is_empty());
+		assert!(grove
+			.grass
+			.as_ref()
+			.and_then(|grass| grass.patch(tile, |_| Some(0.0)))
+			.is_some());
+		Ok(())
 	}
 
 	#[test]

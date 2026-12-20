@@ -1,12 +1,11 @@
 //! Shared VegetationComponents host for blade / tuft-patch groves (Monster Grass pattern).
 //!
 //! Grow placements into unit [`TuftPatch`] plants (optional merge fold). The plant
-//! list and Low / UltraLow proxies are [`Arc`] slices (Orchard pattern): begin is
-//! a pointer bump. High/Medium lazy-pose stored plants; Low / UltraLow drain the
-//! baked proxy kits.
+//! list and legacy proxies are shared across clones. Native site queries skip
+//! proxy construction. Legacy levels cache proxies on first use.
 
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use bevy::prelude::*;
 use lod::lod_ref::LodRef;
@@ -64,14 +63,25 @@ impl TuftGrovePlant {
 	}
 }
 
+impl TuftGroveBody {
+	/// Existing tuft roots and blade heights for GPU grass recomposition.
+	pub fn plant_sites(&self) -> Vec<crate::grove::GrovePlantSite> {
+		self.plants
+			.iter()
+			.map(|plant| {
+				crate::grove::GrovePlantSite::from_placement(plant.placement)
+					.with_height(plant.world_blade_height_m())
+			})
+			.collect()
+	}
+}
+
 /// Built tuft/grass grove shared by VegetationComponents hosts.
 #[derive(Clone, Debug)]
 pub struct TuftGroveBody {
 	pub plants: Arc<[TuftGrovePlant]>,
-	/// Upright bin proxies, baked at grow (not at begin).
-	pub low_nodes: Arc<[FoliageNode]>,
-	/// Carpet / grid proxies, baked at grow (not at begin).
-	pub ultra_nodes: Arc<[FoliageNode]>,
+	low_nodes: Arc<OnceLock<Arc<[FoliageNode]>>>,
+	ultra_nodes: Arc<OnceLock<Arc<[FoliageNode]>>>,
 	pub structural_center: Vec3,
 	pub footprint_radius: f32,
 	pub extent: GroveExtent,
@@ -269,21 +279,10 @@ impl TuftGroveBody {
 		let footprint_radius = half.x.max(half.z).max(1.0);
 		let structural_center = extent.min() + Vec3::new(half.x, half.y.max(1.0), half.z);
 		let plants: Arc<[TuftGrovePlant]> = plants.into();
-		let low_nodes = foliage_cell_proxies(
-			&plants,
-			extent,
-			cell_extent_xz,
-			structural_center,
-			footprint_radius,
-			LOW_CELL_STRIDE,
-			proxy.low,
-		)
-		.into();
-		let ultra_nodes = foliage_ultra_low_nodes(&plants, extent, proxy.ultra).into();
 		Self {
 			plants,
-			low_nodes,
-			ultra_nodes,
+			low_nodes: Default::default(),
+			ultra_nodes: Default::default(),
 			structural_center,
 			footprint_radius,
 			extent: *extent,
@@ -328,12 +327,33 @@ impl TuftGroveBody {
 			.collect()
 	}
 
+	fn low_nodes(&self) -> &Arc<[FoliageNode]> {
+		self.low_nodes.get_or_init(|| {
+			foliage_cell_proxies(
+				&self.plants,
+				&self.extent,
+				self.cell_extent_xz,
+				self.structural_center,
+				self.footprint_radius,
+				LOW_CELL_STRIDE,
+				self.proxy.low,
+			)
+			.into()
+		})
+	}
+
+	fn ultra_nodes(&self) -> &Arc<[FoliageNode]> {
+		self.ultra_nodes.get_or_init(|| {
+			foliage_ultra_low_nodes(&self.plants, &self.extent, self.proxy.ultra).into()
+		})
+	}
+
 	pub fn foliage_low(&self) -> Vec<FoliageNode> {
-		self.low_nodes.to_vec()
+		self.low_nodes().to_vec()
 	}
 
 	pub fn foliage_ultra_low(&self) -> Vec<FoliageNode> {
-		self.ultra_nodes.to_vec()
+		self.ultra_nodes().to_vec()
 	}
 
 	pub fn foliage_for_level(&self, level: LodSceneLevel) -> Layers<FoliageNode> {
@@ -386,11 +406,11 @@ impl TuftGroveBody {
 		lazy_posed_tuft_chunks(plants, stride, lod_ref, level)
 	}
 
-	/// Lazy kits from baked Low / UltraLow proxies. Begin does not rescan plants.
+	/// Legacy kits share their baked proxies after the first request.
 	pub fn low_ultra_chunks(&self, lod_ref: &LodRef, level: LodSceneLevel) -> SceneChunk {
 		let nodes = match level {
-			LodSceneLevel::Low => Arc::clone(&self.low_nodes),
-			_ => Arc::clone(&self.ultra_nodes),
+			LodSceneLevel::Low => Arc::clone(self.low_nodes()),
+			_ => Arc::clone(self.ultra_nodes()),
 		};
 		lazy_foliage_node_chunks(nodes, lod_ref, level)
 	}
@@ -491,7 +511,7 @@ fn foliage_cell_proxies(
 	for plant in plants {
 		let patch = &plant.patch;
 		let width = clump_proxy_width(patch);
-		for anchor in &patch.anchors {
+		for anchor in patch.anchors() {
 			let world = plant.placement.compose_child(Placement::new(*anchor, 0.0)).translation;
 			let ix = ((world.x - origin.x) / bin_x).floor() as i32;
 			let iz = ((world.z - origin.z) / bin_z).floor() as i32;
@@ -554,7 +574,7 @@ pub(crate) fn surface_samples_from_plants<'a>(
 	let mut out = Vec::new();
 	for (placement, patch) in plants {
 		out.push(placement.translation);
-		for anchor in &patch.anchors {
+		for anchor in patch.anchors() {
 			out.push(placement.compose_child(Placement::new(*anchor, 0.0)).translation);
 		}
 	}
@@ -731,7 +751,7 @@ mod tests {
 	}
 
 	#[test]
-	fn from_plants_bakes_proxy_lists() {
+	fn native_site_queries_leave_legacy_proxies_cold() {
 		let extent = GroveExtent::new(Vec3::ZERO, Vec3::new(20.0, 1.0, 20.0));
 		let body = TuftGroveBody::from_plants(
 			Vec::new(),
@@ -739,11 +759,13 @@ mod tests {
 			Vec2::splat(2.5),
 			TuftGroveProxyHeights::SHORT,
 		);
-		assert!(body.plants.is_empty());
-		assert!(body.low_nodes.is_empty(), "empty grove has no Low bins");
-		assert_eq!(body.ultra_nodes.len(), 4, "UltraLow is a 2×2 carpet grid");
-		assert_eq!(body.foliage_low(), body.low_nodes.to_vec());
-		assert_eq!(body.foliage_ultra_low(), body.ultra_nodes.to_vec());
+		assert!(body.plant_sites().is_empty());
+		assert!(body.low_nodes.get().is_none());
+		assert!(body.ultra_nodes.get().is_none());
+		assert!(body.low_nodes().is_empty(), "empty grove has no Low bins");
+		assert_eq!(body.ultra_nodes().len(), 4, "UltraLow is a 2×2 carpet grid");
+		assert_eq!(body.foliage_low(), body.low_nodes().to_vec());
+		assert_eq!(body.foliage_ultra_low(), body.ultra_nodes().to_vec());
 	}
 
 	#[test]
