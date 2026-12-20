@@ -114,9 +114,8 @@ fn detect_capability(
 	readiness.configure(
 		u64::from(limits.max_storage_buffer_binding_size),
 		limits.max_buffer_size,
-		capability.submits(),
+		capability.mode,
 	);
-	readiness.set_population_capable(capability.mode == GrassGpuMode::GpuDriven);
 	commands.insert_resource(capability);
 }
 

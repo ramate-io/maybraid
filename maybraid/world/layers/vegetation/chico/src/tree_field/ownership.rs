@@ -110,6 +110,7 @@ pub(super) fn audit(
 			debug_assert!(false, "catalog ownership conflict");
 		}
 		if seen.get(&owner.id) != Some(&state) {
+			let field = grass.as_ref().and_then(|catalog| catalog.source(id));
 			info!(
 				target: "maybraid.grove_owner",
 				tile_layer = ?owner.id,
@@ -117,6 +118,8 @@ pub(super) fn audit(
 				?entity,
 				wood,
 				grass = cover,
+				grass_sites = field.map_or(0, |f| f.slot_count()),
+				authored_sites = field.map_or(0, |f| f.blades.len()),
 				"grove catalogs"
 			);
 		}

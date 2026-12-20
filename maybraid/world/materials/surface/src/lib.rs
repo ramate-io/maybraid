@@ -72,6 +72,7 @@ pub fn specialize(defs: &mut Vec<ShaderDefVal>) {
 		("WORLD_NO_RECEIVE", o.no_receive),
 		("WORLD_NO_EDGES", o.no_edges),
 		("WORLD_NO_POM", o.no_pom),
+		("WORLD_TREE_DEPTH", o.tree_depth),
 	] {
 		if enabled {
 			defs.push(ShaderDefVal::Bool(flag.into(), true));
@@ -97,7 +98,10 @@ impl Plugin for SurfacePlugin {
 
 /// Materials can also run in independent playgrounds.
 pub fn register(app: &mut App) {
-	if !app.is_plugin_added::<SurfacePlugin>() {
+	// Headless worlds install building materials for generation without
+	// initializing shader assets. Loading a shader library there panics.
+	if app.world().contains_resource::<Assets<Shader>>() && !app.is_plugin_added::<SurfacePlugin>()
+	{
 		app.add_plugins(SurfacePlugin);
 	}
 }

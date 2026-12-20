@@ -89,12 +89,21 @@ Rejected sites have zero height. Counts refer to reserved candidates, since
 selection and drawing require no readback. Native hosts prewarm grass inside
 120 m and release it beyond 150 m, outside the 90 m draw limit. A denied
 lease retries without switching the woody owner to legacy. Adapters using
-CPU selection resolve the existing authored sites.
+CPU selection resolve the existing authored sites. A pending native adapter
+caches the same compact source as a compute adapter. Admission waits for
+device capabilities, so generation order cannot lock in CPU-authored tufts.
+
+The primary and low layers share a rotated world-space growth field. Within
+each accepted site the GPU distributes roots over the tangent plane with a
+progressive sequence. Each LOD uses a prefix of the same roots. Multipart
+flowers and reeds share their stem position. Ferns and accents keep their
+individual clump shapes.
 
 Coarse culling retains grove spans. Movement beyond 2 m refreshes per-site
 bands inside those spans without repopulating grass. Accents and tall spears
 use lower density ranks. At distance, one extra two-triangle ground stroke
-per eligible site carries its color between the ribbons. This uses the card
+per eligible bed site carries its color between the ribbons. The cutout
+follows world-space noise across neighboring cards. This uses the card
 list budget and fades before the drop distance. The shared tags and fade live
 in `shaders/stand.wesl`. See the [review fixtures](../tree-field-playground/README.md#grass-populations).
 

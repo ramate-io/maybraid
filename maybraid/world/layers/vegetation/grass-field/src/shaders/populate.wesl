@@ -82,7 +82,15 @@ fn populate(@builtin(global_invocation_id) gid: vec3<u32>) {
     let recipe = recipes[3u * habitat + layer];
     let vigor = value_noise_2(p / 8.5);
     let growth = recipe.growth;
-    let occupancy = tile.coverage * growth.z * (0.64 + 0.72 * vigor);
+    var occupancy = tile.coverage * growth.z * (0.64 + 0.72 * vigor);
+    if (layer != 2u && recipe.shape.y >= 0.0) {
+        // Main stand and understory share elongated swaths across tile edges.
+        // Keep authored coverage and leave isolated accents and ferns independent.
+        let flow = vec2<f32>(0.8*p.x + 0.6*p.y, 0.8*p.y - 0.6*p.x);
+        let swath = mix(value_noise_2(flow / vec2<f32>(27.0, 13.0)), vigor, 0.28);
+        let density = growth.z + 1.55 * (swath - 0.5);
+        occupancy = tile.coverage * smoothstep(0.0, 1.0, density);
+    }
     if (hash_u32_to_unit(id ^ 0xd2ab56c5u) >= occupancy) { return; }
     let ground = ground_sample(uv);
     if (ground.y < 0.68) { return; }

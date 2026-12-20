@@ -53,6 +53,14 @@ pub(super) fn sample(
 	let draws = audit.draws.swap(0, Ordering::Relaxed);
 	let (generation, groves) = (catalog.generation, catalog.live_grove_count());
 	let (position, spans, sites) = (work.selection_position, work.span_count, work.visible_blades);
+	// Count source slots, including candidates the population kernel will reject.
+	let (population_sites, authored_sites) =
+		work.retained.groves.iter().filter_map(|entry| catalog.source(entry.id)).fold(
+			(0usize, 0usize),
+			|(generated, authored), field| {
+				(generated + field.slot_count() - field.blades.len(), authored + field.blades.len())
+			},
+		);
 	encoder.map_buffer_on_submit(&staging, MapMode::Read, .., move |result| {
 		pending.store(false, Ordering::Relaxed);
 		if result.is_err() {
@@ -66,7 +74,7 @@ pub(super) fn sample(
 				.collect();
 			// Eight atomic words followed by three DrawIndexedIndirect records.
 			bevy::log::info!(
-				frame, generation, groves, selection = ?position, spans, sites,
+				frame, generation, groves, selection = ?position, spans, sites, population_sites, authored_sites,
 				live = DETAILED.then_some(data[3]), generated = DETAILED.then_some(data[7]), selected = ?&data[..3],
 				overflow = ?&data[4..7], indirect = ?[data[9], data[14], data[19]],
 				prior_draw_calls = draws, "grass audit"
