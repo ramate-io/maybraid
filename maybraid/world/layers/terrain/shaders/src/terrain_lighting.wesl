@@ -97,13 +97,13 @@ fn depth_edge_laplacian(pos: vec4<f32>, strength: f32) -> f32 {
     let dU = prepass_depth(pos + vec4<f32>( 0.0,  1.0, 0.0, 0.0), 0);
     let dD = prepass_depth(pos + vec4<f32>( 0.0, -1.0, 0.0, 0.0), 0);
     // Reverse Z: a nearer prepass caster increases the neighbour sum.
-    // With shared tree depth, ink only the foreground side of a ridge so
-    // leaves cannot paint a dark outline onto the terrain behind them.
+    // Saturate before attenuating the background side. This keeps a
+    // light line even at a deep leaf/cliff discontinuity, with no extra taps.
     let difference = 4.0 * d0 - (dR + dL + dU + dD);
-    @if(WORLD_TREE_DEPTH && !WORLD_REFERENCE) let lap = max(difference, 0.0);
-    @if(!WORLD_TREE_DEPTH || WORLD_REFERENCE) let lap = abs(difference);
     let scale = max(0.05, abs(1000.0 * d0));
-    return saturate((lap / scale) * strength);
+    let ink = saturate((abs(difference) / scale) * strength * 1000.0);
+    @if(WORLD_TREE_DEPTH && !WORLD_REFERENCE) return select(0.34 * ink, ink, difference >= 0.0);
+    @else return ink;
 }
 
 fn terrain_lighting(surface: PbrInput, style: vec4<f32>) -> vec4<f32> {
@@ -114,10 +114,10 @@ fn terrain_lighting(surface: PbrInput, style: vec4<f32>) -> vec4<f32> {
     let shade = ground.shade;
     var edge_ink = 0.0;
     @if(WORLD_REFERENCE && !WORLD_NO_EDGES)
-    edge_ink = saturate(depth_edge_laplacian(surface.frag_coord, style.y) * 1000.0);
+    edge_ink = depth_edge_laplacian(surface.frag_coord, style.y);
     @if(!WORLD_REFERENCE && !WORLD_NO_EDGES)
     if (style.y > 0.0 && style.z < 1.0) {
-        edge_ink = saturate(depth_edge_laplacian(surface.frag_coord, style.y) * 1000.0);
+        edge_ink = depth_edge_laplacian(surface.frag_coord, style.y);
     }
     let edge_intensity = mix(1.0, saturate(style.z), edge_ink);
 

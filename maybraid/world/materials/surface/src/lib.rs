@@ -18,12 +18,18 @@ struct Options {
 	no_receive: bool,
 	no_edges: bool,
 	no_pom: bool,
-	tree_depth: bool,
+	tree_depth: Option<bool>,
 	prepass_only: bool,
 	empty: bool,
 }
 
 impl Options {
+	// The reference and list-isolation controls retain their original draw order.
+	// Camera compatibility and pipeline readiness are checked per view.
+	fn shared_depth(&self) -> bool {
+		self.tree_depth.unwrap_or(!self.reference && !self.empty && !self.prepass_only)
+	}
+
 	fn parse(list: &str) -> Result<Self, String> {
 		let mut o = Self::default();
 		for name in list.split(',').map(str::trim) {
@@ -37,7 +43,12 @@ impl Options {
 				"receive-off" => o.no_receive = true,
 				"edges-off" => o.no_edges = true,
 				"pom-off" => o.no_pom = true,
-				"tree-depth" => o.tree_depth = true,
+				"tree-depth" | "local-depth" => {
+					let shared = name == "tree-depth";
+					if o.tree_depth.replace(shared).is_some_and(|old| old != shared) {
+						return Err("conflicting camera depth modes".into());
+					}
+				}
 				"prepass-only" => o.prepass_only = true,
 				"empty" => o.empty = true,
 				_ => return Err(format!("unknown option {name:?}")),
@@ -47,7 +58,7 @@ impl Options {
 			.into_iter()
 			.filter(|b| *b)
 			.count() > 1
-			|| ((o.empty || o.prepass_only) && o.tree_depth)
+			|| ((o.empty || o.prepass_only) && o.shared_depth())
 		{
 			return Err("incompatible world rendering options".into());
 		}
@@ -72,7 +83,7 @@ pub fn specialize(defs: &mut Vec<ShaderDefVal>) {
 		("WORLD_NO_RECEIVE", o.no_receive),
 		("WORLD_NO_EDGES", o.no_edges),
 		("WORLD_NO_POM", o.no_pom),
-		("WORLD_TREE_DEPTH", o.tree_depth),
+		("WORLD_TREE_DEPTH", o.shared_depth()),
 	] {
 		if enabled {
 			defs.push(ShaderDefVal::Bool(flag.into(), true));
@@ -81,7 +92,7 @@ pub fn specialize(defs: &mut Vec<ShaderDefVal>) {
 }
 
 pub fn tree_depth() -> bool {
-	OPTIONS.tree_depth
+	OPTIONS.shared_depth()
 }
 
 struct SurfacePlugin;
@@ -89,7 +100,7 @@ impl Plugin for SurfacePlugin {
 	fn build(&self, app: &mut App) {
 		load_shader_library!(app, "lighting.wesl");
 		load_shader_library!(app, "mesh.wesl");
-		info!("world surface options {:?}", *OPTIONS);
+		info!(shared_depth = tree_depth(), "world surface options {:?}", *OPTIONS);
 		if OPTIONS.empty || OPTIONS.prepass_only {
 			isolation::install(app, OPTIONS.empty);
 		}
@@ -114,11 +125,27 @@ mod tests {
 		assert_eq!(Options::parse("").unwrap(), Options::default());
 	}
 	#[test]
+	fn depth_preference_respects_control_runs() {
+		for (args, shared) in [
+			("", true),
+			("local-depth", false),
+			("tree-depth", true),
+			("reference", false),
+			("reference,tree-depth", true),
+			("empty", false),
+			("prepass-only", false),
+		] {
+			assert_eq!(Options::parse(args).map(|o| o.shared_depth()), Ok(shared), "{args}");
+		}
+		assert!(Options::parse("local-depth,tree-depth").is_err());
+	}
+
+	#[test]
 	fn reject_ambiguous_captures() {
 		for bad in ["empty,tree-depth", "flat,painted", "prepass-only,unlit", "fog-of"] {
 			assert!(Options::parse(bad).is_err());
 		}
 		let o = Options::parse("receive-off, pom-off,tree-depth").unwrap();
-		assert!(o.no_receive && o.no_pom && o.tree_depth && !o.no_fog);
+		assert!(o.no_receive && o.no_pom && o.shared_depth() && !o.no_fog);
 	}
 }

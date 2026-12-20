@@ -1,4 +1,4 @@
-//! Opt-in depth participation for the camera's existing depth-only prepass.
+//! Depth participation for the camera's existing depth-only prepass.
 //! Mirror retained, unmasked presenters. Never build a second selection.
 use super::*;
 use bevy::core_pipeline::prepass::{
