@@ -77,7 +77,7 @@ fn smoke_eval(
     side: f32,
 ) -> vec4<f32> {
     let id = plant_id(blade.plant_id, 0u);
-    let _habitat = habitat_index(candidate_uv(0u, vec2<u32>(1u), id), blade.root.xz, id);
+    let _habitat = habitat_index(candidate_uv(0u, vec2<u32>(1u), id, 1.0), blade.root.xz, id);
     let uv = bark_parallax(vec2<f32>(t, side), vec2<f32>(0.02), BARK_RING);
     let _wash = bark_wash(blade.palette.xyz, BARK_RING, uv, bark_depth(uv, BARK_RING));
     let rank = density_rank(id);

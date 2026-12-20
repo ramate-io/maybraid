@@ -29,15 +29,13 @@ fn cover_kind(taper: f32) -> u32 {
     return u32(floor(taper * 0.25));
 }
 
-// A progressive 2D sequence keeps the 4/16/64 lane prefixes spread out.
-// Shift per site and project onto the ground independently of blade facing.
-// The square's half-diagonal stays within the original culling radius.
-fn bed_offset(group: u32, seed: u32, spread: f32, normal: vec3<f32>) -> vec3<f32> {
+// Project a shifted low-discrepancy sequence into overlapping, randomly
+// oriented footprints. Even short prefixes reach across the bed. The map
+// keeps every root within spread and multipart stems share a single root.
+fn bed_offset(group: u32, seed: u32, spread: f32) -> vec2<f32> {
     let shift = vec2<f32>(f32(seed & 65535u), f32(seed >> 16u)) / 65536.0;
-    let uv = fract(shift + f32(group) * vec2<f32>(0.754877666, 0.569840296));
-    let offset = (uv - vec2<f32>(0.5)) * (1.41421356 * spread);
-    let flat = vec3<f32>(offset.x, 0.0, offset.y);
-    return flat - normal * dot(normal, flat);
+    let q = fract(shift + f32(group) * vec2<f32>(0.754877666, 0.569840296)) * 2.0 - 1.0;
+    return spread * q * sqrt(1.0 - 0.5 * q.yx * q.yx);
 }
 
 fn cover_plant(source: BladeDescriptor, lane: u32, tuft: bool, lod: u32) -> CoverPlant {
@@ -77,7 +75,8 @@ fn cover_plant(source: BladeDescriptor, lane: u32, tuft: bool, lod: u32) -> Cove
         let facing = tangent * cos(angle) + across * sin(angle);
         let bed = source.shape.z >= POPULATION_BIAS && source.shape.x < 0.0;
         if (bed) {
-            blade.root += bed_offset(group, source.plant_id, -source.palette.w, source.normal);
+            let offset = bed_offset(group, source.plant_id, -source.palette.w);
+            blade.root += tangent * offset.x + across * offset.y;
             blade.width_m *= 1.08;
         } else {
             let radius = -source.palette.w * sqrt(hash_u32_to_unit(id ^ 0x27d4eb2du));

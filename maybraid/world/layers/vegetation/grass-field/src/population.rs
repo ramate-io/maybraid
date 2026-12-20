@@ -156,6 +156,7 @@ impl Population {
 
 /// One row of the shared recipe table. The canopy of a stand, its low
 /// understorey and its accents have independent occupancy and growth.
+/// Occupancy 1 fills every suitable site before tile coverage and visual LOD.
 struct Layer {
 	species: GrassSpecies,
 	occupancy: f32,
@@ -172,20 +173,20 @@ impl GrassHabitat {
 		use GrassSpecies as S;
 		let mut coral = S::flowers();
 		coral.palette.tip_rgb = Vec3::new(0.88, 0.13, 0.27);
-		let low = layer(S::shade(), 0.52, 0.96, 2.5);
+		let low = layer(S::shade(), 0.52, 1.0, 2.5);
 		let bloom = layer(S::flowers(), 0.86, 0.55, 0.8);
 		let fern = layer(S::fern(), 1.48, 0.72, 0.52);
 		match self {
 			Bare => std::array::from_fn(|_| layer(S::meadow(), 0.0, 0.0, 0.0)),
-			Meadow => [layer(S::flowers(), 0.79, 0.94, 2.28), low, bloom],
+			Meadow => [layer(S::flowers(), 0.79, 1.0, 2.28), low, bloom],
 			Dry => [layer(S::dry(), 0.74, 0.60, 1.85), layer(S::dry(), 0.35, 0.65, 2.2), bloom],
-			Tall => [layer(S::reed(), 1.83, 0.98, 1.90), low, layer(S::reed(), 2.30, 0.55, 0.8)],
+			Tall => [layer(S::reed(), 1.83, 1.0, 1.90), low, layer(S::reed(), 2.30, 0.55, 0.8)],
 			Monster => {
 				[layer(S::monster(), 3.85, 0.80, 2.23), layer(S::shade(), 0.53, 0.6, 2.2), fern]
 			}
-			Coral => [layer(coral, 0.97, 0.94, 2.10), low, layer(coral, 1.44, 0.75, 0.8)],
+			Coral => [layer(coral, 0.97, 1.0, 2.10), low, layer(coral, 1.44, 0.75, 0.8)],
 			Fern => {
-				[fern, layer(S::shade(), 0.64, 0.94, 2.48), layer(S::tropical(), 1.8, 0.65, 0.68)]
+				[fern, layer(S::shade(), 0.64, 1.0, 2.48), layer(S::tropical(), 1.8, 0.65, 0.68)]
 			}
 			Tropical => [layer(S::tropical(), 1.14, 0.85, 1.94), low, fern],
 			Scrub => [layer(S::dry(), 0.62, 0.32, 1.5), layer(S::shade(), 0.22, 0.40, 2.0), bloom],
@@ -233,6 +234,19 @@ mod tests {
 
 	fn terrain(p: Vec2) -> Option<f32> {
 		Some(p.x * 0.125 - p.y * 0.25)
+	}
+
+	#[test]
+	fn beds_fill_both_layers_while_accents_and_dry_ground_stay_scattered() {
+		use GrassHabitat::*;
+		for habitat in [Meadow, Tall, Coral] {
+			let [main, low, accents] = habitat.layers();
+			assert_eq!([main.occupancy, low.occupancy], [1.0; 2]);
+			assert!(accents.occupancy < 1.0);
+		}
+		for habitat in [Dry, Scrub] {
+			assert!(habitat.layers().iter().all(|layer| layer.occupancy < 1.0));
+		}
 	}
 
 	#[test]

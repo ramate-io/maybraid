@@ -32,8 +32,10 @@ fn habitat_index(uv: vec2<f32>, p: vec2<f32>, id: u32) -> u32 {
 }
 
 /// Open interval jitter. The lattice stays local, including on negative tiles.
-fn candidate_uv(i: u32, size: vec2<u32>, id: u32) -> vec2<f32> {
+fn candidate_uv(i: u32, size: vec2<u32>, id: u32, scatter: f32) -> vec2<f32> {
     let cell = vec2<u32>(i % size.x, i / size.x);
     let jitter = vec2<f32>(hash_u32_to_unit(id ^ 0x669c95abu), hash_u32_to_unit(id ^ 0x28d4eb2du));
-    return (vec2<f32>(cell) + vec2<f32>(0.025) + jitter * 0.95) / vec2<f32>(size);
+    let center = (vec2<f32>(cell) + 0.5) / vec2<f32>(size);
+    let sample_uv = (vec2<f32>(cell) + vec2<f32>(0.025) + jitter * 0.95) / vec2<f32>(size);
+    return mix(center, sample_uv, saturate(scatter));
 }

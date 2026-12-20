@@ -45,8 +45,7 @@ struct BladeVertexOutput {
     @location(1) world_normal: vec3<f32>,
     @location(2) t: f32,
     @location(3) albedo: vec3<f32>,
-    @location(4) prev_position: vec3<f32>,
-    @location(5) frond: vec2<f32>,
+    @location(4) frond: vec2<f32>,
 }
 
 fn load_prepass_depth(uv: vec2<f32>) -> f32 {
@@ -215,7 +214,7 @@ fn vertex(vert: TemplateVertex, @builtin(instance_index) instance_index: u32) ->
         // carry the bright pigment above it.
         let hue = mix(vec3<f32>(0.17,0.17,0.09), b.palette.xyz, 0.38) * 0.88;
         return BladeVertexOutput(view.clip_from_world * vec4<f32>(point,1.0),point,
-            b.normal,uv.x,hue,point,vec2<f32>(uv.y,-1.0));
+            b.normal,uv.x,hue,vec2<f32>(uv.y,-1.0));
     }
     let tuft = (packed & 0x80000000u) != 0u;
     let blade_index = select(packed, (packed & 0x7fffffffu) >> 6u, tuft);
@@ -224,7 +223,7 @@ fn vertex(vert: TemplateVertex, @builtin(instance_index) instance_index: u32) ->
         // Top-down population inspection uses one mark per accepted site.
         let point = descriptor.root + vec3<f32>(vert.t_side.y * 1.25, 0.2 + f32(descriptor.plant_id & 255u)*0.001, (vert.t_side.x - 0.5) * 2.5);
         return BladeVertexOutput(view.clip_from_world * vec4<f32>(point,1.0),point,
-            vec3<f32>(0.0,1.0,0.0),1.0,descriptor.palette.xyz,point,vec2<f32>(0.0));
+            vec3<f32>(0.0,1.0,0.0),1.0,descriptor.palette.xyz,vec2<f32>(0.0));
     }
     let plant = cover_plant(descriptor, packed & 63u, tuft, draw.lod_bucket);
     let blade = plant.blade;
@@ -238,24 +237,17 @@ fn vertex(vert: TemplateVertex, @builtin(instance_index) instance_index: u32) ->
         blade.root.xz,
         WindInputs(view.wind.xy, view.lod_distances.x, view.wind.w, view.world_position.w),
     );
-    let wind_prev = wind_field(
-        blade.root.xz,
-        WindInputs(view.wind.xy, view.lod_distances.x, view.wind.w, view.prev_world_position.w),
-    );
     var world = deform_along_curve(rest_pos, blade.root, t, wind_now, blade.shape.z);
-    var prev = deform_along_curve(rest_pos, blade.root, t, wind_prev, blade.shape.z);
     let distance_m = length(view.world_position.xyz - blade.root);
     let part_xz = parting_offset_xz(world, blade.root, blade.plant_id, distance_m);
     if (u32(parting.params.w) == PARTING_MODE_RASTER) {
         world = part_along_length(world, blade.root, t, part_xz, blade.shape.z);
-        prev = part_along_length(prev, blade.root, t, part_xz, blade.shape.z);
     } else {
         // Multiple actors can overlap. Respect the per-height envelope used
         // by the patch AABB and selection even for the shortest blades.
         let budget = max(0.0, blade.height_m * parting.params.x);
         let lean = part_xz * min(1.0, budget / max(length(part_xz), 1e-5));
         world = part_along_curve(world, blade.root, t, lean, blade.shape.z);
-        prev = part_along_curve(prev, blade.root, t, lean, blade.shape.z);
     }
     let n = surface.normal;
     let pal = grass_variation_palette(blade.palette.xyz, blade.root.xz, blade.plant_id);
@@ -264,7 +256,6 @@ fn vertex(vert: TemplateVertex, @builtin(instance_index) instance_index: u32) ->
     out.world_normal = n;
     out.t = t;
     out.albedo = cover_color(grass_albedo(pal, t, 0.55), surface.accent, blade.plant_id, vert.t_side.x);
-    out.prev_position = prev;
     return out;
 }
 
@@ -283,8 +274,8 @@ fn fragment(in: BladeVertexOutput) -> @location(0) vec4<f32> {
         let meadow = value_noise_2(p * 0.58);
         let fleck = value_noise_2(p * vec2<f32>(3.6, 5.1));
         let cover = meadow * 0.57 + fleck * 0.43;
-        let rim = smoothstep(0.70, 1.0, max(abs(uv.x), abs(uv.y)));
-        if (cover < 0.39 + 0.55 * rim) { discard; }
+        let rim = smoothstep(0.38, 1.0, dot(uv, uv) + (0.5 - fleck) * 0.38);
+        if (cover < 0.30 + 0.70 * rim) { discard; }
         color *= 0.86 + 0.32 * meadow;
     } else if (in.frond.y > 0.5 && pitch < 0.5) {
         let x = abs(in.frond.x);
