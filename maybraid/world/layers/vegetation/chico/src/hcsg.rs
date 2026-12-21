@@ -384,7 +384,7 @@ impl<G: ForestGround> hcsg::GenerationScheme for GrownGrove<G> {
 		}
 		let layer = grove.layer;
 		let (tiles, population) = if let Some(grass) =
-			grove.grass.as_ref().filter(|_| GroveGpuVisuals::population_admitted())
+			grove.grass.as_ref().filter(|_| GroveGpuVisuals::population_requested())
 		{
 			let patch = grass.patch(grove.extent, |p| surface.height(p.x, p.y));
 			let tiles = grove.grow_wood(&surface);
@@ -428,6 +428,11 @@ impl<G: ForestGround> GrownGrove<G> {
 		let Some(source) = &self.population else {
 			return ChicoGroveHost::with_plants(&self.tiles, self.layer, self.plants().clone());
 		};
+		if !GroveGpuVisuals::population_admitted() {
+			// A CPU-select device needs the authored sites. Preserve that
+			// route even if generation preceded capability detection.
+			return ChicoGroveHost::for_tiles(&source.grove.grow(&source.surface), self.layer);
+		}
 		if let Some(host) = ChicoGroveHost::for_population(
 			&self.tiles,
 			&source.grove,

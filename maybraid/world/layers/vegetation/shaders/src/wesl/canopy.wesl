@@ -115,17 +115,39 @@ fn canopy_brush(
     return vec2<f32>(coverage,paint);
 }
 
+fn crown_edge(facing: f32, close: f32, fine: f32, wash: f32, pigment: f32, tip: f32) -> f32 {
+    return facing*(0.58 - 0.27*close) + (pigment-0.58)*0.93
+        + (tip-0.20*fine)*0.28 + close*(wash-0.62)*0.60;
+}
+
 // Radial normals supply a smooth silhouette even on faceted geometry.
 // Work in the immutable clump frame, so the cutouts, pigments and small
 // flecks travel together. x = signed coverage, y = wash, z = leaf tips.
 fn crown_paint(field:texture_3d<f32>, filter_s:sampler, p: vec3<f32>, phase: f32, facing: f32, pixels: f32) -> vec3<f32> {
     let broad = smoothstep(6.0, 25.0, pixels);
+    // With no broad strokes the signed mask is exactly +0.35. The
+    // coverage-only pipeline has no use for either pigment sample.
+    @if(TREE_COVERAGE_ONLY && !WORLD_REFERENCE)
+    if (broad == 0.0) { return vec3<f32>(0.35, 0.0, 0.0); }
     let fine = smoothstep(26.0, 95.0, pixels);
     let wash = volume_wash(field,filter_s,p*11.0 + phase*31.0);
+    let close = smoothstep(70.0, 235.0, pixels);
+    let weight = 0.32 + fine*0.20;
+    @if(TREE_COVERAGE_ONLY && !WORLD_REFERENCE) {
+        // Only the sign matters in the depth pass. Dab lies in [0,1],
+        // tip in [0,fine]. Evaluate the monotone extremes and avoid the
+        // dependent 3D fetch when all possible strokes agree. Leave a
+        // rounding margin on both sides of the discard threshold.
+        let base = mix(wash, 0.0, weight);
+        let lo = crown_edge(facing, close, fine, wash, base, 0.0);
+        let hi = crown_edge(facing, close, fine, wash, mix(wash, 1.0, weight), fine);
+        if (mix(0.35, lo, broad) > 0.0001) { return vec3<f32>(1.0, 0.0, 0.0); }
+        if (mix(0.35, hi, broad) < -0.0001) { return vec3<f32>(-1.0, 0.0, 0.0); }
+    }
     let stroke = p*vec3<f32>(32.0,39.0,31.0)
         + vec3<f32>(wash*1.4, -1.2*wash, 0.6*wash) + phase*53.0;
     let dab = volume_wash(field,filter_s,stroke);
-    let pigment = mix(wash,dab,0.32 + fine*0.20);
+    let pigment = mix(wash,dab,weight);
     // Irregular pairs of slanted, pointed leaf strokes. Fade to the
     // coarser painted patches before they can shimmer at a distance.
     var tip = 0.0;
@@ -136,9 +158,7 @@ fn crown_paint(field:texture_3d<f32>, filter_s:sampler, p: vec3<f32>, phase: f32
     }
     // Open connected gaps in a large clump. Reuse the broad wash so
     // the cutouts and the pigment agree as finer marks resolve.
-    let close = smoothstep(70.0, 235.0, pixels);
-    let edge = facing*(0.58 - 0.27*close) + (pigment-0.58)*0.93
-        + (tip-0.20*fine)*0.28 + close*(wash-0.62)*0.60;
+    let edge = crown_edge(facing, close, fine, wash, pigment, tip);
     return vec3<f32>(mix(0.35,edge,broad),pigment,tip*smoothstep(0.40,0.83,dab));
 }
 

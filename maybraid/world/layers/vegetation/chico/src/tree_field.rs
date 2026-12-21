@@ -152,6 +152,19 @@ mod tests {
 	use vegetation_groves::GroveExtent;
 
 	#[test]
+	fn pending_render_startup_does_not_change_the_cached_grass_source() {
+		let _lock = GroveGpuVisuals::lock_admission();
+		GroveGpuVisuals::admit(true);
+		assert!(!GroveGpuVisuals::population_requested());
+		GroveGpuVisuals::require_grass_backend(Default::default());
+		GroveGpuVisuals::require_backend(Default::default());
+		assert!(GroveGpuVisuals::population_requested());
+		assert!(!GroveGpuVisuals::population_admitted());
+		GroveGpuVisuals::admit(false);
+		assert!(!GroveGpuVisuals::population_requested());
+	}
+
+	#[test]
 	fn world_backend_pending_keeps_legacy_without_changing_direct_admission() {
 		let _lock = GroveGpuVisuals::lock_admission();
 		GroveGpuVisuals::admit(true);

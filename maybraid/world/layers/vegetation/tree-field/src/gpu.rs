@@ -3,6 +3,7 @@
 mod audit;
 mod crown;
 mod paint;
+mod prepass;
 mod shadows;
 use shadows::TreePass;
 
@@ -86,6 +87,9 @@ impl Plugin for TreeGpuPlugin {
 		let Some(render_app) = app.get_sub_app_mut(RenderApp) else {
 			return;
 		};
+		if world_surface::tree_depth() {
+			prepass::install(render_app);
+		}
 		render_app
 			.init_resource::<PendingTreeQueues>()
 			.init_resource::<TreeGpuState>()
@@ -186,6 +190,7 @@ fn tree_backend_available(capability: Res<GrassGpuCapability>) -> bool {
 
 #[derive(Resource)]
 struct TreePipelines {
+	early: HashMap<CachedRenderPipelineId, CachedRenderPipelineId>,
 	// Camera color pipeline -> matching coverage pipeline. Retained across
 	// frames and shared by views with the same target format.
 	coverage: HashMap<CachedRenderPipelineId, CachedRenderPipelineId>,
@@ -229,6 +234,7 @@ impl Specializer<RenderPipeline> for TreeDrawSpecializer {
 		descriptor.multisample.count = key.msaa;
 		descriptor.multisample.alpha_to_coverage_enabled = key.alpha_to_coverage && key.msaa > 1;
 		if let Some(fragment) = descriptor.fragment.as_mut() {
+			world_surface::specialize(&mut fragment.shader_defs);
 			fragment.shader_defs.push(bevy::shader::ShaderDefVal::Bool(
 				"TREE_HDR".into(),
 				key.format == TextureFormat::Rgba16Float,
@@ -394,6 +400,7 @@ fn init_tree_pipelines(
 		.queue_render_pipeline(shadows::depth_pipeline(foliage_descriptor.clone(), true));
 
 	commands.insert_resource(TreePipelines {
+		early: HashMap::new(),
 		coverage: HashMap::new(),
 		crowns: HashMap::new(),
 		paint: paint::Paint::new(&device, &queue),
@@ -629,6 +636,7 @@ impl CullKey {
 }
 
 struct ViewWork {
+	early_leaves: std::sync::atomic::AtomicBool,
 	cull_key: Option<CullKey>,
 	pass: TreePass,
 	core: bool,
@@ -1235,6 +1243,7 @@ fn create_view_work(
 		cpu_wood_counts: [0; TREE_LOD_COUNT],
 		cpu_foliage_counts: [0; TREE_LOD_COUNT],
 		span_buffer,
+		early_leaves: default(),
 		selection: TreeSelectionState { pending: true, ..Default::default() },
 		retained: RetainedGroveFrame::default(),
 		last_bands: HashMap::new(),
@@ -1771,6 +1780,22 @@ fn queue_tree(
 			let Ok(pipeline) = variants.specialize(&pipeline_cache, key) else {
 				continue;
 			};
+			let early = if world_surface::tree_depth()
+				&& msaa.samples() == 1
+				&& !paint::core(1)
+				&& !vegetation_grass_field::GroveDrawMask::camera().coverage
+			{
+				match stage {
+					paint::Stage::Wood => Some(paint::Stage::WoodDepth),
+					paint::Stage::Visible => Some(paint::Stage::LeafDepth),
+					_ => None,
+				}
+				.and_then(|stage| {
+					variants.specialize(&pipeline_cache, TreeDrawKey { stage, ..key }).ok()
+				})
+			} else {
+				None
+			};
 			if stage == paint::Stage::Visible {
 				let Ok(coverage) = variants.specialize(
 					&pipeline_cache,
@@ -1790,6 +1815,9 @@ fn queue_tree(
 					pipelines.crowns.insert(pipeline, [body, fringe, shade]);
 				}
 				pipelines.coverage.insert(pipeline, coverage);
+			}
+			if let Some(depth) = early {
+				pipelines.early.insert(pipeline, depth);
 			}
 			// Specialize even in measurement runs. Only suppress the opaque
 			// phase item, leaving compute and any shadow queues unchanged.
@@ -1830,10 +1858,10 @@ fn queue_tree(
 type DrawTreeWood = (SetItemPipeline, SetVegetationShadowReceive, DrawTreeWoodCommand);
 type DrawTreeFoliage = (SetItemPipeline, SetVegetationShadowReceive, DrawTreeFoliageCommand);
 
-struct DrawTreeWoodCommand;
-struct DrawTreeFoliageCommand;
+struct DrawTreeWoodCommand<const EARLY: bool = false>;
+struct DrawTreeFoliageCommand<const EARLY: bool = false>;
 
-impl<P: PhaseItem> RenderCommand<P> for DrawTreeWoodCommand {
+impl<const EARLY: bool, P: PhaseItem> RenderCommand<P> for DrawTreeWoodCommand<EARLY> {
 	type Param = (SRes<TreeGpuState>, SRes<TreeTemplates>, SRes<GrassGpuCapability>);
 	type ViewQuery = &'static ExtractedView;
 	type ItemQuery = ();
@@ -1851,7 +1879,9 @@ impl<P: PhaseItem> RenderCommand<P> for DrawTreeWoodCommand {
 		let Some(work) = state.views.get(&view.retained_view_entity) else {
 			return RenderCommandResult::Skip;
 		};
-		pass.insert_debug_marker(if work.pass.fitted_wood() {
+		pass.insert_debug_marker(if EARLY {
+			"grove/wood-prepass"
+		} else if work.pass.fitted_wood() {
 			"grove/wood-proxy"
 		} else {
 			"grove/wood"
@@ -1864,7 +1894,7 @@ impl<P: PhaseItem> RenderCommand<P> for DrawTreeWoodCommand {
 			pass.set_index_buffer(template.indices.slice(..), IndexFormat::Uint32);
 			draw_lod(pass, capability, work, template.index_count, work.cpu_wood_counts[lod], lod);
 		}
-		if work.pass != TreePass::Camera {
+		if EARLY || work.pass != TreePass::Camera {
 			return RenderCommandResult::Success;
 		}
 		report_world_draw(
@@ -1880,8 +1910,8 @@ impl<P: PhaseItem> RenderCommand<P> for DrawTreeWoodCommand {
 	}
 }
 
-impl<P: bevy::render::render_phase::CachedRenderPipelinePhaseItem> RenderCommand<P>
-	for DrawTreeFoliageCommand
+impl<const EARLY: bool, P: bevy::render::render_phase::CachedRenderPipelinePhaseItem>
+	RenderCommand<P> for DrawTreeFoliageCommand<EARLY>
 {
 	type Param = (
 		SRes<TreeGpuState>,
@@ -1927,11 +1957,19 @@ impl<P: bevy::render::render_phase::CachedRenderPipelinePhaseItem> RenderCommand
 				);
 			}
 		};
+		if EARLY {
+			pass.insert_debug_marker("grove/leaf-prepass");
+			draw(pass, TREE_LOD_COUNT);
+			work.early_leaves.store(true, std::sync::atomic::Ordering::Relaxed);
+			static ENCODED: OnceLock<()> = OnceLock::new();
+			ENCODED.get_or_init(|| info!("tree depth encoded in camera prepass"));
+			return RenderCommandResult::Success;
+		}
 		let color = item.cached_pipeline();
 		let coverage = pipelines.coverage.get(&color).copied();
 		if let Some(coverage) = coverage {
-			// Both stages run inside this phase item. Nothing can modify
-			// depth between them. Never write depth without a ready color
+			// Fall back to local coverage unless this view actually encoded
+			// the shared prepass. Never write depth without a ready color
 			// pipeline, including during initial specialization.
 			let cache = cache.into_inner();
 			let (Some(depth), Some(shade)) =
@@ -1962,9 +2000,11 @@ impl<P: bevy::render::render_phase::CachedRenderPipelinePhaseItem> RenderCommand
 				}
 				crown_shade = crown::visible(mask).map(|base| (visible, base));
 			}
-			pass.insert_debug_marker("grove/foliage-coverage");
-			pass.set_render_pipeline(depth);
-			draw(pass, TREE_LOD_COUNT);
+			if !work.early_leaves.load(std::sync::atomic::Ordering::Relaxed) {
+				pass.insert_debug_marker("grove/foliage-coverage");
+				pass.set_render_pipeline(depth);
+				draw(pass, TREE_LOD_COUNT);
+			}
 			if let Some((visible, base)) = crown_shade {
 				pass.insert_debug_marker("grove/crown-visible");
 				pass.set_render_pipeline(visible);

@@ -57,6 +57,7 @@ members = [
 
   "maybraid/world/layers/terrain/shaders",
   "maybraid/world/layers/terrain/rock-field",
+  "maybraid/world/materials/surface",
   "maybraid/world/layers/terrain/durham",
   "maybraid/world/layers/terrain/durham-playground",
   "maybraid/world/layers/terrain/stamps",
@@ -309,6 +310,7 @@ comproc = { path = "maybraid/procedural/comproc" }
 
 terrain-shaders = { path = "maybraid/world/layers/terrain/shaders" }
 terrain-rock-field = { path = "maybraid/world/layers/terrain/rock-field" }
+world-surface = { path = "maybraid/world/materials/surface" }
 durham = { path = "maybraid/world/layers/terrain/durham" }
 durham-playground = { path = "maybraid/world/layers/terrain/durham-playground" }
 terrain-stamps = { path = "maybraid/world/layers/terrain/stamps" }

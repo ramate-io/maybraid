@@ -40,7 +40,7 @@ for timing.
 
 ## Grass populations
 
-Run the 13 opt-in stills on a compute-capable adapter. For a single series use
+Run the 15 opt-in stills on a compute-capable adapter. For a single series use
 a narrower filter such as `ecology-coral-*`.
 
 ```bash
@@ -49,7 +49,8 @@ MAYBRAID_CAPTURE_DIR=/tmp/ecology-review MAYBRAID_CAPTURE_FILTER='ecology-*' \
 ```
 
 Each study feeds a shared seed and overlapping neighbourhoods to nine
-independent 100 m grass patches on flat ground. The meadow grades into tall
+independent 100 m grass patches on flat ground. The dense control uses meadow
+on every tile with overview and eye-level shots. The mixed meadow grades into tall
 grass and monster grass. The other studies cover coral and meadow, tropical
 tufts and ferns, and grass beneath eight scattered storybook trees.
 

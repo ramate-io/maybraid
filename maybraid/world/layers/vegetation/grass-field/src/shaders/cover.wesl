@@ -29,6 +29,15 @@ fn cover_kind(taper: f32) -> u32 {
     return u32(floor(taper * 0.25));
 }
 
+// Project a shifted low-discrepancy sequence into overlapping, randomly
+// oriented footprints. Even short prefixes reach across the bed. The map
+// keeps every root within spread and multipart stems share a single root.
+fn bed_offset(group: u32, seed: u32, spread: f32) -> vec2<f32> {
+    let shift = vec2<f32>(f32(seed & 65535u), f32(seed >> 16u)) / 65536.0;
+    let q = fract(shift + f32(group) * vec2<f32>(0.754877666, 0.569840296)) * 2.0 - 1.0;
+    return spread * q * sqrt(1.0 - 0.5 * q.yx * q.yx);
+}
+
 fn cover_plant(source: BladeDescriptor, lane: u32, tuft: bool, lod: u32) -> CoverPlant {
     var blade = source;
     // Decode the population flag before evaluating the wind response.
@@ -64,18 +73,25 @@ fn cover_plant(source: BladeDescriptor, lane: u32, tuft: bool, lod: u32) -> Cove
         let tangent = normalize(source.facing);
         let across = normalize(cross(source.normal, tangent));
         let facing = tangent * cos(angle) + across * sin(angle);
-        let radius = -source.palette.w * sqrt(hash_u32_to_unit(id ^ 0x27d4eb2du));
-        blade.root += facing * radius;
+        let bed = source.shape.z >= POPULATION_BIAS && source.shape.x < 0.0;
+        if (bed) {
+            let offset = bed_offset(group, source.plant_id, -source.palette.w);
+            blade.root += tangent * offset.x + across * offset.y;
+            blade.width_m *= 1.08;
+        } else {
+            let radius = -source.palette.w * sqrt(hash_u32_to_unit(id ^ 0x27d4eb2du));
+            blade.root += facing * radius;
+            if (source.shape.x < 0.0) {
+                let edge = smoothstep(0.20, 1.0, radius / -source.palette.w);
+                let tall = kind == SPEAR || form == REED;
+                blade.height_m *= 1.0 - select(0.36, 0.16, tall) * edge;
+                blade.width_m *= 1.22 - 0.27 * edge;
+                blade.palette = vec4<f32>(blade.palette.xyz * mix(vec3<f32>(1.14,1.02,0.86), vec3<f32>(0.83,0.93,1.12), edge), blade.palette.w);
+            }
+        }
         blade.facing = facing;
         blade.height_m *= 0.65 + 0.35 * hash_u32_to_unit(id ^ 0xa0761d65u);
         blade.width_m *= 0.8 + 0.4 * hash_u32_to_unit(id ^ 0x165667b1u);
-        if (source.shape.x < 0.0) {
-            let edge = smoothstep(0.20, 1.0, radius / -source.palette.w);
-            let tall = kind == SPEAR || form == REED;
-            blade.height_m *= 1.0 - select(0.36, 0.16, tall) * edge;
-            blade.width_m *= 1.22 - 0.27 * edge;
-            blade.palette = vec4<f32>(blade.palette.xyz * mix(vec3<f32>(1.14,1.02,0.86), vec3<f32>(0.83,0.93,1.12), edge), blade.palette.w);
-        }
         blade.shape.x = abs(source.shape.x) * (0.7 + 0.6 * hash_u32_to_unit(id ^ 0x3c6ef372u));
         blade.plant_id = id;
         blade.palette = vec4<f32>(blade.palette.xyz * (0.87 + 0.26 * hash_u32_to_unit(id ^ 0x85ebca6bu)), blade.palette.w);

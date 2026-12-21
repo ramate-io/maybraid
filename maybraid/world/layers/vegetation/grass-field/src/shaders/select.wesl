@@ -23,18 +23,21 @@ fn sphere_in_frustum(center: vec3<f32>, radius: f32, clip: mat4x4<f32>) -> bool 
     return w > 0.0 && abs(p.x) <= w && abs(p.y) <= w && p.z >= -slack && p.z <= w;
 }
 
-fn append_list(lod: u32, blade_index: u32, capacity: u32) {
-    let slot = atomicAdd(&counters[lod], 1u);
-    if (slot >= capacity) {
-        atomicAdd(&counters[lod + 4u], 1u);
-        return;
-    }
-    if (lod == 0u) {
-        list_near[slot] = blade_index;
-    } else if (lod == 1u) {
-        list_mid[slot] = blade_index;
-    } else {
-        list_card[slot] = blade_index;
+// Reserve the entire contiguous prefix in one operation. An encoded
+// colony address has its six low lane bits clear.
+fn append_lanes(lod: u32, address: u32, count: u32, capacity: u32) {
+    if (count == 0u) { return; }
+    let start = atomicAdd(&counters[lod], count);
+    let accepted = min(count, capacity - min(start, capacity));
+    if (accepted < count) { atomicAdd(&counters[lod + 4u], count - accepted); }
+    for (var lane = 0u; lane < accepted; lane++) {
+        if (lod == 0u) {
+            list_near[start + lane] = address | lane;
+        } else if (lod == 1u) {
+            list_mid[start + lane] = address | lane;
+        } else {
+            list_card[start + lane] = address | lane;
+        }
     }
 }
 
@@ -89,6 +92,7 @@ fn select(
             return;
         }
     }
+    let bed = blade.shape.z >= POPULATION_BIAS && blade.shape.z < HABITAT_MARK && blade.shape.x < 0.0;
     // Retained spans cull whole groves. Populated sites on opposite sides
     // of a streaming boundary must still use the same distance bands.
     if (span_count == 0u || blade.shape.z >= POPULATION_BIAS) {
@@ -102,10 +106,12 @@ fn select(
             view.lod_density.z,
             view.lod_density.w,
         );
+        var rank = blade.shape.w;
+        if (bed) { rank = 0.0; }
         bucket = lod_bucket(
             distance,
             blade.height_m,
-            blade.shape.w,
+            rank,
             view.resolution.y,
             view.resolution.z,
             thresholds,
@@ -120,24 +126,28 @@ fn select(
     // The distant wash uses one two-triangle card per colony. Reserve a
     // card-list slot independently of blade thinning. The address has < 25
     // bits even at maximum arena size. Bit 30 tags this unexpanded card.
-    if (blade.shape.z >= POPULATION_BIAS && blade.shape.z < HABITAT_MARK && blade.palette.w < -0.4) {
+    if (bed && blade.palette.w < -0.4) {
         let distance_m = length(view.world_position.xyz - blade.root);
-        if (distance_m > 9.0 && distance_m < view.lod_distances.w && quota > 1u) {
-            append_list(2u, GROUND_STROKE | blade_index, capacity);
+        if (distance_m > 12.0 && distance_m < view.lod_distances.w && quota > 1u) {
+            append_lanes(2u, GROUND_STROKE | blade_index, 1u, capacity);
             if (bucket == 2u) { quota -= 1u; }
         }
     }
-    if (bucket > 2u || !nested_keep(blade.shape.w, view.lod_density[bucket])) {
-        return;
-    }
+    if (bucket > 2u) { return; }
+    let density = saturate(view.lod_density[bucket]);
+    if (!bed && !nested_keep(blade.shape.w, density)) { return; }
     if (blade.palette.w < 0.0) {
         var requested = 8u >> bucket;
         if (blade.shape.x < 0.0) { requested = 64u >> (2u * bucket); }
-        let lanes = min(requested, quota);
-        for (var lane = 0u; lane < lanes; lane++) {
-            append_list(bucket, 0x80000000u | (blade_index << 6u) | lane, capacity);
+        var lanes = min(requested, quota);
+        if (bed) {
+            // Thin blades within each bed, not whole sites. Stochastic
+            // rounding preserves the expected budget for fractional counts.
+            let exact = f32(lanes) * density;
+            lanes = u32(exact) + u32(blade.shape.w < fract(exact));
         }
+        append_lanes(bucket, 0x80000000u | (blade_index << 6u), lanes, capacity);
     } else {
-        append_list(bucket, blade_index, capacity);
+        append_lanes(bucket, blade_index, 1u, capacity);
     }
 }

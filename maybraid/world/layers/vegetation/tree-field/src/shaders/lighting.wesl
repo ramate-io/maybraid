@@ -6,17 +6,10 @@ import vegetation_shaders::wesl::shadows::{
     directional_color, directional_shadow,
 };
 
-fn tree_ambient(normal: vec3<f32>, occlusion: f32) -> vec3<f32> {
-    let sky = smoothstep(-0.65, 0.85, normal.y);
-    let hemisphere = mix(vec3<f32>(0.48, 0.59, 0.62), vec3<f32>(0.94, 1.02, 1.10), sky);
-    return ambient_color() * hemisphere * mix(0.42, 1.0, saturate(occlusion));
-}
+import world_surface::lighting::{hemisphere, painted_diffuse};
 
-// Two broad, softly joined paint values preserve crown volume without making
-// every little triangle read as a separate glossy surface.
-fn tree_painted_diffuse(cosine: f32) -> f32 {
-    return (0.46 * smoothstep(-0.18, 0.28, cosine)
-        + 0.54 * smoothstep(0.32, 0.82, cosine)) * 0.318309886;
+fn tree_ambient(normal: vec3<f32>, occlusion: f32) -> vec3<f32> {
+    return ambient_color() * hemisphere(normal, occlusion);
 }
 
 fn tree_wood_lit(
@@ -29,7 +22,7 @@ fn tree_wood_lit(
         let l = directional_direction(i);
         let visibility = directional_shadow(i, position, n);
         // A narrow wrap softens facets without lighting the whole back surface.
-        let diffuse = tree_painted_diffuse(dot(n, l));
+        let diffuse = painted_diffuse(dot(n, l));
         let half_vector = normalize(l + v + vec3<f32>(0.0, 1e-5, 0.0));
         let rough_glint = pow(saturate(dot(n, half_vector)), 8.0) * 0.003;
         color += directional_color(i) * visibility * (albedo * diffuse + vec3<f32>(rough_glint));
@@ -49,7 +42,7 @@ fn tree_foliage_lit(
     for (var i = 0u; i < directional_count(); i += 1u) {
         let l = directional_direction(i);
         let visibility = directional_shadow(i, position, n);
-        let diffuse = tree_painted_diffuse(dot(n, l));
+        let diffuse = painted_diffuse(dot(n, l));
         // Thin leaves transmit warm light when the sun is behind the surface.
         // Shadows attenuate transmission too; hidden canopy layers never glow.
         let back = saturate(-dot(n, l));

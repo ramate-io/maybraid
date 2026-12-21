@@ -2605,6 +2605,7 @@ dependencies = [
  "anyhow",
  "bevy",
  "material-ref",
+ "world-surface",
 ]
 
 [[package]]
@@ -12184,6 +12185,7 @@ name = "terrain-shaders"
 version = "0.1.5"
 dependencies = [
  "bevy",
+ "world-surface",
 ]
 
 [[package]]
@@ -13295,6 +13297,7 @@ dependencies = [
  "lod",
  "terrain-shaders",
  "vegetation-shaders",
+ "world-surface",
 ]
 
 [[package]]
@@ -13351,6 +13354,7 @@ dependencies = [
  "bevy",
  "material-ref",
  "vegetation-components",
+ "world-surface",
 ]
 
 [[package]]
@@ -13364,6 +13368,7 @@ dependencies = [
  "vegetation-grass-field",
  "vegetation-groves",
  "vegetation-shaders",
+ "world-surface",
 ]
 
 [[package]]
@@ -14698,6 +14703,13 @@ dependencies = [
  "maybraid-virtual-pad-controller",
  "player-camera",
  "vegetation-components",
+]
+
+[[package]]
+name = "world-surface"
+version = "0.1.5"
+dependencies = [
+ "bevy",
 ]
 
 [[package]]

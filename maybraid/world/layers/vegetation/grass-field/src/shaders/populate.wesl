@@ -56,9 +56,11 @@ fn stand_pigment(uv: vec2<f32>, p: vec2<f32>, tint: vec3<f32>, habitat: u32, lay
 }
 
 fn sample_candidate(i: u32, id: u32) -> vec2<f32> {
-    if (i < 1600u) { return candidate_uv(i, vec2<u32>(40u), id); }
-    if (i < 2176u) { return candidate_uv(i - 1600u, vec2<u32>(24u), id); }
-    return candidate_uv(i - 2176u, vec2<u32>(16u, 8u), id);
+    // Jitter bed support points less than the blades. This limits empty
+    // space between adjacent sites, including those in different tiles.
+    if (i < 1600u) { return candidate_uv(i, vec2<u32>(40u), id, 0.38); }
+    if (i < 2176u) { return candidate_uv(i - 1600u, vec2<u32>(24u), id, 0.38); }
+    return candidate_uv(i - 2176u, vec2<u32>(16u, 8u), id, 1.0);
 }
 
 @compute @workgroup_size(64)
@@ -82,8 +84,12 @@ fn populate(@builtin(global_invocation_id) gid: vec3<u32>) {
     let recipe = recipes[3u * habitat + layer];
     let vigor = value_noise_2(p / 8.5);
     let growth = recipe.growth;
-    let occupancy = tile.coverage * growth.z * (0.64 + 0.72 * vigor);
-    if (hash_u32_to_unit(id ^ 0xd2ab56c5u) >= occupancy) { return; }
+    // At full coverage a dense layer occupies every suitable cell. Vigor
+    // modulates height and pigment instead of punching holes in both layers.
+    let bed = layer != 2u && recipe.shape.y >= 0.0;
+    let continuous = growth.z == 1.0;
+    let occupancy = tile.coverage * select(growth.z * (0.64 + 0.72 * vigor), 1.0, continuous);
+    if (occupancy < 1.0 && hash_u32_to_unit(id ^ 0xd2ab56c5u) >= occupancy) { return; }
     let ground = ground_sample(uv);
     if (ground.y < 0.68) { return; }
     let yaw = 6.2831853 * hash_u32_to_unit(id ^ 0x165667b1u);
@@ -97,10 +103,12 @@ fn populate(@builtin(global_invocation_id) gid: vec3<u32>) {
     let tip = stand_pigment(uv,world,recipe.tint.xyz,habitat,layer) * mix(vec3<f32>(0.76,0.89,1.04),vec3<f32>(1.16,1.05,0.80),vigor);
     // The encoded stiffness flag requests per-site LOD on retained spans.
     // Ferns and accents use the small 8/4/2 lane budget.
-    let rank = density_rank(id) * select(1.0, 0.52, layer == 2u || height > 2.5);
+    // Keep a uniform rank for rounding bed lane counts. Give isolated
+    // accents and tall specimens preference when thinning whole sites.
+    let rank = density_rank(id) * select(1.0, 0.52, !bed && (layer == 2u || height > 2.5));
     var blade = BladeDescriptor(
         vec3<f32>(world.x,ground.w - 0.025,world.y),height,ground.xyz,width,facing,id,
-        vec4<f32>(select(bend,-bend,layer != 2u && recipe.shape.y >= 0.0), recipe.shape.y, POPULATION_BIAS + recipe.shape.z, rank),
+        vec4<f32>(select(bend,-bend,bed), recipe.shape.y, POPULATION_BIAS + recipe.shape.z, rank),
         vec4<f32>(tip, -radius)
     );
     if ((tile.flags & 2u) != 0u) {

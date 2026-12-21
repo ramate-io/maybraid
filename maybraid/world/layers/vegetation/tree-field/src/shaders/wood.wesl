@@ -183,6 +183,7 @@ fn vertex(vert: TemplateVertex, @builtin(instance_index) instance_index: u32) ->
 
 @fragment
 fn fragment(in: WoodVertexOutput) -> @location(0) vec4<f32> {
+    @if(WORLD_FLAT) return vec4<f32>(in.albedo, 1.0);
     let uv = vec2<f32>(atan2(in.bark.y, in.bark.x), in.bark.z);
     let footprint = max(length(fwidth(in.bark.xy)), fwidth(in.bark.z));
     let to_eye = view.world_position.xyz - in.world_position;
@@ -198,7 +199,7 @@ fn fragment(in: WoodVertexOutput) -> @location(0) vec4<f32> {
         var surface = uv;
         let relief = (1.0 - smoothstep(6.0, 19.0, distance_m))
             * smoothstep(0.08, 0.32, in.bark.w) * detail;
-        @if(!SKIP_BARK_POM)
+        @if(!SKIP_BARK_POM && !WORLD_NO_POM)
         if (draw.lod_bucket == 0u && relief > 0.0) {
             let along = normalize(in.tangent);
             let ray = vec2<f32>(dot(v, cross(n, along)) * 2.0, dot(v, along));
@@ -212,6 +213,7 @@ fn fragment(in: WoodVertexOutput) -> @location(0) vec4<f32> {
             painted = mix(painted, bark_grain(surface, painted, in.kind), grain);
         }
     }
+    @if(WORLD_UNLIT) return vec4<f32>(painted, 1.0);
     let color = tree_wood_lit(painted, in.world_normal, in.world_position,
         view.world_position.xyz - in.world_position);
     return vec4<f32>(tree_finish_color(apply_fog(color, in.world_position)), 1.0);

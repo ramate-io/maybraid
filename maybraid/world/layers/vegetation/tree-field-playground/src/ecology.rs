@@ -17,6 +17,7 @@ pub const READY_FRAMES: u32 = 3;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Study {
+	Dense,
 	Meadow,
 	Coral,
 	Tropical,
@@ -31,10 +32,12 @@ pub enum View {
 	Habitat,
 }
 
-use Study::{Coral, Meadow, Tropical, Woodland};
+use Study::{Coral, Dense, Meadow, Tropical, Woodland};
 use View::{Crossed, Edge, Habitat, Overview};
 
 pub const SHOTS: &[CaptureShot] = &[
+	shot("ecology-dense-overview-gpu", Dense, Overview),
+	shot("ecology-dense-edge-gpu", Dense, Edge),
 	shot("ecology-meadow-overview-gpu", Meadow, Overview),
 	shot("ecology-meadow-edge-gpu", Meadow, Edge),
 	shot("ecology-meadow-crossed-gpu", Meadow, Crossed),
@@ -52,7 +55,7 @@ pub const SHOTS: &[CaptureShot] = &[
 
 const fn shot(name: &'static str, study: Study, view: View) -> CaptureShot {
 	let z = match study {
-		Meadow => 119.0,
+		Dense | Meadow => 119.0,
 		Coral => 81.0,
 		Tropical | Woodland => 152.0,
 	};
@@ -94,6 +97,7 @@ impl Study {
 	fn habitat(self, x: i32, z: i32) -> GrassHabitat {
 		use GrassHabitat::{Coral, Dry, Fern, Meadow, Monster, Scrub, Tall, Tropical};
 		let rows = match self {
+			Self::Dense => [[Meadow; 3]; 3],
 			Self::Meadow => [[Dry, Tall, Monster], [Meadow, Tall, Monster], [Meadow, Meadow, Tall]],
 			Self::Coral => [[Tall, Coral, Meadow], [Meadow, Coral, Coral], [Dry, Meadow, Coral]],
 			Self::Tropical => {
@@ -230,8 +234,20 @@ mod tests {
 	use super::*;
 
 	#[test]
+	fn dense_control_covers_every_source_and_neighbour() {
+		for z in 0..3 {
+			for x in 0..3 {
+				assert_eq!(Dense.neighbourhood(x, z), [GrassHabitat::Meadow; 9]);
+			}
+		}
+		for view in [Edge, Overview] {
+			assert!(SHOTS.iter().any(|s| s.scene == CaptureScene::Ecology(Dense, view)));
+		}
+	}
+
+	#[test]
 	fn adjacent_tiles_agree_about_every_shared_neighbour() {
-		for study in [Meadow, Coral, Tropical, Woodland] {
+		for study in [Dense, Meadow, Coral, Tropical, Woodland] {
 			for z in 0..3 {
 				for x in 0..3 {
 					let tile = study.neighbourhood(x, z);
