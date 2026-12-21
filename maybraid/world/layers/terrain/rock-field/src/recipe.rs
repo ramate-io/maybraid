@@ -1,5 +1,6 @@
 //! Ownership lives on the coarse grid. Subcells and spine stations are only
 //! sampling addresses, so a reload never renumbers a surviving rock.
+use crate::formation::{lithology, outcrop};
 use bevy::prelude::*;
 use vegetation_shaders::wesl::hash::{hash_u32, hash_u32_to_unit, plant_id};
 
@@ -25,6 +26,9 @@ pub enum Recipe {
 	Shore,
 	Headland,
 	Reef,
+	Fin,
+	Shelf,
+	Tor,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -52,6 +56,8 @@ pub struct Block {
 	pub dip: f32,
 	pub tone: f32,
 	pub wet: f32,
+	/// Lowest sampled contact, also anchors the small GPU-only stones.
+	pub support: f32,
 }
 
 impl Block {
@@ -148,6 +154,7 @@ impl Patch {
 			dip,
 			tone,
 			wet: 0.,
+			support: lo,
 		});
 		Ok(())
 	}
@@ -160,39 +167,8 @@ impl Patch {
 		let mut patch = Self { owner: cell, blocks: Vec::new(), overflow: 0 };
 		let base = origin(cell);
 		let id = |recipe, candidate| FeatureId { world, owner: cell, recipe, candidate };
-		let seed = id(Recipe::Crag, 0).seed();
-		let tone = rand(seed, 1);
-		// Curved fracture with an opening, staggered along and across strike.
-		if rand(seed, 2) < 0.24 {
-			let yaw = rand(seed, 3) * std::f32::consts::TAU;
-			let axis = Vec2::from_angle(yaw);
-			let mid =
-				base + Vec2::new(0.34 + rand(seed, 4) * 0.32, 0.34 + rand(seed, 5) * 0.32) * SIDE;
-			let dip = (rand(seed, 6) - 0.5) * 0.42;
-			for i in 0..11 {
-				let key = id(Recipe::Crag, i);
-				let k = key.seed();
-				if rand(k, 7) < 0.16 {
-					continue;
-				}
-				let t = i as f32 * 0.2 - 1.;
-				let scale = (1.0 - 0.67 * t.abs()) * (0.50 + 0.81 * rand(k, 8));
-				let point = mid
-					+ axis * (t * 24. + rand(k, 9))
-					+ axis.perp() * (5. * t * t + 7. * rand(k, 10) - 3.5);
-				patch.plant(
-					Site {
-						id: key,
-						point,
-						half: Vec3::new(3.6, 2.6 + rand(k, 11) * 3.2, 3.1 + rand(k, 12) * 2.)
-							* scale,
-						yaw: yaw + t * 0.32 + (rand(k, 13) - 0.5) * 0.45,
-						dip: dip + (rand(k, 14) - 0.5) * 0.31,
-						tone,
-					},
-					&mut sample,
-				)?;
-			}
+		for site in outcrop(world, cell) {
+			patch.plant(site, &mut sample)?;
 		}
 		for i in 0..36 {
 			let k = id(Recipe::Stone, i).seed();
@@ -222,24 +198,29 @@ impl Patch {
 			}
 			let slope = grade.length();
 			let recipe = if bank {
-				if slope < 0.18 || tone < 0.58 {
+				if slope < 0.18 || rand(k, 16) < 0.58 {
 					continue;
 				}
 				Recipe::Shore
 			} else if bend > 0.35 && slope > 0.24 {
 				Recipe::Talus
-			} else if rand(k, 4) < 0.12 && slope < 0.55 {
+			} else if rand(k, 4) < 0.21 && slope < 0.55 {
 				Recipe::Stone
 			} else {
 				continue;
 			};
-			let radius = 0.44 + rand(k, 5).powi(2) * 1.86;
+			let tone = lithology(world, point);
+			let radius = 0.32 + rand(k, 5).powi(3) * 2.68;
 			let yaw = if recipe == Recipe::Stone {
 				rand(k, 6) * std::f32::consts::TAU
 			} else {
 				grade.perp().to_angle()
 			};
-			let half = Vec3::new(1.28, 0.70 + 0.45 * rand(k, 7), 0.78) * radius;
+			let half = match recipe {
+				Recipe::Shore => Vec3::new(1.4, 0.52, 0.96),
+				Recipe::Talus => Vec3::new(1.32, 0.65 + 0.46 * rand(k, 7), 0.71),
+				_ => Vec3::new(0.94 + 0.6 * rand(k, 10), 0.58 + 0.85 * rand(k, 7), 0.9),
+			} * radius;
 			patch.plant(
 				Site { id: id(recipe, i), point, half, yaw, dip: 0.15 * rand(k, 8), tone },
 				&mut sample,
@@ -309,6 +290,7 @@ mod tests {
 				dip: 0.,
 				tone: 0.,
 				wet: 0.,
+				support: 0.,
 			});
 		}
 		assert_eq!(p.blocks.len(), CAPACITY);

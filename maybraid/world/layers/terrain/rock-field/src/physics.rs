@@ -26,8 +26,11 @@ pub struct RockBody(pub Arc<Patch>);
 
 impl Block {
 	fn solid_half(self) -> Vec3 {
-		let width =
-			if matches!(self.id.recipe, Recipe::Stone | Recipe::Shore) { 0.67 } else { 0.78 };
+		let width = if matches!(self.id.recipe, Recipe::Stone | Recipe::Shore | Recipe::Tor) {
+			0.67
+		} else {
+			0.78
+		};
 		self.half * Vec3::new(width, 0.90, width)
 	}
 	fn hit(&self, origin: Vec3, dir: Vec3, distance: f32, radius: f32) -> Option<(f32, Vec3)> {
@@ -159,6 +162,7 @@ fn maintain(
 	config: Option<Res<TerrainConfig>>,
 	layout: Option<Res<TerrainCellLayout>>,
 	storage: Option<Res<HcsgStorage>>,
+	exclusions: Option<Res<RockExclusions>>,
 ) {
 	let s = &mut *local;
 	if !settings.enabled || !settings.active {
@@ -221,7 +225,9 @@ fn maintain(
 			if s.pending.len() >= 4 {
 				continue;
 			}
-			let Ok(ground) = Ground::gather(&storage, &layout, k) else { continue };
+			let Ok(ground) = Ground::gather(&storage, &layout, k, exclusions.as_deref()) else {
+				continue;
+			};
 			s.pending.insert(
 				k,
 				AsyncComputeTaskPool::get().spawn(async move { ground.generate(world, k) }),
@@ -293,6 +299,7 @@ mod tests {
 			dip: 0.1,
 			tone: 0.,
 			wet: 0.,
+			support: 0.,
 		};
 		let patch = Arc::new(Patch { owner: key, blocks: vec![block], overflow: 0 });
 		app.world_mut().resource_mut::<RockField>().patches.insert(key, patch.clone());

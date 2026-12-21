@@ -1,4 +1,5 @@
 //! Independent terrain detail over published Durham columns.
+mod formation;
 mod gpu;
 mod physics;
 mod recipe;
@@ -9,7 +10,7 @@ pub use recipe::{
 	origin, owner, Block, FeatureId, Owner, Patch, Pending, Recipe, Samples, Surface, CAPACITY,
 	SIDE,
 };
-pub use stream::{RockField, RockSettings, RockSystems};
+pub use stream::{RockExclusion, RockExclusions, RockField, RockSettings, RockSystems};
 
 use bevy::prelude::*;
 

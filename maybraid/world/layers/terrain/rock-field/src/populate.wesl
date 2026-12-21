@@ -15,11 +15,14 @@ fn populate(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_i
         var chip = rock;
         let seed = u32(rock.half_seed.w) ^ (j*75891u);
         let variation = hash_u32_to_unit(seed);
-        let size = min(0.26, 0.43 / max(0.1,rock.half_seed.y)) * (0.6+0.4*variation);
-        let shift = rotate(vec2<f32>(variation-0.5,select(-0.82,0.82,j==1u))*rock.half_seed.xz,rock.axis.xy);
-        let drop = rock.half_seed.y*0.32;
-        chip.center_kind += vec4<f32>(shift.x,-drop,shift.y,0.0);
-        chip.half_seed = vec4<f32>(rock.half_seed.xyz*size,f32(seed));
+        let size = min(0.39, 0.62 / max(0.1,rock.half_seed.y)) * (0.57+0.43*variation);
+        let shift = rotate(vec2<f32>(variation-0.5,select(-0.99,0.99,j==1u))*rock.half_seed.xz,rock.axis.xy);
+        let foot = rock.center_kind.xz + shift;
+        let y = rock.pigment.w + rock.half_seed.y * size * 0.28;
+        chip.center_kind = vec4<f32>(foot.x,y,foot.y,rock.center_kind.w);
+        // Chips have no collider, even beside broad, shallow shelves.
+        let half = rock.half_seed.xyz*size*vec3<f32>(0.75+variation,1.0,1.35-variation*0.5);
+        chip.half_seed = vec4<f32>(min(half,vec3<f32>(0.8)),f32(seed));
         pieces[3u*i+j] = chip;
     }
 }

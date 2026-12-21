@@ -10,6 +10,7 @@ pub(crate) fn dress(
 	spine: ShoreSpine,
 	mut sample: impl FnMut(Vec2) -> Samples,
 ) -> Result<(), Pending> {
+	let tone = crate::formation::lithology(world, spine.station);
 	let base = spine.station.x.to_bits().rotate_left(11) ^ spine.station.y.to_bits();
 	for i in 0..18u32 {
 		let reef = i >= 11;
@@ -40,9 +41,9 @@ pub(crate) fn dress(
 		}
 		let scale = 0.78 + rand(seed, 4) * 0.35;
 		let half = if reef {
-			Vec3::new(1.75, 0.55 + rand(seed, 7) * 0.78, 1.65)
+			Vec3::new(1.35 + rand(seed, 8) * 0.65, 0.48 + rand(seed, 7) * 0.92, 1.65)
 		} else {
-			Vec3::new(3.5, 2.1 + rand(seed, 7) * 2.1, 3.3)
+			Vec3::new(2.4 + 1.45 * rand(seed, 8), 1.4 + rand(seed, 7) * 3.5, 2.3 + rand(seed, 6))
 		} * scale;
 		let yaw = spine.axis.to_angle() + 0.15 * (t / 15.).cos() + (rand(seed, 9) - 0.5) * 0.45;
 		let dip = -0.12 + 0.07 * rand(seed, 11);
@@ -66,8 +67,9 @@ pub(crate) fn dress(
 			half,
 			yaw,
 			dip,
-			tone: 0.34 + rand(seed, 22) * 0.13,
+			tone,
 			wet: spine.level,
+			support: low,
 		});
 	}
 	Ok(())

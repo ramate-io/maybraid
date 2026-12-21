@@ -70,6 +70,7 @@ pub fn install(app: &mut App) {
 		app.add_plugins(ShadowReceiverPlugin);
 	}
 	load_shader_library!(app, "record.wesl");
+	load_shader_library!(app, "stone.wesl");
 	embedded_asset!(app, "populate.wesl");
 	embedded_asset!(app, "select.wesl");
 	embedded_asset!(app, "draw.wesl");
@@ -330,12 +331,13 @@ impl State {
 }
 fn encode(patch: &Patch) -> [u8; SLOT_BYTES] {
 	let mut out = [0; SLOT_BYTES];
+	let hue = (patch.owner.0 as f32 * 0.277 + patch.owner.1 as f32 * 0.638).rem_euclid(1.) + 0.01;
 	for (dest, b) in out.chunks_exact_mut(STRIDE).zip(&patch.blocks) {
 		let values = [
 			b.center.extend(b.id.recipe as u32 as f32),
 			b.half.extend((b.id.seed() >> 8) as f32),
 			Vec4::new(b.yaw.cos(), b.yaw.sin(), b.dip.cos(), b.dip.sin()),
-			Vec4::new(b.tone, b.wet, patch.owner.0 as f32, patch.owner.1 as f32),
+			Vec4::new(b.tone, b.wet, hue, b.support),
 		];
 		for (word, n) in dest.chunks_exact_mut(4).zip(values.into_iter().flat_map(|v| v.to_array()))
 		{
@@ -628,10 +630,12 @@ mod tests {
 			dip: 0.,
 			tone: 0.5,
 			wet: -400.,
+			support: -412.,
 		};
 		let data = encode(&Patch { owner: b.id.owner, blocks: vec![b], overflow: 0 });
 		assert_eq!(&data[12..16], &2f32.to_le_bytes());
 		assert_eq!(&data[52..56], &(-400f32).to_le_bytes());
+		assert_eq!(&data[60..64], &(-412f32).to_le_bytes());
 		assert!(data[STRIDE..].iter().all(|b| *b == 0));
 	}
 }

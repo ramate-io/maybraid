@@ -51,14 +51,24 @@ pub struct RockField {
 	pub(crate) revision: u64,
 }
 
+/// Optional world integration. Snapshot a published cell's development
+/// footprints once, then test structural blocks on the patch worker.
+pub type RockExclusion = Box<dyn Fn(&Block) -> bool + Send>;
+
+#[derive(Resource)]
+pub struct RockExclusions(pub fn(&HcsgStorage, Id) -> Result<Option<RockExclusion>, Pending>);
+
 // Workers hold only the source cells needed for this owner. A busy store or
 // missing dependency defers admission. An empty fill set on a loaded cell is dry.
-pub(crate) struct Ground(Vec<Arc<Terrain>>);
+pub(crate) struct Ground {
+	cells: Vec<Arc<Terrain>>,
+	exclusions: Vec<RockExclusion>,
+}
 impl Ground {
 	pub(crate) fn generate(&self, world: u32, key: Owner) -> Result<Patch, Pending> {
 		let mut patch = Patch::generate(world, key, |p| self.sample(p))?;
 		let mut seen = Vec::new();
-		for terrain in &self.0 {
+		for terrain in &self.cells {
 			for op in &terrain.modulations {
 				if let durham::terrain::ComposedElevationOp::Coast(spine) = op {
 					if seen.contains(spine) {
@@ -76,18 +86,24 @@ impl Ground {
 				}
 			}
 		}
+		// Drop a block together with its GPU chips and collision shape.
+		patch
+			.blocks
+			.retain(|block| !self.exclusions.iter().any(|exclude| exclude(block)));
 		Ok(patch)
 	}
 	pub(crate) fn gather(
 		storage: &HcsgStorage,
 		layout: &TerrainCellLayout,
 		cell: Owner,
+		exclusion_source: Option<&RockExclusions>,
 	) -> Result<Self, Pending> {
 		let p = origin(cell);
 		let size = layout.cell_size;
 		let low = ((p - 10.) / size).floor().as_ivec2();
 		let high = ((p + SIDE + 10.) / size).floor().as_ivec2();
 		let mut cells = Vec::new();
+		let mut exclusions = Vec::new();
 		for z in low.y..=high.y {
 			for x in low.x..=high.x {
 				let at = (IVec2::new(x, z).as_vec2() + 0.5) * size;
@@ -96,14 +112,19 @@ impl Ground {
 					.try_entry::<Terrain>(id)
 					.map_err(|_| Pending::Busy)?
 					.ok_or(Pending::Missing)?;
+				if let Some(source) = exclusion_source {
+					if let Some(exclude) = (source.0)(storage, id)? {
+						exclusions.push(exclude);
+					}
+				}
 				cells.push(entry.value);
 			}
 		}
-		Ok(Self(cells))
+		Ok(Self { cells, exclusions })
 	}
 	pub(crate) fn sample(&self, p: Vec2) -> Samples {
 		let terrain = self
-			.0
+			.cells
 			.iter()
 			.find(|t| p.cmpge(t.cell.min.xz()).all() && p.cmplt(t.cell.max.xz()).all())
 			.ok_or(Pending::Missing)?;
@@ -134,6 +155,7 @@ pub(crate) fn update(
 	mut jobs: Local<Jobs>,
 	viewers: Query<&Transform, With<LodViewer>>,
 	storage: Option<Res<HcsgStorage>>,
+	exclusions: Option<Res<RockExclusions>>,
 	demand: Option<Res<HcsgDemand>>,
 	layout: Option<Res<TerrainCellLayout>>,
 	config: Option<Res<TerrainConfig>>,
@@ -209,12 +231,57 @@ pub(crate) fn update(
 				if field.patches.contains_key(&key) || jobs.active.contains_key(&key) {
 					continue;
 				}
-				let Ok(ground) = Ground::gather(&storage, &layout, key) else { continue };
+				let Ok(ground) = Ground::gather(&storage, &layout, key, exclusions.as_deref())
+				else {
+					continue;
+				};
 				jobs.active.insert(
 					key,
 					AsyncComputeTaskPool::get().spawn(async move { ground.generate(world, key) }),
 				);
 			}
 		}
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+	use durham::BaseTerrainNoise;
+
+	#[test]
+	fn pending_grades_defer_the_owner_and_reserved_blocks_leave_no_record() -> Result<(), Pending> {
+		let storage = HcsgStorage::default();
+		let layout = TerrainCellLayout::default();
+		let base = BaseTerrainNoise::from_config(&TerrainConfig::new(42));
+		let high = ((SIDE + 10.) / layout.cell_size).floor() as i32;
+		for z in -1..=high {
+			for x in -1..=high {
+				let terrain = Terrain::base_cell_for_test(&layout, x, z, base.clone());
+				let cell = terrain.cell;
+				storage.publish(Id::from_cell(cell), Arc::new(terrain), cell);
+			}
+		}
+		let key = (0, 0);
+		let pending = RockExclusions(|_, _| Err(Pending::Missing));
+		assert!(matches!(
+			Ground::gather(&storage, &layout, key, Some(&pending)),
+			Err(Pending::Missing)
+		));
+		let free = Ground::gather(&storage, &layout, key, None)?;
+		let graded = RockExclusions(|_, _| Ok(Some(Box::new(|b| b.center.x < SIDE * 0.5))));
+		let protected = Ground::gather(&storage, &layout, key, Some(&graded))?;
+		let mut kept = 0;
+		let mut removed = 0;
+		for seed in 0..32 {
+			let mut expected = free.generate(seed, key)?;
+			let count = expected.blocks.len();
+			expected.blocks.retain(|b| b.center.x >= SIDE * 0.5);
+			removed += count - expected.blocks.len();
+			kept += expected.blocks.len();
+			assert_eq!(protected.generate(seed, key)?, expected);
+		}
+		assert!(kept > 0 && removed > 0);
+		Ok(())
 	}
 }

@@ -8,10 +8,23 @@ asynchronous four-byte copy of each indirect count for validation. Leave
 it unset for frame timing. The field requires compute, vertex storage,
 indirect execution and four storage buffers per shader stage.
 
+## Formations
+
+Each outcrop grows along one strike. A world-space mineral field spans
+owner boundaries, with one sample per formation and local variations on
+loose stones. Crags, fins, shelves and tors use the same three-ring mesh
+in the camera and shadow views. The two smaller chips per block are
+GPU-only. Their vertical anchor is the lowest sampled terrain support.
+
+[See the formation studies and world captures](../../../../../profiling/rock-field/variety/README.md).
+
 ## Ownership
 
 Each coarse owner runs a bounded sampler against the published Durham cells
-and their fill supports. A missing dependency defers the entire owner.
+and their fill supports. Discovery also waits for the published Richmond
+surface and excludes blocks intersecting a building pad or its grading
+skirt. The same worker logic applies to actor and camera patches. Other
+hosts can omit this integration. A missing dependency defers the owner.
 The address of each candidate is independent of the outcome for earlier
 candidates. The first 48 accepted structural records fit one slot. A
 session restart retires the work and the slot contents. One workgroup per
