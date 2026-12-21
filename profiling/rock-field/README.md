@@ -1,6 +1,13 @@
 # Rock field review
 
-The game code is on two opt-in drafts. The forest checkpoint is #1731
+[See the current formation and grass pass](variety/README.md) on #1732,
+which includes the shoreline work and targets the shared-depth renderer
+in #1641. The capture procedures and measurements below describe the
+earlier prototypes.
+
+## Original checkpoints
+
+The game code was on two opt-in drafts. The forest checkpoint is #1731
 (`d19788327f623daa95f65adf05769d106b79a557`). The separate shoreline
 checkpoint is #1722 (`a2b3415fa425a43d9c6b9fb3d20978a1907a9c97`).
 The patch renderer is #1732 (`b719dee5fab40b7c805c38a08e66b06782398f1b`).
