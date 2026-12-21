@@ -7666,6 +7666,7 @@ dependencies = [
  "tanz-user",
  "tempfile",
  "terrain-layer-model",
+ "terrain-rock-field",
  "tether-intelligence",
  "threat-intelligence",
  "threat-intelligence-damage",
@@ -12163,6 +12164,20 @@ dependencies = [
  "bevy",
  "layer-stack",
  "lod",
+]
+
+[[package]]
+name = "terrain-rock-field"
+version = "0.1.5"
+dependencies = [
+ "anyhow",
+ "avian3d",
+ "bevy",
+ "durham",
+ "lod",
+ "lod-avian",
+ "vegetation-grass-field",
+ "vegetation-shaders",
 ]
 
 [[package]]

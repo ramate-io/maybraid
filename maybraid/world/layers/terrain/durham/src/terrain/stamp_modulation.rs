@@ -11,11 +11,13 @@ pub enum ComposedElevationOp {
 	Stamp(StampModulation),
 	/// Shared indexed hydrology complex (internally carve → rim → apron).
 	Hydro(Arc<HydroComplex>),
+	Coast(super::coast::ShoreSpine),
 }
 
 impl ComposedElevationOp {
 	pub fn modify_elevation_xz(&self, elevation: f32, x: f32, z: f32) -> f32 {
 		match self {
+			Self::Coast(spine) => spine.elevation(elevation, bevy::prelude::Vec2::new(x, z)),
 			Self::Stamp(m) => StampModulation::modify_elevation(m, elevation, x, z),
 			Self::Hydro(h) => HydroComplex::modify_elevation(h, elevation, x, z),
 		}
@@ -49,6 +51,7 @@ impl ElevationModulation for ComposedElevationOp {
 
 	fn mesh_identity(&self) -> String {
 		match self {
+			Self::Coast(spine) => format!("Coast-v1({spine:?})"),
 			Self::Stamp(m) => format!("Stamp({m:?})"),
 			Self::Hydro(h) => format!("Hydro({})", ElevationModulation::mesh_identity(h.as_ref())),
 		}

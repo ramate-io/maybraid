@@ -394,6 +394,31 @@ struct GrassPartingGpu {
 	mask: PartingMask,
 }
 
+// Site visibility depends on orientation even when every tile stays visible.
+// Omit projection translation so a stationary view can retain small steps.
+#[derive(Clone, Copy)]
+struct SelectionCamera {
+	position: Vec3,
+	axes: [Vec4; 3],
+	displacements: Vec2,
+}
+
+impl SelectionCamera {
+	fn from_view(view: &GrassViewUniform) -> Self {
+		let clip = view.clip_from_world;
+		Self {
+			position: view.world_position.truncate(),
+			axes: [clip.x_axis, clip.y_axis, clip.z_axis],
+			displacements: Vec2::new(view.wind.w, view.counts.z),
+		}
+	}
+	fn changed(self, previous: Self) -> bool {
+		self.axes != previous.axes
+			|| self.displacements != previous.displacements
+			|| self.position.distance_squared(previous.position) > 2.0_f32.powi(2)
+	}
+}
+
 struct ViewWork {
 	audit: audit::Audit,
 	view_uniform: Buffer,
@@ -409,7 +434,7 @@ struct ViewWork {
 	cpu_instance_counts: [u32; GRASS_LOD_COUNT],
 	span_buffer: Buffer,
 	dirty: bool,
-	selection_position: Vec3,
+	selection_camera: Option<SelectionCamera>,
 	retained: RetainedGroveFrame,
 	last_bands: std::collections::HashMap<GroveId, u32>,
 	visible_blades: u32,
@@ -734,7 +759,7 @@ fn create_view_work(
 		cpu_instance_counts: [0; GRASS_LOD_COUNT],
 		span_buffer,
 		dirty: true,
-		selection_position: Vec3::ZERO,
+		selection_camera: None,
 		retained: RetainedGroveFrame::default(),
 		last_bands: std::collections::HashMap::new(),
 		visible_blades: 0,
@@ -892,13 +917,13 @@ fn stamp_grass_view(
 	};
 	// Populated sites choose distance bands within the retained spans.
 	// Measure motion since selection so small movements accumulate.
-	let position = probe.world_position.truncate();
+	let camera = SelectionCamera::from_view(&probe);
 	work.dirty |= stamped.dirty
 		|| (stamped.work_branches > 0
-			&& work.selection_position.distance_squared(position) > 2.0_f32.powi(2)
-			&& catalog.has_populations());
+			&& catalog.has_populations()
+			&& work.selection_camera.is_none_or(|last| camera.changed(last)));
 	if work.dirty {
-		work.selection_position = position;
+		work.selection_camera = Some(camera);
 	}
 	work.visible_blades = stamped.work_branches;
 	work.span_count = stamped.span_count;
@@ -1283,6 +1308,20 @@ impl<P: PhaseItem> RenderCommand<P> for DrawGrassCommand {
 mod tests {
 	use super::*;
 	use bevy::render::batching::gpu_preprocessing::GpuPreprocessingMode;
+
+	#[test]
+	fn retained_beds_refresh_on_turn_and_accumulated_travel() {
+		let initial = SelectionCamera {
+			position: Vec3::ZERO,
+			axes: [Vec4::X, Vec4::Y, Vec4::Z],
+			displacements: Vec2::ONE,
+		};
+		assert!(!initial.changed(initial));
+		assert!(!SelectionCamera { position: Vec3::X, ..initial }.changed(initial));
+		assert!(SelectionCamera { position: Vec3::X * 2.1, ..initial }.changed(initial));
+		assert!(SelectionCamera { axes: [-Vec4::X, Vec4::Y, -Vec4::Z], ..initial }.changed(initial));
+		assert!(SelectionCamera { displacements: Vec2::ZERO, ..initial }.changed(initial));
+	}
 
 	#[test]
 	fn retained_presenter_recovers_after_camera_phase_recreation() {

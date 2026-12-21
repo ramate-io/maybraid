@@ -52,6 +52,27 @@ pub fn hash_lattice(cell: IVec2) -> f32 {
 	hash_u32_to_unit(x ^ y ^ 0x9e3779b9)
 }
 
+/// R8 plane or volume for hardware-filtered value noise. Wrap signed
+/// coordinates across zero so the origin matches the procedural hash.
+pub fn lattice(side: i32, volume: bool) -> Vec<u8> {
+	let depth = if volume { side } else { 1 };
+	let signed = |v| if v >= side * 3 / 4 { v - side } else { v };
+	let mut data = Vec::with_capacity((side * side * depth) as usize);
+	for z in 0..depth {
+		for y in 0..side {
+			for x in 0..side {
+				let value = if volume {
+					volume_lattice(bevy::math::IVec3::new(signed(x), signed(y), signed(z)))
+				} else {
+					hash_lattice(IVec2::new(signed(x), signed(y)))
+				};
+				data.push((value * 255.).round() as u8);
+			}
+		}
+	}
+	data
+}
+
 pub fn value_noise_2(p: Vec2) -> f32 {
 	let cell = IVec2::new(p.x.floor() as i32, p.y.floor() as i32);
 	let f = Vec2::new(p.x - p.x.floor(), p.y - p.y.floor());

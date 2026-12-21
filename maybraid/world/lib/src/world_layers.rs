@@ -26,11 +26,50 @@ use richmond::{
 };
 use terrain_layer_model::OnTerrain;
 use terrain_layer_model::TerrainStreaming;
+use terrain_rock_field::{Pending, RockExclusion, RockExclusions};
 use urbanization_layer_model::Urbanization;
 use vegetation_grass_field::GrassPartingOccluder;
 
 type Ground = OnTerrain<Durham>;
 type Urban = Urbanization<richmond::Richmond<Ground>>;
+
+/// Wait for the same published surface Chico draws before accepting rocks.
+/// A settlement can cut metres off the raw heightfield. Reserve the building
+/// and the graded skirt even where the original ground happens to be level.
+fn rock_exclusions(
+	storage: &lod::hcsg::HcsgStorage,
+	id: lod::gen::Id,
+) -> Result<Option<RockExclusion>, Pending> {
+	type Development = richmond::RichmondDevelopment<Ground>;
+	let padded = storage
+		.try_entry::<PaddedTerrain<Ground>>(id)
+		.map_err(|_| Pending::Busy)?
+		.ok_or(Pending::Missing)?;
+	if padded.value.surface.pad_count == 0 {
+		return Ok(None);
+	}
+	let ids = storage
+		.try_overlapping::<Development>(padded.bounds)
+		.map_err(|_| Pending::Busy)?;
+	let sites = storage.try_entries::<Development>(&ids).map_err(|_| Pending::Busy)?;
+	let developments: Vec<_> = sites
+		.into_iter()
+		.flatten()
+		.map(|e| e.value)
+		.filter(|d| !d.pads().is_empty())
+		.collect();
+	if developments.is_empty() {
+		return Err(Pending::Missing);
+	}
+	Ok(Some(Box::new(move |block| {
+		let radius = block.half.xz().length() + block.half.y * block.dip.sin().abs();
+		developments
+			.iter()
+			.flat_map(|site| site.pad_complexes())
+			.flat_map(|complex| &complex.pads)
+			.any(|pad| pad.phi(block.center.xz()) <= radius + pad.index_pad())
+	})))
+}
 
 /// Stream `R`'s cells while Discovery streams.
 type Ring<R> = InDiscovery<StreamRing<R>>;
@@ -52,6 +91,7 @@ impl Plugin for WorldLayersPlugin {
 			seed: WORLD_SEED,
 		}))
 		.insert_resource(crate::poi::PaddedTerrainPoiGround)
+		.insert_resource(RockExclusions(rock_exclusions))
 		.insert_resource(richmond.development_config())
 		.insert_resource(richmond.urbanization_selection())
 		.init_resource::<AuthoredDevelopments>()
@@ -83,6 +123,7 @@ impl Plugin for WorldLayersPlugin {
 		.add_plugins((
 			BuiltPresentationPlugin::<InDiscovery<DevelopmentNeighborhood>, Ground>::default(),
 			ChicoPresentationPlugin::<InDiscovery<GroveNeighborhood>, Urban>::default(),
+			terrain_rock_field::RockFieldPlugin,
 			BumpOutPresentationPlugin::<
 				InDiscovery<BumpOutRing<NearStream>>,
 				NearStream,
@@ -109,6 +150,7 @@ impl Plugin for WorldLayersPlugin {
 			sync_homeostatic_lifetime
 				.after(SessionCapabilitySystems)
 				.after(HcsgSessionRestarted)
+				.before(terrain_rock_field::RockSystems)
 				.before(HomeostaticMobSystems::Lifecycle),
 		)
 		.add_systems(
@@ -137,7 +179,9 @@ fn track_grove_actors(
 	>,
 ) {
 	for entity in &actors {
-		commands.entity(entity).try_insert(chico::grove_physics::GroveActor);
+		commands
+			.entity(entity)
+			.try_insert((chico::grove_physics::GroveActor, terrain_rock_field::RockActor));
 	}
 }
 
@@ -163,11 +207,15 @@ fn sync_homeostatic_lifetime(
 	streaming: Res<TerrainStreaming<Durham>>,
 	mode: Res<State<ActiveGenerationMode>>,
 	mut lifecycle: ResMut<HomeostaticMobLifecycle>,
+	rocks: Option<ResMut<terrain_rock_field::RockSettings>>,
 ) {
 	let installed = session
 		.as_deref()
 		.is_none_or(|session| session.gameplay().is_installed() && session.streaming_enabled());
 	let enabled = installed && streaming.enabled && mode.get().is::<Discovery>();
+	if let Some(mut rocks) = rocks {
+		rocks.active = enabled;
+	}
 	if lifecycle.enabled != enabled {
 		lifecycle.enabled = enabled;
 	}

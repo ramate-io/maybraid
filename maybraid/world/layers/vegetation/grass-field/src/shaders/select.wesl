@@ -1,7 +1,7 @@
 //! Per-blade visibility, nested density, and LOD. Compacts survivors into per-LOD lists.
 
-import vegetation_grass_field::shaders::stand::{POPULATION_BIAS, HABITAT_MARK, GROUND_STROKE};
-import vegetation_shaders::wesl::lod::{catalog_select_index, lod_bucket, nested_keep, LodThresholds};
+import vegetation_grass_field::shaders::stand::{POPULATION_BIAS, HABITAT_MARK, GROUND_STROKE, bed_lanes};
+import vegetation_shaders::wesl::lod::{catalog_select_index, lod_bucket, nested_keep, outside_view, LodThresholds};
 import vegetation_shaders::wesl::layout::{BladeDescriptor, GrassViewUniform};
 import vegetation_shaders::wesl::wind::max_wind_displacement_m;
 import vegetation_shaders::wesl::grove::{GroveVisibleSpan, span_step, SPAN_ITEM_NONE};
@@ -82,7 +82,20 @@ fn select(
         if (blade.shape.z >= POPULATION_BIAS) { atomicAdd(&counters[7], 1u); }
     }
     let capacity = u32(view.counts.y);
-    if (span_count == 0u) {
+    let generated = blade.shape.z >= POPULATION_BIAS && blade.shape.z < HABITAT_MARK;
+    let bed = generated && blade.shape.x < 0.0;
+    if (generated) {
+        // Test once before expanding a site. Include the spread of the
+        // blades, widened ribbon, ground wash and retained camera motion.
+        let stiffness = blade.shape.z - POPULATION_BIAS;
+        let travel = max_wind_displacement_m(blade.height_m, abs(view.wind.w), stiffness)
+            + max_parting_displacement_m(blade.height_m, abs(view.counts.z), stiffness);
+        let spread = max(-blade.palette.w,0.0);
+        let blades_m = spread + 2.0*blade.height_m + 8.0*blade.width_m + travel;
+        var wash_m = 0.0;
+        if (bed) { wash_m = clamp(spread*1.32,1.5,3.1)*1.24+0.08; }
+        if (outside_view(view.clip_from_world,blade.root,vec3<f32>(max(blades_m,wash_m)+2.05))) { return; }
+    } else if (span_count == 0u) {
         let radius = max_wind_displacement_m(blade.height_m, view.wind.w, blade.shape.z)
             + max_parting_displacement_m(blade.height_m, view.counts.z, blade.shape.z)
             + blade.height_m
@@ -92,14 +105,23 @@ fn select(
             return;
         }
     }
-    let bed = blade.shape.z >= POPULATION_BIAS && blade.shape.z < HABITAT_MARK && blade.shape.x < 0.0;
+    let distance_m = length(view.world_position.xyz - blade.root);
+    var breaks = view.lod_distances.yzw;
+    if (bed) {
+        // A tall stand holds its gesture longer. Derive reach from projected
+        // height at the near transition and stagger it independently per site.
+        let focal = view.resolution.y / (2.0*tan(0.5*view.resolution.z));
+        let reach = (0.9+0.2*blade.shape.w)*mix(0.8,1.25,
+            smoothstep(12.0,65.0,blade.height_m*focal/max(breaks.x,0.01)));
+        breaks.x = min(breaks.x*reach,breaks.z*0.6);
+        breaks.y = min(breaks.y*reach,breaks.z*0.9);
+    }
     // Retained spans cull whole groves. Populated sites on opposite sides
     // of a streaming boundary must still use the same distance bands.
     if (span_count == 0u || blade.shape.z >= POPULATION_BIAS) {
-        let distance = length(view.world_position.xyz - blade.root);
         let thresholds = LodThresholds(
-            view.lod_distances.y,
-            view.lod_distances.z,
+            breaks.x,
+            breaks.y,
             view.lod_distances.w,
             view.lod_density.x,
             view.lod_density.y,
@@ -109,7 +131,7 @@ fn select(
         var rank = blade.shape.w;
         if (bed) { rank = 0.0; }
         bucket = lod_bucket(
-            distance,
+            distance_m,
             blade.height_m,
             rank,
             view.resolution.y,
@@ -127,7 +149,6 @@ fn select(
     // card-list slot independently of blade thinning. The address has < 25
     // bits even at maximum arena size. Bit 30 tags this unexpanded card.
     if (bed && blade.palette.w < -0.4) {
-        let distance_m = length(view.world_position.xyz - blade.root);
         if (distance_m > 12.0 && distance_m < view.lod_distances.w && quota > 1u) {
             append_lanes(2u, GROUND_STROKE | blade_index, 1u, capacity);
             if (bucket == 2u) { quota -= 1u; }
@@ -143,7 +164,7 @@ fn select(
         if (bed) {
             // Thin blades within each bed, not whole sites. Stochastic
             // rounding preserves the expected budget for fractional counts.
-            let exact = f32(lanes) * density;
+            let exact = min(f32(lanes), bed_lanes(bucket,distance_m,breaks,view.lod_density.xyz));
             lanes = u32(exact) + u32(blade.shape.w < fract(exact));
         }
         append_lanes(bucket, 0x80000000u | (blade_index << 6u), lanes, capacity);
