@@ -15,12 +15,14 @@ proxy canopies and GPU vegetation. Rocks remain opt-in.
 
 The [cell comparison](cells.csv) samples the 128 × 128 grid of forest cell
 indices from −64 through 63 on each axis. For each `ForestExtent` centre,
-run `select_layering` and `select_layers` with the default noise settings
+run `select_layering` and `select_layers` with the runtime `ForestSelection::default().noise`
 and each revision's layer weights. Count a cell when its tuft selection
 is present. All three other layer selections match cell for cell.
 
-The sample grew from 6,590 to 10,333 cells with grass. Riparian grew
-from 1,227 to 1,613 and Mi Robles from 290 to 790. Owls Desert, Suns
+The corrected sample uses the forest frequency of 0.0005. The earlier
+sample used generic noise defaults. Cells with a tuft recipe grew from
+7,864 to 12,307. Riparian grew from 0 to 1,280 and Mi Robles from 440
+to 1,493. Owls Desert, Suns
 Barren and Old Nevada kept their previous counts. A selected cell can
 still include gaps, sparse scrub and blended edges. These counts measure
 habitat selection before placement or visibility tests.
