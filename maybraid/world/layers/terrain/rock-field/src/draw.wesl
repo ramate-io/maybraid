@@ -1,12 +1,22 @@
 import terrain_rock_field::record::{Rock,Camera,rotate};
 import terrain_rock_field::stone::{stone_profile,mineral};
-import vegetation_shaders::wesl::hash::value_noise_2;
+import vegetation_shaders::wesl::hash::{value_noise_2,filtered_noise_2};
 import vegetation_shaders::wesl::shading::painterly_lit;
 import vegetation_shaders::wesl::shadows::{sun_index,directional_direction,directional_shadow,apply_fog};
 
 @group(0) @binding(0) var<storage, read> camera: Camera;
 @group(0) @binding(1) var<storage, read> pieces: array<Rock>;
 @group(0) @binding(2) var<storage, read> visible: array<u32>;
+
+@group(0) @binding(3) var wash_field: texture_2d<f32>;
+@group(0) @binding(4) var wash_filter: sampler;
+
+fn mineral_noise(p: vec2<f32>) -> f32 {
+    @if(ROCK_HASH)
+    return value_noise_2(p);
+    @if(!ROCK_HASH)
+    return filtered_noise_2(wash_field,wash_filter,p);
+}
 
 struct StoneVertex {
     @builtin(position) clip: vec4<f32>,
@@ -50,6 +60,7 @@ fn fragment(in: StoneVertex) -> @location(0) vec4<f32> {
     // angles, where the cascade normal bias can leak through the back face.
     let sun = directional_direction(light);
     var shade = smoothstep(-0.05,0.26,dot(n,sun));
+    @if(ROCK_RECEIVE)
     if (shade > 0.0) {
         shade *= directional_shadow(light,in.world,n);
     }
@@ -60,9 +71,10 @@ fn fragment(in: StoneVertex) -> @location(0) vec4<f32> {
     let pitch = max(length(dpdx(in.offset)),length(dpdy(in.offset)));
     var wash = 0.5;
     var deposit = 0.5;
+    @if(ROCK_DETAIL)
     if (pitch < 0.36) {
-        deposit = mix(value_noise_2(plane*0.19),0.5,smoothstep(0.15,0.36,pitch));
-        wash = mix(value_noise_2(plane*0.81),0.5,smoothstep(0.10,0.36,pitch));
+        deposit = mix(mineral_noise(plane*0.19),0.5,smoothstep(0.15,0.36,pitch));
+        wash = mix(mineral_noise(plane*0.81),0.5,smoothstep(0.10,0.36,pitch));
     }
     let strata = dot(in.world,vec3<f32>(0.078,0.38+0.14*in.data.x,-0.138))
         + (wash-0.5)*0.24 + (deposit-0.5)*0.87;

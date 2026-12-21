@@ -64,3 +64,11 @@ fn lod_bucket(
 fn catalog_select_index(gid: vec3<u32>, num_workgroups: vec3<u32>) -> u32 {
     return gid.x + gid.y * num_workgroups.x * 64u;
 }
+
+// Reject only if the entire world-space box lies beyond a side plane.
+// Include variation in clip W so near-plane crossings remain conservative.
+fn outside_view(clip: mat4x4<f32>, center: vec3<f32>, extent: vec3<f32>) -> bool {
+    let c = (clip * vec4<f32>(center, 1.0)).xyw;
+    let r = abs(clip[0].xyw)*extent.x + abs(clip[1].xyw)*extent.y + abs(clip[2].xyw)*extent.z;
+    return any(abs(c.xy) > r.xy + vec2<f32>(c.z + r.z));
+}

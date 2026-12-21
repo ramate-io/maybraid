@@ -2,6 +2,7 @@
 mod formation;
 mod gpu;
 mod physics;
+mod profile;
 mod recipe;
 mod shore;
 mod stream;

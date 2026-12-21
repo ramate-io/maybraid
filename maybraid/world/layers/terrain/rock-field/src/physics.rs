@@ -1,10 +1,11 @@
-//! Gross oriented shapes shared by actor residency and longer-range sweeps.
+//! Cached structural profiles shared by actor residency and longer-range sweeps.
 use super::*;
 use crate::stream::Ground;
 use avian3d::{
 	parry::{
-		query::{Ray, RayCast},
-		shape::Cuboid,
+		math::Pose,
+		query::{cast_shapes, Ray, RayCast, ShapeCastOptions},
+		shape::{Ball, Cuboid, SharedShape},
 	},
 	prelude::{Collider, RigidBody},
 };
@@ -14,7 +15,7 @@ use lod::hcsg::{HcsgDemand, HcsgStorage};
 use lod_avian::{DistantDetail, DistantHit, DistantQuery, PhysicsInteractionLayer};
 use std::{
 	collections::{BTreeMap, BTreeSet},
-	sync::{Arc, PoisonError, RwLock},
+	sync::{Arc, OnceLock, PoisonError, RwLock},
 };
 
 #[derive(Component)]
@@ -24,31 +25,66 @@ pub struct RockActor;
 #[derive(Component)]
 pub struct RockBody(pub Arc<Patch>);
 
-impl Block {
-	fn solid_half(self) -> Vec3 {
-		let width = if matches!(self.id.recipe, Recipe::Stone | Recipe::Shore | Recipe::Tor) {
-			0.67
-		} else {
-			0.78
-		};
-		self.half * Vec3::new(width, 0.90, width)
-	}
-	fn hit(&self, origin: Vec3, dir: Vec3, distance: f32, radius: f32) -> Option<(f32, Vec3)> {
-		let rot = self.rotation();
-		let inverse = rot.inverse();
-		let ray = Ray::new(inverse * (origin - self.center), inverse * dir);
-		let shape = Cuboid::new(self.solid_half() + radius);
-		let h = shape.cast_local_ray_and_get_normal(&ray, distance, true)?;
-		Some((h.time_of_impact, (rot * h.normal).normalize_or(-dir)))
-	}
-}
-
-type Patches = BTreeMap<Owner, Arc<Patch>>;
 #[derive(Clone)]
 struct Region {
 	patch: Arc<Patch>,
+	shapes: Arc<[OnceLock<SharedShape>]>,
 	entity: Entity,
 	resident: bool,
+}
+
+impl Region {
+	fn new(patch: Arc<Patch>, sentinel: Entity, previous: Option<&Self>) -> Self {
+		let shapes = previous
+			.filter(|r| Arc::ptr_eq(&patch, &r.patch))
+			.map(|r| r.shapes.clone())
+			.unwrap_or_else(|| (0..patch.blocks.len()).map(|_| OnceLock::new()).collect());
+		Self { patch, shapes, entity: sentinel, resident: false }
+	}
+
+	fn shape(&self, i: usize) -> &SharedShape {
+		self.shapes[i].get_or_init(|| self.patch.blocks[i].solid())
+	}
+
+	fn hit(&self, i: usize, ray: &Ray, limit: f32, radius: f32) -> Option<(f32, Vec3)> {
+		let b = self.patch.blocks[i];
+		let rot = b.rotation();
+		let inv = rot.inverse();
+		let local = Ray::new(inv * (ray.origin - b.center), inv * ray.dir);
+		// Avoid constructing any hull for distant blocks missed by the ray.
+		let bounds = Cuboid::new(b.half * 1.5 + radius);
+		bounds.cast_local_ray(&local, limit, true)?;
+		let shape = self.shape(i);
+		let (time, normal) = if radius > 0. {
+			let hit = cast_shapes(
+				&Pose::IDENTITY,
+				Vec3::ZERO,
+				shape.as_ref(),
+				&Pose::from_translation(local.origin),
+				local.dir,
+				&Ball::new(radius),
+				ShapeCastOptions::with_max_time_of_impact(limit),
+			)
+			.ok()??;
+			(hit.time_of_impact, hit.normal1)
+		} else {
+			let hit = shape.cast_local_ray_and_get_normal(&local, limit, true)?;
+			(hit.time_of_impact, hit.normal)
+		};
+		Some((time, (rot * normal).normalize_or(-ray.dir)))
+	}
+
+	fn compound(&self) -> Option<(Vec3, Collider)> {
+		let root = self.patch.blocks.first()?.center;
+		let shapes = self
+			.patch
+			.blocks
+			.iter()
+			.enumerate()
+			.map(|(i, b)| (b.center - root, b.rotation(), Collider::from(self.shape(i).clone())))
+			.collect();
+		Some((root, Collider::compound(shapes)))
+	}
 }
 
 #[derive(Default)]
@@ -87,8 +123,8 @@ impl RockQuery {
 			if bounds.cast_local_ray(&local, limit, true).is_none() {
 				continue;
 			}
-			for b in &region.patch.blocks {
-				if let Some((distance, normal)) = b.hit(origin, *direction, limit, radius) {
+			for (i, b) in region.patch.blocks.iter().enumerate() {
+				if let Some((distance, normal)) = region.hit(i, &ray, limit, radius) {
 					limit = distance;
 					best =
 						Some((b.id, DistantHit::Solid { distance, normal, entity: region.entity }));
@@ -119,8 +155,7 @@ pub fn install(app: &mut App) {
 #[derive(Default)]
 struct Physics {
 	epoch: Option<(u64, u32)>,
-	held: Patches,
-	bodies: BTreeMap<Owner, Entity>,
+	held: BTreeMap<Owner, Region>,
 	pending: BTreeMap<Owner, Task<Result<Patch, Pending>>>,
 	sentinel: Option<Entity>,
 	revision: Option<u64>,
@@ -136,19 +171,6 @@ fn required(at: Vec2, keys: &mut BTreeSet<Owner>) {
 			}
 		}
 	}
-}
-
-fn compound(patch: &Patch) -> Option<(Vec3, Collider)> {
-	let root = patch.blocks.first()?.center;
-	let shapes = patch
-		.blocks
-		.iter()
-		.map(|b| {
-			let extent = b.solid_half() * 2.;
-			(b.center - root, b.rotation(), Collider::cuboid(extent.x, extent.y, extent.z))
-		})
-		.collect();
-	Some((root, Collider::compound(shapes)))
 }
 
 fn maintain(
@@ -167,7 +189,7 @@ fn maintain(
 	let s = &mut *local;
 	if !settings.enabled || !settings.active {
 		if s.epoch.is_some() {
-			for &entity in s.bodies.values() {
+			for entity in s.held.values().filter(|r| r.resident).map(|r| r.entity) {
 				commands.entity(entity).try_despawn();
 			}
 			if let Some(e) = s.sentinel {
@@ -186,7 +208,7 @@ fn maintain(
 	let Ok(epoch) = demand.try_epoch() else { return };
 	let world = config.seed;
 	if s.epoch != Some((epoch, world)) {
-		for &entity in s.bodies.values() {
+		for entity in s.held.values().filter(|r| r.resident).map(|r| r.entity) {
 			commands.entity(entity).try_despawn();
 		}
 		*s = Physics { epoch: Some((epoch, world)), sentinel: s.sentinel, ..default() };
@@ -199,12 +221,13 @@ fn maintain(
 		required(actor.translation.xz(), &mut keys);
 	}
 	let mut dirty = s.revision != Some(field.revision);
-	s.held.retain(|k, _| keys.contains(k));
-	s.bodies.retain(|k, e| {
+	s.held.retain(|k, region| {
 		if keys.contains(k) {
 			return true;
 		}
-		commands.entity(*e).try_despawn();
+		if region.resident {
+			commands.entity(region.entity).try_despawn();
+		}
 		dirty = true;
 		false
 	});
@@ -234,7 +257,11 @@ fn maintain(
 			);
 			continue;
 		};
-		if let Some((root, collider)) = compound(&patch) {
+		let mut region = {
+			let old = index.0.regions.read().unwrap_or_else(PoisonError::into_inner);
+			Region::new(patch.clone(), sentinel, old.get(&k))
+		};
+		if let Some((root, collider)) = region.compound() {
 			let entity = commands
 				.spawn((
 					RockBody(patch.clone()),
@@ -244,30 +271,22 @@ fn maintain(
 					Transform::from_translation(root),
 				))
 				.id();
-			s.bodies.insert(k, entity);
+			region.entity = entity;
+			region.resident = true;
 		}
 		dirty = true;
-		s.held.insert(k, patch);
+		s.held.insert(k, region);
 	}
 	if dirty {
-		let regions = field
-			.patches
-			.iter()
-			.chain(s.held.iter())
-			.filter(|(_, p)| !p.blocks.is_empty())
-			.map(|(&k, p)| {
-				let body = s.bodies.get(&k).copied();
-				(
-					k,
-					Region {
-						patch: p.clone(),
-						entity: body.unwrap_or(sentinel),
-						resident: body.is_some(),
-					},
-				)
-			})
-			.collect();
-		*index.0.regions.write().unwrap_or_else(PoisonError::into_inner) = regions;
+		let mut regions = index.0.regions.write().unwrap_or_else(PoisonError::into_inner);
+		let mut next = s.held.clone();
+		for (&k, patch) in &field.patches {
+			if !patch.blocks.is_empty() {
+				next.entry(k)
+					.or_insert_with(|| Region::new(patch.clone(), sentinel, regions.get(&k)));
+			}
+		}
+		*regions = next;
 		s.revision = Some(field.revision);
 	}
 }
@@ -276,6 +295,31 @@ fn maintain(
 mod tests {
 	use super::*;
 	use lod::LodViewer;
+
+	#[test]
+	fn tapered_edges_and_sweeps_share_one_lazy_hull() {
+		let patch = Arc::new(
+			Patch::generate(43, (0, 0), |_| Ok(Surface { bed: 0., water: None })).expect("flat"),
+		);
+		let region = Region::new(patch.clone(), Entity::PLACEHOLDER, None);
+		let b = patch.blocks[0];
+		let rotation = b.rotation();
+		let dir = rotation * Vec3::NEG_X;
+		let cast = |h: f32, radius: f32| {
+			let origin = b.center + rotation * (b.half * Vec3::new(2., h, 0.));
+			region.hit(0, &Ray::new(origin, dir), 100., radius)
+		};
+		assert!(cast(3., 0.).is_none());
+		assert!(region.shapes[0].get().is_none());
+		let (mid, normal) = cast(0., 0.).expect("midpoint");
+		let (top, _) = cast(0.85, 0.).expect("table");
+		assert!(top > mid + 0.1 && normal.dot(dir) < 0.);
+		let (swept, normal) = cast(0., 0.2).expect("swept ball");
+		assert!(swept < mid && normal.dot(dir) < 0.);
+		let promoted = Region::new(patch, Entity::PLACEHOLDER, Some(&region));
+		assert!(std::ptr::eq(region.shape(0), promoted.shape(0)));
+		assert!(region.shapes[1].get().is_none());
+	}
 
 	#[test]
 	fn actor_keeps_compound_when_viewer_leaves_and_queries_use_same_id() -> anyhow::Result<()> {

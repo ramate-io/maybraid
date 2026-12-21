@@ -17,7 +17,7 @@ use bevy::render::render_phase::{
 	RenderCommand, RenderCommandResult, SetItemPipeline, TrackedRenderPass, ViewBinnedRenderPhases,
 };
 use bevy::render::render_resource::{
-	binding_types::{storage_buffer_read_only_sized, storage_buffer_sized},
+	binding_types::{sampler, storage_buffer_read_only_sized, storage_buffer_sized, texture_2d},
 	*,
 };
 use bevy::render::renderer::{
@@ -99,6 +99,9 @@ const SLOT_BYTES: usize = CAPACITY * STRIDE;
 const COUNT: usize = SLOTS * CAPACITY * 3;
 #[derive(Resource)]
 struct Pipelines {
+	paint: TextureView,
+	filter: Sampler,
+	camera_enabled: bool,
 	shadow: CachedRenderPipelineId,
 	populate: CachedComputePipelineId,
 	select: CachedComputePipelineId,
@@ -144,6 +147,7 @@ fn supported(flags: DownlevelFlags, limit: u32) -> bool {
 fn init(
 	mut commands: Commands,
 	device: Res<RenderDevice>,
+	queue: Res<RenderQueue>,
 	adapter: Res<RenderAdapter>,
 	assets: Res<AssetServer>,
 	cache: Res<PipelineCache>,
@@ -171,7 +175,16 @@ fn init(
 	);
 	let draw = BindGroupLayoutDescriptor::new(
 		"rock draw",
-		&BindGroupLayoutEntries::sequential(ShaderStages::VERTEX, (read(), read(), read())),
+		&BindGroupLayoutEntries::sequential(
+			ShaderStages::VERTEX | ShaderStages::FRAGMENT,
+			(
+				read(),
+				read(),
+				read(),
+				texture_2d(TextureSampleType::Float { filterable: true }),
+				sampler(SamplerBindingType::Filtering),
+			),
+		),
 	);
 	let pipeline = |name: &'static str, layout: BindGroupLayoutDescriptor| {
 		cache.queue_compute_pipeline(ComputePipelineDescriptor {
@@ -184,12 +197,47 @@ fn init(
 	let populate = pipeline("populate", source.clone());
 	let select = pipeline("select", selection.clone());
 	let rock_shader: Handle<Shader> = assets.load("embedded://terrain_rock_field/draw.wesl");
+	// All camera and shadow views share one small lattice across the world.
+	let paint = device
+		.create_texture_with_data(
+			&queue,
+			&TextureDescriptor {
+				label: Some("rock mineral wash"),
+				size: Extent3d { width: 256, height: 256, depth_or_array_layers: 1 },
+				mip_level_count: 1,
+				sample_count: 1,
+				dimension: TextureDimension::D2,
+				format: TextureFormat::R8Unorm,
+				usage: TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST,
+				view_formats: &[],
+			},
+			TextureDataOrder::default(),
+			&vegetation_shaders::wesl::hash::lattice(256, false),
+		)
+		.create_view(&default());
+	let filter = device.create_sampler(&SamplerDescriptor {
+		address_mode_u: AddressMode::Repeat,
+		address_mode_v: AddressMode::Repeat,
+		mag_filter: FilterMode::Linear,
+		min_filter: FilterMode::Linear,
+		..default()
+	});
+	let mode = std::env::var("MAYBRAID_ROCK_DRAW").unwrap_or_default();
+	let two_sided = matches!(mode.as_str(), "two-sided" | "reference");
 	let base_descriptor = RenderPipelineDescriptor {
 		label: Some("rock faces".into()),
 		layout: vec![draw.clone(), shadow_layout.0.clone()],
 		vertex: VertexState { shader: rock_shader.clone(), ..default() },
 		fragment: Some(FragmentState {
 			shader: rock_shader,
+			shader_defs: vec![
+				bevy::shader::ShaderDefVal::Bool(
+					"ROCK_HASH".into(),
+					matches!(mode.as_str(), "hash" | "reference"),
+				),
+				bevy::shader::ShaderDefVal::Bool("ROCK_DETAIL".into(), mode != "no-detail"),
+				bevy::shader::ShaderDefVal::Bool("ROCK_RECEIVE".into(), mode != "no-receive"),
+			],
 			targets: vec![Some(ColorTargetState {
 				format: TextureFormat::Rgba8UnormSrgb,
 				blend: None,
@@ -197,7 +245,7 @@ fn init(
 			})],
 			..default()
 		}),
-		primitive: PrimitiveState { cull_mode: None, ..default() },
+		primitive: PrimitiveState { cull_mode: (!two_sided).then_some(Face::Back), ..default() },
 		depth_stencil: Some(DepthStencilState {
 			format: CORE_3D_DEPTH_FORMAT,
 			depth_write_enabled: Some(true),
@@ -208,6 +256,8 @@ fn init(
 		..default()
 	};
 	let mut depth = base_descriptor.clone();
+	// Shadow casters must remain two-sided, including low sun angles.
+	depth.primitive.cull_mode = None;
 	depth.label = Some("rock shadow".into());
 	depth.layout.truncate(1);
 	depth.fragment = None;
@@ -216,6 +266,9 @@ fn init(
 	}
 	let shadow = cache.queue_render_pipeline(depth);
 	commands.insert_resource(Pipelines {
+		paint,
+		filter,
+		camera_enabled: mode != "off",
 		shadow,
 		populate,
 		select,
@@ -335,7 +388,7 @@ fn encode(patch: &Patch) -> [u8; SLOT_BYTES] {
 	for (dest, b) in out.chunks_exact_mut(STRIDE).zip(&patch.blocks) {
 		let values = [
 			b.center.extend(b.id.recipe as u32 as f32),
-			b.half.extend((b.id.seed() >> 8) as f32),
+			b.half.extend(b.profile_seed() as f32),
 			Vec4::new(b.yaw.cos(), b.yaw.sin(), b.dip.cos(), b.dip.sin()),
 			Vec4::new(b.tone, b.wet, hue, b.support),
 		];
@@ -368,6 +421,8 @@ impl Work {
 				camera.as_entire_binding(),
 				records.as_entire_binding(),
 				visible.as_entire_binding(),
+				&p.paint,
+				&p.filter,
 			)),
 		);
 		Self { kind: "camera", camera, args, select, draw, ready: false }
@@ -514,7 +569,7 @@ fn queue(
 	field: Option<Res<RockField>>,
 ) {
 	let Some(pipelines) = pipelines.as_mut() else { return };
-	if field.is_none_or(|f| f.patches.is_empty()) {
+	if !pipelines.camera_enabled || field.is_none_or(|f| f.patches.is_empty()) {
 		return;
 	}
 	let draw_rock = opaque_draw_functions.read().id::<DrawRock>();

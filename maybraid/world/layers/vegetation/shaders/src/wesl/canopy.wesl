@@ -5,7 +5,7 @@
 //! Callers choose the frame/region size, seed and final coverage threshold.
 //! No descriptors, bindings, camera/time, derivatives, noise loops or discard.
 
-import vegetation_shaders::wesl::hash::{hash_u32_to_unit, value_noise_2, volume_noise};
+import vegetation_shaders::wesl::hash::{hash_u32_to_unit, value_noise_2, filtered_noise_2, volume_noise};
 
 struct CanopyFieldParams {
     macro_scale: f32,
@@ -70,9 +70,7 @@ fn brush_wash(field:texture_2d<f32>, filter_s:sampler, p:vec2<f32>)->f32 {
     @if(TREE_HASH_PAINT)
     return value_noise_2(p);
     @if(!TREE_HASH_PAINT) {
-        let f = fract(p);
-        let uv = (floor(p)+f*f*(3.0-2.0*f)+0.5)/vec2<f32>(textureDimensions(field));
-        return textureSampleLevel(field,filter_s,uv,0.0).r;
+        return filtered_noise_2(field,filter_s,p);
     }
 }
 

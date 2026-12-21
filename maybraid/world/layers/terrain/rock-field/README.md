@@ -63,8 +63,13 @@ the final bed counts as wet.
 
 RockActor neighborhoods hold independent references to the structural
 records and each occupied owner gets one static compound. A 48 m margin
-allows loading ahead of the actor. The same inset oriented boxes answer
-queries in loaded regions via RockIndex.0.first_hit. The shared gameplay
+allows loading ahead of the actor. Both Avian and `RockIndex.0.first_hit` use the
+same cached shape. Each structural block with a half extent of at least
+0.5 m gets a convex hull from the three eight-point rings and cap point
+of `stone.wesl`. Smaller blocks and degenerate inputs use an inset box.
+Distant queries construct shapes lazily after a bounds hit. The radius
+of a moving sphere is handled by a shape cast. A convex hull can bridge
+concave chips, so individual contact edges still need gameplay checks. The shared gameplay
 query joins nonresident hits with the forest provider. It leaves resident
 hits to Avian. Queries beyond the loaded actor and visual neighborhoods
 do not request more terrain. The GPU chips are decorative.

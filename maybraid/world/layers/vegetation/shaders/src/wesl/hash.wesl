@@ -71,3 +71,10 @@ fn value_noise_2(p: vec2<f32>) -> f32 {
     let d = hash_lattice(cell + vec2<i32>(1, 1));
     return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
 }
+
+// Sample the shared R8 lattice at texel centers with Hermite interpolation.
+fn filtered_noise_2(field:texture_2d<f32>, filter_s:sampler, p:vec2<f32>)->f32 {
+    let f = fract(p);
+    let uv = (floor(p)+f*f*(3.0-2.0*f)+0.5)/vec2<f32>(textureDimensions(field));
+    return textureSampleLevel(field,filter_s,uv,0.0).r;
+}

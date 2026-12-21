@@ -2,19 +2,38 @@
 //! Screen-size bands stay invariant under yaw. Light views keep their own
 //! orthographic rules. Mirrors TreeSelector in select.rs.
 import vegetation_shaders::wesl::layout::GrassViewUniform;
-import vegetation_shaders::wesl::lod::projected_height_px;
+import vegetation_shaders::wesl::lod::{projected_height_px, outside_view};
 import vegetation_shaders::wesl::hash::density_rank;
 import vegetation_tree_field::shaders::layout::{PlantDescriptor, BranchDescriptor, LeafDescriptor};
 
-// Project the full box including its W interval. Reject only if every
-// corner is behind the eye or beyond the same side plane. Never reject a
-// near-plane crossing just because the center is behind the camera.
-fn outside_camera(view:GrassViewUniform, center:vec3<f32>, half_size:vec3<f32>) -> bool {
-    let clip = view.clip_from_world;
-    let c = (clip * vec4<f32>(center,1.0)).xyw;
-    let extent = half_size + vec3<f32>(abs(view.wind.w) * 1.2 + 0.05);
-    let r = abs(clip[0].xyw)*extent.x + abs(clip[1].xyw)*extent.y + abs(clip[2].xyw)*extent.z;
-    return any(abs(c.xy) > r.xy + vec2<f32>(c.z + r.z));
+fn outside_camera(view: GrassViewUniform, center: vec3<f32>, half_size: vec3<f32>) -> bool {
+    return outside_view(view.clip_from_world, center, half_size + vec3<f32>(abs(view.wind.w)*1.2+0.05));
+}
+
+// Same Bezier control hull and leaflet envelope as LeafDescriptor::world_kit_bounds.
+fn outside_frond(view: GrassViewUniform, leaf: LeafDescriptor) -> bool {
+    let reach = leaf.axis_x * leaf.size_m;
+    let mid = reach*0.5 + leaf.axis_y*(2.0*leaf.shape);
+    let tip = reach - leaf.axis_y*leaf.flutter;
+    let lo = min(vec3<f32>(0.0), min(mid,tip));
+    let hi = max(vec3<f32>(0.0), max(mid,tip));
+    let span = abs(leaf.fold * leaf._pad_x)*0.55;
+    let right = abs(leaf.axis_z) + abs(leaf.axis_y);
+    let width = max(abs(leaf.fold)*0.035,abs(leaf.size_m)*0.0015);
+    let pad = span*(right + abs(leaf.axis_x)*0.35 + abs(leaf.axis_y)*0.3) + right*width;
+    return outside_camera(view, leaf.origin+(lo+hi)*0.5, (hi-lo)*0.5+pad);
+}
+
+// Only branchless palms collapse into one rosette. Stagger the transition
+// by stable plant identity so a whole stand never changes on one frame.
+fn palm_fan(view: GrassViewUniform, plant: PlantDescriptor) -> bool {
+    if (plant.branch_count != 0u || plant.leaf_count < 4u || plant.pose_state != 0u
+        || view.resolution.w > 0.5) { return false; }
+    let extent = plant.aabb_max - plant.aabb_min;
+    let size = max(extent.x,max(extent.y,extent.z));
+    let d = distance(view.world_position.xyz, plant.root);
+    return projected_height_px(size,d,view.resolution.y,view.resolution.z)
+        < 14.0 + 4.0*density_rank(plant.plant_id);
 }
 
 // Bezier control hull of hermite_position, including the collar and bark.
@@ -64,6 +83,17 @@ fn authored_leaf_bucket(view: GrassViewUniform, plant: PlantDescriptor, leaf: Le
         if (any(abs(center) > vec2<f32>(1.125) + radius)) { return 3u; }
     }
     if (view.resolution.w > 0.5) { return band; }
+    if (leaf.geometry == 5u) {
+        if (palm_fan(view,plant)) {
+            if (index != plant.leaf_offset) { return 3u; }
+            @if(TREE_CLUSTER_CULL)
+            if (outside_camera(view,(plant.aabb_min+plant.aabb_max)*0.5,
+                (plant.aabb_max-plant.aabb_min)*0.5)) { return 3u; }
+            return 2u;
+        }
+        @if(TREE_CLUSTER_CULL)
+        if (outside_frond(view,leaf)) { return 3u; }
+    }
     // Ball and layered-ball programs (including conifers) live in the
     // unit cube of their authored axes. Other kits have distinct bounds.
     @if(TREE_CLUSTER_CULL)
@@ -81,7 +111,14 @@ fn authored_leaf_bucket(view: GrassViewUniform, plant: PlantDescriptor, leaf: Le
     // Keep whole frond runs, a distributed palm fan and a persistent anchor
     // for each authored crown, even in a single-record residency fallback.
     if (index != plant.leaf_offset) {
-        if (leaf.geometry == 5u && px < 8.0 && (index - plant.leaf_offset) % 2u == 1u) { return 3u; }
+        if (leaf.geometry == 5u) {
+            let offset = index - plant.leaf_offset;
+            if (px < 8.0 && offset % 2u == 1u) { return 3u; }
+            // Preserve a distributed subset of detailed bush fans even when
+            // an entire tile upgrades to the full 96-frond description.
+            if (plant.branch_count == 0u && plant.leaf_count > 8u && offset % 8u != 0u
+                && density_rank(plant.plant_id ^ leaf.leaf_id) > smoothstep(6.0,36.0,px)) { return 3u; }
+        }
         if ((leaf.geometry == 1u || leaf.geometry == 4u) && px < 4.0) {
             if (density_rank(plant.plant_id ^ leaf.leaf_id) >= 0.25 + px * 0.1875) { return 3u; }
         }
