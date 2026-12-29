@@ -35,6 +35,9 @@ pub use deform::MAX_ATTACH_HOPS;
 pub use diagnostics::{
 	TreeDescriptorMemory, TreeFieldStats, TreeGpuDiagnostics, TreeGpuSnapshot, TreeViewBufferStats,
 };
+/// Resident descriptor slots provisioned for each of the world wood and foliage streams.
+pub const OWNER_DESCRIPTOR_CAPACITY: u32 = 262_144;
+
 pub use field::{TreeField, TreeFieldSettings, TreeGroveLodOverride};
 pub use gpu::{requested_world_tree_mode, supports_world_tree_field};
 pub use host::TreePatchLod;

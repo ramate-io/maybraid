@@ -13,7 +13,7 @@ use std::sync::Arc;
 
 use bevy::math::DVec3;
 use bevy::prelude::*;
-use bevy::shape::{Aabb3d, IntersectsVolume};
+use bevy::shape::Aabb3d;
 use chico::{ForestGround, GroundSurface};
 use lod::gen::{Id, OriginalId};
 use lod::hcsg::{self, GenerationContext, HcsgClass, PresentationPlugin, ViewerHcsgBounds};
@@ -21,9 +21,7 @@ use lod::lod_ref::LodRef;
 use lod::scene::{LodScene, LodSceneLevel, LodSceneStatus};
 use mob_intelligence::{MemberOf, Mob};
 use richmond::{column_bounds, Built, DevelopmentHosts, Richmond, RichmondGround};
-use urbanization_cells::{
-	SelectedUrbanization, UrbanDevelopmentKind, UrbanizationKind, UrbanizationSelection,
-};
+use urbanization_cells::{SelectedUrbanization, UrbanizationKind, UrbanizationSelection};
 use urbanization_layer_model::Urbanization;
 
 use crate::generation::{
@@ -52,17 +50,9 @@ where
 {
 	fn plant_hosts(cx: &mut GenerationContext, region: Aabb3d) -> Vec<MobPlantHost> {
 		let mut hosts = Vec::new();
-		for selected in cx.get_or_generate_in::<SelectedUrbanization>(region) {
-			hosts.extend(
-				selected
-					.leaves
-					.iter()
-					.filter(|leaf| {
-						leaf.kind != UrbanDevelopmentKind::Empty && region.intersects(&leaf.bounds)
-					})
-					.map(|leaf| MobPlantHost::from_bounds(leaf.bounds)),
-			);
-		}
+		SelectedUrbanization::for_filled_leaves_in(cx, region, |leaf| {
+			hosts.push(MobPlantHost::from_bounds(leaf.bounds));
+		});
 		for built in cx.get_or_generate_in::<Built<T>>(region) {
 			hosts.push(MobPlantHost {
 				xz: built.setting_at.xz(),

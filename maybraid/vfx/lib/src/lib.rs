@@ -19,21 +19,40 @@ pub mod parts;
 pub mod seed;
 pub mod spawn;
 
+pub use bevy_hanabi::prelude::EffectProperties;
 pub use composition::{
 	EffectDefinition, EffectLayer, EffectPart, EffectRecipe, FlipbookPart, LightPulse, LobeKind,
-	LobeSpec, MeshPart, ParticlePart, ParticleShade, ScaleBounds, DEFAULT_SCALE_MAX,
+	LobeSpec, MeshPart, ParticlePart, ParticleShade, ScaleBounds, SoundwavePart, DEFAULT_SCALE_MAX,
 	DEFAULT_SCALE_MIN,
 };
 pub use effects::dust::Dust;
 pub use effects::fiery_explosion::FieryExplosion;
+pub use effects::ooze_burst::OozeBurst;
+pub use effects::soundwave::Soundwave;
+pub use effects::spirit_dissolve::SpiritDissolve;
+pub use effects::spirit_spawn::SpiritSpawn;
 pub use layers::dust::DustLayer;
+pub use layers::soundwave::{
+	attach_soundwave_trail, fade_trail, SOUNDWAVE_STREAK_NAME, SOUNDWAVE_WISP_NAME,
+};
+pub use layers::spirit::SPIRIT_DISSOLVE_SECS;
+pub use layers::spirit_spawn::{SPIRIT_SPAWN_REVEAL, SPIRIT_SPAWN_SECS};
 pub use library::{canonicalize_effect_name, VfxLibrary};
-pub use names::{DUST, FIERY_EXPLOSION, FIREBALL, FLASH, SMOKE, SPARKS};
+pub use names::{
+	DUST, FIERY_EXPLOSION, FIREBALL, FLASH, OOZE_BURST, SMOKE, SOUNDWAVE, SPARKS, SPIRIT_DISSOLVE,
+	SPIRIT_SPAWN,
+};
 pub use palette::ExplosionPalette;
 pub use parts::flipbook_card::{DustMaterial, DustPlugin, VfxDust};
+pub use parts::god_beam::GodBeamAssets;
 pub use parts::lobe::{LobeMaterial, LobeMaterialPlugin};
 pub use parts::packaged::{PackagedFlipbook, PackagedVfxPlugin, StaticVolume};
 pub use parts::particle::{FlipbookAsset, VfxFlipbooks};
+pub use parts::soundwave::{
+	soundwave_torus_mesh, soundwave_trail_transform, soundwave_transform, soundwave_wake_mesh,
+	soundwave_wake_transform, SoundwaveMaterial, SoundwaveMaterialPlugin, SOUNDWAVE_MAJOR,
+	SOUNDWAVE_MINOR, SOUNDWAVE_WAKE_ALONG,
+};
 pub use spawn::{
 	spawn_vfx, Effect, SpawnVfxExt, Vfx, VfxInstance, VfxSpawn, MAX_PLAYBACK, MIN_PLAYBACK,
 };
@@ -60,6 +79,9 @@ impl Plugin for VfxPlugin {
 		}
 		if !app.is_plugin_added::<LobeMaterialPlugin>() {
 			app.add_plugins(LobeMaterialPlugin);
+		}
+		if !app.is_plugin_added::<SoundwaveMaterialPlugin>() {
+			app.add_plugins(SoundwaveMaterialPlugin);
 		}
 		app.add_systems(Startup, setup_vfx_library);
 		vfx_lifecycle_plugin(app);

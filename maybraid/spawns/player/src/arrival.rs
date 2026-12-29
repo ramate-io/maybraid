@@ -106,6 +106,7 @@ pub struct PendingPlayerRespawn {
 	/// Increments on each destination / retry so a superseded probe cannot
 	/// construct or activate this life.
 	pub placement_attempt: PlacementAttempt,
+	placement_failed: bool,
 }
 
 impl PendingPlayerRespawn {
@@ -138,6 +139,7 @@ impl PendingPlayerRespawn {
 			registry_revision: 0,
 			picker_nearby_scratch: Vec::new(),
 			placement_attempt: PlacementAttempt::default(),
+			placement_failed: false,
 		}
 	}
 
@@ -163,6 +165,10 @@ impl PendingPlayerRespawn {
 
 	pub fn identity(&self) -> SpawnIdentity {
 		SpawnIdentity::new(self.request, self.owner)
+	}
+
+	pub fn placement_failed(&self) -> bool {
+		self.placement_failed
 	}
 
 	pub fn advance(&mut self, phase: ArrivalPhase) {
@@ -350,6 +356,7 @@ impl WorldPlayerRespawnState {
 		}
 		let pending = self.pending.as_mut()?;
 		pending.placement_attempt = pending.placement_attempt.next();
+		pending.placement_failed = false;
 		pending.advance(ArrivalPhase::AwaitingSupport);
 		Some(pending.placement_attempt)
 	}
@@ -397,7 +404,11 @@ impl WorldPlayerRespawnState {
 		&mut self,
 		identity: SpawnIdentity,
 	) -> Option<crate::handoff::PlayerArrivalFailed> {
-		crate::handoff::PlayerArrivalFailed::preserve_arrival(identity, self)
+		let failed = crate::handoff::PlayerArrivalFailed::preserve_arrival(identity, self)?;
+		if let Some(pending) = self.pending.as_mut() {
+			pending.placement_failed = true;
+		}
+		Some(failed)
 	}
 
 	pub fn cancel_pending(&mut self, reason: SpawnCancelReason) -> Option<SpawnOutcome> {

@@ -282,6 +282,30 @@ fn pause_root_start_reaches_shell_while_a_and_submenu_start_select() -> anyhow::
 }
 
 #[test]
+fn continue_start_is_one_edge_and_back_still_wins() -> anyhow::Result<()> {
+	let mut world = world();
+	let (source, target, _) = menu(&mut world);
+	let root = world.get::<ChildOf>(target).ok_or_else(|| anyhow::anyhow!("parent"))?.parent();
+	world
+		.get_mut::<MenuController>(root)
+		.ok_or_else(|| anyhow::anyhow!("controller"))?
+		.start = crate::MenuStartPolicy::Continue;
+
+	let mut start = buttons(&[PadButton::Start]);
+	send(&mut world, source, target, 1, &start, 0.0)?;
+	start.begin_frame();
+	start.hold_digital(PadButton::Start);
+	start.finish_digital();
+	send(&mut world, source, target, 2, &start, 0.1)?;
+	send(&mut world, source, target, 3, &buttons(&[PadButton::A]), 0.0)?;
+	send(&mut world, source, target, 4, &buttons(&[PadButton::Start, PadButton::B]), 0.0)?;
+	let hits = world.resource::<Hits>();
+	assert_eq!(hits.actions, [(target, MenuAction::Continue)]);
+	assert_eq!(hits.nav, [(target, MenuNav::Select), (target, MenuNav::Back)]);
+	Ok(())
+}
+
+#[test]
 fn scoped_text_sessions_with_the_same_field_key_open_and_dismiss_independently(
 ) -> anyhow::Result<()> {
 	let mut world = world();

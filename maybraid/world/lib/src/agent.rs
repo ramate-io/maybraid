@@ -718,6 +718,33 @@ fn agent_apply_world_ops(
 					warn!(target: "maybraid.agent", "player down: no live player");
 				}
 			}
+			#[cfg(feature = "debug-commands")]
+			AgentCommand::Console { line } if line.trim() == "diagnostics waypoints" => {
+				use bevy::ecs::system::RunSystemOnce;
+
+				let enabled = diagnostics.as_ref().is_some_and(|state| state.enabled);
+				commands.queue(move |world: &mut World| {
+					let result = if enabled {
+						world.run_system_once(diagnostics::quest_waypoint_snapshot)
+							.map_err(|error| format!("{error:?}"))
+					} else {
+						Err("requires enabled --agent-diagnostics".into())
+					};
+					let (status, detail) = match result {
+						Ok(detail) => (CommandStatus::Finished, detail),
+						Err(detail) => (CommandStatus::Failed, detail),
+					};
+					let runtime = world.resource::<AgentRuntime>();
+					emit(
+						&runtime.sink,
+						AgentEvent {
+							t,
+							frame,
+							body: AgentEventBody::Command { id, status, cmd: line, detail: Some(detail) },
+						},
+					);
+				});
+			}
 			AgentCommand::Console { line }
 				if line.split_whitespace().next() == Some("diagnostics") =>
 			{

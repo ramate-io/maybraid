@@ -3,10 +3,7 @@
 use bevy::prelude::*;
 use damage::Health;
 use journeying_intelligence::JourneyingIntelligencePlugin;
-use lod::{
-	add_lod_refresh_chunk_for, add_lod_refresh_chunk_full_for, LodChunkFulfillSystems,
-	LodSceneLevel,
-};
+use lod::{add_lod_refresh_chunk_for, add_lod_refresh_chunk_full_for, LodSceneLevel};
 use mob_characters::{CharacterSceneSystems, MobCharacterScenesPlugin};
 use mob_intelligence::{
 	install_mob, install_prey_targeting, MobIdAlloc, MobInstall, MobIntelligencePlugin,
@@ -69,13 +66,6 @@ impl Plugin for MobScenesPlugin {
 		app.configure_sets(
 			Update,
 			(MobSceneSystems::Install, MobSceneSystems::Fulfill, MobSceneSystems::Respawn).chain(),
-		)
-		.configure_sets(
-			Update,
-			MobSceneSystems::Fulfill
-				.after(LodChunkFulfillSystems::Drain)
-				.before(CharacterSceneSystems::Materialize)
-				.before(MobSystems::Bind),
 		)
 		.configure_sets(
 			Update,

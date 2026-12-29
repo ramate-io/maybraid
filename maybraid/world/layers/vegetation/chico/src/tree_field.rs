@@ -16,16 +16,13 @@ mod visuals;
 use bevy::prelude::*;
 use vegetation_bush_field::BushFieldPlugin;
 use vegetation_grass_field::GrassFieldPlugin;
-use vegetation_groves::temperate_lower_massives::{
-	configure_storybook_field_area, scout_storybook_field_tile, StorybookFieldArea,
-};
-use vegetation_tree_field::{requested_world_tree_mode, TreeFieldPlugin, TreeFieldSettings};
+use vegetation_tree_field::{TreeFieldPlugin, TreeFieldSettings};
 
 use crate::{ForestGroveTile, ForestLayer};
 
 pub use visuals::{GpuFieldKind, GroveGpuVisuals};
 
-const OWNER_DESCRIPTOR_CAPACITY: u32 = 262_144;
+use vegetation_tree_field::OWNER_DESCRIPTOR_CAPACITY;
 
 pub fn owner_settings() -> TreeFieldSettings {
 	TreeFieldSettings {
@@ -59,19 +56,13 @@ impl GroveGpuVisuals {
 	}
 }
 
-#[derive(Resource)]
-struct GpuForestTrial {
-	tile: Option<Vec2>,
-	area: StorybookFieldArea,
-}
-
-// Native production uses GPU fields when supported. Explicit capture modes also
-// work headlessly, while legacy/scout/tile trials retain their comparison arm.
-fn requests_gpu_ownership(mode: Option<&str>, native: bool, legacy_trial: bool) -> bool {
+// Only the explicit comparison mode opts a native renderer out. Stale
+// experiment variables must never silently disable whole-world vegetation.
+fn requests_gpu_ownership(mode: Option<&str>, native: bool) -> bool {
 	match mode {
 		Some("gpu" | "cpu") => true,
-		Some(_) => false,
-		None => native && !legacy_trial,
+		Some("legacy") => false,
+		_ => native,
 	}
 }
 
@@ -79,39 +70,19 @@ pub(super) fn register_world_tree_field(app: &mut App) {
 	if std::env::var_os("MAYBRAID_TREE_DIAGNOSTICS").is_some() {
 		app.add_systems(PostUpdate, ownership::audit);
 	}
-	let mode = requested_world_tree_mode();
+
 	let configured_mode = std::env::var("MAYBRAID_EXPERIMENT_TREE_FIELD").ok();
 	let native = app.get_sub_app(bevy::render::RenderApp).is_some();
-	if mode.is_none() && std::env::var("MAYBRAID_EXPERIMENT_TREE_FIELD_SCOUT").as_deref() == Ok("1")
-	{
-		scout_storybook_field_tile();
-		return;
-	}
-	let tile = std::env::var("MAYBRAID_EXPERIMENT_TREE_FIELD_TILE")
-		.ok()
-		.as_deref()
-		.and_then(parse_tile);
-	let area = StorybookFieldArea::from_env().unwrap_or(StorybookFieldArea::Neighborhood);
-	if !requests_gpu_ownership(configured_mode.as_deref(), native, tile.is_some()) {
-		if let Some(tile) = tile {
-			configure_storybook_field_area(tile, area, false);
-		}
+	if !requests_gpu_ownership(configured_mode.as_deref(), native) {
 		return;
 	}
 	// Catalogs, presenters, and High Admit live on the main world. GPU encode
 	// plugins no-op without RenderApp; kit replacement must not wait for a
 	// main-world RenderAdapter at Startup (that resource lives in RenderApp).
 	GroveGpuVisuals::admit(true);
-	if let Some(tile) = tile {
-		// The grove wrapper owns complete replacement. Keep the older per-tree
-		// Storybook experiment in inventory-only mode so a capacity rejection
-		// (or a typed /show grove) still renders every legacy plant.
-		let _ = configure_storybook_field_area(tile, area, false);
-	}
 	app.add_plugins(TreeFieldPlugin)
 		.add_plugins(BushFieldPlugin)
 		.add_plugins(GrassFieldPlugin)
-		.insert_resource(GpuForestTrial { tile, area })
 		.add_systems(Startup, apply_owner_forest_settings);
 	if native {
 		residency::install(app);
@@ -124,22 +95,13 @@ pub(super) fn register_world_tree_field(app: &mut App) {
 	}
 }
 
-fn parse_tile(raw: &str) -> Option<Vec2> {
-	let (x, z) = raw.split_once(',')?;
-	let tile = Vec2::new(x.trim().parse().ok()?, z.trim().parse().ok()?);
-	tile.is_finite().then_some(tile)
-}
-
-fn apply_owner_forest_settings(
-	trial: Res<GpuForestTrial>,
-	mut settings: ResMut<TreeFieldSettings>,
-) {
+fn apply_owner_forest_settings(mut settings: ResMut<TreeFieldSettings>) {
 	let diagnostics = settings.diagnostics;
 	*settings = owner_settings();
 	settings.diagnostics = diagnostics;
 	info!(
 		target: "maybraid.tree_field",
-		tile = ?trial.tile, area = ?trial.area, capacity = settings.max_plants,
+		capacity = settings.max_plants,
 		"GPU visual ownership admitted for all 41 grove recipes"
 	);
 }
@@ -176,21 +138,13 @@ mod tests {
 	}
 
 	#[test]
-	fn native_defaults_require_renderer_and_preserve_explicit_legacy_trials() {
-		assert!(requests_gpu_ownership(None, true, false));
-		assert!(!requests_gpu_ownership(None, false, false));
-		assert!(!requests_gpu_ownership(None, true, true));
-		assert!(!requests_gpu_ownership(Some("legacy"), true, false));
-		assert!(!requests_gpu_ownership(Some("off"), true, false));
-		assert!(requests_gpu_ownership(Some("gpu"), false, true));
-		assert!(requests_gpu_ownership(Some("cpu"), false, true));
-	}
-
-	#[test]
-	fn exact_finite_tile_coordinate_is_required() {
-		assert_eq!(parse_tile("1746.8, 1037.9"), Some(Vec2::new(1746.8, 1037.9)));
-		assert!(parse_tile("1,2,3").is_none());
-		assert!(parse_tile("1,inf").is_none());
+	fn only_explicit_comparisons_override_native_ownership() {
+		assert!(requests_gpu_ownership(None, true));
+		assert!(!requests_gpu_ownership(None, false));
+		assert!(!requests_gpu_ownership(Some("legacy"), true));
+		assert!(requests_gpu_ownership(Some("off"), true));
+		assert!(requests_gpu_ownership(Some("gpu"), false));
+		assert!(requests_gpu_ownership(Some("cpu"), false));
 	}
 
 	#[test]

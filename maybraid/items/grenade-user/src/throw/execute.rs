@@ -6,7 +6,7 @@ use character_inventory_user::InventoryUser;
 use character_items::{GrenadeStats, Inventory, InventoryItem};
 use characters::{CharacterHeading, CharacterRoot};
 use grenades::{GrenadeDetonated, GrenadeEffect, GrenadeSounds, SpawnThrownGrenade};
-use maybraid_audio::{Audio, AudioClip, Mixer};
+use maybraid_audio::{Audio, AudioClip, Mixer, SpatialListener};
 use maybraid_character_controller::ActorControlStatus;
 use player::PlayerLook;
 

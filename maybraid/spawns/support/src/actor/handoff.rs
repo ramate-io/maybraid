@@ -10,7 +10,7 @@ use coverage::Footprint;
 use lod_avian::PhysicsInteractionLayer;
 use std::time::Duration;
 
-use crate::actor::SupportDiagnostic;
+use crate::actor::{local_support_translation, SupportDiagnostic, SupportParentFrames};
 
 use crate::{
 	clearance_blocked, PendingActorSupport, PlacementSearch, PlacementSupportHit,
@@ -518,11 +518,13 @@ impl PendingActorSupport {
 pub(super) fn guard_actor_support(
 	mut commands: Commands,
 	geometry: SupportGeometry,
+	parents: SupportParentFrames,
 	time: Option<Res<Time<Physics>>>,
 	mut actors: Query<(
 		Entity,
 		&mut PendingActorSupport,
 		&mut Transform,
+		Option<&ChildOf>,
 		Option<&Position>,
 		Option<&CollisionLayers>,
 		Option<&mut GravityScale>,
@@ -539,6 +541,7 @@ pub(super) fn guard_actor_support(
 		entity,
 		mut pending,
 		mut transform,
+		parent,
 		position,
 		layers,
 		gravity,
@@ -581,8 +584,12 @@ pub(super) fn guard_actor_support(
 		}
 		state.before_step = time.as_ref().map_or(Duration::ZERO, |time| time.elapsed());
 		if !state.requires_contact {
+			let Some(local) = local_support_translation(state.position, parent, &parents) else {
+				pending.cancel_handoff(entity, SupportProbeFailure::Placement, false);
+				continue;
+			};
 			commands.entity(entity).try_insert(Position(state.position));
-			transform.translation = state.position;
+			transform.translation = local;
 		}
 		if let Some(mut velocity) = velocity {
 			velocity.0 = if state.requires_contact {

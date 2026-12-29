@@ -45,7 +45,7 @@ use menu_screens::{
 };
 
 use crate::character::{CharacterMenuState, CharacterScreen};
-use crate::session::{ActiveCharacter, CharacterEditorReturn};
+use crate::session::{sync_gallery_lineup_roster, ActiveCharacter, CharacterEditorReturn};
 use crate::weapon_gallery::{RequestShowWeapons, WeaponGalleryScreen};
 
 #[derive(Component)]
@@ -387,8 +387,10 @@ impl Plugin for CharacterPreviewPlugin {
 				Update,
 				(
 					sync_preview.after(SpinRevealSystems::Apply),
-					realize_gallery_portraits.after(sync_preview),
-					stamp_gallery_portrait_layers.after(realize_gallery_portraits),
+					realize_gallery_portraits.after(sync_preview).after(sync_gallery_lineup_roster),
+					stamp_gallery_portrait_layers
+						.after(realize_gallery_portraits)
+						.after(CharacterHostSystems::Fulfill),
 					realize_preview_grenades.after(sync_preview),
 					stamp_preview_animation
 						.after(sync_preview)
@@ -800,11 +802,12 @@ fn stamp_gallery_portrait_layers(
 ) {
 	for (entity, figure) in &figures {
 		let layer = gallery_portrait_layer(figure.ordinal);
-		commands.entity(entity).insert(layer.clone());
+		commands.entity(entity).try_insert(layer.clone());
 		let mut pending: Vec<Entity> =
 			children.get(entity).map(|c| c.iter().collect()).unwrap_or_default();
 		while let Some(child) = pending.pop() {
-			commands.entity(child).insert(layer.clone());
+			// A scene part can retire before the optional render layer is applied.
+			commands.entity(child).try_insert(layer.clone());
 			if let Ok(kids) = children.get(child) {
 				pending.extend(kids.iter());
 			}
@@ -1189,6 +1192,39 @@ mod tests {
 	use character_creation_menus::BODY_FOCUS;
 
 	const EPS: f32 = 1e-4;
+
+	#[test]
+	fn stamping_gallery_layers_tolerates_retirement_before_apply() -> anyhow::Result<()> {
+		use bevy::ecs::system::{IntoSystem, System};
+
+		let mut app = App::new();
+		app.set_error_handler(bevy::ecs::error::panic);
+		let world = app.world_mut();
+		let retired =
+			world.spawn(GalleryLineupFigure { id: CharacterId(1), ordinal: 0, count: 2 }).id();
+		let retired_body = world.spawn(ChildOf(retired)).id();
+		let live =
+			world.spawn(GalleryLineupFigure { id: CharacterId(2), ordinal: 1, count: 2 }).id();
+		let retired_part = world.spawn(ChildOf(live)).id();
+		let live_part = world.spawn(ChildOf(live)).id();
+
+		let mut stamp = IntoSystem::into_system(stamp_gallery_portrait_layers);
+		stamp.initialize(world);
+		stamp
+			.run_without_applying_deferred((), world)
+			.map_err(|error| anyhow::anyhow!("{error:?}"))?;
+		assert!(world.get::<RenderLayers>(live_part).is_none());
+
+		assert!(world.despawn(retired));
+		assert!(world.despawn(retired_part));
+		stamp.apply_deferred(world);
+
+		assert!(world.get_entity(retired_body).is_err());
+		let layer = gallery_portrait_layer(1);
+		assert_eq!(world.get::<RenderLayers>(live), Some(&layer));
+		assert_eq!(world.get::<RenderLayers>(live_part), Some(&layer));
+		Ok(())
+	}
 
 	#[test]
 	fn inventory_preview_follows_expanded_layout_retains_page_framing_and_clears_on_close(

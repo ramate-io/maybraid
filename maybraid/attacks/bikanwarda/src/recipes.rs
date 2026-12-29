@@ -8,18 +8,26 @@ use attacks::{
 	InterruptionPolicy, TelegraphSpec, WavefrontSpec,
 };
 
-use crate::{BikanwardaAttackParams, BRAY, GOD_BEAM, PARADE, PARADE_BLAST};
+use crate::{summon_attack_id, BikanwardaAttackParams, BRAY, GOD_BEAM, PARADE, PARADE_BLAST};
 
 /// Insert Parade, Parade blast, God Beam, and Bray into a catalog.
 pub fn register_bikanwarda_attacks(
 	catalog: &mut attacks::AttackCatalog,
 	params: &BikanwardaAttackParams,
 ) {
-	catalog
-		.insert(parade_definition(params))
-		.insert(parade_blast_definition(params))
-		.insert(god_beam_definition(params))
-		.insert(bray_definition(params));
+	for (profile, summoned) in [(params, false), (&BikanwardaAttackParams::SUMMON, true)] {
+		for mut definition in [
+			parade_definition(profile),
+			parade_blast_definition(profile),
+			god_beam_definition(profile),
+			bray_definition(profile),
+		] {
+			if summoned {
+				definition.id = summon_attack_id(definition.id);
+			}
+			catalog.insert(definition);
+		}
+	}
 }
 
 pub fn parade_definition(params: &BikanwardaAttackParams) -> AttackDefinition {
@@ -36,7 +44,7 @@ pub fn parade_definition(params: &BikanwardaAttackParams) -> AttackDefinition {
 			length: parade.line_length(),
 			half_width: parade.line_half_width,
 		},
-		origin: HazardOrigin::Owner,
+		origin: HazardOrigin::Emission,
 		persist_into_execute: true,
 	})
 }

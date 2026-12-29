@@ -9,14 +9,14 @@
 //! reuse pose-capture catalog keys from `tanz-user`.
 
 use character_items::{
-	self_lubikan_catalog_key, Inventory, InventoryItem, InventorySlot, SELF_LUBIKAN_CAPTURE_LABEL,
-	WORN_CLOTHING_LIMIT,
+	icon_catalog_key_for_label, self_lubikan_catalog_key, Inventory, InventoryItem, InventorySlot,
+	SELF_LUBIKAN_CAPTURE_LABEL, WORN_CLOTHING_LIMIT,
 };
 use character_ui_menu::{
 	AssetOption, EquipmentChoice, GridCatalogChoice, InventorySection, MenuNode,
 	OrderedEquipmentRow, PreviewColor, ThumbnailCamera,
 };
-use lubikans::{LubikanAccountId, LubikanOrder};
+use lubikans::{LubikanAccountId, LubikanCatalog, LubikanOrder};
 use std::time::Duration;
 use tanz_user::TanzPose;
 
@@ -108,7 +108,7 @@ pub struct InventoryLayout {
 	pub title: &'static str,
 	pub mode: InventoryLayoutMode,
 	pub node: MenuNode<MenuEvent>,
-	/// Clothing / tool / Self Lubikan captures. Skill maps are not scene-captured.
+	/// Scene captures used by the inventory tiles.
 	pub captures: Vec<InventoryIconNeed>,
 }
 
@@ -129,11 +129,25 @@ impl InventoryLayout {
 		mode: InventoryLayoutMode,
 		inventory: &Inventory,
 	) -> Self {
-		Self::with_lubikans(title, mode, inventory, &LubikanOrder::default())
+		Self::with_lubikans(title, mode, inventory, &LubikanOrder::default(), None)
 	}
 
 	pub fn character_menu_with_lubikans(inventory: &Inventory, lubikans: &LubikanOrder) -> Self {
-		Self::with_lubikans(INVENTORY_LABEL, InventoryLayoutMode::Interactive, inventory, lubikans)
+		Self::character_menu_with_lubikan_catalog(inventory, lubikans, None)
+	}
+
+	pub fn character_menu_with_lubikan_catalog(
+		inventory: &Inventory,
+		lubikans: &LubikanOrder,
+		catalog: Option<&LubikanCatalog>,
+	) -> Self {
+		Self::with_lubikans(
+			INVENTORY_LABEL,
+			InventoryLayoutMode::Interactive,
+			inventory,
+			lubikans,
+			catalog,
+		)
 	}
 
 	fn with_lubikans(
@@ -141,13 +155,27 @@ impl InventoryLayout {
 		mode: InventoryLayoutMode,
 		inventory: &Inventory,
 		lubikans: &LubikanOrder,
+		catalog: Option<&LubikanCatalog>,
 	) -> Self {
 		Self {
 			title,
 			mode,
-			node: inventory_node(title, inventory, lubikans, mode),
-			captures: required_captures_for(inventory),
+			node: inventory_node(title, inventory, lubikans, catalog, mode),
+			captures: Self::capture_needs(inventory, lubikans, catalog),
 		}
+	}
+
+	/// Captures tracked while the menu waits to paint its item art.
+	pub fn capture_needs(
+		inventory: &Inventory,
+		lubikans: &LubikanOrder,
+		catalog: Option<&LubikanCatalog>,
+	) -> Vec<InventoryIconNeed> {
+		let mut captures = required_captures_for(inventory);
+		captures.extend(lubikans.accounts().iter().filter_map(|account| {
+			lubikan_icon_key(*account, catalog).map(InventoryIconNeed::silhouette)
+		}));
+		captures
 	}
 
 	/// Keep ledger accounts distinct from bag indices while sharing the ordered UI.
@@ -205,6 +233,7 @@ fn inventory_node(
 	title: &'static str,
 	inventory: &Inventory,
 	lubikans: &LubikanOrder,
+	catalog: Option<&LubikanCatalog>,
 	mode: InventoryLayoutMode,
 ) -> MenuNode<MenuEvent> {
 	MenuNode::section(
@@ -250,7 +279,7 @@ fn inventory_node(
 				),
 				tanz_catalog(inventory, mode),
 			),
-			lubikan_section(inventory, lubikans, mode),
+			lubikan_section(inventory, lubikans, catalog, mode),
 		]),
 	)
 }
@@ -461,9 +490,14 @@ fn tanz_catalog(inventory: &Inventory, mode: InventoryLayoutMode) -> MenuNode<Me
 	)
 }
 
+fn lubikan_icon_key(account: LubikanAccountId, catalog: Option<&LubikanCatalog>) -> Option<u64> {
+	catalog?.get(account.definition())?.silhouette.map(icon_catalog_key_for_label)
+}
+
 fn lubikan_section(
 	inventory: &Inventory,
 	order: &LubikanOrder,
+	catalog: Option<&LubikanCatalog>,
 	mode: InventoryLayoutMode,
 ) -> MenuNode<MenuEvent> {
 	let choices = order
@@ -474,19 +508,22 @@ fn lubikan_section(
 		.filter_map(|(position, account)| {
 			let item_key = InventoryLayout::lubikan_item_key(inventory, order, account)?;
 			let is_self = account.is_self();
+			let definition = account.definition();
+			let image_key = if is_self {
+				Some(self_lubikan_catalog_key())
+			} else {
+				lubikan_icon_key(account, catalog)
+			};
 			Some(EquipmentChoice {
 				item_key,
 				tile: GridCatalogChoice {
-					label: account
-						.definition()
-						.well_known_label()
-						.map(String::from)
-						.unwrap_or_else(|| format!("Lubikan {}", account.definition().raw())),
+					label: definition
+						.display_name(catalog.and_then(|catalog| catalog.label(definition))),
 					detail: String::from(if is_self { "Always equipped" } else { "Equipped" }),
 					path: if is_self { SELF_LUBIKAN_CAPTURE_LABEL } else { "" },
 					thumbnail_camera: ThumbnailCamera::DEFAULT,
 					preview: PreviewColor::WHITE,
-					image_key: is_self.then(self_lubikan_catalog_key),
+					image_key,
 					selected: true,
 					rank: u8::try_from(position + 1).ok(),
 					item_key: Some(item_key),
@@ -588,6 +625,44 @@ mod tests {
 			}),
 			[Some("Clothing"), Some("Tools"), Some("Skill Maps"), Some("Tanzes"), Some("Lubikan"),]
 		);
+	}
+
+	#[test]
+	fn lubikan_inventory_uses_registered_name_and_silhouette() -> anyhow::Result<()> {
+		use character_ui_menu::InventorySection;
+		use lubikans::{
+			LubikanCatalog, LubikanDefinition, LubikanDefinitionId, LubikanLedger, LubikanOrder,
+		};
+
+		let mut catalog = LubikanCatalog::default();
+		let mut ledger = LubikanLedger::default();
+		let form = LubikanDefinition::new(LubikanDefinitionId::from_raw(1), 100.0, 25.0)
+			.with_label("Bikanwarda (Ward)")
+			.with_silhouette("bikanwarda-ward");
+		catalog.register(form);
+		ledger.ensure_owned(form);
+		let inventory = Inventory::with_starter_outfit(Vec::new());
+		let order = LubikanOrder::from_ledger(&ledger);
+		let layout = InventoryLayout::character_menu_with_lubikan_catalog(
+			&inventory,
+			&order,
+			Some(&catalog),
+		);
+		let Some(MenuNode::Section { children, .. }) =
+			layout.section_node(InventorySection::Lubikan)
+		else {
+			anyhow::bail!("missing Lubikan section");
+		};
+		let Some(MenuNode::OrderedEquipment { rows }) = children.first() else {
+			anyhow::bail!("missing ordered equipment");
+		};
+		let tiles = &rows[0].choices;
+		assert_eq!(tiles[0].tile.label, "Self");
+		assert_eq!(tiles[1].tile.label, "Bikanwarda (Ward)");
+		let key = character_items::icon_catalog_key_for_label("bikanwarda-ward");
+		assert_eq!(tiles[1].tile.image_key, Some(key));
+		assert!(layout.captures.contains(&super::InventoryIconNeed::silhouette(key)));
+		Ok(())
 	}
 
 	#[test]

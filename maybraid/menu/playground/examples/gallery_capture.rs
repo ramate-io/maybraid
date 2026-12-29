@@ -10,7 +10,6 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use bevy::audio::AudioPlugin;
 use bevy::prelude::*;
 use bevy::render::view::screenshot::{save_to_disk, Capturing, Screenshot};
 use character_creation_menus::{ConceptSpecies, MenuEvent};
@@ -48,8 +47,7 @@ fn main() {
 					}),
 					..default()
 				})
-				.set(AssetPlugin { file_path: assets_path().to_string_lossy().into(), ..default() })
-				.disable::<AudioPlugin>(),
+				.set(AssetPlugin { file_path: assets_path().to_string_lossy().into(), ..default() }),
 		)
 		.add_plugins(CharacterHostsPlugin)
 		.add_plugins(StandaloneCharacterMaterialRefPlugin)

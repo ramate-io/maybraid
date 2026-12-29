@@ -414,10 +414,17 @@ pub fn spawn_starter_kit_shell(
 				width: Val::Percent(100.0),
 				flex_grow: 1.0,
 				flex_shrink: 1.0,
+				flex_basis: Val::Px(0.0),
 				min_height: Val::Px(0.0),
 				flex_direction: FlexDirection::Column,
 				row_gap: Val::Px(PANEL_ROW_GAP),
-				padding: UiRect::axes(Val::Px(48.0), Val::Px(32.0)),
+				padding: UiRect {
+					left: Val::Px(48.0),
+					right: Val::Px(48.0),
+					top: Val::Px(32.0),
+					bottom: Val::Px(8.0),
+				},
+				overflow: Overflow::clip(),
 				..default()
 			},
 			Pickable::IGNORE,

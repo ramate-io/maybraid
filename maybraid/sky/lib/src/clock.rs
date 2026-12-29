@@ -79,7 +79,7 @@ impl SkyMood {
 		self.sun_elevation > 0.02
 	}
 
-	fn lerp(self, other: Self, t: f32) -> Self {
+	pub(crate) fn lerp(self, other: Self, t: f32) -> Self {
 		let t = t.clamp(0.0, 1.0);
 		Self {
 			phase: lerp(self.phase, other.phase, t),

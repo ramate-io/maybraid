@@ -37,7 +37,7 @@ use crate::shell::{
 use bevy::prelude::*;
 use bevy::render::renderer::RenderAdapterInfo;
 use bevy::window::PrimaryWindow;
-use lubikans::{LubikanLedger, LubikanOrder};
+use lubikans::{LubikanBodyOf, LubikanLedger, LubikanOrder};
 use maybraid_character_controller::{ActorIntentEvent, CharacterIntent};
 use maybraid_controllers_core::{InputRouter, InputRouting, InputSource};
 use maybraid_gameplay::GameplayPlugin;
@@ -50,9 +50,10 @@ use maybraid_skill_map::{SkillMapFocusEnabled, SkillMapOverlayEnabled};
 use maybraid_virtual_pad_controller::PrimaryVirtualPad;
 use maybraid_world::{
 	AdapterKind, AgentDrive, DEVICE_TIER_ENV, Durham, InventoryEditCameraFollow,
-	PlayerPhysicsEnabled, PlayerSpawnXz, TerrainStreaming, VISUAL_STYLE_ENV, VisualStyle,
-	VisualStyleSetting, VisualStyleSignals, WorldMenuShell, WorldMobHudEnabled, WorldPlayerLoadout,
-	WorldPlugin, WorldSceneryVisible, WorldSurfaceReady, WorldSurfaceSet, host_memory_bytes,
+	PlayerArrivalIntent, PlayerPhysicsEnabled, PlayerSpawnXz, QuestWaypointOwner, QuestWaypointSystems,
+	TerrainStreaming, VISUAL_STYLE_ENV, VisualStyle,
+	VisualStyleSetting, VisualStyleSignals, WorldMenuShell, WorldPlayerLoadout, WorldPlugin,
+	WorldSceneryVisible, WorldSurfaceReady, WorldSurfaceSet, WorldWaypoints, host_memory_bytes,
 	parse_device_tier_env, parse_visual_style_env, reset_first_spawn_offer,
 	resume_discovery_from_saved_waypoints,
 };
@@ -77,6 +78,12 @@ impl Plugin for GamePlugin {
 	fn build(&self, app: &mut App) {
 		app.add_plugins(WorldPlugin::game())
 			.add_plugins(GameplayPlugin)
+			.init_resource::<QuestWaypointOwner>()
+			.add_systems(PreUpdate, sync_quest_waypoint_owner.before(QuestWaypointSystems::Load))
+			.configure_sets(
+				Update,
+				QuestWaypointSystems::Track.after(InGameSettingsSystems::ApplyChoice),
+			)
 			.insert_resource(WorldGameplayEnabled(false))
 			.insert_resource(SessionCapabilities::default())
 			.insert_resource(WorldMenuShell(true))
@@ -193,7 +200,7 @@ impl Plugin for GamePlugin {
 						.after(TextMenuSystems::Navigate)
 						.run_if(in_state(WorldPause::Menu)),
 					persist_changed_player_inventory,
-					sync_world_mob_hud,
+					sync_world_waypoints.after(InGameSettingsSystems::ApplyChoice),
 					sync_skill_map_overlay_settings,
 					sync_world_shadows,
 					(
@@ -235,6 +242,7 @@ fn boot_shell(
 	{
 		mode.label = String::from("Discovery");
 		commands.insert_resource(PlaySession::Discovery);
+		commands.insert_resource(PlayerArrivalIntent::ResumeSaved);
 		commands.insert_resource(crate::recovery::RecoveryToast::restarted_to_world());
 		enter_loading_world(commands, screens);
 		route.enter(GameFlow::LoadingWorld);
@@ -314,6 +322,7 @@ fn route_home_choice(
 	match HomeRoute::from_choice(choice) {
 		HomeRoute::World { session } => {
 			commands.insert_resource(session);
+			commands.insert_resource(PlayerArrivalIntent::Choose);
 			mode.label = String::from(session.label());
 			route.enter(GameFlow::LoadingWorld);
 		}
@@ -332,6 +341,7 @@ fn route_in_game_choice(
 	loadout: Option<Res<WorldPlayerLoadout>>,
 	router: Option<Res<InputRouter>>,
 	ledgers: Query<&LubikanLedger>,
+	bodies: Query<&LubikanBodyOf>,
 ) {
 	let Some(choice) = choices.read().last().copied() else {
 		return;
@@ -355,7 +365,11 @@ fn route_in_game_choice(
 				lubikans: router
 					.as_ref()
 					.and_then(|router| router.actor(InputSource::local_pad()))
-					.and_then(|actor| ledgers.get(actor.entity()).ok())
+					.and_then(|actor| {
+						let body = actor.entity();
+						let holder = bodies.get(body).map(LubikanBodyOf::character).unwrap_or(body);
+						ledgers.get(holder).ok()
+					})
 					.map(LubikanOrder::from_ledger),
 			});
 		}
@@ -399,6 +413,7 @@ fn sync_world_loadout_from_editor(
 	mut commands: Commands,
 	router: Option<Res<InputRouter>>,
 	mut ledgers: Query<&mut LubikanLedger>,
+	bodies: Query<&LubikanBodyOf>,
 ) {
 	if return_to.is_none_or(|return_to| !return_to.uses_live_world_player()) {
 		return;
@@ -410,7 +425,9 @@ fn sync_world_loadout_from_editor(
 		return;
 	}
 	if let Some(actor) = router.as_ref().and_then(|router| router.actor(InputSource::local_pad())) {
-		if let Ok(mut ledger) = ledgers.get_mut(actor.entity()) {
+		let body = actor.entity();
+		let holder = bodies.get(body).map(LubikanBodyOf::character).unwrap_or(body);
+		if let Ok(mut ledger) = ledgers.get_mut(holder) {
 			ledger.apply_order(&menu.0.lubikans);
 		}
 	}
@@ -424,9 +441,17 @@ fn sync_world_loadout_from_editor(
 	);
 }
 
-fn sync_world_mob_hud(settings: Res<InGameSettings>, mut hud: ResMut<WorldMobHudEnabled>) {
-	if hud.0 != settings.mob_hud {
-		hud.0 = settings.mob_hud;
+fn sync_world_waypoints(settings: Res<InGameSettings>, mut waypoints: ResMut<WorldWaypoints>) {
+	waypoints.set_if_neq(WorldWaypoints { mobs: settings.waypoints.mobs });
+}
+
+fn sync_quest_waypoint_owner(
+	active: Option<Res<ActiveCharacter>>,
+	mut owner: ResMut<QuestWaypointOwner>,
+) {
+	let active = active.as_ref().map(|active| active.id);
+	if owner.0 != active {
+		owner.0 = active;
 	}
 }
 
@@ -584,17 +609,20 @@ fn shell_menu_back(
 	{
 		return;
 	}
-	let (settings, spin, gallery) = (settings.is_some(), spin.is_some(), gallery.is_some());
+	let (settings, spin, gallery) = (settings.copied(), spin.is_some(), gallery.is_some());
 	event.propagate(false);
 	event.queue(&mut commands, move |world| {
 		if !world.entities().contains(root) {
 			return;
 		}
+		if settings.is_some_and(|screen| screen.request_parent(&mut world.commands())) {
+			return;
+		}
 		let flow = world.get_resource::<State<GameFlow>>().map(|flow| *flow.get());
 		match flow {
-			Some(GameFlow::Home) if settings => request_show_home(&mut world.commands()),
+			Some(GameFlow::Home) if settings.is_some() => request_show_home(&mut world.commands()),
 			Some(GameFlow::World)
-				if settings
+				if settings.is_some()
 					&& world
 						.get_resource::<State<WorldPause>>()
 						.is_some_and(|pause| *pause.get() == WorldPause::Menu) =>
@@ -729,6 +757,10 @@ mod tests {
 			NextState::Pending(GameFlow::LoadingWorld)
 		));
 		assert_eq!(*world.resource::<PlaySession>(), PlaySession::Discovery);
+		assert_eq!(
+			*world.resource::<crate::PlayerArrivalIntent>(),
+			crate::PlayerArrivalIntent::ResumeSaved
+		);
 		anyhow::ensure!(world.get_resource::<crate::recovery::RecoveryToast>().is_some());
 		Ok(())
 	}
@@ -774,6 +806,31 @@ mod tests {
 		assert_eq!(loadout.key, id.to_hex());
 		assert_eq!(loadout.inventory.items, vec![InventoryItem::Fisticuffs]);
 		assert!(loadout.inventory.weapons.is_empty());
+		Ok(())
+	}
+
+	#[test]
+	fn home_discovery_requests_spawn_selection_even_after_recovery() -> anyhow::Result<()> {
+		let mut world = World::new();
+		world.init_resource::<Messages<HomeMenuChoice>>();
+		world.write_message(HomeMenuChoice::Discovery);
+		world.insert_resource(NextState::<GameFlow>::Unchanged);
+		world.insert_resource(NextState::<layer_stack::ActiveGenerationMode>::Unchanged);
+		world.insert_resource(GameMode::default());
+		world.insert_resource(PlaySession::None);
+		world.insert_resource(crate::PlayerArrivalIntent::ResumeSaved);
+		world
+			.run_system_once(route_home_choice)
+			.map_err(|error| anyhow::anyhow!("{error:?}"))?;
+		assert_eq!(*world.resource::<PlaySession>(), PlaySession::Discovery);
+		assert_eq!(
+			*world.resource::<crate::PlayerArrivalIntent>(),
+			crate::PlayerArrivalIntent::Choose
+		);
+		assert!(matches!(
+			world.resource::<NextState<GameFlow>>(),
+			NextState::Pending(GameFlow::LoadingWorld)
+		));
 		Ok(())
 	}
 
@@ -957,7 +1014,9 @@ mod tests {
 	#[test]
 	fn live_lubikan_reorder_and_discard_preserve_charge_and_selected_identity() -> anyhow::Result<()>
 	{
-		use lubikans::{LubikanDefinition, LubikanDefinitionId, LubikanLedger, LubikanOrder};
+		use lubikans::{
+			LubikanBodyOf, LubikanDefinition, LubikanDefinitionId, LubikanLedger, LubikanOrder,
+		};
 		use maybraid_controllers_core::{ActorTarget, InputSource};
 		let mut ledger = LubikanLedger::default();
 		let extra = ledger.ensure_owned(LubikanDefinition::new(
@@ -973,7 +1032,8 @@ mod tests {
 		let baseline = CharacterEditBaseline::capture(&menu.0);
 		assert!(menu.0.lubikans.move_account(extra, -1));
 		let mut world = World::new();
-		let owner = world.spawn(ledger).id();
+		let holder = world.spawn((lubikans::LubikanCharacter, ledger)).id();
+		let owner = world.spawn(LubikanBodyOf(holder)).id();
 		let mut router = InputRouter::default();
 		router.assign_actor(InputSource::local_pad(), ActorTarget::new(owner));
 		world.insert_resource(router);
@@ -984,20 +1044,20 @@ mod tests {
 		world
 			.run_system_once(sync_world_loadout_from_editor)
 			.map_err(|error| anyhow::anyhow!("{error:?}"))?;
-		let live = world.get::<LubikanLedger>(owner).ok_or_else(|| anyhow::anyhow!("ledger"))?;
+		let live = world.get::<LubikanLedger>(holder).ok_or_else(|| anyhow::anyhow!("ledger"))?;
 		assert_eq!(live.iter().next().map(|account| account.id()), Some(extra));
 		assert_eq!(live.selection().resolved(), extra);
 		assert_eq!(live.equipped().charge().current(), 9.0);
 		// Simulate a live charge update after opening: discard must restore only order.
 		world
-			.get_mut::<LubikanLedger>(owner)
+			.get_mut::<LubikanLedger>(holder)
 			.ok_or_else(|| anyhow::anyhow!("ledger"))?
 			.apply_to(extra, 2.0);
 		baseline.restore_into(&mut world.resource_mut::<CharacterMenuState>().0);
 		world
 			.run_system_once(sync_world_loadout_from_editor)
 			.map_err(|error| anyhow::anyhow!("{error:?}"))?;
-		let live = world.get::<LubikanLedger>(owner).ok_or_else(|| anyhow::anyhow!("ledger"))?;
+		let live = world.get::<LubikanLedger>(holder).ok_or_else(|| anyhow::anyhow!("ledger"))?;
 		assert!(live.iter().next().is_some_and(|account| account.id().is_self()));
 		assert_eq!(live.selection().resolved(), extra);
 		assert_eq!(live.equipped().charge().current(), 11.0);
@@ -1008,7 +1068,7 @@ mod tests {
 	fn pause_settings_copy_onto_skill_map_overlay() -> anyhow::Result<()> {
 		let mut world = World::new();
 		world.insert_resource(InGameSettings {
-			mob_hud: false,
+			waypoints: Default::default(),
 			map_overlay: false,
 			map_focus: false,
 			shadows: InGameShadowQuality::Off,
@@ -1028,7 +1088,7 @@ mod tests {
 	fn pause_settings_copy_onto_the_sky_sun() -> anyhow::Result<()> {
 		let mut world = World::new();
 		world.insert_resource(InGameSettings {
-			mob_hud: false,
+			waypoints: Default::default(),
 			map_overlay: true,
 			map_focus: true,
 			shadows: InGameShadowQuality::Low,
@@ -1099,7 +1159,7 @@ mod tests {
 		use maybraid_world::{AdapterKind, VisualStyleAutoReason, VisualStyleSignals};
 
 		let mut settings = InGameSettings {
-			mob_hud: false,
+			waypoints: Default::default(),
 			map_overlay: true,
 			map_focus: true,
 			shadows: InGameShadowQuality::Off,
@@ -1135,7 +1195,7 @@ mod tests {
 
 	#[test]
 	fn start_closes_pause_only_from_the_pause_root() {
-		use crate::{WorldPause, start_pause_target};
+		use crate::{start_pause_target, WorldPause};
 
 		assert_eq!(start_pause_target(WorldPause::Playing, false), Some(WorldPause::Menu));
 		assert_eq!(start_pause_target(WorldPause::Playing, true), Some(WorldPause::Menu));

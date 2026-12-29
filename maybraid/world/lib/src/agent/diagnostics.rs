@@ -66,6 +66,27 @@ pub(super) fn install(app: &mut App) {
 	camera::install(app);
 }
 
+/// Read the same Bikanwarda quest target as the HUD on explicit debug request.
+#[cfg(feature = "debug-commands")]
+pub(super) fn quest_waypoint_snapshot(
+	quests: Res<crate::QuestWaypoints>,
+	targets: crate::quest_waypoints::QuestWaypointTargets,
+) -> String {
+	let id = crate::QuestWaypointId::Bikanwarda;
+	let quest = quests.iter().find(|quest| quest.id == id);
+	let target = targets.bikanwarda();
+	let body = target.as_ref().and_then(|target| target.body);
+	serde_json::json!({
+		"quest": id.key(),
+		"known": quest.is_some(),
+		"tracked": quest.as_ref().is_some_and(|quest| quest.tracked),
+		"completed": quest.is_some_and(|quest| quest.completed),
+		"source": if body.is_some() { "live_body" } else if target.is_some() { "site" } else { "none" },
+		"body": body.map(|entity| entity.to_bits().to_string()),
+		"position": target.map(|target| target.position.to_array()),
+	}).to_string()
+}
+
 pub(super) type PlayerVitalsQuery<'w, 's> = Query<
 	'w,
 	's,

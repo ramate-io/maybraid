@@ -17,6 +17,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 const CHARACTERS_DIR: &str = "characters";
 const INVENTORIES_DIR: &str = "inventories";
 const POSITIONS_DIR: &str = "positions";
+const QUESTS_DIR: &str = "quests";
 const ACTIVE_FILE: &str = "active.json";
 const SETTINGS_FILE: &str = "settings.json";
 
@@ -69,7 +70,7 @@ impl<'de> Deserialize<'de> for CharacterId {
 	}
 }
 
-/// Root of `characters/`, `inventories/`, `positions/`, `active.json`, and
+/// Root of `characters/`, `inventories/`, `positions/`, `quests/`, `active.json`, and
 /// machine-scoped `settings.json`.
 #[derive(Resource, Clone, Debug)]
 pub struct SaveRoot {
@@ -125,6 +126,14 @@ impl SaveRoot {
 
 	pub fn position_path(&self, id: CharacterId) -> PathBuf {
 		self.positions_dir().join(format!("{}.json", id.to_hex()))
+	}
+
+	pub fn quests_dir(&self) -> PathBuf {
+		self.path.join(QUESTS_DIR)
+	}
+
+	pub fn quest_path(&self, id: CharacterId) -> PathBuf {
+		self.quests_dir().join(format!("{}.json", id.to_hex()))
 	}
 
 	pub fn active_path(&self) -> PathBuf {
@@ -183,8 +192,12 @@ impl SaveRoot {
 	}
 
 	fn delete_files(&self, id: CharacterId, active: Option<Option<CharacterId>>) -> io::Result<()> {
-		let mut paths =
-			vec![self.character_path(id), self.inventory_path(id), self.position_path(id)];
+		let mut paths = vec![
+			self.character_path(id),
+			self.inventory_path(id),
+			self.position_path(id),
+			self.quest_path(id),
+		];
 		if active.is_some() {
 			paths.push(self.active_path());
 		}

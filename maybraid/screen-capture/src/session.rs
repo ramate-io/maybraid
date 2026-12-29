@@ -333,6 +333,7 @@ fn camera_pose(origin: Vec3, view: CaptureView) -> (Transform, Projection) {
 				scale,
 				near,
 				far,
+				scaling_mode: bevy::camera::ScalingMode::FixedVertical { viewport_height: 1.0 },
 				..OrthographicProjection::default_3d()
 			})
 		}
@@ -742,6 +743,28 @@ pub(crate) fn despawn_session(commands: &mut Commands, session: &CaptureSession)
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn fitted_orthographic_subject_keeps_its_size_at_different_pixel_resolutions(
+	) -> anyhow::Result<()> {
+		use bevy::camera::CameraProjection;
+
+		let bounds = Aabb3d::from_min_max(Vec3::new(-3.0, -1.0, -1.0), Vec3::new(3.0, 1.0, 1.0));
+		let view = CaptureView::look_at(Vec3::Z * 8.0, Vec3::ZERO).orthographic(1.0);
+		let fitted = view.fit_extents(bounds, 2.0, 0.15);
+		let (_, projection) = camera_pose(Vec3::ZERO, fitted);
+		let Projection::Orthographic(mut projection) = projection else {
+			anyhow::bail!("expected fitted orthographic camera");
+		};
+
+		for height in [256.0, 768.0] {
+			projection.update(2.0 * height, height);
+			let clip = projection.get_clip_from_view();
+			let half_width = clip.transform_point3(Vec3::X * 3.0).x;
+			assert!((half_width - 0.85).abs() < 1e-5, "width in frame was {half_width}");
+		}
+		Ok(())
+	}
 
 	#[test]
 	fn silhouette_keeps_mask_alpha() -> anyhow::Result<()> {

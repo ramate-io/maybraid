@@ -20,6 +20,7 @@ pub struct BeginAttack {
 	pub emission: Option<Vec3>,
 	/// Live socket whose transform is sampled when the attack tracks aim.
 	pub emission_socket: Option<Entity>,
+	pub(crate) track_target: bool,
 }
 
 impl BeginAttack {
@@ -31,11 +32,20 @@ impl BeginAttack {
 			allies: Vec::new(),
 			emission: None,
 			emission_socket: None,
+			track_target: true,
 		}
 	}
 
 	pub fn with_target(mut self, target: Entity) -> Self {
 		self.target = Some(target);
+		self
+	}
+
+	/// Keep the cast aimed along the owner's initial heading, while still
+	/// sampling its emission socket during aim-tracking phases.
+	pub fn without_target_tracking(mut self) -> Self {
+		self.target = None;
+		self.track_target = false;
 		self
 	}
 

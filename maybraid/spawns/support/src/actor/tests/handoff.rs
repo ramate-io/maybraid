@@ -83,6 +83,51 @@ fn ordinary_spawn_waits_for_contact_then_allows_normal_motion() -> anyhow::Resul
 }
 
 #[test]
+fn parented_actor_holds_world_pose_with_a_moving_parent_then_settles() -> anyhow::Result<()> {
+	for gravity in [0.0, 1.25] {
+		let mut app = app();
+		let initial =
+			Transform::from_xyz(30.0, 8.0, -12.0).with_rotation(Quat::from_rotation_y(0.73));
+		let parent = app.world_mut().spawn(initial).id();
+		let entity = actor(&mut app, HELD, Some(gravity));
+		app.world_mut().entity_mut(entity).insert((
+			ChildOf(parent),
+			Transform::from_translation(initial.compute_affine().inverse().transform_point3(HELD)),
+		));
+		for step in 0..4 {
+			let current = Transform::from_xyz(30.0 + step as f32, 8.0, -12.0)
+				.with_rotation(Quat::from_rotation_y(0.73 + step as f32 * 0.2));
+			app.world_mut().entity_mut(parent).insert(current);
+			app.update();
+			assert_held(&app, entity, HELD)?;
+			let world = app
+				.world()
+				.get::<GlobalTransform>(entity)
+				.ok_or_else(|| anyhow::anyhow!("missing propagated support pose"))?
+				.translation();
+			assert!(world.distance(HELD) < 0.001, "parent movement shifted body to {world:?}");
+		}
+
+		let support = floor(&mut app, 0.0);
+		wait_for_release(&mut app, entity)?;
+		if gravity > 0.0 {
+			assert!(touching(&app, entity, support));
+		}
+		let accepted = position(&app, entity)?;
+		assert!(accepted.y < 3.0 && accepted.y > 0.0);
+		assert!(accepted.xz().length() < 0.001);
+		let world = app
+			.world()
+			.get::<GlobalTransform>(entity)
+			.ok_or_else(|| anyhow::anyhow!("missing propagated support pose"))?
+			.translation();
+		assert!(world.distance(accepted) < 0.01, "world/physics pose diverged after release");
+		assert_eq!(app.world().get::<GravityScale>(entity).map(|scale| scale.0), Some(gravity));
+	}
+	Ok(())
+}
+
+#[test]
 fn removed_support_reholds_until_replacement_gets_its_own_contact() -> anyhow::Result<()> {
 	let (mut app, entity, support) = start_settling(Some(1.3))?;
 	assert!(app.world_mut().despawn(support));

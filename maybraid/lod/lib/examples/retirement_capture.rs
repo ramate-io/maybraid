@@ -8,7 +8,6 @@
 //! `/tmp`, or set `LOD_RETIREMENT_CAPTURE_DIR` to an existing output directory.
 //! The 40-second sequence leaves time for render pipelines and readbacks.
 
-use bevy::audio::AudioPlugin;
 use bevy::prelude::*;
 use bevy::render::view::screenshot::{save_to_disk, Screenshot};
 use bevy::world_serialization::{WorldAsset, WorldAssetRoot};
@@ -55,8 +54,7 @@ fn main() {
 				.set(WindowPlugin {
 					primary_window: Some(Window { resolution: (640, 480).into(), ..default() }),
 					..default()
-				})
-				.disable::<AudioPlugin>(),
+				}),
 		)
 		.add_plugins(LodRefreshCorePlugin)
 		.insert_resource(ClearColor(Color::BLACK))

@@ -24,6 +24,7 @@ pub enum CaptureProjection {
 		far: f32,
 	},
 	Orthographic {
+		/// Vertical span in world units, independent of image resolution.
 		scale: f32,
 		near: f32,
 		far: f32,
@@ -253,7 +254,8 @@ impl CaptureProjection {
 				format!("persp:{}/{}/{}", fov.to_bits(), near.to_bits(), far.to_bits())
 			}
 			Self::Orthographic { scale, near, far } => {
-				format!("ortho:{}/{}/{}", scale.to_bits(), near.to_bits(), far.to_bits())
+				// The old ortho key used a pixel-scaled camera. Do not reuse those stills.
+				format!("ortho-vertical:{}/{}/{}", scale.to_bits(), near.to_bits(), far.to_bits())
 			}
 			Self::Orthographic2d { width, height } => {
 				format!("ortho2d:{}/{}", width.to_bits(), height.to_bits())

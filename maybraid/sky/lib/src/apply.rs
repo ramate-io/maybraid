@@ -9,11 +9,12 @@ use crate::celestial::SkyFill;
 use crate::clock::SkyClock;
 use crate::dome::{DomeSettings, SkyDomeMaterial, SkyWash};
 use crate::field::{SkyField, SkyFieldMaterial};
-use crate::SkySun;
+use crate::{SkyLightingPulse, SkySun};
 
 pub(crate) fn apply_sky_mood(
 	time: Res<Time>,
 	mut clock: ResMut<SkyClock>,
+	mut lighting: ResMut<SkyLightingPulse>,
 	settings: Res<DomeSettings>,
 	mut ambient: Option<ResMut<GlobalAmbientLight>>,
 	mut sun: Query<(&mut Transform, &mut DirectionalLight), With<SkySun>>,
@@ -27,11 +28,18 @@ pub(crate) fn apply_sky_mood(
 	if !clock.paused {
 		clock.advance(time.delta_secs());
 	}
-	if !clock.is_changed() && !settings.is_changed() {
+	if !clock.is_changed()
+		&& !settings.is_changed()
+		&& !lighting.is_changed()
+		&& !lighting.is_active()
+	{
 		return;
 	}
 
-	let mood = clock.sample();
+	let mut mood = clock.sample();
+	if lighting.is_active() {
+		mood = lighting.apply(mood, time.delta());
+	}
 	let pose = mood.sun_pose();
 
 	if let Some(ambient) = ambient.as_mut() {

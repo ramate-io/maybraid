@@ -11,7 +11,7 @@ use crate::command::AgentButton;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MenuObservation {
 	/// `home`, `gallery`, `spin_reveal`, `character`, `in_game`, `settings`,
-	/// `loading`, or `none`.
+	/// `waypoints`, `active_quests`, `loading`, or `none`.
 	pub screen: String,
 	/// Leave prompt (`save` / `save_failed` / `discard`), `name`, a catalog
 	/// overlay key, or `None` when no modal is open.

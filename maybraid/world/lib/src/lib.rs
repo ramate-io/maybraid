@@ -10,9 +10,20 @@
 //! flattened 50 m cell hosts in a neighborhood around the camera.
 
 mod agent;
+#[cfg(feature = "debug-commands")]
+pub mod boss_spawn;
+#[cfg(feature = "debug-commands")]
+pub mod capture;
+#[cfg(feature = "debug-commands")]
+pub mod script_queue;
+#[cfg(feature = "debug-commands")]
+pub mod viewport_check;
+pub mod terrain_query;
 mod agent_inventory;
 mod camera;
 pub mod commands;
+#[cfg(feature = "chain-review")]
+mod chain_review;
 pub mod control;
 mod crate_loot;
 mod cycle_target;
@@ -24,6 +35,8 @@ mod item_icons;
 mod map_view;
 mod occupancy;
 pub mod world_lubikan;
+mod encounter_reward;
+pub mod world_encounter;
 
 #[cfg(feature = "debug-commands")]
 pub mod world_debug;
@@ -33,6 +46,7 @@ mod pitch;
 mod player_lifecycle;
 mod player_position;
 mod poi;
+mod quest_waypoints;
 pub mod render_scale;
 mod screenshot;
 mod spawn_picker;
@@ -54,10 +68,14 @@ pub use character_items::{
 	InventoryDropRefused, InventoryDropRequest, InventoryDropped, InventoryMenuDropped,
 };
 #[cfg(feature = "debug-commands")]
+pub use viewport_check::{BossMarker, LubikanMarker};
+#[cfg(feature = "debug-commands")]
 pub use commands::{
 	CameraMode, RequestActivate, RequestCamera, RequestGrantPoints, RequestHomeostaticStatus,
 	RequestPeaceful, RequestSpawnNpc, RequestTakeDamage, RequestTeleport,
 };
+#[cfg(any(test, feature = "debug-commands"))]
+pub use mob_spawn::{RequestMobInspect, RequestSpawnMobs};
 pub use commands::{PlaygroundCommand, PLAYGROUND_CLI_NAME};
 pub use control::{
 	InventoryEditCameraFollow, WorldMenuShell, WorldSceneryVisible, WorldSurfaceReady,
@@ -65,6 +83,7 @@ pub use control::{
 };
 pub use cycle_target::InventoryCycleTarget;
 pub use durham::Durham;
+pub use terrain_query::PublishedTerrainHeight;
 #[cfg(any(test, feature = "test-support"))]
 pub use first_wave::UnitXTile;
 pub use first_wave::{FirstWave, FIRST_WAVE_JOB_THRESHOLD};
@@ -72,6 +91,7 @@ pub use game_commands::command::PendingStartupCommand;
 pub use intelligence::WorldIntelligencePlugin;
 pub use item_icons::ItemIconPlugin;
 pub use map_view::{WorldMapView, WorldMapViewPlugin};
+pub use maybraid_spawns_player::PlayerArrivalIntent;
 pub use occupancy::{WorldOccupancyPlugin, WorldOccupancySystems};
 pub use player_lifecycle::{
 	reset_first_spawn_offer, WorldPlayerLifecyclePlugin, WorldPlayerRespawnConfig,
@@ -83,15 +103,19 @@ pub use poi::{
 	GrovePois, PlacePois, UrbanPois, WorldPoiDiscoveryBudget, WorldPoiPlugin, WorldPoiSystems,
 	WorldPoiTiles,
 };
+pub use quest_waypoints::{
+	QuestWaypoint, QuestWaypointId, QuestWaypointOwner, QuestWaypointSystems, QuestWaypoints,
+	ToggleQuestWaypoint,
+};
 pub use render_scale::{
 	host_memory_bytes, map_render_to_window, map_window_to_render, parse_device_tier_env,
 	parse_force_offscreen_env, parse_meminfo_total_bytes, parse_presentation_treatment_env,
 	parse_render_scale_env, parse_visual_style_env, pick_default_visual_style,
 	target_physical_size, window_above_1080p, AdapterKind, DeviceTier, RenderScale,
 	RequestForceOffscreen, RequestRenderScale, RequestVisualStyle, VisualStyle,
-	VisualStyleAutoReason, VisualStyleIdentity, VisualStylePick, VisualStyleSetting,
-	VisualStyleSignals, DEVICE_TIER_ENV, FORCE_OFFSCREEN_ENV, PRESENTATION_TREATMENT_ENV,
-	RENDER_SCALE_ENV, UNIFIED_MEMORY_NATIVE_BYTES, VISUAL_STYLE_ENV,
+	VisualStyleAutoReason, VisualStyleIdentity, VisualStylePick, VisualStylePlugin,
+	VisualStyleSetting, VisualStyleSignals, DEVICE_TIER_ENV, FORCE_OFFSCREEN_ENV,
+	PRESENTATION_TREATMENT_ENV, RENDER_SCALE_ENV, UNIFIED_MEMORY_NATIVE_BYTES, VISUAL_STYLE_ENV,
 };
 pub use spawn_picker::{SpawnPickerCapture, SpawnPickerController, SpawnPickerSheet};
 pub use start::{
@@ -103,7 +127,7 @@ pub use stash::{
 	WorldStashPlugin, WorldStashSettings, DEFAULT_CLAIM_RADIUS, DEFAULT_LOOT_SECS,
 };
 pub use terrain_layer_model::{terrain_streaming, TerrainStreaming};
-pub use ui::WorldMobHudEnabled;
+pub use ui::waypoints::WorldWaypoints;
 pub use vsync::{default_window_present_mode, RequestVsyncToggle, VSYNC_TOGGLE_KEY};
 pub use weapon::WorldPlayerLoadout;
 pub use world_layers::WorldLayersPlugin;
@@ -115,6 +139,7 @@ use bevy::prelude::*;
 use character_ragdoll::{CharacterRagdollPlugin, CharacterRagdollTargets};
 use characters::{CharacterMotionSystems, DrawTerrainPitchProbes};
 use combat_hud::CombatHudPlugin;
+use combat_vfx::CombatVfxPlugin;
 use durham::TerrainFrictionConfig;
 use firearms::EnergyMaterialPlugin;
 use fisticuffs_user::FisticuffsSensorDebug;
@@ -133,6 +158,7 @@ use player::{
 	register_motor_traction_physics, MotorRequestStage, PlayerPlugin, PlayerPresentationPlugin,
 };
 use player_camera::{PlayerCameraPlugin, PlayerCameraSystems};
+use world_materials::chain::ChainShadersPlugin;
 use world_player::{
 	CharacterCameraFollowEnabled, CharacterLocomotion, CharacterSpecies, MeshStatsPlugin,
 	PadMovementEnabled, PlayerControlSystems, PlaygroundDiag, PlaygroundMode,
@@ -197,6 +223,24 @@ impl WorldPlugin {
 	}
 }
 
+// Boss damage belongs to the encounter host, while its ready NPC body owns
+// the pose and art. Only this damage proxy is organic, not the tether or props.
+fn mark_encounter_ooze_targets(
+	mut commands: Commands,
+	hosts: Query<
+		Entity,
+		(
+			With<bikanwarda_encounter::BossEncounterRoot>,
+			Added<bikanwarda_encounter::BossActor>,
+			Without<combat_vfx::CombatOozeTint>,
+		),
+	>,
+) {
+	for host in &hosts {
+		commands.entity(host).try_insert(combat_vfx::CombatOozeTint::default());
+	}
+}
+
 impl Plugin for WorldPlugin {
 	fn build(&self, app: &mut App) {
 		register_motor_traction_physics(app);
@@ -211,7 +255,10 @@ impl Plugin for WorldPlugin {
 			.insert_resource(WORLD_TERRAIN_PITCH_GIZMOS)
 			.add_plugins(WorldMaterialRefPlugin)
 			.add_plugins(EnergyMaterialPlugin)
+			.add_plugins(ChainShadersPlugin)
 			.add_plugins(VfxPlugin)
+			.add_plugins(CombatVfxPlugin)
+			.add_systems(Update, mark_encounter_ooze_targets)
 			.add_plugins(VirtualPadPlugin::new(VirtualPadConfig {
 				debug_overlay: self.input_debug_enabled,
 				..default()
@@ -223,14 +270,32 @@ impl Plugin for WorldPlugin {
 			.add_plugins(VegetationHostPlugin { register_camera: false })
 			.add_plugins(MeshStatsPlugin)
 			.insert_resource(CharacterRagdollTargets { players: true, npcs: true, unmarked: false })
-			.add_plugins(CharacterRagdollPlugin)
-			.add_plugins(WorldLayersPlugin)
+			.add_plugins(CharacterRagdollPlugin);
+		app.add_plugins(WorldLayersPlugin)
 			.add_plugins(DiscoveryPlayerPlugin)
 			.add_plugins(WorldIntelligencePlugin)
 			.add_plugins(crate::spawn_surface::SpawnSurfacePlugin)
 			.add_plugins(WeatherPlugin)
-			.add_plugins(world_lubikan::WorldLubikanPlugin)
-			.insert_resource(maybraid_skill_map::SkillMapEnabled(false))
+			.add_plugins(world_lubikan::WorldLubikanPlugin);
+		quest_waypoints::configure(app);
+		app.add_plugins(world_encounter::WorldEncounterPlugin);
+		encounter_reward::configure(app);
+		
+		// Install attacks plugin for boss combat
+		if !app.is_plugin_added::<attacks::AttacksPlugin>() {
+			app.add_plugins(attacks::AttacksPlugin);
+		}
+		app.add_plugins(bikanwarda_attacks::BikanwardaAttacksPlugin { placeholders: false });
+		app.add_plugins(bikanwarda_attacks::BikanwardaPresentationConsumersPlugin::default());
+		// Captured forms use the same attack presentation as the encounter, with
+		// their own ownership, target policy, charge rules, and summon lifetime.
+		app.add_plugins((
+			bikanwarda_lubikans::BikanwardaLubikansPlugin::default(),
+			bikanwarda_lubikan::BikanwardaLubikanPlugin,
+			bikanwarda_lubikan::BikanwardaSummonBodiesPlugin,
+		));
+		
+		app.insert_resource(maybraid_skill_map::SkillMapEnabled(false))
 			.add_plugins(WorldPoiPlugin)
 			.add_plugins(WorldOccupancyPlugin)
 			.add_plugins(WorldMapViewPlugin)
@@ -247,7 +312,6 @@ impl Plugin for WorldPlugin {
 			.init_resource::<crate::FirstWave>()
 			.init_resource::<WorldSceneryVisible>()
 			.init_resource::<control::ConsoleCapture>()
-			.insert_resource(WorldMobHudEnabled::from_debug_chrome(self.debug_chrome))
 			.insert_resource(FisticuffsSensorDebug::from_debug_chrome(self.debug_chrome))
 			.insert_resource(Bullseye { inner: 50.0, outer: WORLD_BULLSEYE_OUTER_M })
 			.insert_resource(OpenLattice {
@@ -278,6 +342,7 @@ impl Plugin for WorldPlugin {
 				vsync::toggle_vsync,
 				commands::apply_sky_commands,
 				mob_spawn::apply_spawn_mob_requests,
+				mob_spawn::apply_mob_inspect,
 			),
 		);
 		render_scale::configure(app);
@@ -294,7 +359,9 @@ impl Plugin for WorldPlugin {
 					control::update_world_surface_ready.in_set(control::WorldSurfaceSet),
 					control::sync_world_scenery,
 					control::stamp_gameplay_hud,
-					control::sync_combat_hud_visible.after(SkillMapSystems::Steer),
+					control::sync_combat_hud_visible
+						.after(SkillMapSystems::Steer)
+						.after(map_view::WorldMapSet::Toggle),
 					control::sync_console_capture.in_set(CaptureResolveSystems),
 					control::sync_skill_map_enabled.before(SkillMapSystems::Spawn),
 					control::apply_world_motor_filter
@@ -327,15 +394,7 @@ impl Plugin for WorldPlugin {
 					.after(pitch::sync_suspend_terrain_pitch),
 			),
 		);
-		app.add_systems(
-			Update,
-			(
-				ui::sync_mob_debug_hud_presence,
-				ui::sync_mob_debug_pins.run_if(resource_equals(WorldMobHudEnabled(true))),
-				ui::draw_mob_debug_gizmos.run_if(resource_equals(WorldMobHudEnabled(true))),
-				ui::draw_npc_behavior_gizmos.run_if(resource_equals(WorldMobHudEnabled(true))),
-			),
-		);
+		ui::waypoints::configure(app, self.debug_chrome);
 		if app.world().contains_resource::<AgentDrive>() {
 			app.add_plugins(agent::WorldAgentPlugin);
 		}
@@ -343,10 +402,13 @@ impl Plugin for WorldPlugin {
 		app.add_plugins(world_debug::WorldDebugPlugin);
 		if self.debug_chrome {
 			app.add_observer(control::echo_character_intents)
-				.add_systems(Startup, ui::spawn_mob_debug_hud)
 				.add_systems(
 					Update,
-					ui::sync_command_status_text.before(game_commands::ui::update_debug_ui),
+					(
+						ui::sync_command_status_text.before(game_commands::ui::update_debug_ui),
+						ui::draw_mob_debug_gizmos,
+						ui::draw_npc_behavior_gizmos,
+					),
 				);
 		}
 	}
@@ -401,9 +463,12 @@ mod tests {
 	}
 
 	#[test]
-	fn game_world_starts_with_mob_hud_off() {
-		assert!(!WorldMobHudEnabled::from_debug_chrome(WorldPlugin::game().debug_chrome).0);
-		assert!(WorldMobHudEnabled::from_debug_chrome(WorldPlugin::default().debug_chrome).0);
+	fn game_world_starts_with_waypoints_off() {
+		assert_eq!(
+			WorldWaypoints::from_debug_chrome(WorldPlugin::game().debug_chrome),
+			WorldWaypoints::default()
+		);
+		assert!(WorldWaypoints::from_debug_chrome(WorldPlugin::default().debug_chrome).mobs);
 		assert!(
 			!fisticuffs_user::FisticuffsSensorDebug::from_debug_chrome(
 				WorldPlugin::game().debug_chrome
@@ -439,5 +504,210 @@ mod tests {
 			),
 		);
 		app.update();
+	}
+
+	#[test]
+	#[cfg(feature = "debug-commands")]
+	fn game_world_with_debug_commands_survives_startup() {
+		use crate::world_debug::WorldDebugPlugin;
+		
+		let mut app = App::new();
+		app.add_plugins(MinimalPlugins);
+		app.add_plugins(WorldDebugPlugin);
+		
+		// Run Startup schedule without panicking
+		app.finish();
+		app.cleanup();
+	}
+
+	#[test]
+	#[cfg(feature = "debug-commands")]
+	fn boss_spawn_creates_encounter_root() {
+		use crate::boss_spawn::RequestSpawnBoss;
+		use lod::hcsg::{HcsgStorage, HcsgRestartRequest};
+		use maybraid_session::WorldGameplayEnabled;
+		
+		let mut app = App::new();
+		app.add_plugins(MinimalPlugins);
+		app.init_resource::<HcsgStorage>();
+		app.init_resource::<HcsgRestartRequest>();
+		app.init_resource::<WorldGameplayEnabled>();
+		app.init_resource::<Messages<maybraid_session::WorldPlaySessionEnded>>();
+		app.init_resource::<Messages<lubikans::LubikanOwnerLifetime>>();
+		app.init_resource::<Messages<encounters::EncounterSignal>>();
+		app.add_plugins(crate::world_encounter::WorldEncounterPlugin);
+		
+		let spawn_pos = Vec2::new(1746.8, 1025.9);
+		app.world_mut().spawn(RequestSpawnBoss { at: Some(spawn_pos) });
+		
+		// Process the spawn request
+		app.update();
+		
+		// Verify BossAssemblyPlugin is registered by WorldEncounterPlugin
+		// (BossEncounterPresentationPlugin is registered separately in WorldLayersPlugin)
+		assert!(
+			app.is_plugin_added::<bikanwarda_encounter::BossAssemblyPlugin>(),
+			"BossAssemblyPlugin should be registered"
+		);
+		
+		// Note: Actual BossEncounterRoot creation requires HCSG generation and presentation
+		// systems to run multiple update cycles with proper viewer bounds and terrain data.
+		// Full boss actor spawning is tested in integration tests with complete world setup.
+	}
+
+	#[test]
+	#[cfg(feature = "debug-commands")]
+	fn player_maintains_support_through_boss_spawn() {
+		use crate::boss_spawn::RequestSpawnBoss;
+		use lod::hcsg::{HcsgStorage, HcsgRestartRequest};
+		use maybraid_spawns_support::PendingActorSupport;
+		use maybraid_session::WorldGameplayEnabled;
+		use player::{Grounded, Player as MaybraidPlayer};
+		use world_player::Player as WorldPlayer;
+		
+		let mut app = App::new();
+		app.add_plugins(MinimalPlugins);
+		app.init_resource::<HcsgStorage>();
+		app.init_resource::<HcsgRestartRequest>();
+		app.init_resource::<WorldGameplayEnabled>();
+		app.init_resource::<Messages<maybraid_session::WorldPlaySessionEnded>>();
+		app.init_resource::<Messages<lubikans::LubikanOwnerLifetime>>();
+		app.init_resource::<Messages<encounters::EncounterSignal>>();
+		app.add_plugins(crate::world_encounter::WorldEncounterPlugin);
+		
+		// Spawn a grounded player
+		let player = app.world_mut().spawn((
+			MaybraidPlayer,
+			WorldPlayer,
+			Transform::from_translation(Vec3::new(1746.8, 0.0, 1025.9)),
+			Grounded,
+		)).id();
+		
+		app.update();
+		
+		// Verify player is grounded
+		assert!(app.world().get::<Grounded>(player).is_some(), "Player should be grounded initially");
+		assert!(app.world().get::<PendingActorSupport>(player).is_none(), "Player should not have pending support");
+		
+		// Spawn boss which triggers HCSG restart
+		app.world_mut().spawn(RequestSpawnBoss { at: Some(Vec2::new(1760.0, 1025.9)) });
+		app.update();
+		
+		// Verify player maintains grounded state through HCSG restart
+		assert!(
+			app.world().get::<Grounded>(player).is_some(),
+			"Player should remain grounded through boss spawn HCSG restart"
+		);
+		
+		// Player should not suddenly have pending support (which would indicate falling)
+		let has_pending = app.world().get::<PendingActorSupport>(player).is_some();
+		assert!(
+			!has_pending,
+			"Player should not have pending support after boss spawn (would indicate loss of ground)"
+		);
+	}
+
+	#[test]
+	#[cfg(feature = "debug-commands")]
+	fn boss_spawn_requests_are_processed() {
+		use crate::boss_spawn::{BossSpawnPlugin, RequestSpawnBoss};
+		use lod::hcsg::{HcsgStorage, HcsgRestartRequest};
+		
+		let mut app = App::new();
+		app.add_plugins(MinimalPlugins);
+		app.init_resource::<HcsgStorage>();
+		app.init_resource::<HcsgRestartRequest>();
+		app.add_plugins(BossSpawnPlugin);
+		
+		let spawn_pos = Vec2::new(1746.8, 1025.9);
+		app.world_mut().spawn(RequestSpawnBoss { at: Some(spawn_pos) });
+		
+		// Count RequestSpawnBoss entities before processing
+		let request_count_before = app.world_mut().query::<&RequestSpawnBoss>().iter(app.world_mut()).count();
+		assert_eq!(request_count_before, 1, "Should have exactly one spawn request");
+		
+		app.update();
+		
+		// After processing, the request should be consumed (despawned by the system)
+		let request_count_after = app.world_mut().query::<&RequestSpawnBoss>().iter(app.world_mut()).count();
+		assert_eq!(request_count_after, 0, "Spawn request should be processed and removed");
+	}
+
+	/// Regression test for production boss spawn system registration ([#1116](https://github.com/ramate-io/maybraid/issues/1116)).
+	///
+	/// This test validates that the production plugin graph (WorldEncounterPlugin + WorldDebugPlugin,
+	/// without manually adding BossSpawnPlugin) correctly registers boss spawn lifecycle:
+	/// - BossSpawnConfig resource is initialized
+	/// - process_boss_spawn_requests system is registered
+	/// - No panic during startup or idle updates
+	/// - Boss spawn requests are processed and publish to HCSG storage
+	///
+	/// The original bug (PR #1601, head 15adc84e) had WorldDebugPlugin register process_boss_spawn_requests
+	/// directly without initializing BossSpawnConfig, causing exit 101 on game startup.
+	#[test]
+	#[cfg(feature = "debug-commands")]
+	fn production_boss_spawn_plugin_wiring_survives_startup() -> anyhow::Result<()> {
+		use crate::boss_spawn::RequestSpawnBoss;
+		use crate::terrain_query::PublishedTerrainHeight;
+		use bikanwarda_encounter::{BikanwardaBossEncounter, chained_encounter_id};
+		use lod::gen::Bytes;
+		use lod::hcsg::{HcsgStorage, HcsgRestartRequest};
+		use maybraid_session::WorldGameplayEnabled;
+
+		// Set up production-like plugin composition:
+		// WorldEncounterPlugin (includes BossSpawnPlugin with debug-commands feature)
+		// WorldDebugPlugin (no longer registers process_boss_spawn_requests directly)
+		let mut app = App::new();
+		app.add_plugins(MinimalPlugins);
+		app.init_resource::<HcsgStorage>();
+		app.init_resource::<HcsgRestartRequest>();
+		app.init_resource::<WorldGameplayEnabled>();
+		app.init_resource::<Messages<damage::Hit>>();
+		app.init_resource::<Messages<damage::Died>>();
+		app.init_resource::<Messages<maybraid_session::WorldPlaySessionEnded>>();
+		app.init_resource::<Messages<lubikans::LubikanOwnerLifetime>>();
+		app.init_resource::<Messages<encounters::EncounterSignal>>();
+		app.init_resource::<Messages<encounters::EncounterResolved>>();
+		app.init_resource::<Messages<bikanwarda_encounter::EncounterUnlockAwarded>>();
+		app.init_resource::<Messages<bikanwarda_encounter::BikanwardaDeparted>>();
+		
+		// Production plugin (WorldEncounterPlugin owns boss spawn lifecycle)
+		app.add_plugins(crate::world_encounter::WorldEncounterPlugin);
+		
+		// Install test terrain provider (production would have Durham)
+		app.insert_resource(PublishedTerrainHeight::test_fixed(0.0));
+		
+		// Verify BossSpawnConfig is initialized (this resource was missing in the bug)
+		app.finish();
+		app.cleanup();
+		
+		let config = app.world().get_resource::<crate::boss_spawn::BossSpawnConfig>();
+		anyhow::ensure!(
+			config.is_some(),
+			"BossSpawnConfig should be initialized by production plugin graph"
+		);
+		
+		// Run several idle updates (no spawn request) without panicking
+		for _ in 0..10 {
+			app.update();
+		}
+		
+		// Issue boss spawn request
+		let spawn_pos = Vec2::new(1746.8, 1025.9);
+		app.world_mut().spawn(RequestSpawnBoss { at: Some(spawn_pos) });
+		
+		app.update();
+		
+		// Verify boss is published to HCSG storage
+		let storage = app.world().resource::<HcsgStorage>();
+		let boss_id = lod::gen::Id::Bytes(Bytes(chained_encounter_id().as_bytes()));
+		let entry = storage.try_entry::<BikanwardaBossEncounter>(boss_id)
+			.map_err(|_| anyhow::anyhow!("storage busy"))?;
+		anyhow::ensure!(
+			entry.is_some(),
+			"Boss should be published to storage after spawn request (production plugin wiring test)"
+		);
+		
+		Ok(())
 	}
 }

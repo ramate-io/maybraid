@@ -79,13 +79,13 @@ fn forward_create_character_ready(
 	mut finished: MessageReader<SpinRevealFinished>,
 	mut ready: MessageWriter<CreateCharacterReady>,
 	pending: Option<Res<PendingCreate>>,
+	mut commands: Commands,
 ) {
-	let Some(pending) = pending else {
+	let (Some(event), Some(pending)) = (finished.read().last(), pending) else {
 		return;
 	};
-	for event in finished.read() {
-		ready.write(CreateCharacterReady { id: pending.0, items: event.items.clone() });
-	}
+	ready.write(CreateCharacterReady { id: pending.0, items: event.items.clone() });
+	commands.remove_resource::<PendingCreate>();
 }
 
 #[cfg(test)]

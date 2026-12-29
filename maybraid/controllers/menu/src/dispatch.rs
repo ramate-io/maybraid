@@ -121,7 +121,7 @@ pub fn interpret_menu_pad(
 				});
 				controller.streams.len() - 1
 			});
-			let start_select = controller.start == crate::MenuStartPolicy::Select;
+			let start = controller.start;
 			let context_blocked = controller.context_blocked;
 			let stream = &mut controller.streams[index];
 			if stream.binding == binding && frame.sequence <= stream.sequence {
@@ -221,8 +221,12 @@ pub fn interpret_menu_pad(
 					return;
 				}
 			}
-			if !start_select
-				&& !frame.pad.just_pressed(maybraid_virtual_pad_controller::PadButton::A)
+			let start_advances = start == crate::MenuStartPolicy::Continue
+				&& !context_blocked
+				&& frame.pad.just_pressed(maybraid_virtual_pad_controller::PadButton::Start);
+			if start_advances
+				|| (start != crate::MenuStartPolicy::Select
+					&& !frame.pad.just_pressed(maybraid_virtual_pad_controller::PadButton::A))
 			{
 				events.retain(|nav| *nav != MenuNav::Select);
 			}
@@ -268,6 +272,14 @@ pub fn interpret_menu_pad(
 					.clone()
 					.map(|_| MenuNav::Back)
 					.trigger(&mut commands, move |routed| MenuNavImpulse::routed(routed));
+				return;
+			}
+			if start_advances {
+				input.consume_frame(&mut commands);
+				input
+					.clone()
+					.map(|_| menu_components::MenuAction::Continue)
+					.trigger(&mut commands, menu_components::MenuActionImpulse::routed);
 				return;
 			}
 			if inventory_suppressed {

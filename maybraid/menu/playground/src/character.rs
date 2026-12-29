@@ -672,6 +672,7 @@ fn sync_inventory_overlay(
 	mut overlay_sync: ResMut<OverlayUiSyncState>,
 	mut remembered: ResMut<CharacterInventorySession>,
 	icons: Option<Res<ItemIconCache>>,
+	catalog: Option<Res<lubikans::LubikanCatalog>>,
 	device: Res<InputPromptDevice>,
 ) {
 	let open = overlay.open == Some(INVENTORY_LABEL);
@@ -699,18 +700,24 @@ fn sync_inventory_overlay(
 		}
 		return;
 	}
-	let icon_progress = overlay_icon_progress(&menu_state.0, overlay.open, icons.as_deref());
+	let Some(inventory) = menu_state.0.inventory.as_ref() else { return };
+	let needs =
+		InventoryLayout::capture_needs(inventory, &menu_state.0.lubikans, catalog.as_deref());
+	let icon_progress = icons
+		.as_deref()
+		.map(|cache| cache.catalog_progress(needs.iter().map(|need| (need.key, need.silhouette))))
+		.unwrap_or_default();
 	let session = sessions.iter().next().map(|session| *session).unwrap_or(remembered.state);
 	let open_changed = overlay_sync.open != overlay.open;
 	let menu_changed = overlay_sync.menu_dirty
 		|| menu_state.is_changed()
+		|| catalog.as_ref().is_some_and(|catalog| catalog.is_changed())
 		|| remembered.rendered_section != Some(session.section)
 		|| remembered.rendered_drawer != Some(session.drawer)
 		|| remembered.rendered_expanded_section != Some(session.expanded_section)
 		|| overlay_sync.icon_progress != icon_progress;
-	let inventory_ready = inventory_overlay_ready(
-		&menu_state.0,
-		overlay.open,
+	let inventory_ready = inventory_captures_ready(
+		&needs,
 		icons.as_deref(),
 		overlay_sync.wait_started,
 		time.elapsed(),
@@ -726,10 +733,6 @@ fn sync_inventory_overlay(
 	if open_changed {
 		overlay_sync.wait_started = Some(time.elapsed());
 	}
-	let nodes = menu_state.0.menu_nodes();
-	let Some(node) = find_overlay_node(&nodes, INVENTORY_LABEL) else {
-		return;
-	};
 	let fonts = HudFonts::load(assets.as_ref());
 	let viewport = if let Some(viewport) = viewports.iter().next() {
 		viewport
@@ -744,6 +747,11 @@ fn sync_inventory_overlay(
 	};
 	commands.entity(viewport).insert(CharacterInventoryViewport);
 	if inventory_ready {
+		let layout = InventoryLayout::character_menu_with_lubikan_catalog(
+			inventory,
+			&menu_state.0.lubikans,
+			catalog.as_deref(),
+		);
 		let mut thumbnails = CatalogThumbs { icons: icons.as_deref() };
 		let session = sessions.get(viewport).map(|session| *session).unwrap_or(session);
 		fill_inventory_screen(
@@ -752,7 +760,7 @@ fn sync_inventory_overlay(
 			&fonts,
 			assets.as_ref(),
 			*device,
-			node,
+			&layout.node,
 			menu_state.0.overlay_editable(INVENTORY_LABEL),
 			&session,
 			&mut thumbnails,
@@ -834,8 +842,17 @@ fn inventory_overlay_ready(
 	let Some(inventory) = menu.inventory.as_ref() else {
 		return true;
 	};
-	let layout = InventoryLayout::character_menu(inventory);
-	let reports = layout.captures.iter().map(|need| {
+	let captures = InventoryLayout::capture_needs(inventory, &menu.lubikans, None);
+	inventory_captures_ready(&captures, icons, wait_started, now)
+}
+
+fn inventory_captures_ready(
+	captures: &[character_creation_menus::InventoryIconNeed],
+	icons: Option<&ItemIconCache>,
+	wait_started: Option<Duration>,
+	now: Duration,
+) -> bool {
+	let reports = captures.iter().map(|need| {
 		icons.is_some_and(|cache| cache.catalog_need_is_terminal(need.key, need.silhouette))
 	});
 	let waited = wait_started

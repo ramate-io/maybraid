@@ -310,6 +310,42 @@ fn target_loss_keeps_last_snapshot() -> Result<()> {
 }
 
 #[test]
+fn untargeted_cast_ignores_cached_contacts_but_tracks_its_emission_socket() -> Result<()> {
+	let mut app = attack_app(0.05);
+	let owner = spawn_owner(&mut app, Vec3::ZERO);
+	let target = spawn_target(&mut app, Vec3::X * 8.0, 100.0);
+	let socket = app.world_mut().spawn(Transform::from_translation(Vec3::Y)).id();
+	observe(&mut app, owner, target, Vec3::X * 8.0);
+	app.update();
+
+	app.world_mut().write_message(
+		BeginAttack::new(owner, WAVE)
+			.without_target_tracking()
+			.with_emission_socket(socket),
+	);
+	app.update();
+	let initial = first_instance(&mut app).ok_or_else(|| anyhow!("missing untargeted cast"))?;
+	assert_eq!(initial.snapshot.direction, Vec3::NEG_Z);
+	assert_eq!(initial.live_target, None);
+	assert_eq!(initial.snapshot.emission, Vec3::Y);
+
+	let moved_socket = Vec3::new(1.0, 2.0, -3.0);
+	observe(&mut app, owner, target, Vec3::X * 5.0);
+	app.world_mut().entity_mut(socket).insert((
+		Transform::from_translation(moved_socket),
+		GlobalTransform::from_translation(moved_socket),
+	));
+	app.update();
+	let updated = first_instance(&mut app).ok_or_else(|| anyhow!("missing windup"))?;
+	assert_eq!(updated.stage, AttackStage::Windup);
+	assert_eq!(updated.snapshot.direction, initial.snapshot.direction);
+	assert_eq!(updated.snapshot.aim_point, initial.snapshot.aim_point);
+	assert_eq!(updated.live_target, None);
+	assert_eq!(updated.snapshot.emission, moved_socket);
+	Ok(())
+}
+
+#[test]
 fn owner_despawn_cleans_instance_and_bindings() -> Result<()> {
 	let mut app = attack_app(0.1);
 	let owner = spawn_owner(&mut app, Vec3::ZERO);

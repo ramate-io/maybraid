@@ -222,6 +222,8 @@ pub enum MenuAction {
 	Delete,
 	/// Menu / Start. Gallery Create. Enter still selects.
 	Create,
+	/// Start / Enter. Advance from the Starter Kit regardless of focus.
+	Continue,
 }
 #[derive(EntityEvent, Clone, Copy, Debug)]
 pub struct MenuActionImpulse {

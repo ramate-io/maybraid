@@ -2,8 +2,8 @@
 
 use bevy::prelude::*;
 use maybraid_audio::{
-	Audio, AudioBus, AudioClip, AudioPlugin, AudioSystems, Mixer, SpatialOneShot,
-	CHANGE_ITEM_SPATIAL_RADIUS,
+	Audio, AudioBus, AudioClip, AudioPlugin, AudioSystems, Mixer, SpatialListener,
+	SpatialOneShot, CHANGE_ITEM_SPATIAL_RADIUS,
 };
 
 use crate::overlay::SkillMapOverlayCue;

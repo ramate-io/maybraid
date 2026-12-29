@@ -7,7 +7,7 @@
 use attacks::{AttackInstance, AttackStage, AttackSystems};
 use bevy::prelude::*;
 
-use crate::{BikanwardaAttackParams, EyeGlowCue, BRAY};
+use crate::{canonical_attack_id, BikanwardaAttackParams, EyeGlowCue, BRAY};
 
 /// Mouth / wave emission. Encounter scripts pass this as `BeginAttack::emission_socket`.
 #[derive(Component, Clone, Copy, Debug, Default)]
@@ -131,7 +131,7 @@ fn drive_head_flick(
 	for (entity, parent, mut transform, rest) in &mut heads {
 		let Some(instance) = instances.iter().find(|instance| {
 			instance.owner == parent.parent()
-				&& instance.definition == BRAY
+				&& canonical_attack_id(instance.definition) == BRAY
 				&& instance.stage == AttackStage::Windup
 		}) else {
 			continue;
@@ -140,10 +140,11 @@ fn drive_head_flick(
 			commands.entity(entity).insert(HeadRestPose(transform.rotation));
 		}
 		let rest_rotation = rest.map(|pose| pose.0).unwrap_or(transform.rotation);
-		let t = (instance.stage_age / params.bray.windup.max(1e-3)).clamp(0.0, 1.0);
+		let bray = params.for_attack(instance.definition).bray;
+		let t = (instance.stage_age / bray.windup.max(1e-3)).clamp(0.0, 1.0);
 		let envelope = (t * std::f32::consts::PI).sin();
 		transform.rotation =
-			rest_rotation * Quat::from_rotation_x(-params.bray.head_flick_pitch * envelope);
+			rest_rotation * Quat::from_rotation_x(-bray.head_flick_pitch * envelope);
 	}
 }
 
@@ -155,7 +156,7 @@ fn restore_head_on_end(
 	for (entity, parent, mut transform, rest) in &mut heads {
 		let live = instances.iter().any(|instance| {
 			instance.owner == parent.parent()
-				&& instance.definition == BRAY
+				&& canonical_attack_id(instance.definition) == BRAY
 				&& instance.stage == AttackStage::Windup
 		});
 		if live {

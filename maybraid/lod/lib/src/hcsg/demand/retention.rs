@@ -48,7 +48,55 @@ pub(super) fn retention_plan(state: &DemandState) -> HashMap<TypeId, Vec<bevy::s
 				.extend(subscription.regions.iter().copied());
 		}
 	}
+	for regions in regions_by_type.values_mut() {
+		regions.dedupe_identical_boxes();
+	}
 	regions_by_type
+}
+
+/// Collapses identical boxes from the union of live subscriptions. The
+/// retention set is unchanged; sweeps and margin expansion do less work.
+trait RetentionRegionList {
+	fn dedupe_identical_boxes(&mut self);
+}
+
+impl RetentionRegionList for Vec<Aabb3d> {
+	fn dedupe_identical_boxes(&mut self) {
+		if self.len() <= 1 {
+			return;
+		}
+		self.sort_by(|a, b| {
+			a.min
+				.x
+				.total_cmp(&b.min.x)
+				.then_with(|| a.min.y.total_cmp(&b.min.y))
+				.then_with(|| a.min.z.total_cmp(&b.min.z))
+				.then_with(|| a.max.x.total_cmp(&b.max.x))
+				.then_with(|| a.max.y.total_cmp(&b.max.y))
+				.then_with(|| a.max.z.total_cmp(&b.max.z))
+		});
+		self.dedup_by(|a, b| a.min == b.min && a.max == b.max);
+	}
+}
+
+#[cfg(test)]
+mod dedupe_tests {
+	use bevy::math::Vec3;
+
+	use super::*;
+
+	fn box_at(x: f32) -> Aabb3d {
+		Aabb3d::from_min_max(Vec3::new(x, 0.0, 0.0), Vec3::new(x + 1.0, 1.0, 1.0))
+	}
+
+	#[test]
+	fn dedupe_identical_boxes_collapses_duplicates() {
+		let a = box_at(0.0);
+		let b = box_at(1.0);
+		let mut regions = vec![a, b, a, b, a];
+		regions.dedupe_identical_boxes();
+		assert_eq!(regions, vec![a, b]);
+	}
 }
 
 impl HcsgDemand {

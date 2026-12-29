@@ -35,16 +35,22 @@ pub struct Busy;
 /// or eviction sweep holds a store lock.
 ///
 /// Blocking reads ([`Self::get`], [`Self::entry`], [`Self::overlapping`],
-/// [`Self::membership_revision`], [`Self::contains`]) are for the generation
-/// worker and for tests that drive storage directly. Production frame code
-/// should still prefer the `try_*` methods. [`Self::clear`] and
-/// [`Self::remove`] are test and setup helpers; production clears stores
-/// through session restart ([`Self::clear_derived`]); the worker evicts
-/// through internal sweeps.
+/// [`Self::membership_revision`], [`Self::contains`], [`Self::len`]) are for
+/// the generation worker (via [`GenerationContext`](super::context::GenerationContext))
+/// and for tests that drive storage directly. Production frame code should
+/// still prefer the `try_*` methods. [`Self::clear`] and [`Self::remove`] are
+/// test and setup helpers; production clears stores through session restart
+/// ([`Self::clear_derived`]); the worker evicts through internal sweeps.
 #[derive(Resource, Clone, Default)]
 pub struct HcsgStorage(Arc<Registry>);
 
 impl HcsgStorage {
+	/// Sets the demand reference for invalidating subscriptions on publish.
+	/// Called by runtime initialization after both storage and demand are created.
+	pub(crate) fn set_demand(&self, demand: super::demand::HcsgDemand) {
+		*self.0.demand.write().unwrap() = Some(demand);
+	}
+
 	pub(in crate::hcsg) fn same_storage(&self, other: &Self) -> bool {
 		Arc::ptr_eq(&self.0, &other.0)
 	}

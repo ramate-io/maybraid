@@ -2,6 +2,8 @@
 //!
 //! Input-to-activation routing lives in `maybraid-gameplay` `powers`.
 
+mod pillar_charge;
+
 use bevy::prelude::*;
 use lubikans::{LubikanSystems, LubikansPlugin};
 use lubikans_damage::LubikanDamagePlugin;
@@ -26,6 +28,7 @@ impl Plugin for WorldLubikanPlugin {
 			app.add_plugins(LubikanDamagePlugin);
 		}
 
+		pillar_charge::configure(app);
 		app.add_systems(
 			PreUpdate,
 			(

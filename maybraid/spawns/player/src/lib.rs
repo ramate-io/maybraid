@@ -18,7 +18,7 @@ pub use arrival::{
 	next_candidate_in_direction, reset_first_spawn_offer, ArrivalPhase, PendingPlayerRespawn,
 	WorldPlayerRespawnConfig, WorldPlayerRespawnState,
 };
-pub use controller::{begin_player_arrivals, PlayerArrivalPolicy};
+pub use controller::{begin_player_arrivals, PlayerArrivalIntent, PlayerArrivalPolicy};
 pub use handoff::{
 	complete_player_handoffs, ActivatePlayerArrival, ActorSpawned, ArrivalActorFailed,
 	ArrivalActorReady, PlayerArrivalCompleted, PlayerArrivalFailed,

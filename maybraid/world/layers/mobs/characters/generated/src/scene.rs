@@ -124,6 +124,28 @@ pub enum CharacterSceneSystems {
 	Materialize,
 }
 
+/// The shared body materialization used by generated and authored mob members.
+/// The recipe remains responsible for art, inventory, and its own intelligence.
+pub fn materialize_mob_body(
+	commands: &mut Commands,
+	body: Entity,
+	hull: characters::LocomotionCapsule,
+	running_factor: f32,
+	jump_factor: f32,
+) -> NpcBody {
+	let npc_body = NpcBody {
+		agent_radius: hull.radius,
+		feet_below_origin: hull.half_height(),
+		eye_height: (hull.length + 2.0 * hull.radius) * 0.8,
+	};
+	apply_character_controller(commands, body, hull);
+	apply_character_mobility(commands, body, running_factor, jump_factor);
+	commands
+		.entity(body)
+		.insert((Npc, PlayerLook::default(), MobMemberBody(npc_body)));
+	npc_body
+}
+
 pub(crate) fn materialize_character_scenes(
 	mut commands: Commands,
 	scenes: Query<
@@ -134,30 +156,22 @@ pub(crate) fn materialize_character_scenes(
 	for (body, recipe, transform, belongs_to_mob) in &scenes {
 		let model = recipe.species.model(recipe.build, &recipe.inventory);
 		let hull = model.hull();
-		let npc_body = NpcBody {
-			agent_radius: hull.radius,
-			feet_below_origin: hull.half_height(),
-			eye_height: (hull.length + 2.0 * hull.radius) * 0.8,
-		};
 		let sheet = recipe.sheet();
 		let health = Health::from_max(f32::from(sheet.health));
-		apply_character_controller(&mut commands, body, hull);
-		apply_character_mobility(
+		let npc_body = materialize_mob_body(
 			&mut commands,
 			body,
+			hull,
 			f32::from(sheet.running) / f32::from(CharacterSheet::BASE.running),
 			f32::from(sheet.jump) / f32::from(CharacterSheet::BASE.jump),
 		);
 		commands.entity(body).insert((
 			Name::new(format!("{:?} {:?}", recipe.species, recipe.brains)),
-			Npc,
-			PlayerLook::default(),
 			PlayerYawOwner::Wish,
 			recipe.build,
 			recipe.species,
 			recipe.brains,
 			CharacterStats(sheet),
-			MobMemberBody(npc_body),
 			SpotSubject::new(
 				InterestLayers::CHARACTER,
 				SpotBounds::capsule(hull.radius, hull.half_height()),

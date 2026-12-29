@@ -52,7 +52,7 @@ use vegetation_grass_field::{
 	GroveVisibleSpan, PendingBufferCopy, PendingBufferWrite, RetainedGroveFrame,
 	INITIAL_LIST_ITEMS,
 };
-use vegetation_groves::temperate_lower_massives::StorybookFieldArea;
+
 use vegetation_shaders::shadows::{
 	SetVegetationShadowReceive, ShadowReceiverLayout, ShadowReceiverPlugin,
 };
@@ -74,7 +74,7 @@ use crate::shaders::{
 	FINALIZE_SHADER, FOLIAGE_SHADER, SELECT_FOLIAGE_SHADER, SELECT_WOOD_SHADER, WOOD_SHADER,
 };
 use crate::template::{LeafTemplate, WoodTemplate};
-use crate::topology::MAX_LEAVES_PER_PLANT;
+
 use crate::SELECT_WORKGROUP;
 
 pub struct TreeGpuPlugin;
@@ -122,15 +122,11 @@ impl Plugin for TreeGpuPlugin {
 #[derive(Default, Deref, DerefMut, Resource)]
 struct PendingTreeQueues(PendingQueues);
 
-/// Device requirements for the bounded natural tile experiment.
-pub fn supports_world_tree_field(
-	adapter: &RenderAdapter,
-	device: &RenderDevice,
-	area: StorybookFieldArea,
-) -> bool {
+/// Device requirements for the resident world catalog.
+pub fn supports_world_tree_field(adapter: &RenderAdapter, device: &RenderDevice) -> bool {
 	let flags = adapter.get_downlevel_capabilities().flags;
 	let limits = device.limits();
-	let leaf_count = area.max_plants() * MAX_LEAVES_PER_PLANT;
+	let leaf_count = crate::OWNER_DESCRIPTOR_CAPACITY;
 	// The leaf descriptor buffer is larger than the plant/branch buffers and a compact list.
 	let largest_buffer = u64::from(leaf_count) * LEAF_DESCRIPTOR_STRIDE;
 	flags.contains(
@@ -166,15 +162,8 @@ fn detect_capability(
 	// The normal native world uses GPU fields too. Never admit geometry on
 	// a backend lacking the storage or indirect limits required to draw it.
 	let mode = requested_world_tree_mode().unwrap_or(GrassGpuMode::GpuDriven);
-	capability.mode = if supports_world_tree_field(
-		&adapter,
-		&device,
-		StorybookFieldArea::from_env().unwrap_or(StorybookFieldArea::Neighborhood),
-	) {
-		mode
-	} else {
-		GrassGpuMode::Unsupported
-	};
+	capability.mode =
+		if supports_world_tree_field(&adapter, &device) { mode } else { GrassGpuMode::Unsupported };
 	info!(target: "maybraid.tree_field", ?mode, actual = ?capability.mode, "render backend selection");
 	readiness.configure(
 		device.limits().max_storage_buffer_binding_size,

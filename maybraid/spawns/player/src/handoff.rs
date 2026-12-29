@@ -59,11 +59,12 @@ impl ArrivalActorFailed {
 pub struct ActivatePlayerArrival {
 	pub identity: SpawnIdentity,
 	pub actor: Entity,
+	pub first_life: bool,
 }
 
 impl ActivatePlayerArrival {
 	pub const fn new(identity: SpawnIdentity, actor: Entity) -> Self {
-		Self { identity, actor }
+		Self { identity, actor, first_life: false }
 	}
 
 	pub fn matches(self, identity: SpawnIdentity) -> bool {
@@ -78,10 +79,11 @@ impl ActivatePlayerArrival {
 		actor: Entity,
 		state: &mut WorldPlayerRespawnState,
 	) -> Option<Self> {
+		let first_life = state.pending.as_ref().is_some_and(|pending| pending.first_life);
 		if !state.complete_arrival(identity, attempt) {
 			return None;
 		}
-		Some(Self::new(identity, actor))
+		Some(Self { identity, actor, first_life })
 	}
 }
 
@@ -90,11 +92,12 @@ impl ActivatePlayerArrival {
 pub struct PlayerArrivalCompleted {
 	pub identity: SpawnIdentity,
 	pub actor: Entity,
+	pub first_life: bool,
 }
 
 impl PlayerArrivalCompleted {
 	pub const fn new(identity: SpawnIdentity, actor: Entity) -> Self {
-		Self { identity, actor }
+		Self { identity, actor, first_life: false }
 	}
 
 	pub fn matches(self, identity: SpawnIdentity) -> bool {
@@ -102,7 +105,11 @@ impl PlayerArrivalCompleted {
 	}
 
 	pub fn from_activation(activation: ActivatePlayerArrival) -> Self {
-		Self::new(activation.identity, activation.actor)
+		Self {
+			identity: activation.identity,
+			actor: activation.actor,
+			first_life: activation.first_life,
+		}
 	}
 }
 
