@@ -12444,6 +12444,7 @@ dependencies = [
  "durham",
  "lod",
  "lod-avian",
+ "terrain-watersheds",
  "vegetation-grass-field",
  "vegetation-shaders",
 ]

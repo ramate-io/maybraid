@@ -67,6 +67,13 @@ pub(crate) struct Ground {
 impl Ground {
 	pub(crate) fn generate(&self, world: u32, key: Owner) -> Result<Patch, Pending> {
 		let mut patch = Patch::generate(world, key, |p| self.sample(p))?;
+		// River detail shares the coast crossing and development exclusions below.
+		crate::shore::dress_banks(
+			&mut patch,
+			world,
+			self.cells.iter().flat_map(|t| &t.marazion_fills),
+			|p| self.sample(p),
+		)?;
 		let mut seen = Vec::new();
 		for terrain in &self.cells {
 			for op in &terrain.modulations {
@@ -203,6 +210,14 @@ pub(crate) fn update(
 		}
 		if let Some(result) = block_on(poll_once(task)) {
 			if let Ok(patch) = result {
+				if settings.diagnostics {
+					for block in &patch.blocks {
+						if let Some(level) = block.water_level {
+							info!(target: "maybraid.rock_field", owner = ?k, kind = ?block.id.recipe,
+        center = ?block.center, level, "shoreline rock admitted");
+						}
+					}
+				}
 				changed = true;
 				field.patches.insert(*k, Arc::new(patch));
 			}

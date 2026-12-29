@@ -102,7 +102,7 @@ impl GrassSelection {
 	pub(crate) fn patch(
 		&self,
 		extent: GroveExtent,
-		height: impl FnMut(Vec2) -> Option<f32>,
+		column: impl FnMut(Vec2) -> Option<(f32, bool)>,
 	) -> Option<GrassPatch> {
 		let habitats = self
 			.kinds
@@ -111,12 +111,12 @@ impl GrassSelection {
 			return None;
 		}
 		let min = extent.min();
-		let patch = GrassPatch::population(
+		let patch = GrassPatch::population_with_water(
 			Vec2::new(min.x, min.z),
 			extent.max().x - min.x,
 			self.seed,
 			habitats,
-			height,
+			column,
 		);
 		(!patch.is_empty()).then(|| patch.with_ground_weights(self.climate))
 	}
@@ -207,7 +207,7 @@ mod tests {
 			let patch = grass
 				.patch(grove.extent, |p| {
 					calls += 1;
-					Some(p.x + p.y)
+					Some((p.x + p.y, false))
 				})
 				.ok_or_else(|| anyhow::anyhow!("missing population"))?;
 			assert_eq!(calls, 33 * 33);

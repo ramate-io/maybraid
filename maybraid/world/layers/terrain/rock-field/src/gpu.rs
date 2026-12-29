@@ -405,7 +405,7 @@ fn encode(patch: &Patch) -> [u8; SLOT_BYTES] {
 			b.center.extend(b.id.recipe as u32 as f32),
 			b.half.extend(b.profile_seed() as f32),
 			Vec4::new(b.yaw.cos(), b.yaw.sin(), b.dip.cos(), b.dip.sin()),
-			Vec4::new(b.tone, b.wet, hue, b.support),
+			Vec4::new(b.tone, b.water_level.unwrap_or(-1.0e20), hue, b.support),
 		];
 		for (word, n) in dest.chunks_exact_mut(4).zip(values.into_iter().flat_map(|v| v.to_array()))
 		{
@@ -699,7 +699,7 @@ mod tests {
 			yaw: 0.,
 			dip: 0.,
 			tone: 0.5,
-			wet: -400.,
+			water_level: Some(-400.),
 			support: -412.,
 		};
 		let data = encode(&Patch { owner: b.id.owner, blocks: vec![b], overflow: 0 });

@@ -15,6 +15,7 @@ struct PopulationTile {
     coverage: f32,
     habitats: array<u32,9>,
     climate: vec4<u32>,
+    wet: array<u32,35>,
     heights: array<f32>,
 }
 
@@ -27,6 +28,19 @@ struct Recipe {
 @group(0) @binding(0) var<storage, read> tile: PopulationTile;
 @group(0) @binding(1) var<storage, read_write> blades: array<BladeDescriptor>;
 @group(0) @binding(2) var<storage, read> recipes: array<Recipe>;
+
+fn flooded(i: u32) -> f32 {
+    return f32((tile.wet[i >> 5u] >> (i & 31u)) & 1u);
+}
+
+// Interpolate within the same 3.125 m quad as the planting height.
+fn water_weight(uv: vec2<f32>) -> f32 {
+    let q = uv * 32.0;
+    let i = u32(q.x) + 33u * u32(q.y);
+    let f = fract(q);
+    return mix(mix(flooded(i), flooded(i+1u), f.x),
+               mix(flooded(i+33u), flooded(i+34u), f.x), f.y);
+}
 
 // Bilinear height and analytic gradient of the very same surface. A missing
 // corner marks a hole. No blades span cliffs or gaps in the terrain.
@@ -79,6 +93,12 @@ fn populate(@builtin(global_invocation_id) gid: vec3<u32>) {
     var habitat = tile.habitats[4];
     if ((tile.flags & 1u) == 0u) {
         habitat = tile.habitats[habitat_index(uv, p, id)];
+    }
+    if ((tile.flags & 4u) != 0u) {
+        let water = water_weight(uv);
+        if (water >= 0.5) { return; }
+        // Break the reed margin into irregular runs on the dry lip.
+        if (water > 0.025 && value_noise_2(p / 12.0) > 0.34) { habitat = 3u; }
     }
     if (habitat == 0u) { return; }
     let recipe = recipes[3u * habitat + layer];

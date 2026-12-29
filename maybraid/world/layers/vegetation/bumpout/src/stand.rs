@@ -14,6 +14,9 @@ use crate::{BumpOut, BumpOutMaterial};
 const SITES: u16 = 12;
 const RAW_SIDE: usize = 6;
 const MAX_SIDE: usize = 12;
+// Integers of at most 24 bits are exactly representable in a float lane.
+const MASK_BITS: usize = 24;
+const MASK_WORDS: usize = MAX_SIDE * MAX_SIDE / MASK_BITS;
 const RASTER_WORDS: usize = RAW_SIDE * RAW_SIDE;
 
 /// Small patches keep exact heights. Wider patches use three unsigned
@@ -21,6 +24,7 @@ const RASTER_WORDS: usize = RAW_SIDE * RAW_SIDE;
 /// material. Only the vertex stage unpacks them.
 #[derive(Clone)]
 pub struct StandPatch {
+	wet: [u32; MASK_WORDS],
 	words: [f32; MAX_SIDE * MAX_SIDE / 3],
 	side: usize,
 	low: f32,
@@ -30,6 +34,11 @@ pub struct StandPatch {
 
 impl StandPatch {
 	pub fn sample(width: f32, height_at: impl Fn(f32, f32) -> f32) -> Self {
+		Self::sample_with_water(width, |x, z| (height_at(x, z), false))
+	}
+
+	pub fn sample_with_water(width: f32, column: impl Fn(f32, f32) -> (f32, bool)) -> Self {
+		let mut wet = [0; MASK_WORDS];
 		let side = if width <= 160. {
 			RAW_SIDE
 		} else if width <= 320. {
@@ -43,7 +52,11 @@ impl StandPatch {
 		let mut high = f32::NEG_INFINITY;
 		let heights = &mut samples[..side * side];
 		for (i, h) in heights.iter_mut().enumerate() {
-			*h = height_at((i % side) as f32 * step, (i / side) as f32 * step);
+			let (bed, water) = column((i % side) as f32 * step, (i / side) as f32 * step);
+			*h = bed;
+			if water {
+				wet[i / MASK_BITS] |= 1 << (i % MASK_BITS);
+			}
 			low = low.min(*h);
 			high = high.max(*h);
 		}
@@ -56,7 +69,7 @@ impl StandPatch {
 				*dst = (byte(triple[0]) | byte(triple[1]) << 8 | byte(triple[2]) << 16) as f32;
 			}
 		}
-		Self { words, side, low, high, width }
+		Self { wet, words, side, low, high, width }
 	}
 
 	fn material(&self, canopy: &BumpOut) -> BumpOutMaterial {
@@ -64,7 +77,16 @@ impl StandPatch {
 		let uniform = &mut material.uniform;
 		uniform.scalars[2] =
 			Vec4::new(self.width, f32::from(SITES), self.low, (self.high - self.low) / 255.);
-		uniform.scalars[3].x = self.side as f32;
+		// Heights use scalars[4..7]. The remaining lanes carry the 12x12
+		// water mask without allocating another texture or changing the ABI.
+		uniform.scalars[3] =
+			Vec4::new(self.side as f32, self.wet[0] as f32, self.wet[1] as f32, self.wet[2] as f32);
+		uniform.scalars[7] = Vec4::new(
+			self.wet[3] as f32,
+			self.wet[4] as f32,
+			self.wet[5] as f32,
+			if self.wet == [0; MASK_WORDS] { 0. } else { 1. },
+		);
 		for (i, &value) in self.words[..RASTER_WORDS].iter().enumerate() {
 			uniform.rasters[5 + i / 12][i / 4 % 3][i % 4] = value;
 		}
@@ -151,6 +173,25 @@ fn resolve_stands(
 mod tests {
 	use super::*;
 	use crate::BumpOutNeighborhood;
+
+	#[test]
+	fn wet_columns_pack_exactly_even_in_the_last_far_cell() {
+		let canopy = BumpOut::from_neighborhood(
+			BumpOutNeighborhood::uniform(0.31, 9., 0.6, 23., 8.),
+			[Color::WHITE],
+			Default::default(),
+		);
+		for width in [160., 320., 640.] {
+			let patch = StandPatch::sample_with_water(width, |x, z| (x - z, z > 0.));
+			let u = patch.material(&canopy).uniform;
+			assert_eq!(u.scalars[7].w, 1.);
+			for i in 0..patch.side * patch.side {
+				let word = i / MASK_BITS;
+				let value = if word < 3 { u.scalars[3][word + 1] } else { u.scalars[7][word - 3] };
+				assert_eq!((value as u32 >> (i % MASK_BITS)) & 1, u32::from(i >= patch.side));
+			}
+		}
+	}
 
 	#[test]
 	fn terrain_raster_preserves_profile_and_shared_edges() {

@@ -28,6 +28,8 @@ use crate::pad::PadComplex;
 /// Durham [`Terrain`] plus overlapping development pads.
 #[derive(Debug, Clone, Component)]
 pub struct TerrainWithPads {
+	/// Shared water surfaces. Query against the final bed, including any pads.
+	pub fills: Vec<terrain_watersheds::WaterFill>,
 	pub cell: Aabb3d,
 	pub sdf: Arc<ComposedTerrain>,
 	pub material: Handle<TerrainShader>,
@@ -57,6 +59,7 @@ impl TerrainWithPads {
 				wall_faces: terrain.wall_faces,
 				pad_count: 0,
 				stream_ring: terrain.stream_ring,
+				fills: terrain.marazion_fills.clone(),
 			};
 		}
 		let mut sdf: TerrainSdf = terrain.sdf.terrain().clone();
@@ -71,6 +74,7 @@ impl TerrainWithPads {
 			wall_faces: WallFaces::ALL,
 			pad_count,
 			stream_ring: terrain.stream_ring,
+			fills: terrain.marazion_fills.clone(),
 		}
 	}
 
@@ -296,6 +300,7 @@ mod tests {
 			wall_faces: WallFaces::NONE,
 			pad_count: 0,
 			stream_ring: Some(ring),
+			fills: Vec::new(),
 		}
 	}
 

@@ -86,7 +86,7 @@ fn fragment(in: StoneVertex) -> @location(0) vec4<f32> {
     let cap = mix(in.mineral,vec3<f32>(0.83,0.81,0.63),0.31+0.22*wash);
     let edge = smoothstep(0.36,0.83,n.y+0.24*(wash-0.5));
     let stone = mix(face,cap,edge) + vein*vec3<f32>(0.143,0.114,0.085);
-    let damp = select(1.0,0.55+0.45*smoothstep(-0.15,0.25,in.world.y-in.data.y),in.data.y!=0.0);
+    let damp = 0.55+0.45*smoothstep(-0.15,0.25,in.world.y-in.data.y);
     let lit = painterly_lit(stone,n,sun,h*0.32+0.19)*damp*mix(0.52,1.0,shade);
     if (in.data.z>0.0) {return vec4<f32>(in.data.z,1.0-in.data.z,in.data.w,1.0);}
     return vec4<f32>(apply_fog(lit,in.world),1.0);

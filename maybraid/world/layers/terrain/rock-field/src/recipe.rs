@@ -55,7 +55,7 @@ pub struct Block {
 	pub yaw: f32,
 	pub dip: f32,
 	pub tone: f32,
-	pub wet: f32,
+	pub water_level: Option<f32>,
 	/// Lowest sampled contact, also anchors the small GPU-only stones.
 	pub support: f32,
 }
@@ -153,7 +153,7 @@ impl Patch {
 			yaw,
 			dip,
 			tone,
-			wet: 0.,
+			water_level: None,
 			support: lo,
 		});
 		Ok(())
@@ -315,7 +315,7 @@ mod tests {
 				yaw: 0.,
 				dip: 0.,
 				tone: 0.,
-				wet: 0.,
+				water_level: None,
 				support: 0.,
 			});
 		}

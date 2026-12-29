@@ -120,14 +120,29 @@ fn ground_height(i: u32, side: u32) -> f32 {
     return bump.scalars[2].z + bump.scalars[2].w * f32(height);
 }
 
-fn ground_at(uv: vec2<f32>) -> f32 {
+// Six exact 24-bit integers share the two spare rows of the stand material.
+fn stand_water(i: u32) -> f32 {
+    let word = i / 24u;
+    var bits: u32;
+    if (word < 3u) { bits = u32(bump.scalars[3][word + 1u]); }
+    else { bits = u32(bump.scalars[7][word - 3u]); }
+    return f32((bits >> (i % 24u)) & 1u);
+}
+
+fn ground_at(uv: vec2<f32>) -> vec2<f32> {
     let side = u32(bump.scalars[3].x);
     let grid = saturate(uv) * f32(side - 1u);
     let cell = min(vec2<u32>(grid), vec2<u32>(side - 2u));
     let i = cell.x + side * cell.y;
     let f = grid - vec2<f32>(cell);
-    return mix(mix(ground_height(i, side), ground_height(i + 1u, side), f.x),
+    var water = 0.0;
+    if (bump.scalars[7].w > 0.0) {
+        water = mix(mix(stand_water(i), stand_water(i+1u), f.x),
+                    mix(stand_water(i+side), stand_water(i+side+1u), f.x), f.y);
+    }
+    let height = mix(mix(ground_height(i, side), ground_height(i + 1u, side), f.x),
         mix(ground_height(i + side, side), ground_height(i + side + 1u, side), f.x), f.y);
+    return vec2<f32>(height, water);
 }
 
 // Pick one of four child sites. The 320 m and 640 m terrain cells
@@ -151,7 +166,8 @@ fn stand_vertex(slot: vec3<f32>, origin: vec3<f32>) -> BumpOutVertexOutput {
     let jitter = vec2<f32>(hash21(key + 12.4), hash21(key - 18.7));
     let xz = (key + 0.08 + jitter * 0.84) * (pitch / stride);
     let uv = (xz - origin.xz) / span;
-    let root = vec3<f32>(xz.x, ground_at(uv), xz.y);
+    let column = ground_at(uv);
+    let root = vec3<f32>(xz.x, column.x, xz.y);
     let distance_m = distance(root, view.world_position.xyz);
     let radius = bump.scalars[1].w;
     let growth = smoothstep(0.90 * radius, 1.06 * radius, distance_m);
@@ -166,7 +182,7 @@ fn stand_vertex(slot: vec3<f32>, origin: vec3<f32>) -> BumpOutVertexOutput {
     let grove = value_noise_2d(xz * 0.009, bump.noise.z + 91.7);
     let spacing = min(1.0, pitch / max(1.0, average * 0.49));
     let chance = density * (1.2 + 3.7 * grove) * spacing * spacing;
-    if (growth <= 0.0 || species == 0u || hash21(key + 86.2) > chance) {
+    if (column.y >= 0.5 || growth <= 0.0 || species == 0u || hash21(key + 86.2) > chance) {
         out.position = vec4<f32>(0.0, 0.0, -1.0, 1.0);
         return out;
     }
