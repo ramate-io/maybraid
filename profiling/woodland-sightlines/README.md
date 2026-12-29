@@ -37,3 +37,15 @@ for grade in [0.0, 0.35, 0.67, 0.98] {
     println!("{grade} {count} {peak}");
 }
 ```
+
+## Area 1746 in Discovery
+
+Captured at noon on Linux software Vulkan at 1024 × 576 with Sharp, Low shadows, proxy canopies and GPU vegetation. Use `--start-at=1746.8,1037.9` and the same four free-camera poses as the [rock survey](../rock-field/variety/README.md). A disposable launcher paused camera drawing during startup and gave streaming extra time. These images show the game after streaming, without the HUD. They do not measure performance.
+
+| [Grass bed](noon-grass.png) | [Settlement canopy](noon-settled.png) |
+| --- | --- |
+| ![Looking across the grass bed](noon-grass.png) | ![Mature trees against the roofline](noon-settled.png) |
+
+[Elevated view](noon-crowns.png) shows the breaks in the grass at distance. Some background trees appear detached against the canyon walls. Root contact at that distance remains unverified.
+
+[Tower view](edge.png) looks across a lower, more open stand inside the settlement.
