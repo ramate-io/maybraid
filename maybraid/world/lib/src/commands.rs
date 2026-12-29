@@ -279,6 +279,17 @@ pub enum DebugCommand {
 	},
 	/// Teleport the player to the specified XYZ world position.
 	Teleport { x: f32, y: f32, z: f32 },
+	/// In the world playground, fire a laser, save noon and dusk views and exit.
+	LaserTrails {
+		dir: PathBuf,
+		#[arg(long, value_enum, default_value = "braid")]
+		family: firearms::LaserFamily,
+		#[arg(long, value_enum, default_value = "multicolor")]
+		palette: firearms::LaserPalette,
+		/// Rendered frames to allow for streaming after the beam reaches full length.
+		#[arg(long, default_value_t = 30)]
+		settle: u32,
+	},
 	/// Capture a timed sequence of screenshots.
 	Capture {
 		/// Output directory for frames
@@ -557,6 +568,14 @@ impl DebugCommand {
 				commands.spawn(RequestTeleport { position: Vec3::new(x, y, z) });
 				*console = format!("debug teleport ({}, {}, {}): pending", x, y, z);
 			}
+			DebugCommand::LaserTrails { dir, family, palette, settle } => {
+				*console = format!("laser trails {family:?} → {}", dir.display());
+				commands.insert_resource(crate::laser_capture::LaserCapture::new(
+					dir,
+					firearms::LaserStyle::preset(family).with_palette(palette),
+					settle,
+				));
+			}
 			DebugCommand::Capture { dir, every, count } => {
 				commands.spawn(RequestCapture { dir, interval_secs: every, count });
 				*console = format!("debug capture: {} frames every {:.1}s", count, every);
@@ -627,6 +646,21 @@ impl GameCommand for PlaygroundCommand {
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[cfg(feature = "debug-commands")]
+	#[test]
+	fn parse_laser_capture() -> Result<(), String> {
+		let command = PlaygroundCommand::parse_line("debug laser-trails stills --family spectral")?;
+		assert!(matches!(
+			command,
+			PlaygroundCommand::Debug(DebugCommand::LaserTrails {
+				family: firearms::LaserFamily::Spectral,
+				settle: 30,
+				..
+			})
+		));
+		Ok(())
+	}
 
 	#[cfg(feature = "debug-commands")]
 	#[test]

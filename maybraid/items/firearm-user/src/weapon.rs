@@ -1,8 +1,10 @@
 //! Catalog [`FirearmStats`] → live [`Weapon`] / cadence / payload.
 
+use bevy::color::Hue;
 use bevy::prelude::*;
-use character_items::{FireMode, FirearmMesh, FirearmSpec, FirearmStats, ProjectileKind};
+use character_items::{FireMode, FirearmMesh, FirearmSpec, FirearmStats, ItemRng, ProjectileKind};
 use damage::{HitPayload, DEFAULT_HIT};
+use firearms::laser_style::{LaserFamily, LaserPalette, LaserStyle};
 use firearms::{
 	BoltSpec, BulletSpec, FireControl, LaserSpec, ProjectileLoad, Weapon, WeaponRecoil,
 	IRON_SIGHT_FOV,
@@ -25,7 +27,7 @@ pub struct LiveWeapon {
 	pub payload: HitPayload,
 	pub fire: FireControl,
 	pub recoil: WeaponRecoil,
-	/// Stable noise seed for [`RecoilPattern`]. Hashed from catalog stats, or
+	/// Stable seed for [`RecoilPattern`] and [`Self::laser_style`]. Hashed from catalog stats, or
 	/// from [`FirearmSpec`] via [`Self::with_weapon_identity`].
 	pub recoil_seed: u64,
 	/// ADS vertical FOV from the rolled optic.
@@ -50,6 +52,41 @@ impl LiveWeapon {
 	pub fn with_weapon_identity<T: Hash>(mut self, weapon: &T) -> Self {
 		self.recoil_seed = weapon_noise_seed(weapon);
 		self
+	}
+
+	/// Sample once at equip from the kit identity and beam characteristics.
+	/// A private stream keeps this independent of loot rolls, wearer buffs and frame timing.
+	pub fn laser_style(&self) -> Option<LaserStyle> {
+		let ProjectileLoad::Laser(spec) = self.weapon.load else {
+			return None;
+		};
+		let mut rng = ItemRng::from_seed(self.recoil_seed);
+		let family = *rng.choose(&LaserFamily::ALL)?;
+		let mut style = LaserStyle::preset(family);
+		let shift = rng.unit() * 48.0 - 24.0;
+		style.color = if spec.color == LaserSpec::default().color {
+			style.color.rotate_hue(shift)
+		} else {
+			spec.color
+		};
+		style.accent = style.accent.rotate_hue(shift);
+		style.strands = match family {
+			LaserFamily::Needle => rng.in_range(1, 2),
+			LaserFamily::Filigree => 3,
+			_ => rng.in_range(2, 3),
+		};
+		style.width *= 0.84 + 0.32 * rng.unit();
+		style.winding *= 0.80 + 0.40 * rng.unit();
+		style.turbulence = 0.70 + 0.60 * rng.unit();
+		// Faster extension pushes pulses forward faster. A typical roll grows ~70 m/s.
+		let speed = spec.max_length / spec.max_time.max(0.01);
+		style.rate *= (speed / 70.0).clamp(0.7, 1.4);
+		style.persistence *= 0.90 + 0.20 * rng.unit();
+		style.seed = 100.0 * rng.unit();
+		if rng.unit() < 0.35 {
+			style.palette = LaserPalette::Solid;
+		}
+		Some(style)
 	}
 }
 
@@ -258,6 +295,54 @@ mod tests {
 		};
 		assert_eq!(spec.max_length, 80.0);
 		assert_eq!(live.payload.amount, 18.0);
+	}
+
+	#[test]
+	fn laser_style_follows_the_kit_across_wearers() -> anyhow::Result<()> {
+		let stats = FirearmStats {
+			projectile: ProjectileKind::Laser,
+			range: 90,
+			speed: 90,
+			fire: None,
+			..bolt_auto()
+		};
+		let kit = FirearmSpec::from_mesh(FirearmMesh::Bullpup);
+		let other = FirearmSpec::from_mesh(FirearmMesh::Snailer);
+		let live = live_weapon_from_stats(stats, 0).with_weapon_identity(&kit);
+		let style = anyhow::Context::context(live.laser_style(), "missing laser style")?;
+		let buffed = live_weapon_from_stats(stats, 15).with_weapon_identity(&kit);
+		assert_eq!(Some(style), buffed.laser_style());
+		assert_ne!(Some(style), live.with_weapon_identity(&other).laser_style());
+		assert_eq!(live_weapon_from_stats(bolt_auto(), 0).laser_style(), None);
+
+		let fast = live_weapon_from_stats(FirearmStats { speed: 120, ..stats }, 0)
+			.with_weapon_identity(&kit);
+		assert!(fast
+			.laser_style()
+			.is_some_and(|s| s.family == style.family && s.rate > style.rate));
+		Ok(())
+	}
+
+	#[test]
+	fn generated_lasers_keep_authored_tint_and_bounded_detail() -> anyhow::Result<()> {
+		let color = Color::srgb(0.1, 0.9, 0.4);
+		let mut live = LiveWeapon::default();
+		live.weapon.load = ProjectileLoad::Laser(LaserSpec { color, ..default() });
+		let mut seen = [false; LaserFamily::ALL.len()];
+		let mut solid = 0;
+		for seed in 0..128 {
+			live.recoil_seed = seed;
+			let style = anyhow::Context::context(live.laser_style(), "missing laser style")?;
+			seen[style.family as usize] = true;
+			solid += usize::from(style.palette == LaserPalette::Solid);
+			assert_eq!(style.color, color);
+			assert!((1..=3).contains(&style.strands));
+			assert!((0.0..=100.0).contains(&style.seed));
+			assert!((0.09..0.36).contains(&style.persistence));
+		}
+		assert!(seen.into_iter().all(|present| present));
+		assert!((1..128).contains(&solid));
+		Ok(())
 	}
 
 	#[test]

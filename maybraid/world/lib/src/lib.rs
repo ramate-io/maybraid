@@ -15,6 +15,8 @@ pub mod boss_spawn;
 #[cfg(feature = "debug-commands")]
 pub mod capture;
 #[cfg(feature = "debug-commands")]
+mod laser_capture;
+#[cfg(feature = "debug-commands")]
 pub mod script_queue;
 #[cfg(feature = "debug-commands")]
 pub mod viewport_check;
@@ -324,6 +326,8 @@ impl Plugin for WorldPlugin {
 			app.add_plugins(PlaygroundTimingPlugin);
 		}
 		if self.debug_chrome {
+			#[cfg(feature = "debug-commands")]
+			laser_capture::configure(app);
 			app.add_plugins(
 				GameCommandPlugin::<PlaygroundCommand>::with_config(ui::ui_config())
 					.with_drawer_config(GameCommandDrawerConfig {
