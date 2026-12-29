@@ -271,3 +271,27 @@ fn collinear_grade_samples_do_not_hide_a_long_straight() {
 	assert_eq!(route.path[4], chord.path[4]);
 	assert!(route.path[2].y.abs() > 20.0);
 }
+
+#[test]
+fn local_nodes_resolve_a_confined_trunk_within_its_station_budget() {
+	let v = valley(12.0);
+	let chord = ChannelRoute {
+		path: vec![Vec2::ZERO, Vec2::X * 730.0, Vec2::X * 1240.0],
+		distances: vec![0.0, 730.0, 1240.0],
+		bends: Vec::new(),
+	};
+	let confined = |p: Vec2| 20.0 + (p.y.abs() - 50.0).max(0.0) * 2.0;
+	assert!(chord.follow_banks(&v, 50.0, 42, 32, confined).is_none());
+	assert!(chord.local_channel(&v, 50.0, 42, 5, confined).is_none());
+	assert!(chord.local_channel(&v, 50.0, 42, 32, |_| f32::INFINITY).is_none());
+	assert!(chord.local_channel(&valley(900.0), 50.0, 42, 32, confined).is_none());
+	let local = chord.local_channel(&v, 50.0, 42, 32, confined).expect("room for wet nodes");
+	assert!((10..=32).contains(&local.path.len()));
+	assert_eq!(local.path.first(), chord.path.first());
+	assert_eq!(local.path.last(), chord.path.last());
+	assert!(local.distances.windows(2).all(|d| d[1] > d[0]));
+	assert!(local.path.iter().all(|p| p.y.abs() <= 50.0));
+	assert!(local.path.iter().any(|p| p.y < -10.0));
+	assert!(local.path.iter().any(|p| p.y > 10.0));
+	assert!(!ChannelRoute::self_crosses(&local.path));
+}

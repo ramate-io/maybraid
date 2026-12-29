@@ -626,3 +626,41 @@ fn trunk_retains_a_larger_share_of_dilute_sediment_than_a_creek() -> anyhow::Res
 	assert!(weight(50.) > weight(6.));
 	Ok(())
 }
+
+#[test]
+fn local_banks_move_independently_without_raising_the_inner_channel() -> anyhow::Result<()> {
+	let end = Vec2::X * 4800.0;
+	let base = river(&[Vec2::ZERO, end], Vec2::ZERO).remove(0);
+	let node = base.clone().with_bank_inset(0.24).with_bank_fill(0.4);
+	let split = river(&[Vec2::ZERO, end * 0.5, end], Vec2::ZERO);
+	let mut asymmetry = 0.0_f32;
+	for i in 0..=120 {
+		let center = Vec2::X * (40.0 * i as f32);
+		let edge = |side| center + Vec2::Y * (side * 80.0);
+		let width = |side| node.reach_half_width(edge(side));
+		let original = base.reach_half_width(center);
+		asymmetry = asymmetry.max((width(1.0) - width(-1.0)).abs());
+		for side in [-1.0, 1.0] {
+			let w = width(side);
+			assert!((original * 0.76..=original).contains(&w));
+			let p = center + Vec2::Y * (side * w);
+			assert!(node.phi(p).abs() < 0.001);
+			assert!((node.bed_level(p) - node.surface_level(p)).abs() < 0.001);
+			let child = split[usize::from(i >= 60)].clone().with_bank_inset(0.24);
+			assert!((child.reach_half_width(p) - w).abs() < 0.001);
+			if i == 0 || i == 120 {
+				assert_eq!(w, original);
+			}
+		}
+	}
+	assert!(asymmetry > 6.0);
+	let center = end * 0.5;
+	let inset = node.reach_half_width(center);
+	let super::HydroFootprint::Reach(segment) = &node.primitive.footprint else {
+		anyhow::bail!("expected a reach")
+	};
+	let section = node.river_section.as_ref().ok_or_else(|| anyhow::anyhow!("missing section"))?;
+	let shelf = section.fill_weight(segment, center + Vec2::Y * inset * 0.8, inset * 0.1);
+	assert!(shelf > 0.9 && section.fill_weight(segment, center, inset) < shelf * 0.6);
+	Ok(())
+}

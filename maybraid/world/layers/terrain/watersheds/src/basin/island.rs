@@ -77,7 +77,7 @@ impl Outlet {
 				continue;
 			}
 			let mut path = branch.course(seed, downstream);
-			if path.len() > config.max_path_vertices.clamp(2, 192) {
+			if path.len() > config.survey_budget() {
 				return None;
 			}
 			let shore = path.iter().position(|&p| sample(p) <= sea);

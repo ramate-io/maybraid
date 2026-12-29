@@ -6,6 +6,9 @@ use crate::basin::{
 use bevy_math::Vec2;
 use std::collections::BTreeMap;
 
+// Probe between coarse route vertices without requesting fine terrain.
+pub(super) const SUPPORT_SPACING_M: f32 = 100.0;
+
 impl BasinPlan {
 	/// Compare cuts across the divide, repeated climbs and conflicts with
 	/// downstream valleys. Only earlier sinks are eligible, keeping the DAG.
@@ -82,7 +85,7 @@ impl BasinPlan {
 				.map_or_else(|| height(p), |g| g.modify_elevation(height(p), p.x, p.y))
 		};
 		let margin = Vec2::splat(config.route_margin());
-		let budget = config.max_path_vertices.clamp(2, 192);
+		let budget = config.survey_budget();
 		for reach in &mut self.reaches {
 			if groups[&reach.from].is_some() || reach.path.len() + 3 > budget {
 				continue;
@@ -205,19 +208,65 @@ pub(super) struct ValleyProjection {
 }
 
 impl BasinPlan {
+	/// Carry the lowest support along each route downstream before enforcing
+	/// the grade back upstream. Otherwise a high junction lifts an entire
+	/// tributary over a depression. Every incoming route constrains the same
+	/// point, independent of discharge or which branch was encountered first.
+	pub(super) fn fit_drainage(
+		&mut self,
+		order: &[usize],
+		index: &BTreeMap<BasinPointKey, usize>,
+		grade: f32,
+		height: &impl Fn(Vec2) -> f32,
+	) {
+		for &i in order {
+			let key = self.points[i].key;
+			for r in self.reaches.iter().filter(|r| r.from == key) {
+				let j = index[&r.to];
+				let target = &self.points[j];
+				// Surveyed lake surfaces and the receiving sea of island
+				// streams are boundary conditions, not movable confluences.
+				if target.lake_group.is_some() || self.candidate_outlets.contains(&target.key) {
+					continue;
+				}
+				let mut limit = self.points[i].surface;
+				for segment in r.path.windows(2) {
+					let (a, b) = (segment[0], segment[1]);
+					let length = a.distance(b);
+					let steps = (length / SUPPORT_SPACING_M).ceil().max(1.0) as usize;
+					let drop = grade * length / steps as f32;
+					for k in 1..=steps {
+						let p = a.lerp(b, k as f32 / steps as f32);
+						limit = (limit - drop).min(height(p));
+					}
+				}
+				self.points[j].surface = target.surface.min(limit);
+			}
+		}
+	}
+
 	/// Visit larger rivers first so each tributary sees the final floodplain
 	/// of its main stem. A downstream reach has at least the combined area
-	/// of its inlets. Break ties by stable key, independent of proposal order.
+	/// of its inlets. At equal discharge the lower incoming valley controls
+	/// the junction. A key alone could force a high branch across that cut.
 	pub(super) fn finish_profiles(
 		&mut self,
 		index: &BTreeMap<BasinPointKey, usize>,
 		projections: &BTreeMap<u64, ValleyProjection>,
 		min_grade: f32,
+		height: &impl Fn(Vec2) -> f32,
 	) {
 		let mut order: Vec<_> = (0..self.reaches.len()).collect();
 		order.sort_by(|&a, &b| {
 			let (a, b) = (&self.reaches[a], &self.reaches[b]);
-			b.contributing_area.total_cmp(&a.contributing_area).then(a.key.cmp(&b.key))
+			b.contributing_area
+				.total_cmp(&a.contributing_area)
+				.then_with(|| {
+					self.points[index[&a.from]]
+						.surface
+						.total_cmp(&self.points[index[&b.from]].surface)
+				})
+				.then(a.key.cmp(&b.key))
 		});
 		let mut incoming = BTreeMap::new();
 		let mut outgoing = BTreeMap::<_, usize>::new();
@@ -228,16 +277,18 @@ impl BasinPlan {
 			let to = &self.points[index[&r.to]];
 			outgoing.insert(r.from, i);
 			// Lake mouths already have their own flat, clipped intervals.
-			if main.contributing_area > r.contributing_area
-				&& from.lake_group.is_none()
-				&& to.lake_group.is_none()
-			{
-				let upstream = main.valley_grading();
-				let downstream = outgoing.get(&r.to).map(|&j| self.reaches[j].valley_grading());
-				self.reaches[i].fit_to_valley(from, to, min_grade, |p, h| {
-					let cut = upstream.modify_elevation(h, p.x, p.y);
+			if from.lake_group.is_none() && to.lake_group.is_none() {
+				let upstream = (main.key != r.key).then(|| main.valley_support());
+				let downstream = outgoing.get(&r.to).map(|&j| self.reaches[j].valley_support());
+				let floor = |p: Vec2, h| {
+					let cut = upstream.as_ref().map_or(h, |g| g.modify_elevation(h, p.x, p.y));
 					downstream.as_ref().map_or(cut, |out| out.modify_elevation(cut, p.x, p.y))
-				});
+				};
+				let r = &mut self.reaches[i];
+				if upstream.is_some() || downstream.is_some() {
+					r.fit_to_valley(from, to, min_grade, floor);
+				}
+				r.fit_support(&|p| floor(p, height(p)), min_grade);
 			}
 			let r = &mut self.reaches[i];
 			if let Some(projection) = projections.get(&r.key) {
@@ -248,6 +299,12 @@ impl BasinPlan {
 				r.valley_levels[0] = from.surface;
 				let last = r.valley_levels.len() - 1;
 				r.valley_levels[last] = to.surface;
+				// A coarse valley chord can start descending well before
+				// the actual waterfall lip. Keep the lip in the valley too,
+				// without flattening the drop in the hydraulic profile.
+				if from.lake_group.is_none() && to.lake_group.is_none() {
+					r.retain_lips(projection, height);
+				}
 			} else {
 				r.valley_levels.clone_from(&r.levels);
 			}
@@ -256,6 +313,112 @@ impl BasinPlan {
 }
 
 impl BasinReach {
+	fn retain_lips(&mut self, projection: &ValleyProjection, height: &impl Fn(Vec2) -> f32) {
+		let mut stations = projection.valley.clone();
+		for (&s, &level) in projection.channel.iter().zip(&self.levels) {
+			let i = stations.partition_point(|&d| d < s);
+			if i == 0 || i == stations.len() || stations[i] == s {
+				continue;
+			}
+			let coarse = ValleyRoute::sample_values(&stations, &self.valley_levels, s);
+			if level > coarse + self.valley_floor_clearance {
+				let t = (s - stations[i - 1]) / (stations[i] - stations[i - 1]);
+				let p = self.valley_path[i - 1].lerp(self.valley_path[i], t);
+				let reference = ValleyRoute::sample_values(&stations, &self.valley_reference, s);
+				stations.insert(i, s);
+				self.valley_path.insert(i, p);
+				self.valley_levels.insert(i, level);
+				self.valley_reference.insert(i, reference);
+			}
+		}
+		if stations.len() != projection.valley.len() {
+			self.survey_floodplain(height);
+		}
+	}
+
+	/// Even a completely straight reach needs a movable grade station
+	/// if the chord between its endpoints would bridge low ground.
+	pub(super) fn split_unsupported_chord(
+		&mut self,
+		from: &BasinPoint,
+		to: &BasinPoint,
+		height: &impl Fn(Vec2) -> f32,
+	) {
+		if self.path.len() != 2 || from.lake_group.is_some() || to.lake_group.is_some() {
+			return;
+		}
+		let (a, b) = (self.path[0], self.path[1]);
+		let steps = (a.distance(b) / SUPPORT_SPACING_M).ceil() as usize;
+		let mut worst = 0.0;
+		let mut station = None;
+		for k in 1..steps {
+			let t = k as f32 / steps as f32;
+			let p = a.lerp(b, t);
+			let gap = from.surface + (to.surface - from.surface) * t - height(p);
+			if gap > worst {
+				worst = gap;
+				station = Some(p);
+			}
+		}
+		if let Some(p) = station {
+			self.path.insert(1, p);
+		}
+	}
+
+	/// A long downhill chord can bridge a hollow even with both ends on
+	/// solid ground. Lower its movable ends until the interpolated level
+	/// clears the surveyed bed. Work on levels, leaving the native survey
+	/// intact for waterfall detection and the graph endpoints fixed.
+	fn fit_support(&mut self, height: &impl Fn(Vec2) -> f32, min_grade: f32) {
+		let last = self.path.len() - 1;
+		if last < 2 {
+			return;
+		}
+		let length: f32 = self.path.windows(2).map(|w| w[0].distance(w[1])).sum();
+		let grade = min_grade.max(0.0).min((self.levels[0] - self.levels[last]) / length.max(1.0));
+		let mut remaining = length;
+		for (i, w) in self.path.windows(2).enumerate() {
+			let span = w[0].distance(w[1]);
+			remaining = (remaining - span).max(0.0);
+			let floor = self.levels[last] + grade * remaining;
+			let steps = (span / SUPPORT_SPACING_M).ceil() as usize;
+			for k in 1..steps {
+				let t = k as f32 / steps as f32;
+				let level = self.levels[i] + (self.levels[i + 1] - self.levels[i]) * t;
+				let support = height(w[0].lerp(w[1], t));
+				let gap = level - support;
+				if gap <= 0.0 {
+					continue;
+				}
+				if i == 0 {
+					// The head is fixed, so only the downstream end can move.
+					self.levels[i + 1] -= gap / t;
+				} else if self.levels[i + 1] - gap <= floor {
+					// The lower end has used its available fall. Carry the low
+					// ground back to the preceding station instead of bridging
+					// the depression or trying to cut below the outlet.
+					self.levels[i] = self.levels[i].min(support);
+					if i + 1 < last {
+						self.levels[i + 1] = floor;
+					}
+				} else {
+					self.levels[i] -= gap;
+					self.levels[i + 1] -= gap;
+				}
+			}
+		}
+		// Propagate cuts downstream without spending the fall reserved
+		// for the remainder of the reach.
+		let mut remaining = length;
+		for i in 1..last {
+			let span = self.path[i - 1].distance(self.path[i]);
+			remaining = (remaining - span).max(0.0);
+			let floor = (self.levels[last] + grade * remaining).min(self.levels[i - 1]);
+			let ceiling = (self.levels[i - 1] - grade * span).max(floor);
+			self.levels[i] = self.levels[i].clamp(floor, ceiling);
+		}
+	}
+
 	/// A stream can enter the excavated floodplain kilometres before its
 	/// junction. Without this cut the containment rim builds a raised channel
 	/// across the valley. Keep the shared endpoints and original route.
@@ -365,5 +528,56 @@ mod tests {
 		assert!(path.iter().any(|p| p.y > 300.0));
 		assert_eq!(path.last(), Some(&(Vec2::X * 2000.0)));
 		assert!(path.windows(2).all(|p| p[1].x > p[0].x));
+	}
+
+	#[test]
+	fn interior_hollow_lowers_a_chord_without_moving_shared_endpoints() {
+		let mut reach = BasinReach::proposed(
+			BasinPointKey(1),
+			BasinPointKey(2),
+			(0..=4).map(|i| Vec2::X * i as f32 * 400.0).collect(),
+		);
+		reach.levels = vec![120.0, 110.0, 100.0, 90.0, 10.0];
+		// The low point is between the surveyed stations at 400 and 800 m.
+		reach.fit_support(&|p| 50.0 + (p.x - 600.0).abs(), 0.001);
+		assert_eq!(reach.levels[0], 120.0);
+		assert_eq!(reach.levels[4], 10.0);
+		assert!((reach.levels[1] + reach.levels[2]) * 0.5 <= 50.0);
+		assert!(reach.levels.windows(2).all(|w| w[0] - w[1] >= 0.399));
+	}
+
+	#[test]
+	fn lower_inlet_constrains_equal_branches_and_downstream_junctions() {
+		let mut plan = BasinPlan::empty(Bounds2::from_xz(0.0, 0.0, 5000.0, 5000.0), 0);
+		for (key, position) in [
+			(1, Vec2::ZERO),
+			(2, Vec2::Y * 1000.0),
+			(3, Vec2::X * 1000.0),
+			(4, Vec2::X * 2000.0),
+			(5, Vec2::X * 3000.0),
+		] {
+			plan.points.push(BasinPoint {
+				key: BasinPointKey(key),
+				position,
+				surface: 200.0,
+				radii: Vec2::ZERO,
+				rotation: 0.0,
+				depth: 8.0,
+				contributing_area: 1.0,
+				lake_group: None,
+			});
+		}
+		plan.points[4].lake_group = Some(1);
+		plan.points[4].surface = 10.0;
+		for (from, to) in [(0, 2), (1, 2), (2, 3), (3, 4)] {
+			let (a, b) = (&plan.points[from], &plan.points[to]);
+			plan.reaches
+				.push(BasinReach::proposed(a.key, b.key, vec![a.position, b.position]));
+		}
+		let index = plan.points.iter().enumerate().map(|(i, p)| (p.key, i)).collect();
+		plan.fit_drainage(&[0, 1, 2, 3, 4], &index, 0.001, &|p| 40.0 + p.distance(Vec2::X * 500.0));
+		assert!((plan.points[2].surface - 39.5).abs() < 0.001);
+		assert!((plan.points[3].surface - 38.5).abs() < 0.001);
+		assert_eq!(plan.points[4].surface, 10.0);
 	}
 }

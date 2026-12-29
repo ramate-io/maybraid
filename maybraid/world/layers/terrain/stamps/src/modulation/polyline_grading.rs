@@ -104,6 +104,12 @@ pub struct RegionPolylineGradingModulation {
 	pub wet_depth_gate: Option<Vec2>,
 	/// Optional rising bank target outside the inner footprint (metres/metre).
 	pub cross_slope: f32,
+	/// Broad patches shared by the floor and both shoulders.
+	roughness: Option<RegionNoise>,
+	/// Height variation confined to the interior of the surveyed floor.
+	floor_relief: Option<RegionNoise>,
+	/// Lateral displacement in metres and the protected floor half-width.
+	wall_noise: Option<(RegionNoise, f32)>,
 	/// Optional local inner widths and bank slopes, aligned with the grade path.
 	pub cross_sections: Option<Vec<PolylineCrossSection>>,
 	/// Conservative footprint radius used to publish the enclosing support.
@@ -136,6 +142,9 @@ impl RegionPolylineGradingModulation {
 			relief_limits: Vec2::ZERO,
 			wet_depth_gate: None,
 			cross_slope: 0.0,
+			roughness: None,
+			floor_relief: None,
+			wall_noise: None,
 			cross_sections: None,
 			maximum_half_width: 0.0,
 			cross_section_matches_region: false,
@@ -166,6 +175,32 @@ impl RegionPolylineGradingModulation {
 
 	pub fn with_node_blend(mut self, node_blend: f32) -> Self {
 		self.node_blend = node_blend.max(0.0);
+		self
+	}
+
+	/// Blend from smooth slopes to broken rock and pocked floors. The field
+	/// is spatial, so adding a survey station cannot restart the pattern.
+	pub fn with_roughness(mut self, noise: RegionNoise) -> Self {
+		self.roughness = Some(noise);
+		self
+	}
+
+	/// Local blend from long, smooth slopes (0) to pocked terrain (1).
+	pub fn roughness_at(&self, p: Vec2) -> f32 {
+		self.roughness
+			.as_ref()
+			.map_or(1.0, |noise| Smoothstep01::eval(0.5 + noise.sample_height(p)))
+	}
+
+	/// Leave low rolls of ground above the support profile inside the floor.
+	pub fn with_floor_relief(mut self, noise: RegionNoise) -> Self {
+		self.floor_relief = Some(noise);
+		self
+	}
+
+	/// Vary exposed walls without disturbing the inner floodplain or extending support.
+	pub fn with_wall_noise(mut self, noise: RegionNoise, protected_width: f32) -> Self {
+		self.wall_noise = Some((noise, protected_width.max(0.0)));
 		self
 	}
 
@@ -337,6 +372,37 @@ impl RegionPolylineGradingModulation {
 		graded
 	}
 
+	// Both end members leave the surveyed low surface intact. The smooth
+	// member follows broad rolls. The rough member has a higher shelf with
+	// short, rounded hollows cut into it on an independent noise slice.
+	fn floor_height(noise: &RegionNoise, p: Vec2, inset: f32, roughness: f32) -> f32 {
+		const TOE_FADE_M: f32 = 48.0;
+		const SMOOTH_SHARE: f32 = 0.32;
+		const SHELF_SHARE: f32 = 0.14;
+		const POCKET_FREQUENCY_RATIO: f32 = 4.5;
+		const POCKET_ONSET: f32 = 0.05;
+		const POCKET_FULL: f32 = 0.52;
+		const POCKET_DEPTH_SHARE: f32 = 0.87;
+		let params = noise.noise.params();
+		let amplitude = params.amplitude;
+		if amplitude <= 0.0 {
+			return 0.0;
+		}
+		let unit = (0.5 + 0.5 * noise.sample_height(p) / amplitude).clamp(0.0, 1.0);
+		let broad = unit * unit;
+		let smooth = SMOOTH_SHARE * broad;
+		let fade = Smoothstep01::eval(inset / TOE_FADE_M);
+		if roughness <= 0.0 {
+			return fade * amplitude * smooth;
+		}
+		let q = p * (params.frequency * POCKET_FREQUENCY_RATIO);
+		let pocket = noise.noise.raw_3d(q.x, q.y, 0.5);
+		let hollow = Smoothstep01::eval((pocket - POCKET_ONSET) / (POCKET_FULL - POCKET_ONSET));
+		let shelf = SHELF_SHARE + (1.0 - SHELF_SHARE) * broad;
+		let rough = shelf * (1.0 - POCKET_DEPTH_SHARE * hollow);
+		fade * amplitude * (smooth + (rough - smooth) * roughness)
+	}
+
 	/// Graded surface elevation at `(x, z)`.
 	pub fn grade_at(&self, x: f32, z: f32) -> f32 {
 		let p = Vec2::new(x, z);
@@ -371,9 +437,32 @@ impl RegionPolylineGradingModulation {
 			graded +=
 				((elevation - datum) * retained).clamp(self.relief_limits.x, self.relief_limits.y);
 		}
+		if let Some(noise) = &self.floor_relief {
+			if distance < 0.0 {
+				graded += Self::floor_height(noise, p, -distance, self.roughness_at(p));
+			}
+		}
 		if section.slope > 0.0 {
 			// A rising shoulder stops cutting when it reaches the native surface.
-			graded = (graded + distance.max(0.0) * section.slope).min(elevation);
+			let mut run = distance;
+			if let Some((noise, protected)) = &self.wall_noise {
+				let scale = noise.noise.params().amplitude.abs();
+				// Start varying broad shoulders before their nominal toe. Where
+				// rock already touches water, keep that contact fixed and vary
+				// only the face above it. The original outer fade still applies.
+				let apron = (section.width - protected).clamp(0.0, scale);
+				if run > -apron && graded + (run - scale).max(0.0) * section.slope < elevation {
+					let gain = Smoothstep01::eval((run + apron) / scale.max(MIN_TRANSITION));
+					let warp = noise.sample_height(p).clamp(-scale, scale);
+					// Quiet slopes fill concavities without cutting into the support
+					// used by tributaries. Round off the transition at zero warp.
+					const ROUNDING_SHARE: f32 = 0.1;
+					let rounding = scale * ROUNDING_SHARE;
+					let fill = 0.5 * ((warp * warp + rounding * rounding).sqrt() - warp);
+					run += (warp + fill * (1.0 - self.roughness_at(p))) * gain;
+				}
+			}
+			graded = (graded + run.max(0.0) * section.slope).min(elevation);
 		}
 		let mut toward = weight * elevation + (1.0 - weight) * graded;
 		if let Some(gate) = self.wet_depth_gate {
@@ -392,6 +481,102 @@ impl RegionPolylineGradingModulation {
 mod tests {
 	use super::*;
 	use crate::region::PolylineRegion;
+
+	#[test]
+	fn rough_floors_have_short_hollows_and_smooth_floors_keep_long_slopes() {
+		let noise = RegionNoise::from_seed(15, 1.0 / 330.0, 16.0);
+		let profile = |x, roughness| {
+			RegionPolylineGradingModulation::floor_height(
+				&noise,
+				Vec2::new(x, 84.0),
+				80.0,
+				roughness,
+			)
+		};
+		let mut bends = [0.0; 2];
+		let mut hollows = 0;
+		for i in 1..500 {
+			let x = i as f32 * 8.0;
+			for (j, roughness) in [0.0, 1.0].into_iter().enumerate() {
+				let height = profile(x, roughness);
+				assert!((0.0..=16.0).contains(&height));
+				let left = profile(x - 24.0, roughness);
+				let right = profile(x + 24.0, roughness);
+				bends[j] += (height - 0.5 * (left + right)).abs();
+				hollows += usize::from(j == 1 && height + 1.0 < left.min(right));
+			}
+		}
+		assert!(hollows > 0 && bends[1] > 3.0 * bends[0]);
+	}
+
+	#[test]
+	fn floor_relief_preserves_support_and_stops_at_the_wall() {
+		let path = vec![Vec2::ZERO, Vec2::X * 2000.0];
+		let plain = RegionPolylineGradingModulation::new(
+			Region2D::Polyline(PolylineRegion::new(path.clone(), 150.0)),
+			path,
+			vec![107.0; 2],
+			0.0,
+			400.0,
+		)
+		.with_cross_slope(1.0)
+		.with_retained_relief(vec![500.0; 2], 0.5, Vec2::new(-6.0, 12.0))
+		.depression_only();
+		let rolling = plain.clone().with_floor_relief(RegionNoise::from_seed(7, 0.01, 18.0));
+		let mut low = f32::MAX;
+		let mut high = f32::MIN;
+		for i in 1..200 {
+			let x = i as f32 * 10.0;
+			// Retaining -6 m leaves only one metre above the water.
+			let bed = rolling.modify_elevation(400.0, x, 70.0);
+			assert!(bed >= plain.modify_elevation(400.0, x, 70.0));
+			low = low.min(bed);
+			high = high.max(bed);
+			assert_eq!(rolling.grade_at(x, 70.0), plain.grade_at(x, 70.0));
+			assert_eq!(rolling.modify_elevation(90.0, x, 70.0), 90.0);
+			for y in [150.0, 170.0, 600.0] {
+				assert_eq!(
+					rolling.modify_elevation(400.0, x, y),
+					plain.modify_elevation(400.0, x, y)
+				);
+			}
+		}
+		assert!(high - low > 3.0 && high <= 119.0, "range {low}..{high}");
+	}
+
+	#[test]
+	fn wall_relief_preserves_the_floor_toe_and_outer_support() {
+		let path = vec![Vec2::ZERO, Vec2::X * 2000.0];
+		let plain = RegionPolylineGradingModulation::new(
+			Region2D::Polyline(PolylineRegion::new(path.clone(), 100.0)),
+			path,
+			vec![0.0, 0.0],
+			0.0,
+			500.0,
+		)
+		.with_cross_slope(1.0)
+		.depression_only();
+		let rough = plain.clone().with_wall_noise(RegionNoise::from_seed(5, 0.01, 80.0), 100.0);
+		let varied = rough.clone().with_roughness(RegionNoise::from_seed(42, 0.002, 1.0));
+		let mut relief = 0.0_f32;
+		let mut filled = 0.0_f32;
+		for i in 1..100 {
+			let x = i as f32 * 17.0;
+			for y in [0.0, 99.0, 100.0, 600.0, 650.0] {
+				assert_eq!(
+					plain.modify_elevation(500.0, x, y),
+					rough.modify_elevation(500.0, x, y)
+				);
+			}
+			let wall = rough.modify_elevation(500.0, x, 200.0);
+			assert!((0.0..500.0).contains(&wall));
+			let slope = varied.modify_elevation(500.0, x, 200.0);
+			assert!(slope >= wall, "smoothing undercut the hydraulic support at {x}");
+			filled = filled.max(slope - wall);
+			relief = relief.max((wall - plain.modify_elevation(500.0, x, 200.0)).abs());
+		}
+		assert!(relief > 10.0 && filled > 1.0);
+	}
 
 	#[test]
 	fn asymmetric_grades_join_across_axis_end_caps_and_inside_bends() {

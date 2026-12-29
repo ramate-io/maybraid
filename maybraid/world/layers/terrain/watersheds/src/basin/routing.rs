@@ -166,7 +166,7 @@ impl ValleyRoute {
 		// Seven lateral candidates per station, solved jointly with a curvature
 		// penalty. Independent minimum-height picks produced alternating elbows.
 		const LANES: usize = 7;
-		let budget = config.max_path_vertices.clamp(2, 192);
+		let budget = config.survey_budget();
 		let count = ((a.distance(b) / 1800.0).ceil() as usize + 1)
 			.clamp(2, 17)
 			.min((budget / 2).max(2));
@@ -543,7 +543,9 @@ impl ChannelRoute {
 		const MIN_CHORD_M: f32 = 420.0;
 		// Grade samples can split a single straight into many short
 		// segments. Group by direction, keeping every station for grading.
-		const MAX_TURN_SINE: f32 = 0.02;
+		// A few degrees of heading change can still read as one long
+		// straight. Group shallow turns up to about eight degrees.
+		const MAX_TURN_SINE: f32 = 0.14;
 		let mut spans = Vec::new();
 		let mut i = 0;
 		while i + 1 < self.path.len() {
@@ -584,8 +586,8 @@ impl ChannelRoute {
 		const SHOULDERS_AND_PEAK: [f32; 3] = [0.25, 0.5, 0.75];
 		const MAX_GRADE: f32 = 0.045;
 		const MAX_RISE_M: f32 = 8.0;
-		const MAX_AMPLITUDE_SHARE: f32 = 0.08;
-		const MAX_AMPLITUDE_RADII: f32 = 1.4;
+		const MAX_AMPLITUDE_SHARE: f32 = 0.14;
+		const MAX_AMPLITUDE_RADII: f32 = 2.2;
 		const BOW_SALT: u32 = 0x6ba3;
 		let seed = procedural_common::SeededHash::new((key ^ (key >> 32)) as u32 ^ BOW_SALT);
 		let mut room = budget.saturating_sub(self.path.len());
@@ -610,10 +612,18 @@ impl ChannelRoute {
 			if room + (end - i - 1) < SHOULDERS_AND_PEAK.len() {
 				continue;
 			}
+			// New and existing stations must use the same baseline. A
+			// straight chord through a shallow turn can miss an existing
+			// vertex by tens of metres and introduce a sharp kink.
+			let point_at = |s: f32| {
+				let k = self.distances.partition_point(|&d| d < s).clamp(i + 1, end);
+				let t = (s - self.distances[k - 1]) / (self.distances[k] - self.distances[k - 1]);
+				self.path[k - 1].lerp(self.path[k], t)
+			};
 			let span = length / count as f32;
 			for j in 0..count {
 				let at = |t: f32| (j as f32 + t) / count as f32;
-				let center = a.lerp(b, at(0.5));
+				let center = point_at(start + extent * at(0.5));
 				let floor = field(center);
 				if !floor.is_finite() {
 					continue;
@@ -638,7 +648,7 @@ impl ChannelRoute {
 					let t = at(f);
 					let s = start + extent * t;
 					if self.distances[i..=end].iter().all(|d| (s - d).abs() > KNOT_GAP_M) {
-						knots.push((s, a.lerp(b, t), offset(f)));
+						knots.push((s, point_at(s), offset(f)));
 					}
 				}
 				if knots.len() > room {
@@ -676,6 +686,109 @@ impl ChannelRoute {
 		additions.extend(self.distances.iter().copied().zip(path));
 		additions.sort_by(|a, b| a.0.total_cmp(&b.0));
 		let (distances, path) = additions.into_iter().unzip();
+		Some(Self { path, distances, bends: self.bends.clone() })
+	}
+
+	/// Downscale unresolved straights into a chain of wet-channel stations.
+	/// A bank may already touch rock, so survey room for the flowing core
+	/// here instead of requiring another full flood channel beside it.
+	pub(super) fn local_channel(
+		&self,
+		valley: &ValleyRoute,
+		radius: f32,
+		key: u64,
+		budget: usize,
+		field: impl Fn(Vec2) -> f32,
+	) -> Option<Self> {
+		const MIN_RADIUS_M: f32 = 22.0;
+		const MAX_GRADE: f32 = 0.025;
+		const KNOT_RADII: f32 = 1.8;
+		const MIN_KNOT_M: f32 = 60.0;
+		const MIN_STEPS: usize = 5;
+		const BEND_RADII: f32 = 12.0;
+		const MAX_SHIFT_RADII: f32 = 1.35;
+		const MAX_SHIFT_SHARE: f32 = 0.125;
+		const CORE_RADII: f32 = 0.30;
+		const RISE_M: f32 = 8.0;
+		const SALT: u32 = 0x42cb_1899;
+		if radius < MIN_RADIUS_M || self.path.len() >= budget {
+			return None;
+		}
+		let hash = procedural_common::SeededHash::new((key ^ (key >> 32)) as u32 ^ SALT);
+		let mut room = budget - self.path.len();
+		let mut replacements = Vec::new();
+		for (i, end, length) in self.straight_runs() {
+			let start = self.distances[i];
+			let extent = self.distances[end] - start;
+			let drop = valley.sample(&valley.levels, start)
+				- valley.sample(&valley.levels, start + extent);
+			let mobility = 1.0 - Smoothstep01::eval(drop.abs() / (length * MAX_GRADE));
+			let spacing = (radius * KNOT_RADII).max(MIN_KNOT_M);
+			let steps = (length / spacing).ceil() as usize;
+			if mobility <= 0.0
+				|| extent <= 0.0
+				|| steps < MIN_STEPS
+				|| steps <= end - i
+				|| steps > room + (end - i)
+			{
+				continue;
+			}
+			let normal = (self.path[end] - self.path[i]).normalize().perp();
+			let seed = |j| hash.unit_i32(i as i32, j);
+			let lobes = (length / (radius * BEND_RADII) + seed(0)).floor().max(1.0);
+			let amplitude =
+				(length / lobes * MAX_SHIFT_SHARE).min(radius * MAX_SHIFT_RADII) * mobility;
+			// Warp the phase to vary bend lengths. Replace straight interior
+			// controls only, preserving both end stations and their order.
+			let mut children = Vec::with_capacity(steps - 1);
+			for j in 1..steps {
+				let t = j as f32 / steps as f32;
+				let s = start + extent * t;
+				let k = self.distances.partition_point(|&d| d < s).clamp(i + 1, end);
+				let f = (s - self.distances[k - 1]) / (self.distances[k] - self.distances[k - 1]);
+				let p = self.path[k - 1].lerp(self.path[k], f);
+				let phase = t * lobes + (seed(1) - 0.5) * t * (1.0 - t);
+				let wave = (std::f32::consts::PI * phase).sin();
+				let shift = amplitude * wave * (0.65 + 0.35 * seed(2 + phase.floor() as i32));
+				children.push((s, p, shift, field(p)));
+			}
+			// Try both orientations, then a tighter bend in confined terrain.
+			let sign = if seed(-1) < 0.5 { -1.0 } else { 1.0 };
+			for gain in [sign, -sign, sign * 0.5, -sign * 0.5] {
+				let clear = children.iter().all(|&(s, p, offset, floor)| {
+					let shift = offset * gain;
+					let core = shift + shift.signum() * radius * CORE_RADII;
+					// A wall can contain a river. A low hollow cannot support one.
+					let bed = field(p + normal * shift);
+					floor.is_finite()
+						&& bed.is_finite() && bed >= valley.sample(&valley.levels, s)
+						&& field(p + normal * core) <= floor + RISE_M
+				});
+				if clear {
+					let chain: Vec<_> =
+						children.iter().map(|&(s, p, h, _)| (s, p + normal * (gain * h))).collect();
+					replacements.push((i, end, chain));
+					room -= steps - (end - i);
+					break;
+				}
+			}
+		}
+		if replacements.is_empty() {
+			return None;
+		}
+		// Longest-first selection, then a single pass in downstream order.
+		replacements.sort_by_key(|(i, _, _)| *i);
+		let parent =
+			|range: std::ops::Range<usize>| range.map(|k| (self.distances[k], self.path[k]));
+		let mut stations = Vec::with_capacity(budget - room);
+		let mut next = 0;
+		for (i, end, chain) in replacements {
+			stations.extend(parent(next..i + 1));
+			stations.extend(chain);
+			next = end;
+		}
+		stations.extend(parent(next..self.path.len()));
+		let (distances, path) = stations.into_iter().unzip();
 		Some(Self { path, distances, bends: self.bends.clone() })
 	}
 

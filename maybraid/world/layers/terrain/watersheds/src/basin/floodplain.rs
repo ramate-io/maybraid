@@ -3,9 +3,9 @@
 
 use crate::basin::BasinReach;
 use bevy_math::Vec2;
-use procedural_common::{SeededHash, Smoothstep01};
+use procedural_common::{NoiseParams, NoiseType, SeededHash, Smoothstep01};
 use terrain_stamps::{
-	GradingShoulder, PolylineCrossSection, PolylineRegion, Region2D,
+	GradingShoulder, PolylineCrossSection, PolylineRegion, Region2D, RegionNoise,
 	RegionPolylineGradingModulation,
 };
 
@@ -42,6 +42,7 @@ const NODE_BLEND: f32 = 120.0;
 const RETAINED_RELIEF: f32 = 0.45;
 const MEADOW_RELIEF_SCALE: f32 = 0.25;
 const FULL_RELIEF_RADIUS_M: f32 = 100.0;
+const MAX_FLOOR_AMPLITUDE_M: f32 = 18.0;
 const MIN_RELIEF_SHARE: f32 = 0.08;
 const RELIEF_LIMITS: Vec2 = Vec2::new(-8.0, 24.0);
 
@@ -65,8 +66,63 @@ impl BasinReach {
 			.min((available - self.valley_half_width).max(1.0));
 	}
 
-	/// Shared immutable broad-valley recipe for local bank surveys and realization.
+	/// Realize the floor above the same support used by the hydraulic solver.
 	pub fn valley_grading(&self) -> RegionPolylineGradingModulation {
+		// Wide alluvial floors have more room for relief than creek bottoms.
+		// Use world coordinates so the rolls continue across grade stations.
+		const FLOOR_SCALE_M: f32 = 330.0;
+		const FLOOR_OCTAVES: u32 = 2;
+		const FLOOR_AMPLITUDE_PER_CLEARANCE: f32 = 2.2;
+		const FLOOR_SALT: u32 = 0x65a8_7b39;
+		let seed = (self.key ^ (self.key >> u32::BITS)) as u32;
+		let floor = RegionNoise::from_params(NoiseParams {
+			seed: (seed ^ FLOOR_SALT) as i32,
+			frequency: FLOOR_SCALE_M.recip(),
+			amplitude: (self.valley_floor_clearance * FLOOR_AMPLITUDE_PER_CLEARANCE)
+				.min(MAX_FLOOR_AMPLITUDE_M),
+			octaves: FLOOR_OCTAVES,
+			noise_type: NoiseType::Perlin,
+		});
+		// Both flanks and the floor sample the same long patches, independent
+		// of the spacing and direction of individual channel segments.
+		const ROUGHNESS_SCALE_M: f32 = 1100.0;
+		const ROUGHNESS_CONTRAST: f32 = 1.35;
+		const ROUGHNESS_SALT: u32 = 0xa7db_254f;
+		self.valley_support()
+			.with_roughness(RegionNoise::from_seed(
+				seed ^ ROUGHNESS_SALT,
+				ROUGHNESS_SCALE_M.recip(),
+				ROUGHNESS_CONTRAST,
+			))
+			.with_floor_relief(floor)
+	}
+
+	/// Floor relief and shoulder smoothing can only leave more ground in the cut.
+	/// Fit tributaries to its lower bound so they never rely on a local rise.
+	pub(super) fn valley_support(&self) -> RegionPolylineGradingModulation {
+		// Break up long exposed faces on a rock scale independent of the
+		// valley stations. Shallow meadow shoulders only receive a small
+		// fraction of the wall displacement.
+		const WALL_SCALE_M: f32 = 425.0;
+		const WALL_WARP_M: f32 = 105.0;
+		const WALL_OCTAVES: u32 = 4;
+		let seed = (self.key ^ (self.key >> u32::BITS)) as u32;
+		self.survey_grading().with_wall_noise(
+			RegionNoise::from_params(NoiseParams {
+				seed: seed as i32,
+				frequency: WALL_SCALE_M.recip(),
+				amplitude: WALL_WARP_M,
+				octaves: WALL_OCTAVES,
+				noise_type: NoiseType::Perlin,
+			}),
+			self.channel_half_width,
+		)
+	}
+
+	/// Keep local floor and wall relief out of the broad route selection. Otherwise a
+	/// single outcrop can flip the route across the valley. Later tributary
+	/// fitting samples the actual, displaced wall of the receiving valley.
+	pub(super) fn survey_grading(&self) -> RegionPolylineGradingModulation {
 		RegionPolylineGradingModulation::new(
 			Region2D::Polyline(PolylineRegion::new(
 				self.valley_path.clone(),
@@ -203,6 +259,37 @@ mod tests {
 	}
 
 	#[test]
+	fn a_flat_floodplain_has_rolling_terrain_across_survey_stations() {
+		let mut reach = BasinReach::proposed(BasinPointKey(3), BasinPointKey(4), Vec::new());
+		reach.channel_half_width = 60.0;
+		// A short valley may be quiet or rough throughout. Sample a long
+		// reach spanning several independent patches for both regimes.
+		const LENGTH_KM: usize = 12;
+		reach.valley_path = (0..=LENGTH_KM).map(|i| Vec2::X * (1000.0 * i as f32)).collect();
+		reach.valley_levels = vec![100.0; LENGTH_KM + 1];
+		reach.valley_reference = vec![500.0; LENGTH_KM + 1];
+		reach.reserve_valley(4000.0, 400.0, 10240.0);
+		reach.survey_floodplain(&|_| 500.0);
+		let grade = reach.valley_grading();
+		let datum = reach.valley_levels[0] + reach.valley_floor_clearance;
+		let samples = 0..LENGTH_KM * 100;
+		let mut roughness =
+			samples.clone().map(|i| grade.roughness_at(Vec2::new(i as f32 * 10.0, 48.0)));
+		assert!(roughness.clone().any(|r| r < 0.25));
+		assert!(roughness.any(|r| r > 0.75));
+		let at = |x| grade.modify_elevation(500.0, x, 48.0);
+		let mut low = f32::MAX;
+		let mut high = datum;
+		for i in samples {
+			let h = at(i as f32 * 10.0);
+			low = low.min(h);
+			high = high.max(h);
+		}
+		assert!(low >= datum && high - low > 3.0);
+		assert!((at(999.99) - at(1000.01)).abs() < 0.02);
+	}
+
+	#[test]
 	fn a_deep_canyon_can_open_on_either_or_both_banks() {
 		let mut reach = BasinReach::proposed(BasinPointKey(3), BasinPointKey(4), Vec::new());
 		reach.channel_half_width = 80.0;
@@ -228,7 +315,9 @@ mod tests {
 			let grade = reach.valley_grading();
 			let x = 600.0 * wall_sign;
 			let floor = grade.modify_elevation(600.0, -x, 0.0);
-			assert_eq!(floor, reach.valley_levels[0] + reach.valley_floor_clearance);
+			let datum = reach.valley_levels[0] + reach.valley_floor_clearance;
+			assert_eq!(reach.valley_support().modify_elevation(600.0, -x, 0.0), datum);
+			assert!((datum..=datum + MAX_FLOOR_AMPLITUDE_M).contains(&floor));
 			assert!(grade.modify_elevation(610.0, -x, 0.0) - floor < 2.0);
 			assert!(grade.modify_elevation(900.0, x, 0.0) > 700.0);
 			assert_eq!(grade.modify_elevation(95.0, 0.0, 0.0), 95.0);

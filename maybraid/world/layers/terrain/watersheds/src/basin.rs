@@ -289,6 +289,7 @@ pub struct BasinPlanningConfig {
 	pub allocation_size: f32,
 	pub allocations_per_axis: u32,
 	pub max_candidates: usize,
+	/// Hard limit on channel stations, excluding lake-mouth splits.
 	pub max_path_vertices: usize,
 	pub min_grade: f32,
 	pub lake_radius: f32,
@@ -304,7 +305,7 @@ impl Default for BasinPlanningConfig {
 			allocation_size: 10_240.0,
 			allocations_per_axis: 4,
 			max_candidates: 9,
-			max_path_vertices: 96,
+			max_path_vertices: Self::MAX_CHANNEL_VERTICES,
 			min_grade: 0.0007,
 			lake_radius: 2_500.0,
 			correction_reserve: Self::MIN_CORRECTION_RESERVE,
@@ -317,6 +318,15 @@ impl BasinPlanningConfig {
 	/// The whole warped lake apron must fit, including the ellipse SDF aspect factor.
 	pub const MIN_CORRECTION_RESERVE: f32 = 600.0;
 	const MAX_CHANNEL_HALF_WIDTH: f32 = 180.0;
+
+	// Keep the original survey and primary-bend resolution independent of
+	// extra stations needed between bends on long rivers.
+	const MAX_CHANNEL_VERTICES: usize = 320;
+	const REGIONAL_CHANNEL_VERTICES: usize = 192;
+	fn survey_budget(&self) -> usize {
+		const MAX_SURVEY_VERTICES: usize = 96;
+		self.max_path_vertices.clamp(2, MAX_SURVEY_VERTICES)
+	}
 
 	fn reserve(&self) -> f32 {
 		self.correction_reserve.max(Self::MIN_CORRECTION_RESERVE)
@@ -733,15 +743,19 @@ impl BasinPlan {
 				indegree[index[&r.to]] -= 1;
 			}
 		}
+		self.fit_drainage(&order, &index, config.min_grade.max(0.0), height);
 		for &i in order.iter().rev() {
 			let point_key = self.points[i].key;
 			for r in self.reaches.iter().filter(|r| r.from == point_key) {
 				let j = index[&r.to];
 				let length: f32 = r.path.windows(2).map(|p| p[0].distance(p[1])).sum();
 				if self.points[i].lake_group.is_none() {
-					self.points[i].surface = self.points[i]
-						.surface
-						.max(self.points[j].surface + length * config.min_grade.max(0.0));
+					// Reserve a gentle fall to the outlet if the target
+					// gradient would lift the upstream catchment out of its valley.
+					const LOWLAND_GRADE: f32 = 0.0001;
+					let grade = config.min_grade.clamp(0.0, LOWLAND_GRADE);
+					self.points[i].surface =
+						self.points[i].surface.max(self.points[j].surface + length * grade);
 				}
 			}
 		}
@@ -776,6 +790,9 @@ impl BasinPlan {
 				load[j] += r.contributing_area * r.sediment;
 				self.points[j].contributing_area += r.contributing_area;
 				r.size_channel(config, slope, scale);
+				if config.survey_budget() > 2 {
+					r.split_unsupported_chord(&self.points[i], &self.points[j], height);
+				}
 				let original_path = r.path.clone();
 				let terrain: Vec<_> = original_path.iter().map(|&p| height(p)).collect();
 				let relief = terrain
@@ -827,7 +844,7 @@ impl BasinPlan {
 					r.valley_levels.clone(),
 					r.valley_reference.clone(),
 				);
-				let grading = r.valley_grading();
+				let grading = r.survey_grading();
 				let field = |p| {
 					// Lake interiors retain their existing neck and residual
 					// terrain. Reject local bends there rather than moving
@@ -849,7 +866,9 @@ impl BasinPlan {
 						grading.modify_elevation(height(p), p.x, p.y)
 					}
 				};
-				let budget = config.max_path_vertices.clamp(2, 192).max(valley.path.len());
+				let channel_budget =
+					config.max_path_vertices.clamp(2, BasinPlanningConfig::MAX_CHANNEL_VERTICES);
+				let budget = config.survey_budget().max(valley.path.len());
 				let fits = |c: &routing::ChannelRoute| {
 					let pad = Vec2::splat(config.reserve() + r.channel_half_width);
 					c.path
@@ -877,17 +896,33 @@ impl BasinPlan {
 				// Test the smaller deflections separately. A crowded junction
 				// must not discard an otherwise valid set of broad bends.
 				if let Some(refined) = channel
-					.follow_banks(&valley, r.channel_half_width, r.key, budget, field)
+					.follow_banks(
+						&valley,
+						r.channel_half_width,
+						r.key,
+						channel_budget.min(BasinPlanningConfig::REGIONAL_CHANNEL_VERTICES),
+						field,
+					)
 					.filter(fits)
 				{
 					channel = refined;
+				}
+				// Resolve the wet channel inside the older valley. Child stations
+				// participate in the same corridor checks, mouth cuts and grade
+				// solve as the parent route, before emitting any hydraulic nodes.
+				if let Some(local) = channel
+					.local_channel(&valley, r.channel_half_width, r.key, channel_budget, field)
+					.filter(fits)
+				{
+					channel = local;
 				}
 				if channel.path != valley.path {
 					let survey_path = channel.path.clone();
 					let reference: Vec<_> = channel
 						.distances
 						.iter()
-						.map(|&s| valley.sample(&valley.reference, s))
+						.zip(&survey_path)
+						.map(|(&s, &p)| valley.sample(&valley.reference, s).min(height(p)))
 						.collect();
 					r.path = channel.path;
 					r.channel_bends = channel.bends;
@@ -928,7 +963,7 @@ impl BasinPlan {
 				);
 			}
 		}
-		self.finish_profiles(&index, &projections, config.min_grade);
+		self.finish_profiles(&index, &projections, config.min_grade, height);
 		self.points.sort_by_key(|p| p.key);
 		lakes
 	}

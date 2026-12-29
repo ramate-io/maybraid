@@ -112,7 +112,9 @@ impl Waterfall {
 		// consecutive steep samples before allowing this longer cascade.
 		const MIN_CASCADE_SEGMENTS: usize = 3;
 		const CASCADE_SPAN_M: f32 = 160.0;
-		const SINGLE_DROP_SPAN_M: f32 = 80.0;
+		// A concentrated drop can occupy one whole support interval even
+		// on a narrow tributary. Keep the grade and terrain checks below.
+		const SINGLE_DROP_SPAN_M: f32 = super::junctions::SUPPORT_SPACING_M;
 		let span_limit =
 			if end - start >= MIN_CASCADE_SEGMENTS { CASCADE_SPAN_M } else { SINGLE_DROP_SPAN_M };
 		let maximum_span = (width * 3.0)
@@ -343,6 +345,23 @@ mod tests {
 		plan.author_falls();
 		assert_eq!(plan.falls, falls);
 		assert!(falls.iter().all(|fall| fall.drop_height() == 40.0 && fall.axis() == Vec2::X));
+	}
+
+	#[test]
+	fn narrow_stream_can_drop_across_one_ground_survey_interval() {
+		let mut reach = fixture(Vec2::ZERO, 5);
+		reach.channel_half_width = 4.0;
+		let span = super::super::junctions::SUPPORT_SPACING_M;
+		for p in &mut reach.path[3..] {
+			p.x += span - 30.0;
+		}
+		for level in &mut reach.levels[3..] {
+			*level -= 15.0;
+		}
+		reach.terrain_reference.clone_from(&reach.levels);
+		assert!(Waterfall::from_run(42, &reach, 2, 3).is_some());
+		reach.path[3].x += 1.0;
+		assert!(Waterfall::from_run(42, &reach, 2, 3).is_none());
 	}
 
 	#[test]

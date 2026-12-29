@@ -939,6 +939,77 @@ fn parent_network_connects_subbasins_and_publishes_only_local_features() -> anyh
 }
 
 #[test]
+fn discovery_crossing_follows_the_valley_and_bends_on_long_runs() -> anyhow::Result<()> {
+	// Discovery seeds the stamps and watershed independently. Using the
+	// same seed for both misses the elevated crossing in #1741.
+	let watersheds = WatershedConfigs::default();
+	let owner = DrainageLayout::owner(&watersheds.basin, watersheds.seed, Vec2::ONE);
+	let field = RegionalTerrain::from_config(
+		&TerrainConfig::new(42),
+		&TerrainStampConfigs::default(),
+		owner,
+	);
+	let ground = |p: Vec2| field.height_at(p.x, p.y);
+	let plan = DrainageComplexCell::build_plan(owner, watersheds.seed, &watersheds.basin, ground);
+	assert!(plan.is_valid());
+	let reach = plan
+		.reaches
+		.iter()
+		.find(|r| r.path[0].distance(Vec2::new(3929.34, 15097.17)) < 1.0)
+		.ok_or_else(|| anyhow::anyhow!("missing Discovery trunk"))?;
+	let sample = |reach: &terrain_watersheds::BasinReach, x: f32| {
+		let (i, pair) = reach
+			.path
+			.windows(2)
+			.enumerate()
+			.find(|(_, w)| w[0].x <= x && w[1].x >= x)
+			.expect("trunk spans the crossing");
+		let t = (x - pair[0].x) / (pair[1].x - pair[0].x);
+		let level = reach.levels[i] + (reach.levels[i + 1] - reach.levels[i]) * t;
+		(pair[0].lerp(pair[1], t), level)
+	};
+	// A fixed chord is compared against the actual channel, independent
+	// of how many tessellation vertices were used to draw it.
+	for (start, end) in [(20709, 21916), (21916, 24062)] {
+		let a = sample(reach, start as f32).0;
+		let axis = (sample(reach, end as f32).0 - a).normalize();
+		let mut excursion = 0.0f32;
+		for x in (start..end).step_by(10) {
+			let (p, level) = sample(reach, x as f32);
+			assert!(level <= ground(p), "unsupported water at {p:?}");
+			excursion = excursion.max(axis.perp_dot(p - a).abs());
+		}
+		assert!(excursion > reach.channel_half_width * 0.5, "only {excursion} m of lateral travel");
+	}
+	// The long straight visible down the canyon can be hidden by bends
+	// elsewhere in the larger windows. Check both sides of its own chord.
+	let a = sample(reach, 22052.0).0;
+	let axis = (sample(reach, 23024.0).0 - a).normalize();
+	let mut sides = Vec2::ZERO;
+	for x in (22052..23024).step_by(10) {
+		let cross = axis.perp_dot(sample(reach, x as f32).0 - a);
+		sides = sides.max(Vec2::new(cross, -cross));
+	}
+	assert!(sides.min_element() > 0.3 * reach.channel_half_width, "excursions {sides:?}");
+	// The second overlook lies on an equal-discharge inlet. Its native
+	// ground is high, but the adjacent trunk excavates a much lower valley.
+	let inlet = plan
+		.reaches
+		.iter()
+		.find(|r| r.to == reach.to && r.key != reach.key)
+		.ok_or_else(|| anyhow::anyhow!("missing second inlet"))?;
+	assert_eq!(inlet.contributing_area, reach.contributing_area);
+	let valley = reach.valley_grading();
+	for x in (37400..38000).step_by(10) {
+		let (p, level) = sample(inlet, x as f32);
+		let floor = valley.modify_elevation(ground(p), p.x, p.y);
+		assert!(level <= floor, "inlet above shared valley at {p:?}: {level} > {floor}");
+	}
+
+	Ok(())
+}
+
+#[test]
 fn tributary_descends_at_the_trunk_valley_wall() -> anyhow::Result<()> {
 	// Seed 71 used to carry this stream about 140 m above the floodplain
 	// for more than two kilometres before it descended to the confluence.

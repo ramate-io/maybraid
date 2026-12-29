@@ -127,6 +127,7 @@ impl Shore {
 		};
 		let seed = plan.seed ^ reach.key as u32;
 		let shore = Self::river(seed, reach);
+		const BANK_INSET_SHARE: f32 = 0.24;
 		const BAR_RADIUS_M: f32 = 50.0;
 		const BAR_PROBABILITY: f32 = 0.15;
 		const BAR_SALT: u32 = 0xbada;
@@ -159,6 +160,7 @@ impl Shore {
 				};
 				node.with_body_key(body)
 					.with_downstream(axis, reach.contributing_area)
+					.with_bank_inset(BANK_INSET_SHARE)
 					.with_bank_fill(reach.sediment)
 					.with_sediment(if bars { reach.sediment } else { 0.0 })
 					.with_reserved_clearance(Self::CHANNEL_CLEARANCE)

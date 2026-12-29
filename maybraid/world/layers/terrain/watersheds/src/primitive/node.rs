@@ -759,9 +759,8 @@ impl HydroNode {
 					// A variable-width field is not an exact SDF. The capsule at
 					// its minimum permitted width supplies a safe interior bound.
 					-segment.sdf(p)
-						- if node.river_section.is_some() {
-							segment.half_width
-								* crate::primitive::channel::RiverSection::MAX_CONTRACTION
+						- if let Some(section) = &node.river_section {
+							segment.half_width * section.max_contraction()
 						} else {
 							0.0
 						}

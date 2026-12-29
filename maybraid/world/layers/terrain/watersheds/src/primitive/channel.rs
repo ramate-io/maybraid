@@ -31,6 +31,7 @@ pub struct RiverSection {
 	phase: f32,
 	sediment: f32,
 	bank_fill: f32,
+	bank_inset: f32,
 }
 
 /// Cross-section of a deposited bank. The dry crest sits inside the
@@ -224,6 +225,14 @@ impl HydroNode {
 		self
 	}
 
+	/// Independent lateral erosion on each bank, as a fraction of wet radius.
+	pub fn with_bank_inset(mut self, share: f32) -> Self {
+		if let Some(section) = &mut self.river_section {
+			section.bank_inset = share.clamp(0.0, RiverSection::MAX_BANK_INSET);
+		}
+		self
+	}
+
 	/// Enable alluvial bars after the network solves sediment transport.
 	pub fn with_sediment(mut self, supply: f32) -> Self {
 		let retained = self.retained_supply(supply);
@@ -289,6 +298,7 @@ impl HydroNode {
 				discharge: (area.max(0.0).sqrt() / FULL_DISCHARGE_LENGTH).clamp(MIN_DISCHARGE, 1.0),
 				sediment: 0.0,
 				bank_fill: 0.0,
+				bank_inset: 0.0,
 				phase: (seed % PHASE_STEPS) as f32 * (std::f32::consts::TAU / PHASE_STEPS as f32),
 			});
 		}
@@ -307,7 +317,13 @@ pub(super) struct Passage {
 impl RiverSection {
 	const MIN_RADIUS: f32 = 0.001;
 	const MIN_CONTRACTION: f32 = 0.02;
-	pub(crate) const MAX_CONTRACTION: f32 = 0.22;
+	const MAX_CONTRACTION: f32 = 0.22;
+	const MAX_BANK_INSET: f32 = 0.25;
+
+	pub(super) fn max_contraction(&self) -> f32 {
+		1.0 - (1.0 - Self::MAX_CONTRACTION) * (1.0 - self.bank_inset)
+	}
+
 	const WIDTH_SCALE_RADII: f32 = 12.0;
 	const MIN_WIDTH_SCALE: f32 = 400.0;
 	const WIDTH_FADE_RADII: f32 = 4.0;
@@ -421,11 +437,19 @@ impl RiverSection {
 			return 0.0;
 		}
 		let (t, _) = segment.frame(p);
-		// Supply controls the entire carved footprint. The connected
-		// passage is enforced separately after all overlapping deposits.
+		// Most sediment settles near the margin. Only very rich reaches
+		// can sustain high deposits far across the active channel.
+		const SHELF_SHARE: f32 = 0.16;
+		const DEEP_SHARE: f32 = 0.65;
+		const INNER_LOSS: f32 = 0.85;
+		let inner = Smoothstep01::eval(
+			(inset / self.width_at(segment, t) - SHELF_SHARE) / (DEEP_SHARE - SHELF_SHARE),
+		);
+		let retention = 1.0 - INNER_LOSS * inner * (1.0 - self.bank_fill);
 		let full_supply = CREEK_SUPPLY
 			.lerp(TRUNK_SUPPLY, Smoothstep01::eval(segment.half_width / TRUNK_RADIUS_M));
 		self.end_fade(self.distance(t), segment.half_width)
+			* retention
 			* Smoothstep01::eval(self.bank_fill / full_supply)
 			* CREEK_FILL
 				.lerp(1.0, Smoothstep01::eval(segment.half_width / Self::FULL_FILL_RADIUS_M))
@@ -525,7 +549,32 @@ impl RiverSection {
 	/// Smooth nonperiodic variation stays inside the reserved capsule. Shared
 	/// stations/vertex curvature give identical widths at neighboring sections.
 	pub fn half_width(&self, segment: &ReachSegment, p: Vec2) -> f32 {
-		self.width_at(segment, segment.frame(p).0)
+		let (t, cross) = segment.frame(p);
+		self.bank_width(segment, t, cross)
+	}
+
+	// Move the outline itself, independently of sediment height. Both
+	// scales use continuous reach station, so child nodes share their banks.
+	fn bank_width(&self, segment: &ReachSegment, t: f32, cross: f32) -> f32 {
+		const LEFT: u32 = 0x21ef_1257;
+		const RIGHT: u32 = 0x798d_b529;
+		const NOTCH_RADII: f32 = 1.2;
+		const DETAIL_RADII: f32 = 0.42;
+		const MIN_GRAIN_M: f32 = 12.0;
+		const DETAIL_SHARE: f32 = 0.38;
+		const INNER_SHARE: f32 = 0.65;
+		let width = self.width_at(segment, t);
+		let lateral = Smoothstep01::eval(cross.abs() / (width * INNER_SHARE));
+		if self.bank_inset == 0.0 || lateral == 0.0 {
+			return width;
+		}
+		let station = self.distance(t);
+		let salt = if cross > 0.0 { LEFT } else { RIGHT };
+		let q = |scale: f32| station / (segment.half_width * scale).max(MIN_GRAIN_M);
+		let notch = self.salted_variation(q(NOTCH_RADII), salt);
+		let grain = self.salted_variation(q(DETAIL_RADII), !salt);
+		let inset = notch.lerp(grain, DETAIL_SHARE) * self.end_fade(station, segment.half_width);
+		width * (1.0 - lateral * self.bank_inset * inset)
 	}
 
 	fn width_at(&self, segment: &ReachSegment, t: f32) -> f32 {
@@ -569,7 +618,7 @@ impl RiverSection {
 	pub fn depth(&self, segment: &ReachSegment, center_depth: f32, p: Vec2) -> f32 {
 		let (t, cross) = segment.frame(p);
 		let width = segment.half_width.max(Self::MIN_RADIUS);
-		let x = (cross / self.width_at(segment, t)).clamp(-1.0, 1.0);
+		let x = (cross / self.bank_width(segment, t, cross)).clamp(-1.0, 1.0);
 		let legacy = transverse_bowl(x.abs());
 		let distance = self.distance(t);
 		// Exact endpoint identity protects lake mouths and graph junction levels;
