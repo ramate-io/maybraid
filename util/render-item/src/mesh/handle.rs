@@ -6,6 +6,7 @@ use crate::{
 	},
 	NormalizeChunk,
 };
+use bevy::ecs::entity_disabling::Disabled;
 use bevy::log::info_span;
 use bevy::prelude::*;
 use bevy::tasks::{AsyncComputeTaskPool, IoTaskPool, Task};
@@ -160,7 +161,7 @@ pub fn enforce_caching<
 	enforced_caches: Res<EnforcedCaches<T>>,
 	query: Query<
 		(Entity, &Cached<T>, &CascadeChunk, &Transform, &MeshMaterial3d<M>),
-		Added<Cached<T>>,
+		(Added<Cached<T>>, Allow<Disabled>),
 	>,
 ) {
 	for (entity, cached, _cascade_chunk, _transform, _material) in &query {
@@ -185,7 +186,7 @@ pub struct MeshFulfillBudget<T> {
 	pub starts_per_frame: usize,
 	pub max_in_flight: usize,
 	pub max_queued: usize,
-	/// When set, chunks covering this XZ are queued ahead of the rest.
+	/// When set, the nearest XZ footprints go first.
 	pub prefer_xz: Option<Vec3>,
 	/// Unqueued dispatches to classify and look up this frame.
 	pub enqueue_per_frame: usize,
@@ -289,38 +290,41 @@ fn fulfill_mesh_now<T: MeshBuilder + IdentifiedMesh + Clone + Send + Sync + 'sta
 	MeshFulfillResult { work, mesh }
 }
 
-/// Keep viewer-column items first, then enough others to fill `consider`.
+/// Squared distance to the footprint, so a 640 m tile competes fairly
+/// with a 160 m tile. A cutout must not win the viewer column.
+fn footprint_distance(chunk: &CascadeChunk, viewer: Vec3) -> f32 {
+	let min = chunk.origin.xz();
+	let max = min + chunk.extent_vec().xz();
+	let p = viewer.xz();
+	let d = p.distance_squared(p.clamp(min, max));
+	if d == 0.0 && !chunk.column_contains_point(viewer) {
+		f32::INFINITY
+	} else {
+		d
+	}
+}
+
+/// Keep only the nearest batch. Ties retain request order. Builders
+/// without a viewer still consume just the first `consider` entries.
 fn take_preferred_batch<T>(
-	items: impl IntoIterator<Item = (bool, T)>,
+	items: impl IntoIterator<Item = (f32, T)>,
 	consider: usize,
 	look_for_preferred: bool,
-) -> Vec<(bool, T)> {
-	if consider == 0 {
-		return Vec::new();
+) -> Vec<(f32, T)> {
+	if !look_for_preferred || consider == 0 {
+		return items.into_iter().take(consider).collect();
 	}
-	let mut preferred = Vec::new();
-	let mut rest = Vec::new();
-	for (is_pref, item) in items {
-		if is_pref {
-			if preferred.len() < consider {
-				preferred.push((true, item));
+	let mut batch = Vec::new();
+	for entry in items {
+		let at = batch.partition_point(|(distance, _)| *distance <= entry.0);
+		if at < consider {
+			if batch.len() == consider {
+				batch.pop();
 			}
-		} else if preferred.len() + rest.len() < consider {
-			rest.push((false, item));
-		}
-		if preferred.len() >= consider {
-			break;
-		}
-		if !look_for_preferred && rest.len() >= consider {
-			break;
+			batch.insert(at, entry);
 		}
 	}
-	if preferred.len() >= consider {
-		preferred
-	} else {
-		preferred.extend(rest);
-		preferred
-	}
+	batch
 }
 
 fn enqueue_mesh_fulfillment<
@@ -338,7 +342,7 @@ fn enqueue_mesh_fulfillment<
 	let prefer = budget.prefer_xz;
 	let pending = take_preferred_batch(
 		query.iter().map(|(entity, dispatch, chunk, material)| {
-			let preferred = prefer.is_some_and(|point| chunk.column_contains_point(point));
+			let preferred = prefer.map_or(0.0, |point| footprint_distance(chunk, point));
 			(preferred, (entity, dispatch, chunk, material))
 		}),
 		budget.enqueue_per_frame,
@@ -348,7 +352,7 @@ fn enqueue_mesh_fulfillment<
 	let started = Instant::now();
 	let mut looked = 0usize;
 	let mut spawns = 0usize;
-	for (preferred, (entity, dispatch, chunk, material)) in pending {
+	for (_, (entity, dispatch, chunk, material)) in pending {
 		if looked > 0 && started.elapsed() >= budget.main_thread_budget {
 			break;
 		}
@@ -379,11 +383,7 @@ fn enqueue_mesh_fulfillment<
 
 		queue.waiters.insert(key.clone(), vec![entity]);
 		let work = MeshFulfillWork { key, fetcher: dispatch.fetcher().clone(), chunk: normalized };
-		if preferred {
-			queue.queued.push_front(work);
-		} else {
-			queue.queued.push_back(work);
-		}
+		queue.queued.push_back(work);
 		commands.entity(entity).insert(MeshFulfillmentQueued);
 	}
 }
@@ -391,12 +391,27 @@ fn enqueue_mesh_fulfillment<
 fn start_mesh_fulfillment<T: MeshBuilder + IdentifiedMesh + Clone + Send + Sync + 'static>(
 	budget: Res<MeshFulfillBudget<T>>,
 	mut queue: ResMut<MeshFulfillQueue<T>>,
-	entities: Query<()>,
+	// A hidden level can return. Dropping its work here would leave
+	// MeshFulfillmentQueued attached without a mesh or a pending task.
+	entities: Query<(), Allow<Disabled>>,
 ) {
 	let available = budget.max_in_flight.saturating_sub(queue.in_flight.len());
 	let starts = available.min(budget.starts_per_frame);
 	for _ in 0..starts {
-		let Some(work) = queue.queued.pop_front() else {
+		// Re-evaluate on start as the viewer can move during a backlog.
+		// Scan the bounded queue only when a worker slot is available.
+		let next = budget
+			.prefer_xz
+			.and_then(|viewer| {
+				queue
+					.queued
+					.iter()
+					.enumerate()
+					.min_by_key(|(_, work)| footprint_distance(&work.chunk, viewer).to_bits())
+					.map(|(index, _)| index)
+			})
+			.unwrap_or(0);
+		let Some(work) = queue.queued.remove(next) else {
 			break;
 		};
 		let key = work.key.clone();
@@ -442,7 +457,7 @@ fn poll_mesh_fulfillment<
 	budget: Res<MeshFulfillBudget<T>>,
 	mut meshes: ResMut<Assets<Mesh>>,
 	mut queue: ResMut<MeshFulfillQueue<T>>,
-	materials: Query<&MeshMaterial3d<M>>,
+	materials: Query<&MeshMaterial3d<M>, Allow<Disabled>>,
 ) {
 	let finished: Vec<_> = queue
 		.in_flight
@@ -529,6 +544,17 @@ mod tests {
 	}
 
 	#[test]
+	fn priority_follows_the_nearest_edge_at_any_altitude() {
+		let chunk = CascadeChunk { origin: Vec3::new(-320., 0., 160.), size: 320., ..default() };
+		assert_eq!(footprint_distance(&chunk, Vec3::new(-15., 1200., 170.)), 0.);
+		assert_eq!(footprint_distance(&chunk, Vec3::new(3., -80., 156.)), 25.);
+		assert_eq!(
+			take_preferred_batch([(64., 1), (9., 2), (0., 3), (4., 4)], 2, true),
+			[(0., 3), (4., 4)]
+		);
+	}
+
+	#[test]
 	fn prefer_xz_is_optional() {
 		let budget = MeshFulfillBudget::<()>::new(8, 16, 256).with_prefer_xz(Vec3::ZERO);
 		assert_eq!(budget.prefer_xz, Some(Vec3::ZERO));
@@ -536,21 +562,21 @@ mod tests {
 
 	#[test]
 	fn preferred_batch_stops_at_consider() {
-		let items = (0..8).map(|i| (i % 2 == 0, i));
+		let items = (0..8).map(|i| ((i % 2) as f32, i));
 		let batch = take_preferred_batch(items, 3, true);
-		assert_eq!(batch, vec![(true, 0), (true, 2), (true, 4)]);
+		assert_eq!(batch, vec![(0., 0), (0., 2), (0., 4)]);
 	}
 
 	#[test]
 	fn preferred_batch_fills_with_rest_when_short() {
-		let items = [(false, 1), (true, 2), (false, 3), (false, 4)];
+		let items = [(9., 1), (0., 2), (9., 3), (64., 4)];
 		let batch = take_preferred_batch(items, 3, true);
-		assert_eq!(batch, vec![(true, 2), (false, 1), (false, 3)]);
+		assert_eq!(batch, vec![(0., 2), (9., 1), (9., 3)]);
 	}
 
 	#[test]
 	fn preferred_batch_zero_consider_is_empty() {
-		assert!(take_preferred_batch([(true, 1)], 0, true).is_empty());
+		assert!(take_preferred_batch([(0., 1)], 0, true).is_empty());
 	}
 
 	#[test]
@@ -558,7 +584,7 @@ mod tests {
 		let mut seen = 0usize;
 		let items = (0..64).map(|i| {
 			seen += 1;
-			(false, i)
+			(0., i)
 		});
 		let batch = take_preferred_batch(items, 4, false);
 		assert_eq!(batch.len(), 4);

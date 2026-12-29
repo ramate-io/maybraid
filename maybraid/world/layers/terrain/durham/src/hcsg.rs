@@ -155,9 +155,13 @@ impl Plugin for DurhamWorldPlugin {
 fn prefer_meshes_near_the_viewer(
 	viewers: Query<&Transform, With<LodViewer>>,
 	mut budget: ResMut<MeshFulfillBudget<TerrainMeshBuilder>>,
+	mut water: ResMut<MeshFulfillBudget<WaterMesh>>,
 ) {
 	if let Some(viewer) = viewers.iter().next() {
+		// Both queues should start at the same reach, including when
+		// viewing a river from well above the terrain.
 		budget.prefer_xz = Some(Vec3::new(viewer.translation.x, 0.0, viewer.translation.z));
+		water.prefer_xz = budget.prefer_xz;
 	}
 }
 
