@@ -1,5 +1,7 @@
 # Storybook tree field trial
 
+> Historical capture procedure. The single-tile, scout and area switches have been retired. See [the resident grove benchmark](grove-flow/README.md) for current commands.
+
 This branch connects the tree field from Maybraid [#1647](https://github.com/ramate-io/maybraid/pull/1647) to one explicitly selected natural Temperate Lower Massives grove tile. The game defaults to its current grove renderer. The opt-in routes the existing Storybook placements through the field's CPU-generated skeleton and vertex-generated geometry. Oak, Rory, understory, terrain, material profiles outside the field, and the world seed stay on their existing paths.
 
 Set `MAYBRAID_EXPERIMENT_TREE_FIELD_TILE=x,z` to a world XZ point inside the admitted grove tile. The half-open grove bounds select one tile. Set `MAYBRAID_EXPERIMENT_TREE_FIELD=gpu` for compute selection and indirect draw, or `cpu` for CPU selection and direct draw from the same descriptors. Both use the normal world and player spawn. Use the same settings, seed, location, camera and ordinary player route with the mode setting omitted for the legacy-renderer control. Keep the tile coordinate in that control to log the same generated placement digest. Keep `MAYBRAID_SHADOWS=off` on all arms. The custom tree shader has no matching shadow-cast and shadow-receive pass, so this trial only compares shadow-disabled rendering.

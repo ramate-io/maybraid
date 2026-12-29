@@ -23,7 +23,7 @@ use material_ref::MaterialRef;
 use procedural_common::{BuildWithNoise, NoiseParams};
 use sbs_trees::{BraidOakTree, QuantizedPlant, RorysHeadTrained, StorybookTree};
 use std::sync::Arc;
-use vegetation_components::{Placement, StickNode};
+use vegetation_components::{Placement, StickNode, VegetationComponents};
 
 #[derive(Clone, Debug, Args)]
 #[command(rename_all = "kebab-case")]

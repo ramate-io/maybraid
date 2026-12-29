@@ -126,8 +126,7 @@ for shadow in "${shadows[@]}"; do
           [[ "$arm" != baseline-ad49bf2-gpu ]] || bin="$baseline"
           phase="grove-${shadow}-${order}-${arm}"
           # Explicitly override native-default ownership and remove stale trial overrides.
-          command_line=(env -u MAYBRAID_EXPERIMENT_TREE_FIELD_TILE -u MAYBRAID_EXPERIMENT_TREE_FIELD_SCOUT
-            -u MAYBRAID_EXPERIMENT_TREE_FIELD_AREA -u MAYBRAID_NO_START_AT
+          command_line=(env -u MAYBRAID_NO_START_AT
             -u MAYBRAID_TREE_DIAGNOSTICS -u MAYBRAID_GRASS_DIAGNOSTICS -u MAYBRAID_BUSH_DIAGNOSTICS
             "MAYBRAID_BIN=$bin" "MAYBRAID_TRACY_CAPTURES=$out"
             "MAYBRAID_EXPERIMENT_TREE_FIELD=$mode" "MAYBRAID_SHADOWS=$quality"
