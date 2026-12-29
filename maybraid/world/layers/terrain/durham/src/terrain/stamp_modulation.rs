@@ -43,6 +43,13 @@ impl ElevationModulation for ComposedElevationOp {
 		match self {
 			Self::Stamp(stamp) => stamp.refinement_hints(domain, emit),
 			Self::Hydro(hydro) => hydro.refinement_hints(domain, emit),
+			Self::Coast(spine) => {
+				// Resolve the narrow outer reef and the landward shoulder on
+				// either side of the reserved 14 m water passage.
+				for (a, b, band) in [(-32., 20., 20.), (34., 60., 12.)] {
+					emit(RefinementHint::segment(spine.point(a), spine.point(b), 0., band, 2.));
+				}
+			}
 		}
 	}
 
