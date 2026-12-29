@@ -1,5 +1,7 @@
 # Where the woodland meets the water
 
+The [later overlooks](../overlooks/README.md) revisit this channel with filtered foam and a wider view of both banks.
+
 These are Discovery captures from the riverbank integration. To visit this reach, run the game with `--start-at=37612,25227`. Discovery uses world seed 42 and the default drainage seed 127. The Durham playground sets both seeds together, so entering 42 there can produce a different river network.
 
 The free camera moves through the same reach during a single session. Patches stream as the view moves. The launch used 1024 × 576, Sharp, Low shadows, proxy canopies and software Vulkan. A temporary launcher held the camera and clock back during startup and allowed extra streaming time. These are visual checks with no native performance measurements.

@@ -1,5 +1,7 @@
 # Cover at walking height
 
+See also the [river and forest overlooks](overlooks/README.md) from the combined pass.
+
 The upper layer chooses a tree more often in ten forest recipes. Once chosen, its stand age varies across the grove boundary. Mature oaks spread more than their young neighbours. The original roots, planted rows, dry scrub and oversized emergent trees retain their placement. The placement feeds both physics and the GPU descriptors.
 
 One-segment grass cards keep two planted corners, distinct roots and a more upright tip. The first four lanes of each bed continue the same stalks across the transition. Full beds keep about two stems per site on average through 72 m before receding into the ground wash at 90 m. Candidate counts, maximum lanes and the cutoff stay fixed. More visible blades can increase raster cost.
