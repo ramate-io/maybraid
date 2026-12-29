@@ -61,8 +61,8 @@ pub use grove::{
 
 #[cfg(feature = "render")]
 pub use grove::{
-	patch_spawned_leaf_material, resolve_palette_color, GrovePreviewParams, WithPalette,
-	WoodyCanopyPolicy, WoodyGroveLod,
+	patch_spawned_leaf_material, resolve_palette_color, GrovePlantSite, GrovePreviewParams,
+	WithPalette, WoodyCanopyPolicy, WoodyGroveLod,
 };
 
 #[cfg(feature = "render")]
@@ -147,3 +147,9 @@ pub use vineyard::{Vineyard, VineyardParams};
 pub use wandering_acacia::{WanderingAcacia, WanderingAcaciaParams};
 #[cfg(feature = "render")]
 pub use wild_grass::{WildGrass, WildGrassParams};
+
+#[cfg(feature = "render")]
+pub use grove::authored::{
+	AuthoredGrovePlant, AuthoredSpecies, WoodSkeleton, MIN_STICK_COLLIDER_LENGTH_M,
+	MIN_STICK_COLLIDER_RADIUS_M,
+};

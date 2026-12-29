@@ -79,6 +79,18 @@ impl<T: Send + Sync + 'static> PlacedVegetation<T> {
 }
 
 impl<T: VegetationComponents + Send + Sync + 'static> VegetationComponents for PlacedVegetation<T> {
+	fn authored_wood(&self) -> Option<Vec<crate::WoodBranch>> {
+		self.vegetation.authored_wood().map(|branches| {
+			branches.into_iter().map(|branch| branch.transformed(self.placement)).collect()
+		})
+	}
+
+	fn analytic_fronds(&self) -> Option<Vec<crate::AnalyticFrond>> {
+		self.vegetation.analytic_fronds().map(|curves| {
+			curves.into_iter().map(|curve| curve.transformed(self.placement)).collect()
+		})
+	}
+
 	fn stick_nodes_for_level(&self, level: LodSceneLevel) -> Layers<StickNode> {
 		let nodes = self
 			.vegetation

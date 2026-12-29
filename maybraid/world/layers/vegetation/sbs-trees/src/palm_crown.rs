@@ -4,8 +4,8 @@
 //! fine-phase collection merge does Medium decimation. Collections stay per-frond so
 //! UltraLow merge cannot chord the whole crown; the LOD probe is the parent crown
 //! (same unit as structural LOD). Low / UltraLow emit a shared five-chord star
-//! ([`PalmCrownParams::unit_low_star`]) — not layered / cheap balls. Probe and
-//! collection nodes bake at build so produce / grove emit do not walk the crown AABB.
+//! ([`PalmCrownParams::unit_low_star`]) — not layered / cheap balls. Analytic
+//! rings remain unsampled; legacy probes and collections are cached on first use.
 
 use bevy::prelude::*;
 use clap::Args;
@@ -254,48 +254,42 @@ impl PalmCrownParams {
 	}
 }
 
-/// Built palm crown: params, ring anchors, plus baked unit probe / collection nodes.
+/// Built palm crown: unsampled ring anchors and lazy legacy presentation.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PalmCrown {
 	pub ring_count: u32,
 	pub ring_spacing: f32,
 	pub shape: FrondCrownShape,
 	pub anchors: Vec<Vec3>,
-	structural_lod: StructuralLod,
-	high_nodes: Vec<FoliageNode>,
-	low_nodes: Vec<FoliageNode>,
+	structural_lod: std::sync::OnceLock<StructuralLod>,
+	high_nodes: std::sync::OnceLock<Vec<FoliageNode>>,
+	low_nodes: std::sync::OnceLock<Vec<FoliageNode>>,
 }
 
 impl PalmCrown {
 	pub fn from_params(params: &PalmCrownParams) -> Self {
-		let mut crown = Self {
+		Self {
 			ring_count: params.ring_count,
 			ring_spacing: params.ring_spacing,
 			shape: params.shape.clone(),
 			anchors: params.ring_anchors(),
-			structural_lod: StructuralLod::default(),
-			high_nodes: Vec::new(),
-			low_nodes: Vec::new(),
-		};
-		let (min, max) = crown.crown_aabb();
-		let center = (min + max) * 0.5;
-		let half = (max - min) * 0.5;
-		let radius = half.x.max(half.y).max(half.z).max(1e-3);
-		crown.structural_lod = StructuralLod::new(center, radius).with_factors(
-			PALM_CROWN_STRUCTURAL_HIGH_FACTOR,
-			PALM_CROWN_STRUCTURAL_MEDIUM_FACTOR,
-			PALM_CROWN_STRUCTURAL_LOW_FACTOR,
-		);
-		crown.high_nodes = crown.frond_nodes_at(center, radius, false);
-		let anchor = crown.anchors.first().copied().unwrap_or(Vec3::ZERO);
-		crown.low_nodes = low_star_collection_nodes(
-			anchor,
-			crown.shape.length,
-			crown.shape.width,
-			center,
-			radius,
-		);
-		crown
+			structural_lod: std::sync::OnceLock::new(),
+			high_nodes: std::sync::OnceLock::new(),
+			low_nodes: std::sync::OnceLock::new(),
+		}
+	}
+
+	fn legacy_lod(&self) -> StructuralLod {
+		*self.structural_lod.get_or_init(|| {
+			let (min, max) = self.crown_aabb();
+			let center = (min + max) * 0.5;
+			let radius = ((max - min) * 0.5).max_element().max(1e-3);
+			StructuralLod::new(center, radius).with_factors(
+				PALM_CROWN_STRUCTURAL_HIGH_FACTOR,
+				PALM_CROWN_STRUCTURAL_MEDIUM_FACTOR,
+				PALM_CROWN_STRUCTURAL_LOW_FACTOR,
+			)
+		})
 	}
 
 	fn ring_shape(&self, index: u32) -> FrondCrownShape {
@@ -375,6 +369,19 @@ impl PalmCrown {
 }
 
 impl VegetationComponents for PalmCrown {
+	fn authored_wood(&self) -> Option<Vec<vegetation_components::WoodBranch>> {
+		Some(Vec::new())
+	}
+	fn analytic_fronds(&self) -> Option<Vec<vegetation_components::AnalyticFrond>> {
+		let rings: Vec<_> = self
+			.anchors
+			.iter()
+			.enumerate()
+			.map(|(i, anchor)| (*anchor, self.ring_shape(i as u32)))
+			.collect();
+		Some(crate::palm_tree::analytic_fronds(&rings))
+	}
+
 	fn stick_nodes_for_level(&self, _level: LodSceneLevel) -> Layers<StickNode> {
 		Layers::new()
 	}
@@ -382,18 +389,37 @@ impl VegetationComponents for PalmCrown {
 	fn foliage_nodes_for_level(&self, level: LodSceneLevel) -> Layers<FoliageNode> {
 		match level {
 			// Medium keeps High topology; FrondCollection fine-phase merge thins runs.
-			LodSceneLevel::High | LodSceneLevel::Medium => {
-				Layers::from_free(self.high_nodes.clone())
-			}
+			LodSceneLevel::High | LodSceneLevel::Medium => Layers::from_free(
+				self.high_nodes
+					.get_or_init(|| {
+						let lod = self.legacy_lod();
+						self.frond_nodes_at(lod.center, lod.tree_radius, false)
+					})
+					.clone(),
+			),
 			LodSceneLevel::Low
 			| LodSceneLevel::UltraLow
 			| LodSceneLevel::Distance(_)
-			| LodSceneLevel::Resolution(_) => Layers::from_free(self.low_nodes.clone()),
+			| LodSceneLevel::Resolution(_) => Layers::from_free(
+				self.low_nodes
+					.get_or_init(|| {
+						let lod = self.legacy_lod();
+						let anchor = self.anchors.first().copied().unwrap_or(Vec3::ZERO);
+						low_star_collection_nodes(
+							anchor,
+							self.shape.length,
+							self.shape.width,
+							lod.center,
+							lod.tree_radius,
+						)
+					})
+					.clone(),
+			),
 		}
 	}
 
 	fn structural_lod(&self) -> Option<StructuralLod> {
-		Some(self.structural_lod)
+		Some(self.legacy_lod())
 	}
 }
 
@@ -625,6 +651,29 @@ mod tests {
 		assert_eq!(unit.shape.seed, 5);
 		assert!((5..=7).contains(&unit.shape.frond_count));
 		assert!((unit.characteristic_size() - 1.0).abs() < 1e-3);
+		Ok(())
+	}
+}
+
+#[cfg(test)]
+mod analytic_source_tests {
+	use super::*;
+
+	#[test]
+	fn analytic_crown_does_not_sample_legacy_rachis() -> anyhow::Result<()> {
+		let crown = PalmCrownParams::unit_full_from_num(7).build();
+		let fronds = crown
+			.analytic_fronds()
+			.ok_or_else(|| anyhow::anyhow!("missing analytic crown"))?;
+		assert_eq!(fronds.len(), crown.anchors.len() * crown.shape.frond_count as usize);
+		assert!(!fronds.is_empty());
+		assert_eq!(crown.authored_wood(), Some(Vec::new()));
+		assert!(crown.high_nodes.get().is_none());
+		assert!(crown.low_nodes.get().is_none());
+		assert!(crown.structural_lod.get().is_none());
+		let legacy = crown.foliage_nodes_for_level(LodSceneLevel::High);
+		assert!(!legacy.flatten().is_empty());
+		assert!(crown.high_nodes.get().is_some());
 		Ok(())
 	}
 }

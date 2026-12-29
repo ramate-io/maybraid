@@ -63,6 +63,8 @@ remixed_sbs_plant!(VineyardRory, RorysHeadTrained, RorysHeadTrainedParams, TRAIN
 
 #[derive(Clone)]
 pub struct VineyardPlant {
+	varietal: &'static str,
+	variant: u32,
 	pub placement: Placement,
 	pub(crate) tree: Arc<RorysHeadTrained>,
 	stick_material: MaterialRef,
@@ -79,6 +81,26 @@ pub struct Vineyard {
 }
 
 impl Vineyard {
+	/// Existing generated species, pose, materials and true wood graph for GPU presentation.
+	pub fn gpu_authored_plants(&self) -> Vec<crate::grove::authored::AuthoredGrovePlant> {
+		self.plants
+			.iter()
+			.filter_map(|plant| {
+				Some(crate::grove::authored::AuthoredGrovePlant::from_vegetation(
+					crate::grove::authored::AuthoredSpecies::RorysHeadTrained,
+					plant.varietal,
+					plant.variant,
+					Arc::clone(&plant.tree),
+					plant.placement,
+					&plant.stick_material,
+					&plant.ball_material,
+					&plant.frond_material,
+					true,
+				))
+			})
+			.collect()
+	}
+
 	pub fn from_placements(
 		placements: &[GroveCellVariant<VineyardCell>],
 		grove_noise: NoiseParams,
@@ -144,6 +166,9 @@ fn grow_plant(
 	grove_noise: NoiseParams,
 	tree_variants: u32,
 ) -> VineyardPlant {
+	let varietal = match placed.variant {
+		VineyardCell::TrainedVineRory => "TrainedVineRory",
+	};
 	let variant = patch_variant_index(placed.position, tree_variants);
 	let palette_noise = placement_noise(grove_noise, placed.position);
 	let stick_seed = palette_noise.seed;
@@ -160,7 +185,15 @@ fn grow_plant(
 	let placement = Placement::new(placed.position, 0.0)
 		.with_scale(Vec3::splat((placed.scale * world_size).max(1e-4)));
 
-	VineyardPlant { placement, tree, stick_material, ball_material, frond_material }
+	VineyardPlant {
+		varietal,
+		variant,
+		placement,
+		tree,
+		stick_material,
+		ball_material,
+		frond_material,
+	}
 }
 
 crate::impl_woody_grove_lod!(Vineyard, WOODY_LOD, trunks);

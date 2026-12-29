@@ -75,6 +75,8 @@ enum PalmShadeKind {
 
 #[derive(Clone)]
 pub struct PalmShadePlant {
+	varietal: &'static str,
+	variant: u32,
 	pub placement: Placement,
 	kind: PalmShadeKind,
 	stick_material: MaterialRef,
@@ -91,6 +93,50 @@ pub struct PalmShade {
 }
 
 impl PalmShade {
+	/// Existing generated High geometry for the legacy comparison.
+	pub fn authored_plants(&self) -> Vec<crate::grove::authored::AuthoredGrovePlant> {
+		self.authored_plants_for_gpu(false)
+	}
+
+	/// Source graph and unsampled palm controls for GPU presentation.
+	pub fn gpu_authored_plants(&self) -> Vec<crate::grove::authored::AuthoredGrovePlant> {
+		self.authored_plants_for_gpu(true)
+	}
+
+	fn authored_plants_for_gpu(
+		&self,
+		gpu: bool,
+	) -> Vec<crate::grove::authored::AuthoredGrovePlant> {
+		use crate::grove::authored::{AuthoredGrovePlant, AuthoredSpecies};
+		self.plants
+			.iter()
+			.map(|plant| match &plant.kind {
+				PalmShadeKind::Waialea(tree) => AuthoredGrovePlant::from_vegetation(
+					AuthoredSpecies::WaialeaPalm,
+					plant.varietal,
+					plant.variant,
+					Arc::clone(tree),
+					plant.placement,
+					&plant.stick_material,
+					&plant.ball_material,
+					&plant.frond_material,
+					gpu,
+				),
+				PalmShadeKind::Date(tree) => AuthoredGrovePlant::from_vegetation(
+					AuthoredSpecies::DatePalm,
+					plant.varietal,
+					plant.variant,
+					Arc::clone(tree),
+					plant.placement,
+					&plant.stick_material,
+					&plant.ball_material,
+					&plant.frond_material,
+					gpu,
+				),
+			})
+			.collect()
+	}
+
 	pub fn from_placements(
 		placements: &[GroveCellVariant<PalmShadeCell>],
 		grove_noise: NoiseParams,
@@ -157,6 +203,12 @@ fn grow_plant(
 	tree_variants: u32,
 ) -> PalmShadePlant {
 	let variant = patch_variant_index(placed.position, tree_variants);
+	let varietal = match placed.variant {
+		PalmShadeCell::TowerWaialeaPalm => "TowerWaialeaPalm",
+		PalmShadeCell::LowerWaialeaPalm => "LowerWaialeaPalm",
+		PalmShadeCell::ShadeDatePalm => "ShadeDatePalm",
+		PalmShadeCell::ClusterDatePalm => "ClusterDatePalm",
+	};
 	let palette_noise = placement_noise(grove_noise, placed.position);
 	let stick_seed = palette_noise.seed;
 	let canopy_seed = palette_noise.seed.wrapping_add(31);
@@ -187,6 +239,8 @@ fn grow_plant(
 	};
 
 	PalmShadePlant {
+		varietal,
+		variant,
 		placement: Placement::new(placed.position, 0.0)
 			.with_scale(Vec3::splat((placed.scale * world_size).max(1e-4))),
 		kind,

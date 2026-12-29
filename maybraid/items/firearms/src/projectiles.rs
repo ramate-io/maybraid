@@ -11,7 +11,7 @@ use ::projectiles::{
 	ProjectileContact, ProjectileSource, ProjectileVisualCache,
 };
 
-use avian3d::prelude::{SpatialQuery, SpatialQueryFilter};
+use avian3d::prelude::SpatialQueryFilter;
 use bevy::ecs::query::Has;
 use bevy::ecs::system::SystemParam;
 use bevy::light::NotShadowCaster;
@@ -27,7 +27,7 @@ use bevy_hanabi::prelude::{
 use bevy_hanabi::Gradient;
 use damage::{Hit, HitPayload};
 use firearms_components::{BoneMap, FirearmMembers, FirearmRoot, RigRoot};
-use lod_avian::PhysicsInteractionLayer;
+use lod_avian::{DistantHit, GameplayQuery, PhysicsInteractionLayer};
 use maybraid_audio::{Audio, AudioClip, Mixer, SpatialListener};
 
 use crate::cadence::{
@@ -659,12 +659,12 @@ fn apply_laser_pose(transform: &mut Transform, spec: LaserSpec, age: f32, range:
 }
 
 fn laser_bore_hit(
-	spatial: &SpatialQuery,
+	spatial: &GameplayQuery,
 	muzzle: Vec3,
 	dir: Vec3,
 	max_length: f32,
 	source: Option<Entity>,
-) -> Option<(Entity, f32)> {
+) -> Option<DistantHit> {
 	let direction = Dir3::new(dir).ok()?;
 	if max_length <= 1e-4 {
 		return None;
@@ -676,16 +676,12 @@ fn laser_bore_hit(
 	if let Some(source) = source {
 		filter = filter.with_excluded_entities([source]);
 	}
-	let hit = spatial.cast_ray(muzzle, direction, max_length, true, &filter)?;
-	if source == Some(hit.entity) {
-		return None;
-	}
-	Some((hit.entity, hit.distance))
+	spatial.cast_ray(muzzle, direction, max_length, true, &filter)
 }
 
 /// Cap both damage and the visible bore at the first obstruction.
 fn laser_bore(
-	spatial: &SpatialQuery,
+	spatial: &GameplayQuery,
 	barriers: &ProjectileBarriers,
 	muzzle: Vec3,
 	direction: Vec3,
@@ -693,8 +689,11 @@ fn laser_bore(
 	source: Option<Entity>,
 ) -> (Option<Entity>, f32) {
 	let range = barriers.ray_range(muzzle, direction, max_length, source);
-	laser_bore_hit(spatial, muzzle, direction, range, source)
-		.map_or((None, range), |(target, distance)| (Some(target), distance))
+	laser_bore_hit(spatial, muzzle, direction, range, source).map_or((None, range), |hit| match hit
+	{
+		DistantHit::Solid { entity, distance, .. } => (Some(entity), distance),
+		DistantHit::Pending { distance } => (None, distance),
+	})
 }
 
 /// Authoritative fire decision and clock. Emits [`WeaponShotRequest`] /
@@ -1014,7 +1013,7 @@ const LASER_HIT_INTERVAL: f32 = 0.15;
 pub(crate) fn tick_laser_hits(
 	time: Res<Time>,
 	armed: Res<WeaponsArmed>,
-	spatial: SpatialQuery,
+	spatial: GameplayQuery,
 	barriers: ProjectileBarriers,
 	mut weapons: LaserWeaponQuery,
 	maps: Query<&BoneMap, With<RigRoot>>,
@@ -1071,7 +1070,7 @@ pub(crate) fn tick_laser_hits(
 pub fn tick_lasers(
 	time: Res<Time>,
 	armed: Res<WeaponsArmed>,
-	spatial: SpatialQuery,
+	spatial: GameplayQuery,
 	barriers: ProjectileBarriers,
 	globals: Query<&GlobalTransform>,
 	mut lasers: Query<(&mut LaserBeam, &mut Transform, &ChildOf, Option<&ProjectileSource>)>,
@@ -1165,7 +1164,7 @@ mod tests {
 
 		let bore_from = |app: &mut App, x| {
 			app.world_mut().run_system_once(
-				move |spatial: SpatialQuery, barriers: ProjectileBarriers| {
+				move |spatial: GameplayQuery, barriers: ProjectileBarriers| {
 					laser_bore(&spatial, &barriers, Vec3::X * x, Vec3::X, 200.0, None)
 				},
 			)

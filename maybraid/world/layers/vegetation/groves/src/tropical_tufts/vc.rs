@@ -101,6 +101,12 @@ impl TropicalTuftsParams {
 						placement_noise(foliage_noise, placed.position).seed,
 					);
 					palms.push(TropicalTuftsPalm {
+						varietal: if placed.variant == TropicalTuftsCell::SmallPalmBush {
+							"SmallPalmBush"
+						} else {
+							"JuvenilePalmBush"
+						},
+						variant,
 						placement: Placement::new(placed.position, 0.0)
 							.with_scale(Vec3::splat((placed.scale * world_size).max(1e-4))),
 						bush,
@@ -148,6 +154,8 @@ impl TropicalTuftsParams {
 
 #[derive(Clone)]
 struct TropicalTuftsPalm {
+	varietal: &'static str,
+	variant: u32,
 	placement: Placement,
 	bush: Arc<PalmBush>,
 	material: MaterialRef,
@@ -161,12 +169,39 @@ pub struct TropicalTufts {
 }
 
 impl TropicalTufts {
+	pub fn gpu_authored_plants(&self) -> Vec<crate::grove::authored::AuthoredGrovePlant> {
+		self.palms
+			.iter()
+			.map(|plant| {
+				crate::grove::authored::AuthoredGrovePlant::from_vegetation(
+					crate::grove::authored::AuthoredSpecies::PalmBush,
+					plant.varietal,
+					plant.variant,
+					Arc::clone(&plant.bush),
+					plant.placement,
+					&MaterialRef::default(),
+					&plant.material,
+					&plant.frond_material,
+					true,
+				)
+			})
+			.collect()
+	}
+
 	pub fn plants(&self) -> &[TuftGrovePlant] {
 		self.body.plants()
 	}
 
 	pub fn palm_count(&self) -> usize {
 		self.palms.len()
+	}
+
+	/// Palm bushes that sit beside the tuft body.
+	pub fn palm_plant_sites(&self) -> Vec<crate::grove::GrovePlantSite> {
+		self.palms
+			.iter()
+			.map(|palm| crate::grove::GrovePlantSite::from_placement(palm.placement))
+			.collect()
 	}
 
 	/// High tuft kits with a height floor, plus authored palms (forest present dropout).

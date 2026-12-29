@@ -120,6 +120,8 @@ enum RiparianMixKind {
 
 #[derive(Clone)]
 pub struct RiparianMixPlant {
+	varietal: &'static str,
+	variant: u32,
 	pub placement: Placement,
 	kind: RiparianMixKind,
 	stick_material: MaterialRef,
@@ -136,6 +138,67 @@ pub struct RiparianMix {
 }
 
 impl RiparianMix {
+	/// Existing generated species, pose, materials and true wood graph for GPU presentation.
+	pub fn gpu_authored_plants(&self) -> Vec<crate::grove::authored::AuthoredGrovePlant> {
+		self.plants
+			.iter()
+			.filter_map(|plant| match &plant.kind {
+				RiparianMixKind::Oak(tree) => {
+					Some(crate::grove::authored::AuthoredGrovePlant::from_vegetation(
+						crate::grove::authored::AuthoredSpecies::BraidOak,
+						plant.varietal,
+						plant.variant,
+						Arc::clone(tree),
+						plant.placement,
+						&plant.stick_material,
+						&plant.ball_material,
+						&plant.frond_material,
+						true,
+					))
+				}
+				RiparianMixKind::Storybook(tree) => {
+					Some(crate::grove::authored::AuthoredGrovePlant::from_vegetation(
+						crate::grove::authored::AuthoredSpecies::Storybook,
+						plant.varietal,
+						plant.variant,
+						Arc::clone(tree),
+						plant.placement,
+						&plant.stick_material,
+						&plant.ball_material,
+						&plant.frond_material,
+						true,
+					))
+				}
+				RiparianMixKind::Friends(tree) => {
+					Some(crate::grove::authored::AuthoredGrovePlant::from_vegetation(
+						crate::grove::authored::AuthoredSpecies::FriendsConifer,
+						plant.varietal,
+						plant.variant,
+						Arc::clone(tree),
+						plant.placement,
+						&plant.stick_material,
+						&plant.ball_material,
+						&plant.frond_material,
+						true,
+					))
+				}
+				RiparianMixKind::Temperate(tree) => {
+					Some(crate::grove::authored::AuthoredGrovePlant::from_vegetation(
+						crate::grove::authored::AuthoredSpecies::TemperateConifer,
+						plant.varietal,
+						plant.variant,
+						Arc::clone(tree),
+						plant.placement,
+						&plant.stick_material,
+						&plant.ball_material,
+						&plant.frond_material,
+						true,
+					))
+				}
+			})
+			.collect()
+	}
+
 	pub fn from_placements(
 		placements: &[GroveCellVariant<RiparianMixCell>],
 		grove_noise: NoiseParams,
@@ -221,6 +284,14 @@ fn grow_plant(
 	grove_noise: NoiseParams,
 	tree_variants: u32,
 ) -> RiparianMixPlant {
+	let varietal = match placed.variant {
+		RiparianMixCell::BankBraidOak => "BankBraidOak",
+		RiparianMixCell::OverbankBraidOak => "OverbankBraidOak",
+		RiparianMixCell::RoundRiparianStorybook => "RoundRiparianStorybook",
+		RiparianMixCell::TallRiparianStorybook => "TallRiparianStorybook",
+		RiparianMixCell::BankFriendConifer => "BankFriendConifer",
+		RiparianMixCell::ShelteredTemperateConifer => "ShelteredTemperateConifer",
+	};
 	let variant = patch_variant_index(placed.position, tree_variants);
 	let build_noise = variant_noise(grove_noise, variant);
 	let palette_noise = placement_noise(grove_noise, placed.position);
@@ -237,6 +308,8 @@ fn grow_plant(
 		RiparianMixItem::BraidOak(oak) => {
 			let world_size = oak.build_with_noise(build_noise).height();
 			RiparianMixPlant {
+				varietal,
+				variant,
 				placement: Placement::new(placed.position, 0.0)
 					.with_scale(Vec3::splat((placed.scale * world_size).max(1e-4))),
 				kind: RiparianMixKind::Oak(BraidOakTree::grow_num(variant).0),
@@ -254,6 +327,8 @@ fn grow_plant(
 				_ => unreachable!("storybook item is only riparian storybook cells"),
 			};
 			RiparianMixPlant {
+				varietal,
+				variant,
 				placement: Placement::new(placed.position, 0.0)
 					.with_scale(Vec3::splat((placed.scale * world_size).max(1e-4))),
 				kind: RiparianMixKind::Storybook(tree),
@@ -265,6 +340,8 @@ fn grow_plant(
 		RiparianMixItem::FriendsConifer(_) => {
 			let (tree, world_size) = BankFriendConifer::grow_num(variant);
 			RiparianMixPlant {
+				varietal,
+				variant,
 				placement: Placement::new(placed.position, 0.0)
 					.with_scale(Vec3::splat((placed.scale * world_size).max(1e-4))),
 				kind: RiparianMixKind::Friends(tree),
@@ -276,6 +353,8 @@ fn grow_plant(
 		RiparianMixItem::TemperateConifer(_) => {
 			let (tree, world_size) = ShelteredTemperateConifer::grow_num(variant);
 			RiparianMixPlant {
+				varietal,
+				variant,
 				placement: Placement::new(placed.position, 0.0)
 					.with_scale(Vec3::splat((placed.scale * world_size).max(1e-4))),
 				kind: RiparianMixKind::Temperate(tree),

@@ -1,0 +1,56 @@
+{"cmd": "console", "line": "sky noon"}
+{"cmd": "console", "line": "sky pause"}
+{"cmd": "console", "line": "diagnostics health 1000000"}
+{"cmd": "wait", "secs": 2.5}
+{"cmd": "console", "line": "mode free"}
+{"cmd": "wait", "secs": 0.5}
+{"cmd": "console", "line": "diagnostics camera 1763.0 -347.5 1053.0 -2.45 0.055"}
+{"cmd": "wait", "secs": 10}
+{"cmd": "console", "line": "diagnostics camera 1763.0 -347.5 1053.0 -2.45 0.055"}
+{"cmd": "wait", "secs": 0.5}
+{"cmd": "console", "line": "diagnostics camera"}
+{"cmd": "screenshot", "path": "noon-stand.png"}
+{"cmd": "wait", "secs": 0.75}
+{"cmd": "console", "line": "diagnostics camera 1746.8 -350.35 1040.0 -2.56 -0.12"}
+{"cmd": "wait", "secs": 0.5}
+{"cmd": "console", "line": "diagnostics camera"}
+{"cmd": "screenshot", "path": "noon-grass.png"}
+{"cmd": "wait", "secs": 0.75}
+{"cmd": "console", "line": "diagnostics camera 1782.0 -325.0 1030.0 3.12 -0.31"}
+{"cmd": "wait", "secs": 0.5}
+{"cmd": "console", "line": "diagnostics camera"}
+{"cmd": "screenshot", "path": "noon-crowns.png"}
+{"cmd": "wait", "secs": 0.75}
+{"cmd": "console", "line": "diagnostics camera 1763.0 -347.5 1053.0 -2.45 0.055"}
+{"cmd": "wait", "secs": 0.5}
+{"cmd": "console", "line": "diagnostics camera"}
+{"cmd": "screenshot", "path": "noon-settled.png"}
+{"cmd": "wait", "secs": 0.75}
+{"cmd":"console","line":"sky at 0.529"}
+{"cmd": "console", "line": "diagnostics camera 1763.0 -347.5 1053.0 -2.45 0.055"}
+{"cmd": "wait", "secs": 0.5}
+{"cmd": "console", "line": "diagnostics camera"}
+{"cmd": "screenshot", "path": "afternoon.png"}
+{"cmd": "wait", "secs": 0.75}
+{"cmd": "console", "line": "diagnostics camera 1772 -349 1064 -2.7 0.051"}
+{"cmd": "wait", "secs": 0.5}
+{"cmd": "console", "line": "diagnostics camera"}
+{"cmd": "screenshot", "path": "afternoon-edge.png"}
+{"cmd": "wait", "secs": 0.75}
+{"cmd": "console", "line": "diagnostics camera 1780 -317 1048 3.075 -0.79"}
+{"cmd": "wait", "secs": 0.5}
+{"cmd": "console", "line": "diagnostics camera"}
+{"cmd": "screenshot", "path": "garden.png"}
+{"cmd": "wait", "secs": 0.75}
+{"cmd": "console", "line": "diagnostics camera 1801 -342 1096 0.51 -0.18"}
+{"cmd": "wait", "secs": 0.5}
+{"cmd": "console", "line": "diagnostics camera"}
+{"cmd": "screenshot", "path": "approach.png"}
+{"cmd": "wait", "secs": 0.75}
+{"cmd": "console", "line": "diagnostics camera 1799 -327 1088 0.55 -0.62"}
+{"cmd": "wait", "secs": 0.5}
+{"cmd": "console", "line": "diagnostics camera"}
+{"cmd": "screenshot", "path": "canopy.png"}
+{"cmd": "wait", "secs": 0.75}
+{"cmd":"wait","secs":2.5}
+{"cmd": "quit"}

@@ -97,6 +97,8 @@ enum BushScrubKind {
 
 #[derive(Clone)]
 struct BushScrubPlant {
+	varietal: &'static str,
+	variant: u32,
 	placement: Placement,
 	kind: BushScrubKind,
 	stick_material: MaterialRef,
@@ -113,6 +115,45 @@ pub struct BushScrub {
 }
 
 impl BushScrub {
+	/// Original tuft placements only; woody constituents use the authored catalog.
+	pub fn grass_plant_sites(&self) -> Vec<crate::grove::GrovePlantSite> {
+		self.plants
+			.iter()
+			.filter_map(|plant| match &plant.kind {
+				BushScrubKind::Tuft(patch) => {
+					Some(crate::grove::GrovePlantSite::from_placement(plant.placement).with_height(
+						patch.shape.blade_length.max(0.0)
+							* plant.placement.scale.abs().max_element(),
+					))
+				}
+				_ => None,
+			})
+			.collect()
+	}
+
+	/// Existing generated species, pose, materials and true wood graph for GPU presentation.
+	pub fn gpu_authored_plants(&self) -> Vec<crate::grove::authored::AuthoredGrovePlant> {
+		self.plants
+			.iter()
+			.filter_map(|plant| match &plant.kind {
+				BushScrubKind::Tuft(_) => None,
+				BushScrubKind::Bush(tree) => {
+					Some(crate::grove::authored::AuthoredGrovePlant::from_vegetation(
+						crate::grove::authored::AuthoredSpecies::HighBushShoots,
+						plant.varietal,
+						plant.variant,
+						Arc::clone(tree),
+						plant.placement,
+						&plant.stick_material,
+						&plant.ball_material,
+						&plant.frond_material,
+						true,
+					))
+				}
+			})
+			.collect()
+	}
+
 	pub fn from_placements(
 		placements: &[GroveCellVariant<BushScrubCell>],
 		grove_noise: NoiseParams,
@@ -200,6 +241,14 @@ fn grow_plant(
 	patch_variants: u32,
 	tree_variants: u32,
 ) -> BushScrubPlant {
+	let varietal = match placed.variant {
+		BushScrubCell::DryTuft => "DryTuft",
+		BushScrubCell::GreenTuft => "GreenTuft",
+		BushScrubCell::SmallBush => "SmallBush",
+		BushScrubCell::SaplingBush => "SaplingBush",
+		BushScrubCell::DryTuftPatch => "DryTuftPatch",
+		BushScrubCell::GreenTuftPatch => "GreenTuftPatch",
+	};
 	match placed.variant {
 		BushScrubCell::DryTuft
 		| BushScrubCell::GreenTuft
@@ -221,6 +270,8 @@ fn grow_plant(
 			let (placement, patch, material) =
 				unit_plant_from_grown(patch, world_size, placed.position, placed.scale, material);
 			BushScrubPlant {
+				varietal,
+				variant,
 				placement,
 				kind: BushScrubKind::Tuft(patch),
 				stick_material: MaterialRef::default(),
@@ -239,6 +290,8 @@ fn grow_plant(
 				_ => unreachable!("Bush item is only SmallBush or SaplingBush"),
 			};
 			BushScrubPlant {
+				varietal,
+				variant,
 				placement: Placement::new(placed.position, 0.0)
 					.with_scale(Vec3::splat((placed.scale * world_size).max(1e-4))),
 				kind: BushScrubKind::Bush(bush),

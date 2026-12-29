@@ -2705,6 +2705,7 @@ dependencies = [
  "anyhow",
  "bevy",
  "material-ref",
+ "world-surface",
 ]
 
 [[package]]
@@ -3270,13 +3271,17 @@ dependencies = [
  "scene-ref",
  "terrain-chunk-ref",
  "terrain-layer-model",
+ "terrain-shaders",
  "urbanization-cells",
  "urbanization-layer-model",
  "vegetation-bumpout",
+ "vegetation-bush-field",
  "vegetation-components",
+ "vegetation-grass-field",
  "vegetation-groves",
  "vegetation-layer-model",
  "vegetation-shaders",
+ "vegetation-tree-field",
 ]
 
 [[package]]
@@ -7923,14 +7928,19 @@ dependencies = [
  "tanz-user",
  "tempfile",
  "terrain-layer-model",
+ "terrain-rock-field",
  "tether-intelligence",
  "threat-intelligence",
  "threat-intelligence-damage",
  "threat-management-intelligence",
  "urbanization-cells",
  "urbanization-layer-model",
+ "vegetation-bush-field",
  "vegetation-components",
+ "vegetation-grass-field",
+ "vegetation-groves",
  "vegetation-layer-model",
+ "vegetation-tree-field",
  "world-materials",
  "world-player",
 ]
@@ -12423,10 +12433,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "terrain-rock-field"
+version = "0.1.5"
+dependencies = [
+ "anyhow",
+ "avian3d",
+ "bevy",
+ "durham",
+ "lod",
+ "lod-avian",
+ "vegetation-grass-field",
+ "vegetation-shaders",
+]
+
+[[package]]
 name = "terrain-shaders"
 version = "0.1.5"
 dependencies = [
  "bevy",
+ "world-surface",
 ]
 
 [[package]]
@@ -13488,6 +13513,35 @@ dependencies = [
 ]
 
 [[package]]
+name = "vegetation-bush-field"
+version = "0.1.5"
+dependencies = [
+ "anyhow",
+ "bevy",
+ "lod",
+ "vegetation-components",
+ "vegetation-grass-field",
+ "vegetation-groves",
+ "vegetation-shaders",
+]
+
+[[package]]
+name = "vegetation-bush-field-playground"
+version = "0.1.5"
+dependencies = [
+ "anyhow",
+ "bevy",
+ "camera-controls",
+ "clap",
+ "game-commands",
+ "terrain-shaders",
+ "vegetation-bush-field",
+ "vegetation-components",
+ "vegetation-grass-field",
+ "vegetation-shaders",
+]
+
+[[package]]
 name = "vegetation-components"
 version = "0.1.5"
 dependencies = [
@@ -13498,6 +13552,33 @@ dependencies = [
  "lod",
  "material-ref",
  "scene-ref",
+]
+
+[[package]]
+name = "vegetation-grass-field"
+version = "0.1.5"
+dependencies = [
+ "anyhow",
+ "bevy",
+ "lod",
+ "terrain-shaders",
+ "vegetation-shaders",
+ "world-surface",
+]
+
+[[package]]
+name = "vegetation-grass-field-playground"
+version = "0.1.5"
+dependencies = [
+ "anyhow",
+ "bevy",
+ "camera-controls",
+ "clap",
+ "game-commands",
+ "terrain-shaders",
+ "vegetation-components",
+ "vegetation-grass-field",
+ "vegetation-shaders",
 ]
 
 [[package]]
@@ -13535,9 +13616,50 @@ dependencies = [
 name = "vegetation-shaders"
 version = "0.1.5"
 dependencies = [
+ "anyhow",
  "bevy",
  "material-ref",
  "vegetation-components",
+ "world-surface",
+]
+
+[[package]]
+name = "vegetation-tree-field"
+version = "0.1.5"
+dependencies = [
+ "anyhow",
+ "bevy",
+ "lod",
+ "vegetation-components",
+ "vegetation-grass-field",
+ "vegetation-groves",
+ "vegetation-shaders",
+ "world-surface",
+]
+
+[[package]]
+name = "vegetation-tree-field-playground"
+version = "0.1.5"
+dependencies = [
+ "anyhow",
+ "avian3d",
+ "bevy",
+ "camera-controls",
+ "chico",
+ "clap",
+ "game-commands",
+ "lod",
+ "material-ref",
+ "sbs-geometry",
+ "sbs-trees",
+ "scene-ref",
+ "terrain-shaders",
+ "vegetation-bush-field",
+ "vegetation-components",
+ "vegetation-grass-field",
+ "vegetation-groves",
+ "vegetation-shaders",
+ "vegetation-tree-field",
 ]
 
 [[package]]
@@ -14856,6 +14978,13 @@ dependencies = [
  "maybraid-virtual-pad-controller",
  "player-camera",
  "vegetation-components",
+]
+
+[[package]]
+name = "world-surface"
+version = "0.1.5"
+dependencies = [
+ "bevy",
 ]
 
 [[package]]

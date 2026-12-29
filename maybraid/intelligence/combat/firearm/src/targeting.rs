@@ -2,12 +2,12 @@
 
 use std::collections::BTreeMap;
 
-use avian3d::prelude::{SpatialQuery, SpatialQueryFilter};
+use avian3d::prelude::SpatialQueryFilter;
 use bevy::prelude::*;
 use combat_targeting::CombatTargeting;
 use firearm_user::FirearmUser;
 use firearms::{muzzle_world, BoneMap, FirearmMembers, RigRoot};
-use lod_avian::PhysicsInteractionLayer;
+use lod_avian::{GameplayQuery, PhysicsInteractionLayer};
 use spotting_intelligence::{SpotFeature, SpotSubject};
 use spotting_intelligence_avian::clear_segment;
 
@@ -120,7 +120,7 @@ impl FirearmTargeting {
 
 /// Validate target samples from the fully posed muzzle and update firearm opportunity.
 pub(crate) fn validate_firearm_aim_trajectories(
-	spatial: SpatialQuery,
+	spatial: GameplayQuery,
 	time: Res<Time>,
 	mut combatants: Query<(
 		&FirearmIntelligence,

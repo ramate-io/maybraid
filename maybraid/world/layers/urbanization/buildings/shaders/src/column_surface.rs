@@ -12,6 +12,11 @@ use bevy::{
 	render::render_resource::{AsBindGroup, ShaderType},
 	shader::ShaderRef,
 };
+use bevy::{
+	mesh::MeshVertexBufferLayoutRef,
+	pbr::{MaterialPipeline, MaterialPipelineKey},
+	render::render_resource::{RenderPipelineDescriptor, SpecializedMeshPipelineError},
+};
 use material_ref::{
 	MaterialRasters, MaterialRef, MATERIAL_PALETTE_SLOTS, MATERIAL_RASTER_CHANNELS,
 	MATERIAL_RASTER_WIDTH, MATERIAL_SCALAR_FLOATS,
@@ -49,6 +54,7 @@ pub struct ColumnSurfaceMaterialPlugin;
 
 impl Plugin for ColumnSurfaceMaterialPlugin {
 	fn build(&self, app: &mut App) {
+		world_surface::register(app);
 		embedded_asset!(app, "column_surface.wesl");
 		app.add_plugins(MaterialPlugin::<ColumnSurfaceMaterial>::default());
 	}
@@ -148,6 +154,17 @@ impl Default for ColumnSurfaceMaterial {
 }
 
 impl Material for ColumnSurfaceMaterial {
+	fn specialize(
+		_pipeline: &MaterialPipeline,
+		descriptor: &mut RenderPipelineDescriptor,
+		_layout: &MeshVertexBufferLayoutRef,
+		_key: MaterialPipelineKey<Self>,
+	) -> Result<(), SpecializedMeshPipelineError> {
+		if let Some(fragment) = &mut descriptor.fragment {
+			world_surface::specialize(&mut fragment.shader_defs);
+		}
+		Ok(())
+	}
 	fn fragment_shader() -> ShaderRef {
 		concat!("embedded://", env!("CARGO_CRATE_NAME"), "/", "column_surface.wesl").into()
 	}

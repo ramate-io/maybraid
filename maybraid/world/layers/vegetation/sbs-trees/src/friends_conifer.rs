@@ -1,7 +1,7 @@
 //! **Friend's Conifer** — log-profile conifer with plane-splay foliage ([#236](https://github.com/ramate-io/maybraid/issues/236),
 //! [RFC-183 §3.1.7.14](https://github.com/ramate-io/maybraid/tree/main/rfc/rfc-000-000-183-chico-vegetation/03-01-stalk-and-ball-stick-trees/07-well-known-tree-constructions/14-friend-s-conifer/README.md)).
 //!
-//! [`FriendsConiferParams::build`] grows the ball-stick chain once into [`FriendsConifer`], which
+//! [`FriendsConiferParams::build`] defers the ball-stick chain in [`FriendsConifer`], which
 //! implements [`VegetationComponents`]. Sticks/foliage reuse Northern banding (`FriendsConiferChain`
 //! is [`LiamsConiferChain`](sbs_geometry::LiamsConiferChain)); High/Medium/Low emit cheap-ball
 //! joint clusters sized by splay radius (historical plane-splay mesh is not used under VC).
@@ -16,7 +16,7 @@ pub mod canopy;
 use bevy::prelude::*;
 use clap::Args;
 use lod::scene::LodSceneLevel;
-use sbs_geometry::{BallStickChain, FriendsConiferChain, FriendsConiferSbs};
+use sbs_geometry::{FriendsConiferChain, FriendsConiferSbs};
 use vegetation_components::{
 	leaf_material_ref, stick_material_ref, FoliageNode, Layers, StickNode, StructuralLod,
 	VegetationComponents,
@@ -85,7 +85,7 @@ impl Default for FriendsConiferParams {
 }
 
 impl FriendsConiferParams {
-	/// Grow the ball-stick chain once for presentation / LOD emission.
+	/// Defer chain growth until the first kit or graph query.
 	pub fn build(&self) -> FriendsConifer {
 		FriendsConifer::from_params(self)
 	}
@@ -119,11 +119,11 @@ impl FriendsConiferParams {
 	}
 }
 
-/// Built Friend's Conifer: params plus a single grown [`BallStickChain`].
+/// Built Friend's Conifer: params plus a shared, lazy [`crate::quantized::KitChain`].
 #[derive(Clone)]
 pub struct FriendsConifer {
 	pub geometry: FriendsConiferSbs,
-	pub chain: BallStickChain<FriendsConiferChain>,
+	pub chain: crate::quantized::KitChain<FriendsConiferChain>,
 	pub splay_radius_fraction_of_height: f32,
 	pub splay_spawn_fraction: f32,
 	pub apex_canopy_spawn_fraction: f32,
@@ -132,8 +132,20 @@ pub struct FriendsConifer {
 
 impl FriendsConifer {
 	pub fn from_params(params: &FriendsConiferParams) -> Self {
+		let chain = crate::quantized::KitChain::new({
+			let geometry = params.geometry.clone();
+			move || {
+				let mut chain = geometry.build_chain();
+				crate::conifer_silhouette::ConiferSilhouette::apply(
+					&mut chain,
+					geometry.height(),
+					geometry.canopy_noise.seed,
+				);
+				chain
+			}
+		});
 		Self {
-			chain: params.geometry.build_chain(),
+			chain,
 			geometry: params.geometry.clone(),
 			splay_radius_fraction_of_height: params.splay_radius_fraction_of_height,
 			splay_spawn_fraction: params.splay_spawn_fraction,
@@ -166,6 +178,10 @@ impl FriendsConifer {
 }
 
 impl VegetationComponents for FriendsConifer {
+	fn authored_wood(&self) -> Option<Vec<vegetation_components::WoodBranch>> {
+		Some(crate::authored_wood::AuthoredWood::from_chain(&self.chain))
+	}
+
 	fn stick_nodes_for_level(&self, level: LodSceneLevel) -> Layers<StickNode> {
 		let nodes = match level {
 			LodSceneLevel::High => stick_nodes_high(&self.chain),

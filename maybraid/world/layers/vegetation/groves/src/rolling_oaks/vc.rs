@@ -74,6 +74,8 @@ enum RollingOaksKind {
 
 #[derive(Clone)]
 pub struct RollingOaksPlant {
+	varietal: &'static str,
+	variant: u32,
 	pub placement: Placement,
 	kind: RollingOaksKind,
 	stick_material: MaterialRef,
@@ -90,6 +92,41 @@ pub struct RollingOaks {
 }
 
 impl RollingOaks {
+	/// Existing generated species, pose, materials and true wood graph for GPU presentation.
+	pub fn gpu_authored_plants(&self) -> Vec<crate::grove::authored::AuthoredGrovePlant> {
+		self.plants
+			.iter()
+			.filter_map(|plant| match &plant.kind {
+				RollingOaksKind::Oak(tree) => {
+					Some(crate::grove::authored::AuthoredGrovePlant::from_vegetation(
+						crate::grove::authored::AuthoredSpecies::BraidOak,
+						plant.varietal,
+						plant.variant,
+						Arc::clone(tree),
+						plant.placement,
+						&plant.stick_material,
+						&plant.ball_material,
+						&plant.frond_material,
+						true,
+					))
+				}
+				RollingOaksKind::Storybook(tree) => {
+					Some(crate::grove::authored::AuthoredGrovePlant::from_vegetation(
+						crate::grove::authored::AuthoredSpecies::Storybook,
+						plant.varietal,
+						plant.variant,
+						Arc::clone(tree),
+						plant.placement,
+						&plant.stick_material,
+						&plant.ball_material,
+						&plant.frond_material,
+						true,
+					))
+				}
+			})
+			.collect()
+	}
+
 	pub fn from_placements(
 		placements: &[GroveCellVariant<RollingOaksCell>],
 		grove_noise: NoiseParams,
@@ -151,6 +188,12 @@ fn grow_plant(
 	grove_noise: NoiseParams,
 	tree_variants: u32,
 ) -> RollingOaksPlant {
+	let varietal = match placed.variant {
+		RollingOaksCell::RollingBraidOak => "RollingBraidOak",
+		RollingOaksCell::RareTallRollingBraidOak => "RareTallRollingBraidOak",
+		RollingOaksCell::RareSentinelRollingBraidOak => "RareSentinelRollingBraidOak",
+		RollingOaksCell::RareRollingStorybook => "RareRollingStorybook",
+	};
 	let variant = patch_variant_index(placed.position, tree_variants);
 	let build_noise = variant_noise(grove_noise, variant);
 	let palette_noise = placement_noise(grove_noise, placed.position);
@@ -167,6 +210,8 @@ fn grow_plant(
 		RollingOaksItem::BraidOak(oak) => {
 			let world_size = oak.build_with_noise(build_noise).height();
 			RollingOaksPlant {
+				varietal,
+				variant,
 				placement: Placement::new(placed.position, 0.0)
 					.with_scale(Vec3::splat((placed.scale * world_size).max(1e-4))),
 				kind: RollingOaksKind::Oak(BraidOakTree::grow_num(variant).0),
@@ -178,6 +223,8 @@ fn grow_plant(
 		RollingOaksItem::Storybook(_) => {
 			let (tree, world_size) = RareRollingStorybook::grow_num(variant);
 			RollingOaksPlant {
+				varietal,
+				variant,
 				placement: Placement::new(placed.position, 0.0)
 					.with_scale(Vec3::splat((placed.scale * world_size).max(1e-4))),
 				kind: RollingOaksKind::Storybook(tree),

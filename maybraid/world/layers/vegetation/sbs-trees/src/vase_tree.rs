@@ -1,6 +1,6 @@
 //! **Vase Tree** — upward-opening vase-profile broadleaf ([#246](https://github.com/ramate-io/maybraid/issues/246), [RFC §3.1.7.3](https://github.com/ramate-io/maybraid/tree/main/rfc/rfc-000-000-183-chico-vegetation/03-01-stalk-and-ball-stick-trees/07-well-known-tree-constructions/03-vase-tree/README.md)).
 //!
-//! [`VaseTreeParams::build`] grows the ball-stick chain once into [`VaseTree`],
+//! [`VaseTreeParams::build`] defers the ball-stick chain in [`VaseTree`],
 //! which implements [`VegetationComponents`].
 //!
 //! [`VaseTree::unit_from_num`] / [`VaseTreeParams::into_unit_from_num`] normalize to
@@ -14,9 +14,7 @@
 mod canopy;
 
 use bevy::prelude::*;
-use sbs_geometry::{
-	BallStickChain, StorybookTreeChain, VaseTreeSbs, DEFAULT_APEX_BALL_RADIUS_FRACTION_OF_HEIGHT,
-};
+use sbs_geometry::{StorybookTreeChain, VaseTreeSbs, DEFAULT_APEX_BALL_RADIUS_FRACTION_OF_HEIGHT};
 use vegetation_components::{
 	leaf_material_ref, stick_material_ref, FoliageNode, Layers, StickNode, StructuralLod,
 	VegetationComponents,
@@ -61,7 +59,7 @@ impl Default for VaseTreeParams {
 }
 
 impl VaseTreeParams {
-	/// Grow the ball-stick chain once for presentation / LOD emission.
+	/// Defer chain growth until the first kit or graph query.
 	pub fn build(&self) -> VaseTree {
 		VaseTree::from_params(self)
 	}
@@ -100,11 +98,11 @@ impl VaseTreeParams {
 	}
 }
 
-/// Built Vase Tree: params plus a single grown [`BallStickChain`].
+/// Built Vase Tree: params plus a shared, lazy [`crate::quantized::KitChain`].
 #[derive(Clone)]
 pub struct VaseTree {
 	pub geometry: VaseTreeSbs,
-	pub chain: BallStickChain<StorybookTreeChain>,
+	pub chain: crate::quantized::KitChain<StorybookTreeChain>,
 	pub apex_ball_radius_fraction_of_height: f32,
 }
 
@@ -112,7 +110,10 @@ impl VaseTree {
 	pub fn from_params(params: &VaseTreeParams) -> Self {
 		Self {
 			geometry: params.geometry.clone(),
-			chain: params.geometry.build_chain(),
+			chain: crate::quantized::KitChain::new({
+				let geometry = params.geometry.clone();
+				move || geometry.build_chain()
+			}),
 			apex_ball_radius_fraction_of_height: params.apex_ball_radius_fraction_of_height,
 		}
 	}
@@ -145,6 +146,10 @@ impl VaseTree {
 }
 
 impl VegetationComponents for VaseTree {
+	fn authored_wood(&self) -> Option<Vec<vegetation_components::WoodBranch>> {
+		Some(crate::authored_wood::AuthoredWood::from_chain(&self.chain))
+	}
+
 	fn stick_nodes_for_level(&self, level: LodSceneLevel) -> Layers<StickNode> {
 		let nodes = match level {
 			LodSceneLevel::High => stick_nodes_high(&self.chain),

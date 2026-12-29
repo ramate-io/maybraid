@@ -1,6 +1,6 @@
 //! **Rory's Head-trained** — top-heavy trained tree with a single horizontal canopy ring ([#254](https://github.com/ramate-io/maybraid/issues/254), [RFC §3.1.7.7](https://github.com/ramate-io/maybraid/tree/main/rfc/rfc-000-000-183-chico-vegetation/03-01-stalk-and-ball-stick-trees/07-well-known-tree-constructions/07-rory-s-head-trained/README.md)).
 //!
-//! [`RorysHeadTrainedParams::build`] grows the ball-stick chain once into [`RorysHeadTrained`],
+//! [`RorysHeadTrainedParams::build`] defers the ball-stick chain in [`RorysHeadTrained`],
 //! which implements [`VegetationComponents`].
 //!
 //! [`RorysHeadTrained::unit_from_num`] / [`RorysHeadTrainedParams::into_unit_from_num`]
@@ -16,7 +16,7 @@ mod canopy;
 use bevy::prelude::*;
 use clap::Args;
 use lod::scene::LodSceneLevel;
-use sbs_geometry::{BallStickChain, RorysHeadTrainedSbs, StorybookTreeChain};
+use sbs_geometry::{RorysHeadTrainedSbs, StorybookTreeChain};
 use vegetation_components::{
 	leaf_material_ref, stick_material_ref, FoliageNode, Layers, StickNode, StructuralLod,
 	VegetationComponents,
@@ -47,7 +47,7 @@ impl Default for RorysHeadTrainedParams {
 }
 
 impl RorysHeadTrainedParams {
-	/// Grow the ball-stick chain once for presentation / LOD emission.
+	/// Defer chain growth until the first kit or graph query.
 	pub fn build(&self) -> RorysHeadTrained {
 		RorysHeadTrained::from_params(self)
 	}
@@ -77,16 +77,22 @@ impl RorysHeadTrainedParams {
 	}
 }
 
-/// Built Rory's Head-trained: params plus a single grown [`BallStickChain`].
+/// Built Rory's Head-trained: params plus a shared, lazy [`crate::quantized::KitChain`].
 #[derive(Clone)]
 pub struct RorysHeadTrained {
 	pub geometry: RorysHeadTrainedSbs,
-	pub chain: BallStickChain<StorybookTreeChain>,
+	pub chain: crate::quantized::KitChain<StorybookTreeChain>,
 }
 
 impl RorysHeadTrained {
 	pub fn from_params(params: &RorysHeadTrainedParams) -> Self {
-		Self { geometry: params.geometry.clone(), chain: params.geometry.build_chain() }
+		Self {
+			geometry: params.geometry.clone(),
+			chain: crate::quantized::KitChain::new({
+				let geometry = params.geometry.clone();
+				move || geometry.build_chain()
+			}),
+		}
 	}
 
 	fn footprint_radius(&self) -> f32 {
@@ -109,6 +115,10 @@ impl RorysHeadTrained {
 }
 
 impl VegetationComponents for RorysHeadTrained {
+	fn authored_wood(&self) -> Option<Vec<vegetation_components::authored::WoodBranch>> {
+		Some(crate::authored_wood::AuthoredWood::from_chain(&self.chain))
+	}
+
 	fn stick_nodes_for_level(&self, level: LodSceneLevel) -> Layers<StickNode> {
 		let nodes = match level {
 			LodSceneLevel::High => stick_nodes_high(&self.chain),

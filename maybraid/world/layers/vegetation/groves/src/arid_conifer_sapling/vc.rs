@@ -108,6 +108,8 @@ enum AridConiferSaplingKind {
 
 #[derive(Clone)]
 pub struct AridConiferSaplingPlant {
+	varietal: &'static str,
+	variant: u32,
 	pub placement: Placement,
 	kind: AridConiferSaplingKind,
 	stick_material: MaterialRef,
@@ -124,6 +126,54 @@ pub struct AridConiferSapling {
 }
 
 impl AridConiferSapling {
+	/// Existing generated species, pose, materials and true wood graph for GPU presentation.
+	pub fn gpu_authored_plants(&self) -> Vec<crate::grove::authored::AuthoredGrovePlant> {
+		self.plants
+			.iter()
+			.map(|plant| match &plant.kind {
+				AridConiferSaplingKind::Friends(tree) => {
+					crate::grove::authored::AuthoredGrovePlant::from_vegetation(
+						crate::grove::authored::AuthoredSpecies::FriendsConifer,
+						plant.varietal,
+						plant.variant,
+						Arc::clone(tree),
+						plant.placement,
+						&plant.stick_material,
+						&plant.ball_material,
+						&plant.frond_material,
+						true,
+					)
+				}
+				AridConiferSaplingKind::Northern(tree) => {
+					crate::grove::authored::AuthoredGrovePlant::from_vegetation(
+						crate::grove::authored::AuthoredSpecies::NorthernConifer,
+						plant.varietal,
+						plant.variant,
+						Arc::clone(tree),
+						plant.placement,
+						&plant.stick_material,
+						&plant.ball_material,
+						&plant.frond_material,
+						true,
+					)
+				}
+				AridConiferSaplingKind::Liams(tree) => {
+					crate::grove::authored::AuthoredGrovePlant::from_vegetation(
+						crate::grove::authored::AuthoredSpecies::LiamsConifer,
+						plant.varietal,
+						plant.variant,
+						Arc::clone(tree),
+						plant.placement,
+						&plant.stick_material,
+						&plant.ball_material,
+						&plant.frond_material,
+						true,
+					)
+				}
+			})
+			.collect()
+	}
+
 	pub fn from_placements(
 		placements: &[GroveCellVariant<AridConiferSaplingCell>],
 		grove_noise: NoiseParams,
@@ -199,6 +249,15 @@ fn grow_plant(
 	grove_noise: NoiseParams,
 	tree_variants: u32,
 ) -> AridConiferSaplingPlant {
+	let varietal = match placed.variant {
+		AridConiferSaplingCell::DryFriendSapling => "DryFriendSapling",
+		AridConiferSaplingCell::DryNorthernSapling => "DryNorthernSapling",
+		AridConiferSaplingCell::WispyDryFriendSapling => "WispyDryFriendSapling",
+		AridConiferSaplingCell::WispyDryNorthernSapling => "WispyDryNorthernSapling",
+		AridConiferSaplingCell::BareDryFriendSapling => "BareDryFriendSapling",
+		AridConiferSaplingCell::BareDryNorthernSapling => "BareDryNorthernSapling",
+		AridConiferSaplingCell::DryLiamsConiferSapling => "DryLiamsConiferSapling",
+	};
 	let variant = patch_variant_index(placed.position, tree_variants);
 	let palette_noise = placement_noise(grove_noise, placed.position);
 	let stick_seed = palette_noise.seed;
@@ -242,6 +301,8 @@ fn grow_plant(
 	};
 
 	AridConiferSaplingPlant {
+		varietal,
+		variant,
 		placement: Placement::new(placed.position, 0.0)
 			.with_scale(Vec3::splat((placed.scale * world_size).max(1e-4))),
 		kind,

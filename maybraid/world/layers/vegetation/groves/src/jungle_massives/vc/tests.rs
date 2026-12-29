@@ -69,3 +69,40 @@ fn tree_variants_quantize_archetypes() -> Result<()> {
 	)?;
 	Ok(())
 }
+
+#[test]
+fn painterly_profiles_preserve_massive_height_samples() -> Result<()> {
+	let noise = NoiseParams { seed: 173, ..NoiseParams::default() };
+	for cell in [
+		JungleMassivesCell::MassiveHonuBanyan,
+		JungleMassivesCell::MassiveSopesBanyan,
+		JungleMassivesCell::MassiveJungleStorybook,
+	] {
+		let placed = GroveCellVariant::new(cell, Vec3::new(1640.7383, 12.0, 1852.2115), 1.13);
+		let variant = patch_variant_index(placed.position, 100);
+		let build_noise = variant_noise(noise, variant);
+		let original_height = match cell.item() {
+			JungleMassivesItem::Honu(p) => {
+				BuildWithNoise::<HonuBanyanSamples>::build_with_noise(p, build_noise)
+					.geometry
+					.scale
+					.tree_height
+			}
+			JungleMassivesItem::Sope(p) => {
+				BuildWithNoise::<SopeBanyanSamples>::build_with_noise(p, build_noise)
+					.geometry
+					.scale
+					.stalk_height
+			}
+			JungleMassivesItem::JungleStorybook(p) => {
+				p.build_with_noise(build_noise).geometry.height()
+			}
+		};
+		let plant = grow_plant(&placed, noise, 100);
+		assert_eq!(plant.placement.translation, placed.position);
+		assert_eq!(plant.placement.scale, Vec3::splat(placed.scale * original_height));
+		assert!((plant_height(&plant) - 1.0).abs() < 1e-6);
+		assert!(original_height >= 60.0, "massive height must retain authored meter scale");
+	}
+	Ok(())
+}

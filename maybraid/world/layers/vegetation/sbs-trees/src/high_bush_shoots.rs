@@ -1,6 +1,6 @@
 //! **High Bush Shoots** — multi-shoot bush as [`VegetationComponents`].
 //!
-//! [`HighBushShootsParams::build`] grows [`HighBushShootsShape::build_chain`] once into
+//! [`HighBushShootsParams::build`] defers [`HighBushShootsShape::build_chain`] in
 //! [`HighBushShoots`]. Sticks emit per segment (High all / Medium subsample / Low sparse);
 //! foliage follows [`HighBushFoliageStyle`] (default layered-ball; cheap-ball at High/Medium
 //! with a layered-ball Low proxy) using the Common High Bush ball-selection rule
@@ -16,8 +16,7 @@ use bevy::prelude::*;
 use clap::Args;
 use lod::scene::LodSceneLevel;
 use sbs_geometry::{
-	should_allocate_foliage, BallStickChain, HighBushChain, HighBushFoliageStyle,
-	HighBushShootsShape,
+	should_allocate_foliage, HighBushChain, HighBushFoliageStyle, HighBushShootsShape,
 };
 use vegetation_components::{
 	leaf_material_ref, stick_material_ref, FoliageNode, Layers, Placement, StickNode,
@@ -72,16 +71,22 @@ impl HighBushShootsParams {
 	}
 }
 
-/// Built high bush: shape plus grown ball-stick chain.
+/// Built high bush: shape plus a lazy ball-stick chain.
 #[derive(Clone)]
 pub struct HighBushShoots {
 	pub shape: HighBushShootsShape,
-	pub chain: BallStickChain<HighBushChain>,
+	pub chain: crate::quantized::KitChain<HighBushChain>,
 }
 
 impl HighBushShoots {
 	pub fn from_params(params: &HighBushShootsParams) -> Self {
-		Self { shape: params.shape.clone(), chain: params.shape.build_chain() }
+		Self {
+			shape: params.shape.clone(),
+			chain: crate::quantized::KitChain::new({
+				let geometry = params.shape.clone();
+				move || geometry.build_chain()
+			}),
+		}
 	}
 
 	/// Unit-height bush whose chain noise is keyed solely by `num`.
@@ -147,6 +152,10 @@ impl HighBushShoots {
 }
 
 impl VegetationComponents for HighBushShoots {
+	fn authored_wood(&self) -> Option<Vec<vegetation_components::WoodBranch>> {
+		Some(crate::authored_wood::AuthoredWood::from_chain(&self.chain))
+	}
+
 	fn stick_nodes_for_level(&self, level: LodSceneLevel) -> Layers<StickNode> {
 		let stride = match level {
 			LodSceneLevel::High => 1,

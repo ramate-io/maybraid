@@ -13,6 +13,7 @@ mod forest;
 mod generation;
 mod ground;
 mod grove;
+pub mod grove_physics;
 pub mod hcsg;
 pub(crate) mod hopscotch;
 mod host;
@@ -21,9 +22,11 @@ mod layer;
 pub mod layerings;
 mod material;
 mod plugin;
+mod population;
 mod recipe;
 mod stick_physics;
 mod stream;
+mod tree_field;
 mod view;
 
 pub use assemble::{
@@ -65,7 +68,10 @@ pub use layer::{select_layers, throw_layer};
 pub use material::{VegetationOnTerrainMaterialLib, VegetationOnTerrainMaterialRefPlugin};
 pub use plugin::{register_vegetation_view, VegetationViewPlugin};
 pub use recipe::{ForestGroveRecipe, WORLD_FOREST_TREE_VARIANTS};
+pub use stick_physics::{authored_stick_collider_poses, plant_collider_poses};
 pub use stream::parse_layering_kind;
+pub use tree_field::authored::AuthoredGroveCatalog;
+pub use tree_field::{owner_settings as grove_gpu_owner_settings, GpuFieldKind, GroveGpuVisuals};
 pub use view::{
 	VegetationBullseye, VegetationCull, VegetationLodRefreshPlugin, VegetationRefresh,
 	VegetationSpotlight,

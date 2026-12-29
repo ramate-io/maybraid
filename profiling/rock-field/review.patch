@@ -1,0 +1,199 @@
+--- a/maybraid/world/layers/terrain/durham/Cargo.toml
++++ b/maybraid/world/layers/terrain/durham/Cargo.toml
+@@ -34 +33,0 @@
+-lod = { workspace = true, features = ["test-support"] }
+--- a/maybraid/world/layers/terrain/durham/src/terrain.rs
++++ b/maybraid/world/layers/terrain/durham/src/terrain.rs
+@@ -4,0 +5 @@
++pub mod coast;
+@@ -406,0 +408,6 @@
++		let shores = assets
++			.config
++			.coast
++			.zip(complex.as_deref())
++			.map(|(policy, hydro)| policy.overlapping(cell, hydro))
++			.unwrap_or_default();
+@@ -412,0 +420 @@
++			.chain(shores.into_iter().map(ComposedElevationOp::Coast))
+--- a/maybraid/world/layers/terrain/durham/src/terrain/stamp_modulation.rs
++++ b/maybraid/world/layers/terrain/durham/src/terrain/stamp_modulation.rs
+@@ -14,0 +15 @@
++	Coast(super::coast::ShoreSpine),
+@@ -19,0 +21 @@
++			Self::Coast(spine) => spine.elevation(elevation, bevy::prelude::Vec2::new(x, z)),
+@@ -41,0 +44,3 @@
++			Self::Coast(spine) => {
++				emit(RefinementHint::segment(spine.point(-32.), spine.point(60.), 0., 18., 1.25))
++			}
+@@ -59,0 +65 @@
++			Self::Coast(spine) => format!("Coast-v1({spine:?})"),
+--- a/maybraid/world/layers/terrain/durham-playground/Cargo.toml
++++ b/maybraid/world/layers/terrain/durham-playground/Cargo.toml
+@@ -16,0 +17,3 @@
++terrain-rock-field.workspace=true
++vegetation-tree-field.workspace=true
++vegetation-grass-field.workspace=true
+--- a/maybraid/world/layers/terrain/durham-playground/src/main.rs
++++ b/maybraid/world/layers/terrain/durham-playground/src/main.rs
+@@ -36,0 +37,4 @@
++		app.insert_resource(terrain_rock_field::RockSettings {
++			focus: Some(Vec2::new(options.target[0], options.target[2])),
++			..default()
++		});
+@@ -52,0 +57,6 @@
++	.add_plugins((
++		vegetation_grass_field::GrassFieldPlugin,
++		vegetation_tree_field::TreeFieldPlugin,
++		terrain_rock_field::RockFieldPlugin,
++	))
++	.add_systems(Update, (forest, set_active))
+@@ -54,0 +65,120 @@
++
++fn forest(
++	mut commands: Commands,
++	surface: Option<durham::DurhamSurface>,
++	settings: Res<terrain_rock_field::RockSettings>,
++	mut ready: Local<bool>,
++	field: Res<terrain_rock_field::RockField>,
++	mut seen: Local<usize>,
++	storage: Res<lod::hcsg::HcsgStorage>,
++	layout: Res<durham::TerrainCellLayout>,
++) {
++	use vegetation_tree_field::{TreePatch, TreeRecipe, TreeSample};
++	let (Some(s), Some(mid)) = (surface, settings.focus) else { return };
++	if *seen != field.patches.len() {
++		*seen = field.patches.len();
++		if *seen >= 64 {
++			for b in field.patches.values().flat_map(|p| p.blocks.iter()).filter(|b| {
++				matches!(
++					b.id.recipe,
++					terrain_rock_field::Recipe::Headland | terrain_rock_field::Recipe::Reef
++				)
++			}) {
++				info!("outcrop {:?} {:?}", b.center, b.half);
++			}
++		}
++	}
++	if *ready {
++		return;
++	}
++	if mid.x > 100000.0 {
++		let mut wet = 0;
++		let mut depth = f32::MAX;
++		let mut gap = 0;
++		for i in -32..=60 {
++			for j in -10..=10 {
++				let p = Vec2::new(100252., 85736.)
++					+ Vec2::new(0.8, 0.6) * i as f32
++					+ Vec2::new(-0.6, 0.8) * j as f32;
++				let Ok(Some(h)) = s.height_at(p) else { return };
++				let id = lod::gen::Id::from_cell(layout.fine_cell_bounds_containing(p.x, p.y));
++				if !matches!(storage.try_entry::<durham::Water>(id), Ok(Some(_))) {
++					return;
++				}
++				let Ok(w) = s.water_column_at(p) else { return };
++				if let Some(c) = w {
++					wet += 1;
++					if (20..=34).contains(&i) {
++						gap += 1;
++						depth = depth.min(c.surface - h);
++					}
++				}
++				info!("bed-check {i} {j} {h} {:?}", w.map(|c| c.surface));
++			}
++		}
++		info!("water-check wet={wet} passage_wet={gap} minimum={depth}");
++	}
++	let mut samples = vec![];
++	for i in 0..24 {
++		let p = mid + Vec2::new((i as f32 * 3.6).sin() * 48., -16. - (i * 13 % 45) as f32);
++		if (p - Vec2::new(100252., 85736.)).length() < 62. {
++			continue;
++		}
++		let Ok(Some(y)) = s.height_at(p) else { return };
++		if matches!(s.water_column_at(p), Ok(None)) {
++			samples.push(TreeSample::on_slope(
++				Vec3::new(p.x, y - 0.3, p.y),
++				Vec3::Y,
++				0.7 + (i % 3) as f32 * 0.28,
++			));
++		}
++	}
++
++	for i in 0..250_u32 {
++		let k = i.wrapping_mul(2654435761);
++		let p = mid
++			+ Vec2::new(
++				(k % 65536) as f32 / 65536. - 0.5,
++				((k >> 16) ^ (k % 65536)) as f32 / 65536. - 0.5,
++			) * 470.;
++		if (p.x * 0.044).sin() + (p.y * 0.025).sin() < 0.28 {
++			continue;
++		}
++		if (p - Vec2::new(100252., 85736.)).length() < 62. {
++			continue;
++		}
++		let Ok(Some(y)) = s.height_at(p) else { return };
++		match s.water_column_at(p) {
++			Ok(None) => {}
++			Ok(Some(_)) => continue,
++			Err(_) => return,
++		}
++		samples.push(TreeSample::on_slope(
++			Vec3::new(p.x, y - 0.4, p.y),
++			Vec3::Y,
++			0.7 + (k % 37) as f32 * 0.03,
++		));
++	}
++	info!("fixture trees {}", samples.len());
++	commands.spawn(TreePatch::new(100, TreeRecipe::young_storybook(), 1., samples));
++	*ready = true;
++}
++
++fn set_active(
++	mut camera: Query<(&mut Camera, &Transform), With<Camera3d>>,
++	meshes: Query<&Mesh3d, With<MeshMaterial3d<terrain_shaders::TerrainShader>>>,
++	mut warm: Local<u32>,
++	field: Res<terrain_rock_field::RockField>,
++	mut settings: ResMut<terrain_rock_field::RockSettings>,
++	session: Option<Res<durham_playground::capture::CaptureSession>>,
++) {
++	if let Ok((mut cam, pose)) = camera.single_mut() {
++		if session.is_some_and(|s| s.options.frames > 1) && *warm >= 3 {
++			settings.focus = Some(pose.translation.xz());
++		}
++		if meshes.iter().count() >= 36 && (!settings.enabled || field.patches.len() >= 56) {
++			*warm += 1;
++		}
++		cam.is_active = *warm > 0;
++	}
++}
+--- a/maybraid/world/layers/terrain/durham-playground/src/camera.rs
++++ b/maybraid/world/layers/terrain/durham-playground/src/camera.rs
+@@ -29,0 +30 @@
++		bevy::render::view::NoIndirectDrawing,
+--- a/maybraid/world/layers/terrain/durham-playground/src/capture.rs
++++ b/maybraid/world/layers/terrain/durham-playground/src/capture.rs
+@@ -165 +165 @@
+-	mut camera: Query<&mut Transform, (With<Camera3d>, Without<CaptureActor>)>,
++	mut camera: Query<(&mut Transform, &Camera), (With<Camera3d>, Without<CaptureActor>)>,
+@@ -225 +225 @@
+-	if let Ok(mut transform) = camera.single_mut() {
++	if let Ok((mut transform, _)) = camera.single_mut() {
+@@ -248 +248,4 @@
+-	if mesh_count == session.last_mesh_count && terrain_count > 0 {
++	if camera.single().is_ok_and(|(_, cam)| cam.is_active)
++		&& mesh_count == session.last_mesh_count
++		&& terrain_count > 0
++	{
+@@ -257 +260,3 @@
+-		&& (elapsed < opts.warmup_seconds || session.stable_frames < 60)
++		&& (elapsed < opts.warmup_seconds
++			|| session.stable_frames < 16
++			|| terrain_count < (opts.radius * 2).pow(2) as usize)
+--- a/maybraid/world/layers/terrain/shaders/src/lib.rs
++++ b/maybraid/world/layers/terrain/shaders/src/lib.rs
+@@ -4,0 +5,3 @@
++mod water_disturbance;
++pub use refraction_water::{ATTRIBUTE_WATER_BODY, ATTRIBUTE_WATER_FLOW, ATTRIBUTE_WATER_REST};
++pub use water_disturbance::{WaterDisturbanceGpu, WaterDisturbanceUniform, MAX_WATER_DISTURBANCES};

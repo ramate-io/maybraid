@@ -119,6 +119,8 @@ enum LevantineScrubKind {
 /// One scrub plant with placement and palette materials.
 #[derive(Clone)]
 pub struct LevantineScrubPlant {
+	varietal: &'static str,
+	variant: u32,
 	pub placement: Placement,
 	kind: LevantineScrubKind,
 	stick_material: MaterialRef,
@@ -136,6 +138,93 @@ pub struct LevantineScrub {
 }
 
 impl LevantineScrub {
+	/// Existing generated species, pose, materials and true wood graph for GPU presentation.
+	pub fn gpu_authored_plants(&self) -> Vec<crate::grove::authored::AuthoredGrovePlant> {
+		self.plants
+			.iter()
+			.filter_map(|plant| match &plant.kind {
+				LevantineScrubKind::Rory(tree) => {
+					Some(crate::grove::authored::AuthoredGrovePlant::from_vegetation(
+						crate::grove::authored::AuthoredSpecies::RorysHeadTrained,
+						plant.varietal,
+						plant.variant,
+						Arc::clone(tree),
+						plant.placement,
+						&plant.stick_material,
+						&plant.ball_material,
+						&plant.frond_material,
+						true,
+					))
+				}
+				LevantineScrubKind::Vase(tree) => {
+					Some(crate::grove::authored::AuthoredGrovePlant::from_vegetation(
+						crate::grove::authored::AuthoredSpecies::VaseTree,
+						plant.varietal,
+						plant.variant,
+						Arc::clone(tree),
+						plant.placement,
+						&plant.stick_material,
+						&plant.ball_material,
+						&plant.frond_material,
+						true,
+					))
+				}
+				LevantineScrubKind::Bush(tree) => {
+					Some(crate::grove::authored::AuthoredGrovePlant::from_vegetation(
+						crate::grove::authored::AuthoredSpecies::HighBushShoots,
+						plant.varietal,
+						plant.variant,
+						Arc::clone(tree),
+						plant.placement,
+						&plant.stick_material,
+						&plant.ball_material,
+						&plant.frond_material,
+						true,
+					))
+				}
+				LevantineScrubKind::Torch(tree) => {
+					Some(crate::grove::authored::AuthoredGrovePlant::from_vegetation(
+						crate::grove::authored::AuthoredSpecies::PenmarchTorch,
+						plant.varietal,
+						plant.variant,
+						Arc::clone(tree),
+						plant.placement,
+						&plant.stick_material,
+						&plant.ball_material,
+						&plant.frond_material,
+						true,
+					))
+				}
+				LevantineScrubKind::Oak(tree) => {
+					Some(crate::grove::authored::AuthoredGrovePlant::from_vegetation(
+						crate::grove::authored::AuthoredSpecies::BraidOak,
+						plant.varietal,
+						plant.variant,
+						Arc::clone(tree),
+						plant.placement,
+						&plant.stick_material,
+						&plant.ball_material,
+						&plant.frond_material,
+						true,
+					))
+				}
+				LevantineScrubKind::Hedge(tree) => {
+					Some(crate::grove::authored::AuthoredGrovePlant::from_vegetation(
+						crate::grove::authored::AuthoredSpecies::SimplemansHedge,
+						plant.varietal,
+						plant.variant,
+						Arc::clone(tree),
+						plant.placement,
+						&plant.stick_material,
+						&plant.ball_material,
+						&plant.frond_material,
+						true,
+					))
+				}
+			})
+			.collect()
+	}
+
 	pub fn from_placements(
 		placements: &[GroveCellVariant<LevantineScrubCell>],
 		grove_noise: NoiseParams,
@@ -266,6 +355,15 @@ fn grow_plant(
 	grove_noise: NoiseParams,
 	tree_variants: u32,
 ) -> LevantineScrubPlant {
+	let varietal = match placed.variant {
+		LevantineScrubCell::DryRoryHeadTrained => "DryRoryHeadTrained",
+		LevantineScrubCell::SmallVaseTree => "SmallVaseTree",
+		LevantineScrubCell::DryHighBush => "DryHighBush",
+		LevantineScrubCell::SmallPenmarchTorch => "SmallPenmarchTorch",
+		LevantineScrubCell::RedOliveTorch => "RedOliveTorch",
+		LevantineScrubCell::SmallBraidOak => "SmallBraidOak",
+		LevantineScrubCell::ScrubHedge => "ScrubHedge",
+	};
 	let variant = patch_variant_index(placed.position, tree_variants);
 	let palette_noise = placement_noise(grove_noise, placed.position);
 	let stick_seed = palette_noise.seed;
@@ -310,6 +408,8 @@ fn grow_plant(
 	};
 
 	LevantineScrubPlant {
+		varietal,
+		variant,
 		placement: Placement::new(placed.position, 0.0)
 			.with_scale(Vec3::splat((placed.scale * world_size).max(1e-4))),
 		kind,

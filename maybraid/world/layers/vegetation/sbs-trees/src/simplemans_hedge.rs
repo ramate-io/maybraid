@@ -247,6 +247,10 @@ impl SimplemansHedge {
 }
 
 impl VegetationComponents for SimplemansHedge {
+	fn authored_wood(&self) -> Option<Vec<vegetation_components::WoodBranch>> {
+		Some(Vec::new())
+	}
+
 	fn stick_nodes_for_level(&self, _level: LodSceneLevel) -> Layers<StickNode> {
 		Layers::new()
 	}

@@ -17,6 +17,9 @@ use avian3d::prelude::{CoefficientCombine, Collider, Friction, RigidBody};
 use bevy::prelude::*;
 use chunk::cascade::CascadeChunk;
 use lod_avian::PhysicsInteractionLayer;
+use render_item::mesh::handle::MeshFulfillBudget;
+
+use super::TerrainMeshBuilder;
 
 /// Dirt / grass grip. [`CoefficientCombine::Max`] beats the character controller's
 /// `Friction::ZERO` + `Min` (Avian dynamic-character default), otherwise the
@@ -112,15 +115,29 @@ pub(crate) fn queue_terrain_trimesh_colliders(
 	friction: Res<TerrainFrictionConfig>,
 	budget: Res<TerrainColliderCookBudget>,
 	meshes: Res<Assets<Mesh>>,
+	mesh_budget: Option<Res<MeshFulfillBudget<TerrainMeshBuilder>>>,
 	sources: Query<
-		(Entity, &Mesh3d),
+		(Entity, &Mesh3d, Option<&CascadeChunk>),
 		(With<TerrainColliderMeshSource>, Without<TerrainColliderReady>),
 	>,
 ) {
 	let start = Instant::now();
 	let max_cooks = budget.cooks_per_frame();
 	let mut cooked = 0u32;
-	for (entity, mesh) in &sources {
+	// Mesh publication can outpace physics. Carry the viewer's existing
+	// XZ priority through the cook queue, including both sides of seams.
+	// Unready columns can still fall through to other ready surfaces.
+	let viewer = mesh_budget.and_then(|budget| budget.prefer_xz);
+	let underfoot = |chunk: Option<&CascadeChunk>| {
+		viewer
+			.zip(chunk)
+			.is_some_and(|(point, chunk)| chunk.column_contains_point(point))
+	};
+	let preferred = viewer
+		.into_iter()
+		.flat_map(|_| sources.iter().filter(|(_, _, chunk)| underfoot(*chunk)));
+	let rest = sources.iter().filter(|(_, _, chunk)| !underfoot(*chunk));
+	for (entity, mesh, _) in preferred.chain(rest) {
 		if cooked > 0 && (cooked >= max_cooks || start.elapsed() >= budget.time_per_frame) {
 			break;
 		}
@@ -265,6 +282,27 @@ mod tests {
 		app.update();
 		assert_eq!(cooked_count(&mut app), 3, "the third Update finishes the leftover");
 		Ok(())
+	}
+
+	#[test]
+	fn newly_ready_viewer_column_gets_the_next_cook_slot() {
+		let mut app = cook_app(TerrainColliderCookBudget::default());
+		let background = spawn_triangle_source(&mut app);
+		let arrival = spawn_triangle_source(&mut app);
+		app.world_mut().entity_mut(arrival).insert(CascadeChunk {
+			origin: Vec3::new(160., 0., -160.),
+			size: 160.,
+			..default()
+		});
+		app.insert_resource(
+			MeshFulfillBudget::<TerrainMeshBuilder>::default()
+				.with_prefer_xz(Vec3::new(160., 400., 0.)),
+		);
+		app.update();
+		assert_eq!(cooked_count(&mut app), 1);
+		assert!(app.world().get::<TerrainTrimeshCollider>(arrival).is_some());
+		app.update();
+		assert!(app.world().get::<TerrainTrimeshCollider>(background).is_some());
 	}
 
 	#[test]

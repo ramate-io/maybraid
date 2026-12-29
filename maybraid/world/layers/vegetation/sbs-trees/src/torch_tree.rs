@@ -5,7 +5,7 @@
 //! logic once. Structural banding is [`vegetation_components::StructuralLod`] on each tree.
 
 mod canopy;
-mod stick;
+pub(crate) mod stick;
 
 pub(crate) use canopy::{
 	foliage_nodes_banded, foliage_nodes_low, foliage_nodes_medium, HIGH_FOLIAGE_BANDS,

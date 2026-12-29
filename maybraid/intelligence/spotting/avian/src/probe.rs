@@ -1,9 +1,10 @@
 use std::collections::btree_map::Entry;
 use std::collections::BTreeMap;
 
-use avian3d::prelude::{LinearVelocity, SpatialQuery, SpatialQueryFilter};
+use avian3d::prelude::{LinearVelocity, SpatialQueryFilter};
 use bevy::prelude::*;
 use bevy::transform::helper::TransformHelper;
+use lod_avian::GameplayQuery;
 use spotting_intelligence::{SpotCandidate, SpotSubject, SpottedContact, SpottingUser};
 
 use crate::candidate::ProbeCandidate;
@@ -17,7 +18,7 @@ pub(super) fn probe_candidate_visibility(
 	candidates: &BTreeMap<Entity, ProbeCandidate>,
 	ranked: &[SpotCandidate],
 	grants: &[usize],
-	spatial: &SpatialQuery,
+	spatial: &GameplayQuery,
 	fixed_filter: &SpatialQueryFilter,
 	subjects: &Query<(Entity, &SpotSubject, Option<&LinearVelocity>)>,
 	transforms: &TransformHelper,

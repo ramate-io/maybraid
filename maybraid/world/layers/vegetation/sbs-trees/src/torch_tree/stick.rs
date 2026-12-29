@@ -19,12 +19,12 @@ pub(crate) const HIGH_STICK_BANDS: AzimuthHeightBands = AzimuthHeightBands::new(
 /// Medium sticks: another ~40% fewer cells than 13×5 (10×4).
 pub(crate) const MEDIUM_STICK_BANDS: AzimuthHeightBands = AzimuthHeightBands::new(10, 4);
 
-fn is_stalk(parent: &StorybookTreeChain) -> bool {
+pub(crate) fn is_stalk(parent: &StorybookTreeChain) -> bool {
 	matches!(parent.phase, StorybookTreePhase::Stalk(_))
 }
 
 /// Point on the segment that contributes the silhouette (farther from the Y axis).
-fn outermost_horizontal_point(start: Vec3, end: Vec3) -> Vec3 {
+pub(crate) fn outermost_horizontal_point(start: Vec3, end: Vec3) -> Vec3 {
 	if horizontal_radius_from_y_axis(end) >= horizontal_radius_from_y_axis(start) {
 		end
 	} else {

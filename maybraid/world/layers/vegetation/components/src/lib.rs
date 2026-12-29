@@ -3,6 +3,7 @@
 //! Per domain: geometry + [`Placement`] → node (`LodScene`).
 
 pub mod assets;
+pub mod authored;
 pub mod foliage;
 pub mod layer;
 pub mod lod_band;
@@ -17,6 +18,7 @@ pub mod sticks;
 pub mod structural_lod;
 
 pub use assets::AssetPath;
+pub use authored::{AnalyticFrond, WoodBranch};
 pub use foliage::{
 	update_foliage_host_levels, CheapBallCollection, CollectionPresent, FoliageGeometry,
 	FoliageLodProbe, FoliageNode, FrondCollection, FrondKit, FrondMember, FrondRun,
@@ -64,6 +66,18 @@ use lod::{cull_offset_bands_from_factor, lod_host_scene_pending, SceneChunk};
 
 /// Domain IR exposed by a tree (or vegetation part) for structural composition.
 pub trait VegetationComponents {
+	/// Source graph edges for GPU wood surfaces. None means this construction
+	/// has not exposed its authoritative topology, never inferred connections.
+	fn authored_wood(&self) -> Option<Vec<WoodBranch>> {
+		None
+	}
+
+	/// Complete analytic palm fronds. Some(empty) is an empty supported crown;
+	/// None preserves the ordinary foliage path for non-palm constructions.
+	fn analytic_fronds(&self) -> Option<Vec<AnalyticFrond>> {
+		None
+	}
+
 	fn stick_nodes_for_level(&self, _level: LodSceneLevel) -> Layers<StickNode> {
 		Layers::new()
 	}
@@ -79,6 +93,13 @@ pub trait VegetationComponents {
 }
 
 impl<T: VegetationComponents + ?Sized> VegetationComponents for &T {
+	fn authored_wood(&self) -> Option<Vec<WoodBranch>> {
+		(**self).authored_wood()
+	}
+	fn analytic_fronds(&self) -> Option<Vec<AnalyticFrond>> {
+		(**self).analytic_fronds()
+	}
+
 	fn stick_nodes_for_level(&self, level: LodSceneLevel) -> Layers<StickNode> {
 		(**self).stick_nodes_for_level(level)
 	}
@@ -93,6 +114,13 @@ impl<T: VegetationComponents + ?Sized> VegetationComponents for &T {
 }
 
 impl<T: VegetationComponents + Send + Sync + 'static> VegetationComponents for std::sync::Arc<T> {
+	fn authored_wood(&self) -> Option<Vec<WoodBranch>> {
+		(**self).authored_wood()
+	}
+	fn analytic_fronds(&self) -> Option<Vec<AnalyticFrond>> {
+		(**self).analytic_fronds()
+	}
+
 	fn stick_nodes_for_level(&self, level: LodSceneLevel) -> Layers<StickNode> {
 		(**self).stick_nodes_for_level(level)
 	}

@@ -1,0 +1,117 @@
+{"cmd": "console", "line": "sky noon"}
+{"cmd": "console", "line": "sky pause"}
+{"cmd": "console", "line": "diagnostics health 1000000"}
+{"cmd": "wait", "secs": 6.75}
+{"cmd": "console", "line": "mode free"}
+{"cmd": "wait", "secs": 0.5}
+{"cmd": "console", "line": "diagnostics camera 0 420 0 -1.57 -0.26"}
+{"cmd": "wait", "secs": 0.5}
+{"cmd": "console", "line": "diagnostics camera"}
+{"cmd": "screenshot", "path": "noon-east.png"}
+{"cmd": "wait", "secs": 0.75}
+{"cmd": "console", "line": "diagnostics camera 0 420 0 0 -0.26"}
+{"cmd": "wait", "secs": 0.5}
+{"cmd": "console", "line": "diagnostics camera"}
+{"cmd": "screenshot", "path": "noon-north.png"}
+{"cmd": "wait", "secs": 0.75}
+{"cmd": "console", "line": "diagnostics camera 0 420 0 0 1.5"}
+{"cmd": "wait", "secs": 2.5}
+{"cmd": "console", "line": "mode free"}
+{"cmd": "wait", "secs": 0.5}
+{"cmd": "console", "line": "diagnostics camera 0 180 0 -1.57 -0.10"}
+{"cmd": "wait", "secs": 3}
+{"cmd": "console", "line": "diagnostics camera 0 2 0 -1.57 0.065"}
+{"cmd": "wait", "secs": 0.5}
+{"cmd": "console", "line": "diagnostics camera"}
+{"cmd": "screenshot", "path": "ground.png"}
+{"cmd": "wait", "secs": 0.75}
+{"cmd": "console", "line": "diagnostics camera 0 22 0 0 -0.1"}
+{"cmd": "wait", "secs": 0.5}
+{"cmd": "console", "line": "diagnostics camera"}
+{"cmd": "screenshot", "path": "slope.png"}
+{"cmd": "wait", "secs": 0.75}
+{"cmd": "console", "line": "diagnostics camera 0 180 0 -1.57 -0.10"}
+{"cmd": "wait", "secs": 0.5}
+{"cmd": "console", "line": "diagnostics camera"}
+{"cmd": "screenshot", "path": "ridge.png"}
+{"cmd": "wait", "secs": 0.75}
+{"cmd": "console", "line": "diagnostics camera 0 420 0 -1.57 -0.26"}
+{"cmd": "wait", "secs": 0.5}
+{"cmd": "console", "line": "diagnostics camera"}
+{"cmd": "screenshot", "path": "east.png"}
+{"cmd": "wait", "secs": 0.75}
+{"cmd": "console", "line": "diagnostics camera 0 420 0 0 -0.26"}
+{"cmd": "wait", "secs": 0.5}
+{"cmd": "console", "line": "diagnostics camera"}
+{"cmd": "screenshot", "path": "north.png"}
+{"cmd": "wait", "secs": 0.75}
+{"cmd": "console", "line": "diagnostics camera 0 420 0 1.57 -0.26"}
+{"cmd": "wait", "secs": 0.5}
+{"cmd": "console", "line": "diagnostics camera"}
+{"cmd": "screenshot", "path": "west.png"}
+{"cmd": "wait", "secs": 0.75}
+{"cmd": "console", "line": "diagnostics camera 0 420 0 3.14 -0.26"}
+{"cmd": "wait", "secs": 0.5}
+{"cmd": "console", "line": "diagnostics camera"}
+{"cmd": "screenshot", "path": "south.png"}
+{"cmd": "wait", "secs": 0.75}
+{"cmd": "console", "line": "diagnostics camera 0 420 0 0 1.47"}
+{"cmd": "wait", "secs": 56}
+{"cmd": "wait", "secs": 0.5}
+{"cmd": "console", "line": "diagnostics camera 0 420 0 -1.57 -0.26"}
+{"cmd": "wait", "secs": 0.5}
+{"cmd": "console", "line": "diagnostics camera"}
+{"cmd": "screenshot", "path": "last-east.png"}
+{"cmd": "wait", "secs": 0.75}
+{"cmd": "console", "line": "diagnostics camera 0 420 0 0 -0.26"}
+{"cmd": "wait", "secs": 0.5}
+{"cmd": "console", "line": "diagnostics camera"}
+{"cmd": "screenshot", "path": "last-north.png"}
+{"cmd": "wait", "secs": 0.75}
+{"cmd": "console", "line": "diagnostics camera 0 420 0 1.57 -0.26"}
+{"cmd": "wait", "secs": 0.5}
+{"cmd": "console", "line": "diagnostics camera"}
+{"cmd": "screenshot", "path": "last-west.png"}
+{"cmd": "wait", "secs": 0.75}
+{"cmd": "console", "line": "diagnostics camera 0 420 0 3.14 -0.26"}
+{"cmd": "wait", "secs": 0.5}
+{"cmd": "console", "line": "diagnostics camera"}
+{"cmd": "screenshot", "path": "last-south.png"}
+{"cmd": "wait", "secs": 0.75}
+{"cmd": "console", "line": "diagnostics camera 0 2 0 -1.57 0.065"}
+{"cmd": "wait", "secs": 0.5}
+{"cmd": "console", "line": "diagnostics camera"}
+{"cmd": "screenshot", "path": "last-ground.png"}
+{"cmd": "wait", "secs": 0.75}
+{"cmd": "console", "line": "diagnostics camera 0 22 0 0 -0.1"}
+{"cmd": "wait", "secs": 0.5}
+{"cmd": "console", "line": "diagnostics camera"}
+{"cmd": "screenshot", "path": "last-slope.png"}
+{"cmd": "wait", "secs": 0.75}
+{"cmd": "console", "line": "diagnostics camera 0 180 0 -1.57 -0.10"}
+{"cmd": "wait", "secs": 0.5}
+{"cmd": "console", "line": "diagnostics camera"}
+{"cmd": "screenshot", "path": "last-ridge.png"}
+{"cmd": "wait", "secs": 0.75}
+{"cmd": "console", "line": "diagnostics camera 0 1050 0 1.57 -0.51"}
+{"cmd": "wait", "secs": 0.5}
+{"cmd": "console", "line": "diagnostics camera"}
+{"cmd": "screenshot", "path": "high-west.png"}
+{"cmd": "wait", "secs": 0.75}
+{"cmd": "console", "line": "diagnostics camera 0 1050 0 3.14 -0.51"}
+{"cmd": "wait", "secs": 0.5}
+{"cmd": "console", "line": "diagnostics camera"}
+{"cmd": "screenshot", "path": "high-south.png"}
+{"cmd": "wait", "secs": 0.75}
+{"cmd": "console", "line": "diagnostics camera 0 1050 0 0 -0.51"}
+{"cmd": "wait", "secs": 0.5}
+{"cmd": "console", "line": "diagnostics camera"}
+{"cmd": "screenshot", "path": "high-north.png"}
+{"cmd": "wait", "secs": 0.75}
+{"cmd": "console", "line": "diagnostics camera 0 1050 0 -1.57 -0.51"}
+{"cmd": "wait", "secs": 0.5}
+{"cmd": "console", "line": "diagnostics camera"}
+{"cmd": "screenshot", "path": "high-east.png"}
+{"cmd": "wait", "secs": 0.75}
+{"cmd": "wait", "secs": 2.5}
+{"cmd": "quit"}

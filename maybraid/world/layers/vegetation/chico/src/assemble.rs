@@ -181,7 +181,7 @@ fn producer_layers(
 	}
 }
 
-fn blend_sources(
+pub(crate) fn blend_sources(
 	tile: GroveExtent,
 	forest: ForestExtent,
 	self_kind: Option<ForestGroveKind>,
@@ -210,13 +210,23 @@ pub fn presenting_recipes(
 	layer: ForestLayer,
 ) -> Vec<ForestGroveRecipe> {
 	let slots = blend_sources(extent, forest, kind, neighbors, layer);
-	if !BlendSlot::has_planted(&slots) {
+	recipes_from_slots(extent, &slots, |_| true)
+}
+
+/// Preserve all votes, including empty and grass votes, when resolving wood.
+/// Pure grass neighborhoods never enumerate planting cells on the GPU path.
+pub(crate) fn recipes_from_slots(
+	extent: GroveExtent,
+	slots: &[BlendSlot],
+	include: impl Fn(ForestGroveKind) -> bool,
+) -> Vec<ForestGroveRecipe> {
+	if !BlendSlot::planted_kinds(slots).any(&include) {
 		return Vec::new();
 	}
-	if let Some(only) = BlendSlot::uniform_planted_kind(&slots) {
+	if let Some(only) = BlendSlot::uniform_planted_kind(slots) {
 		return vec![ForestGroveRecipe::uniform(only, extent)];
 	}
-	recipe_blended(kind, extent, &slots)
+	recipe_blended(slots[0].kind, extent, slots, include)
 }
 
 fn grow_presenting_tile(
@@ -237,6 +247,7 @@ fn recipe_blended(
 	self_kind: Option<ForestGroveKind>,
 	extent: GroveExtent,
 	slots: &[BlendSlot],
+	include: impl Fn(ForestGroveKind) -> bool,
 ) -> Vec<ForestGroveRecipe> {
 	use std::collections::HashMap;
 
@@ -246,14 +257,16 @@ fn recipe_blended(
 	if let Some(self_kind) = self_kind {
 		for cell in extent.cells_overlapping(self_kind.cell_extent_xz()) {
 			let center = cell_center(&cell);
-			if let Some(kind) = pick_kind(center, slots, hash_unit_xz(center)) {
+			if let Some(kind) =
+				pick_kind(center, slots, hash_unit_xz(center)).filter(|&kind| include(kind))
+			{
 				buckets.entry(kind).or_default().push(cell);
 			}
 		}
 	} else {
 		let mut lattices = Vec::<ForestGroveKind>::new();
 		for lattice in BlendSlot::planted_kinds(slots) {
-			if !lattices.contains(&lattice) {
+			if include(lattice) && !lattices.contains(&lattice) {
 				lattices.push(lattice);
 			}
 		}

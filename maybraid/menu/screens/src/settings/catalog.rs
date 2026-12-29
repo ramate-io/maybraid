@@ -100,8 +100,7 @@ impl Preference for Shadows {
 	}
 
 	fn device_default(_class: DeviceClass) -> Self::Value {
-		// v1: do not assign Full / High as a default yet.
-		InGameShadowQuality::Off
+		InGameShadowQuality::default()
 	}
 }
 
@@ -300,7 +299,7 @@ mod tests {
 		});
 		assert_eq!(class, DeviceClass::Modest);
 		assert_eq!(seed_device_class(), DeviceClass::Modest);
-		assert_eq!(InGameSettings::from_device(class).shadows, InGameShadowQuality::Off);
+		assert_eq!(InGameSettings::from_device(class).shadows, InGameShadowQuality::Low);
 	}
 
 	#[test]
@@ -311,7 +310,7 @@ mod tests {
 			height: 720,
 		});
 		assert_eq!(class, DeviceClass::Modest);
-		assert_eq!(Shadows::device_default(class), InGameShadowQuality::Off);
+		assert_eq!(Shadows::device_default(class), InGameShadowQuality::Low);
 	}
 
 	#[test]

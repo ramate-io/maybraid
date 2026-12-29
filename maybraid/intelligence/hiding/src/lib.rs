@@ -2,17 +2,17 @@
 
 mod candidate;
 
-use avian3d::prelude::{SpatialQuery, SpatialQueryFilter};
+use avian3d::prelude::SpatialQueryFilter;
 use bevy::prelude::*;
 use evasion_intelligence::{EvasionIntelligenceUser, EvasionSystems};
 use intelligence_lod::{IntelligenceBand, IntelligenceLod};
-use lod_avian::PhysicsInteractionLayer;
+use lod_avian::{GameplayQuery, PhysicsInteractionLayer};
 use movement_intelligence::{
 	MovementIntelligence, MovementIntelligenceSystems, MovementLocation, MovementObjective,
 	ReplanMovement, ReplanThreshold,
 };
 use spotting_intelligence::SpotSubject;
-use spotting_intelligence_avian::clear_segment;
+use spotting_intelligence_avian::{segment_visibility, SegmentVisibility};
 
 pub use candidate::{occupancy_at, pick_hide, HideCandidate, HideOccupant};
 
@@ -95,7 +95,7 @@ impl Plugin for HidingPlugin {
 
 pub fn write_hide_objectives(
 	time: Res<Time>,
-	spatial: SpatialQuery,
+	spatial: GameplayQuery,
 	mut users: Query<(
 		Entity,
 		&Transform,
@@ -155,7 +155,10 @@ pub fn write_hide_objectives(
 			entity,
 			&occupants,
 			hiding.settings.occupancy_radius,
-			|candidate| !clear_segment(threat, candidate, &spatial, &filter),
+			|candidate| {
+				segment_visibility(threat, candidate, &spatial, &filter)
+					== SegmentVisibility::Blocked
+			},
 		) else {
 			continue;
 		};

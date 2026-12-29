@@ -8,13 +8,10 @@ use barking::{
 };
 use bevy::prelude::*;
 use bikanwarda_encounter::BossEncounterPresentationPlugin;
-use chico::{
-	BumpOutPresentationPlugin, BumpOutRing, CanopyBumpOut, ChicoPresentationPlugin,
-	GroveNeighborhood, MediumCanopyBumpOut,
-};
+use chico::{BumpOutPresentationPlugin, BumpOutRing, ChicoPresentationPlugin, GroveNeighborhood};
 use durham::{
-	BackgroundStream, Durham, DurhamWorldPlugin, FarStream, NearStream,
-	StreamPresentationPlugin, StreamRing, Water,
+	BackgroundStream, Durham, DurhamWorldPlugin, FarStream, NearStream, StreamPresentationPlugin,
+	StreamRing, Water,
 };
 use geneva::{GenevaPlugin, LanguageNeighborhood};
 use layer_stack::{ActiveGenerationMode, GenerationModePlugin};
@@ -30,10 +27,50 @@ use richmond::{
 };
 use terrain_layer_model::OnTerrain;
 use terrain_layer_model::TerrainStreaming;
+use terrain_rock_field::{Pending, RockExclusion, RockExclusions};
 use urbanization_layer_model::Urbanization;
+use vegetation_grass_field::GrassPartingOccluder;
 
 type Ground = OnTerrain<Durham>;
 type Urban = Urbanization<richmond::Richmond<Ground>>;
+
+/// Wait for the same published surface Chico draws before accepting rocks.
+/// A settlement can cut metres off the raw heightfield. Reserve the building
+/// and the graded skirt even where the original ground happens to be level.
+fn rock_exclusions(
+	storage: &lod::hcsg::HcsgStorage,
+	id: lod::gen::Id,
+) -> Result<Option<RockExclusion>, Pending> {
+	type Development = richmond::RichmondDevelopment<Ground>;
+	let padded = storage
+		.try_entry::<PaddedTerrain<Ground>>(id)
+		.map_err(|_| Pending::Busy)?
+		.ok_or(Pending::Missing)?;
+	if padded.value.surface.pad_count == 0 {
+		return Ok(None);
+	}
+	let ids = storage
+		.try_overlapping::<Development>(padded.bounds)
+		.map_err(|_| Pending::Busy)?;
+	let sites = storage.try_entries::<Development>(&ids).map_err(|_| Pending::Busy)?;
+	let developments: Vec<_> = sites
+		.into_iter()
+		.flatten()
+		.map(|e| e.value)
+		.filter(|d| !d.pads().is_empty())
+		.collect();
+	if developments.is_empty() {
+		return Err(Pending::Missing);
+	}
+	Ok(Some(Box::new(move |block| {
+		let radius = block.half.xz().length() + block.half.y * block.dip.sin().abs();
+		developments
+			.iter()
+			.flat_map(|site| site.pad_complexes())
+			.flat_map(|complex| &complex.pads)
+			.any(|pad| pad.phi(block.center.xz()) <= radius + pad.index_pad())
+	})))
+}
 
 /// Stream `R`'s cells while Discovery streams.
 type Ring<R> = InDiscovery<StreamRing<R>>;
@@ -55,6 +92,7 @@ impl Plugin for WorldLayersPlugin {
 			seed: WORLD_SEED,
 		}))
 		.insert_resource(crate::poi::PaddedTerrainPoiGround)
+		.insert_resource(RockExclusions(rock_exclusions))
 		.add_systems(Update, update_durham_terrain_provider)
 		.insert_resource(richmond.development_config())
 		.insert_resource(richmond.urbanization_selection())
@@ -65,8 +103,9 @@ impl Plugin for WorldLayersPlugin {
 			HcsgBoundsPlugin::<Ring<BackgroundStream>>::default(),
 			HcsgBoundsPlugin::<InDiscovery<DevelopmentNeighborhood>>::default(),
 			HcsgBoundsPlugin::<InDiscovery<GroveNeighborhood>>::default(),
-			HcsgBoundsPlugin::<InDiscovery<BumpOutRing<CanopyBumpOut>>>::default(),
-			HcsgBoundsPlugin::<InDiscovery<BumpOutRing<MediumCanopyBumpOut>>>::default(),
+			HcsgBoundsPlugin::<InDiscovery<BumpOutRing<NearStream>>>::default(),
+			HcsgBoundsPlugin::<InDiscovery<BumpOutRing<FarStream>>>::default(),
+			HcsgBoundsPlugin::<InDiscovery<BumpOutRing<BackgroundStream>>>::default(),
 			HcsgBoundsPlugin::<InDiscovery<MobNeighborhood>>::default(),
 			HcsgBoundsPlugin::<InDiscovery<FurnitureNeighborhood>>::default(),
 			HcsgBoundsPlugin::<InDiscovery<LanguageNeighborhood>>::default(),
@@ -86,14 +125,20 @@ impl Plugin for WorldLayersPlugin {
 		.add_plugins((
 			BuiltPresentationPlugin::<InDiscovery<DevelopmentNeighborhood>, Ground>::default(),
 			ChicoPresentationPlugin::<InDiscovery<GroveNeighborhood>, Urban>::default(),
+			terrain_rock_field::RockFieldPlugin,
 			BumpOutPresentationPlugin::<
-				InDiscovery<BumpOutRing<CanopyBumpOut>>,
-				CanopyBumpOut,
+				InDiscovery<BumpOutRing<NearStream>>,
+				NearStream,
 				Urban,
 			>::default(),
 			BumpOutPresentationPlugin::<
-				InDiscovery<BumpOutRing<MediumCanopyBumpOut>>,
-				MediumCanopyBumpOut,
+				InDiscovery<BumpOutRing<FarStream>>,
+				FarStream,
+				Urban,
+			>::default(),
+			BumpOutPresentationPlugin::<
+				InDiscovery<BumpOutRing<BackgroundStream>>,
+				BackgroundStream,
 				Urban,
 			>::default(),
 			MaputoPresentationPlugin::<InDiscovery<FurnitureNeighborhood>, Urban>::default(),
@@ -109,13 +154,49 @@ impl Plugin for WorldLayersPlugin {
 			sync_homeostatic_lifetime
 				.after(SessionCapabilitySystems)
 				.after(HcsgSessionRestarted)
+				.before(terrain_rock_field::RockSystems)
 				.before(HomeostaticMobSystems::Lifecycle),
 		)
 		.add_systems(
 			OnEnter(ActiveGenerationMode::of::<Discovery>()),
 			request_hcsg_session_restart,
 		);
+		if app.is_plugin_added::<vegetation_grass_field::GrassFieldPlugin>() {
+			app.add_systems(Update, part_grass_around_player);
+		}
+		if app.world().contains_resource::<chico::grove_physics::GrovePhysicsStats>() {
+			app.add_systems(PreUpdate, track_grove_actors);
+		}
 		register_session_seed(app, reset_homeostatic_session);
+	}
+}
+
+// Physics follows the bodies that can interact with trees, even offscreen.
+fn track_grove_actors(
+	mut commands: Commands,
+	actors: Query<
+		Entity,
+		(
+			Or<(Added<world_player::Player>, Added<mob_characters::CharacterSceneRecipe>)>,
+			Without<chico::grove_physics::GroveActor>,
+		),
+	>,
+) {
+	for entity in &actors {
+		commands
+			.entity(entity)
+			.try_insert((chico::grove_physics::GroveActor, terrain_rock_field::RockActor));
+	}
+}
+
+// Parting is purely visual. Do not add collision shapes to the grass or
+// change a character's existing physics capsule.
+fn part_grass_around_player(
+	mut commands: Commands,
+	players: Query<Entity, (Added<world_player::Player>, Without<GrassPartingOccluder>)>,
+) {
+	for entity in &players {
+		commands.entity(entity).try_insert(GrassPartingOccluder::character());
 	}
 }
 
@@ -130,11 +211,15 @@ fn sync_homeostatic_lifetime(
 	streaming: Res<TerrainStreaming<Durham>>,
 	mode: Res<State<ActiveGenerationMode>>,
 	mut lifecycle: ResMut<HomeostaticMobLifecycle>,
+	rocks: Option<ResMut<terrain_rock_field::RockSettings>>,
 ) {
 	let installed = session
 		.as_deref()
 		.is_none_or(|session| session.gameplay().is_installed() && session.streaming_enabled());
 	let enabled = installed && streaming.enabled && mode.get().is::<Discovery>();
+	if let Some(mut rocks) = rocks {
+		rocks.active = enabled;
+	}
 	if lifecycle.enabled != enabled {
 		lifecycle.enabled = enabled;
 	}
@@ -211,11 +296,11 @@ fn update_durham_terrain_provider(
 ) {
 	use crate::terrain_query::PublishedTerrainHeight;
 	use durham::SharedTerrainStorage;
-	
+
 	// Clone the resources (both are cheaply cloneable: HcsgStorage is Arc-wrapped)
 	let storage_clone = (*hcsg_storage).clone();
 	let layout_clone = (*layout).clone();
-	
+
 	// Create closure that captures cloned resources (no unsafe code needed)
 	let provider = PublishedTerrainHeight(Box::new(move |xz: Vec2| -> Option<f32> {
 		// Query published padded terrain first (same logic as terrain_height_at)
@@ -228,6 +313,6 @@ fn update_durham_terrain_provider(
 		// Fall back to Durham's composed surface (raw terrain without pads)
 		storage_clone.try_composed_height_at(&layout_clone, xz.x, xz.y).ok().flatten()
 	}));
-	
+
 	commands.insert_resource(provider);
 }

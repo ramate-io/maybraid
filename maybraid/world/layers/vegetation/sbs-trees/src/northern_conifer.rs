@@ -1,8 +1,8 @@
 //! **Northern Conifer** — Liam's geometry with plane-splay foliage ([#232](https://github.com/ramate-io/maybraid/issues/232),
 //! [RFC-183 §3.1.7.11](https://github.com/ramate-io/maybraid/tree/main/rfc/rfc-000-000-183-chico-vegetation/03-01-stalk-and-ball-stick-trees/07-well-known-tree-constructions/11-northern-conifer/README.md)).
 //!
-//! [`NorthernConiferParams::build`] applies the Northern preset, grows the ball-stick chain once
-//! into [`NorthernConifer`], which implements [`VegetationComponents`].
+//! [`NorthernConiferParams::build`] applies the Northern preset and defers chain growth
+//! in [`NorthernConifer`], which implements [`VegetationComponents`].
 //!
 //! Foliage uses cheap-ball banding; Medium is ~30% fewer cells; Medium/Low share a thin
 //! top-anchored full-height layered canopy proxy (Low emits it twice).
@@ -18,7 +18,7 @@ pub(crate) mod stick;
 use bevy::prelude::*;
 use clap::Args;
 use lod::scene::LodSceneLevel;
-use sbs_geometry::{BallStickChain, LiamsConiferChain, NorthernConiferSbs};
+use sbs_geometry::{LiamsConiferChain, NorthernConiferSbs};
 use vegetation_components::{
 	leaf_material_ref, stick_material_ref, FoliageNode, Layers, StickNode, StructuralLod,
 	VegetationComponents,
@@ -86,7 +86,7 @@ impl Default for NorthernConiferParams {
 }
 
 impl NorthernConiferParams {
-	/// Grow the ball-stick chain once for presentation / LOD emission.
+	/// Defer chain growth until the first kit or graph query.
 	pub fn build(&self) -> NorthernConifer {
 		NorthernConifer::from_params(self)
 	}
@@ -123,11 +123,11 @@ impl NorthernConiferParams {
 	}
 }
 
-/// Built Northern Conifer: params plus a single grown [`BallStickChain`].
+/// Built Northern Conifer: params plus a shared, lazy [`crate::quantized::KitChain`].
 #[derive(Clone)]
 pub struct NorthernConifer {
 	pub geometry: NorthernConiferSbs,
-	pub chain: BallStickChain<LiamsConiferChain>,
+	pub chain: crate::quantized::KitChain<LiamsConiferChain>,
 	pub splay_radius_fraction_of_height: f32,
 	pub splay_spawn_fraction: f32,
 	pub apex_canopy_spawn_fraction: f32,
@@ -138,8 +138,20 @@ impl NorthernConifer {
 	pub fn from_params(params: &NorthernConiferParams) -> Self {
 		let mut geometry = params.geometry.clone();
 		geometry.apply_northern_preset();
+		let chain = crate::quantized::KitChain::new({
+			let geometry = geometry.clone();
+			move || {
+				let mut chain = geometry.build_chain();
+				crate::conifer_silhouette::ConiferSilhouette::apply(
+					&mut chain,
+					geometry.height(),
+					geometry.liams.canopy_noise.seed,
+				);
+				chain
+			}
+		});
 		Self {
-			chain: geometry.build_chain(),
+			chain,
 			geometry,
 			splay_radius_fraction_of_height: params.splay_radius_fraction_of_height,
 			splay_spawn_fraction: params.splay_spawn_fraction,
@@ -172,6 +184,10 @@ impl NorthernConifer {
 }
 
 impl VegetationComponents for NorthernConifer {
+	fn authored_wood(&self) -> Option<Vec<vegetation_components::WoodBranch>> {
+		Some(crate::authored_wood::AuthoredWood::from_chain(&self.chain))
+	}
+
 	fn stick_nodes_for_level(&self, level: LodSceneLevel) -> Layers<StickNode> {
 		let nodes = match level {
 			LodSceneLevel::High => stick_nodes_high(&self.chain),

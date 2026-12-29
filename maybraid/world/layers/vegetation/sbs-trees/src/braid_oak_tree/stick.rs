@@ -84,6 +84,19 @@ fn outermost_horizontal_point(start: Vec3, end: Vec3) -> Vec3 {
 	}
 }
 
+/// The cylinder is already centered in XZ. Remove only the Y midpoint
+/// so both ends stay fixed on the growth graph. Leave kit controls unchanged.
+pub(crate) fn midpoint_bend(
+	segment: &BallStickSegment<'_>,
+	parent: &StorybookTreeChain,
+	noise: NoiseParams,
+) -> Vec3 {
+	let cylinder = crook_cylinder(bend_strength(segment, parent, noise), segment_key(segment));
+	let radial_scale = segment.start.radius * UNIT_TARGET_BASE_RADIUS / cylinder.base_radius;
+	let transverse = cylinder.centerline(0.5) - Vec3::Y * 0.5;
+	align_positive_y_to(segment.ray()) * (transverse * radial_scale)
+}
+
 /// Emit a crook-centerline polyline of StickNodes for one ball-stick segment.
 pub(crate) fn crook_polyline_stick_nodes(
 	segment: &BallStickSegment<'_>,

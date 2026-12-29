@@ -4,11 +4,13 @@
 //! deterministically picks a few anchor points within an XZ footprint and grows a blade tuft
 //! at each, reading as one loose clump of grass rather than a fountain.
 //!
-//! [`TuftPatchParams::build`] grows clump anchors once into [`TuftPatch`], which implements
+//! [`TuftPatchParams::build`] stores the recipe in [`TuftPatch`], which implements
 //! [`VegetationComponents`] via one [`FoliageNode`] / [`FrondCollection`] for the whole patch
 //! (all clump blades merged — one LOD probe). Use [`TuftPatch::merge`] /
 //! [`TuftPatch::merge_placed`] to fold many patches into fewer collections when probe count
 //! matters (e.g. grove authorship).
+
+use std::sync::OnceLock;
 
 use bevy::prelude::*;
 use clap::Args;
@@ -101,37 +103,52 @@ impl TuftPatchParams {
 		}
 	}
 
-	/// Grow clump anchors once for presentation / LOD emission.
+	/// Keep clumps procedural until a legacy kit or explicit merge needs them.
 	pub fn build(&self) -> TuftPatch {
 		TuftPatch::from_params(self)
 	}
 }
 
-/// Built tuft patch: params, resolved clump anchors, and baked frond runs (one LOD collection).
-#[derive(Clone, Debug, PartialEq)]
+/// A compact recipe on the native grass path. Only legacy presentation and
+/// explicit CPU mesh merges sample the clumps or construct blade segments.
+#[derive(Clone, Debug)]
 pub struct TuftPatch {
 	pub clump_count: u32,
 	pub patch_extent_xz: f32,
 	pub shape: BladeTuftShape,
-	pub anchors: Vec<Vec3>,
-	/// Patch-local frond runs (all clumps). Source of truth for emission / merge.
-	runs: Vec<FrondRun>,
+	anchors: OnceLock<Vec<Vec3>>,
+	runs: OnceLock<Vec<FrondRun>>,
+}
+
+// Cache state is immaterial. Merged or posed patches may have the same
+// recipe but different baked geometry.
+impl PartialEq for TuftPatch {
+	fn eq(&self, other: &Self) -> bool {
+		self.clump_count == other.clump_count
+			&& self.patch_extent_xz == other.patch_extent_xz
+			&& self.shape == other.shape
+			&& self.anchors() == other.anchors()
+			&& self.frond_runs() == other.frond_runs()
+	}
 }
 
 impl TuftPatch {
 	pub fn from_params(params: &TuftPatchParams) -> Self {
-		let anchors = params.clump_anchors();
-		let mut runs = Vec::new();
-		for (index, anchor) in anchors.iter().enumerate() {
-			runs.extend(Self::clump_runs_from(&params.clump_shape(index as u32), *anchor));
-		}
 		Self {
 			clump_count: params.clump_count,
 			patch_extent_xz: params.patch_extent_xz,
 			shape: params.shape.clone(),
-			anchors,
-			runs,
+			anchors: OnceLock::new(),
+			runs: OnceLock::new(),
 		}
+	}
+
+	fn params(&self) -> TuftPatchParams {
+		TuftPatchParams::new(self.clump_count, self.patch_extent_xz, self.shape.clone())
+	}
+
+	pub fn anchors(&self) -> &[Vec3] {
+		self.anchors.get_or_init(|| self.params().clump_anchors())
 	}
 
 	/// Unit-footprint patch from [`TuftPatchParams::unit_from_num`].
@@ -163,7 +180,22 @@ impl TuftPatch {
 
 	/// Patch-local frond runs (all clumps).
 	pub fn frond_runs(&self) -> &[FrondRun] {
-		&self.runs
+		self.runs.get_or_init(|| {
+			let params = self.params();
+			self.anchors()
+				.iter()
+				.enumerate()
+				.flat_map(|(index, anchor)| {
+					Self::clump_runs_from(&params.clump_shape(index as u32), *anchor)
+				})
+				.collect()
+		})
+	}
+
+	/// Materialize both caches before changing the frame or recipe.
+	fn baked_mut(&mut self) -> (&mut Vec<Vec3>, &mut Vec<FrondRun>) {
+		self.frond_runs();
+		(self.anchors.get_mut().expect("baked anchors"), self.runs.get_mut().expect("baked runs"))
 	}
 
 	/// Bake `placement` into every frond segment (compose as parent of each member).
@@ -171,22 +203,25 @@ impl TuftPatch {
 		if placement == Placement::IDENTITY {
 			return;
 		}
-		for run in &mut self.runs {
+		let (anchors, runs) = self.baked_mut();
+		for run in runs {
 			for member in &mut run.segments {
 				member.placement = placement.compose_child(member.placement);
 			}
 		}
-		for anchor in &mut self.anchors {
+		for anchor in anchors {
 			*anchor = placement.compose_child(Placement::new(*anchor, 0.0)).translation;
 		}
 	}
 
 	/// Append another patch's frond runs (same local frame — bake placements first).
-	pub fn merge(&mut self, other: TuftPatch) {
+	pub fn merge(&mut self, mut other: TuftPatch) {
+		let (anchors, runs) = self.baked_mut();
+		let (next_anchors, next_runs) = other.baked_mut();
+		anchors.append(next_anchors);
+		runs.append(next_runs);
 		self.clump_count = self.clump_count.saturating_add(other.clump_count);
 		self.patch_extent_xz = self.patch_extent_xz.max(other.patch_extent_xz);
-		self.anchors.extend(other.anchors);
-		self.runs.extend(other.runs);
 	}
 
 	/// Fold placed patches into at most `target_count` patches (spatially sorted chunks).
@@ -239,13 +274,14 @@ impl TuftPatch {
 	fn lod_probe(&self) -> (Vec3, f32) {
 		let blade = self.shape.blade_length.max(1e-4);
 		let footprint = (self.patch_extent_xz * 0.5 * std::f32::consts::SQRT_2).max(blade);
-		if self.anchors.is_empty() {
+		let anchors = self.anchors();
+		if anchors.is_empty() {
 			return (Vec3::ZERO, footprint);
 		}
-		let n = self.anchors.len() as f32;
-		let center = self.anchors.iter().fold(Vec3::ZERO, |acc, a| acc + *a) / n;
+		let n = anchors.len() as f32;
+		let center = anchors.iter().fold(Vec3::ZERO, |acc, a| acc + *a) / n;
 		let mut radius = footprint;
-		for anchor in &self.anchors {
+		for anchor in anchors {
 			radius = radius.max(anchor.distance(center) + blade);
 		}
 		(center, radius.max(1e-4))
@@ -253,12 +289,12 @@ impl TuftPatch {
 
 	/// One frond collection for the whole patch (one LOD probe).
 	fn foliage_nodes(&self) -> Vec<FoliageNode> {
-		if self.runs.is_empty() {
+		if self.frond_runs().is_empty() {
 			return Vec::new();
 		}
 		let (center, radius) = self.lod_probe();
 		vec![FoliageNode::frond_collection(
-			FrondCollection::new(self.runs.clone()).with_probe(center, radius),
+			FrondCollection::new(self.frond_runs().to_vec()).with_probe(center, radius),
 			Placement::IDENTITY,
 		)]
 	}
@@ -289,6 +325,16 @@ mod tests {
 			shape: BladeTuftShape { seed, ..BladeTuftShape::default() },
 			..TuftPatchParams::default()
 		}
+	}
+
+	#[test]
+	fn native_recipe_and_proxy_queries_do_not_expand_blades() {
+		let plant = patch(7).build();
+		assert!(plant.anchors.get().is_none());
+		assert!(!plant.anchors().is_empty());
+		assert!(plant.runs.get().is_none());
+		assert!(!plant.frond_runs().is_empty());
+		assert_eq!(plant, patch(7).build());
 	}
 
 	#[test]
@@ -429,8 +475,8 @@ mod tests {
 		let b = TuftPatch::unit_from_num(7);
 		assert_eq!(a.patch_extent_xz, 1.0);
 		assert_eq!(a.shape.seed, 7);
-		assert_eq!(a.anchors, b.anchors);
-		assert_ne!(a.anchors, TuftPatch::unit_from_num(8).anchors);
+		assert_eq!(a.anchors(), b.anchors());
+		assert_ne!(a.anchors(), TuftPatch::unit_from_num(8).anchors());
 		Ok(())
 	}
 

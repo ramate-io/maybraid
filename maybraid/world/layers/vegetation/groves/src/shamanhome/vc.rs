@@ -73,6 +73,8 @@ enum ShamanhomeKind {
 
 #[derive(Clone)]
 pub struct ShamanhomePlant {
+	varietal: &'static str,
+	variant: u32,
 	pub placement: Placement,
 	kind: ShamanhomeKind,
 	stick_material: MaterialRef,
@@ -89,6 +91,54 @@ pub struct Shamanhome {
 }
 
 impl Shamanhome {
+	/// Existing generated species, pose, materials and true wood graph for GPU presentation.
+	pub fn gpu_authored_plants(&self) -> Vec<crate::grove::authored::AuthoredGrovePlant> {
+		self.plants
+			.iter()
+			.filter_map(|plant| match &plant.kind {
+				ShamanhomeKind::Oak(tree) => {
+					Some(crate::grove::authored::AuthoredGrovePlant::from_vegetation(
+						crate::grove::authored::AuthoredSpecies::BraidOak,
+						plant.varietal,
+						plant.variant,
+						Arc::clone(tree),
+						plant.placement,
+						&plant.stick_material,
+						&plant.ball_material,
+						&plant.frond_material,
+						true,
+					))
+				}
+				ShamanhomeKind::Date(tree) => {
+					Some(crate::grove::authored::AuthoredGrovePlant::from_vegetation(
+						crate::grove::authored::AuthoredSpecies::DatePalm,
+						plant.varietal,
+						plant.variant,
+						Arc::clone(tree),
+						plant.placement,
+						&plant.stick_material,
+						&plant.ball_material,
+						&plant.frond_material,
+						true,
+					))
+				}
+				ShamanhomeKind::Sope(tree) => {
+					Some(crate::grove::authored::AuthoredGrovePlant::from_vegetation(
+						crate::grove::authored::AuthoredSpecies::SopesBanyan,
+						plant.varietal,
+						plant.variant,
+						Arc::clone(tree),
+						plant.placement,
+						&plant.stick_material,
+						&plant.ball_material,
+						&plant.frond_material,
+						true,
+					))
+				}
+			})
+			.collect()
+	}
+
 	pub fn from_placements(
 		placements: &[GroveCellVariant<ShamanhomeCell>],
 		grove_noise: NoiseParams,
@@ -189,6 +239,15 @@ fn grow_plant(
 	grove_noise: NoiseParams,
 	tree_variants: u32,
 ) -> ShamanhomePlant {
+	let varietal = match placed.variant {
+		ShamanhomeCell::ShamanBraidOak => "ShamanBraidOak",
+		ShamanhomeCell::RedRitualBraidOak => "RedRitualBraidOak",
+		ShamanhomeCell::GnarledElderBraidOak => "GnarledElderBraidOak",
+		ShamanhomeCell::SilverShrineBraidOak => "SilverShrineBraidOak",
+		ShamanhomeCell::CopperBranchBraidOak => "CopperBranchBraidOak",
+		ShamanhomeCell::RitualDatePalm => "RitualDatePalm",
+		ShamanhomeCell::SmallSopeBanyan => "SmallSopeBanyan",
+	};
 	let variant = patch_variant_index(placed.position, tree_variants);
 	let build_noise = variant_noise(grove_noise, variant);
 	let palette_noise = placement_noise(grove_noise, placed.position);
@@ -205,6 +264,8 @@ fn grow_plant(
 		ShamanhomeItem::BraidOak(oak) => {
 			let world_size = oak.build_with_noise(build_noise).height();
 			ShamanhomePlant {
+				varietal,
+				variant,
 				placement: Placement::new(placed.position, 0.0)
 					.with_scale(Vec3::splat((placed.scale * world_size).max(1e-4))),
 				kind: ShamanhomeKind::Oak(BraidOakTree::grow_num(variant).0),
@@ -216,6 +277,8 @@ fn grow_plant(
 		ShamanhomeItem::DatePalm(_) => {
 			let (tree, world_size) = RitualDatePalm::grow_num(variant);
 			ShamanhomePlant {
+				varietal,
+				variant,
 				placement: Placement::new(placed.position, 0.0)
 					.with_scale(Vec3::splat((placed.scale * world_size).max(1e-4))),
 				kind: ShamanhomeKind::Date(tree),
@@ -231,6 +294,8 @@ fn grow_plant(
 					.scale
 					.stalk_height;
 			ShamanhomePlant {
+				varietal,
+				variant,
 				placement: Placement::new(placed.position, 0.0)
 					.with_scale(Vec3::splat((placed.scale * world_size).max(1e-4))),
 				kind: ShamanhomeKind::Sope(SopesBanyan::grow_num(variant).0),

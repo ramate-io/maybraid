@@ -83,6 +83,7 @@ impl Material for FrondMaterial {
 		_layout: &MeshVertexBufferLayoutRef,
 		_key: MaterialPipelineKey<Self>,
 	) -> Result<(), SpecializedMeshPipelineError> {
+		descriptor.label = Some("grove/kit-frond".into());
 		descriptor.primitive.cull_mode = None;
 		Ok(())
 	}

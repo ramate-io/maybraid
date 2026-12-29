@@ -13,7 +13,6 @@ use bevy::shape::Aabb3d;
 use lod::gen::Id;
 use procedural_common::NoiseParams;
 use vegetation_bumpout::{BumpOut, BumpOutNeighborhood, BumpOutStyle};
-use vegetation_groves::GroveExtent;
 
 use crate::{
 	ForestExtent, ForestGroveKind, ForestLayer, ForestSelection, SelectedLayers,
@@ -382,6 +381,9 @@ fn orchard() -> [Color; 3] {
 pub fn selection_sample_at(selection: ForestSelection, xz: Vec2) -> BumpOutSelectionSample {
 	let (ix, iz) = ForestExtent::cell_index_containing(Vec3::new(xz.x, 0.0, xz.y));
 	let self_layers = selection.layers_for(ForestExtent::from_cell_index(ix, iz));
+	if let Some(kind) = self_layers.highest_kind() {
+		return BumpOutSelectionSample::from_kind(kind);
+	}
 	sample_with_neighbors(
 		self_layers,
 		[
@@ -439,7 +441,8 @@ fn average_occupied(samples: &[BumpOutSelectionSample]) -> BumpOutSelectionSampl
 	}
 }
 
-/// Area-weight overlapping 100 m grove tiles onto `bounds` (typically a 160 m terrain cell).
+/// Weight forest selections by their overlap with the proxy. Every 100 m tile
+/// in a forest has the same selection, so integrate each forest only once.
 ///
 /// Empty tiles do not dilute occupied ones. The result is empty only when every
 /// overlapping tile (after neighbor borrow) is empty.
@@ -447,18 +450,16 @@ pub fn blend_selection_on_bounds(
 	selection: ForestSelection,
 	bounds: Aabb3d,
 ) -> BumpOutSelectionSample {
-	let tiles = ForestExtent::grove_tiles_overlapping(bounds);
+	let forests = ForestExtent::cells_overlapping(bounds);
 	let mut occupied = Vec::new();
 
-	for tile in tiles {
-		let area = xz_overlap_area(bounds, grove_aabb(tile));
+	for forest in forests {
+		let area = xz_overlap_area(bounds, forest.aabb());
 		if area <= 1e-4 {
 			continue;
 		}
-		let sample = selection_sample_at(
-			selection,
-			Vec2::new((tile.min().x + tile.max().x) * 0.5, (tile.min().z + tile.max().z) * 0.5),
-		);
+		let sample =
+			selection_sample_at(selection, Vec2::new(forest.center().x, forest.center().z));
 		if sample.kind.is_none() && sample.density <= 0.001 {
 			continue;
 		}
@@ -533,10 +534,6 @@ pub fn blend_selection_neighborhood(
 		}
 	}
 	samples
-}
-
-fn grove_aabb(tile: GroveExtent) -> Aabb3d {
-	Aabb3d::from_min_max(tile.min(), tile.max())
 }
 
 fn xz_overlap_area(a: Aabb3d, b: Aabb3d) -> f32 {

@@ -12,6 +12,9 @@
 //! v1 exposes direct assembly constructors; [`gimme_gen::CellGenerator`] integration follows
 //! once the spatial index lands in gimme.
 
+#[cfg(feature = "render")]
+pub mod authored;
+
 mod distribution;
 mod extent;
 mod frontend;
@@ -21,6 +24,8 @@ mod sampling;
 mod terrain;
 mod tuft_patch;
 
+#[cfg(feature = "render")]
+mod plant_site;
 #[cfg(test)]
 pub(crate) mod populate_checks;
 #[cfg(feature = "render")]
@@ -57,6 +62,8 @@ pub use tuft_patch::GroveTuftPatch;
 
 #[cfg(feature = "render")]
 pub use palette::{patch_spawned_leaf_material, resolve_palette_color, WithPalette};
+#[cfg(feature = "render")]
+pub use plant_site::GrovePlantSite;
 #[cfg(feature = "render")]
 pub use preview::GrovePreviewParams;
 #[cfg(feature = "render")]
