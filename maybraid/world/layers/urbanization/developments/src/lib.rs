@@ -17,6 +17,7 @@ pub mod finish;
 pub mod ground;
 mod math;
 pub mod pad;
+pub mod paving;
 pub mod placed;
 pub mod plan;
 pub mod scatter;

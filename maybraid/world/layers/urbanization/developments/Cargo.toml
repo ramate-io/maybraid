@@ -21,6 +21,7 @@ buildings = { workspace = true }
 material-ref = { workspace = true }
 
 [dev-dependencies]
+scene-ref = { workspace = true }
 anyhow = { workspace = true }
 
 [lints]

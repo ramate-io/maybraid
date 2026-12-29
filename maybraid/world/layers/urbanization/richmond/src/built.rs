@@ -79,6 +79,17 @@ impl<G: RichmondGround> LodScene for Built<G> {
 				.iter()
 				.map(|host| host.scene(Some(setting.id), lod_ref)),
 		);
+		if let BuiltDevelopment::OldCityMarket(market) = &self.development {
+			if crate::plugin::paving_enabled() {
+				for patch in market.corridors().flat_map(|lane| lane.paving()) {
+					let transform = patch.0;
+					children.push(Box::new(bsn! {
+						~{transform}
+						template(|_ctx| Ok(urbanization_developments::paving::MarketPaving))
+					}));
+				}
+			}
+		}
 		scene_children(children)
 	}
 }

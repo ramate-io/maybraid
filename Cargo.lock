@@ -13289,6 +13289,7 @@ dependencies = [
  "lod",
  "material-ref",
  "procedural-common",
+ "scene-ref",
 ]
 
 [[package]]

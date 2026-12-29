@@ -28,6 +28,10 @@ pub fn register_richmond_plugin(app: &mut App) {
 	app.add_plugins(RichmondDevelopmentModelsPlugin);
 }
 
+pub(crate) fn paving_enabled() -> bool {
+	std::env::var("MAYBRAID_URBAN_PAVING").is_ok_and(|v| v == "1")
+}
+
 impl Plugin for RichmondDevelopmentModelsPlugin {
 	fn build(&self, app: &mut App) {
 		if !app.is_plugin_added::<SceneRefPlugin>() {
@@ -56,6 +60,9 @@ impl Plugin for RichmondDevelopmentModelsPlugin {
 		}
 		if !app.is_plugin_added::<BuildingWalkColliderPlugin>() {
 			app.add_plugins(BuildingWalkColliderPlugin);
+		}
+		if paving_enabled() {
+			app.add_plugins(urbanization_developments::paving::MarketPavingPlugin);
 		}
 		register_developments_buildings_lod_plugin(app);
 
