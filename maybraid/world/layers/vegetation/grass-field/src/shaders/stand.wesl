@@ -8,8 +8,10 @@ const HABITAT_MARK: f32 = 4.0;
 // identifies a distant ground stroke with an unexpanded site address.
 const GROUND_STROKE: u32 = 0x40000000u;
 
+const FADE_START: f32 = 0.80;
+
 fn stroke_radius(spread: f32, distance_m: f32, drop_m: f32) -> f32 {
-    let far = 1.0 - smoothstep(drop_m * 0.80, drop_m, distance_m);
+    let far = 1.0 - smoothstep(drop_m * FADE_START, drop_m, distance_m);
     return clamp(spread * 1.32, 1.5, 3.1) * smoothstep(12.0, 34.0, distance_m) * far;
 }
 
@@ -23,5 +25,6 @@ fn bed_lanes(band: u32, d: f32, breaks: vec3<f32>, density: vec3<f32>) -> f32 {
     if (band == 1u) {
         return mix(full.y,full.z,smoothstep(breaks.x,breaks.y,d));
     }
-    return full.z*(1.0-smoothstep(breaks.y,breaks.z,d));
+    // Keep the upright silhouettes until the ground stroke starts fading.
+    return full.z * (1.0 - smoothstep(max(breaks.y, breaks.z * FADE_START), breaks.z, d));
 }

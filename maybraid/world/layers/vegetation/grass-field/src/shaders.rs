@@ -51,6 +51,23 @@ mod tests {
 	}
 
 	#[test]
+	fn card_root_corners_survive_deformation() -> anyhow::Result<()> {
+		use anyhow::Context;
+		let card = crate::BladeTemplate::for_lod(crate::GeometryLod::Card);
+		let roots: Vec<_> =
+			card.vertices.iter().filter(|v| v.t == 0.0).map(|v| v.side).collect();
+		assert_eq!(roots, [-1.0, 1.0]);
+
+		// Both shared deformation functions pin t=0 to the same point.
+		// A single-segment tapered card has no other source of width.
+		let shader = include_str!("shaders/blade.wesl");
+		let (_, body) = shader.split_once("fn deform_surface(").context("missing deformation")?;
+		let (base, _) = body.split_once("deform_along_curve(").context("missing wind")?;
+		assert!(base.contains("if (t == 0.0) { return surface.position; }"));
+		Ok(())
+	}
+
+	#[test]
 	fn entry_points_import_wesl_library() -> anyhow::Result<()> {
 		let select = include_str!("shaders/select.wesl");
 		let blade = include_str!("shaders/blade.wesl");

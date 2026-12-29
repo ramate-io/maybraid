@@ -197,20 +197,30 @@ impl Patch {
 				bank |= a.water.is_some() || b.water.is_some();
 			}
 			let slope = grade.length();
+			// Use the same candidate grid, terrain probes and collider budget.
+			// Scatter torso-high blocks in bands of exposed rock, with larger
+			// vertical faces aligned along steep contours. Retain open valleys.
+			let tone = lithology(world, point);
+			let exposed = tone > 0.52 && rand(k, 18) < (tone - 0.52) * 0.58;
+			let shoulder =
+				!bank && (0.38..1.35).contains(&slope) && rand(k, 19) < 0.018 + 0.15 * tone;
 			let recipe = if bank {
 				if slope < 0.18 || rand(k, 16) < 0.58 {
 					continue;
 				}
 				Recipe::Shore
-			} else if bend > 0.35 && slope > 0.24 {
+			} else if shoulder || (bend > 0.35 && slope > 0.24) {
 				Recipe::Talus
-			} else if rand(k, 4) < 0.21 && slope < 0.55 {
+			} else if (exposed || rand(k, 4) < 0.21) && slope < 0.55 {
 				Recipe::Stone
 			} else {
 				continue;
 			};
-			let tone = lithology(world, point);
-			let radius = 0.32 + rand(k, 5).powi(3) * 2.68;
+			let radius = if shoulder || (exposed && recipe == Recipe::Stone) {
+				1.15 + 1.65 * rand(k, 5)
+			} else {
+				0.32 + rand(k, 5).powi(3) * 2.68
+			};
 			let yaw = if recipe == Recipe::Stone {
 				rand(k, 6) * std::f32::consts::TAU
 			} else {
@@ -218,6 +228,7 @@ impl Patch {
 			};
 			let half = match recipe {
 				Recipe::Shore => Vec3::new(1.4, 0.52, 0.96),
+				Recipe::Talus if shoulder => Vec3::new(1.45, 1.32 + 0.66 * rand(k, 7), 0.63),
 				Recipe::Talus => Vec3::new(1.32, 0.65 + 0.46 * rand(k, 7), 0.71),
 				_ => Vec3::new(0.94 + 0.6 * rand(k, 10), 0.58 + 0.85 * rand(k, 7), 0.9),
 			} * radius;
@@ -261,6 +272,21 @@ mod tests {
 			assert_eq!(resident.remove(&c), Patch::generate(42, c, level).ok());
 		}
 		assert_eq!(owner(Vec2::new(-0.01, SIDE)), (-1, 1));
+		Ok(())
+	}
+
+	#[test]
+	fn steep_shoulders_gain_cover_without_sealing_every_pass() -> Result<(), Pending> {
+		let mut sheltered = 0;
+		for x in -32..32 {
+			let patch =
+				Patch::generate(42, (x, 0), |p| Ok(Surface { bed: 0.67 * p.y, water: None }))?;
+			assert_eq!(patch.overflow, 0);
+			if patch.blocks.iter().any(|b| b.id.recipe == Recipe::Talus && b.half.y > 1.5) {
+				sheltered += 1;
+			}
+		}
+		assert!((32..64).contains(&sheltered), "{sheltered} sheltered slopes");
 		Ok(())
 	}
 

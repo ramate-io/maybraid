@@ -96,9 +96,16 @@ fn populate(@builtin(global_invocation_id) gid: vec3<u32>) {
     let tangent = vec3<f32>(cos(yaw), 0.0, sin(yaw));
     let facing = normalize(tangent - ground.xyz * dot(ground.xyz, tangent));
     let jitter = 2.0 * hash_u32_to_unit(id ^ 0x27d4eb2du) - 1.0;
-    let height = growth.x * (0.82 + 0.36 * vigor) * (1.0 + jitter * recipe.shape.w);
+    // The same low-frequency color field raises intermittent swathes of
+    // meadow and dry seed heads. Keep the floor layer and the lanes fixed.
+    let prairie = layer == 0u && (habitat == 1u || habitat == 2u || habitat == 5u);
+    let rise = select(0.0, smoothstep(0.51, 0.82, vigor), prairie);
+    let height = growth.x * (0.82 + 0.36 * vigor + 0.64 * rise) * (1.0 + jitter * recipe.shape.w);
     let width = growth.y * select(1.0, 1.42, height < 1.05) * (0.85 + 0.30 * hash_u32_to_unit(id ^ 0xa0761d65u));
-    let bend = recipe.shape.x * (0.60 + 0.80 * hash_u32_to_unit(id ^ 0x3c6ef372u));
+    // Keep short beds upright without inflating the projected size used
+    // for selection. Reeds and tall spears retain their authored arch.
+    let posture = select(1.0, 0.76, bed && growth.x < 1.0);
+    let bend = recipe.shape.x * posture * (0.60 + 0.80 * hash_u32_to_unit(id ^ 0x3c6ef372u));
     let radius = growth.w * ground.y * ground.y;
     let tip = stand_pigment(uv,world,recipe.tint.xyz,habitat,layer) * mix(vec3<f32>(0.76,0.89,1.04),vec3<f32>(1.16,1.05,0.80),vigor);
     // The encoded stiffness flag requests per-site LOD on retained spans.

@@ -31,7 +31,7 @@ impl Default for RockSettings {
 		let mode = std::env::var("MAYBRAID_ROCKS").unwrap_or_default();
 		Self {
 			active: true,
-			enabled: matches!(mode.as_str(), "on" | "debug" | "1"),
+			enabled: durham::terrain::coast::rocks_enabled(),
 			debug: mode == "debug",
 			diagnostics: std::env::var_os("MAYBRAID_ROCK_STATS").is_some(),
 			focus: None,
