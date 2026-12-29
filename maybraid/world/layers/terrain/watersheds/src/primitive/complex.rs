@@ -6,7 +6,7 @@
 
 use crate::primitive::fill::WaterFill;
 use crate::primitive::hydro::{FootprintIndex, HydroPrimitive};
-use crate::primitive::node::HydroNode;
+use crate::primitive::node::{HydroNode, SurfaceContributor};
 use crate::primitive::parameters::ComplexParams;
 use bevy_math::{Vec2, Vec3};
 use procedural_common::Bounds2;
@@ -88,7 +88,7 @@ impl HydroComplex {
 		self.index = FootprintIndex::build_nodes(self.bounds, &self.hydrology, cell);
 	}
 
-	pub fn candidate_ids(&self, p: Vec2) -> Vec<u16> {
+	pub fn candidate_ids(&self, p: Vec2) -> Vec<usize> {
 		let raw = self.index.candidates(p);
 		if raw.is_empty() {
 			return Vec::new();
@@ -103,10 +103,10 @@ impl HydroComplex {
 	pub fn nodes_intersecting(&self, p: Vec2) -> Vec<&HydroNode> {
 		let mut out = Vec::new();
 		for id in self.candidate_ids(p) {
-			let Some(node) = self.hydrology.get(id as usize) else {
+			let Some(node) = self.hydrology.get(id) else {
 				continue;
 			};
-			if node.phi(p) > node.index_pad() {
+			if node.primitive.phi(p) > node.index_pad() {
 				continue;
 			}
 			out.push(node);
@@ -124,11 +124,44 @@ impl HydroComplex {
 		HydroNode::elevation_blend(&nodes, elevation, p)
 	}
 
-	/// Soft-min free surface over carve-owned nodes at `(x, z)`.
+	/// Resting free surface over carve-owned nodes at `(x, z)`.
 	pub fn surface_at(&self, x: f32, z: f32) -> Option<f32> {
 		let p = Vec2::new(x, z);
 		let nodes = self.nodes_intersecting(p);
 		HydroNode::blend_surface_elevation(&nodes, p)
+	}
+
+	pub fn surface_contributors(&self, p: Vec2) -> Vec<SurfaceContributor<'_>> {
+		HydroNode::surface_contributors(&self.nodes_intersecting(p), p)
+	}
+
+	/// Derivative of the resting free surface using the same local contributors.
+	/// Evaluate on the captured nodes rather than querying neighboring complex
+	/// bounds, so a cell edge cannot turn a graded surface into a flat one.
+	pub fn surface_gradient(&self, p: Vec2) -> Vec2 {
+		let mut nodes = self.nodes_intersecting(p);
+		let contributors = HydroNode::surface_contributors(&nodes, p);
+		let Some(first) = contributors.first() else { return Vec2::ZERO };
+		let key = first.node.body_key;
+		nodes.retain(|n| n.body_key == key);
+		let Some(center) = HydroNode::blend_surface_elevation(&nodes, p) else { return Vec2::ZERO };
+		let derivative = |offset: Vec2| {
+			let low = HydroNode::blend_surface_elevation(&nodes, p - offset);
+			let high = HydroNode::blend_surface_elevation(&nodes, p + offset);
+			match (low, high) {
+				(Some(a), Some(b)) => (b - a) / 0.5,
+				(None, Some(b)) => (b - center) / 0.25,
+				(Some(a), None) => (center - a) / 0.25,
+				_ => 0.0,
+			}
+		};
+		let gradient =
+			Vec2::new(derivative(Vec2::new(0.25, 0.0)), derivative(Vec2::new(0.0, 0.25)));
+		if gradient.is_finite() {
+			gradient
+		} else {
+			Vec2::ZERO
+		}
 	}
 
 	/// Min \(\phi\) over intersecting nodes (`None` if none in index).

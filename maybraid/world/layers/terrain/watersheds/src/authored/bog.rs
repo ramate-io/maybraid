@@ -170,12 +170,7 @@ impl Bog {
 
 	/// Hydrology nodes authored by this bog (lake bowl + basin backfill), if inbounds.
 	pub fn hydro_nodes(&self) -> Vec<crate::primitive::node::HydroNode> {
-		let node = self.bowl.node.clone();
-		if node.inbounds(self.bounds) {
-			vec![node]
-		} else {
-			Vec::new()
-		}
+		vec![self.bowl.node.clone().with_support_bounds(self.bounds)]
 	}
 
 	/// Realize this plan as a sole-node complex (basin rides on the node).

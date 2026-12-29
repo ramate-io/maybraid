@@ -17,17 +17,29 @@ pub use multi_polyline_band::{
 };
 pub use polyline_grading::{PolylineGradeMode, RegionPolylineGradingModulation};
 
+use crate::TerrainCharacterField;
+use bevy_math::Vec2;
 use procedural_common::Bounds2;
 
 /// All Stamp height operators — preferred consumer surface for durham compose.
 #[derive(Debug, Clone)]
 pub enum StampModulation {
+	/// Ordered feature operations, allowing one influence mask for the whole leaf.
+	Sequence(Vec<StampModulation>),
 	Affine(RegionAffineModulation),
 	Grading(RegionGradingModulation),
 	Bowl(RegionBowlModulation),
 	PolylineGrading(RegionPolylineGradingModulation),
 	MultiPolylineBand(MultiPolylineBandModulation),
 	MultiPolylineOffset(MultiPolylineOffsetModulation),
+	/// World-space character mask and a fixed leaf orientation. The outer cell mask
+	/// still owns support; character never expands it.
+	CharacterBound {
+		field: TerrainCharacterField,
+		center: Vec2,
+		axis: Vec2,
+		inner: Box<StampModulation>,
+	},
 	/// Construction op bound to a cell / leaf domain (hard-clip + edge ease).
 	CellBound {
 		domain: CellDomainMask,
@@ -38,12 +50,27 @@ pub enum StampModulation {
 impl StampModulation {
 	pub fn modify_elevation(&self, elevation: f32, x: f32, z: f32) -> f32 {
 		match self {
+			Self::Sequence(ops) => ops.iter().fold(elevation, |h, op| op.modify_elevation(h, x, z)),
 			Self::Affine(m) => m.modify_elevation(elevation, x, z),
 			Self::Grading(m) => m.modify_elevation(elevation, x, z),
 			Self::Bowl(m) => m.modify_elevation(elevation, x, z),
 			Self::PolylineGrading(m) => m.modify_elevation(elevation, x, z),
 			Self::MultiPolylineBand(m) => m.modify_elevation(elevation, x, z),
 			Self::MultiPolylineOffset(m) => m.modify_elevation(elevation, x, z),
+			Self::CharacterBound { field, center, axis, inner } => {
+				if !field.enabled {
+					return inner.modify_elevation(elevation, x, z);
+				}
+				let p = Vec2::new(x, z);
+				let weight = field.sample(p).stamp_strength.clamp(0.0, 1.0);
+				if weight == 0.0 {
+					return elevation;
+				}
+				let delta = p - *center;
+				let q =
+					*center + Vec2::new(delta.dot(*axis), delta.dot(Vec2::new(-axis.y, axis.x)));
+				elevation + weight * (inner.modify_elevation(elevation, q.x, q.y) - elevation)
+			}
 			Self::CellBound { domain, inner } => {
 				let w = domain.weight(x, z);
 				if w <= 0.0 {

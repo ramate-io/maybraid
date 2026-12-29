@@ -8,9 +8,10 @@
 //! [`Self::terrain_blend_classification`] priority: carve → soft shore →
 //! rim → soft rim↔apron → apron.
 
-use crate::primitive::backfill::HydroBackfill;
+use crate::primitive::backfill::{HydroBackfill, ResidualBackfill, EXPOSED_SHORE_MAX_BAND};
 use crate::primitive::hydro::{
-	smoothmax_fold, smoothmin_fold, HydroFootprint, HydroPrimitive, SURFACE_SMOOTHMIN_K,
+	smoothmax_fold, smoothmin_fold, HydroElevation, HydroFootprint, HydroPrimitive,
+	SURFACE_SMOOTHMIN_K,
 };
 use crate::primitive::parameters::{CorrectionStage, TerrainBlendStage};
 use bevy_math::Vec2;
@@ -28,6 +29,17 @@ pub struct HydroNode {
 	pub max_correction_extent: f32,
 	/// Optional post-blend height noise (at most one kind for now).
 	pub backfill: Option<HydroBackfill>,
+	/// A shared connected hydraulic identity. Independent keys never average levels.
+	pub body_key: Option<u64>,
+	/// Directed plan evidence for flat reaches (sloped reaches use their levels).
+	pub downstream: Option<Vec2>,
+	pub contributing_area: f32,
+	/// Minimum bed clearance in the channel core, smoothly tapering at shore.
+	pub reserved_clearance: f32,
+	/// Opt-in restoration of incoming terrain in an island/peninsula mask.
+	pub residual: Option<ResidualBackfill>,
+	/// Optional compact owner boundary for pocket leaves, with an inward fade.
+	pub support_bounds: Option<Bounds2>,
 }
 
 impl HydroNode {
@@ -37,6 +49,83 @@ impl HydroNode {
 			params,
 			max_correction_extent: max_correction_extent.max(0.0),
 			backfill: None,
+			body_key: None,
+			downstream: None,
+			contributing_area: 0.0,
+			reserved_clearance: 0.0,
+			residual: None,
+			support_bounds: None,
+		}
+	}
+
+	/// Retain a pocket's interior recipe while smoothly restoring identity at
+	/// its allocation edge. Regional features should publish their full bounds.
+	pub fn with_support_bounds(mut self, bounds: Bounds2) -> Self {
+		self.support_bounds = Some(bounds);
+		self
+	}
+
+	pub fn support_weight(&self, p: Vec2) -> f32 {
+		let Some(bounds) = self.support_bounds else { return 1.0 };
+		let edge = (p - bounds.min).min(bounds.max - p).min_element();
+		Smoothstep01::eval(edge / 4.0)
+	}
+
+	fn within_support(&self, incoming: f32, candidate: f32, p: Vec2) -> f32 {
+		incoming + self.support_weight(p) * (candidate - incoming)
+	}
+
+	pub fn with_body_key(mut self, key: u64) -> Self {
+		self.body_key = Some(key);
+		self
+	}
+
+	pub fn with_downstream(mut self, direction: Vec2, area: f32) -> Self {
+		self.downstream = direction.try_normalize();
+		self.contributing_area = area.max(0.0);
+		self
+	}
+
+	pub fn with_reserved_clearance(mut self, clearance: f32) -> Self {
+		self.reserved_clearance = clearance.max(0.0);
+		self
+	}
+
+	pub fn with_residual(mut self, residual: ResidualBackfill) -> Self {
+		self.residual = Some(residual);
+		self
+	}
+
+	/// High to low regardless of endpoint order; flat reaches need plan evidence.
+	pub fn downstream_unit(&self) -> Option<Vec2> {
+		let (HydroFootprint::Reach(seg), HydroElevation::Reach(profile)) =
+			(&self.primitive.footprint, &self.primitive.elevation)
+		else {
+			return None;
+		};
+		let axis = (seg.b - seg.a).try_normalize()?;
+		let drop = profile.surface_a - profile.surface_b;
+		if !drop.is_finite() {
+			return None;
+		}
+		if drop.abs() > 1e-5 {
+			Some(axis * drop.signum())
+		} else {
+			self.downstream.and_then(Vec2::try_normalize)
+		}
+	}
+
+	pub fn reach_grade(&self) -> f32 {
+		let (HydroFootprint::Reach(seg), HydroElevation::Reach(profile)) =
+			(&self.primitive.footprint, &self.primitive.elevation)
+		else {
+			return 0.0;
+		};
+		let grade = (profile.surface_b - profile.surface_a).abs() / seg.a.distance(seg.b).max(1e-3);
+		if grade.is_finite() {
+			grade
+		} else {
+			0.0
 		}
 	}
 
@@ -46,14 +135,27 @@ impl HydroNode {
 		self
 	}
 
-	/// Conservative pad for indexing / broadphase.
-	///
-	/// Max of authored [`Self::max_correction_extent`], influence pad, and
-	/// param rim+apron. Shore / rim-outer noise stays inside those bands.
+	/// Conservative support in the primitive occupancy coordinate. Warps and
+	/// backfill fades add; a maximum of their separate widths is insufficient.
 	pub fn index_pad(&self) -> f32 {
+		let backfill = self
+			.backfill
+			.as_ref()
+			.map(|b| b.outward_support(self) + self.params.boundary_noise_amp())
+			.unwrap_or(0.0);
+		// Bounded exposure searches inspect up to one band from p. A covering
+		// neighbor may itself be one further band away from its own boundary.
+		let union_halo = if self.body_key.is_some() {
+			2.0 * EXPOSED_SHORE_MAX_BAND + self.params.boundary_noise_amp()
+		} else {
+			0.0
+		};
 		self.max_correction_extent
 			.max(self.primitive.influence_pad)
 			.max(self.params.correction_pad())
+			.max(backfill)
+			.max(union_halo)
+			.max(0.5)
 	}
 
 	/// Representative interior sample (ellipse center / reach midpoint).
@@ -67,8 +169,22 @@ impl HydroNode {
 	/// AABB of hydraulic support expanded by [`Self::index_pad`].
 	pub fn correction_index_bounds(&self) -> Bounds2 {
 		let (mn, mx) = self.primitive.aabb();
-		let pad = self.index_pad();
-		Bounds2 { min: mn - Vec2::splat(pad), max: mx + Vec2::splat(pad) }
+		// Ellipse phi is an approximate SDF. Its normalized radial bound is
+		// phi >= (r - 1) * min_radius, so aspect scales the safe world pad.
+		let aspect = match &self.primitive.footprint {
+			HydroFootprint::Ellipse(e) => {
+				let r = e.radii.max(Vec2::splat(1e-3));
+				r.max_element() / r.min_element()
+			}
+			HydroFootprint::Reach(_) => 1.0,
+		};
+		let pad = self.index_pad() * aspect;
+		let bounds = Bounds2 { min: mn - Vec2::splat(pad), max: mx + Vec2::splat(pad) };
+		if let Some(owner) = self.support_bounds {
+			Bounds2 { min: bounds.min.max(owner.min), max: bounds.max.min(owner.max) }
+		} else {
+			bounds
+		}
 	}
 
 	/// True when conservative correction support overlaps or touches `bounds`.
@@ -95,6 +211,18 @@ impl HydroNode {
 		let mut d = self.primitive.phi(p);
 		if let Some(noise) = &self.params.boundary_noise {
 			d += noise.sample_boundary(p);
+		}
+		if let Some(bounds) = self.support_bounds {
+			// Intersect the wet solid with its compact owner using a finite
+			// distance. Infinity here would collapse exterior water distances
+			// to the aggregate bounds fallback during marching cubes.
+			let center = (bounds.min + bounds.max) * 0.5;
+			let half = (bounds.max - bounds.min) * 0.5;
+			let q = (p - center).abs() - half;
+			let owner_distance = q.max(Vec2::ZERO).length() + q.max_element().min(0.0);
+			// The interior recipe is unchanged; only the same 4m compact
+			// transition approaches the owner's finite exterior distance.
+			d += (1.0 - self.support_weight(p)) * (d.max(owner_distance) - d);
 		}
 		d
 	}
@@ -124,6 +252,9 @@ impl HydroNode {
 	/// Hard bands (water / debug): carve \(\phi \le 0\), rim, apron.
 	/// Terrain blend uses [`Self::terrain_blend_classification`].
 	pub fn point_classification(&self, p: Vec2) -> Option<CorrectionStage> {
+		if self.support_weight(p) == 0.0 {
+			return None;
+		}
 		let d = self.phi(p);
 		let rim_edge = self.rim_outer(p);
 		let apron_w = self.params.apron.width.max(0.0);
@@ -140,6 +271,9 @@ impl HydroNode {
 
 	/// Soft-aware band for terrain elevation blend (shore + rim↔apron zones).
 	pub fn terrain_blend_classification(&self, p: Vec2) -> Option<TerrainBlendStage> {
+		if self.support_weight(p) == 0.0 {
+			return None;
+		}
 		let d = self.phi(p);
 		let mu = self.shore_blend_half();
 		let nu = self.rim_apron_blend_half();
@@ -181,8 +315,13 @@ impl HydroNode {
 	}
 
 	/// Absolute bank across the rim band (classification uses noisy [`Self::phi`]).
-	pub fn rim_candidate(&self, _elevation: f32, p: Vec2) -> f32 {
-		self.params.bank_target(self.surface_level(p), p)
+	pub fn rim_candidate(&self, elevation: f32, p: Vec2) -> f32 {
+		let bank = self.params.bank_target(self.surface_level(p), p);
+		if self.params.rim.minimum_containment {
+			bank.max(elevation)
+		} else {
+			bank
+		}
 	}
 
 	/// Soft carve↔rim height across \(\phi \in [-\mu, +\mu]\).
@@ -206,8 +345,19 @@ impl HydroNode {
 			return if phi <= 0.0 { bed } else { bank };
 		}
 		// t = 0 at φ = -μ, t = 1 at φ = +μ.
-		let t = Smoothstep01::eval((phi + mu) / (2.0 * mu));
-		bed * (1.0 - t) + bank * t
+		let t = if self.params.rim.minimum_containment {
+			// Meet preserved incoming cliffs continuously at phi=0. The shelf
+			// policy still uses the symmetric transition across the shoreline.
+			Smoothstep01::eval((phi + mu) / mu)
+		} else {
+			Smoothstep01::eval((phi + mu) / (2.0 * mu))
+		};
+		let candidate = bed * (1.0 - t) + bank * t;
+		if self.params.rim.minimum_containment && phi >= 0.0 {
+			candidate.max(elevation)
+		} else {
+			candidate
+		}
 	}
 
 	/// Grade from bank at the (noisy) rim edge toward identity at the apron outer.
@@ -260,6 +410,15 @@ impl HydroNode {
 	///
 	/// WaterFill / bare-bed callers use this; terrain uses [`Self::elevation_blend`].
 	pub fn elevation_blend_without_backfill(nodes: &[&Self], elevation: f32, p: Vec2) -> f32 {
+		let softness = Self::legacy_blend_weight(nodes, p);
+		let lower = |values: &[f32]| {
+			let hard = values.iter().copied().fold(f32::INFINITY, f32::min);
+			hard + softness * (smoothmin_fold(values, SURFACE_SMOOTHMIN_K) - hard)
+		};
+		let higher = |values: &[f32]| {
+			let hard = values.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+			hard + softness * (smoothmax_fold(values, SURFACE_SMOOTHMIN_K) - hard)
+		};
 		let mut carves: Vec<&Self> = Vec::new();
 		let mut soft_shores: Vec<&Self> = Vec::new();
 		let mut rims: Vec<&Self> = Vec::new();
@@ -278,35 +437,44 @@ impl HydroNode {
 		}
 
 		if !carves.is_empty() {
-			let vals: Vec<f32> =
-				carves.iter().map(|n| n.shore_terrain_candidate(elevation, p)).collect();
-			return smoothmin_fold(&vals, SURFACE_SMOOTHMIN_K);
+			let vals: Vec<f32> = carves
+				.iter()
+				.map(|n| n.within_support(elevation, n.shore_terrain_candidate(elevation, p), p))
+				.collect();
+			return lower(&vals);
 		}
 		if !soft_shores.is_empty() {
-			let vals: Vec<f32> =
-				soft_shores.iter().map(|n| n.shore_terrain_candidate(elevation, p)).collect();
-			return smoothmin_fold(&vals, SURFACE_SMOOTHMIN_K);
+			let vals: Vec<f32> = soft_shores
+				.iter()
+				.map(|n| n.within_support(elevation, n.shore_terrain_candidate(elevation, p), p))
+				.collect();
+			return lower(&vals);
 		}
 		if !rims.is_empty() {
 			let mut surfaces = Vec::with_capacity(rims.len());
 			let mut raised = Vec::with_capacity(rims.len());
 			for n in &rims {
 				surfaces.push(n.surface_level(p));
-				raised.push(n.rim_candidate(elevation, p));
+				raised.push(n.within_support(elevation, n.rim_candidate(elevation, p), p));
 			}
-			let water = smoothmin_fold(&surfaces, SURFACE_SMOOTHMIN_K);
-			return smoothmax_fold(&raised, SURFACE_SMOOTHMIN_K).max(water);
+			let water = lower(&surfaces);
+			return higher(&raised).max(water);
 		}
 		if !soft_rim_aprons.is_empty() {
 			let vals: Vec<f32> = soft_rim_aprons
 				.iter()
-				.map(|n| n.rim_apron_terrain_candidate(elevation, p))
+				.map(|n| {
+					n.within_support(elevation, n.rim_apron_terrain_candidate(elevation, p), p)
+				})
 				.collect();
-			return smoothmax_fold(&vals, SURFACE_SMOOTHMIN_K);
+			return higher(&vals);
 		}
 		if !aprons.is_empty() {
-			let vals: Vec<f32> = aprons.iter().map(|n| n.apron_candidate(elevation, p)).collect();
-			return smoothmax_fold(&vals, SURFACE_SMOOTHMIN_K);
+			let vals: Vec<f32> = aprons
+				.iter()
+				.map(|n| n.within_support(elevation, n.apron_candidate(elevation, p), p))
+				.collect();
+			return higher(&vals);
 		}
 		elevation
 	}
@@ -322,16 +490,134 @@ impl HydroNode {
 		raised.push(h0);
 		for node in nodes {
 			if let Some(bf) = &node.backfill {
-				if bf.weight(node, p) > 1e-6 {
-					raised.push(bf.compose(h0, node, p));
+				let weight = node.support_weight(p)
+					* match bf {
+						HydroBackfill::ExposedRim(rim) => {
+							let band = rim.band.clamp(1e-3, EXPOSED_SHORE_MAX_BAND);
+							// No contribution beyond this node's own recipe support.
+							if node.phi(p).abs() >= band {
+								0.0
+							} else {
+								let d = Self::exposed_shore_distance(nodes, node, p, band);
+								1.0 - Smoothstep01::eval(d / band)
+							}
+						}
+						_ => bf.weight(node, p),
+					};
+				if weight > 0.0 {
+					raised.push(h0 + weight * bf.delta(node, p));
+				}
+			}
+			if let Some(residual) = &node.residual {
+				// Restoration belongs only to the carved node and fades to zero
+				// at its shore, so omission outside support is exactly identity.
+				let wet = Smoothstep01::eval(-node.phi(p) / node.shore_blend_half().max(1.0));
+				let weight = residual.weight(p) * wet * node.support_weight(p);
+				if weight > 0.0 {
+					raised.push(h0 + weight * (elevation - h0).max(0.0));
 				}
 			}
 		}
-		if raised.len() == 1 {
-			h0
-		} else {
-			smoothmax_fold(&raised, SURFACE_SMOOTHMIN_K)
+		// Opt-in union recipes use a true maximum: polynomial smoothmax can
+		// introduce a finite extra raise when a vanishing recipe enters support.
+		let hard = raised.iter().copied().fold(h0, f32::max);
+		let mut h = hard
+			+ Self::legacy_blend_weight(nodes, p)
+				* (smoothmax_fold(&raised, SURFACE_SMOOTHMIN_K) - hard);
+		if let Some(surface) = Self::blend_surface_elevation(nodes, p) {
+			let unprotected = h;
+			for node in nodes {
+				if node.reserved_clearance > 0.0 && node.phi(p) < 0.0 {
+					let core_width = match &node.primitive.footprint {
+						HydroFootprint::Reach(segment) => segment.half_width,
+						HydroFootprint::Ellipse(ellipse) => ellipse.radii.min_element(),
+					}
+					.max(1e-3);
+					let taper = node.shore_blend_half().max(2.0).min(core_width * 0.5).max(1e-3);
+					let weight = Smoothstep01::eval(-node.phi(p) / taper);
+					let cap = surface - node.reserved_clearance * weight;
+					// Weight the correction itself, avoiding a cut at phi=0.
+					h = h.min(unprotected - (unprotected - cap).max(0.0) * weight);
+				}
+			}
 		}
+		h
+	}
+
+	/// Preserve legacy polynomial terrain smoothing inside ordinary pockets.
+	/// Fade its overshoot at compact owner boundaries, otherwise a tiny recipe
+	/// entering support can cause a k/4 step. Connected policies use exact bounds.
+	fn legacy_blend_weight(nodes: &[&Self], p: Vec2) -> f32 {
+		let mut weight: f32 = 1.0;
+		for node in nodes {
+			let active = node.terrain_blend_classification(p).is_some()
+				|| node.backfill.as_ref().is_some_and(|b| b.weight(node, p) > 0.0);
+			if !active || node.support_weight(p) <= 0.0 {
+				continue;
+			}
+			if node.body_key.is_some() {
+				return 0.0;
+			}
+			weight = weight.min(node.support_weight(p));
+		}
+		weight
+	}
+
+	/// Bounded directional distance to an exposed hydraulic union boundary.
+	/// Unlike min(phi), this tests actual exits from all connected footprints;
+	/// buried bowl rims cannot contribute. The angular discretization may
+	/// conservatively suppress very narrow shore detail, never invent a sill.
+	fn exposed_shore_distance(nodes: &[&Self], owner: &Self, p: Vec2, band: f32) -> f32 {
+		// If one unwarped footprint contains the search disc, the union has
+		// no exposed boundary there. This skips submerged overlapping rims.
+		for node in nodes {
+			if node.body_key != owner.body_key
+				|| node.params.boundary_noise.is_some()
+				|| node.support_bounds.is_some()
+			{
+				continue;
+			}
+			let clearance = match &node.primitive.footprint {
+				HydroFootprint::Reach(segment) => -segment.sdf(p),
+				HydroFootprint::Ellipse(ellipse) => {
+					(1.0 - ellipse.radial_norm(p)) * ellipse.radii.min_element().max(1e-3)
+				}
+			};
+			if clearance >= band {
+				return band;
+			}
+		}
+
+		let inside =
+			|q: Vec2| nodes.iter().any(|n| n.body_key == owner.body_key && n.phi(q) <= 0.0);
+		let initial = inside(p);
+		let mut nearest = band;
+		for ray in 0..24 {
+			let angle = ray as f32 * std::f32::consts::TAU / 24.0;
+			let direction = Vec2::new(angle.cos(), angle.sin());
+			let mut lo = 0.0;
+			for step in 1..=8 {
+				let hi = band * step as f32 / 8.0;
+				if hi > nearest {
+					break;
+				}
+				if inside(p + direction * hi) != initial {
+					let mut hi = hi;
+					for _ in 0..8 {
+						let mid = (lo + hi) * 0.5;
+						if inside(p + direction * mid) == initial {
+							lo = mid;
+						} else {
+							hi = mid;
+						}
+					}
+					nearest = nearest.min(hi);
+					break;
+				}
+				lo = hi;
+			}
+		}
+		nearest
 	}
 
 	/// Alias for [`Self::elevation_blend`] (historical name).
@@ -340,22 +626,115 @@ impl HydroNode {
 		Self::elevation_blend(nodes, elevation, p)
 	}
 
-	/// Soft-min free surface over **Carve** nodes at `p` (same ownership as terrain carve).
-	///
-	/// Rim / apron do not contribute — keeps \(W\) coupled to the local carved bed.
-	pub fn blend_surface_elevation(nodes: &[&Self], p: Vec2) -> Option<f32> {
-		let mut surfaces = Vec::new();
-		for node in nodes {
-			if matches!(node.point_classification(p), Some(CorrectionStage::Carve)) {
-				surfaces.push(node.surface_level(p));
+	/// Contributors to the resting surface. Weights vanish continuously as a
+	/// footprint enters the union. Unrelated explicit bodies remain separate.
+	pub fn surface_contributors<'a>(nodes: &[&'a Self], p: Vec2) -> Vec<SurfaceContributor<'a>> {
+		let mut groups: std::collections::BTreeMap<Option<u64>, Vec<SurfaceContributor<'a>>> =
+			std::collections::BTreeMap::new();
+		for &node in nodes {
+			let phi = node.phi(p);
+			if phi > 0.0 || node.support_weight(p) == 0.0 || !node.surface_level(p).is_finite() {
+				continue;
+			}
+			let scale = match &node.primitive.footprint {
+				HydroFootprint::Reach(s) => s.half_width,
+				HydroFootprint::Ellipse(e) => e.radii.min_element(),
+			}
+			.max(1e-3);
+			let weight = Smoothstep01::eval(-phi / scale);
+			groups
+				.entry(node.body_key)
+				.or_default()
+				.push(SurfaceContributor { node, weight });
+		}
+		let mut selected = Vec::new();
+		let mut selected_level = f32::INFINITY;
+		for (key, mut group) in groups {
+			// Unconnected pocket authors historically choose the lowest local
+			// hydraulic level, matching their deepest carve. Do not mix an
+			// unrelated crossing valley into that column. Replace only the old
+			// polynomial's artificial depression with an exact minimum.
+			if key.is_none() {
+				let lowest =
+					group.iter().map(|c| c.node.surface_level(p)).fold(f32::INFINITY, f32::min);
+				group.retain(|c| c.node.surface_level(p) == lowest);
+			}
+			// Stable arithmetic independent of discovery order. Equal samples
+			// have equal products, so ties need no pointer-dependent ordering.
+			group.sort_by(|a, b| {
+				a.node
+					.surface_level(p)
+					.total_cmp(&b.node.surface_level(p))
+					.then_with(|| a.weight.total_cmp(&b.weight))
+					.then_with(|| a.node.sample_point().x.total_cmp(&b.node.sample_point().x))
+					.then_with(|| a.node.sample_point().y.total_cmp(&b.node.sample_point().y))
+					.then_with(|| a.node.reach_grade().total_cmp(&b.node.reach_grade()))
+					.then_with(|| a.node.contributing_area.total_cmp(&b.node.contributing_area))
+					.then_with(|| {
+						a.node
+							.downstream_unit()
+							.unwrap_or(Vec2::ZERO)
+							.x
+							.total_cmp(&b.node.downstream_unit().unwrap_or(Vec2::ZERO).x)
+					})
+					.then_with(|| {
+						a.node
+							.downstream_unit()
+							.unwrap_or(Vec2::ZERO)
+							.y
+							.total_cmp(&b.node.downstream_unit().unwrap_or(Vec2::ZERO).y)
+					})
+			});
+			let sum: f64 = group.iter().map(|c| c.weight as f64).sum();
+			if sum > 0.0 {
+				for c in &mut group {
+					c.weight = (c.weight as f64 / sum) as f32;
+				}
+			} else {
+				// Exactly on all shores: retain the lowest actual level.
+				group.truncate(1);
+				if let Some(c) = group.first_mut() {
+					c.weight = 1.0;
+				}
+			}
+			let level = Self::contributor_level(&group, p);
+			if level < selected_level {
+				selected_level = level;
+				selected = group;
 			}
 		}
-		if surfaces.is_empty() {
+		selected
+	}
+
+	fn contributor_level(contributors: &[SurfaceContributor<'_>], p: Vec2) -> f32 {
+		let Some(first) = contributors.first() else { return f32::INFINITY };
+		let anchor = first.node.surface_level(p);
+		// Difference form preserves a common lake level bit-for-bit, regardless
+		// of the number of contributors or normalization rounding.
+		let delta: f64 = contributors
+			.iter()
+			.map(|c| (c.node.surface_level(p) - anchor) as f64 * c.weight as f64)
+			.sum();
+		let max = contributors.iter().map(|c| c.node.surface_level(p)).fold(anchor, f32::max);
+		(anchor + delta as f32).clamp(anchor, max)
+	}
+
+	/// Range-preserving free surface, separate from terrain soft minima.
+	pub fn blend_surface_elevation(nodes: &[&Self], p: Vec2) -> Option<f32> {
+		let contributors = Self::surface_contributors(nodes, p);
+		if contributors.is_empty() {
 			None
 		} else {
-			Some(smoothmin_fold(&surfaces, SURFACE_SMOOTHMIN_K))
+			Some(Self::contributor_level(&contributors, p))
 		}
 	}
+}
+
+/// The exact normalized contributors used by the resting surface blend.
+#[derive(Debug, Clone, Copy)]
+pub struct SurfaceContributor<'a> {
+	pub node: &'a HydroNode,
+	pub weight: f32,
 }
 
 /// Build reach-segment nodes from a graded polyline (one node per segment).
