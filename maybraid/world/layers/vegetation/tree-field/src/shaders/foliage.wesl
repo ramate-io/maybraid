@@ -10,7 +10,7 @@ import vegetation_shaders::wesl::curve::{
 };
 import vegetation_shaders::wesl::wind::{deform_along_curve, wind_field, WindInputs};
 import vegetation_shaders::wesl::hash::{hash_u32_to_unit, value_noise_2};
-import vegetation_tree_field::shaders::authored_lod::is_conifer;
+import vegetation_tree_field::shaders::authored_lod::{is_conifer, palm_fan};
 import vegetation_shaders::wesl::canopy::{baked_brush, canopy_brush, crown_paint};
 import vegetation_shaders::wesl::tuft::{crown_vertices, TuftVertex, crown_surface, tuft_vertex, conifer_tuft_vertex};
 import vegetation_shaders::wesl::foliage_mask::{
@@ -27,7 +27,7 @@ import vegetation_shaders::wesl::layout::{GrassDrawParams, GrassViewUniform};
 import vegetation_tree_field::shaders::layout::{BranchDescriptor, LeafDescriptor, PlantDescriptor, pose_point, pose_vector};
 import vegetation_tree_field::shaders::foliage_kits::{foliage_kit, KitVertex};
 import vegetation_tree_field::shaders::authored::{authored_wind, authored_normal};
-import vegetation_tree_field::shaders::palm::palm_vertex;
+import vegetation_tree_field::shaders::palm::{palm_vertex,palm_fan_vertex};
 import vegetation_tree_field::shaders::caster::{crown_envelope, silhouette, crown_coverage};
 import vegetation_tree_field::shaders::hanging::{hanging_spray, hanging_uv, hanging_panel};
 
@@ -166,7 +166,12 @@ fn authored_vertex(vertex_index: u32, leaf: LeafDescriptor, core: bool) -> LeafV
     out.canopy_tone=vec2<f32>(hash_u32_to_unit(plant.seed^plant.plant_id),
         hash_u32_to_unit(leaf.leaf_id^0xa0761d65u));
     if (!core && leaf.geometry == 5u) {
-        let surface=palm_vertex(leaf,plant,draw.lod_bucket,vertex_index,wind,view.world_position.w,view.wind.w);
+        var surface: KitVertex;
+        if (draw.lod_bucket == 2u && palm_fan(view,plant)) {
+            surface = palm_fan_vertex(plant,vertex_index,wind);
+        } else {
+            surface = palm_vertex(leaf,plant,draw.lod_bucket,vertex_index,wind,view.world_position.w,view.wind.w);
+        }
         out.world_position = pose_point(plant, surface.position);
         out.position = view.clip_from_world * vec4<f32>(out.world_position, 1.0);
         @if(TREE_SHADOW_DEPTH) {

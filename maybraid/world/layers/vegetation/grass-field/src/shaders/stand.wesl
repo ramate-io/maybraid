@@ -10,5 +10,18 @@ const GROUND_STROKE: u32 = 0x40000000u;
 
 fn stroke_radius(spread: f32, distance_m: f32, drop_m: f32) -> f32 {
     let far = 1.0 - smoothstep(drop_m * 0.80, drop_m, distance_m);
-    return clamp(spread * 1.32, 1.5, 3.1) * smoothstep(12.0, 46.0, distance_m) * far;
+    return clamp(spread * 1.32, 1.5, 3.1) * smoothstep(12.0, 34.0, distance_m) * far;
+}
+
+// Thin a stable prefix within each bed. Fade towards the next template's
+// expected count, then leave the ground stroke and a few prominent tips.
+fn bed_lanes(band: u32, d: f32, breaks: vec3<f32>, density: vec3<f32>) -> f32 {
+    let full = vec3<f32>(64.0,16.0,4.0)*saturate(density);
+    if (band == 0u) {
+        return mix(full.x,full.y,smoothstep(breaks.x*0.5,breaks.x,d));
+    }
+    if (band == 1u) {
+        return mix(full.y,full.z,smoothstep(breaks.x,breaks.y,d));
+    }
+    return full.z*(1.0-smoothstep(breaks.y,breaks.z,d));
 }

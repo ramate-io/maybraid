@@ -234,6 +234,26 @@ impl TreeSelector {
 		}
 		let distance = self.view.world_position.truncate().distance(leaf.origin);
 		let palm = leaf.geometry == LEAF_GEOMETRY_PALM_FROND;
+		if palm {
+			let size = plant.aabb_max - plant.aabb_min;
+			let range = self.view.world_position.truncate().distance(plant.root);
+			let fan = plant.branch_count == 0
+				&& plant.leaf_count >= 4
+				&& self.pixels(size.max_element(), range) < 14. + 4. * density_rank(plant.plant_id);
+			if fan && index != plant.leaf_offset {
+				return None;
+			}
+			if cluster_culling() {
+				let (lo, hi) =
+					if fan { (plant.aabb_min, plant.aabb_max) } else { leaf.world_kit_bounds() };
+				if self.outside_camera((lo + hi) * 0.5, (hi - lo) * 0.5) {
+					return None;
+				}
+			}
+			if fan {
+				return Some(2);
+			}
+		}
 		let broadleaf = matches!(leaf.geometry, LEAF_GEOMETRY_BALL | LEAF_GEOMETRY_LAYERED_BALL);
 		if broadleaf
 			&& cluster_culling()
@@ -251,6 +271,16 @@ impl TreeSelector {
 		if index != plant.leaf_offset {
 			if palm && px < 8.0 && index.wrapping_sub(plant.leaf_offset) % 2 == 1 {
 				return None;
+			}
+			if palm
+				&& plant.branch_count == 0
+				&& plant.leaf_count > 8
+				&& index.wrapping_sub(plant.leaf_offset) % 8 != 0
+			{
+				let t = ((px - 6.) / 30.).clamp(0., 1.);
+				if density_rank(plant.plant_id ^ leaf.leaf_id) > t * t * (3. - 2. * t) {
+					return None;
+				}
 			}
 			if broadleaf
 				&& px < 4.0 && density_rank(plant.plant_id ^ leaf.leaf_id) >= 0.25 + px * 0.1875
@@ -674,10 +704,38 @@ mod tests {
 		branch.tangent_start = -Vec3::X * 300.;
 		assert!(sel.wood_bucket(&plant, &branch, 1, 1.).is_some());
 		leaf.geometry = LEAF_GEOMETRY_PALM_FROND;
+		assert_eq!(sel.foliage_bucket(&plant, &leaf, 0, 1).is_none(), cluster_culling());
+		assert_eq!(light.foliage_bucket(&plant, &leaf, 0, 1), Some(1));
+		leaf.axis_x = -Vec3::X * 8.;
 		assert!(sel.foliage_bucket(&plant, &leaf, 0, 1).is_some());
 		leaf.geometry = LEAF_GEOMETRY_LAYERED_BALL;
 		leaf.axis_x = 50. * Vec3::X;
 		assert!(sel.foliage_bucket(&plant, &leaf, 0, 1).is_some());
+	}
+
+	#[test]
+	fn small_palm_uses_one_fan_in_either_residency_band() {
+		let view = look_view(Vec3::ZERO, Vec3::NEG_Z, 1080.);
+		let sel = TreeSelector::from_view(view, &TreeFieldSettings::default());
+		let mut p = PlantDescriptor::inactive().with_active().with_authored_geometry();
+		p.root = -500. * Vec3::Z;
+		p.aabb_min = p.root - Vec3::ONE;
+		p.aabb_max = p.root + Vec3::ONE;
+		p.leaf_offset = 51;
+		let l = LeafDescriptor {
+			geometry: LEAF_GEOMETRY_PALM_FROND,
+			origin: p.root,
+			size_m: 1.,
+			axis_x: Vec3::X,
+			..Default::default()
+		};
+		for count in [8, 96] {
+			p.leaf_count = count;
+			assert_eq!(sel.foliage_bucket(&p, &l, 51, 0), Some(2));
+			assert_eq!(sel.foliage_bucket(&p, &l, 53, 0), None);
+		}
+		p.branch_count = 1;
+		assert!(sel.foliage_bucket(&p, &l, 59, 0).is_some());
 	}
 
 	#[test]

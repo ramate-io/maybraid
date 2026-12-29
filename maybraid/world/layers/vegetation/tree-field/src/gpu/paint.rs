@@ -1,35 +1,21 @@
 //! One immutable pair of filterable scalar lattices for all trees and views.
 //! Use the original signed hash coordinates around zero, wrapping at the
 //! boundary. No per-species or per-patch textures are allocated.
-use bevy::prelude::{IVec2, IVec3, Vec2};
+use bevy::prelude::Vec2;
 use bevy::render::render_resource::*;
 use bevy::render::renderer::{RenderDevice, RenderQueue};
-use vegetation_shaders::wesl::hash::{hash_lattice, volume_lattice};
+use vegetation_shaders::wesl::hash::lattice;
+#[cfg(test)]
+use {
+	bevy::prelude::{IVec2, IVec3},
+	vegetation_shaders::wesl::hash::{hash_lattice, volume_lattice},
+};
 
 pub(super) struct Paint {
 	pub plane: TextureView,
 	pub atlas: TextureView,
 	pub volume: TextureView,
 	pub sampler: Sampler,
-}
-
-fn lattice(side: i32, volume: bool) -> Vec<u8> {
-	let depth = if volume { side } else { 1 };
-	let signed = |v| if v >= side * 3 / 4 { v - side } else { v };
-	let mut data = Vec::with_capacity((side * side * depth) as usize);
-	for z in 0..depth {
-		for y in 0..side {
-			for x in 0..side {
-				let value = if volume {
-					volume_lattice(IVec3::new(signed(x), signed(y), signed(z)))
-				} else {
-					hash_lattice(IVec2::new(signed(x), signed(y)))
-				};
-				data.push((value * 255.).round() as u8);
-			}
-		}
-	}
-	data
 }
 
 pub(super) static ATLAS: std::sync::LazyLock<bool> =

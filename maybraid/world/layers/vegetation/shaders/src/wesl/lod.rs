@@ -82,8 +82,8 @@ impl LodThresholds {
 	/// Grove-owned grass: nested LOD inside the finite residency ring (`card_m`).
 	pub fn grove_grass() -> Self {
 		Self {
-			near_m: 54.0,
-			mid_m: 72.0,
+			near_m: 24.0,
+			mid_m: 52.0,
 			card_m: 90.0,
 			near_density: 1.0,
 			mid_density: 0.72,

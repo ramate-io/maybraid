@@ -2,6 +2,7 @@
 
 pub mod base_noise;
 pub mod cell;
+pub mod coast;
 pub mod collider;
 pub mod config;
 pub mod geography;
@@ -392,12 +393,19 @@ impl Terrain {
 		assets: &TerrainMeshAssets,
 	) -> Self {
 		let marazion_fills = complex.iter().cloned().map(WaterFill::from_hydro).collect();
+		let shores = assets
+			.config
+			.coast
+			.zip(complex.as_deref())
+			.map(|(policy, hydro)| policy.overlapping(cell, hydro))
+			.unwrap_or_default();
 		let modulations: Vec<_> = pre
 			.modulations
 			.iter()
 			.cloned()
 			.map(ComposedElevationOp::Stamp)
 			.chain(complex.map(ComposedElevationOp::Hydro))
+			.chain(shores.into_iter().map(ComposedElevationOp::Coast))
 			.collect();
 		let sdf = Arc::new(Self::compose_sdf(&pre.base, &modulations));
 		let (res_2, wall_faces) = assets.mesh_params_for_cell(cell, layout);

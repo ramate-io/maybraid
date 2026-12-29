@@ -52,7 +52,11 @@ pub(super) fn sample(
 	let pending = audit.in_flight.clone();
 	let draws = audit.draws.swap(0, Ordering::Relaxed);
 	let (generation, groves) = (catalog.generation, catalog.live_grove_count());
-	let (position, spans, sites) = (work.selection_position, work.span_count, work.visible_blades);
+	let (position, spans, sites) = (
+		work.selection_camera.map(|camera| camera.position).unwrap_or_default(),
+		work.span_count,
+		work.visible_blades,
+	);
 	// Count source slots, including candidates the population kernel will reject.
 	let (population_sites, authored_sites) =
 		work.retained.groves.iter().filter_map(|entry| catalog.source(entry.id)).fold(

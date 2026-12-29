@@ -53,6 +53,7 @@ pub(super) fn stream<G: ForestGround>(
 	mut forest: ResMut<ForestPhysics>,
 	mut commands: Commands,
 	published: Option<Res<DistantGeometry>>,
+	detail: Option<Res<lod_avian::DistantDetail>>,
 ) {
 	let Ok(epoch) = demand.try_epoch() else { return };
 	let subs = &mut *subscriptions;
@@ -69,7 +70,8 @@ pub(super) fn stream<G: ForestGround>(
 		return;
 	}
 	if published.is_none() {
-		commands.insert_resource(DistantGeometry(forest.rays.clone()));
+		commands
+			.insert_resource(DistantGeometry::with_detail(forest.rays.clone(), detail.as_deref()));
 	}
 	subs.frame = subs.frame.wrapping_add(1);
 	let now = subs.frame;

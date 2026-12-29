@@ -24,6 +24,25 @@ fn palm_deform(rest: vec3<f32>,leaf: LeafDescriptor,plant: PlantDescriptor,t: f3
     return authored_wind(rest,plant,wind)+normalize(leaf.axis_y)*flutter;
 }
 
+// One far template (120 vertices) carries ten folded, tapering leaves.
+// Alternate high and low tips around the crown to keep its silhouette open.
+fn palm_fan_vertex(plant: PlantDescriptor, index: u32, wind: vec2<f32>) -> KitVertex {
+    let i = index / 12u;
+    let angle = f32(i)*2.399963 + palm_random(plant.seed)*6.283185;
+    let dir = vec3<f32>(cos(angle),0.0,sin(angle));
+    let side = vec3<f32>(-dir.z,0.0,dir.x);
+    let up = vec3<f32>(0.0,1.0,0.0);
+    let outer = i < 6u;
+    let axis = dir*select(0.48,0.91,outer);
+    let tip = axis + up*select(0.88,0.04,outer);
+    let ridge = axis*0.53 + up*select(0.48,0.25,outer);
+    let wing = ridge + side*select(-0.19,0.19,index%12u>=6u) - up*0.13;
+    let pt = array<vec3<f32>,4>(-up*0.7,wing,ridge,tip)[array<u32,6>(0u,1u,2u,2u,1u,3u)[index%6u]];
+    let half_size = (plant.aabb_max-plant.aabb_min)*0.5;
+    let rest = plant.aabb_min + half_size*(pt+1.0);
+    return KitVertex(authored_wind(rest,plant,wind),normalize(up+dir*0.7));
+}
+
 fn palm_vertex(leaf: LeafDescriptor,plant: PlantDescriptor,lod:u32,index:u32,wind:vec2<f32>,time:f32,strength:f32)->KitVertex {
     let segments=select(select(8u,6u,lod==1u),4u,lod==2u);
     let max_pairs=select(select(32u,16u,lod==1u),8u,lod==2u);
