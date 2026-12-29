@@ -4,6 +4,7 @@ use bevy::prelude::*;
 
 mod column_surface;
 mod material_lib;
+pub mod paving;
 mod urban_surface;
 
 pub use column_surface::shaft::{
