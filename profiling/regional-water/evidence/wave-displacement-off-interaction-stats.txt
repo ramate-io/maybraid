@@ -1,0 +1,1 @@
+frame=0 time=190.25 emitted=0 dropped=0 active=0 queries=1 cpu_micros=212 upload_bytes=1552 history=0 surface_available=true uniform=Some(Vec4(0.0, 190.25, 0.0, 0.0)) first=None contacts=[]

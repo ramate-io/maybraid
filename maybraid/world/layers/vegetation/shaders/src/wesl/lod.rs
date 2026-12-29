@@ -87,7 +87,7 @@ impl LodThresholds {
 			card_m: 90.0,
 			near_density: 1.0,
 			mid_density: 0.72,
-			card_density: 0.38,
+			card_density: 0.56,
 			min_height_px: 1.0,
 		}
 	}

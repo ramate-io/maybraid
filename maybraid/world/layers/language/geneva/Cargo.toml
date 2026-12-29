@@ -21,6 +21,7 @@ maybraid-language-core = { workspace = true }
 maybraid-language-grammars = { workspace = true }
 noise = { workspace = true }
 richmond = { workspace = true }
+terrain-watersheds = { workspace = true }
 urbanization-cells = { workspace = true }
 urbanization-layer-model = { workspace = true }
 
@@ -29,7 +30,6 @@ anyhow = { workspace = true }
 lod = { workspace = true, features = ["test-support"] }
 terrain-layer-model = { workspace = true }
 terrain-stamps = { workspace = true }
-terrain-watersheds = { workspace = true }
 
 [lints]
 workspace = true

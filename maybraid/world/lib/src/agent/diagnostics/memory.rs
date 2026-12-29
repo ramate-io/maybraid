@@ -9,7 +9,7 @@ pub(crate) fn capture(world: &World) -> MemoryCensus {
 	if let Some(cache) = world.get_resource::<EnforcedCaches<durham::TerrainMeshBuilder>>() {
 		census.add_handle_cache(world, "durham_terrain", cache.handle_map().try_snapshot());
 	}
-	if let Some(cache) = world.get_resource::<EnforcedCaches<durham::ComposedWater>>() {
+	if let Some(cache) = world.get_resource::<EnforcedCaches<durham::WaterMesh>>() {
 		census.add_handle_cache(world, "durham_water", cache.handle_map().try_snapshot());
 	}
 	census

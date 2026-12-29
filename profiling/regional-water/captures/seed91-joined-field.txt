@@ -1,0 +1,14 @@
+seed=91
+world_bounds_xz=-120,-85,120,85
+view=orthographic overhead north up
+panels=legacy wet,revised wet,revised dry
+resolution=960x240
+node_count=5
+complex_pair_build_us=832
+field_samples=691200
+sampling_ms=6927
+protected_route_min_clearance_m=3.9256382
+render=CPU production field diagnostic, not engine material
+hardware=AMD EPYC 9V74, x86_64 Linux container, 5 exposed CPUs
+build=debug, not optimized; single-run timings
+terrain=synthetic incoming ridge sampled through actual HydroNode/HydroComplex implementation

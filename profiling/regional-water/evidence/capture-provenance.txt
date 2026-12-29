@@ -1,0 +1,10 @@
+Baseline source: c2aea377cebc0963fa0a185f15dd2da558a93160
+Baseline modifications: matching capture harness, seeded startup and standalone HCSG session-seeder wiring only; original terrain and water algorithms unchanged.
+Baseline saved stripped executable SHA256: 44e4b464a86657328a68a89c98ba2e4ffebb31b53db09978e16d4e26342bf775
+Corrected actor/wave renderer source: 56dc3e023eb150dbab176d455562398a140d7c10
+Corrected saved stripped executable SHA256: 51b3eebb7df208263f7eec981824d61074204003562585e45d5d2efb18265c30
+Earlier revised lake wet/dry and grazing stills were captured from the integration working tree before the shared WorldBaseTerrain resource fix and telemetry addition. No actors were requested in those captures. Their generated terrain/water geometry is unchanged by that wiring fix.
+Binary copies are excluded from source-control evidence. Per-capture options, scene diagnostics and process logs accompany the images.
+Warm-reload displacement comparison source: fd17146a371570a2166a09e2a25dd11b92bc402a
+Cache-fixed saved stripped executable SHA256: a7c83daeb5636728ee70bc5088011e9dfb18cf4db2173bc98bb7ba61db9cff33
+The displacement on/off comparison reuses the existing .maybraid/mesh-cache payloads; the cache was not deleted or regenerated to conceal the decoder regression.

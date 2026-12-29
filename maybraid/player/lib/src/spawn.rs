@@ -26,6 +26,21 @@ pub fn spawn_player(commands: &mut Commands) -> Entity {
 	spawn_player_with_hull(commands, LocomotionCapsule::HUMANOID)
 }
 
+/// Keep opted-in visual water contacts aligned with the locomotion hull while
+/// preserving event sequence and effect tuning. This does not affect buoyancy.
+pub(crate) fn sync_water_interactor_hulls(
+	mut actors: Query<
+		(&LocomotionCapsule, &mut durham::WaterInteractor),
+		Changed<LocomotionCapsule>,
+	>,
+) {
+	for (hull, mut interactor) in &mut actors {
+		interactor.height = hull.half_height() * 2.0;
+		interactor.offset = Vec3::NEG_Y * hull.half_height();
+		interactor.radius = hull.radius;
+	}
+}
+
 pub fn spawn_player_with_hull(commands: &mut Commands, hull: LocomotionCapsule) -> Entity {
 	let player =
 		spawn_character_controller(commands, Vec3::new(0.0, hull.spawn_height(), 0.0), hull);
@@ -36,6 +51,7 @@ pub fn spawn_player_with_hull(commands: &mut Commands, hull: LocomotionCapsule) 
 		PlayerLook::default(),
 		PlayerCameraAim::default(),
 		PlayerYawOwner::Wish,
+		durham::WaterInteractor::capsule(hull.radius, hull.half_height() * 2.0),
 	));
 	player
 }

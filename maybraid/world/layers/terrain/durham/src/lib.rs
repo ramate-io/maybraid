@@ -40,10 +40,13 @@ pub use terrain::{
 	TERRAIN_FRICTION, WORLD_FINE_HALF_EXTENT_CELLS, WORLD_OUTER_2X_ROWS, WORLD_OUTER_4X_ROWS,
 };
 pub use water::{
-	register_water_plugin, ComposedWater, Water, WaterColumn, WaterMeshAssets, WaterPlugin,
+	register_water_plugin, ComposedWater, Water, WaterColumn, WaterMesh, WaterMeshAssets,
+	WaterPlugin, WaterSurfaceSample,
 };
 
 use bevy::prelude::*;
+
+pub use water::interaction::{WaterInteractionHistory, WaterInteractionStats, WaterInteractor};
 
 /// Crate-level composition of Durham model plugins.
 ///

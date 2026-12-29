@@ -13,9 +13,14 @@ pub enum CoastPolicy {
 	},
 }
 
+/// Use one switch for the shoreline elevation and its structural rocks.
+pub fn rocks_enabled() -> bool {
+ !matches!(std::env::var("MAYBRAID_ROCKS").as_deref(), Ok("off" | "0" | "false"))
+}
+
 impl CoastPolicy {
 	pub fn from_env() -> Option<Self> {
-		if !matches!(std::env::var("MAYBRAID_ROCKS").as_deref(), Ok("on" | "1" | "debug")) {
+		if !rocks_enabled() {
 			return None;
 		}
 		let Ok(spec) = std::env::var("MAYBRAID_ROCK_SHORE") else { return Some(Self::Natural) };

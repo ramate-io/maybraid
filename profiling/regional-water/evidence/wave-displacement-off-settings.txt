@@ -1,0 +1,39 @@
+Durham renderer capture
+CaptureOptions {
+    output: "/workspace/scratch/regional-water/wave-displacement-off-fixed",
+    seed: 42,
+    camera: [
+        14780.0,
+        -348.01,
+        26600.0,
+    ],
+    target: [
+        14591.23,
+        -348.01,
+        26533.93,
+    ],
+    camera_end: None,
+    actor: None,
+    actor_end: None,
+    actor_motion_frames: None,
+    frames: 1,
+    fps: 30,
+    time: 190.25,
+    no_water: false,
+    water_debug: 1,
+    flow: 0.0,
+    geometry: 0.0,
+    wind: 1.0,
+    radius: 2,
+    cell_size: 160.0,
+    res2: 5,
+    mixed_lod: false,
+    warmup_seconds: 10.0,
+    timeout_seconds: 240.0,
+    width: 640,
+    height: 360,
+}
+argv=["/workspace/scratch/regional-water/durham-after", "capture", "--output", "/workspace/scratch/regional-water/wave-displacement-off-fixed", "--seed", "42", "--camera", "14780", "-348.01", "26600", "--target", "14591.23", "-348.01", "26533.93", "--radius", "2", "--cell-size", "160", "--res2", "5", "--width", "640", "--height", "360", "--time", "190.25", "--geometry", "0", "--wind", "1", "--flow", "0", "--water-debug", "1", "--warmup-seconds", "10", "--timeout-seconds", "240"]
+Mesh-count stability is a settling heuristic, not a proof of complete streaming.
+frame,shader_time,camera_x,camera_y,camera_z,meshes,vertices,elapsed_wall_seconds
+0,190.25,14780,-348.01,26600,33,198800,14.573304

@@ -26,6 +26,9 @@ fn test_app() -> App {
 		bevy::window::WindowPlugin { primary_window: None, ..default() },
 	))
 	.init_asset::<StandardMaterial>()
+	// The water material imports a WESL module even in headless fixtures.
+	.init_asset::<bevy::shader::Shader>()
+	.init_asset_loader::<bevy::shader::ShaderLoader>()
 	// Player flinch/movement require the asset store; their audio backend remains optional.
 	.init_asset::<maybraid_audio::AudioClip>()
 	// Match the documented WorldLayers prerequisites and the strict shared camera fixture.

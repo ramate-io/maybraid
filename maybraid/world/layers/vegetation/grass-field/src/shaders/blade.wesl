@@ -5,7 +5,7 @@
 
 import vegetation_shaders::wesl::hash::value_noise_2;
 import vegetation_grass_field::shaders::stand::{HABITAT_MARK, GROUND_STROKE, stroke_radius};
-import vegetation_grass_field::shaders::cover::{cover_plant, cover_surface, cover_color, FERN};
+import vegetation_grass_field::shaders::cover::{cover_plant, cover_surface, cover_color, CoverSurface, FERN};
 
 import vegetation_shaders::wesl::shadows::{
     sun_index, directional_count, directional_direction, directional_shadow,
@@ -198,6 +198,30 @@ fn parting_offset_xz(tip: vec3<f32>, root: vec3<f32>, plant_id: u32, distance_m:
     return vec2<f32>(0.0);
 }
 
+fn deform_surface(surface: CoverSurface, blade: BladeDescriptor) -> vec3<f32> {
+    // The wind and parting helpers pin t=0 to the centreline. Pin each
+    // corner to its own rest position so a one-segment card keeps its base.
+    let t = surface.weight;
+    if (t == 0.0) { return surface.position; }
+    let wind_now = wind_field(
+        blade.root.xz,
+        WindInputs(view.wind.xy, view.lod_distances.x, view.wind.w, view.world_position.w),
+    );
+    var world = deform_along_curve(surface.position, blade.root, t, wind_now, blade.shape.z);
+    let distance_m = length(view.world_position.xyz - blade.root);
+    let part_xz = parting_offset_xz(world, blade.root, blade.plant_id, distance_m);
+    if (u32(parting.params.w) == PARTING_MODE_RASTER) {
+        world = part_along_length(world, blade.root, t, part_xz, blade.shape.z);
+    } else {
+        // Multiple actors can overlap. Respect the per-height envelope used
+        // by the patch AABB and selection even for the shortest blades.
+        let budget = max(0.0, blade.height_m * parting.params.x);
+        let lean = part_xz * min(1.0, budget / max(length(part_xz), 1e-5));
+        world = part_along_curve(world, blade.root, t, lean, blade.shape.z);
+    }
+    return world;
+}
+
 @vertex
 fn vertex(vert: TemplateVertex, @builtin(instance_index) instance_index: u32) -> BladeVertexOutput {
     var out: BladeVertexOutput;
@@ -232,23 +256,7 @@ fn vertex(vert: TemplateVertex, @builtin(instance_index) instance_index: u32) ->
     let side = vert.t_side.y;
     let fern = plant.kind == FERN;
     out.frond = vec2<f32>(side, select(0.0, 1.0, fern && draw.lod_bucket == 0u));
-    let rest_pos = surface.position;
-    let wind_now = wind_field(
-        blade.root.xz,
-        WindInputs(view.wind.xy, view.lod_distances.x, view.wind.w, view.world_position.w),
-    );
-    var world = deform_along_curve(rest_pos, blade.root, t, wind_now, blade.shape.z);
-    let distance_m = length(view.world_position.xyz - blade.root);
-    let part_xz = parting_offset_xz(world, blade.root, blade.plant_id, distance_m);
-    if (u32(parting.params.w) == PARTING_MODE_RASTER) {
-        world = part_along_length(world, blade.root, t, part_xz, blade.shape.z);
-    } else {
-        // Multiple actors can overlap. Respect the per-height envelope used
-        // by the patch AABB and selection even for the shortest blades.
-        let budget = max(0.0, blade.height_m * parting.params.x);
-        let lean = part_xz * min(1.0, budget / max(length(part_xz), 1e-5));
-        world = part_along_curve(world, blade.root, t, lean, blade.shape.z);
-    }
+    let world = deform_surface(surface, blade);
     let n = surface.normal;
     let pal = grass_variation_palette(blade.palette.xyz, blade.root.xz, blade.plant_id);
     out.position = view.clip_from_world * vec4<f32>(world, 1.0);

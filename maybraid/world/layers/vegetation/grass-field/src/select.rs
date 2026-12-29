@@ -609,6 +609,19 @@ mod tests {
 	}
 
 	#[test]
+	fn nine_populated_groves_keep_upright_cards_within_lane_quotas() {
+		let sites = 9 * crate::population::SLOTS as u32;
+		let settings = GrassFieldSettings::default();
+		let quota = GrassSelector::site_lane_budget(sites - 1, sites, settings.max_per_lod);
+		let cards = MAX_SITE_LANES >> (2 * crate::GRASS_LOD_CARD);
+		let expected = cards as f32 * LodThresholds::grove_grass().card_density;
+		// Fractional rounding leaves two or three upright blades per bed
+		// before the outer fade. The ground stroke uses a separate slot.
+		assert!((2.0..3.0).contains(&expected));
+		assert!(quota > cards);
+	}
+
+	#[test]
 	fn grove_mid_and_card_keep_a_thinned_fraction() -> anyhow::Result<()> {
 		let settings = GrassFieldSettings::default();
 		let patch = GrassPatch::dense_field(9, Vec3::ZERO, Vec2::splat(12.0), 0.5);
