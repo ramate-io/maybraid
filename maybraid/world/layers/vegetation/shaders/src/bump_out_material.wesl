@@ -3,6 +3,7 @@
 // Only the standalone path displaces the terrain mesh.
 //---------------------------------------------------------
 
+import vegetation_shaders::wesl::hash::value_noise_2;
 import vegetation_shaders::wesl::stand::{half_spread, crown_mask, stand_scale, crown_edge};
 import bevy_pbr::render::forward_io::{Vertex, UncompressedVertex, decompress_vertex};
 import bevy_pbr::render::mesh_functions;
@@ -317,13 +318,15 @@ fn stand_color(mesh: BumpOutVertexOutput) -> vec4<f32> {
     let detail = 1.0 - smoothstep(0.016, 0.055, pixel);
     var clusters = 0.0;
     if (detail > 0.0 && t > 0.28) {
-        let p = vec2<f32>(3.5 * x + 2.7 * t, 13.0 * t - 1.3 * x);
+        // Use the integer lattice for nearby samples. The site hash
+        // used for placement has visible diagonal runs at this scale.
+        let p = vec2<f32>(5.4 * x + 2.7 * t, 17.0 * t - 1.3 * x) + vec2<f32>(87.3, 53.8) * seed;
         // Slanted, overlapping strokes within a billow. Filter the
         // small breaks independently of the larger crown colouring.
         let brush = fract(vec2<f32>(p.x + 0.63 * p.y, p.y - 0.46 * p.x) * 3.7 + hatch);
         let grain = (0.5 - abs(brush.x - 0.5) - abs(brush.y - 0.5))
             * (1.0 - smoothstep(0.009, 0.030, pixel));
-        let mass = value_noise_2d(p + 0.22 * hatch, seed) + 0.46 * grain;
+        let mass = value_noise_2(p + 0.38 * hatch) + 0.33 * grain;
         clusters = detail * (smoothstep(0.23, 0.77, mass) - 0.5);
     }
     let edge = (0.72 - 0.39 * detail) * hatch + 0.85 * clusters;
