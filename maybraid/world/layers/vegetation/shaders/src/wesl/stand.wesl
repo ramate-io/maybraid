@@ -11,7 +11,26 @@ fn half_spread(family: u32, grove: f32, roll: f32) -> f32 {
         default: {}
     }
     // Open-grown trees spread further. Dense groves have narrow leaders.
-    return width * (0.90 + 0.43 * roll - 0.25 * grove);
+    return width * (1.03 + 0.46 * roll - 0.23 * grove);
+}
+
+// A clearing, a dense thicket and a few leading trees should be readable
+// even after four fine sites have collapsed to one. Keep the adult giants
+// spaced by their canopy diameter. A low tree occupies only part of a
+// coarse sample, so let its silhouette stand for a small group.
+fn stand_scale(height: f32, pitch: f32, seed: f32, grove: f32) -> vec2<f32> {
+    let group = smoothstep(0.78, 2.6, pitch / max(1.0, height));
+    let lift = smoothstep(0.49, 0.86, seed * 0.62 + grove * 0.38);
+    return vec2<f32>(1.0 + 0.45 * group, 0.90 + 0.32 * lift + 0.10 * group);
+}
+
+// Two scales of brush marks. Dampen only the fine edge as it approaches
+// a pixel. The broad notches and the family silhouette survive the fade.
+fn crown_edge(x: f32, t: f32, seed: f32, pixel: f32) -> f32 {
+    let u = x + 0.24 * t + seed;
+    let broad = abs(fract(u * (2.4 + seed) + t * (1.7 + 2.1 * x)) - 0.5) - 0.25;
+    let fine = abs(fract(u * (6.5 + seed) - 5.3 * t + 1.7 * broad) - 0.5) - 0.25;
+    return 1.36 * broad + 0.90 * fine * (1.0 - smoothstep(0.045, 0.14, pixel));
 }
 
 fn oval(x: f32, y: f32) -> f32 {
@@ -58,6 +77,7 @@ fn crown_mask(family: u32, x: f32, t: f32, seed: f32, edge: f32) -> f32 {
     // some crowns and a single dominant peak in others.
     let y = (t - 0.72) * 3.85;
     let dome = oval((x + 0.55 * (seed - 0.5)) * 1.62, y);
-    let lobe = oval((a - 0.48) * 2.38, (y + 0.39 + skew) * 1.37);
-    return max(dome, lobe) + 0.55 * edge;
+    let lobe = oval((a - 0.45) * 2.40, (y + 0.51 + 1.4 * skew) * 1.39);
+    let skirt = oval((x + 0.97 * (seed - 0.5)) * 2.08, (y + 0.93) * 1.96);
+    return max(max(dome, lobe), skirt) + 0.60 * edge;
 }

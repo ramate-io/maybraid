@@ -3,7 +3,7 @@
 // Only the standalone path displaces the terrain mesh.
 //---------------------------------------------------------
 
-import vegetation_shaders::wesl::stand::{half_spread, crown_mask};
+import vegetation_shaders::wesl::stand::{half_spread, crown_mask, stand_scale, crown_edge};
 import bevy_pbr::render::forward_io::{Vertex, UncompressedVertex, decompress_vertex};
 import bevy_pbr::render::mesh_functions;
 import bevy_pbr::render::mesh_view_bindings::view;
@@ -181,15 +181,17 @@ fn stand_vertex(slot: vec3<f32>, origin: vec3<f32>) -> BumpOutVertexOutput {
     // without changing the population when the camera turns.
     let grove = value_noise_2d(xz * 0.009, bump.noise.z + 91.7);
     let spacing = min(1.0, pitch / max(1.0, average * 0.49));
-    let chance = density * (1.2 + 3.7 * grove) * spacing * spacing;
+    let thicket = smoothstep(0.24, 0.73, grove);
+    let chance = density * (1.03 + 4.53 * thicket) * spacing * spacing;
     if (column.y >= 0.5 || growth <= 0.0 || species == 0u || hash21(key + 86.2) > chance) {
         out.position = vec4<f32>(0.0, 0.0, -1.0, 1.0);
         return out;
     }
     let deviation = bump.rasters[RASTER_HEIGHT_DEVIATION][pick.y][pick.x];
-    let age = 0.76 * seed + 0.24 * grove;
-    let h = growth * max(0.0, average + deviation * (2.0 * age - 1.0));
-    let w = h * half_spread(species, grove, jitter.x);
+    let age = 0.76 * seed + 0.24 * thicket;
+    let scale = stand_scale(average, pitch, seed, grove);
+    let h = growth * max(0.0, average + deviation * (2.0 * age - 1.0)) * scale.y;
+    let w = h * half_spread(species, grove, jitter.x) * scale.x;
     let corner = round(slot.y);
     let side = floor(corner * 0.5) - 1.0;
     let t = corner % 2.0;
@@ -304,10 +306,14 @@ fn stand_color(mesh: BumpOutVertexOutput) -> vec4<f32> {
     // for the contour so the same hatch never stripes the whole crown.
     let rake = select(-1.0, 1.0, seed > 0.5);
     let shoulder = abs(x - rake * (0.18 + 0.29 * seed));
-    let edge = abs(fract(shoulder * (3.1 + seed) + t * (2.4 + 2.7 * x) + seed) - 0.5) - 0.25;
+    let edge = crown_edge(x, t, seed, fwidth(x));
     let cover = crown_mask(mesh.stand_species, x, t, seed, edge);
     let leaves = t > 0.34 && cover > 0.0;
-    let trunk = a < (0.070 - t * 0.055) && t < 0.90;
+    // Fork into the side canopy. Taper from a buried apron so trunk
+    // coverage does not end abruptly on a hillside.
+    let stem = 0.060 - t * 0.046 + 0.052 * (1.0 - smoothstep(0.22, 0.34, t));
+    let fork = abs(a - (t - 0.36) * (1.0 + 0.7 * seed)) < stem * 0.70;
+    let trunk = (a < stem && t < 0.90) || (fork && t < 0.65 && mesh.stand_species != 5u);
     if (!trunk && !leaves) {
         discard;
     }
@@ -319,10 +325,11 @@ fn stand_color(mesh: BumpOutVertexOutput) -> vec4<f32> {
     // Broad sunlit wash with a smaller secondary lobe. Vary its height
     // independently of the silhouette without another texture lookup.
     let lobe = min(shoulder, abs(x + 0.49 * rake) + 0.19);
-    let wash = t - 0.19 * lobe + 0.12 * edge + 0.12 * (seed - 0.5);
+    let wash = t - 0.19 * lobe + 0.16 * edge + 0.12 * (seed - 0.5);
     let highlight = smoothstep(0.55, 0.87, wash);
     let glint = vec3<f32>(0.16, 0.12, 0.032) * smoothstep(0.72, 0.89, wash) * (0.32 + seed);
-    let foliage = (mesh.stand_pigment * light + sky) * (0.56 + 1.10 * highlight) + glint;
+    let shade = mix(vec3<f32>(0.40,0.62,0.83), vec3<f32>(1.61,1.58,1.14), highlight);
+    let foliage = (mesh.stand_pigment * light + sky) * shade + glint;
     let lit = select(vec3<f32>(0.067, 0.040, 0.031), foliage, leaves) * mix(0.08, 1.0, day);
     let fogged = with_distance_fog(vec4<f32>(lit, 1.0), mesh.world_position.xyz, mesh.position.xy);
     @if(TONEMAP_IN_SHADER)

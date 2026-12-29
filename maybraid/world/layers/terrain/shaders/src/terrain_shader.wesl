@@ -1335,8 +1335,16 @@ fn fragment(
     let assigned = saturate(dot(habitat,vec4<f32>(1.0)));
     let soil = stain * (1.0 - 0.78 * assigned) + species_color * 0.31;
     let mineral_light = clamp(dot(strata, vec3<f32>(0.55, 1.55, 0.25)), 0.35, 1.5);
+    // Carry broad swaths of the planting field beyond individual blades.
+    // Reuse its world-space pigment. Rock faces, open desert and bare
+    // ground keep their mineral colour. Keep needle/litter beds subdued.
+    let drift = smoothstep(0.24, 0.72, pigment.drift);
+    let stand_cover = saturate(cover.y + 0.88 * cover.z + 0.70 * cover.w);
+    let distant = smoothstep(38.0, 94.0, camera_distance) * stand_cover;
+    let tips = mix(pigment.wash, species_color, assigned);
+    let bed = mix(soil, tips * (0.29 + 0.20 * drift), distant * (0.38 + 0.32 * drift));
     let base_palette = strata
-        + (soil * mineral_light - strata * climate) * (0.94 * grass_slope);
+        + (bed * mineral_light - strata * climate) * (0.94 * grass_slope);
 
     let base_ground =
         base_palette

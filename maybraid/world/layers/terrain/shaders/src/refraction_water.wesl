@@ -64,19 +64,31 @@ fn vertex(v: WaterVertex) -> WaterFragment {
     out.body = v.body;
     return out;
 }
-fn noise(p: vec2<f32>) -> f32 {
-    // Smooth non-grid detail, no unfiltered hash thresholds or cell borders.
-    return 0.5 + 0.25 * sin(p.x + sin(p.y * 0.73)) + 0.25 * sin(p.y * 1.31 + cos(p.x * 0.61));
-}
-fn detail(p: vec2<f32>, footprint: f32) -> vec2<f32> {
-    let attenuation = 1.0 - smoothstep(0.6, 3.5, footprint);
-    return vec2<f32>(cos(p.x * 1.1 + sin(p.y * 0.7)), sin(p.y * 0.83 + cos(p.x * 0.9))) * attenuation;
+// XY = ripple slope, Z = broken foam. Keep both axes fixed in world space.
+// Rotating distant positions by interpolated flow magnifies tiny changes of
+// heading into many foam bands across a single triangle.
+const foam_axis = vec2<f32>(0.94, 0.34);
+const foam_cross = vec2<f32>(-0.34, 0.94);
+fn detail(p: vec2<f32>, alignment: f32) -> vec3<f32> {
+    let footprint = max(length(dpdx(p)), length(dpdy(p)));
+    let ripple = vec2<f32>(cos(p.x * 1.1 + sin(p.y * 0.7)), sin(p.y * 0.83 + cos(p.x * 0.9)));
+    let phase = vec2<f32>(dot(p, foam_axis) * 2.5, dot(p, foam_cross) * 3.1);
+    let strokes = sin(phase + ripple);
+    let broken = mix(strokes.x, strokes.y, alignment) + 0.22 * (ripple.x + ripple.y);
+    // Filter each advected sample before blending so a reset can't flash
+    // or erase highlights. Narrow strokes disappear before broad normals.
+    let coverage = smoothstep(0.48, 0.87, broken) * (1.0 - smoothstep(0.15, 0.8, footprint));
+    return vec3<f32>(ripple * (1.0 - smoothstep(0.6, 3.5, footprint)), coverage);
 }
 // Dual intervals crossfade before reset, bounding texture stretching at bends.
-fn advected_detail(p: vec2<f32>, velocity: vec2<f32>, footprint: f32) -> vec2<f32> {
+fn advected_detail(p: vec2<f32>, velocity: vec2<f32>) -> vec3<f32> {
     let a = fract(time() / 6.0);
     let b = fract(a + 0.5);
-    return mix(detail(p - velocity * 6.0 * a, footprint), detail(p - velocity * 6.0 * b, footprint), abs(2.0 * a - 1.0));
+    // Favour strokes parallel to the current, easing to equal weight in still water.
+    let along = dot(velocity, foam_axis);
+    let across = dot(velocity, foam_cross);
+    let alignment = 0.5 + 0.25 * (along * along - across * across) / (0.09 + dot(velocity, velocity));
+    return mix(detail(p - velocity * 6.0 * a, alignment), detail(p - velocity * 6.0 * b, alignment), abs(2.0 * a - 1.0));
 }
 fn depth_at(uv: vec2<f32>) -> f32 {
     let size = textureDimensions(depth_prepass_texture);
@@ -98,7 +110,8 @@ fn fragment(i: WaterFragment) -> @location(0) vec4<f32> {
     let velocity = i.flow.xy * max(settings.debug.z, 0.0);
     let wind_length = min(length(settings.wind_foam.xy), 1.0);
     let long = long_waves(p);
-    let detail_slope = advected_detail(p, velocity, footprint) * max(settings.wave.w, 0.0) * (wind_length + i.flow.z * 0.6 + min(length(velocity)*0.18,0.65)) * smoothstep(0.0, 0.8, i.rest.w);
+    let ripples = advected_detail(p, velocity);
+    let detail_slope = ripples.xy * max(settings.wave.w, 0.0) * (wind_length + i.flow.z * 0.6 + min(length(velocity)*0.18,0.65)) * smoothstep(0.0, 0.8, i.rest.w);
     let contact = disturbance(i.rest_world, i.rest.w, i.body, events);
     // Include the derivative of the static shore/edge envelope, so normals
     // agree with the tapered geometry instead of lighting an invisible crest.
@@ -136,17 +149,9 @@ fn fragment(i: WaterFragment) -> @location(0) vec4<f32> {
     color = mix(color, reflected_sky, 0.08 + 0.62 * smoothstep(0.12,0.78,fresnel));
     let glint = pow(max(dot(reflect(normalize(vec3<f32>(-0.4,-0.8,-0.3)),n),to_eye),0.0),96.0);
     color += vec3<f32>(0.65,0.72,0.65) * smoothstep(0.2,0.8,glint) * (1.0-smoothstep(0.5,4.0,footprint));
-    let a = fract(time()/6.0);
-    let b = fract(a+0.5);
-    let along = select(vec2<f32>(0.94,0.34),velocity/max(length(velocity),0.0001),length(velocity)>0.01);
-    let across = vec2<f32>(-along.y,along.x);
-    let pa = p-velocity*6.0*a;
-    let pb = p-velocity*6.0*b;
-    let broken = mix(noise(vec2<f32>(dot(pa,along)*0.12,dot(pa,across)*0.7)),noise(vec2<f32>(dot(pb,along)*0.12,dot(pb,across)*0.7)),abs(2.0*a-1.0));
     let shore_band = (1.0-smoothstep(0.25,1.5,i.rest.w))*smoothstep(0.0,0.12,i.rest.w);
     let crest = smoothstep(0.64,1.0,long.x/max(settings.wave.x,0.01)) * shore(i.rest.w) * wind_length;
-    let filtered = 1.0-smoothstep(0.5,3.0,footprint);
-    let foam = clamp((shore_band*settings.wind_foam.z + crest*settings.wind_foam.w + i.flow.z*0.2) * smoothstep(0.55,0.83,broken) * filtered + contact.z,0.0,0.75);
+    let foam = clamp((shore_band*settings.wind_foam.z + crest*settings.wind_foam.w + i.flow.z*0.2) * ripples.z + contact.z,0.0,0.75);
     color = mix(color,vec3<f32>(0.78,0.90,0.88),foam);
     if settings.debug.x > 0.5 && settings.debug.x < 1.5 { color = vec3<f32>(0.5 + (i.world.y-i.rest_world.y)*0.3); }
     if settings.debug.x > 1.5 && settings.debug.x < 2.5 { color = n*0.5+vec3<f32>(0.5); }

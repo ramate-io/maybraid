@@ -100,7 +100,10 @@ impl StandPatch {
 	/// terrain heights in the global recipe cache.
 	pub fn scene(&self, canopy: &BumpOut, origin: Vec2) -> impl Scene + 'static {
 		let material = self.material(canopy);
-		let pad = Vec3::splat(canopy.max_vertical_displacement.max(1.0));
+		// stand_scale tops out at 1.32 times the authored height. The
+		// widest folded umbrella also leans across the patch edge
+		// (0.57 * 1.49 * 1.45 * 1.32 * 1.32 < 2.15).
+		let pad = Vec3::new(2.15, 1.32, 2.15) * canopy.max_vertical_displacement.max(1.0);
 		let bounds = Aabb::from_min_max(
 			Vec3::new(0., self.low, 0.) - pad,
 			Vec3::new(self.width, self.high, self.width) + pad,
