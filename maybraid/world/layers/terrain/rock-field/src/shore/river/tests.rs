@@ -1,5 +1,6 @@
 use super::*;
 use crate::Surface;
+use bevy::prelude::Vec3Swizzles;
 use terrain_watersheds::{nodes_from_polyline, HydroComplex, HydroParams};
 
 fn channel(z: f32, key: u64) -> WaterFill {
