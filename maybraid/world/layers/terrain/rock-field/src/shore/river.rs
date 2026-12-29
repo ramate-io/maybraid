@@ -6,6 +6,7 @@ use bevy::prelude::{Vec2, Vec3};
 use terrain_watersheds::{
 	primitive::channel::RiverJunction, HydroFootprint, HydroNode, WaterFill, WaterSurface,
 };
+use vegetation_shaders::wesl::hash::value_noise_2;
 
 const PROBE: f32 = 8.; // Inside Ground's ten metre dependency halo.
 const GRID: u32 = 12;
@@ -84,6 +85,7 @@ fn survey(
 	}
 	// Address by owner and subcell, never by fill index, segment or survivor count.
 	let base = origin(patch.owner);
+	let offset = Vec2::new(rand(world, 43), rand(world, 44)) * 512.;
 	for i in 0..GRID * GRID {
 		let mut id = FeatureId {
 			world,
@@ -96,6 +98,13 @@ fn survey(
 		let jitter = Vec2::new(rand(seed, 1), rand(seed, 2));
 		let mut dry = base + (grid + 0.13 + jitter * 0.74) * (SIDE / GRID as f32);
 		let Some(out) = bank_normal(rivers, dry, 0.) else { continue };
+		// A continuous field leaves open runs between deposits. Thin the
+		// survey before probing terrain, retaining each surviving site's
+		// address and the same support checks on both sides of a seam.
+		let deposit = value_noise_2(dry / 33. + offset);
+		if rand(seed, 8) > ((deposit - 0.27) * 2.3).clamp(0.09, 0.95) {
+			continue;
+		}
 		if sample(dry)?.water.is_some() {
 			continue;
 		}

@@ -25,6 +25,7 @@ fn follows_deposits_instead_of_the_nominal_rim() -> Result<(), Pending> {
 		let wet = (p.y - 48.).abs() < 18.;
 		Ok(Surface { bed: if wet { -12. } else { -6.9 }, water: wet.then_some(-7.) })
 	};
+	let mut broken_banks = 0;
 	let mut profiles = std::collections::HashSet::new();
 	for world in 0..8 {
 		let mut patch = empty();
@@ -33,7 +34,7 @@ fn follows_deposits_instead_of_the_nominal_rim() -> Result<(), Pending> {
 		dress_banks(&mut repeated, world, [&river, &river].into_iter(), sample)?;
 		assert_eq!(patch, repeated);
 		assert_eq!(patch.overflow, 0);
-		let mut sides = [false; 2];
+		let mut sides = [Vec::new(), Vec::new()];
 		for b in patch.blocks {
 			let p = b.center.xz();
 			assert_eq!(owner(p), patch.owner);
@@ -42,11 +43,18 @@ fn follows_deposits_instead_of_the_nominal_rim() -> Result<(), Pending> {
 			assert!((18.0..22.).contains(&(p.y - 48.).abs()));
 			assert!(b.yaw.sin().abs() < 0.13);
 			assert!((p.y - 48.).abs() > 12. + b.half.length());
-			sides[usize::from(p.y > 48.)] = true;
+			sides[usize::from(p.y > 48.)].push(p.x);
 			profiles.insert(b.id.recipe);
 		}
-		assert_eq!(sides, [true, true]);
+		for mut xs in sides {
+			assert!(!xs.is_empty());
+			xs.sort_unstable_by(f32::total_cmp);
+			if xs.windows(2).any(|pair| pair[1] - pair[0] > 24.) {
+				broken_banks += 1;
+			}
+		}
 	}
+	assert!(broken_banks >= 4, "expected gaps over three survey steps between clusters");
 	assert_eq!(profiles, std::collections::HashSet::from([Recipe::Shelf, Recipe::Shore]));
 	Ok(())
 }

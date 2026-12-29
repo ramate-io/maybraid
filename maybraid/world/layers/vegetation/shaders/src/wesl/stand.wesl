@@ -21,7 +21,9 @@ fn half_spread(family: u32, grove: f32, roll: f32) -> f32 {
 fn stand_scale(height: f32, pitch: f32, seed: f32, grove: f32) -> vec2<f32> {
     let group = smoothstep(0.78, 2.6, pitch / max(1.0, height));
     let lift = smoothstep(0.49, 0.86, seed * 0.62 + grove * 0.38);
-    return vec2<f32>(1.0 + 0.45 * group, 0.90 + 0.32 * lift + 0.10 * group);
+    let massive = smoothstep(58.0, 144.0, height);
+    return vec2<f32>(1.0 + 0.45 * group - 0.16 * massive,
+        0.90 + (0.32 - 0.15 * massive) * lift + 0.10 * group);
 }
 
 // Two scales of brush marks. Dampen only the fine edge as it approaches
@@ -38,7 +40,7 @@ fn oval(x: f32, y: f32) -> f32 {
 }
 
 // Positive inside the crown. Share one angular paint break between all
-// shapes and the lighting pass. No per-fragment procedural noise.
+// shapes and the lighting pass. The mask does not sample the field again.
 fn crown_mask(family: u32, x: f32, t: f32, seed: f32, edge: f32) -> f32 {
     let a = abs(x);
     let skew = x * (seed - 0.5);
