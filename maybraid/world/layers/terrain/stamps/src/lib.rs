@@ -6,20 +6,23 @@
 //! Hydrology-shaped families emit height ops and semantic tags only; wet
 //! surface rendering is deferred (see Watershed / RFC-127).
 
+pub mod character;
 pub mod config;
 pub mod modulation;
 pub mod region;
 pub mod stamp;
 pub mod stamps;
 
+pub use character::{TerrainCharacter, TerrainCharacterField};
 pub use config::{
 	DownhillPair, FractalAnchors, HysteresisSpine, JitteredCenter, MidpointGrading,
 	SoftmaskAlongSpine,
 };
 pub use modulation::{
-	soft_voronoi_weights, CellDomainMask, MultiPolylineBandModulation, MultiPolylineBandPart,
-	MultiPolylineOffsetModulation, MultiPolylineOffsetPart, PolylineGradeMode,
-	RegionAffineModulation, RegionBowlModulation, RegionGradingModulation,
+	soft_voronoi_weights, CellDomainMask, GradingShoulder, LakeShore, LandformBluff, LandformCrest,
+	LandformEnvelopeModulation, LandformLobe, MultiPolylineBandModulation, MultiPolylineBandPart,
+	MultiPolylineOffsetModulation, MultiPolylineOffsetPart, PolylineCrossSection,
+	PolylineGradeMode, RegionAffineModulation, RegionBowlModulation, RegionGradingModulation,
 	RegionPolylineGradingModulation, StampModulation, CELL_DOMAIN_EASE_FRAC,
 	DEFAULT_CELL_DOMAIN_EASE,
 };

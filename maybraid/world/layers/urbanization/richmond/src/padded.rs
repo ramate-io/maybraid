@@ -16,7 +16,7 @@ use lod::hcsg::{self, Busy, GenerationContext, HcsgStorage};
 use lod::lod_ref::LodRef;
 use lod::scene::{LodScene, LodSceneLevel, LodSceneStatus};
 use render_item::mesh::handle::Cached;
-use render_item::sdf::cpu_shot::{CpuShotBuilder, WallFaces};
+use render_item::sdf::cpu_shot::WallFaces;
 use std::marker::PhantomData;
 use std::sync::Arc;
 use terrain_shaders::TerrainShader;
@@ -75,7 +75,7 @@ impl TerrainWithPads {
 	}
 
 	pub fn mesh_builder(&self) -> TerrainMeshBuilder {
-		CpuShotBuilder::new(Arc::clone(&self.sdf)).with_wall_faces(self.wall_faces)
+		TerrainMeshBuilder::new(Arc::clone(&self.sdf)).with_wall_faces(self.wall_faces)
 	}
 
 	/// World pose for CpuShot verts, which are local to the cascade origin.

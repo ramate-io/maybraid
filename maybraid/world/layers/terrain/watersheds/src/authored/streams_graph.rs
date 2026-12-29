@@ -296,7 +296,7 @@ impl StreamsGraph {
 			p.freq = scale_noise_freq(p.freq, budget.half_width, stream_p.apron.noise_freq_power);
 			p
 		};
-		// Rim backfill + shore/rim noise sit inside rim/apron — pad is band widths.
+		// Base band budget; HydroNode::index_pad adds the actual warp and backfill support.
 		let max_correction_extent = (rim_w + apron_w).max(0.0);
 		let mut rim = stream_p.rim;
 		rim.width = rim_w;
@@ -353,7 +353,7 @@ impl StreamsGraph {
 					Some(&self.rim_backfill),
 				)
 				.into_iter()
-				.filter(|n| n.inbounds(self.bounds)),
+				.map(|n| n.with_support_bounds(self.bounds)),
 			);
 		}
 		hydrology

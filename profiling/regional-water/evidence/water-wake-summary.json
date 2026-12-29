@@ -1,0 +1,15 @@
+{
+  "frames": 60,
+  "total_emitted": 11,
+  "dropped": 0,
+  "max_active": 11,
+  "last_active": 0,
+  "max_queries": 547,
+  "uniform_bytes": [
+    1552
+  ],
+  "emit_frame_cpu_us_min": 43427,
+  "emit_frame_cpu_us_max": 63068,
+  "non_emit_frame_cpu_us_min": 584,
+  "non_emit_frame_cpu_us_max": 1444
+}

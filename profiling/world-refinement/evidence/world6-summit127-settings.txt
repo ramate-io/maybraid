@@ -1,0 +1,39 @@
+Durham renderer capture
+CaptureOptions {
+    output: "/workspace/scratch/refinement/world6-summit127",
+    seed: 127,
+    camera: [
+        9840.821,
+        1650.088,
+        19880.0,
+    ],
+    target: [
+        10440.821,
+        1300.088,
+        20480.0,
+    ],
+    camera_end: None,
+    actor: None,
+    actor_end: None,
+    actor_motion_frames: None,
+    frames: 1,
+    fps: 30,
+    time: 2.0,
+    no_water: false,
+    water_debug: 0,
+    flow: 1.0,
+    geometry: 1.0,
+    wind: 1.0,
+    radius: 4,
+    cell_size: 320.0,
+    res2: 5,
+    mixed_lod: false,
+    warmup_seconds: 10.0,
+    timeout_seconds: 480.0,
+    width: 640,
+    height: 360,
+}
+argv=["/workspace/scratch/refinement/durham-world-6", "capture", "--output", "/workspace/scratch/refinement/world6-summit127", "--seed", "127", "--camera", "9840.821", "1650.088", "19880", "--target", "10440.821", "1300.088", "20480", "--time", "2", "--warmup-seconds", "10", "--timeout-seconds", "480", "--cell-size", "320", "--res2", "5", "--radius", "4", "--width", "640", "--height", "360"]
+Mesh-count stability is a settling heuristic, not a proof of complete streaming.
+frame,shader_time,camera_x,camera_y,camera_z,meshes,vertices,elapsed_wall_seconds
+0,2,9840.821,1650.088,19880,70,547596,27.262066

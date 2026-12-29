@@ -4525,8 +4525,10 @@ dependencies = [
  "lod",
  "lod-avian",
  "log",
+ "procedural-common",
  "render-item",
  "terrain-shaders",
+ "terrain-watersheds",
 ]
 
 [[package]]

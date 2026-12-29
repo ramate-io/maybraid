@@ -1,0 +1,167 @@
+{
+  "baseline_sha256": "8c7a262681f507bf87116830680d3208103ef4462b913ca61cb5531514f0f778",
+  "renderer_sha256": "bc82f7f5cc1a7c456272678aa278735584cd3417bb0c9630794ec333c97c8cd3",
+  "stage": "Floodplain/topology/history snapshot before subsequent wet-width refinement",
+  "maps": [
+    {
+      "seed": 42,
+      "overview_argv": [
+        "overview",
+        "--seed",
+        "42",
+        "--center",
+        "20480",
+        "20480",
+        "--extent",
+        "40960",
+        "--pixels",
+        "768",
+        "--drainage"
+      ],
+      "before_settings": "Durham coarse regional evaluator diagnostic (not a gameplay render)\nOverviewOptions {\n    output: \"/workspace/scratch/refinement/meanders-after/map-42\",\n    seed: 42,\n    center: [\n        20480.0,\n        20480.0,\n    ],\n    extent: 40960.0,\n    pixels: 768,\n    legacy_base: false,\n    drainage: true,\n}\nNo Jersey leaves, pocket water, final terrain cells or water shaders were generated.\nLegacy base is only the original base-noise field; it is not an exact pre-change full-world capture.\nTop=-Z; right=+X. Fixed height color range -200..1500m; slope hillshade.\nsetup_ms=0.562\nsample_ms=2914.542\nns_per_sample=4941.376\nregional_authors=1\nsample_count=589824\nsample_pitch_m=53.40287\nheight_min=-502.7454\nheight_median=48.875034\nheight_max=1689.7213\nslope_p50=0.28199476\nslope_p95=0.65500677\nheight_checksum_fnv64=548875734e4e17d2\n",
+      "before_drainage_settings": "Coarse production drainage diagnostic; excludes Jersey/pocket detail and rendered water material.\nsettings=OverviewOptions {\n    output: \"/workspace/scratch/refinement/meanders-after/map-42\",\n    seed: 42,\n    center: [\n        20480.0,\n        20480.0,\n    ],\n    extent: 40960.0,\n    pixels: 768,\n    legacy_base: false,\n    drainage: true,\n}\nsetup_ms=212.842\nsample_ms=9084.796\nns_per_sample=15402.554\nowners=1\nfeatures=48\nhydro_nodes=940\nwet_pixels=26019\nsample_pitch_m=53.40287\nchecksum_fnv64=339a2aec153cc3fa\n",
+      "after_settings": "Durham coarse regional evaluator diagnostic (not a gameplay render)\nOverviewOptions {\n    output: \"/workspace/scratch/river-landscapes/final/map-42\",\n    seed: 42,\n    center: [\n        20480.0,\n        20480.0,\n    ],\n    extent: 40960.0,\n    pixels: 768,\n    legacy_base: false,\n    drainage: true,\n}\nNo Jersey leaves, pocket water, final terrain cells or water shaders were generated.\nLegacy base is only the original base-noise field; it is not an exact pre-change full-world capture.\nTop=-Z; right=+X. Fixed height color range -200..1500m; slope hillshade.\nsetup_ms=0.218\nsample_ms=4321.482\nns_per_sample=7326.731\nregional_authors=1\nsample_count=589824\nsample_pitch_m=53.40287\nheight_min=-502.7454\nheight_median=48.875034\nheight_max=1689.7213\nslope_p50=0.28199476\nslope_p95=0.65500677\nheight_checksum_fnv64=548875734e4e17d2\n",
+      "after_drainage_settings": "Coarse production drainage diagnostic; excludes Jersey/pocket detail and rendered water material.\nsettings=OverviewOptions {\n    output: \"/workspace/scratch/river-landscapes/final/map-42\",\n    seed: 42,\n    center: [\n        20480.0,\n        20480.0,\n    ],\n    extent: 40960.0,\n    pixels: 768,\n    legacy_base: false,\n    drainage: true,\n}\nsetup_ms=620.864\nsample_ms=16599.564\nns_per_sample=28143.249\nowners=1\nfeatures=51\nhydro_nodes=1206\nwet_pixels=26303\nsample_pitch_m=53.40287\nchecksum_fnv64=3afea04f56aa7232\n"
+    },
+    {
+      "seed": 71,
+      "overview_argv": [
+        "overview",
+        "--seed",
+        "71",
+        "--center",
+        "20480",
+        "20480",
+        "--extent",
+        "40960",
+        "--pixels",
+        "768",
+        "--drainage"
+      ],
+      "before_settings": "Durham coarse regional evaluator diagnostic (not a gameplay render)\nOverviewOptions {\n    output: \"/workspace/scratch/refinement/meanders-after/map-71\",\n    seed: 71,\n    center: [\n        20480.0,\n        20480.0,\n    ],\n    extent: 40960.0,\n    pixels: 768,\n    legacy_base: false,\n    drainage: true,\n}\nNo Jersey leaves, pocket water, final terrain cells or water shaders were generated.\nLegacy base is only the original base-noise field; it is not an exact pre-change full-world capture.\nTop=-Z; right=+X. Fixed height color range -200..1500m; slope hillshade.\nsetup_ms=0.168\nsample_ms=2861.883\nns_per_sample=4852.096\nregional_authors=1\nsample_count=589824\nsample_pitch_m=53.40287\nheight_min=-541.8363\nheight_median=47.493816\nheight_max=1372.9825\nslope_p50=0.26015702\nslope_p95=0.6023441\nheight_checksum_fnv64=fb4c73901eb1aa95\n",
+      "before_drainage_settings": "Coarse production drainage diagnostic; excludes Jersey/pocket detail and rendered water material.\nsettings=OverviewOptions {\n    output: \"/workspace/scratch/refinement/meanders-after/map-71\",\n    seed: 71,\n    center: [\n        20480.0,\n        20480.0,\n    ],\n    extent: 40960.0,\n    pixels: 768,\n    legacy_base: false,\n    drainage: true,\n}\nsetup_ms=389.524\nsample_ms=10729.829\nns_per_sample=18191.577\nowners=1\nfeatures=50\nhydro_nodes=982\nwet_pixels=28608\nsample_pitch_m=53.40287\nchecksum_fnv64=bdcc2137381ca131\n",
+      "after_settings": "Durham coarse regional evaluator diagnostic (not a gameplay render)\nOverviewOptions {\n    output: \"/workspace/scratch/river-landscapes/final/map-71\",\n    seed: 71,\n    center: [\n        20480.0,\n        20480.0,\n    ],\n    extent: 40960.0,\n    pixels: 768,\n    legacy_base: false,\n    drainage: true,\n}\nNo Jersey leaves, pocket water, final terrain cells or water shaders were generated.\nLegacy base is only the original base-noise field; it is not an exact pre-change full-world capture.\nTop=-Z; right=+X. Fixed height color range -200..1500m; slope hillshade.\nsetup_ms=0.704\nsample_ms=2833.957\nns_per_sample=4804.751\nregional_authors=1\nsample_count=589824\nsample_pitch_m=53.40287\nheight_min=-541.8363\nheight_median=47.493816\nheight_max=1372.9825\nslope_p50=0.26015702\nslope_p95=0.6023441\nheight_checksum_fnv64=fb4c73901eb1aa95\n",
+      "after_drainage_settings": "Coarse production drainage diagnostic; excludes Jersey/pocket detail and rendered water material.\nsettings=OverviewOptions {\n    output: \"/workspace/scratch/river-landscapes/final/map-71\",\n    seed: 71,\n    center: [\n        20480.0,\n        20480.0,\n    ],\n    extent: 40960.0,\n    pixels: 768,\n    legacy_base: false,\n    drainage: true,\n}\nsetup_ms=376.178\nsample_ms=14532.698\nns_per_sample=24639.042\nowners=1\nfeatures=51\nhydro_nodes=1261\nwet_pixels=28370\nsample_pitch_m=53.40287\nchecksum_fnv64=f1d07e39aed91318\n"
+    },
+    {
+      "seed": 127,
+      "overview_argv": [
+        "overview",
+        "--seed",
+        "127",
+        "--center",
+        "20480",
+        "20480",
+        "--extent",
+        "40960",
+        "--pixels",
+        "768",
+        "--drainage"
+      ],
+      "before_settings": "Durham coarse regional evaluator diagnostic (not a gameplay render)\nOverviewOptions {\n    output: \"/workspace/scratch/refinement/meanders-after/map-127\",\n    seed: 127,\n    center: [\n        20480.0,\n        20480.0,\n    ],\n    extent: 40960.0,\n    pixels: 768,\n    legacy_base: false,\n    drainage: true,\n}\nNo Jersey leaves, pocket water, final terrain cells or water shaders were generated.\nLegacy base is only the original base-noise field; it is not an exact pre-change full-world capture.\nTop=-Z; right=+X. Fixed height color range -200..1500m; slope hillshade.\nsetup_ms=0.179\nsample_ms=3436.592\nns_per_sample=5826.470\nregional_authors=1\nsample_count=589824\nsample_pitch_m=53.40287\nheight_min=-498.9256\nheight_median=46.60931\nheight_max=1500.0703\nslope_p50=0.2700928\nslope_p95=0.64956456\nheight_checksum_fnv64=6005209db771d9a8\n",
+      "before_drainage_settings": "Coarse production drainage diagnostic; excludes Jersey/pocket detail and rendered water material.\nsettings=OverviewOptions {\n    output: \"/workspace/scratch/refinement/meanders-after/map-127\",\n    seed: 127,\n    center: [\n        20480.0,\n        20480.0,\n    ],\n    extent: 40960.0,\n    pixels: 768,\n    legacy_base: false,\n    drainage: true,\n}\nsetup_ms=274.711\nsample_ms=11920.439\nns_per_sample=20210.163\nowners=1\nfeatures=50\nhydro_nodes=924\nwet_pixels=27607\nsample_pitch_m=53.40287\nchecksum_fnv64=d364fb96b7849c0d\n",
+      "after_settings": "Durham coarse regional evaluator diagnostic (not a gameplay render)\nOverviewOptions {\n    output: \"/workspace/scratch/river-landscapes/final/map-127\",\n    seed: 127,\n    center: [\n        20480.0,\n        20480.0,\n    ],\n    extent: 40960.0,\n    pixels: 768,\n    legacy_base: false,\n    drainage: true,\n}\nNo Jersey leaves, pocket water, final terrain cells or water shaders were generated.\nLegacy base is only the original base-noise field; it is not an exact pre-change full-world capture.\nTop=-Z; right=+X. Fixed height color range -200..1500m; slope hillshade.\nsetup_ms=0.185\nsample_ms=5979.057\nns_per_sample=10137.020\nregional_authors=1\nsample_count=589824\nsample_pitch_m=53.40287\nheight_min=-498.9256\nheight_median=46.60931\nheight_max=1500.0703\nslope_p50=0.2700928\nslope_p95=0.64956456\nheight_checksum_fnv64=6005209db771d9a8\n",
+      "after_drainage_settings": "Coarse production drainage diagnostic; excludes Jersey/pocket detail and rendered water material.\nsettings=OverviewOptions {\n    output: \"/workspace/scratch/river-landscapes/final/map-127\",\n    seed: 127,\n    center: [\n        20480.0,\n        20480.0,\n    ],\n    extent: 40960.0,\n    pixels: 768,\n    legacy_base: false,\n    drainage: true,\n}\nsetup_ms=539.599\nsample_ms=15005.856\nns_per_sample=25441.244\nowners=1\nfeatures=52\nhydro_nodes=1100\nwet_pixels=27422\nsample_pitch_m=53.40287\nchecksum_fnv64=015f8931a2645155\n"
+    },
+    {
+      "seed": 256,
+      "overview_argv": [
+        "overview",
+        "--seed",
+        "256",
+        "--center",
+        "20480",
+        "20480",
+        "--extent",
+        "40960",
+        "--pixels",
+        "768",
+        "--drainage"
+      ],
+      "before_settings": "Durham coarse regional evaluator diagnostic (not a gameplay render)\nOverviewOptions {\n    output: \"/workspace/scratch/refinement/meanders-after/map-256\",\n    seed: 256,\n    center: [\n        20480.0,\n        20480.0,\n    ],\n    extent: 40960.0,\n    pixels: 768,\n    legacy_base: false,\n    drainage: true,\n}\nNo Jersey leaves, pocket water, final terrain cells or water shaders were generated.\nLegacy base is only the original base-noise field; it is not an exact pre-change full-world capture.\nTop=-Z; right=+X. Fixed height color range -200..1500m; slope hillshade.\nsetup_ms=0.148\nsample_ms=3160.869\nns_per_sample=5359.004\nregional_authors=1\nsample_count=589824\nsample_pitch_m=53.40287\nheight_min=-570.6044\nheight_median=49.181812\nheight_max=1486.1561\nslope_p50=0.27804664\nslope_p95=0.647032\nheight_checksum_fnv64=d44e5653bbcae82d\n",
+      "before_drainage_settings": "Coarse production drainage diagnostic; excludes Jersey/pocket detail and rendered water material.\nsettings=OverviewOptions {\n    output: \"/workspace/scratch/refinement/meanders-after/map-256\",\n    seed: 256,\n    center: [\n        20480.0,\n        20480.0,\n    ],\n    extent: 40960.0,\n    pixels: 768,\n    legacy_base: false,\n    drainage: true,\n}\nsetup_ms=480.293\nsample_ms=12286.527\nns_per_sample=20830.836\nowners=1\nfeatures=50\nhydro_nodes=1072\nwet_pixels=29587\nsample_pitch_m=53.40287\nchecksum_fnv64=05e1c4fa6b185c88\n",
+      "after_settings": "Durham coarse regional evaluator diagnostic (not a gameplay render)\nOverviewOptions {\n    output: \"/workspace/scratch/river-landscapes/final/map-256\",\n    seed: 256,\n    center: [\n        20480.0,\n        20480.0,\n    ],\n    extent: 40960.0,\n    pixels: 768,\n    legacy_base: false,\n    drainage: true,\n}\nNo Jersey leaves, pocket water, final terrain cells or water shaders were generated.\nLegacy base is only the original base-noise field; it is not an exact pre-change full-world capture.\nTop=-Z; right=+X. Fixed height color range -200..1500m; slope hillshade.\nsetup_ms=0.398\nsample_ms=6558.042\nns_per_sample=11118.642\nregional_authors=1\nsample_count=589824\nsample_pitch_m=53.40287\nheight_min=-570.6044\nheight_median=49.181812\nheight_max=1486.1561\nslope_p50=0.27804664\nslope_p95=0.647032\nheight_checksum_fnv64=d44e5653bbcae82d\n",
+      "after_drainage_settings": "Coarse production drainage diagnostic; excludes Jersey/pocket detail and rendered water material.\nsettings=OverviewOptions {\n    output: \"/workspace/scratch/river-landscapes/final/map-256\",\n    seed: 256,\n    center: [\n        20480.0,\n        20480.0,\n    ],\n    extent: 40960.0,\n    pixels: 768,\n    legacy_base: false,\n    drainage: true,\n}\nsetup_ms=1304.652\nsample_ms=27496.759\nns_per_sample=46618.583\nowners=1\nfeatures=53\nhydro_nodes=1305\nwet_pixels=29385\nsample_pitch_m=53.40287\nchecksum_fnv64=c3419eae1b634b6b\n"
+    },
+    {
+      "seed": 7,
+      "overview_argv": [
+        "overview",
+        "--seed",
+        "7",
+        "--center",
+        "20480",
+        "20480",
+        "--extent",
+        "40960",
+        "--pixels",
+        "768",
+        "--drainage"
+      ],
+      "before_settings": "Durham coarse regional evaluator diagnostic (not a gameplay render)\nOverviewOptions {\n    output: \"/workspace/scratch/river-landscapes/before/map-7\",\n    seed: 7,\n    center: [\n        20480.0,\n        20480.0,\n    ],\n    extent: 40960.0,\n    pixels: 768,\n    legacy_base: false,\n    drainage: true,\n}\nNo Jersey leaves, pocket water, final terrain cells or water shaders were generated.\nLegacy base is only the original base-noise field; it is not an exact pre-change full-world capture.\nTop=-Z; right=+X. Fixed height color range -200..1500m; slope hillshade.\nsetup_ms=2.095\nsample_ms=2471.938\nns_per_sample=4190.976\nregional_authors=1\nsample_count=589824\nsample_pitch_m=53.40287\nheight_min=-467.02753\nheight_median=48.734795\nheight_max=1510.9644\nslope_p50=0.26359534\nslope_p95=0.6194891\nheight_checksum_fnv64=e87bc88c11050101\n",
+      "before_drainage_settings": "Coarse production drainage diagnostic; excludes Jersey/pocket detail and rendered water material.\nsettings=OverviewOptions {\n    output: \"/workspace/scratch/river-landscapes/before/map-7\",\n    seed: 7,\n    center: [\n        20480.0,\n        20480.0,\n    ],\n    extent: 40960.0,\n    pixels: 768,\n    legacy_base: false,\n    drainage: true,\n}\nsetup_ms=229.349\nsample_ms=8047.944\nns_per_sample=13644.654\nowners=1\nfeatures=50\nhydro_nodes=951\nwet_pixels=28121\nsample_pitch_m=53.40287\nchecksum_fnv64=7cccee46f808f9be\n",
+      "after_settings": "Durham coarse regional evaluator diagnostic (not a gameplay render)\nOverviewOptions {\n    output: \"/workspace/scratch/river-landscapes/final/map-7\",\n    seed: 7,\n    center: [\n        20480.0,\n        20480.0,\n    ],\n    extent: 40960.0,\n    pixels: 768,\n    legacy_base: false,\n    drainage: true,\n}\nNo Jersey leaves, pocket water, final terrain cells or water shaders were generated.\nLegacy base is only the original base-noise field; it is not an exact pre-change full-world capture.\nTop=-Z; right=+X. Fixed height color range -200..1500m; slope hillshade.\nsetup_ms=0.197\nsample_ms=3715.385\nns_per_sample=6299.141\nregional_authors=1\nsample_count=589824\nsample_pitch_m=53.40287\nheight_min=-467.02753\nheight_median=48.734795\nheight_max=1510.9644\nslope_p50=0.26359534\nslope_p95=0.6194891\nheight_checksum_fnv64=e87bc88c11050101\n",
+      "after_drainage_settings": "Coarse production drainage diagnostic; excludes Jersey/pocket detail and rendered water material.\nsettings=OverviewOptions {\n    output: \"/workspace/scratch/river-landscapes/final/map-7\",\n    seed: 7,\n    center: [\n        20480.0,\n        20480.0,\n    ],\n    extent: 40960.0,\n    pixels: 768,\n    legacy_base: false,\n    drainage: true,\n}\nsetup_ms=533.454\nsample_ms=19961.312\nns_per_sample=33842.828\nowners=1\nfeatures=53\nhydro_nodes=1199\nwet_pixels=28594\nsample_pitch_m=53.40287\nchecksum_fnv64=344bdfa2c8a02a03\n"
+    },
+    {
+      "seed": 19,
+      "overview_argv": [
+        "overview",
+        "--seed",
+        "19",
+        "--center",
+        "20480",
+        "20480",
+        "--extent",
+        "40960",
+        "--pixels",
+        "768",
+        "--drainage"
+      ],
+      "before_settings": "Durham coarse regional evaluator diagnostic (not a gameplay render)\nOverviewOptions {\n    output: \"/workspace/scratch/river-landscapes/before/map-19\",\n    seed: 19,\n    center: [\n        20480.0,\n        20480.0,\n    ],\n    extent: 40960.0,\n    pixels: 768,\n    legacy_base: false,\n    drainage: true,\n}\nNo Jersey leaves, pocket water, final terrain cells or water shaders were generated.\nLegacy base is only the original base-noise field; it is not an exact pre-change full-world capture.\nTop=-Z; right=+X. Fixed height color range -200..1500m; slope hillshade.\nsetup_ms=0.664\nsample_ms=2433.113\nns_per_sample=4125.152\nregional_authors=1\nsample_count=589824\nsample_pitch_m=53.40287\nheight_min=-609.4554\nheight_median=54.611187\nheight_max=1402.0636\nslope_p50=0.27679366\nslope_p95=0.65712905\nheight_checksum_fnv64=b9b5f23bde50e211\n",
+      "before_drainage_settings": "Coarse production drainage diagnostic; excludes Jersey/pocket detail and rendered water material.\nsettings=OverviewOptions {\n    output: \"/workspace/scratch/river-landscapes/before/map-19\",\n    seed: 19,\n    center: [\n        20480.0,\n        20480.0,\n    ],\n    extent: 40960.0,\n    pixels: 768,\n    legacy_base: false,\n    drainage: true,\n}\nsetup_ms=230.044\nsample_ms=8563.383\nns_per_sample=14518.540\nowners=1\nfeatures=48\nhydro_nodes=926\nwet_pixels=27101\nsample_pitch_m=53.40287\nchecksum_fnv64=ac3fdf0c47de9ace\n",
+      "after_settings": "Durham coarse regional evaluator diagnostic (not a gameplay render)\nOverviewOptions {\n    output: \"/workspace/scratch/river-landscapes/final/map-19\",\n    seed: 19,\n    center: [\n        20480.0,\n        20480.0,\n    ],\n    extent: 40960.0,\n    pixels: 768,\n    legacy_base: false,\n    drainage: true,\n}\nNo Jersey leaves, pocket water, final terrain cells or water shaders were generated.\nLegacy base is only the original base-noise field; it is not an exact pre-change full-world capture.\nTop=-Z; right=+X. Fixed height color range -200..1500m; slope hillshade.\nsetup_ms=0.286\nsample_ms=6133.097\nns_per_sample=10398.181\nregional_authors=1\nsample_count=589824\nsample_pitch_m=53.40287\nheight_min=-609.4554\nheight_median=54.611187\nheight_max=1402.0636\nslope_p50=0.27679366\nslope_p95=0.65712905\nheight_checksum_fnv64=b9b5f23bde50e211\n",
+      "after_drainage_settings": "Coarse production drainage diagnostic; excludes Jersey/pocket detail and rendered water material.\nsettings=OverviewOptions {\n    output: \"/workspace/scratch/river-landscapes/final/map-19\",\n    seed: 19,\n    center: [\n        20480.0,\n        20480.0,\n    ],\n    extent: 40960.0,\n    pixels: 768,\n    legacy_base: false,\n    drainage: true,\n}\nsetup_ms=627.911\nsample_ms=22829.274\nns_per_sample=38705.231\nowners=1\nfeatures=51\nhydro_nodes=1205\nwet_pixels=27161\nsample_pitch_m=53.40287\nchecksum_fnv64=97fb631570ecc997\n"
+    },
+    {
+      "seed": 314,
+      "overview_argv": [
+        "overview",
+        "--seed",
+        "314",
+        "--center",
+        "20480",
+        "20480",
+        "--extent",
+        "40960",
+        "--pixels",
+        "768",
+        "--drainage"
+      ],
+      "before_settings": "Durham coarse regional evaluator diagnostic (not a gameplay render)\nOverviewOptions {\n    output: \"/workspace/scratch/river-landscapes/before/map-314\",\n    seed: 314,\n    center: [\n        20480.0,\n        20480.0,\n    ],\n    extent: 40960.0,\n    pixels: 768,\n    legacy_base: false,\n    drainage: true,\n}\nNo Jersey leaves, pocket water, final terrain cells or water shaders were generated.\nLegacy base is only the original base-noise field; it is not an exact pre-change full-world capture.\nTop=-Z; right=+X. Fixed height color range -200..1500m; slope hillshade.\nsetup_ms=0.237\nsample_ms=2576.452\nns_per_sample=4368.172\nregional_authors=1\nsample_count=589824\nsample_pitch_m=53.40287\nheight_min=-495.07993\nheight_median=49.761906\nheight_max=1652.8109\nslope_p50=0.26711145\nslope_p95=0.62400675\nheight_checksum_fnv64=1957b379f6a8ec45\n",
+      "before_drainage_settings": "Coarse production drainage diagnostic; excludes Jersey/pocket detail and rendered water material.\nsettings=OverviewOptions {\n    output: \"/workspace/scratch/river-landscapes/before/map-314\",\n    seed: 314,\n    center: [\n        20480.0,\n        20480.0,\n    ],\n    extent: 40960.0,\n    pixels: 768,\n    legacy_base: false,\n    drainage: true,\n}\nsetup_ms=357.478\nsample_ms=8886.597\nns_per_sample=15066.522\nowners=1\nfeatures=50\nhydro_nodes=1122\nwet_pixels=27938\nsample_pitch_m=53.40287\nchecksum_fnv64=15f91735821a43e1\n",
+      "after_settings": "Durham coarse regional evaluator diagnostic (not a gameplay render)\nOverviewOptions {\n    output: \"/workspace/scratch/river-landscapes/final/map-314\",\n    seed: 314,\n    center: [\n        20480.0,\n        20480.0,\n    ],\n    extent: 40960.0,\n    pixels: 768,\n    legacy_base: false,\n    drainage: true,\n}\nNo Jersey leaves, pocket water, final terrain cells or water shaders were generated.\nLegacy base is only the original base-noise field; it is not an exact pre-change full-world capture.\nTop=-Z; right=+X. Fixed height color range -200..1500m; slope hillshade.\nsetup_ms=0.307\nsample_ms=3617.035\nns_per_sample=6132.398\nregional_authors=1\nsample_count=589824\nsample_pitch_m=53.40287\nheight_min=-495.07993\nheight_median=49.761906\nheight_max=1652.8109\nslope_p50=0.26711145\nslope_p95=0.62400675\nheight_checksum_fnv64=1957b379f6a8ec45\n",
+      "after_drainage_settings": "Coarse production drainage diagnostic; excludes Jersey/pocket detail and rendered water material.\nsettings=OverviewOptions {\n    output: \"/workspace/scratch/river-landscapes/final/map-314\",\n    seed: 314,\n    center: [\n        20480.0,\n        20480.0,\n    ],\n    extent: 40960.0,\n    pixels: 768,\n    legacy_base: false,\n    drainage: true,\n}\nsetup_ms=405.326\nsample_ms=13743.432\nns_per_sample=23300.903\nowners=1\nfeatures=55\nhydro_nodes=1478\nwet_pixels=29504\nsample_pitch_m=53.40287\nchecksum_fnv64=ec867f3f26f6a238\n"
+    },
+    {
+      "seed": 4096,
+      "overview_argv": [
+        "overview",
+        "--seed",
+        "4096",
+        "--center",
+        "20480",
+        "20480",
+        "--extent",
+        "40960",
+        "--pixels",
+        "768",
+        "--drainage"
+      ],
+      "before_settings": "Durham coarse regional evaluator diagnostic (not a gameplay render)\nOverviewOptions {\n    output: \"/workspace/scratch/river-landscapes/before/map-4096\",\n    seed: 4096,\n    center: [\n        20480.0,\n        20480.0,\n    ],\n    extent: 40960.0,\n    pixels: 768,\n    legacy_base: false,\n    drainage: true,\n}\nNo Jersey leaves, pocket water, final terrain cells or water shaders were generated.\nLegacy base is only the original base-noise field; it is not an exact pre-change full-world capture.\nTop=-Z; right=+X. Fixed height color range -200..1500m; slope hillshade.\nsetup_ms=0.195\nsample_ms=3002.559\nns_per_sample=5090.602\nregional_authors=1\nsample_count=589824\nsample_pitch_m=53.40287\nheight_min=-588.1577\nheight_median=54.333576\nheight_max=1591.9626\nslope_p50=0.2925842\nslope_p95=0.67322415\nheight_checksum_fnv64=82175abd2a29ac08\n",
+      "before_drainage_settings": "Coarse production drainage diagnostic; excludes Jersey/pocket detail and rendered water material.\nsettings=OverviewOptions {\n    output: \"/workspace/scratch/river-landscapes/before/map-4096\",\n    seed: 4096,\n    center: [\n        20480.0,\n        20480.0,\n    ],\n    extent: 40960.0,\n    pixels: 768,\n    legacy_base: false,\n    drainage: true,\n}\nsetup_ms=259.863\nsample_ms=8849.897\nns_per_sample=15004.301\nowners=1\nfeatures=50\nhydro_nodes=939\nwet_pixels=27117\nsample_pitch_m=53.40287\nchecksum_fnv64=3aab95d85f30f20a\n",
+      "after_settings": "Durham coarse regional evaluator diagnostic (not a gameplay render)\nOverviewOptions {\n    output: \"/workspace/scratch/river-landscapes/final/map-4096\",\n    seed: 4096,\n    center: [\n        20480.0,\n        20480.0,\n    ],\n    extent: 40960.0,\n    pixels: 768,\n    legacy_base: false,\n    drainage: true,\n}\nNo Jersey leaves, pocket water, final terrain cells or water shaders were generated.\nLegacy base is only the original base-noise field; it is not an exact pre-change full-world capture.\nTop=-Z; right=+X. Fixed height color range -200..1500m; slope hillshade.\nsetup_ms=0.310\nsample_ms=4317.853\nns_per_sample=7320.578\nregional_authors=1\nsample_count=589824\nsample_pitch_m=53.40287\nheight_min=-588.1577\nheight_median=54.333576\nheight_max=1591.9626\nslope_p50=0.2925842\nslope_p95=0.67322415\nheight_checksum_fnv64=82175abd2a29ac08\n",
+      "after_drainage_settings": "Coarse production drainage diagnostic; excludes Jersey/pocket detail and rendered water material.\nsettings=OverviewOptions {\n    output: \"/workspace/scratch/river-landscapes/final/map-4096\",\n    seed: 4096,\n    center: [\n        20480.0,\n        20480.0,\n    ],\n    extent: 40960.0,\n    pixels: 768,\n    legacy_base: false,\n    drainage: true,\n}\nsetup_ms=513.651\nsample_ms=17273.540\nns_per_sample=29285.923\nowners=1\nfeatures=55\nhydro_nodes=1101\nwet_pixels=27411\nsample_pitch_m=53.40287\nchecksum_fnv64=b7d9614a57f78a6c\n"
+    }
+  ]
+}

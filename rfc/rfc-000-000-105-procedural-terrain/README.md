@@ -1,5 +1,7 @@
 # RFC-105: Procedural Terrain Generation
 
+[Adaptive surface sampling addendum](adaptive-sampling.md)
+
 ## Table of contents
 
 - [1: Motivation](#1-motivation)
