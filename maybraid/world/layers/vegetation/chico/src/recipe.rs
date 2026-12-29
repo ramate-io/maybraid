@@ -8,15 +8,16 @@ use gimme_gen::Cell;
 use lod::lod_ref::LodRef;
 use lod::scene::LodScene;
 use lod::{LodSceneCulls, LodSceneLevel, LodSceneStatus, SceneChunk};
+use procedural_common::{NoiseConfig, NoiseParams};
 use vegetation_groves::{
 	AlpineParams, AridConiferSaplingParams, BraidGrassParams, BushScrubParams,
 	ChristmasTaigaParams, CommonTuftsParams, ConiferMassivesParams, ConiferSaplingParams,
-	DateGroveParams, DrylandParams, ForlornSavannaParams, GoettingenFollowParams, GroveExtent,
-	GroveFrontend, GroveRecipe, GroveWorldSample, HighBushParams, JerrysChaparralParams,
-	JungleLowerMassivesParams, JungleMassivesParams, LeewardParams, LevantineScrubParams,
-	LowBushParams, MonsterGrassParams, OrchardParams, PalmShadeParams, RiparianGeneralParams,
-	RiparianMixParams, RiverineGreenParams, RollingOaksParams, ShamanhomeParams,
-	SpottyBushesParams, StorytellersParams, StrangeOasisParams, TallGrassParams,
+	DateGroveParams, DrylandParams, ForlornSavannaParams, GoettingenFollowParams, GroveCellVariant,
+	GroveDefinition, GroveExtent, GroveFrontend, GroveRecipe, GroveWorldSample, HighBushParams,
+	JerrysChaparralParams, JungleLowerMassivesParams, JungleMassivesParams, LeewardParams,
+	LevantineScrubParams, LowBushParams, MonsterGrassParams, OrchardParams, PalmShadeParams,
+	RiparianGeneralParams, RiparianMixParams, RiverineGreenParams, RollingOaksParams,
+	ShamanhomeParams, SpottyBushesParams, StorytellersParams, StrangeOasisParams, TallGrassParams,
 	TemperateLowerMassivesParams, TemperateMassivesParams, TradeWindsParams, TropicalThicketParams,
 	TropicalTuftsParams, TropicalUndergrowthParams, UnendingJungleParams, VineyardParams,
 	WanderingAcaciaParams, WildGrassParams,
@@ -50,10 +51,62 @@ impl ForestGroveRecipe {
 	}
 
 	pub fn grow(&self, world: &impl GroveWorldSample) -> ForestGroveTile {
-		match &self.cells {
-			None => self.kind.grow_tile(self.extent, world),
-			Some(cells) => self.kind.grow_on_cells(self.extent, cells, world),
+		self.kind.grow_selection(self.extent, self.cells.as_deref(), world)
+	}
+}
+
+impl ForestGroveKind {
+	/// Extra size at full maturity. Sparse, spreading crowns can fill more
+	/// space than the tighter ranks of palms and young trees. Leave the
+	/// massives, cultivated rows and dry scrub at their authored sizes.
+	fn canopy_growth(self) -> f32 {
+		match self {
+			Self::RollingOaks | Self::TradeWinds => 0.85,
+			Self::RiparianGeneral | Self::RiparianMix | Self::Storytellers => 0.70,
+			Self::Alpine | Self::ChristmasTaiga | Self::Leeward => 0.55,
+			Self::JungleLowerMassives | Self::TemperateLowerMassives => 0.45,
+			Self::GoettingenFollow | Self::PalmShade | Self::Shamanhome | Self::UnendingJungle => {
+				0.30
+			}
+			_ => 0.0,
 		}
+	}
+
+	/// Both sides of a blend use the same world-space stand age. Keep the
+	/// per-tree scale draw, roots and variant keys. Scaling the placement
+	/// before growth also carries the wider limbs into the collision graph.
+	fn forest_placements<V: Clone>(
+		self,
+		extent: GroveExtent,
+		cells: Option<&[Cell]>,
+		definition: fn() -> GroveDefinition<V>,
+		world: &impl GroveWorldSample,
+	) -> Option<Vec<GroveCellVariant<V>>> {
+		let growth = self.canopy_growth();
+		if cells.is_none() && growth == 0.0 {
+			// Unmodified uniform tiles can populate directly in build_on.
+			return None;
+		}
+		let grove = GroveFrontend::default().assemble(definition());
+		let mut placements = match cells {
+			Some(cells) => cells
+				.iter()
+				.filter_map(|cell| {
+					GroveRecipe::select_cell(&grove, cell, &extent, world).into_placed()
+				})
+				.collect(),
+			None => grove.populate(&extent, world),
+		};
+		if growth > 0.0 && !placements.is_empty() {
+			// A stand spans several crowns and can cross a 100 m tile edge.
+			let age = NoiseConfig::new(NoiseParams::default().with_frequency(1.0 / 150.0));
+			for tree in &mut placements {
+				let xz = Vec2::new(tree.position.x, tree.position.z);
+				let maturity = (0.5 + 0.5 * age.sample_2d(xz)).clamp(0.0, 1.0);
+				tree.scale *= 1.0 + growth * maturity;
+			}
+		}
+		Some(placements)
 	}
 }
 
@@ -76,14 +129,7 @@ macro_rules! impl_kind_recipe {
 				extent: GroveExtent,
 				world: &impl GroveWorldSample,
 			) -> ForestGroveTile {
-				match self {
-					$(Self::$Kind => ForestGroveTile::$Kind(
-						$Params::default()
-							.with_extent(extent)
-							.with_tree_variants(WORLD_FOREST_TREE_VARIANTS)
-							.build_on(world),
-					),)+
-				}
+				self.grow_selection(extent, None, world)
 			}
 
 			/// `select_cell` on `cells`, then grow those placements on `extent`.
@@ -93,20 +139,25 @@ macro_rules! impl_kind_recipe {
 				cells: &[Cell],
 				world: &impl GroveWorldSample,
 			) -> ForestGroveTile {
+				self.grow_selection(extent, Some(cells), world)
+			}
+
+			fn grow_selection(
+				self,
+				extent: GroveExtent,
+				cells: Option<&[Cell]>,
+				world: &impl GroveWorldSample,
+			) -> ForestGroveTile {
 				match self {
 					$(Self::$Kind => {
-						let grove = GroveFrontend::default()
-							.assemble(vegetation_groves::$mod::definition());
-						let placements = cells
-							.iter()
-							.filter_map(|cell| {
-								GroveRecipe::select_cell(&grove, cell, &extent, world).into_placed()
-							})
-							.collect();
 						let mut params = $Params::default()
 							.with_extent(extent)
 							.with_tree_variants(WORLD_FOREST_TREE_VARIANTS);
-						params.preview = params.preview.clone().with_resolved_placements(placements);
+						if let Some(placements) = self.forest_placements(
+							extent, cells, vegetation_groves::$mod::definition, world,
+						) {
+							params.preview = params.preview.with_resolved_placements(placements);
+						}
 						ForestGroveTile::$Kind(params.build_on(world))
 					})+
 				}
@@ -219,6 +270,49 @@ mod tests {
 	use anyhow::Result;
 	use bevy_math::Vec3;
 	use vegetation_groves::{cell_center, FlatTerrainSample, GroveExtent, OrchardParams};
+
+	#[test]
+	fn mature_stands_keep_roots_and_sizes_across_blend_paths() {
+		let kind = ForestGroveKind::RollingOaks;
+		let extent = GroveExtent::new(Vec3::ZERO, Vec3::new(240.0, 1.0, 240.0));
+		let world = FlatTerrainSample::default();
+		let authored = RollingOaksParams::default()
+			.with_extent(extent)
+			.with_tree_variants(WORLD_FOREST_TREE_VARIANTS)
+			.build_on(&world)
+			.plant_sites();
+		let uniform = kind.grow_tile(extent, &world).plant_sites();
+		let cells = extent.cells_overlapping(kind.cell_extent_xz());
+		let blended = kind.grow_on_cells(extent, &cells, &world).plant_sites();
+		assert_eq!(uniform, blended);
+		assert_eq!(uniform.len(), authored.len());
+		let mut smallest = f32::INFINITY;
+		let mut largest = 0.0_f32;
+		for (tree, source) in uniform.iter().zip(&authored) {
+			assert_eq!((tree.root, tree.up), (source.root, source.up));
+			let scale = tree.height_m / source.height_m;
+			assert!((1.0..=1.851).contains(&scale));
+			smallest = smallest.min(scale);
+			largest = largest.max(scale);
+		}
+		assert!(largest - smallest > 0.1, "expected distinct stand ages");
+	}
+
+	#[test]
+	fn cultivated_rows_dry_ground_and_massives_keep_authored_scale() {
+		use ForestGroveKind::*;
+		for kind in [
+			Orchard,
+			Vineyard,
+			Dryland,
+			WanderingAcacia,
+			TemperateMassives,
+			JungleMassives,
+			ConiferMassives,
+		] {
+			assert_eq!(kind.canopy_growth(), 0.0, "{kind:?}");
+		}
+	}
 
 	#[test]
 	fn orchard_cell_extent_matches_definition() -> Result<()> {

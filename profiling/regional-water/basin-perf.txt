@@ -1,0 +1,9 @@
+
+running 1 test
+basin seed=42 cold_us=9429 warm_lookup_ns=1685 realize_us=3153 sample_grade_hydro_ns=4374 points=54 reaches=47 features=48 hydro_nodes=394 max_local_contributors=10 plan_and_proposal_capacity_bytes=29184 hydro_node_shallow_capacity_bytes=165888 fine_cells=0 checksum=5432038.637682438
+basin seed=42 cold_stores=[("durham::terrain::base_noise::BaseTerrainNoise", 1), ("durham::terrain::cell::TerrainCellLayout", 1), ("durham::terrain::mesh::TerrainMeshAssets", 1), ("durham::terrain::regional::RegionalLandformCell", 1), ("durham::terrain::regional::RegionalLandformLayout", 1), ("durham::terrain::stamps::configs::TerrainStampConfigs", 1), ("durham::terrain::watersheds::basin::BasinCell", 16), ("durham::terrain::watersheds::basin::BasinLayout", 1), ("durham::terrain::watersheds::basin::DrainageComplexCell", 1), ("durham::terrain::watersheds::config::WatershedConfigs", 1)]
+basin seed=71 cold_us=8407 warm_lookup_ns=1120 realize_us=1683 sample_grade_hydro_ns=4203 points=55 reaches=48 features=50 hydro_nodes=405 max_local_contributors=11 plan_and_proposal_capacity_bytes=29396 hydro_node_shallow_capacity_bytes=173568 fine_cells=0 checksum=5089875.268085718
+basin seed=71 cold_stores=[("durham::terrain::base_noise::BaseTerrainNoise", 1), ("durham::terrain::cell::TerrainCellLayout", 1), ("durham::terrain::mesh::TerrainMeshAssets", 1), ("durham::terrain::regional::RegionalLandformCell", 1), ("durham::terrain::regional::RegionalLandformLayout", 1), ("durham::terrain::stamps::configs::TerrainStampConfigs", 1), ("durham::terrain::watersheds::basin::BasinCell", 16), ("durham::terrain::watersheds::basin::BasinLayout", 1), ("durham::terrain::watersheds::basin::DrainageComplexCell", 1), ("durham::terrain::watersheds::config::WatershedConfigs", 1)]
+test terrain::watersheds::basin::tests::basin_generation_diagnostic ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 92 filtered out; finished in 0.46s

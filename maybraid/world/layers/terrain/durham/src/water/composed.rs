@@ -29,6 +29,7 @@ use terrain_watersheds::WaterFill;
 /// the shared cascade chunk.
 #[derive(Clone, Debug)]
 pub struct ComposedWater {
+	pub(super) volume_terrain: bool,
 	/// Finished heightfield (same instance the sibling [`Terrain`](crate::terrain::Terrain) cell composed).
 	pub terrain: TerrainSdf,
 	/// Stamp-owned fills whose support intersects this cell's collection pass.
@@ -39,7 +40,7 @@ impl ComposedWater {
 	/// Compose stamp fills against a finished heightfield (water analogue of
 	/// [`Terrain::compose_sdf`](crate::terrain::Terrain::compose_sdf)).
 	pub fn compose(terrain: TerrainSdf, fills: Vec<WaterFill>) -> Self {
-		Self { terrain, fills }
+		Self { terrain, fills, volume_terrain: false }
 	}
 
 	/// Backward-compatible alias of [`Self::compose`].

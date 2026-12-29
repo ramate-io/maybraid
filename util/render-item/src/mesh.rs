@@ -24,11 +24,22 @@ impl MeshId {
 
 pub trait IdentifiedMesh {
 	fn id(&self) -> MeshId;
+
+	/// Custom vertex channels required by this mesh recipe. Bevy's disk
+	/// deserializer only restores registered attributes; built-ins need no entry.
+	/// Missing required channels make a cache entry a miss, so it can be rebuilt.
+	fn custom_vertex_attributes(&self) -> &'static [bevy::mesh::MeshVertexAttribute] {
+		&[]
+	}
 }
 
 impl<T: IdentifiedMesh + ?Sized> IdentifiedMesh for std::sync::Arc<T> {
 	fn id(&self) -> MeshId {
 		self.as_ref().id()
+	}
+
+	fn custom_vertex_attributes(&self) -> &'static [bevy::mesh::MeshVertexAttribute] {
+		self.as_ref().custom_vertex_attributes()
 	}
 }
 

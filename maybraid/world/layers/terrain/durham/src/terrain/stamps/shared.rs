@@ -92,6 +92,24 @@ pub fn leaf_selected(
 	occupancy_unit(center, occupancy_seed, spatial_correlation) < p
 }
 
+/// Small-feature selection preserves the configured low probability instead of
+/// comparing it directly to interpolated noise (whose values cluster near 0.5).
+/// Existing correlation modulates density; a leaf-stable uniform draw admits
+/// occasional hills/ravines even in a quiet plain. Large features retain the old gate.
+pub fn detail_leaf_selected(cell: Aabb3d, seed: u32, likelihood: f32, correlation: f32) -> bool {
+	if likelihood <= 0.0 {
+		return false;
+	}
+	if likelihood >= 1.0 {
+		return true;
+	}
+	let center = Vec2::new((cell.min.x + cell.max.x) * 0.5, (cell.min.z + cell.max.z) * 0.5);
+	let density = likelihood * (0.65 + 0.7 * (1.0 - occupancy_unit(center, seed, correlation)));
+	let draw =
+		sample_strength(seed.wrapping_add(cell_salt(cell)).wrapping_add(0x5A17_08E3), 0.0, 1.0);
+	draw < density.clamp(0.0, 1.0)
+}
+
 /// Smooth value noise in `[0, 1]` with lattice spacing `spatial_correlation`.
 fn occupancy_unit(p: Vec2, seed: u32, spatial_correlation: f32) -> f32 {
 	let spacing = spatial_correlation.max(1.0);
@@ -197,4 +215,28 @@ pub trait LeafAabbs: Sized {
 pub trait StampLeaf {
 	fn cell(&self) -> Aabb3d;
 	fn modulations(&self) -> &[StampModulation];
+}
+
+#[cfg(test)]
+mod detail_selection_tests {
+	use crate::terrain::stamps::shared::*;
+
+	#[test]
+	fn low_likelihood_retains_sparse_small_features_across_seeds() {
+		for seed in [42, 71, 127, 256] {
+			let mut selected = 0;
+			for z in -16..16 {
+				for x in -16..16 {
+					let cell = OffsetControllerGrid::new(320.0, Vec2::ZERO).cell_bounds(x, z);
+					assert!(!detail_leaf_selected(cell, seed, 0.0, 8000.0));
+					assert!(detail_leaf_selected(cell, seed, 1.0, 8000.0));
+					selected += usize::from(detail_leaf_selected(cell, seed, 0.1, 8000.0));
+				}
+			}
+			assert!(
+				(35..180).contains(&selected),
+				"seed {seed}: sparse occupancy collapsed or became dense ({selected}/1024)"
+			);
+		}
+	}
 }

@@ -109,6 +109,8 @@ impl_band_layout_consts!(PrePocketHighPassLayout);
 #[derive(Resource, Debug, Clone)]
 pub struct WatershedConfigs {
 	pub seed: u32,
+	/// Bounded regional drainage, independent of pocket occupancy bands.
+	pub basin: terrain_watersheds::BasinPlanningConfig,
 	pub low_pass: WatershedBandConfig,
 	pub high_pass: WatershedBandConfig,
 }
@@ -135,6 +137,7 @@ impl Default for WatershedConfigs {
 		high_bog.fill.peak_above_w = 1.0;
 		Self {
 			seed,
+			basin: terrain_watersheds::BasinPlanningConfig::default(),
 			low_pass: WatershedBandConfig::from_layout::<PrePocketLowPassLayout>(
 				seed, low_lake, low_stream, low_bog,
 			),

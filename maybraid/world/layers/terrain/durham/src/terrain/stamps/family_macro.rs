@@ -30,6 +30,8 @@ macro_rules! define_stamp_family {
 		strength: ($strength_min:expr, $strength_max:expr),
 		config_family: $config_family:ident,
 		config_band: $config_band:ident,
+		detail_budget: ($budget_fraction:expr, $budget_max:expr, $edge_fraction:expr),
+		small_features: $small_features:expr,
 		|$bounds:ident, $seed:ident, $height_at:ident, $params:ident| $build:expr
 	) => {
 		/// Controller-grid layout for this jersey family band.
@@ -163,7 +165,8 @@ macro_rules! define_stamp_family {
 				let base = cx.get_or_generate::<$crate::terrain::base_noise::BaseTerrainNoise>(
 					lod::gen::Id::Universal,
 				)?;
-				Some((Self::on_leaf(cell, &configs, &base), cell))
+				let regions = $crate::terrain::regional::RegionalTerrain::gather(cx, cell)?;
+				Some((Self::on_leaf_with_regions(cell, &configs, &base, &regions), cell))
 			}
 		}
 
@@ -175,7 +178,28 @@ macro_rules! define_stamp_family {
 				configs: &$crate::terrain::stamps::configs::TerrainStampConfigs,
 				base: &$crate::terrain::base_noise::BaseTerrainNoise,
 			) -> Self {
+				let regions = $crate::terrain::regional::RegionalTerrain::from_base(
+					base.clone(),
+					configs,
+					cell,
+				);
+				Self::on_leaf_with_regions(cell, configs, base, &regions)
+			}
+
+			fn on_leaf_with_regions(
+				cell: bevy::shape::Aabb3d,
+				configs: &$crate::terrain::stamps::configs::TerrainStampConfigs,
+				base: &$crate::terrain::base_noise::BaseTerrainNoise,
+				regions: &$crate::terrain::regional::RegionalTerrain,
+			) -> Self {
 				let family = &configs.$config_family.$config_band;
+				let center = bevy::math::Vec2::new(
+					(cell.min.x + cell.max.x) * 0.5,
+					(cell.min.z + cell.max.z) * 0.5,
+				);
+				let character = regions.character_at(center.x, center.y);
+				let axis = character.prevailing_axis;
+				let datum = regions.height_at(center.x, center.y);
 				let $seed =
 					$crate::terrain::stamps::shared::family_seed(base.seed, cell, $family_salt);
 				// Occupancy gate: spatially correlated value noise at leaf center.
@@ -184,12 +208,23 @@ macro_rules! define_stamp_family {
 					family.seed,
 					$family_salt,
 				);
-				if !$crate::terrain::stamps::shared::leaf_selected(
-					cell,
-					occ_seed,
-					family.likelihood,
-					family.spatial_correlation,
-				) {
+				let likelihood = family.likelihood * character.stamp_density;
+				let selected = if configs.character.enabled && $small_features {
+					$crate::terrain::stamps::shared::detail_leaf_selected(
+						cell,
+						occ_seed,
+						likelihood,
+						family.spatial_correlation,
+					)
+				} else {
+					$crate::terrain::stamps::shared::leaf_selected(
+						cell,
+						occ_seed,
+						likelihood,
+						family.spatial_correlation,
+					)
+				};
+				if !selected {
 					return Self { cell, modulations: Vec::new() };
 				}
 				let $bounds = $crate::terrain::stamps::shared::bounds2(cell);
@@ -200,11 +235,45 @@ macro_rules! define_stamp_family {
 				);
 				let $params =
 					terrain_stamps::StampStrength::with_strength(family.stamp.clone(), strength);
-				let height = |x: f32, z: f32| base.height_at(x, z);
+				let height = |x: f32, z: f32| {
+					if !configs.character.enabled {
+						return base.height_at(x, z);
+					}
+					let delta = bevy::math::Vec2::new(x, z) - center;
+					let p =
+						center + axis * delta.x + bevy::math::Vec2::new(-axis.y, axis.x) * delta.y;
+					// The oriented survey remains within the leaf-owned dependency domain.
+					regions.height_at(
+						p.x.clamp(cell.min.x, cell.max.x),
+						p.y.clamp(cell.min.z, cell.max.z),
+					) - datum
+				};
 				let $height_at: Option<&dyn Fn(f32, f32) -> f32> = Some(&height);
 				// Hard-clip + edge ease to the leaf AABB so support is identity
 				// outside the leaf (neighbors may omit this stamp).
-				let modulations = terrain_stamps::StampModulation::bind_all($build, $bounds);
+				let authored: Vec<terrain_stamps::StampModulation> = $build;
+				let modulations = if !configs.character.enabled {
+					terrain_stamps::StampModulation::bind_all(authored, $bounds)
+				} else if authored.is_empty() {
+					Vec::new()
+				} else {
+					let short = $bounds.extent().min_element();
+					vec![terrain_stamps::StampModulation::CellBound {
+						domain: terrain_stamps::CellDomainMask::new(
+							$bounds,
+							short * $edge_fraction,
+						),
+						inner: Box::new(terrain_stamps::StampModulation::CharacterBound {
+							field: configs.character,
+							center,
+							axis,
+							datum,
+							displacement_budget: (short * $budget_fraction).min($budget_max),
+							strength_floor: if $small_features { 0.35 } else { 0.0 },
+							inner: Box::new(terrain_stamps::StampModulation::Sequence(authored)),
+						}),
+					}]
+				};
 				Self { cell, modulations }
 			}
 		}

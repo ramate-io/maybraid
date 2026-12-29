@@ -4525,8 +4525,10 @@ dependencies = [
  "lod",
  "lod-avian",
  "log",
+ "procedural-common",
  "render-item",
  "terrain-shaders",
+ "terrain-watersheds",
 ]
 
 [[package]]
@@ -12442,6 +12444,7 @@ dependencies = [
  "durham",
  "lod",
  "lod-avian",
+ "terrain-watersheds",
  "vegetation-grass-field",
  "vegetation-shaders",
 ]

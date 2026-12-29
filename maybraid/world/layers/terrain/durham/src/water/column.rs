@@ -25,6 +25,11 @@ impl ComposedWater {
 	/// Union of fills uses max \(W\), matching [`Self::sign_uniform_on_y`].
 	pub fn column_at(&self, x: f32, z: f32) -> Option<WaterColumn> {
 		let bed = self.terrain.height_at_with_all_modulations(x, z);
+		self.column_above(x, z, bed)
+	}
+
+	/// Reuse the exact elevation already sampled at a shared mesh vertex.
+	pub(crate) fn column_above(&self, x: f32, z: f32, bed: f32) -> Option<WaterColumn> {
 		let mut wet_top = f32::NEG_INFINITY;
 		let mut any_wet = false;
 		for fill in &self.fills {
@@ -33,7 +38,7 @@ impl ComposedWater {
 				wet_top = wet_top.max(hi);
 			}
 		}
-		if any_wet && wet_top.is_finite() {
+		if any_wet && wet_top.is_finite() && bed.is_finite() && wet_top > bed {
 			Some(WaterColumn { surface: wet_top, bed })
 		} else {
 			None
@@ -136,5 +141,16 @@ mod tests {
 		assert_eq!(water.column_at(-8.0, 0.0).map(|c| c.surface), Some(30.0));
 		assert_eq!(water.column_at(8.0, 0.0).map(|c| c.surface), Some(34.0));
 		Ok(())
+	}
+	#[test]
+	fn exposed_bed_and_dry_islands_are_not_gameplay_water() {
+		let terrain = TerrainSdf::new(1, 20.0);
+		let bed = terrain.height_at_with_all_modulations(0.0, 0.0);
+		for level in [bed, bed - 1.0] {
+			let water = ComposedWater::compose(terrain.clone(), vec![flat_fill(level, 50.0)]);
+			assert!(water.column_at(0.0, 0.0).is_none());
+			// Mesh half-space intentionally survives beneath the occluding terrain.
+			assert!(water.fills[0].wet_y_span_at(0.0, 0.0, bed).is_some());
+		}
 	}
 }

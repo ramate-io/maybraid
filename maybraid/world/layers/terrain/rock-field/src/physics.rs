@@ -342,7 +342,7 @@ mod tests {
 			yaw: 0.6,
 			dip: 0.1,
 			tone: 0.,
-			wet: 0.,
+			water_level: None,
 			support: 0.,
 		};
 		let patch = Arc::new(Patch { owner: key, blocks: vec![block], overflow: 0 });

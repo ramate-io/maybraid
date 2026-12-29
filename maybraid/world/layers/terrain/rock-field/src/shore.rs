@@ -1,5 +1,8 @@
 //! Dressing reads the final surface. The underlying crest is a Durham height
 //! operation and cannot be affected by patch residency or mesh resolution.
+mod river;
+pub(crate) use river::dress_banks;
+
 use super::*;
 use crate::recipe::rand;
 use durham::terrain::coast::ShoreSpine;
@@ -68,7 +71,7 @@ pub(crate) fn dress(
 			yaw,
 			dip,
 			tone,
-			wet: spine.level,
+			water_level: Some(spine.level),
 			support: low,
 		});
 	}

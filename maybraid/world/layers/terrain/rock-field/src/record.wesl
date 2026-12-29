@@ -3,7 +3,7 @@ struct Rock {
     center_kind: vec4<f32>,
     half_seed: vec4<f32>,
     axis: vec4<f32>,
-    // Mineral tone, water level, debug owner hue, lowest sampled support.
+    // Mineral tone, water level (-1e20 on dry ground), debug owner hue, lowest sampled support.
     pigment: vec4<f32>,
 }
 

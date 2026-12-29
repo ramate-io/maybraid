@@ -1,5 +1,6 @@
 //! Heightfield SDF terrain with elevation modulations.
 
+use crate::terrain::sampling::{RefinementHint, SamplingDomain};
 use bevy::prelude::*;
 use chunk::cascade::CascadeChunk;
 use procedural_common::{NoiseConfig, NoiseParams, NoiseType};
@@ -20,6 +21,9 @@ pub trait ElevationModulation: Send + Sync + Debug {
 		index: usize,
 	) -> f32;
 
+	/// Emit hints in world coordinates. Include any inputs in mesh_identity.
+	fn refinement_hints(&self, _domain: SamplingDomain, _emit: &mut dyn FnMut(RefinementHint)) {}
+
 	/// Deterministic CpuShot identity fragment.
 	///
 	/// Override when [`Debug`] includes `HashMap` buckets or other unstable
@@ -33,8 +37,10 @@ pub trait ElevationModulation: Send + Sync + Debug {
 /// `f(p) = p.y - height(p.x, p.z)` intersected with bedrock.
 #[derive(Clone)]
 pub struct TerrainSdf {
+	pub(super) grid_cache: super::adaptive::GridCache,
 	noise: NoiseConfig,
 	height_scale: f32,
+	character: Option<terrain_stamps::TerrainCharacterField>,
 	elevation_modulations: Vec<Arc<dyn ElevationModulation>>,
 	bounds: Option<[Vec2; 4]>,
 }
@@ -46,6 +52,8 @@ impl Debug for TerrainSdf {
 		f.debug_struct("TerrainSdf")
 			.field("noise_params", self.noise.params())
 			.field("height_scale", &self.height_scale)
+			.field("character", &self.character)
+			.field("spectrum_revision", &3_u32)
 			.field("modulations", &modulations)
 			.field("bounds", &self.bounds)
 			.finish()
@@ -61,15 +69,30 @@ impl TerrainSdf {
 			octaves: 4,
 			noise_type: NoiseType::Perlin,
 		});
-		Self { noise, height_scale, elevation_modulations: Vec::new(), bounds: None }
+		Self {
+			noise,
+			height_scale,
+			character: None,
+			grid_cache: Default::default(),
+			elevation_modulations: Vec::new(),
+			bounds: None,
+		}
+	}
+
+	pub fn with_character(mut self, field: terrain_stamps::TerrainCharacterField) -> Self {
+		self.grid_cache = Default::default();
+		self.character = Some(field);
+		self
 	}
 
 	pub fn with_bounds(mut self, bounds: [Vec2; 4]) -> Self {
+		self.grid_cache = Default::default();
 		self.bounds = Some(bounds);
 		self
 	}
 
 	pub fn add_elevation_modulation(&mut self, modulation: Box<dyn ElevationModulation>) {
+		self.grid_cache = Default::default();
 		self.elevation_modulations.push(Arc::from(modulation));
 	}
 
@@ -90,7 +113,11 @@ impl TerrainSdf {
 		let mut amplitude = 1.0;
 		let mut frequency = self.noise.params().frequency;
 		let seed = self.noise.params().seed;
-		for _ in 0..self.noise.params().octaves.max(1) {
+		let character = self.character.map(|field| field.sample(Vec2::new(world_x, world_z)));
+		// Frequency doubles each octave. Decaying amplitude faster than one half
+		// makes slope contributions shrink with scale instead of accumulating equally.
+		let conditioned = self.character.is_some_and(|field| field.enabled);
+		for band in 0..self.noise.params().octaves.max(1) {
 			let octave = NoiseConfig::new(NoiseParams {
 				seed,
 				frequency,
@@ -98,8 +125,22 @@ impl TerrainSdf {
 				octaves: 1,
 				noise_type: NoiseType::Perlin,
 			});
-			height += octave.sample_2d(Vec2::new(world_x, world_z)) * amplitude;
-			amplitude *= 0.5;
+			let gain = character.map_or(1.0, |c| if band < 2 { c.relief } else { c.roughness });
+			height += octave.sample_2d(Vec2::new(world_x, world_z)) * amplitude * gain;
+			// Only the smaller bands recover contrast in already rough character.
+			// Broad relief and quiet-region detail keep their existing spectrum.
+			let detail_activity =
+				character.map_or(0.0, |c| ((c.roughness - 0.3) / 0.9).clamp(0.0, 1.0));
+			let decay = if conditioned {
+				if band == 0 {
+					0.38
+				} else {
+					0.38 + 0.12 * detail_activity
+				}
+			} else {
+				0.5
+			};
+			amplitude *= decay;
 			frequency *= 2.0;
 		}
 
@@ -107,6 +148,14 @@ impl TerrainSdf {
 		let sign = height.signum();
 		let height = sign * height.abs().powf(exponent);
 		height * self.height_scale
+	}
+
+	pub(super) fn bedrock_level(&self) -> f32 {
+		-self.height_scale * 4.0
+	}
+
+	pub(super) fn modulations(&self) -> &[Arc<dyn ElevationModulation>] {
+		&self.elevation_modulations
 	}
 
 	pub fn height_at_with_all_modulations(&self, world_x: f32, world_z: f32) -> f32 {
@@ -121,7 +170,7 @@ impl TerrainSdf {
 impl Sdf for TerrainSdf {
 	fn distance(&self, p: Vec3) -> f32 {
 		let terrain_height = self.height_at_with_all_modulations(p.x, p.z);
-		let bedrock_level = -self.height_scale * 4.0;
+		let bedrock_level = self.bedrock_level();
 		let d_surface = p.y - terrain_height;
 		let d_bedrock = bedrock_level - p.y;
 		d_surface.max(d_bedrock)
@@ -130,7 +179,7 @@ impl Sdf for TerrainSdf {
 	fn sign_uniform_on_y(&self, x: f32, z: f32) -> SignUniformIntervals {
 		let mut intervals = SignUniformIntervals::default();
 		intervals.insert_boundary(SignBoundary { min: f32::NEG_INFINITY, sign: Sign::Positive });
-		let bedrock_level = -self.height_scale * 4.0;
+		let bedrock_level = self.bedrock_level();
 		intervals.insert_boundary(SignBoundary { min: bedrock_level, sign: Sign::Negative });
 		let height = self.height_at_with_all_modulations(x, z);
 		intervals.insert_boundary(SignBoundary { min: height, sign: Sign::Positive });
@@ -174,6 +223,10 @@ impl ComposedTerrain {
 
 	pub fn terrain(&self) -> &TerrainSdf {
 		&self.terrain
+	}
+
+	pub(super) fn tube(&self) -> Option<&sdf::TubeSdf> {
+		self.tube.as_ref()
 	}
 
 	pub fn with_tube(mut self, tube: sdf::TubeSdf) -> Self {

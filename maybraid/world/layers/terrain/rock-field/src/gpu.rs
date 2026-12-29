@@ -56,6 +56,12 @@ fn spawn_presenter(mut commands: Commands) {
 		NotShadowCaster,
 	));
 }
+// The render app owns the adapter. Admit the physical stream only after
+// startup has accepted the matching renderer. Headless worlds can still
+// drive the stream independently for collision tests.
+#[derive(Clone, Resource, Default)]
+struct Supported(std::sync::Arc<std::sync::atomic::AtomicBool>);
+
 pub fn install(app: &mut App) {
 	if app.get_sub_app(RenderApp).is_none() {
 		return;
@@ -79,7 +85,14 @@ pub fn install(app: &mut App) {
 		ExtractComponentPlugin::<RockPresenter>::default(),
 	))
 	.add_systems(Startup, spawn_presenter);
+	let supported = Supported::default();
+	let gate = supported.clone();
+	app.configure_sets(
+		Update,
+		RockSystems.run_if(move || gate.0.load(std::sync::atomic::Ordering::Relaxed)),
+	);
 	app.sub_app_mut(RenderApp)
+		.insert_resource(supported)
 		.add_render_command::<Opaque3d, DrawRock>()
 		.add_render_command::<Shadow, CastRock>()
 		.add_systems(RenderStartup, init)
@@ -145,6 +158,7 @@ fn supported(flags: DownlevelFlags, limit: u32) -> bool {
 }
 
 fn init(
+	support: Res<Supported>,
 	mut commands: Commands,
 	device: Res<RenderDevice>,
 	queue: Res<RenderQueue>,
@@ -265,6 +279,7 @@ fn init(
 		z.format = CORE_3D_SHADOW_MAP_FORMAT;
 	}
 	let shadow = cache.queue_render_pipeline(depth);
+	support.0.store(true, std::sync::atomic::Ordering::Relaxed);
 	commands.insert_resource(Pipelines {
 		paint,
 		filter,
@@ -390,7 +405,7 @@ fn encode(patch: &Patch) -> [u8; SLOT_BYTES] {
 			b.center.extend(b.id.recipe as u32 as f32),
 			b.half.extend(b.profile_seed() as f32),
 			Vec4::new(b.yaw.cos(), b.yaw.sin(), b.dip.cos(), b.dip.sin()),
-			Vec4::new(b.tone, b.wet, hue, b.support),
+			Vec4::new(b.tone, b.water_level.unwrap_or(-1.0e20), hue, b.support),
 		];
 		for (word, n) in dest.chunks_exact_mut(4).zip(values.into_iter().flat_map(|v| v.to_array()))
 		{
@@ -684,7 +699,7 @@ mod tests {
 			yaw: 0.,
 			dip: 0.,
 			tone: 0.5,
-			wet: -400.,
+			water_level: Some(-400.),
 			support: -412.,
 		};
 		let data = encode(&Patch { owner: b.id.owner, blocks: vec![b], overflow: 0 });

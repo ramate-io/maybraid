@@ -268,8 +268,10 @@ impl<P: CanopyProxy, G: ForestGround> hcsg::GenerationScheme for BumpedOut<P, G>
 				.with_palette(palette)
 				.with_raster(RASTER_BITE_SIZE, proxy.samples.map(|s| s.stand_species() as f32))
 				.with_scalars(style.into_iter().chain([GROVE_PRESENT_RADIUS_M]));
-			Some(StandPatch::sample(cell.max.x - cell.min.x, |x, z| {
-				G::height_at(&surface, cell.min.x + x, cell.min.z + z)
+			Some(StandPatch::sample_with_water(cell.max.x - cell.min.x, |x, z| {
+				let (x, z) = (cell.min.x + x, cell.min.z + z);
+				let bed = G::height_at(&surface, x, z);
+				(bed, G::submerged(&surface, x, z, bed))
 			}))
 		} else {
 			None
