@@ -182,7 +182,7 @@ The river workshop is unchanged this round. Three vat arrangements keep the seco
 
 ## Capture notes
 
-The playground placed each study in the streamed [Discovery landscape](https://github.com/ramate-io/maybraid/pull/1742). The captures use the native visual style, low shadows and proxy canopy shadows on software Vulkan. East Ridge uses seed 17. The other studies use seed 73. Each WebP retains the 1280 × 800 camera frame.
+The playground placed each study in the streamed [Discovery landscape](https://github.com/ramate-io/maybraid/pull/1742). The captures use the native visual style, low shadows and proxy canopy shadows on software Vulkan. East Ridge uses seed 17. The other studies use seed 73. The Dye Mill frames are 1152 × 720. All other views are 1280 × 800.
 
 These views show generated architecture. The Fold has furnished layouts in all ten residential towers, with 78 floors in this seed. The 18 freight towers remain solid. Eclipse has an open entrance and modeled aisles. The lifts and door leaves are static. Game collision, routing and streaming still need integration checks.
 
