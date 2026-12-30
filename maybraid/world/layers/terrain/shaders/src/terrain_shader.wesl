@@ -26,7 +26,7 @@ import bevy_pbr::render::forward_io::VertexOutput;
 import bevy_pbr::render::mesh_view_bindings::view;
 import bevy_pbr::render::mesh_view_bindings::globals;
 import bevy_pbr::render::pbr_fragment::pbr_input_from_vertex_output;
-import terrain_shaders::ground_cover::ground_pigment;
+import terrain_shaders::ground_cover::{ground_pigment, exposed_stone};
 import terrain_shaders::terrain_lighting::terrain_lighting;
 
 //---------------------------------------------------------
@@ -77,11 +77,13 @@ struct DurhamTerrainGround {
     grid: vec4<f32>,
     weights: array<vec4<f32>, 81>,
     habitat: array<vec4<f32>, 81>,
+    pigment: array<vec4<f32>, 81>,
 }
 
 struct GroundMix {
     climate: vec4<f32>,
     habitat: vec4<f32>,
+    pigment: vec4<f32>,
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(4)
@@ -91,7 +93,7 @@ var<uniform> habitats: DurhamTerrainGround;
 // sample window changes only the array indices, never the blend.
 fn ground_weights(p: vec2<f32>) -> GroundMix {
     if (habitats.grid.z <= 0.0) {
-        return GroundMix(vec4<f32>(0.0), vec4<f32>(0.0));
+        return GroundMix(vec4<f32>(0.0), vec4<f32>(0.0), vec4<f32>(1.0, 1.0, 1.0, 0.0));
     }
     // Same displacement as TerrainGroundUniform::interpolate on grass tiles.
     let warp = sin(p.yx * vec2<f32>(0.0063,0.0057));
@@ -114,7 +116,12 @@ fn ground_weights(p: vec2<f32>) -> GroundMix {
         mix(habitats.habitat[base + 9u], habitats.habitat[base + 10u], f.x),
         f.y
     );
-    return GroundMix(climate, species);
+    let pigment = mix(
+        mix(habitats.pigment[base], habitats.pigment[base + 1u], f.x),
+        mix(habitats.pigment[base + 9u], habitats.pigment[base + 10u], f.x),
+        f.y
+    );
+    return GroundMix(climate, species, pigment);
 }
 
 
@@ -847,10 +854,15 @@ fn grass_value_noise(
 
 
 fn grass_patch_noise(p: vec2<f32>) -> f32 {
-    return grass_value_noise(
-        p / GRASS_PATCH_SCALE_M,
-        701u
-    );
+    // Bend the moisture contours and cross them with finer oblique grain.
+    // The former single, axis-aligned octave left square clearings.
+    let q = p / GRASS_PATCH_SCALE_M;
+    let bend = vec2<f32>(sin(dot(q,vec2<f32>(0.54,1.13))),
+        sin(dot(q,vec2<f32>(1.03,-0.42)))) * 0.47;
+    let fine = vec2<f32>(dot(q,vec2<f32>(1.47,2.13)),dot(q,vec2<f32>(-2.13,1.47)));
+    return 0.64 * grass_value_noise(q + bend,701u)
+        + 0.24 * grass_value_noise(fine,137u)
+        + 0.12 * grass_value_noise(q * 6.7,191u);
 }
 
 
@@ -1340,7 +1352,7 @@ fn fragment(
     // ground keep their mineral colour. Keep needle/litter beds subdued.
     let drift = smoothstep(0.24, 0.72, pigment.drift);
     let stand_cover = saturate(cover.y + 0.88 * cover.z + 0.70 * cover.w);
-    let distant = smoothstep(38.0, 94.0, camera_distance) * stand_cover;
+    let distant = smoothstep(48.0, 128.0, camera_distance) * stand_cover;
     let tips = mix(pigment.wash, species_color, assigned);
     let bed = mix(soil, tips * (0.29 + 0.20 * drift), distant * (0.38 + 0.32 * drift));
     let base_palette = strata
@@ -1377,11 +1389,24 @@ fn fragment(
             visual_height
         );
 
-    // Do not stamp terrain-style cracks onto vertical
-    // cliff faces.
+    // Project the grain obliquely so steep faces do not turn into stripes.
+    let plane = relief_p + P.y * vec2<f32>(0.43,-0.29);
+    let grain = vec2<f32>(dot(plane,vec2<f32>(0.82,0.57)),
+        dot(plane,vec2<f32>(-0.57,0.82)));
+    let bank = grass_value_noise(grain * 0.009, 147u);
+    let vein = grass_value_noise(grain * vec2<f32>(0.15,0.31)
+        + 0.63 * sin(plane.yx * 0.53), 941u);
+
     // Exposed mineral ground keeps its fissures. Humus fills them in
     // under grass and woodland, in both the flat and parallax paths.
-    let fissures = 1.0 - grass_slope * dot(cover.yzw, vec3<f32>(0.87, 0.93, 0.78));
+    let sand = ground_mix.pigment.w * grass_slope;
+    let stone = exposed_stone(relief_p, macro_n.y) * (1.0 - sand) * grass_slope;
+    // Interrupt the cellular network with the same broken grain used by
+    // the mineral wash. Leave the distance function unwarped so the
+    // compact neighbourhood and normal bounds still hold.
+    let fracture = smoothstep(0.47, 0.78, vein + 0.12 * stone);
+    let fissures = fracture * (1.0 - sand)
+        * (1.0 - grass_slope * dot(cover.yzw, vec3<f32>(0.87, 0.93, 0.78)));
     let pattern_cavity =
         mix(
             1.0,
@@ -1409,17 +1434,17 @@ fn fragment(
     //-----------------------------------------------------
 
     let authored_coverage =
-        grass_authored_coverage()
+        grass_authored_coverage() * (1.0 - 0.94 * stone)
         * (1.0 - smoothstep(0.40, 0.90, cover.x))
         * (1.0 - 0.18 * cover.z - 0.25 * cover.w);
     let climate_tint = vec3<f32>(1.0)
         + vec3<f32>(0.23, -0.26, -0.22) * cover.x
-        + vec3<f32>(-0.41, -0.42, 0.38) * cover.y
-        + vec3<f32>(-0.67, -0.52, 0.48) * cover.z
-        + vec3<f32>(-0.52, -0.50, 0.40) * cover.w;
-    let drift_tint = mix(climate_tint, pigment.wash * vec3<f32>(1.6,0.85,3.8), cover.y * 0.58);
+        + vec3<f32>(-0.14, -0.21, -0.43) * cover.y
+        + vec3<f32>(-0.51, -0.40, -0.28) * cover.z
+        + vec3<f32>(-0.49, -0.52, -0.11) * cover.w;
+    let drift_tint = mix(climate_tint, pigment.wash * vec3<f32>(1.65,0.88,1.8), cover.y * 0.58);
     let turf_tint = drift_tint * (1.0 - 0.9 * assigned)
-        + species_color * vec3<f32>(1.72,0.89,3.5);
+        + species_color * vec3<f32>(1.74,0.93,1.95);
 
     var regional_lushness = 0.0;
     var local_threshold = 0.0;
@@ -1768,6 +1793,58 @@ fn fragment(
     //-----------------------------------------------------
     // PBR
     //-----------------------------------------------------
+
+    ground *= mix(vec3<f32>(1.0), ground_mix.pigment.rgb, grass_slope);
+    // Broad changes in soil and sun exposure survive the close relief pass.
+    let mineral = mix(vec3<f32>(0.195,0.185,0.216),vec3<f32>(0.57,0.396,0.235),bank);
+    let shelf = mineral * (0.75 + 0.69 * vein - 0.24 * fracture * (1.0 - visual_height));
+    let exposed = saturate(stone * (0.42 + vein * 0.97) + (1.0 - grass_slope) * 0.43);
+    ground *= mix(vec3<f32>(0.70,0.79,0.88), vec3<f32>(1.38,1.17,0.87), bank)
+        * (0.90 + 0.20 * vein);
+    ground = mix(ground, shelf * base_color.rgb, exposed * 0.68);
+    grass_roughness = mix(grass_roughness, 0.67 + 0.26 * vein, exposed);
+
+    // Chipped gravel with a narrow contact shadow. Fade before the bevel
+    // falls below a pixel. Smaller flecks extend into the adjacent dirt.
+    let grit = (1.0 - smoothstep(0.055,0.22,footprint)) * grass_slope * (1.0 - sand);
+    if (grit > 0.0) {
+        let q = vec2<f32>(dot(relief_p,vec2<f32>(0.87,0.49)),
+            dot(relief_p,vec2<f32>(-0.49,0.87))) * vec2<f32>(1.17,1.70);
+        let id = vec2<i32>(floor(q));
+        let r = relief_random(id,51u);
+        let jitter = vec2<f32>(relief_random(id,73u),relief_random(id,29u)) - 0.5;
+        let size = (0.065 + 0.26 * stone) * (0.52 + 0.48 * r);
+        let delta = (fract(q) - 0.5 - jitter * (0.97 - 2.0 * size)) / size;
+        let angle = relief_random(id, 152u) * 6.2831853;
+        let axis = vec2<f32>(cos(angle),sin(angle));
+        let uv = vec2<f32>(dot(delta,axis),dot(delta,vec2<f32>(-axis.y,axis.x)));
+        let d = max(length(uv * vec2<f32>(1.0,1.27)),abs(uv.x - uv.y) * 0.96);
+        let mask = grit * smoothstep(0.42,0.81,vein + r * 0.32)
+            * smoothstep(0.12,0.53,relief_random(id,97u));
+        let face = (1.0 - smoothstep(0.67,0.96,d)) * mask;
+        let chip = mineral * (0.64 + r * 0.63 + 0.32 * smoothstep(-0.2,0.2,uv.y));
+        ground *= 1.0 - 0.46 * mask * (1.0 - smoothstep(0.87,1.2,d));
+        ground = mix(ground,chip * base_color.rgb,face);
+        n = normalize(n + face * vec3<f32>(delta.x,0.0,delta.y) * 0.46);
+    }
+    if (sand > 0.001) {
+        // Continuous across the buried skirt. Align the small ripple trains
+        // and long streaks with the prevailing wind of the dune field.
+        let wind = vec2<f32>(0.93937, 0.34290);
+        let along = dot(relief_p, wind);
+        let across = dot(relief_p, vec2<f32>(-wind.y, wind.x));
+        let sweep = sin(across * 0.28 + 1.6 * sin(along * 0.095));
+        let phase = along * 16.0 + 3.2 * sweep + sin(across * 1.9);
+        let detail = 1.0 - smoothstep(0.045, 0.18, footprint);
+        let ripple = sin(phase) * detail;
+        let lee = dot(macro_n.xz, wind);
+        let gold = mix(vec3<f32>(0.59, 0.245, 0.109), vec3<f32>(0.99, 0.702, 0.362),
+            saturate(0.53 - 1.30 * lee + 0.11 * sweep + 0.55 * (bank - 0.5) + 0.34 * (pigment.drift - 0.5)));
+        let grains = gold * (0.86 + 0.085 * ripple + 0.06 * mineral_light + 0.14 * vein);
+        ground = mix(ground, grains * base_color.rgb, sand);
+        let tilt = (cos(phase) + 0.30 * cos(2.0 * phase)) * 0.085 * detail;
+        n = normalize(mix(n, macro_n - vec3<f32>(wind.x, 0.0, wind.y) * tilt, sand));
+    }
 
     pbr_input.material.base_color =
         vec4<f32>(

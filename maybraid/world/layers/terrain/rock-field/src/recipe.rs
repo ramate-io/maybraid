@@ -29,6 +29,7 @@ pub enum Recipe {
 	Fin,
 	Shelf,
 	Tor,
+	Dune,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -90,6 +91,7 @@ pub type Samples = Result<Surface, Pending>;
 pub struct Patch {
 	pub owner: Owner,
 	pub blocks: Vec<Block>,
+	pub dunes: Option<crate::Dunes>,
 	pub overflow: usize,
 }
 
@@ -164,7 +166,7 @@ impl Patch {
 		cell: Owner,
 		mut sample: impl FnMut(Vec2) -> Samples,
 	) -> Result<Self, Pending> {
-		let mut patch = Self { owner: cell, blocks: Vec::new(), overflow: 0 };
+		let mut patch = Self { owner: cell, blocks: Vec::new(), dunes: None, overflow: 0 };
 		let base = origin(cell);
 		let id = |recipe, candidate| FeatureId { world, owner: cell, recipe, candidate };
 		for site in outcrop(world, cell) {
@@ -301,7 +303,7 @@ mod tests {
 
 	#[test]
 	fn overflow_preserves_the_first_structural_records() {
-		let mut p = Patch { owner: (0, 0), blocks: vec![], overflow: 0 };
+		let mut p = Patch { owner: (0, 0), blocks: vec![], dunes: None, overflow: 0 };
 		for i in 0..CAPACITY + 7 {
 			p.insert(Block {
 				id: FeatureId {

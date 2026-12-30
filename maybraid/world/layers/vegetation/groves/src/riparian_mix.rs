@@ -179,8 +179,7 @@ const SHELTERED_TEMPERATE_CONIFER_CANOPY_MIX: PaletteMix = PaletteMix::new(&[
 impl RiparianMixCell {
 	/// Authored ordered distribution: explicit `None`, then variants in declaration order.
 	///
-	/// Placed weights total `4.45` (RFC relative proportions); the `None` weight of `10.9` puts
-	/// the placed share at `4.45 / 15.35 ≈ 0.29`, mid RFC `DENSITY_RANGE` (`0.18..0.40`).
+	/// The placed share before terrain constraints and young trees is `4.45 / 11.15 ≈ 0.399`.
 	pub fn distribution() -> GroveDistribution<Self> {
 		let bank_braid_oak =
 			PlacementConstraints::new(UnitRange::new(0.0, 0.38), UnitRange::new(0.0, 0.30));
@@ -195,7 +194,7 @@ impl RiparianMixCell {
 		let sheltered_temperate =
 			PlacementConstraints::new(UnitRange::new(0.00, 0.62), UnitRange::new(0.0, 0.54));
 		GroveDistribution::new(vec![
-			GroveBucket::none(6.9),
+			GroveBucket::none(6.7),
 			GroveBucket::placed(0.9, bank_braid_oak, Self::BankBraidOak),
 			GroveBucket::placed(0.6, overbank_braid_oak, Self::OverbankBraidOak),
 			GroveBucket::placed(0.9, round_storybook, Self::RoundRiparianStorybook),

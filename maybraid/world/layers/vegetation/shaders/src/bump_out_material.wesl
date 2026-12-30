@@ -213,13 +213,26 @@ fn stand_vertex(slot: vec3<f32>, origin: vec3<f32>) -> BumpOutVertexOutput {
     // Match the fruiting-to-pale ratio of OrchardCell. Choose the
     // palette once per plant, leaving its silhouette and size unchanged.
     let bloom = species == 3u && hash21(key + 37.6) < 1.0 / 3.0;
-    let leaves = bump.colors[select(species, 0u, bloom)].rgb;
+    // Storytellers use the broadleaf base and six accents in the unused
+    // bite deviation raster. Keep their selection independent of camera and height.
+    let story = species == 8u;
+    let base = select(species, 1u, story);
+    var leaves = bump.colors[select(base, 0u, bloom)].rgb;
+    var accent = false;
+    if (story) {
+        let choice = u32(hash21(key + 63.4) * 16.0);
+        if (choice < 6u) {
+            let rgb = bump.rasters[RASTER_BITE_SIZE_DEVIATION][choice / 3u][choice % 3u];
+            leaves = unpack4x8unorm(u32(rgb)).rgb;
+            accent = true;
+        }
+    }
     // Group sunlit crowns against cooler hollows.
     // Preserve the original pigment for blossoms.
     let warmth = smoothstep(0.29, 0.77, 0.60 * grove + 0.40 * jitter.y);
     let tint = mix(vec3<f32>(0.32, 0.72, 1.86), vec3<f32>(2.5, 1.36, 0.42), warmth)
         * (0.72 + 0.58 * seed);
-    let pigment = leaves * select(tint, vec3<f32>(1.0), bloom);
+    let pigment = leaves * select(tint, vec3<f32>(1.0), bloom || accent);
     // Interpolate normals across the fold. The view lights are visible
     // only to the fragment stage in the material pipeline.
     let plane = 0.60 * facing + side * across;

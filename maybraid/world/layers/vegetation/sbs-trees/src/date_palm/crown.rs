@@ -1,16 +1,7 @@
 //! Stacked [`FrondCrownShape`] rings at the trunk tip (RFC palm crown).
 
-use sbs_geometry::anchors::date_palm::DEFAULT_STALK_HEIGHT;
-use sbs_geometry::{DatePalmSbs, FrondCrownShape};
+use sbs_geometry::{ring_mix_u, DatePalmSbs, FrondCrownShape};
 
-/// Rachis width in world units before crown uniform scale.
-const FROND_WIDTH_FRACTION_OF_HEIGHT: f32 = 0.070;
-/// Lower-ring frond length as a fraction of `H` (RFC `0.25`).
-const FROND_LENGTH_FRACTION_LO: f32 = 0.6;
-/// Upper-ring frond length as a fraction of `H` (RFC `0.40`).
-const FROND_LENGTH_FRACTION_HI: f32 = 0.8;
-
-/// RFC-aligned frond crown defaults scaled to tree height `H`.
 pub fn frond_shape_for_ring(
 	geometry: &DatePalmSbs,
 	ring: u32,
@@ -18,25 +9,20 @@ pub fn frond_shape_for_ring(
 ) -> FrondCrownShape {
 	let h = geometry.height();
 	let scale = geometry.frond_world_scale.max(1e-8);
-	let proto = geometry.to_proto();
-	let u = proto.ring_vertical_bias(ring);
-	let downward_tilt = 0.44 + (1.0 - u) * 0.20;
-	let emission_lift = 0.28 + (1.0 - u) * 0.10;
-	// Leftover meters authored for [`DEFAULT_STALK_HEIGHT`]. Divide by
-	// `frond_world_scale` like length — grove variants (Palm Shade ~0.47) must
-	// keep the same droop/length as `/show` after `world_space_frond_shape`.
-	// Lower rings weep; upper stay milder so they can still rise.
-	let h_scale = h / DEFAULT_STALK_HEIGHT.max(1e-6);
-	let droop = (1.7 + (1.0 - u) * 0.85) * h_scale / scale;
-	let arch_lift = 0.30 * h_scale / scale;
-	// length shortens with ring index
-	let length_fraction =
-		FROND_LENGTH_FRACTION_LO + (FROND_LENGTH_FRACTION_HI - FROND_LENGTH_FRACTION_LO) * u;
+	// Date rings descend from the trunk tip, opposite to Waialea.
+	// Keep the longest fronds around the shoulders of the crown.
+	let tier = 1.0 - ring_mix_u(ring, geometry.crown.ring_count);
+	let length = h * (0.60 + 0.48 * tier * (1.0 - tier)) / scale;
+	let width = h * 0.07 / scale;
+	let downward_tilt = 0.50 - 0.34 * tier;
+	let emission_lift = 0.25 + 0.84 * tier;
+	let droop = length * (0.39 - 0.18 * tier);
+	let arch_lift = length * (0.14 - 0.06 * tier);
 
 	FrondCrownShape {
-		frond_count: proto.fronds_per_ring,
-		length: (length_fraction * h) / scale,
-		width: (FROND_WIDTH_FRACTION_OF_HEIGHT * h) / scale,
+		frond_count: geometry.crown.fronds_per_ring,
+		length,
+		width,
 		droop,
 		arch_lift,
 		twist: 0.66,
@@ -44,9 +30,9 @@ pub fn frond_shape_for_ring(
 		spine_segments: 11,
 		shoot_half_radius: 0.020,
 		rachis_half_thickness: 0.007,
-		leaflet_length_scale: 4.0,
+		leaflet_length_scale: 4.8,
 		downward_tilt_radians: downward_tilt,
-		outward_spread_radians: 2.0,
+		outward_spread_radians: 0.62,
 		emission_lift_radians: emission_lift,
 		seed: foliage_seed.wrapping_add(ring as i32),
 	}
@@ -70,8 +56,8 @@ mod tests {
 	#[test]
 	fn lower_rings_droop_more_than_upper() {
 		let geometry = DatePalmSbs::default();
-		let low = frond_shape_for_ring(&geometry, 0, 0);
-		let high = frond_shape_for_ring(&geometry, geometry.crown.ring_count - 1, 0);
+		let low = frond_shape_for_ring(&geometry, geometry.crown.ring_count - 1, 0);
+		let high = frond_shape_for_ring(&geometry, 0, 0);
 		assert!(low.droop > high.droop);
 		assert!(
 			low.droop / low.length > 0.24,
@@ -88,9 +74,13 @@ mod tests {
 		let mut grove = DatePalmSbs::default();
 		grove.scale.stalk_height = 1.0;
 		grove.frond_world_scale = 0.35 + 0.35 * 0.5;
-		let s = world_space_frond_shape(frond_shape_for_ring(&show, 0, 0), show.frond_world_scale);
-		let g =
-			world_space_frond_shape(frond_shape_for_ring(&grove, 0, 0), grove.frond_world_scale);
+		let bottom = show.crown.ring_count - 1;
+		let s =
+			world_space_frond_shape(frond_shape_for_ring(&show, bottom, 0), show.frond_world_scale);
+		let g = world_space_frond_shape(
+			frond_shape_for_ring(&grove, bottom, 0),
+			grove.frond_world_scale,
+		);
 		assert!((s.droop / s.length - g.droop / g.length).abs() < 1e-4);
 		assert!(
 			g.droop / g.length > 0.35,

@@ -175,8 +175,8 @@ const COLORFUL_STORYBOOK_STICK_MIX: PaletteMix = PaletteMix::new(&[
 ]);
 
 const COLORFUL_STORYBOOK_CANOPY_MIX: PaletteMix = PaletteMix::new(&[
-	PaletteSlot::new("storybook_green", "gold_green"),
-	PaletteSlot::new("rose_leaf", "fresh_green"),
+	PaletteSlot::new("storybook_green", "violet_leaf"),
+	PaletteSlot::new("rose_leaf", "gold_leaf"),
 ]);
 
 const COLORFUL_BRAID_OAK_STICK_MIX: PaletteMix = PaletteMix::new(&[
@@ -185,7 +185,7 @@ const COLORFUL_BRAID_OAK_STICK_MIX: PaletteMix = PaletteMix::new(&[
 ]);
 
 const COLORFUL_BRAID_OAK_CANOPY_MIX: PaletteMix = PaletteMix::new(&[
-	PaletteSlot::new("deep_green", "gold_green"),
+	PaletteSlot::new("deep_green", "red_leaf"),
 	PaletteSlot::new("copper_leaf", "fresh_green"),
 ]);
 
@@ -195,8 +195,8 @@ const BRIGHT_STORYBOOK_STICK_MIX: PaletteMix = PaletteMix::new(&[
 ]);
 
 const BRIGHT_STORYBOOK_CANOPY_MIX: PaletteMix = PaletteMix::new(&[
-	PaletteSlot::new("gold_leaf", "fresh_green"),
-	PaletteSlot::new("rose_leaf", "light_green"),
+	PaletteSlot::new("gold_leaf", "pink_bloom"),
+	PaletteSlot::new("rose_leaf", "soft_pink"),
 ]);
 
 const PINK_LANTERN_STICK_MIX: PaletteMix = PaletteMix::new(&[
@@ -206,7 +206,7 @@ const PINK_LANTERN_STICK_MIX: PaletteMix = PaletteMix::new(&[
 
 const PINK_LANTERN_CANOPY_MIX: PaletteMix = PaletteMix::new(&[
 	PaletteSlot::new("hot_pink", "rose_leaf"),
-	PaletteSlot::new("fresh_green", "pink_bloom"),
+	PaletteSlot::new("pale_blossom", "pink_bloom"),
 ]);
 
 const RED_FESTIVAL_STICK_MIX: PaletteMix = PaletteMix::new(&[
@@ -216,7 +216,7 @@ const RED_FESTIVAL_STICK_MIX: PaletteMix = PaletteMix::new(&[
 
 const RED_FESTIVAL_CANOPY_MIX: PaletteMix = PaletteMix::new(&[
 	PaletteSlot::new("red_leaf", "copper_leaf"),
-	PaletteSlot::new("gold_leaf", "fresh_green"),
+	PaletteSlot::new("gold_leaf", "pink_bloom"),
 ]);
 
 const PURPLE_CROWN_STICK_MIX: PaletteMix = PaletteMix::new(&[
@@ -226,7 +226,7 @@ const PURPLE_CROWN_STICK_MIX: PaletteMix = PaletteMix::new(&[
 
 const PURPLE_CROWN_CANOPY_MIX: PaletteMix = PaletteMix::new(&[
 	PaletteSlot::new("violet_leaf", "purple_leaf"),
-	PaletteSlot::new("deep_green", "rose_leaf"),
+	PaletteSlot::new("violet_leaf", "rose_leaf"),
 ]);
 
 const BLUE_MOON_STICK_MIX: PaletteMix = PaletteMix::new(&[
@@ -236,7 +236,7 @@ const BLUE_MOON_STICK_MIX: PaletteMix = PaletteMix::new(&[
 
 const BLUE_MOON_CANOPY_MIX: PaletteMix = PaletteMix::new(&[
 	PaletteSlot::new("blue_leaf", "cyan_leaf"),
-	PaletteSlot::new("deep_blue_green", "fresh_green"),
+	PaletteSlot::new("blue_leaf", "violet_leaf"),
 ]);
 
 const GOLDEN_LANTERN_STICK_MIX: PaletteMix = PaletteMix::new(&[
@@ -276,7 +276,7 @@ const VIOLET_CANOPY_STICK_MIX: PaletteMix = PaletteMix::new(&[
 
 const VIOLET_CANOPY_CANOPY_MIX: PaletteMix = PaletteMix::new(&[
 	PaletteSlot::new("violet_leaf", "purple_leaf"),
-	PaletteSlot::new("deep_green", "rose_leaf"),
+	PaletteSlot::new("violet_leaf", "rose_leaf"),
 ]);
 
 const GOLD_LEAF_STICK_MIX: PaletteMix = PaletteMix::new(&[
@@ -302,8 +302,8 @@ const COPPER_FLAME_CANOPY_MIX: PaletteMix = PaletteMix::new(&[
 impl StorytellersCell {
 	/// Authored ordered distribution: explicit `None`, then variants in declaration order.
 	///
-	/// Placed weights total `6.28`; the `None` weight of `16.2` puts the placed share at
-	/// `6.28 / 22.48 ≈ 0.28`, mid RFC `DENSITY_RANGE` (`0.18..0.38`).
+	/// Placed weights total `6.28`. The `None` weight of `11.0` puts the placed share at
+	/// `6.28 / 17.28 ≈ 0.36`, near the top of the RFC `DENSITY_RANGE` (`0.18..0.38`).
 	pub fn distribution() -> GroveDistribution<Self> {
 		let colorful_storybook =
 			PlacementConstraints::new(UnitRange::new(0.0, 1.0), UnitRange::new(0.0, 0.52));
@@ -332,7 +332,7 @@ impl StorytellersCell {
 		let copper_flame =
 			PlacementConstraints::new(UnitRange::new(0.0, 1.0), UnitRange::new(0.0, 0.48));
 		GroveDistribution::new(vec![
-			GroveBucket::none(16.2),
+			GroveBucket::none(11.0),
 			GroveBucket::placed(1.5, colorful_storybook, Self::ColorfulStorybook),
 			GroveBucket::placed(1.5, colorful_braid, Self::ColorfulBraidOak),
 			GroveBucket::placed(0.75, bright_storybook, Self::BrightCanopyStorybook),

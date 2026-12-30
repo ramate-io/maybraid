@@ -21,9 +21,13 @@ pub(crate) fn outcrop(world: u32, cell: Owner) -> impl Iterator<Item = Site> {
 	let yaw = rand(seed, 3) * std::f32::consts::TAU;
 	let axis = Vec2::from_angle(yaw);
 	let mid = origin(cell) + (0.34 + Vec2::new(rand(seed, 4), rand(seed, 5)) * 0.32) * SIDE;
-	let tone = lithology(world, mid);
+
 	let dip = (rand(seed, 6) - 0.5) * 0.32;
 	let profile = rand(seed, 17);
+	// A long broken spine needs room for both tips in this owner.
+	let spine = profile >= 0.76 && rand(seed, 18) < 0.25;
+	let mid = if spine { mid.lerp(origin(cell) + SIDE * 0.5, 0.75) } else { mid };
+	let tone = lithology(world, mid);
 	let (recipe, count) = if profile < 0.30 {
 		(Recipe::Fin, 7)
 	} else if profile < 0.57 {
@@ -31,7 +35,7 @@ pub(crate) fn outcrop(world: u32, cell: Owner) -> impl Iterator<Item = Site> {
 	} else if profile < 0.76 {
 		(Recipe::Tor, 6)
 	} else {
-		(Recipe::Crag, 11)
+		(Recipe::Crag, if spine { 17 } else { 11 })
 	};
 	let stations = if rand(seed, 2) < 0.32 { count } else { 0 };
 	(0..stations).filter_map(move |i| {
@@ -85,7 +89,10 @@ pub(crate) fn outcrop(world: u32, cell: Owner) -> impl Iterator<Item = Site> {
 					return None;
 				}
 				(
-					Vec2::new(t * 24. + rand(k, 9), 5. * t * t + 7. * jitter(10)),
+					Vec2::new(
+						t * (if spine { 40. } else { 24. }) + rand(k, 9),
+						5. * t * t + 7. * jitter(10),
+					),
 					Vec3::new(3.6, 2.6 + rand(k, 11) * 3.2, 3.1 + rand(k, 12) * 2.)
 						* (1. - 0.67 * t.abs()),
 					t * 0.32,

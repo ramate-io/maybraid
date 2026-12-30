@@ -137,8 +137,7 @@ const RIPARIAN_HIGH_BUSH_CANOPY_MIX: PaletteMix = PaletteMix::new(&[
 impl RiparianGeneralCell {
 	/// Authored ordered distribution: explicit `None`, then variants in declaration order.
 	///
-	/// Placed weights total `3.35`; the `None` weight of `7.4` puts the placed share at
-	/// `3.35 / 10.75 ≈ 0.31`, mid RFC `DENSITY_RANGE` (`0.20..0.42`).
+	/// The placed share before terrain constraints and young trees is `3.35 / 8.55 ≈ 0.39`.
 	pub fn distribution() -> GroveDistribution<Self> {
 		let braid_oak =
 			PlacementConstraints::new(UnitRange::new(0.0, 1.0), UnitRange::new(0.0, 0.36));
@@ -147,7 +146,7 @@ impl RiparianGeneralCell {
 		let high_bush =
 			PlacementConstraints::new(UnitRange::new(0.0, 1.0), UnitRange::new(0.0, 0.52));
 		GroveDistribution::new(vec![
-			GroveBucket::none(7.4),
+			GroveBucket::none(5.2),
 			GroveBucket::placed(1.5, braid_oak, Self::RiparianBraidOak),
 			GroveBucket::placed(1.5, storybook, Self::RiparianStorybook),
 			GroveBucket::placed(0.35, high_bush, Self::RareRiparianHighBush),

@@ -3,7 +3,7 @@
 //! Selection uses the presenting tile's cells. Grow only the placements that won.
 
 use bevy::shape::Aabb3d;
-use bevy_math::Vec2;
+use bevy_math::{Vec2, Vec3Swizzles};
 use gimme_gen::Cell;
 use lod::lod_ref::LodRef;
 use lod::scene::LodScene;
@@ -22,6 +22,7 @@ use vegetation_groves::{
 	TropicalTuftsParams, TropicalUndergrowthParams, UnendingJungleParams, VineyardParams,
 	WanderingAcaciaParams, WildGrassParams,
 };
+use vegetation_shaders::wesl::hash::{hash_u32_to_unit, plant_id, value_noise_2};
 
 use crate::{ForestGroveKind, ForestGroveTile};
 
@@ -62,8 +63,10 @@ impl ForestGroveKind {
 	fn canopy_growth(self) -> f32 {
 		match self {
 			Self::RollingOaks | Self::TradeWinds => 0.85,
-			Self::RiparianGeneral | Self::RiparianMix | Self::Storytellers => 0.70,
-			Self::Alpine | Self::ChristmasTaiga | Self::Leeward => 0.55,
+			Self::RiparianGeneral | Self::RiparianMix => 0.95,
+			Self::Storytellers => 0.70,
+			Self::ChristmasTaiga => 0.90,
+			Self::Alpine | Self::Leeward => 0.55,
 			Self::JungleLowerMassives | Self::TemperateLowerMassives => 0.45,
 			Self::GoettingenFollow | Self::PalmShade | Self::Shamanhome | Self::UnendingJungle => {
 				0.30
@@ -105,8 +108,56 @@ impl ForestGroveKind {
 				let maturity = (0.5 + 0.5 * age.sample_2d(xz)).clamp(0.0, 1.0);
 				tree.scale *= 1.0 + growth * maturity;
 			}
+			self.recruit(&mut placements, extent, world);
 		}
 		Some(placements)
+	}
+
+	/// Scatter younger trees around established parents in pockets of suitable
+	/// ground. Append after the original plants so their ordering stays stable.
+	fn recruit<V: Clone>(
+		self,
+		trees: &mut Vec<GroveCellVariant<V>>,
+		extent: GroveExtent,
+		world: &impl GroveWorldSample,
+	) {
+		let (radius, density) = match self {
+			Self::ChristmasTaiga => (8.0, 1.0),
+			Self::RollingOaks => (11.0, 0.74),
+			Self::RiparianGeneral | Self::RiparianMix => (9.0, 0.86),
+			Self::Alpine | Self::TradeWinds | Self::PalmShade => (8.0, 0.54),
+			_ => return,
+		};
+		for i in 0..trees.len() {
+			let root = trees[i].position;
+			let seed = plant_id(root.x.to_bits(), root.z.to_bits());
+			let chance = |lane| hash_u32_to_unit(plant_id(seed, lane));
+			let pocket = value_noise_2(root.xz() / 48.0);
+			if chance(0) >= density * ((pocket - 0.18) * 1.7).clamp(0.0, 1.0) {
+				continue;
+			}
+			for j in 0..=u32::from(pocket > 0.52) {
+				let angle = std::f32::consts::TAU * chance(1) + j as f32 * (1.3 + chance(2));
+				let offset = Vec2::from_angle(angle) * radius * (0.54 + 0.56 * chance(3 + j));
+				let mut point = root + bevy_math::Vec3::new(offset.x, 0.0, offset.y);
+				if !extent.owns_center_xz(point)
+					|| trees
+						.iter()
+						.any(|other| point.xz().distance_squared(other.position.xz()) < 14.0)
+				{
+					continue;
+				}
+				point.y = world.height_at(point);
+				if !point.y.is_finite()
+					|| !world.allows_placement_at(point)
+					|| (point.y - root.y).abs() > offset.length() * 0.6
+				{
+					continue;
+				}
+				let scale = trees[i].scale * (0.38 + 0.38 * chance(5 + j));
+				trees.push(GroveCellVariant::new(trees[i].variant.clone(), point, scale));
+			}
+		}
 	}
 }
 
@@ -285,7 +336,11 @@ mod tests {
 		let cells = extent.cells_overlapping(kind.cell_extent_xz());
 		let blended = kind.grow_on_cells(extent, &cells, &world).plant_sites();
 		assert_eq!(uniform, blended);
-		assert_eq!(uniform.len(), authored.len());
+		assert!(uniform.len() > authored.len(), "expected companions in this stand");
+		for young in &uniform[authored.len()..] {
+			assert!(extent.owns_center_xz(young.root));
+			assert!(authored.iter().any(|tree| young.root.distance(tree.root) < 12.2));
+		}
 		let mut smallest = f32::INFINITY;
 		let mut largest = 0.0_f32;
 		for (tree, source) in uniform.iter().zip(&authored) {
@@ -296,6 +351,39 @@ mod tests {
 			largest = largest.max(scale);
 		}
 		assert!(largest - smallest > 0.1, "expected distinct stand ages");
+	}
+
+	#[test]
+	fn recruited_trees_respect_exclusions_and_sample_the_new_root() {
+		struct Slope(bool);
+		impl GroveWorldSample for Slope {
+			fn height_at(&self, p: Vec3) -> f32 {
+				p.x * 0.1
+			}
+			fn steepness_at(&self, _: Vec3) -> f32 {
+				0.1
+			}
+			fn allows_placement_at(&self, _: Vec3) -> bool {
+				self.0
+			}
+		}
+		let extent = GroveExtent::new(Vec3::ZERO, Vec3::new(240.0, 1.0, 240.0));
+		let mut trees: Vec<_> = (1..12)
+			.map(|i| {
+				let x = i as f32 * 18.0;
+				GroveCellVariant::new((), Vec3::new(x, 0.1 * x, 80.0), 1.0)
+			})
+			.collect();
+		let kind = ForestGroveKind::ChristmasTaiga;
+		let original = trees.clone();
+		kind.recruit(&mut trees, extent, &Slope(false));
+		assert_eq!(trees, original);
+		kind.recruit(&mut trees, extent, &Slope(true));
+		assert!(trees.len() > original.len());
+		for tree in &trees[original.len()..] {
+			assert_eq!(tree.position.y, tree.position.x * 0.1);
+			assert!(tree.scale < 1.0);
+		}
 	}
 
 	#[test]

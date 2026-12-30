@@ -5,7 +5,8 @@ use sbs_geometry::NorthernConiferSbs;
 
 use crate::christmas_taiga::ChristmasTaigaNorthernConifer;
 
-const NORTHERN_SPLAY_RADIUS_FRACTION: f32 = 0.048;
+/// Broader skirts distinguish the dense spruce stands from Alpine spires.
+const MAX_SPLAY_RADIUS_FRACTION: f32 = 0.19;
 
 fn sample_f32(config: &NoiseConfig, range: UnitRange, salt: f32) -> f32 {
 	let lo = range.start.min(range.end);
@@ -43,8 +44,8 @@ impl BuildWithNoise<NorthernConiferSamples> for ChristmasTaigaNorthernConifer {
 		NorthernConiferSamples {
 			geometry,
 			splay_radius_fraction_of_height: (canopy_spread / height)
-				.clamp(0.02, NORTHERN_SPLAY_RADIUS_FRACTION * 1.25),
-			splay_spawn_fraction: (0.40 + density * 0.45).clamp(0.55, 0.85),
+				.clamp(0.02, MAX_SPLAY_RADIUS_FRACTION),
+			splay_spawn_fraction: (0.52 + density * 0.52).clamp(0.65, 0.97),
 			apex_canopy_spawn_fraction: density,
 		}
 	}
