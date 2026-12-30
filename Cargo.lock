@@ -7959,10 +7959,17 @@ name = "maybraid-world-playground"
 version = "0.1.5"
 dependencies = [
  "bevy",
+ "building-shaders",
+ "chico",
+ "durham",
+ "material-ref",
  "maybraid-agent",
  "maybraid-gameplay",
+ "maybraid-sky",
  "maybraid-virtual-pad-controller",
  "maybraid-world",
+ "urbanization-developments",
+ "world-player",
 ]
 
 [[package]]

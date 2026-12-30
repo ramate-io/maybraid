@@ -1,7 +1,7 @@
 //---------------------------------------------------------
 // Richmond urban surfaces: palette tint + named recipe kind.
 //
-// Kind: 0 stucco, 1 terracotta, 2 wood, 3 hay, 4 iron, 5 stone.
+// Kind: 0 stucco, 1 terracotta, 2 wood, 3 hay, 4 iron, 5 stone, 6 woven fabric.
 //
 // Near: implicit-surface POM against a per-kind height field
 // sampled in the dominant face plane (walls and roofs).
@@ -34,6 +34,7 @@ const KIND_WOOD: u32 = 2u;
 const KIND_HAY: u32 = 3u;
 const KIND_IRON: u32 = 4u;
 const KIND_STONE: u32 = 5u;
+const KIND_FABRIC: u32 = 6u;
 
 const STONE_COURSE_M: f32 = 0.46;
 const STONE_BLOCK_M: f32 = 0.92;
@@ -195,6 +196,23 @@ fn stone_look(p: vec3<f32>, world: vec3<f32>) -> vec4<f32> {
     tint = mix(tint, tint * vec3<f32>(0.78, 0.86, 0.72), lichen * saturate(scalar2()));
     let roughness = mix(0.82, 0.96, grain);
     return vec4<f32>(tint, mix(roughness, saturate(scalar0()), step(1e-4, scalar0())));
+}
+
+// Paired dyed stripes with a small diamond picked out in undyed thread.
+// Filter each scale independently. Cloth needs neither a relief march nor
+// a separate decal draw. Preserve its mean color beyond the resolved band.
+fn woven_cloth(uv: vec2<f32>, footprint: f32) -> vec4<f32> {
+    let cycle = fract(uv.x / 0.72);
+    let d = abs(cycle - 0.5);
+    let aa = clamp(footprint / 0.72, 0.004, 0.12);
+    let stripe = 1.0 - smoothstep(0.065 - aa, 0.065 + aa, abs(d - 0.36));
+    let diamond = abs(d + 0.38 * abs(fract(uv.y / 0.28) - 0.5) - 0.15);
+    let stitch = 1.0 - smoothstep(0.016 - aa, 0.016 + aa, diamond);
+    let pattern = max(stripe, stitch * (1.0 - smoothstep(0.01, 0.05, footprint)));
+    let mask = mix(pattern, 0.26, smoothstep(0.055, 0.23, footprint));
+    let folds = 1.0 - 0.13 * (1.0 - smoothstep(0.0, 0.09, 0.5 - d))
+        * (1.0 - smoothstep(0.03, 0.15, footprint));
+    return vec4<f32>(mix(palette_base(), palette_accent(), mask) * folds, 0.91);
 }
 
 fn surface_look(world: vec3<f32>) -> vec4<f32> {
@@ -491,7 +509,9 @@ fn fragment(
     // Nearby, facing, resolved walls have pom_w == 1. mix(..., 1) then
     // discards the mesh-space look and visual_height — skip both.
     var look = vec4<f32>(0.0);
-    if (pom_w < 1.0) {
+    if (material.kind == KIND_FABRIC) {
+        look = woven_cloth(uv0, footprint);
+    } else if (pom_w < 1.0) {
         let visual_width = mix(style.width_m, style.width_m * 2.4, smoothstep(35.0, 120.0, camera_distance));
         let visual_h = relief_height(uv0, visual_width);
         let visual_cavity = mix(style.dark, 1.0, visual_h);
@@ -500,7 +520,7 @@ fn fragment(
     }
     var n = N;
 
-    if (pom_w > 1e-4) {
+    if (material.kind != KIND_FABRIC && pom_w > 1e-4) {
         let ray_world = -V * (style.depth_m / max(dot(N, V), 0.06));
         let ray_uv = vec2<f32>(dot(ray_world, domain.a), dot(ray_world, domain.b));
         let hit = trace_relief(uv0, ray_uv, ray_world, style);

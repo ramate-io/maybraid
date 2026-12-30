@@ -27,12 +27,15 @@ pub const RECIPE_HAY: &str = "hay";
 pub const RECIPE_IRON: &str = "iron";
 pub const RECIPE_STONE: &str = "stone";
 
+pub const RECIPE_FABRIC: &str = "market_fabric";
+
 pub const KIND_STUCCO: u32 = 0;
 pub const KIND_TERRACOTTA: u32 = 1;
 pub const KIND_WOOD: u32 = 2;
 pub const KIND_HAY: u32 = 3;
 pub const KIND_IRON: u32 = 4;
 pub const KIND_STONE: u32 = 5;
+pub const KIND_FABRIC: u32 = 6;
 
 const SCALAR_VEC4S: usize = MATERIAL_SCALAR_FLOATS / 4;
 const DEFAULT_STUCCO_COLOR: Vec4 = Vec4::new(0.78, 0.72, 0.62, 1.0);
@@ -61,6 +64,7 @@ pub enum UrbanSurfaceKind {
 	Iron,
 	/// Coursed ashlar blocks with recessed mortar joints.
 	Stone,
+	Fabric,
 }
 
 impl UrbanSurfaceKind {
@@ -72,6 +76,7 @@ impl UrbanSurfaceKind {
 			Self::Hay => KIND_HAY,
 			Self::Iron => KIND_IRON,
 			Self::Stone => KIND_STONE,
+			Self::Fabric => KIND_FABRIC,
 		}
 	}
 
@@ -82,6 +87,7 @@ impl UrbanSurfaceKind {
 			RECIPE_HAY => Self::Hay,
 			RECIPE_IRON => Self::Iron,
 			RECIPE_STONE => Self::Stone,
+			RECIPE_FABRIC => Self::Fabric,
 			_ => Self::Stucco,
 		}
 	}
@@ -200,7 +206,13 @@ impl Material for UrbanSurfaceMaterial {
 pub fn is_urban_surface_recipe(name: &str) -> bool {
 	matches!(
 		name,
-		RECIPE_STUCCO | RECIPE_TERRACOTTA | RECIPE_WOOD | RECIPE_HAY | RECIPE_IRON | RECIPE_STONE
+		RECIPE_STUCCO
+			| RECIPE_TERRACOTTA
+			| RECIPE_WOOD
+			| RECIPE_HAY
+			| RECIPE_IRON
+			| RECIPE_STONE
+			| RECIPE_FABRIC
 	)
 }
 
@@ -223,6 +235,16 @@ mod tests {
 		assert_eq!(material.params.rasters[0][0], Vec4::new(1.0, 1.0, 1.0, 0.0));
 		assert!(is_urban_surface_recipe(RECIPE_STUCCO));
 		assert!(!is_urban_surface_recipe("clothing_cloth"));
+	}
+
+	#[test]
+	fn fabric_uses_the_urban_resolver_and_preserves_dye_and_trim() {
+		let cloth = MaterialRef::named(RECIPE_FABRIC).with_palette([Color::BLACK, Color::WHITE]);
+		let params = UrbanSurfaceUniform::from_material_ref(&cloth);
+		assert!(is_urban_surface_recipe(RECIPE_FABRIC));
+		assert_eq!(params.kind, KIND_FABRIC);
+		assert_eq!(params.colors[0], Vec4::W);
+		assert_eq!(params.colors[1], Vec4::ONE);
 	}
 
 	#[test]

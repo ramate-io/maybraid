@@ -19,6 +19,7 @@ mod math;
 pub mod pad;
 pub mod placed;
 pub mod plan;
+pub mod quarters;
 pub mod scatter;
 pub mod terrace;
 
