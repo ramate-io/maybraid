@@ -1,6 +1,12 @@
 //! [`OldCityMarket`]: stall clusters on stone terraces joined by graded lanes.
 
+mod hall;
+pub(crate) mod hillside;
+pub(crate) mod lanes;
+mod shopfront;
 mod terrace;
+
+pub(crate) use shopfront::Shopfront;
 
 pub use terrace::{OldCityMarketTerrace, OldCityMarketTier, MARKET_PLATFORM_HEIGHT};
 
@@ -29,6 +35,9 @@ pub struct OldCityMarketSite {
 	pub tier: OldCityMarketTier,
 	pub terrace: PlacedBuilding<OldCityMarketTerrace>,
 	pub buildings: Vec<ShepherdsVillageBuilding>,
+	/// Filled from the reserved lot when the development is realized.
+	pub hall: Option<crate::LesHalles>,
+	lot: Option<hall::HallLot>,
 }
 
 /// Graded market lane connecting two site terraces.
@@ -70,15 +79,14 @@ const MAX_MARKET_RELIEF: f32 = 6.0;
 const SITE_SEPARATION: f32 = 1.5;
 const CORE_CLEARANCE: f32 = 3.0;
 const MIN_MARKET_STALLS: usize = 24;
-/// Half-range of stall yaw about the nearest corridor quarter-turn.
-const STALL_YAW_JITTER: f32 = 0.35;
+/// Slightly crooked rows, with shop doors facing into the square.
+const STALL_YAW_JITTER: f32 = 0.044;
 
 #[derive(Debug, Clone, Copy)]
 struct MarketSitePlan {
 	tier: OldCityMarketTier,
 	center: Vec2,
 	footprint: Vec2,
-	yaw: f32,
 }
 
 #[derive(Debug)]
@@ -91,15 +99,36 @@ struct KeptCorridor {
 impl Development for OldCityMarket {
 	type Plan = Self;
 
-	/// Hysteresis lanes on `cell` joining multi-stall terrace clusters, each
-	/// terrace and lane its own pad over `ground`.
+	/// On a rising site, follow the grade with stair streets. On level
+	/// land use the larger network of terrace clusters and trading halls.
 	fn plan(ground: &mut impl SiteGround, cell: Aabb3d, seed: u32) -> Option<(Self, Vec<PadPlan>)> {
 		let root = SeededHash::new(seed.wrapping_add(cell_salt(cell)));
+		let short_side = (cell.max.x - cell.min.x).min(cell.max.z - cell.min.z);
+		let compact = short_side < MIN_MARKET_EXTENT;
+		if short_side >= 116. {
+			let center = Vec2::new(cell.min.x + cell.max.x, cell.min.z + cell.max.z) * 0.5;
+			if let Some(plan) = hillside::plan(ground, center, root.seed) {
+				return Some(plan);
+			}
+		}
+		if let Some(market) = lanes::plan(ground, cell, root.seed, compact) {
+			return Some(market);
+		}
+		if compact {
+			return None;
+		}
 		lay_out_in(market_bounds(cell, root), root, seed as i32, ground)
 	}
 
 	fn build(market: &Self) -> Option<Self> {
-		Some(market.clone())
+		let mut built = market.clone();
+		for site in &mut built.nodes {
+			if let Some(lot) = site.lot.take() {
+				site.hall = lot.build(site.elevation);
+				site.terrace.building.arcade = site.hall.as_ref().and_then(hall::Arcade::from_hall);
+			}
+		}
+		Some(built)
 	}
 }
 
@@ -200,12 +229,7 @@ fn try_lay_out(
 			} else {
 				OldCityMarketTier::Sparse
 			};
-			MarketSitePlan {
-				tier,
-				center: *center,
-				footprint: terrace_footprint(tier),
-				yaw: conn.yaw_at(index),
-			}
+			MarketSitePlan { tier, center: *center, footprint: terrace_footprint(tier) }
 		})
 		.collect();
 
@@ -312,8 +336,14 @@ fn try_lay_out(
 		let Some(height) = key_height[index] else {
 			continue;
 		};
-		let buildings =
-			fit_site_buildings(site, height, root, noise_seed, market_recipe(site.tier));
+		let buildings = fit_site_buildings(
+			site,
+			height,
+			root,
+			noise_seed,
+			market_recipe(site.tier),
+			&kept_corridors,
+		);
 		let tier_min = market_tier_range(site.tier).0;
 		if buildings.len() < tier_min {
 			return None;
@@ -343,6 +373,8 @@ fn try_lay_out(
 			tier: site.tier,
 			terrace,
 			buildings,
+			lot: None,
+			hall: None,
 		});
 	}
 	if dense_stall_count.is_none_or(|count| count < market_tier_range(OldCityMarketTier::Dense).0) {
@@ -368,13 +400,16 @@ fn try_lay_out(
 			))
 		})
 		.collect();
-	let market = OldCityMarket::new(bounds, nodes, edges);
+	let mut market = OldCityMarket::new(bounds, nodes, edges);
 	if !market.topology_is_valid()
 		|| market.edges.is_empty()
 		|| market.nodes.len() < 3
 		|| market.stall_count() < MIN_MARKET_STALLS
 	{
 		return None;
+	}
+	if let Some(pad) = market.plan_hall(ground, root.seed) {
+		pads.push(pad);
 	}
 	Some((market, pads))
 }
@@ -385,6 +420,7 @@ fn fit_site_buildings(
 	root: SeededHash,
 	noise_seed: i32,
 	recipe: ScatterRecipe<ShepherdsBuildingKind>,
+	lanes: &[KeptCorridor],
 ) -> Vec<ShepherdsVillageBuilding> {
 	let half = site.footprint * 0.5;
 	let bounds = Aabb2d { min: site.center - half, max: site.center + half };
@@ -396,7 +432,7 @@ fn fit_site_buildings(
 	let terrace_bounds = Bounds2 { min: bounds.min, max: bounds.max };
 	let mut occupied = Vec::<Bounds2>::new();
 	let mut buildings = Vec::with_capacity(plan.target_count);
-	for candidate in plan.candidates {
+	for mut candidate in plan.candidates {
 		if buildings.len() >= plan.target_count {
 			break;
 		}
@@ -405,17 +441,21 @@ fn fit_site_buildings(
 				.seed
 				.wrapping_add((candidate.slot as u32 + 1).wrapping_mul(0x51ED_270B)),
 		);
-		// Reserve space on a corridor quarter-turn so dense pads stay viable, then
-		// crook the authored stall for an organic market look.
-		let pack_yaw =
-			(site.yaw / std::f32::consts::FRAC_PI_2).round() * std::f32::consts::FRAC_PI_2;
-		let visual_yaw = pack_yaw + (yaw_hash.unit(4) - 0.5) * 2.0 * STALL_YAW_JITTER;
-		let mut pack_candidate = candidate.clone();
-		pack_candidate.yaw = pack_yaw;
-		let collision = recipe.collision_bounds(&pack_candidate);
+		// The authored entrance is on the local −Z face. Align the row
+		// to the square, then reserve the actual rotated envelope.
+		let offset = candidate.center - site.center;
+		let quarter = std::f32::consts::FRAC_PI_2;
+		let facing = (offset.x.atan2(offset.y) / quarter).round() * quarter;
+		candidate.yaw = facing + (yaw_hash.unit(4) - 0.5) * 2.0 * STALL_YAW_JITTER;
+		let collision = recipe.collision_bounds(&candidate);
 		if !bounds_contains(terrace_bounds, collision)
-			|| pack_candidate.center.distance(site.center) < CORE_CLEARANCE
-			|| occupied.iter().copied().any(|occupied| bounds_intersect(occupied, collision))
+			|| offset.length() < CORE_CLEARANCE
+			|| lanes.iter().any(|lane| {
+				lane.corridor
+					.path
+					.windows(2)
+					.any(|pair| cuts_strip(collision, pair[0], pair[1], PATH_HALF_WIDTH))
+			}) || occupied.iter().copied().any(|occupied| bounds_intersect(occupied, collision))
 		{
 			continue;
 		}
@@ -433,7 +473,7 @@ fn fit_site_buildings(
 		let Some(building) = fit_shepherds_building_for_role(
 			candidate.kind,
 			candidate.center,
-			visual_yaw,
+			candidate.yaw,
 			candidate.footprint,
 			height + MARKET_PLATFORM_HEIGHT,
 			hash,
@@ -449,41 +489,57 @@ fn fit_site_buildings(
 }
 
 fn market_recipe(tier: OldCityMarketTier) -> ScatterRecipe<ShepherdsBuildingKind> {
-	let (grid_side, min_count, max_count, hut_max, larger_weight) = match tier {
-		OldCityMarketTier::Dense => (6, 14, 22, 5.0, 0.04),
-		OldCityMarketTier::Medium => (5, 7, 12, 5.5, 0.07),
-		OldCityMarketTier::Sparse => (3, 2, 5, 6.5, 0.12),
+	let (grid_side, max_width) = match tier {
+		OldCityMarketTier::Dense => (6, 4.35),
+		OldCityMarketTier::Medium => (5, 4.65),
+		OldCityMarketTier::Sparse => (4, 4.45),
 	};
+	let (min_count, max_count) = market_tier_range(tier);
 	ScatterRecipe {
 		grid_side,
 		min_count,
 		max_count,
 		cell_inset: 3.0,
-		jitter: 0.25,
-		clearance: 0.25,
-		choices: vec![
-			ScatterChoice {
-				kind: ShepherdsBuildingKind::Hut,
-				weight: 1.0 - larger_weight,
-				min_footprint: 4.0,
-				max_footprint: hut_max,
-			},
-			ScatterChoice {
-				kind: ShepherdsBuildingKind::Hut,
-				weight: larger_weight,
-				min_footprint: 6.0,
-				max_footprint: 8.0,
-			},
-		],
+		jitter: 0.10,
+		clearance: 0.50,
+		choices: vec![ScatterChoice {
+			kind: ShepherdsBuildingKind::Hut,
+			weight: 1.0,
+			min_footprint: 4.05,
+			max_footprint: max_width,
+		}],
 	}
 }
 
 fn market_tier_range(tier: OldCityMarketTier) -> (usize, usize) {
 	match tier {
-		OldCityMarketTier::Dense => (14, 22),
-		OldCityMarketTier::Medium => (7, 12),
-		OldCityMarketTier::Sparse => (2, 5),
+		OldCityMarketTier::Dense => (14, 26),
+		OldCityMarketTier::Medium => (7, 17),
+		OldCityMarketTier::Sparse => (3, 10),
 	}
+}
+
+/// Segment versus a rectangle expanded by the road half-width. Square ends
+/// are conservative at bends and keep the junction open for turning.
+fn cuts_strip(bounds: Bounds2, a: Vec2, b: Vec2, half_width: f32) -> bool {
+	let min = bounds.min - Vec2::splat(half_width);
+	let max = bounds.max + Vec2::splat(half_width);
+	let mut enter = 0.0_f32;
+	let mut exit = 1.0_f32;
+	for axis in 0..2 {
+		let delta = b[axis] - a[axis];
+		if delta == 0. {
+			if !(min[axis]..=max[axis]).contains(&a[axis]) {
+				return false;
+			}
+		} else {
+			let t0 = (min[axis] - a[axis]) / delta;
+			let t1 = (max[axis] - a[axis]) / delta;
+			enter = enter.max(t0.min(t1));
+			exit = exit.min(t0.max(t1));
+		}
+	}
+	enter <= exit
 }
 
 fn terrace_footprint(tier: OldCityMarketTier) -> Vec2 {
@@ -561,7 +617,8 @@ mod tests {
 			.enumerate()
 			.find(|(_, site)| site.tier == OldCityMarketTier::Dense)
 			.ok_or_else(|| anyhow::anyhow!("market should contain a dense core"))?;
-		assert!((14..=22).contains(&dense.1.buildings.len()));
+
+		assert!((14..=26).contains(&dense.1.buildings.len()));
 		assert!(market.incident_edges(dense.0).count() >= 2);
 		assert!(market.nodes.iter().all(|site| {
 			let (min, max) = market_tier_range(site.tier);
@@ -587,17 +644,19 @@ mod tests {
 			let mut occupied = Vec::new();
 			let recipe = market_recipe(site.tier);
 			for building in &site.buildings {
-				let pack_yaw = (building.yaw / std::f32::consts::FRAC_PI_2).round()
-					* std::f32::consts::FRAC_PI_2;
 				let candidate = ScatterCandidate {
 					slot: 0,
 					center: building.center_xz,
-					yaw: pack_yaw,
+					yaw: building.yaw,
 					footprint: building.footprint,
 					kind: ShepherdsBuildingKind::Hut,
 				};
 				let collision = recipe.collision_bounds(&candidate);
 				assert!(bounds_contains(terrace, collision));
+				assert!(market.corridors().all(|lane| lane
+					.path
+					.windows(2)
+					.all(|pair| !cuts_strip(collision, pair[0], pair[1], lane.half_width))));
 				assert!(!occupied.iter().copied().any(|other| bounds_intersect(other, collision)));
 				assert!(!occupied_market
 					.iter()
@@ -681,5 +740,157 @@ mod tests {
 				.count();
 			assert!(viable >= 10, "{side} m confines produced only {viable}/16 viable markets");
 		}
+	}
+
+	#[test]
+	fn market_frontage() -> anyhow::Result<()> {
+		let (market, _) = flat_market(73)?;
+		let terrace_area: f32 = market.terraces().map(|t| t.footprint.x * t.footprint.y).sum();
+		let mut occupied_area = 0.;
+		let mut passage_width = 0.;
+		let mut frontage = 0.;
+		for shop in market.buildings() {
+			occupied_area += shop.footprint.x * shop.footprint.y;
+			frontage += shop.footprint.x;
+			let door = shop.hut_entrance().ok_or_else(|| anyhow::anyhow!("unmapped door"))?;
+			passage_width += door.face.lower_left.distance(door.face.lower_right);
+		}
+		// The original seed-73 fixture had 40 one-metre passages and
+		// 185.8 m gross frontage. Preserve at least 75% open floor area.
+		assert!(market.stall_count() > 40);
+		assert!(frontage > 185.8);
+		assert!(passage_width > 120.);
+		assert!(occupied_area < 0.25 * terrace_area);
+		eprintln!("seed=73 sites={} stalls={} frontage={frontage:.2}m passages={passage_width:.2}m open={:.2}m² total={terrace_area:.2}m²", market.nodes.len(), market.stall_count(), terrace_area - occupied_area);
+		Ok(())
+	}
+
+	#[test]
+	fn market_builds_one_arcade_with_stairs_shops_and_homes() -> anyhow::Result<()> {
+		use buildings::MixedUseLesHallesStorey;
+		let bounds = Aabb3d::from_min_max(Vec3::ZERO, Vec3::new(300., 64., 300.));
+		let (plan, pads) =
+			OldCityMarket::plan(&mut FlatGround { height: 0., wet: false }, bounds, 73)
+				.ok_or_else(|| anyhow::anyhow!("dry site should support a market"))?;
+		assert_eq!(plan.halls().count(), 0);
+		let market = OldCityMarket::build(&plan)
+			.ok_or_else(|| anyhow::anyhow!("planned market should build"))?;
+		assert_eq!(market.halls().count(), 1);
+		let hall = market.halls().next().ok_or_else(|| anyhow::anyhow!("no arcade"))?;
+		assert!(pads.iter().flat_map(|p| &p.forms).any(|f| matches!(f,
+			PadForm::Flatten { center, height, .. } if *center == hall.center_xz && *height == hall.ground_height)));
+		let floors = &hall.building.tower.floors;
+		// The central aisle should actually hit the breezeway. A shaft
+		// occupying the face midpoint would split it into two side doors.
+		use buildings::{MapsOpenings, OpeningLabel};
+		let ground = floors[0].floor_plan();
+		let doors: Vec<_> = ground
+			.openings
+			.iter()
+			.filter(|(_, opening)| opening.label == OpeningLabel::Passage)
+			.filter_map(|(id, _)| ground.gallery.mapped_opening(id))
+			.collect();
+		assert_eq!(doors.len(), 4);
+		for door in doors {
+			let center = door.face.lower_left.midpoint(door.face.lower_right);
+			let offset = Vec2::new(center.x, center.z) - hall.center_xz;
+			assert!(offset.dot(door.orientation.perp()).abs() < 0.01);
+			assert!(door.face.lower_left.distance(door.face.lower_right) > 1.6);
+		}
+		eprintln!(
+			"hall at {:?}, {} floors, {} stairs",
+			hall.center_xz,
+			floors.len(),
+			hall.building.stairwells.len()
+		);
+		assert!(matches!(floors.first(), Some(MixedUseLesHallesStorey::Arcade { .. })));
+		assert!(floors.iter().any(MixedUseLesHallesStorey::is_commercial));
+		assert!(matches!(floors.last(), Some(MixedUseLesHallesStorey::Livable { .. })));
+		assert!(hall.building.stairwells.len() >= floors.len() - 1);
+		Ok(())
+	}
+
+	#[test]
+	fn shop_entrance_is_sheltered_and_stock_stays_out_of_the_way() -> anyhow::Result<()> {
+		use crate::ShepherdsBuilding;
+		use building_components::{panels::rectangle_kit_hull, BuildingComponents};
+		use lod::scene::LodSceneLevel;
+		let (market, _) = flat_market(73)?;
+		for shop in market.buildings() {
+			let ShepherdsBuilding::Hut(hut) = &shop.building else {
+				anyhow::bail!("expected market stall");
+			};
+			let shade = |level| hut.panel_nodes_for_level(level).only(["awning"]).flatten();
+			let panels = shade(LodSceneLevel::High);
+			assert_eq!(panels.len(), 2);
+			assert_eq!(panels, shade(LodSceneLevel::Medium));
+			let probe = hut.structural_lod().ok_or_else(|| anyhow::anyhow!("no massing"))?;
+			assert!(probe.volumes.iter().any(|v| v.accessory && v.material == panels[0].material));
+			for panel in panels {
+				let pose = panel.placement;
+				for corner in rectangle_kit_hull(pose.scale) {
+					let point = pose.translation + pose.rotation() * corner;
+					assert!(point.y > shop.ground_height + 2.26);
+					assert!(point.z <= hut.bounds.min.z + 0.02);
+				}
+			}
+			let stock = hut.furniture_nodes_for_level(LodSceneLevel::High).flatten();
+			assert_eq!(stock.len(), 2);
+			// 1.6 m wide approach to the centre of the room.
+			for node in stock {
+				let p = node.placement;
+				let half = crate::yawed_plan_aabb_extent(p.scale.x, p.scale.z, p.yaw) * 0.5;
+				assert!(
+					(p.translation.x - shop.center_xz.x).abs() - half.x > 0.8
+						|| p.translation.z - half.y > shop.center_xz.y
+				);
+			}
+		}
+		Ok(())
+	}
+
+	#[test]
+	fn approaches_are_reachable_from_the_square() -> anyhow::Result<()> {
+		// A visibility graph over the corners of inflated footprints
+		// verifies a continuous approach for a 0.8 m diameter walker.
+		let (market, _) = flat_market(73)?;
+		for site in &market.nodes {
+			let mut walls = Vec::new();
+			let mut waypoints = Vec::new();
+			for shop in &site.buildings {
+				let half =
+					crate::yawed_plan_aabb_extent(shop.footprint.x, shop.footprint.y, shop.yaw)
+						* 0.5;
+				walls.push(Bounds2 { min: shop.center_xz - half, max: shop.center_xz + half });
+				let corner = half + Vec2::splat(0.50);
+				for x in [-corner.x, corner.x] {
+					for z in [-corner.y, corner.y] {
+						waypoints.push(shop.center_xz + Vec2::new(x, z));
+					}
+				}
+			}
+			let clear = |a, b| walls.iter().all(|&wall| !cuts_strip(wall, a, b, 0.48));
+			let mut reachable = vec![site.position];
+			let mut next = 0;
+			while next < reachable.len() {
+				let from = reachable[next];
+				waypoints.retain(|&to| {
+					if clear(from, to) {
+						reachable.push(to);
+						false
+					} else {
+						true
+					}
+				});
+				next += 1;
+			}
+			for shop in &site.buildings {
+				let door = shop.hut_entrance().ok_or_else(|| anyhow::anyhow!("unmapped door"))?;
+				let center = door.face.lower_left.midpoint(door.face.lower_right);
+				let approach = Vec2::new(center.x, center.z) + door.orientation * 0.8;
+				assert!(reachable.iter().any(|&from| clear(from, approach)));
+			}
+		}
+		Ok(())
 	}
 }

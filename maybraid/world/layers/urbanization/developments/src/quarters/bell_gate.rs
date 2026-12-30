@@ -1,0 +1,186 @@
+//! The Dusk Chime. Three swept roofs frame an open belfry. The casting
+//! carries a tilted calendar ring with twelve enamel markers. The circular
+//! aperture in its masonry plinth continues the lane at street level.
+use super::*;
+
+const PINE: u32 = 0x193c3c;
+const JADE: u32 = 0x197460;
+const OXBLOOD: u32 = 0x952f23;
+const SUN: u32 = 0xffbb48;
+const BUFF: u32 = 0xe8cc99;
+
+pub(super) fn build(q: &mut Quarter, seed: u32) {
+	let hash = SeededHash::new(seed);
+	gate(q);
+	// A broad eave skirts the raised terrace. The lower frame remains
+	// clear through the arch. Only the corner posts carry the belfry.
+	q.giwa(vec3(0., 6.46, 0.), 13.8, 10.1, 1.72, 0x214443);
+	q.block(vec3(0., 7.99, 0.), vec3(8.36, 0.46, 6.1), lacquer(OXBLOOD));
+	q.block(vec3(0., 8.25, 0.), vec3(8.68, 0.19, 6.38), glaze(JADE));
+	pavilion(q, 3.48, 2.51, 8.34, 15.52);
+	for side in [-1., 1.] {
+		for j in -2..=2 {
+			q.cylinder(vec3(side * 3.51, 8.82, j as f32 * 0.96), 0.091, 0.97, lacquer(OXBLOOD));
+		}
+		for y in [8.54, 9.28] {
+			q.block(vec3(3.51 * side, y, 0.), vec3(0.18, 0.14, 5.54), lacquer(OXBLOOD));
+		}
+	}
+	bell(q);
+	q.giwa(vec3(0., 15.51, 0.), 12.8, 9.52, 2.42, 0x193e43);
+	// The small lookout presents sky between the two high ridges.
+	q.block(vec3(0., 17.75, 0.), vec3(4.72, 0.41, 3.55), lacquer(OXBLOOD));
+	pavilion(q, 1.78, 1.18, 17.92, 19.98);
+	q.giwa(vec3(0., 19.97, 0.), 7.42, 5.95, 1.83, 0x224a46);
+	for (h, r) in [(21.78, 0.52), (22.31, 0.32), (22.76, 0.15)] {
+		q.ball(Vec3::Y * h, Vec3::splat(r), brass(SUN));
+	}
+	q.cone(Vec3::Y * 22.86, 0.19, 0.012, 2.54, brass(SUN));
+	garden(q, hash, -1., 1.);
+	garden(q, hash, 1., 0.68);
+}
+
+fn gate(q: &mut Quarter) {
+	// Granite piers step back at every course. A 4.8 metre passage is
+	// maintained beneath the spring of the vault, facing down negative Z.
+	let granite = [0x827b70, 0xb5a897, 0x938574, 0xaba69a];
+	for side in [-1., 1.] {
+		for row in 0..7 {
+			let y = (row as f32 + 0.5) * 0.8;
+			let w = 3.21 - 0.085 * row as f32;
+			let inner = if row < 4 { 2.4 } else { 2.17 };
+			q.block(
+				vec3(side * (inner + w * 0.5), y, 0.),
+				vec3(w, 0.8, 6.34 - 0.16 * row as f32),
+				stone(granite[row % 4]),
+			);
+		}
+	}
+	let center = Vec3::Y * 2.72;
+	for j in 0..19 {
+		let t = (j as f32 + 0.5) * PI / 19.;
+		let dir = vec3(t.cos(), t.sin(), 0.);
+		let key = j == 9;
+		q.rot(
+			center + dir * 2.69,
+			vec3(if key { 0.76 } else { 0.58 }, 0.5, if key { 6.72 } else { 6.52 }),
+			Quat::from_rotation_z(t),
+			stone(if key { BUFF } else { granite[(j + 1) % 4] }),
+		);
+	}
+	// Recess the haunches so the darker ring stands proud of the wall.
+	for j in -5..=5 {
+		let x = 0.4 * j as f32;
+		let y = 2.72 + (2.85_f32.powi(2) - x * x).sqrt();
+		q.block(vec3(x, (y + 5.66) / 2., 0.), vec3(0.4, 5.66 - y, 5.21), stone(0xaca394));
+	}
+	for (y, w, h, d, c) in [
+		(5.69, 10.35, 0.22, 6.5, stone(BUFF)),
+		(5.96, 10.66, 0.34, 6.73, lacquer(OXBLOOD)),
+		(6.22, 11.17, 0.18, 7.04, glaze(JADE)),
+		(6.4, 11.66, 0.18, 7.41, wood(PINE)),
+	] {
+		q.block(Vec3::Y * y, vec3(w, h, d), c);
+	}
+}
+
+// Vermilion trunks rise into interlocking, flared green bracket sets.
+fn pavilion(q: &mut Quarter, x: f32, z: f32, low: f32, high: f32) {
+	let h = high - low;
+	let k = if h > 3. { 1. } else { 0.62 };
+	for sx in [-1., 1.] {
+		for sz in [-1., 1.] {
+			let axis = vec3(sx * x, 0., sz * z);
+			q.cone(axis + Vec3::Y * (low + h / 2.), 0.34 * k, 0.24 * k, h, lacquer(OXBLOOD));
+			q.cylinder(axis + Vec3::Y * (low + 0.145 * k), 0.48 * k, 0.29 * k, stone(BUFF));
+			for (drop, r, c) in [(1.19, 0.34, glaze(JADE)), (1.04, 0.38, brass(SUN))] {
+				q.cylinder(axis + Vec3::Y * (high - drop * k), r * k, 0.16 * k, c);
+			}
+			for (i, c) in [lacquer(OXBLOOD), glaze(JADE), lacquer(OXBLOOD)].into_iter().enumerate()
+			{
+				let w = 1.03 + i as f32 * 0.51;
+				let p = axis + Vec3::Y * (high - (0.86 - i as f32 * 0.24) * k);
+				q.block(p, vec3(w, 0.25, 0.48) * k, c);
+				q.block(p, vec3(0.46, 0.24, w) * k, c);
+			}
+		}
+		q.block(
+			vec3(0., high - 0.16 * k, sx * z),
+			vec3(x * 2. + 2.7 * k, 0.36 * k, 0.48 * k),
+			lacquer(PINE),
+		);
+		q.block(
+			vec3(sx * x, high - 0.16 * k, 0.),
+			vec3(0.49 * k, 0.36 * k, z * 2. + 2.7 * k),
+			lacquer(PINE),
+		);
+	}
+}
+
+fn bell(q: &mut Quarter) {
+	// The bell hangs from a transverse oak yoke, free of the gallery floor.
+	q.block(Vec3::Y * 15.16, vec3(0.54, 0.58, 5.43), wood(0x4a2926));
+	q.torus(Vec3::Y * 14.57, 0.56, 0.135, Quat::from_rotation_x(FRAC_PI_2), brass(0xcd792e));
+	let bronze = brass(0xe19b3e);
+	q.ball(Vec3::Y * 13.48, vec3(1.24, 0.67, 1.24), bronze);
+	for (y, h, bottom, top, c) in [
+		(13.17, 0.81, 1.45, 1.23, bronze),
+		(11.72, 2.11, 1.61, 1.45, brass(SUN)),
+		(10.36, 0.64, 1.74, 1.61, bronze),
+		(9.91, 0.29, 1.92, 1.74, brass(SUN)),
+	] {
+		q.cone(Vec3::Y * y, bottom, top, h, c);
+	}
+	for (y, r, c) in [
+		(13.42, 1.31, brass(SUN)),
+		(12.81, 1.45, glaze(JADE)),
+		(10.66, 1.61, glaze(JADE)),
+		(10.11, 1.74, brass(SUN)),
+		(9.77, 1.92, bronze),
+	] {
+		q.torus(Vec3::Y * y, r, 0.08, Quat::IDENTITY, c);
+	}
+	q.cylinder(Vec3::Y * 9.76, 1.83, 0.035, wood(0x4b2926));
+	q.ball(Vec3::Y * 9.57, vec3(0.24, 0.39, 0.24), brass(SUN));
+	// Round enamel strike pads surrounded by raised bronze rims.
+	for j in 0..6 {
+		q.section(Vec3::ZERO, j as f32 * TAU / 6., |q| {
+			let p = vec3(0., 11.34, -1.548);
+			q.ball(p, vec3(0.41, 0.41, 0.09), glaze(PINE));
+			q.torus(p, 0.42, 0.056, Quat::from_rotation_x(FRAC_PI_2), brass(0xffda74));
+			q.ball(p - Vec3::Z * 0.1, Vec3::splat(0.17), brass(SUN));
+		});
+	}
+	let tilt = Quat::from_rotation_z(-0.35) * Quat::from_rotation_x(1.21);
+	let center = Vec3::Y * 11.83;
+	q.torus(center, 2.96, 0.12, tilt, brass(SUN));
+	q.torus(center, 2.79, 0.05, tilt, glaze(0x3bb7a8));
+	for j in 0..12 {
+		let a = TAU * j as f32 / 12.;
+		let p = center + tilt * vec3(2.96 * a.cos(), 0., 2.96 * a.sin());
+		q.ball(p, Vec3::splat(if j % 3 == 0 { 0.25 } else { 0.17 }), glaze(JADE));
+	}
+	q.light(vec3(0., 12., -3.14), 0xffb44d, 3400., 5.7);
+}
+
+fn garden(q: &mut Quarter, hash: SeededHash, side: f32, k: f32) {
+	let salt = if side < 0. { 0 } else { 160 };
+	let t = |i: u32| hash.unit(salt + i);
+	let stone_color = [0x746e64, 0x635f59, 0xa6a491];
+	let foot = vec3(4.45 * side, 0., -4.23);
+	for i in 0..9 {
+		let a = TAU * i as f32 / 9.;
+		let p = foot + vec3(1.48 * a.cos(), 0.17, 1.04 * a.sin());
+		q.rock(
+			p,
+			vec3(0.49, 0.33 + 0.7 * t(i), 0.56),
+			Quat::from_rotation_y(a),
+			stone(stone_color[i as usize % 3]),
+		);
+	}
+	if k < 0.8 {
+		q.saplings.push(q.point(foot));
+	} else {
+		q.trees.push(q.point(foot));
+	}
+}

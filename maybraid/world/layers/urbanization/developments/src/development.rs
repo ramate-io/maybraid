@@ -10,6 +10,7 @@
 //! keeps; most developments place shepherds' houses and huts), it imports
 //! them from the development that owns them.
 
+pub mod dye_house;
 pub mod les_halles;
 pub mod old_city_market;
 pub mod ring_fort;

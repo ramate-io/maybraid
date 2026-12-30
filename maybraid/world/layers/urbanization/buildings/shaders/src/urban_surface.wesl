@@ -1,7 +1,7 @@
 //---------------------------------------------------------
 // Richmond urban surfaces: palette tint + named recipe kind.
 //
-// Kind: 0 stucco, 1 terracotta, 2 wood, 3 hay, 4 iron, 5 stone.
+// Kind: 0 stucco, 1 terracotta, 2 wood, 3 hay, 4 iron, 5 stone, 6 woven fabric.
 //
 // Near: implicit-surface POM against a per-kind height field
 // sampled in the dominant face plane (walls and roofs).
@@ -34,9 +34,7 @@ const KIND_WOOD: u32 = 2u;
 const KIND_HAY: u32 = 3u;
 const KIND_IRON: u32 = 4u;
 const KIND_STONE: u32 = 5u;
-
-const STONE_COURSE_M: f32 = 0.46;
-const STONE_BLOCK_M: f32 = 0.92;
+const KIND_FABRIC: u32 = 6u;
 
 fn hash13(p: vec3<f32>) -> f32 {
     let p3 = fract(p * vec3<f32>(0.1031, 0.1030, 0.0973));
@@ -106,45 +104,120 @@ fn scalar2() -> f32 {
     return material.scalars[0].z;
 }
 
-/// rgb + roughness. `w` is perceptual roughness.
-fn stucco_look(p: vec3<f32>) -> vec4<f32> {
-    let base = palette_base();
-    let accent = palette_accent();
-    let scale = mix(1.1, 2.4, saturate(scalar1()));
-    let mottling = fbm(p * scale);
-    let pits = value_noise_3d(p * scale * 4.2);
-    let wear = saturate(scalar2());
-    var tint = mix(base, accent, mottling * 0.35 + wear * 0.2);
-    tint *= 0.88 + 0.18 * pits;
-    let roughness = mix(0.86, 0.98, mottling);
-    return vec4<f32>(tint, mix(roughness, saturate(scalar0()), step(1e-4, scalar0())));
+// Metrically stable, smooth scalar noise for the projected face. Four
+// integer hashes per sample keep the hot POM path independent of world
+// position magnitude and avoid repeating the 3D fBm at every ray step.
+fn grain_noise(p: vec2<f32>) -> f32 {
+    let id = vec2<i32>(floor(p));
+    let f = fract(p);
+    let w = f * f * (3.0 - 2.0 * f);
+    let a = relief_random(id, 733u);
+    let b = relief_random(id + vec2<i32>(1, 0), 733u);
+    let c = relief_random(id + vec2<i32>(0, 1), 733u);
+    let d = relief_random(id + vec2<i32>(1, 1), 733u);
+    return mix(mix(a, b, w.x), mix(c, d, w.x), w.y);
 }
 
-fn terracotta_look(p: vec3<f32>) -> vec4<f32> {
-    let base = palette_base();
-    let accent = palette_accent();
-    let scale = mix(1.4, 3.2, saturate(scalar1()));
-    let tile = vec2<f32>(p.x, p.z) * scale * 1.6;
-    let grout = max(
-        abs(fract(tile.x) - 0.5),
-        abs(fract(tile.y) - 0.5),
-    );
-    let line = smoothstep(0.44, 0.5, grout);
-    let clay = fbm(p * scale);
-    var tint = mix(base, accent, clay * 0.4);
-    tint = mix(tint, tint * 0.55, line);
-    let roughness = mix(0.72, 0.9, clay);
-    return vec4<f32>(tint, mix(roughness, saturate(scalar0()), step(1e-4, scalar0())));
+fn finish_color(rgb: vec3<f32>, roughness: f32) -> vec4<f32> {
+    return vec4<f32>(rgb, select(roughness, saturate(scalar0()), scalar0() > 1e-4));
 }
 
-fn wood_look(p: vec3<f32>) -> vec4<f32> {
-    let base = palette_base();
-    let accent = palette_accent();
-    let scale = mix(1.1, 2.2, saturate(scalar1()));
-    let mottling = fbm(p * scale);
-    var tint = mix(base, accent, mottling * 0.28);
-    let roughness = mix(0.64, 0.80, mottling);
-    return vec4<f32>(tint, mix(roughness, saturate(scalar0()), step(1e-4, scalar0())));
+fn grain_scale() -> f32 {
+    return clamp(material.noise.x * (1.0 + 0.65 * saturate(scalar1())), 0.25, 4.0);
+}
+
+// Pool pigment in broad, overlapping washes. One evaluation at the hit,
+// outside the height loop. The directions are oblique to the stone courses
+// so that a stroke can continue across a run of slightly different blocks.
+fn pigment_wash(uv: vec2<f32>, footprint: f32, dye: vec3<f32>) -> vec3<f32> {
+    let p = vec2<f32>(0.57 * uv.x + 0.25 * uv.y, 0.64 * uv.y - 0.28 * uv.x);
+    let drag = grain_noise(uv * vec2<f32>(0.93, 1.68)) - 0.5;
+    let dab = grain_noise(vec2<f32>(p.x + p.y, p.y - p.x) * 3.4) - 0.5;
+    let grain = (grain_noise(uv * vec2<f32>(6.9, 11.5)) - 0.5)
+        * (1.0 - smoothstep(0.025, 0.13, footprint));
+    let flow = vec2<f32>(0.81 * drag + 0.18 * dab, 0.33 * dab - 0.45 * drag);
+    let wet = grain_noise(p + flow) + 0.17 * dab + 0.057 * grain;
+    let warm = grain_noise(1.53 * p.yx - flow) + 0.22 * drag;
+    let pool = smoothstep(0.38, 0.64, wet);
+
+    // Water retreats unevenly. Deposit a thin rim on the wet side and
+    // expose a little warm paper on the other. Fade lines below a pixel.
+    let aa = min(footprint * 0.62, 0.07);
+    let edge = wet - (0.49 + 0.13 * drag);
+    let rim = (1.0 - smoothstep(0.006, 0.033 + aa, abs(edge)))
+        * smoothstep(-0.28, 0.19, dab + 0.45 * grain)
+        * (1.0 - smoothstep(0.014, 0.10, footprint));
+    let lift = (1.0 - smoothstep(0.02, 0.17, abs(edge + 0.10))) * (0.5 - dab);
+    let sepia = smoothstep(0.29, 0.71, warm);
+    let tint = mix(vec3<f32>(0.87, 0.97, 1.17), vec3<f32>(1.12, 1.025, 0.83), sepia);
+    let density = 1.13 - 0.25 * pool - 0.17 * rim + 0.16 * lift + 0.21 * grain;
+    let paper = vec3<f32>(1.0, 0.93, 0.81) * (0.008 + 0.029 * lift);
+    let painted = dye * tint * density + paper;
+    let strength = select(1.0, 0.74, material.kind == KIND_WOOD);
+    return mix(dye, painted, strength * (1.0 - smoothstep(0.25, 1.1, footprint)));
+}
+
+// Broad islands of lime over the scratch coat. Avoid pits fine enough
+// to scatter direct light into isolated bright pixels.
+fn lime_coat(metres: vec2<f32>) -> vec2<f32> {
+    let uv = metres * grain_scale();
+    let wash = grain_noise(uv * vec2<f32>(1.45, 1.1));
+    let tooth = grain_noise(uv * vec2<f32>(4.1, 6.6));
+    let bare = smoothstep(0.53, 0.74, 0.78 * wash + 0.22 * tooth + 0.09 * saturate(scalar2()));
+    return vec2<f32>(bare, tooth);
+}
+
+fn stucco_look(uv: vec2<f32>, footprint: f32) -> vec4<f32> {
+    let coat = lime_coat(uv);
+    let bleach = 1.0 - smoothstep(0.17, 0.56, coat.y);
+    let pigment = 0.08 + 0.36 * coat.x;
+    let lime = mix(palette_base(), palette_accent(), pigment);
+    let dust = grain_noise(uv * 30.0) - 0.5;
+    let chalk = 1.0 + 0.26 * dust * (1.0 - smoothstep(0.012, 0.04, footprint)) + 0.065 * bleach * (1.0 - smoothstep(0.05, 0.21, footprint));
+    return finish_color(lime * chalk, 0.86 + 0.08 * coat.x);
+}
+
+const TILE_M: f32 = 0.24;
+
+fn terracotta_look(uv: vec2<f32>, footprint: f32) -> vec4<f32> {
+    let resolved = 1.0 - smoothstep(0.04, 0.18, footprint);
+    let batch = mix(0.5, relief_random(vec2<i32>(floor(uv / TILE_M)), 257u), resolved);
+    let ash = grain_noise(uv * vec2<f32>(2.7, 4.5) * grain_scale());
+    let glaze = mix(palette_base(), palette_accent(), 0.10 + 0.26 * batch);
+    let fire = mix(vec3<f32>(0.94, 0.98, 1.06), vec3<f32>(1.10, 1.02, 0.88), ash);
+    return finish_color(glaze * fire * (0.95 + 0.18 * batch), 0.54 + 0.17 * ash);
+}
+
+// Stagger butt joints and bend the growth rings around elliptical knots.
+// x distance to seam (m), y individual board tone, z latewood, w knot heart.
+fn timber(uv: vec2<f32>) -> vec4<f32> {
+    let size = vec2<f32>(2.46, 0.219);
+    let row = i32(floor(uv.y / size.y));
+    let shift = relief_random(vec2<i32>(row, 0), 219u);
+    let board = uv / size + vec2<f32>(shift, 0.0);
+    let id = vec2<i32>(floor(board));
+    let local = fract(board);
+    let margin = (vec2<f32>(0.5) - abs(local - vec2<f32>(0.5))) * size;
+    let tone = relief_random(id, 43u);
+    let knot_at = vec2<f32>(0.17 + 0.66 * tone, 0.22 + 0.56 * relief_random(id, 72u));
+    let delta = (local - knot_at) * vec2<f32>(13.0, 3.4);
+    let radius = dot(delta, delta);
+    let bend = delta.y / (0.19 + radius);
+    let fibre = grain_noise(uv * vec2<f32>(1.6, 8.1));
+    let phase = local.y * (12.0 + 12.0 * tone) + 5.8 * fibre + 4.1 * bend + tone * 12.0;
+    let band = smoothstep(-0.28, 0.98, sin(phase)) * smoothstep(0.14, 0.63, fibre);
+    let knot = 1.0 - smoothstep(0.025, 0.17, radius);
+    return vec4<f32>(min(margin.x, margin.y), tone, band, knot);
+}
+
+fn wood_look(uv: vec2<f32>, footprint: f32) -> vec4<f32> {
+    let board = timber(uv);
+    let bleach = grain_noise(uv * vec2<f32>(0.73, 5.2) * grain_scale());
+    let resolved = 1.0 - smoothstep(0.011, 0.055, footprint);
+    let grain = 1.0 - resolved * (0.135 * board.z + 0.27 * board.w);
+    let sap = mix(palette_base(), palette_accent(), 0.08 + 0.35 * board.y);
+    let honey = vec3<f32>(0.054, 0.034, 0.018) * smoothstep(0.52, 0.92, bleach);
+    return finish_color(sap * (0.98 + 0.21 * bleach) * grain + honey, 0.66 + 0.17 * bleach);
 }
 
 fn hay_look(p: vec3<f32>) -> vec4<f32> {
@@ -169,43 +242,125 @@ fn iron_look(p: vec3<f32>) -> vec4<f32> {
     let speckle = value_noise_3d(p * scale * 5.5);
     let rust_amt = smoothstep(0.42, 0.78, blot) * mix(0.25, 0.7, saturate(scalar2()));
     var tint = mix(base * (0.78 + 0.22 * speckle), rust, rust_amt);
-    let roughness = mix(0.28, 0.72, rust_amt);
-    return vec4<f32>(tint, mix(roughness, saturate(scalar0()), step(1e-4, scalar0())));
+    let roughness = select(0.32, saturate(scalar0()), scalar0() > 1e-4);
+    return vec4<f32>(tint, mix(roughness, 0.83, rust_amt) + 0.09 * (speckle - 0.5));
 }
 
-/// `x` horizontal metres along the running bond, `y` metres up the course.
-fn stone_block_id(uv: vec2<f32>) -> vec2<f32> {
-    let row = floor(uv.y / STONE_COURSE_M);
-    let shift = fract(row * 0.5) * STONE_BLOCK_M + hash13(vec3<f32>(row, 7.0, 3.0)) * 0.18;
-    return vec2<f32>(floor((uv.x + shift) / STONE_BLOCK_M), row);
-}
-
-/// Set per fragment so looks share the relief grid's face-plane coordinates.
+// Use the same coursing for the color pass and every relief sample.
+// x signed distance to the nearest arris, y stone ID tint, z chipped face.
 var<private> look_domain: ReliefDomain;
 
-fn stone_look(p: vec3<f32>, world: vec3<f32>) -> vec4<f32> {
-    let base = palette_base();
-    let accent = palette_accent();
-    let id = stone_block_id(relief_uv(world, look_domain));
-    let block = hash13(vec3<f32>(id, 19.0));
-    let grain = fbm(p * mix(1.6, 3.2, saturate(scalar1())));
-    let lichen = smoothstep(0.58, 0.82, fbm(p * 0.35 + vec3<f32>(3.1, 0.0, 1.7)));
-    var tint = mix(base, accent, saturate(block * 0.7 + grain * 0.35));
-    tint *= 0.82 + 0.26 * value_noise_3d(p * 9.0);
-    tint = mix(tint, tint * vec3<f32>(0.78, 0.86, 0.72), lichen * saturate(scalar2()));
-    let roughness = mix(0.82, 0.96, grain);
-    return vec4<f32>(tint, mix(roughness, saturate(scalar0()), step(1e-4, scalar0())));
+// Stone profile is independent of pigment. Keep ordinary rubble as
+// profile zero for existing kits, including those without any scalars.
+fn cut_profile() -> u32 {
+    return u32(clamp(round(material.scalars[0].w), 0.0, 5.0));
 }
 
-fn surface_look(world: vec3<f32>) -> vec4<f32> {
+// Sample veins in 3D so a seam continues round the arris onto the soffit.
+fn marble_look(world: vec3<f32>, footprint: f32) -> vec4<f32> {
+    let p = world * 0.46;
+    let fold = value_noise_3d(p) + 0.28 * value_noise_3d(p * 4.3);
+    let grain = value_noise_3d(p * 14.0) - 0.5;
+    let band = dot(p, vec3<f32>(0.39, -0.71, 0.57)) + 1.48 * fold + 0.086 * grain;
+    let line = abs(fract(band) - 0.5);
+    let aa = min(0.27, footprint * 0.49);
+    let thread = (1.0 - smoothstep(0.003, 0.019 + aa, line)) * (1.0 - smoothstep(0.025, 0.18, footprint));
+    let stain = 1.0 - smoothstep(0.0, 0.17, line);
+    let calcite = palette_base() * (1.04 + 0.18 * (fold - 0.6) + grain * 0.12);
+    return finish_color(mix(calcite, palette_accent(), 0.29 * stain + 0.53 * thread), 0.28 + 0.18 * stain);
+}
+
+fn masonry(uv: vec2<f32>) -> vec3<f32> {
+    let paving = look_domain.b.y < 0.5;
+    let profile = cut_profile();
+    var module_m = select(vec2<f32>(1.22, 0.315), vec2<f32>(1.58, 0.52), paving);
+    if (profile == 2u) { module_m = vec2<f32>(7.6, 1.68); }
+    if (profile == 3u) { module_m = vec2<f32>(2.35, 4.7); }
+    if (profile == 5u) { module_m = vec2<f32>(3.7, 1.42); }
+    if (profile == 4u) {
+        let tile = vec2<f32>(uv.x + 0.42 * uv.y, uv.y - 0.42 * uv.x) * 10.0;
+        let id = vec2<i32>(floor(tile));
+        let rim = abs(fract(tile) - 0.5);
+        let gold = (id.x + 3 * id.y) % 13 == 0;
+        return vec3<f32>((0.5 - max(rim.x, rim.y)) * 0.1,
+            select(0.24 * relief_random(id, 99u), 0.97, gold), 0.5);
+    }
+    let broad = grain_noise(uv * 3.14) - 0.5;
+    let chip = grain_noise(uv * 10.6) - 0.5;
+    let warp = vec2<f32>(broad - 0.29 * chip, 0.27 * broad + 0.36 * chip);
+    let wear = select(select(0.048, 0.081, paving), 0.015, profile == 2u || profile == 3u);
+    let q = (uv + warp * wear) / module_m;
+    let row = i32(floor(q.y));
+    let shift = relief_random(vec2<i32>(row, 11), 99u);
+    let pair = vec2<i32>(i32(floor(q.x + shift)), row);
+    let cut = 0.31 + 0.38 * relief_random(pair, 79u);
+    let f = fract(q + vec2<f32>(shift, 0.0));
+    let left = f.x < cut;
+    let id = vec2<i32>(2 * pair.x + select(1, 0, left), row);
+    let tint = relief_random(id, 239u);
+    let ends = min(min(f.x, 1.0 - f.x), abs(f.x - cut));
+    let d = vec2<f32>(ends, min(f.y, 1.0 - f.y)) * module_m;
+    let radius = 0.017 + 0.055 * tint;
+    let bevel = min(min(d.x, d.y), (d.x + d.y - radius) * 0.707);
+    return vec3<f32>(bevel, tint, 0.5 + 0.65 * broad + 0.35 * chip);
+}
+
+fn stone_look(uv: vec2<f32>, footprint: f32) -> vec4<f32> {
+    let block = masonry(uv);
+    if (cut_profile() == 4u) {
+        let far = smoothstep(0.025, 0.098, footprint);
+        let glaze = mix(palette_base(), palette_accent(), mix(block.y, 0.18, far));
+        let seam = mix(smoothstep(0.0, 0.004, block.x), 0.93, far);
+        return finish_color(glaze * (0.43 + 0.57 * seam), 0.33);
+    }
+    let resolved = 1.0 - smoothstep(0.09, 0.42, footprint);
+    let tone = mix(0.5, block.y, resolved);
+    let bed = mix(palette_base(), palette_accent(), 0.10 + 0.49 * tone);
+    let mineral = mix(vec3<f32>(0.88, 0.96, 1.09), vec3<f32>(1.14, 1.03, 0.85), tone);
+    let moss = smoothstep(0.66, 0.9, block.z) * (0.11 + 0.42 * saturate(scalar2()));
+    let patina = mix(mineral, vec3<f32>(0.61, 0.78, 0.49), moss);
+    // Dry brush catches the high edge, then skips over chips.
+    let edge = 1.0 - smoothstep(0.008, 0.038, abs(block.x - 0.054));
+    let dry = edge * smoothstep(0.31, 0.67, block.z) * (1.0 - smoothstep(0.016, 0.086, footprint));
+    // Retain coarse strokes but restore chips and the porous aggregate near a sill.
+    let pores = (grain_noise(uv * 32.0) - 0.5) * (1.0 - smoothstep(0.009, 0.046, footprint));
+    let varied = 1.02 + 0.36 * resolved * (block.z - 0.5) + 0.46 * pores + 0.23 * dry;
+    return finish_color(bed * varied * patina, 0.81 + 0.12 * block.z);
+}
+
+// Paired dyed stripes with a small diamond picked out in undyed thread.
+// Filter each scale independently. Cloth needs neither a relief march nor
+// a separate decal draw. Preserve its mean color beyond the resolved band.
+fn woven_cloth(uv: vec2<f32>, footprint: f32) -> vec4<f32> {
+    let cycle = fract(uv.x / 0.72);
+    let d = abs(cycle - 0.5);
+    let aa = clamp(footprint / 0.72, 0.004, 0.12);
+    let stripe = 1.0 - smoothstep(0.065 - aa, 0.065 + aa, abs(d - 0.36));
+    let diamond = abs(d + 0.38 * abs(fract(uv.y / 0.28) - 0.5) - 0.15);
+    let stitch = 1.0 - smoothstep(0.016 - aa, 0.016 + aa, diamond);
+    let pattern = max(stripe, stitch * (1.0 - smoothstep(0.01, 0.05, footprint)));
+    let mask = mix(pattern, 0.26, smoothstep(0.055, 0.23, footprint));
+    let folds = 1.0 - 0.13 * (1.0 - smoothstep(0.0, 0.09, 0.5 - d))
+        * (1.0 - smoothstep(0.03, 0.15, footprint));
+    let nap = grain_noise(uv * vec2<f32>(39.0, 18.0)) - 0.5;
+    let weave = 1.0 + 0.33 * nap * (1.0 - smoothstep(0.01, 0.06, footprint));
+    let yarn = mix(palette_base(), palette_accent(), mask) * (folds * weave);
+    return vec4<f32>(pigment_wash(uv, footprint, yarn), 0.93);
+}
+
+fn surface_look(world: vec3<f32>, footprint: f32) -> vec4<f32> {
+    let uv = relief_uv(world, look_domain);
     let p = look_coord(world);
     switch material.kind {
-        case KIND_TERRACOTTA: { return terracotta_look(p); }
-        case KIND_WOOD: { return wood_look(p); }
+        case KIND_TERRACOTTA: { return terracotta_look(uv, footprint); }
+        case KIND_WOOD: { return wood_look(uv, footprint); }
         case KIND_HAY: { return hay_look(p); }
         case KIND_IRON: { return iron_look(p); }
-        case KIND_STONE: { return stone_look(p, world); }
-        default: { return stucco_look(p); }
+        case KIND_STONE: {
+            if (cut_profile() == 1u) { return marble_look(world, footprint); }
+            return stone_look(uv, footprint);
+        }
+        default: { return stucco_look(uv, footprint); }
     }
 }
 
@@ -237,9 +392,9 @@ struct ReliefStyle {
 
 const POM_FADE_START_M: f32 = 35.0;
 const POM_FADE_END_M: f32 = 90.0;
-const POM_MIN_STEPS: i32 = 16;
-const POM_MAX_STEPS: i32 = 64;
-const POM_REFINE_STEPS: i32 = 5;
+const POM_MIN_STEPS: i32 = 6;
+const POM_MAX_STEPS: i32 = 40;
+const POM_REFINE_STEPS: i32 = 3;
 const RELIEF_NORMAL_EPS_M: f32 = 0.006;
 
 fn relief_hash(p: vec2<i32>, seed: u32) -> u32 {
@@ -259,6 +414,12 @@ fn relief_domain(n: vec3<f32>) -> ReliefDomain {
     if (an.y >= an.x && an.y >= an.z) {
         return ReliefDomain(vec3<f32>(1.0, 0.0, 0.0), vec3<f32>(0.0, 0.0, 1.0));
     }
+    // Upright timber uses the fourth recipe scalar. Rotate the entire
+    // face basis so the parallax ray, normal and albedo agree.
+    if (material.kind == KIND_WOOD && material.scalars[0].w > 0.5) {
+        let transverse = select(vec3<f32>(1.0, 0.0, 0.0), vec3<f32>(0.0, 0.0, 1.0), an.x >= an.z);
+        return ReliefDomain(vec3<f32>(0.0, 1.0, 0.0), transverse);
+    }
     if (an.x >= an.z) {
         return ReliefDomain(vec3<f32>(0.0, 0.0, 1.0), vec3<f32>(0.0, 1.0, 0.0));
     }
@@ -272,10 +433,10 @@ fn relief_uv(p: vec3<f32>, domain: ReliefDomain) -> vec2<f32> {
 fn relief_style() -> ReliefStyle {
     switch material.kind {
         case KIND_TERRACOTTA: {
-            return ReliefStyle(0.014, 0.016, 0.62);
+            return ReliefStyle(0.008, 0.014, 0.61);
         }
         case KIND_WOOD: {
-            return ReliefStyle(0.006, 0.010, 0.70);
+            return ReliefStyle(0.008, 0.010, 0.55);
         }
         case KIND_HAY: {
             return ReliefStyle(0.016, 0.012, 0.68);
@@ -284,36 +445,15 @@ fn relief_style() -> ReliefStyle {
             return ReliefStyle(0.008, 0.018, 0.55);
         }
         case KIND_STONE: {
-            return ReliefStyle(0.045, 0.030, 0.42);
+            if (cut_profile() == 1u) { return ReliefStyle(0.0, 0.01, 1.0); }
+            if (cut_profile() == 4u) { return ReliefStyle(0.004, 0.006, 0.62); }
+            if (cut_profile() == 2u) { return ReliefStyle(0.028, 0.02, 0.54); }
+            return ReliefStyle(0.043, 0.031, 0.31);
         }
         default: {
-            return ReliefStyle(0.022, 0.016, 0.58);
+            return ReliefStyle(0.009, 0.019, 0.85);
         }
     }
-}
-
-fn voronoi_edge_m(uv: vec2<f32>, cell_m: f32) -> f32 {
-    let domain = uv / cell_m;
-    let cell = vec2<i32>(floor(domain));
-    let local = fract(domain);
-    var first = 1e10;
-    var second = 1e10;
-    for (var y = -1; y <= 1; y = y + 1) {
-        for (var x = -1; x <= 1; x = x + 1) {
-            let offset = vec2<i32>(x, y);
-            let id = cell + offset;
-            let jitter = vec2<f32>(relief_random(id, 71u), relief_random(id, 193u));
-            let feature = vec2<f32>(offset) + vec2<f32>(0.3) + 0.4 * jitter;
-            let d2 = dot(feature - local, feature - local);
-            if (d2 < first) {
-                second = first;
-                first = d2;
-            } else {
-                second = min(second, d2);
-            }
-        }
-    }
-    return (sqrt(second) - sqrt(first)) * cell_m;
 }
 
 fn grid_edge_m(uv: vec2<f32>, tile_m: f32) -> f32 {
@@ -324,24 +464,22 @@ fn grid_edge_m(uv: vec2<f32>, tile_m: f32) -> f32 {
     return min(dx, dy);
 }
 
-fn stucco_height(uv: vec2<f32>, width_m: f32) -> f32 {
-    let crack = smoothstep(0.0, width_m, voronoi_edge_m(uv, 0.42));
-    let pit_n = relief_random(vec2<i32>(floor(uv * 7.0)), 29u);
-    let pit = 1.0 - 0.4 * pow(saturate((pit_n - 0.72) / 0.28), 2.0);
-    return min(crack, pit);
+fn stucco_height(uv: vec2<f32>) -> f32 {
+    let coat = lime_coat(uv);
+    return 0.88 + 0.10 * coat.y - 0.36 * coat.x;
 }
 
 fn terracotta_height(uv: vec2<f32>, width_m: f32) -> f32 {
-    return smoothstep(0.0, width_m, grid_edge_m(uv, 0.24));
+    let d = grid_edge_m(uv, TILE_M);
+    let seat = smoothstep(0.001, width_m, d);
+    let crown = smoothstep(0.0, 0.072, d);
+    return seat * (0.76 + 0.23 * crown);
 }
 
 fn wood_height(uv: vec2<f32>, width_m: f32) -> f32 {
-    let plank = 0.13;
-    let fy = fract(uv.y / plank);
-    let edge = min(fy, 1.0 - fy) * plank;
-    let groove = smoothstep(0.0, width_m, edge);
-    let grain = (relief_random(vec2<i32>(floor(vec2<f32>(uv.x * 2.0, uv.y * 14.0))), 11u) - 0.5) * 0.08;
-    return saturate(groove + grain);
+    let board = timber(uv);
+    let seam = smoothstep(0.001, width_m, board.x);
+    return seam * (0.98 - 0.082 * board.y - 0.047 * board.z - 0.16 * board.w);
 }
 
 fn hay_height(uv: vec2<f32>, width_m: f32) -> f32 {
@@ -362,21 +500,13 @@ fn iron_height(uv: vec2<f32>, width_m: f32) -> f32 {
     return min(seam, pit);
 }
 
-/// Mortar joints recessed below pillowed, chiselled block faces.
 fn stone_height(uv: vec2<f32>, width_m: f32) -> f32 {
-    let id = stone_block_id(uv);
-    let row = id.y;
-    let shift = fract(row * 0.5) * STONE_BLOCK_M + hash13(vec3<f32>(row, 7.0, 3.0)) * 0.18;
-    let local = vec2<f32>(uv.x + shift - id.x * STONE_BLOCK_M, uv.y - row * STONE_COURSE_M);
-    let edge = min(
-        min(local.x, STONE_BLOCK_M - local.x),
-        min(local.y, STONE_COURSE_M - local.y),
-    );
-    let joint = smoothstep(0.0, width_m, edge);
-    let pillow = smoothstep(0.0, 0.12, edge);
-    let chisel = relief_random(vec2<i32>(floor(uv * 11.0)), 61u);
-    let face = mix(0.72, 1.0, pillow) - 0.1 * chisel;
-    return saturate(min(joint, face));
+    if (cut_profile() == 1u) { return 1.0; }
+    let block = masonry(uv);
+    let joint = smoothstep(0.003, width_m, block.x);
+    let crown = smoothstep(0.006, 0.108, block.x);
+    let face = 0.56 + 0.22 * crown + 0.12 * block.y + 0.10 * block.z;
+    return 0.055 + joint * (face - 0.055);
 }
 
 fn relief_height(uv: vec2<f32>, width_m: f32) -> f32 {
@@ -386,7 +516,7 @@ fn relief_height(uv: vec2<f32>, width_m: f32) -> f32 {
         case KIND_HAY: { return hay_height(uv, width_m); }
         case KIND_IRON: { return iron_height(uv, width_m); }
         case KIND_STONE: { return stone_height(uv, width_m); }
-        default: { return stucco_height(uv, width_m); }
+        default: { return stucco_height(uv); }
     }
 }
 
@@ -488,31 +618,42 @@ fn fragment(
     @if(WORLD_NO_POM) let pom_w = 0.0;
     @if(!WORLD_NO_POM) let pom_w = pom_distance_w * resolution_w * facing_w;
 
-    // Nearby, facing, resolved walls have pom_w == 1. mix(..., 1) then
-    // discards the mesh-space look and visual_height — skip both.
+    // Fade the displacement rather than evaluating the entire color recipe
+    // twice. The palette, grain and relief then stay in register at the seam.
     var look = vec4<f32>(0.0);
-    if (pom_w < 1.0) {
-        let visual_width = mix(style.width_m, style.width_m * 2.4, smoothstep(35.0, 120.0, camera_distance));
-        let visual_h = relief_height(uv0, visual_width);
-        let visual_cavity = mix(style.dark, 1.0, visual_h);
-        look = surface_look(P);
-        look = vec4<f32>(look.xyz * mix(1.0, visual_cavity, facing_w), look.w);
-    }
     var n = N;
+    if (material.kind == KIND_STONE && cut_profile() == 1u) {
+        look = marble_look(P, footprint);
+    } else if (material.kind == KIND_FABRIC) {
+        look = woven_cloth(uv0, footprint);
+    } else {
+        var sample_at = P;
+        var height = 1.0;
+        if (pom_w > 1e-4) {
+            let ray_world = -V * (style.depth_m / max(dot(N, V), 0.06));
+            let ray_uv = relief_uv(ray_world, domain);
+            let hit = trace_relief(uv0, ray_uv, ray_world, style);
+            sample_at += hit.offset * pom_w;
+            height = hit.height;
+            let g = relief_gradient(uv0 + ray_uv * hit.t * pom_w, style.width_m);
+            let world_g = g.x * domain.a + g.y * domain.b;
+            let tangent_g = world_g - N * dot(world_g, N);
+            n = normalize(N - style.depth_m * pom_w * tangent_g);
+        }
 
-    if (pom_w > 1e-4) {
-        let ray_world = -V * (style.depth_m / max(dot(N, V), 0.06));
-        let ray_uv = vec2<f32>(dot(ray_world, domain.a), dot(ray_world, domain.b));
-        let hit = trace_relief(uv0, ray_uv, ray_world, style);
-        let q = P + hit.offset;
-        let g = relief_gradient(uv0 + ray_uv * hit.t, style.width_m);
-        let world_g = g.x * domain.a + g.y * domain.b;
-        let relief_n = normalize(N - style.depth_m * world_g);
-        n = normalize(mix(N, relief_n, pom_w));
-
-        let hit_look = surface_look(q);
-        let cavity = mix(style.dark, 1.0, hit.height);
-        look = mix(look, vec4<f32>(hit_look.xyz * cavity, hit_look.w), pom_w);
+        if (pom_w < 1.0) {
+            let visual_width = max(style.width_m, min(footprint, 2.0 * style.width_m));
+            let visual_h = relief_height(relief_uv(sample_at, domain), visual_width);
+            height = mix(visual_h, height, pom_w);
+        }
+        let resolved = 1.0 - smoothstep(style.width_m * 1.65, style.width_m * 6.0, footprint);
+        let cavity = mix(style.dark, 1.0, height);
+        let albedo = surface_look(sample_at, footprint);
+        var dye = albedo.xyz;
+        if (material.kind != KIND_HAY && material.kind != KIND_IRON) {
+            dye = pigment_wash(relief_uv(sample_at, domain), footprint, dye);
+        }
+        look = vec4<f32>(dye * mix(1.0, cavity, resolved * facing_w), albedo.w);
     }
 
     pbr_input.material.base_color = vec4<f32>(look.xyz, 1.0);
@@ -524,5 +665,12 @@ fn fragment(
 
     @if(WORLD_UNLIT) return pbr_input.material.base_color;
     let lit_color = world_light(pbr_input);
-    return tone_mapping(vec4<f32>(lit_color, 1.0), view.color_grading);
+    // Let shaded pigments carry more of the cool sky. Scale the light
+    // already received so covered passages and night scenes stay dark.
+    let lum = vec3<f32>(0.2126, 0.7152, 0.0722);
+    let value = dot(lit_color, lum);
+    let exposure = value / max(dot(look.xyz, lum), 0.012);
+    let shade = 1.0 - smoothstep(0.27, 0.94, exposure);
+    let bounce = lit_color * vec3<f32>(0.14, 0.21, 0.29) + value * vec3<f32>(0.04, 0.075, 0.16);
+    return tone_mapping(vec4<f32>(lit_color + shade * bounce, 1.0), view.color_grading);
 }

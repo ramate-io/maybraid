@@ -216,6 +216,14 @@ impl DevelopmentFinish {
 		}
 	}
 
+	pub(crate) fn market_roof_recipe(hash: SeededHash) -> &'static str {
+		// Both clay and glazed roofs use the same curved tile kit.
+		match (hash.unit(131) * 3.0).floor() as u32 {
+			1 => RECIPE_HAY,
+			_ => RECIPE_TERRACOTTA,
+		}
+	}
+
 	fn pick_old_city_market(hash: SeededHash, wooden: bool) -> Self {
 		let wall = if wooden {
 			custom_recipe_material(
@@ -238,11 +246,7 @@ impl DevelopmentFinish {
 				0.58,
 			)
 		};
-		let roof_recipe = match (hash.unit(131) * 3.0).floor() as u32 {
-			0 => RECIPE_TERRACOTTA,
-			1 => RECIPE_HAY,
-			_ => RECIPE_IRON,
-		};
+		let roof_recipe = Self::market_roof_recipe(hash);
 		let roof = role_roof_material(roof_recipe, hash, 137, DevelopmentFinishRole::OldCityMarket);
 		Self { wall, roof }
 	}
@@ -366,9 +370,21 @@ fn role_roof_material(
 			[0.0, 0.50, 0.18],
 			0.48,
 		),
+		DevelopmentFinishRole::OldCityMarket if hash.unit(131) >= 2. / 3. => (
+			[(0.22, 0.33, 0.35), (0.25, 0.48, 0.46)],
+			[(0.16, 0.24, 0.27), (0.47, 0.35, 0.24)],
+			[0.0, 0.48, 0.55],
+			0.44,
+		),
+		DevelopmentFinishRole::OldCityMarket if name == RECIPE_HAY => (
+			[(0.60, 0.44, 0.24), (0.83, 0.65, 0.36)],
+			[(0.30, 0.23, 0.14), (0.87, 0.76, 0.47)],
+			[0.0, 0.70, 0.42],
+			0.66,
+		),
 		DevelopmentFinishRole::OldCityMarket => (
-			[(0.42, 0.22, 0.13), (0.68, 0.40, 0.18)],
-			[(0.20, 0.16, 0.13), (0.78, 0.52, 0.24)],
+			[(0.56, 0.21, 0.13), (0.79, 0.33, 0.18)],
+			[(0.33, 0.14, 0.12), (0.85, 0.53, 0.26)],
 			[0.0, 0.68, 0.44],
 			0.66,
 		),
