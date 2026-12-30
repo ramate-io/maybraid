@@ -15,7 +15,7 @@ fn channel(z: f32, key: u64) -> WaterFill {
 }
 
 fn empty() -> Patch {
-	Patch { owner: (0, 0), blocks: Vec::new(), overflow: 0 }
+	Patch { owner: (0, 0), blocks: Vec::new(), dunes: None, overflow: 0 }
 }
 
 #[test]

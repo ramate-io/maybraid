@@ -1,6 +1,6 @@
 //! One invocation owns one persistent candidate address. Inactive slots are
 //! explicitly overwritten so a retiring stand cannot leak into a new lease.
-import terrain_shaders::ground_cover::ground_pigment;
+import terrain_shaders::ground_cover::{ground_pigment, exposed_stone};
 import vegetation_grass_field::shaders::stand::{POPULATION_BIAS, HABITAT_MARK};
 import vegetation_shaders::wesl::ecology::{candidate_uv, habitat_index};
 import vegetation_shaders::wesl::hash::{hash_u32, hash_u32_to_unit, plant_id, density_rank, value_noise_2};
@@ -64,16 +64,16 @@ fn stand_pigment(uv: vec2<f32>, p: vec2<f32>, tint: vec3<f32>, habitat: u32, lay
     let climate = mix(a,b,uv.y);
     let pigment = ground_pigment(p,climate);
     let strength = saturate(dot(climate,vec4<f32>(1.0)));
-    let base = mix(tint,pigment.wash,strength * select(0.52,0.83,habitat==1u));
+    let base = mix(tint,pigment.wash,strength * select(0.68,0.92,habitat==1u));
     if (habitat==5u) {return mix(pigment.rose,base,select(0.09,0.38,layer==1u));}
     return base;
 }
 
 fn sample_candidate(i: u32, id: u32) -> vec2<f32> {
-    // Jitter bed support points less than the blades. This limits empty
-    // space between adjacent sites, including those in different tiles.
-    if (i < 1600u) { return candidate_uv(i, vec2<u32>(40u), id, 0.38); }
-    if (i < 2176u) { return candidate_uv(i - 1600u, vec2<u32>(24u), id, 0.38); }
+    // Keep one support per cell, but use nearly the full area so the
+    // upright clumps do not form rows when seen across a hillside.
+    if (i < 1600u) { return candidate_uv(i, vec2<u32>(40u), id, 0.94); }
+    if (i < 2176u) { return candidate_uv(i - 1600u, vec2<u32>(24u), id, 0.94); }
     return candidate_uv(i - 2176u, vec2<u32>(16u, 8u), id, 1.0);
 }
 
@@ -102,7 +102,8 @@ fn populate(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
     if (habitat == 0u) { return; }
     let recipe = recipes[3u * habitat + layer];
-    let vigor = value_noise_2(p / 8.5);
+    let contour = vec2<f32>(dot(p,vec2<f32>(0.86,0.51)),dot(p,vec2<f32>(-0.51,0.86)));
+    let vigor = 0.72 * value_noise_2(contour / 10.5) + 0.28 * value_noise_2(p / 3.2);
     let growth = recipe.growth;
     // At full coverage a dense layer occupies every suitable cell. Vigor
     // modulates height and pigment instead of punching holes in both layers.
@@ -112,6 +113,10 @@ fn populate(@builtin(global_invocation_id) gid: vec3<u32>) {
     if (occupancy < 1.0 && hash_u32_to_unit(id ^ 0xd2ab56c5u) >= occupancy) { return; }
     let ground = ground_sample(uv);
     if (ground.y < 0.68) { return; }
+    // Leave occasional tufts in the seams and keep reeds at the waterline.
+    if (habitat != 3u && hash_u32_to_unit(id ^ 0xb45f31d7u) < 0.87 * exposed_stone(world, ground.y)) {
+        return;
+    }
     let yaw = 6.2831853 * hash_u32_to_unit(id ^ 0x165667b1u);
     let tangent = vec3<f32>(cos(yaw), 0.0, sin(yaw));
     let facing = normalize(tangent - ground.xyz * dot(ground.xyz, tangent));
@@ -127,7 +132,7 @@ fn populate(@builtin(global_invocation_id) gid: vec3<u32>) {
     let posture = select(1.0, 0.76, bed && growth.x < 1.0);
     let bend = recipe.shape.x * posture * (0.60 + 0.80 * hash_u32_to_unit(id ^ 0x3c6ef372u));
     let radius = growth.w * ground.y * ground.y;
-    let tip = stand_pigment(uv,world,recipe.tint.xyz,habitat,layer) * mix(vec3<f32>(0.76,0.89,1.04),vec3<f32>(1.16,1.05,0.80),vigor);
+    let tip = stand_pigment(uv,world,recipe.tint.xyz,habitat,layer) * mix(vec3<f32>(0.84,0.85,0.93),vec3<f32>(1.24,1.07,0.81),vigor);
     // The encoded stiffness flag requests per-site LOD on retained spans.
     // Ferns and accents use the small 8/4/2 lane budget.
     // Keep a uniform rank for rounding bed lane counts. Give isolated

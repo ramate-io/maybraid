@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Discovery · Biome survey</title>
+<style>
+:root{color-scheme:dark;--ink:#f6f3e9;--muted:#b9c2b7;--accent:#d4eaa7;--edge:#455548}
+*{box-sizing:border-box}
+body{max-width:1530px;margin:auto;padding:clamp(14px,3vw,42px);background:#121c19;color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+header,nav,.bar,.controls,footer{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+header,footer{justify-content:space-between}
+header{padding-bottom:18px;border-bottom:1px solid var(--edge)}
+h1,h2,p{margin:0}h1{font:500 clamp(25px,3vw,38px)/1.25 Georgia,serif;letter-spacing:-.025em}
+h2{font:normal clamp(22px,2.3vw,31px)/1.3 Georgia,serif}
+small,.caps{font-size:11px;text-transform:uppercase;letter-spacing:.16em;font-weight:650;color:var(--accent)}
+a{color:var(--accent);text-underline-offset:4px}
+main{display:grid;grid-template-columns:minmax(0,1fr) 245px;gap:clamp(15px,2.4vw,36px);margin-top:22px}
+nav{align-content:start;flex-direction:column;align-items:stretch;gap:4px}
+button{border:1px solid var(--edge);cursor:pointer;color:inherit;background:transparent;border-radius:7px;padding:9px 12px;font:inherit}
+button:hover{background:#304237}
+nav button{text-align:left;display:flex;gap:13px;align-items:center;padding:6px;border-color:transparent;font-size:14px}
+nav img{width:69px;border-radius:4px;aspect-ratio:16/9;object-fit:cover}
+nav small{margin:0 0 10px 6px}
+[aria-pressed="true"]{background:#344938;border-color:#91ae77}
+figure{margin:0;position:relative;aspect-ratio:16/9;background:#192724;overflow:hidden;border-radius:7px}
+figure img{position:absolute;width:100%;height:100%;inset:0}
+#old{clip-path:inset(0 calc(100% - var(--split)) 0 0)}
+#divider{position:absolute;left:var(--split);height:100%;width:2px;top:0;background:white;box-shadow:0 0 4px #0007}
+#divider:after{content:'↔';font:bold 23px system-ui;position:absolute;left:-19px;top:48%;width:40px;line-height:40px;text-align:center;background:white;color:#192724;border-radius:50%}
+#slider{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:ew-resize;margin:0}
+#split:focus-within #divider{outline:3px solid var(--accent)}
+.badge{position:absolute;top:14px;background:#121c19dd;color:white;padding:5px 10px;border-radius:4px;font-size:13px}
+[hidden]{display:none!important}
+.bar{margin:18px 0 12px;justify-content:space-between}
+.bar p{margin-top:5px}
+p,footer{color:var(--muted);font-size:14px}
+#desc{font-size:16px;max-width:80ch}
+#poses{margin:14px 0;display:flex;gap:8px;flex-wrap:wrap}
+#poses button,.controls button{font-size:14px}
+#meta{font-variant-numeric:tabular-nums}
+footer{border-top:1px solid var(--edge);margin-top:18px;padding-top:16px}
+@media(max-width:840px){main{display:block}nav{display:grid;grid-template-columns:repeat(2,1fr);margin-top:24px}nav small{grid-column:span 2}nav img{width:50px}nav button{gap:7px}footer{font-size:13px}}
+</style>
+<header><div><small>Discovery &nbsp; / &nbsp; Field notes</small><h1>Biomes in the game world</h1></div><div class="controls">
+<span class="caps" id="counter"></span><button id="prev" aria-label="Previous location">←</button><button id="next" aria-label="Next location">→</button></div></header>
+<main>
+<section>
+<figure id="scene">
+<img id="now" alt="">
+<div id="split" hidden>
+<img id="old" alt="Previous landscape pass">
+<div id="divider"></div><span class="badge" style="left:14px">Previous</span><span class="badge" style="right:14px">Current</span>
+<input type="range" id="slider" min="0" max="100" aria-label="Reveal previous capture">
+</div>
+</figure>
+<div id="poses"></div>
+<div class="bar"><div aria-live="polite"><h2 id="name"></h2><p id="meta"></p></div>
+<a id="full" href="#">Full PNG ↗</a></div>
+<p id="desc"></p>
+</section>
+<nav id="places" aria-label="Survey locations"><small>Locations</small></nav>
+</main>
+<footer><span>Use ← → to change locations. Drag the divider on matched views.</span><a href="cameras.csv">Camera and layer data</a></footer>
+<script>
+const locations = [
+  {
+    "name": "Storybook",
+    "desc": "A lilac crown and a cream one frame the hollow. From above the ridge, copper, turquoise, violet and pink trees stand out even in the distance. The exposed banks show where the old crack pattern broke up.",
+    "views": [
+      {
+        "image": "lanterns.png",
+        "title": "Lilac and cream",
+        "meta": "X 132,800   ·   Y 539.69   ·   Z -14,400 m"
+      },
+      {
+        "image": "storybook.png",
+        "title": "Across the hollow",
+        "meta": "X 132,800   ·   Y 570.69   ·   Z -14,400 m",
+        "previous": "earlier-cracks.png"
+      },
+      {
+        "image": "festival.png",
+        "title": "Above the ridge",
+        "meta": "X 132,800   ·   Y 584.00   ·   Z -14,400 m"
+      }
+    ]
+  },
+  {
+    "name": "Storybook skyline",
+    "desc": "The camera is in Open Tropics, looking east towards the Storybook survey point 1.44 km away. Look along the skyline for the change from green broadleaf trees to forked crowns with rose, violet, gold, copper, blue and cyan accents.",
+    "views": [
+      {
+        "image": "story-far.png",
+        "previous": "story-far-before.png",
+        "title": "Across the valley",
+        "meta": "X 131,360   ·   Y 712.00   ·   Z -14,400 m"
+      },
+      {
+        "image": "story-low.png",
+        "previous": "story-low-before.png",
+        "title": "Along the ridge",
+        "meta": "X 131,360   ·   Y 601.00   ·   Z -14,400 m"
+      }
+    ]
+  },
+  {
+    "name": "West Maui",
+    "desc": "Violet and coral grass runs down to a stream between mint-green crowns. From above, patches of rust and rose carry that colour across the open valley.",
+    "views": [
+      {
+        "image": "coral.png",
+        "title": "Braid grass",
+        "meta": "X 92,800   ·   Y -317.01   ·   Z -30,400 m"
+      },
+      {
+        "image": "maui.png",
+        "title": "Hillside",
+        "meta": "X 92,800   ·   Y -290.01   ·   Z -30,400 m"
+      }
+    ]
+  },
+  {
+    "name": "Lush Jungle",
+    "desc": "Tall grass stands in a band of sunlight below the leaning trunks. At 158 m the camera is still among branches. The lower canopy view shows the blunt ends of some large limbs.",
+    "views": [
+      {
+        "image": "undergrowth.png",
+        "title": "Understory",
+        "meta": "X 184,000   ·   Y 355.13   ·   Z 144,000 m"
+      },
+      {
+        "image": "jungle.png",
+        "title": "High canopy",
+        "meta": "X 184,000   ·   Y 506.13   ·   Z 144,000 m"
+      },
+      {
+        "image": "crowns.png",
+        "title": "Lower canopy",
+        "meta": "X 184,000   ·   Y 417.13   ·   Z 144,000 m"
+      }
+    ]
+  },
+  {
+    "name": "Seceda",
+    "desc": "At 1,056 m, gold grass crosses the slope below a stand of dark conifers. The camera above the tree line shows the limit of the grass change. Blades give way to flat colour across the far side of the valley.",
+    "views": [
+      {
+        "image": "highland.png",
+        "title": "High ground",
+        "meta": "X -126,400   ·   Y 1,056.10   ·   Z 160,000 m"
+      },
+      {
+        "image": "alpine-ridge.png",
+        "title": "Mountain slope",
+        "meta": "X -126,400   ·   Y 1,134.10   ·   Z 160,000 m"
+      },
+      {
+        "image": "treeline.png",
+        "title": "Tree line",
+        "meta": "X -126,400   ·   Y 1,066.10   ·   Z 160,000 m"
+      }
+    ]
+  },
+  {
+    "name": "Kumulipo",
+    "desc": "The upper fronds now rise from the centre, while the older fronds spread and bend down around the trunk. Drag the divider across the same Kumulipo palms from above and below.",
+    "views": [
+      {
+        "image": "palms-full.png",
+        "title": "Canopy",
+        "meta": "X -78,400   ·   Y -374.22   ·   Z 12,800 m",
+        "previous": "palms.png"
+      },
+      {
+        "image": "island-full.png",
+        "title": "Beneath the palms",
+        "meta": "X -78,400   ·   Y -404.22   ·   Z 12,800 m",
+        "previous": "island.png"
+      },
+      {
+        "image": "pair.png",
+        "title": "Across the canopy",
+        "meta": "X -78,441   ·   Y -368.00   ·   Z 12,746 m"
+      },
+      {
+        "image": "overhead.png",
+        "title": "Overhead",
+        "meta": "X -78,441   ·   Y -343.00   ·   Z 12,746 m"
+      }
+    ]
+  },
+  {
+    "name": "Fruit Plains",
+    "desc": "Pink and white blossoms alternate with green crowns. The fruit trees follow planted rows, while the peach and violet grass grows across the aisles.",
+    "views": [
+      {
+        "image": "bloom.png",
+        "title": "Orchard in bloom",
+        "meta": "X 297,600   ·   Y 85.70   ·   Z 104,000 m"
+      }
+    ]
+  },
+  {
+    "name": "Ag Town",
+    "desc": "Small, regularly spaced vines are easiest to see from the lower camera. The palms, wild grass and drifts of pink make the vineyard hard to pick out from above.",
+    "views": [
+      {
+        "image": "vines.png",
+        "title": "Between the vines",
+        "meta": "X -49,600   ·   Y -220.64   ·   Z -94,400 m"
+      },
+      {
+        "image": "vine-hill.png",
+        "title": "Field edge",
+        "meta": "X -49,600   ·   Y -198.64   ·   Z -94,400 m"
+      }
+    ]
+  },
+  {
+    "name": "Western Bay",
+    "desc": "Look past the pale boulder towards the two bare trunks, then along the shoreline in the second view. Tall clumps keep one upright card as they thin from 134 to 200 m. Short grass still ends at 134 m.",
+    "views": [
+      {
+        "image": "bay-slope-tall.png",
+        "title": "Bay slope",
+        "meta": "X -64,720   ·   Y -429.97   ·   Z 69,880 m",
+        "previous": "bay-slope.png"
+      },
+      {
+        "image": "strand-tall.png",
+        "title": "Strand",
+        "meta": "X -64,720   ·   Y -425.96   ·   Z 69,880 m",
+        "previous": "strand.png"
+      }
+    ]
+  }
+];
+const el = name => document.getElementById(name);
+let index=0;
+function button(label,action){
+ const b=document.createElement('button');
+ b.textContent=label;
+ b.onclick=action;
+ return b;
+}
+function reveal(){el('scene').style.setProperty('--split',el('slider').value+'%')}
+el('slider').oninput=reveal;
+function show(i,j=0){
+ index=(i+locations.length)%locations.length;
+ const s=locations[index], frame=s.views[j];
+ el('counter').textContent=(index+1)+' / '+locations.length;
+ el('now').src=frame.image;
+ el('now').alt=s.name+' • '+frame.title;
+ el('full').href=frame.image;
+ el('split').hidden=!frame.previous;
+ if(frame.previous){el('old').src=frame.previous;el('slider').value=50;reveal()}
+ el('name').textContent=s.name;
+ el('meta').textContent=frame.meta;
+ el('desc').textContent=s.desc;
+ const focus=el('poses').contains(document.activeElement);
+ const tabs=s.views.map((v,k)=>{
+   const b=button(v.title,()=>show(index,k));
+   b.setAttribute('aria-pressed',j===k);
+   return b;
+ });
+ el('poses').replaceChildren(...tabs);
+ if(focus)tabs[j].focus({preventScroll:true});
+ Array.from(el('places').querySelectorAll('button')).forEach((b,k)=>b.setAttribute('aria-pressed',index===k));
+}
+locations.forEach((s,i)=>{
+ const b=button(s.name,()=>show(i));
+ const icon=new Image();icon.alt='';icon.src=s.views[0].image;
+ b.prepend(icon);el('places').append(b);
+});
+el('prev').onclick=()=>show(index-1);
+el('next').onclick=()=>show(index+1);
+window.addEventListener('keydown',e=>{
+ if(e.target===el('slider')||e.altKey||e.metaKey||e.ctrlKey)return;
+ if(e.key==='ArrowLeft')show(index-1);
+ if(e.key==='ArrowRight')show(index+1);
+});
+function openLocation(){
+ const key=location.hash.slice(1);
+ const match=locations.findIndex(s=>s.name.toLowerCase().replaceAll(' ','-')===key);
+ show(Math.max(0,match));
+}
+window.addEventListener('hashchange',openLocation);
+openLocation();
+</script>
+</html>

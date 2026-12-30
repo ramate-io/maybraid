@@ -1,4 +1,4 @@
-//! Silhouettes for the seven distant stand families in chico. All variation
+//! Silhouettes for the eight distant stand families in chico. All variation
 //! comes from the persistent site and its neighborhood, never camera range.
 fn half_spread(family: u32, grove: f32, roll: f32) -> f32 {
     var width = 0.42;
@@ -6,7 +6,7 @@ fn half_spread(family: u32, grove: f32, roll: f32) -> f32 {
         case 2u: { width = 0.23; } // spires
         case 3u: { width = 0.49; } // low orchard forks
         case 4u: { width = 0.39; } // riverbank curtains
-        case 5u: { width = 0.27; } // palms
+        case 5u: { width = 0.35; } // palms
         case 6u: { width = 0.57; } // open umbrellas
         default: {}
     }
@@ -49,9 +49,17 @@ fn crown_mask(family: u32, x: f32, t: f32, seed: f32, edge: f32) -> f32 {
         return (1.0 - t) * (1.46 + seed * 0.24 - 0.62 * tier) - a + 0.10 * edge;
     }
     if (family == 5u) {
-        let arc = t + (0.13 + seed * 0.22) * a * a + 0.12 * skew;
-        return max(0.086 - abs(arc - 0.89), 0.066 - abs(arc + a * 0.13 - 0.82))
-            - 0.066 * a + 0.10 * edge;
+        // Upright central flush above two swept, tapering tiers.
+        let arc = t + (0.18 + seed * 0.14) * a * a + 0.12 * skew;
+        let skirt = max(0.105 - abs(arc - 0.84), 0.092 - abs(arc + a * 0.12 - 0.78));
+        let spear = 0.105 - abs(t - 0.88 - 0.09 * a) - 0.23 * a;
+        return max(spear,skirt - 0.078 * a) + 0.12 * edge;
+    }
+    if (family == 8u) {
+        // High central tuft above a pair of offset flowering boughs.
+        let top = oval((x + 0.36*(seed-0.5))*2.25, (t-0.85)*6.8);
+        let forks = oval((a-0.52)*2.38, (t-0.66+0.40*skew)*6.4);
+        return max(top,forks) + 0.46*edge;
     }
     if (family == 6u) {
         // Flat twin plates with a lower windward shelf.

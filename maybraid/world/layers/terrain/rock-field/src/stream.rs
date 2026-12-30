@@ -63,6 +63,8 @@ pub struct RockExclusions(pub fn(&HcsgStorage, Id) -> Result<Option<RockExclusio
 pub(crate) struct Ground {
 	cells: Vec<Arc<Terrain>>,
 	exclusions: Vec<RockExclusion>,
+	sand: f32,
+	broad: bool,
 }
 impl Ground {
 	pub(crate) fn generate(&self, world: u32, key: Owner) -> Result<Patch, Pending> {
@@ -97,18 +99,50 @@ impl Ground {
 		patch
 			.blocks
 			.retain(|block| !self.exclusions.iter().any(|exclude| exclude(block)));
+		if self.sand > 0.0 {
+			patch.dunes = Dunes::generate(
+				world,
+				key,
+				self.sand,
+				self.broad,
+				|p| self.sample(p),
+				&self.exclusions,
+			)?;
+		}
 		Ok(patch)
 	}
 	pub(crate) fn gather(
 		storage: &HcsgStorage,
 		layout: &TerrainCellLayout,
+		world: u32,
 		cell: Owner,
 		exclusion_source: Option<&RockExclusions>,
+		sand_cover: Option<&SandCover>,
 	) -> Result<Self, Pending> {
 		let p = origin(cell);
 		let size = layout.cell_size;
-		let low = ((p - 10.) / size).floor().as_ivec2();
-		let high = ((p + SIDE + 10.) / size).floor().as_ivec2();
+		let center = p + SIDE * 0.5;
+		let mut sand = 0.;
+		let mut broad = false;
+		if let Some(cover) = sand_cover {
+			sand = (cover.0)(storage, center)?;
+			// Check the surrounding owners before extending into their ground.
+			if sand >= 0.95 && dune::ridge_site(world, cell) {
+				broad = true;
+				'neighbors: for x in -1..=1 {
+					for z in -1..=1 {
+						let at = center + IVec2::new(x, z).as_vec2() * SIDE;
+						if (cover.0)(storage, at)? < 0.90 {
+							broad = false;
+							break 'neighbors;
+						}
+					}
+				}
+			}
+		}
+		let apron = if broad { dune::RIDGE_APRON } else { 10. };
+		let low = ((p - apron) / size).floor().as_ivec2();
+		let high = ((p + SIDE + apron) / size).floor().as_ivec2();
 		let mut cells = Vec::new();
 		let mut exclusions = Vec::new();
 		for z in low.y..=high.y {
@@ -127,7 +161,7 @@ impl Ground {
 				cells.push(entry.value);
 			}
 		}
-		Ok(Self { cells, exclusions })
+		Ok(Self { cells, exclusions, sand, broad })
 	}
 	pub(crate) fn sample(&self, p: Vec2) -> Samples {
 		let terrain = self
@@ -163,6 +197,7 @@ pub(crate) fn update(
 	viewers: Query<&Transform, With<LodViewer>>,
 	storage: Option<Res<HcsgStorage>>,
 	exclusions: Option<Res<RockExclusions>>,
+	sand: Option<Res<SandCover>>,
 	demand: Option<Res<HcsgDemand>>,
 	layout: Option<Res<TerrainCellLayout>>,
 	config: Option<Res<TerrainConfig>>,
@@ -246,8 +281,14 @@ pub(crate) fn update(
 				if field.patches.contains_key(&key) || jobs.active.contains_key(&key) {
 					continue;
 				}
-				let Ok(ground) = Ground::gather(&storage, &layout, key, exclusions.as_deref())
-				else {
+				let Ok(ground) = Ground::gather(
+					&storage,
+					&layout,
+					world,
+					key,
+					exclusions.as_deref(),
+					sand.as_deref(),
+				) else {
 					continue;
 				};
 				jobs.active.insert(
@@ -280,12 +321,12 @@ mod tests {
 		let key = (0, 0);
 		let pending = RockExclusions(|_, _| Err(Pending::Missing));
 		assert!(matches!(
-			Ground::gather(&storage, &layout, key, Some(&pending)),
+			Ground::gather(&storage, &layout, 42, key, Some(&pending), None),
 			Err(Pending::Missing)
 		));
-		let free = Ground::gather(&storage, &layout, key, None)?;
+		let free = Ground::gather(&storage, &layout, 42, key, None, None)?;
 		let graded = RockExclusions(|_, _| Ok(Some(Box::new(|b| b.center.x < SIDE * 0.5))));
-		let protected = Ground::gather(&storage, &layout, key, Some(&graded))?;
+		let protected = Ground::gather(&storage, &layout, 42, key, Some(&graded), None)?;
 		let mut kept = 0;
 		let mut removed = 0;
 		for seed in 0..32 {

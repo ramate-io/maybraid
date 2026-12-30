@@ -150,6 +150,27 @@ fn lod_detail(lod: u32) -> f32 {
     return 0.0;
 }
 
+// Anchor species hues to the root, shared by the canopy core and the
+// detailed leaves. Keep the authored blossom colours on flowering trees.
+fn grove_color(p: PlantDescriptor, source: vec3<f32>, draw_tone: f32) -> vec3<f32> {
+    let drift = value_noise_2(p.root.xz * 0.017);
+    let season = smoothstep(0.24, 0.81, 0.54 * drift + 0.46 * draw_tone);
+    var tint = mix(vec3<f32>(0.24,0.58,0.16),vec3<f32>(0.83,0.82,0.21),season);
+    if (is_conifer(p.species)) {
+        tint = mix(vec3<f32>(0.048,0.21,0.15),vec3<f32>(0.29,0.48,0.24),season);
+    } else if (p.species < 5.5) {
+        // Palms and banyans.
+        tint = mix(vec3<f32>(0.049,0.36,0.13),vec3<f32>(0.43,0.74,0.105),season);
+    } else if (p.species < 6.5) {
+        // Braid oaks range from deep olive to copper.
+        tint = mix(vec3<f32>(0.21,0.35,0.065),vec3<f32>(0.86,0.55,0.09),season);
+    }
+    // Apply the regional wash only to green foliage. Blue Moon and
+    // cyan fronds also have more green than red in linear RGB.
+    let foliage = smoothstep(-0.01, 0.10, source.g - max(source.r,source.b));
+    return mix(source, tint * (0.55 + source.g), foliage * 0.79);
+}
+
 // The GPU expands compact poses; no per-plant surface mesh is allocated.
 fn authored_vertex(vertex_index: u32, leaf: LeafDescriptor, core: bool) -> LeafVertexOutput {
     var out: LeafVertexOutput;
@@ -179,8 +200,15 @@ fn authored_vertex(vertex_index: u32, leaf: LeafDescriptor, core: bool) -> LeafV
             out.position.z = min(out.position.z, 1.0);
         }
         out.world_normal = pose_vector(plant, surface.normal);
-        out.albedo=leaf.palette;
+        out.albedo=grove_color(plant, leaf.palette, out.canopy_tone.x);
         out.uv=vec2<f32>(0.5,saturate(length(surface.position-leaf.origin)/max(leaf.size_m*length(leaf.axis_x),0.001)));
+        if (plant.species == 1.0 || plant.species == 2.0) {
+            // New leaves face upwards. Cool the hanging skirt and let
+            // the raised tips catch more light without another texture.
+            let young = smoothstep(-0.32,0.78,normalize(leaf.axis_x).y);
+            let light = 0.54*young + 0.29*out.uv.y + 0.17*out.canopy_tone.y;
+            out.albedo *= mix(vec3<f32>(0.28,0.51,0.66),vec3<f32>(1.43,1.21,0.73),light);
+        }
         out.pack=vec4<f32>(0.0,f32(leaf.leaf_id),7.0,0.0);out.interior=vec3<f32>(0.5);
         return out;
     }
@@ -234,7 +262,7 @@ fn authored_vertex(vertex_index: u32, leaf: LeafDescriptor, core: bool) -> LeafV
     out.world_normal = pose_vector(plant, authored_normal(n,rest,plant,wind));
     out.uv = local.xy;
     if (tufted) {out.uv=tuft_grid;}
-    out.albedo = leaf.palette;
+    out.albedo = grove_color(plant, leaf.palette, out.canopy_tone.x);
     out.pack = vec4<f32>(leaf.size_m,
         f32(leaf.leaf_id)+f32(tuft_group)*131.0, f32(leaf.geometry + 2u), 0.0);
     if (tufted) {
@@ -404,17 +432,19 @@ fn fragment(in: LeafVertexOutput, @builtin(front_facing) front: bool) -> @locati
 // range, while letting red, gold, violet and cyan retain their authored hue.
 fn foliage_painted_palette(source:vec3<f32>,tone:f32,warmth:f32)->vec3<f32> {
     let green=smoothstep(-0.04,0.21,(source.g-max(source.r,source.b))/max(source.g,0.025));
-    let cool=source*vec3<f32>(0.34,0.42,0.76);
+    let cool=source*vec3<f32>(0.38,0.51,0.65);
     let warm=source*vec3<f32>(1.27,1.15,0.91);
-    // Keep an ocean-blue understory across the grove. Broad breaks of
-    // light carry the stronger lemon, celadon and occasional copper hue.
-    let shade=mix(vec3<f32>(0.06,0.38,0.64),vec3<f32>(0.16,0.32,0.32),tone);
-    let leaf=mix(vec3<f32>(0.08,0.96,0.85),vec3<f32>(1.12,1.04,0.20),tone);
+    // Anchor the wash to the authored leaf hue. Blue spruce holds
+    // a cool shadow while olive crowns pick up warm light sooner.
+    let family = smoothstep(-0.44,0.54,(source.r-source.b)/max(source.g,0.025));
+    let hue = mix(family,tone,0.52);
+    let shade=mix(vec3<f32>(0.09,0.32,0.33),vec3<f32>(0.29,0.36,0.16),hue);
+    let leaf=mix(vec3<f32>(0.18,0.82,0.43),vec3<f32>(1.12,1.04,0.20),hue);
     let copper=mix(vec3<f32>(0.34,0.075,0.24),vec3<f32>(1.70,0.45,0.10),warmth);
     let light=mix(shade,leaf,smoothstep(0.14,0.88,warmth));
     let gold=vec3<f32>(0.89,0.61,0.14)*smoothstep(0.75,1.0,warmth);
-    let wash=mix(light+gold,copper,smoothstep(0.86,0.99,tone))*source.g;
-    return mix(mix(cool,warm,warmth),wash,0.87*green);
+    let wash=mix(light+gold,copper,smoothstep(0.84,0.99,tone)*mix(0.28,1.0,family))*source.g;
+    return mix(mix(cool,warm,warmth),wash,0.26*green);
 }
 
 // Shared color/depth cutouts. Return the pigment and highlight of the
@@ -423,7 +453,17 @@ fn authored_coverage(in:LeafVertexOutput,footprint:f32)->vec2<f32> {
     let geometry=u32(in.pack.z+0.5)-2u;
     let seed=u32(in.pack.y);
     let detail=1.0-smoothstep(0.055,0.22,footprint);
-    if (geometry==2u || geometry==3u || geometry==5u) {return vec2<f32>(0.5,0.0);}
+    if (geometry==5u) {return vec2<f32>(0.5,0.0);}
+    if (geometry==2u || geometry==3u) {
+        // The straight frond kits run along local Y. Break up the hard
+        // outer edges while retaining a continuous stem and a painted tip.
+        let across=abs(in.uv.x)*12.0;
+        let r=in.uv.y*15.0-across*0.64+in.canopy_tone.y;
+        let tooth=abs(fract(r)-0.5);
+        @if(!TREE_SHADE_VISIBLE)
+        if (across>0.96-detail*(0.52-0.84*tooth)) { discard; }
+        return vec2<f32>(0.35+tooth*0.55,0.0);
+    }
     if (geometry==6u) {
         @if(!TREE_SHADE_VISIBLE) {
             var params=HangingMaskParams(20.0,26.0,38.0,0.60,1.0);
@@ -438,11 +478,24 @@ fn authored_coverage(in:LeafVertexOutput,footprint:f32)->vec2<f32> {
         return vec2<f32>(0.5,0.0);
     }
     if (in.pack.w>1.5) {
+        // Sweep short sprays out from the spine. Keep the grouped
+        // silhouette as the fine needles disappear in the distance.
+        let side=abs(in.uv.x);
+        let t=in.uv.y;
+        let phase=in.canopy_tone.y+0.37*sign(in.uv.x);
+        let arc=t*7.6-side*(0.93+0.38*t)+phase;
+        let spray=abs(fract(arc)-0.5)*2.0;
+        let barb=abs(fract(arc*3.1-side*0.87)-0.5)*2.0;
+        let crisp=1.0-smoothstep(0.035,0.13,footprint);
+        let spray_width=0.58+0.53*spray+0.14*(barb-0.5)*crisp;
         @if(!TREE_SHADE_VISIBLE) {
-            let needles=foliage_needle_mask(in.uv,seed,detail,18.0);
+            let uv=vec2<f32>(in.uv.x/mix(1.0,spray_width,detail),t);
+            let needles=foliage_needle_mask(uv,seed,detail,18.0);
             if (needles<0.30) {discard;}
         }
-        return vec2<f32>(0.28+0.50*smoothstep(0.12,0.92,in.uv.y),0.0);
+        let pigment=0.26+0.40*smoothstep(0.12,0.92,t)
+            +0.42*(spray-0.5)*detail+0.30*(barb-0.5)*crisp;
+        return vec2<f32>(pigment,0.0);
     }
     return broadleaf_paint(in);
 }
@@ -497,9 +550,14 @@ fn authored_fragment(in: LeafVertexOutput, front: bool, footprint:f32) -> vec4<f
             +0.27*in.canopy_position.z+0.24*(variation-0.5)-0.19);
         occ=0.34+0.22*upper+0.12*outside+0.12*group+0.20*in.canopy_position.z;
         transmission=0.33;
+    } else if (in.pack.w>1.5) {
+        // Cool recessed branches with yellow-green light on new tips.
+        occ=0.46+0.64*pigment+0.19*upper;
+        warmth=saturate(0.58*pigment+0.24*upper+0.29*tip+0.24*(variation-0.5));
+        transmission=0.30;
     } else if (geometry==2u || geometry==3u || geometry==5u) {
-        warmth=0.30+tip*0.39+0.18*variation;
-        occ=0.95;
+        warmth=0.23+tip*0.39+0.18*variation+0.26*(pigment-0.35);
+        occ=0.74+0.30*pigment+0.09*tip;
         transmission=0.30;
     } else if (geometry==6u) {
         // Long ribbons share the crown wash and pick up light as they separate.
@@ -511,7 +569,9 @@ fn authored_fragment(in: LeafVertexOutput, front: bool, footprint:f32) -> vec4<f
     @if(WORLD_UNLIT) return vec4<f32>(albedo, 1.0);
     let color=tree_foliage_lit(albedo,n,in.world_position,
         view.world_position.xyz-in.world_position,occ,transmission);
-    let paint=color*select(1.0,1.19+0.72*fleck+0.49*in.canopy_position.z,broadleaf);
+    let needles=select(vec3<f32>(1.0),mix(vec3<f32>(0.66,0.78,0.94),
+        vec3<f32>(1.73,1.40,0.81),smoothstep(0.33,0.86,pigment)),in.pack.w>1.5);
+    let paint=color*needles*select(1.0,1.19+0.72*fleck+0.49*in.canopy_position.z,broadleaf);
     return vec4<f32>(tree_finish_color(apply_fog(paint,in.world_position)),1.0);
 }
 

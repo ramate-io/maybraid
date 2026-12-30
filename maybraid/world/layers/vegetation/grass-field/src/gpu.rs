@@ -401,6 +401,7 @@ struct SelectionCamera {
 	position: Vec3,
 	axes: [Vec4; 3],
 	displacements: Vec2,
+	tall_card_m: f32,
 }
 
 impl SelectionCamera {
@@ -410,11 +411,13 @@ impl SelectionCamera {
 			position: view.world_position.truncate(),
 			axes: [clip.x_axis, clip.y_axis, clip.z_axis],
 			displacements: Vec2::new(view.wind.w, view.counts.z),
+			tall_card_m: view.counts.w,
 		}
 	}
 	fn changed(self, previous: Self) -> bool {
 		self.axes != previous.axes
 			|| self.displacements != previous.displacements
+			|| self.tall_card_m != previous.tall_card_m
 			|| self.position.distance_squared(previous.position) > 2.0_f32.powi(2)
 	}
 }
@@ -635,7 +638,13 @@ fn make_view_uniform(view: &ExtractedView, extracted: &ExtractedGrassField) -> G
 			extracted.blade_count as f32,
 			extracted.settings.max_per_lod as f32,
 			extracted.settings.parting.strength,
-			0.0,
+			// Reuse the spare scalar for the last tall-grass card. Explicit
+			// inspection distances and non-grove fields keep their own cutoff.
+			if extracted.grove_residency && extracted.settings.grove_lod_override.is_none() {
+				200.0
+			} else {
+				0.0
+			},
 		),
 		// Preserve the painterly fallback for cameras with no directional light.
 		light_direction: Vec3::new(0.4, 0.8, 0.3).normalize().extend(0.0),
@@ -1315,8 +1324,10 @@ mod tests {
 			position: Vec3::ZERO,
 			axes: [Vec4::X, Vec4::Y, Vec4::Z],
 			displacements: Vec2::ONE,
+			tall_card_m: 200.,
 		};
 		assert!(!initial.changed(initial));
+		assert!(SelectionCamera { tall_card_m: 0., ..initial }.changed(initial));
 		assert!(!SelectionCamera { position: Vec3::X, ..initial }.changed(initial));
 		assert!(SelectionCamera { position: Vec3::X * 2.1, ..initial }.changed(initial));
 		assert!(SelectionCamera { axes: [-Vec4::X, Vec4::Y, -Vec4::Z], ..initial }.changed(initial));

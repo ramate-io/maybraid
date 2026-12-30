@@ -60,14 +60,14 @@ pub struct ChristmasTaigaNorthernConifer {
 const CHRISTMAS_NORTHERN_CONIFER: ChristmasTaigaNorthernConifer = ChristmasTaigaNorthernConifer {
 	height: UnitRange::new(8.0, 20.0),
 	stalk_radius: UnitRange::new(0.22, 0.65),
-	canopy_spread: UnitRange::new(2.0, 6.0),
+	canopy_spread: UnitRange::new(2.7, 6.8),
 	canopy_density: DENSE_CANOPY_DENSITY,
 };
 
 const HIGH_BAND_NORTHERN_CONIFER: ChristmasTaigaNorthernConifer = ChristmasTaigaNorthernConifer {
 	height: UnitRange::new(8.0, 20.0),
 	stalk_radius: UnitRange::new(0.22, 0.65),
-	canopy_spread: UnitRange::new(2.0, 6.0),
+	canopy_spread: UnitRange::new(2.7, 6.8),
 	canopy_density: DENSE_CANOPY_DENSITY,
 };
 
@@ -77,8 +77,8 @@ const CHRISTMAS_NORTHERN_STICK_MIX: PaletteMix = PaletteMix::new(&[
 ]);
 
 const CHRISTMAS_NORTHERN_CANOPY_MIX: PaletteMix = PaletteMix::new(&[
-	PaletteSlot::new("christmas_green", "deep_green"),
-	PaletteSlot::new("blue_green", "dark_green"),
+	PaletteSlot::new("christmas_green", "deep_blue_green"),
+	PaletteSlot::new("blue_green", "cold_green"),
 ]);
 
 const HIGH_BAND_NORTHERN_STICK_MIX: PaletteMix = PaletteMix::new(&[
@@ -94,15 +94,14 @@ const HIGH_BAND_NORTHERN_CANOPY_MIX: PaletteMix = PaletteMix::new(&[
 impl ChristmasTaigaCell {
 	/// Authored ordered distribution: explicit `None`, then variants in declaration order.
 	///
-	/// Placed weights total `1.5`; the `None` weight of `3.3` puts the placed share at
-	/// `1.5 / 4.8 ≈ 0.31`, mid RFC `DENSITY_RANGE` (`0.20..0.42`).
+	/// The placed share before terrain constraints and young trees is `1.5 / 3.6 ≈ 0.417`.
 	pub fn distribution() -> GroveDistribution<Self> {
 		let christmas_northern =
 			PlacementConstraints::new(UnitRange::new(0.0, 1.0), UnitRange::new(0.0, 0.76));
 		let high_band_northern =
 			PlacementConstraints::new(UnitRange::new(0.0, 1.0), UnitRange::new(0.0, 0.82));
 		GroveDistribution::new(vec![
-			GroveBucket::none(3.3),
+			GroveBucket::none(2.1),
 			GroveBucket::placed(1.0, christmas_northern, Self::ChristmasNorthernConifer),
 			GroveBucket::placed(0.5, high_band_northern, Self::HighBandNorthernConifer),
 		])

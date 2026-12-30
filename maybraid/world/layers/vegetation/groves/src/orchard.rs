@@ -91,8 +91,8 @@ const PALE_BLOOM_STICK_MIX: PaletteMix = PaletteMix::new(&[
 ]);
 
 const PALE_BLOOM_CANOPY_MIX: PaletteMix = PaletteMix::new(&[
-	PaletteSlot::new("pale_blossom", "fresh_green"),
-	PaletteSlot::new("light_green", "yellow_green"),
+	PaletteSlot::new("pale_blossom", "soft_pink"),
+	PaletteSlot::new("white_bloom", "light_green"),
 ]);
 
 /// Explicit `None` weight paired with placed weights so ~`95%` of cells receive a tree.
