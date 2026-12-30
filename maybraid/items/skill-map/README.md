@@ -26,29 +26,47 @@ count as repeated flicks. After the last timing window closes, a 1.5-second
 pause leads into the same sequence automatically.
 
 Holding RB expands the map from the bottom-right corner into a full-screen
-stained-glass overlay: land/mosaic tiles paint onto the world by mosaic ink
-(chroma plus luma occupancy so earthy land still stamps); power tiles,
-water (debraid), the cursor, and feed arrows keep full alpha through the
-compositor. Spatial maps keep a 5×5 land pocket around spawn so the origin
+stained-glass overlay. The glass outside the lens has the same 84% backing
+across all maps, with a small opacity lift along the leadwork. Map pigments
+still color the glass, and solid power tiles, water, and Feed arrows retain
+their contrast. Spatial maps keep a 5×5 land pocket around spawn so the origin
 2×2 is never water. Hitting water fades a black Debraid plate in over the
-steer lock instead of holding a red flash. Lowering `style.w` makes land tiles more opaque, not less. Map
-Overlay and Map Focus are in-game Settings toggles (on by default). Overlay
+steer lock. Lowering `style.w` increases land alpha in the map render target
+before compositing. Map Overlay and Map Focus are in-game Settings toggles
+(on by default). Overlay
 off keeps the map in the corner. Focus off skips tunnel vision and HUD hide.
 While focus is on and the overlay is up, the rest of the HUD hides and a
 vignette-style edge blur (`TUNNEL_VISION_STRENGTH` / `TUNNEL_VISION_RADIUS` /
 `TUNNEL_VISION_DARKEN`) fades in on the 3D camera so the centre stays sharp
-enough to navigate. Releasing RB restores the HUD and fades the blur out. The expand edge plays
-the authored `change_item` clip on the UI bus; releasing RB is silent. The clock pauses when skill-map input is inactive or gameplay
-is suspended. Changing the equipped map starts a fresh feed on the next RB
-hold.
+enough to navigate. The stained-glass field leaves a circular lens centred
+on the spawn-clearing pocket and scaled by `LENS_POCKET_SCALE`. Three
+over-under strands carry moving violet, amber, and mint highlights.
+Small wisps follow the outside of the weave, leaving the live world and
+outlined Feed marks clear in the centre.
+
+Claim sends a gold sheen across the glass and brightens the braid. Debraid
+unravels the strands from the top and tapers the loose bends. The dark rim fades
+with the uncurl and returns as the strands re-plait. Releasing RB restores the
+HUD and fades out the blur. The expand edge plays the authored `change_item`
+clip on the UI bus. Releasing RB is silent. The feed clock pauses when
+skill-map input is inactive or gameplay is suspended. Changing the equipped map
+starts a fresh feed on the next RB hold.
+
 Timing and sequence definitions live in `src/feed.rs`; presentation lives in
 `src/feed_view.rs`. Rhythm maps draw only the chevrons and the hit line — no
 lane slots — at [`TANZ_CALLOUT_ICON_PX`], with the four lanes occupying a
 third of the original overlay width.
 
+GPU stills of the held overlay (idle, fire flash, mid-unravel, mid re-plait)
+for each authored skill map, including the DDR-style Rockadder Feed, live in
+[`captures/`](captures/). They are 1920×1080 window screenshots of the real
+compositor with a 3D world behind the hole. The lens radius is the spawn-clearing
+pocket times `LENS_POCKET_SCALE` (0.75): about 32.9% of the short overlay axis
+(~355px at 1080p).
+
 Run the focused checks with:
 
 ```sh
-cargo test -p maybraid-skill-map --lib
-cargo test -p character-items --lib
+cargo test -p maybraid-skill-map --lib --release --locked
+cargo test -p character-items --lib --release --locked
 ```
