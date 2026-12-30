@@ -16,15 +16,16 @@ use building_components::{
 };
 use buildings::{
 	Confines, ConnectingStairwell, EndCap, FillableRegions, Fit, FitError, IFloor,
-	ILivableFloorPlan, ILivableParameterized, ILivableStorey, Opening, OpeningId, OpeningLabel,
-	Openings, Overhang, RectFloor, RectFloorParams, RectFloorSide, RectFloorSlab,
-	RectangularPitchedRoofComplex, RectangularPitchedRoofComplexParams, StairwellKind, WellAabb,
-	MIN_HALL_WIDTH, MIN_POCKET_SHAFT_SIDE,
+	ILivableFloorPlan, ILivableParameterized, ILivableStorey, MappedOpening, MapsOpenings, Opening,
+	OpeningId, OpeningLabel, Openings, Overhang, RectFloor, RectFloorParams, RectFloorSide,
+	RectFloorSlab, RectangularPitchedRoofComplex, RectangularPitchedRoofComplexParams,
+	StairwellKind, WellAabb, MIN_HALL_WIDTH, MIN_POCKET_SHAFT_SIDE,
 };
 use lod::scene::LodSceneLevel;
 use material_ref::MaterialRef;
 use procedural_common::{NoiseConfig, NoiseParams};
 
+use crate::development::old_city_market::Shopfront;
 use crate::placed::{BuildingFootprint, PlacedBuilding};
 
 pub const HOUSE_MIN_FOOTPRINT: f32 = 12.0;
@@ -228,6 +229,7 @@ impl Fit for ShepherdsHouse {
 /// Complete one-room rectangular hut.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ShepherdsHut {
+	pub(crate) shopfront: Option<Shopfront>,
 	pub bounds: Aabb3d,
 	pub shell: RectFloor,
 	pub roof: RectangularPitchedRoofComplex,
@@ -260,6 +262,20 @@ impl Fit for ShepherdsHut {
 		confines: &Confines,
 		noise: NoiseParams,
 	) -> Result<(Self, FillableRegions), FitError> {
+		Self::fit_shop(confines, noise, None)
+	}
+}
+
+impl ShepherdsHut {
+	fn entrance_id() -> OpeningId {
+		OpeningId::scoped("shepherds_hut", "outer_door", "south")
+	}
+
+	pub(crate) fn fit_shop(
+		confines: &Confines,
+		noise: NoiseParams,
+		shopfront: Option<Shopfront>,
+	) -> Result<(Self, FillableRegions), FitError> {
 		let extent = Vec3::from(confines.bounds.max - confines.bounds.min);
 		if extent.x < HUT_MIN_FOOTPRINT || extent.z < HUT_MIN_FOOTPRINT {
 			return Err(FitError::TooSmall { reason: "shepherds_hut_footprint" });
@@ -278,15 +294,16 @@ impl Fit for ShepherdsHut {
 		} else {
 			PanelStyle::RoughStonework
 		};
+		let (width, height) = shopfront.map_or((1.0, 2.05), |front| front.opening(footprint.x));
 		let openings = Openings::new()
 			.with(
-				OpeningId::scoped("shepherds_hut", "outer_door", "south"),
+				Self::entrance_id(),
 				RectFloor::side_passage_opening(
 					RectFloorSide::South,
 					floor_center,
 					footprint,
-					1.0,
-					2.05,
+					width,
+					height,
 				),
 			)
 			.with(
@@ -318,19 +335,24 @@ impl Fit for ShepherdsHut {
 			.build();
 
 		let eave_y = confines.bounds.min.y + HUT_HEIGHT;
-		let rise = (footprint.x.min(footprint.y) * 0.45).clamp(1.2, 3.0);
+		let pitch = shopfront.map_or(0.45, |front| front.pitch);
+		let rise = (footprint.x.min(footprint.y) * pitch).clamp(1.2, 3.0);
 		let volume = Aabb3d::from_min_max(
 			Vec3::new(confines.bounds.min.x, eave_y, confines.bounds.min.z),
 			Vec3::new(confines.bounds.max.x, eave_y + rise, confines.bounds.max.z),
 		);
 		let roof = RectangularPitchedRoofComplexParams::new(vec![volume])
 			.overhang(Overhang::Fixed(0.45))
-			.end_cap(sampled_end_cap(&cfg, center))
-			.style(PanelStyle::ShepherdsThatch)
+			.end_cap(if shopfront.is_some() {
+				EndCap::Gable { ridge: Overhang::Fixed(0.4), eave: Overhang::Fixed(0.24) }
+			} else {
+				sampled_end_cap(&cfg, center)
+			})
+			.style(shopfront.map_or(PanelStyle::ShepherdsThatch, |front| front.roof_style))
 			.build();
 
 		Ok((
-			Self { bounds: confines.bounds, shell, roof, wall_style, finish: None },
+			Self { bounds: confines.bounds, shell, roof, wall_style, finish: None, shopfront },
 			FillableRegions { within: Vec::new(), atop: Vec::new() },
 		))
 	}
@@ -354,6 +376,27 @@ impl BuildingFootprint for ShepherdsBuilding {
 
 /// Complete shepherd building plus its independent pose.
 pub type ShepherdsVillageBuilding = PlacedBuilding<ShepherdsBuilding>;
+
+impl ShepherdsVillageBuilding {
+	/// Actual threshold and outward direction in world coordinates for a
+	/// village hut or market stall. Larger I-frame houses use their own plan.
+	pub fn hut_entrance(&self) -> Option<MappedOpening> {
+		let ShepherdsBuilding::Hut(hut) = &self.building else {
+			return None;
+		};
+		let door = hut.shell.mapped_opening(&ShepherdsHut::entrance_id())?;
+		let pose = crate::yaw_about_xz(self.center_xz, self.yaw);
+		let (bl, br, tl, tr) = door.endpoint_corners();
+		let normal = pose.rotation * Vec3::new(door.orientation.x, 0., door.orientation.y);
+		Some(MappedOpening::from_corners(
+			pose.transform_point(bl),
+			pose.transform_point(br),
+			pose.transform_point(tl),
+			pose.transform_point(tr),
+			Vec2::new(normal.x, normal.z),
+		))
+	}
+}
 
 macro_rules! house_layers {
 	($self:expr, $level:expr, $method:ident) => {{
@@ -464,6 +507,9 @@ impl BuildingComponents for ShepherdsHut {
 			roof = roof.with_material(finish.roof.clone());
 		}
 		walls.extend(roof);
+		if let Some(front) = self.shopfront {
+			walls.extend(front.panels(self.bounds));
+		}
 		walls
 	}
 
@@ -492,7 +538,11 @@ impl BuildingComponents for ShepherdsHut {
 	}
 
 	fn furniture_nodes_for_level(&self, level: LodSceneLevel) -> Layers<FurnitureNode> {
-		hut_layers!(self, level, furniture_nodes_for_level)
+		let mut out = hut_layers!(self, level, furniture_nodes_for_level);
+		if let Some(front) = self.shopfront {
+			out.extend(front.stock(self.bounds));
+		}
+		out
 	}
 
 	fn furniture_usage_nodes_for_level(
@@ -515,6 +565,9 @@ impl BuildingComponents for ShepherdsHut {
 		}
 		if let Some(probe) = self.roof.structural_lod() {
 			volumes.extend(probe.volumes.into_iter().map(|v| v.with_material_opt(roof.clone())));
+		}
+		if let Some(front) = self.shopfront {
+			volumes.push(front.massing(self.bounds));
 		}
 		if volumes.is_empty() {
 			None

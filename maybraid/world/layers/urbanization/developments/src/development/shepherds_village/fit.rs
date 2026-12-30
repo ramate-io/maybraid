@@ -184,7 +184,9 @@ fn fit_shepherds_building_with_finish(
 			))
 		}
 		ShepherdsBuildingKind::Hut => {
-			let (hut, _) = ShepherdsHut::fit_to_confines(&confines, noise).ok()?;
+			let shopfront = matches!(finish_role, Some((DevelopmentFinishRole::OldCityMarket, _)))
+				.then(|| crate::development::old_city_market::Shopfront::new(hash));
+			let (hut, _) = ShepherdsHut::fit_shop(&confines, noise, shopfront).ok()?;
 			let wooden = hut.wall_style == PanelStyle::RibAndPlank;
 			let finish = finish_role.map_or_else(
 				|| DevelopmentFinish::pick_shepherds(hash, wooden),

@@ -20,5 +20,18 @@ maybraid-virtual-pad-controller = { workspace = true }
 maybraid-gameplay = { workspace = true }
 maybraid-world = { workspace = true }
 
+[dev-dependencies]
+building-shaders = { workspace = true }
+chico = { workspace = true }
+vegetation-groves = { workspace = true, features = ["render"] }
+vegetation-tree-field = { workspace = true }
+material-ref = { workspace = true }
+durham = { workspace = true }
+urbanization-developments = { workspace = true }
+building-components = { workspace = true }
+lod = { workspace = true }
+maybraid-sky = { workspace = true }
+world-player = { workspace = true }
+
 [lints]
 workspace = true

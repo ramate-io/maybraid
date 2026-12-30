@@ -308,16 +308,22 @@ impl hcsg::GenerationScheme for ChicoGrove {
 	}
 }
 
+/// Authored horizontal reservations, seeded once per session before groves
+/// grow. Affects both the visual population and the source of tree physics.
+#[derive(Resource, Clone, Default)]
+pub struct ForestClearings(pub Vec<Rect>);
+
 /// The surface cells of ground `G` over a region, finest first. Groves place
 /// plants only where a cell covers them.
 pub struct GroundSurface<G: ForestGround> {
 	cells: Vec<Arc<G::Surface>>,
+	clearings: Option<Arc<ForestClearings>>,
 }
 
 impl<G: ForestGround> GroundSurface<G> {
 	pub fn generate(cx: &mut GenerationContext, region: Aabb3d) -> Self {
 		let cells = cx.get_or_generate_in_finest_first::<G::Surface>(region, G::footprint);
-		Self { cells }
+		Self { cells, clearings: cx.get::<ForestClearings>(Id::Universal) }
 	}
 
 	pub fn is_empty(&self) -> bool {
@@ -334,7 +340,15 @@ impl<G: ForestGround> GroundSurface<G> {
 		self.cell_at(x, z).map(|cell| G::height_at(cell, x, z))
 	}
 
+	fn reserved(&self, p: Vec2) -> bool {
+		self.clearings
+			.as_ref()
+			.is_some_and(|areas| areas.0.iter().any(|area| area.contains(p)))
+	}
 	fn column(&self, x: f32, z: f32) -> Option<(f32, bool)> {
+		if self.reserved(Vec2::new(x, z)) {
+			return None;
+		}
 		let cell = self.cell_at(x, z)?;
 		let bed = G::height_at(cell, x, z);
 		Some((bed, G::submerged(cell, x, z, bed)))
@@ -365,6 +379,9 @@ impl<G: ForestGround> GroveWorldSample for GroundSurface<G> {
 	}
 
 	fn allows_placement_at(&self, position: Vec3) -> bool {
+		if self.reserved(position.xz()) {
+			return false;
+		}
 		// Placement has just evaluated height_at on this same surface.
 		self.cell_at(position.x, position.z)
 			.is_some_and(|cell| !G::submerged(cell, position.x, position.z, position.y))
@@ -532,12 +549,16 @@ const GROWN_SCALE: DVec3 =
 #[derive(SystemParam)]
 pub struct ChicoRoots<'w> {
 	selection: Res<'w, ForestSelection>,
+	clearings: Option<Res<'w, ForestClearings>>,
 }
 
 impl ChicoRoots<'_> {
 	/// Seeds Chico's forest selection root over ground `G`.
 	pub fn seed<G: ForestGround>(&self, storage: &hcsg::HcsgStorage) {
 		storage.seed(*self.selection, universal_bounds());
+		if let Some(clearings) = &self.clearings {
+			storage.seed((**clearings).clone(), universal_bounds());
+		}
 	}
 }
 

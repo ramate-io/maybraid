@@ -516,6 +516,8 @@ impl DevelopmentHosts for BuiltDevelopment {
 						yaw_about_xz(terrace.center_xz, terrace.yaw),
 					)
 				}));
+				// Append, preserving the stable host indices used by Maputo for stalls.
+				hosts.extend(development.halls().flat_map(DevelopmentHosts::hosts));
 				hosts
 			}
 		}
@@ -820,8 +822,15 @@ mod tests {
 			.find_map(|seed| OldCityMarket::plan(&mut DryFlat, cell, seed))
 			.map(|(market, _)| market)
 			.ok_or_else(|| anyhow::anyhow!("a market should fit on flat dry ground"))?;
+		let market = OldCityMarket::build(&market)
+			.ok_or_else(|| anyhow::anyhow!("expected a built market"))?;
+		let hall_hosts = market.halls().flat_map(DevelopmentHosts::hosts).count();
 		let hosts = BuiltDevelopment::OldCityMarket(Box::new(market.clone())).hosts();
-		assert_eq!(hosts.len(), market.stall_count() + market.nodes.len());
+		assert_eq!(hosts.len(), market.stall_count() + market.nodes.len() + hall_hosts);
+		if hall_hosts > 0 {
+			assert!(hosts.iter().any(|h| matches!(h, DevelopmentHost::LesHallesStairwell(..))));
+			assert!(hosts.iter().any(|h| matches!(h, DevelopmentHost::LesHallesStorey(..))));
+		}
 		Ok(())
 	}
 
