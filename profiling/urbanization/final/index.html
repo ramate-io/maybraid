@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>The streets of Maybraid · Final studies</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--ink:#f2e8d4;--sub:#a5b5b3;--gold:#e8b77e;--rule:#364340}
+body{margin:0 auto;max-width:1750px;background:#101918;color:var(--ink);font:16px/1.45 system-ui;padding:0 clamp(14px,3vw,58px) 32px}
+button{font:inherit;color:inherit;background:none;border:none;padding:0;cursor:pointer}
+button:hover,button[aria-pressed=true]{color:var(--gold)}
+button:focus-visible,input:focus-visible{outline:2px solid var(--gold);outline-offset:3px}
+header,footer,.tools,.pair{display:flex;align-items:center;justify-content:space-between;gap:10px}
+header{height:73px;border-bottom:1px solid var(--rule);margin-bottom:24px}
+strong,.eyebrow,#num,.tag,footer{font:500 11px/1.4 ui-monospace,monospace;letter-spacing:.16em;text-transform:uppercase}
+strong{font-size:14px;letter-spacing:.28em}
+header .eyebrow{color:var(--sub);margin-left:22px}
+.eyebrow{color:var(--gold)}
+h1,h2{font:normal clamp(33px,3.2vw,61px)/1.03 Georgia,serif;letter-spacing:-.025em;margin:15px 0 21px;text-wrap:balance}
+p{font:normal clamp(16px,1.15vw,21px)/1.56 Georgia,serif;color:#d2cabb;max-width:39em}
+#book{display:grid;grid-template-columns:minmax(0,1fr) clamp(260px,24vw,385px);gap:3vw}
+.panel{display:flex;flex-direction:column;justify-content:center;padding-bottom:16px}
+#stage{width:100%;aspect-ratio:8/5;position:relative;max-height:calc(100vh - 217px);margin:auto;overflow:hidden;background:#0b1110}
+#stage img{width:100%;height:100%;object-fit:contain;position:absolute;inset:0}
+#base{clip-path:inset(0 50% 0 0)}
+#cut{position:absolute;left:50%;height:100%;width:2px;background:var(--ink);pointer-events:none}
+#cut:after{content:"↔";position:absolute;top:50%;left:1px;transform:translate(-50%,-50%);background:var(--ink);color:#101918;font-size:25px;text-align:center;border-radius:100%;width:40px;height:40px}
+#split{position:absolute;inset:0;margin:0;opacity:0;cursor:ew-resize;width:100%;height:100%}
+#stage:has(input:focus-visible){outline:2px solid var(--gold)}
+.tag{position:absolute;top:12px;left:12px;padding:6px 9px;background:#0b1413d9}
+.tag+span{left:auto;right:12px}
+#views{display:flex;flex-wrap:wrap;gap:7px;margin-top:24px}
+#views button,.btn{border:1px solid var(--rule);font-size:13px;padding:9px 14px;border-radius:3px}
+.btn:hover,#views button[aria-pressed=true],#compare[aria-pressed=true]{border-color:var(--gold)}
+.tools{padding-top:13px;font-size:14px}
+#num,footer{color:var(--sub)}
+#num{padding:0 9px}
+footer{border-top:1px solid var(--rule);margin-top:22px;padding-top:17px;letter-spacing:.08em}
+#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(295px,100%),1fr));gap:30px 19px}
+#grid button{text-align:left;font:normal 25px Georgia,serif}
+#grid img{display:block;aspect-ratio:1.6;object-fit:cover;width:100%;margin-bottom:13px}
+#grid small{display:block;margin-top:7px}
+[hidden]{display:none!important}
+@media(max-width:880px){#book{display:block}header{height:60px;margin-bottom:14px}header .eyebrow,footer span+span{display:none}.panel{padding:21px 0 0}#views{margin-top:6px}.btn{padding:8px 10px}h1{margin:8px 0}p{margin:6px 0}#num{padding:0}.pair{gap:6px}.tools{flex-wrap:wrap}}
+</style>
+<header><div><strong>Maybraid</strong><span class="eyebrow">Final studies &nbsp; / &nbsp; Discovery</span></div><button class="btn" id="browse">All developments</button></header>
+<main>
+<div id="grid" hidden></div>
+<div id="book">
+<div>
+<div id="stage">
+<img id="current" alt="">
+<div id="layer" hidden>
+<img id="base" alt="Previous study">
+<span class="tag">Earlier</span><span class="tag">Revised</span>
+<div id="cut"></div><input type="range" id="split" aria-label="Earlier view visible" value="50">
+</div>
+</div>
+<div class="tools">
+<button id="compare" class="btn" aria-pressed="false">Compare</button>
+<div class="pair"><button id="back" class="btn" aria-label="Previous development">←</button><span id="num"></span><button id="next" class="btn" aria-label="Next development">→</button></div>
+</div>
+</div>
+<section class="panel" aria-live="polite">
+<div id="kind" class="eyebrow"></div>
+<h1></h1>
+<p></p>
+<div id="views" role="group" aria-label="Viewpoints"></div>
+</section>
+</div>
+</main>
+<footer><span id="notes"></span><span>← → &nbsp; Developments &nbsp; · &nbsp; ↑ ↓ &nbsp; Views</span></footer><nav style="margin-top:1rem"><a style="color:var(--gold)" href="README.md">Capture notes</a></nav>
+<script>
+const studies=[["The Ring Hall", "Market halls  /  Ring plan", "An open well brings daylight down through three trading floors. Two flights climb the rim past the fabric stalls. The gaps in the stalls line up vertically so the street stays visible from the top.", [["Stairs", "landing", null], ["From the well", "trading", null], ["Canopy", "ring", null]]], ["The Spindle", "Market halls  /  Long plan", "The long hall keeps its translucent canopy. Four rows of traders leave a cross aisle between them. Compare the scale of the new paving with the stalls and the narrow iron feet.", [["Trade aisle", "nave", "before-nave"], ["Roof lantern", "hall", "before-hall"]]], ["The Fold", "Launch district", "Ten residential towers face a launch trench. Each floor has a continuous half-circle opening with thin mullions. Seed 73 has 27 studios and 51 two-bed layouts. The dark freight towers behind them are still solid.", [["Window bays", "terrace", null], ["Shared table", "loft", null], ["Terraces", "fold", "before-fold"], ["Launch trench", "rail", "before-rail"]]], ["Orra", "Waterworks", "A pale marble rib carries the hanging weights. Blue-green tesserae follow its curve. The clockmakers use a brass index and counterweight against a recessed sector of tile.", [["Approach", "races", "before-races"], ["Arch detail", "veins", null], ["Sector clock", "dial", null], ["Aqueducts", "orra", "before-orra"]]], ["River Hollow", "Mixed market", "Look under the shop sill on the inside of the bend. The flanking stones now reach into the bank and leave a clear passage in front of the door. The clock connects this street to Orra.", [["The bend", "crook", "before-crook"], ["Clockmakers", "row", "before-row"], ["Sector clock", "river-dial", null], ["Hillside", "hillside", "before-hillside"]]], ["East Ridge", "Single tradition", "Raked upper wings interrupt a family of timber roofs. Thick leaves gather at the planters and spill over the sill. Compare the height of each doorway with the slope.", [["Roofline", "ridge-hillside", "before-ridge-hillside"], ["The bend", "ridge-crook", "before-ridge-crook"], ["Landing", "ridge-incline", "before-ridge-incline"]]], ["Dusk Chime", "Stair market", "The climb stays close to the shopfronts. Folded roof tips and trailing planters change the light along the stair.", [["First steps", "climb", "before-climb"], ["Lanterns", "wire", "before-wire"], ["Roofscape", "eaves", "before-eaves"]]], ["Saffron Exchange", "Walled town", "Bands of small blue tile separate the ribs of the vault. Curved counters soften the stall edges. The cloth and wares still need the irregularity of daily use.", [["Trade floor", "bazaar", "before-bazaar"], ["Trade gate", "lane", "before-lane"]]], ["Vesper", "Listening orchard", "The flared bell mouths and hanging galleries keep their silhouette. Heavier joints at the base help separate the ground from the thin upper shells.", [["Bell mouths", "silk", "before-silk"], ["Orchard", "vesper", "before-vesper"]]], ["Court of the Two Suns", "Hill sanctuary", "Fifteen drums rise above the crossing galleries. The shorter shoulders step down to the stairs. Small runs of tile break up the large stones.", [["Full tower", "summit", null], ["Procession", "approach", "before-approach"], ["Precinct", "district", "before-district"]]], ["Palm Court", "Solar district", "A shaded street cuts between split towers. Deep earthen fins, woven shades and planted basins set the rhythm. Inside, curved seating and slim desks take the place of heavy blocks.", [["Skyline", "skyline", null], ["Civic cleft", "pool", null], ["Street", "avenue", "before-avenue"], ["Upper floors", "city", "before-city"], ["Sun screens", "fins", null], ["Apartment", "apartment", "before-apartment"], ["Office", "office", "before-office"]]], ["Meridian", "Port of entry", "Eleven basalt ribs carry the arch back into the port. Ships dock on long rail cradles. Follow the ribs from the approach and use the hulls to judge the size of the opening.", [["Under the arch", "span", "before-span"], ["Harbour", "port", "before-port"], ["Cradles", "slip", null], ["Hull", "flight", "before-flight"]]], ["Eclipse", "Pilgrimage site", "A pair of folded bronze leaves marks the cut through the base of the mosaic sphere. A central nave and side aisles lead to an altar. The bridge now leads straight to the entrance, with planted courts on the sides.", [["Threshold", "portal", null], ["Nave", "apse", null], ["Precinct", "eclipse", "before-eclipse"], ["Mosaic", "relic", "before-relic"]]], ["The Dye Mill", "Retained study  /  Previous capture", "The river workshop is unchanged this round. Three vat arrangements keep the second arch clear from the pier. The bank still needs attention along the rear floor.", [["Riverbank", "mill", null], ["Work floor", "vats", null]]]];
+const images={"landing": "frames/landing.webp", "trading": "frames/trading.webp", "ring": "frames/ring.webp", "nave": "frames/nave.webp", "before-nave": "previous/nave.webp", "hall": "frames/hall.webp", "before-hall": "previous/hall.webp", "terrace": "frames/terrace.webp", "loft": "frames/loft.webp", "fold": "frames/fold.webp", "before-fold": "previous/fold.webp", "rail": "frames/rail.webp", "before-rail": "previous/rail.webp", "races": "frames/races.webp", "before-races": "previous/races.webp", "veins": "frames/veins.webp", "dial": "frames/dial.webp", "orra": "frames/orra.webp", "before-orra": "previous/orra.webp", "crook": "frames/crook.webp", "before-crook": "previous/crook.webp", "row": "frames/row.webp", "before-row": "previous/row.webp", "river-dial": "frames/river-dial.webp", "hillside": "frames/hillside.webp", "before-hillside": "previous/hillside.webp", "ridge-hillside": "frames/ridge-hillside.webp", "before-ridge-hillside": "previous/ridge-hillside.webp", "ridge-crook": "frames/ridge-crook.webp", "before-ridge-crook": "previous/ridge-crook.webp", "ridge-incline": "frames/ridge-incline.webp", "before-ridge-incline": "previous/ridge-incline.webp", "climb": "frames/climb.webp", "before-climb": "previous/climb.webp", "wire": "frames/wire.webp", "before-wire": "previous/wire.webp", "eaves": "frames/eaves.webp", "before-eaves": "previous/eaves.webp", "bazaar": "frames/bazaar.webp", "before-bazaar": "previous/bazaar.webp", "lane": "frames/lane.webp", "before-lane": "previous/lane.webp", "silk": "frames/silk.webp", "before-silk": "previous/silk.webp", "vesper": "frames/vesper.webp", "before-vesper": "previous/vesper.webp", "summit": "frames/summit.webp", "approach": "frames/approach.webp", "before-approach": "previous/approach.webp", "district": "frames/district.webp", "before-district": "previous/district.webp", "skyline": "frames/skyline.webp", "pool": "frames/pool.webp", "avenue": "frames/avenue.webp", "before-avenue": "previous/avenue.webp", "city": "frames/city.webp", "before-city": "previous/city.webp", "fins": "frames/fins.webp", "apartment": "frames/apartment.webp", "before-apartment": "previous/apartment.webp", "office": "frames/office.webp", "before-office": "previous/office.webp", "span": "frames/span.webp", "before-span": "previous/span.webp", "port": "frames/port.webp", "before-port": "previous/port.webp", "slip": "frames/slip.webp", "flight": "frames/flight.webp", "before-flight": "previous/flight.webp", "portal": "frames/portal.webp", "apse": "frames/apse.webp", "eclipse": "frames/eclipse.webp", "before-eclipse": "previous/eclipse.webp", "relic": "frames/relic.webp", "before-relic": "previous/relic.webp", "mill": "frames/mill.webp", "vats": "frames/vats.webp"};
+const el=s=>document.querySelector(s);
+let page=0,view=0;
+function toggle(on){
+ el('#layer').hidden=!on;
+ el('#compare').setAttribute('aria-pressed',on);
+ el('#compare').textContent=on?'Close comparison':'Compare';
+}
+function show(i,j=0){
+ page=(i+studies.length)%studies.length;
+ const [name,kind,text,photos]=studies[page];
+ view=(j+photos.length)%photos.length;
+ const [label,src,old]=photos[view];
+ el('#book').hidden=false;
+ el('#grid').hidden=true;
+ el('#browse').textContent='All developments';
+ el('#num').textContent=String(page+1).padStart(2,'0')+' / '+studies.length;
+ el('#kind').textContent=kind;
+ el('h1').textContent=name;
+ el('p').textContent=text;
+ el('#current').src=images[src];
+ el('#current').alt=name+' — '+label;
+ el('#compare').hidden=!old;
+ if(old) el('#base').src=images[old];
+ toggle(false);
+ el('#views').replaceChildren();
+ photos.forEach(([title],idx)=>{
+  const btn=document.createElement('button');
+  btn.textContent=title;
+  btn.setAttribute('aria-pressed',idx===view);
+  btn.onclick=()=>{show(page,idx);el('#views button[aria-pressed=true]').focus({preventScroll:true})};
+  el('#views').append(btn);
+ });
+ el('#notes').textContent=(name==='The Dye Mill'?'Previous capture  /  Seed ':'In-world capture  /  Seed ')+(name==='East Ridge'?17:73)+'  /  '+label;
+}
+el('#back').onclick=()=>show(page-1);
+el('#next').onclick=()=>show(page+1);
+el('#split').oninput=e=>{
+ const x=e.target.value;
+ el('#cut').style.left=x+'%';
+ el('#base').style.clipPath='inset(0 '+(100-x)+'% 0 0)';
+};
+el('#compare').onclick=()=>{
+ const slider=el('#split');
+ slider.value=50;
+ slider.oninput({target:slider});
+ toggle(el('#layer').hidden);
+};
+el('#browse').onclick=()=>{
+ if(el('#book').hidden){show(page,view);return}
+ el('#book').hidden=true;
+ el('#grid').hidden=false;
+ el('#browse').textContent='Back to study';
+ el('#notes').textContent=studies.length+' developments  /  '+studies.reduce((n,s)=>n+s[3].length,0)+' in-world captures';
+ if(el('#grid').childElementCount)return;
+ studies.forEach(([name,kind,,photos],idx)=>{
+  const button=document.createElement('button');
+  const img=document.createElement('img');
+  img.src=images[photos[0][1]];img.alt='';
+  const sub=document.createElement('small');
+  sub.className='eyebrow';sub.textContent=kind;
+  button.append(img,name,sub);
+  button.onclick=()=>{show(idx);window.scrollTo(0,0);el('#browse').focus()};
+  el('#grid').append(button);
+ });
+};
+document.addEventListener('keydown',event=>{
+ if(event.key==='Escape'){
+   if(el('#book').hidden)show(page,view);else toggle(false);
+   return;
+ }
+ if(el('#book').hidden||event.target===el('#split')||event.altKey||event.ctrlKey||event.metaKey)return;
+ const controls={ArrowLeft:[page-1],ArrowRight:[page+1],ArrowUp:[page,view-1],ArrowDown:[page,view+1]};
+ if(controls[event.key]){event.preventDefault();show(...controls[event.key])}
+});
+show(0);
+</script>
+</html>
