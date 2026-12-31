@@ -25,7 +25,7 @@ pub const COSIMO_BURST_SECS: f32 = 0.45;
 const DEFAULT_GRAVITY: f32 = 9.81;
 const DEFAULT_GRAVITY_SCALE: f32 = 1.25;
 const RING_STEP: f32 = 2.0;
-const SHARD_LIFE: f32 = 0.42;
+const SHARD_LIFE: f32 = 0.56;
 const ROCKADDER_SHARD_LIFE: f32 = SHARD_LIFE * 2.0;
 const COSIMO_SHARD_LIFE: f32 = SHARD_LIFE * 5.0;
 const FEET_DROP: f32 = 0.9;
@@ -297,7 +297,7 @@ fn spawn_rock_ring(
 ) {
 	let count = (10 + ring * 6).min(28) as u32;
 	for i in 0..count {
-		let turn = i as f32 / count as f32 * TAU + hash(ring, i) * 0.35;
+		let turn = i as f32 / count as f32 * TAU + (hash(ring, i) - 0.5) * 0.16;
 		let lift = 0.22 + hash(ring.wrapping_add(3), i.wrapping_add(7)) * 0.55;
 		let pos = origin + Vec3::new(turn.cos(), 0.0, turn.sin()) * radius + Vec3::Y * lift;
 		let yaw = hash(i, ring as u32) * TAU;
@@ -308,7 +308,7 @@ fn spawn_rock_ring(
 			assets.rock[(i as usize + ring as usize) % assets.rock.len()].clone(),
 			pos,
 			Quat::from_rotation_y(yaw),
-			Vec3::splat(scale),
+			Vec3::new(0.52, 1.55, 0.63) * scale,
 			ROCKADDER_SHARD_LIFE,
 		);
 	}
@@ -325,7 +325,7 @@ fn spawn_flare_ring(
 	for i in 0..count {
 		let dir = flare_dir(i, count, ring);
 		let pos = origin + dir * radius;
-		let scale = Vec3::new(0.28, 0.55 + hash(i, ring as u32) * 0.35, 0.28);
+		let scale = Vec3::new(0.14, 0.95 + hash(i, ring as u32) * 0.6, 0.14);
 		spawn_shard(
 			commands,
 			assets.cube.clone(),
@@ -375,8 +375,11 @@ pub fn tick_shards(
 	for (entity, mut shard, mut transform) in &mut shards {
 		shard.age += dt;
 		let life = (shard.age / shard.max_age.max(1e-3)).clamp(0.0, 1.0);
-		let fade = ((life - 0.7) / 0.3).clamp(0.0, 1.0);
-		transform.scale = shard.start_scale * (1.0 - fade * 0.9);
+		// Snap out along each shard's long axis, settle, then recede.
+		let rise = (life / 0.12).min(1.);
+		let fade = ((life - 0.52) / 0.48).clamp(0., 1.);
+		let length = 0.12 + 0.88 * rise * (2. - rise);
+		transform.scale = shard.start_scale * Vec3::new(1., length, 1.) * (1. - fade * fade);
 		if life >= 1.0 {
 			commands.entity(entity).despawn();
 		}

@@ -370,12 +370,12 @@ fn keyboard_n_creates_a_character_and_enter_still_selects() -> Result<()> {
 }
 
 #[test]
-fn empty_roster_start_creates_and_hides_edit_delete() -> Result<()> {
+fn empty_roster_only_offers_create_and_back() -> Result<()> {
 	let (mut app, root) = empty_gallery_app()?;
 	assert_eq!(prompt_visibility(&mut app, GalleryPromptKind::Edit)?, Visibility::Hidden);
 	assert_eq!(prompt_visibility(&mut app, GalleryPromptKind::Delete)?, Visibility::Hidden);
 	assert_eq!(prompt_visibility(&mut app, GalleryPromptKind::Create)?, Visibility::Inherited);
-	assert_eq!(prompt_visibility(&mut app, GalleryPromptKind::Select)?, Visibility::Inherited);
+	assert_eq!(prompt_visibility(&mut app, GalleryPromptKind::Select)?, Visibility::Hidden);
 	tap_pad(&mut app, GamepadButton::Start)?;
 	assert!(count::<RequestShowCreateCharacter>(&mut app) >= 1);
 	assert!(!delete_open(&app));

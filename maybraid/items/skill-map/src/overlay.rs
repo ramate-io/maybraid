@@ -7,7 +7,7 @@ use bevy::render::render_resource::{AsBindGroup, ShaderType};
 use bevy::shader::ShaderRef;
 use bevy::ui_render::prelude::{UiMaterial, UiMaterialPlugin};
 
-use menu_components::{HUD_GLASS_BORDER, HUD_GLASS_RADIUS, HUD_GLASS_STROKE};
+use menu_components::{HUD_GLASS_RADIUS, HUD_GLASS_STROKE};
 
 use crate::cursor::SkillMapCursor;
 use crate::lens::{
@@ -25,11 +25,11 @@ const OVERLAY_SHADER: &str =
 /// Corner inset copied from the viewport chrome so collapsed layout stays put.
 const VIEWPORT_PX: f32 = crate::viewport::VIEWPORT_PX;
 const VIEWPORT_INSET: f32 = 16.0;
-const FRAME_BORDER: f32 = 2.0;
-const FRAME_RADIUS: f32 = 14.0;
+const FRAME_BORDER: f32 = menu_components::HUD_GLASS_BORDER;
+pub(crate) const FRAME_RADIUS: f32 = 25.;
 const FRAME_INNER_RADIUS: f32 = FRAME_RADIUS - FRAME_BORDER;
-const FIREARM_CARD_PAD_X: f32 = 8.0;
-const FIREARM_CARD_PAD_Y: f32 = 6.0;
+const FIREARM_CARD_PAD_X: f32 = 0.;
+const FIREARM_CARD_PAD_Y: f32 = 0.;
 
 /// How strongly overlay mode warps the map (and the world seen through it).
 /// Was `0.85`; left at `0.28` so refraction stays a hint, not opacity.
@@ -47,7 +47,7 @@ pub const OVERLAY_FRAME_FILL_ALPHA: f32 = 0.010;
 /// Keep in sync with `overlay_material.wesl`. Land uses paint, not sample×bias coverage.
 pub const OVERLAY_COMPOSITOR_CAME_ALPHA: f32 = 0.04;
 /// Shared backing opacity for all expanded maps outside the lens.
-pub const OVERLAY_PAINT_FLOOR: f32 = 0.84;
+pub const OVERLAY_PAINT_FLOOR: f32 = 0.52;
 pub const OVERLAY_PAINT_SATURATION: f32 = 1.45;
 pub const OVERLAY_MARK_ALPHA_LO: f32 = 0.60;
 pub const OVERLAY_MARK_ALPHA_HI: f32 = 0.90;
@@ -77,7 +77,7 @@ impl Default for SkillMapOverlayEnabled {
 	}
 }
 
-/// Collapsed corner HUD versus the full-screen stained-glass overlay.
+/// Corner HUD, expanded spatial dial or full-width timed Feed.
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum SkillMapOverlay {
 	#[default]
@@ -204,14 +204,22 @@ impl SkillMapOverlay {
 		let card = Node {
 			flex_direction: FlexDirection::Column,
 			align_items: AlignItems::Center,
-			row_gap: Val::Px(6.0),
+			row_gap: px(2.),
+			justify_content: JustifyContent::Center,
+			height: px(110),
 			padding: UiRect::axes(Val::Px(FIREARM_CARD_PAD_X), Val::Px(FIREARM_CARD_PAD_Y)),
-			border: UiRect::all(Val::Px(HUD_GLASS_BORDER)),
-			border_radius: BorderRadius::all(Val::Px(HUD_GLASS_RADIUS)),
+			border: UiRect::ZERO,
+			border_radius: BorderRadius::all(px(HUD_GLASS_RADIUS)),
 			..default()
 		};
 		match self {
-			Self::Collapsed => Node { width: Val::Percent(100.0), ..card },
+			Self::Collapsed => Node {
+				position_type: PositionType::Absolute,
+				right: px(0.),
+				bottom: px(VIEWPORT_PX + 3.),
+				width: px(VIEWPORT_PX),
+				..card
+			},
 			Self::Expanded => Node {
 				position_type: PositionType::Absolute,
 				right: Val::Px(VIEWPORT_INSET),
@@ -318,8 +326,12 @@ pub struct OverlayParams {
 	pub flare: f32,
 	/// Normalized phase of the repeating strand animation.
 	pub energy_phase: f32,
-	pub _pad1: f32,
-	pub _pad2: f32,
+	/// Map-space unit direction scaled by remaining stroke life.
+	pub heading: Vec2,
+	/// Timed feeds keep the full-width lanes and receptor line.
+	pub rhythm: f32,
+	/// Relative map positions, visual radii and contact radii of live powers.
+	pub guides: [Vec4; 4],
 }
 
 impl OverlayParams {
@@ -602,16 +614,18 @@ pub fn spawn_overlay_pane(
 	materials: &mut Assets<SkillMapOverlayMaterial>,
 	image: Handle<Image>,
 	member: SkillMapMember,
-) {
+) -> Entity {
 	let material = materials.add(SkillMapOverlayMaterial::new(image));
-	parent.spawn((
-		Name::new("skill-map-overlay-pane"),
-		SkillMapOverlayPane { material: material.clone() },
-		member,
-		MaterialNode(material),
-		SkillMapOverlay::Collapsed.pane_node(),
-		Pickable::IGNORE,
-	));
+	parent
+		.spawn((
+			Name::new("skill-map-overlay-pane"),
+			SkillMapOverlayPane { material: material.clone() },
+			member,
+			MaterialNode(material),
+			SkillMapOverlay::Collapsed.pane_node(),
+			Pickable::IGNORE,
+		))
+		.id()
 }
 
 #[cfg(test)]
@@ -1141,10 +1155,10 @@ mod tests {
 	fn expanded_exterior_has_the_same_backing_for_clear_and_painted_map_texels() {
 		let expanded = OverlayParams::from_overlay(SkillMapOverlay::Expanded);
 		let land_alpha = SkillMapTileMaterial::overlay_alpha(1.0, OVERLAY_TILE_AMOUNT);
-		for sample in [OVERLAY_CLEAR_ALPHA, land_alpha, 0.70] {
-			assert!((expanded.composited_alpha(sample, 0.0, 0.5) - 0.84).abs() < 1e-5);
+		for sample in [OVERLAY_CLEAR_ALPHA, land_alpha, 0.50] {
+			assert!((expanded.composited_alpha(sample, 0.0, 0.5) - 0.52).abs() < 1e-5);
 			let lead = expanded.composited_alpha(sample, 1.0, 1.0);
-			assert!((0.84..=0.86).contains(&lead));
+			assert!((0.52..=0.54).contains(&lead));
 		}
 		let collapsed = OverlayParams::collapsed();
 		assert_eq!(collapsed.composited_alpha(land_alpha, 0.0, 0.5), land_alpha);

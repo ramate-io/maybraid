@@ -388,7 +388,13 @@ impl InventoryItem {
 	/// Stable screen-capture identity.
 	pub fn capture_id_label(&self) -> Option<String> {
 		match self {
-			Self::Firearm { spec, .. } => Some(format!("firearm:{}", spec.identity_label())),
+			Self::Firearm { spec, .. } => {
+				Some(if spec.finish == crate::firearm::Finish::Original {
+					format!("firearm:{}", spec.identity_label())
+				} else {
+					format!("firearm:{}:{}", spec.identity_label(), spec.finish.label())
+				})
+			}
 			Self::Clothing { mesh, material, .. } => Some(format!(
 				"clothing:{}:{}:{}",
 				mesh.label(),
@@ -397,7 +403,7 @@ impl InventoryItem {
 			)),
 			Self::Grenade { spec, .. } => Some(format!("grenade:{}", spec.mesh.label())),
 			Self::SkillMap { spec } => {
-				Some(format!("skill-map:{}:{}", spec.kind.label(), spec.seed))
+				Some(format!("skill-map:{}:{}:script3", spec.kind.label(), spec.seed))
 			}
 			Self::Tanz { id } => Some(String::from(id.capture_id_label())),
 			Self::Fisticuffs => Some(String::from(FISTICUFFS_CAPTURE_LABEL)),
@@ -1664,7 +1670,7 @@ mod tests {
 			InventoryItem::skill_map(SkillMapSpec::new(SkillMapKind::Fireball, 1))
 				.capture_id_label()
 				.as_deref(),
-			Some("skill-map:fireball:1")
+			Some("skill-map:fireball:1:script3")
 		);
 		assert_eq!(
 			InventoryItem::Fisticuffs.capture_id_label().as_deref(),

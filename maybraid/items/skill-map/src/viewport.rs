@@ -9,9 +9,8 @@ use character_inventory_user::InventoryUser;
 use character_items::{Inventory, InventoryItem, SkillMapCategory};
 use item_icons::{ItemIconCache, FIREARM_SILHOUETTE_RESOLUTION};
 use menu_components::{
-	gameplay_hud_visibility, hud_glass_fill, hud_glass_stroke, spawn_hud_text_card,
-	spawn_hud_text_card_label, GameplayHud, HudFonts, HUD_TEXT_CARD_FACE_PX, PANEL_BLOCK_FONT_SIZE,
-	TEXT_YELLOW,
+	gameplay_hud_visibility, hud_glass_stroke, spawn_hud_text_card, theme::HUD_INK, GameplayHud,
+	HudFonts, HUD_TEXT_CARD_FACE_PX, PANEL_BLOCK_FONT_SIZE,
 };
 
 use crate::cursor::SkillMapCursor;
@@ -24,15 +23,15 @@ use crate::tiles::spawn_map_tiles;
 use crate::user::{SkillMapEquip, SkillMapHeld, SkillMapMember, SkillMapSession, SkillMapUser};
 use crate::SkillMapEnabled;
 
-pub(crate) const VIEWPORT_PX: f32 = 228.0;
+pub(crate) const VIEWPORT_PX: f32 = 184.0;
 /// `WindowSize` area is viewport pixels times this. 1.0 showed almost the whole 256 map.
-pub(crate) const MAP_CAMERA_SCALE: f32 = 0.4;
+pub(crate) const MAP_CAMERA_SCALE: f32 = 91.2 / VIEWPORT_PX;
 
 pub fn map_view_extent() -> Vec2 {
 	Vec2::splat(VIEWPORT_PX * MAP_CAMERA_SCALE)
 }
-const FRAME_BORDER: f32 = 2.0;
-const FRAME_RADIUS: f32 = 14.0;
+const FRAME_BORDER: f32 = menu_components::HUD_GLASS_BORDER;
+const FRAME_RADIUS: f32 = crate::overlay::FRAME_RADIUS;
 const FRAME_INNER_RADIUS: f32 = FRAME_RADIUS - FRAME_BORDER;
 const PROMPT_ICON_PX: f32 = 18.0;
 const GRENADE_SILHOUETTE_PX: f32 = 40.0;
@@ -42,7 +41,7 @@ pub const DEBRAID_OVERLAY_ALPHA: f32 = 1.0;
 
 fn weapon_icon_slot() -> Node {
 	Node {
-		width: Val::Percent(100.0),
+		width: Val::Percent(70.0),
 		aspect_ratio: Some(
 			FIREARM_SILHOUETTE_RESOLUTION.width as f32
 				/ FIREARM_SILHOUETTE_RESOLUTION.height as f32,
@@ -62,8 +61,9 @@ fn weapon_slot_display(show: bool) -> Display {
 		Display::None
 	}
 }
-const FIREARM_SILHOUETTE: Color =
-	Color::srgb(0x84 as f32 / 255.0, 0x88 as f32 / 255.0, 0x84 as f32 / 255.0);
+// Multiplying RGB by zero leaves only the alpha of the real capture,
+// including baked vertex colors and cut-outs in the stock.
+const FIREARM_SILHOUETTE: Color = Color::BLACK;
 
 /// Kenney outline Xbox **RB** (hold to steer the map).
 pub const SKILL_MAP_RB_ICON: &str = "iconography/kenney/input-prompts/xbox_rb_outline.png";
@@ -272,7 +272,8 @@ fn spawn_one_map(
 ) {
 	let member = SkillMapMember { user, session };
 	let mut projection = OrthographicProjection::default_2d();
-	let extent = map_view_extent();
+	let extent =
+		if spec.category == SkillMapCategory::Feed { map_view_extent() } else { Vec2::splat(256.) };
 	projection.scaling_mode = ScalingMode::Fixed { width: extent.x, height: extent.y };
 	projection.scale = 1.0;
 	let view = spawn_skill_map_view(
@@ -288,7 +289,7 @@ fn spawn_one_map(
 	let camera = view.camera;
 	let layer = render_layer(spec.id);
 
-	let caption = format!("{} {:04X}", spec.label, spec.seed as u16);
+	let caption = spec.label.to_owned();
 	let mut node = Entity::PLACEHOLDER;
 	commands
 		.spawn((
@@ -371,13 +372,46 @@ fn spawn_map_frame(
 				},
 				Pickable::IGNORE,
 			));
-			spawn_overlay_pane(frame, overlays, image, member);
+			let pane = spawn_overlay_pane(frame, overlays, image, member);
+            if spec.category == SkillMapCategory::Map {
+                frame.commands().entity(pane).with_children(|pane| {
+                    pane.spawn((Node {
+                        position_type: PositionType::Absolute,
+                        bottom: px(18.),
+                        width: percent(100.),
+                        justify_content: JustifyContent::Center,
+                        ..default()
+                    }, Pickable::IGNORE)).with_children(|line| {
+                        spawn_hud_text_card(line, (), |card| {
+                            card.spawn((
+                                Text::new(format!("Flick to a seal to cast {caption}    ·    Water resets the map")),
+                                fonts.item(16.),
+                                TextColor(HUD_INK),
+                                Pickable::IGNORE,
+                            ));
+                        });
+                    });
+                });
+            }
+			frame.spawn((
+				SkillMapCollapsedChrome,
+				ImageNode::new(asset_server.load("hud/inlay/chart.png")),
+				Node {
+					position_type: PositionType::Absolute,
+					top: px(0.),
+					left: px(0.),
+					width: percent(100.),
+					height: percent(100.),
+					..default()
+				},
+				Pickable::IGNORE,
+			));
 			frame
 				.spawn((
 					SkillMapCollapsedChrome,
 					Node {
 						position_type: PositionType::Absolute,
-						top: Val::Px(8.0),
+						top: px(8.),
 						left: Val::Px(8.0),
 						right: Val::Px(8.0),
 						justify_content: JustifyContent::Center,
@@ -386,7 +420,23 @@ fn spawn_map_frame(
 					Pickable::IGNORE,
 				))
 				.with_children(|slot| {
-					spawn_hud_text_card_label(slot, fonts, caption, SkillMapLabel);
+					let mark = match spec.category {
+						SkillMapCategory::Feed => "rockadder-feed".to_owned(),
+						SkillMapCategory::Map => spec.kind.label().to_ascii_lowercase(),
+					};
+					spawn_hud_text_card(slot, SkillMapLabel, |card| {
+						card.spawn((
+							ImageNode::new(asset_server.load(format!("skill-map/{mark}.png"))),
+							Node { width: px(22.), height: px(22.), ..default() },
+							Pickable::IGNORE,
+						));
+						card.spawn((
+							Text::new(caption),
+							fonts.item(HUD_TEXT_CARD_FACE_PX),
+							TextColor(HUD_INK),
+							Pickable::IGNORE,
+						));
+					});
 				});
 			if spec.category == SkillMapCategory::Feed {
 				crate::feed_view::spawn_feed_status(frame, fonts, member);
@@ -396,7 +446,7 @@ fn spawn_map_frame(
 					SkillMapCollapsedChrome,
 					Node {
 						position_type: PositionType::Absolute,
-						bottom: Val::Px(8.0),
+						bottom: px(8.),
 						left: Val::Px(8.0),
 						right: Val::Px(8.0),
 						justify_content: JustifyContent::Center,
@@ -405,7 +455,7 @@ fn spawn_map_frame(
 					Pickable::IGNORE,
 				))
 				.with_children(|slot| {
-					spawn_prompt_chip(slot, fonts, asset_server, SKILL_MAP_RB_ICON, "Hold", ());
+					spawn_prompt_chip(slot, fonts, asset_server, SKILL_MAP_RB_ICON, "Steer", ());
 				});
 		})
 		.id()
@@ -425,23 +475,23 @@ fn spawn_firearm_hud(
 			member,
 			SkillMapOverlay::Collapsed.firearm_node(),
 			SkillMapOverlay::Collapsed.firearm_z(),
-			hud_glass_fill(),
+			ImageNode::new(asset_server.load("hud/inlay/weapon.png")),
 			hud_glass_stroke(false),
 			Visibility::Hidden,
 			Pickable::IGNORE,
 		))
 		.with_children(|stack| {
-			spawn_hud_text_card(stack, (), |card| {
-				card.spawn((
-					SkillMapFirearmName,
-					member,
-					Text::new(""),
-					fonts.item(HUD_TEXT_CARD_FACE_PX),
-					TextColor(TEXT_YELLOW),
-					Pickable::IGNORE,
-				));
-			});
-			spawn_firearm_silhouette(stack);
+			stack.spawn((
+				SkillMapFirearmName,
+				member,
+				Text::new(""),
+				fonts.item(HUD_TEXT_CARD_FACE_PX),
+				TextColor(menu_components::theme::PAPER_INK),
+				TextLayout::no_wrap(),
+				Node { max_width: px(169), overflow: Overflow::clip(), ..default() },
+				Pickable::IGNORE,
+			));
+			spawn_firearm_silhouette(stack, asset_server);
 			spawn_grenade_silhouette(stack);
 			stack
 				.spawn((
@@ -475,9 +525,11 @@ fn spawn_prompt_chip(
 	label: &str,
 	extra: impl Bundle,
 ) {
-	spawn_hud_text_card(parent, (), |card| {
+	let on_map = icon == SKILL_MAP_RB_ICON;
+	let ink = if on_map { HUD_INK } else { menu_components::theme::PAPER_INK };
+	let draw = |card: &mut ChildSpawnerCommands| {
 		card.spawn((
-			ImageNode { image: asset_server.load(icon), color: TEXT_YELLOW, ..default() },
+			ImageNode { image: asset_server.load(icon), color: ink, ..default() },
 			Node {
 				width: Val::Px(PROMPT_ICON_PX),
 				height: Val::Px(PROMPT_ICON_PX),
@@ -489,14 +541,24 @@ fn spawn_prompt_chip(
 		card.spawn((
 			Text::new(label),
 			fonts.item(HUD_TEXT_CARD_FACE_PX),
-			TextColor(TEXT_YELLOW),
+			TextColor(ink),
 			Pickable::IGNORE,
 			extra,
 		));
-	});
+	};
+	if on_map {
+		spawn_hud_text_card(parent, (), draw);
+	} else {
+		parent
+			.spawn((
+				Node { align_items: AlignItems::Center, column_gap: px(3), ..default() },
+				Pickable::IGNORE,
+			))
+			.with_children(draw);
+	}
 }
 
-fn spawn_firearm_silhouette(parent: &mut ChildSpawnerCommands) {
+fn spawn_firearm_silhouette(parent: &mut ChildSpawnerCommands, asset_server: &AssetServer) {
 	parent
 		.spawn((
 			SkillMapFirearmSilhouette,
@@ -505,75 +567,28 @@ fn spawn_firearm_silhouette(parent: &mut ChildSpawnerCommands) {
 			Pickable::IGNORE,
 		))
 		.with_children(|gun| {
-			spawn_firearm_silhouette_placeholder(gun);
+			// Layer both images in the same slot. A hidden camera capture
+			// still occupies space in a flex row and clips the fallback.
+			gun.spawn((
+				SkillMapFirearmSilhouettePlaceholder,
+				ImageNode {
+					image: asset_server.load("skill-map/firearm.png"),
+					color: FIREARM_SILHOUETTE,
+					..default()
+				},
+				Node { width: percent(80.), aspect_ratio: Some(480. / 168.), ..default() },
+				Pickable::IGNORE,
+			));
 			gun.spawn((
 				SkillMapFirearmSilhouetteImage,
 				ImageNode { color: FIREARM_SILHOUETTE, ..default() },
 				Node {
-					width: Val::Percent(100.0),
-					height: Val::Percent(100.0),
-					flex_shrink: 0.0,
+					position_type: PositionType::Absolute,
+					width: percent(100.),
+					height: percent(100.),
 					..default()
 				},
 				Visibility::Hidden,
-				Pickable::IGNORE,
-			));
-		});
-}
-
-fn spawn_firearm_silhouette_placeholder(parent: &mut ChildSpawnerCommands) {
-	parent
-		.spawn((
-			SkillMapFirearmSilhouettePlaceholder,
-			Node {
-				width: Val::Px(96.0),
-				height: Val::Px(28.0),
-				flex_direction: FlexDirection::Row,
-				align_items: AlignItems::Center,
-				..default()
-			},
-			Visibility::Inherited,
-			Pickable::IGNORE,
-		))
-		.with_children(|gun| {
-			gun.spawn((
-				Node {
-					width: Val::Px(14.0),
-					height: Val::Px(12.0),
-					margin: UiRect::right(Val::Px(2.0)),
-					..default()
-				},
-				BackgroundColor(TEXT_YELLOW),
-				Pickable::IGNORE,
-			));
-			gun.spawn((
-				Node {
-					flex_direction: FlexDirection::Column,
-					align_items: AlignItems::Center,
-					..default()
-				},
-				Pickable::IGNORE,
-			))
-			.with_children(|mid| {
-				mid.spawn((
-					Node { width: Val::Px(34.0), height: Val::Px(14.0), ..default() },
-					BackgroundColor(TEXT_YELLOW),
-					Pickable::IGNORE,
-				));
-				mid.spawn((
-					Node { width: Val::Px(8.0), height: Val::Px(11.0), ..default() },
-					BackgroundColor(TEXT_YELLOW),
-					Pickable::IGNORE,
-				));
-			});
-			gun.spawn((
-				Node {
-					width: Val::Px(40.0),
-					height: Val::Px(6.0),
-					margin: UiRect::left(Val::Px(1.0)),
-					..default()
-				},
-				BackgroundColor(TEXT_YELLOW),
 				Pickable::IGNORE,
 			));
 		});
@@ -616,7 +631,7 @@ fn spawn_grenade_silhouette(parent: &mut ChildSpawnerCommands) {
 						border_radius: BorderRadius::all(Val::Px(GRENADE_SILHOUETTE_PX)),
 						..default()
 					},
-					BorderColor::all(TEXT_YELLOW),
+					BorderColor::all(HUD_INK),
 					Pickable::IGNORE,
 				))
 				.with_children(|circle| {
@@ -628,7 +643,7 @@ fn spawn_grenade_silhouette(parent: &mut ChildSpawnerCommands) {
 							border_radius: BorderRadius::all(Val::Px(GRENADE_SILHOUETTE_PX)),
 							..default()
 						},
-						BackgroundColor(TEXT_YELLOW),
+						BackgroundColor(HUD_INK),
 						Pickable::IGNORE,
 					));
 				});
@@ -662,7 +677,7 @@ fn spawn_grenade_silhouette(parent: &mut ChildSpawnerCommands) {
 				.with_children(|clip| {
 					clip.spawn((
 						SkillMapGrenadeChargeGlyph,
-						ImageNode { color: TEXT_YELLOW, ..default() },
+						ImageNode { color: HUD_INK, ..default() },
 						Node {
 							position_type: PositionType::Absolute,
 							left: Val::Px(0.0),
@@ -799,7 +814,6 @@ pub fn sync_firearm_chrome(
 		*visibility = if show_orb { Visibility::Hidden } else { Visibility::Inherited };
 	}
 	for mut node in &mut placeholders {
-		// `Visibility::Hidden` still reserves layout and shoves the image right.
 		node.display = if show_orb || gun_icon.is_some() { Display::None } else { Display::Flex };
 	}
 	for (mut image, mut visibility) in &mut silhouettes {
@@ -929,9 +943,9 @@ pub fn sync_grenade_chrome(
 				if let Ok(mut image) = charge_glyphs.get_mut(child) {
 					image.image = handle.clone();
 					image.color = if progress >= 1.0 - 1e-3 {
-						TEXT_YELLOW
+						HUD_INK
 					} else {
-						TEXT_YELLOW.with_alpha(0.55 + 0.45 * progress)
+						HUD_INK.with_alpha(0.55 + 0.45 * progress)
 					};
 				}
 			}
@@ -945,9 +959,9 @@ pub fn sync_grenade_chrome(
 		for (mut node, mut fill) in &mut fills {
 			node.height = Val::Percent((progress * 100.0).clamp(0.0, 100.0));
 			fill.0 = if progress >= 1.0 - 1e-3 {
-				TEXT_YELLOW
+				HUD_INK
 			} else {
-				TEXT_YELLOW.with_alpha(0.55 + 0.45 * progress)
+				HUD_INK.with_alpha(0.55 + 0.45 * progress)
 			};
 		}
 	}

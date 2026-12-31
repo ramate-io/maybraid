@@ -28,15 +28,15 @@ pub const BRAID_TURNS_MAX: f32 = 12.0;
 /// apa-kan `TILE_BRAID_AMP / PREV_TILE_RADIUS_PX` (1.6 / 22).
 pub const BRAID_AMP_FRAC: f32 = 1.6 / 22.0;
 /// Slightly thinner than apa-kan's rim stroke so three threads keep air.
-pub const BRAID_STROKE_FRAC: f32 = 0.038;
+pub const BRAID_STROKE_FRAC: f32 = 0.025;
 /// Spherical rim thickness as a fraction of the lens radius.
 pub const LENS_RING_THICKNESS_FRAC: f32 = 0.055;
 /// Smoothstep width into the clear interior.
 pub const LENS_EDGE_FRAC: f32 = 0.012;
 /// Skill-activation braid flash envelope.
-pub const LENS_FLASH_SECS: f32 = 0.10;
+pub const LENS_FLASH_SECS: f32 = 0.48;
 /// Sweeping film sheen on the lens glass.
-pub const LENS_FILM_SECS: f32 = 0.08;
+pub const LENS_FILM_SECS: f32 = 0.32;
 /// Fail / Debraid: braid coverage 1 → 0.
 pub const LENS_UNCURL_SECS: f32 = 0.40;
 /// Fail / Debraid: braid coverage 0 → 1.
@@ -46,7 +46,7 @@ pub const LENS_RECURL_SECS: f32 = 0.46;
 pub const LENS_POCKET_SCALE: f32 = 0.75;
 const BRAID_STRANDS: u32 = 3;
 const BRAID_COLORS: [Vec3; 3] =
-	[Vec3::new(0.31, 0.10, 0.70), Vec3::new(0.95, 0.48, 0.08), Vec3::new(0.05, 0.63, 0.62)];
+	[Vec3::new(0.11, 0.36, 0.36), Vec3::new(0.98, 0.57, 0.19), Vec3::new(0.83, 0.82, 0.59)];
 const RING_BASE: Vec3 = Vec3::new(0.022, 0.028, 0.055);
 const RING_LIT: Vec3 = Vec3::new(0.08, 0.24, 0.30);
 const FILM_TINT: Vec3 = Vec3::new(1.0, 0.95, 0.78);
@@ -230,8 +230,9 @@ impl OverlayParams {
 			braid_turns: SkillMapOverlayLens::braid_turns(),
 			flare: lens.flare(),
 			energy_phase: 0.0,
-			_pad1: 0.0,
-			_pad2: 0.0,
+			heading: Vec2::ZERO,
+			rhythm: 0.,
+			guides: [Vec4::ZERO; 4],
 		}
 	}
 
@@ -553,10 +554,57 @@ pub(crate) fn tick_overlay_lens(time: Res<Time>, mut lenses: Query<&mut SkillMap
 	}
 }
 
+// Offer only unobstructed directions. In particular, a guide must never
+// tell the player to flick through a pool that would reset the chart.
+fn guides(points: impl Iterator<Item = (bool, Vec4)> + Clone) -> [Vec4; 4] {
+	let mut best = [Vec4::ZERO; 4];
+	for (power, node) in points.clone() {
+		let v = node.xy();
+		let d = v.length_squared();
+		if !power || d <= node.w * node.w || d > 64. * 64. {
+			continue;
+		}
+		let Some(slot) = best.iter().position(|b| b.w == 0. || b.xy().length_squared() > d) else {
+			continue;
+		};
+		if points.clone().any(|(other, obstacle)| {
+			if other && obstacle == node {
+				return false;
+			}
+			let at = (obstacle.xy().dot(v) / d).clamp(0., 1.);
+			at < 1. && obstacle.xy().distance_squared(v * at) <= obstacle.w * obstacle.w
+		}) {
+			continue;
+		}
+		best[slot..].rotate_right(1);
+		best[slot] = node;
+	}
+	best
+}
+
+#[test]
+fn guide_skips_a_blocked_seal_and_sorts_the_visible_ones() {
+	let target = Vec4::new(40., 0., 5., 10.);
+	let pool = Vec4::new(25., 2., 5., 10.);
+	let near = Vec4::new(0., 25., 5., 10.);
+	assert_eq!(
+		guides([(true, target), (false, pool), (true, near)].into_iter()),
+		[near, Vec4::ZERO, Vec4::ZERO, Vec4::ZERO]
+	);
+	assert_eq!(guides([(true, target), (true, near)].into_iter())[0..2], [near, target]);
+}
+
 pub(crate) fn apply_overlay_lens_material(
 	time: Res<Time>,
 	users: Query<(&SkillMapUser, &SkillMapOverlay, &SkillMapOverlayLens)>,
 	panes: Query<(&SkillMapMember, &SkillMapOverlayPane)>,
+	beads: Query<(&SkillMapMember, &crate::cursor::FlickBead)>,
+	feeds: Query<(), With<crate::feed::FeedState>>,
+	cameras: Query<(&SkillMapMember, &Transform), With<crate::SkillMapViewportCamera>>,
+	tiles: Query<
+		(&SkillMapMember, &Transform, &crate::tiles::SkillMapTile, &crate::tiles::TileBounds),
+		Without<crate::tiles::IgnoreRightCollisions>,
+	>,
 	mut overlay_materials: Option<ResMut<Assets<SkillMapOverlayMaterial>>>,
 ) {
 	let Some(materials) = overlay_materials.as_deref_mut() else {
@@ -570,6 +618,39 @@ pub(crate) fn apply_overlay_lens_material(
 			if let Some(mut material) = materials.get_mut(&pane.material) {
 				material.set_overlay_lens(*overlay, *lens);
 				material.params.set_energy_time(time.elapsed_secs_f64());
+				material.params.rhythm = if feeds.contains(member.session) { 1. } else { 0. };
+				if overlay.expanded() && material.params.rhythm == 0. {
+					if let Some((_, camera)) =
+						cameras.iter().find(|(m, _)| m.session == member.session)
+					{
+						let center = camera.translation.xy();
+						material.params.guides =
+							guides(tiles.iter().filter_map(|(m, t, tile, size)| {
+								use crate::tiles::TileKind;
+								if m.session != member.session || tile.kind == TileKind::Land {
+									return None;
+								}
+								let delta = t.translation.xy() - center;
+								Some((
+									matches!(tile.kind, TileKind::Power(_)),
+									Vec4::new(
+										delta.x,
+										delta.y,
+										size.half.min_element(),
+										size.claim_radius(),
+									),
+								))
+							}));
+					}
+				}
+				// The freshest stroke already knows its direction and remaining
+				// lifetime. Reuse it instead of spawning a second cursor.
+				material.params.heading = beads
+					.iter()
+					.filter(|(owner, _)| owner.session == member.session)
+					.map(|(_, bead)| bead.heading())
+					.max_by(|a, b| a.length_squared().total_cmp(&b.length_squared()))
+					.unwrap_or_default();
 			}
 		}
 	}

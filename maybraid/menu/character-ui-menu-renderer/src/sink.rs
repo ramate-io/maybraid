@@ -13,8 +13,8 @@ use menu_components::{
 	spawn_section_header, spawn_short_text_button, spawn_stepper, spawn_swatch, spawn_swatch_row,
 	spawn_tile_grid, spawn_tile_grid_columns, CursorRow, HudFonts, HudMenu, HudMenuItem,
 	ShortTextField, ShortTextKey, MENU_LIST_PAD, MENU_LIST_RADIUS, PANEL_BLOCK_FONT_SIZE,
-	PANEL_HEADER_FONT_SIZE, PANEL_ITEM_FONT_SIZE, PANEL_LABEL_FONT_SIZE, PANEL_ROW_GAP,
-	TEXT_LIGHT_BLUE, TEXT_LIME, TEXT_SALMON, TEXT_YELLOW, TEXT_YELLOW_FAINT,
+	PANEL_HEADER_FONT_SIZE, PANEL_ITEM_FONT_SIZE, PANEL_LABEL_FONT_SIZE, PANEL_ROW_GAP, RIVER_MIST,
+	RIVER_PAPER, TEXT_LIGHT_BLUE, TEXT_LIME, TEXT_SALMON,
 };
 
 use crate::justify::MenuJustify;
@@ -110,20 +110,24 @@ impl<T> RenderContext<'_, T> {
 					| "Equipped" | "Lubikan"
 					| "Loadout"
 			) {
-			TEXT_YELLOW_FAINT
+			RIVER_MIST
 		} else {
-			TEXT_YELLOW
+			RIVER_PAPER
 		}
 	}
 
 	pub fn face_color(&self) -> Color {
 		if self.interactive {
-			TEXT_YELLOW
+			RIVER_PAPER
 		} else {
-			TEXT_YELLOW_FAINT
+			RIVER_MIST
 		}
 	}
 }
+
+/// Position in a normalized field. The menu host converts pointer motion to its event type.
+#[derive(Component)]
+pub struct SliderTrack<E: Copy + Send + Sync + 'static>(pub E, pub f32);
 
 /// Forward dispatcher over [`MenuNode`] trees.
 pub trait MenuSink<E: Copy + Send + Sync + 'static> {
@@ -208,7 +212,77 @@ impl<E: Copy + Send + Sync + 'static> MenuSink<E> for MaybraidMenuSink {
 			}
 			MenuNode::LabeledSlider { label, value, decrease, increase } => {
 				self.labeled_control(parent, context, label, |row, context| {
-					if context.interactive {
+					if context.interactive && matches!(*label, "Chest" | "Belly" | "Head size") {
+						row.spawn((
+							Node {
+								width: px(214),
+								align_items: AlignItems::Center,
+								justify_content: JustifyContent::SpaceBetween,
+								..default()
+							},
+							Pickable::IGNORE,
+						))
+						.with_children(|strip| {
+							menu_components::spawn_text_button(
+								strip,
+								context.fonts,
+								"−",
+								(MenuButton(*decrease), context.stamp_hud_item()),
+							);
+							strip
+								.spawn((
+									Node {
+										width: px(124),
+										height: px(30),
+										align_items: AlignItems::Center,
+										..default()
+									},
+									bevy::ui::RelativeCursorPosition::default(),
+									SliderTrack(*increase, *value),
+								))
+								.with_children(|track| {
+									track.spawn((
+										Node {
+											width: percent(100),
+											height: px(4),
+											border_radius: BorderRadius::all(px(2)),
+											..default()
+										},
+										BackgroundColor(RIVER_MIST),
+										Pickable::IGNORE,
+									));
+									track.spawn((
+										Node {
+											position_type: PositionType::Absolute,
+											left: px(0),
+											width: percent(100. * *value),
+											height: px(5),
+											..default()
+										},
+										BackgroundColor(Color::srgb(0.35, 0.83, 0.75)),
+										Pickable::IGNORE,
+									));
+									track.spawn((
+										Node {
+											position_type: PositionType::Absolute,
+											left: px(*value * 124. - 7.),
+											width: px(14),
+											height: px(18),
+											border_radius: BorderRadius::all(px(7)),
+											..default()
+										},
+										BackgroundColor(Color::srgb(1., 0.82, 0.46)),
+										Pickable::IGNORE,
+									));
+								});
+							menu_components::spawn_text_button(
+								strip,
+								context.fonts,
+								"+",
+								(MenuButton(*increase), context.stamp_hud_item()),
+							);
+						});
+					} else if context.interactive {
 						spawn_stepper(
 							row,
 							context.fonts,
@@ -409,7 +483,7 @@ impl MaybraidMenuSink {
 					column,
 					context.fonts.header(PANEL_BLOCK_FONT_SIZE),
 					&card.title,
-					TEXT_YELLOW,
+					RIVER_PAPER,
 					bevy::text::Justify::Left,
 				);
 				for row in &card.rows {
@@ -432,7 +506,7 @@ impl MaybraidMenuSink {
 					row,
 					context.fonts.item(PANEL_LABEL_FONT_SIZE),
 					label,
-					TEXT_YELLOW,
+					RIVER_PAPER,
 					bevy::text::Justify::Left,
 				);
 			}
@@ -449,7 +523,7 @@ impl MaybraidMenuSink {
 					row,
 					context.fonts.item(PANEL_ITEM_FONT_SIZE),
 					"—",
-					TEXT_YELLOW_FAINT,
+					RIVER_MIST,
 					bevy::text::Justify::Left,
 				);
 			}
@@ -485,7 +559,7 @@ impl MaybraidMenuSink {
 					label,
 					None,
 					PANEL_HEADER_FONT_SIZE,
-					TEXT_YELLOW,
+					RIVER_PAPER,
 				);
 			});
 	}
@@ -501,6 +575,55 @@ impl MaybraidMenuSink {
 			self.interior_section_header(parent, context, label);
 			self.render_nodes(children, parent, context);
 			return;
+		}
+		if label == "Colors" {
+			// The eight current dyes are visible even when the picker is closed.
+			let swatches = crate::overlay::flatten_nodes(children)
+				.into_iter()
+				.filter_map(|row| {
+					if let MenuNode::LabeledSwatch { choices, .. } = row {
+						choices.iter().find(|choice| choice.selected).map(|choice| choice.color_hex)
+					} else {
+						None
+					}
+				})
+				.collect::<Vec<_>>();
+			if !swatches.is_empty() {
+				parent
+					.spawn((
+						Node { width: percent(100), align_items: AlignItems::Center, ..default() },
+						Pickable::IGNORE,
+					))
+					.with_children(|row| {
+						self.header(row, context, label, None);
+						row.spawn((
+							Node {
+								position_type: PositionType::Absolute,
+								right: px(14),
+								column_gap: px(6),
+								..default()
+							},
+							Pickable::IGNORE,
+						))
+						.with_children(|strip| {
+							for hex in swatches {
+								strip.spawn((
+									Node {
+										width: px(20),
+										height: px(20),
+										border_radius: BorderRadius::MAX,
+										border: UiRect::all(px(1)),
+										..default()
+									},
+									BorderColor::all(RIVER_PAPER.with_alpha(0.55)),
+									BackgroundColor(menu_components::color_from_hex(hex)),
+									Pickable::IGNORE,
+								));
+							}
+						});
+					});
+				return;
+			}
 		}
 		let value = primary_select(children)
 			.map(overlay_summary_value)
@@ -729,7 +852,7 @@ impl MaybraidMenuSink {
 					"Equipped",
 					None,
 					PANEL_BLOCK_FONT_SIZE,
-					TEXT_YELLOW,
+					RIVER_PAPER,
 				);
 				for row in rows {
 					spawn_tile_grid_columns(
@@ -929,6 +1052,6 @@ fn stat_tone_color(tone: StatTone) -> Color {
 		StatTone::Plus => TEXT_LIME,
 		StatTone::Minus => TEXT_SALMON,
 		StatTone::Formula => TEXT_LIGHT_BLUE,
-		StatTone::Neutral => TEXT_YELLOW_FAINT,
+		StatTone::Neutral => RIVER_MIST,
 	}
 }

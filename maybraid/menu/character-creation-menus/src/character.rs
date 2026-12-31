@@ -111,6 +111,7 @@ impl CharacterMenu {
 		menu.name = name;
 		menu.set_inventory(inventory);
 		menu.appearance_locked = true;
+		menu.braidman.kin_editor = menu.braidman.kin.is_some();
 		menu
 	}
 
@@ -169,7 +170,10 @@ impl CharacterMenu {
 	/// Overlay interiors for body catalogs stay visible when locked; inventory
 	/// stays editable (wear / queue / drop).
 	pub fn overlay_editable(&self, key: &str) -> bool {
-		!self.appearance_locked() || inventory_overlay_key(key)
+		!self.appearance_locked()
+			|| inventory_overlay_key(key)
+			|| key == "Armory"
+			|| (self.braidman.kin_editor && matches!(key, "Build" | "Dress" | "Colors"))
 	}
 
 	fn sync_inventory_clothing(&mut self) {
@@ -488,6 +492,11 @@ impl CharacterMenu {
 	/// lives under Inventory instead of the species subtree.
 	fn species_node(&self) -> MenuNode<MenuEvent> {
 		let node = match self.species.value {
+			ConceptSpecies::Braidman if self.braidman.kin_editor => crate::kin::controls(
+				&self.braidman,
+				self.braidman.menu_node(),
+				self.appearance_locked(),
+			),
 			ConceptSpecies::Braidman => self.braidman.menu_node(),
 			ConceptSpecies::Brenal => self.brenal.menu_node(),
 			ConceptSpecies::Caole => self.caole.menu_node(),
@@ -518,7 +527,36 @@ impl CharacterMenu {
 			ConceptSpecies::Tuberwaber => self.tuberwaber.menu_node(),
 		};
 		if self.inventory.is_some() {
-			omit_clothing_section(node)
+			let node = omit_clothing_section(node);
+			let Some(bag) = self.inventory.as_ref() else {
+				return node;
+			};
+			if self.is_create() || bag.weapons.is_empty() {
+				return node;
+			}
+			let mut controls = Vec::new();
+			let primary = bag.primary_weapon().and_then(InventoryItem::firearm_spec);
+			if bag.weapons.len() > 1 {
+				let label = primary.map(|s| s.kit.body.label()).unwrap_or(
+					if bag.primary_weapon().is_some_and(InventoryItem::is_fisticuffs) {
+						"Fists"
+					} else {
+						"Grenade"
+					},
+				);
+				controls.push(crate::kin::cycle("Primary", label, CharacterField::PrimaryWeapon));
+			}
+			if let Some(spec) = primary {
+				controls.push(crate::kin::cycle(
+					"Design",
+					spec.finish.label(),
+					CharacterField::WeaponFinish,
+				));
+			}
+			if controls.is_empty() {
+				return node;
+			}
+			MenuNode::fragment([node, MenuNode::section("Armory", MenuNode::fragment(controls))])
 		} else {
 			node
 		}
@@ -707,6 +745,30 @@ impl CharacterMenu {
 	pub fn apply(&mut self, event: MenuEvent) -> bool {
 		match event {
 			MenuEvent::Save => return self.is_create(),
+			// A new character can equip items already granted by the roll.
+			// Design overrides belong to the saved character's editor.
+			MenuEvent::Cycle(
+				CharacterField::KinUpper
+				| CharacterField::KinLower
+				| CharacterField::WeaponFinish
+				| CharacterField::PrimaryWeapon,
+				_,
+			) if self.is_create() => return false,
+			MenuEvent::Cycle(CharacterField::PrimaryWeapon, d) => {
+				return self
+					.inventory
+					.as_mut()
+					.is_some_and(|bag| bag.cycle_weapons(d.signum() as i8));
+			}
+			MenuEvent::Cycle(CharacterField::WeaponFinish, d) => {
+				let Some(InventoryItem::Firearm { spec, .. }) =
+					self.inventory.as_mut().and_then(Inventory::primary_weapon_mut)
+				else {
+					return false;
+				};
+				spec.finish = spec.finish.cycle(d);
+				return true;
+			}
 			MenuEvent::SetSpecies(species) => {
 				if self.appearance_locked() {
 					return false;
@@ -782,7 +844,16 @@ impl CharacterMenu {
 			}
 			MenuEvent::ToggleClothing(_) if self.inventory.is_some() => return false,
 			MenuEvent::ToggleSection(_) => return false,
-			_ if self.appearance_locked() && !event.edits_inventory() => return false,
+			_ if self.appearance_locked() && !event.edits_inventory() => {
+				// Saved Kin may be restyled without changing species or rig.
+				if self.species.value != ConceptSpecies::Braidman
+					|| self.braidman.kin.is_none()
+					|| matches!(event, MenuEvent::Cycle(CharacterField::KinStyle, _))
+				{
+					return false;
+				}
+				return crate::kin::apply(&mut self.braidman, event);
+			}
 			_ => {}
 		}
 		match self.species.value {
@@ -888,6 +959,9 @@ impl CharacterMenu {
 	}
 
 	fn apply_braidman(&mut self, event: MenuEvent) -> bool {
+		if crate::kin::apply(&mut self.braidman, event) {
+			return true;
+		}
 		let menu = &mut self.braidman;
 		if crate::shared::apply_clothing_event(&mut menu.clothing.value, event) {
 			return true;

@@ -4,7 +4,7 @@ use bevy::prelude::*;
 use bevy::text::Justify;
 use bevy::ui_widgets::Button;
 
-use crate::theme::{ITEM_FONT_SIZE, PANEL_HEADER_FONT_SIZE, PANEL_VALUE_FONT_SIZE, TEXT_YELLOW};
+use crate::theme::{PANEL_HEADER_FONT_SIZE, PANEL_VALUE_FONT_SIZE, RIVER_PAPER};
 
 use super::focus::spawn_focus_tag;
 use super::section::CursorRow;
@@ -23,10 +23,12 @@ pub fn spawn_text_button(
 		.spawn((
 			Button,
 			bevy::picking::hover::Hovered::default(),
-			HoverTile { equipped: false, preserve_fill: false, face: TEXT_YELLOW },
+			HoverTile { equipped: false, preserve_fill: false, face: RIVER_PAPER },
 			extra,
 			Node {
-				min_width: Val::Px(22.0),
+				min_width: Val::Px(36.0),
+				min_height: Val::Px(34.0),
+				border_radius: BorderRadius::all(Val::Px(4.0)),
 				padding: UiRect::axes(Val::Px(4.0), Val::Px(2.0)),
 				justify_content: JustifyContent::Center,
 				align_items: AlignItems::Center,
@@ -38,13 +40,14 @@ pub fn spawn_text_button(
 			Outline::new(Val::Px(2.0), Val::Px(2.0), Color::NONE),
 		))
 		.with_children(|button| {
-			spawn_hud_text(
-				button,
+			button.spawn((
+				super::tile::TileWrap,
+				Text::new(label),
 				fonts.item(PANEL_VALUE_FONT_SIZE),
-				label,
-				TEXT_YELLOW,
-				Justify::Center,
-			);
+				TextColor(RIVER_PAPER),
+				TextLayout::new(Justify::Center, bevy::text::LineBreak::NoWrap),
+				Pickable::IGNORE,
+			));
 		});
 }
 
@@ -73,8 +76,8 @@ pub fn spawn_hud_action(
 			BackgroundColor(Color::NONE),
 		))
 		.with_children(|row| {
-			spawn_focus_tag(row, TEXT_YELLOW, false, |tag| {
-				spawn_header_line(tag, fonts, label, None, PANEL_HEADER_FONT_SIZE, TEXT_YELLOW);
+			spawn_focus_tag(row, RIVER_PAPER, false, |tag| {
+				spawn_header_line(tag, fonts, label, None, PANEL_HEADER_FONT_SIZE, RIVER_PAPER);
 			});
 		});
 }
@@ -97,14 +100,17 @@ pub fn spawn_corner_action(
 				flex_direction: FlexDirection::Row,
 				justify_content: JustifyContent::FlexStart,
 				align_items: AlignItems::Center,
-				padding: UiRect::axes(Val::Px(0.0), Val::Px(2.0)),
+				padding: UiRect::axes(Val::Px(14.0), Val::Px(8.0)),
+				border_radius: BorderRadius::all(px(5.0)),
+				border: UiRect::all(px(1.0)),
 				..default()
 			},
-			BackgroundColor(Color::NONE),
+			BackgroundColor(crate::theme::RIVER_INK),
+			BorderColor::all(crate::theme::RIVER_RULE),
 		))
 		.with_children(|row| {
-			spawn_focus_tag(row, TEXT_YELLOW, false, |tag| {
-				spawn_hud_text(tag, fonts.item(ITEM_FONT_SIZE), label, TEXT_YELLOW, Justify::Left);
+			spawn_focus_tag(row, RIVER_PAPER, false, |tag| {
+				spawn_hud_text(tag, fonts.item(30.0), label, RIVER_PAPER, Justify::Left);
 			});
 		});
 }

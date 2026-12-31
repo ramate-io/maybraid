@@ -132,7 +132,7 @@ fn gallery_scene(
 ) -> impl Scene + 'static {
 	let rows = gallery_rows(summaries, active);
 	let selected = gallery_selected_index(summaries, active);
-	let children: Vec<Box<dyn Scene>> = vec![
+	let mut children: Vec<Box<dyn Scene>> = vec![
 		Box::new(
 			RotaryMenu::rows("Characters", rows)
 				.with_selected(selected)
@@ -141,6 +141,35 @@ fn gallery_scene(
 		),
 		Box::new(gallery_action_prompts_scene(device)),
 	];
+	if summaries.is_empty() {
+		children.push(Box::new(bsn! {
+			Node {
+				position_type: PositionType::Absolute,
+				top: percent(53),
+				width: percent(100),
+				justify_content: JustifyContent::Center,
+			}
+			Pickable::IGNORE
+			Children [
+				bevy::ui_widgets::Button
+				~{GalleryPromptKind::Create}
+				BackgroundColor(menu_components::RIVER_GOLD)
+				Node {
+					padding: UiRect::axes(px(26), px(12)),
+					border_radius: BorderRadius::all(px(5)),
+				}
+				Children [
+					~{Text::new("Create your first character")}
+					TextFont {
+						font: bevy::text::FontSourceTemplate::Handle(menu_components::theme::BARLOW_SEMIBOLD),
+						font_size: px(30),
+					}
+					TextColor(menu_components::RIVER_INK)
+					Pickable::IGNORE
+				]
+			]
+		}));
+	}
 	bsn! {
 		GalleryScreen
 		GalleryHudMenu
@@ -214,7 +243,7 @@ fn sync_gallery_character_prompts(
 	menus: Query<(Entity, &TextMenu)>,
 	items: Query<(Entity, &TextMenuItem, &GalleryChoice, &ChildOf)>,
 	child_of: Query<&ChildOf>,
-	mut prompts: Query<(&GalleryPromptKind, &mut Visibility)>,
+	mut prompts: Query<(&GalleryPromptKind, &mut Node, &mut Visibility)>,
 ) {
 	if screens.is_empty() {
 		return;
@@ -222,11 +251,16 @@ fn sync_gallery_character_prompts(
 	let show = GalleryScreen::highlighted_choice(&screens, &menus, &items, &child_of)
 		.and_then(GalleryChoice::saved_id)
 		.is_some();
-	for (kind, mut visibility) in &mut prompts {
+	for (kind, mut node, mut visibility) in &mut prompts {
 		if !kind.needs_character() {
 			continue;
 		}
-		*visibility = if show { Visibility::Inherited } else { Visibility::Hidden };
+		// Remove unavailable prompts from the flex layout as well as hiding them.
+		visibility.set_if_neq(if show { Visibility::Inherited } else { Visibility::Hidden });
+		let display = if show { Display::Flex } else { Display::None };
+		if node.display != display {
+			node.display = display;
+		}
 	}
 }
 

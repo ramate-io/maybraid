@@ -1,8 +1,8 @@
-//! Noise-dispatched land / water / power tiles and 2D AABB claims.
+//! Noise-dispatched land / water / power tiles and radial claims.
 
 use bevy::camera::visibility::RenderLayers;
 use bevy::prelude::*;
-use bevy::shape::{Aabb2d, IntersectsVolume};
+
 use character_items::SkillMapCategory;
 use menu_components::HudFonts;
 use noise::{Fbm, MultiFractal, NoiseFn, OpenSimplex};
@@ -16,10 +16,16 @@ use crate::user::{SkillMapHeld, SkillMapMember, SkillMapSession, SkillMapSteerLo
 use crate::viewport::{spawn_debraid, SkillMapViewportCamera};
 use crate::{SkillMapEnabled, SkillMapEvent};
 
-/// Half-extents for the cheap AABB claim test. Independent of the render mesh.
+/// Half-extents of the artwork in map units.
 #[derive(Component, Clone, Copy, Debug)]
 pub struct TileBounds {
 	pub half: Vec2,
+}
+
+impl TileBounds {
+	pub(crate) fn claim_radius(self) -> f32 {
+		self.half.min_element() * 0.95 + 5.
+	}
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -87,6 +93,19 @@ pub(crate) struct TileOverlap {
 	tile: Entity,
 }
 
+/// Fold the field along both axes before sampling it. Land and power
+/// islands share a radial structure near the clearing. Unfold the second
+/// octave towards the edge, so the four approaches diverge with the seed.
+fn island_field(noise: &Fbm<OpenSimplex>, point: Vec2, half_span: f32) -> f32 {
+	let fold = point.abs();
+	let field = noise.get([fold.x as f64, fold.y as f64]) as f32;
+	let detail = noise.get([point.x as f64 + 73., point.y as f64 - 107.]) as f32;
+	let radius = point.length() / half_span;
+	let wear = ((radius - 0.42) * 0.52).clamp(0., 0.48);
+	let spokes = (4. * fold.y.atan2(fold.x)).cos();
+	field * (1. - wear) + detail * wear + 0.11 * spokes
+}
+
 pub fn spawn_map_tiles(
 	commands: &mut Commands,
 	spec: AuthoredMap,
@@ -117,7 +136,7 @@ pub fn spawn_map_tiles_at(
 	for x in 0..extents.steps {
 		for y in 0..extents.steps {
 			let local = extents.tile_center(x, y);
-			let raw = noise.get([local.x as f64, local.y as f64]) as f32;
+			let raw = island_field(&noise, local, extents.max.x);
 			let center = local + origin;
 			let kind = tile_kind_at(x, y, extents.steps, spec.kind, raw, &pins);
 			spawn_tile(
@@ -226,7 +245,7 @@ pub fn collide_tiles(
 			continue;
 		};
 
-		let cursor_bounds = Aabb2d::new(cursor_transform.translation.xy(), Vec2::splat(5.0));
+		let cursor = cursor_transform.translation.xy();
 		let mut hit: Option<(Entity, SkillMapTile)> = None;
 		for (tile_entity, tile, tile_member, tile_transform, bounds) in &tiles {
 			if tile.map != *cursor_map || tile_member.session != cursor_member.session {
@@ -235,8 +254,9 @@ pub fn collide_tiles(
 			if matches!(tile.kind, TileKind::Land) {
 				continue;
 			}
-			let tile_bounds = Aabb2d::new(tile_transform.translation.xy(), bounds.half);
-			if cursor_bounds.intersects(&tile_bounds) {
+			// Claim where the rounded glyph meets the moving cursor.
+			let radius = bounds.claim_radius();
+			if cursor.distance_squared(tile_transform.translation.xy()) <= radius * radius {
 				hit = Some((tile_entity, *tile));
 				break;
 			}
@@ -340,7 +360,7 @@ mod tests {
 		assert_eq!(
 			tile_kind_at(mid + 2, mid, steps, SkillKind::Fireball, 0.0, &pins),
 			TileKind::Land,
-			"pins inside the pocket stay land so spawn is not a claim"
+			"the edge of the pocket stays land"
 		);
 		assert_eq!(
 			tile_kind_at(mid + 1, mid.saturating_sub(3), steps, SkillKind::Fireball, 0.0, &pins),
@@ -348,6 +368,35 @@ mod tests {
 			"the opening claim stays just outside the pocket"
 		);
 		assert_eq!(tile_kind_at(0, 0, steps, SkillKind::Fireball, -0.5, &pins), TileKind::Water);
+	}
+
+	#[test]
+	fn each_quarter_turn_has_a_reachable_power_even_in_water() {
+		let steps = MapExtents::default().steps;
+		let mid = steps / 2;
+		let pins = pinned_power_cells(steps);
+		for (x, y) in pins {
+			assert!(x < steps && y < steps);
+			assert_eq!(
+				tile_kind_at(x, y, steps, SkillKind::Fireball, -1., &pins),
+				TileKind::Power(SkillKind::Fireball)
+			);
+			assert!(pins.contains(&(2 * mid - y, x)));
+			assert!([(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)]
+				.iter()
+				.any(|&(a, b)| in_spawn_clearing(a, b, steps)));
+		}
+	}
+
+	#[test]
+	fn folded_islands_share_their_inner_shape_and_diverge_outside() {
+		let n = Fbm::<OpenSimplex>::new(7).set_frequency(0.08);
+		let sample = |p| island_field(&n, p, 128.);
+		let p = Vec2::new(24., 40.);
+		assert_eq!(sample(p), sample(-p));
+		let q = Vec2::new(104., 72.);
+		assert!((sample(q) - sample(-q)).abs() > 0.001);
+		assert_eq!(sample(q), island_field(&n, q, 128.));
 	}
 
 	#[test]

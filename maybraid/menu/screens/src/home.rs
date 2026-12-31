@@ -1,20 +1,20 @@
-//! Maybraid home screen: top-left title plus destination labels.
+//! Maybraid home screen: the Sun and the available destinations.
 
 use bevy::prelude::*;
-use bevy::scene::prelude::{Scene, bsn};
+use bevy::scene::prelude::{bsn, Scene};
+use bevy::text::FontSourceTemplate;
+use bevy::ui_widgets::Button;
 use character_model_user::list_summaries;
 use character_persist::SaveRoot;
 use item_icons::RequestPruneItemIconCache;
 use maybraid_menu_controller::MenuController;
-use menu_components::TextMenuPlugin;
-use menu_components::info::description::{TextMenuDescription, set_description_for_menu};
-use menu_components::single_select::text_cursor::TextCursorColumn;
-use menu_components::single_select::{MenuFocus, republish_menu_activate};
-use menu_components::{MenuObjectiveKind, TextCursorRow};
+use menu_components::single_select::{republish_menu_activate, MenuFocus};
+use menu_components::theme::{BARLOW_SEMIBOLD, RIVER_GOLD, RIVER_PAPER, RIVER_RULE, RIVER_TITLE};
+use menu_components::{TextMenu, TextMenuItem, TextMenuItemLabel, TextMenuPlugin};
 
-use crate::MenuScreen;
 use crate::input::add_menu_input;
-use crate::show::{MenuScreens, MenuShowRequest, add_menu_show_systems};
+use crate::show::{add_menu_show_systems, MenuScreens, MenuShowRequest};
+use crate::MenuScreen;
 
 /// Queue a home-screen spawn (despawns any existing home UI first).
 #[derive(Component, Debug, Clone, Copy)]
@@ -54,37 +54,49 @@ impl HomeMenuChoice {
 		}
 	}
 
-	pub fn description(self) -> &'static str {
-		match self {
-			Self::Discovery => {
-				"Roam the world of Maybraid. Find the remnants of the hidden thread. Grow within the world."
-			}
-			Self::Reliquary => {
-				"Team up to gather and return artifacts from an opponent's reliquary. Move fast. Wager yourself."
-			}
-			Self::Characters => "Create and edit your characters. Check your inventory.",
-			Self::TrainingGround => "Temporarily removed while it is rebuilt.",
-			Self::Settings => "Adjust user and system settings to your liking.",
-		}
+	// The menu and its input indices come from the same list. A fresh save
+	// starts on Characters, a returning player can go straight to Discovery.
+	fn available(has_characters: bool) -> impl Iterator<Item = Self> {
+		Self::ALL.into_iter().filter(move |choice| match choice {
+			Self::Reliquary | Self::TrainingGround => false,
+			Self::Discovery => has_characters,
+			Self::Characters | Self::Settings => true,
+		})
 	}
 
-	/// Home row chrome for the current roster. Reliquary is always coming-soon and
-	/// Training Ground is always temporarily removed.
-	pub fn row(self, has_characters: bool) -> TextCursorRow<Self> {
-		let row = TextCursorRow::new(self.label(), self);
-		match self {
-			Self::Reliquary => row.with_objective(MenuObjectiveKind::ComingSoon).locked(),
-			Self::TrainingGround => {
-				row.with_objective(MenuObjectiveKind::TemporarilyRemoved).locked()
-			}
-			Self::Characters if !has_characters => row.with_objective(MenuObjectiveKind::StartHere),
-			Self::Discovery if !has_characters => {
-				row.with_objective(MenuObjectiveKind::NeedsCharacter).locked()
-			}
-			_ => row,
+	fn destination(self, index: usize) -> impl Scene + 'static {
+		let label = self.label();
+		let marker = if index == 0 { Visibility::Inherited } else { Visibility::Hidden };
+		let children: Vec<Box<dyn Scene>> = vec![
+			Box::new(bsn! {
+				~{SunCursor(self)}
+				~{marker}
+				Node { position_type: PositionType::Absolute, left: vw(-2.0), width: vw(0.83), height: vw(0.83) }
+				~{UiTransform { rotation: Rot2::degrees(45.), ..default() }}
+				BackgroundColor(RIVER_GOLD)
+				Pickable::IGNORE
+			}),
+			Box::new(bsn! {
+				~{Text::new(label)}
+				TextMenuItemLabel
+				TextFont { font: FontSourceTemplate::Handle(BARLOW_SEMIBOLD), font_size: FontSize::Vw(2.45) }
+				TextColor(RIVER_PAPER)
+				Pickable::IGNORE
+			}),
+		];
+		bsn! {
+			Button
+			~{bevy::picking::hover::Hovered::default()}
+			~{TextMenuItem::yellow(index)}
+			~{self}
+			Node { align_items: AlignItems::Center, padding: UiRect::vertical(px(7)) }
+			Children [ {children} ]
 		}
 	}
 }
+
+#[derive(Component, Default, Clone, Copy)]
+struct SunCursor(HomeMenuChoice);
 
 fn roster_has_characters(save_root: Option<&SaveRoot>) -> bool {
 	save_root.is_some_and(|root| !list_summaries(root).is_empty())
@@ -92,27 +104,48 @@ fn roster_has_characters(save_root: Option<&SaveRoot>) -> bool {
 
 impl HomeScreen {
 	pub fn scene(has_characters: bool) -> impl Scene + 'static {
-		let children: Vec<Box<dyn Scene>> = vec![Box::new(
-			TextCursorColumn::rows(
-				"Maybraid",
-				HomeMenuChoice::ALL.into_iter().map(|choice| choice.row(has_characters)),
-			)
-			.with_description(HomeMenuChoice::Discovery.description())
-			.scene(),
-		)];
+		let mut rows: Vec<Box<dyn Scene>> = HomeMenuChoice::available(has_characters)
+			.enumerate()
+			.map(|(i, choice)| Box::new(choice.destination(i)) as Box<dyn Scene>)
+			.collect();
+		let count = rows.len();
+		// Keep the wordmark clear of the outer stones on smaller displays.
+		rows.insert(
+			0,
+			Box::new(bsn! {
+				~{Text::new("Maybraid")}
+				TextFont { font: FontSourceTemplate::Handle(RIVER_TITLE), font_size: FontSize::Vw(5.0) }
+				TextColor(RIVER_PAPER)
+				Node { margin: UiRect::bottom(px(16)) }
+				Pickable::IGNORE
+			}),
+		);
+		rows.insert(
+			1,
+			Box::new(bsn! {
+				BackgroundColor(RIVER_RULE)
+				Node { width: percent(100), height: px(1), margin: UiRect::bottom(px(22)) }
+				Pickable::IGNORE
+			}),
+		);
 		bsn! {
 			HomeScreen
 			MenuScreen
 			MenuController::default()
-			BackgroundColor(Color::NONE)
 			Node {
 				width: percent(100),
 				height: percent(100),
+				align_items: AlignItems::Center,
+				padding: UiRect::left(percent(10)),
 			}
 			Pickable::IGNORE
-			on(sync_home_description)
+			on(sync_sun_cursor)
 			on(republish_menu_activate::<HomeMenuChoice>)
-			Children [ {children} ]
+			Children [
+				~{TextMenu::new(count)}
+				Node { flex_direction: FlexDirection::Column, align_items: AlignItems::FlexStart }
+				Children [ {rows} ]
+			]
 		}
 	}
 }
@@ -145,75 +178,36 @@ fn apply_show_home(
 	commands.spawn_scene(HomeScreen::scene(has_characters));
 }
 
-fn sync_home_description(
+fn sync_sun_cursor(
 	focus: On<MenuFocus<HomeMenuChoice>>,
-	children: Query<&Children>,
-	mut lines: Query<&mut Text, With<TextMenuDescription>>,
+	mut markers: Query<(&SunCursor, &mut Visibility)>,
 ) {
-	set_description_for_menu(
-		focus.event().entity,
-		focus.event().choice.description(),
-		&children,
-		&mut lines,
-	);
+	for (cursor, mut visibility) in &mut markers {
+		*visibility = if cursor.0 == focus.event().choice {
+			Visibility::Inherited
+		} else {
+			Visibility::Hidden
+		};
+	}
 }
 
 #[cfg(test)]
 mod tests {
-	use super::{HomeMenuChoice, roster_has_characters};
-	use menu_components::MenuObjectiveKind;
+	use super::{roster_has_characters, HomeMenuChoice};
 
 	#[test]
-	fn descriptions_are_nonempty() {
-		for choice in HomeMenuChoice::ALL {
-			assert!(!choice.description().is_empty());
-		}
+	fn fresh_roster_starts_on_characters() {
+		use HomeMenuChoice::*;
+		assert_eq!(HomeMenuChoice::available(false).collect::<Vec<_>>(), [Characters, Settings]);
 	}
 
 	#[test]
-	fn reliquary_is_always_coming_soon_and_locked() {
-		for has_characters in [false, true] {
-			let row = HomeMenuChoice::Reliquary.row(has_characters);
-			assert_eq!(row.objective, Some(MenuObjectiveKind::ComingSoon));
-			assert!(row.locked);
-			assert!(row.subtext.is_none());
-		}
-	}
-
-	#[test]
-	fn training_ground_is_always_temporarily_removed_and_locked() {
-		for has_characters in [false, true] {
-			let row = HomeMenuChoice::TrainingGround.row(has_characters);
-			assert_eq!(row.objective, Some(MenuObjectiveKind::TemporarilyRemoved));
-			assert!(row.locked);
-			assert!(row.subtext.is_none());
-		}
-	}
-
-	#[test]
-	fn empty_roster_onboards_from_characters() {
-		let characters = HomeMenuChoice::Characters.row(false);
-		assert_eq!(characters.objective, Some(MenuObjectiveKind::StartHere));
-		assert!(!characters.locked);
-
-		let discovery = HomeMenuChoice::Discovery.row(false);
-		assert_eq!(discovery.objective, Some(MenuObjectiveKind::NeedsCharacter));
-		assert!(discovery.locked);
-		assert!(discovery.subtext.is_none());
-
-		let settings = HomeMenuChoice::Settings.row(false);
-		assert!(settings.objective.is_none());
-		assert!(!settings.locked);
-	}
-
-	#[test]
-	fn saved_roster_clears_start_here_and_needs_character() {
-		assert!(HomeMenuChoice::Characters.row(true).objective.is_none());
-		assert!(!HomeMenuChoice::Characters.row(true).locked);
-
-		let discovery = HomeMenuChoice::Discovery.row(true);
-		assert!(discovery.objective.is_none());
-		assert!(!discovery.locked);
+	fn returning_player_starts_on_discovery() {
+		use HomeMenuChoice::*;
+		assert_eq!(
+			HomeMenuChoice::available(true).collect::<Vec<_>>(),
+			[Discovery, Characters, Settings]
+		);
 	}
 
 	#[test]

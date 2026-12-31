@@ -668,6 +668,7 @@ mod tests {
 		world.insert_resource(CharacterEditorReturn::InGame);
 		world.insert_resource(super::EditingCharacter { id: CharacterId(3) });
 		world.insert_resource(CharacterEditBaseline {
+			kin: None,
 			name: String::from("Roamer"),
 			inventory: Inventory::default(),
 			lubikans: lubikans::LubikanOrder::default(),

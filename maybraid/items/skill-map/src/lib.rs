@@ -52,6 +52,7 @@ pub use feed::{
 	FeedDirection, FeedState, FeedStepStatus, FEED_PAUSE_SECS, FEED_STEPS, FEED_STEP_SECS,
 	FEED_WINDOW_SECS,
 };
+pub use icon::spawn_skill_map_icon_view;
 pub use lens::{
 	OverlayBraidMotion, SkillMapOverlayLens, BRAID_AMP_FRAC, BRAID_STROKE_FRAC,
 	BRAID_TURN_PERIOD_UV, LENS_FILM_SECS, LENS_FLASH_SECS, LENS_POCKET_SCALE, LENS_RECURL_SECS,

@@ -755,6 +755,7 @@ mod tests {
 		let mut menu = CharacterMenuState::default();
 		menu.0.name = String::from(dirty_name);
 		let baseline = CharacterEditBaseline {
+			kin: None,
 			name: String::from("Roamer"),
 			inventory: Inventory::default(),
 			lubikans: lubikans::LubikanOrder::default(),

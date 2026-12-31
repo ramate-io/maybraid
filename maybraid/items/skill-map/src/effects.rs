@@ -30,7 +30,7 @@ const FIREBALL_MUZZLE_FORWARD: f32 = 0.55;
 
 pub const DUMBWAVE_RADIUS: f32 = 18.0;
 pub const DUMBWAVE_DAZE_SECS: f32 = 4.0;
-pub const DUMBWAVE_PULSE_SECS: f32 = 0.55;
+pub const DUMBWAVE_PULSE_SECS: f32 = 1.15;
 
 #[derive(Component)]
 pub(crate) struct DumbwavePulse {
@@ -243,7 +243,7 @@ fn spawn_pulse(
 	commands.spawn((
 		Name::new("dumbwave-pulse"),
 		DumbwavePulse { age: 0.0, max_age: DUMBWAVE_PULSE_SECS },
-		Mesh3d(meshes.add(Annulus::new(0.35, 0.55))),
+		Mesh3d(meshes.add(Annulus::new(0.462, 0.5))),
 		MeshMaterial3d(materials.add(StandardMaterial {
 			base_color: Color::srgba(0.35, 0.92, 1.0, 0.82),
 			emissive: LinearRgba::new(0.45, 1.3, 1.5, 1.0),
@@ -276,9 +276,10 @@ pub fn tick_pulses(
 	for (entity, mut pulse, mut transform, material) in &mut pulses {
 		pulse.age += dt;
 		let t = (pulse.age / pulse.max_age).clamp(0.0, 1.0);
-		transform.scale = Vec3::splat(0.6 + t * DUMBWAVE_RADIUS * 2.0);
+		transform.scale =
+			Vec3::splat(0.6 + (1.0 - (1.0 - t).powi(3)) * (DUMBWAVE_RADIUS * 2.0 - 0.6));
 		if let Some(mut material) = materials.get_mut(&material.0) {
-			let alpha = 0.82 * (1.0 - t);
+			let alpha = 0.82 * (1.0 - t * t);
 			material.base_color = Color::srgba(0.35, 0.92, 1.0, alpha);
 		}
 		if pulse.age >= pulse.max_age {

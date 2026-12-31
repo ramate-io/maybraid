@@ -3,7 +3,7 @@
 use bevy::prelude::*;
 use bevy::ui_widgets::Button;
 
-use crate::theme::{PANEL_HEADER_FONT_SIZE, TEXT_YELLOW};
+use crate::theme::{PANEL_HEADER_FONT_SIZE, RIVER_PAPER};
 
 use super::focus::{first_focus_tag, paint_focus_tag, spawn_focus_tag, FocusTag};
 use super::hud_menu::{HudMenu, HudMenuItem};
@@ -93,7 +93,7 @@ pub fn sync_hud_focus_tags(
 		let Some(tag) = first_focus_tag(row_children, &tags) else {
 			continue;
 		};
-		let idle = tag_idle.get(tag).map(|tag| tag.idle).unwrap_or(TEXT_YELLOW);
+		let idle = tag_idle.get(tag).map(|tag| tag.idle).unwrap_or(RIVER_PAPER);
 		paint_focus_tag(tag, show, false, idle, &children, &mut backgrounds, &mut colors);
 	}
 }

@@ -26,8 +26,7 @@
 {"cmd":"wait","secs":3}
 {"cmd":"press","button":"dpad_down"}
 {"cmd":"wait","secs":0.3}
-{"cmd":"press","button":"dpad_down"}
-{"cmd":"wait","secs":0.3}
+{"cmd":"wait_for","screen":"home","focus_label":"Characters","timeout":5}
 {"cmd":"press","button":"jump"}
 {"cmd":"wait","secs":2}
 {"cmd":"press","button":"dpad_down"}

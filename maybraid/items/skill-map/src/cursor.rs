@@ -16,7 +16,7 @@ pub const WATER_LOCK_SECS: f32 = 2.0;
 /// Fraction of the visible map region a unit-length flick travels.
 pub const FLICK_REGION: f32 = 0.1;
 const BEAD_SPACING: f32 = 5.5;
-const BEAD_LIFE: f32 = 0.55;
+const BEAD_LIFE: f32 = 1.05;
 const BEAD_START: f32 = 0.42;
 const BEAD_END: f32 = 0.14;
 
@@ -25,6 +25,7 @@ pub struct SkillMapCursor;
 
 #[derive(Component)]
 pub(crate) struct FlickBead {
+	direction: Vec2,
 	age: f32,
 	max_age: f32,
 	start_scale: f32,
@@ -184,7 +185,9 @@ fn view_region(projection: &Projection) -> Vec2 {
 	if let Projection::Orthographic(ortho) = projection {
 		let size = ortho.area.size();
 		if size.min_element() > 8.0 {
-			return size;
+			// Zooming out to see all four starting powers should not
+			// lengthen a throw or skip over adjacent cells.
+			return size.min(map_view_extent());
 		}
 	}
 	map_view_extent()
@@ -193,6 +196,12 @@ fn view_region(projection: &Projection) -> Vec2 {
 /// Stick space → map. A unit throw crosses `scale` of the visible region, same way as the stick.
 pub fn flick_delta(stick: Vec2, region: Vec2, scale: f32) -> Vec2 {
 	stick * region * scale
+}
+
+impl FlickBead {
+	pub(crate) fn heading(&self) -> Vec2 {
+		self.direction * (1. - self.age / self.max_age).clamp(0., 1.)
+	}
 }
 
 fn bead_flick(
@@ -216,7 +225,12 @@ fn bead_flick(
 		let p = start + dir * (length * t);
 		commands.spawn((
 			Name::new("skill-map-flick-bead"),
-			FlickBead { age: 0.0, max_age: BEAD_LIFE, start_scale: BEAD_START },
+			FlickBead {
+				direction: dir,
+				age: 0.0,
+				max_age: BEAD_LIFE,
+				start_scale: BEAD_START * (0.6 + 0.65 * t),
+			},
 			map,
 			member,
 			Mesh2d(assets.bead_mesh.clone()),

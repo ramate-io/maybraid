@@ -151,9 +151,10 @@ fn right_shoulder_anchor(
 pub fn pose_held_firearm(
 	users: Query<(&FirearmUser, &PlayerLook)>,
 	visuals: Query<
-		(&Transform, &CharacterHeading, &CharacterMembers, &ChildOf),
+		(&Transform, &CharacterHeading, &CharacterMembers, &ChildOf, Option<&Children>),
 		(With<CharacterRoot>, Without<HeldFirearm>, Without<characters::AnimBone>),
 	>,
+	kin: Query<&characters::kin::KinAnimated>,
 	maps: Query<&BoneMap, Without<HeldFirearm>>,
 	gun_members: Query<
 		(&FirearmMembers, &HeldFirearm),
@@ -164,26 +165,19 @@ pub fn pose_held_firearm(
 		Query<&mut Transform, (With<FirearmRoot>, With<HeldFirearm>, Without<CharacterRoot>)>,
 	)>,
 ) {
-	for (visual, heading, members, child_of) in &visuals {
+	trace!(
+		"pose candidates users={} visuals={} guns={}",
+		users.iter().count(),
+		visuals.iter().count(),
+		gun_members.iter().count()
+	);
+	for (visual, heading, members, child_of, children) in &visuals {
 		let Ok((user, look)) = users.get(child_of.parent()) else {
 			continue;
 		};
 		let Ok((gun_members, held)) = gun_members.get(user.held) else {
 			continue;
 		};
-		let current = transforms.p0();
-		let Some((right_origin, right_length)) = arm_measure(members, &maps, &current, "R") else {
-			continue;
-		};
-		let Some((left_origin, _left_length)) = arm_measure(members, &maps, &current, "L") else {
-			continue;
-		};
-		let Some(stock_local) =
-			firearm_landmark_local(user.held, gun_members, &maps, &current, "stock")
-		else {
-			continue;
-		};
-		drop(current);
 		let facing = heading.facing(visual);
 		let look_dir = Quat::from_axis_angle(Vec3::Y, look.yaw) * -Vec3::Z;
 		let rotation = gun_aim_rotation_for(
@@ -193,14 +187,57 @@ pub fn pose_held_firearm(
 			look.first_person,
 			user.settings.aim_yaw_limit,
 		);
-		let anchor =
-			right_shoulder_anchor(left_origin, right_origin, facing, right_length, &user.settings);
-		let translation = held.root_translation_for(anchor, rotation, stock_local);
+		let current = transforms.p0();
+		let wearer = children
+			.and_then(|c| c.iter().find(|id| kin.get(*id).is_ok_and(|k| k.has_gun_hands())));
+		trace!("held {:?} wearer={wearer:?}", user.held);
+		let translation = if let Some(actor) = wearer {
+			// Center the two REAL sockets within the smaller Kin reach envelope.
+			// The stock and muzzle stay on the same moving gameplay assembly.
+			let Ok(model) = current.compute_global_transform(actor) else { continue };
+			let socket =
+				|name| firearm_landmark_local(user.held, gun_members, &maps, &current, name);
+			let (Some(trigger), Some(support)) =
+				(socket("trigger_point"), socket(user.settings.grip_socket))
+			else {
+				continue;
+			};
+			held.root_translation_for(
+				model.transform_point(Vec3::new(-0.014, 0.557, 0.149)),
+				rotation,
+				trigger.lerp(support, 0.55),
+			)
+		} else {
+			let Some((right_origin, right_length)) = arm_measure(members, &maps, &current, "R")
+			else {
+				continue;
+			};
+			let Some((left_origin, _left_length)) = arm_measure(members, &maps, &current, "L")
+			else {
+				continue;
+			};
+			let Some(stock_local) =
+				firearm_landmark_local(user.held, gun_members, &maps, &current, "stock")
+			else {
+				continue;
+			};
+
+			let anchor = right_shoulder_anchor(
+				left_origin,
+				right_origin,
+				facing,
+				right_length,
+				&user.settings,
+			);
+			held.root_translation_for(anchor, rotation, stock_local)
+		};
+		drop(current);
 		let mut guns = transforms.p1();
 		let Ok(mut transform) = guns.get_mut(user.held) else {
 			continue;
 		};
 		*transform = Transform { translation, rotation, scale: Vec3::splat(held.scale) };
+		trace!("posed {:?} at {:?}", user.held, *transform);
 	}
 }
 

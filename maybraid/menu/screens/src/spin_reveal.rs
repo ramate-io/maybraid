@@ -20,7 +20,7 @@ use menu_components::InputPromptDevice;
 use menu_components::{
 	spawn_hud_action, spawn_hud_text, HudFonts, HudMenu, HudMenuItem, HudOverlayMenu,
 	HudScrollViewport, KeyboardMenuNav, MenuComponentsPlugin, ScreenBack, TextMenuInputLock,
-	MENU_CLEAR, TEXT_YELLOW,
+	MENU_CLEAR, RIVER_PAPER,
 };
 use menu_components::{MenuAction, MenuActionImpulse, MenuNav, MenuNavImpulse};
 use std::time::Duration;
@@ -219,7 +219,7 @@ fn spawn_starter_kit(
 				root,
 				fonts,
 				layout.title,
-				TEXT_YELLOW,
+				RIVER_PAPER,
 				(StarterKitViewport, StarterKitViewport::initial_session()),
 			);
 			let mut footer = root.spawn((
@@ -255,7 +255,7 @@ fn spawn_starter_kit(
 							back,
 							fonts.item(22.0),
 							"Back",
-							TEXT_YELLOW,
+							RIVER_PAPER,
 							bevy::text::Justify::Left,
 						);
 					});
@@ -311,7 +311,7 @@ impl MenuThumbnailContext for CatalogThumbs<'_> {
 
 	fn tint_for_key(&mut self, key: u64) -> Color {
 		if catalog_key_uses_yellow_silhouette(key) {
-			TEXT_YELLOW
+			RIVER_PAPER
 		} else {
 			Color::WHITE
 		}
@@ -490,14 +490,14 @@ fn populate_starter_kit_preview(commands: &mut Commands, preview: Entity, fonts:
 					summary,
 					fonts.item(32.0),
 					"Your Starter Kit",
-					TEXT_YELLOW,
+					RIVER_PAPER,
 					bevy::text::Justify::Center,
 				);
 				spawn_hud_text(
 					summary,
 					fonts.item(20.0),
 					"The items below will be ready for your character.",
-					TEXT_YELLOW,
+					RIVER_PAPER,
 					bevy::text::Justify::Center,
 				);
 			});

@@ -277,10 +277,16 @@ fn spawn_combat_hud(
 			let fonts = vitals_fonts(asset_server.as_deref());
 			let health_config = ContinuousHealthConfig::default();
 			if config.0.lubikan_charge {
-				spawn_lubikan_charge(root, &fonts, &health_config);
+				spawn_lubikan_charge(root, asset_server.as_deref(), &fonts, &health_config);
 			}
 			if config.0.player_vitals {
-				spawn_player_vitals(root, &fonts, &health_config, Entity::PLACEHOLDER);
+				spawn_player_vitals(
+					root,
+					asset_server.as_deref(),
+					&fonts,
+					&health_config,
+					Entity::PLACEHOLDER,
+				);
 			}
 			if config.0.score {
 				spawn_combat_score(root, &fonts);
@@ -306,10 +312,10 @@ fn spawn_directional_damage_ring(root: &mut ChildSpawnerCommands) {
 				DamageTick { slot },
 				Node {
 					position_type: PositionType::Absolute,
-					left: Val::Px(-7.0),
-					top: Val::Px(-22.0),
-					width: Val::Px(14.0),
-					height: Val::Px(28.0),
+					left: px(-8),
+					top: px(-8),
+					width: px(16),
+					height: px(16),
 					border: UiRect::all(Val::Px(2.0)),
 					border_radius: BorderRadius::all(Val::Px(2.0)),
 					..default()
@@ -383,8 +389,9 @@ fn update_directional_damage(
 		let yaw = incoming_yaw(camera, live.origin);
 		let offset = indicator_offset(yaw, INDICATOR_RADIUS);
 		transform.translation = Val2::px(offset.x, offset.y);
-		transform.rotation = Rot2::radians(yaw);
-		fill.0 = Color::srgba(1.0, 0.22, 0.16, alpha);
+		// The point of the lozenge faces the source of the hit.
+		transform.rotation = Rot2::radians(yaw + std::f32::consts::FRAC_PI_4);
+		fill.0 = Color::srgba(1.0, 0.30, 0.17, alpha);
 		*border = BorderColor::all(Color::srgba(1.0, 0.9, 0.75, alpha * 0.9));
 		*visibility = gameplay_hud_visibility(true);
 	}
@@ -487,9 +494,9 @@ fn hit_marker_style(points: u8) -> (Color, f32) {
 	if points >= DOWN_POINTS {
 		(Color::srgb(1.0, 0.82, 0.28), 28.0)
 	} else if points >= HEAD_POINTS {
-		(Color::srgb(0.42, 0.86, 1.0), 24.0)
+		(Color::srgb(0.45, 0.96, 0.83), 24.0)
 	} else {
-		(Color::srgb(0.92, 0.98, 1.0), 22.0)
+		(menu_components::theme::HUD_INK, 22.0)
 	}
 }
 

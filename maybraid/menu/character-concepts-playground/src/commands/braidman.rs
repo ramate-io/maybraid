@@ -95,6 +95,7 @@ impl PreviewArgs {
 			.with_chest_thickness(self.chest_thickness);
 		ConceptPreviewConfig::braidman_with_animation(
 			BraidmanConfig {
+				kin: None,
 				gender: self.gender,
 				build: self.build,
 				body: self.body,

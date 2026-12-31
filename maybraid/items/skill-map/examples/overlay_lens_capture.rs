@@ -1,6 +1,6 @@
 //! GPU stills of the RB-held overlay lens across authored skill maps.
 //!
-//! Real compositor + authored tiles / DDR feed + a 3D world behind the hole:
+//! Real compositor, authored tiles and timed feed against a 3D test scene:
 //!
 //! ```sh
 //! VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json \
@@ -216,7 +216,8 @@ fn spawn_capture_map(
 	member: SkillMapMember,
 ) -> (Entity, Handle<Image>) {
 	let mut projection = OrthographicProjection::default_2d();
-	let extent = map_view_extent();
+	let extent =
+		if kind == SkillMapKind::RockadderFeed { map_view_extent() } else { Vec2::splat(256.) };
 	projection.scaling_mode = ScalingMode::Fixed { width: extent.x, height: extent.y };
 	projection.scale = 1.0;
 	let authored = authored_map_from_spec(SkillMapSpec::new(kind, 11));
@@ -369,6 +370,14 @@ fn drive_lens(
 	if let Some(mut material) = overlays.get_mut(&capture.material) {
 		material.params = OverlayParams::from_overlay_lens(SkillMapOverlay::Expanded, pose.lens());
 		material.params.set_energy_time(time.elapsed_secs_f64());
+		material.params.rhythm =
+			if current_kind(&shots) == Some(SkillMapKind::RockadderFeed) { 1. } else { 0. };
+		// A recent diagonal flick in the spatial activation proof.
+		if matches!(pose, CapturePose::FireFlash)
+			&& current_kind(&shots) != Some(SkillMapKind::RockadderFeed)
+		{
+			material.params.heading = Vec2::new(0.61, 0.61);
+		}
 	}
 }
 

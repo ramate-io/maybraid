@@ -93,6 +93,20 @@ impl SectionId {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum CharacterField {
+	KinStyle,
+	KinOutfit,
+	KinFace,
+	KinHair,
+	KinCape,
+	KinClasp,
+	KinBelly,
+	KinHeadSize,
+	KinUpper,
+	KinLower,
+	WeaponFinish,
+	PrimaryWeapon,
+	KinChest,
+	KinColor(KinColor),
 	Gender,
 	Build,
 	BodyMesh,
@@ -312,6 +326,7 @@ pub enum AssetValue {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SwatchValue {
+	Kin([u8; 3]),
 	/// Shared item palette: hair everywhere, plus Braidman body/eye/mouth.
 	Item(ItemColor),
 	BrodlerSkin(BrodlerSkinColor),
@@ -419,7 +434,8 @@ impl MenuEvent {
 	pub fn edits_inventory(self) -> bool {
 		matches!(
 			self,
-			Self::ToggleInventory(_)
+			Self::Cycle(CharacterField::WeaponFinish | CharacterField::PrimaryWeapon, _)
+				| Self::ToggleInventory(_)
 				| Self::EquipInventory(_)
 				| Self::AssignInventorySlot { .. }
 				| Self::UnequipInventory(_)
@@ -432,4 +448,16 @@ impl MenuEvent {
 				| Self::Cycle(CharacterField::ClothingMaterial(_), _)
 		)
 	}
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum KinColor {
+	Skin,
+	Hair,
+	Coat,
+	Cape,
+	Lining,
+	Trim,
+	Trousers,
+	Sash,
 }

@@ -512,10 +512,37 @@ impl Default for FirearmLooks {
 	}
 }
 
+/// Cosmetic treatment. Never changes the roll, ammo, or ballistics.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+#[serde(rename_all = "kebab-case")]
+pub enum Finish {
+	#[default]
+	Original,
+	Sandpiper,
+	Tern,
+	Redstart,
+}
+impl Finish {
+	pub const ALL: [Self; 4] = [Self::Original, Self::Sandpiper, Self::Tern, Self::Redstart];
+	pub fn label(self) -> &'static str {
+		match self {
+			Self::Original => "Original",
+			Self::Sandpiper => "Sandpiper",
+			Self::Tern => "Tern",
+			Self::Redstart => "Redstart",
+		}
+	}
+	pub fn cycle(self, d: i32) -> Self {
+		Self::ALL[(self as i64 + i64::from(d)).rem_euclid(4) as usize]
+	}
+}
+
 /// Full firearm identity used to hash stats and rebuild the kit at spawn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub struct FirearmSpec {
+	#[serde(default)]
+	pub finish: Finish,
 	pub kit: FirearmKitSpec,
 	pub scales: FirearmScales,
 	pub looks: FirearmLooks,
@@ -526,6 +553,7 @@ impl FirearmSpec {
 	/// Concept kit, rest scale, brushed metal, natural, plain laser.
 	pub fn from_mesh(mesh: FirearmMesh) -> Self {
 		Self {
+			finish: Finish::Original,
 			kit: mesh.concept_kit(),
 			scales: FirearmScales::UNIT,
 			looks: FirearmLooks::uniform(FirearmMaterial::BrushedMetal, ItemColor::Natural),
@@ -535,6 +563,12 @@ impl FirearmSpec {
 
 	pub fn roll(rng: &mut ItemRng, body: FirearmMesh) -> Self {
 		Self {
+			finish: match body {
+				FirearmMesh::Snailer => Finish::Tern,
+				FirearmMesh::Samsonist => Finish::Sandpiper,
+				FirearmMesh::Silopup => Finish::Redstart,
+				_ => Finish::Original,
+			},
 			kit: FirearmKitSpec {
 				body,
 				barrel: *rng.choose(FirearmBarrel::VALUES).unwrap_or(&FirearmBarrel::None),

@@ -1,5 +1,5 @@
 //---------------------------------------------------------
-// Skill-map overlay compositor: stained-glass warp of the map
+// A full-screen chart for spatial maps. Rhythm retains the wide feed
 // camera image so the world shows through coloured, refracted panes.
 //---------------------------------------------------------
 import bevy_ui_render::ui_vertex_output::UiVertexOutput;
@@ -15,8 +15,9 @@ struct OverlayParams {
     braid_turns: f32,
     flare: f32,
     energy_phase: f32,
-    _pad1: f32,
-    _pad2: f32,
+    heading: vec2<f32>,
+    rhythm: f32,
+    guides: array<vec4<f32>,4>,
 }
 
 @group(1) @binding(0)
@@ -34,7 +35,7 @@ const OVERLAY_PANE_MIX: f32 = 0.50;
 const OVERLAY_CAME_MIX: f32 = 0.28;
 // Keep paint / came / mark constants in sync with overlay.rs OVERLAY_*.
 const OVERLAY_CAME_ALPHA: f32 = 0.04;
-const OVERLAY_PAINT_FLOOR: f32 = 0.84;
+const OVERLAY_PAINT_FLOOR: f32 = 0.52;
 const OVERLAY_PAINT_RECOVER: f32 = 0.08;
 const OVERLAY_PAINT_SATURATION: f32 = 1.45;
 const OVERLAY_MARK_ALPHA_LO: f32 = 0.60;
@@ -43,7 +44,7 @@ const OVERLAY_MARK_LENS_ALPHA_LO: f32 = 0.72;
 const OVERLAY_MARK_LENS_ALPHA_HI: f32 = 0.92;
 // Keep in sync with lens.rs. Amp is apa-kan TILE_BRAID_AMP / 22.
 const BRAID_AMP_FRAC: f32 = 0.07272727;
-const BRAID_STROKE_FRAC: f32 = 0.038;
+const BRAID_STROKE_FRAC: f32 = 0.025;
 const LENS_RING_THICKNESS_FRAC: f32 = 0.055;
 const LENS_EDGE_FRAC: f32 = 0.012;
 const BRAID_STRANDS: i32 = 3;
@@ -122,11 +123,11 @@ fn glass_tint(seed: f32) -> vec3<f32> {
 
 fn braid_strand_color(i: i32) -> vec3<f32> {
     if i == 0 {
-        return vec3<f32>(0.31, 0.10, 0.70);
+        return vec3<f32>(0.11, 0.36, 0.36);
     } else if i == 1 {
-        return vec3<f32>(0.95, 0.48, 0.08);
+        return vec3<f32>(0.98, 0.57, 0.19);
     }
-    return vec3<f32>(0.05, 0.63, 0.62);
+    return vec3<f32>(0.83, 0.82, 0.59);
 }
 
 fn pixel_from_center(uv: vec2<f32>, size: vec2<f32>) -> vec2<f32> {
@@ -335,8 +336,97 @@ fn film_sheen(uv: vec2<f32>, size: vec2<f32>, amount: f32) -> vec4<f32> {
     return vec4<f32>(vec3<f32>(1.0, 0.95, 0.78) * weight, weight * 0.55);
 }
 
+// The centre of the map is the camera position. Map X and Y use the
+// same pixel scale. One guide interval is the default 9.12-unit throw.
+fn passage(in: UiVertexOutput) -> vec4<f32> {
+    let size=max(in.size,vec2<f32>(1.0));
+    let px=pixel_from_center(in.uv,size);
+    let unit=min(size.x,size.y);
+    let q=px/unit;
+    let dist=length(q);
+
+    let gold=vec3<f32>(1.0,0.61,0.20);
+    let ivory=vec3<f32>(1.0,0.94,0.70);
+    let ink=vec3<f32>(0.005,0.018,0.034);
+    let sea=vec3<f32>(0.08,0.72,0.63);
+    let coords=0.5+q*(136.0/256.0);
+    let texel=textureSampleLevel(map_texture,map_sampler,clamp(coords,vec2<f32>(0.0),vec2<f32>(1.0)),0.0);
+    let edge=max(abs(coords.x-0.5),abs(coords.y-0.5));
+    let field=1.0-smoothstep(0.475,0.5,edge);
+    let marks=smoothstep(0.51,0.91,texel.a)*field;
+    let pigment=unpremultiply(texel.xyz,texel.a);
+    // Clear wash through the middle. Paper fibres break the edge of
+    // the opening. All distances are in short-axis units, even at 21:9.
+    let fibres=value_noise(q*180.0);
+    let wash=value_noise(q*7.0);
+    let grain=0.08*fibres+0.10*wash;
+    let cutout=length(q*vec2<f32>(0.77,1.10)) + 0.036*(wash-0.5)+0.008*fibres;
+    let glass=smoothstep(0.225,0.347,cutout);
+    let paper=vec3<f32>(0.88,0.675,0.385)*(0.88+grain);
+    var color=mix(paper,pigment,0.31*field);
+    var alpha=0.012+glass*(0.54+grain);
+    let interval=9.12/136.0;
+    let pulse=fract(params.energy_phase*6.0);
+    for(var i=0u;i<4u;i+=1u) {
+        let pin=params.guides[i];
+        if pin.w<=0.0 {continue;}
+        let offset=pin.xy*vec2<f32>(1.0,-1.0)/136.0;
+        let span=length(offset);
+        let axis=offset/max(span,0.001);
+        let along=dot(q,axis);
+        let lateral=abs(q.x*axis.y-q.y*axis.x);
+        let finish=span-pin.z/136.0;
+        let gate=smoothstep(0.021,0.037,along)*(1.0-smoothstep(finish-0.024,finish,along));
+        let dot_x=(fract(along/0.024-pulse*2.0)-0.5)*0.024;
+        let dots=length(vec2<f32>(dot_x,lateral));
+        let lead=gate*(1.0-smoothstep(0.0025,0.005,dots));
+        let under=gate*(1.0-smoothstep(0.004,0.007,dots));
+        color=mix(color,ink,under);
+        color=mix(color,ivory,lead);
+        alpha=max(alpha,under*0.95);
+        // Four small brackets describe the actual contact distance.
+        let rel=abs(q-offset);
+        let edge_d=abs(length(rel)-pin.w/136.0);
+        let petal=(1.0-smoothstep(0.009,0.022,min(rel.x,rel.y)));
+        let flare=petal*(1.0-smoothstep(0.001,0.004,edge_d));
+        color=mix(color,vec3<f32>(0.64,0.091,0.028),flare);
+        alpha=max(alpha,flare);
+    }
+    // The map's water, calligraphy and actual cursor always cross the rim.
+    color=mix(color,pigment,marks);
+    alpha=max(alpha,marks);
+    let sight=abs(dist-0.018);
+    let outline=1.0-smoothstep(0.002,0.005,sight);
+    color=mix(color,ink,outline);
+    color=mix(color,ivory,1.0-smoothstep(0.001,0.0025,sight));
+    alpha=max(alpha,outline);
+    let life=length(params.heading);
+    if life>0.005 {
+        let axis=params.heading*vec2<f32>(1.0,-1.0)/life;
+        let along=dot(q,axis);
+        let across=abs(dot(q,vec2<f32>(-axis.y,axis.x)));
+        let progress=1.0-life;
+        let head=interval+0.09*smoothstep(0.0,0.65,progress);
+        let arrow=max(abs(along+across-head),across-0.021);
+        let shaft=max(across,abs(along-head*0.5)-head*0.5+0.027);
+        let guide=max(max(abs(along-0.16)-0.07,across-0.001),abs(fract(along/interval)-0.5)-0.12);
+        let glyph=min(arrow,min(shaft,guide));
+        let fade=smoothstep(0.0,0.33,life);
+        let cut=fade*(1.0-smoothstep(0.005,0.009,glyph));
+        color=mix(color,ink,cut);
+        color=mix(color,ivory,fade*(1.0-smoothstep(0.002,0.004,glyph)));
+        alpha=max(alpha,cut);
+        let fan=(1.0-smoothstep(0.0,0.044,across))*smoothstep(0.0,0.15,along);
+        color+=sea*fan*fade;
+    }
+    let wave=1.0-smoothstep(0.005,0.04,abs(dist-0.56*(1.0-params.film)));
+    color+=gold*(wave*params.film+0.24*params.flash);
+    alpha=max(alpha,wave*params.film);
+    return vec4<f32>(color,alpha);
+}
 @fragment
 fn fragment(in: UiVertexOutput) -> @location(0) vec4<f32> {
+    if params.rhythm < 0.5 { return passage(in); }
     let amount = saturate(params.amount);
     let size = in.size;
     let lens = lens_mask(in.uv, size);
@@ -398,5 +488,24 @@ fn fragment(in: UiVertexOutput) -> @location(0) vec4<f32> {
     let braid = braid_color(in.uv, size, amount);
     color = mix(color, braid.xyz, braid.a);
     alpha = max(alpha, braid.a);
+    // Broken brass scale, with a longer tick on each cardinal. Draw the
+    // direction on the inside edge so it never covers the target at center.
+    let xy = pixel_from_center(in.uv, size);
+    let radius = max(1.0, lens_radius_px(size));
+    let q = xy / radius;
+    let dist = length(q);
+    if amount > 0.001 && dist > 0.54 && dist < 1.02 {
+        let angle = atan2(q.y, q.x);
+        let sector = angle * 32.0 / TAU;
+        let tick = abs(sector - round(sector));
+        let cardinal = abs(sin(2.0 * angle)) < 0.04;
+        let line = (1.0 - smoothstep(0.031, 0.055, tick))
+            * smoothstep(select(0.956, 0.891, cardinal), 0.97, dist)
+            * (1.0-smoothstep(0.986,0.995,dist));
+        let track = (1.0 - smoothstep(0.003, 0.009, abs(dist - 0.985))) * 0.75;
+        let etch = max(line,track) * params.curl * amount;
+        color = mix(color, vec3<f32>(1.0,0.73,0.32), etch);
+        alpha = max(alpha,etch);
+    }
     return vec4<f32>(color, alpha);
 }

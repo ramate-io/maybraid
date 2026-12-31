@@ -4,8 +4,7 @@ use bevy::prelude::*;
 use item_icons::ItemIconCache;
 use menu_components::{
 	gameplay_hud_visibility, hud_glass_fill, hud_glass_stroke, GameplayHud, GameplayHudVisible,
-	LoadingBarFill, HUD_GLASS_BORDER, HUD_GLASS_RADIUS, TANZ_CALLOUT_ICON_PX, TEXT_YELLOW,
-	TEXT_YELLOW_FAINT,
+	LoadingBarFill, HUD_GLASS_BORDER, HUD_GLASS_RADIUS, TANZ_CALLOUT_ICON_PX,
 };
 use screen_capture::CaptureSubject;
 
@@ -13,9 +12,9 @@ use crate::callout::TanzCallout;
 use crate::{ControlMode, TanzUser};
 
 const INK: Color = Color::srgb(0.92, 0.9, 0.82);
-/// Same proportions as the loading screen track, scaled for the corner HUD.
-const MODE_BAR_WIDTH: f32 = 168.0;
-const MODE_BAR_HEIGHT: f32 = 4.0;
+/// Compact charge track for the control mode plate.
+const MODE_BAR_WIDTH: f32 = 134.0;
+const MODE_BAR_HEIGHT: f32 = 6.0;
 
 #[derive(Component)]
 pub struct TanzModeHud;
@@ -38,7 +37,11 @@ pub struct TanzCalloutHudIcon;
 #[derive(Component)]
 pub struct TanzCalloutHudLabel;
 
-pub fn spawn_tanz_mode_hud(mut commands: Commands) {
+pub fn spawn_tanz_mode_hud(
+	mut commands: Commands,
+	assets: Option<Res<AssetServer>>,
+	images: Option<Res<Assets<Image>>>,
+) {
 	commands
 		.spawn((
 			Name::new("tanz-mode-hud"),
@@ -46,16 +49,26 @@ pub fn spawn_tanz_mode_hud(mut commands: Commands) {
 			GameplayHud,
 			Node {
 				position_type: PositionType::Absolute,
-				top: Val::Px(18.0),
-				right: Val::Px(18.0),
+				bottom: px(116),
+				width: px(232),
+				height: px(42),
+				justify_content: JustifyContent::Center,
+				left: px(16),
 				flex_direction: FlexDirection::Column,
-				row_gap: Val::Px(6.0),
-				padding: UiRect::axes(Val::Px(10.0), Val::Px(8.0)),
-				border: UiRect::all(Val::Px(HUD_GLASS_BORDER)),
-				border_radius: BorderRadius::all(Val::Px(HUD_GLASS_RADIUS)),
+				align_items: AlignItems::Center,
+				row_gap: Val::Px(3.0),
+				padding: UiRect::ZERO,
+				border: UiRect::ZERO,
+				border_radius: BorderRadius::all(Val::Px(HUD_GLASS_RADIUS * 3.)),
 				..default()
 			},
-			hud_glass_fill(),
+			ImageNode::new(
+				assets
+					.as_ref()
+					.filter(|_| images.is_some())
+					.map(|s| s.load("hud/inlay/mode.png"))
+					.unwrap_or_default(),
+			),
 			hud_glass_stroke(false),
 			GlobalZIndex(24),
 			Pickable::IGNORE,
@@ -66,7 +79,7 @@ pub fn spawn_tanz_mode_hud(mut commands: Commands) {
 				TanzModeHudLabel,
 				Text::new(ControlMode::Standard.mode_label()),
 				TextFont { font_size: FontSize::Px(14.0), ..default() },
-				TextColor(INK),
+				TextColor(menu_components::theme::PAPER_INK),
 				Pickable::IGNORE,
 			));
 			parent
@@ -76,9 +89,10 @@ pub fn spawn_tanz_mode_hud(mut commands: Commands) {
 						height: Val::Px(MODE_BAR_HEIGHT),
 						flex_shrink: 0.0,
 						overflow: Overflow::clip(),
+						border_radius: BorderRadius::all(px(3)),
 						..default()
 					},
-					BackgroundColor(TEXT_YELLOW_FAINT),
+					BackgroundColor(Color::srgb(0.34, 0.22, 0.16)),
 					Pickable::IGNORE,
 				))
 				.with_children(|track| {
@@ -86,7 +100,7 @@ pub fn spawn_tanz_mode_hud(mut commands: Commands) {
 						TanzModeHudBarFill,
 						LoadingBarFill::new(0.0),
 						Node { width: Val::Percent(0.0), height: Val::Percent(100.0), ..default() },
-						BackgroundColor(TEXT_YELLOW),
+						BackgroundColor(Color::srgb(0.77, 0.37, 0.13)),
 						Pickable::IGNORE,
 					));
 				});

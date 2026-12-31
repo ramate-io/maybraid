@@ -27,11 +27,11 @@ impl Default for SkillMapFocusEnabled {
 const TUNNEL_SHADER: &str = concat!("embedded://", env!("CARGO_CRATE_NAME"), "/tunnel_vision.wesl");
 
 /// UV blur radius at the rim when [`Self::amount`] is 1.
-pub const TUNNEL_VISION_STRENGTH: f32 = 0.020;
+pub const TUNNEL_VISION_STRENGTH: f32 = 0.005;
 /// Sharp disk as a fraction of centre→mid-edge. Beyond this, blur + darken ramp.
 pub const TUNNEL_VISION_RADIUS: f32 = 0.40;
 /// How much the rim darkens (1 = black at the edge).
-pub const TUNNEL_VISION_DARKEN: f32 = 0.32;
+pub const TUNNEL_VISION_DARKEN: f32 = 0.14;
 /// Seconds to fade the blur in or out with the overlay.
 pub const TUNNEL_VISION_FADE_SECS: f32 = 0.16;
 

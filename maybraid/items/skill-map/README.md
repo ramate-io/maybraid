@@ -2,7 +2,19 @@
 
 Skill-map items share one inventory slot and the existing Laufer / Tanz inputs.
 Their category chooses either a spatial map or a timed feed. The original
-Fireball, Dumbwave, Rockadder, and Cosimo maps keep their spatial behavior.
+Fireball, Dumbwave, Rockadder, and Cosimo maps use the same steering controls.
+
+The four spatial maps reflect a seeded noise field across the axes. Beyond
+42% of the half-width a second sample gradually breaks the symmetry. The
+5×5 spawn clearing always opens onto four power cells, one just outside
+each side. The same seed can therefore produce a different route from
+earlier versions.
+
+A floating dot and a swept stroke identify each skill. The inventory icon
+lays the inscription over the actual seeded terrain. The same curves mark
+live targets. Water has a cool recessed rim and a small eddy. View the inventory cameras with
+`cargo run -p maybraid-skill-map --example rune_gallery`. Run
+`node maybraid/art/relics/seals.mjs` with Inkscape installed to rebuild them.
 
 ## Rockadder Feed
 
@@ -25,29 +37,27 @@ prompts pass without stopping the sequence. Holding a direction does not
 count as repeated flicks. After the last timing window closes, a 1.5-second
 pause leads into the same sequence automatically.
 
-Holding RB expands the map from the bottom-right corner into a full-screen
-stained-glass overlay. The glass outside the lens has the same 84% backing
-across all maps, with a small opacity lift along the leadwork. Map pigments
-still color the glass, and solid power tiles, water, and Feed arrows retain
-their contrast. Spatial maps keep a 5×5 land pocket around spawn so the origin
-2×2 is never water. Hitting water fades a black Debraid plate in over the
-steer lock. Lowering `style.w` increases land alpha in the map render target
-before compositing. Map Overlay and Map Focus are in-game Settings toggles
-(on by default). Overlay
-off keeps the map in the corner. Focus off skips tunnel vision and HUD hide.
-While focus is on and the overlay is up, the rest of the HUD hides and a
-vignette-style edge blur (`TUNNEL_VISION_STRENGTH` / `TUNNEL_VISION_RADIUS` /
-`TUNNEL_VISION_DARKEN`) fades in on the 3D camera so the centre stays sharp
-enough to navigate. The stained-glass field leaves a circular lens centred
-on the spawn-clearing pocket and scaled by `LENS_POCKET_SCALE`. Three
-over-under strands carry moving violet, amber, and mint highlights.
-Small wisps follow the outside of the weave, leaving the live world and
-outlined Feed marks clear in the centre.
+## Reading the map
 
-Claim sends a gold sheen across the glass and brightens the braid. Debraid
-unravels the strands from the top and tapers the loose bends. The dark rim fades
-with the uncurl and returns as the strands re-plait. Releasing RB restores the
-HUD and fades out the blur. The expand edge plays the authored `change_item`
+The chart under the weapon silhouette and the full-screen view read the
+same live map. Hold RB or V to expand it. A clear window keeps the world
+visible. Flick toward the bright seals. Moving dots lead to up to four
+nearby powers and the red brackets mark where contact triggers each one.
+The guides skip spent seals and directions blocked by water. They show
+bearings, so a distant seal may take several flicks to reach. The arrow
+shows the last flick. Steering distance stays the same in either view.
+
+The timed Feed keeps its own full-width glass field and central lens so
+the prompts can travel toward the hit line.
+
+Spatial maps keep a 5×5 land pocket around spawn. Hitting water fades a
+Debraid plate in over the steer lock and resets the chart. Claim flashes
+the wash and consumes the seal. The feed retains the braided lens.
+
+Map Overlay and Map Focus are in-game Settings toggles, both on by default.
+Turning off Overlay keeps the map in the corner. Turning off Focus skips the
+edge blur and keeps the HUD up. Releasing RB restores the HUD and fades out
+the blur. The expand edge plays the authored `change_item`
 clip on the UI bus. Releasing RB is silent. The feed clock pauses when
 skill-map input is inactive or gameplay is suspended. Changing the equipped map
 starts a fresh feed on the next RB hold.
@@ -57,14 +67,17 @@ Timing and sequence definitions live in `src/feed.rs`; presentation lives in
 lane slots — at [`TANZ_CALLOUT_ICON_PX`], with the four lanes occupying a
 third of the original overlay width.
 
-GPU stills of the held overlay (idle, fire flash, mid-unravel, mid re-plait)
+Baseline GPU stills of the original held overlay (idle, fire flash, mid-unravel, mid re-plait)
 for each authored skill map, including the DDR-style Rockadder Feed, live in
 [`captures/`](captures/). They are 1920×1080 window screenshots of the real
 compositor with a 3D world behind the hole. The lens radius is the spawn-clearing
 pocket times `LENS_POCKET_SCALE` (0.75): about 32.9% of the short overlay axis
 (~355px at 1080p).
 
-Run the focused checks with:
+Generate current chart and Feed captures with
+`OVERLAY_LENS_CAPTURE_DIR=/tmp/dials cargo run -p maybraid-skill-map --example overlay_lens_capture`.
+
+Run the focused checks with
 
 ```sh
 cargo test -p maybraid-skill-map --lib --release --locked

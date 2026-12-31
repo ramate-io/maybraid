@@ -1,9 +1,4 @@
-//---------------------------------------------------------
-// Skill-map tiles: world-space shade, sway, blobby water.
-// Kind: 0 fire land, 1 water, 2 fire mark, 3 wave mark, 4 cursor, 5 wave land,
-// 6 rock land, 7 cosmos land, 8 rock mark, 9 cosmos mark.
-//---------------------------------------------------------
-
+// Cartographic tile material. All coordinates use the collision grid.
 import bevy_sprite_render::mesh2d::functions as mesh_functions;
 import bevy_sprite_render::mesh2d::vertex_output::VertexOutput;
 import bevy_sprite_render::mesh2d::view_bindings::view;
@@ -18,17 +13,6 @@ struct TileParams {
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(0)
 var<uniform> material: TileParams;
-
-const KIND_LAND: f32 = 0.0;
-const KIND_WATER: f32 = 1.0;
-const KIND_FIRE: f32 = 2.0;
-const KIND_WAVE: f32 = 3.0;
-const KIND_CURSOR: f32 = 4.0;
-const KIND_LAND_WAVE: f32 = 5.0;
-const KIND_LAND_ROCK: f32 = 6.0;
-const KIND_LAND_COSMO: f32 = 7.0;
-const KIND_ROCK: f32 = 8.0;
-const KIND_COSMO: f32 = 9.0;
 
 fn hash12(p: vec2<f32>) -> f32 {
     let p3 = fract(vec3<f32>(p.x, p.y, p.x) * vec3<f32>(0.1031, 0.1030, 0.0973));
@@ -45,55 +29,6 @@ fn value_noise(p: vec2<f32>) -> f32 {
     let c = hash12(i + vec2<f32>(0.0, 1.0));
     let d = hash12(i + vec2<f32>(1.0, 1.0));
     return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
-}
-
-fn fbm(p: vec2<f32>) -> f32 {
-    return value_noise(p) * 0.5
-        + value_noise(p * 1.87) * 0.28
-        + value_noise(p * 3.41) * 0.15
-        + value_noise(p * 6.13) * 0.07;
-}
-
-fn tile_kind() -> f32 { return material.style.x; }
-fn tile_seed() -> f32 { return material.style.z; }
-fn overlay_amount() -> f32 { return saturate(material.style.w); }
-
-// Overlay tile strengths. Mix *toward* translucency; lowering style.w raises coverage.
-// Keep SCALE/BIAS/MIX_GAIN in sync with tile_material.rs TILE_OVERLAY_ALPHA_*.
-// Midway between the older 0.28/0.05 veil and the 0.18/0.03 clear-window veil.
-const OVERLAY_SWAY_BOOST: f32 = 0.40;
-const OVERLAY_TINT_MIX: f32 = 0.40;
-const OVERLAY_ALPHA_SCALE: f32 = 0.23;
-const OVERLAY_ALPHA_BIAS: f32 = 0.04;
-const OVERLAY_RIM: f32 = 0.05;
-const OVERLAY_ALPHA_MIX_GAIN: f32 = 1.85;
-
-/// Frequencies stay off the 16-unit grid so value-noise cells do not reprint the tiles.
-fn tile_sway(world: vec2<f32>, t: f32) -> vec2<f32> {
-    let n = fbm(world * 0.053);
-    let n2 = fbm(world * 0.119 + vec2<f32>(19.2, 4.8));
-    let n3 = fbm(world * 0.203 + vec2<f32>(3.3, 11.1));
-    let phase = dot(world, vec2<f32>(0.07, 0.11));
-    let gust = sin(t * 0.65 + phase) * sin(t * 0.23 + phase * 1.7);
-    let flutter = sin(t * 1.35 + world.x * 0.22 + world.y * 0.18);
-    var offset = vec2<f32>(n - 0.5, n2 - 0.5) * 6.4;
-    offset += vec2<f32>(n3 - 0.5, 0.5 - n) * 2.4;
-    offset += vec2<f32>(0.92, 0.38) * (gust * 1.15);
-    offset += vec2<f32>(flutter, -flutter * 0.65) * 0.7;
-    return offset;
-}
-
-fn water_pinch(origin: vec2<f32>, world: vec2<f32>, uv: vec2<f32>) -> vec2<f32> {
-    let dx = world.x - origin.x;
-    let dy = world.y - origin.y;
-    let corner = saturate(length(uv - vec2<f32>(0.5, 0.5)) * 2.0);
-    let n = fbm(origin * 0.083);
-    let n2 = fbm(origin * 0.14 + vec2<f32>(4.2, 1.1));
-    let shrink = (0.12 + 0.1 * n) * corner;
-    return vec2<f32>(
-        origin.x + dx * (1.0 - shrink + (n2 - 0.5) * 0.1),
-        origin.y + dy * (1.0 - shrink - (n2 - 0.5) * 0.08),
-    );
 }
 
 struct Vertex {
@@ -123,32 +58,6 @@ fn vertex(vertex: Vertex) -> VertexOutput {
         vec4<f32>(vertex.position, 1.0),
     );
     @if(VERTEX_POSITIONS)
-    let kind = tile_kind();
-    @if(VERTEX_POSITIONS)
-    let t = globals.time;
-    @if(VERTEX_POSITIONS)
-    let origin = world_from_local[3].xy;
-    @if(VERTEX_POSITIONS)
-    if kind > 3.5 && kind < 4.5 {
-        let pulse = 0.5 + 0.5 * sin(t * 5.2);
-        let scale = 1.0 + (pulse - 0.5) * 0.08;
-        world_pos.x = origin.x + (world_pos.x - origin.x) * scale;
-        world_pos.y = origin.y + (world_pos.y - origin.y) * scale;
-    } else {
-        @if(VERTEX_UVS)
-        let uv = vertex.uv;
-        @if(!VERTEX_UVS)
-        let uv = vec2<f32>(0.5, 0.5);
-        if kind > 0.5 && kind < 1.5 {
-            let pinched = water_pinch(origin, world_pos.xy, uv);
-            world_pos.x = pinched.x;
-            world_pos.y = pinched.y;
-        }
-        let sway = tile_sway(world_pos.xy, t) * (1.0 + overlay_amount() * OVERLAY_SWAY_BOOST);
-        world_pos.x += sway.x;
-        world_pos.y += sway.y;
-    }
-    @if(VERTEX_POSITIONS)
     out.world_position = world_pos;
     @if(VERTEX_POSITIONS)
     out.position = mesh_functions::mesh2d_position_world_to_clip(world_pos);
@@ -167,252 +76,210 @@ fn vertex(vertex: Vertex) -> VertexOutput {
     return out;
 }
 
-fn shade_glimmer(world: vec2<f32>) -> vec3<f32> {
-    let t = globals.time;
-    let n = fbm(world * 0.024);
-    let n2 = fbm(world * 0.048 + vec2<f32>(t * 0.03, -t * 0.025));
-    let void_c = vec3<f32>(0.055, 0.03, 0.045);
-    let coal = vec3<f32>(0.14, 0.045, 0.03);
-    let ember = vec3<f32>(0.38, 0.1, 0.04);
-    var color = mix(void_c, coal, n);
-    color = mix(color, ember, smoothstep(0.55, 0.9, n2) * 0.4);
-    let glint = pow(saturate(n2), 10.0) * (0.45 + 0.55 * sin(t * 1.6 + n * 5.0));
-    color += vec3<f32>(1.0, 0.74, 0.38) * glint * 0.35;
-    let haze = 0.5 + 0.5 * sin(world.x * 0.05 + world.y * 0.07 + t * 0.7 + n * 3.2);
-    color += vec3<f32>(0.5, 0.14, 0.04) * smoothstep(0.8, 1.0, haze) * 0.1;
-    return color;
+// The cells stay on the exact collision grid. Only the pigment moves.
+fn stroke(d: f32, width: f32) -> f32 {
+    return 1.0 - smoothstep(width*0.6,width*1.35,abs(d));
 }
-
-fn shade_mist(world: vec2<f32>) -> vec3<f32> {
-    let t = globals.time;
-    let n = fbm(world * 0.022 + vec2<f32>(t * 0.018, -t * 0.012));
-    let n2 = fbm(world * 0.046 + vec2<f32>(-t * 0.02, t * 0.016));
-    let void_c = vec3<f32>(0.03, 0.05, 0.08);
-    let tide = vec3<f32>(0.07, 0.14, 0.2);
-    let bloom = vec3<f32>(0.16, 0.36, 0.4);
-    var color = mix(void_c, tide, n);
-    color = mix(color, bloom, smoothstep(0.52, 0.88, n2) * 0.38);
-    let swell = 0.5 + 0.5 * sin(world.x * 0.055 + world.y * 0.04 + t * 0.85 + n * 2.4);
-    let cross = 0.5 + 0.5 * sin(world.x * -0.03 + world.y * 0.07 + t * 0.55 + n2 * 2.0);
-    color += vec3<f32>(0.22, 0.62, 0.7) * smoothstep(0.72, 1.0, swell) * 0.16;
-    color += vec3<f32>(0.4, 0.75, 0.82) * smoothstep(0.82, 1.0, cross) * 0.08;
-    let glint = pow(saturate(n2), 9.0) * (0.4 + 0.6 * sin(t * 1.15 + n * 4.0));
-    color += vec3<f32>(0.65, 0.92, 0.98) * glint * 0.22;
-    return color;
+fn line_dist(p: vec2<f32>, a: vec2<f32>, b: vec2<f32>) -> f32 {
+    let v = b-a;
+    return length(p-a-v*saturate(dot(p-a,v)/dot(v,v)));
 }
-
-fn shade_water(world: vec2<f32>) -> vec3<f32> {
-    let t = globals.time;
-    let n = fbm(world * 0.047 + vec2<f32>(t * 0.11, -t * 0.08));
-    let n2 = fbm(world * 0.13 + vec2<f32>(-t * 0.07, t * 0.09));
-    let band = 0.5 + 0.5 * sin(world.x * 0.19 + world.y * 0.14 + t * 1.15 + n * 3.4);
-    let deep = vec3<f32>(0.04, 0.1, 0.26);
-    let sheen = vec3<f32>(0.22, 0.48, 0.72);
-    let ink = vec3<f32>(0.08, 0.2, 0.42);
-    var color = mix(deep, ink, n);
-    color = mix(color, sheen, smoothstep(0.7, 0.94, band) * 0.55 * n2);
-    return color;
+// BEGIN RUNES
+fn rune_distance(p: vec2<f32>, k: f32) -> f32 {
+    var d = 4.0;
+    if k == 2.0 {
+        d = min(d, line_dist(p, vec2<f32>(-0.500, -0.750), vec2<f32>(-0.460, -0.794)));
+        d = min(d, line_dist(p, vec2<f32>(0.750, -0.875), vec2<f32>(0.255, -0.750)));
+        d = min(d, line_dist(p, vec2<f32>(0.255, -0.750), vec2<f32>(-0.130, -0.575)));
+        d = min(d, line_dist(p, vec2<f32>(-0.130, -0.575), vec2<f32>(-0.405, -0.350)));
+        d = min(d, line_dist(p, vec2<f32>(-0.405, -0.350), vec2<f32>(-0.570, -0.075)));
+        d = min(d, line_dist(p, vec2<f32>(-0.570, -0.075), vec2<f32>(-0.625, 0.250)));
+        d = min(d, line_dist(p, vec2<f32>(-0.625, 0.250), vec2<f32>(-0.595, 0.515)));
+        d = min(d, line_dist(p, vec2<f32>(-0.595, 0.515), vec2<f32>(-0.505, 0.710)));
+        d = min(d, line_dist(p, vec2<f32>(-0.505, 0.710), vec2<f32>(-0.355, 0.835)));
+        d = min(d, line_dist(p, vec2<f32>(-0.355, 0.835), vec2<f32>(-0.145, 0.890)));
+        d = min(d, line_dist(p, vec2<f32>(-0.145, 0.890), vec2<f32>(0.125, 0.875)));
+        d = min(d, line_dist(p, vec2<f32>(0.125, 0.875), vec2<f32>(0.385, 0.805)));
+        d = min(d, line_dist(p, vec2<f32>(0.385, 0.805), vec2<f32>(0.565, 0.695)));
+        d = min(d, line_dist(p, vec2<f32>(0.565, 0.695), vec2<f32>(0.665, 0.545)));
+        d = min(d, line_dist(p, vec2<f32>(0.665, 0.545), vec2<f32>(0.685, 0.355)));
+        d = min(d, line_dist(p, vec2<f32>(0.685, 0.355), vec2<f32>(0.625, 0.125)));
+        d = min(d, line_dist(p, vec2<f32>(0.625, 0.125), vec2<f32>(0.520, 0.010)));
+        d = min(d, line_dist(p, vec2<f32>(0.520, 0.010), vec2<f32>(0.405, -0.035)));
+        d = min(d, line_dist(p, vec2<f32>(0.405, -0.035), vec2<f32>(0.280, -0.010)));
+        d = min(d, line_dist(p, vec2<f32>(0.280, -0.010), vec2<f32>(0.145, 0.085)));
+        d = min(d, line_dist(p, vec2<f32>(0.145, 0.085), vec2<f32>(0.000, 0.250)));
+        d = min(d, line_dist(p, vec2<f32>(-0.875, -0.125), vec2<f32>(-0.635, -0.105)));
+        d = min(d, line_dist(p, vec2<f32>(-0.635, -0.105), vec2<f32>(-0.415, -0.145)));
+        d = min(d, line_dist(p, vec2<f32>(-0.415, -0.145), vec2<f32>(-0.215, -0.245)));
+        d = min(d, line_dist(p, vec2<f32>(-0.215, -0.245), vec2<f32>(-0.035, -0.405)));
+        d = min(d, line_dist(p, vec2<f32>(-0.035, -0.405), vec2<f32>(0.125, -0.625)));
+    }
+    if k == 3.0 {
+        d = min(d, line_dist(p, vec2<f32>(0.625, -0.625), vec2<f32>(0.665, -0.669)));
+        d = min(d, line_dist(p, vec2<f32>(-0.875, -0.250), vec2<f32>(-0.595, -0.495)));
+        d = min(d, line_dist(p, vec2<f32>(-0.595, -0.495), vec2<f32>(-0.355, -0.630)));
+        d = min(d, line_dist(p, vec2<f32>(-0.355, -0.630), vec2<f32>(-0.155, -0.655)));
+        d = min(d, line_dist(p, vec2<f32>(-0.155, -0.655), vec2<f32>(0.005, -0.570)));
+        d = min(d, line_dist(p, vec2<f32>(0.005, -0.570), vec2<f32>(0.125, -0.375)));
+        d = min(d, line_dist(p, vec2<f32>(0.125, -0.375), vec2<f32>(0.185, -0.190)));
+        d = min(d, line_dist(p, vec2<f32>(0.185, -0.190), vec2<f32>(0.165, -0.035)));
+        d = min(d, line_dist(p, vec2<f32>(0.165, -0.035), vec2<f32>(0.065, 0.090)));
+        d = min(d, line_dist(p, vec2<f32>(0.065, 0.090), vec2<f32>(-0.115, 0.185)));
+        d = min(d, line_dist(p, vec2<f32>(-0.115, 0.185), vec2<f32>(-0.375, 0.250)));
+        d = min(d, line_dist(p, vec2<f32>(-0.375, 0.250), vec2<f32>(-0.480, 0.475)));
+        d = min(d, line_dist(p, vec2<f32>(-0.480, 0.475), vec2<f32>(-0.495, 0.650)));
+        d = min(d, line_dist(p, vec2<f32>(-0.495, 0.650), vec2<f32>(-0.420, 0.775)));
+        d = min(d, line_dist(p, vec2<f32>(-0.420, 0.775), vec2<f32>(-0.255, 0.850)));
+        d = min(d, line_dist(p, vec2<f32>(-0.255, 0.850), vec2<f32>(0.000, 0.875)));
+        d = min(d, line_dist(p, vec2<f32>(0.000, 0.875), vec2<f32>(0.275, 0.845)));
+        d = min(d, line_dist(p, vec2<f32>(0.275, 0.845), vec2<f32>(0.500, 0.755)));
+        d = min(d, line_dist(p, vec2<f32>(0.500, 0.755), vec2<f32>(0.675, 0.605)));
+        d = min(d, line_dist(p, vec2<f32>(0.675, 0.605), vec2<f32>(0.800, 0.395)));
+        d = min(d, line_dist(p, vec2<f32>(0.800, 0.395), vec2<f32>(0.875, 0.125)));
+        d = min(d, line_dist(p, vec2<f32>(-0.750, 0.500), vec2<f32>(-0.490, 0.435)));
+        d = min(d, line_dist(p, vec2<f32>(-0.490, 0.435), vec2<f32>(-0.210, 0.340)));
+        d = min(d, line_dist(p, vec2<f32>(-0.210, 0.340), vec2<f32>(0.090, 0.215)));
+        d = min(d, line_dist(p, vec2<f32>(0.090, 0.215), vec2<f32>(0.410, 0.060)));
+        d = min(d, line_dist(p, vec2<f32>(0.410, 0.060), vec2<f32>(0.750, -0.125)));
+    }
+    if k == 8.0 {
+        d = min(d, line_dist(p, vec2<f32>(-0.500, 0.625), vec2<f32>(-0.460, 0.581)));
+        d = min(d, line_dist(p, vec2<f32>(-0.875, 0.125), vec2<f32>(-0.600, 0.090)));
+        d = min(d, line_dist(p, vec2<f32>(-0.600, 0.090), vec2<f32>(-0.375, -0.015)));
+        d = min(d, line_dist(p, vec2<f32>(-0.375, -0.015), vec2<f32>(-0.200, -0.190)));
+        d = min(d, line_dist(p, vec2<f32>(-0.200, -0.190), vec2<f32>(-0.075, -0.435)));
+        d = min(d, line_dist(p, vec2<f32>(-0.075, -0.435), vec2<f32>(0.000, -0.750)));
+        d = min(d, line_dist(p, vec2<f32>(0.000, -0.750), vec2<f32>(0.105, -0.865)));
+        d = min(d, line_dist(p, vec2<f32>(0.105, -0.865), vec2<f32>(0.220, -0.910)));
+        d = min(d, line_dist(p, vec2<f32>(0.220, -0.910), vec2<f32>(0.345, -0.885)));
+        d = min(d, line_dist(p, vec2<f32>(0.345, -0.885), vec2<f32>(0.480, -0.790)));
+        d = min(d, line_dist(p, vec2<f32>(0.480, -0.790), vec2<f32>(0.625, -0.625)));
+        d = min(d, line_dist(p, vec2<f32>(0.625, -0.625), vec2<f32>(0.690, -0.400)));
+        d = min(d, line_dist(p, vec2<f32>(0.690, -0.400), vec2<f32>(0.685, -0.225)));
+        d = min(d, line_dist(p, vec2<f32>(0.685, -0.225), vec2<f32>(0.610, -0.100)));
+        d = min(d, line_dist(p, vec2<f32>(0.610, -0.100), vec2<f32>(0.465, -0.025)));
+        d = min(d, line_dist(p, vec2<f32>(0.465, -0.025), vec2<f32>(0.250, 0.000)));
+        d = min(d, line_dist(p, vec2<f32>(0.250, 0.000), vec2<f32>(0.075, 0.030)));
+        d = min(d, line_dist(p, vec2<f32>(0.075, 0.030), vec2<f32>(-0.050, 0.120)));
+        d = min(d, line_dist(p, vec2<f32>(-0.050, 0.120), vec2<f32>(-0.125, 0.270)));
+        d = min(d, line_dist(p, vec2<f32>(-0.125, 0.270), vec2<f32>(-0.150, 0.480)));
+        d = min(d, line_dist(p, vec2<f32>(-0.150, 0.480), vec2<f32>(-0.125, 0.750)));
+        d = min(d, line_dist(p, vec2<f32>(-0.125, 0.875), vec2<f32>(-0.005, 0.690)));
+        d = min(d, line_dist(p, vec2<f32>(-0.005, 0.690), vec2<f32>(0.155, 0.535)));
+        d = min(d, line_dist(p, vec2<f32>(0.155, 0.535), vec2<f32>(0.355, 0.410)));
+        d = min(d, line_dist(p, vec2<f32>(0.355, 0.410), vec2<f32>(0.595, 0.315)));
+        d = min(d, line_dist(p, vec2<f32>(0.595, 0.315), vec2<f32>(0.875, 0.250)));
+    }
+    if k == 9.0 {
+        d = min(d, line_dist(p, vec2<f32>(0.000, 0.000), vec2<f32>(0.040, -0.044)));
+        d = min(d, line_dist(p, vec2<f32>(0.625, -0.750), vec2<f32>(0.170, -0.715)));
+        d = min(d, line_dist(p, vec2<f32>(0.170, -0.715), vec2<f32>(-0.195, -0.610)));
+        d = min(d, line_dist(p, vec2<f32>(-0.195, -0.610), vec2<f32>(-0.470, -0.435)));
+        d = min(d, line_dist(p, vec2<f32>(-0.470, -0.435), vec2<f32>(-0.655, -0.190)));
+        d = min(d, line_dist(p, vec2<f32>(-0.655, -0.190), vec2<f32>(-0.750, 0.125)));
+        d = min(d, line_dist(p, vec2<f32>(-0.750, 0.125), vec2<f32>(-0.760, 0.390)));
+        d = min(d, line_dist(p, vec2<f32>(-0.760, 0.390), vec2<f32>(-0.690, 0.585)));
+        d = min(d, line_dist(p, vec2<f32>(-0.690, 0.585), vec2<f32>(-0.540, 0.710)));
+        d = min(d, line_dist(p, vec2<f32>(-0.540, 0.710), vec2<f32>(-0.310, 0.765)));
+        d = min(d, line_dist(p, vec2<f32>(-0.310, 0.765), vec2<f32>(0.000, 0.750)));
+        d = min(d, line_dist(p, vec2<f32>(0.000, 0.750), vec2<f32>(0.350, 0.675)));
+        d = min(d, line_dist(p, vec2<f32>(0.350, 0.675), vec2<f32>(0.600, 0.550)));
+        d = min(d, line_dist(p, vec2<f32>(0.600, 0.550), vec2<f32>(0.750, 0.375)));
+        d = min(d, line_dist(p, vec2<f32>(0.750, 0.375), vec2<f32>(0.800, 0.150)));
+        d = min(d, line_dist(p, vec2<f32>(0.800, 0.150), vec2<f32>(0.750, -0.125)));
+        d = min(d, line_dist(p, vec2<f32>(0.750, -0.125), vec2<f32>(0.690, -0.215)));
+        d = min(d, line_dist(p, vec2<f32>(0.690, -0.215), vec2<f32>(0.610, -0.285)));
+        d = min(d, line_dist(p, vec2<f32>(0.610, -0.285), vec2<f32>(0.510, -0.335)));
+        d = min(d, line_dist(p, vec2<f32>(0.510, -0.335), vec2<f32>(0.390, -0.365)));
+        d = min(d, line_dist(p, vec2<f32>(0.390, -0.365), vec2<f32>(0.250, -0.375)));
+        d = min(d, line_dist(p, vec2<f32>(-0.375, -1.000), vec2<f32>(-0.440, -0.770)));
+        d = min(d, line_dist(p, vec2<f32>(-0.440, -0.770), vec2<f32>(-0.535, -0.580)));
+        d = min(d, line_dist(p, vec2<f32>(-0.535, -0.580), vec2<f32>(-0.660, -0.430)));
+        d = min(d, line_dist(p, vec2<f32>(-0.660, -0.430), vec2<f32>(-0.815, -0.320)));
+        d = min(d, line_dist(p, vec2<f32>(-0.815, -0.320), vec2<f32>(-1.000, -0.250)));
+        d = min(d, line_dist(p, vec2<f32>(0.000, 1.000), vec2<f32>(0.280, 0.940)));
+        d = min(d, line_dist(p, vec2<f32>(0.280, 0.940), vec2<f32>(0.520, 0.860)));
+        d = min(d, line_dist(p, vec2<f32>(0.520, 0.860), vec2<f32>(0.720, 0.760)));
+        d = min(d, line_dist(p, vec2<f32>(0.720, 0.760), vec2<f32>(0.880, 0.640)));
+        d = min(d, line_dist(p, vec2<f32>(0.880, 0.640), vec2<f32>(1.000, 0.500)));
+    }
+    return d;
 }
-
-fn water_blob(uv: vec2<f32>, world: vec2<f32>) -> f32 {
-    let q = uv - vec2<f32>(0.5, 0.5);
-    let r = length(q);
-    let ang = atan2(q.y, q.x);
-    let n = fbm(world * 0.07);
-    let n2 = fbm(world * 0.13 + vec2<f32>(2.4, 9.1));
-    let radius = 0.4 + 0.07 * sin(ang * 3.0 + n * 5.0) + 0.045 * sin(ang * 5.0 - n2 * 4.0);
-    let edge = max(fwidth(r), 0.012);
-    return 1.0 - smoothstep(radius - edge * 2.4, radius + edge * 0.8, r);
-}
-
-fn shade_fire(uv: vec2<f32>, world: vec2<f32>) -> vec3<f32> {
-    var color = shade_glimmer(world);
-    let q = uv - vec2<f32>(0.5, 0.5);
-    let t = globals.time + tile_seed() * 0.02;
-    let warp = fbm(world * 0.17 + vec2<f32>(t * 0.4, -t * 0.3));
-    let r = length(q + vec2<f32>(warp - 0.5) * 0.14);
-    let ember = 1.0 - smoothstep(0.16, 0.38, r);
-    let core = 1.0 - smoothstep(0.0, 0.16, r);
-    let coal = vec3<f32>(0.18, 0.05, 0.02);
-    let mid = vec3<f32>(0.95, 0.32, 0.06);
-    let hot = vec3<f32>(1.0, 0.86, 0.45);
-    color = mix(color, coal, ember * 0.85);
-    color = mix(color, mid, ember);
-    color = mix(color, hot, core * core);
-    return color * (1.0 + core * 0.35);
-}
-
-fn shade_wave(uv: vec2<f32>, world: vec2<f32>) -> vec3<f32> {
-    var color = shade_mist(world);
-    let q = uv - vec2<f32>(0.5, 0.5);
-    let t = globals.time * 1.15 + tile_seed() * 0.03;
-    let warp = fbm(world * 0.14 + vec2<f32>(t * 0.22, -t * 0.18));
-    let r = length(q + vec2<f32>(warp - 0.5) * 0.12);
-    let pulse = fract(t * 0.22);
-    let ring_a = abs(r - (0.12 + pulse * 0.28));
-    let ring_b = abs(r - (0.08 + fract(pulse + 0.45) * 0.3));
-    let band = 1.0 - smoothstep(0.0, 0.055, ring_a);
-    let band2 = 1.0 - smoothstep(0.0, 0.04, ring_b);
-    let disk = 1.0 - smoothstep(0.14, 0.48, r);
-    let blank = 1.0 - smoothstep(0.0, 0.14, r);
-    let glow = vec3<f32>(0.2, 0.72, 0.82);
-    let mist = vec3<f32>(0.78, 0.94, 0.98);
-    let core = vec3<f32>(0.9, 0.97, 1.0);
-    color = mix(color, glow, disk * 0.5);
-    color = mix(color, mist, max(band, band2) * disk);
-    color = mix(color, core, blank * 0.75);
-    return color * (1.0 + blank * 0.2);
-}
-
-fn rot45(p: vec2<f32>) -> vec2<f32> {
-    return vec2<f32>(p.x + p.y, p.y - p.x) * 0.70710678;
-}
-
-fn lattice(p: vec2<f32>) -> vec2<f32> {
-    return abs(fract(p) - 0.5);
-}
-
-/// Islamic-tile mosaic: two square lattices, 8-fold stars, terracotta/teal/gold.
-fn shade_mosaic(world: vec2<f32>) -> vec3<f32> {
-    let t = globals.time;
-    let p = world * 0.078;
-    let g1 = lattice(p);
-    let g2 = lattice(rot45(p));
-    let line1 = min(g1.x, g1.y);
-    let line2 = min(g2.x, g2.y);
-    let star = min(line1, line2);
-    let cell = hash12(floor(p * 2.0));
-    let cell2 = hash12(floor(rot45(p) * 2.0 + vec2<f32>(3.1, 1.7)));
-    let ink = vec3<f32>(0.08, 0.06, 0.05);
-    let terracotta = vec3<f32>(0.62, 0.28, 0.16);
-    let teal = vec3<f32>(0.12, 0.38, 0.36);
-    let cream = vec3<f32>(0.86, 0.78, 0.62);
-    let gold = vec3<f32>(0.78, 0.58, 0.22);
-    var fill = mix(terracotta, teal, step(0.5, cell));
-    fill = mix(fill, cream, step(0.82, cell2) * 0.85);
-    fill = mix(fill, gold, step(0.92, cell) * 0.7);
-    let grout = 1.0 - smoothstep(0.0, 0.045, star);
-    var color = mix(fill, ink, grout * 0.92);
-    let diamond = max(g2.x, g2.y);
-    let star_fill = 1.0 - smoothstep(0.18, 0.26, diamond);
-    color = mix(color, gold, star_fill * step(0.7, cell2) * 0.55);
-    let n = fbm(world * 0.03 + vec2<f32>(t * 0.01, -t * 0.008));
-    color *= 0.88 + n * 0.18;
-    return color;
-}
-
-/// Deep purple celestial field: nebula bands and smooth star glints.
-fn shade_cosmos(world: vec2<f32>) -> vec3<f32> {
-    let t = globals.time;
-    let n = fbm(world * 0.018 + vec2<f32>(t * 0.012, -t * 0.01));
-    let n2 = fbm(world * 0.042 + vec2<f32>(-t * 0.016, t * 0.014));
-    let void_c = vec3<f32>(0.04, 0.02, 0.09);
-    let nebula = vec3<f32>(0.22, 0.06, 0.38);
-    let bloom = vec3<f32>(0.42, 0.16, 0.62);
-    var color = mix(void_c, nebula, n);
-    color = mix(color, bloom, smoothstep(0.55, 0.9, n2) * 0.42);
-    let band = 0.5 + 0.5 * sin(world.x * 0.04 + world.y * 0.09 + t * 0.35 + n * 2.0);
-    color += vec3<f32>(0.55, 0.28, 0.72) * smoothstep(0.75, 1.0, band) * 0.14;
-    let meridian = 0.5 + 0.5 * sin(world.x * 0.11 - world.y * 0.03 + t * 0.2);
-    color += vec3<f32>(0.35, 0.18, 0.55) * smoothstep(0.88, 1.0, meridian) * 0.08;
-    let glint = pow(saturate(n2), 12.0) * (0.5 + 0.5 * sin(t * 1.4 + n * 6.0));
-    color += vec3<f32>(0.95, 0.82, 1.0) * glint * 0.55;
-    let glint2 = pow(saturate(n), 14.0);
-    color += vec3<f32>(0.7, 0.9, 1.0) * glint2 * 0.25;
-    return color;
-}
-
-fn shade_rock(uv: vec2<f32>, world: vec2<f32>) -> vec3<f32> {
-    var color = shade_mosaic(world);
-    let q = uv - vec2<f32>(0.5, 0.5);
-    let diamond = abs(q.x) + abs(q.y);
-    let square = max(abs(q.x), abs(q.y));
-    let plate = 1.0 - smoothstep(0.2, 0.34, diamond);
-    let rim = smoothstep(0.16, 0.22, diamond) * (1.0 - smoothstep(0.3, 0.44, diamond));
-    let nest = 1.0 - smoothstep(0.07, 0.14, square);
-    let ink = vec3<f32>(0.04, 0.02, 0.01);
-    let gold = vec3<f32>(1.0, 0.84, 0.16);
-    let hot = vec3<f32>(1.0, 0.96, 0.72);
-    color = mix(color, ink, plate * 0.95);
-    color = mix(color, gold, plate * 0.92);
-    color = mix(color, hot, nest);
-    color += gold * rim * 1.2;
-    return color * (1.0 + nest * 0.5);
-}
-
-fn shade_cosmo(uv: vec2<f32>, world: vec2<f32>) -> vec3<f32> {
-    var color = shade_cosmos(world);
-    let q = uv - vec2<f32>(0.5, 0.5);
-    let r = length(q);
-    let ang = atan2(q.y, q.x);
-    let spoke = abs(fract(ang / 6.2831853 * 6.0) - 0.5);
-    let star = 1.0 - smoothstep(0.0, 0.16, r + spoke * 0.28);
-    let flare = 1.0 - smoothstep(0.08, 0.42, r);
-    let core = 1.0 - smoothstep(0.0, 0.12, r);
-    let violet = vec3<f32>(0.62, 0.28, 1.0);
-    let gold = vec3<f32>(1.0, 0.78, 0.35);
-    let white = vec3<f32>(0.96, 0.9, 1.0);
-    color = mix(color, violet, flare * 0.55);
-    color = mix(color, gold, star * 0.7);
-    color = mix(color, white, core * 0.85);
-    return color * (1.0 + core * 0.35);
-}
-
-fn shade_cursor(uv: vec2<f32>) -> vec3<f32> {
-    let q = uv - vec2<f32>(0.5, 0.5);
-    let r = length(q);
-    let core = 1.0 - smoothstep(0.0, 0.34, r);
-    let ring = smoothstep(0.42, 0.5, r) * (1.0 - smoothstep(0.54, 0.7, r));
-    let ivory = vec3<f32>(1.0, 0.93, 0.78);
-    let gold = vec3<f32>(1.0, 0.62, 0.18);
-    return ivory * (0.35 + core * 0.9) + gold * ring;
-}
+// END RUNES
 
 @fragment
 fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
-    let kind = tile_kind();
-    let world = in.world_position.xy;
-    var color: vec3<f32>;
-    var alpha = 1.0;
-    // Kind is a material uniform (one draw per tile class). Do not pay
-    // shade_glimmer's two FBMs as a discarded default — fire marks already
-    // call it inside shade_fire.
-    if kind > 0.5 && kind < 1.5 {
-        color = shade_water(world);
-        alpha = water_blob(in.uv, world);
-    } else if kind > 1.5 && kind < 2.5 {
-        color = shade_fire(in.uv, world);
-    } else if kind > 2.5 && kind < 3.5 {
-        color = shade_wave(in.uv, world);
-    } else if kind > 3.5 && kind < 4.5 {
-        color = shade_cursor(in.uv);
-    } else if kind > 4.5 && kind < 5.5 {
-        color = shade_mist(world);
-    } else if kind > 5.5 && kind < 6.5 {
-        color = shade_mosaic(world);
-    } else if kind > 6.5 && kind < 7.5 {
-        color = shade_cosmos(world);
-    } else if kind > 7.5 && kind < 8.5 {
-        color = shade_rock(in.uv, world);
-    } else if kind > 8.5 {
-        color = shade_cosmo(in.uv, world);
-    } else {
-        color = shade_glimmer(world);
+    let k = material.style.x;
+    let uv = in.uv;
+    let p = uv*2.0-1.0;
+    let d = abs(p);
+    let side = max(d.x,d.y);
+    let w = in.world_position.xy;
+    let t = globals.time;
+    let paper = vec3<f32>(1.0,0.83,0.49);
+    let ink = vec3<f32>(0.008,0.026,0.039);
+    let grain = value_noise(w*1.54)*0.092 + value_noise(w*0.14)*0.21;
+    let water = k == 1.0;
+    let cursor = k == 4.0;
+    let power = k == 2.0 || k == 3.0 || k >= 8.0;
+    if cursor {
+        let r = length(p);
+        return vec4<f32>(mix(ink,paper,max(stroke(r-0.69,0.12),1.0-smoothstep(0.31,0.40,r))),1.0);
     }
-    color *= material.tint.xyz * material.style.y;
-    let glass = overlay_amount();
-    if glass > 0.001 {
-        let luma = dot(color, vec3<f32>(0.30, 0.59, 0.11));
-        let pane = color * color * 1.28 + vec3<f32>(0.16, 0.05, 0.22) * luma;
-        color = mix(color, pane, glass * OVERLAY_TINT_MIX);
-        let rim = pow(saturate(1.0 - abs(in.uv.x - 0.5) * abs(in.uv.y - 0.5) * 4.0), 2.0);
-        color += vec3<f32>(0.85, 0.72, 0.40) * rim * glass * OVERLAY_RIM;
-        // Land / mosaic only. Water, power marks, and the cursor stay solid.
-        let veils = kind < 0.5 || (kind > 4.5 && kind < 7.5);
-        if veils {
-            let glass_mix = saturate(glass * OVERLAY_ALPHA_MIX_GAIN);
-            alpha = mix(alpha, alpha * OVERLAY_ALPHA_SCALE + OVERLAY_ALPHA_BIAS, glass_mix);
-        }
+    if water {
+        // A pool is a round obstacle in map space. Concentric currents
+        // and a single foam edge distinguish it from a claimable pearl.
+        let angle=atan2(p.y,p.x+0.00001);
+        let r=length(p);
+        let shore=r+0.046*sin(angle*3.0+w.x*0.09)+0.035*cos(angle*5.0);
+        if shore>0.99 { discard; }
+        let tide = sin(shore*15.0-angle*2.0+t*1.1);
+        let sea = mix(vec3<f32>(0.005,0.052,0.11),vec3<f32>(0.025,0.245,0.32),0.14+0.42*shore+grain);
+        let foam=stroke(shore-0.86,0.038)+0.38*stroke(tide-0.96,0.15);
+        return vec4<f32>(sea+foam*vec3<f32>(0.13,0.37,0.40),1.0-smoothstep(0.90,0.99,shore));
     }
-    return vec4<f32>(color, alpha);
+    var pigment = vec3<f32>(0.68,0.21,0.102);
+    var jewel = vec3<f32>(0.98,0.14,0.027);
+    var petals = 6.0;
+    if k == 5.0 || k == 3.0 {
+        pigment=vec3<f32>(0.34,0.49,0.30);
+        jewel=vec3<f32>(0.008,0.81,0.55);
+        petals=4.0;
+    } else if k == 6.0 || k == 8.0 {
+        pigment=vec3<f32>(0.69,0.398,0.111);
+        jewel=vec3<f32>(1.0,0.57,0.045);
+        petals=8.0;
+    } else if k == 7.0 || k == 9.0 {
+        pigment=vec3<f32>(0.37,0.22,0.54);
+        jewel=vec3<f32>(0.7,0.23,1.0);
+        petals=10.0;
+    }
+    if power {
+        let pulse=0.5+0.5*sin(3.8*t);
+        let theta=atan2(p.y,p.x+0.00001);
+        let radius=length(p)+0.046*cos(theta*7.0+0.18)+0.015*sin(theta*12.0);
+        if radius>1.0 {discard;}
+        // An uneven vermilion seal, bright face, inked map inscription.
+        let letter=rune_distance(p*1.51,k);
+        let wax=mix(vec3<f32>(0.66,0.047,0.016),jewel,0.25);
+        var stone=mix(ink,wax,1.0-smoothstep(0.89,0.96,radius));
+        stone=mix(stone,vec3<f32>(1.0,0.87,0.55)+0.20*pulse,1.0-smoothstep(0.66,0.73,length(p)));
+        stone=mix(stone,ink,stroke(letter,0.117));
+        stone+=paper*stroke(radius-0.83,0.024)*(0.44+0.48*pulse);
+        return vec4<f32>(stone,1.0-smoothstep(0.965,1.0,radius));
+    }
+    // Flowing bands are evaluated in world space across every land seam.
+    let radius=length(w);
+    let theta=atan2(w.y,w.x+0.00001);
+    let wave=cos(theta*petals+0.026*radius);
+    let offset=radius+min(10.0,radius*0.36)*wave+1.8*sin(radius*0.09-3.0*theta);
+    let contour=abs(fract(offset/18.0)-0.5);
+    let veins=stroke(contour-0.18,0.032)+0.43*stroke(contour-0.285,0.018);
+    let ridge=stroke(sin(theta*petals*0.5+radius*0.016),0.075);
+    let brass=vec3<f32>(0.93,0.65,0.31);
+    var ground=mix(ink,pigment,0.14+grain+0.09*wave);
+    ground=mix(ground,brass,saturate(veins*0.23+ridge*0.08));
+
+    return vec4<f32>(ground,mix(1.0,0.27,saturate(material.style.w*1.85)));
 }

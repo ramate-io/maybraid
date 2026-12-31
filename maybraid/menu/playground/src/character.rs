@@ -24,13 +24,12 @@ use maybraid_menu_controller::MenuController;
 use maybraid_skill_map::{SkillMapSpinRevealHud, SkillMapTileMaterialPlugin};
 use menu_components::theme::{
 	character_screen_grid_node, menu_region_wash, CORNER_BOTTOM, CORNER_INSET, MENU_LIST_PAD,
-	MENU_LIST_RADIUS,
 };
 use menu_components::{
 	spawn_corner_action, spawn_scroll_pane, ActiveOverlayKey, HudFonts, HudMenu, HudMenuItem,
 	HudOverlayMenu, InputPromptDevice, MenuActivate, MenuFocus, MenuModalId, MenuModalLayer,
 	MenuModalStack, ScreenBack, ShortTextChange, CATALOG_THUMB_PX, PANEL_ROW_GAP,
-	PANEL_TILE_COLUMNS, TEXT_YELLOW, TEXT_YELLOW_FAINT,
+	PANEL_TILE_COLUMNS, RIVER_MIST, RIVER_PAPER,
 };
 use menu_screens::{
 	add_menu_show_systems, MenuScreen, MenuScreens, MenuShowRequest, SpinRevealItems,
@@ -61,13 +60,19 @@ impl Default for CharacterMenuState {
 
 impl CharacterMenuState {
 	pub fn for_create(items: Vec<character_items::InventoryItem>) -> Self {
-		Self(CharacterMenu::for_create(items))
+		let mut menu = CharacterMenu::for_create(items);
+		if std::env::var("MAYBRAID_KIN_PREVIEW").as_deref() != Ok("0") {
+			menu.braidman.kin_editor = true;
+			menu.braidman.kin = Some(characters::kin::KinRecipe::dressed());
+		}
+		Self(menu)
 	}
 }
 
 /// Snapshot of a saved character when the editor opened (or last saved).
 #[derive(Resource, Clone, Debug, PartialEq)]
 pub struct CharacterEditBaseline {
+	pub kin: Option<characters::kin::KinRecipe>,
 	pub name: String,
 	pub inventory: Inventory,
 	pub lubikans: lubikans::LubikanOrder,
@@ -76,6 +81,7 @@ pub struct CharacterEditBaseline {
 impl CharacterEditBaseline {
 	pub fn capture(menu: &CharacterMenu) -> Self {
 		Self {
+			kin: menu.braidman.kin,
 			name: menu.saved_name(),
 			inventory: menu.inventory.clone().unwrap_or_default(),
 			lubikans: menu.lubikans.clone(),
@@ -83,7 +89,10 @@ impl CharacterEditBaseline {
 	}
 
 	pub fn is_dirty(&self, menu: &CharacterMenu) -> bool {
-		if menu.saved_name() != self.name || menu.lubikans != self.lubikans {
+		if self.kin != menu.braidman.kin
+			|| menu.saved_name() != self.name
+			|| menu.lubikans != self.lubikans
+		{
 			return true;
 		}
 		match menu.inventory.as_ref() {
@@ -94,6 +103,7 @@ impl CharacterEditBaseline {
 
 	/// Put the editor back to the snapshot taken when it opened or last saved.
 	pub fn restore_into(&self, menu: &mut CharacterMenu) {
+		menu.braidman.kin = self.kin;
 		menu.name.clone_from(&self.name);
 		menu.set_inventory(self.inventory.clone());
 		menu.lubikans.clone_from(&self.lubikans);
@@ -167,7 +177,7 @@ pub struct CharacterInventoryViewport;
 
 /// Left grid cell. Overlay pickers spawn here so they cannot cover the HUD.
 #[derive(Component)]
-struct CharacterOverlaySlot;
+pub(crate) struct CharacterOverlaySlot;
 
 #[derive(Component)]
 struct CharacterSaveCorner;
@@ -201,7 +211,7 @@ impl MenuThumbnailContext for CatalogThumbs<'_> {
 
 	fn tint_for_key(&mut self, key: u64) -> Color {
 		if catalog_key_uses_yellow_silhouette(key) {
-			TEXT_YELLOW
+			RIVER_PAPER
 		} else {
 			Color::WHITE
 		}
@@ -247,6 +257,7 @@ impl Plugin for CharacterScreenPlugin {
 			.add_systems(
 				Update,
 				(
+					drag_build_slider,
 					sync_character_ui,
 					sync_inventory_overlay,
 					sync_overlay_select,
@@ -284,7 +295,8 @@ fn apply_show_character(
 	sync_state.menu_dirty = false;
 	sync_state.save_label = save_chrome(&menu_state.0, baseline.as_deref());
 	sync_state.icon_progress = character_icon_progress(&menu_state.0, icons.as_deref());
-	let (viewport, save_corner, back_corner) = spawn_character_ui_shell(&mut commands);
+	let (viewport, save_corner, back_corner) =
+		spawn_character_ui_shell(&mut commands, asset_server.as_ref(), menu_state.0.is_create());
 	rebuild_character_ui_panel(
 		&mut commands,
 		&HudFonts::load(asset_server.as_ref()),
@@ -342,7 +354,11 @@ fn sync_character_ui(
 	);
 }
 
-fn spawn_character_ui_shell(commands: &mut Commands) -> (Entity, Entity, Entity) {
+fn spawn_character_ui_shell(
+	commands: &mut Commands,
+	assets: &AssetServer,
+	creating: bool,
+) -> (Entity, Entity, Entity) {
 	let mut viewport = Entity::PLACEHOLDER;
 	let mut save_corner = Entity::PLACEHOLDER;
 	let mut back_corner = Entity::PLACEHOLDER;
@@ -351,7 +367,13 @@ fn spawn_character_ui_shell(commands: &mut Commands) -> (Entity, Entity, Entity)
 			CharacterScreen,
 			MenuScreen,
 			MenuController::default(),
-			Node { width: Val::Percent(100.0), height: Val::Percent(100.0), ..default() },
+			Node {
+				position_type: PositionType::Absolute,
+				width: percent(100),
+				height: percent(100),
+				min_height: px(0),
+				..default()
+			},
 			Pickable::IGNORE,
 		))
 		.with_children(|root| {
@@ -360,6 +382,8 @@ fn spawn_character_ui_shell(commands: &mut Commands) -> (Entity, Entity, Entity)
 					grid.spawn((
 						CharacterOverlaySlot,
 						Node {
+							grid_row: GridPlacement::start(1),
+							grid_column: GridPlacement::start(1),
 							width: Val::Percent(100.0),
 							height: Val::Percent(100.0),
 							min_width: Val::Px(0.0),
@@ -371,19 +395,33 @@ fn spawn_character_ui_shell(commands: &mut Commands) -> (Entity, Entity, Entity)
 					grid.spawn((
 						CharacterPanelBody,
 						Node {
+							grid_row: GridPlacement::start(1),
+							grid_column: GridPlacement::start(2),
 							width: Val::Percent(100.0),
 							height: Val::Percent(100.0),
 							min_width: Val::Px(0.0),
+							min_height: px(0),
 							padding: UiRect::all(Val::Px(MENU_LIST_PAD)),
 							flex_direction: FlexDirection::Column,
 							overflow: Overflow::clip(),
-							border_radius: BorderRadius::all(Val::Px(MENU_LIST_RADIUS)),
+
 							..default()
 						},
 						BackgroundColor(menu_region_wash()),
 						Pickable::IGNORE,
 					))
 					.with_children(|shell| {
+						shell.spawn((
+							Text::new(if creating { "Create character" } else { "Character" }),
+							TextFont {
+								font: assets.load(menu_components::RIVER_TITLE).into(),
+								font_size: FontSize::Px(35.),
+								..default()
+							},
+							TextColor(menu_components::RIVER_GOLD),
+							Node { margin: UiRect::new(px(8), px(0), px(0), px(12)), ..default() },
+							Pickable::IGNORE,
+						));
 						viewport = spawn_scroll_pane(
 							shell,
 							CharacterPanelViewport,
@@ -513,7 +551,7 @@ fn populate_character_ui_panel(
 		retain_key: None,
 		retained_index: None,
 	};
-	MaybraidMenuSink::new(MenuJustify::Right).render_nodes(
+	MaybraidMenuSink::new(MenuJustify::Left).render_nodes(
 		&menu_state.0.menu_nodes(),
 		panel,
 		&mut context,
@@ -525,7 +563,7 @@ fn sync_overlay_select(
 	mut commands: Commands,
 	asset_server: Res<AssetServer>,
 	time: Res<Time>,
-	slots: Query<Entity, With<CharacterOverlaySlot>>,
+	mut slots: Query<(Entity, &mut Node), With<CharacterOverlaySlot>>,
 	overlays: Query<Entity, With<OverlaySelectRoot>>,
 	viewports: Query<(Entity, Option<&HudMenu>), With<OverlaySelectViewport>>,
 	menu_state: Res<CharacterMenuState>,
@@ -538,12 +576,20 @@ fn sync_overlay_select(
 	if overlay.open == Some(INVENTORY_LABEL) {
 		return;
 	}
-	let Ok(slot) = slots.single() else {
+	let Ok((slot, mut picker)) = slots.single_mut() else {
 		for entity in &overlays {
 			commands.entity(entity).try_despawn();
 		}
 		return;
 	};
+	// Fit and palette editors replace the main controls. Keep the model in the same place
+	// and use the left column for the full catalog pickers as before.
+	let column = GridPlacement::start(
+		if matches!(overlay.open, Some("Colors" | "Build" | "Dress" | "Armory")) { 2 } else { 1 },
+	);
+	if picker.grid_column != column {
+		picker.grid_column = column;
+	}
 	let icon_progress = overlay_icon_progress(&menu_state.0, overlay.open, icons.as_deref());
 	let menu_changed = overlay_sync.menu_dirty
 		|| menu_state.is_changed()
@@ -607,8 +653,7 @@ fn sync_overlay_select(
 			commands.entity(entity).try_despawn();
 		}
 		let mut viewport = Entity::PLACEHOLDER;
-		let title_color =
-			if menu_state.0.overlay_editable(key) { TEXT_YELLOW } else { TEXT_YELLOW_FAINT };
+		let title_color = if menu_state.0.overlay_editable(key) { RIVER_PAPER } else { RIVER_MIST };
 		let Ok(mut slot) = commands.get_entity(slot) else {
 			return;
 		};
@@ -676,14 +721,17 @@ fn sync_inventory_overlay(
 	device: Res<InputPromptDevice>,
 ) {
 	let open = overlay.open == Some(INVENTORY_LABEL);
+	let beside_preview = matches!(overlay.open, Some("Colors" | "Build" | "Dress" | "Armory"));
 	if let Ok(mut body) = panel_body.single_mut() {
-		*body = if open { Visibility::Hidden } else { Visibility::Inherited };
+		*body = if open || beside_preview { Visibility::Hidden } else { Visibility::Inherited };
 	}
 	for mut visibility in &mut save_corners {
-		*visibility = if open { Visibility::Hidden } else { Visibility::Inherited };
+		*visibility =
+			if open || beside_preview { Visibility::Hidden } else { Visibility::Inherited };
 	}
 	for mut visibility in &mut back_corners {
-		*visibility = if open { Visibility::Hidden } else { Visibility::Inherited };
+		*visibility =
+			if open || beside_preview { Visibility::Hidden } else { Visibility::Inherited };
 	}
 	if !open {
 		if let Some(session) = sessions.iter().next() {
@@ -1023,6 +1071,45 @@ fn on_overlay_close(
 	stack.close(MenuModalId::OVERLAY_SELECT);
 }
 
+// Repainting a menu recreates its entities. Retain the field, not the
+// previous track entity, until release, even outside the painted rail.
+fn drag_build_slider(
+	mouse: Option<Res<ButtonInput<MouseButton>>>,
+	mut drag: Local<Option<character_creation_menus::CharacterField>>,
+	tracks: Query<(
+		Entity,
+		&maybraid_character_ui_menu_renderer::sink::SliderTrack<MenuEvent>,
+		&bevy::ui::RelativeCursorPosition,
+	)>,
+	mut commands: Commands,
+) {
+	let Some(mouse) = mouse else {
+		return;
+	};
+	if !mouse.pressed(MouseButton::Left) {
+		*drag = None;
+		return;
+	}
+	for (entity, track, cursor) in &tracks {
+		let MenuEvent::SliderDelta(field, _) = track.0 else {
+			continue;
+		};
+		if mouse.just_pressed(MouseButton::Left) && cursor.cursor_over {
+			*drag = Some(field);
+		}
+		if *drag != Some(field) {
+			continue;
+		}
+		let Some(pos) = cursor.normalized else {
+			continue;
+		};
+		let delta = (pos.x + 0.5).clamp(0., 1.) - track.1;
+		if delta.abs() >= 0.005 {
+			commands.trigger(MenuActivate { entity, choice: MenuEvent::SliderDelta(field, delta) });
+		}
+	}
+}
+
 fn on_menu_activate(
 	mut activate: On<MenuActivate<MenuEvent>>,
 	mut menu_state: ResMut<CharacterMenuState>,
@@ -1148,6 +1235,30 @@ mod tests {
 	use character_items::Inventory;
 
 	#[test]
+	fn discard_restores_both_the_kin_build_and_gun_design() {
+		use character_creation_menus::{CharacterField, MenuEvent};
+		use character_items::{FirearmMesh, InventoryItem};
+		let mut create =
+			CharacterMenu::for_create(vec![InventoryItem::firearm(FirearmMesh::Bullpup)]);
+		create.braidman.kin = Some(characters::kin::KinRecipe::dressed());
+		let mut edit = CharacterMenu::for_saved(
+			"Reed".into(),
+			&create.appearance(),
+			create.inventory.clone().unwrap(),
+		);
+		let baseline = CharacterEditBaseline::capture(&edit);
+		for event in [
+			MenuEvent::SliderDelta(CharacterField::KinChest, 0.23),
+			MenuEvent::Cycle(CharacterField::WeaponFinish, 1),
+		] {
+			assert!(edit.apply(event));
+			assert!(baseline.is_dirty(&edit));
+			baseline.restore_into(&mut edit);
+			assert!(!baseline.is_dirty(&edit));
+		}
+	}
+
+	#[test]
 	fn save_chrome_create_and_dirty_saved() {
 		let create = CharacterMenu::for_create(Vec::new());
 		assert_eq!(save_chrome(&create, None), Some("Save Character"));
@@ -1200,7 +1311,7 @@ mod tests {
 		use character_items::{self_lubikan_catalog_key, SELF_LUBIKAN_CAPTURE_LABEL};
 		use item_icons::{CaptureId, ItemIconCache};
 		use maybraid_character_ui_menu_renderer::MenuThumbnailContext;
-		use menu_components::theme::TEXT_YELLOW;
+		use menu_components::theme::RIVER_PAPER;
 
 		let key = self_lubikan_catalog_key();
 		let mut cache = ItemIconCache::default();
@@ -1212,7 +1323,7 @@ mod tests {
 		if ready.image_for_key(key).is_none() {
 			anyhow::bail!("Self Lubikan tile should show the silhouette");
 		}
-		if ready.tint_for_key(key) != TEXT_YELLOW {
+		if ready.tint_for_key(key) != RIVER_PAPER {
 			anyhow::bail!("Self Lubikan silhouette should tint yellow in the inventory");
 		}
 		let mut shaded_only = ItemIconCache::default();
@@ -1233,7 +1344,7 @@ mod tests {
 		use character_items::{fisticuffs_catalog_key, FISTICUFFS_CAPTURE_LABEL};
 		use item_icons::{CaptureId, ItemIconCache};
 		use maybraid_character_ui_menu_renderer::MenuThumbnailContext;
-		use menu_components::theme::TEXT_YELLOW;
+		use menu_components::theme::RIVER_PAPER;
 
 		let key = fisticuffs_catalog_key();
 		let mut cache = ItemIconCache::default();
@@ -1245,7 +1356,7 @@ mod tests {
 		if ready.image_for_key(key).is_none() {
 			anyhow::bail!("Fisticuffs tile should show the silhouette");
 		}
-		if ready.tint_for_key(key) != TEXT_YELLOW {
+		if ready.tint_for_key(key) != RIVER_PAPER {
 			anyhow::bail!("Fisticuffs silhouette should tint yellow in the inventory");
 		}
 		let mut shaded_only = ItemIconCache::default();

@@ -6,11 +6,12 @@ Starts on the home screen ([`HomeMenuChoice`](../menu/screens/src/home.rs)):
 
 | Row | Behavior |
 | --- | --- |
-| **Discovery** | Opens spawn selection in the streamed world, including for characters with a saved trail. Locked until the save has at least one character. |
-| **Characters** | Opens the character screen. Shows **Start here** when the roster is empty. |
-| **Reliquary** | Shown as **Coming soon** (locked). The executable route is still unimplemented. |
-| **Training Ground** | Shown as **Temporarily removed** (locked) while it is rebuilt. |
-| **Settings** | Opens the shared in-game settings overlay (shadows, visual style, and gameplay waypoints). **Back** / **Escape** / **B** returns to the home screen. |
+| **Discovery** | Opens spawn selection in Discovery. Appears first once you have a saved character. |
+| **Characters** | Opens the gallery. This is the first choice on an empty roster. |
+| **Settings** | Opens the shared in-game settings overlay (shadows, visual style and gameplay waypoints). **Back** / **Escape** / **B** returns to the home screen. |
+
+The mosaic uses the six rays of the Maybraid Sun. Rebuild the menu texture with
+`node maybraid/art/menu/sun.mjs` from the repository root with Inkscape on PATH.
 
 In world, **Start** (**Enter** on keyboard) toggles the in-game pause menu.
 **Start** again resumes play. **Leave** on that menu returns home. **Settings**
@@ -32,6 +33,47 @@ The temporary grant is tracked in [#1667](https://github.com/ramate-io/maybraid/
 ```bash
 cargo run -p maybraid
 ```
+
+### Create a Kin Braidman
+
+Run `cargo run --locked -p maybraid`. From Home, open
+**Characters**. Choose **Create** with the mouse, **N** on the keyboard or
+**Start** on the controller. The game rolls a starter kit and shows what you received.
+Continue with Braidman selected. The initial preview uses the rolled
+clothes and weapon. **Inventory** only lets you manage the items you
+already have. Changing the face preset leaves the roll alone. Choose a starting preset, then change **Face**, **Hair**, **Cape** or
+**Clasp**. Drag in the preview area with the pickers closed to rotate the model.
+
+In **Build**, drag **Chest**, **Belly** and **Head size** or use the step
+buttons. Each slider has 101 positions. The fitted mesh changes before
+skinning, leaving movement, reach and collision alone. Older size names
+load at the equivalent stops.
+
+After saving, open **Edit** in the gallery. Use **Dress** to change **Top** and **Bottom** independently. **Worn**
+follows the corresponding inventory category. **Base** uses the original
+Kin layer. Vesper, Thorn, Barley and Kestrel override that layer visually.
+The hood covers hair. Cape and clasp are features of the base top.
+
+In the saved editor, use **Armory** to cycle the equipped queue with **Primary** when multiple
+weapons are equipped. **Design** changes the current firearm between
+Original, Sandpiper, Tern and Redstart without changing its stats. Add or
+remove weapons in **Inventory**. The Kin preview follows the selected gun.
+
+**Colors** replaces the editor controls with eight dye rows. Choose **Done** to return. The pale ring marks the current dye and the
+outer gold ring follows focus. Use **Outfit** to apply Ember, Reed, Dusk,
+Orchard or Glacier to clothing while keeping the face, hairstyle, skin and
+hair color. You can still change individual swatches afterward. Changing
+**Preset** resets the entire recipe. **Classic** returns to the original editor.
+
+Save and return to Home. Choose **Discovery** with that character active.
+Use the character gallery to reopen a saved Kin, change the look or kit and
+save or discard changes. Species stays locked. Existing Classic characters
+retain their original appearance rules.
+
+Kin rendering is on by default for Braidman recipes and the animated
+Braidman, Hars and Chupri population. Set `MAYBRAID_KIN_PREVIEW=1` for
+additional static NPC studies or `MAYBRAID_KIN_PREVIEW=0` for the legacy
+renderer. See the [technical guide](../art/characters/ford/wash/kin/atlas/README.md).
 
 Headless / Tracy flights can inject pad input from a script (same
 `VirtualPad` path as a gamepad). See [`maybraid/agent/README.md`](../agent/README.md).
