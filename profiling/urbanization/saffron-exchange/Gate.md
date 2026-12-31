@@ -1,6 +1,6 @@
 # Saffron Exchange · The gates
 
-[Compare the current round gate with this arched gallery](Roofs.md). The images below show the gallery variant.
+[Compare the glazed cone, open disk and arched gallery](Roofs.md). The images below show the gallery variant.
 
 The old limestone walk and broad market flags are back. On the causeway, a pair of shaded galleries now frames the entrance. Look for the suspended weights set into the stonework here and again under the market arch.
 
