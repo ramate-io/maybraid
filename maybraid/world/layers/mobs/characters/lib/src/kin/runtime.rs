@@ -1,4 +1,5 @@
 use super::{
+	footwork::Footwork,
 	gpu::{Binding, Wash, JOINTS},
 	pose, KinPreview,
 };
@@ -30,6 +31,7 @@ pub struct KinAnimated {
 	modular: bool,
 	// Consumed once per render, so holstering never freezes the last grip.
 	hands: Option<HandPose>,
+	footwork: Option<Box<Footwork>>,
 	body: Entity,
 	matrices: [Mat4; JOINTS],
 }
@@ -117,6 +119,7 @@ pub(super) fn bind(
 			KinAnimated {
 				modular: req.species == ConceptSpecies::Braidman,
 				hands: None,
+				footwork: None,
 				body,
 				matrices: [Mat4::IDENTITY; JOINTS],
 			},
@@ -130,6 +133,8 @@ pub(super) fn bind(
 // Compact in query order so teardown cannot leak palette slots. Keep the last
 // sampled pose for hosts skipped by the stock animation budget.
 pub(super) fn publish(
+	time: Option<Res<Time>>,
+	clips: Query<&crate::AnimRefRoot>,
 	pool: Res<Pool>,
 	mut buffers: ResMut<Assets<ShaderBuffer>>,
 	bindings: Res<Assets<Binding>>,
@@ -137,6 +142,7 @@ pub(super) fn publish(
 	mut actors: Query<(
 		&Request,
 		&Transform,
+		&GlobalTransform,
 		&mut KinAnimated,
 		&mut MeshTag,
 		Option<&super::parts::Paint>,
@@ -151,7 +157,7 @@ pub(super) fn publish(
 		return;
 	}
 	staging.clear();
-	for (req, tf, mut state, mut tag, paint) in &mut actors {
+	for (req, tf, root, mut state, mut tag, paint) in &mut actors {
 		if mailbox_apply_allows(allowed.as_deref(), state.body) {
 			if let (Ok((mail, human, quad)), Some(binding)) =
 				(rigs.get(state.body), req.binding.as_ref().and_then(|h| bindings.get(h)))
@@ -164,17 +170,40 @@ pub(super) fn publish(
 		}
 		tag.set_if_neq(MeshTag::new(staging.len() as u32));
 		// Preserve the unsolved animation when the mailbox is on a budget.
-		if let (Some(hands), Some(binding)) =
-			(state.hands.take(), req.binding.as_ref().and_then(|h| bindings.get(h)))
+		let hands = state.hands.take();
+		if let Some(binding) = req
+			.binding
+			.as_ref()
+			.and_then(|h| bindings.get(h))
+			.filter(|_| hands.is_some() || state.footwork.is_some())
 		{
 			let mut posed = state.matrices;
-			match hands {
-				HandPose::Gun(targets) => {
-					pose::aim_hands(&mut posed, &binding.pivots, targets, None)
+			let chest = match hands {
+				Some(HandPose::Melee { chest, .. }) => Some(chest),
+				_ => None,
+			};
+			if chest.is_some() || state.footwork.is_some() {
+				use crate::AnimId;
+				let standing = clips.get(state.body).is_ok_and(|a| {
+					matches!(
+						a.0.clip.id(),
+						AnimId::Still | AnimId::GroundedGait | AnimId::Walk | AnimId::Run
+					)
+				});
+				if !standing
+					|| matches!(hands, Some(HandPose::Gun(_)))
+					|| !state.footwork.get_or_insert_with(Default::default).apply(
+						&mut posed,
+						&binding.pivots,
+						*root,
+						time.as_ref().map_or(0., |t| t.delta_secs()),
+						chest,
+					) {
+					state.footwork = None;
 				}
-				HandPose::Melee { targets, chest } => {
-					pose::aim_hands(&mut posed, &binding.pivots, targets, Some(chest))
-				}
+			}
+			if let Some(HandPose::Gun(targets) | HandPose::Melee { targets, .. }) = hands {
+				pose::aim_hands(&mut posed, &binding.pivots, targets, chest);
 			}
 			staging.extend_from_slice(&posed);
 		} else {
@@ -216,6 +245,7 @@ mod tests {
 					KinAnimated {
 						modular: false,
 						hands: None,
+						footwork: None,
 						body: Entity::PLACEHOLDER,
 						matrices: [Mat4::from_translation(Vec3::X * x); JOINTS],
 					},

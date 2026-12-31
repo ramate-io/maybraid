@@ -17,9 +17,19 @@ The two sticks drive independent grips along wide outside arcs and shorter
 inside arcs. The blade meshes and hit sweeps use those same sockets. On
 Braidman, the [Kin pose solver](../../world/layers/mobs/characters/lib/src/kin/pose.rs)
 turns the chest toward the cut, raises the leading shoulder and bends each
-elbow toward its grip. Only the torso has follow-through. It cannot move a
-stationary blade or trigger a hit. The neck counters the turn, and the legs
-keep the underlying locomotion pose.
+elbow toward its grip. The neck counters the turn. Neither
+torso follow-through nor footwork can move a stationary blade or trigger a hit.
+
+On level ground the [guard stance](../../world/layers/mobs/characters/lib/src/kin/footwork.rs)
+blends in over 160 ms and out over 180 ms. A cut loads one bent leg. During
+movement the supporting foot compensates for actual root travel while the
+other foot steps toward its next plant. A stop finishes the step and brings
+the trailing foot back. Reach limits can shorten a plant on fast reversals.
+Jumps, crouches and special clips retain their own leg poses.
+
+Run `cargo run -p fisticuffs-user --example paired -- /tmp/guard --steps` to
+capture the scripted guard, sidestep, advance and recovery. This flat stage
+uses routed move intents and the player clip driver with simulated translation.
 
 Mouse **RMB** is analog focus / aim and **LMB** is UseItem. They share the
 trigger axes but **do not** emit `AttackLeft` / `AttackRight` — starting to aim
