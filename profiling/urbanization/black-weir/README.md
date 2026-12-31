@@ -1,5 +1,9 @@
 # Black Weir
 
+[Explore the six furnished towers](Walk.md) · [Streaming and GPU selection proposal](LOD.md)
+
+The images below show the [original exterior study](https://github.com/ramate-io/maybraid/commit/16662ef11c0ac4caa9c30d1ce6e2e13e16b9a73d). Use that revision for matching captures.
+
 [![From the west quay, looking upstream toward the split towers](quay.webp)](quay.webp)
 
 Black Weir takes the dark, uneven skyline of [the pedestrian court in #1751](../final/README.md#palm-court) to the water. The street splits into two quays. Five low bridges cross the channel, with three enclosed galleries high above them. At the far end, a narrow gap between two towers lets daylight through above the falls.

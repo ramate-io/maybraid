@@ -3,6 +3,40 @@
 //! rise above the slate screens and part around the spillway.
 use super::*;
 
+mod halls;
+mod rooms;
+
+const QUAY: f32 = 0.24;
+const FLOOR: f32 = 3.6;
+const CENTRE: f32 = 22.;
+const FACE: f32 = 6.3;
+const CROSSINGS: [f32; 5] = [-25., -8., 19., 48., 67.];
+
+// Each row owns one bridge and both of its landings. The same datum
+// sets the treads, cutouts, doorway heads and the gallery deck.
+#[derive(Clone, Copy)]
+struct Crossing {
+	z: f32,
+	storeys: usize,
+	west: rooms::Trade,
+	east: rooms::Trade,
+}
+
+impl Crossing {
+	fn deck(self) -> f32 {
+		QUAY + self.storeys as f32 * FLOOR
+	}
+}
+
+const PAIRS: [Crossing; 3] = {
+	use rooms::Trade::*;
+	[
+		Crossing { z: CROSSINGS[1], storeys: 6, west: Pump, east: Archive },
+		Crossing { z: CROSSINGS[2], storeys: 4, west: Market, east: Exchange },
+		Crossing { z: CROSSINGS[3], storeys: 3, west: Dye, east: Inn },
+	]
+};
+
 const INK: u32 = 0x262438;
 const IRON: u32 = 0x34323f;
 const SLATE: u32 = 0x474054;
@@ -29,10 +63,10 @@ pub(super) fn build(q: &mut Quarter, seed: u32) {
 		let key = if side < 0. { 10 } else { 110 };
 		for (i, (x, z)) in [
 			(25., -56.),
-			(22., -22.),
-			(22., 6.),
-			(26., 34.),
-			(22., 61.),
+			(24., -32.),
+			(CENTRE, PAIRS[0].z),
+			(CENTRE, PAIRS[1].z),
+			(CENTRE, PAIRS[2].z),
 			(55., -62.),
 			(59., -33.),
 			(53., 0.),
@@ -56,16 +90,37 @@ pub(super) fn build(q: &mut Quarter, seed: u32) {
 					[(hash.unit(k + 20) * 4.99) as usize]
 			};
 			let turn = -side * FRAC_PI_2 + (hash.unit(k + 40) - 0.5) * 0.36;
-			q.section(vec3(side * x, 0., z), turn, |q| house(q, rise, colour, phase, i >= 5));
+			let pair = PAIRS.iter().find(|pair| pair.z == z && x == CENTRE).copied();
+			let yaw = if pair.is_some() { -side * FRAC_PI_2 } else { turn };
+			q.section(vec3(side * x, 0., z), yaw, |q| {
+				let cap = pair.map_or(0., |c| c.deck() + FLOOR);
+				house(q, rise, colour, phase, i >= 5, cap);
+				if let Some(c) = pair {
+					halls::build(q, c, if side < 0. { c.west } else { c.east });
+				}
+			});
 		}
 		bank(q, side);
 	}
 	headworks(q);
 	channel(q);
 	// Bridges leave the middle stretch open to the sky.
-	for (z, y, skew) in [(19., 14.3, -0.19), (-8., 21.9, 0.12), (48., 11.6, 0.18)] {
-		q.section(vec3(0., y, z), skew, |q| gallery(q, y));
+	for pair in PAIRS {
+		q.section(vec3(0., pair.deck(), pair.z), 0., gallery);
 	}
+	// Stagger the two side walks so an explorer can change towers
+	// halfway up, then take a different bridge back to the other quay.
+	balcony(q, -1., PAIRS[0].z, PAIRS[1].z);
+	balcony(q, 1., PAIRS[1].z, PAIRS[2].z);
+	q.view("weir-balcony", vec3(-11.86, 9.08, 15.7), vec3(-10., 8.54, -7.6), 1.19);
+	q.view(
+		"weir-crossing",
+		vec3(-12.8, PAIRS[1].deck() + 1.6, 19.),
+		vec3(8., PAIRS[1].deck() + 1.2, 19.6),
+		1.23,
+	);
+	q.view("weir-lookout", vec3(-0.86, PAIRS[0].deck() + 1.74, -8.9), vec3(0., 6., -33.), 1.21);
+	q.view("weir-entry", vec3(-6., 1.94, 22.8), vec3(-17.8, 3.15, 19.), 1.15);
 	q.view("weir-avenue", vec3(1.2, 2.15, 19.), vec3(-1., 15., -24.), 1.24);
 	q.view("weir-skyline", vec3(42., 93., 135.), vec3(0., 23., -9.), 0.91);
 	q.view("weir-city", vec3(36., 45., 68.), vec3(-3., 21., -14.), 1.04);
@@ -78,15 +133,20 @@ pub(super) fn build(q: &mut Quarter, seed: u32) {
 	q.view("weir-downstream", vec3(-5.2, 2., -10.), vec3(2., 9., 28.), 1.16);
 }
 
-fn house(q: &mut Quarter, h: f32, colour: u32, phase: f32, outer: bool) {
+fn house(q: &mut Quarter, h: f32, colour: u32, phase: f32, outer: bool, cap: f32) {
 	// The glazed core stops below the broken ridge. Each facet casts its
 	// own shadow across a narrow strip of recessed windows.
+	let h = h.max((cap + 1.) / 0.69);
 	let eave = h * 0.69;
-	q.block(Vec3::Y * eave * 0.5, vec3(20.2, eave, 12.6), Finish::Window.tint(0x122434));
+	q.block(
+		Vec3::Y * (eave + cap) * 0.5,
+		vec3(20.2, eave - cap, 12.6),
+		Finish::Window.tint(0x122434),
+	);
 	q.batter(Vec3::Y * eave, vec3(20.42, 0.68, 12.98), 0.94, alloy(INK));
 	cut(
 		q,
-		vec3(0., eave - 1.2, -1.),
+		vec3(0., (eave - 1.2).max(cap), -1.),
 		vec3(18., h * 0.30, 9.3),
 		-0.11,
 		phase * 0.5,
@@ -95,7 +155,7 @@ fn house(q: &mut Quarter, h: f32, colour: u32, phase: f32, outer: bool) {
 	for wall in 0..4 {
 		let end = wall % 2 == 1;
 		let (depth, span) = if end { (10., 12.6) } else { (6.3, 20.2) };
-		let n = if end {
+		let n: usize = if end {
 			3
 		} else if outer {
 			4
@@ -112,9 +172,23 @@ fn house(q: &mut Quarter, h: f32, colour: u32, phase: f32, outer: bool) {
 				let height = h * (0.98 + 0.19 * wave + if hard { 0.10 } else { 0. });
 				let width = pitch * if hard { 0.91 } else { 0.61 };
 				let depth_out = if hard { 4.2 } else { 3.25 };
-				let start = if hard || end { 0. } else { 3.68 };
+				// Leave the canal portal open from street to high walk.
+				let start = if cap > 0. && !end && j == n / 2 {
+					cap
+				} else if hard || end {
+					0.
+				} else {
+					3.68
+				};
 				let foot = vec3(x, start, depth + 0.88);
-				let rake = 0.054 * wave + 0.021;
+				// Corner fins must clear the side walks below.
+				let rake = if cap > 0.
+					&& ((end && (j == 0 || j == n)) || (!end && j.abs_diff(n / 2) == 1))
+				{
+					0.
+				} else {
+					0.054 * wave + 0.021
+				};
 				let ink = if hard {
 					colour
 				} else if j % 2 == 0 {
@@ -134,7 +208,7 @@ fn house(q: &mut Quarter, h: f32, colour: u32, phase: f32, outer: bool) {
 						alloy(0x966034),
 					);
 				}
-				if j == n {
+				if j == n || cap > 0. {
 					continue;
 				}
 				let at = vec3(x + pitch * 0.5, 0., depth + 0.12);
@@ -162,6 +236,9 @@ fn bank(q: &mut Quarter, side: f32) {
 	q.block(vec3(side * 9., 0.12, 16.), vec3(11., 0.24, 105.), flagstone(0x75615a));
 	for j in 0..35 {
 		let z = 3. * j as f32 - 35.;
+		if CROSSINGS.iter().any(|cross| (z - cross).abs() < 3.) {
+			continue;
+		}
 		q.block(vec3(side * 3.79, 0.19, z), vec3(0.67, 0.45, 2.98), basalt(0x51464b));
 		q.block(vec3(side * 4.16, 0.25, z), vec3(0.052, 0.04, 2.99), brass(GILT));
 	}
@@ -187,12 +264,12 @@ fn bank(q: &mut Quarter, side: f32) {
 
 fn channel(q: &mut Quarter) {
 	q.block(vec3(0., 0.043, 16.), vec3(6.98, 0.085, 105.), Finish::Pool.tint(0x103f40));
-	for z in [-25., -7., 19., 47., 68.] {
-		q.section(Vec3::Z * z, 0., |q| {
-			q.batter(Vec3::Y * 0.27, vec3(8.69, 0.37, 3.12), 0.94, basalt(INK));
+	for z in CROSSINGS {
+		q.section(vec3(0., QUAY - 0.53, z), 0., |q| {
+			q.batter(Vec3::Y * 0.30, vec3(7., 0.25, 3.04), 0.94, basalt(INK));
 			for j in -5..=5 {
-				let x = j as f32 * 0.743;
-				q.block(vec3(x, 0.48, 0.), vec3(0.73, 0.10, 3.06), wood(0x8f593d));
+				let x = j as f32 * 0.636;
+				q.block(vec3(x, 0.475, 0.), vec3(0.632, 0.11, 3.06), wood(0x8f593d));
 			}
 			for sign in [-1., 1.] {
 				rail(q, sign);
@@ -201,32 +278,43 @@ fn channel(q: &mut Quarter) {
 	}
 }
 
-// A deep, skew truss viewed against the sky. Copper signal cloth is
-// lashed below the deck in three strips, each with a different fall.
-fn gallery(q: &mut Quarter, height: f32) {
+// The lower truss doubles as a guard. Keep the middle of each bay
+// open so the three walks give different views of the falls.
+fn gallery(q: &mut Quarter) {
+	let length = 2. * (CENTRE - FACE);
+	q.block(-Vec3::Y * 0.24, vec3(length, 0.48, 3.1), wood(0x633e32));
 	for side in [-1., 1.] {
-		pier(q, height, side);
+		q.block(vec3(0., 0.006, side * 1.02), vec3(length, 0.016, 0.063), brass(GILT));
+		for i in -5..=5 {
+			let x = i as f32 * length / 11.;
+			q.block(vec3(x, 0.5, side * 1.31), vec3(2.52, 0.63, 0.06), cloth(0x843829));
+		}
 	}
-	q.block(Vec3::ZERO, vec3(39., 0.59, 3.1), alloy(INK));
-	q.block(Vec3::Y * 1.61, vec3(39., 2.84, 2.43), Finish::Window.tint(0x132831));
-	q.batter(Vec3::Y * 3.12, vec3(39., 0.34, 3.46), 0.95, stone_face(0x583632));
+	q.block(Vec3::Y * 3.04, vec3(length, 0.28, 3.46), wood(0x583632));
 	for side in [-1., 1.] {
-		q.block(vec3(0., 0.14, side * 1.58), vec3(39., 0.12, 0.08), brass(GILT));
-		for j in -6..=6 {
-			let x = j as f32 * 2.86;
-			let d = if j % 2 == 0 { 1.43 } else { -1.43 };
-			q.beam(
-				vec3(x - d, 0.22, side * 1.42),
-				vec3(x + d, 3.02, side * 1.42),
-				0.27,
-				alloy(0x825138),
-			);
+		let z = side * 1.42;
+		for (y, w, c) in [
+			(-0.12, 0.11, brass(GILT)),
+			(0.44, 0.88, alloy(0x293438)),
+			(0.95, 0.1, wood(0x995733)),
+			(2.82, 0.12, brass(GILT)),
+		] {
+			q.block(vec3(0., y, z), vec3(length, w, 0.19), c);
+		}
+		let pitch = length / 11.;
+		for j in -5..=5 {
+			let x = j as f32 * pitch;
+			let d = if j % 2 == 0 { pitch * 0.5 } else { -pitch * 0.5 };
+			q.beam(vec3(x - d, 0.08, z), vec3(x + d, 2.91, z), 0.21, alloy(0x91603b));
+			if j % 2 == 0 {
+				q.block(vec3(x, 2.87, side * 0.91), vec3(1.72, 0.08, 0.09), glow(EMBER));
+			}
 		}
 	}
 	for i in 0..3 {
 		let z = -1. + i as f32;
-		let a = vec3(-13., -0.23, z);
-		let b = vec3(13., -0.23, z);
+		let a = vec3(-13., -0.47, z);
+		let b = vec3(13., -0.47, z);
 		q.arc_sail(a, b, 0.82, 2.9 + i as f32 * 1.13, cloth([0x93402c, 0xc18439, 0x85322e][i]));
 	}
 }
@@ -330,31 +418,6 @@ fn rail(q: &mut Quarter, sign: f32) {
 	}
 }
 
-fn pier(q: &mut Quarter, height: f32, side: f32) {
-	let p = vec3(side * 17.1, -height, 0.);
-	q.block(
-		p + Vec3::Y * (height * 0.5 + 1.58),
-		vec3(4.92, height + 3.16, 5.31),
-		Finish::Window.tint(0x272437),
-	);
-	for dir in [-1., 1.] {
-		cut(
-			q,
-			p + vec3(side * 0.22, 0., dir * 2.73),
-			vec3(5.4, height + 8.8, 1.83),
-			-side * 0.12,
-			0.,
-			stone_face(0x59363a),
-		);
-		q.beam(
-			p + vec3(-side * 1.85, height - 4.82, dir * 1.17),
-			vec3(side * 10.53, -0.1, dir * 1.17),
-			0.51,
-			alloy(0x714532),
-		);
-	}
-}
-
 // The water peels away from each sill in a short arc. A shallow
 // sloping apron takes the foam back down to the level of the pool.
 fn fall(q: &mut Quarter, base: Vec3, width: f32) {
@@ -372,3 +435,40 @@ fn fall(q: &mut Quarter, base: Vec3, width: f32) {
 		from = to;
 	}
 }
+
+fn balcony(q: &mut Quarter, side: f32, from: f32, to: f32) {
+	let y = QUAY + 2. * FLOOR;
+	let length = to - from;
+	let at = vec3(side * 11.9, y, (to + from) * 0.5);
+	q.block(at - Vec3::Y * 0.15, vec3(1.82, 0.3, length + 3.), wood(0x72402b));
+	for dir in [-1., 1.] {
+		let z = at.z + dir * length * 0.5;
+		let start = vec3(side * 12.81, y, z);
+		let end = vec3(side * (CENTRE - FACE), y, z);
+		q.block(
+			start.midpoint(end) - Vec3::Y * 0.15,
+			vec3(CENTRE - FACE - 12.81, 0.3, 3.),
+			wood(0x72402b),
+		);
+		for edge in [-1., 1.] {
+			let offset = Vec3::Z * edge * 1.5;
+			let a = if edge == dir { vec3(side * 10.99, y, z) } else { start };
+			halls::guard(q, a + offset, end + offset);
+		}
+	}
+	for j in 0..6 {
+		let a = vec3(side * 10.99, y, from - 1.5 + j as f32 * (length + 3.) / 6.);
+		halls::guard(q, a, a + Vec3::Z * ((length + 3.) / 6.));
+		let b = vec3(side * 12.81, y, from + 1.5 + j as f32 * (length - 3.) / 6.);
+		halls::guard(q, b, b + Vec3::Z * ((length - 3.) / 6.));
+		q.beam(
+			b + vec3(side * 2.61, -2.42, 0.),
+			b + vec3(-side * 1.42, -0.21, 0.),
+			0.24,
+			alloy(0x774b3c),
+		);
+	}
+}
+
+#[cfg(test)]
+mod tests;
