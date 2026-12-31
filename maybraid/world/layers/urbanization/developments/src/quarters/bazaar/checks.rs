@@ -14,6 +14,24 @@ fn check(seed: u32, report: bool) -> Result<(usize, usize), &'static str> {
 	assert!(bytes <= 1024);
 	assert_eq!(plan.houses.iter().filter(|h| h.front == Front::Yard).count(), 2);
 	assert_eq!(plan.houses.iter().filter(|h| h.front == Front::Passage).count(), 4);
+	// The yards swap ends across seeds. Follow the pavement markers
+	// from the vault and check the actual merchant at the far end.
+	for h in plan.houses.iter().filter(|h| h.front != Front::Shop && h.at.x.abs() > 19.) {
+		let dye = match (h.front, h.trade) {
+			(Front::Yard, 1) => INDIGO,
+			(Front::Yard, 2) => MADDER,
+			(Front::Passage, _) => JADE,
+			_ => unreachable!(),
+		};
+		let strips = q.parts.iter().filter(|p| {
+			p.finish == tessera(dye)
+				&& p.center.x * h.at.x > 0.
+				&& (p.center.z - h.at.z).abs() < 1.
+				&& p.center.y < 0.05
+				&& p.scale.x > 10.
+		});
+		assert_eq!(strips.count(), 2, "seed {seed}, lane to {h:?}");
+	}
 	let street = spans(&q);
 	let mut ground = streets::Ground::new();
 	ground.add(&q);

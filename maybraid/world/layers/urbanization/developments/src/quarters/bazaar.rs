@@ -217,8 +217,8 @@ fn build(q: &mut Quarter, seed: u32, paving: ExchangePaving, gate: ExchangeGate)
 			// The two gaps lead to the courts. Repeat the color of the
 			// awning in the pavement and over the mouth of each lane.
 			if i == 0 || i == 4 {
-				let pottery = if i == 0 { side != court_side } else { side == court_side };
-				let dye = if pottery { INDIGO } else { MADDER };
+				let to_yard = (i == 4) == (side == court_side);
+				let dye = if to_yard { [INDIGO, MADDER][side] } else { JADE };
 				let lane = z.signum() * 9.;
 				for edge in [-1., 1.] {
 					q.block(
@@ -451,7 +451,7 @@ fn tower(q: &mut Quarter, center: Vec3, r: f32, h: f32) {
 }
 
 // A shared working court takes a merchant address. Clear the center
-// from street to street, with a shaded bench and a planted cistern.
+// from street to street, with a shaded bench and a cistern.
 fn yard(q: &mut Quarter, trade: u8) {
 	let dye = if trade == 1 { INDIGO } else { MADDER };
 	for side in [-1., 1.] {
