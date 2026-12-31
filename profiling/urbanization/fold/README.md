@@ -1,5 +1,7 @@
 # The Fold · Above the launch trench
 
+**[Next pass · Split field](Split.md)** compares the launch blades, flared terraces and open winch frames against this design.
+
 On seed 73, enter the west bank at the second arch from the south. Turn into a residential stair and climb four floors. Take the gallery back to the arch and cross above the rail. At the opposite end you can step straight into a freight hall. Follow the east gallery north for 52 metres to find the return bridge.
 
 [Walk the district](#walk-the-district) · [Compare plans](#compare-plans) · [Survey](#survey) · [Room catalog](#room-catalog)

@@ -28,7 +28,7 @@ The long hall keeps its translucent canopy. Four rows of traders leave a cross a
 
 ## The Fold
 
-**[New comparison, freight halls and route plans](../fold/README.md)**
+**[Split field · latest structural comparison](../fold/Split.md)** · [Freight halls and route plans](../fold/README.md)
 
 The images below record the earlier pass. Ten residential towers face a launch trench. Each floor has a continuous half-circle opening with thin mullions. Seed 73 has 27 studios and 51 two-bed layouts. The dark freight towers behind them were solid in this version.
 
