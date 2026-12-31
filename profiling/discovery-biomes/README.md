@@ -1,5 +1,7 @@
 # Benchmark Discovery across the biome survey
 
+For the follow-up on forest floors, use the [ground-cover GPU handoff](ground-cover.md) and its separate camera list.
+
 Measure the cost of the complete biome pass on a native GPU. Identify which regions miss a 60 Hz frame budget, which changed most against the old world, and whether the limiting work is GPU shading, CPU preparation, streaming or presentation. Preserve the visual changes during measurement. Return a ranked report before tuning.
 
 Use the [view list](views.csv) and the [survey notes](../../maybraid/world/layers/vegetation/tree-field-playground/captures/discovery-biomes/README.md). Each nonempty `reference` is relative to the [archived gallery](https://github.com/ramate-io/maybraid/tree/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/maybraid/world/layers/vegetation/tree-field-playground/captures/discovery-biomes). The PNGs document composition and camera placement. Use fresh captures from **both** builds to validate the workload.
