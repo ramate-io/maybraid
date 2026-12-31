@@ -236,39 +236,7 @@ fn clockhouse(q: &mut Quarter, h: SeededHash, w: f32, d: f32, wall: u32, dye: u3
 		}
 		q.vault(v(0., roof, front - 0.296), v(w - 0.13, lift - 0.08, 0.058), wall);
 		let dial = v(0., roof + 0.543, front - 0.362);
-		// A vertical escapement hangs below a sector of blue enamel.
-		// The outer arc counts daylight, the inner one counts the flood.
-		let face = dial - Vec3::Z * 0.035;
-		q.arc(face, v(0.73, 0.73, 0.119), Quat::IDENTITY, 230, 36, iron);
-		q.arc(
-			face - Vec3::Z * 0.064,
-			v(0.68, 0.68, 0.04),
-			Quat::IDENTITY,
-			218,
-			63,
-			tessera(0x17444d),
-		);
-		q.arc(face - Vec3::Z * 0.07, v(0.745, 0.745, 0.071), Quat::IDENTITY, 244, 94, BRONZE);
-		q.arc(
-			face - Vec3::Z * 0.104,
-			v(0.44, 0.44, 0.05),
-			Quat::IDENTITY,
-			181,
-			88,
-			marble(0xffebc9),
-		);
-		for i in -2..=2 {
-			let turn = Quat::from_rotation_z(i as f32 * 0.78);
-			q.arc(face - Vec3::Z * 0.112, v(0.68, 0.68, 0.042), turn, 6, 74, BRONZE);
-		}
-		let pin = face - Vec3::Z * 0.174;
-		let turn = Quat::from_rotation_z((h.unit(770) - 0.5) * 3.45);
-		q.beam(pin - turn * Vec3::Y * 0.21, pin + turn * Vec3::Y * 0.84, 0.047, brass(0xf1c582));
-		q.beam(pin, pin - Vec3::Y * 0.79, 0.038, BRONZE);
-		q.rot(pin - Vec3::Y * 0.72, v(0.18, 0.18, 0.16), Quat::from_rotation_z(PI * 0.25), BRONZE);
-		if !q.views.iter().any(|view| view.name == "dial") {
-			q.view("dial", dial + v(-1.1, -0.72, -2.7), dial, 0.88);
-		}
+		sector_clock(q, h, dial, iron);
 	}
 	let hand = if h.unit(449) < 0.5 { -1. } else { 1. };
 	let flue = v(hand * w * 0.35, roof, d * 0.237);
@@ -425,5 +393,27 @@ mod tests {
 					.all(|part| part.scale.min_element() > 0. && part.rotation.is_normalized()));
 			}
 		}
+	}
+}
+
+pub(super) fn sector_clock(q: &mut Quarter, h: SeededHash, dial: Vec3, metal: u32) {
+	// A vertical escapement hangs below a sector of blue enamel.
+	// The outer arc counts daylight, the inner one counts the flood.
+	let face = dial - Vec3::Z * 0.035;
+	q.arc(face, v(0.73, 0.73, 0.119), Quat::IDENTITY, 230, 36, metal);
+	q.arc(face - Vec3::Z * 0.064, v(0.68, 0.68, 0.04), Quat::IDENTITY, 218, 63, tessera(0x17444d));
+	q.arc(face - Vec3::Z * 0.07, v(0.745, 0.745, 0.071), Quat::IDENTITY, 244, 94, BRONZE);
+	q.arc(face - Vec3::Z * 0.104, v(0.44, 0.44, 0.05), Quat::IDENTITY, 181, 88, marble(0xffebc9));
+	for i in -2..=2 {
+		let turn = Quat::from_rotation_z(i as f32 * 0.78);
+		q.arc(face - Vec3::Z * 0.112, v(0.68, 0.68, 0.042), turn, 6, 74, BRONZE);
+	}
+	let pin = face - Vec3::Z * 0.174;
+	let turn = Quat::from_rotation_z((h.unit(770) - 0.5) * 3.45);
+	q.beam(pin - turn * Vec3::Y * 0.21, pin + turn * Vec3::Y * 0.84, 0.047, brass(0xf1c582));
+	q.beam(pin, pin - Vec3::Y * 0.79, 0.038, BRONZE);
+	q.rot(pin - Vec3::Y * 0.72, v(0.18, 0.18, 0.16), Quat::from_rotation_z(PI * 0.25), BRONZE);
+	if !q.views.iter().any(|view| view.name == "dial") {
+		q.view("dial", dial + v(-1.1, -0.72, -2.7), dial, 0.88);
 	}
 }

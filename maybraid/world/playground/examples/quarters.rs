@@ -38,7 +38,8 @@ use std::{
 };
 use urbanization_developments::quarters::{
 	CourtPlan, CourtRoom, ExchangeGate, ExchangePaving, ExchangePlan, Finish, FoldPlan, FoldRoom,
-	Form, Instance, MarketTradition, Quarter, QuarterKind, ShopFloor, View, WeirFloor, WeirPlan,
+	Form, Instance, MarketTradition, OrraPlan, OrraRoom, Quarter, QuarterKind, RainSkin, ShopFloor,
+	View, WeirFloor, WeirPlan,
 };
 use world_player::PlaygroundMode;
 
@@ -189,11 +190,18 @@ fn fold_mesh(skin: urbanization_developments::quarters::FoldSkin, coarse: bool) 
 	sweep.finish()
 }
 
+fn rain_mesh(skin: RainSkin, coarse: bool) -> Mesh {
+	let mut sweep = palm::Sweep::default();
+	sweep.rail(skin.steps(coarse), false, |t| skin.section(t));
+	sweep.finish()
+}
+
 fn shape(form: Form) -> Mesh {
 	match form {
 		Form::Arc { degrees, inner } => earth::arc(degrees, inner),
 		Form::Palm(skin) => palm::skin(skin),
 		Form::Fold(skin) => fold_mesh(skin, false),
+		Form::Rain(skin) => rain_mesh(skin, false),
 		Form::Shard => earth::shard(),
 		Form::Horn(skin) => earth::horn(skin),
 		Form::Batter(top) => earth::batter(top as f32 / 100.),
@@ -359,6 +367,7 @@ impl Kit<'_> {
 				| QuarterKind::BlackWeir
 				| QuarterKind::Exchange
 				| QuarterKind::Fold
+				| QuarterKind::Raincourt
 		)
 		.then(|| self.images.add(district::bake(q, site.rotation)));
 		*palette = Palette { field, ..default() };
@@ -431,6 +440,7 @@ enum Address {
 	Court(CourtRoom),
 	Shop(ShopFloor),
 	Fold(FoldRoom),
+	Orra(OrraRoom),
 }
 
 #[derive(Default)]
@@ -445,6 +455,7 @@ struct Capture {
 	court: Option<Box<CourtPlan>>,
 	exchange: Option<Box<ExchangePlan>>,
 	fold: Option<Box<FoldPlan>>,
+	orra: Option<Box<OrraPlan>>,
 	floors: HashMap<Address, Entity>,
 }
 
@@ -485,6 +496,13 @@ impl Capture {
 				.filter_map(|id| if let Address::Fold(k) = id { Some(*k) } else { None })
 				.collect();
 			plan.select(eye, &previous).into_iter().map(Address::Fold).collect()
+		} else if let Some(plan) = &self.orra {
+			let previous: Vec<_> = self
+				.floors
+				.keys()
+				.filter_map(|id| if let Address::Orra(k) = id { Some(*k) } else { None })
+				.collect();
+			plan.select(eye, &previous).into_iter().map(Address::Orra).collect()
 		} else if let Some(plan) = &self.court {
 			let previous: Vec<_> = self
 				.floors
@@ -518,6 +536,10 @@ impl Capture {
 				}
 				Address::Fold(key) => {
 					let Some(plan) = &self.fold else { continue };
+					plan.detail(key)
+				}
+				Address::Orra(key) => {
+					let Some(plan) = &self.orra else { continue };
 					plan.detail(key)
 				}
 				Address::Court(key) => {
@@ -695,6 +717,7 @@ fn compose(
 		capture.court = q.court.take();
 		capture.exchange = q.exchange.take();
 		capture.fold = q.fold.take();
+		capture.orra = q.orra.take();
 		capture.last_eye = None;
 		capture.floors.clear();
 		let root = kit.place(&mut commands, study.site, &q, kind, &mut capture.palette);
@@ -726,7 +749,8 @@ fn compose(
 	if (capture.weir.is_some()
 		|| capture.court.is_some()
 		|| capture.exchange.is_some()
-		|| capture.fold.is_some())
+		|| capture.fold.is_some()
+		|| capture.orra.is_some())
 		&& capture.last_eye != Some(view.eye)
 	{
 		capture.last_eye = Some(view.eye);

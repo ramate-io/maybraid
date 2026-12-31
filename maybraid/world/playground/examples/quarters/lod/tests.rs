@@ -271,3 +271,48 @@ fn fold_shells_keep_clean_faces_at_both_resolutions() {
 		}
 	}
 }
+
+#[test]
+fn orra_pages_keep_the_roofs_and_drop_the_workshop_tools() {
+	let mut templates = Templates::default();
+	for seed in [73, 114, 17] {
+		let q = Quarter::generate(QuarterKind::Raincourt, seed);
+		check_page(&q, &mut templates);
+		let plan = q.orra.as_ref().unwrap();
+		for id in plan.rooms() {
+			let room = plan.detail(id);
+			assert_eq!(room, plan.detail(id));
+			check_page(&room, &mut templates);
+		}
+		let mut last = Vec::new();
+		for view in &q.views {
+			last = plan.select(view.eye, &last);
+			assert!(last.len() <= OrraPlan::LIMIT);
+			match view.name {
+				"orra" | "orra-map" => assert!(last.is_empty()),
+				"orra-home" | "orra-gallery" | "orra-court" => assert!(!last.is_empty()),
+				_ => {}
+			}
+		}
+	}
+	for skin in [
+		RainSkin::Vault,
+		RainSkin::Strap,
+		RainSkin::Collar,
+		RainSkin::Lining,
+		RainSkin::Edge,
+		RainSkin::Cup,
+		RainSkin::Lip,
+	] {
+		for coarse in [true, false] {
+			let mesh = rain_mesh(skin, coarse);
+			let Some(VertexAttributeValues::Float32x3(normals)) =
+				mesh.attribute(Mesh::ATTRIBUTE_NORMAL)
+			else {
+				panic!("missing normals")
+			};
+			assert!(normals.iter().all(|&n| Vec3::from_array(n).is_normalized()), "{skin:?}");
+			assert_eq!(mesh.indices().unwrap().len(), 3 * (8 * skin.steps(coarse) + 4));
+		}
+	}
+}

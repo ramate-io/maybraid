@@ -15,7 +15,7 @@ pub(super) fn parts_with_bounds(q: &Quarter) -> impl Iterator<Item = (&Instance,
 	let simple = q.parts.iter().filter_map(|p| {
 		let mut center = p.center;
 		let radius = match p.form {
-			Form::Fold(_) => return None, // bounded per section below
+			Form::Rain(_) | Form::Fold(_) => return None, // bounded per section below
 			Form::Boulder => p.scale * 1.17,
 			Form::Blade => p.scale * vec3(3.5, 1., 1.5),
 			Form::Ware(_) => {
@@ -67,13 +67,19 @@ pub(super) fn parts_with_bounds(q: &Quarter) -> impl Iterator<Item = (&Instance,
 		.parts
 		.iter()
 		.filter_map(|p| match p.form {
-			Form::Fold(skin) => Some((p, skin)),
+			Form::Fold(skin) => Some((p, skin.steps(false))),
+			Form::Rain(skin) => Some((p, skin.steps(false))),
 			_ => None,
 		})
-		.flat_map(|(p, skin)| {
-			let n = skin.steps(false);
+		.flat_map(|(p, n)| {
 			let ring = move |i| {
-				skin.section(i as f32 / n as f32).map(|v| p.center + p.rotation * (p.scale * v))
+				let t = i as f32 / n as f32;
+				match p.form {
+					Form::Fold(skin) => skin.section(t),
+					Form::Rain(skin) => skin.section(t),
+					_ => unreachable!(),
+				}
+				.map(|v| p.center + p.rotation * (p.scale * v))
 			};
 			let mut previous = ring(0);
 			(1..=n).map(move |i| {

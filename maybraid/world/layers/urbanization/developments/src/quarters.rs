@@ -31,6 +31,7 @@ pub use choir::HornSkin;
 pub use fold::{FoldPlan, FoldRoom, FoldSkin};
 pub use modern::loom::{CourtDeck, CourtPlan, CourtRoom};
 pub use modern::profile::{collector, terrace, Drape, PalmSkin};
+pub use rain::{OrraPlan, OrraRoom, RainSkin};
 pub use site::QuarterSite;
 pub use souk::MarketTradition;
 pub use weir::{WeirFloor, WeirPlan};
@@ -61,6 +62,7 @@ pub enum Form {
 	},
 	Horn(HornSkin),
 	Fold(FoldSkin),
+	Rain(RainSkin),
 	Palm(PalmSkin),
 	/// Cut stone with an oblique crown, centred in a unit box.
 	Shard,
@@ -164,6 +166,7 @@ pub struct Quarter {
 	pub court: Option<Box<CourtPlan>>,
 	pub exchange: Option<Box<ExchangePlan>>,
 	pub fold: Option<Box<FoldPlan>>,
+	pub orra: Option<Box<OrraPlan>>,
 	origin: Vec3,
 	rotation: Quat,
 }

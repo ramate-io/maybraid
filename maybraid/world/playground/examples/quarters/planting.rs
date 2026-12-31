@@ -97,13 +97,16 @@ fn grow(
 	// Tint the native crowns with the district palette.
 	if matches!(
 		kind,
-		QuarterKind::Meridian
+		QuarterKind::Raincourt
+			| QuarterKind::Meridian
 			| QuarterKind::Eclipse
 			| QuarterKind::PalmCourt
 			| QuarterKind::LoomGate
 			| QuarterKind::BlackWeir
 	) {
-		let palette = if kind == QuarterKind::BlackWeir {
+		let palette = if kind == QuarterKind::Raincourt {
+			[0x62814f, 0x296558, 0x77914b]
+		} else if kind == QuarterKind::BlackWeir {
 			[0x24433f, 0x536244, 0x275456]
 		} else if matches!(kind, QuarterKind::PalmCourt | QuarterKind::LoomGate) {
 			[0x337563, 0x6b965f, 0x296261]

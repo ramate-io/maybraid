@@ -116,6 +116,7 @@ impl Catalog {
 				| QuarterKind::LoomGate
 				| QuarterKind::Exchange
 				| QuarterKind::Fold
+				| QuarterKind::Raincourt
 		) && std::env::var_os("MAYBRAID_QUARTER_REFERENCE").is_none()
 			&& adapter
 				.get_downlevel_capabilities()
