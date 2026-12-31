@@ -15,7 +15,7 @@ use bevy::{
 	render::storage::ShaderBuffer,
 };
 use characters::{CharacterHeading, CharacterRoot, LocomotionCapsule};
-use damage::Health;
+use damage::{Downed, Health};
 use firearm_user::PackedFirearmPose;
 use mesh::{Coat, Layout, Look, Templates};
 use mob_intelligence::{MobId, MobSlot};
@@ -356,7 +356,13 @@ fn publish(
 	mut coats: ResMut<Assets<Coat>>,
 	mut buffers: ResMut<Assets<ShaderBuffer>>,
 	cameras: Query<(&GlobalTransform, &Camera), With<Camera3d>>,
-	mut members: Query<(&ChildOf, &CharacterHeading, &mut CrowdMember, Option<&PackedFirearmPose>)>,
+	mut members: Query<(
+		&ChildOf,
+		&CharacterHeading,
+		&mut CrowdMember,
+		Option<&PackedFirearmPose>,
+		Option<&Visibility>,
+	)>,
 	bodies: Query<(
 		&Transform,
 		&LinearVelocity,
@@ -365,6 +371,7 @@ fn publish(
 		&Health,
 		Option<&Visibility>,
 		Option<&PackAttack>,
+		Option<&Downed>,
 	)>,
 	mut impulses: MessageReader<PackImpulse>,
 ) {
@@ -375,12 +382,16 @@ fn publish(
 		page.mask = 0;
 		page.armed = false;
 	}
-	for (parent, heading, mut h, weapon) in &mut members {
-		let Ok((root, v, ground, grounded, hp, visibility, attack)) = bodies.get(parent.parent())
+	for (parent, heading, mut h, weapon, visual) in &mut members {
+		let Ok((root, v, ground, grounded, hp, visibility, attack, downed)) =
+			bodies.get(parent.parent())
 		else {
 			continue;
 		};
-		if hp.current <= 0. || visibility == Some(&Visibility::Hidden) {
+		if (hp.current <= 0. && downed.is_none())
+			|| visibility == Some(&Visibility::Hidden)
+			|| visual == Some(&Visibility::Hidden)
+		{
 			continue;
 		}
 
@@ -408,7 +419,8 @@ fn publish(
 		// append two normalized socket positions per lane. A negative
 		// tick encodes a valid grip pair, including at tick zero.
 		let mut tick = (h.tick & 0xffffff) as f32;
-		if let Some(hands) = weapon.and_then(PackedFirearmPose::hands) {
+		if let Some(hands) = weapon.filter(|_| downed.is_none()).and_then(PackedFirearmPose::hands)
+		{
 			let right = normal.cross(heading.0).normalize_or_zero();
 			let forward = right.cross(normal);
 			page.grips[h.slot] = hands.map(|hand| {
@@ -421,10 +433,16 @@ fn publish(
 		} else {
 			page.grips[h.slot] = [Vec4::ZERO; 2];
 		}
+		// Reuse the strike channel. A downed body has no strike left and
+		// its visual is owned by the existing corpse/dissolve lifetime.
+		let phase = match downed {
+			Some(death) => -((frame.elapsed_secs() - death.at) / 0.73).clamp(0.001, 1.),
+			None => attack.map_or(0., PackAttack::phase),
+		};
 		page.records[h.slot] = [
 			feet.extend(h.height),
 			heading.0.extend(h.travel),
-			Vec4::new(v.x, attack.map_or(0., PackAttack::phase), v.z, h.seed),
+			Vec4::new(v.x, phase, v.z, h.seed),
 			normal.extend(h.hit),
 			Vec4::new(time.elapsed_secs_wrapped(), contact, tick, hp.current / hp.max),
 		];

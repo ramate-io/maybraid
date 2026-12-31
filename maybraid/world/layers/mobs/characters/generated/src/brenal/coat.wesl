@@ -1,6 +1,6 @@
 import bevy_pbr::render::{mesh_functions, view_transformations::position_world_to_clip};
 
-// World-space feet and scale, +Z heading and stride, XZ velocity with attack phase in Y and seed in W,
+// World-space feet and scale, +Z heading and stride, XZ velocity with strike phase (negative for falling) in Y and seed in W,
 // support plane and hit envelope, fixed seconds / grounded / signed tick (negative when armed) / HP.
 struct Member {
     feet: vec4<f32>,
@@ -250,14 +250,43 @@ fn vertex(v: Vertex) -> Painted {
         out.color = vec3<f32>(0.);
         return out;
     }
-    var local: vec3<f32>;
-    if species == 1u {
-        local = pose(v,m);
-    } else {
-        local = crowd_pose(v,m,species,i);
+    // The mandible reuses the two idle leg channels for its hinge.
+    // Articulate in bind space, before neck yaw, lunge or hill alignment.
+    var articulated = v;
+    if v.weights.x < 0. {
+        let phase = m.velocity.y;
+        let open = smoothstep(.09,.56,phase)*(1.-smoothstep(.78,1.,phase));
+        let rebound = .16*smoothstep(1.,1.22,phase)*(1.-smoothstep(1.22,1.7,phase));
+        let angle = select(.71,.93,species==1u)*(open+rebound);
+        let hinge = vec2<f32>(v.weights.y,-v.weights.x);
+        articulated.position = vec3<f32>(v.position.x,bend(v.position.yz,hinge,angle));
+        articulated.weights = vec4<f32>(0.,0.,1.,0.);
     }
-    if m.velocity.y > 0. {
-        local = strike_pose(local,v,species,m.velocity.y);
+    var local: vec3<f32>;
+    if m.velocity.y < 0. {
+        // Fold the legs, roll onto the support plane, then hold still
+        // until the gameplay corpse retires or the spirit effect hides it.
+        let t = -m.velocity.y;
+        let fold = smoothstep(0.,.51,t);
+        let roll = smoothstep(.19,.88,t);
+        let quad = species==1u || proportions(species).y>0.;
+        let side = select(-1.,1.,m.velocity.w>.5);
+        let spread = select(.13,.21,quad);
+        var b = v.position;
+        b.z -= articulated.weights.x*fold*select(.12,-.10,quad && b.z<0.);
+        b.y -= .09*fold*articulated.weights.z;
+        let lean = bend(b.xy,vec2<f32>(0.,.36),side*(1.49*roll+.10*sin(t*3.14159)));
+        let height = mix(b.y*(1.-.43*fold),lean.y-.36+spread,roll);
+        local = vec3<f32>(lean.x, max(.005,height),b.z);
+    } else {
+        if species == 1u {
+            local = pose(articulated,m);
+        } else {
+            local = crowd_pose(articulated,m,species,i);
+        }
+        if m.velocity.y > 0. {
+            local = strike_pose(local,articulated,species,m.velocity.y);
+        }
     }
     local *= m.feet.w;
     let up = m.support.xyz;

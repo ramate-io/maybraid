@@ -399,3 +399,33 @@ fn ducking_out_of_range_during_windup_evades_the_hit() {
 	assert!(page(&app).records[0][2].y > 1.);
 	assert_eq!(app.world().get::<Health>(grazer).unwrap().current, 100.);
 }
+
+#[test]
+fn downed_pack_member_falls_then_yields_to_the_spirit_effect() {
+	let mut app = fixture();
+	let body = member(&mut app, 0, 0.);
+	member(&mut app, 1, 1.);
+	app.update();
+	let at = app.world().resource::<Time>().elapsed_secs();
+	app.world_mut().get_mut::<Health>(body).unwrap().current = 0.;
+	app.world_mut()
+		.entity_mut(body)
+		.insert(Downed { at, source: None, point: Vec3::ZERO });
+	app.update();
+	assert_eq!(page(&app).mask, 3);
+	assert!(page(&app).records[0][2].y < 0.);
+	for _ in 0..40 {
+		app.update();
+	}
+	assert_eq!(page(&app).records[0][2].y, -1.);
+	let visual = app
+		.world()
+		.get::<Children>(body)
+		.unwrap()
+		.iter()
+		.find(|&id| app.world().get::<CrowdMember>(id).is_some())
+		.unwrap();
+	app.world_mut().entity_mut(visual).insert(Visibility::Hidden);
+	app.update();
+	assert_eq!(page(&app).mask, 2);
+}

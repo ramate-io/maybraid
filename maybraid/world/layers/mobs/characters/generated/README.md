@@ -70,9 +70,13 @@ player. Watch the hunter’s first movement to tell which strike is coming.
 
 | Hunter | Windup | Strike | Base damage |
 | --- | ---: | --- | ---: |
-| Brenal | 0.30 s | Crouches, then springs forward with its forepaws | 16 |
+| Brenal | 0.30 s | Crouches, then springs forward and bites | 16 |
 | Claber | 0.40 s | Rocks back onto its hind feet, then slams its crown down | 21 |
-| Croconot | 0.50 s | Coils sideways and sweeps its head across the target | 26 |
+| Croconot | 0.50 s | Coils sideways and snaps its jaws in a sweep | 26 |
+
+Brenal and Croconot open their jaws during the windup and close them at
+impact. The shader turns a separate lower jaw about a hinge in the head.
+Caole, Epiphant, Hars, Sonyak and Ylter have no offensive pack strike.
 
 The build adds its damage bonus. At impact the hunter checks the original
 target, sighting, direction, reach and cover again. A successful strike sends
@@ -86,6 +90,11 @@ damage systems. The console reports each impact and remaining health.
 mkdir -p /tmp/strikes
 STRIKE_DIR=/tmp/strikes cargo run --locked -p mob-characters --example strikes
 ```
+
+Set `STRIKE_DOWN=1` to start each Hars at 15 HP and record the fall.
+Downed members fold and roll onto the terrain over 0.73 seconds, using
+the same packed draw. In Discovery the corpse system then hides the body
+for the spirit effect. The standalone example stops at the resting pose.
 
 ## Repeatable visual check
 

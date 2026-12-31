@@ -1,6 +1,7 @@
 //! Repeatable strike footage. Stage three sightings and stationary targets.
 //! Production targeting, timers, shader, flinch and damage resolve each encounter.
 //! Set STRIKE_DIR to an existing directory to write 30 fps PNG sequences.
+//! Set STRIKE_DOWN=1 to stage lethal contact and show the packed fall.
 use avian3d::prelude::LinearVelocity;
 use bevy::{
 	prelude::*,
@@ -23,13 +24,14 @@ use std::{path::PathBuf, time::Duration};
 
 const SPECIES: [CharacterSpecies; 3] =
 	[CharacterSpecies::Brenal, CharacterSpecies::Claber, CharacterSpecies::Croconot];
-const FRAMES: usize = 42;
+const FRAMES: usize = 56;
 
 #[derive(Resource, Default)]
 struct Reel {
 	pairs: Vec<(Entity, Entity, Transform)>,
 	hits: [usize; 3],
 	frame: usize,
+	lethal: bool,
 }
 
 fn main() {
@@ -67,6 +69,7 @@ fn setup(
 	mut meshes: ResMut<Assets<Mesh>>,
 	mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
+	reel.lethal = std::env::var_os("STRIKE_DOWN").is_some_and(|v| v == "1");
 	commands.spawn((Camera3d::default(), Transform::default()));
 	let floor = meshes.add(Cylinder::new(1., 0.02).mesh().resolution(96).build());
 	let sand = materials.add(StandardMaterial {
@@ -127,7 +130,7 @@ fn setup(
 				width * 0.45,
 			)),
 		));
-		let eye = Vec3::new(0.16, [0.18, 0.24, 0.46][i], 1.).normalize() * width * 0.88;
+		let eye = Vec3::new(-0.14, [0.12, 0.21, 0.26][i], 1.).normalize() * width * 0.88;
 		reel.pairs.push((
 			a,
 			b,
@@ -143,12 +146,16 @@ fn cue(
 	mut camera: Query<&mut Transform, With<Camera3d>>,
 	mut hunters: Query<(&mut CombatTargeting, &mut SpottingUser)>,
 	bodies: Query<&Transform, Without<Camera3d>>,
+	mut hp: Query<&mut Health>,
 ) {
 	reel.frame += 1;
 	let Some(frame) = reel.frame.checked_sub(12) else { return };
 	let Some(&(a, b, pose)) = reel.pairs.get(frame / FRAMES) else { return };
 	*camera.single_mut().unwrap() = pose;
-	if frame % FRAMES < 7 {
+	if frame % FRAMES == 0 && reel.lethal {
+		hp.get_mut(b).unwrap().current = 15.;
+	}
+	if frame % FRAMES < 7 || frame % FRAMES >= 29 {
 		return;
 	}
 	let position = bodies.get(b).unwrap().translation;
@@ -176,6 +183,9 @@ fn record(
 			.position(|&(a, b, _)| hit.source == Some(a) && hit.target == b)
 			.unwrap();
 		assert!(hit.applied > 0.);
+		if reel.lethal {
+			assert_eq!(hp.get(hit.target).unwrap().current, 0.);
+		}
 		reel.hits[i] += 1;
 		println!(
 			"impact {:?} frame={} damage={} hp={}",

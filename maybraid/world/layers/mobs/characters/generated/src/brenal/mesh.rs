@@ -1,4 +1,6 @@
 //! The same bind vertices, weights and indices feed both draw paths.
+#[path = "jaw.rs"]
+mod jaw;
 use super::{CharacterSpecies, CAP};
 use bevy::{
 	asset::RenderAssetUsages,
@@ -147,7 +149,9 @@ impl Templates {
 			let h = self.decoded.entry((look, far)).or_insert_with(|| {
 				let index = (look.0 as usize * 3 + look.1) * 2 + usize::from(far);
 				let mut bytes = self.source[index];
-				Hide::read(&mut bytes)
+				let mut hide = Hide::read(&mut bytes);
+				hide.add_jaw(look.0, far);
+				hide
 			});
 			out.append(h, lane, look.0);
 		}
@@ -195,7 +199,13 @@ mod tests {
 				let index = (i * 3 + look) * 2;
 				let [near, far] = [index, index + 1].map(|id| {
 					let mut bytes = library.source[id];
-					let h = Hide::read(&mut bytes);
+					let mut h = Hide::read(&mut bytes);
+					h.add_jaw(species, id != index);
+					let bites =
+						matches!(species, CharacterSpecies::Brenal | CharacterSpecies::Croconot);
+					assert_eq!(h.weights.iter().any(|w| w[0] < 0.), bites);
+					assert_eq!(h.weights.len(), h.points.len());
+					assert_eq!(h.colors.len(), h.points.len());
 					assert!(bytes.is_empty() && !h.points.is_empty());
 					assert!(h.points.iter().flatten().all(|x| x.is_finite()));
 					assert!(h.indices.iter().all(|&i| (i as usize) < h.points.len()));
