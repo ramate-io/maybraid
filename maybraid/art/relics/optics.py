@@ -115,6 +115,12 @@ def sight(house, scope):
     def foot(y,h,a,b,z,face,side):
         mesh.extrude([(-a,y),(a,y),(b,y+h),(-b,y+h)],z,length,face,side)
 
+    # Pipit receivers sit lower than the Quarry. Bring a stepped saddle
+    # down to the rail without shifting the optical axis or zoom.
+    if house in ("Sandpiper", "Redstart"):
+        foot(-3.90,.48,.85,.80,front+.02,ink,BLACK)
+        foot(-3.47,.13,.81,.81,front,GOLD,BRONZE)
+        foot(-3.37,.70,.76,.53,front+.05,ink,glaze)
     foot(-2.73,1.45,.56,.43,front+.04,ink,BLACK)
     foot(-2.36,.13,.64,.64,front-.022,GOLD,BRONZE)
     foot(-2.20,.055,.57,.57,front-.036,light,ink)
