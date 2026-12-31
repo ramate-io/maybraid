@@ -1,4 +1,8 @@
-# Meridian · The launch vault
+# Meridian · The ochre vault
+
+**[Compare the new white marble vault and garden with this version](Marble.md)**
+
+This study records the ochre variant. Use `--ochre-vault` to reproduce these views.
 
 [![The gate, customs houses and covered quays](meridian-face.webp)](meridian-face.webp)
 
@@ -83,15 +87,15 @@ cargo test --locked -p maybraid-world-playground -p urbanization-developments -p
 cargo test --locked -p urbanization-developments --lib meridian_corpus -- --ignored --nocapture
 export MAYBRAID_VISUAL_STYLE=native MAYBRAID_SHADOWS=low MAYBRAID_CANOPY_SHADOWS=proxy
 export MAYBRAID_SKY_PHASE=0.56 MAYBRAID_QUARTER_AUDIT=1
-cargo run --locked -p maybraid-world-playground --example quarters -- out/meridian 73 \
+cargo run --locked -p maybraid-world-playground --example quarters -- out/meridian 73 --ochre-vault \
   span slip port flight meridian-gallery meridian-face meridian-customs \
   meridian-shop meridian-loft meridian-steps meridian-watch meridian-portal \
   meridian-pit meridian-cradle meridian-board meridian-floor meridian-map \
   meridian-approach
-cargo run --locked -p maybraid-world-playground --example quarters -- out/meridian-114 114 \
+cargo run --locked -p maybraid-world-playground --example quarters -- out/meridian-114 114 --ochre-vault \
   span port slip meridian-gallery meridian-board meridian-approach
 for seed in 73 114; do
-  cargo run --locked -p maybraid-world-playground --example quarters -- "out/berths-$seed" "$seed" \
+  cargo run --locked -p maybraid-world-playground --example quarters -- "out/berths-$seed" "$seed" --ochre-vault \
     meridian-broadside meridian-hull span
 done
 ```

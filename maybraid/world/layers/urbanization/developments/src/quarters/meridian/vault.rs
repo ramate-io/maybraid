@@ -1,41 +1,26 @@
 use super::*;
 use apron::rail;
 
-pub(super) fn build(q: &mut Quarter, crossings: [f32; 3]) {
+pub(super) fn build(q: &mut Quarter, crossings: [f32; 3], vault: MeridianVault) {
 	// Keep all eleven stations. Shorten the springings over the three
 	// transverse passages, including the inlaid inner skin.
 	for i in 0..11 {
 		let z = 5. - 5. * i as f32;
 		let open = crossings.contains(&z);
-		let cut = if open { 144 } else { 180 };
-		let r = if i % 5 == 0 { 1. } else { 0.949 };
-		let main = if i % 5 == 0 { ashlar(0xc09d79) } else { basalt(0x706066) };
-		q.arc(v(0., 0., z), v(33. * r, 58. * r, 5.), Quat::IDENTITY, cut, 67, main);
-		for (width, h, d, dz, ratio, finish) in [
-			(22.6, 39.44, 0.64, 2.14, 94, INK),
-			(21.47, 37.35, 0.23, 2.36, 98, COPPER),
-			(21.11, 36.96, 0.16, 2.38, 99, if open { OPAL } else { LAMP }),
-			(22.16, 38.93, 0.36, -1.78, 96, TEAL),
-		] {
-			q.arc(v(0., 0., z + dz), v(width * r, h * r, d), Quat::IDENTITY, cut, ratio, finish);
+		match vault {
+			MeridianVault::Marble => marble::station(q, i, z, open),
+			MeridianVault::Ochre => ochre(q, i, z, open),
 		}
 		for s in [-1., 1.] {
-			let h = 42. - i as f32 * 1.81;
-			let base = if open { 11.5 } else { 0. };
-			q.batter(
-				v(s * 30., (h + base) * 0.5, z),
-				v(8.1, h - base, 4.72),
-				0.48,
-				basalt(0x65514a),
-			);
-			q.blade(v(s * 30., h, z), v(1.66, 9.41, 1.66), Quat::from_rotation_z(0.17 * s), BRONZE);
-			for (x, w, finish) in [(10., 0.61, TEAL), (9.57, 0.093, COPPER), (10.43, 0.093, COPPER)]
+			let guide = if vault == MeridianVault::Marble { 2.85 } else { 10. };
+			for (x, w, finish) in
+				[(guide, 0.61, TEAL), (guide - 0.43, 0.093, COPPER), (guide + 0.43, 0.093, COPPER)]
 			{
 				q.block(v(x * s, 0.018, z), v(w, 0.042, 4.99), finish);
 			}
 			for j in 0..3 {
 				q.block(
-					v(10. * s, 0.044, z + 1.6 * (j as f32 - 1.)),
+					v(guide * s, 0.044, z + 1.6 * (j as f32 - 1.)),
 					v(0.32, 0.024, 0.42),
 					if open { OPAL } else { LAMP },
 				);
@@ -89,7 +74,9 @@ pub(super) fn build(q: &mut Quarter, crossings: [f32; 3]) {
 			rail(q, v(s * 48., 0., z), v(s * 62.83, 0., z));
 		}
 	}
-	face(q);
+	if vault == MeridianVault::Ochre {
+		face(q);
+	}
 }
 
 fn face(q: &mut Quarter) {
@@ -137,4 +124,25 @@ fn face(q: &mut Quarter) {
 		q.beam(v(0., 42.7, 10.25), v(1.81 * s, 52.6, 10.32), 0.128, LAMP);
 	}
 	q.ball(v(0., 48.5, 10.35), v(0.64, 2.11, 0.4), OPAL);
+}
+
+fn ochre(q: &mut Quarter, i: usize, z: f32, open: bool) {
+	let cut = if open { 144 } else { 180 };
+	let r = if i % 5 == 0 { 1. } else { 0.949 };
+	let main = if i % 5 == 0 { ashlar(0xc09d79) } else { basalt(0x706066) };
+	q.arc(v(0., 0., z), v(33. * r, 58. * r, 5.), Quat::IDENTITY, cut, 67, main);
+	for (width, h, d, dz, ratio, finish) in [
+		(22.6, 39.44, 0.64, 2.14, 94, INK),
+		(21.47, 37.35, 0.23, 2.36, 98, COPPER),
+		(21.11, 36.96, 0.16, 2.38, 99, if open { OPAL } else { LAMP }),
+		(22.16, 38.93, 0.36, -1.78, 96, TEAL),
+	] {
+		q.arc(v(0., 0., z + dz), v(width * r, h * r, d), Quat::IDENTITY, cut, ratio, finish);
+	}
+	for s in [-1., 1.] {
+		let h = 42. - i as f32 * 1.81;
+		let base = if open { 11.5 } else { 0. };
+		q.batter(v(s * 30., (h + base) * 0.5, z), v(8.1, h - base, 4.72), 0.48, basalt(0x65514a));
+		q.blade(v(s * 30., h, z), v(1.66, 9.41, 1.66), Quat::from_rotation_z(0.17 * s), BRONZE);
+	}
 }

@@ -29,7 +29,7 @@ mod weir;
 pub use bazaar::{ExchangeGate, ExchangePaving, ExchangePlan, ShopFloor};
 pub use choir::{HornSkin, PodSkin, VesperPlan, VesperRoom};
 pub use fold::{FoldPlan, FoldRoom, FoldSkin};
-pub use meridian::{port_veil, Hull, MeridianPlan, PortRoom, PORT_EAVE};
+pub use meridian::{port_veil, Hull, MeridianPlan, MeridianVault, PortRoom, PORT_EAVE};
 pub use modern::loom::{CourtDeck, CourtPlan, CourtRoom};
 pub use modern::profile::{collector, terrace, Drape, PalmSkin};
 pub use rain::{OrraPlan, OrraRoom, RainSkin};
@@ -343,7 +343,7 @@ impl Quarter {
 			QuarterKind::PalmCourt => modern::build(&mut q, seed),
 			QuarterKind::LoomGate => modern::loom::build(&mut q, seed),
 			QuarterKind::BlackWeir => weir::build(&mut q, seed),
-			QuarterKind::Meridian => meridian::build(&mut q, seed),
+			QuarterKind::Meridian => return Self::meridian(seed, MeridianVault::Marble),
 			QuarterKind::Eclipse => meridian::eclipse(&mut q, seed),
 		}
 		q

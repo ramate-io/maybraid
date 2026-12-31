@@ -1,5 +1,5 @@
 //! Photograph generated districts on a streamed Discovery site.
-//! cargo run -p maybraid-world-playground --example quarters -- OUT [seed] [--disk-gate|--gallery-gate] [--inlaid] [view ...]
+//! cargo run -p maybraid-world-playground --example quarters -- OUT [seed] [--disk-gate|--gallery-gate] [--inlaid] [--ochre-vault] [view ...]
 #[path = "quarters/arcade.rs"]
 mod arcade;
 #[path = "quarters/district.rs"]
@@ -40,8 +40,9 @@ use std::{
 };
 use urbanization_developments::quarters::{
 	CourtPlan, CourtRoom, ExchangeGate, ExchangePaving, ExchangePlan, Finish, FoldPlan, FoldRoom,
-	Form, Instance, MarketTradition, MeridianPlan, OrraPlan, OrraRoom, PodSkin, PortRoom, Quarter,
-	QuarterKind, RainSkin, ShopFloor, VesperPlan, VesperRoom, View, WeirFloor, WeirPlan,
+	Form, Instance, MarketTradition, MeridianPlan, MeridianVault, OrraPlan, OrraRoom, PodSkin,
+	PortRoom, Quarter, QuarterKind, RainSkin, ShopFloor, VesperPlan, VesperRoom, View, WeirFloor,
+	WeirPlan,
 };
 use world_player::PlaygroundMode;
 
@@ -61,11 +62,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 	let seed = args.next().map(|v| v.parse()).transpose()?.unwrap_or(73);
 	let mut selected: Vec<_> = args.collect();
 	let mut gate = ExchangeGate::default();
+	let mut vault = MeridianVault::Marble;
 	let mut road = ExchangePaving::Flagstone;
 	selected.retain(|arg| {
 		match arg.as_str() {
 			"--disk-gate" => gate = ExchangeGate::Round,
 			"--gallery-gate" => gate = ExchangeGate::Gallery,
+			"--ochre-vault" => vault = MeridianVault::Ochre,
 			"--inlaid" => road = ExchangePaving::Inlaid,
 			_ => return true,
 		}
@@ -97,6 +100,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 		}
 		let mut q = if kind == QuarterKind::Exchange {
 			Quarter::exchange_with_gate(seed, road, gate)
+		} else if kind == QuarterKind::Meridian {
+			Quarter::meridian(seed, vault)
 		} else {
 			Quarter::generate(kind, seed)
 		};

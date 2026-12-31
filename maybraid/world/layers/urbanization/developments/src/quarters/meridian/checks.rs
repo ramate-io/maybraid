@@ -46,6 +46,21 @@ impl Survey {
 			let up = p.rotation.inverse() * Vec3::Y;
 			let half = match p.form {
 				Form::Arc { degrees, inner } => {
+					// Horizontal garden terraces have their height along
+					// local Z. Test the walker's full height against each rim.
+					if up.z.abs() > 0.999 {
+						let floor = -d.z * up.z;
+						if floor + s.z * 0.5 >= 0.201 && floor - s.z * 0.5 <= 1.81 {
+							let r = d.truncate().length();
+							assert!(
+								r < s.x * inner as f32 * 0.01 - R
+									|| r > s.x + R || d.x.atan2(d.y).abs()
+									> (degrees as f32 * 0.5).to_radians() + (R / r).asin(),
+								"{at:?} hits terrace {p:?}"
+							);
+						}
+						continue;
+					}
 					// Test vertical arch sectors in their own plane. A box
 					// around the vault would falsely block the whole nave.
 					if d.z.abs() > s.z * 0.5 + R {
@@ -105,8 +120,8 @@ impl Survey {
 	}
 }
 
-fn routes(seed: u32) {
-	let mut q = Quarter::generate(QuarterKind::Meridian, seed);
+fn routes(seed: u32, vault: MeridianVault) {
+	let mut q = Quarter::meridian(seed, vault);
 	let plan = *q.ports.as_deref().unwrap();
 	let bays = plan.bays();
 	let base = q.parts.len();
@@ -125,6 +140,29 @@ fn routes(seed: u32) {
 	let bound = base + counts.iter().rev().take(MeridianPlan::LIMIT).sum::<usize>();
 	assert!(bound * size_of::<Instance>() < 384 * 1024, "{bound} instances");
 	let survey = Survey::new(q.parts);
+	if vault == MeridianVault::Marble {
+		let hull = q.views.iter().find(|v| v.name == "meridian-hull").unwrap();
+		assert!(hull.eye.x.abs() + R < 63.2);
+		let [front, mid, rear] = plan.crossings();
+		let z = marble::garden_z(plan.crossings());
+		let (a, b) = if z > mid { (front, mid) } else { (mid, rear) };
+		// Enter from each street and follow the curve between the
+		// reflecting pool and the edge of the stone bench.
+		let walk = |angle: f32| v(18. - 10.48 * angle.cos(), DECK, z + 10.48 * angle.sin());
+		for (s, street) in [(1., a), (-1., b)] {
+			let tip = walk(s * 0.6);
+			survey.line(v(tip.x, DECK, street), tip);
+			for j in 0..20 {
+				survey.line(walk(s * 0.03 * j as f32), walk(s * 0.03 * (j + 1) as f32));
+			}
+		}
+		survey.line(walk(0.), v(7.95, DECK, z));
+		let grove: Vec<_> = q.trees.iter().filter(|p| p.z < 0.).collect();
+		assert_eq!(grove.len(), 3);
+		for root in grove {
+			assert!(root.x > 10. && root.x < 15. && root.z < a - 3. && root.z > b + 3.);
+		}
+	}
 	let at = |x, y, z| v(x, y + DECK, z);
 	survey.line(at(0., 0., 63.), at(0., 0., -52.));
 	for j in 0..30 {
@@ -184,7 +222,27 @@ fn meridian_routes() {
 	assert_eq!(size_of::<MeridianPlan>(), 4);
 	assert_eq!(size_of::<PortRoom>(), 1);
 	for seed in [0, 17, 73, 114, u32::MAX] {
-		routes(seed);
+		routes(seed, MeridianVault::Marble);
+	}
+}
+
+#[test]
+fn meridian_vaults_share_the_port() {
+	for seed in [0, 73, 114] {
+		let marble = Quarter::generate(QuarterKind::Meridian, seed);
+		let ochre = Quarter::meridian(seed, MeridianVault::Ochre);
+		assert_eq!(marble.ports, ochre.ports);
+		assert_eq!(marble.trees.len(), ochre.trees.len() + 3);
+		let arch = |q: &Quarter| {
+			q.parts
+				.iter()
+				.filter(|p| matches!(p.form, Form::Arc { .. }))
+				.map(|p| p.center.y + p.scale.y - DECK)
+				.fold(0., f32::max)
+		};
+		assert_eq!(arch(&ochre), 58.);
+		assert_eq!(arch(&marble), 114.);
+		routes(seed, MeridianVault::Ochre);
 	}
 }
 
@@ -197,7 +255,7 @@ fn meridian_corpus() {
 		let bays = plan.bays();
 		assert_eq!(bays.iter().filter(|b| b.ship.is_some()).count(), 4);
 		variants.insert(bays.map(|b| (b.turn > 0., b.ship.map(|c| c as u8))));
-		routes(seed);
+		routes(seed, MeridianVault::Marble);
 	}
 	eprintln!(
 		"Meridian 512 seeds, {} stair and vessel layouts, 8192 furnished floors",

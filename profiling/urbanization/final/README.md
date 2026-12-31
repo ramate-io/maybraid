@@ -154,6 +154,8 @@ A shaded street cuts between split towers. Deep earthen fins, woven shades and p
 
 ## Meridian
 
+[White marble vault and garden · compare both vaults](../meridian/Marble.md)
+
 [Launch vault · compare the ships, walk the galleries and inspect the port survey](../meridian/README.md)
 
 Eleven basalt ribs carry the arch back into the port. Ships dock on long rail cradles. Follow the ribs from the approach and use the hulls to judge the size of the opening.

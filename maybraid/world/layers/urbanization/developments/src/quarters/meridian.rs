@@ -13,6 +13,7 @@ mod apron;
 #[cfg(test)]
 mod checks;
 mod gallery;
+mod marble;
 mod plan;
 mod vault;
 mod vessel;
@@ -29,12 +30,27 @@ const BONE: u32 = Finish::Cast.tint(0xdcc5a2);
 const COPPER: u32 = brass(0xc38349);
 const DARK: u32 = basalt(0x51454b);
 
-pub(super) fn build(q: &mut Quarter, seed: u32) {
+/// Both vaults sit over the same streets, rooms and berths.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MeridianVault {
+	Marble,
+	Ochre,
+}
+
+impl Quarter {
+	pub fn meridian(seed: u32, vault: MeridianVault) -> Self {
+		let mut q = Self::default();
+		build(&mut q, seed, vault);
+		q
+	}
+}
+
+fn build(q: &mut Quarter, seed: u32, vault: MeridianVault) {
 	let plan = MeridianPlan::new(seed);
 	let bays = plan.bays();
 	q.section(Vec3::Y * DECK, 0., |q| {
 		q.block(v(0., -7., -11.), v(96., 14., 86.), basalt(0x75635c));
-		vault::build(q, plan.crossings());
+		vault::build(q, plan.crossings(), vault);
 		for side in [-1., 1.] {
 			gallery::customs(q, side);
 		}
@@ -45,8 +61,14 @@ pub(super) fn build(q: &mut Quarter, seed: u32) {
 			});
 		}
 		apron::approach(q);
+		if vault == MeridianVault::Marble {
+			marble::garden(q, plan.crossings());
+		}
 	});
 	q.section(v(-8., 13., 16.), -0.45, |q| vessel::build(q, vessel::Class::Courier, 0));
+	q.view("meridian-valley", v(83., 75., 153.), v(0., 48., -12.), 0.91);
+	q.view("meridian-rise", v(-6., 6., 94.), v(0., 44., 0.), 1.14);
+	q.view("meridian-sun", v(12., 5., 18.), v(-3., 55., -17.), 1.34);
 	q.view("port", v(81., 62., 118.), v(0., 22., -8.), 0.99);
 	q.view("span", v(-3.8, 5., 47.), v(0., 24., -8.), 1.17);
 	q.view("flight", v(-19., 17., 28.), v(-5., 13., 11.), 0.98);
@@ -85,7 +107,9 @@ pub(super) fn build(q: &mut Quarter, seed: u32) {
 				);
 			}
 			if Some(i) == bays.iter().position(|b| b.ship.is_some()) {
-				q.view("meridian-hull", v(22.4, 5.7, -13.), v(11., 2., 0.), 1.07);
+				// Keep the camera inside the new outer line of piers.
+				let eye_x = if vault == MeridianVault::Marble { 21. } else { 22.4 };
+				q.view("meridian-hull", v(eye_x, 5.7, -13.), v(11., 2., 0.), 1.07);
 			}
 			if bay.ship.is_none() && i < 3 {
 				q.view("meridian-pit", v(12.5, -1.61, 7.5 + bay.shift), v(12.55, -0.3, -5.), 1.29);
