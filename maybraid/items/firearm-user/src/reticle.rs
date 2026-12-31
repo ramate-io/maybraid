@@ -126,7 +126,7 @@ pub(crate) fn ingest_hit_markers(
 pub(crate) fn update_reticle(
 	time: Res<Time>,
 	spatial: GameplayQuery,
-	cameras: Query<&GlobalTransform, With<Camera3d>>,
+	cameras: Query<&GlobalTransform, (With<Camera3d>, With<player_camera::FollowCamera>)>,
 	users: Query<&FirearmUser, With<CameraFollow>>,
 	guns: Query<&FirearmMembers, (With<HeldFirearm>, With<FirearmRoot>)>,
 	maps: Query<&BoneMap, With<RigRoot>>,

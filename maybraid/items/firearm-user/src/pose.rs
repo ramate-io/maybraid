@@ -8,9 +8,10 @@ use characters::{
 	RigSkeletonKind,
 };
 use firearms::{
-	firearm_bounds, spawn_firearm_components, FireOnTrigger, FirearmConcept, FirearmMembers,
-	FirearmRoot, ProjectileSource, WeaponTrigger,
+	firearm_bounds, FireOnTrigger, FirearmConcept, FirearmMembers, FirearmRoot, ProjectileSource,
+	WeaponTrigger,
 };
+use lod::{LodRef, LodScene, LodSceneLevel};
 use maybraid_equipment::EquippedItemHandler;
 use player::{wrap_pi, yaw_xz, PlayerLook, PlayerOpticAds, PlayerUse, PlayerYawOwner};
 
@@ -64,26 +65,55 @@ where
 {
 	let bounds = firearm_bounds(&kit);
 	let scale = held_scale_from_bounds(bounds, settings.held_length);
-	let entities = spawn_firearm_components(commands, &kit, Transform::IDENTITY, bounds);
-	let mut root = Entity::PLACEHOLDER;
-	for entity in entities {
-		commands.entity(entity).insert((
-			Name::new("held-firearm"),
-			live.weapon,
-			live.payload,
-			live.fire,
-			live.recoil,
-			RecoilPattern::from_seed(live.recoil_seed),
-			live,
-			FireOnTrigger,
-			WeaponTrigger(false),
-			ProjectileSource(user),
-			HeldFirearm { scale },
-		));
-		if let Some(style) = live.laser_style() {
-			commands.entity(entity).insert_if_new(style);
-		}
-		root = entity;
+	// A held kit travels with its wielder. Spawn its fixed high-detail
+	// members immediately, so socket reparenting cannot strand a pending
+	// LOD mesh on the old branch after its receiver has already loaded.
+	let root = commands
+		.spawn((characters::AssemblyRoot, FirearmRoot, Transform::IDENTITY, Visibility::Inherited))
+		.id();
+	let identity = Transform::IDENTITY;
+	let lod_ref = LodRef {
+		entity: root,
+		previous_transform: &identity,
+		current_transform: &identity,
+		bounds: &bounds,
+	};
+	let level = LodSceneLevel::High;
+	for rig in kit.rig_nodes_for_level(level).flatten() {
+		commands
+			.spawn_scene((rig.host_contents(&lod_ref), rig.scene.clone().scene()))
+			.insert((ChildOf(root), Visibility::Inherited));
+	}
+	for part in [
+		kit.body_nodes_for_level(level),
+		kit.barrel_nodes_for_level(level),
+		kit.trigger_box_nodes_for_level(level),
+		kit.grip_nodes_for_level(level),
+		kit.stock_nodes_for_level(level),
+		kit.sight_nodes_for_level(level),
+	]
+	.into_iter()
+	.flat_map(|nodes| nodes.flatten())
+	{
+		commands
+			.spawn_scene((part.host_contents(&lod_ref), part.scene.clone().scene()))
+			.insert((ChildOf(root), Visibility::Inherited));
+	}
+	commands.entity(root).insert((
+		Name::new("held-firearm"),
+		live.weapon,
+		live.payload,
+		live.fire,
+		live.recoil,
+		RecoilPattern::from_seed(live.recoil_seed),
+		live,
+		FireOnTrigger,
+		WeaponTrigger(false),
+		ProjectileSource(user),
+		HeldFirearm { scale },
+	));
+	if let Some(style) = live.laser_style() {
+		commands.entity(root).insert_if_new(style);
 	}
 	let mut entity = commands.entity(user);
 	entity.insert((
@@ -427,6 +457,53 @@ mod tests {
 		let bore = q * Vec3::Z;
 		assert!(bore.y < -0.2, "{bore}");
 		assert!(bore.z < -0.9, "{bore}");
+	}
+
+	#[test]
+	fn held_tern_sockets_all_mesh_hosts_without_a_lod_drain() {
+		use character_items::{firearm::Finish, FirearmMesh, FirearmSpec};
+		use firearms::{FirearmPartSlot, PartNode, RigNode, SocketRefApplied};
+
+		let mut app = App::new();
+		app.add_plugins((
+			MinimalPlugins,
+			AssetPlugin::default(),
+			bevy::scene::ScenePlugin,
+			characters::RigPlugin,
+		));
+		let world = app.world_mut();
+		let user = world.spawn_empty().id();
+		let mut spec = FirearmSpec::from_mesh(FirearmMesh::Bullpup);
+		spec.finish = Finish::Tern;
+		let held = spawn_held_kit(
+			&mut world.commands(),
+			user,
+			settings(),
+			crate::GeneratedFirearm::from_spec(spec),
+			LiveWeapon::default(),
+		);
+		world.flush();
+		let receiver = world.query_filtered::<Entity, With<RigNode>>().single(world).unwrap();
+		assert_eq!(world.get::<ChildOf>(receiver).unwrap().parent(), held);
+		// Stand in for the named bones arriving from the receiver GLB.
+		for &bone in firearms::RECEIVER_LANDMARKS {
+			world.spawn((ChildOf(receiver), Name::new(bone), Transform::IDENTITY));
+		}
+		app.update();
+		let world = app.world_mut();
+		let parts = world
+			.query::<(&PartNode, &ChildOf, &Visibility, &SocketRefApplied)>()
+			.iter(world)
+			.collect::<Vec<_>>();
+		assert_eq!(parts.len(), 3);
+		for slot in [FirearmPartSlot::Body, FirearmPartSlot::Barrel, FirearmPartSlot::Sight] {
+			let (node, parent, visibility, _) =
+				parts.iter().find(|(node, ..)| node.slot == slot).unwrap();
+			assert_eq!(**visibility, Visibility::Inherited);
+			assert!(!node.scene.path.is_empty());
+			let bone = world.get::<Name>(parent.parent()).unwrap();
+			assert_eq!(Some(bone.as_str()), slot.socket_bone());
+		}
 	}
 
 	#[test]
