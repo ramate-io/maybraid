@@ -51,7 +51,7 @@ The observations establish strong separation between quiet ground and the rough 
 
 ## Inspected coarse overview
 
-![Seed 42 regional terrain after margin refinement](regional-overview-seed42.png)
+[Seed 42 regional terrain after margin refinement](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/regional-water/regional-overview-seed42.png)
 
 [Exact overview settings and measurements](regional-overview-settings.txt): seed **42**, center **(20480, 20480)**, extent **40960 m**, **512 × 512** samples at approximately **80.16 m** pitch. One regional author was built, with no Jersey leaves, fine terrain cells, pocket water, or water shaders. Setup took **1.980 ms** and sampling **1121.280 ms** (**4277 ns/sample**); sampled elevations ranged from **−555.54 m** to **1587.15 m**. This is a deterministic height/hillshade diagnostic, not a gameplay camera render.
 

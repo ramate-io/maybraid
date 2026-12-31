@@ -1,5 +1,7 @@
 # Regional terrain and water: visual evidence
 
+[View all archived captures](https://github.com/ramate-io/maybraid/tree/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/regional-water/evidence)
+
 These images come from actual production evaluators and the Durham renderer.
 The rendered captures use Vulkan llvmpipe software rendering on an AMD EPYC 9V74
 VM exposing 5 CPUs, an unoptimized development build, and a 960×540 window.
@@ -16,10 +18,10 @@ bounds. Its ellipses describe authoring support, not the final wet shoreline.
 
 | Seed | Regional field | Realized drainage | Graph |
 | --- | --- | --- | --- |
-| 42 | [map](evidence/seed42-regional.png) | [wet](evidence/seed42-drainage-wet.png), [dry](evidence/seed42-drainage-dry.png) | [graph](evidence/seed42-drainage-graph.svg) |
-| 71 | [map](evidence/seed71-regional.png) | [wet](evidence/seed71-drainage-wet.png), [dry](evidence/seed71-drainage-dry.png) | [graph](evidence/seed71-drainage-graph.svg) |
+| 42 | [map](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/regional-water/evidence/seed42-regional.png) | [wet](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/regional-water/evidence/seed42-drainage-wet.png), [dry](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/regional-water/evidence/seed42-drainage-dry.png) | [graph](evidence/seed42-drainage-graph.svg) |
+| 71 | [map](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/regional-water/evidence/seed71-regional.png) | [wet](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/regional-water/evidence/seed71-drainage-wet.png), [dry](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/regional-water/evidence/seed71-drainage-dry.png) | [graph](evidence/seed71-drainage-graph.svg) |
 
-![Seed 42 regional drainage](evidence/seed42-drainage-wet.png)
+[Seed 42 regional drainage](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/regional-water/evidence/seed42-drainage-wet.png)
 
 Visual iteration replaced the first circular plateau edge with irregular margins
 and replaced repeated round islands with a shared residual ridge. The current
@@ -29,7 +31,7 @@ Natural drainage morphology still needs further artistic iteration.
 
 ## Matched original and revised terrain
 
-![Original terrain at the identical lake camera](evidence/lake-before-frame-00000.png)
+[Original terrain at the identical lake camera](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/regional-water/evidence/lake-before-frame-00000.png)
 
 The original scene has scattered pocket lakes and local terrain variation. The
 revised scene below has a connected, multi-bay regional lake and a long mountain
@@ -47,9 +49,9 @@ This covers 15.36 km without generating a fine terrain grid over the whole lake.
 The published terrain height at the target is −403.56 m; the planned mean water
 surface is approximately −348.56 m.
 
-![Rendered lake, water enabled](evidence/lake-wet-frame-00000.png)
+[Rendered lake, water enabled](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/regional-water/evidence/lake-wet-frame-00000.png)
 
-![Same rendered lake, water hidden](evidence/lake-dry-frame-00000.png)
+[Same rendered lake, water hidden](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/regional-water/evidence/lake-dry-frame-00000.png)
 
 The connected bays, peninsula and surviving ridge are readable in the actual
 render. With water hidden, the graded bed and broad valley remain visible.
@@ -86,7 +88,7 @@ accidentally capturing the wrong shared-target executable.
 
 ## Player-height water inspection
 
-![Grazing view from 1.86 m above the mean water surface](evidence/water-grazing-frame-00000.png)
+[Grazing view from 1.86 m above the mean water surface](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/regional-water/evidence/water-grazing-frame-00000.png)
 
 The camera is `(14743, -346.7, 26600)`, looking toward
 `(14743, -348.56, 26800)`. Published terrain is −360.54 m at the camera and
@@ -102,9 +104,9 @@ compilation.
 
 ## Scripted wake and decay, with event telemetry
 
-![Actual four-second wake sequence](evidence/water-wake.gif)
+[Actual four-second wake sequence](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/regional-water/evidence/water-wake.gif)
 
-[MP4 version](evidence/water-wake.mp4) · [per-frame telemetry](evidence/water-wake-interaction-stats.txt) · [summary](evidence/water-wake-summary.json)
+[MP4 version](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/regional-water/evidence/water-wake.mp4) · [per-frame telemetry](evidence/water-wake-interaction-stats.txt) · [summary](evidence/water-wake-summary.json)
 
 This corrected capture uses code commit
 [56dc3e023](https://github.com/ramate-io/maybraid/commit/56dc3e023eb150dbab176d455562398a140d7c10).
@@ -128,9 +130,9 @@ needs profiling/optimization before claiming a real-time frame budget.
 
 ## Actual geometric waves and warm-cache displacement control
 
-![Two-second geometric wave sequence](evidence/water-waves.gif)
+[Two-second geometric wave sequence](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/regional-water/evidence/water-waves.gif)
 
-[MP4 version](evidence/water-waves.mp4)
+[MP4 version](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/regional-water/evidence/water-waves.mp4)
 
 The low inspection camera is 0.55 m above the mean water surface and looks
 against the wind: `(14780, -348.01, 26600)` toward
@@ -147,9 +149,9 @@ The following matched controls use time 190.25 s and water debug mode 1. This
 mode derives grayscale from **interpolated displaced world height minus resting
 world height** (`0.5 + 0.3 * displacement`), not from the normal map.
 
-![Geometric displacement enabled](evidence/wave-displacement-on-frame-00000.png)
+[Geometric displacement enabled](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/regional-water/evidence/wave-displacement-on-frame-00000.png)
 
-![Identical camera and time, geometric displacement disabled](evidence/wave-displacement-off-frame-00000.png)
+[Identical camera and time, geometric displacement disabled](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/regional-water/evidence/wave-displacement-off-frame-00000.png)
 
 Both controls use the same cached mesh and differ only in the geometry
 multiplier. They run code commit

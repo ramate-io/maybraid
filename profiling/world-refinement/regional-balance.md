@@ -42,7 +42,7 @@ The actual seed42 regional overview exposed a long faceted blade before drainage
 
 A bent-spine regression checks flank height and slope continuity through a knot and checks that the crest departs from its old straight chord. The original sharp-axis, compact-foot and low-lift-notch checks remain. Final visual acceptance requires candidate5 captures; candidate4 is diagnostic evidence, not the accepted result.
 
-The corrected candidate5 diagnostic also shows why authored low lift must not be called a guaranteed walking pass: seed127's sampled notch was 1467.9 m, while its separate sampled summit was 1300.1 m, because broad terrain and Jersey contribute to final elevation. Route descriptions must use composed terrain, not crest lift alone. 
+The corrected candidate5 diagnostic also shows why authored low lift must not be called a guaranteed walking pass: seed127's sampled notch was 1467.9 m, while its separate sampled summit was 1300.1 m, because broad terrain and Jersey contribute to final elevation. Route descriptions must use composed terrain, not crest lift alone.
 
 
 ## Candidate5 measured variation

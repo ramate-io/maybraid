@@ -8,10 +8,10 @@ Each link opens a vertical comparison. Counts include every mesh recorded in the
 
 | Scene | Reference vertices | Adaptive vertices | What to check |
 | --- | ---: | ---: | --- |
-| [Creek, seed 42](creek.jpg) | 330,908 in #1712 | 64,942 | The upper bank loses most of its sawtooth. The long straight run and dark cut remain. |
-| [Lake, seed 71](lake.jpg) | 446,756 in #1712 | 57,172 | The shallow edge is similar. Parallel white streaks persist across all three meshes. |
-| [Junction, seed 71](junction.jpg) | 402,002 before backfill | 277,562 | Narrow channels are visible but the upper right cut looks abrupt. Both hydrology and geometry changed here. |
-| [Cove, seed 1](cove.jpg) | 281,439 at uniform resolution | 273,585 at mixed resolution | The steep wall in the background appears in both. This comparison isolates the outer resolution change. |
+| [Creek, seed 42](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/cliff-shores/terrain-next/creek.jpg) | 330,908 in #1712 | 64,942 | The upper bank loses most of its sawtooth. The long straight run and dark cut remain. |
+| [Lake, seed 71](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/cliff-shores/terrain-next/lake.jpg) | 446,756 in #1712 | 57,172 | The shallow edge is similar. Parallel white streaks persist across all three meshes. |
+| [Junction, seed 71](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/cliff-shores/terrain-next/junction.jpg) | 402,002 before backfill | 277,562 | Narrow channels are visible but the upper right cut looks abrupt. Both hydrology and geometry changed here. |
+| [Cove, seed 1](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/cliff-shores/terrain-next/cove.jpg) | 281,439 at uniform resolution | 273,585 at mixed resolution | The steep wall in the background appears in both. This comparison isolates the outer resolution change. |
 
 For the creek and lake, compare the second and third panels to isolate extraction. The adaptive lake had 55 meshes against 73 in the reference. The free surface path omits cells without exposed water vertices. This view cannot establish complete water coverage. Equal-pitch edges have a unit test. Mixed pitches retain terrain skirts and have no general stitching guarantee.
 

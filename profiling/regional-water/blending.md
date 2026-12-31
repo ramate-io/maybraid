@@ -32,7 +32,7 @@ The regression suite covers exact/near levels, contributor entry, downstream Y j
 
 ## Captured diagnostic
 
-![Matched hydraulic field panels](captures/seed91-joined-field.png)
+[Matched hydraulic field panels](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/regional-water/captures/seed91-joined-field.png)
 
 Left to right: original rim recipe with water, revised recipe with water, revised bed without water. The inspected final capture preserves a detached island from the incoming synthetic ridge while keeping the main connection and outlet open. Moving the restoration mask inward after the first capture separated this island from the northern shoreline. All panels use the same source terrain and hydraulic geometry; the example evaluates the actual production `HydroNode`/`HydroComplex` fields, not the regional terrain generator or the water material.
 

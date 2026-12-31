@@ -4,7 +4,7 @@ The wet channel now contracts and broadens along each reach. Distance along the 
 
 [Measured cross sections](cross-sections.csv) cover 6,776 stations on 335 rivers. The median difference between a reach's 90th and 10th percentile widths was **11.79% of its median width**. The survey bisects the actual boundary of the main channel on both banks, including adjoining segment caps. It excludes side channels, lake interiors, endpoint tapers and ambiguous transects into another arm. It uses up to 21 sections per reach and requires at least 12. These measurements describe the wet footprint. The width of the deepest part of the bed also depends on the bend profile.
 
-![Width comparison at the highest measured spread](seed19-16580.png)
+[Width comparison at the highest measured spread](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/river-widths/seed19-16580.png)
 
 ## Paired captures
 
@@ -12,14 +12,14 @@ Left panels show [river landscapes](../river-landscapes/README.md). Right panels
 
 | View | Centre X, Z and extent in metres | What it tests |
 | --- | --- | --- |
-| [Seed 19](seed19-16580.png) | 16580, 36950 over 2300 | Selected for the largest measured relative variation. The full reach spans 85.7–104.1 m between P10 and P90. |
-| [Seed 127](seed127-16780.png) | 16780, 6630 over 1730 | An ordinary, subtler change beside an oxbow. |
-| [Seed 42](seed42-15000.png) | 15000, 3340 over 1820 | A small tributary with a fixed start. |
-| [Seed 256](seed256-34800.png) | 34800, 12400 over 2050 | A connected side channel. Resampling by distance removes a sharp corner from clustered vertices. |
-| [Seed 256](seed256-26000.png) | 26000, 14000 over 3300 | Overlapping river courses. Width variation cannot solve the crossing. |
-| [Seed 42](seed42-24482.png) | 24482, 3264 over 1300 | Worst uphill sample, near the centre of the frame. |
+| [Seed 19](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/river-widths/seed19-16580.png) | 16580, 36950 over 2300 | Selected for the largest measured relative variation. The full reach spans 85.7–104.1 m between P10 and P90. |
+| [Seed 127](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/river-widths/seed127-16780.png) | 16780, 6630 over 1730 | An ordinary, subtler change beside an oxbow. |
+| [Seed 42](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/river-widths/seed42-15000.png) | 15000, 3340 over 1820 | A small tributary with a fixed start. |
+| [Seed 256](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/river-widths/seed256-34800.png) | 34800, 12400 over 2050 | A connected side channel. Resampling by distance removes a sharp corner from clustered vertices. |
+| [Seed 256](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/river-widths/seed256-26000.png) | 26000, 14000 over 3300 | Overlapping river courses. Width variation cannot solve the crossing. |
+| [Seed 42](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/river-widths/seed42-24482.png) | 24482, 3264 over 1300 | Worst uphill sample, near the centre of the frame. |
 
-The [matched valley render](seed127-valley.png) uses seed 127 at 800 × 450 and shader time 2 seconds. It holds the camera at (3516.2854, 1500, 31284.367) and the target at (3110.7048, −58.27377, 30700.84). The terrain settings match the [earlier capture](../river-landscapes/evidence/landscape-capture-metadata.json). The right panel used renderer SHA256 `5762282a3dea22a1df5fbf82325ab0455f501f2d62df4b882386b959063cfe61`.
+The [matched valley render](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/river-widths/seed127-valley.png) uses seed 127 at 800 × 450 and shader time 2 seconds. It holds the camera at (3516.2854, 1500, 31284.367) and the target at (3110.7048, −58.27377, 30700.84). The terrain settings match the [earlier capture](../river-landscapes/evidence/landscape-capture-metadata.json). The right panel used renderer SHA256 `5762282a3dea22a1df5fbf82325ab0455f501f2d62df4b882386b959063cfe61`.
 
 ## Where water rises
 

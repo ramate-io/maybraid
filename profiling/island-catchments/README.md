@@ -6,17 +6,17 @@ These comparisons start from [#1707](https://github.com/ramate-io/maybraid/pull/
 
 The central network has seven reaches totalling 1.85 km. Its highest source is 45 m above the inland sea. A pond on the western arm spills into the stream. A separate catchment to the east drains toward the same coast. The map spans 2.16 km.
 
-![Seed 71 drainage map before and after](seed-71-map.png)
+[Seed 71 drainage map before and after](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/island-catchments/seed-71-map.png)
 
-![Seed 71 view toward the coast](seed-71.jpg)
+[Seed 71 view toward the coast](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/island-catchments/seed-71.jpg)
 
 ## Seed 1 · Steeper tributaries
 
 This network has eight reaches totalling 1.91 km and 84 m of relief from the highest source to the water. The map spans 1.49 km. The open cove on the right of the game frame is a useful regression case. A low tributary originally crossed it 22 m above the water. Rejecting arms that require more fill than the source incision leaves that runoff at the receiving junction. The short eastern arms still look fairly parallel. The survey uses eight neighboring directions and the curves retain some of that alignment.
 
-![Seed 1 drainage map before and after](seed-1-map.png)
+[Seed 1 drainage map before and after](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/island-catchments/seed-1-map.png)
 
-![Seed 1 view inland from the mouth](seed-1.jpg)
+[Seed 1 view inland from the mouth](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/island-catchments/seed-1.jpg)
 
 ## What changed
 

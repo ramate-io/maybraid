@@ -18,15 +18,15 @@ Run `sky noon`, `sky pause`, `mode free` and then `diagnostics camera X Y Z yaw 
 
 | View | X | Y | Z | Yaw | Pitch |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| [Tree at the waterline](rock.png) | 37640 | −99 | 25216 | 1.570796 | −0.165149 |
-| [Stones in the grass](pair.png) | 37633 | −99 | 25257 | 1.176005 | −0.107279 |
-| [Reed margin](reeds.png) | 37647 | −88 | 25245 | 1.95 | −0.56 |
-| [River bend](reach.png) | 37685 | −66 | 25185 | 2.198633 | −0.406736 |
+| [Tree at the waterline](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/woodland-sightlines/river/rock.png) | 37640 | −99 | 25216 | 1.570796 | −0.165149 |
+| [Stones in the grass](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/woodland-sightlines/river/pair.png) | 37633 | −99 | 25257 | 1.176005 | −0.107279 |
+| [Reed margin](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/woodland-sightlines/river/reeds.png) | 37647 | −88 | 25245 | 1.95 | −0.56 |
+| [River bend](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/woodland-sightlines/river/reach.png) | 37685 | −66 | 25185 | 2.198633 | −0.406736 |
 
 | Reeds and flowering grass | Two shore blocks |
 | --- | --- |
-| ![At the base of the tree](rock.png) | ![Two stones above the wet column](pair.png) |
-| ![Reed margin from above](reeds.png) | ![Bend after holding the camera still](reach.png) |
+| [At the base of the tree](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/woodland-sightlines/river/rock.png) | [Two stones above the wet column](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/woodland-sightlines/river/pair.png) |
+| [Reed margin from above](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/woodland-sightlines/river/reeds.png) | [Bend after holding the camera still](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/woodland-sightlines/river/reach.png) |
 
 ## Visual issues to track
 

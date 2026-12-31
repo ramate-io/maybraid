@@ -6,7 +6,7 @@ Here the full bed receives sediment. At a given station, a seeded width and late
 
 ## Measuring the cutoff
 
-![Two reaches shown at the checkpoint and with the variable passage](banks.png)
+[Two reaches shown at the checkpoint and with the variable passage](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/cliff-shores/river-throughflow/banks.png)
 
 For each of 41 positions on a straight path segment, sample the composed ground and resting water every metre along the perpendicular. The first dry sample on each side marks the bank of the central open water. A strip is a range of offsets no more than 4 m wide. A run is the distance from the first to the last consecutive station inside one such strip. Peak count allows gaps and takes the most stations in any one strip.
 
@@ -46,12 +46,12 @@ Each pair places the checkpoint above the revision. Durham captured both at 960 
 
 | View | Seed | Cell size | Camera | Target | Vertices, before → after |
 |---|---:|---:|---|---|---:|
-| [Wide bend](trunk.jpg) | 71 | 290 | 44950, 530, 65250 | 44960, -378, 65025 | 223,448 → 242,311 |
-| [Overhead](plan.jpg) | 71 | 300 | 45520, 560, 64010 | 45580, -378, 64025 | 104,084 → 112,236 |
-| [Cliff bank](bar.jpg) | 71 | 195 | 45600, -276, 63881 | 45721, -374, 64148 | 69,745 → 72,519 |
-| [Junction](junction.jpg) | 71 | 445 | 45460, 420, 64235 | 45620, -380, 64725 | 274,771 → 307,358 |
-| [Creek](tributary.jpg) | 42 | 160 | 5480, 48, 38280 | 5720, -108, 38440 | 64,908 → 66,292 |
+| [Wide bend](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/cliff-shores/river-throughflow/trunk.jpg) | 71 | 290 | 44950, 530, 65250 | 44960, -378, 65025 | 223,448 → 242,311 |
+| [Overhead](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/cliff-shores/river-throughflow/plan.jpg) | 71 | 300 | 45520, 560, 64010 | 45580, -378, 64025 | 104,084 → 112,236 |
+| [Cliff bank](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/cliff-shores/river-throughflow/bar.jpg) | 71 | 195 | 45600, -276, 63881 | 45721, -374, 64148 | 69,745 → 72,519 |
+| [Junction](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/cliff-shores/river-throughflow/junction.jpg) | 71 | 445 | 45460, 420, 64235 | 45620, -380, 64725 | 274,771 → 307,358 |
+| [Creek](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/cliff-shores/river-throughflow/tributary.jpg) | 42 | 160 | 5480, 48, 38280 | 5720, -108, 38440 | 64,908 → 66,292 |
 
 The oblique view below shows projections breaking up the right bank. The straight dark ledge opposite is present in both renders. The seed 42 creek still follows the same straight alignment.
 
-![Looking along the seed 71 reach, checkpoint above revision](bar.jpg)
+[Looking along the seed 71 reach, checkpoint above revision](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/cliff-shores/river-throughflow/bar.jpg)

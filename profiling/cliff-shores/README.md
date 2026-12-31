@@ -34,23 +34,23 @@ Each pair uses the same camera pose, shader time and grid of 36 terrain meshes. 
 
 On the seed 42 bend, the far bank now meets the water directly. At the sampled cross-section, 30 m inland, the far bank rises 81 m and the near bank rises 3 m. On the baseline the far bank rose 6 m.
 
-![Seed 42 bend](bend.jpg)
+[Seed 42 bend](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/cliff-shores/bend.jpg)
 
 On seed 71 the grassy slope now ends at a rock face. The coarse profile near the center of the view rises 61 m at 30 m inland, up from 16 m. The bright terrain material and the repeating reflection pattern are unchanged.
 
-![Seed 71 lake](lake.jpg)
+[Seed 71 lake](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/cliff-shores/lake.jpg)
 
 Seed 1 shows why steep water alone should not force the two banks into a narrow slot. The wide meadow is suppressed on this rapid, while the two sides keep independent setbacks. One bank rises 8 m within 30 m of the water and the other rises 28 m. The course itself is still quite straight.
 
-![Seed 1 gorge](gorge.jpg)
+[Seed 1 gorge](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/cliff-shores/gorge.jpg)
 
 The wider seed 71 river view shows the limits of resolving a steep bank with 11.5 m mesh spacing. The channel edge is noticeably jagged here.
 
-![Seed 71 river](river.jpg)
+[Seed 71 river](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/cliff-shores/river.jpg)
 
 The closer camera uses a 5 m grid on the same stretch. Visible steps remain at this spacing, especially along the near bank. The capture edge also shows at the top of the frame.
 
-![Seed 71 river, closer view](close.jpg)
+[Seed 71 river, closer view](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/cliff-shores/close.jpg)
 
 ## Reproduce
 

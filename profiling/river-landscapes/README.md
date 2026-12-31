@@ -2,16 +2,16 @@
 
 These comparisons use the #1700 channel baseline at `b75e3116b` and the stack through river landscapes. See the [rendered scenes and eight regional map comparisons](visual-review.md) for what the changes look like in context.
 
-![An isolated water remnant beside a meandering tributary on seed 127](seed127-16780.png)
+[An isolated water remnant beside a meandering tributary on seed 127](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/river-landscapes/seed127-16780.png)
 
 The green maps use the production overview command with drainage enabled. Each panel is 512 pixels square. The same coordinates, extent and depth scale are used on both sides. These detail views were chosen after measuring the routes, so they show specific examples and failure cases. Only the rendered scenes include the water shader and fine terrain.
 
 | Seed | Centre X, Z in metres | Width | What to look for |
 | --- | --- | --- | --- |
-| [127](seed127-16780.png) | 16780, 6630 | 1730 m | A winding headwater with isolated side water. The blunt start remains obvious. |
-| [42](seed42-15000.png) | 15000, 3340 | 1820 m | The former bend is small enough to disappear at regional resolution. |
-| [256](seed256-26000.png) | 26000, 14000 | 3300 m | Stronger lateral turns around a diagonal trunk. The crossing is still a problem. |
-| [256](seed256-34800.png) | 34800, 12400 | 2050 m | A second wet route splits and rejoins the main channel. Uneven knot spacing makes one corner angular. |
+| [127](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/river-landscapes/seed127-16780.png) | 16780, 6630 | 1730 m | A winding headwater with isolated side water. The blunt start remains obvious. |
+| [42](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/river-landscapes/seed42-15000.png) | 15000, 3340 | 1820 m | The former bend is small enough to disappear at regional resolution. |
+| [256](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/river-landscapes/seed256-26000.png) | 26000, 14000 | 3300 m | Stronger lateral turns around a diagonal trunk. The crossing is still a problem. |
+| [256](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/river-landscapes/seed256-34800.png) | 34800, 12400 | 2050 m | A second wet route splits and rejoins the main channel. Uneven knot spacing makes one corner angular. |
 
 ## What changed
 
