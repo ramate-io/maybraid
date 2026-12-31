@@ -64,7 +64,7 @@ pub(crate) fn spawn_player_vitals(
 						PlayerVitalsName,
 						Text::new(DEFAULT_VITALS_NAME),
 						fonts.item(HUD_TEXT_CARD_FACE_PX + 2.),
-						TextColor(menu_components::theme::PAPER_INK),
+						TextColor(menu_components::theme::HUD_INK),
 						Pickable::IGNORE,
 					));
 				});

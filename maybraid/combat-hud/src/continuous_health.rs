@@ -236,7 +236,7 @@ pub(crate) fn spawn_meter_amount(
 		extra,
 		Text::new(initial),
 		TextFont { font_size: FontSize::Px(12.0), ..default() },
-		TextColor(menu_components::theme::PAPER_INK),
+		TextColor(menu_components::theme::HUD_INK),
 		Node { min_width: Val::Px(28.0), ..default() },
 		Pickable::IGNORE,
 	));

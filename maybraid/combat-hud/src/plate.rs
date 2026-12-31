@@ -1,4 +1,4 @@
-//! Parchment corner plates for the combat HUD.
+//! Flat inlay plates for the combat HUD.
 
 use bevy::prelude::*;
 use menu_components::{hud_glass_fill, hud_glass_stroke, HUD_GLASS_BORDER, HUD_GLASS_RADIUS};

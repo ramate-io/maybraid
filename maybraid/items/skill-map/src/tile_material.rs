@@ -53,7 +53,7 @@ impl SkillKind {
 		}
 	}
 
-	fn power_tile_shader(self) -> f32 {
+	pub(crate) fn power_tile_shader(self) -> f32 {
 		match self {
 			Self::Fireball => TILE_KIND_FIRE,
 			Self::Dumbwave => TILE_KIND_WAVE,
@@ -188,6 +188,8 @@ pub struct SkillMapTileMaterialPlugin;
 
 impl Plugin for SkillMapTileMaterialPlugin {
 	fn build(&self, app: &mut App) {
+		bevy::shader::load_shader_library!(app, "runes.wesl");
+		bevy::shader::load_shader_library!(app, "pigment.wesl");
 		embedded_asset!(app, "tile_material.wesl");
 		app.add_plugins(Material2dPlugin::<SkillMapTileMaterial>::default())
 			.add_systems(Startup, setup_tile_assets);

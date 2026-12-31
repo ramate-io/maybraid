@@ -10,7 +10,7 @@ blender -b --factory-startup --python-exit-code 1 -P maybraid/art/relics/atelier
 node maybraid/art/relics/seals.mjs
 ```
 
-The last command uses Inkscape to regenerate the five transparent skill marks and the firearm fallback. It writes PNGs to `maybraid/assets/skill-map` and updates the rune functions in `maybraid/items/skill-map/src/tile_material.wesl` from the same strokes.
+The last command uses Inkscape to regenerate the five transparent skill marks and the firearm fallback. It writes PNGs to `maybraid/assets/skill-map` and updates the rune functions in `maybraid/items/skill-map/src/runes.wesl` from the same strokes. The tile and world cloud materials both import these functions.
 
 ## Recombining the studies
 
@@ -53,7 +53,7 @@ Sandpiper, Tern and Redstart each export two colored GLBs to
 `assets/items/guns/relics`. The receiver and barrel are normalized to the
 game sockets. The design travels with the saved firearm spec and uses the
 same component loader as the original kit. It leaves gameplay stats with
-the original gun. The HUD script draws the paper for the live meters,
+the original gun. The HUD script draws flat River inlays for the live meters,
 map, weapon and movement state. Text and meter values remain UI nodes.
 
 The editor measures the trigger and support sockets relative to the loaded

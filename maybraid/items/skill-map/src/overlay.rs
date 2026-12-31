@@ -1,4 +1,4 @@
-//! Full-screen stained-glass overlay driven by the skill-map steer hold.
+//! Corner layout and the standalone lens art preview. Gameplay never installs the preview.
 
 use bevy::asset::embedded_asset;
 use bevy::prelude::*;
@@ -9,15 +9,12 @@ use bevy::ui_render::prelude::{UiMaterial, UiMaterialPlugin};
 
 use menu_components::{HUD_GLASS_RADIUS, HUD_GLASS_STROKE};
 
-use crate::cursor::SkillMapCursor;
 use crate::lens::{
 	apply_overlay_lens_events, apply_overlay_lens_material, tick_overlay_lens, SkillMapOverlayLens,
 };
 use crate::map::SkillKind;
+use crate::user::SkillMapMember;
 use crate::tile_material::SkillMapTileMaterial;
-use crate::user::{SkillMapHeld, SkillMapMember, SkillMapUser};
-use crate::viewport::{SkillMapFirearmHud, SkillMapHud, SkillMapViewport, SkillMapViewportCamera};
-use crate::SkillMapEnabled;
 
 const OVERLAY_SHADER: &str =
 	concat!("embedded://", env!("CARGO_CRATE_NAME"), "/overlay_material.wesl");
@@ -431,184 +428,6 @@ impl Plugin for SkillMapOverlayPlugin {
 	}
 }
 
-/// Mirror [`SkillMapHeld`] onto overlay layout, tile overlay uniforms, and the compositor.
-pub fn sync_skill_map_overlay(
-	enabled: Res<SkillMapEnabled>,
-	overlay_pref: Res<SkillMapOverlayEnabled>,
-	mut users: Query<(
-		Entity,
-		&SkillMapUser,
-		&SkillMapHeld,
-		&mut SkillMapOverlay,
-		&mut SkillMapOverlayLens,
-	)>,
-	mut cues: MessageWriter<SkillMapOverlayCue>,
-	mut huds: Query<(&SkillMapMember, &mut Node), With<SkillMapHud>>,
-	mut frames: Query<
-		(&SkillMapMember, &mut Node, &mut BorderColor, &mut BackgroundColor),
-		(With<SkillMapViewport>, Without<SkillMapHud>, Without<SkillMapFirearmHud>),
-	>,
-	mut panes: Query<
-		(&SkillMapMember, &SkillMapOverlayPane, &mut Node),
-		(Without<SkillMapHud>, Without<SkillMapViewport>, Without<SkillMapFirearmHud>),
-	>,
-	mut live_maps: Query<
-		(&SkillMapMember, &mut Visibility),
-		(
-			With<SkillMapLiveMap>,
-			Without<SkillMapHud>,
-			Without<SkillMapViewport>,
-			Without<SkillMapFirearmHud>,
-			Without<SkillMapOverlayPane>,
-			Without<SkillMapCursor>,
-		),
-	>,
-	mut cursors: Query<
-		(&SkillMapMember, &mut Visibility),
-		(With<SkillMapCursor>, Without<SkillMapLiveMap>),
-	>,
-	mut firearms: Query<
-		(&SkillMapMember, &mut Node, &mut ZIndex),
-		(With<SkillMapFirearmHud>, Without<SkillMapHud>, Without<SkillMapViewport>),
-	>,
-	mut cameras: Query<
-		(&SkillMapMember, &SkillMapBackdrop, &mut Camera),
-		(With<SkillMapViewportCamera>, Without<SkillMapHud>),
-	>,
-	mut overlay_materials: Option<ResMut<Assets<SkillMapOverlayMaterial>>>,
-	mut tiles: Option<ResMut<Assets<SkillMapTileMaterial>>>,
-) {
-	for (entity, user, held, mut overlay, mut lens) in &mut users {
-		let next = if enabled.0 && overlay_pref.0 {
-			SkillMapOverlay::from_held(held.0)
-		} else {
-			SkillMapOverlay::Collapsed
-		};
-		if *overlay != next {
-			if next.expanded() {
-				cues.write(SkillMapOverlayCue { user: entity });
-			} else {
-				lens.reset_idle();
-			}
-			*overlay = next;
-		}
-		apply_overlay_layout(
-			user.maps,
-			next,
-			*lens,
-			&mut huds,
-			&mut frames,
-			&mut panes,
-			&mut live_maps,
-			&mut cursors,
-			&mut firearms,
-			&mut cameras,
-			overlay_materials.as_deref_mut(),
-		);
-	}
-	if let Some(tiles) = tiles.as_deref_mut() {
-		let amount = if users.iter().any(|(_, _, _, overlay, _)| overlay.expanded()) {
-			OVERLAY_TILE_AMOUNT
-		} else {
-			0.0
-		};
-		set_tile_overlay_amount(tiles, amount);
-	}
-}
-
-fn apply_overlay_layout(
-	session: Entity,
-	overlay: SkillMapOverlay,
-	lens: SkillMapOverlayLens,
-	huds: &mut Query<(&SkillMapMember, &mut Node), With<SkillMapHud>>,
-	frames: &mut Query<
-		(&SkillMapMember, &mut Node, &mut BorderColor, &mut BackgroundColor),
-		(With<SkillMapViewport>, Without<SkillMapHud>, Without<SkillMapFirearmHud>),
-	>,
-	panes: &mut Query<
-		(&SkillMapMember, &SkillMapOverlayPane, &mut Node),
-		(Without<SkillMapHud>, Without<SkillMapViewport>, Without<SkillMapFirearmHud>),
-	>,
-	live_maps: &mut Query<
-		(&SkillMapMember, &mut Visibility),
-		(
-			With<SkillMapLiveMap>,
-			Without<SkillMapHud>,
-			Without<SkillMapViewport>,
-			Without<SkillMapFirearmHud>,
-			Without<SkillMapOverlayPane>,
-			Without<SkillMapCursor>,
-		),
-	>,
-	cursors: &mut Query<
-		(&SkillMapMember, &mut Visibility),
-		(With<SkillMapCursor>, Without<SkillMapLiveMap>),
-	>,
-	firearms: &mut Query<
-		(&SkillMapMember, &mut Node, &mut ZIndex),
-		(With<SkillMapFirearmHud>, Without<SkillMapHud>, Without<SkillMapViewport>),
-	>,
-	cameras: &mut Query<
-		(&SkillMapMember, &SkillMapBackdrop, &mut Camera),
-		(With<SkillMapViewportCamera>, Without<SkillMapHud>),
-	>,
-	mut overlay_materials: Option<&mut Assets<SkillMapOverlayMaterial>>,
-) {
-	for (member, mut node) in huds.iter_mut() {
-		if member.session == session {
-			*node = overlay.hud_node();
-		}
-	}
-	for (member, mut node, mut border, mut background) in frames.iter_mut() {
-		if member.session != session {
-			continue;
-		}
-		*node = overlay.map_frame_node();
-		*border = BorderColor::all(overlay.frame_border());
-		background.0 = if overlay.expanded() { overlay.live_fill() } else { overlay.frame_fill() };
-	}
-	for (member, pane, mut node) in panes.iter_mut() {
-		if member.session != session {
-			continue;
-		}
-		*node = overlay.pane_node();
-		if let Some(materials) = overlay_materials.as_mut() {
-			if let Some(mut material) = materials.get_mut(&pane.material) {
-				material.set_overlay_lens(overlay, lens);
-			}
-		}
-	}
-	for (member, mut visibility) in live_maps.iter_mut() {
-		if member.session == session {
-			*visibility = overlay.live_map_visibility();
-		}
-	}
-	for (member, mut visibility) in cursors.iter_mut() {
-		if member.session == session {
-			*visibility = overlay.cursor_visibility();
-		}
-	}
-	for (member, mut node, mut z) in firearms.iter_mut() {
-		if member.session == session {
-			*node = overlay.firearm_node();
-			*z = overlay.firearm_z();
-		}
-	}
-	for (member, backdrop, mut camera) in cameras.iter_mut() {
-		if member.session != session {
-			continue;
-		}
-		camera.clear_color =
-			bevy::camera::ClearColorConfig::Custom(backdrop.kind.overlay_clear(overlay));
-	}
-}
-
-fn set_tile_overlay_amount(tiles: &mut Assets<SkillMapTileMaterial>, amount: f32) {
-	for (_, material) in tiles.iter_mut() {
-		material.set_overlay_amount(amount);
-	}
-}
-
 pub fn spawn_overlay_pane(
 	parent: &mut ChildSpawnerCommands,
 	materials: &mut Assets<SkillMapOverlayMaterial>,
@@ -630,17 +449,12 @@ pub fn spawn_overlay_pane(
 
 #[cfg(test)]
 mod tests {
-	use super::*;
 	use crate::feed_view::FeedArrow;
-	use crate::tunnel_vision::{
-		apply_tunnel_vision_material, hide_gameplay_hud, sync_tunnel_vision_target,
-		tick_tunnel_vision, SkillMapTunnelVision, SkillMapTunnelVisionMaterial,
-	};
-	use crate::user::spawn_skill_maps;
-	use crate::viewport::SkillMapCollapsedChrome;
+	use super::*;
+	use crate::user::{spawn_skill_maps, SkillMapHeld, SkillMapUser};
+	use crate::viewport::{SkillMapHud, SkillMapViewport};
 	use crate::SkillMapEnabled;
 	use bevy::ecs::system::RunSystemOnce;
-	use bevy::time::TimeUpdateStrategy;
 	use maybraid_character_controller::{
 		register_character_controller, ActorTarget, CharacterControlSystems, OrdinaryLocomotion,
 	};
@@ -689,64 +503,14 @@ mod tests {
 		register_character_controller(&mut app);
 		app.add_plugins(MinimalPlugins)
 			.init_resource::<SkillMapEnabled>()
-			.init_resource::<SkillMapOverlayEnabled>()
-			.init_resource::<crate::SkillMapFocusEnabled>()
-			.init_resource::<SkillMapTunnelVision>()
-			.add_message::<SkillMapOverlayCue>()
 			.add_message::<crate::SkillMapEvent>()
-			.add_systems(
-				Update,
-				(
-					crate::cursor::sync_skill_map_held,
-					crate::feed::start_feeds_on_steer_hold,
-					crate::feed::tick_feeds,
-					sync_skill_map_overlay,
-					sync_tunnel_vision_target,
-					crate::tiles::collide_tiles,
-				)
-					.chain()
-					.after(CharacterControlSystems),
-			)
-			.add_systems(
-				PostUpdate,
-				(
-					tick_tunnel_vision,
-					hide_gameplay_hud,
-					apply_tunnel_vision_material,
-					crate::sound::play_overlay_activate_sounds,
-					crate::lens::apply_overlay_lens_events,
-					crate::lens::tick_overlay_lens,
-				)
-					.chain(),
-			);
+			.add_systems(Update, (
+				crate::cursor::sync_skill_map_held,
+				crate::feed::start_feeds_on_steer_hold,
+				crate::feed::tick_feeds,
+				crate::viewport::sync_viewport_chrome,
+			).chain().after(CharacterControlSystems));
 		app
-	}
-
-	fn tunnel_app() -> App {
-		let mut app = overlay_app();
-		app.insert_resource(TimeUpdateStrategy::ManualDuration(
-			std::time::Duration::from_secs_f32(crate::TUNNEL_VISION_FADE_SECS),
-		));
-		app
-	}
-
-	fn overlay_sound_app() -> App {
-		use maybraid_audio::{decode_wav_mono, AudioClip};
-		let mut app = overlay_app();
-		app.add_plugins(AssetPlugin::default());
-		app.init_asset::<AudioClip>();
-		let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-			.join("../../assets")
-			.join(crate::OVERLAY_ACTIVATE_SOUND);
-		let bytes = std::fs::read(&file).unwrap_or_else(|_| panic!("{}", file.display()));
-		let clip = AudioClip { frames: decode_wav_mono(&bytes).expect("mono wav") };
-		let handle = app.world_mut().resource_mut::<Assets<AudioClip>>().add(clip);
-		app.world_mut().insert_resource(crate::SkillMapOverlaySounds::from_clip(handle));
-		app
-	}
-
-	fn activations(app: &App) -> u32 {
-		app.world().resource::<crate::SkillMapOverlaySounds>().activations()
 	}
 
 	fn spawn_overlay_user(app: &mut App, ordinary: bool) -> (Entity, Entity) {
@@ -807,10 +571,6 @@ mod tests {
 		});
 	}
 
-	fn overlay_of(app: &App, user: Entity) -> SkillMapOverlay {
-		*app.world().get::<SkillMapOverlay>(user).expect("overlay")
-	}
-
 	fn hud_width(app: &App, hud: Entity) -> Val {
 		app.world().get::<Node>(hud).expect("hud").width
 	}
@@ -825,238 +585,19 @@ mod tests {
 	}
 
 	#[test]
-	fn laufer_rb_hold_expands_and_release_collapses() -> anyhow::Result<()> {
-		let mut app = overlay_app();
-		let (user, hud) = spawn_overlay_user(&mut app, true);
-		let source = assign_pad(&mut app, user);
-		drive_rb(&mut app, source, 1, false);
-		assert_eq!(overlay_of(&app, user), SkillMapOverlay::Collapsed);
-		assert_eq!(hud_width(&app, hud), Val::Px(VIEWPORT_PX));
-		drive_rb(&mut app, source, 2, true);
-		assert_eq!(overlay_of(&app, user), SkillMapOverlay::Expanded);
-		assert_eq!(hud_width(&app, hud), Val::Percent(100.0));
-		drive_rb(&mut app, source, 3, false);
-		assert_eq!(overlay_of(&app, user), SkillMapOverlay::Collapsed);
-		assert_eq!(hud_width(&app, hud), Val::Px(VIEWPORT_PX));
-		Ok(())
-	}
-
-	#[test]
-	fn tanzer_rb_hold_expands_and_release_collapses() -> anyhow::Result<()> {
-		let mut app = overlay_app();
-		let (user, hud) = spawn_overlay_user(&mut app, false);
-		let source = assign_pad(&mut app, user);
-		drive_rb(&mut app, source, 1, false);
-		assert_eq!(overlay_of(&app, user), SkillMapOverlay::Collapsed);
-		assert_eq!(hud_width(&app, hud), Val::Px(VIEWPORT_PX));
-		assert!(
-			!app.world().get::<SkillMapHeld>(user).expect("held").0,
-			"Tanzer must not keep the map live without RB"
-		);
-		drive_rb(&mut app, source, 2, true);
-		assert_eq!(overlay_of(&app, user), SkillMapOverlay::Expanded);
-		assert_eq!(hud_width(&app, hud), Val::Percent(100.0));
-		drive_rb(&mut app, source, 3, false);
-		assert_eq!(overlay_of(&app, user), SkillMapOverlay::Collapsed);
-		assert_eq!(hud_width(&app, hud), Val::Px(VIEWPORT_PX));
-		Ok(())
-	}
-
-	#[test]
-	fn bumper_chord_does_not_expand_the_overlay() -> anyhow::Result<()> {
-		let mut app = overlay_app();
-		let (user, _) = spawn_overlay_user(&mut app, true);
-		let source = assign_pad(&mut app, user);
-		send_pad(&mut app, source, 1, hold_rb(&[PadButton::BumperFocus, PadButton::BumperFire]));
-		app.update();
-		assert_eq!(overlay_of(&app, user), SkillMapOverlay::Collapsed);
-		Ok(())
-	}
-
-	struct TunnelProbe {
-		user: Entity,
-		overlay: Entity,
-		gameplay: Entity,
-		firearm: Entity,
-		chrome: Entity,
-		camera: Entity,
-	}
-
-	fn spawn_tunnel_user(app: &mut App, ordinary: bool) -> TunnelProbe {
-		let (user, overlay) = spawn_overlay_user(app, ordinary);
-		let session = app.world().get::<SkillMapUser>(user).expect("user").maps;
-		let member = SkillMapMember { user, session };
-		let gameplay = app.world_mut().spawn((GameplayHud, Visibility::Inherited)).id();
-		let firearm = app
-			.world_mut()
-			.spawn((SkillMapFirearmHud, GameplayHud, member, Visibility::Inherited))
-			.id();
-		let chrome = app
-			.world_mut()
-			.spawn((SkillMapCollapsedChrome, member, Visibility::Inherited))
-			.id();
-		let camera = app.world_mut().spawn(Camera3d::default()).id();
-		TunnelProbe { user, overlay, gameplay, firearm, chrome, camera }
-	}
-
-	fn visibility_of(app: &App, entity: Entity) -> Visibility {
-		*app.world().get::<Visibility>(entity).expect("visibility")
-	}
-
-	fn tunnel_of(app: &App) -> SkillMapTunnelVision {
-		*app.world().resource::<SkillMapTunnelVision>()
-	}
-
-	fn blur_on(app: &App, camera: Entity) -> Option<SkillMapTunnelVisionMaterial> {
-		app.world().get::<SkillMapTunnelVisionMaterial>(camera).copied()
-	}
-
-	fn assert_tunnel_idle(app: &App, probe: &TunnelProbe) {
-		assert_eq!(overlay_of(app, probe.user), SkillMapOverlay::Collapsed);
-		assert!(!tunnel_of(app).hides_hud());
-		assert!(!tunnel_of(app).blur_enabled());
-		assert_eq!(visibility_of(app, probe.overlay), Visibility::Inherited);
-		assert_eq!(visibility_of(app, probe.gameplay), Visibility::Inherited);
-		assert_eq!(visibility_of(app, probe.firearm), Visibility::Inherited);
-		assert_eq!(visibility_of(app, probe.chrome), Visibility::Inherited);
-		assert!(blur_on(app, probe.camera).is_none());
-	}
-
-	fn assert_tunnel_active(app: &App, probe: &TunnelProbe) {
-		assert_eq!(overlay_of(app, probe.user), SkillMapOverlay::Expanded);
-		assert!(tunnel_of(app).hides_hud());
-		assert!(tunnel_of(app).blur_enabled());
-		assert_eq!(
-			visibility_of(app, probe.overlay),
-			Visibility::Inherited,
-			"the skill-map overlay stays up while the rest of the play HUD hides"
-		);
-		assert_eq!(visibility_of(app, probe.gameplay), Visibility::Hidden);
-		assert_eq!(visibility_of(app, probe.firearm), Visibility::Hidden);
-		assert_eq!(visibility_of(app, probe.chrome), Visibility::Hidden);
-		let blur = blur_on(app, probe.camera).expect("edge blur");
-		assert_eq!(blur.strength, crate::TUNNEL_VISION_STRENGTH);
-		assert_eq!(blur.radius, crate::TUNNEL_VISION_RADIUS);
-		assert_eq!(blur.darken, crate::TUNNEL_VISION_DARKEN);
-		assert!(blur.amount > 0.0);
-	}
-
-	fn assert_rb_hold_hides_hud_and_enables_blur(
-		app: &mut App,
-		probe: &TunnelProbe,
-		source: Entity,
-	) {
-		drive_rb(app, source, 1, false);
-		assert_tunnel_idle(app, probe);
-		drive_rb(app, source, 2, true);
-		assert_tunnel_active(app, probe);
-		drive_rb(app, source, 3, false);
-		assert_tunnel_idle(app, probe);
-	}
-
-	#[test]
-	fn laufer_rb_hold_hides_hud_and_enables_edge_blur() -> anyhow::Result<()> {
-		let mut app = tunnel_app();
-		let probe = spawn_tunnel_user(&mut app, true);
-		let source = assign_pad(&mut app, probe.user);
-		assert_rb_hold_hides_hud_and_enables_blur(&mut app, &probe, source);
-		Ok(())
-	}
-
-	#[test]
-	fn tanzer_rb_hold_hides_hud_and_enables_edge_blur() -> anyhow::Result<()> {
-		let mut app = tunnel_app();
-		let probe = spawn_tunnel_user(&mut app, false);
-		let source = assign_pad(&mut app, probe.user);
-		assert_rb_hold_hides_hud_and_enables_blur(&mut app, &probe, source);
-		Ok(())
-	}
-
-	#[test]
-	fn bumper_chord_does_not_hide_hud_or_enable_edge_blur() -> anyhow::Result<()> {
-		let mut app = tunnel_app();
-		let probe = spawn_tunnel_user(&mut app, true);
-		let source = assign_pad(&mut app, probe.user);
-		send_pad(&mut app, source, 1, hold_rb(&[PadButton::BumperFocus, PadButton::BumperFire]));
-		app.update();
-		assert_tunnel_idle(&app, &probe);
-		Ok(())
-	}
-
-	#[test]
-	fn overlay_pref_off_keeps_the_map_collapsed() -> anyhow::Result<()> {
-		let mut app = overlay_app();
-		app.insert_resource(SkillMapOverlayEnabled(false));
-		let (user, _) = spawn_overlay_user(&mut app, true);
-		let source = assign_pad(&mut app, user);
-		drive_rb(&mut app, source, 1, true);
-		assert_eq!(overlay_of(&app, user), SkillMapOverlay::Collapsed);
-		Ok(())
-	}
-
-	#[test]
-	fn focus_pref_off_expands_without_tunnel_vision() -> anyhow::Result<()> {
-		let mut app = tunnel_app();
-		app.insert_resource(crate::SkillMapFocusEnabled(false));
-		let probe = spawn_tunnel_user(&mut app, true);
-		let source = assign_pad(&mut app, probe.user);
-		drive_rb(&mut app, source, 1, false);
-		drive_rb(&mut app, source, 2, true);
-		assert_eq!(overlay_of(&app, probe.user), SkillMapOverlay::Expanded);
-		assert!(!tunnel_of(&app).hides_hud());
-		assert!(!tunnel_of(&app).blur_enabled());
-		assert_eq!(visibility_of(&app, probe.gameplay), Visibility::Inherited);
-		assert_eq!(visibility_of(&app, probe.chrome), Visibility::Hidden);
-		assert!(blur_on(&app, probe.camera).is_none());
-		Ok(())
-	}
-
-	fn assert_activate_once_per_hold(app: &mut App, user: Entity, source: Entity) {
-		drive_rb(app, source, 1, false);
-		assert_eq!(overlay_of(app, user), SkillMapOverlay::Collapsed);
-		assert_eq!(activations(app), 0);
-		drive_rb(app, source, 2, true);
-		assert_eq!(overlay_of(app, user), SkillMapOverlay::Expanded);
-		assert_eq!(activations(app), 1, "RB hold must play the activate clip once");
-		drive_rb(app, source, 3, true);
-		assert_eq!(overlay_of(app, user), SkillMapOverlay::Expanded);
-		assert_eq!(activations(app), 1, "held RB must not retrigger the activate clip");
-		drive_rb(app, source, 4, false);
-		assert_eq!(overlay_of(app, user), SkillMapOverlay::Collapsed);
-		assert_eq!(activations(app), 1);
-		drive_rb(app, source, 5, true);
-		assert_eq!(overlay_of(app, user), SkillMapOverlay::Expanded);
-		assert_eq!(activations(app), 2, "a second hold is a new activation");
-	}
-
-	#[test]
-	fn laufer_rb_hold_plays_activate_sound_once() -> anyhow::Result<()> {
-		let mut app = overlay_sound_app();
-		let (user, _) = spawn_overlay_user(&mut app, true);
-		let source = assign_pad(&mut app, user);
-		assert_activate_once_per_hold(&mut app, user, source);
-		Ok(())
-	}
-
-	#[test]
-	fn tanzer_rb_hold_plays_activate_sound_once() -> anyhow::Result<()> {
-		let mut app = overlay_sound_app();
-		let (user, _) = spawn_overlay_user(&mut app, false);
-		let source = assign_pad(&mut app, user);
-		assert_activate_once_per_hold(&mut app, user, source);
-		Ok(())
-	}
-
-	#[test]
-	fn bumper_chord_does_not_play_activate_sound() -> anyhow::Result<()> {
-		let mut app = overlay_sound_app();
-		let (user, _) = spawn_overlay_user(&mut app, true);
-		let source = assign_pad(&mut app, user);
-		send_pad(&mut app, source, 1, hold_rb(&[PadButton::BumperFocus, PadButton::BumperFire]));
-		app.update();
-		assert_eq!(overlay_of(&app, user), SkillMapOverlay::Collapsed);
-		assert_eq!(activations(&app), 0, "LB+RB chord must not play the overlay clip");
-		Ok(())
+	fn holding_rb_preserves_the_corner_hud_for_both_movement_modes() {
+		for ordinary in [true, false] {
+			let mut app = overlay_app();
+			let (user, hud) = spawn_overlay_user(&mut app, ordinary);
+			let source = assign_pad(&mut app, user);
+			for (seq, held) in [(1, false), (2, true), (3, true), (4, false)] {
+				drive_rb(&mut app, source, seq, held);
+				assert_eq!(app.world().get::<SkillMapHeld>(user).unwrap().0, held);
+				assert_eq!(hud_width(&app, hud), Val::Px(VIEWPORT_PX));
+				assert_ne!(app.world().get::<Visibility>(hud), Some(&Visibility::Hidden));
+				assert!(app.world().get::<SkillMapOverlay>(user).is_none());
+			}
+		}
 	}
 
 	fn feed_of(app: &App, user: Entity) -> crate::feed::FeedState {
@@ -1118,7 +659,7 @@ mod tests {
 		let source = assign_pad(&mut app, user);
 		send_pad(&mut app, source, 1, hold_rb(&[PadButton::BumperFocus, PadButton::BumperFire]));
 		app.update();
-		assert_eq!(overlay_of(&app, user), SkillMapOverlay::Collapsed);
+		assert!(!app.world().get::<SkillMapHeld>(user).unwrap().0);
 		assert!(!feed_of(&app, user).started(), "LB+RB chord must not start the feed");
 		Ok(())
 	}
@@ -1226,121 +767,5 @@ mod tests {
 			field_marks >= OVERLAY_MARK_ALPHA_MIN,
 			"marks stay readable on the skill map outside the ring, got {field_marks}"
 		);
-	}
-
-	fn lens_app() -> App {
-		let mut app = overlay_app();
-		app.insert_resource(TimeUpdateStrategy::ManualDuration(
-			std::time::Duration::from_secs_f32(1.0 / 60.0),
-		));
-		app
-	}
-
-	fn lens_of(app: &App, user: Entity) -> crate::SkillMapOverlayLens {
-		*app.world().get::<crate::SkillMapOverlayLens>(user).expect("lens")
-	}
-
-	fn spawn_claim_tile(app: &mut App, user: Entity, water: bool) {
-		use crate::cursor::SkillMapCursor;
-		use crate::map::SkillMapId;
-		use crate::tiles::{SkillMapTile, TileBounds, TileKind};
-		use crate::viewport::SkillMapViewportCamera;
-		let session = app.world().get::<SkillMapUser>(user).expect("user").maps;
-		let member = SkillMapMember { user, session };
-		app.world_mut()
-			.spawn((SkillMapCursor, SkillMapId(0), member, Transform::default()));
-		app.world_mut().spawn((
-			SkillMapTile {
-				map: SkillMapId(0),
-				kind: if water { TileKind::Water } else { TileKind::Power(SkillKind::Fireball) },
-			},
-			member,
-			Transform::default(),
-			TileBounds { half: Vec2::splat(8.0) },
-		));
-		app.world_mut().spawn((
-			SkillMapId(0),
-			member,
-			SkillMapViewportCamera,
-			Transform::default(),
-		));
-	}
-
-	#[test]
-	fn tanzer_rb_hold_curls_the_idle_braid() -> anyhow::Result<()> {
-		let mut app = lens_app();
-		let (user, _) = spawn_overlay_user(&mut app, false);
-		let source = assign_pad(&mut app, user);
-		drive_rb(&mut app, source, 1, false);
-		assert!(lens_of(&app, user).is_idle());
-		assert_eq!(overlay_of(&app, user), SkillMapOverlay::Collapsed);
-		drive_rb(&mut app, source, 2, true);
-		assert_eq!(overlay_of(&app, user), SkillMapOverlay::Expanded);
-		let lens = lens_of(&app, user);
-		assert!(lens.is_idle(), "RB hold must show a curled braid, not a flash or uncurl");
-		assert!((lens.curl() - 1.0).abs() < 1e-4);
-		assert!(
-			(OverlayParams::from_overlay_lens(SkillMapOverlay::Expanded, lens).lens_radius
-				- crate::SkillMapOverlayLens::uv_radius())
-			.abs() < 1e-6
-		);
-		Ok(())
-	}
-
-	#[test]
-	fn tanzer_rb_hold_claim_flashes_braid_and_lens_film() -> anyhow::Result<()> {
-		let mut app = lens_app();
-		let (user, _) = spawn_overlay_user(&mut app, false);
-		spawn_claim_tile(&mut app, user, false);
-		let source = assign_pad(&mut app, user);
-		drive_rb(&mut app, source, 1, false);
-		drive_rb(&mut app, source, 2, true);
-		let lens = lens_of(&app, user);
-		assert!(
-			lens.is_flashing(),
-			"claiming a power tile must flash the braid and film, flash={} film={}",
-			lens.flash(),
-			lens.film()
-		);
-		assert!(lens.flash() > 0.80);
-		assert!(lens.film() > 0.75);
-		assert_eq!(overlay_of(&app, user), SkillMapOverlay::Expanded);
-		Ok(())
-	}
-
-	#[test]
-	fn tanzer_rb_hold_debraid_uncurls_then_recurls() -> anyhow::Result<()> {
-		let mut app = lens_app();
-		let (user, _) = spawn_overlay_user(&mut app, false);
-		spawn_claim_tile(&mut app, user, true);
-		let source = assign_pad(&mut app, user);
-		drive_rb(&mut app, source, 1, false);
-		drive_rb(&mut app, source, 2, true);
-		assert!(
-			lens_of(&app, user).is_uncurling(),
-			"water / Debraid must start the uncurl, motion={:?}",
-			lens_of(&app, user).motion()
-		);
-		for seq in 3..15 {
-			drive_rb(&mut app, source, seq, true);
-		}
-		let mid = lens_of(&app, user);
-		assert!(mid.is_uncurling(), "still uncurling at ~0.2s");
-		assert!(mid.curl() > 0.25 && mid.curl() < 0.75, "mid-uncurl curl, got {}", mid.curl());
-		let mut seq = 15_u64;
-		while seq < 40 && !lens_of(&app, user).is_recurling() {
-			drive_rb(&mut app, source, seq, true);
-			seq += 1;
-		}
-		assert!(lens_of(&app, user).is_recurling(), "unravel must hand off to re-plait");
-		let replait = lens_of(&app, user);
-		assert!(replait.curl() < 0.55, "mid re-plait still filling in, got {}", replait.curl());
-		for later in seq..70 {
-			drive_rb(&mut app, source, later, true);
-		}
-		let done = lens_of(&app, user);
-		assert!(done.is_idle() || done.is_recurling());
-		assert!(done.curl() > 0.85, "braid must re-plait around the rim, got {}", done.curl());
-		Ok(())
 	}
 }

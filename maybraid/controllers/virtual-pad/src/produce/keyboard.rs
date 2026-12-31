@@ -47,7 +47,7 @@ impl KeyboardPad {
 		if keyboard.pressed(KeyCode::KeyC) {
 			pad.hold_digital(PadButton::BumperFocus);
 		}
-		// V is RB: hold to steer the skill map, then flick a stick.
+		// V is RB. Hold to project a field or play the timed feed.
 		if keyboard.pressed(KeyCode::KeyV) {
 			pad.hold_digital(PadButton::BumperFire);
 		}

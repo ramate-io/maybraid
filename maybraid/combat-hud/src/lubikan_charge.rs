@@ -25,8 +25,8 @@ const CHARGE_WIDTH: f32 = VITALS_WIDTH;
 const CHARGE_ROW_GAP: f32 = 1.0;
 const CROSS_PX: f32 = 13.0;
 const CROSS_ARM: f32 = 3.0;
-const CATEGORY_CUE: Color = Color::srgb(0.55, 0.82, 1.0);
-const BAR_READY: Color = Color::srgb(0.35, 0.92, 0.62);
+const CATEGORY_CUE: Color = menu_components::theme::RIVER_GOLD;
+const BAR_READY: Color = menu_components::theme::LUBIKAN_INK;
 const BAR_LOW: Color = Color::srgb(0.86, 0.28, 0.22);
 const BAR_MID: Color = Color::srgb(0.95, 0.72, 0.22);
 const BAR_FULL: Color = HUD_INK;
@@ -207,7 +207,7 @@ pub(crate) fn spawn_lubikan_charge(
 						LubikanChargeName,
 						Text::new("Self"),
 						fonts.item(HUD_TEXT_CARD_FACE_PX + 2.),
-						TextColor(menu_components::theme::PAPER_INK),
+						TextColor(menu_components::theme::HUD_INK),
 						Pickable::IGNORE,
 					));
 				});
@@ -255,7 +255,7 @@ fn spawn_charge_icon(parent: &mut ChildSpawnerCommands) {
 		.with_children(|icon| {
 			icon.spawn((
 				LubikanChargeIcon,
-				ImageNode::new(Handle::default()),
+				ImageNode { color: menu_components::theme::LUBIKAN_INK, ..default() },
 				Node { width: Val::Percent(100.0), height: Val::Percent(100.0), ..default() },
 				Visibility::Hidden,
 				Pickable::IGNORE,
@@ -271,7 +271,7 @@ fn spawn_charge_icon(parent: &mut ChildSpawnerCommands) {
 					border_radius: BorderRadius::all(Val::Px(1.0)),
 					..default()
 				},
-				BackgroundColor(menu_components::theme::PAPER_INK),
+				BackgroundColor(menu_components::theme::LUBIKAN_INK),
 				Pickable::IGNORE,
 			));
 			icon.spawn((
@@ -285,7 +285,7 @@ fn spawn_charge_icon(parent: &mut ChildSpawnerCommands) {
 					border_radius: BorderRadius::all(Val::Px(1.0)),
 					..default()
 				},
-				BackgroundColor(menu_components::theme::PAPER_INK),
+				BackgroundColor(menu_components::theme::LUBIKAN_INK),
 				Pickable::IGNORE,
 			));
 		});

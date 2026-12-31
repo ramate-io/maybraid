@@ -11,7 +11,7 @@ use screen_capture::CaptureSubject;
 use crate::callout::TanzCallout;
 use crate::{ControlMode, TanzUser};
 
-const INK: Color = Color::srgb(0.92, 0.9, 0.82);
+const INK: Color = menu_components::theme::HUD_INK;
 /// Compact charge track for the control mode plate.
 const MODE_BAR_WIDTH: f32 = 134.0;
 const MODE_BAR_HEIGHT: f32 = 6.0;
@@ -79,7 +79,7 @@ pub fn spawn_tanz_mode_hud(
 				TanzModeHudLabel,
 				Text::new(ControlMode::Standard.mode_label()),
 				TextFont { font_size: FontSize::Px(14.0), ..default() },
-				TextColor(menu_components::theme::PAPER_INK),
+				TextColor(INK),
 				Pickable::IGNORE,
 			));
 			parent
@@ -92,7 +92,7 @@ pub fn spawn_tanz_mode_hud(
 						border_radius: BorderRadius::all(px(3)),
 						..default()
 					},
-					BackgroundColor(Color::srgb(0.34, 0.22, 0.16)),
+					BackgroundColor(Color::srgb(0.17, 0.3, 0.32)),
 					Pickable::IGNORE,
 				))
 				.with_children(|track| {
@@ -100,7 +100,7 @@ pub fn spawn_tanz_mode_hud(
 						TanzModeHudBarFill,
 						LoadingBarFill::new(0.0),
 						Node { width: Val::Percent(0.0), height: Val::Percent(100.0), ..default() },
-						BackgroundColor(Color::srgb(0.77, 0.37, 0.13)),
+						BackgroundColor(menu_components::theme::TANZ_INK),
 						Pickable::IGNORE,
 					));
 				});
@@ -238,7 +238,7 @@ pub fn sync_tanz_callout_hud(
 	for (mut image, mut node) in &mut image_nodes {
 		if let Some(handle) = handle.clone() {
 			image.image = handle;
-			image.color = Color::srgba(0.92, 0.9, 0.82, alpha);
+			image.color = menu_components::theme::TANZ_INK.with_alpha(alpha);
 			node.display = Display::Flex;
 		} else {
 			image.color = Color::NONE;
@@ -249,7 +249,7 @@ pub fn sync_tanz_callout_hud(
 		if text.0 != view.name {
 			text.0 = String::from(view.name);
 		}
-		color.0 = Color::srgba(0.92, 0.9, 0.82, alpha);
+		color.0 = INK.with_alpha(alpha);
 	}
 }
 

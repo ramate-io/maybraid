@@ -44,23 +44,15 @@ for (const [id,code,paths] of runes) {
     }
     shader+='    }\n';
 }
-const file=new URL('../../items/skill-map/src/tile_material.wesl',import.meta.url);
+const file=new URL('../../items/skill-map/src/runes.wesl',import.meta.url);
 const src=readFileSync(file,'utf8');
 writeFileSync(file,src.replace(/\/\/ BEGIN RUNES[\s\S]*?\/\/ END RUNES/,'// BEGIN RUNES\n'+shader+'    return d;\n}\n// END RUNES'));
 
 // Cold-cache firearm mark. The baked silhouette takes over as soon as it loads.
 const weapon = `<svg xmlns="http://www.w3.org/2000/svg" width="480" height="168" viewBox="0 0 240 84">
-<g stroke="#112632" stroke-width="2" stroke-linejoin="round">
-<path fill="#dcaf70" d="M10 28L65 23L76 31L62 47L48 45L11 61Z"/>
-<path fill="#193746" d="M19 36L51 32L22 46Z"/>
-<path fill="#7fcdc5" d="M59 38L95 39L86 71L64 69L72 49Z"/>
-<path fill="#ddad69" d="M106 40L128 39L138 68L119 73Z"/>
-<path fill="#b6dbd0" d="M157 28H223V24H234V40H219V36H157Z"/>
-<path fill="#68b2b1" d="M63 21H173V43H128L121 49H71L59 40Z"/>
-<path fill="#ffdc95" d="M134 22H195V40H128Z"/>
-<path fill="#edd4a2" d="M75 9H120V5H132V18H119V16H75V19H66V6H75Z"/>
-<path fill="#2d5261" d="M71 27H108V32H71Z"/>
-<path stroke="#183742" stroke-width="4" d="M145 27V36M155 27V36M165 27V36M175 27V36M185 27V36"/>
-<circle cx="117" cy="35" r="6" fill="#ffd186"/>
-</g></svg>`;
+<path fill="white" fill-rule="evenodd" d="
+ M10 29L59 24L64 21H80V17H76V19H66V6H76V8H118V5H133V19H118V16H105V21H195V28H221V24H234V40H221V36H195V42H137L146 67L123 74L112 49H94L84 71L63 68L72 49L60 41L11 61Z
+ M21 36L46 33L21 46Z M74 28H102V33H74Z
+ M150 27H155V36H150Z M161 27H166V36H161Z M172 27H177V36H172Z"/>
+</svg>`;
 execFileSync('inkscape',['--pipe','--export-filename='+fileURLToPath(new URL('../../assets/skill-map/firearm.png',import.meta.url))],{input:weapon});

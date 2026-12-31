@@ -189,6 +189,7 @@ fn inventory_catalog(menu: &ClothingMenu, owned: &[InventoryItem]) -> MenuNode<M
 			let mesh = item.mesh()?;
 			let asset = mesh.asset();
 			Some(GridCatalogChoice {
+				silhouette: None,
 				label: item.name(),
 				detail: item.catalog_detail(),
 				path: asset.path,

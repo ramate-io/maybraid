@@ -35,7 +35,12 @@ pub trait MenuThumbnailContext {
 		None
 	}
 
-	/// Multiply the catalog PNG. White leaves shaded art; yellow tints a silhouette.
+	/// Hosts with both shaded and silhouette images must supply the mask here.
+	fn silhouette_for_key(&mut self, key: u64) -> Option<Handle<Image>> {
+		self.image_for_key(key)
+	}
+
+	/// Multiply the catalog PNG. White preserves shaded art.
 	fn tint_for_key(&mut self, _key: u64) -> Color {
 		Color::WHITE
 	}
@@ -797,10 +802,7 @@ impl MaybraidMenuSink {
 				} else {
 					grid_catalog_thumbnail(choice, bevy_color(choice.preview), context)
 				};
-				let tint = choice
-					.image_key
-					.map(|key| context.thumbnails.tint_for_key(key))
-					.unwrap_or(Color::WHITE);
+				let tint = catalog_tint(choice, context.thumbnails);
 				let swatch = choice.path.is_empty().then_some(bevy_color(choice.preview));
 				self.catalog_tile(
 					grid,
@@ -882,10 +884,7 @@ impl MaybraidMenuSink {
 		} else {
 			grid_catalog_thumbnail(tile, bevy_color(tile.preview), context)
 		};
-		let tint = tile
-			.image_key
-			.map(|key| context.thumbnails.tint_for_key(key))
-			.unwrap_or(Color::WHITE);
+		let tint = catalog_tint(tile, context.thumbnails);
 		let swatch = tile.path.is_empty().then_some(bevy_color(tile.preview));
 		let key = InventoryItemKey {
 			index: choice.item_key,
@@ -1002,17 +1001,38 @@ pub(crate) fn asset_thumbnail<E: Copy + Send + Sync + 'static, C: MenuThumbnailC
 	thumbnail_image(choice.label, choice.path, choice.thumbnail_camera, preview, context)
 }
 
+pub(crate) fn catalog_art<E, C: MenuThumbnailContext>(
+	choice: &GridCatalogChoice<E>,
+	thumbnails: &mut C,
+) -> Option<Handle<Image>> {
+	let key = choice.image_key?;
+	if choice.silhouette.is_some() {
+		thumbnails.silhouette_for_key(key)
+	} else {
+		thumbnails.image_for_key(key)
+	}
+}
+
+pub(crate) fn catalog_tint<E, C: MenuThumbnailContext>(
+	choice: &GridCatalogChoice<E>,
+	thumbnails: &mut C,
+) -> Color {
+	use character_ui_menu::SilhouetteInk;
+	match choice.silhouette {
+		Some(SilhouetteInk::Tanz) => menu_components::theme::TANZ_INK,
+		Some(SilhouetteInk::Lubikan) => menu_components::theme::LUBIKAN_INK,
+		None => choice.image_key.map(|key| thumbnails.tint_for_key(key)).unwrap_or(Color::WHITE),
+	}
+}
+
 fn grid_catalog_thumbnail<E: Copy + Send + Sync + 'static, C: MenuThumbnailContext>(
 	choice: &GridCatalogChoice<E>,
 	preview: Color,
 	context: &mut RenderContext<'_, C>,
 ) -> Option<Handle<Image>> {
-	if let Some(key) = choice.image_key {
-		if let Some(image) = context.thumbnails.image_for_key(key) {
-			return Some(image);
-		}
-	}
-	thumbnail_image(choice.path, choice.path, choice.thumbnail_camera, preview, context)
+	catalog_art(choice, context.thumbnails).or_else(|| {
+		thumbnail_image(choice.path, choice.path, choice.thumbnail_camera, preview, context)
+	})
 }
 
 fn thumbnail_image<C: MenuThumbnailContext>(

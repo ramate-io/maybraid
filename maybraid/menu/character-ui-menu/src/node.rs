@@ -237,10 +237,18 @@ pub struct ItemRow<E> {
 	pub materials: Vec<SelectChoice<E>>,
 }
 
+/// Semantic color for a cached, monochrome catalog image.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SilhouetteInk {
+	Lubikan,
+	Tanz,
+}
+
 /// One cell in a [`MenuNode::GridCatalog`]. Selection is marked by the host;
 /// the currently equipped item also carries its 1-based slot rank.
 #[derive(Clone, Debug, PartialEq)]
 pub struct GridCatalogChoice<E> {
+	pub silhouette: Option<SilhouetteInk>,
 	pub label: String,
 	/// Compact stat line under the name (weight, DPC, fire mode).
 	pub detail: String,

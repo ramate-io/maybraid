@@ -15,9 +15,7 @@ use menu_components::{
 
 use crate::cursor::SkillMapCursor;
 use crate::map::{authored_map_from_spec, render_layer, AuthoredMap, SkillMapId};
-use crate::overlay::{
-	spawn_overlay_pane, SkillMapBackdrop, SkillMapLiveMap, SkillMapOverlay, SkillMapOverlayMaterial,
-};
+use crate::overlay::{SkillMapBackdrop, SkillMapLiveMap, SkillMapOverlay};
 use crate::tile_material::SkillMapTileAssets;
 use crate::tiles::spawn_map_tiles;
 use crate::user::{SkillMapEquip, SkillMapHeld, SkillMapMember, SkillMapSession, SkillMapUser};
@@ -63,7 +61,7 @@ fn weapon_slot_display(show: bool) -> Display {
 }
 // Multiplying RGB by zero leaves only the alpha of the real capture,
 // including baked vertex colors and cut-outs in the stock.
-const FIREARM_SILHOUETTE: Color = Color::BLACK;
+const FIREARM_SILHOUETTE: Color = HUD_INK;
 
 /// Kenney outline Xbox **RB** (hold to steer the map).
 pub const SKILL_MAP_RB_ICON: &str = "iconography/kenney/input-prompts/xbox_rb_outline.png";
@@ -87,7 +85,7 @@ pub struct SkillMapLabel;
 #[derive(Component)]
 pub struct SkillMapFirearmHud;
 
-/// Caption, hold prompt, and feed status — hidden while the overlay is expanded.
+/// Corner caption, control prompt and feed status.
 #[derive(Component)]
 pub struct SkillMapCollapsedChrome;
 
@@ -152,7 +150,6 @@ pub(crate) struct DebraidOverlay;
 pub fn present_skill_maps(
 	mut commands: Commands,
 	mut images: ResMut<Assets<Image>>,
-	mut overlays: ResMut<Assets<SkillMapOverlayMaterial>>,
 	asset_server: Res<AssetServer>,
 	tiles: Res<SkillMapTileAssets>,
 	users: Query<(Entity, &SkillMapUser, &SkillMapEquip)>,
@@ -178,7 +175,6 @@ pub fn present_skill_maps(
 		spawn_one_map(
 			&mut commands,
 			&mut images,
-			&mut overlays,
 			&HudFonts::load(asset_server.as_ref()),
 			asset_server.as_ref(),
 			&tiles,
@@ -260,7 +256,6 @@ pub fn spawn_skill_map_view(
 fn spawn_one_map(
 	commands: &mut Commands,
 	images: &mut Assets<Image>,
-	overlays: &mut Assets<SkillMapOverlayMaterial>,
 	fonts: &HudFonts,
 	asset_server: &AssetServer,
 	tiles: &SkillMapTileAssets,
@@ -306,11 +301,9 @@ fn spawn_one_map(
 			spawn_firearm_hud(hud, fonts, asset_server, member);
 			node = spawn_map_frame(
 				hud,
-				overlays,
 				fonts,
 				asset_server,
 				camera,
-				view.image.clone(),
 				spec,
 				member,
 				caption,
@@ -335,11 +328,9 @@ fn spawn_one_map(
 
 fn spawn_map_frame(
 	parent: &mut ChildSpawnerCommands,
-	overlays: &mut Assets<SkillMapOverlayMaterial>,
 	fonts: &HudFonts,
 	asset_server: &AssetServer,
 	camera: Entity,
-	image: Handle<Image>,
 	spec: AuthoredMap,
 	member: SkillMapMember,
 	caption: String,
@@ -372,27 +363,6 @@ fn spawn_map_frame(
 				},
 				Pickable::IGNORE,
 			));
-			let pane = spawn_overlay_pane(frame, overlays, image, member);
-            if spec.category == SkillMapCategory::Map {
-                frame.commands().entity(pane).with_children(|pane| {
-                    pane.spawn((Node {
-                        position_type: PositionType::Absolute,
-                        bottom: px(18.),
-                        width: percent(100.),
-                        justify_content: JustifyContent::Center,
-                        ..default()
-                    }, Pickable::IGNORE)).with_children(|line| {
-                        spawn_hud_text_card(line, (), |card| {
-                            card.spawn((
-                                Text::new(format!("Flick to a seal to cast {caption}    ·    Water resets the map")),
-                                fonts.item(16.),
-                                TextColor(HUD_INK),
-                                Pickable::IGNORE,
-                            ));
-                        });
-                    });
-                });
-            }
 			frame.spawn((
 				SkillMapCollapsedChrome,
 				ImageNode::new(asset_server.load("hud/inlay/chart.png")),
@@ -455,7 +425,14 @@ fn spawn_map_frame(
 					Pickable::IGNORE,
 				))
 				.with_children(|slot| {
-					spawn_prompt_chip(slot, fonts, asset_server, SKILL_MAP_RB_ICON, "Steer", ());
+					if spec.category == SkillMapCategory::Feed {
+						spawn_prompt_chip(slot, fonts, asset_server, SKILL_MAP_RB_ICON, "Hold to play", ());
+					} else {
+						spawn_prompt_chip(
+							slot, fonts, asset_server, SKILL_MAP_RB_ICON, "Hold to project",
+							(crate::cloud::ProjectionPrompt::default(), member),
+						);
+					}
 				});
 		})
 		.id()
@@ -476,7 +453,7 @@ fn spawn_firearm_hud(
 			SkillMapOverlay::Collapsed.firearm_node(),
 			SkillMapOverlay::Collapsed.firearm_z(),
 			ImageNode::new(asset_server.load("hud/inlay/weapon.png")),
-			hud_glass_stroke(false),
+			BorderColor::all(Color::NONE),
 			Visibility::Hidden,
 			Pickable::IGNORE,
 		))
@@ -486,7 +463,7 @@ fn spawn_firearm_hud(
 				member,
 				Text::new(""),
 				fonts.item(HUD_TEXT_CARD_FACE_PX),
-				TextColor(menu_components::theme::PAPER_INK),
+				TextColor(HUD_INK),
 				TextLayout::no_wrap(),
 				Node { max_width: px(169), overflow: Overflow::clip(), ..default() },
 				Pickable::IGNORE,
@@ -526,7 +503,7 @@ fn spawn_prompt_chip(
 	extra: impl Bundle,
 ) {
 	let on_map = icon == SKILL_MAP_RB_ICON;
-	let ink = if on_map { HUD_INK } else { menu_components::theme::PAPER_INK };
+	let ink = if on_map { HUD_INK } else { menu_components::theme::RIVER_MIST };
 	let draw = |card: &mut ChildSpawnerCommands| {
 		card.spawn((
 			ImageNode { image: asset_server.load(icon), color: ink, ..default() },
@@ -733,12 +710,11 @@ pub fn sync_viewport_chrome(
 
 pub fn sync_firearm_chrome(
 	users: Query<(Entity, Option<&InventoryUser>), With<SkillMapUser>>,
-	held: Query<&SkillMapHeld>,
 	bags: Query<&Inventory>,
 	icons: Option<Res<ItemIconCache>>,
 	members: Query<&SkillMapMember, With<SkillMapFirearmHud>>,
 	mut blocks: Query<
-		(&SkillMapMember, &mut Visibility, &mut BorderColor),
+		(&SkillMapMember, &mut Visibility),
 		(
 			With<SkillMapFirearmHud>,
 			Without<SkillMapHud>,
@@ -788,14 +764,9 @@ pub fn sync_firearm_chrome(
 	>,
 	mut actions: Query<&mut Text, (With<SkillMapWeaponAction>, Without<SkillMapFirearmName>)>,
 ) {
-	for (member, mut visibility, mut border) in &mut blocks {
+	for (member, mut visibility) in &mut blocks {
 		let name = primary_weapon_name(member.user, &users, &bags);
 		*visibility = gameplay_hud_visibility(name.is_some());
-		let live = held.get(member.user).is_ok_and(|held| held.0);
-		let stroke = hud_glass_stroke(live);
-		if *border != stroke {
-			*border = stroke;
-		}
 	}
 	for (member, mut text) in &mut names {
 		text.0 = primary_weapon_name(member.user, &users, &bags).unwrap_or_default();
@@ -1129,13 +1100,10 @@ mod tests {
 		let mut app = App::new();
 		app.add_plugins(MinimalPlugins)
 			.init_resource::<SkillMapEnabled>()
-			.init_resource::<crate::SkillMapOverlayEnabled>()
-			.add_message::<crate::SkillMapOverlayCue>()
 			.add_systems(
 				Update,
 				(
 					sync_viewport_chrome,
-					crate::overlay::sync_skill_map_overlay,
 					sync_firearm_chrome,
 					sync_grenade_chrome,
 					track_cursors,

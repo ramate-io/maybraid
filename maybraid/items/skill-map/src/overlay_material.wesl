@@ -355,16 +355,12 @@ fn passage(in: UiVertexOutput) -> vec4<f32> {
     let field=1.0-smoothstep(0.475,0.5,edge);
     let marks=smoothstep(0.51,0.91,texel.a)*field;
     let pigment=unpremultiply(texel.xyz,texel.a);
-    // Clear wash through the middle. Paper fibres break the edge of
-    // the opening. All distances are in short-axis units, even at 21:9.
-    let fibres=value_noise(q*180.0);
-    let wash=value_noise(q*7.0);
-    let grain=0.08*fibres+0.10*wash;
-    let cutout=length(q*vec2<f32>(0.77,1.10)) + 0.036*(wash-0.5)+0.008*fibres;
-    let glass=smoothstep(0.225,0.347,cutout);
-    let paper=vec3<f32>(0.88,0.675,0.385)*(0.88+grain);
-    var color=mix(paper,pigment,0.31*field);
-    var alpha=0.012+glass*(0.54+grain);
+    // Leave the sightline open. The border takes its color directly from
+    // the map ground over River ink. Keep the same aperture on ultrawide.
+    let cutout=length(q*vec2<f32>(0.77,1.10));
+    let rim=smoothstep(0.205,0.368,cutout);
+    var color=mix(ink,pigment,0.52*field);
+    var alpha=0.012+0.72*rim;
     let interval=9.12/136.0;
     let pulse=fract(params.energy_phase*6.0);
     for(var i=0u;i<4u;i+=1u) {
@@ -389,7 +385,7 @@ fn passage(in: UiVertexOutput) -> vec4<f32> {
         let edge_d=abs(length(rel)-pin.w/136.0);
         let petal=(1.0-smoothstep(0.009,0.022,min(rel.x,rel.y)));
         let flare=petal*(1.0-smoothstep(0.001,0.004,edge_d));
-        color=mix(color,vec3<f32>(0.64,0.091,0.028),flare);
+        color=mix(color,gold,flare);
         alpha=max(alpha,flare);
     }
     // The map's water, calligraphy and actual cursor always cross the rim.

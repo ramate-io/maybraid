@@ -68,8 +68,14 @@ pub fn tile_kind_at(
 		TileKind::Land
 	} else if pins.contains(&(x, y)) {
 		TileKind::Power(kind)
+	} else if pins.iter().any(|&(u, v)| x.abs_diff(u) + y.abs_diff(v) == 1) {
+		TileKind::Land
 	} else {
-		classify_noise(raw, kind)
+		// Only the ranked peaks are powers, even if the noise runs high.
+		match classify_noise(raw, kind) {
+			TileKind::Water => TileKind::Water,
+			_ => TileKind::Land,
+		}
 	}
 }
 
@@ -88,11 +94,6 @@ pub struct RestoreSpentTiles {
 	pub map: SkillMapId,
 }
 
-#[derive(Component)]
-pub(crate) struct TileOverlap {
-	tile: Entity,
-}
-
 /// Fold the field along both axes before sampling it. Land and power
 /// islands share a radial structure near the clearing. Unfold the second
 /// octave towards the edge, so the four approaches diverge with the seed.
@@ -104,6 +105,40 @@ fn island_field(noise: &Fbm<OpenSimplex>, point: Vec2, half_span: f32) -> f32 {
 	let wear = ((radius - 0.42) * 0.52).clamp(0., 0.48);
 	let spokes = (4. * fold.y.atan2(fold.x)).cos();
 	field * (1. - wear) + detail * wear + 0.11 * spokes
+}
+
+/// Rank the same folded islands used to paint the map. Leave one tile
+/// between powers and keep water out of their immediate approaches.
+fn layout(spec: AuthoredMap, grid: MapExtents) -> Vec<((u32, u32), TileKind)> {
+	let noise = Fbm::<OpenSimplex>::new(spec.seed).set_frequency(spec.frequency);
+	let mut powers = pinned_power_cells(grid.steps).to_vec();
+	let target = crate::cloud::CloudProfile::generated(spec.seed, spec.kind).powers;
+	let mut cells = Vec::new();
+	for x in 0..grid.steps {
+		for y in 0..grid.steps {
+			let raw = island_field(&noise, grid.tile_center(x, y), grid.max.x);
+			cells.push(((x, y), raw));
+		}
+	}
+	let mut peaks = cells.clone();
+	peaks.sort_by(|a, b| b.1.total_cmp(&a.1));
+	for ((x, y), _) in peaks {
+		if powers.len() >= target {
+			break;
+		}
+		if !in_spawn_clearing(x, y, grid.steps)
+			&& powers.iter().all(|&(u, v)| x.abs_diff(u).max(y.abs_diff(v)) >= 2)
+		{
+			powers.push((x, y));
+		}
+	}
+	cells
+		.into_iter()
+		.map(|((x, y), raw)| {
+			let kind = tile_kind_at(x, y, grid.steps, spec.kind, raw, &powers);
+			((x, y), kind)
+		})
+		.collect()
 }
 
 pub fn spawn_map_tiles(
@@ -130,28 +165,20 @@ pub fn spawn_map_tiles_at(
 	let extents = MapExtents::default();
 	let size = extents.tile_size();
 	let layer = render_layer(spec.id);
-	let noise = Fbm::<OpenSimplex>::new(spec.seed).set_frequency(spec.frequency);
-	let pins = pinned_power_cells(extents.steps);
-
-	for x in 0..extents.steps {
-		for y in 0..extents.steps {
-			let local = extents.tile_center(x, y);
-			let raw = island_field(&noise, local, extents.max.x);
-			let center = local + origin;
-			let kind = tile_kind_at(x, y, extents.steps, spec.kind, raw, &pins);
-			spawn_tile(
-				commands,
-				spec.id,
-				spec.kind,
-				kind,
-				center,
-				size,
-				layer.clone(),
-				member,
-				parent,
-				assets,
-			);
-		}
+	for ((x, y), kind) in layout(spec, extents) {
+		let center = extents.tile_center(x, y) + origin;
+		spawn_tile(
+			commands,
+			spec.id,
+			spec.kind,
+			kind,
+			center,
+			size,
+			layer.clone(),
+			member,
+			parent,
+			assets,
+		);
 	}
 }
 
@@ -205,9 +232,6 @@ fn spawn_tile(
 	}
 }
 
-type CursorRow<'a> =
-	(Entity, &'a SkillMapId, &'a SkillMapMember, &'a Transform, Option<&'a TileOverlap>);
-
 type MapCameras<'w, 's> = Query<
 	'w,
 	's,
@@ -222,93 +246,55 @@ pub fn collide_tiles(
 	enabled: Res<SkillMapEnabled>,
 	mut users: Query<(Entity, &SkillMapUser, &SkillMapHeld, &mut SkillMapSteerLock)>,
 	mut sessions: Query<&mut SkillMapSession>,
-	cursors: Query<
-		CursorRow<'_>,
-		(With<SkillMapCursor>, Without<SkillMapViewportCamera>, Without<SkillMapTile>),
-	>,
-	tiles: Query<
-		(Entity, &SkillMapTile, &SkillMapMember, &Transform, &TileBounds),
-		(Without<IgnoreRightCollisions>, Without<SkillMapViewportCamera>, Without<SkillMapCursor>),
-	>,
+	tiles: Query<(&SkillMapTile, &SkillMapMember), Without<IgnoreRightCollisions>>,
 	mut events: MessageWriter<SkillMapEvent>,
 	mut cameras: MapCameras,
+	fields: Query<(&SkillMapMember, &crate::cloud::Field)>,
 ) {
 	if !enabled.0 {
 		return;
 	}
 
-	for (cursor_entity, cursor_map, cursor_member, cursor_transform, overlap) in &cursors {
-		let Some((user_entity, settings)) = users.iter().find_map(|(entity, user, held, lock)| {
-			(entity == cursor_member.user && held.0 && !lock.locked())
-				.then_some((entity, user.settings))
-		}) else {
+	// The corner cursor only reports position. Only a swept world contact
+	// on this actor's currently held field can consume a tile.
+	for (member, field) in &fields {
+		let Some(tile_entity) = field.hit else { continue };
+		let Ok((user_entity, user, held, mut lock)) = users.get_mut(member.user) else { continue };
+		if !held.0 || lock.locked() || user.maps != member.session {
 			continue;
-		};
-
-		let cursor = cursor_transform.translation.xy();
-		let mut hit: Option<(Entity, SkillMapTile)> = None;
-		for (tile_entity, tile, tile_member, tile_transform, bounds) in &tiles {
-			if tile.map != *cursor_map || tile_member.session != cursor_member.session {
-				continue;
-			}
-			if matches!(tile.kind, TileKind::Land) {
-				continue;
-			}
-			// Claim where the rounded glyph meets the moving cursor.
-			let radius = bounds.claim_radius();
-			if cursor.distance_squared(tile_transform.translation.xy()) <= radius * radius {
-				hit = Some((tile_entity, *tile));
-				break;
-			}
 		}
-
-		match hit {
-			None => {
-				if overlap.is_some() {
-					commands.entity(cursor_entity).remove::<TileOverlap>();
-				}
-			}
-			Some((tile_entity, tile)) => {
-				if overlap.is_some_and(|current| current.tile == tile_entity) {
-					continue;
-				}
-				commands.entity(cursor_entity).insert(TileOverlap { tile: tile_entity });
-				match tile.kind {
-					TileKind::Water => {
-						if let Ok((_, _, _, mut lock)) = users.get_mut(user_entity) {
-							lock.arm(settings.water_lock_secs);
-						}
-						for (map, member, mut camera) in &mut cameras {
-							if *map == tile.map && member.session == cursor_member.session {
-								camera.translation.x = 0.0;
-								camera.translation.y = 0.0;
-							}
-						}
-						commands.spawn(RestoreSpentTiles {
-							session: cursor_member.session,
-							map: tile.map,
-						});
-						if let Ok(session) = sessions.get_mut(cursor_member.session) {
-							let fonts = asset_server.as_ref().map(|server| HudFonts::load(server));
-							spawn_debraid(
-								&mut commands,
-								fonts.as_ref(),
-								&session,
-								tile.map,
-								settings.water_lock_secs,
-							);
-						}
-						events.write(SkillMapEvent::Fail { user: user_entity, map: tile.map });
+		let Ok((tile, owner)) = tiles.get(tile_entity) else { continue };
+		if owner.session != member.session || owner.user != member.user {
+			continue;
+		}
+		info!("skill cloud contact {:?} at session {:?}", tile.kind, member.session);
+		match tile.kind {
+			TileKind::Water => {
+				lock.arm(user.settings.water_lock_secs);
+				for (map, member, mut camera) in &mut cameras {
+					if *map == tile.map && member.session == user.maps {
+						camera.translation.x = 0.0;
+						camera.translation.y = 0.0;
 					}
-					TileKind::Power(kind) => {
-						commands
-							.entity(tile_entity)
-							.insert((Visibility::Hidden, IgnoreRightCollisions));
-						events.write(SkillMapEvent::Claim { user: user_entity, kind });
-					}
-					TileKind::Land => {}
 				}
+				commands.spawn(RestoreSpentTiles { session: user.maps, map: tile.map });
+				if let Ok(session) = sessions.get_mut(user.maps) {
+					let fonts = asset_server.as_ref().map(|server| HudFonts::load(server));
+					spawn_debraid(
+						&mut commands,
+						fonts.as_ref(),
+						&session,
+						tile.map,
+						user.settings.water_lock_secs,
+					);
+				}
+				events.write(SkillMapEvent::Fail { user: user_entity, map: tile.map });
 			}
+			TileKind::Power(kind) => {
+				commands.entity(tile_entity).insert((Visibility::Hidden, IgnoreRightCollisions));
+				events.write(SkillMapEvent::Claim { user: user_entity, kind });
+			}
+			TileKind::Land => {}
 		}
 	}
 }
@@ -397,6 +383,33 @@ mod tests {
 		let q = Vec2::new(104., 72.);
 		assert!((sample(q) - sample(-q)).abs() > 0.001);
 		assert_eq!(sample(q), island_field(&n, q, 128.));
+	}
+
+	#[test]
+	fn seeds_vary_power_count_and_preserve_approaches() {
+		let grid = MapExtents::default();
+		for kind in SkillKind::ALL {
+			let mut counts = std::collections::BTreeSet::new();
+			for seed in 0..32 {
+				let spec = crate::map::authored_map(kind, seed);
+				let cells = layout(spec, grid);
+				assert_eq!(cells, layout(spec, grid));
+				let mut count = 0;
+				for &((x, y), tile) in &cells {
+					if tile != TileKind::Power(kind) {
+						continue;
+					}
+					count += 1;
+					assert!(!in_spawn_clearing(x, y, grid.steps));
+					assert!(cells.iter().all(|&((u, v), other)| {
+						x.abs_diff(u) + y.abs_diff(v) != 1 || other == TileKind::Land
+					}));
+				}
+				counts.insert(count);
+				assert_eq!(count, crate::cloud::CloudProfile::generated(seed, kind).powers);
+			}
+			assert!(counts.len() >= 8);
+		}
 	}
 
 	#[test]

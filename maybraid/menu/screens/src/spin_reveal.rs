@@ -309,6 +309,10 @@ impl MenuThumbnailContext for CatalogThumbs<'_> {
 		}
 	}
 
+	fn silhouette_for_key(&mut self, key: u64) -> Option<Handle<Image>> {
+		self.icons?.silhouette_for_key(key)
+	}
+
 	fn tint_for_key(&mut self, key: u64) -> Color {
 		if catalog_key_uses_yellow_silhouette(key) {
 			RIVER_PAPER

@@ -598,7 +598,6 @@ pub(crate) fn apply_overlay_lens_material(
 	time: Res<Time>,
 	users: Query<(&SkillMapUser, &SkillMapOverlay, &SkillMapOverlayLens)>,
 	panes: Query<(&SkillMapMember, &SkillMapOverlayPane)>,
-	beads: Query<(&SkillMapMember, &crate::cursor::FlickBead)>,
 	feeds: Query<(), With<crate::feed::FeedState>>,
 	cameras: Query<(&SkillMapMember, &Transform), With<crate::SkillMapViewportCamera>>,
 	tiles: Query<
@@ -643,14 +642,6 @@ pub(crate) fn apply_overlay_lens_material(
 							}));
 					}
 				}
-				// The freshest stroke already knows its direction and remaining
-				// lifetime. Reuse it instead of spawning a second cursor.
-				material.params.heading = beads
-					.iter()
-					.filter(|(owner, _)| owner.session == member.session)
-					.map(|(_, bead)| bead.heading())
-					.max_by(|a, b| a.length_squared().total_cmp(&b.length_squared()))
-					.unwrap_or_default();
 			}
 		}
 	}

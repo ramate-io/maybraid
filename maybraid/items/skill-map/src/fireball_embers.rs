@@ -11,12 +11,13 @@ use bevy_hanabi::Gradient;
 
 use crate::fireball_material::{fireball_visual_mesh, FireballMaterial};
 
-/// Shared mesh + material for the head and every leave-behind bead.
+/// One mesh, two cached materials, one emitter definition.
 #[derive(Resource, Clone)]
 pub struct FireballEffects {
 	pub mesh: Handle<Mesh>,
 	pub material: Handle<FireballMaterial>,
-	#[allow(dead_code)]
+	pub wake: Handle<FireballMaterial>,
+
 	pub embers: Handle<EffectAsset>,
 }
 
@@ -28,8 +29,10 @@ pub fn setup_fireball_effects(
 ) {
 	let mesh = meshes.add(fireball_visual_mesh());
 	let material = materials.add(FireballMaterial::new(1.0));
+	let wake = materials
+		.add(FireballMaterial { wake: true, base_color: Vec4::new(0.91, 0.12, 0.01, 0.6) });
 	let embers = effects.add(ember_effect());
-	commands.insert_resource(FireballEffects { mesh, material, embers });
+	commands.insert_resource(FireballEffects { mesh, material, wake, embers });
 }
 
 fn ember_effect() -> EffectAsset {
@@ -62,9 +65,9 @@ fn ember_effect() -> EffectAsset {
 	size.add_key(0.0, Vec3::splat(0.11));
 	size.add_key(1.0, Vec3::splat(0.02));
 
-	EffectAsset::new(192, SpawnerSettings::rate(56.0.into()), writer.finish())
+	EffectAsset::new(64, SpawnerSettings::rate(56.0.into()), writer.finish())
 		.with_name("fireball-embers")
-		.with_simulation_space(SimulationSpace::Local)
+		.with_simulation_space(SimulationSpace::Global)
 		.init(init_pos)
 		.init(init_vel)
 		.init(init_age)

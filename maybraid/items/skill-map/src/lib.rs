@@ -1,14 +1,12 @@
-//! Discover skill maps: spatial tile walks and timed directional feeds driven
-//! by a [`SkillMapUser`]'s Laufer/Tanz stick flicks. Both modes hold **RB** to
-//! expand the stained-glass overlay into a circular lens (a clear window onto
-//! the world) with a 2D braid on the rim; either stick works and a hold is not
-//! a flick. Tile claims and correctly timed feed prompts dispatch world effects.
+//! Hold RB / V to project a spatial map into the world and walk into seals.
+//! Timed feeds use the same hold and directional flicks in the corner HUD.
 //!
 //! Stamp [`SkillMapUser`] on the live character (same install as
 //! [`firearm_user::FirearmUser`]). Pause / text-entry should clear
 //! [`SkillMapEnabled`].
 
 mod burst;
+mod cloud;
 mod controller;
 mod cursor;
 mod effects;
@@ -25,9 +23,9 @@ mod preview;
 mod sound;
 mod tile_material;
 mod tiles;
-mod tunnel_vision;
 mod user;
 mod viewport;
+mod wavefront;
 
 use bevy::prelude::*;
 use fireball_material::FireballMaterialPlugin;
@@ -40,6 +38,7 @@ pub use burst::{
 	launch_vy, COSIMO_BURST_DAMAGE, COSIMO_BURST_RADIUS, COSIMO_LAUNCH_HEIGHT, ROCKADDER_DAMAGE,
 	ROCKADDER_RADIUS,
 };
+pub use cloud::{install_cloud, CloudSurface};
 pub use controller::{
 	detect_skill_map_flicks, dispatch_routed_flicks, skill_map_steer_held, RoutedSkillMapFlick,
 	RoutedSkillMapFlickEvent, SkillMapController, SkillMapFlick,
@@ -78,10 +77,6 @@ pub use sound::{
 };
 pub use tile_material::{SkillMapTileAssets, SkillMapTileMaterial, SkillMapTileMaterialPlugin};
 pub use tiles::{classify_noise, TileKind};
-pub use tunnel_vision::{
-	SkillMapFocusEnabled, SkillMapTunnelVision, SkillMapTunnelVisionMaterial, TUNNEL_VISION_DARKEN,
-	TUNNEL_VISION_FADE_SECS, TUNNEL_VISION_RADIUS, TUNNEL_VISION_STRENGTH,
-};
 pub use user::{
 	spawn_skill_maps, spawn_skill_maps_with, MappedBy, SkillMapEquip, SkillMapHeld, SkillMapMember,
 	SkillMapSession, SkillMapSteerLock, SkillMapUser, SkillMapUserSettings,
@@ -133,22 +128,10 @@ pub struct SkillMapPlugin;
 
 impl Plugin for SkillMapPlugin {
 	fn build(&self, app: &mut App) {
-		if !app.is_plugin_added::<ProjectilesPlugin>() {
-			app.add_plugins(ProjectilesPlugin);
-		}
-		if !app.is_plugin_added::<bevy_hanabi::HanabiPlugin>() {
-			app.add_plugins(bevy_hanabi::HanabiPlugin);
-		}
-		app.add_plugins(FireballMaterialPlugin)
+		app.add_plugins(SkillEffectsPlugin)
 			.add_plugins(SkillMapTileMaterialPlugin)
-			.add_plugins(overlay::SkillMapOverlayPlugin)
-			.add_plugins(tunnel_vision::SkillMapTunnelVisionPlugin)
-			.add_systems(Startup, fireball_embers::setup_fireball_effects)
-			.add_systems(Startup, burst::setup_burst_assets)
-			.init_resource::<SkillMapEnabled>()
 			.init_resource::<icon::SkillMapPaintSlots>()
 			.init_resource::<icon::SkillMapIconSubmitted>()
-			.add_message::<SkillMapEvent>()
 			.add_message::<controller::SkillMapFlick>()
 			.add_message::<controller::RoutedSkillMapFlick>()
 			.add_observer(controller::apply_skill_map_routing)
@@ -178,10 +161,7 @@ impl Plugin for SkillMapPlugin {
 					controller::dispatch_routed_flicks,
 					cursor::apply_flicks,
 					feed_view::sync_feed_view,
-					cursor::tick_flick_beads,
 					viewport::sync_viewport_chrome,
-					overlay::sync_skill_map_overlay,
-					tunnel_vision::sync_tunnel_vision_target,
 					viewport::sync_firearm_chrome,
 					viewport::sync_grenade_chrome,
 					viewport::track_cursors,
@@ -194,16 +174,39 @@ impl Plugin for SkillMapPlugin {
 			.add_systems(
 				Update,
 				(
-					tiles::restore_spent_tiles,
+					tiles::restore_spent_tiles.before(effects::dispatch_fireballs),
+					user::despawn_orphaned_skill_maps.after(burst::contact_bursts),
+				)
+					.chain()
+					.in_set(SkillMapSystems::Dispatch),
+			);
+	}
+}
+
+/// Resolve skill claims in a simulation without installing the map UI or input.
+pub struct SkillEffectsPlugin;
+
+impl Plugin for SkillEffectsPlugin {
+	fn build(&self, app: &mut App) {
+		if !app.is_plugin_added::<ProjectilesPlugin>() {
+			app.add_plugins(ProjectilesPlugin);
+		}
+		if !app.is_plugin_added::<bevy_hanabi::HanabiPlugin>() {
+			app.add_plugins(bevy_hanabi::HanabiPlugin);
+		}
+		wavefront::install(app);
+		app.add_plugins(FireballMaterialPlugin)
+			.add_systems(Startup, fireball_embers::setup_fireball_effects)
+			.init_resource::<SkillMapEnabled>()
+			.add_message::<SkillMapEvent>()
+			.add_systems(
+				Update,
+				(
 					effects::dispatch_fireballs,
 					effects::dispatch_dumbwaves,
 					burst::dispatch_rockadders,
 					burst::dispatch_cosmos,
-					effects::tick_pulses,
-					burst::tick_bursts,
-					burst::tick_shards,
 					burst::contact_bursts,
-					user::despawn_orphaned_skill_maps,
 				)
 					.chain()
 					.in_set(SkillMapSystems::Dispatch),
@@ -216,7 +219,7 @@ impl Plugin for SkillMapPlugin {
 					fireball_trail::contact_fireball_beads,
 				)
 					.chain()
-					.after(TransformSystems::Propagate),
+					.after(projectiles::ProjectileSystems::Sweep),
 			);
 	}
 }

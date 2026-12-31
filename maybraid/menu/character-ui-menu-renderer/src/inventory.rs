@@ -1712,7 +1712,7 @@ fn catalog_image<E, C: MenuThumbnailContext>(
 	let thumbnail = if viewport.is_some() {
 		None
 	} else {
-		choice.image_key.and_then(|key| thumbnails.image_for_key(key)).or_else(|| {
+		crate::sink::catalog_art(choice, thumbnails).or_else(|| {
 			(!choice.path.is_empty())
 				.then(|| {
 					thumbnails.image_for_asset(
@@ -1725,7 +1725,7 @@ fn catalog_image<E, C: MenuThumbnailContext>(
 				.flatten()
 		})
 	};
-	let tint = choice.image_key.map(|key| thumbnails.tint_for_key(key)).unwrap_or(Color::WHITE);
+	let tint = crate::sink::catalog_tint(choice, thumbnails);
 	(thumbnail, viewport, tint)
 }
 
@@ -1788,6 +1788,7 @@ mod tests {
 	fn clothing_choices(count: usize) -> Vec<GridCatalogChoice<u8>> {
 		(0..count)
 			.map(|index| GridCatalogChoice {
+				silhouette: None,
 				label: format!("item-{index}"),
 				detail: "W10".into(),
 				path: "",
@@ -1800,6 +1801,46 @@ mod tests {
 				event: Some(index as u8),
 			})
 			.collect()
+	}
+
+	#[test]
+	fn inventory_uses_masks_and_menu_colors_for_tanz_and_lubikan() -> anyhow::Result<()> {
+		use character_ui_menu::{SilhouetteInk, ThumbnailCamera};
+		use menu_components::theme::{LUBIKAN_INK, TANZ_INK};
+
+		struct Masks;
+		impl MenuThumbnailContext for Masks {
+			fn image_for_asset(
+				&mut self,
+				_: &'static str,
+				_: &'static str,
+				_: Color,
+				_: ThumbnailCamera,
+			) -> Option<Handle<Image>> {
+				None
+			}
+
+			fn silhouette_for_key(&mut self, key: u64) -> Option<Handle<Image>> {
+				(key == 42).then(Handle::default)
+			}
+		}
+
+		let mut choice = clothing_choices(1).pop().ok_or_else(|| anyhow::anyhow!("no tile"))?;
+		choice.image_key = Some(42);
+		for (role, color) in [
+			(SilhouetteInk::Tanz, TANZ_INK),
+			(SilhouetteInk::Lubikan, LUBIKAN_INK),
+		] {
+			choice.silhouette = Some(role);
+			let (image, _, tint) = catalog_image(&choice, &mut Masks);
+			assert!(image.is_some());
+			assert_eq!(tint, color);
+		}
+		choice.silhouette = None;
+		let (image, _, tint) = catalog_image(&choice, &mut Masks);
+		assert!(image.is_none());
+		assert_eq!(tint, Color::WHITE);
+		Ok(())
 	}
 
 	fn clothing_inventory_node(count: usize) -> anyhow::Result<MenuNode<u8>> {
@@ -2068,6 +2109,7 @@ mod tests {
 				.into_iter()
 				.enumerate()
 				.map(|(index, rank)| GridCatalogChoice {
+					silhouette: None,
 					label: format!("item-{index}"),
 					detail: String::new(),
 					path: "",
@@ -2171,6 +2213,7 @@ mod tests {
 			.map(|item_key| EquipmentChoice {
 				item_key,
 				tile: GridCatalogChoice::<()> {
+					silhouette: None,
 					label: format!("account-{item_key}"),
 					detail: "Always equipped".into(),
 					path: "",
@@ -2493,6 +2536,7 @@ mod tests {
 	) -> anyhow::Result<()> {
 		let choices = (0..15)
 			.map(|index| GridCatalogChoice {
+				silhouette: None,
 				label: format!("item-{index}"),
 				detail: String::new(),
 				path: "",
@@ -2812,6 +2856,7 @@ mod tests {
 	fn rotary_selection_keeps_cards_and_omits_the_track_ring() -> anyhow::Result<()> {
 		let choices = (0..3)
 			.map(|index| GridCatalogChoice {
+				silhouette: None,
 				label: format!("item-{index}"),
 				detail: String::new(),
 				path: "",

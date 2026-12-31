@@ -310,6 +310,7 @@ fn clothing_tile(
 	let asset = mesh.asset();
 	let rank = inventory.rank(index);
 	Some(GridCatalogChoice {
+		silhouette: None,
 		label: item.name(),
 		detail: item.catalog_detail(),
 		path: asset.path,
@@ -341,6 +342,7 @@ fn tools_tile(
 		None => (item.path(), ThumbnailCamera::DEFAULT),
 	};
 	Some(GridCatalogChoice {
+		silhouette: None,
 		label: item.name(),
 		detail: item.catalog_detail(),
 		path,
@@ -364,6 +366,7 @@ fn skills_tile(
 	let [red, green, blue] = spec.kind.preview_srgb();
 	let rank = inventory.rank(index);
 	Some(GridCatalogChoice {
+		silhouette: None,
 		label: item.name(),
 		detail: item.catalog_detail(),
 		path: item.path(),
@@ -386,6 +389,7 @@ fn tanz_tile(
 	let id = item.tanz_id()?;
 	let rank = inventory.rank(index);
 	Some(GridCatalogChoice {
+		silhouette: Some(character_ui_menu::SilhouetteInk::Tanz),
 		label: item.name(),
 		detail: item.catalog_detail(),
 		path: item.path(),
@@ -517,6 +521,7 @@ fn lubikan_section(
 			Some(EquipmentChoice {
 				item_key,
 				tile: GridCatalogChoice {
+					silhouette: Some(character_ui_menu::SilhouetteInk::Lubikan),
 					label: definition
 						.display_name(catalog.and_then(|catalog| catalog.label(definition))),
 					detail: String::from(if is_self { "Always equipped" } else { "Equipped" }),
@@ -907,6 +912,7 @@ mod tests {
 			Some(TanzPose(TanzId::HealingSalute).icon_catalog_key())
 		);
 		assert_eq!(tanz_row.choices[0].tile.rank, Some(1));
+		assert_eq!(tanz_row.choices[0].tile.silhouette, Some(character_ui_menu::SilhouetteInk::Tanz));
 		assert_eq!(tanz_row.choices[0].unequip, Some(MenuEvent::UnequipInventory(salute)));
 		let tanzes = children.iter().find_map(|child| match child {
 			MenuNode::Section { label: "Tanzes", children } => children.get(1),
@@ -942,6 +948,7 @@ mod tests {
 			assert_eq!(choice.tile.label, "Self");
 			assert_eq!(choice.tile.detail, "Always equipped");
 			assert_eq!(choice.tile.image_key, Some(self_lubikan_catalog_key()));
+			assert_eq!(choice.tile.silhouette, Some(character_ui_menu::SilhouetteInk::Lubikan));
 			assert_eq!(choice.tile.rank, Some(1));
 			assert!(choice.tile.selected);
 			assert_eq!(choice.unequip, None);

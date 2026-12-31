@@ -116,14 +116,13 @@ pub const TEXT_YELLOW_FAINT: Color = Color::srgba(1.0, 0.86, 0.22, 0.42);
 /// Focused locked-row yellow: still dampened, a bit stronger than idle faint.
 pub const TEXT_YELLOW_FAINT_FOCUS: Color = Color::srgba(1.0, 0.86, 0.22, 0.68);
 
-/// Deep blue glass and brass edges for play panels. Keep the ink
-/// independent of the menu selection palette.
-/// Umber lettering on light HUD paper.
-pub const PAPER_INK: Color = Color::srgb(0.18, 0.115, 0.093);
-pub const HUD_INK: Color = Color::srgb(1.0, 0.91, 0.74);
-pub const HUD_GLASS_FILL: Color = Color::srgba(0.027, 0.096, 0.144, 0.92);
-pub const HUD_GLASS_STROKE: Color = Color::srgba(0.94, 0.69, 0.34, 0.74);
-pub const HUD_GLASS_STROKE_LIVE: Color = Color::srgb(0.45, 0.96, 0.83);
+/// Reuse the River palette across the inventory and the live HUD.
+pub const HUD_INK: Color = RIVER_PAPER;
+pub const LUBIKAN_INK: Color = Color::srgb(0.47, 0.85, 0.77);
+pub const TANZ_INK: Color = RIVER_GOLD;
+pub const HUD_GLASS_FILL: Color = Color::srgba(0.062, 0.155, 0.183, 0.95);
+pub const HUD_GLASS_STROKE: Color = RIVER_RULE;
+pub const HUD_GLASS_STROKE_LIVE: Color = LUBIKAN_INK;
 pub const HUD_GLASS_RADIUS: f32 = 5.0;
 pub const HUD_GLASS_BORDER: f32 = 1.25;
 

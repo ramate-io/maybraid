@@ -297,6 +297,7 @@ impl Plugin for WorldPlugin {
 			bikanwarda_lubikan::BikanwardaSummonBodiesPlugin,
 		));
 		
+		maybraid_skill_map::install_cloud::<PublishedTerrainHeight>(app);
 		app.insert_resource(maybraid_skill_map::SkillMapEnabled(false))
 			.add_plugins(WorldPoiPlugin)
 			.add_plugins(WorldOccupancyPlugin)

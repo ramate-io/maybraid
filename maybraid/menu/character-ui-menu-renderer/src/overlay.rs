@@ -578,6 +578,7 @@ mod tests {
 		use character_ui_menu::{EquipmentChoice, GridCatalogChoice, OrderedEquipmentRow};
 
 		let choice = |label: &str| GridCatalogChoice {
+			silhouette: None,
 			label: label.to_string(),
 			detail: String::new(),
 			path: "",
