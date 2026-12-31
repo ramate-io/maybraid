@@ -19,9 +19,21 @@ impl Survey {
 		let mut bins = vec![Vec::new(); 2500];
 		for (i, p) in parts.iter().enumerate() {
 			let s = p.scale;
+			let mut center = p.center;
 			let half = match p.form {
 				Form::Block | Form::Shard | Form::Palm(PalmSkin::Cushion) => s * 0.5,
 				Form::Batter(_) => s * 0.52,
+				// A narrow curved tread occupies only a small slice of its
+				// disk. Bound that slice in local XY before binning it. The
+				// inner-radius endpoints are the Y minima up to a half turn.
+				Form::Arc { degrees, inner }
+					if degrees <= 180 && (p.rotation * Vec3::Z).y.abs() > 0.99999 && s.x == s.y =>
+				{
+					let (sin, cos) = (degrees as f32 * 0.5).to_radians().sin_cos();
+					let lo = s.y * inner as f32 * 0.01 * cos;
+					center += p.rotation * Vec3::Y * ((s.y + lo) * 0.5);
+					v(s.x * sin, (s.y - lo) * 0.5, s.z * 0.5) + Vec3::splat(0.14)
+				}
 				Form::Arc { .. } => s * v(1., 1., 0.5),
 				Form::Frustum(top) => s * v(1., 0.5, 1.) * (top as f32 / 1000.).max(1.),
 				Form::Ellipsoid => s,
@@ -32,7 +44,7 @@ impl Survey {
 				+ (p.rotation * Vec3::Y).abs() * half.y
 				+ (p.rotation * Vec3::Z).abs() * half.z
 				+ Vec3::splat(R);
-			let (lo, hi) = (p.center - extent, p.center + extent);
+			let (lo, hi) = (center - extent, center + extent);
 			for ix in Self::cell(lo.x)..=Self::cell(hi.x) {
 				for iz in Self::cell(lo.z)..=Self::cell(hi.z) {
 					bins[ix + 50 * iz].push(i);

@@ -521,3 +521,35 @@ fn eclipse_pages_round_trip_across_all_halls() {
 		}
 	}
 }
+
+#[test]
+fn ring_hall_rebuilds_stalls_with_bounded_residency() {
+	assert_eq!(size_of::<RingPlan>(), 4);
+	assert_eq!(size_of::<RingRoom>(), 1);
+	let mut templates = Templates::default();
+	for seed in [73, 114, 0] {
+		let q = Quarter::generate(QuarterKind::Halles, seed);
+		let plan = q.ring.unwrap();
+		check_page(&q, &mut templates);
+		let mut selected = vec![];
+		for id in plan.rooms() {
+			let page = plan.detail(id);
+			check_page(&page, &mut templates);
+			assert_eq!(page, plan.detail(id));
+			selected = plan.select(plan.position(id), &selected);
+			assert!(selected.contains(&id) && selected.len() <= RingPlan::LIMIT);
+		}
+		for view in &q.views {
+			selected = plan.select(view.eye, &selected);
+			assert!(selected.len() <= RingPlan::LIMIT);
+			if view.name == "ring" {
+				assert!(selected.is_empty());
+			}
+			if matches!(view.name, "ring-auction" | "ring-store" | "ring-loom") {
+				assert!(
+					!selected.is_empty() && plan.position(selected[0]).distance(view.eye) < 2.5
+				);
+			}
+		}
+	}
+}

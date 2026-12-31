@@ -1,6 +1,9 @@
 //! Photograph generated districts on a streamed Discovery site.
 //! cargo run -p maybraid-world-playground --example quarters -- OUT [seed] [--disk-gate|--gallery-gate] [--inlaid] [--ochre-vault|--marble-vault] [view ...]
 //! Use OUT 73 --eclipse-seeds=73,0,114,4,6 VIEW ... to capture matched sites.
+//! Use OUT 73 --walk-ring for Ring Hall. F visits the roof. L, T and N visit the
+//! suspended gallery, public stair and ground floor. R returns to the entrance.
+//! Use OUT 73 --ring-seeds=73,0,114 VIEW ... for repeated Ring Hall captures.
 //! Use OUT 73 --walk-eclipse for the globe. F visits the gallery, R returns to the bridge.
 //! L starts below the bridge, T at the spire stair and N inside the nave.
 //! Use OUT 73 --walk-wing for Meridian. WASD moves, arrows look, Tab switches sides,
@@ -48,8 +51,8 @@ use std::{
 use urbanization_developments::quarters::{
 	CourtPlan, CourtRoom, EclipseHall, EclipsePlan, EclipseRoom, ExchangeGate, ExchangePaving,
 	ExchangePlan, Finish, FoldPlan, FoldRoom, Form, Instance, MarketTradition, MeridianPlan,
-	MeridianVault, OrraPlan, OrraRoom, PodSkin, PortRoom, Quarter, QuarterKind, RainSkin,
-	ShopFloor, VesperPlan, VesperRoom, View, WeirFloor, WeirPlan,
+	MeridianVault, OrraPlan, OrraRoom, PodSkin, PortRoom, Quarter, QuarterKind, RainSkin, RingPlan,
+	RingRoom, ShopFloor, VesperPlan, VesperRoom, View, WeirFloor, WeirPlan,
 };
 use world_player::PlaygroundMode;
 
@@ -72,8 +75,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 	let mut selected: Vec<_> = args.collect();
 	let mut hall = None;
 	let mut series = Vec::new();
+	let mut market = false;
 	for option in &selected {
-		if let Some(names) = option.strip_prefix("--eclipse-seeds=") {
+		if let Some(names) = option
+			.strip_prefix("--ring-seeds=")
+			.or_else(|| option.strip_prefix("--eclipse-seeds="))
+		{
+			if !series.is_empty() {
+				return Err("choose one seed series".into());
+			}
+			market = option.starts_with("--ring-seeds=");
 			series = names.split(',').map(str::parse::<u32>).collect::<Result<_, _>>()?;
 		}
 		if let Some(name) = option.strip_prefix("--eclipse-hall=") {
@@ -87,8 +98,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 			});
 		}
 	}
-	selected.retain(|a| !a.starts_with("--eclipse-seeds=") && !a.starts_with("--eclipse-hall="));
-	let walking = if selected.iter().any(|s| s == "--walk-eclipse") {
+	selected.retain(|a| {
+		!a.starts_with("--ring-seeds=")
+			&& !a.starts_with("--eclipse-seeds=")
+			&& !a.starts_with("--eclipse-hall=")
+	});
+	let walking = if selected.iter().any(|s| s == "--walk-ring") {
+		selected = vec!["ring-entry".into()];
+		Some(QuarterKind::Halles)
+	} else if selected.iter().any(|s| s == "--walk-eclipse") {
 		selected = vec!["eclipse-bridge".into()];
 		Some(QuarterKind::Eclipse)
 	} else if selected.iter().any(|s| s == "--walk-wing") {
@@ -118,7 +136,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 		selected.remove(0);
 	}
 	if !series.is_empty() && (hillside || walking.is_some()) {
-		return Err("Eclipse series requires still cameras".into());
+		return Err("A seed series requires still cameras".into());
 	}
 	let mut queue = VecDeque::new();
 	let eclipse = |n| {
@@ -129,12 +147,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 		Quarter::eclipse(recipe)
 	};
 	for &n in &series {
-		let mut q = eclipse(n);
+		let (kind, mut q) = if market {
+			(QuarterKind::Halles, Quarter::generate(QuarterKind::Halles, n))
+		} else {
+			(QuarterKind::Eclipse, eclipse(n))
+		};
 		q.views
 			.retain(|v| selected.is_empty() || selected.iter().any(|arg| arg == v.name));
 		q.views.sort_by_key(|v| selected.iter().position(|arg| arg == v.name));
 		if !q.views.is_empty() {
-			queue.push_back((QuarterKind::Eclipse, q));
+			queue.push_back((kind, q));
 		}
 	}
 
@@ -495,6 +517,7 @@ impl Kit<'_> {
 				| QuarterKind::Choir
 				| QuarterKind::Meridian
 				| QuarterKind::Eclipse
+				| QuarterKind::Halles
 		)
 		.then(|| self.images.add(district::bake(q, site.rotation)));
 		*palette = Palette { field, ..default() };
@@ -571,6 +594,7 @@ enum Address {
 	Vesper(VesperRoom),
 	Port(PortRoom),
 	Eclipse(EclipseRoom),
+	Ring(RingRoom),
 }
 
 #[derive(Default)]
@@ -589,6 +613,7 @@ struct Capture {
 	vesper: Option<Box<VesperPlan>>,
 	ports: Option<Box<MeridianPlan>>,
 	eclipse: Option<EclipsePlan>,
+	ring: Option<RingPlan>,
 	floors: HashMap<Address, Entity>,
 }
 
@@ -629,6 +654,13 @@ impl Capture {
 				.filter_map(|id| if let Address::Fold(k) = id { Some(*k) } else { None })
 				.collect();
 			plan.select(eye, &previous).into_iter().map(Address::Fold).collect()
+		} else if let Some(plan) = &self.ring {
+			let previous: Vec<_> = self
+				.floors
+				.keys()
+				.filter_map(|id| if let Address::Ring(k) = id { Some(*k) } else { None })
+				.collect();
+			plan.select(eye, &previous).into_iter().map(Address::Ring).collect()
 		} else if let Some(plan) = &self.eclipse {
 			let previous: Vec<_> = self
 				.floors
@@ -690,6 +722,10 @@ impl Capture {
 				}
 				Address::Fold(key) => {
 					let Some(plan) = &self.fold else { continue };
+					plan.detail(key)
+				}
+				Address::Ring(key) => {
+					let Some(plan) = &self.ring else { continue };
 					plan.detail(key)
 				}
 				Address::Eclipse(key) => {
@@ -901,6 +937,10 @@ fn compose(
 		capture.vesper = q.vesper.take();
 		capture.ports = q.ports.take();
 		capture.eclipse = q.eclipse.take();
+		capture.ring = q.ring.take();
+		if let Some(plan) = capture.ring {
+			eprintln!("Ring seed {}", plan.seed());
+		}
 		if let Some(plan) = capture.eclipse {
 			eprintln!("Eclipse seed {} {:?}", plan.seed, plan.hall);
 		}
@@ -944,6 +984,7 @@ fn compose(
 		|| capture.fold.is_some()
 		|| capture.vesper.is_some()
 		|| capture.ports.is_some()
+		|| capture.ring.is_some()
 		|| capture.eclipse.is_some()
 		|| capture.orra.is_some())
 		&& capture.last_eye != Some(view.eye)
@@ -962,10 +1003,11 @@ fn compose(
 	capture.drawn += 1;
 	eprintln!("{} {} {ready}/{}", view.name, capture.drawn, tiles.iter().count());
 	if capture.drawn == 6 {
-		let file = match capture.eclipse {
-			Some(recipe) if study.series => format!("{}-{}.png", recipe.seed, view.name),
-			_ => format!("{}.png", view.name),
-		};
+		let file =
+			match capture.ring.map(RingPlan::seed).or_else(|| capture.eclipse.map(|p| p.seed)) {
+				Some(seed) if study.series => format!("{}-{}.png", seed, view.name),
+				_ => format!("{}.png", view.name),
+			};
 
 		commands
 			.spawn(Screenshot::primary_window())

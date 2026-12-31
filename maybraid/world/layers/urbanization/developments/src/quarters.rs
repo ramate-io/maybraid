@@ -19,6 +19,7 @@ mod meridian;
 mod modern;
 mod old_city;
 mod rain;
+mod ring;
 mod sanctuary;
 mod shop;
 mod site;
@@ -36,6 +37,7 @@ pub use meridian::{port_veil, Hull, MeridianPlan, MeridianVault, PortRoom, PORT_
 pub use modern::loom::{CourtDeck, CourtPlan, CourtRoom};
 pub use modern::profile::{collector, terrace, Drape, PalmSkin};
 pub use rain::{OrraPlan, OrraRoom, RainSkin};
+pub use ring::{RingPlan, RingRoom};
 pub use site::QuarterSite;
 pub use souk::MarketTradition;
 pub use weir::{WeirFloor, WeirPlan};
@@ -182,6 +184,7 @@ pub struct Quarter {
 	pub vesper: Option<Box<VesperPlan>>,
 	pub ports: Option<Box<MeridianPlan>>,
 	pub eclipse: Option<EclipsePlan>,
+	pub ring: Option<RingPlan>,
 	origin: Vec3,
 	rotation: Quat,
 }
@@ -339,7 +342,7 @@ impl Quarter {
 		let mut q = Self::default();
 		match kind {
 			QuarterKind::Fold => fold::build(&mut q, seed),
-			QuarterKind::Halles => bourse::galleries(&mut q, seed),
+			QuarterKind::Halles => ring::build(&mut q, seed),
 			QuarterKind::Bourse => bourse::build(&mut q, seed),
 			QuarterKind::Choir => choir::build(&mut q, seed),
 			QuarterKind::Raincourt => rain::build(&mut q, seed),

@@ -7,6 +7,7 @@ use urbanization_developments::quarters::survey::Survey;
 pub(super) struct Walk {
 	survey: Survey,
 	wing: bool,
+	ring: bool,
 	landmarks: Option<[View; 3]>,
 	foot: Vec3,
 	start: Vec3,
@@ -22,16 +23,27 @@ impl Walk {
 	pub(super) fn new(q: &Quarter) -> Self {
 		let pos = |name| q.views.iter().find(|v| v.name == name).unwrap().eye - Vec3::Y * EYE;
 		let wing = q.ports.is_some();
-		let (start, hall, yaw) = if wing {
+		let (start, hall, yaw) = if q.ring.is_some() {
+			(pos("ring-entry"), pos("ring-roof"), 0.)
+		} else if wing {
 			(pos("meridian-landing"), pos("meridian-screen"), -FRAC_PI_2)
 		} else {
 			(pos("eclipse-bridge"), pos("eclipse-crescent"), 0.)
 		};
-		let landmarks = q.eclipse.map(|_| {
-			["eclipse-low", "eclipse-turn", "eclipse-nave"]
-				.map(|name| *q.views.iter().find(|v| v.name == name).unwrap())
-		});
+		let landmarks = if q.ring.is_some() {
+			Some(["ring-span", "ring-stair", "ring-court"])
+		} else if q.eclipse.is_some() {
+			Some(["eclipse-low", "eclipse-turn", "eclipse-nave"])
+		} else {
+			None
+		}
+		.map(|names| names.map(|name| *q.views.iter().find(|v| v.name == name).unwrap()));
 		let mut parts = q.parts.clone();
+		if let Some(plan) = q.ring {
+			for id in plan.rooms() {
+				parts.extend(plan.detail(id).parts);
+			}
+		}
 		if let Some(plan) = q.eclipse {
 			for id in plan.rooms() {
 				parts.extend(plan.detail(id).parts);
@@ -44,6 +56,7 @@ impl Walk {
 		}
 		let mut walk = Self {
 			survey: Survey::new(parts),
+			ring: q.ring.is_some(),
 			landmarks,
 			wing,
 			foot: start,
@@ -123,7 +136,13 @@ impl Walk {
 		}
 		let eye = self.foot + Vec3::Y * EYE;
 		View {
-			name: if self.wing { "meridian-walk" } else { "eclipse-walk" },
+			name: if self.ring {
+				"ring-walk"
+			} else if self.wing {
+				"meridian-walk"
+			} else {
+				"eclipse-walk"
+			},
 			eye,
 			target: eye - turn * Quat::from_rotation_x(self.pitch) * Vec3::Z,
 			fov: 1.23,
@@ -234,19 +253,68 @@ fn eclipse_walk_climbs_both_flights_from_the_bridge() {
 }
 
 #[test]
-fn eclipse_landmarks_are_on_walkable_floors() {
-	for seed in [73, 0, 114, 4, 6] {
-		let q = Quarter::generate(QuarterKind::Eclipse, seed);
-		let mut walk = Walk::new(&q);
-		for (key, view) in [KeyCode::KeyL, KeyCode::KeyT, KeyCode::KeyN]
-			.into_iter()
-			.zip(walk.landmarks.unwrap())
-		{
-			let mut keys = ButtonInput::default();
-			keys.press(key);
-			let result = walk.view(&keys, 0.016);
-			assert!(result.eye.distance(view.eye) < 0.08, "{seed} {key:?} {:?}", result.eye);
-			assert!((result.target - result.eye).dot((view.target - view.eye).normalize()) > 0.999);
+fn hall_landmarks_are_on_walkable_floors() {
+	for kind in [QuarterKind::Halles, QuarterKind::Eclipse] {
+		for seed in [73, 0, 114, 4, 6] {
+			let q = Quarter::generate(kind, seed);
+			let mut walk = Walk::new(&q);
+			for (key, view) in [KeyCode::KeyL, KeyCode::KeyT, KeyCode::KeyN]
+				.into_iter()
+				.zip(walk.landmarks.unwrap())
+			{
+				let mut keys = ButtonInput::default();
+				keys.press(key);
+				let result = walk.view(&keys, 0.016);
+				assert!(result.eye.distance(view.eye) < 0.08, "{seed} {key:?} {:?}", result.eye);
+				assert!(
+					(result.target - result.eye).dot((view.target - view.eye).normalize()) > 0.999
+				);
+			}
+		}
+	}
+}
+
+#[test]
+fn ring_walk_reaches_the_roof_and_returns_through_the_shops() {
+	for seed in [73, 114, 0] {
+		for side in [1., -1.] {
+			let mut walk = Walk::new(&Quarter::generate(QuarterKind::Halles, seed));
+			let point = |a: f32, r: f32| {
+				let (s, c) = a.to_radians().sin_cos();
+				vec2(side * s, c) * r
+			};
+			let mut route = vec![walk.start.xz()];
+			route.extend((0..=4).map(|i| point(i as f32 * 9., 12.)));
+			for floor in 0..3 {
+				route.push(point(36., 8.67));
+				route.extend((0..25).map(|j| point(46.5 + 3. * j as f32, 8.67)));
+				route.push(point(126., 8.67));
+				route.push(point(126., 12.));
+				if floor < 2 {
+					// Pass through the shop at the top of the stairs, follow
+					// the freight loop and rejoin the next run via a second shop.
+					route.extend((4..=14).rev().map(|i| point(i as f32 * 9., 22.16)));
+					route.push(point(36., 12.));
+				}
+			}
+			route.extend((0..14).rev().map(|i| point(i as f32 * 9., 12.)));
+			for expected in [walk.hall, walk.start] {
+				for &target in &route {
+					let d = target - walk.foot.xz();
+					let k = (d.length() / 0.056).ceil().max(1.);
+					for _ in 0..k as usize {
+						walk.advance(Vec3::X * (d.x / k));
+						walk.advance(Vec3::Z * (d.y / k));
+					}
+					assert!(
+						walk.foot.xz().distance(target) < 0.01,
+						"seed {seed}, {:?} heading to {target:?}",
+						walk.foot
+					);
+				}
+				route.reverse();
+				assert!(walk.foot.distance(expected) < 0.05);
+			}
 		}
 	}
 }

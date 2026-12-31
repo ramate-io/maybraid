@@ -8,6 +8,8 @@ Fourteen architectural studies on the Discovery landscape. The 47 views include 
 
 ## The Ring Hall
 
+[Revised Ring Hall · Matched views, three markets and a walk to the roof](../ring-hall/README.md)
+
 An open well brings daylight down through three trading floors. Two flights climb the rim past the fabric stalls. The gaps in the stalls line up vertically so the street stays visible from the top.
 
 [![The Ring Hall · Stairs](frames/landing.webp)](frames/landing.webp)
