@@ -1,6 +1,9 @@
 //! Well-known forest layerings ([RFC-183 §3.5.4]). Tufts include GPU ground cover.
 //! Upper canopy weights control how often a forest has an overstory. The
 //! per-grove planting grid and variant budget stay fixed across biomes.
+//! A blank tuft roll clears a whole 1.6 km cell. Give green biomes a floor
+//! and let the grass field cut local gaps. Preserve bucket order and cumulative
+//! boundaries so existing grass, understory and canopy choices stay in place.
 //! Missing groves (Conifer Lower Massives) are dropped, not aliased.
 
 use super::{ForestGroveKind, ForestLayering, LayeringKind, WeightedGrove};
@@ -22,7 +25,7 @@ pub fn lush_jungle() -> ForestLayering {
 	ForestLayering {
 		kind: LayeringKind::LushJungle,
 		tufts: vec![
-			none(0.5),
+			grove(ForestGroveKind::TropicalTufts, 0.5),
 			grove(ForestGroveKind::TallGrass, 1.0),
 			grove(ForestGroveKind::WildGrass, 0.5),
 			grove(ForestGroveKind::TropicalTufts, 2.0),
@@ -57,7 +60,7 @@ pub fn riparian() -> ForestLayering {
 	ForestLayering {
 		kind: LayeringKind::Riparian,
 		tufts: vec![
-			none(0.35),
+			grove(ForestGroveKind::CommonTufts, 0.35),
 			grove(ForestGroveKind::TallGrass, 2.0),
 			grove(ForestGroveKind::WildGrass, 0.75),
 			grove(ForestGroveKind::CommonTufts, 1.0),
@@ -91,8 +94,7 @@ pub fn taiga() -> ForestLayering {
 	ForestLayering {
 		kind: LayeringKind::Taiga,
 		tufts: vec![
-			none(1.0),
-			grove(ForestGroveKind::CommonTufts, 1.5),
+			grove(ForestGroveKind::CommonTufts, 2.5),
 			grove(ForestGroveKind::TallGrass, 0.75),
 			grove(ForestGroveKind::WildGrass, 0.75),
 		],
@@ -122,7 +124,7 @@ pub fn liams_summer() -> ForestLayering {
 	ForestLayering {
 		kind: LayeringKind::LiamsSummer,
 		tufts: vec![
-			none(0.5),
+			grove(ForestGroveKind::TropicalTufts, 0.5),
 			grove(ForestGroveKind::WildGrass, 1.5),
 			grove(ForestGroveKind::TropicalTufts, 1.5),
 			grove(ForestGroveKind::TallGrass, 0.75),
@@ -183,8 +185,7 @@ pub fn mi_robles() -> ForestLayering {
 	ForestLayering {
 		kind: LayeringKind::MiRobles,
 		tufts: vec![
-			none(0.75),
-			grove(ForestGroveKind::CommonTufts, 1.75),
+			grove(ForestGroveKind::CommonTufts, 2.5),
 			grove(ForestGroveKind::WildGrass, 1.0),
 		],
 		understory: vec![
@@ -207,7 +208,7 @@ pub fn seceda() -> ForestLayering {
 	ForestLayering {
 		kind: LayeringKind::Seceda,
 		tufts: vec![
-			none(1.0),
+			grove(ForestGroveKind::WildGrass, 1.0),
 			grove(ForestGroveKind::CommonTufts, 1.5),
 			grove(ForestGroveKind::WildGrass, 2.0),
 			grove(ForestGroveKind::TallGrass, 0.25),
@@ -233,8 +234,7 @@ pub fn kumulipo() -> ForestLayering {
 	ForestLayering {
 		kind: LayeringKind::Kumulipo,
 		tufts: vec![
-			none(0.75),
-			grove(ForestGroveKind::TropicalTufts, 2.0),
+			grove(ForestGroveKind::TropicalTufts, 2.75),
 			grove(ForestGroveKind::WildGrass, 0.5),
 			grove(ForestGroveKind::CommonTufts, 0.5),
 		],
@@ -260,8 +260,7 @@ pub fn waiguo() -> ForestLayering {
 	ForestLayering {
 		kind: LayeringKind::Waiguo,
 		tufts: vec![
-			none(0.5),
-			grove(ForestGroveKind::CommonTufts, 1.5),
+			grove(ForestGroveKind::CommonTufts, 2.0),
 			grove(ForestGroveKind::TallGrass, 0.75),
 			grove(ForestGroveKind::BraidGrass, 0.25),
 		],
@@ -286,8 +285,8 @@ pub fn ag_town() -> ForestLayering {
 	ForestLayering {
 		kind: LayeringKind::AgTown,
 		tufts: vec![
-			none(1.75),
-			grove(ForestGroveKind::CommonTufts, 1.5),
+			none(0.25),
+			grove(ForestGroveKind::CommonTufts, 3.0),
 			grove(ForestGroveKind::WildGrass, 0.75),
 		],
 		understory: vec![
@@ -321,8 +320,7 @@ pub fn temperate_holy() -> ForestLayering {
 	ForestLayering {
 		kind: LayeringKind::TemperateHoly,
 		tufts: vec![
-			none(0.5),
-			grove(ForestGroveKind::CommonTufts, 1.5),
+			grove(ForestGroveKind::CommonTufts, 2.0),
 			grove(ForestGroveKind::BraidGrass, 1.0),
 			grove(ForestGroveKind::TallGrass, 0.5),
 		],
@@ -346,7 +344,7 @@ pub fn old_steppe() -> ForestLayering {
 	ForestLayering {
 		kind: LayeringKind::OldSteppe,
 		tufts: vec![
-			none(1.0),
+			grove(ForestGroveKind::WildGrass, 1.0),
 			grove(ForestGroveKind::TallGrass, 1.25),
 			grove(ForestGroveKind::WildGrass, 1.75),
 		],
@@ -361,7 +359,7 @@ pub fn trap_thicket() -> ForestLayering {
 	ForestLayering {
 		kind: LayeringKind::TrapThicket,
 		tufts: vec![
-			none(0.5),
+			grove(ForestGroveKind::TropicalTufts, 0.5),
 			grove(ForestGroveKind::TallGrass, 2.0),
 			grove(ForestGroveKind::WildGrass, 0.75),
 		],
@@ -386,7 +384,8 @@ pub fn bush() -> ForestLayering {
 	ForestLayering {
 		kind: LayeringKind::Bush,
 		tufts: vec![
-			none(1.0),
+			none(0.25),
+			grove(ForestGroveKind::CommonTufts, 0.75),
 			grove(ForestGroveKind::BushScrub, 1.0),
 			grove(ForestGroveKind::WildGrass, 1.0),
 		],
@@ -427,7 +426,7 @@ pub fn storybook() -> ForestLayering {
 	ForestLayering {
 		kind: LayeringKind::Storybook,
 		tufts: vec![
-			none(0.25),
+			grove(ForestGroveKind::CommonTufts, 0.25),
 			grove(ForestGroveKind::WildGrass, 0.75),
 			grove(ForestGroveKind::CommonTufts, 2.0),
 			grove(ForestGroveKind::BraidGrass, 0.5),
@@ -458,8 +457,7 @@ pub fn meadowland() -> ForestLayering {
 	ForestLayering {
 		kind: LayeringKind::Meadowland,
 		tufts: vec![
-			none(0.15),
-			grove(ForestGroveKind::CommonTufts, 1.5),
+			grove(ForestGroveKind::CommonTufts, 1.65),
 			grove(ForestGroveKind::WildGrass, 0.75),
 			grove(ForestGroveKind::TallGrass, 1.25),
 			grove(ForestGroveKind::BraidGrass, 0.5),
@@ -481,8 +479,7 @@ pub fn fruit_plains() -> ForestLayering {
 	ForestLayering {
 		kind: LayeringKind::FruitPlains,
 		tufts: vec![
-			none(0.5),
-			grove(ForestGroveKind::CommonTufts, 1.75),
+			grove(ForestGroveKind::CommonTufts, 2.25),
 			grove(ForestGroveKind::WildGrass, 0.75),
 			grove(ForestGroveKind::TallGrass, 0.5),
 		],
@@ -507,7 +504,8 @@ pub fn damas_edge() -> ForestLayering {
 	ForestLayering {
 		kind: LayeringKind::DamasEdge,
 		tufts: vec![
-			none(2.5),
+			none(0.5),
+			grove(ForestGroveKind::WildGrass, 2.0),
 			grove(ForestGroveKind::BushScrub, 0.75),
 			grove(ForestGroveKind::TropicalTufts, 0.35),
 			grove(ForestGroveKind::WildGrass, 0.75),
@@ -537,8 +535,7 @@ pub fn open_tropics() -> ForestLayering {
 	ForestLayering {
 		kind: LayeringKind::OpenTropics,
 		tufts: vec![
-			none(0.5),
-			grove(ForestGroveKind::TropicalTufts, 1.75),
+			grove(ForestGroveKind::TropicalTufts, 2.25),
 			grove(ForestGroveKind::WildGrass, 0.5),
 			grove(ForestGroveKind::TallGrass, 0.75),
 		],
@@ -553,7 +550,7 @@ pub fn west_maui() -> ForestLayering {
 	ForestLayering {
 		kind: LayeringKind::WestMaui,
 		tufts: vec![
-			none(0.75),
+			grove(ForestGroveKind::TropicalTufts, 0.75),
 			grove(ForestGroveKind::BraidGrass, 3.0),
 			grove(ForestGroveKind::BushScrub, 1.0),
 			grove(ForestGroveKind::TropicalTufts, 1.25),
@@ -569,8 +566,7 @@ pub fn upper_park() -> ForestLayering {
 	ForestLayering {
 		kind: LayeringKind::UpperPark,
 		tufts: vec![
-			none(0.5),
-			grove(ForestGroveKind::WildGrass, 2.5),
+			grove(ForestGroveKind::WildGrass, 3.0),
 			grove(ForestGroveKind::BushScrub, 1.0),
 			grove(ForestGroveKind::TallGrass, 1.5),
 		],
@@ -589,8 +585,7 @@ pub fn steppe_down() -> ForestLayering {
 	ForestLayering {
 		kind: LayeringKind::SteppeDown,
 		tufts: vec![
-			none(1.0),
-			grove(ForestGroveKind::WildGrass, 0.5),
+			grove(ForestGroveKind::WildGrass, 1.5),
 			grove(ForestGroveKind::BushScrub, 1.0),
 			grove(ForestGroveKind::TallGrass, 2.5),
 		],
@@ -652,26 +647,37 @@ mod tests {
 	}
 
 	#[test]
-	fn grass_beds_outweigh_clearings_in_wet_forests_but_deserts_keep_open_ground() {
+	fn green_cells_always_select_a_grass_habitat() {
 		use LayeringKind::*;
 		for kind in LayeringKind::ALL {
 			let buckets = kind.layering().tufts;
-			let mut cover = 0.0;
-			let mut total = 0.0;
-			for vote in buckets {
-				total += vote.weight;
-				if let Some(grove) = vote.kind {
+			let total: f32 = buckets.iter().map(|b| b.weight).sum();
+			let mut empty = 0.0;
+			for bucket in buckets {
+				assert!(bucket.weight > 0.0);
+				if let Some(grove) = bucket.kind {
 					assert!(grove.has_grass(), "{kind:?} has a non-grass floor");
-					cover += vote.weight;
+				} else {
+					empty += bucket.weight;
 				}
 			}
-			let fraction = cover / total;
-			assert!(fraction > 0.0 && fraction < 1.0);
+			assert!(total > 0.0);
+			let gap = empty / total;
 			match kind {
-				OwlsDesert | OldNevada | SunsBarren => assert!(fraction < 0.20),
-				AgTown | DamasEdge | Bush => assert!(fraction > 0.40),
-				_ => assert!(fraction >= 0.66, "{kind:?} has too little cover"),
+				OwlsDesert | OldNevada | SunsBarren => assert!((0.8..1.0).contains(&gap)),
+				AgTown | DamasEdge | Bush => assert!((0.05..0.15).contains(&gap)),
+				_ => assert_eq!(gap, 0.0, "{kind:?} can omit the whole grass layer"),
 			}
 		}
+	}
+
+	#[test]
+	fn discovery_spawn_keeps_its_riparian_canopy_over_a_meadow_floor() {
+		use crate::{ForestExtent, ForestSelection};
+		let origin = ForestSelection::default().layers_for(ForestExtent::default_cell());
+		assert_eq!(origin.layering, LayeringKind::Riparian);
+		assert_eq!(origin.tufts, Some(ForestGroveKind::CommonTufts));
+		assert_eq!(origin.lower_canopy, Some(ForestGroveKind::UnendingJungle));
+		assert_eq!(origin.upper_canopy, Some(ForestGroveKind::RiparianMix));
 	}
 }

@@ -30,11 +30,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path, help="New output directory")
     parser.add_argument("--warmup", type=int, default=30)
+    parser.add_argument(
+        "--floors", action="store_true", help="Use the ground-cover A/B cameras"
+    )
     args = parser.parse_args()
     if args.warmup < 30:
         parser.error("Use at least 30 seconds of warmup")
     args.output.mkdir(parents=True)
-    with Path(__file__).with_name("views.csv").open(newline="") as source:
+    table = "floor-views.csv" if args.floors else "views.csv"
+    with Path(__file__).with_name(table).open(newline="") as source:
         for row in csv.DictReader(source):
             target = args.output / row["group"] / (row["view"] + ".jsonl")
             target.parent.mkdir(exist_ok=True)
