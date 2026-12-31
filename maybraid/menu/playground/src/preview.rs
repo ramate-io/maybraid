@@ -83,10 +83,10 @@ struct GalleryPortraitLight;
 const GALLERY_PORTRAIT_LAYER_BASE: usize = 24;
 const GALLERY_PORTRAIT_SPACING: f32 = 12.0;
 const GALLERY_PORTRAIT_ORIGIN_X: f32 = 80.0;
-const GALLERY_MIN_DISTANCE: f32 = 5.2;
+const GALLERY_MIN_DISTANCE: f32 = 4.65;
 const GALLERY_PORTRAIT_FOV: f32 = 0.48;
 /// Approximate visible area of the standing portrait after its caption.
-const GALLERY_PORTRAIT_ASPECT: f32 = 246.0 / 310.0;
+const GALLERY_PORTRAIT_ASPECT: f32 = 276.0 / 335.0;
 
 fn gallery_portrait_layer(ordinal: usize) -> RenderLayers {
 	RenderLayers::layer(GALLERY_PORTRAIT_LAYER_BASE + ordinal)
@@ -465,7 +465,13 @@ fn sync_sun_mural(
 		.with_scale(Vec3::splat(units * size));
 	// A full-strength sun marks an empty roster. Glaze it down once
 	// there's a character so its rays don't compete with clothing dyes.
-	let tint = Color::WHITE.with_alpha(if title && figures.is_empty() { 0.85 } else { 0.14 });
+	let tint = Color::WHITE.with_alpha(if title && figures.is_empty() {
+		0.85
+	} else if creator {
+		0.10
+	} else {
+		0.14
+	});
 	if let Ok((_, mut transform, material)) = murals.single_mut() {
 		if *transform != pose {
 			*transform = pose;

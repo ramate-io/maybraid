@@ -329,31 +329,30 @@ fn sync_gallery_active_caption(
 	set_description_for_menu(root, caption, &children, &mut lines);
 }
 
-/// Keep the Selected chip on the active character after a new row is chosen.
-/// Every saved row already owns the badge; this only flips visibility.
+/// Keep the inline status on the active character. Remove hidden statuses
+/// from layout so every species name still centers under its portrait.
 fn sync_gallery_selected_tag(
 	active: Option<Res<ActiveCharacter>>,
-	screens: Query<Entity, With<GalleryScreen>>,
-	items: Query<(&GalleryChoice, &Children)>,
-	markers: Query<(), With<MenuObjectiveMarker>>,
-	mut visibilities: Query<&mut Visibility>,
+	screens: Query<(), With<GalleryScreen>>,
+	items: Query<&GalleryChoice>,
+	parents: Query<&ChildOf>,
+	mut markers: Query<(Entity, &mut Visibility, &mut Node), With<MenuObjectiveMarker>>,
 ) {
 	if screens.is_empty() {
 		return;
 	}
 	let active_id = active.map(|active| active.id);
-	for (choice, children) in &items {
-		let GalleryChoice::Select(id) = *choice else {
+	for (entity, mut visibility, mut node) in &mut markers {
+		let Some(GalleryChoice::Select(id)) =
+			parents.iter_ancestors(entity).find_map(|parent| items.get(parent).ok())
+		else {
 			continue;
 		};
-		let show = Some(id) == active_id;
-		for child in children {
-			if markers.get(*child).is_err() {
-				continue;
-			}
-			if let Ok(mut visibility) = visibilities.get_mut(*child) {
-				*visibility = if show { Visibility::Inherited } else { Visibility::Hidden };
-			}
+		let show = Some(*id) == active_id;
+		visibility.set_if_neq(if show { Visibility::Inherited } else { Visibility::Hidden });
+		let display = if show { Display::Flex } else { Display::None };
+		if node.display != display {
+			node.display = display;
 		}
 	}
 }

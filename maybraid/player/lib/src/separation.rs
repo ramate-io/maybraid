@@ -15,7 +15,12 @@ pub const NPC_SEPARATION: f32 = 2.0;
 
 /// Fraction of a unit wish applied at full overlap.
 const BUMP_GAIN: f32 = 0.85;
-const PARALLEL_ALIGN: f32 = 0.85;
+// Steering uses a circle enclosing the horizontal body span. The smaller
+// vertical motor capsule alone lets a snout run through the preceding tail.
+fn steering_radius(hull: &LocomotionCapsule) -> f32 {
+	hull.hit_capsule()
+		.map_or(hull.radius, |hit| (hit.radius + 0.5 * hit.length).max(hull.radius))
+}
 
 /// Kinematic XZ split between overlapping NPC capsules.
 ///
@@ -63,20 +68,16 @@ impl SoftBump {
 		Some((push, -push))
 	}
 
-	/// Add `push` onto an XZ wish. A nearly parallel push is rotated 90° so
-	/// realization's normalize cannot cancel the split.
+	/// Blend in a passing side as agents line up. Preserve the radial push so
+	/// a follower also slows down. Switching abruptly from push to sidestep at
+	/// one angle causes alternating yaw corrections in a moving group.
 	pub fn apply_to_wish(wish: &mut Vec3, push: Vec2) {
 		if push.length_squared() < 1e-8 {
 			return;
 		}
-		let heading = Vec2::new(wish.x, wish.z);
-		let steer = if heading.length_squared() > 1e-8
-			&& heading.normalize().dot(push.normalize()).abs() > PARALLEL_ALIGN
-		{
-			Vec2::new(-push.y, push.x)
-		} else {
-			push
-		};
+		let heading = wish.xz().normalize_or_zero();
+		let alignment = heading.dot(push.normalize());
+		let steer = push + push.perp() * alignment.powi(4);
 		wish.x += steer.x;
 		wish.z += steer.y;
 	}
@@ -106,11 +107,7 @@ pub(crate) fn declare_npc_soft_bump(
 	let mut agents: Vec<(Entity, Vec2, f32)> = poses
 		.iter()
 		.map(|(entity, transform, hull)| {
-			(
-				entity,
-				transform.translation.xz(),
-				hull.map(|hull| hull.radius).unwrap_or(CAPSULE_RADIUS),
-			)
+			(entity, transform.translation.xz(), hull.map_or(CAPSULE_RADIUS, steering_radius))
 		})
 		.collect();
 	agents.sort_by_key(|(entity, _, _)| entity.to_bits());
@@ -141,36 +138,36 @@ fn separation_pushes(agents: &[(Entity, Vec2, f32)]) -> Vec<Vec2> {
 		}
 	};
 
-	// Sorting and building candidate lists costs more than a direct scan for
-	// small groups. The sort requires finite positions.
-	if agents.len() < 128 || agents.iter().any(|(_, p, r)| !p.is_finite() || !r.is_finite()) {
-		for i in 0..agents.len() {
-			for j in i + 1..agents.len() {
-				apply(i, j);
-			}
-		}
-		return pushes;
-	}
-
-	let max_radius = agents.iter().map(|a| a.2).fold(0.0, f32::max);
-	let mut by_x: Vec<_> = agents.iter().enumerate().map(|(i, a)| (a.1, i)).collect();
-	by_x.sort_unstable_by(|a, b| a.0.x.total_cmp(&b.0.x));
+	// A one-axis sweep degenerates into all pairs for a column of animals.
+	// Bucket on both axes, chaining indices to avoid an allocation per bucket.
+	let max_radius = agents.iter().map(|a| a.2).filter(|r| r.is_finite()).fold(0.0, f32::max);
+	let width = bump.min_separation.max(2. * max_radius);
+	let mut heads = bevy::platform::collections::HashMap::with_capacity(agents.len());
+	let mut next = vec![agents.len(); agents.len()];
 	let mut nearby = Vec::new();
+	// Build back-to-front so the linked lists are in entity order. Only
+	// later entities can contribute to this agent's remaining pairs.
+	for (i, &(_, center, radius)) in agents.iter().enumerate().rev() {
+		if center.is_finite() && radius.is_finite() {
+			let key = (center / width).floor().as_ivec2();
+			next[i] = heads.insert(key, i).unwrap_or(agents.len());
+		}
+	}
 	for (i, &(_, center, radius)) in agents.iter().enumerate() {
-		let reach = bump.min_separation.max(radius + max_radius);
-		let lo = by_x.partition_point(|(p, _)| center.x - p.x > reach);
-		let hi = by_x.partition_point(|(p, _)| p.x - center.x <= reach);
-		// Avoid sorting a dense cluster of candidates for every member.
-		if hi - lo > agents.len() / 2 {
-			for j in i + 1..agents.len() {
-				apply(i, j);
-			}
+		if !center.is_finite() || !radius.is_finite() {
 			continue;
 		}
+		let key = (center / width).floor().as_ivec2();
+		heads.insert(key, next[i]);
 		nearby.clear();
-		for &(p, j) in &by_x[lo..hi] {
-			if j > i && (center.y - p.y).abs() <= reach {
-				nearby.push(j);
+		for z in -1..=1 {
+			for x in -1..=1 {
+				let Some(&head) = heads.get(&(key + IVec2::new(x, z))) else { continue };
+				let mut j = head;
+				while j < agents.len() {
+					nearby.push(j);
+					j = next[j];
+				}
 			}
 		}
 		nearby.sort_unstable();
@@ -261,11 +258,40 @@ mod tests {
 	}
 
 	#[test]
-	fn parallel_wish_rotates_so_normalize_cannot_cancel() {
+	fn parallel_wish_adds_a_passing_side() {
 		let mut wish = Vec3::X;
 		SoftBump::apply_to_wish(&mut wish, Vec2::X * 0.5);
 		assert!(wish.z.abs() > 1e-4, "{wish:?}");
 		assert!(wish.y.abs() < 1e-6);
+	}
+
+	#[test]
+	fn followers_slow_and_steer_continuously_around_the_leader() {
+		let mut wish = Vec3::X;
+		SoftBump::apply_to_wish(&mut wish, -Vec2::X * 0.35);
+		assert!(wish.x < 1. && wish.z.abs() > 0.1);
+		let mut previous = wish;
+		for step in 1..=157 {
+			let mut current = Vec3::X;
+			let push = -Vec2::from_angle(step as f32 * 0.01) * 0.35;
+			SoftBump::apply_to_wish(&mut current, push);
+			assert!(current.distance(previous) < 0.02);
+			previous = current;
+		}
+	}
+
+	#[test]
+	fn long_bodies_steer_before_their_upright_capsules_touch() {
+		let quad = LocomotionCapsule::QUADRUPED;
+		let radius = steering_radius(&quad);
+		assert!(radius * 2. > NPC_SEPARATION);
+		assert_eq!(
+			steering_radius(&LocomotionCapsule::HUMANOID),
+			LocomotionCapsule::HUMANOID.radius
+		);
+		assert!(SoftBump::default()
+			.pair_push(Vec2::ZERO, Vec2::X * 2.5, radius, radius, entity(1), entity(2))
+			.is_some());
 	}
 
 	fn npc_intent(translation: Vec3) -> MotorIntent {

@@ -16,9 +16,8 @@ use bevy::window::{Ime, PrimaryWindow};
 use crate::modal::{MenuModal, MenuModalDismiss, MenuModalId, MenuModalLayer, MenuModalStack};
 use crate::single_select::{KeyboardMenuNav, TextMenuInputLock};
 use crate::theme::{
-	menu_list_panel_node, menu_region_wash, HEADER_FONT_SIZE, PANEL_CHIP_GAP,
-	PANEL_HEADER_FONT_SIZE, PANEL_ITEM_FONT_SIZE, PANEL_ROW_GAP, PANEL_VALUE_FONT_SIZE, RIVER_INK,
-	RIVER_MIST, RIVER_PAPER,
+	menu_list_panel_node, menu_region_wash, HEADER_FONT_SIZE, PANEL_CHIP_GAP, PANEL_ITEM_FONT_SIZE,
+	PANEL_ROW_GAP, PANEL_VALUE_FONT_SIZE, RIVER_INK, RIVER_MIST, RIVER_PAPER,
 };
 use crate::ScopedMenuSession;
 use crate::{MenuNav, MenuNavImpulse};
@@ -177,7 +176,7 @@ fn spawn_short_text_line(
 	parent
 		.spawn((
 			Text::new(menu_display_name(label)),
-			fonts.item(PANEL_HEADER_FONT_SIZE),
+			fonts.item(PANEL_VALUE_FONT_SIZE),
 			TextColor(face),
 			TextLayout::new(Justify::Left, LineBreak::NoWrap),
 			LineHeight::RelativeToFont(1.0),
@@ -187,7 +186,7 @@ fn spawn_short_text_line(
 			text.spawn((
 				ShortTextValue,
 				TextSpan::new(row_value_display(value)),
-				fonts.body(PANEL_HEADER_FONT_SIZE),
+				fonts.body(PANEL_VALUE_FONT_SIZE),
 				TextColor(value_face),
 				LineHeight::RelativeToFont(1.0),
 			));

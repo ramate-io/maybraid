@@ -156,6 +156,21 @@ pub(crate) fn spawn_lubikan_charge(
 	fonts: &HudFonts,
 	config: &ContinuousHealthConfig,
 ) {
+	// The points fly above the complete left stack, including Laufer.
+	// Both plates share this HUD root's logical coordinates.
+	use menu_components::theme::{MODE_PLATE_BOTTOM, MODE_PLATE_HEIGHT};
+	parent.spawn((
+		LubikanPointFeedDock,
+		Node {
+			position_type: PositionType::Absolute,
+			left: px(crate::plate::HUD_CORNER_INSET),
+			bottom: px(MODE_PLATE_BOTTOM + MODE_PLATE_HEIGHT + 8.),
+			width: px(1.),
+			height: px(1.),
+			..default()
+		},
+		Pickable::IGNORE,
+	));
 	spawn_hud_plate(
 		parent,
 		assets,
@@ -172,18 +187,6 @@ pub(crate) fn spawn_lubikan_charge(
 			bottom_lift: VITALS_STACK_OFFSET,
 		},
 		|plate| {
-			plate.spawn((
-				LubikanPointFeedDock,
-				Node {
-					position_type: PositionType::Absolute,
-					left: Val::Px(0.0),
-					top: Val::Px(-8.0),
-					width: Val::Px(1.0),
-					height: Val::Px(1.0),
-					..default()
-				},
-				Pickable::IGNORE,
-			));
 			plate.spawn((
 				LubikanChargeFlyTarget,
 				Node {

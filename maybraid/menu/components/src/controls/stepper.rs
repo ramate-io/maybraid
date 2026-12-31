@@ -3,7 +3,7 @@
 use bevy::prelude::*;
 use bevy::text::Justify;
 
-use crate::theme::{PANEL_STEPPER_PAD_Y, PANEL_VALUE_FONT_SIZE, RIVER_PAPER};
+use crate::theme::{PANEL_ITEM_FONT_SIZE, PANEL_STEPPER_PAD_Y, RIVER_PAPER};
 
 use super::button::spawn_text_button;
 use super::text::spawn_hud_text;
@@ -26,11 +26,9 @@ pub fn spawn_stepper(
 				width: Val::Px(214.0),
 				justify_content: JustifyContent::SpaceBetween,
 				align_items: AlignItems::Center,
-				padding: UiRect::axes(px(3), Val::Px(PANEL_STEPPER_PAD_Y)),
-				border_radius: BorderRadius::all(px(8)),
+				padding: UiRect::vertical(Val::Px(PANEL_STEPPER_PAD_Y)),
 				..default()
 			},
-			BackgroundColor(Color::srgba(0.17, 0.38, 0.39, 0.26)),
 			Pickable::IGNORE,
 		))
 		.with_children(|row| {
@@ -42,7 +40,7 @@ pub fn spawn_stepper(
 			);
 			spawn_hud_text(
 				row,
-				fonts.item(PANEL_VALUE_FONT_SIZE),
+				fonts.item(PANEL_ITEM_FONT_SIZE),
 				value,
 				RIVER_PAPER,
 				Justify::Center,

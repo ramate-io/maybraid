@@ -1,6 +1,6 @@
 use super::*;
 use crate::{CharacterBrains, CharacterBuild, CharacterInventory, MobCharacter};
-use avian3d::prelude::{Collider, RigidBody};
+use avian3d::prelude::{Collider, LinearVelocity, RigidBody};
 use bevy::time::TimeUpdateStrategy;
 
 fn fixture() -> App {
@@ -159,7 +159,7 @@ fn slope_blend_dampens_seams_and_brief_contact_loss_then_settles() {
 	let incline = Vec3::new(0., 0.8, 0.6);
 	assert_eq!(support.follow(incline, true, 0.), (incline, 1.));
 	let (up, weight) = support.follow(Vec3::NAN, false, 1. / 60.);
-	assert!(weight > 0.8 && up.z > 0.45 && up.is_normalized());
+	assert_eq!((up, weight), (incline, 1.));
 	assert_eq!(support.follow(Vec3::Y, true, 0.), (up, weight));
 	for i in 0..60 {
 		// Normals either side of the old hard cutoff on steep ground.
@@ -174,6 +174,27 @@ fn slope_blend_dampens_seams_and_brief_contact_loss_then_settles() {
 		support.follow(incline, true, 1. / 60.);
 	}
 	assert_eq!(support.follow(incline, true, 0.), (incline, 1.));
+	for _ in 0..60 {
+		support.follow(Vec3::ZERO, false, 1. / 60.);
+	}
+	assert_eq!(support.follow(Vec3::ZERO, false, 0.), (Vec3::Y, 0.));
+}
+
+#[test]
+fn stationary_crowd_members_ignore_solver_velocity_and_tiny_position_corrections() {
+	let mut app = fixture();
+	let animal = member(&mut app, 0, 0.);
+	app.update();
+	app.world_mut().entity_mut(animal).insert(LinearVelocity(Vec3::X));
+	for i in 0..10 {
+		if let Some(mut root) = app.world_mut().get_mut::<Transform>(animal) {
+			root.translation.x = (i % 2) as f32 * 0.0005;
+		}
+		app.update();
+		let record = page(&app).records[0];
+		assert_eq!(record[1].w, 0.);
+		assert_eq!(record[2].xz(), Vec2::ZERO);
+	}
 }
 
 #[test]

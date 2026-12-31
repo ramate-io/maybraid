@@ -265,8 +265,12 @@ pub fn spawn_overlay_shell(
 							flex_direction: FlexDirection::Row,
 							justify_content: JustifyContent::SpaceBetween,
 							align_items: AlignItems::Center,
+							padding: UiRect::bottom(px(9)),
+							margin: UiRect::bottom(px(6)),
+							border: UiRect::bottom(px(1)),
 							..default()
 						},
+						BorderColor::all(menu_components::RIVER_RULE),
 						Pickable::IGNORE,
 					))
 					.with_children(|header| {
@@ -425,7 +429,7 @@ pub fn spawn_starter_kit_shell(
 				flex_basis: Val::Px(0.0),
 				min_height: Val::Px(0.0),
 				flex_direction: FlexDirection::Column,
-				row_gap: Val::Px(PANEL_ROW_GAP),
+				row_gap: px(12),
 				padding: UiRect {
 					left: Val::Px(48.0),
 					right: Val::Px(48.0),

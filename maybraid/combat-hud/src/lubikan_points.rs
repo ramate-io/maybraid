@@ -136,6 +136,11 @@ fn project_origin(
 	ui_viewport: Option<Rect>,
 	origin: Option<Vec3>,
 ) -> Vec2 {
+	// An adjustment with no source belongs to the viewport. Projecting
+	// the world origin instead can send it up from behind the HUD.
+	if let (None, Some(ui)) = (origin, ui_viewport) {
+		return ui.center();
+	}
 	let world = origin.unwrap_or(Vec3::ZERO);
 	let projected =
 		ScreenPin::project(camera, camera_transform, world, EDGE_MARGIN).map(|(screen, _)| screen);
@@ -170,6 +175,8 @@ fn spawn_flyer(
 				align_items: AlignItems::FlexStart,
 				..default()
 			},
+			// Show the first position only after the dock has been resolved.
+			Visibility::Hidden,
 			Text::new(label),
 			TextFont { font_size: FontSize::Px(18.0), ..default() },
 			TextLayout::new(Justify::Left, LineBreak::NoWrap),
@@ -220,15 +227,28 @@ pub(crate) fn update_lubikan_point_flyers(
 			commands.entity(entity).try_despawn();
 			continue;
 		}
-		let dest = dock + stack_offset(index);
 		let t = (age / FLY_DURATION).clamp(0.0, 1.0);
 		let eased = 1.0 - (1.0 - t).powi(2);
-		let pos = flyer.start.lerp(dest, eased);
+		let pos = flight_position(flyer.start, dock, index, eased);
 		node.left = Val::Px(pos.x);
 		node.top = Val::Px(pos.y);
 		color.0 = color.0.with_alpha(1.0);
 		*visibility = gameplay_hud_visibility(true);
 	}
+}
+
+/// Low hits rise before entering the left column. Preserve the projected
+/// starting point everywhere except directly behind the plates.
+fn flight_position(start: Vec2, dock: Vec2, index: usize, t: f32) -> Vec2 {
+	let dest = dock + stack_offset(index);
+	let mut pos = start.lerp(dest, t);
+	let ceiling = dock.y - SLOT_H;
+	if start.y > ceiling {
+		let edge = dock.x + crate::vitals::VITALS_WIDTH + 8.;
+		let remaining = ((pos.x - edge) / (start.x - edge).max(1.)).clamp(0., 1.);
+		pos.y = pos.y.min(ceiling + (start.y - ceiling) * remaining * remaining);
+	}
+	pos
 }
 
 pub(crate) fn stack_offset(index: usize) -> Vec2 {
@@ -260,6 +280,36 @@ mod tests {
 	use super::*;
 	use anyhow::{anyhow, Result};
 	use bevy::math::Affine2;
+
+	#[test]
+	fn low_hits_clear_the_plate_while_flying_into_the_stack() {
+		let dock = Vec2::new(16., 373.);
+		for start in [Vec2::new(20., 496.), Vec2::new(440., 505.), Vec2::new(900., 510.)] {
+			for index in 0..3 {
+				for step in 0..=100 {
+					let p = flight_position(start, dock, index, step as f32 / 100.);
+					if p.x <= 248. {
+						assert!(p.y + SLOT_H <= dock.y);
+					}
+				}
+				assert_eq!(flight_position(start, dock, index, 1.), dock + stack_offset(index));
+			}
+		}
+	}
+
+	#[test]
+	fn first_hit_lands_above_the_movement_mode_at_540p() -> Result<()> {
+		let (mut app, _) = flyer_app();
+		let world = app.world_mut();
+		let dock = world.query_filtered::<&Node, With<LubikanPointFeedDock>>().single(world)?;
+		let Val::Px(bottom) = dock.bottom else {
+			return Err(anyhow!("absolute stack dock"));
+		};
+		let first = 540. - bottom + stack_offset(0).y;
+		assert!(first > 0.);
+		assert!(first + SLOT_H <= 540. - (116. + 42.) - 8.);
+		Ok(())
+	}
 
 	#[test]
 	fn signed_labels_distinguish_gains_and_penalties() {

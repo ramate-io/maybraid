@@ -20,12 +20,12 @@ use crate::controls::scroll::{entity_is_under, reveal_item_in_viewport};
 use crate::controls::section::CursorRow;
 use crate::info::description::TextMenuDescription;
 use crate::theme::{
-	BARLOW_SEMIBOLD, COLUMN_BOTTOM, COLUMN_INSET, CORNER_BOTTOM, CORNER_INSET,
+	BARLOW_REGULAR, BARLOW_SEMIBOLD, COLUMN_BOTTOM, COLUMN_INSET, CORNER_BOTTOM, CORNER_INSET,
 	DESCRIPTION_FONT_SIZE, DESCRIPTION_PANE_LEFT_PERCENT, FOCUS_TAG_GAP, FOCUS_TAG_PAD_X,
 	FOCUS_TAG_PAD_Y, FOCUS_TAG_RADIUS, ITEM_FONT_SIZE, ITEM_ROW_GAP, OBJECTIVE_MARKER_BORDER,
 	OBJECTIVE_MARKER_FONT_SIZE, OBJECTIVE_MARKER_OFFSET_Y, OBJECTIVE_MARKER_PAD_X,
 	OBJECTIVE_MARKER_PAD_Y, OBJECTIVE_MARKER_RADIUS, RIVER_GOLD, RIVER_MIST, RIVER_PAPER,
-	TEXT_DEEP_BLUE, TEXT_YELLOW, TILE_FOCUS_PAD,
+	RIVER_RULE, RIVER_TITLE, TEXT_DEEP_BLUE, TEXT_YELLOW, TILE_FOCUS_PAD,
 };
 
 /// Marker on a text-cursor column. Shares [`TextMenu`] selection with the plain column.
@@ -350,32 +350,18 @@ impl<E: Component + Copy + Default + Unpin + Send + Sync + 'static> RotaryMenu<E
 }
 
 fn rotary_header_scene(header: String) -> impl Scene + 'static {
-	use crate::theme::{RIVER_GOLD, RIVER_TITLE};
-	let children: Vec<Box<dyn Scene>> = vec![
-		Box::new(bsn! {
-			~{Text::new(header)}
-			TextFont { font: FontSourceTemplate::Handle(RIVER_TITLE), font_size: px(42) }
-			TextColor(RIVER_PAPER)
-			Pickable::IGNORE
-		}),
-		Box::new(bsn! {
-			BackgroundColor(RIVER_GOLD)
-			Node { width: px(58), height: px(3) }
-			Pickable::IGNORE
-		}),
-	];
 	bsn! {
-			Node {
-				position_type: PositionType::Absolute,
-				flex_direction: FlexDirection::Column,
-	 row_gap:px(10),
-	left: px(COLUMN_INSET),
-				top: px(COLUMN_INSET),
-			}
-			ZIndex(200)
-			Pickable::IGNORE
-			Children [ {children} ]
+		~{Text::new(header)}
+		TextFont { font: FontSourceTemplate::Handle(RIVER_TITLE), font_size: px(32) }
+		TextColor(RIVER_PAPER)
+		Node {
+			position_type: PositionType::Absolute,
+			left: px(COLUMN_INSET),
+			top: px(32),
 		}
+		ZIndex(200)
+		Pickable::IGNORE
+	}
 }
 
 fn rotary_card_scene<E>(
@@ -639,61 +625,86 @@ fn rotary_caption_scene(
 	objective: Option<MenuObjectiveKind>,
 	objective_visible: bool,
 ) -> impl Scene + 'static {
-	let mut texts: Vec<Box<dyn Scene>> =
-		vec![Box::new(rotary_caption_line_scene(label, RotaryLayout::LABEL_PX, RIVER_PAPER))];
-	if let Some(subtext) = subtext {
-		texts.push(Box::new(rotary_caption_line_scene(
-			subtext,
-			RotaryLayout::SUBTEXT_PX,
-			RIVER_MIST,
-		)));
+	let name_size = RotaryLayout::LABEL_PX;
+	let detail_size = RotaryLayout::SUBTEXT_PX;
+	let mut details: Vec<Box<dyn Scene>> = Vec::new();
+	if let Some(species) = subtext {
+		details.push(Box::new(bsn! {
+			~{Text::new(species)}
+			TextFont {
+				font: FontSourceTemplate::Handle(BARLOW_REGULAR),
+				font_size: px(detail_size),
+			}
+			TextColor(RIVER_MIST)
+			Pickable::IGNORE
+		}));
 	}
-	let mut children: Vec<Box<dyn Scene>> = vec![Box::new(bsn! {
-		RotaryCaptionGroup
-		Node {
-			width: percent(100),
-			flex_direction: FlexDirection::Column,
-			justify_content: JustifyContent::Center,
-			align_items: AlignItems::Center,
-			row_gap: px(2.0),
-		}
-		Pickable::IGNORE
-		Children [ {texts} ]
-	})];
 	if let Some(kind) = objective {
-		let marker_visibility =
-			if objective_visible { Visibility::Inherited } else { Visibility::Hidden };
-		children.push(Box::new(objective_marker_scene(kind, marker_visibility)));
+		let visibility = if objective_visible { Visibility::Inherited } else { Visibility::Hidden };
+		let display = if objective_visible { Display::Flex } else { Display::None };
+		let marker = kind.marker();
+		let status = marker.label.clone();
+		let color = marker.color;
+		details.push(Box::new(bsn! {
+			~{kind}
+			~{marker}
+			~{visibility}
+			Node {
+				display: display,
+				border: UiRect::left(px(1)),
+				padding: UiRect::left(px(10)),
+			}
+			BorderColor::all(RIVER_RULE)
+			Pickable::IGNORE
+			Children [
+				~{Text::new(status)}
+				TextFont {
+					font: FontSourceTemplate::Handle(BARLOW_REGULAR),
+					font_size: px(detail_size),
+				}
+				TextColor(color)
+				Pickable::IGNORE
+			]
+		}));
 	}
+	let children: Vec<Box<dyn Scene>> = vec![
+		Box::new(bsn! {
+			RotaryCaptionText
+			~{Text::new(label)}
+			TextFont {
+				font: FontSourceTemplate::Handle(RIVER_TITLE),
+				font_size: px(name_size),
+			}
+			TextColor(RIVER_PAPER)
+			TextLayout::new(Justify::Center, bevy::text::LineBreak::WordOrCharacter)
+			Pickable::IGNORE
+		}),
+		Box::new(bsn! {
+			Node { column_gap: px(10), align_items: AlignItems::Center }
+			Pickable::IGNORE
+			Children [ {details} ]
+		}),
+	];
 	bsn! {
 		~{RotaryCaption { menu: Entity::PLACEHOLDER, ordinal }}
 		Node {
 			width: percent(100),
-			padding: UiRect::axes(px(8.0), px(4.0)),
-			border_radius: BorderRadius::all(px(4.0)),
-			flex_direction: FlexDirection::Column,
 			justify_content: JustifyContent::Center,
-			align_items: AlignItems::Center,
-			row_gap: px(4.0),
 			flex_shrink: 0.0,
 		}
 		BackgroundColor(Color::NONE)
 		Pickable::IGNORE
-		Children [ {children} ]
-	}
-}
-
-fn rotary_caption_line_scene(label: String, size: f32, color: Color) -> impl Scene + 'static {
-	bsn! {
-		RotaryCaptionText
-		~{Text::new(label)}
-		TextFont {
-			font: FontSourceTemplate::Handle(BARLOW_SEMIBOLD),
-			font_size: px(size),
-		}
-		TextColor(color)
-		TextLayout::new(Justify::Center, bevy::text::LineBreak::WordOrCharacter)
-		Pickable::IGNORE
+		Children [
+			RotaryCaptionGroup
+			Node {
+				width: percent(100),
+				flex_direction: FlexDirection::Column,
+				align_items: AlignItems::Center,
+				row_gap: px(3),
+			}
+			Pickable::IGNORE
+			Children [ {children} ]
+		]
 	}
 }
 

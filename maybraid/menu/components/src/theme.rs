@@ -22,6 +22,10 @@ pub const BARLOW_REGULAR: &str = "fonts/barlow/BarlowSemiCondensed-Regular.ttf";
 /// Noto Sans Regular — IPA coverage for generated place names.
 pub const NOTO_SANS_REGULAR: &str = "fonts/noto/NotoSans-Regular.ttf";
 
+/// Logical pixels above the bottom edge for the movement plate and its score feed.
+pub const MODE_PLATE_BOTTOM: f32 = 116.;
+pub const MODE_PLATE_HEIGHT: f32 = 42.;
+
 /// Pixel size of the Tanz trigger callout icon, and of rhythm-map direction arrows.
 pub const TANZ_CALLOUT_ICON_PX: f32 = 40.0;
 

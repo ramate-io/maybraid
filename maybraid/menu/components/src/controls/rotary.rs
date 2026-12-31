@@ -34,15 +34,15 @@ impl RotaryLayout {
 		card_height: 110.0,
 	};
 
-	/// Name size on a rotary caption chip.
-	pub const LABEL_PX: f32 = 20.0;
+	/// Name size below the standing portrait.
+	pub const LABEL_PX: f32 = 28.0;
 
 	/// Species / detail size under a rotary name.
-	pub const SUBTEXT_PX: f32 = 13.0;
+	pub const SUBTEXT_PX: f32 = 17.0;
 
 	/// Same inventory motion, with a standing portrait slot instead of a 56px icon.
 	pub fn with_standing_portraits(self) -> Self {
-		Self { card_width: 258.0, card_height: 415.0, radius: 340.0, front_offset: -14.0, ..self }
+		Self { card_width: 288.0, card_height: 415.0, radius: 340.0, front_offset: -14.0, ..self }
 	}
 
 	/// Larger inventory cards for character-creation / Starter Kit, where the
@@ -261,7 +261,7 @@ pub struct RotaryPortrait {
 	pub ordinal: usize,
 }
 
-/// Caption chip whose fill follows the focused ordinal.
+/// Caption whose text follows the focused ordinal.
 #[derive(Component, Clone, Copy, Debug)]
 pub struct RotaryCaption {
 	pub menu: Entity,
@@ -341,7 +341,7 @@ pub fn animate_rotary_cards(
 		};
 		let selected = label.is_selected(&hud, &text);
 		let (fill, face) = if text.contains(menu) && selected {
-			(Color::srgba(0.10, 0.25, 0.27, 0.95), RIVER_PAPER)
+			(Color::NONE, RIVER_PAPER)
 		} else {
 			label.paint(selected)
 		};

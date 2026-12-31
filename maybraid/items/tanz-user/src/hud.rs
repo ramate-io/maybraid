@@ -49,9 +49,9 @@ pub fn spawn_tanz_mode_hud(
 			GameplayHud,
 			Node {
 				position_type: PositionType::Absolute,
-				bottom: px(116),
+				bottom: px(menu_components::theme::MODE_PLATE_BOTTOM),
 				width: px(232),
-				height: px(42),
+				height: px(menu_components::theme::MODE_PLATE_HEIGHT),
 				justify_content: JustifyContent::Center,
 				left: px(16),
 				flex_direction: FlexDirection::Column,

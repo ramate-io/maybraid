@@ -6,7 +6,6 @@ mod mesh;
 use std::{collections::HashMap, sync::Arc};
 
 use crate::{attack::PackAttack, CharacterSceneRecipe, CharacterSpecies};
-use avian3d::prelude::LinearVelocity;
 use bevy::{
 	asset::AssetEventSystems,
 	camera::{primitives::Aabb, visibility::VisibilitySystems},
@@ -103,6 +102,7 @@ struct CrowdMember {
 	half: f32,
 	radius: f32,
 	travel: f32,
+	gait_velocity: Vec2,
 	last: Vec3,
 	health: f32,
 	hit: f32,
@@ -161,6 +161,7 @@ pub(crate) fn spawn(
 			radius: hull.radius,
 			height: half + hull.preview_aabb().max.y,
 			travel: 0.,
+			gait_velocity: Vec2::ZERO,
 			last: origin,
 			health: f32::from(recipe.sheet().health),
 			hit: 0.,
@@ -185,10 +186,18 @@ fn step(
 ) {
 	for (parent, mut h) in &mut members {
 		let Ok(body) = bodies.get(parent.parent()) else { continue };
-		let distance = body.translation.xz().distance(h.last.xz());
-		if distance < 2. * h.height {
+		// Use the same displacement for stride and gait. Raw post-solver
+		// velocity can jump on a ramp even when the capsule barely moves.
+		let delta = body.translation.xz() - h.last.xz();
+		let distance = delta.length();
+		let dt = time.delta_secs();
+		let velocity = if dt > 0. && distance < 2. * h.height && distance > 0.08 * dt {
 			h.travel = (h.travel + distance / (h.height * 1.16)).fract();
-		}
+			delta / dt
+		} else {
+			Vec2::ZERO
+		};
+		h.gait_velocity = h.gait_velocity.lerp(velocity, 1. - (-dt * 15.).exp());
 		h.last = body.translation;
 		h.tick = clock.0;
 		h.hit = (h.hit - time.delta_secs() * 3.2).max(0.);
@@ -367,7 +376,6 @@ fn publish(
 	)>,
 	bodies: Query<(
 		&Transform,
-		&LinearVelocity,
 		&WalkableGround,
 		Has<Grounded>,
 		&Health,
@@ -385,7 +393,7 @@ fn publish(
 		page.armed = false;
 	}
 	for (parent, heading, mut h, appearance, weapon, visual) in &mut members {
-		let Ok((root, v, ground, grounded, hp, visibility, attack, downed)) =
+		let Ok((root, ground, grounded, hp, visibility, attack, downed)) =
 			bodies.get(parent.parent())
 		else {
 			continue;
@@ -441,15 +449,12 @@ fn publish(
 			None => attack.map_or(0., PackAttack::phase),
 		};
 		// A dissolving lane no longer needs HP. Keep the five-word stride.
-		let paint = if appearance.dissolve > 0. {
-			-appearance.dissolve
-		} else {
-			hp.current / hp.max
-		};
+		let paint =
+			if appearance.dissolve > 0. { -appearance.dissolve } else { hp.current / hp.max };
 		page.records[h.slot] = [
 			feet.extend(h.height),
 			heading.0.extend(h.travel),
-			Vec4::new(v.x, phase, v.z, h.seed),
+			Vec4::new(h.gait_velocity.x, phase, h.gait_velocity.y, h.seed),
 			normal.extend(h.hit),
 			Vec4::new(time.elapsed_secs_wrapped(), contact, tick, paint),
 		];

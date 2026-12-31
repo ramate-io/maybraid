@@ -16,7 +16,7 @@ struct TestPlayer;
 /// Test app with just homeostatic systems (no full mob scene spawning)
 fn test_app() -> App {
 	let mut app = App::new();
-	app.add_plugins(MinimalPlugins)
+	app.add_plugins((MinimalPlugins, AssetPlugin::default(), bevy::scene::ScenePlugin))
 		.add_plugins(bevy::transform::TransformPlugin)
 		.add_plugins(HomeostaticMobsPlugin::<TestPlayer>::default());
 	// Install the actual shared late-retirement runtime without assembling terrain.
@@ -549,4 +549,45 @@ fn hysteresis_prevents_boundary_flips() -> anyhow::Result<()> {
 	);
 
 	Ok(())
+}
+
+#[test]
+fn approaching_a_boundary_wakes_one_neighbor_and_reuses_it_on_backtrack() {
+	let mut app = test_app();
+	app.world_mut().resource_mut::<HomeostaticMobConfig>().cell_fraction = 1.;
+	let player = app.world_mut().spawn((TestPlayer, Transform::IDENTITY)).id();
+	let mut homes = app.world_mut().query::<(Entity, &HomeostaticMob)>();
+	app.update();
+	assert_eq!(homes.iter(app.world()).count(), 1);
+	let mut first = None;
+	for x in [64., 98., 101., 98., 101., 0.] {
+		app.world_mut().entity_mut(player).insert(Transform::from_xyz(x, 0., 0.));
+		app.update();
+		let mut hosts: Vec<_> = homes
+			.iter(app.world())
+			.map(|(id, home)| (home.home_cell.0, home.home_cell.1, id))
+			.collect();
+		hosts.sort_unstable();
+		assert_eq!(hosts.len(), 2);
+		assert_eq!((hosts[1].0, hosts[1].1), (1, 0));
+		assert_eq!(hosts[1].2, *first.get_or_insert(hosts[1].2));
+	}
+}
+
+#[test]
+fn streamed_parties_fill_the_nearby_budget_and_a_quiet_corner_is_bounded() {
+	for streamed in [0, 3] {
+		let mut app = test_app();
+		app.world_mut().resource_mut::<HomeostaticMobConfig>().cell_fraction = 1.;
+		let at = Transform::from_xyz(99., 0., 99.);
+		app.world_mut().spawn((TestPlayer, at));
+		for _ in 0..streamed {
+			app.world_mut().spawn((mob_scenes::MobScene::default(), at));
+		}
+		for _ in 0..4 {
+			app.update();
+		}
+		let count = app.world_mut().query::<&HomeostaticMob>().iter(app.world()).count();
+		assert_eq!(count, 3 - streamed);
+	}
 }
