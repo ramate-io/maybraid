@@ -49,9 +49,16 @@ bottom. The kit loader appends these to the original 16 slots. The chest,
 pelvis, head and legs drive the surface through the existing skin palette.
 The baked ornament colors are fixed. The underlying Kin layers still take dyes.
 
-Sandpiper, Tern and Redstart each export two colored GLBs to
+Sandpiper, Tern and Redstart each export a receiver and barrel to
 `assets/items/guns/relics`. The receiver and barrel are normalized to the
-game sockets. The design travels with the saved firearm spec and uses the
+game sockets. The frame and grip share the receiver mesh. Run
+`python3 maybraid/art/relics/optics.py` from the repository root to rebuild
+the open and scoped sight meshes for each finish. They attach independently
+at `sight_socket`. Leskop rolls use the scope. Holorand and bare rolls use
+the open sight. Both leave the middle clear for the gameplay reticle. All
+three parts retain their GLB materials in Discovery.
+
+The design travels with the saved firearm spec and uses the
 same component loader as the original kit. It leaves gameplay stats with
 the original gun. The HUD script draws flat River inlays for the live meters,
 map, weapon and movement state. Text and meter values remain UI nodes.

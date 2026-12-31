@@ -108,7 +108,8 @@ impl FirearmComponents for GeneratedFirearm {
 				vec![PartNode::body(
 					finish.label(),
 					format!("items/guns/relics/{}-body.glb", finish.label()),
-				)],
+				)
+				.with_asset_material()],
 			);
 		}
 		Self::paint(self.kit.body_nodes_for_level(level), self.spec.looks.body)
@@ -122,7 +123,8 @@ impl FirearmComponents for GeneratedFirearm {
 				vec![PartNode::barrel(
 					finish.label(),
 					format!("items/guns/relics/{}-barrel.glb", finish.label()),
-				)],
+				)
+				.with_asset_material()],
 			);
 		}
 		Self::paint(self.kit.barrel_nodes_for_level(level), self.spec.looks.barrel)
@@ -150,6 +152,15 @@ impl FirearmComponents for GeneratedFirearm {
 	}
 
 	fn sight_nodes_for_level(&self, level: LodSceneLevel) -> Layers<PartNode> {
+		if self.spec.finish != Finish::Original {
+			let house = self.spec.finish.label();
+			let cut = if self.kit.sight == SightMesh::Leskop { "scope" } else { "open" };
+			return Layers::from_labeled(
+				"sight",
+				vec![PartNode::sight(house, format!("items/guns/relics/{house}-{cut}.glb"), 0.10)
+					.with_asset_material()],
+			);
+		}
 		// All finishes share the receiver's sight rail. A plain kit gets
 		// the open 1x frame without changing its rolled stats or identity.
 		let mut kit = self.kit;
@@ -196,7 +207,7 @@ mod tests {
 		let rolled = GeneratedFirearm::from_spec(spec);
 		let nodes = rolled.body_nodes_for_level(LodSceneLevel::High).flatten();
 		assert_eq!(nodes.len(), 1);
-		assert_eq!(nodes[0].material, GeneratedFirearm::look_material(spec.looks.body));
+		assert_eq!(nodes[0].material, Some(GeneratedFirearm::look_material(spec.looks.body)));
 	}
 
 	#[test]
@@ -220,7 +231,26 @@ mod tests {
 				let rolled = GeneratedFirearm::from_spec(spec);
 				let sights = rolled.sight_nodes_for_level(LodSceneLevel::High).flatten();
 				assert_eq!(sights.len(), 1);
-				assert_eq!(sights[0].scene.path, expected.path().unwrap().as_str());
+				if finish == Finish::Original {
+					assert_eq!(sights[0].scene.path, expected.path().unwrap().as_str());
+				} else {
+					let part = if roll == FirearmSight::Leskop { "scope" } else { "open" };
+					let path = format!("items/guns/relics/{}-{part}.glb", finish.label());
+					assert_eq!(sights[0].scene.path, path);
+					assert!(sights[0].material.is_none());
+					for parts in [
+						rolled.body_nodes_for_level(LodSceneLevel::High),
+						rolled.barrel_nodes_for_level(LodSceneLevel::High),
+					] {
+						let nodes = parts.flatten();
+						assert_eq!(nodes.len(), 1);
+						assert!(nodes[0].material.is_none());
+					}
+					assert!(std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+						.join("../../assets")
+						.join(path)
+						.is_file());
+				}
 				assert_eq!(rolled.spec.kit.sight, roll);
 			}
 		}
