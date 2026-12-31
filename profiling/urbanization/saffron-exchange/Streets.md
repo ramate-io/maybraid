@@ -76,3 +76,10 @@ MAYBRAID_SHADOWS=low MAYBRAID_CANOPY_SHADOWS=proxy \
 cargo run --locked -p maybraid-world-playground --example quarters -- \
   /tmp/exchange 73 potters-yard dyers-yard through-shop cross-street stair-lane bazaar town saffron-roof
 ```
+
+## Follow-up checklist
+
+- [ ] Vary the upstairs plans. Compare room connections, stair positions and return aisles across houses with the same trade. The current differences are mostly furnishings.
+- [ ] Vary the streets. Both courtyard loops currently measure 159.25–159.75 m. Try moving a junction or splitting a block, then repeat the [access survey](streets/Access.csv) to protect the gates and stairs.
+- [ ] Review the cost of the open yards. They reduced furnished levels from 42,866 to 41,439 across 512 seeds. Try transferring upper rooms to adjoining plots while keeping daylight and clear passage through the yards.
+- [ ] Walk the district with the actual player controller. Start with seeds 73 and 114, where the yards swap ends. Check the two circuits in both directions, the stair landings, the roof crossings and the orchard gates with furnishings loaded. Record any steps, snags or camera collisions that the geometry survey missed.

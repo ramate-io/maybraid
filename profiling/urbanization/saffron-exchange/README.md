@@ -1,5 +1,7 @@
 # Saffron Exchange
 
+[Open design and playtest checklist](Streets.md#follow-up-checklist)
+
 **[Cross streets, courtyards and access maps](Streets.md)**
 
 **[Three watch roofs and the street survey](Roofs.md)** · [Restored paving and wall walk](Gate.md)
