@@ -142,6 +142,8 @@ pub struct View {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Detail {
 	Structure,
+	/// Keep fine components of a silhouette or ornament together across the street.
+	Facade,
 	Circulation,
 	Hall,
 	Workroom,

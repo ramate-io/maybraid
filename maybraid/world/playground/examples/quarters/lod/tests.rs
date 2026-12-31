@@ -273,6 +273,35 @@ fn fold_shells_keep_clean_faces_at_both_resolutions() {
 }
 
 #[test]
+fn orra_procession_keeps_the_gate_ornaments_together() {
+	let q = Quarter::generate(QuarterKind::Raincourt, 73);
+	let eye = q.views.iter().find(|v| v.name == "races").unwrap().eye;
+	let page =
+		Page::new(&q, &mut Templates::default(), Transform::IDENTITY, |_| Entity::PLACEHOLDER);
+	let mut jewels = 0;
+	let mut links = 0;
+	let mut pegs = 0;
+	for (p, raw) in q.parts.iter().zip(&page.parts) {
+		// Identify the original geometry independently of the assigned layer.
+		match p.form {
+			Form::Ellipsoid if p.scale == Vec3::new(0.26, 0.26, 0.13) => jewels += 1,
+			Form::Ring(_) if p.scale == Vec3::splat(0.241) => links += 1,
+			Form::Block if p.scale == Vec3::new(0.23, 0.22, 1.44) => pegs += 1,
+			_ => continue,
+		}
+		let b = page.bounds[raw[7] as usize];
+		let distance = ((eye - Vec3::from_slice(&b[..3])).abs() - Vec3::from_slice(&b[4..7]))
+			.max(Vec3::ZERO)
+			.length();
+		// Approach from outside with no visibility history. The pieces must
+		// survive this view but still cull beyond the district.
+		assert!(distance <= b[3] && b[3] <= 96., "{p:?} at {distance} m, reach {}", b[3]);
+	}
+	assert_eq!((jewels, links), (8, 23));
+	assert!(pegs > 150);
+}
+
+#[test]
 fn orra_pages_keep_the_roofs_and_drop_the_workshop_tools() {
 	let mut templates = Templates::default();
 	for seed in [73, 114, 17] {

@@ -95,9 +95,12 @@ pub struct Page {
 	pub bounds: Vec<[f32; 8]>,
 	pub batches: Vec<Batch>,
 }
+const FACADE_REACH: f32 = 96.;
+
 fn reach(layer: Detail) -> f32 {
 	match layer {
 		Detail::Structure => 0.,
+		Detail::Facade => FACADE_REACH,
 		Detail::Hall | Detail::Circulation => 24.,
 		Detail::Workroom => 16.,
 		Detail::Fittings => 12.,
@@ -109,7 +112,7 @@ fn reach(layer: Detail) -> f32 {
 fn exterior(p: &Instance) -> f32 {
 	match p.form {
 		Form::Shard if p.scale.x > 0.4 || p.scale.y > 9. => 0.,
-		Form::Palm(PalmSkin::Rail | PalmSkin::Shutter) => 96.,
+		Form::Palm(PalmSkin::Rail | PalmSkin::Shutter) => FACADE_REACH,
 		Form::Rain(_)
 		| Form::Fold(_)
 		| Form::Awning
@@ -123,7 +126,7 @@ fn exterior(p: &Instance) -> f32 {
 			if axes[1] >= 1.5 || axes[2] >= 9. && axes[1] >= 0.35 {
 				0.
 			} else if axes[1] >= 0.3 || axes[2] >= 3. {
-				96.
+				FACADE_REACH
 			} else {
 				42.
 			}

@@ -4,7 +4,17 @@
 
 The three original crowns are visible from the red road again. The tallest stands on the far side of the pool. The two smaller crowns flank the marble arch. Follow the water under the arch, then turn left or right to climb to the aqueduct.
 
-[Same cameras](#same-cameras) · [Walk through Orra](#walk-through-orra) · [Compare seeds](#compare-seeds) · [Routes and cost](#routes-and-cost)
+[Gate detail](#gate-detail) · [Same cameras](#same-cameras) · [Walk through Orra](#walk-through-orra) · [Compare seeds](#compare-seeds) · [Routes and cost](#routes-and-cost)
+
+## Gate detail
+
+Both images below are crops of the procession view on seed 73. The camera stands on the red road, about 50 metres from the arch. The two strands of turquoise sit further back, on either side of the rain chain.
+
+| Previous pass | Restored detail |
+| --- | --- |
+| [![Empty settings and missing pegs](gate-before.webp)](gate-before.webp) | [![The rain chain, eight jewels and projecting timbers](gate-after.webp)](gate-after.webp) |
+
+The previous pass dropped the small stones, pegs and chain links at 42 m while their larger settings stayed visible. The [gate](../../../maybraid/world/layers/urbanization/developments/src/quarters/cistern.rs) now groups each row of pegs, each strand and the chain. The renderer gives these groups and the arch inlays the same 96 m range as the larger façade pieces. The geometry and floor plans are unchanged. [The regression test](../../../maybraid/world/playground/examples/quarters/lod/tests.rs) checks the procession view on first approach.
 
 ## Same cameras
 
@@ -81,16 +91,18 @@ The previous seed 73 capture placed 13,054 parts. The new exterior has 4,864 ins
 
 | Seed 73 | Resident instances | Page bytes | Template bytes | Camera triangles | Shadow triangles |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Procession | 5,168 | 1,063,904 | 1,602,008 | 186,426 | 384,836 |
-| Skyline | 4,864 | 990,240 | 1,602,008 | 254,968 | 264,690 |
-| Canal | 5,172 | 1,064,464 | 1,602,008 | 188,834 | 345,202 |
-| Bridge | 5,172 | 1,064,464 | 1,602,008 | 44,100 | 336,266 |
-| Cloth counter | 5,172 | 1,064,464 | 1,602,008 | 158,684 | 375,840 |
-| Home | 5,172 | 1,064,464 | 1,602,008 | 67,348 | 361,730 |
-| Stair lights | 4,864 | 990,240 | 1,602,008 | 34,522 | 304,298 |
-| Aqueduct | 4,935 | 1,006,700 | 1,602,008 | 177,844 | 286,300 |
+| Procession | 5,168 | 1,053,056 | 1,602,008 | 195,806 | 394,216 |
+| Skyline | 4,864 | 979,392 | 1,602,008 | 264,264 | 273,986 |
+| Canal | 5,172 | 1,053,616 | 1,602,008 | 194,502 | 348,278 |
+| Bridge | 5,172 | 1,053,616 | 1,602,008 | 44,100 | 345,530 |
+| Cloth counter | 5,172 | 1,053,616 | 1,602,008 | 165,868 | 383,024 |
+| Home | 5,172 | 1,053,616 | 1,602,008 | 67,348 | 369,618 |
+| Stair lights | 4,864 | 979,392 | 1,602,008 | 34,558 | 304,298 |
+| Aqueduct | 4,935 | 995,852 | 1,602,008 | 185,052 | 293,508 |
 
-The home is a useful shadow test. Only 67,348 camera triangles remain in that view, while the light still selects 361,730 triangles across the district. The gallery and workshop doors stay open, so a future culling test should check the shadows visible through them.
+From the red road, the camera selects 195,806 triangles, up from 186,426 in the [previous capture](https://github.com/ramate-io/maybraid/blob/9792ed2276a2f5f2e0c2196ad6cbdc0c267e6f76/profiling/urbanization/orra/Buffers.csv). Both runs have 5,168 resident instances. The extra triangles come from drawing details already in memory.
+
+The home is a useful shadow test. Only 67,348 camera triangles remain in that view, while the light still selects 369,618 triangles across the district. The gallery and workshop doors stay open, so a future culling test should check the shadows visible through them.
 
 
 ### Reproduce
