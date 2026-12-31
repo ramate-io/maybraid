@@ -27,6 +27,16 @@ impl KeyboardPad {
 			move_stick.x -= 1.0;
 		}
 		pad.add_move(move_stick.clamp_length_max(1.0));
+		// Keyboard equivalent of the independent right stick during a held F stance.
+		if keyboard.pressed(KeyCode::KeyF) {
+			let axis = |positive, negative| {
+				(keyboard.pressed(positive) as i8 - keyboard.pressed(negative) as i8) as f32
+			};
+			pad.add_look_throw(
+				Vec2::new(axis(KeyCode::KeyL, KeyCode::KeyJ), axis(KeyCode::KeyI, KeyCode::KeyK))
+					.clamp_length_max(1.),
+			);
+		}
 		Self::hold_arrows(keyboard, pad);
 
 		if keyboard.pressed(KeyCode::Space) {

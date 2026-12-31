@@ -41,3 +41,18 @@ emit Attack. **B** tap is `ChangeSquat`, **B** hold (~0.35 s) is
 `ChangeProne`. Capture owns **B** as `MenuNav::Back`; character collect skips
 stance when the source is captured.
 Discover maps read stick flicks in `maybraid-skill-map`, not a bumper chord.
+
+### Paired sticks
+
+The Fisticuffs equipment driver installs `PairedSticks` for the duration of its
+hold. In Standard mode LT (keyboard F) claims both sticks before camera, attack,
+and locomotion intents leave Bind. The paired sample carries left and right
+throws in upright screen coordinates. On keyboard use WASD and IJKL. The
+coordinated step is a replacement Move through the standard motor, capped at
+55% jog. Two strong throws within 30 degrees for 90 ms commit a step, with a
+45 degree release angle. The camera keeps the actor facing forward on sidesteps.
+
+The shell retains priority. A new binding or gap in delivered sequence resets
+footwork. RB can still hold the spatial projection, but hand gestures cannot
+feed a skill flick. The two-bumper Tanz chord takes priority. Mouse focus never
+draws weapons. Other equipped handlers retain their existing trigger semantics.

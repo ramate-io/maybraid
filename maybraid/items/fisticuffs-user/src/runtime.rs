@@ -57,7 +57,7 @@ pub fn register_fisticuffs_user_runtime(app: &mut App) {
 pub fn teardown_fisticuffs(commands: &mut Commands, user: Entity, fisticuffs: &mut FisticuffsUser) {
 	fisticuffs.state.cancel();
 	if let Ok(mut entity) = commands.get_entity(user) {
-		entity.remove::<FisticuffsUser>();
+		entity.remove::<(FisticuffsUser, maybraid_character_controller::PairedSticks)>();
 	}
 }
 
@@ -78,7 +78,10 @@ fn realize_equipment_hold(mut commands: Commands, pending: Query<(Entity, &Pendi
 			continue;
 		}
 		if let Ok(mut entity) = commands.get_entity(entity) {
-			entity.try_insert(FisticuffsUser::default());
+			entity.try_insert((
+				FisticuffsUser::default(),
+				maybraid_character_controller::PairedSticks::default(),
+			));
 			EquippedItemHandler::Fisticuffs.install(&mut entity);
 		}
 	}

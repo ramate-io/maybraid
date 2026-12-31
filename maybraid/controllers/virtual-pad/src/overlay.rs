@@ -80,6 +80,7 @@ impl PadOverlay {
 	pub fn apply(&self, pad: &mut VirtualPad) {
 		pad.add_move(self.move_stick);
 		pad.add_look(self.look_stick);
+		pad.add_look_throw(self.look_stick.clamp_length_max(1.));
 		pad.max_triggers(self.trigger_focus, self.trigger_fire);
 		for button in PadButton::ALL {
 			if self.buttons[button.index()] {

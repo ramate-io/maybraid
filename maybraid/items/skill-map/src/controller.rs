@@ -302,7 +302,10 @@ pub fn detect_skill_map_flicks(
 			continue;
 		}
 		let sample = *input.payload();
-		if ordinary.is_some_and(|flag| !flag.0) || !skill_map_steer_held(sample) {
+		if sample.paired_sticks().is_some()
+			|| ordinary.is_some_and(|flag| !flag.0)
+			|| !skill_map_steer_held(sample)
+		{
 			controller.reset();
 			continue;
 		}
