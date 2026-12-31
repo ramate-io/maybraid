@@ -9,9 +9,9 @@ fn check(seed: u32, report: bool) -> Result<(usize, usize), &'static str> {
 	assert_eq!(size_of::<ShopFloor>(), 2);
 	let bytes = size_of::<ExchangePlan>() + plan.houses.capacity() * size_of::<House>();
 	assert!(bytes <= 1024);
+	let street = spans(&q);
 	let mut costs = Vec::new();
 	let mut programs = std::collections::BTreeSet::new();
-	let street = spans(&q);
 	walk(&street, &[vec3(0., 0., 42.), vec3(0., 0., -21.)]);
 	for (lot, &h) in plan.houses.iter().enumerate() {
 		if report {
@@ -94,7 +94,14 @@ fn check(seed: u32, report: bool) -> Result<(usize, usize), &'static str> {
 		max * size_of::<Instance>() + (q.lamps.len() + ExchangePlan::LIMIT) * size_of::<Lamp>();
 	assert!(payload <= 256 * 1024, "seed {seed} uses {payload} bytes");
 	if report {
-		eprintln!("Exchange {seed}: {} houses, {} floors, {} programs, {bytes} plan bytes, {} shell parts, {max} resident bound, {} expanded",plan.houses.len(),costs.len(),programs.len(),q.parts.len(),q.parts.len()+costs.iter().sum::<usize>());
+		eprintln!(
+			"Exchange {seed}: {} houses, {} floors, {} programs, {bytes} plan bytes, {} shell parts, {max} resident bound ({payload} bytes), {} expanded",
+			plan.houses.len(),
+			costs.len(),
+			programs.len(),
+			q.parts.len(),
+			q.parts.len() + costs.iter().sum::<usize>()
+		);
 	}
 	Ok((costs.len(), max))
 }
@@ -108,14 +115,15 @@ fn shop_routes() -> Result<(), &'static str> {
 #[test]
 #[ignore = "sweep merchant stairs and both crossings"]
 fn exchange_corpus() -> Result<(), &'static str> {
-	let (mut lo, mut hi, mut max) = (usize::MAX, 0, 0);
+	let (mut lo, mut hi, mut max, mut total) = (usize::MAX, 0, 0, 0);
 	for seed in 0..512 {
 		let (n, b) = check(seed, false)?;
+		total += n;
 		lo = lo.min(n);
 		hi = hi.max(n);
 		max = max.max(b);
 	}
-	eprintln!("Exchange sweep {lo}–{hi} levels, {max} max parts");
+	eprintln!("Exchange sweep {total} floors, {lo}–{hi} levels, {max} max parts");
 	Ok(())
 }
 
@@ -123,9 +131,9 @@ fn exchange_corpus() -> Result<(), &'static str> {
 fn gate_and_paving_are_independent_of_the_market() {
 	let base = Quarter::generate(QuarterKind::Exchange, 73);
 	assert_eq!(base, Quarter::exchange(73, ExchangePaving::Flagstone));
-	for gate in [ExchangeGate::Round, ExchangeGate::Gallery] {
+	for gate in [ExchangeGate::Cone, ExchangeGate::Round, ExchangeGate::Gallery] {
 		let standard = Quarter::exchange_with_gate(73, ExchangePaving::Flagstone, gate);
-		assert_eq!(standard.parts == base.parts, gate == ExchangeGate::Round);
+		assert_eq!(standard.parts == base.parts, gate == ExchangeGate::Cone);
 		// The ramparts precede the road. Everything from the road onward
 		// must agree, including the north passage and the market piers.
 		let street = |q: &Quarter| {
@@ -143,8 +151,8 @@ fn gate_and_paving_are_independent_of_the_market() {
 }
 
 #[test]
-fn causeways_clear_both_gate_styles() {
-	for gate in [ExchangeGate::Round, ExchangeGate::Gallery] {
+fn causeways_clear_all_gate_styles() {
+	for gate in [ExchangeGate::Cone, ExchangeGate::Round, ExchangeGate::Gallery] {
 		let q = Quarter::exchange_with_gate(73, ExchangePaving::Flagstone, gate);
 		let parts = spans(&q);
 		for end in [-1., 1.] {

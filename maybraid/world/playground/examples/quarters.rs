@@ -1,5 +1,5 @@
 //! Photograph generated districts on a streamed Discovery site.
-//! cargo run -p maybraid-world-playground --example quarters -- OUT [seed] [--gallery-gate] [--inlaid] [view ...]
+//! cargo run -p maybraid-world-playground --example quarters -- OUT [seed] [--disk-gate|--gallery-gate] [--inlaid] [view ...]
 #[path = "quarters/arcade.rs"]
 mod arcade;
 #[path = "quarters/district.rs"]
@@ -61,6 +61,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 	let mut road = ExchangePaving::Flagstone;
 	selected.retain(|arg| {
 		match arg.as_str() {
+			"--disk-gate" => gate = ExchangeGate::Round,
 			"--gallery-gate" => gate = ExchangeGate::Gallery,
 			"--inlaid" => road = ExchangePaving::Inlaid,
 			_ => return true,

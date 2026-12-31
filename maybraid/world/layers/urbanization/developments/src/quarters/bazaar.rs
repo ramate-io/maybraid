@@ -26,7 +26,10 @@ pub enum ExchangePaving {
 /// Causeway silhouette, independent of the road surface.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ExchangeGate {
+	/// Glazed cone over the stone drum.
 	#[default]
+	Cone,
+	/// Open bronze disk over the same drum.
 	Round,
 	Gallery,
 }
@@ -815,7 +818,7 @@ fn gate_pier(q: &mut Quarter, side: f32) {
 
 // Retain the large stone courses and the ten narrow lights of the old
 // drums. The east and west wickets keep their open battlements.
-fn watch_drum(q: &mut Quarter, radius: f32, height: f32, roofed: bool) {
+fn watch_drum(q: &mut Quarter, radius: f32, height: f32, bearing: Option<f32>) {
 	let limestone = stone(0xf2cc91);
 	q.cone(
 		Vec3::Y * (height - 4.) * 0.5,
@@ -833,23 +836,63 @@ fn watch_drum(q: &mut Quarter, radius: f32, height: f32, roofed: bool) {
 				vec3(0.29 * radius, 0.82, 0.48),
 				limestone,
 			);
-			let slit = if roofed { 0.948 } else { 0.98 };
+			let slit = if bearing.is_some() { 0.948 } else { 0.98 };
 			q.block(vec3(0., height - 1.95, radius * slit), vec3(0.18, 1.22, 0.16), INK);
-			if roofed {
+			if let Some(rise) = bearing {
 				// The piers lean out from the coping to the outer bearing.
-				q.beam(vec3(0., height + 0.76, 2.46), vec3(0., height + 2.06, 2.68), 0.16, CEDAR);
+				q.beam(vec3(0., height + 0.76, 2.46), vec3(0., height + rise, 2.68), 0.16, CEDAR);
 			}
 		});
 	}
-	if !roofed {
-		return;
+	if bearing.is_some() {
+		for tilt in [FRAC_PI_2, -FRAC_PI_2] {
+			let turn = Quat::from_rotation_x(tilt);
+			q.arc(
+				Vec3::Y * (height + 0.34),
+				vec3(2.61, 2.61, 0.61),
+				turn,
+				180,
+				90,
+				ashlar(0xb68059),
+			);
+		}
 	}
+}
+
+fn conical_watch(q: &mut Quarter) {
+	let deck = 8.6;
+	let rise = 1.58;
+	watch_drum(q, 2.68, deck, Some(rise));
+	let eave = Vec3::Y * (deck + rise);
+	// A shallow copper skirt kicks out below the glazed field. The gap
+	// under its lower edge keeps the silhouette clear of the merlons.
+	q.cylinder(eave, 3.23, 0.15, DARK);
+	q.cone(eave + Vec3::Y * 0.21, 3.35, 2.54, 0.30, alloy(0x235154));
+	q.torus(eave + Vec3::Y * 0.09, 3.33, 0.042, Quat::IDENTITY, brass(0xb57f44));
+	q.cylinder(eave + Vec3::Y * 0.38, 2.51, 0.12, DARK);
+	q.cone(eave + Vec3::Y * 1.45, 2.63, 0.24, 2.06, tessera(0x2d545e));
+	// Standing seams converge into the socket of a single assay needle.
+	for j in 0..12 {
+		let radial = Quat::from_rotation_y(TAU * j as f32 / 12.) * Vec3::Z;
+		q.beam(
+			eave + radial * 2.63 + Vec3::Y * 0.43,
+			eave + radial * 0.24 + Vec3::Y * 2.49,
+			0.046,
+			brass(0xb37f4b),
+		);
+	}
+	q.cone(eave + Vec3::Y * 2.50, 0.41, 0.14, 0.29, brass(0xbb8346));
+	q.cone(eave + Vec3::Y * 2.91, 0.145, 0.018, 0.58, GOLD);
+}
+
+fn disk_watch(q: &mut Quarter) {
+	let height = 8.6;
+	watch_drum(q, 2.68, height, Some(2.06));
 	// A thin ring shades the lookout. Leave the middle open to the sky
 	// and let a strip of daylight separate the roof from the drum.
 	let deck = Vec3::Y * height;
 	for tilt in [FRAC_PI_2, -FRAC_PI_2] {
 		let turn = Quat::from_rotation_x(tilt);
-		q.arc(deck + Vec3::Y * 0.34, vec3(2.61, 2.61, 0.61), turn, 180, 90, ashlar(0xb68059));
 		q.arc(deck + Vec3::Y * 2.03, vec3(2.81, 2.81, 0.16), turn, 180, 41, DARK);
 		q.arc(deck + Vec3::Y * 2.19, vec3(3.18, 3.18, 0.17), turn, 180, 36, alloy(0x275154));
 	}
@@ -943,11 +986,12 @@ fn ramparts(q: &mut Quarter, h: SeededHash, style: ExchangeGate) {
 			}
 			q.group(Detail::Structure, |q| {
 				q.section(drum, if end > 0. { 0. } else { PI }, |q| match style {
-					ExchangeGate::Round => watch_drum(q, 2.68, 8.6, true),
+					ExchangeGate::Cone => conical_watch(q),
+					ExchangeGate::Round => disk_watch(q),
 					ExchangeGate::Gallery => watch(q),
 				});
 			});
-			q.section(wicket, 0., |q| watch_drum(q, 1.31, 5.8, false));
+			q.section(wicket, 0., |q| watch_drum(q, 1.31, 5.8, None));
 			// A planted berm follows the glacis, with clusters of
 			// columnar evergreens marking the turns in the wall.
 			for j in 0..18 {
@@ -978,7 +1022,7 @@ fn ramparts(q: &mut Quarter, h: SeededHash, style: ExchangeGate) {
 		q.block(vec3(43. * side, -2., 0.), vec3(4., 4., 3.5), sandstone);
 		let gate = vec3(0., 0., 39. * side);
 		q.group(Detail::Structure, |q| match style {
-			ExchangeGate::Round => {
+			ExchangeGate::Cone | ExchangeGate::Round => {
 				q.block(gate + Vec3::Y * 6.7, vec3(9., 0.71, 2.18), ashlar(0xdaba8b));
 				q.block(gate + Vec3::Y * 7.21, vec3(9., 0.48, 2.13), tile(JADE));
 				q.block(gate + Vec3::Y * 7.54, vec3(9., 0.18, 2.29), brass(0xb57f44));
