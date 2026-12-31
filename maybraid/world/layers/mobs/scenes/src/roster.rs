@@ -49,21 +49,87 @@ impl MobRosterRecipe {
 		} else {
 			pool.pick(&CharacterSpecies::QUADRUPEDS, seed ^ 0xC011)
 		};
+		Self::assemble(kind, num, leash, seed, count, |_, lane| {
+			let species = species_for(kind, lane, &pool, pack_species, guard_common, ramble_bipeds);
+			(species, inventory_for(kind, species, lane))
+		})
+	}
+
+	/// A few recognizable silhouettes per encounter. Repeated species in a
+	/// pattern form the majority, while each slot keeps its own build and gear.
+	/// Roll the size before constructing any characters or spacing the group.
+	pub(crate) fn for_world(kind: MobKind, num: f32, leash: f32) -> Self {
+		use CharacterSpecies::*;
+		let seed = mix(u64::from(num.to_bits()) ^ kind as u64);
+		let options: &[(&[CharacterSpecies], usize, usize)] = match kind {
+			MobKind::Herd => &[
+				(&[Caole], 5, 10),
+				(&[Hars, Hars, Ylter], 4, 8),
+				(&[Epiphant], 2, 5),
+				(&[Sonyak], 4, 8),
+				(&[Ylter], 3, 7),
+			],
+			MobKind::Pack => &[(&[Brenal], 4, 7), (&[Claber], 3, 5), (&[Croconot], 3, 5)],
+			MobKind::Raider => &[
+				(&[Mygr, Mygr, Brodler], 3, 6),
+				(&[Lero, Lero, Spibmom], 3, 5),
+				(&[Braidman, Wumbus], 3, 6),
+			],
+			MobKind::Guard => &[
+				(&[Braidman, Braidman, Wumbus], 3, 6),
+				(&[Tuberwaber, Tuberwaber, Mygr], 3, 6),
+				(&[Dui, Lero], 3, 5),
+			],
+			MobKind::Pleb => &[
+				(&[Wumbus, Tuberwaber, Braidman], 10, 13),
+				(&[Dui, Spibmom, Brodler], 10, 12),
+				(&[Kappler, Tipple, Topple], 10, 14),
+				(&[Brokker, Brokker, Lidder, Caole], 10, 12),
+			],
+			MobKind::Rambles => &[
+				(&[Thumplus], 1, 2),
+				(&[Chupri, Lidder], 3, 7),
+				(&[Kaller, Kispar, Tapp], 3, 7),
+				(&[Dui, Spibmom], 2, 4),
+				(&[Hars, Ylter], 2, 4),
+			],
+			MobKind::Brawler => {
+				&[(&[Wumbus, Lero, Mygr], 6, 9), (&[Braidman, Tuberwaber, Brodler], 6, 9)]
+			}
+		};
+		let (pattern, min, max) = options[pick(seed, options.len())];
+		let count = min + pick(mix(seed), max - min + 1);
+		Self::assemble(kind, num, leash, seed, count, |slot, lane| {
+			let species = pattern[slot % pattern.len()];
+			let mut kit = inventory_for(kind, species, lane);
+			if kit.carries_weapon() && !species.has_grips() {
+				kit = CharacterInventory::Clothed;
+			}
+			(species, kit)
+		})
+	}
+
+	fn assemble(
+		kind: MobKind,
+		num: f32,
+		leash: f32,
+		seed: u64,
+		count: usize,
+		outfit: impl Fn(usize, u64) -> (CharacterSpecies, CharacterInventory),
+	) -> Self {
 		let mut members = Vec::with_capacity(count);
+		let mut occupied = Vec::with_capacity(count);
 		for slot in 0..count {
 			let lane = mix(seed ^ (slot as u64 + 1).wrapping_mul(0x9E37_79B9));
 			let member_num = num + slot as f32 * 0.754_877_7 + unit(lane);
-			let species = species_for(kind, lane, &pool, pack_species, guard_common, ramble_bipeds);
+			let (species, inventory) = outfit(slot, lane);
 			let brains = brains_for(kind, lane);
-			let inventory = inventory_for(kind, species, lane);
 			let build = build_for(member_num, lane);
 			let character =
 				MobCharacter { num: member_num, build, species, inventory, brains }.scene_recipe();
 			let radius = leash.max(1.5);
 			let height = character.locomotion_capsule().spawn_height();
 			let preferred = disk_offset(slot, count, radius, height);
-			let occupied: Vec<Vec3> =
-				members.iter().map(|member: &MobMemberRecipe| member.offset).collect();
 			let offset =
 				NearbyPlace { position: preferred, poi: None, support: PoiSupport::Terrain }
 					.clear_of(
@@ -73,10 +139,9 @@ impl MobRosterRecipe {
 						(slot as u64).wrapping_add(1),
 					)
 					.position;
-			members.push(MobMemberRecipe {
-				character: Arc::new(character),
-				offset: Vec3::new(offset.x, height, offset.z),
-			});
+			let offset = Vec3::new(offset.x, height, offset.z);
+			occupied.push(offset);
+			members.push(MobMemberRecipe { character: Arc::new(character), offset });
 		}
 		Self { members }
 	}
@@ -147,7 +212,7 @@ fn brains_for(kind: MobKind, lane: u64) -> CharacterBrains {
 }
 
 fn inventory_for(kind: MobKind, species: CharacterSpecies, lane: u64) -> CharacterInventory {
-	if species.is_quadruped() {
+	if !species.supports_inventory() {
 		return CharacterInventory::Empty;
 	}
 	let roll = pick(lane ^ 0x1A6B, 100);

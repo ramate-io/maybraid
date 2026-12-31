@@ -115,6 +115,29 @@ impl HomeostaticCellIndex {
 		Vec3::new(self.0 as f32 * cell_size, 0.0, self.1 as f32 * cell_size)
 	}
 
+	/// This population appears on entry, potentially right beside the player.
+	/// Leave ambushes to the terrain-placed groups that stream in at distance.
+	fn encounter(self, cell_size: f32, elevation: f32) -> MobGroup {
+		// Separate the roll from the larger grid. The "nearby" salt puts a
+		// mixed herd within earshot of the origin.
+		let seed = mixed(cell_seed(self.0, self.1) ^ 0x6e65_6172_6279);
+		let world = FlatWorld {
+			sample: MobEnvironmentSample {
+				elevation: Some(elevation),
+				urbanization: 0.3,
+				vegetation: 0.3,
+			},
+		};
+		MobGroup::generate_with_limits(
+			GroupKind::Peaceful,
+			seed,
+			self.center(cell_size).xz(),
+			&world,
+			cell_size,
+			1,
+		)
+	}
+
 	/// Whether this cell should host a mob (deterministic from cell coords).
 	pub fn should_host_mob(self, fraction: f64) -> bool {
 		let seed = cell_seed(self.0, self.1);
@@ -213,24 +236,7 @@ pub fn track_player_homeostatic_cell<P: Component>(
 		}
 	}
 
-	// Activate the mob for this cell
-	let center = current_cell.center(config.cell_size);
-	let seed = cell_seed(current_cell.0, current_cell.1);
-
-	// Generate one mob using existing generation machinery
-	// We use a flat world sample for homeostatic mobs (simplified generation)
-	let world = FlatWorld {
-		sample: MobEnvironmentSample {
-			elevation: Some(player_transform.translation.y),
-			urbanization: 0.3,
-			vegetation: 0.3,
-		},
-	};
-
-	let kind = GroupKind::from_num((seed as f32 / 1000.0) % 5.0);
-	let mut group =
-		MobGroup::generate_with_limits(kind, seed, center.xz(), &world, config.cell_size, 1);
-
+	let mut group = current_cell.encounter(config.cell_size, player_transform.translation.y);
 	if group.mobs.is_empty() {
 		return; // No mob could be generated
 	}
@@ -412,12 +418,20 @@ impl MobWorldHosts for FlatWorld {
 	}
 }
 
-// Helper for selecting mob groups (reuses generation logic)
-use mob_characters::FromMobNumber;
-
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn origin_has_a_peaceful_herd_within_earshot() -> anyhow::Result<()> {
+		let cell = HomeostaticCellIndex(0, 0);
+		assert!(cell.should_host_mob(DEFAULT_CELL_FRACTION));
+		let group = cell.encounter(DEFAULT_CELL_SIZE, 0.0);
+		let placed = group.mobs.first().ok_or_else(|| anyhow::anyhow!("missing herd"))?;
+		assert_eq!(placed.scene.mob.kind, mob_scenes::MobKind::Herd);
+		assert!(placed.transform.translation.length() < mob_scenes::HERD_NEAR);
+		Ok(())
+	}
 
 	#[test]
 	fn cell_index_contains_position() {

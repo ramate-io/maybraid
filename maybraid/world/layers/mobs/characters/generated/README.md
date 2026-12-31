@@ -1,38 +1,43 @@
-# Brenal crowd pilot
+# Kin crowds in Discovery
 
-This is the visual prototype for [#1660](https://github.com/ramate-io/maybraid/issues/1660).
-The game defaults to the existing character path. Set the environment variable
-before startup. Only Brenal pack hunters with an ordinary mob ID and a numbered
-slot participate. Other species, herds, guards and player characters keep their
-usual presentation.
+All 26 non-fish species use adaptive crowd rendering when a numbered mob
+member is materialized in a rendered world. Players and unnumbered scenes
+retain their own presentation. This extends the Brenal experiment for
+[#1660](https://github.com/ramate-io/maybraid/issues/1660).
 
 ## Run in Discovery
 
-From the workspace root, use a machine with the game's normal graphics and
-build dependencies. Pick the same character, location, camera, graphics settings
-and build profile for each run.
+Start a normal game. Encounters stream with the world. For a repeatable check,
+open the console with `/` and enter these commands separately. Use open ground
+and allow time for scene fulfillment and terrain support.
 
-```sh
-MAYBRAID_BRENAL=packed cargo run --locked --release -p maybraid --bin maybraid
+```text
+mobs spawn herd 1 --world --seed 4
+mobs spawn guard 1 --world --seed 2
+mobs inspect
 ```
 
-Once in Discovery, open the console with `/`. Enter `mobs spawn brenal 1 --seed 8`
-for a three-member pack. The command constrains the species pool of a normal
-`Pack`. It preserves the host AI, build distribution, empty inventory, spawn
-clearance, support checks, high-detail roster lifecycle and replacement logic.
-Use `mobs inspect` after streaming settles. Counts include ambient mobs and
-the packed counters describe all active Brenal packs in the world.
+These seeds produce four Epiphants and four guards (Braidman and Wumbus).
+`--world` uses Discovery's roster and allegiances. Omitting it preserves
+the older stress-test rosters, including hostility toward the player.
+`mobs spawn brenal 1 --seed 8` always selects three Brenal hunters.
+Counters include ambient actors. Armed counts members with resolved gun
+sockets. A page holds up to 12 numbered members of one host.
 
-| MAYBRAID_BRENAL | Rendering |
+| MAYBRAID_CROWD | Rendering |
 | --- | --- |
-| unset | Original character assembly, animation mailbox and rig. Use this to profile the existing workload first. |
-| `individual` | One Kin mesh entity per animal with the same geometry, shader and slot data as the packed control. |
-| `packed` | One Kin mesh entity per pack at matching detail. |
-| `adaptive` | Individual near the camera, packed at middle distance and reduced geometry far away. |
+| unset or `adaptive` | Individual near the camera, packed at middle distance and reduced geometry far away. |
+| `individual` | One Kin mesh entity per member with the same geometry, shader and slot data as the packed control. |
+| `packed` | One Kin mesh entity per page at matching detail. |
+| `legacy` | Original character assembly and animation path. |
+
+The older `MAYBRAID_BRENAL` variable is accepted when `MAYBRAID_CROWD` is unset.
+For example, use `MAYBRAID_CROWD=packed cargo run --locked --release -p maybraid --bin maybraid`.
+Keep the player, location, camera, graphics settings and build profile fixed.
 
 The matched comparison is **individual versus packed**. The original renderer
 uses different art and pose work. Report it separately. Adaptive uses the
-closest active 3D camera to any member in a pack. The entry and exit thresholds
+closest active 3D camera to any member on a page. The entry and exit thresholds
 are 11/15 m for individual draws and 56/48 m for reduced meshes. Visual changes
 never promote or retire physics bodies.
 
@@ -61,11 +66,13 @@ actual device traffic separately. Avoid recording screenshots during profiling.
 ## Repeatable visual check
 
 ```sh
-mkdir -p /tmp/brenal
+mkdir -p /tmp/brenal /tmp/kin
+CROWD_DIR=/tmp/kin cargo run --locked -p mob-characters --example crowd
 BRENAL_DIR=/tmp/brenal BRENAL_FILM=1 cargo run --locked -p mob-characters --example brenal
 ```
 
-The example uses the gameplay character materializer, Avian and three scripted
+The crowd example renders a portrait for every species across three mixed pages.
+The Brenal example uses the gameplay character materializer, Avian and three scripted
 velocities on a ramp. It supplies the ramp normal directly and leaves AI out.
 Frames 025 and 026 show a frozen pose straddling a switch from individual to
 packed rendering. Compare them at the pixel level. Frame 046 applies a spatial
@@ -76,13 +83,17 @@ transitions without recording.
 
 ## Implementation boundaries
 
-- The three Blender Kin models are decimated and weighted offline. To regenerate
-  the embedded meshes, run `blender -b -t 2 -P maybraid/world/layers/mobs/characters/generated/bake_brenal.py`
-  from the workspace root. No Blender installation is required to play.
-- A shared indexed mesh template holds 3, 6, 9 or 12 lanes. The vertex shader
-  clips empty lanes. Each pack retains a fixed-size 960-byte storage buffer
-  across changes of visual tier. The renderer uploads a whole changed page.
-  This prototype uses ordinary Bevy visibility and draw submission.
+- Bake all three looks at both detail levels from the workspace root with
+  `blender -b -t 2 -P maybraid/world/layers/mobs/characters/generated/bake_crowd.py`.
+  Run the adjacent `bake_brenal.py` separately for the original hunter.
+  The order in `CharacterSpecies::VALUES`, the bake and the shader must agree.
+  Blender is only needed to regenerate the checked-in assets.
+- Meshes decode on demand. Identical layouts share geometry. The shader clips
+  retired lanes, and each page retains its buffer across tier changes.
+  A changed page submits 960 bytes plus 384 bytes when grips are active.
+  Equipped firearms retain their actual rig, sockets and barrel. Hand motion
+  approximates the grips. Clothing is baked into each look while the inventory
+  and loot use the gameplay bag.
 - The parent entity generation identifies the incarnation. Each body retains
   one lightweight heading child for the game's hurtbox yaw. No per-joint ECS
   hierarchy is assembled. Avian alone moves and collides. Resolved travel

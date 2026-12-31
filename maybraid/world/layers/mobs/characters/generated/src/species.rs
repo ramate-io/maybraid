@@ -150,6 +150,20 @@ impl CharacterSpecies {
 		)
 	}
 
+	/// The Kin poses with two firearm grip targets. Winged travelers can
+	/// still carry a bag, but their wings have no hand sockets.
+	pub const fn has_grips(self) -> bool {
+		matches!(
+			self,
+			Self::Braidman
+				| Self::Brodler
+				| Self::Dui | Self::Lero
+				| Self::Mygr | Self::Spibmom
+				| Self::Tuberwaber
+				| Self::Wumbus
+		)
+	}
+
 	pub const fn supports_inventory(self) -> bool {
 		self.is_biped()
 	}

@@ -12,11 +12,11 @@ use firearms::{
 	FirearmRoot, ProjectileSource, WeaponTrigger,
 };
 use maybraid_equipment::EquippedItemHandler;
-use player::{wrap_pi, yaw_xz, PlayerLook, PlayerOpticAds, PlayerUse};
+use player::{wrap_pi, yaw_xz, PlayerLook, PlayerOpticAds, PlayerUse, PlayerYawOwner};
 
 use crate::hold::HoldingArms;
 use crate::weapon::{LiveWeapon, RecoilPattern};
-use crate::{FirearmUser, FirearmUserSettings};
+use crate::{FirearmUser, FirearmUserSettings, PackedFirearmPose};
 
 #[derive(Component, Clone, Copy, Debug)]
 pub struct HeldFirearm {
@@ -149,20 +149,39 @@ fn right_shoulder_anchor(
 }
 
 pub fn pose_held_firearm(
-	users: Query<(&FirearmUser, &PlayerLook)>,
-	visuals: Query<
-		(&Transform, &CharacterHeading, &CharacterMembers, &ChildOf, Option<&Children>),
-		(With<CharacterRoot>, Without<HeldFirearm>, Without<characters::AnimBone>),
+	users: Query<
+		(&FirearmUser, &PlayerLook, Option<&Visibility>, Option<&damage::Health>),
+		Without<HeldFirearm>,
+	>,
+	mut visuals: Query<
+		(
+			&Transform,
+			&CharacterHeading,
+			Option<&CharacterMembers>,
+			&ChildOf,
+			Option<&Children>,
+			Option<&mut PackedFirearmPose>,
+			Option<&PlayerYawOwner>,
+		),
+		(
+			With<CharacterRoot>,
+			Without<HeldFirearm>,
+			Without<characters::AnimBone>,
+			Or<(With<CharacterMembers>, With<PackedFirearmPose>)>,
+		),
 	>,
 	kin: Query<&characters::kin::KinAnimated>,
 	maps: Query<&BoneMap, Without<HeldFirearm>>,
 	gun_members: Query<
-		(&FirearmMembers, &HeldFirearm),
+		(Option<&FirearmMembers>, &HeldFirearm),
 		(With<FirearmRoot>, With<HeldFirearm>, Without<CharacterRoot>),
 	>,
 	mut transforms: ParamSet<(
 		TransformHelper,
-		Query<&mut Transform, (With<FirearmRoot>, With<HeldFirearm>, Without<CharacterRoot>)>,
+		Query<
+			(&mut Transform, Option<&mut Visibility>),
+			(With<FirearmRoot>, With<HeldFirearm>, Without<CharacterRoot>),
+		>,
 	)>,
 ) {
 	trace!(
@@ -171,23 +190,55 @@ pub fn pose_held_firearm(
 		visuals.iter().count(),
 		gun_members.iter().count()
 	);
-	for (visual, heading, members, child_of, children) in &visuals {
-		let Ok((user, look)) = users.get(child_of.parent()) else {
+	for (visual, heading, members, child_of, children, mut packed, yaw_owner) in &mut visuals {
+		if let Some(pose) = packed.as_deref_mut() {
+			pose.clear();
+		}
+		let Ok((user, look, visibility, health)) = users.get(child_of.parent()) else {
 			continue;
 		};
 		let Ok((gun_members, held)) = gun_members.get(user.held) else {
 			continue;
 		};
 		let facing = heading.facing(visual);
-		let look_dir = Quat::from_axis_angle(Vec3::Y, look.yaw) * -Vec3::Z;
-		let rotation = gun_aim_rotation_for(
-			facing,
-			look_dir,
-			look.pitch,
-			look.first_person,
-			user.settings.aim_yaw_limit,
-		);
+		// Unengaged NPCs keep their last combat look. Carry the gun with the
+		// moving body until combat takes ownership of the heading again.
+		let rotation = if packed.is_some() && yaw_owner == Some(&PlayerYawOwner::Wish) {
+			Quat::from_rotation_y(yaw_xz(facing))
+		} else {
+			let look_dir = Quat::from_axis_angle(Vec3::Y, look.yaw) * -Vec3::Z;
+			gun_aim_rotation_for(
+				facing,
+				look_dir,
+				look.pitch,
+				look.first_person,
+				user.settings.aim_yaw_limit,
+			)
+		};
 		let current = transforms.p0();
+		if let Some(mut pose) = packed {
+			let Ok(body) = current.compute_global_transform(child_of.parent()) else { continue };
+			let socket =
+				|name| firearm_landmark_local(user.held, gun_members?, &maps, &current, name);
+			let sockets = socket("trigger_point").zip(socket(user.settings.grip_socket));
+			let transform = pose.place(body.translation(), facing, rotation, held, sockets);
+			drop(current);
+			if let Ok((mut gun, visible)) = transforms.p1().get_mut(user.held) {
+				gun.set_if_neq(transform);
+				if let Some(mut visible) = visible {
+					// Held kits are world-space roots and do not inherit the body's visibility.
+					let hidden = visibility == Some(&Visibility::Hidden)
+						|| health.is_some_and(|hp| hp.current <= 0.);
+					visible.set_if_neq(if hidden {
+						Visibility::Hidden
+					} else {
+						Visibility::Inherited
+					});
+				}
+			}
+			continue;
+		}
+		let (Some(members), Some(gun_members)) = (members, gun_members) else { continue };
 		let wearer = children
 			.and_then(|c| c.iter().find(|id| kin.get(*id).is_ok_and(|k| k.has_gun_hands())));
 		trace!("held {:?} wearer={wearer:?}", user.held);
@@ -233,7 +284,7 @@ pub fn pose_held_firearm(
 		};
 		drop(current);
 		let mut guns = transforms.p1();
-		let Ok(mut transform) = guns.get_mut(user.held) else {
+		let Ok((mut transform, _)) = guns.get_mut(user.held) else {
 			continue;
 		};
 		*transform = Transform { translation, rotation, scale: Vec3::splat(held.scale) };

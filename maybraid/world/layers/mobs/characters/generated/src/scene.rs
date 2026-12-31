@@ -200,7 +200,7 @@ pub(crate) fn materialize_character_scenes(
 		spawn_bag(&mut commands, body, recipe.inventory.clone());
 		let packed = clock.as_ref().and_then(|clock| {
 			let (&id, &slot) = keys.get(body).ok()?;
-			crate::brenal::eligible(recipe, slot).then_some(((id, slot), clock.0))
+			Some(((id, slot), clock.0))
 		});
 		if let Some((key, tick)) = packed {
 			crate::brenal::spawn(

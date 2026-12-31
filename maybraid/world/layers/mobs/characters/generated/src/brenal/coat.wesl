@@ -1,7 +1,7 @@
 import bevy_pbr::render::{mesh_functions, view_transformations::position_world_to_clip};
 
 // World-space feet and scale, +Z heading and stride, velocity and seed,
-// support plane and hit envelope, fixed seconds / grounded / tick / HP.
+// support plane and hit envelope, fixed seconds / grounded / signed tick (negative when armed) / HP.
 struct Member {
     feet: vec4<f32>,
     heading: vec4<f32>,
@@ -11,7 +11,7 @@ struct Member {
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(0)
-var<storage, read> pack: array<Member>;
+var<storage, read> pack: array<vec4<f32>>;
 
 struct Vertex {
     @builtin(instance_index) instance: u32,
@@ -72,17 +72,146 @@ fn pose(v: Vertex, m: Member) -> vec3<f32> {
     return p;
 }
 
+// Height of leg joint, fore/hind spacing from root and neck offset.
+// Positive spacing means a second pair of feet. Waders use a negative
+// value to distinguish their wings from the travelers' articulated arms.
+fn proportions(species: u32) -> vec3<f32> {
+    switch species {
+        case 4u:  { return vec3<f32>(.46, .46, .55); } // Caole
+        case 6u:  { return vec3<f32>(.25, .56, .69); } // Claber
+        case 7u:  { return vec3<f32>(.27, .74, .89); } // Croconot
+        case 9u:  { return vec3<f32>(.41, .29, .26); } // Epiphant
+        case 10u: { return vec3<f32>(.42, .19, .19); } // Hars
+        case 17u: { return vec3<f32>(.39, .30, .28); } // Sonyak
+        case 25u: { return vec3<f32>(.44, .18, .15); } // Ylter
+        case 0u:  { return vec3<f32>(.42, 0., .66); } // Braidman
+        case 2u:  { return vec3<f32>(.37, 0., .67); } // Brodler
+        case 8u:  { return vec3<f32>(.46, 0., .77); } // Dui
+        case 14u: { return vec3<f32>(.40, 0., .68); } // Lero
+        case 16u: { return vec3<f32>(.37, 0., .69); } // Mygr
+        case 18u: { return vec3<f32>(.23, 0., .52); } // Spibmom
+        case 23u: { return vec3<f32>(.36, 0., .61); } // Tuberwaber
+        case 24u: { return vec3<f32>(.23, 0., .69); } // Wumbus
+        case 15u: { return vec3<f32>(.47, -1., .74); } // Lidder
+        case 12u, 21u, 22u: { return vec3<f32>(.26, -1., .51); }
+        default: { return vec3<f32>(.36, -1., .56); }
+    }
+}
+
+// Centers of the palms in Kin's painted rest poses, including the raised
+// staff hand and Mygr's crossed wrist. Negative X holds the trigger.
+fn palm(species: u32, side: f32) -> vec3<f32> {
+    switch species {
+        case 0u: { return select(vec3<f32>(-.218,.56,.09), vec3<f32>(.13,.43,.06), side>0.); }
+        case 2u: { return select(vec3<f32>(-.18,.31,.06), vec3<f32>(.08,.45,.12), side>0.); }
+        case 8u: { return vec3<f32>(side*.174,.44,.10); }
+        case 14u: { return vec3<f32>(side*.24,.49+side*.054,.15); }
+        case 16u: { return select(vec3<f32>(.01,.52,.26), vec3<f32>(.28,.44,.27), side>0.); }
+        case 18u: { return vec3<f32>(side*.10,.31,.22); }
+        case 23u: { return vec3<f32>(side*.10,.35,-.09); }
+        default: { return vec3<f32>(side*.09,.53,.36); }
+    }
+}
+
+fn crowd_pose(v: Vertex, m: Member, species: u32, i: u32) -> vec3<f32> {
+    let b = v.position;
+    let w = v.weights;
+    let seed = m.velocity.w;
+    let t = m.state.x + 17.*seed;
+    let hit = m.support.w;
+    let speed = length(m.velocity.xz)/m.feet.w;
+    let run = smoothstep(1.4,3.5,speed);
+    let moving = smoothstep(.02,.6,speed)*m.state.y;
+    let air = 1.-m.state.y;
+    let cycle = (m.heading.w+seed)*6.2831853;
+    let breath = sin(t*(2.4+seed))*.008;
+    var p = b;
+
+    if species == 20u {
+        // Thumplus drives a wave through the flukes and rows with its fins.
+        let beat = 2.2*t + 2.8*b.z;
+        p.y += .045 + .024*sin(2.2*t) + .16*w.w*sin(beat) + w.x*.11*cos(beat);
+        p.x += (.06+.11*moving)*sin(beat)*smoothstep(.1,1.1,-b.z);
+        p.z += .06*w.x*sin(beat) - .10*hit*w.z;
+        p.y += w.y*(breath-.08*hit);
+        return p;
+    }
+
+    let rig = proportions(species);
+    let quad = rig.y > 0.;
+    let bird = rig.y < 0.;
+    let side = select(-1.,1.,b.x>0.);
+    let fore = step(0.,b.z);
+    let phase = cycle + select(0.,3.141593,side>0.) + select(0.,fore*3.141593,quad);
+    let swing = cos(phase)*moving;
+    let lift = max(0.,-sin(phase))*moving;
+    let hip = vec2<f32>(rig.x, max(0.,rig.y)*(2.*fore-1.));
+    let flex = (lift*(.59+.36*run)+air*.52)*select(1.,-1.,bird || (quad && fore==0.));
+    let shin = select(1.-smoothstep(.35,.66,b.y/rig.x),w.y,quad);
+    let knee = bend(b.yz,vec2<f32>(hip.x*.47,hip.y),flex*shin);
+    let leg = bend(knee,hip,-(.43+.23*run)*swing-.46*flex);
+    p = vec3<f32>(p.x,mix(p.yz,leg,w.x));
+    // Keep soles planted through the low point of each step.
+    p.y += w.x*(.069*lift+.058*air);
+    p.y = max(0.,p.y);
+    let body = smoothstep(.045,rig.x,b.y);
+    p.y += body*(breath+moving*.029*sin(2.*cycle)-.08*hit);
+    p.x += body*sin(cycle)*moving*select(.016,.033,bird);
+    p.z += body*(.075*b.y*run-.052*hit);
+    let neck = select(vec2<f32>(rig.z,0.),vec2<f32>(.49,rig.z),quad);
+    let nod = .046*sin(2.9*t)+.19*hit+.041*moving*cos(cycle*2.);
+    let look = bend(p.yz,neck,nod);
+    p = vec3<f32>(p.x,mix(p.yz,look,w.z));
+    p.x += w.z*(b.z-neck.y)*.19*sin(1.62*t)*(1.-moving);
+    p.z += w.z*select(0.,.047*cos(2.*cycle)*moving,bird);
+
+    if species == 9u {
+        p.z += w.w*.10*sin(3.*t);
+        p.x += smoothstep(.57,.88,b.z)*.08*sin(2.*t);
+    } else {
+        p.x += w.w*(.082*sin(3.*t+4.*b.z)+.06*swing*side);
+        p.y += w.w*(.041*cos(2.7*t+2.*b.z)-.071*hit);
+    }
+    if bird {
+        let fan = .062*sin(3.*t) + (.18*moving+.47*air)*(1.+.7*sin(11.*t));
+        let wing = bend(p.xy,vec2<f32>(side*.12,.51),side*fan);
+        p = vec3<f32>(mix(p.xy,wing,w.y),p.z);
+    } else if !quad && w.y > 0. {
+        if m.state.z < 0. {
+            // Hands follow the actual equipped item, already converted to
+            // the support frame by the simulation. Keep fingers rigid.
+            let hand = select(side,select(-1.,1.,b.x>.11),species==16u);
+            let rest = palm(species,hand);
+            let grip = pack[60u+2u*i+select(0u,1u,hand>0.)].xyz;
+            let reach = 1.-smoothstep(.056,.27,distance(b,rest));
+            p = mix(p,b+grip-rest,w.y*reach);
+        } else {
+            let arm = bend(p.yz,vec2<f32>(rig.z-.06,0.),swing*.52+.047*sin(2.4*t));
+            p = vec3<f32>(p.x,mix(p.yz,arm,w.y));
+        }
+    }
+    return p;
+}
+
 @vertex
 fn vertex(v: Vertex) -> Painted {
-    let i = mesh_functions::get_tag(v.instance) + u32(v.pigment.w);
-    let m = pack[i];
+    let address = u32(v.pigment.w);
+    let species = address / 16u;
+    let i = mesh_functions::get_tag(v.instance) + address % 16u;
+    let row = i*5u;
+    let m = Member(pack[row], pack[row+1u], pack[row+2u], pack[row+3u], pack[row+4u]);
     var out: Painted;
     if m.feet.w <= 0. {
         out.clip = vec4<f32>(0.,0.,-1.,1.);
         out.color = vec3<f32>(0.);
         return out;
     }
-    let local = pose(v,m)*m.feet.w;
+    var local: vec3<f32>;
+    if species == 1u {
+        local = pose(v,m)*m.feet.w;
+    } else {
+        local = crowd_pose(v,m,species,i)*m.feet.w;
+    }
     let up = m.support.xyz;
     let right = normalize(cross(up,m.heading.xyz));
     let fwd = cross(right,up);

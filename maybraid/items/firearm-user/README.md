@@ -7,7 +7,11 @@ index on the gun. Hold / aim knobs live on [`FirearmUserSettings`](src/lib.rs)
 
 Pose and arm IK key off the user's [`CharacterRoot`](../../world/layers/mobs/characters/lib/src/member.rs)
 child, so an [`Npc`](../../player/lib/src/identity.rs) holds the same way as the
-player. Controlled fire consumes actor-addressed
+player. Packed NPCs carry [`PackedFirearmPose`](src/packed.rs) on this heading
+child. The capsule sets the anchor while the actual gun supplies the trigger
+and grip positions for the GPU pose, plus the barrel for targeting and fire.
+
+Controlled fire consumes actor-addressed
 [`EquippedItemUse`](../equipment/src/dispatch.rs) (D1) and
 cancels a held trigger from actor-addressed routing events on capture,
 disconnect, reassignment, or removal. The fire clock lives in

@@ -17,6 +17,7 @@ use world_player::{surface_or_hold_at, Player};
 pub struct RequestSpawnMobs {
 	pub kind: MobKind,
 	pub brenals: bool,
+	pub world: bool,
 	pub count: u32,
 	/// Grid center; the player's XZ when `None`.
 	pub at: Option<Vec2>,
@@ -37,6 +38,8 @@ impl RequestSpawnMobs {
 				&[mob_characters::CharacterSpecies::Brenal],
 			)
 			.into_scene()
+		} else if self.world {
+			MobScene::for_world(self.kind, num)
 		} else {
 			MobScene::of_kind(self.kind, num)
 		}
@@ -203,7 +206,13 @@ pub(crate) fn apply_mob_inspect(
 		String::new()
 	};
 
-	let patch=stats.map(|s|format!(", Brenal {} bodies / {} packs / {} visual entities / {} coarse packs / {} bytes submitted",s.members,s.packs,s.draws,s.coarse,s.uploaded_bytes)).unwrap_or_default();
+	let patch = stats.map(|s| {
+		let roster = mob_characters::CharacterSpecies::VALUES.iter().zip(s.species)
+			.filter(|(_, count)| *count > 0)
+			.map(|(species, count)| format!("{species:?} {count}"))
+			.collect::<Vec<_>>().join(", ");
+		format!(", Kin {} bodies / {} pages / {} visual entities / {} coarse / {} armed / {} bytes submitted [{roster}]", s.members, s.packs, s.draws, s.coarse, s.armed, s.uploaded_bytes)
+	}).unwrap_or_default();
 	let line = format!(
 		"mobs: {} host(s), {} member(s), {} npc(s), {} pending group(s){}{patch}",
 		host_count, member_count, npc_count, pending_count, nearby_info
@@ -221,11 +230,26 @@ mod tests {
 	fn request(count: u32) -> RequestSpawnMobs {
 		RequestSpawnMobs {
 			brenals: false,
+			world: false,
 			kind: MobKind::Pleb,
 			count,
 			at: None,
 			spacing: 10.0,
 			seed: 1,
+		}
+	}
+
+	#[test]
+	fn world_grid_replays_discovery_members() {
+		let q = RequestSpawnMobs { world: true, ..request(8) };
+		for i in 0..8 {
+			let expected = MobScene::for_world(q.kind, q.roster_num(i)).mob.roster;
+			let actual = q.scene(i).mob.roster;
+			assert!(actual
+				.members
+				.iter()
+				.map(|m| m.character.species)
+				.eq(expected.members.iter().map(|m| m.character.species)));
 		}
 	}
 

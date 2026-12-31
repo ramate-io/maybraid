@@ -1,4 +1,5 @@
 //! The same bind vertices, weights and indices feed both draw paths.
+use super::{CharacterSpecies, CAP};
 use bevy::{
 	asset::RenderAssetUsages,
 	mesh::{Indices, MeshVertexAttribute, MeshVertexBufferLayoutRef, PrimitiveTopology},
@@ -12,9 +13,13 @@ use bevy::{
 	},
 	shader::ShaderRef,
 };
+use std::{
+	collections::HashMap,
+	sync::{Arc, Weak},
+};
 
 const WEIGHTS: MeshVertexAttribute =
-	MeshVertexAttribute::new("BrenalWeights", 0x4252454e, VertexFormat::Float32x4);
+	MeshVertexAttribute::new("KinCrowdWeights", 0x4252454e, VertexFormat::Float32x4);
 
 #[derive(Asset, TypePath, AsBindGroup, Clone, Debug)]
 pub(super) struct Coat {
@@ -61,7 +66,7 @@ struct Hide {
 impl Hide {
 	fn read(bytes: &mut &[u8]) -> Self {
 		fn take<const N: usize>(bytes: &mut &[u8]) -> [u8; N] {
-			let (part, rest) = bytes.split_first_chunk().expect("truncated Brenal bake");
+			let (part, rest) = bytes.split_first_chunk().expect("truncated crowd bake");
 			*bytes = rest;
 			*part
 		}
@@ -80,17 +85,19 @@ impl Hide {
 		}
 		h
 	}
-	fn join(hides: &[Self], start: usize, count: usize) -> Mesh {
-		let mut out = Self::default();
-		for lane in 0..count {
-			let h = &hides[(start + lane) % 3];
-			let base = out.points.len() as u32;
-			out.points.extend_from_slice(&h.points);
-			out.weights.extend_from_slice(&h.weights);
-			// The remaining colour component addresses the lane within this draw.
-			out.colors.extend(h.colors.iter().map(|&[r, g, b, _]| [r, g, b, lane as f32]));
-			out.indices.extend(h.indices.iter().map(|i| base + i));
-		}
+	fn append(&mut self, h: &Self, lane: usize, species: CharacterSpecies) {
+		let base = self.points.len() as u32;
+		self.points.extend_from_slice(&h.points);
+		self.weights.extend_from_slice(&h.weights);
+		// Reserve four low bits for the lane. The shader dispatches gait
+		// from the species index even for a page of mixed body plans.
+		let key = lane + 16 * species as usize;
+		self.colors.extend(h.colors.iter().map(|&[r, g, b, _]| [r, g, b, key as f32]));
+		self.indices.extend(h.indices.iter().map(|i| base + i));
+	}
+
+	fn mesh(self) -> Mesh {
+		let out = self;
 		Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
 			.with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, out.points)
 			.with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, out.colors)
@@ -99,32 +106,106 @@ impl Hide {
 	}
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(super) struct Look(pub CharacterSpecies, pub usize);
+pub(super) type Layout = [Option<Look>; CAP];
+
+/// Index the baked slices once. Decode only the looks encountered in this
+/// world. Weak references share packed draws without retaining old rosters.
 pub(super) struct Templates {
-	pub single: [Handle<Mesh>; 3],
-	pub pages: [[Handle<Mesh>; 4]; 2],
+	source: Vec<&'static [u8]>,
+	decoded: HashMap<(Look, bool), Hide>,
+	singles: HashMap<Look, Handle<Mesh>>,
+	packed: HashMap<(Layout, bool), Weak<Handle<Mesh>>>,
+}
+
+impl Default for Templates {
+	fn default() -> Self {
+		let mut pack = include_bytes!("kin.bin").as_slice();
+		let mut crowd = include_bytes!("crowd.bin").as_slice();
+		let mut source = Vec::new();
+		for species in CharacterSpecies::VALUES {
+			let bytes = if species == CharacterSpecies::Brenal { &mut pack } else { &mut crowd };
+			for _ in 0..6 {
+				let vertices = u32::from_le_bytes(bytes[..4].try_into().unwrap()) as usize;
+				let triangles = u32::from_le_bytes(bytes[4..8].try_into().unwrap()) as usize;
+				let (slice, rest) = bytes.split_at(8 + 22 * vertices + 6 * triangles);
+				source.push(slice);
+				*bytes = rest;
+			}
+		}
+		assert!(pack.is_empty() && crowd.is_empty());
+		Self { source, decoded: default(), singles: default(), packed: default() }
+	}
 }
 
 impl Templates {
-	pub fn bake(meshes: &mut Assets<Mesh>) -> Self {
-		let mut bytes = include_bytes!("kin.bin").as_slice();
-		let mut lods = [Vec::new(), Vec::new()];
-		for _ in 0..3 {
-			for level in &mut lods {
-				level.push(Hide::read(&mut bytes));
-			}
+	fn build(&mut self, layout: &[Option<Look>], far: bool) -> Mesh {
+		let mut out = Hide::default();
+		for (lane, slot) in layout.iter().enumerate() {
+			let Some(look) = *slot else { continue };
+			let h = self.decoded.entry((look, far)).or_insert_with(|| {
+				let index = (look.0 as usize * 3 + look.1) * 2 + usize::from(far);
+				let mut bytes = self.source[index];
+				Hide::read(&mut bytes)
+			});
+			out.append(h, lane, look.0);
 		}
-		assert!(bytes.is_empty());
-		Self {
-			single: std::array::from_fn(|i| meshes.add(Hide::join(&lods[0], i, 1))),
-			pages: lods
-				.map(|h| std::array::from_fn(|i| meshes.add(Hide::join(&h, 0, 3 * (i + 1))))),
+		out.mesh()
+	}
+
+	pub fn single(&mut self, meshes: &mut Assets<Mesh>, look: Look) -> Handle<Mesh> {
+		if let Some(mesh) = self.singles.get(&look) {
+			return mesh.clone();
 		}
+		let mesh = meshes.add(self.build(&[Some(look)], false));
+		self.singles.insert(look, mesh.clone());
+		mesh
+	}
+
+	pub fn packed(
+		&mut self,
+		meshes: &mut Assets<Mesh>,
+		layout: Layout,
+		far: bool,
+	) -> Arc<Handle<Mesh>> {
+		let key = (layout, far);
+		if let Some(mesh) = self.packed.get(&key).and_then(Weak::upgrade) {
+			return mesh;
+		}
+		let mesh = Arc::new(meshes.add(self.build(&layout, far)));
+		self.packed.insert(key, Arc::downgrade(&mesh));
+		mesh
+	}
+
+	pub fn prune(&mut self) {
+		self.packed.retain(|_, mesh| mesh.strong_count() != 0);
 	}
 }
 
 #[cfg(test)]
 mod tests {
 	use super::*;
+	#[test]
+	fn every_species_has_three_indexed_pairs_in_shader_order() {
+		let library = Templates::default();
+		for (i, species) in CharacterSpecies::VALUES.into_iter().enumerate() {
+			assert_eq!(species as usize, i);
+			for look in 0..3 {
+				let index = (i * 3 + look) * 2;
+				let [near, far] = [index, index + 1].map(|id| {
+					let mut bytes = library.source[id];
+					let h = Hide::read(&mut bytes);
+					assert!(bytes.is_empty() && !h.points.is_empty());
+					assert!(h.points.iter().flatten().all(|x| x.is_finite()));
+					assert!(h.indices.iter().all(|&i| (i as usize) < h.points.len()));
+					h.indices.len()
+				});
+				assert!(near > far && far > 0, "{species:?} look {look}");
+			}
+		}
+	}
+
 	#[test]
 	fn bind_data_has_two_complete_tiers_for_each_look() {
 		let mut bytes = include_bytes!("kin.bin").as_slice();

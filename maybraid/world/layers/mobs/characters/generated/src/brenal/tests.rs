@@ -1,5 +1,5 @@
 use super::*;
-use crate::{CharacterBuild, CharacterInventory, MobCharacter};
+use crate::{CharacterBrains, CharacterBuild, CharacterInventory, MobCharacter};
 use avian3d::prelude::{Collider, RigidBody};
 use bevy::time::TimeUpdateStrategy;
 
@@ -22,10 +22,14 @@ fn fixture() -> App {
 }
 
 fn member(app: &mut App, slot: u16, x: f32) -> Entity {
+	member_of(app, slot, x, CharacterSpecies::Brenal)
+}
+
+fn member_of(app: &mut App, slot: u16, x: f32, species: CharacterSpecies) -> Entity {
 	let recipe = MobCharacter {
 		num: x,
 		build: CharacterBuild::Base,
-		species: CharacterSpecies::Brenal,
+		species,
 		inventory: CharacterInventory::Empty,
 		brains: CharacterBrains::PackHunter,
 	}
@@ -43,7 +47,7 @@ fn member(app: &mut App, slot: u16, x: f32) -> Entity {
 }
 
 fn page(app: &App) -> &Page {
-	&app.world().resource::<Pages>().active[&MobId(17)]
+	&app.world().resource::<Pages>().active[&(MobId(17), 0)]
 }
 
 #[test]
@@ -231,4 +235,41 @@ fn parallel_crowd_hits_match_avian_when_support_changes() {
 	}
 	app.update();
 	check(&app, false);
+}
+
+#[test]
+fn mixed_rosters_span_pages_and_replace_only_changed_geometry() {
+	let mut app = fixture();
+	let bodies = CharacterSpecies::VALUES
+		.into_iter()
+		.enumerate()
+		.map(|(i, s)| member_of(&mut app, i as u16, i as f32, s))
+		.collect::<Vec<_>>();
+	app.update();
+	let stats = app.world().resource::<PatchStats>();
+	assert_eq!(stats.members, bodies.len());
+	assert_eq!((stats.packs, stats.draws, stats.armed), (3, 3, 0));
+	assert_eq!(stats.uploaded_bytes, 3 * 960);
+	assert!(stats.species.iter().all(|&n| n == 1));
+	for &id in &bodies {
+		assert!(app.world().get::<Collider>(id).is_some());
+		let hull = *app.world().get::<LocomotionCapsule>(id).unwrap();
+		assert_eq!(app.world().get::<characters::HitCapsule>(id).copied(), hull.hit_capsule());
+		assert_eq!(app.world().get::<characters::HeadCapsule>(id).copied(), hull.head_capsule());
+	}
+	let first_draw = page(&app).draws[0];
+	let second_draw = app.world().resource::<Pages>().active[&(MobId(17), 1)].draws[0];
+	app.world_mut().despawn(bodies[1]);
+	app.update();
+	assert_eq!(page(&app).draws, [first_draw]);
+	assert_eq!(page(&app).records[1], [Vec4::ZERO; WORDS]);
+	let changed = CharacterSpecies::VALUES[2];
+	member_of(&mut app, 1, 4., changed);
+	app.update();
+	assert_ne!(page(&app).draws, [first_draw]);
+	assert_eq!(page(&app).layout[1].unwrap().0, changed);
+	assert_eq!(app.world().resource::<Pages>().active[&(MobId(17), 1)].draws, [second_draw]);
+	app.insert_resource(BrenalMode::Individual);
+	app.update();
+	assert_eq!(app.world().resource::<PatchStats>().draws, bodies.len());
 }

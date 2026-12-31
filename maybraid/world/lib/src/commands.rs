@@ -98,6 +98,9 @@ pub enum Mobs {
 		spacing: f32,
 		#[arg(long, default_value_t = 1)]
 		seed: u32,
+		/// Use the Discovery encounter roster. The Brenal benchmark always stays pure.
+		#[arg(long)]
+		world: bool,
 	},
 	/// Inspect mob materialization state: host count, pending groups, body/NPC counts.
 	Inspect,
@@ -154,10 +157,11 @@ fn parse_xz(raw: &str) -> Result<Vec2, String> {
 impl Mobs {
 	fn react(self, commands: &mut Commands, console: &mut String) {
 		match self {
-			Mobs::Spawn { kind, count, at, spacing, seed } => {
+			Mobs::Spawn { kind, count, at, spacing, seed, world } => {
 				commands.spawn(RequestSpawnMobs {
 					kind: kind.into(),
 					brenals: kind == MobKindArg::Brenal,
+					world,
 					count,
 					at,
 					spacing: spacing.max(1.0),
@@ -737,11 +741,13 @@ mod tests {
 				..
 			})
 		));
-		let cmd =
-			PlaygroundCommand::parse_line("mobs spawn pleb 6 --at 40,-12.5 --seed 3").unwrap();
-		let PlaygroundCommand::Mobs(Mobs::Spawn { kind, count, at, spacing, seed }) = cmd else {
+		let cmd = PlaygroundCommand::parse_line("mobs spawn pleb 6 --at 40,-12.5 --seed 3 --world")
+			.unwrap();
+		let PlaygroundCommand::Mobs(Mobs::Spawn { kind, count, at, spacing, seed, world }) = cmd
+		else {
 			panic!("expected mobs spawn");
 		};
+		assert!(world);
 		assert_eq!(kind, MobKindArg::Pleb);
 		assert_eq!(count, 6);
 		assert_eq!(at, Some(Vec2::new(40.0, -12.5)));

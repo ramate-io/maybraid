@@ -3,9 +3,9 @@
 mod ground;
 mod mesh;
 
-use std::collections::HashMap;
+use std::{collections::HashMap, sync::Arc};
 
-use crate::{CharacterBrains, CharacterSceneRecipe, CharacterSpecies};
+use crate::{CharacterSceneRecipe, CharacterSpecies};
 use avian3d::prelude::LinearVelocity;
 use bevy::{
 	asset::AssetEventSystems,
@@ -16,7 +16,8 @@ use bevy::{
 };
 use characters::{CharacterHeading, CharacterRoot, LocomotionCapsule};
 use damage::Health;
-use mesh::{Coat, Templates};
+use firearm_user::PackedFirearmPose;
+use mesh::{Coat, Layout, Look, Templates};
 use mob_intelligence::{MobId, MobSlot};
 use player::{Grounded, PlayerYawOwner, WalkableGround};
 
@@ -24,7 +25,7 @@ const CAP: usize = 12;
 const WORDS: usize = 5;
 type Record = [Vec4; WORDS];
 
-/// Opt-in at plugin installation. A mode change never replaces the body.
+/// Adaptive in renderer-equipped worlds. A mode change never replaces the body.
 #[derive(Resource, Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BrenalMode {
 	Individual,
@@ -34,11 +35,14 @@ pub enum BrenalMode {
 
 impl BrenalMode {
 	pub(crate) fn configured() -> Option<Self> {
-		match std::env::var("MAYBRAID_BRENAL").as_deref() {
+		match std::env::var("MAYBRAID_CROWD")
+			.or_else(|_| std::env::var("MAYBRAID_BRENAL"))
+			.as_deref()
+		{
 			Ok("individual") => Some(Self::Individual),
 			Ok("packed") => Some(Self::Packed),
-			Ok("adaptive") => Some(Self::Adaptive),
-			_ => None,
+			Ok("legacy" | "0" | "off") => None,
+			_ => Some(Self::Adaptive),
 		}
 	}
 }
@@ -46,6 +50,8 @@ impl BrenalMode {
 #[derive(Resource, Default, Debug, Clone, Copy)]
 pub struct PatchStats {
 	pub members: usize,
+	pub armed: usize,
+	pub species: [usize; CharacterSpecies::VALUES.len()],
 	pub packs: usize,
 	/// Renderable ECS entities, before view culling and render batching.
 	pub draws: usize,
@@ -86,9 +92,10 @@ impl PackImpulse {
 /// Heading is a direct child. The parent entity generation is the incarnation.
 /// Slot, tick and animation memory all die with that incarnation.
 #[derive(Component)]
-struct Hunter {
-	id: MobId,
+struct CrowdMember {
+	page: (MobId, u16),
 	slot: usize,
+	look: Look,
 	born: u64,
 	tick: u64,
 	seed: f32,
@@ -101,10 +108,19 @@ struct Hunter {
 	hit: f32,
 }
 
-pub(crate) fn eligible(recipe: &CharacterSceneRecipe, slot: MobSlot) -> bool {
-	recipe.species == CharacterSpecies::Brenal
-		&& recipe.brains == CharacterBrains::PackHunter
-		&& usize::from(slot.0) < CAP
+fn firearm_anchor(species: CharacterSpecies, hull: LocomotionCapsule) -> PackedFirearmPose {
+	use CharacterSpecies::*;
+	let (height, reach) = match species {
+		Braidman => (0.55, 0.16),
+		Brodler => (0.53, 0.16),
+		Lero => (0.54, 0.20),
+		Spibmom => (0.35, 0.28),
+		Tuberwaber => (0.48, 0.16),
+		Wumbus => (0.52, 0.39),
+		Mygr => (0.51, 0.26),
+		_ => return PackedFirearmPose::new(hull),
+	};
+	PackedFirearmPose::at(hull, Vec3::new(-0.014, height, reach))
 }
 
 pub(crate) fn spawn(
@@ -119,16 +135,23 @@ pub(crate) fn spawn(
 	commands.entity(body).insert(ground::CrowdCast::default());
 	let facing = Quat::from_rotation_y(std::f32::consts::FRAC_PI_2);
 	let half = hull.half_height();
-	commands.spawn((
-		Name::new("Brenal heading"),
+	let slot = usize::from(slot);
+	let variant = if recipe.species == CharacterSpecies::Brenal {
+		slot % 3
+	} else {
+		crate::number::index(recipe.num, 0x4b49_4e00, 3)
+	};
+	let mut heading = commands.spawn((
+		Name::new("Kin crowd heading"),
 		ChildOf(body),
 		CharacterRoot,
 		CharacterHeading::from_rotation(facing),
 		Transform::from_rotation(facing),
 		PlayerYawOwner::Wish,
-		Hunter {
-			id,
-			slot: usize::from(slot),
+		CrowdMember {
+			page: (id, (slot / CAP) as u16),
+			slot: slot % CAP,
+			look: Look(recipe.species, variant),
 			born: tick,
 			tick,
 			seed: crate::number::index(recipe.num, 0x4252454e, 65536) as f32 / 65536.,
@@ -141,6 +164,9 @@ pub(crate) fn spawn(
 			hit: 0.,
 		},
 	));
+	if recipe.armed() {
+		heading.insert(firearm_anchor(recipe.species, hull));
+	}
 }
 
 fn advance(mut clock: ResMut<PatchClock>) {
@@ -151,10 +177,10 @@ fn advance(mut clock: ResMut<PatchClock>) {
 fn step(
 	clock: Res<PatchClock>,
 	time: Res<Time<Fixed>>,
-	mut hunters: Query<(&ChildOf, &mut Hunter)>,
-	bodies: Query<&Transform, Without<Hunter>>,
+	mut members: Query<(&ChildOf, &mut CrowdMember)>,
+	bodies: Query<&Transform, Without<CrowdMember>>,
 ) {
-	for (parent, mut h) in &mut hunters {
+	for (parent, mut h) in &mut members {
 		let Ok(body) = bodies.get(parent.parent()) else { continue };
 		let distance = body.translation.xz().distance(h.last.xz());
 		if distance < 2. * h.height {
@@ -194,6 +220,10 @@ struct Page {
 	buffer: Handle<ShaderBuffer>,
 	coat: Handle<Coat>,
 	records: [Record; CAP],
+	grips: [[Vec4; 2]; CAP],
+	armed: bool,
+	layout: Layout,
+	packed: [Option<Arc<Handle<Mesh>>>; 2],
 	mask: u16,
 	previous: u16,
 	tier: Option<Tier>,
@@ -208,6 +238,10 @@ impl Page {
 			buffer,
 			coat,
 			records: [[Vec4::ZERO; WORDS]; CAP],
+			grips: [[Vec4::ZERO; 2]; CAP],
+			armed: false,
+			layout: [None; CAP],
+			packed: default(),
 			mask: 0,
 			previous: 0,
 			tier: None,
@@ -225,7 +259,7 @@ impl Page {
 		self.draws.push(
 			commands
 				.spawn((
-					Name::new("Brenal draw"),
+					Name::new("Kin crowd draw"),
 					Mesh3d(mesh),
 					MeshMaterial3d(self.coat.clone()),
 					MeshTag::new(offset as u32),
@@ -243,7 +277,13 @@ impl Page {
 				continue;
 			}
 			let feet = self.records[i][0];
-			let pad = Vec3::splat(1.65 * feet.w);
+			// Include the sweeping tail/flukes even when the feet leave the frustum.
+			let extent = match self.layout[i].expect("live slot").0 {
+				CharacterSpecies::Croconot => 2.65,
+				CharacterSpecies::Claber | CharacterSpecies::Thumplus => 2.1,
+				_ => 1.65,
+			};
+			let pad = Vec3::splat(extent * feet.w);
 			lo = lo.min(feet.truncate() - pad);
 			hi = hi.max(feet.truncate() + pad);
 		}
@@ -253,15 +293,12 @@ impl Page {
 	fn submit(
 		&mut self,
 		commands: &mut Commands,
-		geometry: &Templates,
+		geometry: &mut Templates,
+		meshes: &mut Assets<Mesh>,
 		next: Tier,
 		stats: &mut PatchStats,
 	) {
-		let length = |mask: u16| (u16::BITS - mask.leading_zeros()).div_ceil(3) as usize;
-		if self.tier != Some(next)
-			|| (next == Tier::Single && self.previous != self.mask)
-			|| length(self.mask) != length(self.previous)
-		{
+		if self.tier != Some(next) || (next == Tier::Single && self.previous != self.mask) {
 			if self.tier.is_some_and(|old| old != next) {
 				stats.transitions += 1;
 			}
@@ -270,15 +307,19 @@ impl Page {
 				Tier::Single => {
 					for i in 0..CAP {
 						if self.mask & (1 << i) != 0 {
-							self.draw(commands, geometry.single[i % 3].clone(), i);
+							let mesh = geometry.single(meshes, self.layout[i].expect("live slot"));
+							self.draw(commands, mesh, i);
 						}
 					}
 				}
-				Tier::Near | Tier::Far => self.draw(
-					commands,
-					geometry.pages[usize::from(next == Tier::Far)][length(self.mask) - 1].clone(),
-					0,
-				),
+				Tier::Near | Tier::Far => {
+					let far = next == Tier::Far;
+					let mesh = self.packed[usize::from(far)]
+						.get_or_insert_with(|| geometry.packed(meshes, self.layout, far))
+						.as_ref()
+						.clone();
+					self.draw(commands, mesh, 0);
+				}
 			}
 			self.tier = Some(next);
 		}
@@ -298,7 +339,7 @@ impl Page {
 #[derive(Resource, Default)]
 struct Pages {
 	geometry: Option<Templates>,
-	active: HashMap<MobId, Page>,
+	active: HashMap<(MobId, u16), Page>,
 }
 
 fn publish(
@@ -312,7 +353,7 @@ fn publish(
 	mut coats: ResMut<Assets<Coat>>,
 	mut buffers: ResMut<Assets<ShaderBuffer>>,
 	cameras: Query<(&GlobalTransform, &Camera), With<Camera3d>>,
-	mut hunters: Query<(&ChildOf, &CharacterHeading, &mut Hunter)>,
+	mut members: Query<(&ChildOf, &CharacterHeading, &mut CrowdMember, Option<&PackedFirearmPose>)>,
 	bodies: Query<(
 		&Transform,
 		&LinearVelocity,
@@ -328,8 +369,9 @@ fn publish(
 	let events: Vec<_> = impulses.read().copied().collect();
 	for page in active.values_mut() {
 		page.mask = 0;
+		page.armed = false;
 	}
-	for (parent, heading, mut h) in &mut hunters {
+	for (parent, heading, mut h, weapon) in &mut members {
 		let Ok((root, v, ground, grounded, hp, visibility)) = bodies.get(parent.parent()) else {
 			continue;
 		};
@@ -344,8 +386,16 @@ fn publish(
 		for event in &events {
 			h.hit = h.hit.max(event.response(clock.0, h.born, root.translation));
 		}
-		let page = active.entry(h.id).or_insert_with(|| Page::new(&mut buffers, &mut coats));
+		let page = active.entry(h.page).or_insert_with(|| Page::new(&mut buffers, &mut coats));
+		// Keep empty lanes after a death. Their records are zeroed below.
+		// Only a different look or a newly occupied lane changes geometry.
+		if page.layout[h.slot] != Some(h.look) {
+			page.layout[h.slot] = Some(h.look);
+			page.packed = default();
+			page.tier = None;
+		}
 		page.mask |= 1 << h.slot;
+		stats.species[h.look.0 as usize] += 1;
 		let normal = if grounded && ground.normal.is_finite() && ground.normal.y > 0.45 {
 			ground.normal.normalize_or_zero()
 		} else {
@@ -353,17 +403,29 @@ fn publish(
 		};
 		// Contact on the lower hemisphere, including on ramps and on bridges.
 		let feet = root.translation - Vec3::Y * (h.half - h.radius) - normal * h.radius;
+		// Unarmed pages keep the pilot's 960 byte payload. Armed pages
+		// append two normalized socket positions per lane. A negative
+		// tick encodes a valid grip pair, including at tick zero.
+		let mut tick = (h.tick & 0xffffff) as f32;
+		if let Some(hands) = weapon.and_then(PackedFirearmPose::hands) {
+			let right = normal.cross(heading.0).normalize_or_zero();
+			let forward = right.cross(normal);
+			page.grips[h.slot] = hands.map(|hand| {
+				let d = (hand - feet) / h.height;
+				Vec4::new(d.dot(right), d.dot(normal), d.dot(forward), 0.)
+			});
+			tick = -1. - tick;
+			page.armed = true;
+			stats.armed += 1;
+		} else {
+			page.grips[h.slot] = [Vec4::ZERO; 2];
+		}
 		page.records[h.slot] = [
 			feet.extend(h.height),
 			heading.0.extend(h.travel),
 			v.0.extend(h.seed),
 			normal.extend(h.hit),
-			Vec4::new(
-				time.elapsed_secs_wrapped(),
-				f32::from(grounded),
-				(h.tick & 0xffffff) as f32,
-				hp.current / hp.max,
-			),
+			Vec4::new(time.elapsed_secs_wrapped(), f32::from(grounded), tick, hp.current / hp.max),
 		];
 		stats.members += 1;
 	}
@@ -373,11 +435,12 @@ fn publish(
 			return false;
 		}
 		stats.packs += 1;
-		let templates = geometry.get_or_insert_with(|| Templates::bake(&mut meshes));
+		let templates = geometry.get_or_insert_with(Templates::default);
 		let mut distance = f32::INFINITY;
 		for i in 0..CAP {
 			if page.mask & (1 << i) == 0 {
 				page.records[i] = [Vec4::ZERO; WORDS];
+				page.grips[i] = [Vec4::ZERO; 2];
 				continue;
 			}
 			if *mode == BrenalMode::Adaptive {
@@ -390,16 +453,28 @@ fn publish(
 			}
 		}
 		let next = tier(*mode, page.tier, distance);
-		page.submit(&mut commands, templates, next, &mut stats);
+		page.submit(&mut commands, templates, &mut meshes, next, &mut stats);
 		let rows = page.records.as_flattened();
-		if buffers.get(&page.buffer).and_then(|b| b.cast_slice::<Vec4>()) != Some(rows) {
+		let grips = if page.armed { page.grips.as_flattened() } else { &[] };
+		if !buffers
+			.get(&page.buffer)
+			.and_then(|b| b.cast_slice::<Vec4>())
+			.is_some_and(|old| {
+				old.len() == rows.len() + grips.len()
+					&& old.starts_with(rows)
+					&& old.ends_with(grips)
+			}) {
 			let mut buf = buffers.get_mut(&page.buffer).expect("live page owns buffer");
 			buf.clear();
 			buf.extend_from_slice(rows);
-			stats.uploaded_bytes += std::mem::size_of_val(rows);
+			buf.extend_from_slice(grips);
+			stats.uploaded_bytes += std::mem::size_of_val(rows) + std::mem::size_of_val(grips);
 		}
 		true
 	});
+	if let Some(geometry) = geometry {
+		geometry.prune();
+	}
 }
 
 pub struct BrenalPlugin(pub BrenalMode);
