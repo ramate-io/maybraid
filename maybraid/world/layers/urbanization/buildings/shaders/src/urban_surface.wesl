@@ -788,13 +788,16 @@ fn fragment(
             // each valley, even where its dominant world axis changes.
             @if(VERTEX_COLORS) let st = mesh.color.xy;
             @if(!VERTEX_COLORS) let st = uv0 * 0.06;
-            let cloth = plain_weave(st * 15.0, footprint);
-            let seam = 1.0 - smoothstep(0.0,0.014+footprint*0.16,abs(fract(st.y*8.0+0.5)-0.5));
+            // A change of world projection across a fold can produce
+            // an enormous derivative. Filter in the cloth's own coordinates.
+            let thread_px = min(0.24,15.0*max(length(dpdx(st)),length(dpdy(st))));
+            let cloth = plain_weave(st * 15.0, thread_px);
+            let seam = 1.0 - smoothstep(0.0,0.014+thread_px*0.16,abs(fract(st.y*8.0+0.5)-0.5));
             let tooth = abs(fract(st.x*22.0)-0.5);
             let band = abs(min(st.y,1.0-st.y)-0.073);
-            let embroidery = (1.0-smoothstep(0.02,0.024+0.06*footprint,band+tooth*0.07));
+            let embroidery = (1.0-smoothstep(0.02,0.024+0.06*thread_px,band+tooth*0.07));
             let dye = mix(cloth.rgb,vec3<f32>(0.96,0.64,0.28),embroidery);
-            look = vec4<f32>(mineral_wash(st*10.0,footprint,dye)*(1.0-0.24*seam),0.87);
+            look = vec4<f32>(mineral_wash(st*10.0,thread_px,dye)*(1.0-0.24*seam),0.87);
         } else if (material.scalars[0].w == 1.0) {
             look = plain_weave(uv0, footprint);
         } else {

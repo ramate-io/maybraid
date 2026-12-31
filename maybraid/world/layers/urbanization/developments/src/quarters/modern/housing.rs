@@ -10,40 +10,20 @@ pub(super) struct CourtHouse {
 }
 
 // +Z is out of the wall. The rear lip sits just behind the glazing.
-fn shell(q: &mut Quarter, part: PalmSkin, p: Vec3, size: Vec3, yaw: f32, colour: u32) {
+pub(super) fn shell(q: &mut Quarter, part: PalmSkin, p: Vec3, size: Vec3, yaw: f32, colour: u32) {
 	q.instance(Form::Palm(part), p, size, Quat::from_rotation_y(yaw), cast(colour));
 }
 
 impl CourtHouse {
 	pub fn build(&self, q: &mut Quarter) {
 		let h = self.floors as f32 * STOREY;
-		let base = if self.office.is_some() { 2. * STOREY } else { STOREY };
+		let base = self.podium(q, collection::tower);
 		let height = h - base;
 		q.block(
 			Vec3::Y * (base + height * 0.5),
 			vec3(20., height, 12.4),
 			Finish::Window.tint(0x183141),
 		);
-		if let Some(office) = self.office {
-			self.first_floor(q, office);
-			self.garden(q);
-		}
-		// Fold the wall back under the upper rooms. The supports fork
-		// above the footpath, clear of the stairs on the west side.
-		q.block(vec3(1.03, 1.82, 0.), vec3(13.45, 3.64, 8.12), Finish::Window.tint(0x214146));
-		for side in [-1., 1.] {
-			for x in [-8.7, 0., 8.7] {
-				let a = vec3(x, 0., side * 5.3);
-				for dir in [-1., 1.] {
-					let b = vec3(x + dir * 1.62, 3.72, side * 6.33);
-					q.beam(a, b, 0.53, cast(LIME));
-				}
-				q.batter(a + Vec3::Y * 0.45, vec3(1.26, 0.9, 1.37), 0.75, basalt(INK));
-			}
-		}
-		if self.office.is_none() {
-			q.batter(Vec3::Y * (base - 0.24), vec3(21.3, 0.66, 13.7), 0.92, cast(CHALK));
-		}
 		// Short ends and long sides use a different cadence. Grouping
 		// storeys inside a single reveal breaks up the horizontal bands.
 		for wall in 0..4 {
@@ -106,6 +86,31 @@ impl CourtHouse {
 		}
 	}
 
+	pub(super) fn podium(&self, q: &mut Quarter, model: fn(&mut Quarter, f32)) -> f32 {
+		let base = if self.office.is_some() { 2. * STOREY } else { STOREY };
+		if let Some(office) = self.office {
+			self.first_floor(q, office, model);
+			self.garden(q);
+		}
+		// Fold the wall back under the upper rooms. The supports fork
+		// above the footpath, clear of the stairs on the west side.
+		q.block(vec3(1.03, 1.82, 0.), vec3(13.45, 3.64, 8.12), Finish::Window.tint(0x214146));
+		for side in [-1., 1.] {
+			for x in [-8.7, 0., 8.7] {
+				let a = vec3(x, 0., side * 5.3);
+				for dir in [-1., 1.] {
+					let b = vec3(x + dir * 1.62, 3.72, side * 6.33);
+					q.beam(a, b, 0.53, cast(LIME));
+				}
+				q.batter(a + Vec3::Y * 0.45, vec3(1.26, 0.9, 1.37), 0.75, basalt(INK));
+			}
+		}
+		if self.office.is_none() {
+			q.batter(Vec3::Y * (base - 0.24), vec3(21.3, 0.66, 13.7), 0.92, cast(CHALK));
+		}
+		base
+	}
+
 	fn garden(&self, q: &mut Quarter) {
 		let y = Vec3::Y * STOREY;
 		for (part, tint) in [
@@ -140,7 +145,7 @@ impl CourtHouse {
 		}
 	}
 
-	fn first_floor(&self, q: &mut Quarter, office: bool) {
+	fn first_floor(&self, q: &mut Quarter, office: bool, model: fn(&mut Quarter, f32)) {
 		for k in 0..21 {
 			let y = STOREY * (k + 1) as f32 / 21.;
 			q.block(vec3(-8., y * 0.5, 3. - k as f32 * 0.3), vec3(1.95, y, 0.301), cast(LIME));
@@ -182,7 +187,7 @@ impl CourtHouse {
 				brass(BRASS),
 			);
 		}
-		q.section(Vec3::Y * STOREY, 0., |q| suite(q, office));
+		q.section(Vec3::Y * STOREY, 0., |q| suite(q, office, model));
 	}
 }
 

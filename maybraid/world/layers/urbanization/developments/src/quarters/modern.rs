@@ -2,6 +2,7 @@
 //! rain collector. The two houses by the junction have fitted suites.
 mod collection;
 mod housing;
+pub(super) mod loom;
 pub mod profile;
 
 const LIME: u32 = 0xd5bf9d;
@@ -84,7 +85,7 @@ pub(super) fn build(q: &mut Quarter, seed: u32) {
 }
 
 // A 2 m gallery left of the bookcase connects the stair to either suite.
-fn suite(q: &mut Quarter, office: bool) {
+fn suite(q: &mut Quarter, office: bool, model: fn(&mut Quarter, f32)) {
 	for k in 0..28 {
 		q.block(
 			vec3(1.69, 0.012, k as f32 * 0.406 - 5.48),
@@ -170,7 +171,7 @@ fn suite(q: &mut Quarter, office: bool) {
 	}
 	q.block(vec3(0., 3.29, -3.34), vec3(10., 0.042, 0.05), glow(0xffd192));
 	if office {
-		studio(q)
+		studio(q, model)
 	} else {
 		living(q)
 	}
@@ -325,7 +326,7 @@ fn living(q: &mut Quarter) {
 	}
 }
 
-fn studio(q: &mut Quarter) {
+fn studio(q: &mut Quarter, model: fn(&mut Quarter, f32)) {
 	// Architect's pin board. The plan and a stepped elevation show two
 	// scales of the same project as the model on the work table.
 	q.block(vec3(1., 1.96, -3.43), vec3(4.28, 2.31, 0.15), wood(TEAK));
@@ -405,7 +406,7 @@ fn studio(q: &mut Quarter) {
 	q.section(vec3(-0.34, 0.024, 1.48), 0., |q| {
 		desk(q, 3.39, 1.36);
 		q.block(vec3(0., 0.845, 0.), vec3(1.93, 0.08, 1.03), OCEAN);
-		q.section(vec3(0., 0.886, -0.03), 0., |q| collection::tower(q, 0.016));
+		q.section(vec3(0., 0.886, -0.03), 0., |q| model(q, 0.016));
 		for (x, z, h) in
 			[(-0.68, -0.14, 0.42), (-0.48, 0.19, 0.27), (0.5, -0.18, 0.36), (0.65, 0.16, 0.24)]
 		{
@@ -473,20 +474,48 @@ mod tests {
 	#[test]
 	fn fitted_suites_open_onto_complete_balconies() {
 		for seed in [17, 73, u32::MAX] {
-			let q = Quarter::generate(QuarterKind::PalmCourt, seed);
-			let mut count = 0;
-			for deck in q.parts.iter().filter(|p| p.form == Form::Palm(PalmSkin::Landing)) {
-				count += 1;
-				assert_eq!(deck.center.y, STOREY);
-				assert_eq!(deck.scale, Vec3::ONE);
-				for skin in [PalmSkin::Parapet, PalmSkin::Rail, PalmSkin::Shutter] {
-					assert!(q.parts.iter().any(|p| p.form == Form::Palm(skin)
-						&& p.center == deck.center
-						&& p.rotation == deck.rotation
-						&& p.scale == deck.scale));
+			for kind in [QuarterKind::PalmCourt, QuarterKind::LoomGate] {
+				let q = Quarter::generate(kind, seed);
+				let mut count = 0;
+				for deck in q.parts.iter().filter(|p| p.form == Form::Palm(PalmSkin::Landing)) {
+					count += 1;
+					assert_eq!(deck.center.y, STOREY);
+					assert_eq!(deck.scale, Vec3::ONE);
+					for skin in [PalmSkin::Parapet, PalmSkin::Rail, PalmSkin::Shutter] {
+						assert!(q.parts.iter().any(|p| p.form == Form::Palm(skin)
+							&& p.center == deck.center
+							&& p.rotation == deck.rotation
+							&& p.scale == deck.scale));
+					}
+				}
+				assert_eq!(count, 2);
+			}
+		}
+	}
+
+	#[test]
+	fn both_walks_clear_the_cloth_and_keep_their_own_views() {
+		let mut names = std::collections::HashSet::new();
+		for kind in [QuarterKind::PalmCourt, QuarterKind::LoomGate] {
+			let q = Quarter::generate(kind, 73);
+			assert!(q.views.iter().all(|v| names.insert(v.name)));
+			let mut panels = 0;
+			for part in &q.parts {
+				let Form::Palm(PalmSkin::Mantle(drape)) = part.form else { continue };
+				panels += 1;
+				assert!(q.parts.iter().any(|p| p.form == Form::Palm(PalmSkin::Border(drape))
+					&& p.center == part.center
+					&& p.scale == part.scale
+					&& p.rotation == part.rotation));
+				for i in 0..=24 {
+					for j in 0..=32 {
+						let pos = drape.point(i as f32 / 24., j as f32 / 32.);
+						let p = part.center + part.rotation * (part.scale * pos);
+						assert!(p.y > 7., "{kind:?}: {p}");
+					}
 				}
 			}
-			assert_eq!(count, 2);
+			assert_eq!(panels, 4);
 		}
 	}
 }

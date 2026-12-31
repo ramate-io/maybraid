@@ -70,6 +70,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 		QuarterKind::Exchange,
 		QuarterKind::Sanctuary,
 		QuarterKind::PalmCourt,
+		QuarterKind::LoomGate,
 	] {
 		if hillside {
 			break;
@@ -203,7 +204,8 @@ impl Kit<'_> {
 		q: &Quarter,
 		kind: QuarterKind,
 	) -> Entity {
-		let field = (kind == QuarterKind::PalmCourt).then(|| self.images.add(district::bake(q)));
+		let field = matches!(kind, QuarterKind::PalmCourt | QuarterKind::LoomGate)
+			.then(|| self.images.add(district::bake(q)));
 		let mut meshes = HashMap::new();
 		let mut surfaces = HashMap::new();
 		let mut polished = HashMap::new();
@@ -420,7 +422,7 @@ fn compose(
 			| QuarterKind::Halles
 			| QuarterKind::Fold
 			| QuarterKind::Raincourt => (21636., 20792., -std::f32::consts::FRAC_PI_2),
-			QuarterKind::PalmCourt => (21636., 20792., 0.),
+			QuarterKind::PalmCourt | QuarterKind::LoomGate => (21636., 20792., 0.),
 		};
 		let mut site = Transform::from_xyz(x, 0., z).with_rotation(Quat::from_rotation_y(yaw));
 		let half = kind.foundation();

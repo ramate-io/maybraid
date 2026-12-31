@@ -1,6 +1,32 @@
-# Palm Court · Sails over the water clock
+# Loom Gate and Palm Court
 
-## The third pass
+## Loom Gate
+
+[The pedestrian version of Palm Court in #1751](../final/README.md#palm-court) has a second life as Loom Gate. Its twenty building sites, unequal towers, two rows of palms and furnished rooms remain in place. The walk leads to a dye bath and an open passage under a suspended shuttle. Look for a miniature of the gate on the architect’s table.
+
+| Pedestrian court in #1751 | Loom Gate |
+| --- | --- |
+| [![Walk under the streamers](../final/frames/avenue.webp)](../final/frames/avenue.webp) | [![Embroidered runners](loom-avenue.webp)](loom-avenue.webp) |
+| [![Cleft between the towers](../final/frames/pool.webp)](../final/frames/pool.webp) | [![Suspended shuttle above the passage](loom-pool.webp)](loom-pool.webp) |
+| [![Earthen screen](../final/frames/fins.webp)](../final/frames/fins.webp) | [![Apartment gallery and tall windows](loom-fins.webp)](loom-fins.webp) |
+| [![Original skyline](../final/frames/city.webp)](../final/frames/city.webp) | [![View across the quarter](loom-city.webp)](loom-city.webp) |
+
+| On the walk | In the studio |
+| --- | --- |
+| [![Walk to the dye bath](loom-walk.webp)](loom-walk.webp) | [![The gate in miniature](loom-office.webp)](loom-office.webp) |
+
+To capture the new quarter, use the command below with the camera names `loom-avenue loom-pool loom-fins loom-city loom-walk loom-eye loom-roofs loom-skyline loom-office loom-apartment`. These names keep both sets of frames separate.
+
+## Palm Court · Deeper folds
+
+[The red and ochre canopies](https://github.com/ramate-io/maybraid/commit/911e8eec7ba0d08307ccbd1051ba3b4899d95484) drop another 2.29 metres at the centre, with their four corners fixed. The two blue sails by the rain collector stay taut. The embroidery follows each fold in fabric coordinates.
+
+| [Previous tension](https://github.com/ramate-io/maybraid/commit/d82ee8bbf4b6941a9d13450c24f78470592616e0) | Deeper folds |
+| --- | --- |
+| [![Taut canopies](avenue-sails.webp)](avenue-sails.webp) | [![Deeply draped canopies](avenue-drape.webp)](avenue-drape.webp) |
+| [![Four taut sails](city-sails.webp)](city-sails.webp) | [![Two levels of tension](city-drape.webp)](city-drape.webp) |
+
+## Palm Court · Sails over the water clock
 
 From the avenue, two dyed sails frame the walk to the clock. A second pair reaches from the side towers to the rain collector. Each sail pulls up at two opposite corners and dips between its anchors. The stitching follows the folds. The gold hems repeat the edges of the garments at the scale of the street.
 

@@ -36,6 +36,7 @@ pub enum QuarterKind {
 	Exchange,
 	Sanctuary,
 	PalmCourt,
+	LoomGate,
 	Meridian,
 	Eclipse,
 }
@@ -249,6 +250,7 @@ impl Quarter {
 			QuarterKind::Exchange => bazaar::build(&mut q, seed),
 			QuarterKind::Sanctuary => sanctuary::build(&mut q, seed),
 			QuarterKind::PalmCourt => modern::build(&mut q, seed),
+			QuarterKind::LoomGate => modern::loom::build(&mut q, seed),
 			QuarterKind::Meridian => meridian::build(&mut q, seed, false),
 			QuarterKind::Eclipse => meridian::build(&mut q, seed, true),
 		}
@@ -380,6 +382,7 @@ mod tests {
 			QuarterKind::Exchange,
 			QuarterKind::Sanctuary,
 			QuarterKind::PalmCourt,
+			QuarterKind::LoomGate,
 			QuarterKind::Meridian,
 			QuarterKind::Eclipse,
 		] {

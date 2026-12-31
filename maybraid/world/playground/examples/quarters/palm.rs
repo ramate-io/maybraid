@@ -105,6 +105,16 @@ pub(super) fn skin(kind: PalmSkin) -> Mesh {
 				]
 			});
 		}
+		// A hollow shuttle, pointed at the poles. The sloping lips
+		// of the nested rings take different amounts of sky light.
+		Eye => {
+			mesh.rail(72, true, |t| {
+				let (s, c) = (TAU * t).sin_cos();
+				let x = s * (0.47 + 0.53 * s.abs());
+				let rim = |r: f32, z: f32| vec3(x * r, c * r, z);
+				[rim(0.68, -0.6), rim(0.68, 0.52), rim(0.79, 1.), rim(1., 0.16), rim(1., -0.6)]
+			});
+		}
 		Mantle(drape) => return mantle(drape, false),
 		Border(drape) => return mantle(drape, true),
 		Ribs | Runoff | Warp | Weft => {
@@ -335,31 +345,37 @@ mod tests {
 	use bevy::mesh::VertexAttributeValues;
 
 	#[test]
-	fn palm_court_triangle_budget() {
+	fn palm_court_and_loom_gate_triangle_budgets() {
 		use std::collections::HashMap;
 		use urbanization_developments::quarters::{Form, Quarter, QuarterKind};
-		let q = Quarter::generate(QuarterKind::PalmCourt, 73);
-		let mut counts = HashMap::new();
-		let mut triangles = 0;
-		for part in &q.parts {
-			let cost = counts.entry(part.form).or_insert_with(|| {
-				let m =
-					if part.form == Form::Crown { spray() } else { super::super::shape(part.form) };
-				m.indices().map_or(m.count_vertices(), |i| i.len()) / 3
-			});
-			triangles += *cost;
+		for kind in [QuarterKind::PalmCourt, QuarterKind::LoomGate] {
+			let q = Quarter::generate(kind, 73);
+			let mut counts = HashMap::new();
+			let mut triangles = 0;
+			for part in &q.parts {
+				let cost = counts.entry(part.form).or_insert_with(|| {
+					let m = if part.form == Form::Crown {
+						spray()
+					} else {
+						super::super::shape(part.form)
+					};
+					m.indices().map_or(m.count_vertices(), |i| i.len()) / 3
+				});
+				triangles += *cost;
+			}
+			// Sum all instances, before culling. Chico supplies its own palm trees.
+			// Both districts should fit the original watercolor study budget.
+			eprintln!("{kind:?}: {} parts, {triangles} triangles", q.parts.len());
+			assert!(triangles <= 930_552, "{triangles} triangles");
+			assert!(q.parts.len() <= 7117, "{} parts", q.parts.len());
 		}
-		// Sum all instances, before culling. Chico supplies its own palm trees.
-		// The watercolor pass used 930,552 triangles for these assemblies.
-		assert!(triangles <= 930_552, "{triangles} triangles");
-		assert!(q.parts.len() <= 7117, "{} parts", q.parts.len());
 	}
 
 	#[test]
 	fn spray_and_cloth_stay_within_their_mesh_budgets() {
 		let triangles = |m: Mesh| m.indices().unwrap().len() / 3;
 		assert!(triangles(spray()) <= triangles(super::super::shells::crown()));
-		for drape in [Drape::Loose, Drape::Taut] {
+		for drape in [Drape::Loose, Drape::Taut, Drape::Runner] {
 			assert_eq!(
 				triangles(skin(PalmSkin::Mantle(drape))) + triangles(skin(PalmSkin::Border(drape))),
 				24 * 32 * 4
@@ -369,7 +385,7 @@ mod tests {
 
 	#[test]
 	fn sail_and_hem_share_edges_and_pattern_coordinates() {
-		for drape in [Drape::Loose, Drape::Taut] {
+		for drape in [Drape::Loose, Drape::Taut, Drape::Runner] {
 			let mut edges = std::collections::HashMap::new();
 			let mut shared = 0;
 			for kind in [PalmSkin::Mantle(drape), PalmSkin::Border(drape)] {
@@ -425,6 +441,9 @@ mod tests {
 			Port,
 			Lancet,
 			Keel,
+			Eye,
+			Mantle(Drape::Runner),
+			Border(Drape::Runner),
 			Mantle(Drape::Taut),
 			Border(Drape::Taut),
 			Mantle(Drape::Loose),

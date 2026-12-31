@@ -56,9 +56,10 @@ fn grow(
 		.collect();
 	let extent = GroveExtent::new(min, max + Vec3::ONE);
 	let mut plants = match kind {
-		QuarterKind::Raincourt | QuarterKind::Exchange | QuarterKind::PalmCourt => {
-			palms(kind, &roots, trees.len(), &extent)
-		}
+		QuarterKind::Raincourt
+		| QuarterKind::Exchange
+		| QuarterKind::PalmCourt
+		| QuarterKind::LoomGate => palms(kind, &roots, trees.len(), &extent),
 		QuarterKind::Fold
 		| QuarterKind::Halles
 		| QuarterKind::Bourse
@@ -93,8 +94,14 @@ fn grow(
 		QuarterKind::OldCity => street_trees(&roots, trees.len(), &extent),
 	};
 	// Tint the native crowns with the district palette.
-	if matches!(kind, QuarterKind::Meridian | QuarterKind::Eclipse | QuarterKind::PalmCourt) {
-		let palette = if kind == QuarterKind::PalmCourt {
+	if matches!(
+		kind,
+		QuarterKind::Meridian
+			| QuarterKind::Eclipse
+			| QuarterKind::PalmCourt
+			| QuarterKind::LoomGate
+	) {
+		let palette = if matches!(kind, QuarterKind::PalmCourt | QuarterKind::LoomGate) {
 			[0x337563, 0x6b965f, 0x296261]
 		} else if kind == QuarterKind::Eclipse {
 			[0xc54a2b, 0xec802a, 0xc22d27]
@@ -213,6 +220,7 @@ mod tests {
 			(QuarterKind::Raincourt, DatePalm, NorthernConifer),
 			(QuarterKind::Exchange, DatePalm, NorthernConifer),
 			(QuarterKind::PalmCourt, WaialeaPalm, WaialeaPalm),
+			(QuarterKind::LoomGate, WaialeaPalm, WaialeaPalm),
 			(QuarterKind::Halles, Storybook, Storybook),
 			(QuarterKind::Bourse, Storybook, Storybook),
 			(QuarterKind::Fold, Storybook, Storybook),

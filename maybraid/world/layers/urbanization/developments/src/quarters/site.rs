@@ -24,7 +24,7 @@ impl QuarterKind {
 			Self::Exchange => Vec2::new(41., 39.),
 			Self::Sanctuary => Vec2::splat(67.5),
 			Self::Meridian | Self::Eclipse => Vec2::splat(66.),
-			Self::PalmCourt => Vec2::splat(84.),
+			Self::PalmCourt | Self::LoomGate => Vec2::splat(84.),
 			Self::OldCity => Vec2::new(29., 51.),
 		}
 	}
@@ -41,6 +41,7 @@ impl QuarterKind {
 			| Self::Fold
 			| Self::Raincourt
 			| Self::PalmCourt
+			| Self::LoomGate
 			| Self::OldCity => self.foundation(),
 		}
 	}
@@ -83,6 +84,7 @@ mod tests {
 			QuarterKind::Exchange,
 			QuarterKind::Sanctuary,
 			QuarterKind::PalmCourt,
+			QuarterKind::LoomGate,
 			QuarterKind::Meridian,
 			QuarterKind::Eclipse,
 		] {
@@ -125,6 +127,7 @@ mod tests {
 			QuarterKind::Exchange,
 			QuarterKind::Sanctuary,
 			QuarterKind::PalmCourt,
+			QuarterKind::LoomGate,
 			QuarterKind::Meridian,
 			QuarterKind::Eclipse,
 		] {

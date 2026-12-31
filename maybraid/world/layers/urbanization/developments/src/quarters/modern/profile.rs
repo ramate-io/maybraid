@@ -10,6 +10,7 @@ pub enum PalmSkin {
 	Port,
 	Lancet,
 	Keel,
+	Eye,
 	Mantle(Drape),
 	Border(Drape),
 	Warp,
@@ -49,6 +50,7 @@ pub fn terrace(a: f32) -> Vec3 {
 pub enum Drape {
 	Taut,
 	Loose,
+	Runner,
 }
 
 impl Drape {
@@ -59,6 +61,16 @@ impl Drape {
 		let b = (PI * v).sin();
 		// Extra slack along both grain directions leaves all four corners fixed.
 		let sag = match self {
+			Self::Runner => {
+				// The long edges sweep across the entire lane. Draw the
+				// selvedges in slightly and let the middle pleats hang low.
+				let fold = 0.038 * (v * 4. * TAU + 0.48 * a).cos();
+				return vec3(
+					u,
+					(u - 0.5) * 0.48 + (fold - 0.98) * a - 0.12 * a * b,
+					(v - 0.5) * (1. - 0.17 * a) + 0.14 * a,
+				);
+			}
 			Self::Taut => 0.,
 			Self::Loose => 0.26 * a + 0.18 * b,
 		};
