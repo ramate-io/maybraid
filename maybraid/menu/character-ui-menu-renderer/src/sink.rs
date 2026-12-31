@@ -217,7 +217,11 @@ impl<E: Copy + Send + Sync + 'static> MenuSink<E> for MaybraidMenuSink {
 			}
 			MenuNode::LabeledSlider { label, value, decrease, increase } => {
 				self.labeled_control(parent, context, label, |row, context| {
-					if context.interactive && matches!(*label, "Chest" | "Belly" | "Head size") {
+					if context.interactive
+						&& matches!(
+							*label,
+							"Chest" | "Belly" | "Hips" | "Butt" | "Back" | "Head size"
+						) {
 						row.spawn((
 							Node {
 								width: px(214),
@@ -629,6 +633,18 @@ impl MaybraidMenuSink {
 					});
 				return;
 			}
+		}
+		if label == "Features" {
+			self.header(
+				parent,
+				context,
+				label,
+				children.iter().find_map(|node| match node {
+					MenuNode::LabeledCycle { value, .. } => Some(value.to_string()),
+					_ => None,
+				}),
+			);
+			return;
 		}
 		let value = primary_select(children)
 			.map(overlay_summary_value)

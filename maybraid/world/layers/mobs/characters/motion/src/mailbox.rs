@@ -947,6 +947,13 @@ where
 	}
 }
 
+/// Sample the same bound rig used for the pose fingerprint without spawning an actor.
+pub fn humanoid_still(clip: AnimClip, progress: f32) -> HumanoidV0Rig {
+	let mut rig = HumanoidV0Rig::for_clip_test();
+	sample_humanoid(clip, &mut rig, progress, true, true);
+	rig
+}
+
 /// Hash the resolved humanoid still at `progress`. Capture ids use this so a
 /// choreography edit at the same progress invalidates the icon cache.
 pub fn fingerprint_humanoid_clip(clip: AnimClip, progress: f32) -> u64 {

@@ -108,8 +108,8 @@ fn gallery_portrait_transform(origin: Vec3, min: Vec3, max: Vec3) -> Transform {
 	// The root is at the capsule midpoint, not at the feet.
 	let look = (min + max) * 0.5;
 	let half_v = (GALLERY_PORTRAIT_FOV * 0.5).tan();
-	let dist_h = height * 1.2 / (2.0 * half_v);
-	let dist_w = width * 1.2 / (2.0 * half_v * GALLERY_PORTRAIT_ASPECT);
+	let dist_h = height * 1.06 / (2.0 * half_v);
+	let dist_w = width * 1.08 / (2.0 * half_v * GALLERY_PORTRAIT_ASPECT);
 	let dist = dist_h.max(dist_w).max(GALLERY_MIN_DISTANCE);
 	let eye = look + Vec3::new(dist * 0.14, 0.0, dist);
 	Transform::from_translation(origin + eye).looking_at(origin + look, Vec3::Y)
@@ -1173,6 +1173,7 @@ fn steer_preview_mouse_orbit(
 }
 
 fn apply_preview_camera_focus(
+	overlay: Option<Res<crate::character::OverlaySelectState>>,
 	return_to: Option<Res<CharacterEditorReturn>>,
 	mut pending: ResMut<PendingCameraFocus>,
 	mut cameras: Query<
@@ -1261,11 +1262,17 @@ fn apply_preview_camera_focus(
 		}
 	};
 	pending.waiting = None;
-	let Some((target, look_at)) = frame.place(&mut pending.orbit, &scene.transforms) else {
+	let Some((mut target, mut look_at)) = frame.place(&mut pending.orbit, &scene.transforms) else {
 		pending.frame = None;
 		return;
 	};
 	pending.frame = Some(frame);
+	if !character.is_empty() && overlay.is_some_and(|overlay| overlay.open == Some("Features")) {
+		let offset = target.translation - look_at;
+		// Keep the orbit and unmodified full-body frame for Done / Back.
+		look_at.y += offset.length() * (PREVIEW_FOV * 0.5).tan() * 0.36;
+		target.translation = look_at + offset * 0.39;
+	}
 	*transform = target;
 	if !home.is_empty() {
 		let aspect = windows

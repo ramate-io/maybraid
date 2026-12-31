@@ -173,7 +173,8 @@ impl CharacterMenu {
 		!self.appearance_locked()
 			|| inventory_overlay_key(key)
 			|| key == "Armory"
-			|| (self.braidman.kin_editor && matches!(key, "Build" | "Dress" | "Colors"))
+			|| (self.braidman.kin_editor
+				&& matches!(key, "Features" | "Build" | "Dress" | "Colors"))
 	}
 
 	fn sync_inventory_clothing(&mut self) {

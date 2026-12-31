@@ -1,7 +1,7 @@
 //! First-encounter item icons. Discovery stays in the host, capture in `screen-capture`.
 
 mod entry;
-mod fisticuffs;
+
 mod host;
 mod prune;
 
@@ -12,8 +12,7 @@ use characters::AnimClip;
 use firearms_components::firearm_preview_camera;
 use host::{
 	install_capture_hosts, keep_capture_hosts_visible, mark_capture_hosts_ready,
-	prepare_silhouette_hosts, realize_capture_hosts, remember_item,
-	rest_pose_fisticuffs_arms_skins, rest_pose_self_lubikan_skins, HOST_CLOTHING, HOST_FIREARM,
+	prepare_silhouette_hosts, realize_capture_hosts, remember_item, HOST_CLOTHING, HOST_FIREARM,
 };
 use screen_capture::{
 	CaptureFraming, CaptureLighting, CaptureRequest, CaptureResolution, CaptureRevision,
@@ -22,8 +21,8 @@ use screen_capture::{
 
 pub use entry::{IconCatalogProgress, IconEntry, IconEntryStatus, ItemIconCache};
 pub use host::{
-	CaptureHostRealized, CapturePoseSpec, ItemCaptureSubjects, PoseCaptureSpec,
-	PoseCaptureSubjects, HOST_FISTICUFFS_ARMS, HOST_GRENADE, HOST_SELF_LUBIKAN, HOST_SKILL_MAP,
+	CaptureHostRealized, ItemCaptureSubjects, PoseCaptureSpec, PoseCaptureSubjects,
+	HOST_FISTICUFFS_ARMS, HOST_GRENADE, HOST_SELF_LUBIKAN, HOST_SKILL_MAP,
 };
 pub use prune::{
 	kept_icon_file_names, prune_icon_cache, prune_icon_cache_to_saved_inventories,
@@ -46,8 +45,8 @@ pub const FIREARM_SILHOUETTE_RESOLUTION: CaptureResolution = CaptureResolution::
 pub const GRENADE_SILHOUETTE_RESOLUTION: CaptureResolution = CaptureResolution::new(128, 128);
 /// Tanz / representative-pose HUD silhouette. Matches the retired 128px assets.
 pub const POSE_ICON_RESOLUTION: CaptureResolution = CaptureResolution::new(128, 128);
-/// Isolated pose hosts wait on GLB load + mailbox settle. World streaming and
-/// lavapipe both need more than the default 180-frame capture timeout.
+/// Allow for cold assets and world streaming. Software renderers and
+/// busy systems can exceed the default 180-frame capture timeout.
 const POSE_CAPTURE_MAX_WAIT_FRAMES: u32 = 1800;
 
 /// Clothing inspect camera (catalog thumbnail).
@@ -58,7 +57,7 @@ const CLOTHING_LOOK: Vec3 = Vec3::new(0.0, 0.65, 0.0);
 const SELF_LUBIKAN_EYE: Vec3 = Vec3::new(0.0, 1.0, 3.8);
 const SELF_LUBIKAN_LOOK: Vec3 = Vec3::new(0.0, 0.95, 0.0);
 
-/// Isolated Braidman arms in a fighting guard, framed for a thumbnail.
+/// Three-quarter guard portrait.
 const FISTICUFFS_EYE: Vec3 = Vec3::new(0.55, 1.28, 1.35);
 const FISTICUFFS_LOOK: Vec3 = Vec3::new(0.0, 1.18, 0.22);
 
@@ -111,18 +110,7 @@ impl Plugin for ItemIconPlugin {
 			)
 			.add_systems(
 				PostUpdate,
-				rest_pose_fisticuffs_arms_skins
-					.after(keep_capture_hosts_visible)
-					.before(prepare_silhouette_hosts),
-			)
-			.add_systems(
-				PostUpdate,
-				(
-					keep_capture_hosts_visible,
-					rest_pose_self_lubikan_skins,
-					prepare_silhouette_hosts,
-					mark_capture_hosts_ready,
-				)
+				(keep_capture_hosts_visible, prepare_silhouette_hosts, mark_capture_hosts_ready)
 					.chain()
 					.before(ScreenCaptureSystems::Advance),
 			);
@@ -310,8 +298,7 @@ impl CaptureSubject for SelfLubikanSubject {
 	}
 }
 
-/// Silhouette request for a [`RepresentativePose`] still. Hosts spawn the
-/// default nude Braidman and scrub the live clip to `progress`.
+/// Silhouette of the Kin mesh sampled at the representative clip progress.
 pub fn pose_icon_request(subject: &impl RepresentativePose) -> CaptureRequest {
 	CaptureRequest::from_subject(
 		subject,

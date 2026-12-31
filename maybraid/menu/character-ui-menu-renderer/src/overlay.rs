@@ -211,7 +211,7 @@ pub fn spawn_overlay_shell(
 	action_prompts: Option<(&AssetServer, InputPromptDevice)>,
 ) -> Entity {
 	let mut viewport = Entity::PLACEHOLDER;
-	let beside_preview = matches!(title, "Colors" | "Build" | "Dress" | "Armory");
+	let beside_preview = matches!(title, "Colors" | "Features" | "Build" | "Dress" | "Armory");
 	parent
 		.spawn((
 			crate::widgets::OverlaySelectRoot,

@@ -26,13 +26,20 @@ pub fn spawn_stepper(
 				width: Val::Px(214.0),
 				justify_content: JustifyContent::SpaceBetween,
 				align_items: AlignItems::Center,
-				padding: UiRect::vertical(Val::Px(PANEL_STEPPER_PAD_Y)),
+				padding: UiRect::axes(px(3), Val::Px(PANEL_STEPPER_PAD_Y)),
+				border_radius: BorderRadius::all(px(8)),
 				..default()
 			},
+			BackgroundColor(Color::srgba(0.17, 0.38, 0.39, 0.26)),
 			Pickable::IGNORE,
 		))
 		.with_children(|row| {
-			spawn_text_button(row, fonts, minus_label, minus);
+			spawn_text_button(
+				row,
+				fonts,
+				if minus_label == "<" { "‹" } else { minus_label },
+				minus,
+			);
 			spawn_hud_text(
 				row,
 				fonts.item(PANEL_VALUE_FONT_SIZE),
@@ -40,7 +47,7 @@ pub fn spawn_stepper(
 				RIVER_PAPER,
 				Justify::Center,
 			);
-			spawn_text_button(row, fonts, plus_label, plus);
+			spawn_text_button(row, fonts, if plus_label == ">" { "›" } else { plus_label }, plus);
 		});
 }
 

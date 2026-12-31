@@ -54,17 +54,17 @@ pub struct CharacterMenuState(pub CharacterMenu);
 
 impl Default for CharacterMenuState {
 	fn default() -> Self {
-		Self(CharacterMenu::default())
+		Self::kin(CharacterMenu::default())
 	}
 }
 
 impl CharacterMenuState {
 	pub fn for_create(items: Vec<character_items::InventoryItem>) -> Self {
-		let mut menu = CharacterMenu::for_create(items);
-		if std::env::var("MAYBRAID_KIN_PREVIEW").as_deref() != Ok("0") {
-			menu.braidman.kin_editor = true;
-			menu.braidman.kin = Some(characters::kin::KinRecipe::dressed());
-		}
+		Self::kin(CharacterMenu::for_create(items))
+	}
+	fn kin(mut menu: CharacterMenu) -> Self {
+		menu.braidman.kin_editor = true;
+		menu.braidman.kin = Some(characters::kin::KinRecipe::dressed());
 		Self(menu)
 	}
 }
@@ -138,8 +138,8 @@ pub(crate) struct CharacterUiSyncState {
 }
 
 #[derive(Resource, Default, Debug, Clone, Copy, PartialEq, Eq)]
-struct OverlaySelectState {
-	open: Option<&'static str>,
+pub(crate) struct OverlaySelectState {
+	pub(crate) open: Option<&'static str>,
 }
 
 #[derive(Resource, Default)]
@@ -363,6 +363,10 @@ fn spawn_character_ui_shell(
 	assets: &AssetServer,
 	creating: bool,
 ) -> (Entity, Entity, Entity) {
+	// Start belongs to the leave prompt. Selecting the highlighted row as
+	// well would change a slider or hairstyle while saving.
+	let mut controller = MenuController::default();
+	controller.start = maybraid_menu_controller::MenuStartPolicy::Shell;
 	let mut viewport = Entity::PLACEHOLDER;
 	let mut save_corner = Entity::PLACEHOLDER;
 	let mut back_corner = Entity::PLACEHOLDER;
@@ -370,7 +374,7 @@ fn spawn_character_ui_shell(
 		.spawn((
 			CharacterScreen,
 			MenuScreen,
-			MenuController::default(),
+			controller,
 			Node {
 				position_type: PositionType::Absolute,
 				width: percent(100),
@@ -589,7 +593,11 @@ fn sync_overlay_select(
 	// Fit and palette editors replace the main controls. Keep the model in the same place
 	// and use the left column for the full catalog pickers as before.
 	let column = GridPlacement::start(
-		if matches!(overlay.open, Some("Colors" | "Build" | "Dress" | "Armory")) { 2 } else { 1 },
+		if matches!(overlay.open, Some("Colors" | "Features" | "Build" | "Dress" | "Armory")) {
+			2
+		} else {
+			1
+		},
 	);
 	if picker.grid_column != column {
 		picker.grid_column = column;
@@ -725,7 +733,8 @@ fn sync_inventory_overlay(
 	device: Res<InputPromptDevice>,
 ) {
 	let open = overlay.open == Some(INVENTORY_LABEL);
-	let beside_preview = matches!(overlay.open, Some("Colors" | "Build" | "Dress" | "Armory"));
+	let beside_preview =
+		matches!(overlay.open, Some("Colors" | "Features" | "Build" | "Dress" | "Armory"));
 	if let Ok(mut body) = panel_body.single_mut() {
 		*body = if open || beside_preview { Visibility::Hidden } else { Visibility::Inherited };
 	}

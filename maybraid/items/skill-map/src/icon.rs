@@ -13,7 +13,7 @@ use crate::tile_material::SkillMapTileAssets;
 use crate::SkillMapId;
 
 const PAINT_PX: u32 = 256;
-const PAINT_SETTLE_FRAMES: u32 = 3;
+const PAINT_SETTLE_FRAMES: u32 = 8;
 
 #[derive(Resource, Default)]
 pub(crate) struct SkillMapPaintSlots(u32);
@@ -36,6 +36,7 @@ pub(crate) fn realize_skill_map_capture_hosts(
 	mut slots: ResMut<SkillMapPaintSlots>,
 	assets: Res<AssetServer>,
 	mut submitted: ResMut<SkillMapIconSubmitted>,
+	icons: Option<Res<item_icons::ItemIconCache>>,
 	mut client: CaptureClient,
 	subjects: Option<Res<ItemCaptureSubjects>>,
 	tiles: Option<Res<SkillMapTileAssets>>,
@@ -85,6 +86,19 @@ pub(crate) fn realize_skill_map_capture_hosts(
 
 	let mut finished = Vec::new();
 	for (entity, mut paint) in &mut paints {
+		// Capture requests can queue behind the whole starter kit. Keep the
+		// paint camera and tiles alive until the GPU has supplied both images.
+		if submitted.0.contains(&paint.id) {
+			let key = character_items::icon_catalog_key_for_label(paint.id.as_str());
+			if icons.as_deref().is_none_or(|icons| {
+				[true, false]
+					.into_iter()
+					.all(|silhouette| icons.catalog_need_is_terminal(key, silhouette))
+			}) {
+				finished.push((entity, paint.booth));
+			}
+			continue;
+		}
 		// Wait for actual image readiness, even on a cold boot. If a mod
 		// omits the artwork, fall back to the underlying seeded map.
 		if !assets.is_loaded(&paint.seal)
@@ -98,7 +112,6 @@ pub(crate) fn realize_skill_map_capture_hosts(
 		}
 		submit_image(&mut client, &paint.id, &paint.stem, paint.image.clone());
 		submitted.0.insert(paint.id.clone());
-		finished.push((entity, paint.booth));
 	}
 	for (entity, booth) in finished {
 		commands.entity(entity).try_despawn();

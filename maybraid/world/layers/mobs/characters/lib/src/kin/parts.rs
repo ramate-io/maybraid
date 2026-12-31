@@ -87,14 +87,52 @@ fn fit_torso([x, y, z]: [f32; 3], shape: Shape) -> [f32; 3] {
 	let chest = shape.chest.amount() * falloff((y - 0.572) / 0.093);
 	let front = ((z + 0.043) / 0.118).clamp(0., 1.);
 	let influence = falloff(((x.abs() - 0.115).max(0.)) / 0.087);
-	let breadth = 0.24 * belly + 0.23 * chest;
+	let hips = shape.hips.amount() * falloff((y - 0.398) / 0.128);
+	let seat = shape.butt.amount() * falloff((y - 0.385) / 0.105);
+	let back = shape.back.amount() * falloff((y - 0.545) / 0.144);
+	let rear = ((0.018 - z) / 0.093).clamp(0., 1.);
+	let breadth = 0.24 * belly + 0.23 * chest + 0.26 * hips + 0.09 * back;
 	[
 		x * (1. + influence * breadth),
 		y,
-		z + influence * (front * (0.087 * belly + 0.047 * chest) + z * breadth * 0.32),
+		z + influence
+			* (front * (0.087 * belly + 0.047 * chest) - rear * (0.058 * seat + 0.047 * back)
+				+ z * breadth * 0.32),
 	]
 }
 
+// Apply the same continuous displacement to skin, eyelids and painted details.
+fn fit_face([x, y, z]: [f32; 3], shape: Shape) -> [f32; 3] {
+	let (cx, cy, tip) = match shape.face {
+		Face::Neri => (0.0305, 0.774, 0.745),
+		Face::Seren => (0.0275, 0.785, 0.741),
+		Face::Orr => (0.030, 0.782, 0.743),
+	};
+	let mask = |u: f32| (1. - u * u).max(0.).powi(2);
+	let dx = x.abs() - cx;
+	let dy = y - cy;
+	let eye = mask(dx / 0.032) * mask(dy / 0.027) * ((z - 0.024) / 0.025).clamp(0., 1.);
+	let (width, height, lift) = match shape.eyes {
+		Eyes::Natural => (0., 0., 0.),
+		Eyes::Almond => (0.24, -0.16, 0.28),
+		Eyes::Round => (-0.09, 0.38, -0.10),
+		Eyes::Narrow => (0.1, -0.42, 0.06),
+	};
+	let bridge = mask(x / 0.022) * mask((y - tip) / 0.029) * ((z - 0.050) / 0.028).clamp(0., 1.);
+	let (base, rise, depth) = match shape.nose {
+		Nose::Natural => (0., 0., 0.),
+		Nose::Broad => (0.58, 0., -0.003),
+		Nose::High => (-0.17, 0.002, 0.012),
+		Nose::Short => (0.08, 0.006, -0.009),
+	};
+	[
+		x + eye * dx * x.signum() * width + x * bridge * base,
+		y + eye * (dy * height + dx * lift) + bridge * rise,
+		z + bridge * depth,
+	]
+}
+
+const STYLES: &[u8] = include_bytes!("../../../../../../../assets/characters/kin/braidman.styles");
 const WEAR: &[u8] = include_bytes!("../../../../../../../assets/characters/kin/braidman.wear");
 
 impl Part {
@@ -156,6 +194,60 @@ impl Cut {
 	}
 }
 
+/// Make a static capture mesh once per requested still. Fitting the camera
+/// against posed points keeps the guard and extended limbs in frame.
+pub fn pose_mesh(clip: crate::AnimClip, progress: f32, bust: bool) -> Option<Mesh> {
+	static MODEL: std::sync::OnceLock<Result<Kit, Error>> = std::sync::OnceLock::new();
+	let kit = MODEL
+		.get_or_init(|| {
+			Kit::decode(include_bytes!(
+				"../../../../../../../assets/characters/kin/braidman.kinparts"
+			))
+		})
+		.as_ref()
+		.ok()?;
+	let mut palette = super::pose::still(&kit.pivots, clip, progress);
+	if bust {
+		// Retarget the guard onto the shorter Kin forearms using gameplay IK.
+		// Stagger the lead hand to leave air between both fists and the chin.
+		super::pose::aim_hands(
+			&mut palette,
+			&kit.pivots,
+			[Transform::from_xyz(-0.111, 0.718, 0.154), Transform::from_xyz(0.142, 0.688, 0.180)],
+			Some(Quat::from_rotation_y(-0.24)),
+		);
+	}
+	let mut points = Vec::new();
+	let mut indices = Vec::new();
+	// Short hair and uncovered shoulders keep the direction of each arm legible.
+	for slot in [0, 1, 2, 3, 5, 10] {
+		let part = &kit.parts[slot];
+		let mut remap = vec![u32::MAX; part.positions.len()];
+		for (i, (p, r)) in part.positions.iter().zip(part.records.chunks_exact(8)).enumerate() {
+			if bust && p[1] < 0.433 {
+				continue;
+			}
+			let pos = Vec3::from_array(*p);
+			let skinned = (0..4)
+				.map(|j| palette[r[j] as usize].transform_point3(pos) * (r[4 + j] as f32 / 255.))
+				.sum::<Vec3>();
+			remap[i] = points.len() as u32;
+			points.push(skinned.to_array());
+		}
+		for tri in part.indices.chunks_exact(3) {
+			let ids = [tri[0], tri[1], tri[2]].map(|i| remap[i as usize]);
+			if !ids.contains(&u32::MAX) {
+				indices.extend(ids);
+			}
+		}
+	}
+	let mut mesh = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default());
+	mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, points);
+	mesh.insert_indices(Indices::U32(indices));
+	mesh.compute_smooth_normals();
+	Some(mesh)
+}
+
 impl Kit {
 	fn decode(data: &[u8]) -> Result<Self, Error> {
 		let mut r = Cursor::new(data);
@@ -178,6 +270,29 @@ impl Kit {
 			parts.push(Part::read(&mut r)?);
 		}
 		if r.position() != WEAR.len() as u64 {
+			return Err(invalid());
+		}
+		// The original Orr head includes two chin tufts. Drop their triangles
+		// before adding independent facial hair, keeping the original brow.
+		let orr = &mut parts[7];
+		orr.indices = orr
+			.indices
+			.chunks_exact(3)
+			.filter(|tri| {
+				!tri.iter().all(|&i| {
+					let [_, y, z] = orr.positions[i as usize];
+					let dye = orr.colors[i as usize][3];
+					(dye == 3. && y < 0.75) || (dye == 1. && y < 0.710 && z > 0.047)
+				})
+			})
+			.flatten()
+			.copied()
+			.collect();
+		let mut styles = Cursor::new(STYLES);
+		for _ in 0..6 {
+			parts.push(Part::read(&mut styles)?);
+		}
+		if styles.position() != STYLES.len() as u64 {
 			return Err(invalid());
 		}
 		Ok(Self { pivots, parts })
@@ -205,7 +320,22 @@ impl Kit {
 			2,
 			3,
 			5 + shape.face as usize,
-			if hood { usize::MAX } else { 8 + shape.hair as usize },
+			match shape.hair {
+				_ if hood => usize::MAX,
+				Hair::Ponytail => 8,
+				Hair::Bun => 9,
+				Hair::Swept => 10,
+				Hair::Braids => 24,
+				Hair::Afro => 25,
+				Hair::Puffs => 26,
+				Hair::Bald => usize::MAX,
+			},
+			match shape.beard {
+				Beard::None => usize::MAX,
+				Beard::Moustache => 27,
+				Beard::Pointed => 28,
+				Beard::Full => 29,
+			},
 			if upper == 0 { 11 + shape.cape as usize } else { 14 + 2 * upper },
 			if upper == 0 && shape.clasp != Clasp::None {
 				13 + shape.clasp as usize
@@ -219,16 +349,26 @@ impl Kit {
 			}
 			let part = &self.parts[slot];
 			let base = points.len() as u32;
-			if ((5..=10).contains(&slot) || slot == 16) && shape.head_size != Volume::default() {
+			if (5..=7).contains(&slot)
+				|| slot >= 27
+				|| (matches!(slot, 8..=10 | 16 | 24..=26) && shape.head_size != Volume::default())
+			{
 				let anchor = self.pivots[2];
 				points.extend(part.positions.iter().map(|p| {
 					// Vesper combines the hood and shoulder wrap in one draw.
-					let p = Vec3::from_array(if slot == 16 { fit_torso(*p, shape) } else { *p });
+					let p = Vec3::from_array(match slot {
+						5..=7 => fit_face(*p, shape),
+						16 => fit_torso(*p, shape),
+						27..=29 if shape.face == Face::Neri => [p[0], p[1] + 0.005, p[2] - 0.003],
+						_ => *p,
+					});
 					let t = ((p.y - anchor.y + 0.04) / 0.12).clamp(0., 1.);
 					(p + (p - anchor) * (0.24 * t * shape.head_size.amount())).to_array()
 				}));
 			} else if matches!(slot, 0 | 2 | 3 | 11..=23)
-				&& (shape.belly != Volume::default() || shape.chest != Volume::default())
+				&& [shape.belly, shape.chest, shape.hips, shape.butt, shape.back]
+					.iter()
+					.any(|v| *v != Volume::default())
 			{
 				points.extend(part.positions.iter().copied().map(|p| fit_torso(p, shape)));
 			} else {
@@ -415,6 +555,25 @@ mod tests {
 	}
 
 	#[test]
+	fn new_shape_controls_are_local_and_independent() {
+		let mut shape = KinRecipe::dressed().shape;
+		shape.hips.adjust(1.);
+		assert!(fit_torso([0.09, 0.398, 0.], shape)[0] > 0.11);
+		shape.butt.adjust(1.);
+		assert!(fit_torso([0., 0.385, -0.08], shape)[2] < -0.13);
+		shape.back.adjust(1.);
+		assert!(fit_torso([0., 0.545, -0.08], shape)[2] < -0.12);
+		assert_eq!(fit_torso([0., 0.2, 0.], shape), [0., 0.2, 0.]);
+		let eye = [0.039, 0.779, 0.065];
+		let tip = [0.008, 0.745, 0.083];
+		shape.eyes = Eyes::Narrow;
+		assert!(fit_face(eye, shape)[1] < eye[1]);
+		assert_eq!(fit_face(tip, shape), tip);
+		shape.nose = Nose::Broad;
+		assert!(fit_face(tip, shape)[0] > tip[0]);
+	}
+
+	#[test]
 	fn every_mix_has_valid_skin_and_indices() {
 		let binary = include_bytes!("../../../../../../../assets/characters/kin/braidman.kinparts");
 		let kit = Kit::decode(binary).unwrap();
@@ -438,7 +597,7 @@ mod tests {
 				}
 			}
 		}
-		assert_eq!(count, 72);
+		assert_eq!(count, Face::ALL.len() * Hair::ALL.len() * Cape::ALL.len() * Clasp::ALL.len());
 		for &upper in Cut::ALL {
 			for &lower in Cut::ALL {
 				let mesh = kit.mesh(Shape { upper, lower, ..KinRecipe::default().shape });

@@ -10,6 +10,17 @@ use character_rigs::{
 use super::gpu::JOINTS;
 use crate::{AnimMailbox, ConceptSpecies, ConceptSpeciesFamily};
 
+pub(super) fn still(
+	pivots: &[Vec3; JOINTS],
+	clip: crate::AnimClip,
+	progress: f32,
+) -> [Mat4; JOINTS] {
+	let rig = character_motion::mailbox::humanoid_still(clip, progress);
+	let mut palette = Palette { pivots, joints: [Mat4::IDENTITY; JOINTS] };
+	palette.biped(Mat4::IDENTITY, &rig, false);
+	palette.joints
+}
+
 pub(super) fn skin(
 	species: ConceptSpecies,
 	pivots: &[Vec3; JOINTS],

@@ -350,17 +350,32 @@ impl<E: Component + Copy + Default + Unpin + Send + Sync + 'static> RotaryMenu<E
 }
 
 fn rotary_header_scene(header: String) -> impl Scene + 'static {
-	let children: Vec<Box<dyn Scene>> = vec![Box::new(TextMenuHeader::new(header).scene())];
+	use crate::theme::{RIVER_GOLD, RIVER_TITLE};
+	let children: Vec<Box<dyn Scene>> = vec![
+		Box::new(bsn! {
+			~{Text::new(header)}
+			TextFont { font: FontSourceTemplate::Handle(RIVER_TITLE), font_size: px(42) }
+			TextColor(RIVER_PAPER)
+			Pickable::IGNORE
+		}),
+		Box::new(bsn! {
+			BackgroundColor(RIVER_GOLD)
+			Node { width: px(58), height: px(3) }
+			Pickable::IGNORE
+		}),
+	];
 	bsn! {
-		Node {
-			position_type: PositionType::Absolute,
-			left: px(COLUMN_INSET),
-			top: px(COLUMN_INSET),
+			Node {
+				position_type: PositionType::Absolute,
+				flex_direction: FlexDirection::Column,
+	 row_gap:px(10),
+	left: px(COLUMN_INSET),
+				top: px(COLUMN_INSET),
+			}
+			ZIndex(200)
+			Pickable::IGNORE
+			Children [ {children} ]
 		}
-		ZIndex(200)
-		Pickable::IGNORE
-		Children [ {children} ]
-	}
 }
 
 fn rotary_card_scene<E>(

@@ -1162,6 +1162,18 @@ impl ItemRng {
 		items
 	}
 
+	/// Keep both guns and the charge in the bag. One in three rolls readies
+	/// paired blades in the third slot in place of the charge.
+	pub fn starter_inventory(&mut self, wardrobe: Wardrobe) -> Inventory {
+		let mut bag = Inventory::with_starter_outfit(self.starter_loadout_for(wardrobe));
+		if self.gen_index(3) == 0 {
+			if let Some(index) = bag.items.iter().position(InventoryItem::is_fisticuffs) {
+				bag.assign_to_slot(InventorySlot::Weapons, 2, index);
+			}
+		}
+		bag
+	}
+
 	/// Generated firearms for a visual gallery. Bodies may repeat after the catalog
 	/// is exhausted so the grid can be larger than the body list.
 	pub fn random_gallery_firearms(&mut self, count: usize) -> Vec<InventoryItem> {
@@ -1382,6 +1394,19 @@ mod tests {
 			.iter()
 			.enumerate()
 			.any(|(index, item)| { item.is_fisticuffs() && outfit.rank(index).is_none() }));
+	}
+
+	#[test]
+	fn starter_melee_is_optional_and_never_displaces_a_gun_or_skill() {
+		let mut rolls = 0;
+		for seed in 0..64 {
+			let bag = ItemRng::from_seed(seed).starter_inventory(Wardrobe::Kin);
+			assert!(bag.primary_weapon().unwrap().firearm_mesh().is_some());
+			assert!(bag.primary_skill_map().is_some());
+			assert_eq!(bag.weapons.len(), 3);
+			rolls += usize::from(bag.items[bag.weapons[2]].is_fisticuffs());
+		}
+		assert!((1..64).contains(&rolls));
 	}
 
 	#[test]

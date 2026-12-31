@@ -1,0 +1,35 @@
+# Use a fresh MAYBRAID_SAVES directory and the ordinary first-life picker.
+# Check the event stream for equipped weapons and skill_maps, movement and
+# weapon_fired. Gear identities vary with the newly created character ID.
+
+{"cmd":"wait_for","screen":"home","timeout":15}
+{"cmd":"wait","secs":0.4}
+{"cmd":"wait_for","screen":"home","focus_label":"Characters","timeout":3}
+{"cmd":"press","button":"confirm"}
+{"cmd":"wait_for","screen":"gallery","timeout":10}
+{"cmd":"wait","secs":0.2}
+{"cmd":"press","button":"start"}
+{"cmd":"wait_for","screen":"character","timeout":15}
+{"cmd":"wait","secs":0.4}
+{"cmd":"press","button":"start"}
+{"cmd":"wait_for","modal":"save","timeout":5}
+{"cmd":"wait","secs":0.3}
+{"cmd":"press","button":"confirm"}
+{"cmd":"wait_for","screen":"spin_reveal","timeout":10}
+{"cmd":"wait","secs":0.3}
+{"cmd":"press","button":"confirm"}
+{"cmd":"wait_for","screen":"gallery","timeout":10}
+{"cmd":"wait","secs":0.5}
+{"cmd":"press","button":"back"}
+{"cmd":"wait_for","screen":"home","focus_label":"Discovery","timeout":10}
+{"cmd":"wait","secs":0.4}
+{"cmd":"press","button":"confirm"}
+{"cmd":"wait_for","flow":"world","timeout":180}
+{"cmd":"wait","secs":1.2}
+{"cmd":"press","button":"confirm"}
+{"cmd":"wait","secs":5}
+{"cmd":"hold","move":[0,1],"secs":2}
+{"cmd":"hold","buttons":["rb"],"secs":1}
+{"cmd":"hold","fire":1,"secs":1}
+{"cmd":"wait","secs":1}
+{"cmd":"quit"}
