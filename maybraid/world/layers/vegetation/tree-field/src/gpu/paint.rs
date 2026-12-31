@@ -153,8 +153,8 @@ pub(super) enum Stage {
 static MODE: std::sync::LazyLock<String> =
 	std::sync::LazyLock::new(|| std::env::var("MAYBRAID_FOLIAGE_PATH").unwrap_or_default());
 
-/// Camera-only secondary range at the far end of each compacted leaf list.
-/// The two experiments are mutually exclusive and share counter slots 12..15.
+/// The two camera layouts share counters 12..15 for their reverse range.
+/// Fronds also uses 15..18 for full-size indexed crowns beyond the input span.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Partition {
 	None,
@@ -187,7 +187,7 @@ impl Partition {
 	pub fn indirect_slots(self) -> u64 {
 		match self {
 			Self::None => 6,
-			Self::Fronds => 9,
+			Self::Fronds => 12,
 			Self::Crowns => 15,
 		}
 	}
@@ -359,7 +359,7 @@ mod tests {
 				assert_eq!(Partition::choose(4, mode, apple), Partition::None);
 			}
 		}
-		assert_eq!(Partition::Fronds.indirect_slots(), 3 * super::super::TREE_LOD_COUNT as u64);
+		assert_eq!(Partition::Fronds.indirect_slots(), 4 * super::super::TREE_LOD_COUNT as u64);
 		assert_eq!(Stage::for_view(true, 1, Partition::Fronds), Stage::Single);
 		assert_eq!(Stage::for_view(false, 1, Partition::Fronds), Stage::Wood);
 	}

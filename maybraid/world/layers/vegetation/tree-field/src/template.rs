@@ -77,7 +77,8 @@ pub struct LeafTemplate {
 }
 
 impl LeafTemplate {
-	// Same indices 0..12, offset past the ordinary template by finalize.wesl.
+	// Append 12 frond slots and a second template-sized range for indexed crowns.
+	// The indirect base vertex identifies the range in the shared shader.
 	// Vertex fetch must be in bounds even though authored kits use the ID only.
 	const FROND_VERTICES: usize = 12;
 
@@ -85,7 +86,7 @@ impl LeafTemplate {
 		let mut bytes = self.vertex_bytes();
 		if fronds {
 			bytes.resize(
-				bytes.len() + Self::FROND_VERTICES * WoodTemplate::VERTEX_STRIDE as usize,
+				2 * bytes.len() + Self::FROND_VERTICES * WoodTemplate::VERTEX_STRIDE as usize,
 				0,
 			);
 		}
@@ -168,7 +169,8 @@ mod tests {
 			let end = bytes.len() / WoodTemplate::VERTEX_STRIDE as usize;
 			let fetched =
 				leaf.indices[..LeafTemplate::FROND_VERTICES].iter().map(|&i| base + i as usize);
-			assert!(fetched.eq(base..end));
+			assert!(fetched.eq(base..base + LeafTemplate::FROND_VERTICES));
+			assert_eq!(end, base * 2 + LeafTemplate::FROND_VERTICES);
 		}
 		assert!(include_str!("shaders/finalize.wesl")
 			.contains("DrawIndexedIndirect(12u, count, 0u, i32(foliage.index_count), 0u)"));

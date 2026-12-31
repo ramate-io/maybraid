@@ -175,13 +175,18 @@ in the shared depth prepass. Foliage writes depth during its color pass.
 
 The straight frond kits use only the first 12 indices of the general
 432, 228 or 120 index template. Selection packs these records from the
-back of each LOD list. Three extra indirect draws use the same buffers
-and offset the vertex ID to distinguish the back range. The vertex shader
-restores the original kit index and applies the same wind and cutouts.
-Analytic palms and other kits stay in the front range. `MAYBRAID_TREE_AUDIT=1`
-reports the two ranges as `foliage` and `fronds`. Add the counts per band
-to compare with `depth`. The separate `core` experiment reserves the
-back range for broadleaf crowns instead.
+back of the input-sized range of each LOD list. Analytic palms and other
+ordinary kits grow from the front. The camera reserves up to 65,536 extra
+slots per list for broadleaf crowns. These draws reuse the crown index
+buffer at full size, so coincident poles, rings and spray corners share
+vertices. Any crown beyond the available space uses the ordinary draw.
+Every input can contribute to at most one range.
+
+Three indirect draws per specialized range use base vertex offsets to
+address the same template. Wind, surface size and cutouts are unchanged.
+With `MAYBRAID_TREE_AUDIT=1`, add `foliage`, `fronds` and `indexed` per
+band to compare with `depth`. The separate `core` experiment reserves
+the back range for broadleaf crowns instead.
 
 The `depth` path adds three indirect draws within the same opaque item. It
 reuses the selected lists, argument buffers and invariant vertex shader.

@@ -307,9 +307,13 @@ fn crown_vertex(@builtin(instance_index) instance_index: u32, @builtin(vertex_in
 @vertex
 fn vertex(vert: TemplateVertex, @builtin(instance_index) instance_index: u32, @builtin(vertex_index) vertex_index: u32) -> LeafVertexOutput {
     var out: LeafVertexOutput;
-    // Only the short straight-frond draw uses a nonzero base vertex.
+    // Base vertices distinguish the two compact draws.
     if (vertex_index >= draw.vertex_count && view.resolution.w < -1.5) {
-        let slot = u32(view.counts.y) - 1u - instance_index;
+        if (vertex_index >= draw.vertex_count + 12u) {
+            let indexed = u32(view.counts.z) + instance_index;
+            return authored_vertex(vertex_index - draw.vertex_count - 12u, leaves[compacted[indexed]], false);
+        }
+        let slot = u32(view.counts.z) - 1u - instance_index;
         return authored_vertex(vertex_index - draw.vertex_count, leaves[compacted[slot]], false);
     }
     let leaf = leaves[compacted[instance_index]];

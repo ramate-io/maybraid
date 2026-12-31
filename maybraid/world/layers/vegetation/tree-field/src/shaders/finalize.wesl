@@ -1,5 +1,5 @@
 //! Three LODs each for wood and ordinary foliage. Partitioned cameras
-//! draw either straight fronds (-2) or crown bodies, fringes and color (-1).
+//! draw straight fronds and full crowns (-2) or crown bodies, fringes and color (-1).
 import vegetation_shaders::wesl::tuft::{crown_sectors, crown_vertices};
 
 import vegetation_shaders::wesl::layout::{DrawIndexedIndirect, GrassViewUniform};
@@ -37,6 +37,10 @@ fn finalize() {
                 // Straight fronds use at most four triangles at every LOD.
                 // The far tip's remaining triangles are already degenerate.
                 indirect[lod + 6u] = DrawIndexedIndirect(12u, count, 0u, i32(foliage.index_count), 0u);
+                let extra = capacity - u32(view.counts.z);
+                let indexed = min(atomicLoad(&counters[15u + lod]), extra);
+                indirect[lod + 9u] = DrawIndexedIndirect(crown_vertices(lod), indexed, 0u,
+                    i32(foliage.index_count + 12u), 0u);
                 continue;
             }
             let body = crown_sectors(lod) * 12u;

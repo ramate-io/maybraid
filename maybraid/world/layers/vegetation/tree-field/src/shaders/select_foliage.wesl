@@ -78,13 +78,17 @@ fn density_for(lod: u32) -> f32 {
 }
 
 fn append_list(lod: u32, index: u32, capacity: u32, tail: bool) {
-    // Ordinary leaves grow from the front and specialized leaves from the back.
+    // Ordinary leaves and straight fronds share the first counts.z slots in frond mode.
     // Each input contributes to at most one list. No second arena or scan.
     var counter = lod + 3u;
     if (tail) { counter = lod + 12u; }
     let rank = atomicAdd(&counters[counter], 1u);
     var slot = rank;
-    if (tail) { slot = capacity - 1u - rank; }
+    if (tail) {
+        var end = capacity;
+        if (view.resolution.w < -1.5) { end = u32(view.counts.z); }
+        slot = end - 1u - rank;
+    }
     if (rank >= capacity) {
         atomicAdd(&counters[lod + 9u], 1u);
         return;
@@ -147,6 +151,19 @@ fn select(
             let fronds = view.resolution.w < -1.5;
             let crown = (leaf.geometry == 1u || leaf.geometry == 4u) && !is_conifer(plant.species);
             let straight = leaf.geometry == 2u || leaf.geometry == 3u;
+            // One record per input at most. The ordinary and straight ranges
+            // together fit in counts.z. Use spare allocation for indexed crowns.
+            if (fronds && crown) {
+                let rank = atomicAdd(&counters[15u + bucket], 1u);
+                let slot = u32(view.counts.z) + rank;
+                if (slot < u32(view.counts.y)) {
+                    if (bucket == 0u) { list_near[slot] = leaf_index; }
+                    else if (bucket == 1u) { list_mid[slot] = leaf_index; }
+                    else { list_far[slot] = leaf_index; }
+                    return;
+                }
+                // With no spare slots the ordinary draw renders the same mesh.
+            }
             let tail = partitioned && ((fronds && straight) || (!fronds && crown));
             append_list(bucket, leaf_index, u32(view.counts.y), tail);
         }

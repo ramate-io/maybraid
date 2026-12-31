@@ -317,44 +317,57 @@ impl DevelopmentHost {
 	/// `lod_ref` is the world-space viewer so the first pending band matches
 	/// the host pose, not the world origin.
 	pub fn scene(&self, host_id: Option<Id>, lod_ref: &LodRef) -> Box<dyn Scene> {
-		let host = match self {
-			Self::LesHallesStorey(building, transform) => host(building, *transform, lod_ref),
-			Self::LesHallesStairwell(building, transform) => {
-				host(building.as_ref(), *transform, lod_ref)
-			}
-			Self::LesHallesRoof(building, transform) => {
-				host(building.as_ref(), *transform, lod_ref)
-			}
-			Self::ShepherdsHouse(building, transform) => host(building, *transform, lod_ref),
-			Self::ShepherdsHut(building, transform) => host(building, *transform, lod_ref),
-			Self::OldCityMarketTerrace(building, transform) => host(building, *transform, lod_ref),
-			Self::RingFortCircularTower(building, transform) => host(building, *transform, lod_ref),
-			Self::RingFortTrazaloidTower(building, transform) => {
-				host(building, *transform, lod_ref)
-			}
+		self.prepare(host_id).scene(lod_ref)
+	}
+
+	/// Snapshot only viewer-independent work. Re-evaluate the initial pending
+	/// band each time a development re-enters the presentation region.
+	pub(crate) fn prepare(&self, host_id: Option<Id>) -> PreparedHost {
+		let make_host = match self {
+			Self::LesHallesStorey(building, transform) => host(building, *transform),
+			Self::LesHallesStairwell(building, transform) => host(building.as_ref(), *transform),
+			Self::LesHallesRoof(building, transform) => host(building.as_ref(), *transform),
+			Self::ShepherdsHouse(building, transform) => host(building, *transform),
+			Self::ShepherdsHut(building, transform) => host(building, *transform),
+			Self::OldCityMarketTerrace(building, transform) => host(building, *transform),
+			Self::RingFortCircularTower(building, transform) => host(building, *transform),
+			Self::RingFortTrazaloidTower(building, transform) => host(building, *transform),
 			Self::RingFortGalleryTerrace(building, transform) => {
-				host(building.as_ref(), *transform, lod_ref)
+				host(building.as_ref(), *transform)
 			}
 			Self::RingFortGalleryColonnade(building, transform) => {
-				host(building.as_ref(), *transform, lod_ref)
+				host(building.as_ref(), *transform)
 			}
-			Self::RingFortGalleryRoof(building, transform) => {
-				host(building.as_ref(), *transform, lod_ref)
-			}
-			Self::SingleHighrise(building, transform) => host(building, *transform, lod_ref),
-			Self::TempleSanctum(building, transform) => host(building, *transform, lod_ref),
-			Self::WizardsTower(building, transform) => {
-				wizards_tower_host(building, *transform, lod_ref)
-			}
-			Self::SkybridgeHall(building, transform) => host(building, *transform, lod_ref),
+			Self::RingFortGalleryRoof(building, transform) => host(building.as_ref(), *transform),
+			Self::SingleHighrise(building, transform) => host(building, *transform),
+			Self::TempleSanctum(building, transform) => host(building, *transform),
+			Self::WizardsTower(building, transform) => wizards_tower_host(building, *transform),
+			Self::SkybridgeHall(building, transform) => host(building, *transform),
 		};
-		let Some(mut place) = self.discoverable_place() else {
+		let pin = self.discoverable_place().map(|place| {
+			let place = match host_id {
+				Some(id) => place.with_identity(id, self.place_local_id()),
+				None => place,
+			};
+			(place, PlaceArrivalSource(Some(self.clone())))
+		});
+		PreparedHost { make_host, pin }
+	}
+}
+
+type MakeHost = Box<dyn Fn(&LodRef) -> Box<dyn Scene> + Send + Sync>;
+
+pub(crate) struct PreparedHost {
+	make_host: MakeHost,
+	pin: Option<(DiscoverablePlace, PlaceArrivalSource)>,
+}
+
+impl PreparedHost {
+	pub(crate) fn scene(&self, lod_ref: &LodRef) -> Box<dyn Scene> {
+		let host = (self.make_host)(lod_ref);
+		let Some((place, source)) = self.pin.clone() else {
 			return host;
 		};
-		if let Some(id) = host_id {
-			place = place.with_identity(id, self.place_local_id());
-		}
-		let source = PlaceArrivalSource(Some(self.clone()));
 		Box::new((host, bsn! { place source }))
 	}
 }
@@ -621,41 +634,45 @@ fn single_highrise_host(placed: &SingleHighrise) -> DevelopmentHost {
 	)
 }
 
-fn wizards_tower_host(
-	building: &Arc<WizardsTower>,
-	transform: Transform,
-	lod_ref: &LodRef,
-) -> Box<dyn Scene> {
+fn wizards_tower_host(building: &Arc<WizardsTower>, transform: Transform) -> MakeHost {
 	let bounds = building.scene_bounds();
 	let mut tower = building.as_ref().clone();
 	tower.host_transform = transform;
-	let level = tower.scene_lod_level(lod_ref);
-	let host = (
-		lod_host_scene_pending(level, bounds),
-		bsn! {
-			~{transform}
-			Visibility::default()
-			template(move |_ctx| Ok(tower.clone()))
-		},
-	);
-	with_walk_colliders(host, building.as_ref())
+	let shapes = BuildingWalkShapes::of(building.as_ref(), BUILDING_FRICTION).map(Arc::new);
+	Box::new(move |lod_ref| {
+		let level = tower.scene_lod_level(lod_ref);
+		let tower = tower.clone();
+		let host = (
+			lod_host_scene_pending(level, bounds),
+			bsn! {
+				~{transform}
+				Visibility::default()
+				template(move |_ctx| Ok(tower.clone()))
+			},
+		);
+		with_walk_colliders(host, shapes.clone())
+	})
 }
 
-fn host<T>(building: &T, transform: Transform, lod_ref: &LodRef) -> Box<dyn Scene>
+fn host<T>(building: &T, transform: Transform) -> MakeHost
 where
 	T: BuildingComponents + Clone + Send + Sync + 'static,
 {
-	let host =
-		building_components_host_for(building, transform, building_bounds(building), Some(lod_ref));
-	with_walk_colliders(host, building)
+	let bounds = building_bounds(building);
+	let shapes = BuildingWalkShapes::of(building, BUILDING_FRICTION).map(Arc::new);
+	let building = building.clone();
+	Box::new(move |lod_ref| {
+		let host = building_components_host_for(&building, transform, bounds, Some(lod_ref));
+		with_walk_colliders(host, shapes.clone())
+	})
 }
 
 fn with_walk_colliders(
 	host: impl Scene + 'static,
-	building: &impl BuildingComponents,
+	shapes: Option<Arc<BuildingWalkShapes>>,
 ) -> Box<dyn Scene> {
-	match BuildingWalkShapes::of(building, BUILDING_FRICTION) {
-		Some(shapes) => Box::new((host, bsn! { template(move |_ctx| Ok(shapes.clone())) })),
+	match shapes {
+		Some(shapes) => Box::new((host, bsn! { template(move |_ctx| Ok((*shapes).clone())) })),
 		None => Box::new(host),
 	}
 }
@@ -968,7 +985,12 @@ mod tests {
 			current_transform: &identity,
 			bounds: &bounds,
 		};
-		let entity = host.spawn(&mut app.world_mut().commands(), None, &lod_ref)[0];
+		use bevy::prelude::CommandsSceneExt;
+		let prepared = host.prepare(None);
+		let far = Transform::from_xyz(10_000., 0., 0.);
+		let far_ref = lod::lod_ref::LodRef { current_transform: &far, ..lod_ref };
+		let entity = app.world_mut().commands().spawn_scene(prepared.scene(&lod_ref)).id();
+		let distant = app.world_mut().commands().spawn_scene(prepared.scene(&far_ref)).id();
 		app.update();
 
 		let n = app
@@ -977,6 +999,15 @@ mod tests {
 			.map(|spec| spec.shapes.len())
 			.unwrap_or(0);
 		assert!(n > 0, "Les Halles storey should queue Fixed walk shapes, got {n}");
+		assert_eq!(app.world().get::<super::BuildingWalkShapes>(distant).unwrap().shapes.len(), n);
+		let band = |e| *app.world().get::<lod::LodSceneLevel>(e).unwrap();
+		assert_ne!(band(entity), band(distant), "pending band must follow the current viewer");
+		for e in [entity, distant] {
+			assert_eq!(
+				app.world().get::<super::DiscoverablePlace>(e),
+				host.discoverable_place().as_ref()
+			);
+		}
 		Ok(())
 	}
 }

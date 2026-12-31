@@ -498,7 +498,7 @@ fn init_templates(mut commands: Commands, device: Res<RenderDevice>) {
 		indices.len() as u32,
 		"tree_shadow_quad",
 	);
-	let crowns = (Partition::requested(1) == Partition::Crowns).then(|| {
+	let crowns = (Partition::requested(1) != Partition::None).then(|| {
 		std::array::from_fn(|lod| {
 			device.create_buffer_with_data(&BufferInitDescriptor {
 				label: Some("tree_crown_indices"),
@@ -1091,7 +1091,7 @@ fn create_view_work(
 	});
 	let counters = device.create_buffer(&BufferDescriptor {
 		label: Some("tree_counters"),
-		size: 64,
+		size: 72,
 		usage: BufferUsages::STORAGE | BufferUsages::COPY_DST | BufferUsages::COPY_SRC,
 		mapped_at_creation: false,
 	});
@@ -1344,7 +1344,11 @@ fn refresh_tree_view(
 	work.visible_branches = stamped.work_branches;
 	work.visible_leaves = stamped.work_leaves;
 	work.span_count = stamped.span_count;
-	let needed = stamped.work_branches.max(stamped.work_leaves).max(1);
+	// Reserve up to 64K spare ordinals per camera list for indexed crowns.
+	// Excess crowns still draw with the original full template.
+	let reserve =
+		if work.partition == Partition::Fronds { stamped.work_leaves.min(65536) } else { 0 };
+	let needed = stamped.work_branches.max(stamped.work_leaves.saturating_add(reserve)).max(1);
 	let list_grew = grow_list_buffers(
 		device,
 		work.wood_lists.iter_mut().chain(work.foliage_lists.iter_mut()),
@@ -1840,7 +1844,7 @@ fn queue_tree(
 			);
 			encode.draws += stage.draw_count();
 			if alpha_to_coverage && partition == Partition::Fronds {
-				encode.draws += TREE_LOD_COUNT as u32;
+				encode.draws += 2 * TREE_LOD_COUNT as u32;
 			}
 			if pipelines.crowns.contains_key(&pipeline) {
 				let mask = vegetation_grass_field::GroveDrawMask::camera();
@@ -1941,7 +1945,12 @@ impl<const EARLY: bool, P: bevy::render::render_phase::CachedRenderPipelinePhase
 				pass.set_bind_group(0, &work.foliage_draw_bgs[lod], &[]);
 				pass.set_vertex_buffer(0, template.vertices.slice(..));
 				let indices = match &templates.crowns {
-					Some(buffers) if base >= crown::BODY => &buffers[lod],
+					Some(buffers)
+						if base >= crown::BODY
+							&& !(work.partition == Partition::Fronds && base == crown::BODY) =>
+					{
+						&buffers[lod]
+					}
 					_ => &template.indices,
 				};
 				pass.set_index_buffer(indices.slice(..), IndexFormat::Uint32);
@@ -1966,6 +1975,8 @@ impl<const EARLY: bool, P: bevy::render::render_phase::CachedRenderPipelinePhase
 		if work.partition == Partition::Fronds {
 			pass.insert_debug_marker("grove/straight-fronds");
 			draw(pass, 2 * TREE_LOD_COUNT);
+			pass.insert_debug_marker("grove/indexed-crowns");
+			draw(pass, 3 * TREE_LOD_COUNT);
 		}
 		let color = item.cached_pipeline();
 		let coverage = pipelines.coverage.get(&color).copied();
