@@ -294,3 +294,27 @@ mod tests {
 		}
 	}
 }
+
+// A single open-ended shell behind the relief tiles. Turn under the
+// crown, return down the inside and close at the foot of the sphere.
+pub(super) fn firmament() -> Mesh {
+	const N: u32 = 32;
+	sweep(
+		72,
+		2 * N + 2,
+		|i, j| {
+			let a = 2. * PI * i as f32 / 72.;
+			let inner = j > N && j <= 2 * N + 1;
+			let k = if inner {
+				2 * N + 1 - j
+			} else if j == 2 * N + 2 {
+				0
+			} else {
+				j
+			};
+			let (r, y) = urbanization_developments::quarters::sky_profile(k as f32 / N as f32);
+			Vec3::new(r * a.cos(), y, r * a.sin()) * if inner { 0.982 } else { 1. }
+		},
+		&[],
+	)
+}

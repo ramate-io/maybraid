@@ -451,3 +451,44 @@ fn meridian_pages_follow_the_room_and_leave_the_flight_corridor_clear() {
 		}
 	}
 }
+
+#[test]
+fn eclipse_shell_has_two_faces_and_an_open_crown() {
+	use bevy::mesh::VertexAttributeValues;
+	let mut templates = Templates::default();
+	for seed in [73, 114] {
+		let q = Quarter::generate(QuarterKind::Eclipse, seed);
+		check_page(&q, &mut templates);
+		let page = Page::new(&q, &mut templates, Transform::IDENTITY, |_| Entity::PLACEHOLDER);
+		let mut tile_count = 0;
+		for g in q.details.iter().filter(|g| g.layer == Detail::Structure) {
+			let tiles = &page.parts[g.parts.clone()];
+			let id = tiles[0][7];
+			assert_eq!(tiles.len(), 8);
+			assert!(tiles.iter().all(|t| t[7] == id));
+			assert_eq!(page.bounds[id as usize][3], 0., "mosaic disappears at distance");
+			tile_count += tiles.len();
+		}
+		assert!(tile_count > 2000);
+	}
+	let mesh = super::super::earth::firmament();
+	let Some(VertexAttributeValues::Float32x3(points)) = mesh.attribute(Mesh::ATTRIBUTE_POSITION)
+	else {
+		panic!("missing positions");
+	};
+	let mut faces = [0, 0];
+	let positions: Vec<_> =
+		mesh.indices().unwrap().iter().map(|i| Vec3::from_array(points[i])).collect();
+	for tri in positions.chunks_exact(3) {
+		let area = (tri[1] - tri[0]).cross(tri[2] - tri[0]);
+		assert!(area.is_finite() && area.length_squared() > 0.);
+		let center = (tri[0] + tri[1] + tri[2]) / 3.;
+		assert!(center.x.hypot(center.z) > 0.20);
+		let facing = area.normalize().dot(center);
+		if facing.abs() > 0.9 {
+			faces[usize::from(facing > 0.)] += 1;
+			assert_eq!(facing > 0., center.length() > 0.99);
+		}
+	}
+	assert!(faces[0] > 0 && faces[0] == faces[1]);
+}

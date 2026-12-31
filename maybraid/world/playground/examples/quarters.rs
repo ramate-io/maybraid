@@ -1,5 +1,6 @@
 //! Photograph generated districts on a streamed Discovery site.
 //! cargo run -p maybraid-world-playground --example quarters -- OUT [seed] [--disk-gate|--gallery-gate] [--inlaid] [--ochre-vault|--marble-vault] [view ...]
+//! Use OUT 73 --walk-eclipse for the globe. F visits the gallery, R returns to the bridge.
 //! Use OUT 73 --walk-wing for Meridian. WASD moves, arrows look, Tab switches sides,
 //! F visits the upper hall, R returns to the crossing and Escape exits.
 #[path = "quarters/arcade.rs"]
@@ -66,10 +67,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 	std::fs::create_dir_all(&output)?;
 	let seed = args.next().map(|v| v.parse()).transpose()?.unwrap_or(73);
 	let mut selected: Vec<_> = args.collect();
-	let walking = selected.iter().any(|s| s == "--walk-wing");
-	if walking {
+	let walking = if selected.iter().any(|s| s == "--walk-eclipse") {
+		selected = vec!["eclipse-bridge".into()];
+		Some(QuarterKind::Eclipse)
+	} else if selected.iter().any(|s| s == "--walk-wing") {
 		selected = vec!["--marble-vault".into(), "meridian-stair".into()];
-	}
+		Some(QuarterKind::Meridian)
+	} else {
+		None
+	};
 	let mut walk = None;
 	let mut gate = ExchangeGate::default();
 	let mut vault = MeridianVault::Long;
@@ -116,7 +122,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 		} else {
 			Quarter::generate(kind, seed)
 		};
-		if walking && kind == QuarterKind::Meridian {
+		if walking == Some(kind) {
 			walk = Some(walk::Walk::new(&q));
 		}
 		q.views.retain(|v| selected.is_empty() || selected.iter().any(|n| n == v.name));
@@ -257,6 +263,7 @@ fn shape(form: Form) -> Mesh {
 		Form::Fold(skin) => fold_mesh(skin, false),
 		Form::Rain(skin) => rain_mesh(skin, false),
 		Form::Hull(skin) => port::hull(skin, false),
+		Form::Firmament => earth::firmament(),
 		Form::Pod(skin) => pod_mesh(skin, false),
 		Form::Shard => earth::shard(),
 		Form::Horn(skin) => earth::horn(skin, false),
@@ -440,6 +447,7 @@ impl Kit<'_> {
 				| QuarterKind::Raincourt
 				| QuarterKind::Choir
 				| QuarterKind::Meridian
+				| QuarterKind::Eclipse
 		)
 		.then(|| self.images.add(district::bake(q, site.rotation)));
 		*palette = Palette { field, ..default() };

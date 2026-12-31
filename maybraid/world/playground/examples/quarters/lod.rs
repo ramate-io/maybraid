@@ -119,6 +119,7 @@ impl Catalog {
 				| QuarterKind::Raincourt
 				| QuarterKind::Choir
 				| QuarterKind::Meridian
+				| QuarterKind::Eclipse
 		) && std::env::var_os("MAYBRAID_QUARTER_REFERENCE").is_none()
 			&& adapter
 				.get_downlevel_capabilities()

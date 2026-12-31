@@ -10,6 +10,7 @@ mod bell_gate;
 mod bourse;
 mod choir;
 mod cistern;
+mod eclipse;
 mod fold;
 mod furniture;
 mod hall;
@@ -22,12 +23,14 @@ mod sanctuary;
 mod shop;
 mod site;
 mod souk;
+pub mod survey;
 mod textiles;
 #[cfg(test)]
 mod walk;
 mod weir;
 pub use bazaar::{ExchangeGate, ExchangePaving, ExchangePlan, ShopFloor};
 pub use choir::{HornSkin, PodSkin, VesperPlan, VesperRoom};
+pub use eclipse::sky_profile;
 pub use fold::{FoldPlan, FoldRoom, FoldSkin};
 pub use meridian::{port_veil, Hull, MeridianPlan, MeridianVault, PortRoom, PORT_EAVE};
 pub use modern::loom::{CourtDeck, CourtPlan, CourtRoom};
@@ -64,6 +67,8 @@ pub enum Form {
 	Horn(HornSkin),
 	Pod(PodSkin),
 	Hull(Hull),
+	/// Hollow spherical lining between the drum and the open crown.
+	Firmament,
 	Fold(FoldSkin),
 	Rain(RainSkin),
 	Palm(PalmSkin),
@@ -344,7 +349,7 @@ impl Quarter {
 			QuarterKind::LoomGate => modern::loom::build(&mut q, seed),
 			QuarterKind::BlackWeir => weir::build(&mut q, seed),
 			QuarterKind::Meridian => return Self::meridian(seed, MeridianVault::Long),
-			QuarterKind::Eclipse => meridian::eclipse(&mut q, seed),
+			QuarterKind::Eclipse => eclipse::build(&mut q, seed),
 		}
 		q
 	}

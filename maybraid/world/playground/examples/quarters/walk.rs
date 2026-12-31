@@ -1,16 +1,12 @@
-//! Optional first-person inspection of the two high marble wings.
-//! Sample the actual block tops, including all the stair treads. This is
-//! scoped to the wings and does not use the game's physics controller.
+//! Optional first-person inspection. The same spatial index drives the
+//! generated route probes. The production physics controller runs separately.
 use super::*;
 use std::f32::consts::FRAC_PI_2;
-
-struct Block {
-	min: Vec3,
-	max: Vec3,
-}
+use urbanization_developments::quarters::survey::Survey;
 
 pub(super) struct Walk {
-	blocks: Vec<Block>,
+	survey: Survey,
+	wing: bool,
 	foot: Vec3,
 	start: Vec3,
 	hall: Vec3,
@@ -24,32 +20,20 @@ const STEP: f32 = 0.2;
 impl Walk {
 	pub(super) fn new(q: &Quarter) -> Self {
 		let pos = |name| q.views.iter().find(|v| v.name == name).unwrap().eye - Vec3::Y * EYE;
-		let start = pos("meridian-landing");
-		let hall = pos("meridian-screen");
-		let mut blocks = Vec::new();
-		let mut collect = |p: &Instance| {
-			// Aligned blocks cover the floors, wall cores, parapets, posts,
-			// furniture and the vertical stanchions on either side of each run.
-			if p.form != Form::Block
-				|| (p.rotation * Vec3::Y).y < 0.9999
-				|| (p.rotation * Vec3::X).x.abs() < 0.9999
-			{
-				return;
-			}
-			let min = p.center - p.scale * 0.5;
-			let max = p.center + p.scale * 0.5;
-			if max.y >= start.y - STEP && min.y < hall.y + 2. && min.z <= 7.5 && max.z >= -47.5 {
-				blocks.push(Block { min, max });
-			}
+		let wing = q.ports.is_some();
+		let (start, hall, yaw) = if wing {
+			(pos("meridian-landing"), pos("meridian-screen"), -FRAC_PI_2)
+		} else {
+			(pos("eclipse-bridge"), pos("eclipse-crescent"), 0.)
 		};
-		q.parts.iter().for_each(&mut collect);
-		// Only the upper rooms can affect this walk, even if their visual
-		// detail hasn't streamed in yet.
-		let plan = q.ports.as_deref().unwrap();
-		for room in plan.rooms() {
-			plan.detail(room).parts.iter().for_each(&mut collect);
+		let mut parts = q.parts.clone();
+		if let Some(plan) = q.ports.as_deref() {
+			for room in plan.rooms() {
+				parts.extend(plan.detail(room).parts);
+			}
 		}
-		let mut walk = Self { blocks, foot: start, start, hall, yaw: -FRAC_PI_2, pitch: 0. };
+		let mut walk =
+			Self { survey: Survey::new(parts), wing, foot: start, start, hall, yaw, pitch: 0. };
 		walk.advance(Vec3::ZERO);
 		walk.start = walk.foot;
 		walk
@@ -65,37 +49,33 @@ impl Walk {
 			&& (self.start.z - 3.2..=self.start.z + 1.1).contains(&p.z);
 		let stairs = (24.4..=33.4).contains(&x) && (-17.1..=-2.).contains(&p.z);
 		let gallery = x >= 33.4 && p.y >= self.hall.y - STEP;
-		if !(crossing || stairs || gallery) {
+		if self.wing && !(crossing || stairs || gallery) {
 			return;
 		}
-		let edge =
-			|block: &Block| (block.min.xz() - p.xz()).max(p.xz() - block.max.xz()).max_element();
-		// Choose support before testing headroom. On a rising flight the
-		// nose of the next tread may already be inside the body radius.
-		let top = self
-			.blocks
-			.iter()
-			.filter(|b| (b.max.y - p.y).abs() <= STEP && edge(b) <= 0.)
-			.map(|b| b.max.y)
-			.fold(f32::NEG_INFINITY, f32::max);
-		if top.is_finite()
-			&& !self
-				.blocks
-				.iter()
-				.any(|b| b.max.y > top + STEP && b.min.y < top + 1.81 && edge(b) <= 0.32)
-		{
-			self.foot = p.with_y(top);
+		if let Some(foot) = self.survey.step(p) {
+			self.foot = foot;
 		}
 	}
 
 	pub(super) fn view(&mut self, keys: &ButtonInput<KeyCode>, dt: f32) -> View {
 		use KeyCode::*;
-		if keys.just_pressed(KeyR) || keys.just_pressed(KeyF) || keys.just_pressed(Tab) {
-			let side = self.foot.x.signum() * if keys.just_pressed(Tab) { -1. } else { 1. };
+		if keys.just_pressed(KeyR) || keys.just_pressed(KeyF) || self.wing && keys.just_pressed(Tab)
+		{
+			let side = if self.wing {
+				self.foot.x.signum() * if keys.just_pressed(Tab) { -1. } else { 1. }
+			} else {
+				1.
+			};
 			self.foot = if keys.just_pressed(KeyF) { self.hall } else { self.start };
 			self.foot.x *= side;
 			self.pitch = 0.;
-			self.yaw = if keys.just_pressed(KeyF) { -2. * side } else { -FRAC_PI_2 * side };
+			self.yaw = if !self.wing {
+				0.
+			} else if keys.just_pressed(KeyF) {
+				-2. * side
+			} else {
+				-FRAC_PI_2 * side
+			};
 		}
 		let axis = |a, b| (keys.pressed(a) as i32 - keys.pressed(b) as i32) as f32;
 		let dt = dt.min(0.1);
@@ -111,7 +91,7 @@ impl Walk {
 		}
 		let eye = self.foot + Vec3::Y * EYE;
 		View {
-			name: "meridian-walk",
+			name: if self.wing { "meridian-walk" } else { "eclipse-walk" },
 			eye,
 			target: eye - turn * Quat::from_rotation_x(self.pitch) * Vec3::Z,
 			fov: 1.23,
@@ -182,4 +162,41 @@ fn wing_controls_follow_the_selected_side() {
 		assert!(view.target.x < view.eye.x);
 		keys.reset_all();
 	}
+}
+
+#[test]
+fn eclipse_walk_climbs_both_flights_from_the_bridge() {
+	let mut walk = Walk::new(&Quarter::generate(QuarterKind::Eclipse, 73));
+	let mut keys = ButtonInput::default();
+	keys.press(KeyCode::KeyF);
+	assert!((walk.view(&keys, 0.016).eye.y - 13.34).abs() < 0.01);
+	keys.reset_all();
+	keys.press(KeyCode::KeyR);
+	walk.view(&keys, 0.016);
+	let mut path = vec![walk.foot.xz(), vec2(0., 7.5)];
+	let polar =
+		|angle: f32, r: f32| vec2(angle.to_radians().sin() * r, angle.to_radians().cos() * r - 5.);
+	for side in [1., -1.] {
+		let mut leg: Vec<_> = (1..=152).map(|i| polar(side * i as f32, 12.5)).collect();
+		leg.push(polar(side * 152., 9.4));
+		if side < 0. {
+			leg.reverse();
+			path.extend((153..=207).map(|i| polar(i as f32, 9.4)));
+		}
+		path.extend(leg);
+	}
+	path.push(vec2(0., 7.5));
+	path.push(walk.start.xz());
+	let mut high = 0f32;
+	for target in path {
+		let d = target - walk.foot.xz();
+		let n = (d.length() / 0.058).ceil() as usize;
+		for _ in 0..n {
+			walk.advance(vec3(d.x, 0., d.y) / n as f32);
+		}
+		assert!(walk.foot.xz().distance(target) < 0.02, "{:?} heading to {target:?}", walk.foot);
+		high = high.max(walk.foot.y);
+	}
+	assert!((high - 11.749).abs() < 0.01);
+	assert!(walk.foot.distance(walk.start) < 0.02);
 }

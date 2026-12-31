@@ -176,6 +176,8 @@ Eleven basalt ribs carry the arch back into the port. Ships dock on long rail cr
 
 ## Eclipse
 
+[Newer study · enter the open crown, climb the gallery and explore the two courts](../eclipse/README.md)
+
 A pair of folded bronze leaves marks the cut through the base of the mosaic sphere. A central nave and side aisles lead to an altar. The bridge now leads straight to the entrance, with planted courts on the sides.
 
 [Compare Eclipse with the previous pass](comparisons.md#eclipse)

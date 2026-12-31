@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-44 -36 88 74" width="880" height="740">
+  <title>Eclipse, seed 73. The bridge is at the bottom. Blue paths pass beneath the gold gallery.</title>
+  <style>text {font:600 2.25px system-ui,sans-serif;text-anchor:middle;fill:#fff2d1}</style>
+  <rect x="-44" y="-36" width="88" height="74" fill="#10141e" />
+  <rect x="-40" y="-32" width="80" height="58" fill="#263541" />
+  <path d="M-5.4 26h10.8V38H-5.4Z" fill="#405058" />
+  <circle r="15.7" fill="#131b25" stroke="#c9b597" stroke-width="2.3" />
+  <path d="M0 29V-1M-36 0H36" stroke="#58a9ab" stroke-width="1.5" />
+  <path d="M-28.29 -13.94 V9.14 M-35.85 9.14 V-24.5 H-28.29 M-28.29 -13.94 H-35.85 M-28.29 9.14 H-35.85" stroke="#58a9ab" stroke-width=".84" fill="none" />
+  <circle cx="-37.9" cy="21" r="1.36" fill="#658472" />
+  <circle cx="-37.9" cy="12" r="1.36" fill="#658472" />
+  <circle cx="-37.9" cy="3" r="1.36" fill="#658472" />
+  <circle cx="-37.9" cy="-6" r="1.36" fill="#658472" />
+  <circle cx="-37.9" cy="-15" r="1.36" fill="#658472" />
+  <circle cx="-37.9" cy="-24" r="1.36" fill="#658472" />
+  <rect x="-33.94" y="3.8900000000000006" width="11.3" height="10.5" rx=".6" fill="#924e45" />
+  <text x="-28.29" y="9.88">Archive</text>
+  <rect x="-33.94" y="-19.189999999999998" width="11.3" height="10.5" rx=".6" fill="#236362" />
+  <text x="-28.29" y="-13.2">Meals</text>
+  <rect x="-33.29" y="-30.05" width="10" height="4.5" rx=".6" fill="#316284" />
+  <text x="-28.29" y="-27.060000000000002">Pool</text>
+  <path d="M-5.67 11.14 A12.5 12.5 0 0 1 -8.84 -8.84" stroke="#dfad64" stroke-width="2.75" stroke-dasharray=".28 .16" fill="none" />
+  <path d="M28.78 -14.33 V9.4 M35.85 9.4 V-24.5 H28.78 M28.78 -14.33 H35.85 M28.78 9.4 H35.85" stroke="#58a9ab" stroke-width=".84" fill="none" />
+  <circle cx="37.9" cy="21" r="1.36" fill="#658472" />
+  <circle cx="37.9" cy="12" r="1.36" fill="#658472" />
+  <circle cx="37.9" cy="3" r="1.36" fill="#658472" />
+  <circle cx="37.9" cy="-6" r="1.36" fill="#658472" />
+  <circle cx="37.9" cy="-15" r="1.36" fill="#658472" />
+  <circle cx="37.9" cy="-24" r="1.36" fill="#658472" />
+  <rect x="23.130000000000003" y="4.15" width="11.3" height="10.5" rx=".6" fill="#236362" />
+  <text x="28.78" y="10.14">Meals</text>
+  <rect x="23.130000000000003" y="-19.58" width="11.3" height="10.5" rx=".6" fill="#924e45" />
+  <text x="28.78" y="-13.59">Archive</text>
+  <rect x="23.78" y="-30.05" width="10" height="4.5" rx=".6" fill="#316284" />
+  <text x="28.78" y="-27.060000000000002">Pool</text>
+  <path d="M5.67 11.14 A12.5 12.5 0 0 0 8.84 -8.84" stroke="#dfad64" stroke-width="2.75" stroke-dasharray=".28 .16" fill="none" />
+  <circle r="9.3" fill="none" stroke="#f3d58c" stroke-width="1.45" />
+  <circle r="4.1" cy="-5.5" fill="#326576" />
+  <text x="0" y="-4.76">Pool</text>
+  <text x="0" y="4.84">Nave</text>
+  <text x="0" y="32.74">Bridge</text>
+</svg>
