@@ -1,0 +1,9 @@
+{
+  "fit": "Mygr",
+  "palette": "ford",
+  "swap": {
+    "head": "Mygr.head.0",
+    "ears": "Mygr.ears.0"
+  },
+  "dyes": {}
+}

@@ -1,0 +1,10 @@
+{
+  "fit": "Sonyak",
+  "palette": "ford",
+  "swap": {
+    "body": "Sonyak.body.0",
+    "head": "Sonyak.head.0",
+    "crest": "Sonyak.crest.0",
+    "tail": "Sonyak.tail.0"
+  }
+}

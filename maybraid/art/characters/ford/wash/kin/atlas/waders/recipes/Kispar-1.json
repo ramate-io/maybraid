@@ -1,0 +1,12 @@
+{
+  "fit": "Kispar",
+  "palette": "ford",
+  "swap": {
+    "body": "Kispar.body.1",
+    "bill": "Kispar.bill.1",
+    "crest": "Kispar.crest.1",
+    "legs": "Kispar.legs.1",
+    "wings": "Kispar.wings.1",
+    "tail": "Kispar.tail.1"
+  }
+}

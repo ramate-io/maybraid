@@ -1,0 +1,12 @@
+{
+  "fit": "Tapp",
+  "palette": "ford",
+  "swap": {
+    "body": "Tapp.body.0",
+    "bill": "Tapp.bill.0",
+    "crest": "Tapp.crest.0",
+    "legs": "Tapp.legs.0",
+    "wings": "Tapp.wings.0",
+    "tail": "Tapp.tail.0"
+  }
+}

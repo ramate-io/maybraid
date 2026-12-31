@@ -1,0 +1,10 @@
+{
+  "fit": "Caole",
+  "palette": "ford",
+  "swap": {
+    "body": "Caole.body.1",
+    "head": "Caole.head.1",
+    "crest": "Caole.crest.1",
+    "tail": "Caole.tail.1"
+  }
+}

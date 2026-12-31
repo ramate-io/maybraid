@@ -1,0 +1,12 @@
+{
+  "fit": "Lidder",
+  "palette": "ford",
+  "swap": {
+    "body": "Lidder.body.0",
+    "bill": "Lidder.bill.0",
+    "crest": "Lidder.crest.0",
+    "legs": "Lidder.legs.0",
+    "wings": "Lidder.wings.0",
+    "tail": "Lidder.tail.0"
+  }
+}

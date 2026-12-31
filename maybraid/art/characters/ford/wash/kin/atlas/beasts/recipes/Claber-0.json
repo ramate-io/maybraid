@@ -1,0 +1,10 @@
+{
+  "fit": "Claber",
+  "palette": "ford",
+  "swap": {
+    "body": "Claber.body.0",
+    "head": "Claber.head.0",
+    "crest": "Claber.crest.0",
+    "tail": "Claber.tail.0"
+  }
+}

@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Thaw · Maybraid character studies</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;width:1540px;background:#faf4e8;color:#3f3542;padding:40px 54px}
+header,figcaption,footer,section{display:flex;align-items:center;justify-content:space-between}
+header{margin-bottom:26px;border-bottom:1px solid #b4a396;padding-bottom:17px}
+h1{font:italic 68px/1 Georgia,serif;letter-spacing:-3px;margin:0 20px 0 0}
+strong,small{font:600 13px/1.4 system-ui;letter-spacing:2.7px;text-transform:uppercase}
+strong{font-size:17px;color:#794739}
+small{color:#6c5552}
+main{display:grid;grid-template-columns:938px 471px;gap:23px}
+figure{margin:0}img{width:100%;display:block}
+figcaption{padding-top:11px}
+i{font:italic 23px Georgia,serif}span{font:15px system-ui;color:#6c5552}
+b{width:35px;height:16px;display:inline-block;background:var(--ink);margin-left:3px;border-radius:1px}
+aside figcaption{padding:8px 0 13px}aside i{font-size:20px}
+aside b{width:22px;height:12px}
+aside figure:last-child figcaption{padding-bottom:0}
+article{margin-top:21px;display:grid;grid-template-columns:938px 471px;gap:23px;align-items:start;border-top:1px solid #b4a396;padding-top:24px}
+article section{display:block}
+article section p{font:20px/1.45 Georgia,serif;color:#5c5054;margin:11px 0}
+footer{margin-top:26px}
+</style>
+<header><section><h1>Thaw</h1><small>Studies at the ford</small></section><strong>Maybraid</strong></header>
+<main>
+<figure><img alt="The surveyor meets the elder" src="proofs/snow.png"><figcaption><i>The first note</i><div data-palette="4a4463 675a7c 7f9eb2 acd2c2 e9a5a1 f6c9a0 fff3d9"></div></figcaption></figure>
+<aside>
+<figure><img alt="The potter and the courier" src="proofs/meadow.png"><figcaption><i>A letter at noon</i><div data-palette="375e5d 769982 a1c2b1 d9cf7c ebb669"></div></figcaption></figure>
+<figure><img alt="The guard and the Epiphant" src="proofs/twilight.png"><figcaption><i>Last crossing</i><div data-palette="5c405e 886080 b76772 ed9f70 ffda96"></div></figcaption></figure>
+</aside></main>
+<article><figure><img src="proofs/lineup.png" alt="The four travelers"><figcaption><i>River folk</i><span>Braidman &nbsp; · &nbsp; Brokker &nbsp; · &nbsp; Wumbus &nbsp; · &nbsp; Mygr</span></figcaption></figure>
+<section><img src="proofs/variants.png" alt="Three ways to dress the surveyor"><footer><small>One surveyor, three outfits</small></footer>
+<p>A jade ring closes the rain cape. In winter, a small star fastens a high collar. At dusk, a red tassel catches the last light.</p></section></article>
+<script>
+for(const p of document.querySelectorAll("[data-palette]")){
+ for(const c of p.dataset.palette.split(" ")){
+   let b=document.createElement("b");b.style.setProperty("--ink","#"+c);p.append(b);
+ }
+}
+</script>
+</html>
