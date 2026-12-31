@@ -1,5 +1,9 @@
 # Meridian · The ochre vault
 
+**[See the long arch, expanded park and wing interiors](Long.md)**
+
+These measurements describe the shorter layout. The current generator stores its seed and layout flag in eight bytes.
+
 **[Compare the new white marble vault and garden with this version](Marble.md)**
 
 This study records the ochre variant. Use `--ochre-vault` to reproduce these views.
@@ -84,7 +88,7 @@ Run from the repository root. Upload bytes depend on capture order. The broadsid
 
 ```sh
 cargo test --locked -p maybraid-world-playground -p urbanization-developments -p building-shaders --lib --example quarters
-cargo test --locked -p urbanization-developments --lib meridian_corpus -- --ignored --nocapture
+cargo test --locked -p urbanization-developments --lib meridian_short_corpus -- --ignored --nocapture
 export MAYBRAID_VISUAL_STYLE=native MAYBRAID_SHADOWS=low MAYBRAID_CANOPY_SHADOWS=proxy
 export MAYBRAID_SKY_PHASE=0.56 MAYBRAID_QUARTER_AUDIT=1
 cargo run --locked -p maybraid-world-playground --example quarters -- out/meridian 73 --ochre-vault \

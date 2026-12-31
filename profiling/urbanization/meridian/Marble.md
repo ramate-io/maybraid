@@ -1,5 +1,9 @@
 # Meridian · The white vault
 
+**[See the long arch, expanded park and wing interiors](Long.md)**
+
+These measurements describe the shorter layout. The current generator stores its seed and layout flag in eight bytes.
+
 [![The white vault from the approach](marble-rise.webp)](marble-rise.webp)
 
 The marble barrel rises **114 m above the deck**. Its 120 m span reaches over the six berth roofs. The gallery is still 5.04 m high. Find the courier above the customs houses to judge the height of the opening.
@@ -29,7 +33,7 @@ A narrow path curves between the reflecting pool and a 46 cm high stone seat. Th
 
 ## Circulation and cost
 
-Both options share one four-byte plan and the same one-byte floor addresses. Changing the vault leaves the ships, staircases and all 16 rooms in place. The five pairs of narrow daylight slots are openings in the shell. The sun uses existing metal and luminous finishes.
+Both short vaults share the same plan and one-byte floor addresses. Changing the vault leaves the ships, staircases and all 16 rooms in place. The five pairs of narrow daylight slots are openings in the shell. The sun uses existing metal and luminous finishes.
 
 The 512-seed survey follows both entrances to the garden and the path between the pool and the seat, along with the [port routes](README.md#routes-and-cost). The clearance probe tests the curved edges and the tree planters. It excludes foliage and the detailed ship skins. Player-controller traversal and hardware frame times remain unverified.
 
@@ -50,10 +54,10 @@ The renderer counted these triangles for the opaque district geometry on seed 73
 ```sh
 export MAYBRAID_VISUAL_STYLE=native MAYBRAID_SHADOWS=low MAYBRAID_CANOPY_SHADOWS=proxy
 export MAYBRAID_SKY_PHASE=0.56 MAYBRAID_QUARTER_AUDIT=1
-cargo run --locked -p maybraid-world-playground --example quarters -- out/marble 73 \
+cargo run --locked -p maybraid-world-playground --example quarters -- out/marble 73 --marble-vault \
   meridian-garden meridian-bench meridian-terrace span meridian-valley meridian-rise \
   meridian-face meridian-sun meridian-watch port meridian-approach meridian-portal flight
 cargo run --locked -p maybraid-world-playground --example quarters -- out/ochre 73 \
   --ochre-vault meridian-valley meridian-rise meridian-sun span meridian-face flight
-cargo test --locked -p urbanization-developments --lib meridian_corpus -- --ignored --nocapture
+cargo test --locked -p urbanization-developments --lib meridian_short_corpus -- --ignored --nocapture
 ```

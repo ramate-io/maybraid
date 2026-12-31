@@ -1,18 +1,21 @@
 use super::*;
 use apron::rail;
 
-pub(super) fn build(q: &mut Quarter, crossings: [f32; 3], vault: MeridianVault) {
-	// Keep all eleven stations. Shorten the springings over the three
-	// transverse passages, including the inlaid inner skin.
-	for i in 0..11 {
+pub(super) fn build(q: &mut Quarter, plan: MeridianPlan, vault: MeridianVault) {
+	let crossings = plan.crossings();
+	let dx = plan.offset();
+	let dz = plan.extension();
+	let count = 11 + (dz / 5.) as usize;
+	for i in 0..count {
 		let z = 5. - 5. * i as f32;
 		let open = crossings.contains(&z);
 		match vault {
+			MeridianVault::Long => long::station(q, i, z, crossings),
 			MeridianVault::Marble => marble::station(q, i, z, open),
 			MeridianVault::Ochre => ochre(q, i, z, open),
 		}
 		for s in [-1., 1.] {
-			let guide = if vault == MeridianVault::Marble { 2.85 } else { 10. };
+			let guide = if vault == MeridianVault::Ochre { 10. } else { 2.85 };
 			for (x, w, finish) in
 				[(guide, 0.61, TEAL), (guide - 0.43, 0.093, COPPER), (guide + 0.43, 0.093, COPPER)]
 			{
@@ -25,54 +28,75 @@ pub(super) fn build(q: &mut Quarter, crossings: [f32; 3], vault: MeridianVault) 
 					if open { OPAL } else { LAMP },
 				);
 			}
-			if open {
-				let x = s * 27.;
-				q.block(v(x, GALLERY - 0.23, z), v(16.6, 0.46, 4.98), TEAL);
-				// The open strip joins both galleries to the inner walk.
-				for side in [-1., 1.] {
-					rail(
-						q,
-						v(s * 19.9, GALLERY, z + side * 2.34),
-						v(s * 34.45, GALLERY, z + side * 2.34),
-					);
-					q.beam(
-						v(s * 21., 10.53, z + side * 2.32),
-						v(s * 32.4, 10.53, z + side * 2.32),
-						0.28,
-						BRONZE,
-					);
-					q.block(v(s * 26.7, 10.41, z + side * 2.32), v(9.84, 0.14, 0.16), OPAL);
+			q.section(Vec3::X * (s * dx), 0., |q| {
+				if open && plan.is_long() {
+					long::hall(q, s, z);
+				} else if open {
+					let x = s * 27.;
+					q.block(v(x, GALLERY - 0.23, z), v(16.6, 0.46, 4.98), TEAL);
+					// The open strip joins both galleries to the inner walk.
+					for side in [-1., 1.] {
+						rail(
+							q,
+							v(s * 19.9, GALLERY, z + side * 2.34),
+							v(s * 34.45, GALLERY, z + side * 2.34),
+						);
+						q.beam(
+							v(s * 21., 10.53, z + side * 2.32),
+							v(s * 32.4, 10.53, z + side * 2.32),
+							0.28,
+							BRONZE,
+						);
+						q.block(v(s * 26.7, 10.41, z + side * 2.32), v(9.84, 0.14, 0.16), OPAL);
+					}
+				} else {
+					let in_hall = plan.is_long() && crossings.iter().any(|&c| (z - c).abs() <= 5.);
+					if !in_hall {
+						for x in [19.53, 34.42] {
+							rail(q, v(s * x, GALLERY, z - 2.47), v(s * x, GALLERY, z + 2.47));
+						}
+					}
+					let p = v(s * 19., 0., z);
+					q.batter(p + Vec3::Y * 2.32, v(2.05, 4.64, 2.57), 0.59, DARK);
+					q.beam(p + Vec3::Y * 1.1, p + v(-s * 2.68, 4.68, 0.), 0.58, COPPER);
+					q.block(p + v(-s * 1.01, 2.31, 0.), v(0.16, 1.97, 0.24), OPAL);
 				}
-			} else {
-				for x in [19.53, 34.42] {
-					rail(q, v(s * x, GALLERY, z - 2.47), v(s * x, GALLERY, z + 2.47));
-				}
-				let p = v(s * 19., 0., z);
-				q.batter(p + Vec3::Y * 2.32, v(2.05, 4.64, 2.57), 0.59, DARK);
-				q.beam(p + Vec3::Y * 1.1, p + v(-s * 2.68, 4.68, 0.), 0.58, COPPER);
-				q.block(p + v(-s * 1.01, 2.31, 0.), v(0.16, 1.97, 0.24), OPAL);
-			}
+			});
 		}
 	}
 	for s in [-1., 1.] {
-		q.block(v(17.87 * s, GALLERY - 0.255, -18.75), v(3.94, 0.51, 57.5), TEAL);
-		q.block(v(17.9 * s, GALLERY + 0.02, -18.75), v(2.84, 0.04, 57.5), flagstone(0x997f66));
-		for j in 0..11 {
+		q.section(Vec3::X * (s * dx), 0., |q| {
 			q.block(
-				v(17.9 * s, GALLERY + 0.044, 5. - j as f32 * 5.),
-				v(2.81, 0.02, 0.28),
-				if crossings.contains(&(5. - j as f32 * 5.)) { tessera(0x368177) } else { BRONZE },
+				v(17.87 * s, GALLERY - 0.255, -18.75 - dz * 0.5),
+				v(3.94, 0.51, 57.5 + dz),
+				TEAL,
 			);
-		}
-		rail(q, v(s * 16.04, GALLERY, -47.4), v(s * 16.04, GALLERY, 9.76));
-		rail(q, v(s * 16.04, GALLERY, -47.36), v(s * 19.7, GALLERY, -47.36));
-		rail(q, v(s * 19.56, GALLERY, 7.5), v(s * 19.56, GALLERY, 9.94));
-		rail(q, v(0., 0., -53.75), v(s * 47.9, 0., -53.75));
-		rail(q, v(s * 47.87, 0., -53.75), v(s * 47.87, 0., -48.));
-		rail(q, v(s * 7.07, 0., 31.8), v(s * 47.93, 0., 31.8));
-		for z in [-48., 30.] {
-			rail(q, v(s * 48., 0., z), v(s * 62.83, 0., z));
-		}
+			q.block(
+				v(17.9 * s, GALLERY + 0.02, -18.75 - dz * 0.5),
+				v(2.84, 0.04, 57.5 + dz),
+				flagstone(0x997f66),
+			);
+			for j in 0..count {
+				q.block(
+					v(17.9 * s, GALLERY + 0.044, 5. - j as f32 * 5.),
+					v(2.81, 0.02, 0.28),
+					if crossings.contains(&(5. - j as f32 * 5.)) {
+						tessera(0x368177)
+					} else {
+						BRONZE
+					},
+				);
+			}
+			rail(q, v(s * 16.04, GALLERY, -47.4 - dz), v(s * 16.04, GALLERY, 9.76));
+			rail(q, v(s * 16.04, GALLERY, -47.36 - dz), v(s * 19.7, GALLERY, -47.36 - dz));
+			rail(q, v(s * 19.56, GALLERY, 7.5), v(s * 19.56, GALLERY, 9.94));
+			rail(q, v(-dx * s, 0., -53.75 - dz), v(s * 47.9, 0., -53.75 - dz));
+			rail(q, v(s * 47.87, 0., -53.75 - dz), v(s * 47.87, 0., -48. - dz));
+			rail(q, v(s * (7.07 - dx), 0., 31.8), v(s * 47.93, 0., 31.8));
+			for z in [-48. - dz, 30.] {
+				rail(q, v(s * 48., 0., z), v(s * 62.83, 0., z));
+			}
+		});
 	}
 	if vault == MeridianVault::Ochre {
 		face(q);

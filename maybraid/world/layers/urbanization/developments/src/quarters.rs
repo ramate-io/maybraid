@@ -343,7 +343,7 @@ impl Quarter {
 			QuarterKind::PalmCourt => modern::build(&mut q, seed),
 			QuarterKind::LoomGate => modern::loom::build(&mut q, seed),
 			QuarterKind::BlackWeir => weir::build(&mut q, seed),
-			QuarterKind::Meridian => return Self::meridian(seed, MeridianVault::Marble),
+			QuarterKind::Meridian => return Self::meridian(seed, MeridianVault::Long),
 			QuarterKind::Eclipse => meridian::eclipse(&mut q, seed),
 		}
 		q

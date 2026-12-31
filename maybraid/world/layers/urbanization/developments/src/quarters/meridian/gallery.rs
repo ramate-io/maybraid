@@ -112,8 +112,7 @@ pub(super) fn build(q: &mut Quarter, b: Bay) {
 		rail(q, v(-1.38, GALLERY, -6.13), v(1.38, GALLERY, -6.13));
 	});
 	rail(q, v(6.57, GALLERY, -h), v(6.57, GALLERY, h));
-	if b.z.abs() > 14. {
-		let z = if b.z * b.side > 0. { h } else { -h };
+	if let Some(z) = b.end {
 		rail(
 			q,
 			v(-6.55, GALLERY, z - b.side.signum() * 0.01),
@@ -261,24 +260,12 @@ pub(super) fn customs(q: &mut Quarter, side: f32) {
 		}
 	});
 }
-pub(super) fn furnish(q: &mut Quarter, bay: Option<Bay>, upper: bool) {
-	let trade = match bay {
-		Some(b) if upper => (b.work + 2) % 4,
-		Some(b) => b.work,
-		None => {
-			if upper {
-				1
-			} else {
-				2
-			}
-		}
-	};
-	let width = if bay.is_some() { 0. } else { 3.65 };
+pub(super) fn furnish(q: &mut Quarter, shop: bool, upper: bool, trade: u8) {
 	for s in [-1., 1.] {
-		let x = if bay.is_some() { -0.34 } else { width * s };
+		let x = if shop { -0.34 } else { 3.65 * s };
 		q.section(
-			v(x, 0., if bay.is_some() { 3.19 * s } else { 0. }),
-			if bay.is_some() { FRAC_PI_2 } else { -s * FRAC_PI_2 },
+			v(x, 0., if shop { 3.19 * s } else { 0. }),
+			if shop { FRAC_PI_2 } else { -s * FRAC_PI_2 },
 			|q| {
 				q.group(Detail::Workroom, |q| {
 					furniture::table(q);
@@ -310,7 +297,7 @@ pub(super) fn furnish(q: &mut Quarter, bay: Option<Bay>, upper: bool) {
 							}
 						}
 					}
-					if bay.is_none() || upper {
+					if !shop || upper {
 						q.batter(v(0., 0.23, 1.19), v(2.97, 0.46, 0.44), 0.87, OAK);
 					}
 				});

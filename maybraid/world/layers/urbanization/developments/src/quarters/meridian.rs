@@ -13,6 +13,7 @@ mod apron;
 #[cfg(test)]
 mod checks;
 mod gallery;
+mod long;
 mod marble;
 mod plan;
 mod vault;
@@ -30,9 +31,10 @@ const BONE: u32 = Finish::Cast.tint(0xdcc5a2);
 const COPPER: u32 = brass(0xc38349);
 const DARK: u32 = basalt(0x51454b);
 
-/// Both vaults sit over the same streets, rooms and berths.
+/// The long arch adds two-storey halls inside both springings.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MeridianVault {
+	Long,
 	Marble,
 	Ochre,
 }
@@ -46,13 +48,15 @@ impl Quarter {
 }
 
 fn build(q: &mut Quarter, seed: u32, vault: MeridianVault) {
-	let plan = MeridianPlan::new(seed);
+	let plan = MeridianPlan::new(seed, vault);
+	let dx = plan.offset();
+	let dz = plan.extension();
 	let bays = plan.bays();
 	q.section(Vec3::Y * DECK, 0., |q| {
-		q.block(v(0., -7., -11.), v(96., 14., 86.), basalt(0x75635c));
-		vault::build(q, plan.crossings(), vault);
+		q.block(v(0., -7., -11. - dz * 0.5), v(96. + 2. * dx, 14., 86. + dz), basalt(0x75635c));
+		vault::build(q, plan, vault);
 		for side in [-1., 1.] {
-			gallery::customs(q, side);
+			q.section(Vec3::X * (side * dx), 0., |q| gallery::customs(q, side));
 		}
 		for bay in bays {
 			q.section(bay.at(), bay.yaw(), |q| {
@@ -61,25 +65,34 @@ fn build(q: &mut Quarter, seed: u32, vault: MeridianVault) {
 			});
 		}
 		apron::approach(q);
-		if vault == MeridianVault::Marble {
-			marble::garden(q, plan.crossings());
+		match vault {
+			MeridianVault::Long => long::garden(q, plan.crossings()),
+			MeridianVault::Marble => marble::garden(q, plan.crossings()),
+			MeridianVault::Ochre => (),
 		}
 	});
 	q.section(v(-8., 13., 16.), -0.45, |q| vessel::build(q, vessel::Class::Courier, 0));
+	q.view("meridian-length", v(153., 103., 145.), v(0., 36., -26.), 0.84);
+	q.view("meridian-axis", v(-8., 6., 27.), v(0., 41., -29.), 1.41);
 	q.view("meridian-valley", v(83., 75., 153.), v(0., 48., -12.), 0.91);
 	q.view("meridian-rise", v(-6., 6., 94.), v(0., 44., 0.), 1.14);
 	q.view("meridian-sun", v(12., 5., 18.), v(-3., 55., -17.), 1.34);
 	q.view("port", v(81., 62., 118.), v(0., 22., -8.), 0.99);
 	q.view("span", v(-3.8, 5., 47.), v(0., 24., -8.), 1.17);
 	q.view("flight", v(-19., 17., 28.), v(-5., 13., 11.), 0.98);
-	q.view("slip", v(54., 5.1, 32.), v(43., 5., 11.), 1.18);
-	q.view("meridian-map", v(0., 154., 0.1), v(0., 0., 0.), 0.88);
+	q.view("slip", v(54. + dx, 5.1, 32.), v(43. + dx, 5., 11.), 1.18);
+	q.view("meridian-map", v(0., 154. + dz * 1.8, 0.1 - dz * 0.5), v(0., 0., -dz * 0.5), 0.88);
 	q.view("meridian-approach", v(2.2, 3.63, 61.), v(0., 19., 1.), 1.15);
 	q.view("meridian-face", v(27., 23., 63.), v(-1., 23., -5.), 1.15);
-	q.view("meridian-customs", v(22.8, 3.62, 25.9), v(25.85, 3.55, 17.), 1.25);
-	q.view("meridian-watch", v(17.9, 8.69, 1.), v(-3., 13., -26.), 1.29);
+	q.view("meridian-customs", v(22.8 + dx, 3.62, 25.9), v(25.85 + dx, 3.55, 17.), 1.25);
+	q.view("meridian-watch", v(17.9 + dx, 8.69, 1.), v(-3., 13., -26.), 1.29);
 	let through = plan.crossings()[1];
-	q.view("meridian-portal", v(13., 3.62, through - 1.), v(36., 4.4, through + 0.5), 1.2);
+	q.view(
+		"meridian-portal",
+		v(13. + dx, 3.62, through - 1.),
+		v(36. + dx, 4.4, through + 0.5),
+		1.2,
+	);
 	for (i, bay) in bays.iter().copied().enumerate() {
 		q.section(bay.at() + Vec3::Y * DECK, bay.yaw(), |q| {
 			if i == 2 {

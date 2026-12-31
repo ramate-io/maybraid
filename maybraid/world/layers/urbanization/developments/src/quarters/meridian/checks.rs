@@ -9,10 +9,10 @@ struct Survey {
 const R: f32 = 0.34;
 impl Survey {
 	fn cell(d: f32) -> usize {
-		((d + 80.) / 4.).clamp(0., 39.) as usize
+		((d + 100.) / 4.).clamp(0., 49.) as usize
 	}
 	fn new(parts: Vec<Instance>) -> Self {
-		let mut bins = vec![Vec::new(); 1600];
+		let mut bins = vec![Vec::new(); 2500];
 		for (i, p) in parts.iter().enumerate() {
 			let s = p.scale;
 			let half = match p.form {
@@ -31,7 +31,7 @@ impl Survey {
 			let (lo, hi) = (p.center - extent, p.center + extent);
 			for ix in Self::cell(lo.x)..=Self::cell(hi.x) {
 				for iz in Self::cell(lo.z)..=Self::cell(hi.z) {
-					bins[ix + 40 * iz].push(i);
+					bins[ix + 50 * iz].push(i);
 				}
 			}
 		}
@@ -39,7 +39,7 @@ impl Survey {
 	}
 	fn probe(&self, at: Vec3) {
 		let mut supported = false;
-		for &i in &self.bins[Self::cell(at.x) + 40 * Self::cell(at.z)] {
+		for &i in &self.bins[Self::cell(at.x) + 50 * Self::cell(at.z)] {
 			let p = &self.parts[i];
 			let d = p.rotation.inverse() * (at - p.center);
 			let s = p.scale;
@@ -125,6 +125,8 @@ fn routes(seed: u32, vault: MeridianVault) {
 	let plan = *q.ports.as_deref().unwrap();
 	let bays = plan.bays();
 	let base = q.parts.len();
+	let dx = plan.offset();
+	let dz = plan.extension();
 	let mut counts = Vec::new();
 	for id in plan.rooms() {
 		let floor = plan.detail(id);
@@ -135,10 +137,14 @@ fn routes(seed: u32, vault: MeridianVault) {
 		counts.push(floor.parts.len());
 		q.parts.extend(floor.parts);
 	}
-	assert_eq!(counts.len(), 16);
+	assert_eq!(counts.len(), if plan.is_long() { 28 } else { 16 });
 	counts.sort_unstable();
 	let bound = base + counts.iter().rev().take(MeridianPlan::LIMIT).sum::<usize>();
-	assert!(bound * size_of::<Instance>() < 384 * 1024, "{bound} instances");
+	assert!(
+		bound * size_of::<Instance>() < 384 * 1024,
+		"{bound} instances, {} bytes",
+		bound * size_of::<Instance>()
+	);
 	let survey = Survey::new(q.parts);
 	if vault == MeridianVault::Marble {
 		let hull = q.views.iter().find(|v| v.name == "meridian-hull").unwrap();
@@ -164,25 +170,65 @@ fn routes(seed: u32, vault: MeridianVault) {
 		}
 	}
 	let at = |x, y, z| v(x, y + DECK, z);
-	survey.line(at(0., 0., 63.), at(0., 0., -52.));
+	if plan.is_long() {
+		let [a, b, c] = plan.crossings();
+		let z = (a + b) * 0.5;
+		let roots = q.trees.iter().filter(|p| p.z < 0.).count();
+		assert_eq!(roots, 17);
+		assert_eq!(q.trees.len(), 31);
+		for side in [-1., 1.] {
+			survey.line(at(5. * side, 0., 15.), at(42. * side, 0., 15.));
+			survey.line(at(42. * side, 0., 15.), at(42. * side, 0., a));
+		}
+		// Follow both curved walks from one cross street to the next.
+		for (r, arc) in [(28.6, 0.37), (20.1, 0.54)] {
+			let path = |t: f32| at(42. - r * t.cos(), 0., z + r * t.sin());
+			for (sign, street) in [(1., a), (-1., b)] {
+				let tip = path(sign * arc);
+				survey.line(at(tip.x, 0., street), tip);
+				for j in 0..32 {
+					let dt = arc * sign / 32.;
+					survey.line(path(j as f32 * dt), path((j + 1) as f32 * dt));
+				}
+			}
+		}
+		survey.line(at(-10., 0., b), at(-10., 0., c));
+		survey.line(at(-39., 0., b), at(-39., 0., c));
+		survey.line(at(-10., 0., (b + c) * 0.5), at(-39., 0., (b + c) * 0.5));
+		// Leave the centre line in each wing to reach both tables.
+		for z in plan.crossings() {
+			for x in [-54., 54.] {
+				for y in [0., GALLERY] {
+					for sign in [-1., 1.] {
+						survey.line(at(x, y, z), at(x, y, z + sign * 1.84));
+						survey.line(at(x - 4., y, z + sign * 1.84), at(x + 4., y, z + sign * 1.84));
+						for end in [-4.3, 4.3] {
+							survey.line(at(x + end, y, z), at(x + end, y, z + sign * 4.37));
+						}
+					}
+				}
+			}
+		}
+	}
+	survey.line(at(0., 0., 63.), at(0., 0., -52. - dz));
 	for j in 0..30 {
 		survey.probe(at(0., -0.18 * j as f32, 63.175 + 0.35 * j as f32));
 	}
 	for s in [-1., 1.] {
-		survey.line(at(0., 0., 28.), at(45.6 * s, 0., 28.));
-		survey.line(at(25. * s, 0., 28.), at(25. * s, 0., 10.97));
+		survey.line(at(0., 0., 28.), at((45.6 + dx) * s, 0., 28.));
+		survey.line(at((25. + dx) * s, 0., 28.), at((25. + dx) * s, 0., 10.97));
 		for y in [0., GALLERY] {
-			let path = |x, z| at(x * s, y, z);
+			let path = |x, z| at((x + dx) * s, y, z);
 			survey.line(path(25., 11.), path(25., 24.4));
 			survey.line(path(25., 11.), path(35.62, 11.));
-			survey.line(path(35.62, 28.), path(35.62, -46.));
-			survey.line(path(45.62, 28.), path(45.62, -46.));
+			survey.line(path(35.62, 28.), path(35.62, -46. - dz));
+			survey.line(path(45.62, 28.), path(45.62, -46. - dz));
 			for z in plan.crossings() {
-				survey.line(path(if y == 0. { 0. } else { 17.9 }, z), path(35.62, z));
+				survey.line(path(if y == 0. { -dx } else { 17.9 }, z), path(35.62, z));
 			}
 		}
-		survey.line(at(17.9 * s, GALLERY, -46.), at(17.9 * s, GALLERY, 11.));
-		survey.line(at(17.9 * s, GALLERY, 11.), at(25. * s, GALLERY, 11.));
+		survey.line(at((17.9 + dx) * s, GALLERY, -46. - dz), at((17.9 + dx) * s, GALLERY, 11.));
+		survey.line(at((17.9 + dx) * s, GALLERY, 11.), at((25. + dx) * s, GALLERY, 11.));
 	}
 	for b in bays {
 		let pos = |x, y, z| b.at() + v(x * b.side, y + DECK, z * b.side);
@@ -219,9 +265,10 @@ fn routes(seed: u32, vault: MeridianVault) {
 
 #[test]
 fn meridian_routes() {
-	assert_eq!(size_of::<MeridianPlan>(), 4);
+	assert_eq!(size_of::<MeridianPlan>(), 8);
 	assert_eq!(size_of::<PortRoom>(), 1);
 	for seed in [0, 17, 73, 114, u32::MAX] {
+		routes(seed, MeridianVault::Long);
 		routes(seed, MeridianVault::Marble);
 	}
 }
@@ -229,7 +276,8 @@ fn meridian_routes() {
 #[test]
 fn meridian_vaults_share_the_port() {
 	for seed in [0, 73, 114] {
-		let marble = Quarter::generate(QuarterKind::Meridian, seed);
+		let long = Quarter::generate(QuarterKind::Meridian, seed);
+		let marble = Quarter::meridian(seed, MeridianVault::Marble);
 		let ochre = Quarter::meridian(seed, MeridianVault::Ochre);
 		assert_eq!(marble.ports, ochre.ports);
 		assert_eq!(marble.trees.len(), ochre.trees.len() + 3);
@@ -242,6 +290,15 @@ fn meridian_vaults_share_the_port() {
 		};
 		assert_eq!(arch(&ochre), 58.);
 		assert_eq!(arch(&marble), 114.);
+		assert_eq!(arch(&long), 108.);
+		assert_eq!(long.ports.as_ref().unwrap().rooms().count(), 28);
+		let ribs = long
+			.parts
+			.iter()
+			.filter(|p| matches!(p.form, Form::Arc { inner: 80 | 82, .. }) && p.scale.x > 58.)
+			.collect::<Vec<_>>();
+		assert_eq!(ribs.len(), 19);
+		assert_eq!(ribs.first().unwrap().center.z - ribs.last().unwrap().center.z + 5., 95.);
 		routes(seed, MeridianVault::Ochre);
 	}
 }
@@ -251,15 +308,24 @@ fn meridian_vaults_share_the_port() {
 fn meridian_corpus() {
 	let mut variants = std::collections::BTreeSet::new();
 	for seed in 0..512 {
-		let plan = MeridianPlan::new(seed);
+		let plan = MeridianPlan::new(seed, MeridianVault::Long);
 		let bays = plan.bays();
 		assert_eq!(bays.iter().filter(|b| b.ship.is_some()).count(), 4);
 		variants.insert(bays.map(|b| (b.turn > 0., b.ship.map(|c| c as u8))));
-		routes(seed, MeridianVault::Marble);
+		routes(seed, MeridianVault::Long);
 	}
 	eprintln!(
-		"Meridian 512 seeds, {} stair and vessel layouts, 8192 furnished floors",
+		"Meridian 512 seeds, {} stair and vessel layouts, 14336 furnished floors",
 		variants.len()
 	);
 	assert!(variants.len() > 400);
+}
+
+#[test]
+#[ignore = "the two shorter Meridian variants"]
+fn meridian_short_corpus() {
+	for seed in 0..512 {
+		routes(seed, MeridianVault::Marble);
+		routes(seed, MeridianVault::Ochre);
+	}
 }

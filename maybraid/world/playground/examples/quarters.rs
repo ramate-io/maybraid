@@ -1,5 +1,5 @@
 //! Photograph generated districts on a streamed Discovery site.
-//! cargo run -p maybraid-world-playground --example quarters -- OUT [seed] [--disk-gate|--gallery-gate] [--inlaid] [--ochre-vault] [view ...]
+//! cargo run -p maybraid-world-playground --example quarters -- OUT [seed] [--disk-gate|--gallery-gate] [--inlaid] [--ochre-vault|--marble-vault] [view ...]
 #[path = "quarters/arcade.rs"]
 mod arcade;
 #[path = "quarters/district.rs"]
@@ -62,12 +62,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 	let seed = args.next().map(|v| v.parse()).transpose()?.unwrap_or(73);
 	let mut selected: Vec<_> = args.collect();
 	let mut gate = ExchangeGate::default();
-	let mut vault = MeridianVault::Marble;
+	let mut vault = MeridianVault::Long;
 	let mut road = ExchangePaving::Flagstone;
 	selected.retain(|arg| {
 		match arg.as_str() {
 			"--disk-gate" => gate = ExchangeGate::Round,
 			"--gallery-gate" => gate = ExchangeGate::Gallery,
+			"--marble-vault" => vault = MeridianVault::Marble,
 			"--ochre-vault" => vault = MeridianVault::Ochre,
 			"--inlaid" => road = ExchangePaving::Inlaid,
 			_ => return true,
@@ -722,10 +723,14 @@ fn compose(
 			return;
 		};
 
-		// Three surveyed sites from the same valley. Wait for all terrain
+		// Surveyed sites in the same valley. Wait for all terrain
 		// samples before accepting a pad. Use the high side as street datum
 		// and extend the masonry footings into the downhill bank.
 		let (x, z, yaw) = match kind {
+			// The long arch reaches the river at the short vault's position.
+			QuarterKind::Meridian if q.ports.as_ref().is_some_and(|p| p.is_long()) => {
+				(21648., 20792., 1.35)
+			}
 			QuarterKind::OldCity => (21618., 20762., -2.41),
 			QuarterKind::Exchange => (21618., 20762., 0.73),
 			QuarterKind::Choir
@@ -741,7 +746,11 @@ fn compose(
 			}
 		};
 		let mut site = Transform::from_xyz(x, 0., z).with_rotation(Quat::from_rotation_y(yaw));
-		let half = kind.foundation();
+		let half = if q.ports.as_ref().is_some_and(|p| !p.is_long()) {
+			Vec2::splat(66.)
+		} else {
+			kind.foundation()
+		};
 		let mut high = f32::NEG_INFINITY;
 		let mut low = f32::INFINITY;
 		for row in -16..=16 {
