@@ -7,6 +7,7 @@ use urbanization_developments::quarters::survey::Survey;
 pub(super) struct Walk {
 	survey: Survey,
 	wing: bool,
+	landmarks: Option<[View; 3]>,
 	foot: Vec3,
 	start: Vec3,
 	hall: Vec3,
@@ -26,14 +27,31 @@ impl Walk {
 		} else {
 			(pos("eclipse-bridge"), pos("eclipse-crescent"), 0.)
 		};
+		let landmarks = q.eclipse.map(|_| {
+			["eclipse-low", "eclipse-turn", "eclipse-nave"]
+				.map(|name| *q.views.iter().find(|v| v.name == name).unwrap())
+		});
 		let mut parts = q.parts.clone();
+		if let Some(plan) = q.eclipse {
+			for id in plan.rooms() {
+				parts.extend(plan.detail(id).parts);
+			}
+		}
 		if let Some(plan) = q.ports.as_deref() {
 			for room in plan.rooms() {
 				parts.extend(plan.detail(room).parts);
 			}
 		}
-		let mut walk =
-			Self { survey: Survey::new(parts), wing, foot: start, start, hall, yaw, pitch: 0. };
+		let mut walk = Self {
+			survey: Survey::new(parts),
+			landmarks,
+			wing,
+			foot: start,
+			start,
+			hall,
+			yaw,
+			pitch: 0.,
+		};
 		walk.advance(Vec3::ZERO);
 		walk.start = walk.foot;
 		walk
@@ -76,6 +94,20 @@ impl Walk {
 			} else {
 				-FRAC_PI_2 * side
 			};
+		}
+		if let Some(landmarks) = self.landmarks {
+			for (key, view) in
+				[KeyCode::KeyL, KeyCode::KeyT, KeyCode::KeyN].into_iter().zip(landmarks)
+			{
+				if keys.just_pressed(key) {
+					if let Some(foot) = self.survey.step(view.eye - Vec3::Y * EYE) {
+						self.foot = foot;
+						let forward = (view.target - view.eye).normalize();
+						self.yaw = (-forward.x).atan2(-forward.z);
+						self.pitch = forward.y.asin();
+					}
+				}
+			}
 		}
 		let axis = |a, b| (keys.pressed(a) as i32 - keys.pressed(b) as i32) as f32;
 		let dt = dt.min(0.1);
@@ -169,7 +201,7 @@ fn eclipse_walk_climbs_both_flights_from_the_bridge() {
 	let mut walk = Walk::new(&Quarter::generate(QuarterKind::Eclipse, 73));
 	let mut keys = ButtonInput::default();
 	keys.press(KeyCode::KeyF);
-	assert!((walk.view(&keys, 0.016).eye.y - 13.34).abs() < 0.01);
+	assert!((walk.view(&keys, 0.016).eye.y - 17.18).abs() < 0.01);
 	keys.reset_all();
 	keys.press(KeyCode::KeyR);
 	walk.view(&keys, 0.016);
@@ -197,6 +229,24 @@ fn eclipse_walk_climbs_both_flights_from_the_bridge() {
 		assert!(walk.foot.xz().distance(target) < 0.02, "{:?} heading to {target:?}", walk.foot);
 		high = high.max(walk.foot.y);
 	}
-	assert!((high - 11.749).abs() < 0.01);
+	assert!((high - 15.589).abs() < 0.01);
 	assert!(walk.foot.distance(walk.start) < 0.02);
+}
+
+#[test]
+fn eclipse_landmarks_are_on_walkable_floors() {
+	for seed in [73, 0, 114, 4, 6] {
+		let q = Quarter::generate(QuarterKind::Eclipse, seed);
+		let mut walk = Walk::new(&q);
+		for (key, view) in [KeyCode::KeyL, KeyCode::KeyT, KeyCode::KeyN]
+			.into_iter()
+			.zip(walk.landmarks.unwrap())
+		{
+			let mut keys = ButtonInput::default();
+			keys.press(key);
+			let result = walk.view(&keys, 0.016);
+			assert!(result.eye.distance(view.eye) < 0.08, "{seed} {key:?} {:?}", result.eye);
+			assert!((result.target - result.eye).dot((view.target - view.eye).normalize()) > 0.999);
+		}
+	}
 }

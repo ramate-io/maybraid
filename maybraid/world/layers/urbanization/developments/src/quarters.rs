@@ -30,7 +30,7 @@ mod walk;
 mod weir;
 pub use bazaar::{ExchangeGate, ExchangePaving, ExchangePlan, ShopFloor};
 pub use choir::{HornSkin, PodSkin, VesperPlan, VesperRoom};
-pub use eclipse::sky_profile;
+pub use eclipse::{sky_profile, EclipseHall, EclipsePlan, EclipseRoom};
 pub use fold::{FoldPlan, FoldRoom, FoldSkin};
 pub use meridian::{port_veil, Hull, MeridianPlan, MeridianVault, PortRoom, PORT_EAVE};
 pub use modern::loom::{CourtDeck, CourtPlan, CourtRoom};
@@ -181,6 +181,7 @@ pub struct Quarter {
 	pub orra: Option<Box<OrraPlan>>,
 	pub vesper: Option<Box<VesperPlan>>,
 	pub ports: Option<Box<MeridianPlan>>,
+	pub eclipse: Option<EclipsePlan>,
 	origin: Vec3,
 	rotation: Quat,
 }

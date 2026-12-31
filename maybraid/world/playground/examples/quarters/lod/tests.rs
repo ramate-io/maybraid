@@ -492,3 +492,32 @@ fn eclipse_shell_has_two_faces_and_an_open_crown() {
 	}
 	assert!(faces[0] > 0 && faces[0] == faces[1]);
 }
+
+#[test]
+fn eclipse_pages_round_trip_across_all_halls() {
+	assert!(size_of::<EclipsePlan>() <= 8);
+	assert_eq!(size_of::<EclipseRoom>(), 1);
+	let mut templates = Templates::default();
+	let mut halls = Vec::new();
+	for seed in [73, 0, 114, 4, 6] {
+		let q = Quarter::generate(QuarterKind::Eclipse, seed);
+		let recipe = q.eclipse.unwrap();
+		assert!(!halls.contains(&recipe.hall));
+		halls.push(recipe.hall);
+		let mut active = Vec::new();
+		for id in recipe.rooms() {
+			let page = recipe.detail(id);
+			assert_eq!(page, recipe.detail(id));
+			check_page(&page, &mut templates);
+			active = recipe.select(recipe.position(id), &active);
+			assert!(active.contains(&id) && active.len() <= EclipsePlan::LIMIT);
+		}
+		for view in &q.views {
+			active = recipe.select(view.eye, &active);
+			assert!(active.len() <= EclipsePlan::LIMIT);
+			if view.name == "eclipse" {
+				assert!(active.is_empty());
+			}
+		}
+	}
+}

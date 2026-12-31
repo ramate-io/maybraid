@@ -12,7 +12,7 @@ pub fn sky_profile(t: f32) -> (f32, f32) {
 pub(super) fn build(q: &mut Quarter, plan: Plan) {
 	let h = SeededHash::new(plan.seed);
 	q.instance(Form::Firmament, HUB, Vec3::splat(R), Quat::IDENTITY, Finish::Slate.tint(0x19243a));
-	let ceramic = [
+	let mut ceramic = [
 		tile(0x124654),
 		tile(0x255666),
 		tile(0x132e42),
@@ -20,6 +20,16 @@ pub(super) fn build(q: &mut Quarter, plan: Plan) {
 		glaze(0x236568),
 		tile(0x28515c),
 	];
+	if plan.dark {
+		ceramic = [
+			tile(0x261e35),
+			glaze(0x463044),
+			tile(0x194650),
+			tile(0x523548),
+			tile(0x1c2735),
+			glaze(0x3f4859),
+		];
+	}
 	// Reduce the number of tiles around the smaller courses at the
 	// crown. Brass and ivory follow a continuous fold across the joints.
 	const ROWS: u32 = 32;

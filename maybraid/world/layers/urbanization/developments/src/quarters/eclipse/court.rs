@@ -5,12 +5,16 @@ pub(super) const RISE: f32 = ABOVE / STEPS as f32;
 const TREAD: f32 = 14.53;
 const WALK: f32 = 10.81;
 
-pub(super) fn build(q: &mut Quarter) {
+pub(super) fn build(q: &mut Quarter, plan: Plan) {
+	let stone = if plan.dark { basalt(0x625055) } else { CHALK };
 	// The flights rise past the side doors. Three ground-level openings
 	// break the heavy drum, with a continuous cornice tying it together.
 	for side in [-1., 1.] {
-		band(q, 49. * side, 62, 16.89, 86, 12.51, 12.51, CHALK);
-		band(q, 140. * side, 80, 16.89, 86, 12.51, 12.51, CHALK);
+		band(q, 49. * side, 62, 16.89, 86, 12.51, 12.51, stone);
+		// The two rear gates open above the stair landings.
+		band(q, 125. * side, 50, 16.89, 86, 12.51, 12.51, stone);
+		band(q, 170. * side, 20, 16.89, 86, 12.51, 12.51, stone);
+		band(q, 155. * side, 10, 16.89, 86, ABOVE, ABOVE, stone);
 		band(q, 90. * side, 20, 16.89, 86, 12.51, 8.31, CHALK);
 		band(q, 90. * side, 20, 16.93, 85, 4.41, 0.25, GOLD);
 		for (y, h, r, mat) in [
@@ -20,7 +24,8 @@ pub(super) fn build(q: &mut Quarter) {
 			(12.11, 0.28, 17.62, COPPER),
 			(12.53, 0.43, 17.19, INK),
 		] {
-			band(q, 90. * side, 180, r, 82, y, h, mat);
+			band(q, 75. * side, 150, r, 82, y, h, mat);
+			band(q, 170. * side, 20, r, 82, y, h, mat);
 		}
 		// Inside edge of the gallery. Leave the entire central well open.
 		band(q, 90. * side, 180, WALK, 71, ABOVE, 0.62, WHITE);
@@ -52,33 +57,35 @@ pub(super) fn build(q: &mut Quarter) {
 			q.beam(at + Vec3::Y * 9., at + Vec3::Y * 5.22, 0.044, COPPER);
 			q.instance(Form::Shard, at + Vec3::Y * 4.6, v(0.37, 1.35, 0.33), Quat::IDENTITY, LIGHT);
 		}
-		q.block(v(side * 2.22, 0.021, 7.6), v(0.65, 0.044, 20.4), tessera(0x216169));
-		q.block(v(side * 1.85, 0.04, 7.6), v(0.078, 0.047, 20.4), GOLD);
+		q.block(v(side * 2.22, 0.021, 8.9), v(0.65, 0.044, 17.8), tessera(0x216169));
+		q.block(v(side * 1.85, 0.04, 8.9), v(0.078, 0.047, 17.8), GOLD);
 	}
 	band(q, 0., 36, 16.89, 86, 12.51, 2.69, CHALK);
 	band(q, 0., 54, TREAD, 74, ABOVE, 0.62, WHITE);
 	band(q, 180., 90, TREAD, 74, ABOVE, 0.62, WHITE);
-	// A quiet basin catches the colour of the suspended sun.
-	q.section(v(0., 0., -6.), 0., |q| {
-		q.cylinder(Vec3::Y * 0.09, 4.18, 0.18, WHITE);
-		q.cylinder(Vec3::Y * 0.245, 3.81, 0.14, INK);
-		q.cylinder(Vec3::Y * 0.328, 3.57, 0.056, Finish::Pool.tint(0x196065));
-		q.torus(Vec3::Y * 0.35, 3.61, 0.056, Quat::IDENTITY, GOLD);
-		for i in -4i32..=4 {
-			let h = 5.7 - i.abs() as f32 * 0.91;
-			q.instance(
-				Form::Shard,
-				v(i as f32 * 0.47, h * 0.5 + 0.34, -0.25),
-				v(0.32, h, 0.34),
-				Quat::IDENTITY,
-				if i == 0 { LIGHT } else { GOLD },
-			);
-		}
-	});
+	if matches!(plan.hall, EclipseHall::Sanctum | EclipseHall::Reliquary) {
+		// A quiet basin catches the colour of the suspended sun.
+		q.section(v(0., 0., -6.), 0., |q| {
+			q.cylinder(Vec3::Y * 0.09, 4.18, 0.18, WHITE);
+			q.cylinder(Vec3::Y * 0.245, 3.81, 0.14, INK);
+			q.cylinder(Vec3::Y * 0.328, 3.57, 0.056, Finish::Pool.tint(0x196065));
+			q.torus(Vec3::Y * 0.35, 3.61, 0.056, Quat::IDENTITY, GOLD);
+			for i in -4i32..=4 {
+				let h = 5.7 - i.abs() as f32 * 0.91;
+				q.instance(
+					Form::Shard,
+					v(i as f32 * 0.47, h * 0.5 + 0.34, -0.25),
+					v(0.32, h, 0.34),
+					Quat::IDENTITY,
+					if i == 0 { LIGHT } else { GOLD },
+				);
+			}
+		});
+	}
 	q.light(v(0., 5., -4.), 0xffad5e, 34000., 14.);
 	q.light(v(0., 6.8, 7.), 0xffe3ac, 42000., 16.);
 	apse(q);
-	portal(q);
+	portal(q, stone);
 	q.view("eclipse-nave", v(0., 1.65, 11.6), v(0., 9.1, -5.), 1.36);
 	q.view("eclipse-steps", polar(18., 12.42, 1.64), polar(48., 12.35, 3.76), 1.22);
 	q.view("eclipse-stair", polar(110., 12.41, 1.62 + RISE * 42.), polar(141., 12.3, 10.3), 1.19);
@@ -156,14 +163,14 @@ fn stair(q: &mut Quarter, side: f32) {
 	q.beam(b, b + Vec3::Y, 0.16, INK);
 }
 
-fn portal(q: &mut Quarter) {
+fn portal(q: &mut Quarter, stone: u32) {
 	// The tall cut in the drum is lined with receding stone and enamel.
 	for (r, h, z, d, inner, mat) in [
 		(9.4, 12.87, 16., 3.6, 76, WHITE),
 		(8.8, 12.1, 17.86, 0.25, 97, GOLD),
 		(7.33, 10.37, 16., 4.03, 85, INK),
 		(6.35, 8.99, 16.1, 4.14, 91, COPPER),
-		(5.88, 8.54, 16., 4.56, 72, CHALK),
+		(5.88, 8.54, 16., 4.56, 72, stone),
 		(4.41, 6.34, 16.2, 4.55, 91, JADE),
 	] {
 		q.arc(v(0., 0., z), v(r, h, d), Quat::IDENTITY, 180, inner, mat);

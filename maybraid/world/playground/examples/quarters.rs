@@ -1,6 +1,8 @@
 //! Photograph generated districts on a streamed Discovery site.
 //! cargo run -p maybraid-world-playground --example quarters -- OUT [seed] [--disk-gate|--gallery-gate] [--inlaid] [--ochre-vault|--marble-vault] [view ...]
+//! Use OUT 73 --eclipse-seeds=73,0,114,4,6 VIEW ... to capture matched sites.
 //! Use OUT 73 --walk-eclipse for the globe. F visits the gallery, R returns to the bridge.
+//! L starts below the bridge, T at the spire stair and N inside the nave.
 //! Use OUT 73 --walk-wing for Meridian. WASD moves, arrows look, Tab switches sides,
 //! F visits the upper hall, R returns to the crossing and Escape exits.
 #[path = "quarters/arcade.rs"]
@@ -44,10 +46,10 @@ use std::{
 	time::Duration,
 };
 use urbanization_developments::quarters::{
-	CourtPlan, CourtRoom, ExchangeGate, ExchangePaving, ExchangePlan, Finish, FoldPlan, FoldRoom,
-	Form, Instance, MarketTradition, MeridianPlan, MeridianVault, OrraPlan, OrraRoom, PodSkin,
-	PortRoom, Quarter, QuarterKind, RainSkin, ShopFloor, VesperPlan, VesperRoom, View, WeirFloor,
-	WeirPlan,
+	CourtPlan, CourtRoom, EclipseHall, EclipsePlan, EclipseRoom, ExchangeGate, ExchangePaving,
+	ExchangePlan, Finish, FoldPlan, FoldRoom, Form, Instance, MarketTradition, MeridianPlan,
+	MeridianVault, OrraPlan, OrraRoom, PodSkin, PortRoom, Quarter, QuarterKind, RainSkin,
+	ShopFloor, VesperPlan, VesperRoom, View, WeirFloor, WeirPlan,
 };
 use world_player::PlaygroundMode;
 
@@ -56,6 +58,7 @@ struct Study {
 	walk: Option<walk::Walk>,
 	site: Transform,
 	output: PathBuf,
+	series: bool,
 	queue: VecDeque<(QuarterKind, Quarter)>,
 	phase: f32,
 	hillside: Option<(u32, Vec<String>, MarketTradition)>,
@@ -67,6 +70,24 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 	std::fs::create_dir_all(&output)?;
 	let seed = args.next().map(|v| v.parse()).transpose()?.unwrap_or(73);
 	let mut selected: Vec<_> = args.collect();
+	let mut hall = None;
+	let mut series = Vec::new();
+	for option in &selected {
+		if let Some(names) = option.strip_prefix("--eclipse-seeds=") {
+			series = names.split(',').map(str::parse::<u32>).collect::<Result<_, _>>()?;
+		}
+		if let Some(name) = option.strip_prefix("--eclipse-hall=") {
+			hall = Some(match name {
+				"sanctum" => EclipseHall::Sanctum,
+				"repository" => EclipseHall::Repository,
+				"garden" => EclipseHall::Garden,
+				"assembly" => EclipseHall::Assembly,
+				"reliquary" => EclipseHall::Reliquary,
+				_ => return Err("unknown eclipse hall".into()),
+			});
+		}
+	}
+	selected.retain(|a| !a.starts_with("--eclipse-seeds=") && !a.starts_with("--eclipse-hall="));
 	let walking = if selected.iter().any(|s| s == "--walk-eclipse") {
 		selected = vec!["eclipse-bridge".into()];
 		Some(QuarterKind::Eclipse)
@@ -96,7 +117,27 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 	if hillside {
 		selected.remove(0);
 	}
+	if !series.is_empty() && (hillside || walking.is_some()) {
+		return Err("Eclipse series requires still cameras".into());
+	}
 	let mut queue = VecDeque::new();
+	let eclipse = |n| {
+		let mut recipe = EclipsePlan::new(n);
+		if let Some(h) = hall {
+			recipe.hall = h;
+		}
+		Quarter::eclipse(recipe)
+	};
+	for &n in &series {
+		let mut q = eclipse(n);
+		q.views
+			.retain(|v| selected.is_empty() || selected.iter().any(|arg| arg == v.name));
+		q.views.sort_by_key(|v| selected.iter().position(|arg| arg == v.name));
+		if !q.views.is_empty() {
+			queue.push_back((QuarterKind::Eclipse, q));
+		}
+	}
+
 	for kind in [
 		QuarterKind::Bourse,
 		QuarterKind::Halles,
@@ -112,10 +153,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 		QuarterKind::LoomGate,
 		QuarterKind::BlackWeir,
 	] {
-		if hillside {
+		if hillside || !series.is_empty() {
 			break;
 		}
-		let mut q = if kind == QuarterKind::Exchange {
+		if hall.is_some() && kind != QuarterKind::Eclipse {
+			continue;
+		}
+		let mut q = if kind == QuarterKind::Eclipse {
+			eclipse(seed)
+		} else if kind == QuarterKind::Exchange {
 			Quarter::exchange_with_gate(seed, road, gate)
 		} else if kind == QuarterKind::Meridian {
 			Quarter::meridian(seed, vault)
@@ -154,6 +200,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 			walk,
 			site: Transform::from_xyz(x, 0., z),
 			output,
+			series: !series.is_empty(),
 			queue,
 			phase,
 			hillside: hillside.then_some((
@@ -523,6 +570,7 @@ enum Address {
 	Orra(OrraRoom),
 	Vesper(VesperRoom),
 	Port(PortRoom),
+	Eclipse(EclipseRoom),
 }
 
 #[derive(Default)]
@@ -540,6 +588,7 @@ struct Capture {
 	orra: Option<Box<OrraPlan>>,
 	vesper: Option<Box<VesperPlan>>,
 	ports: Option<Box<MeridianPlan>>,
+	eclipse: Option<EclipsePlan>,
 	floors: HashMap<Address, Entity>,
 }
 
@@ -580,6 +629,13 @@ impl Capture {
 				.filter_map(|id| if let Address::Fold(k) = id { Some(*k) } else { None })
 				.collect();
 			plan.select(eye, &previous).into_iter().map(Address::Fold).collect()
+		} else if let Some(plan) = &self.eclipse {
+			let previous: Vec<_> = self
+				.floors
+				.keys()
+				.filter_map(|id| if let Address::Eclipse(k) = id { Some(*k) } else { None })
+				.collect();
+			plan.select(eye, &previous).into_iter().map(Address::Eclipse).collect()
 		} else if let Some(plan) = &self.ports {
 			let previous: Vec<_> = self
 				.floors
@@ -634,6 +690,10 @@ impl Capture {
 				}
 				Address::Fold(key) => {
 					let Some(plan) = &self.fold else { continue };
+					plan.detail(key)
+				}
+				Address::Eclipse(key) => {
+					let Some(plan) = &self.eclipse else { continue };
 					plan.detail(key)
 				}
 				Address::Port(key) => {
@@ -840,6 +900,10 @@ fn compose(
 		capture.orra = q.orra.take();
 		capture.vesper = q.vesper.take();
 		capture.ports = q.ports.take();
+		capture.eclipse = q.eclipse.take();
+		if let Some(plan) = capture.eclipse {
+			eprintln!("Eclipse seed {} {:?}", plan.seed, plan.hall);
+		}
 		capture.last_eye = None;
 		capture.floors.clear();
 		let root = kit.place(&mut commands, study.site, &q, kind, &mut capture.palette);
@@ -880,6 +944,7 @@ fn compose(
 		|| capture.fold.is_some()
 		|| capture.vesper.is_some()
 		|| capture.ports.is_some()
+		|| capture.eclipse.is_some()
 		|| capture.orra.is_some())
 		&& capture.last_eye != Some(view.eye)
 	{
@@ -897,9 +962,14 @@ fn compose(
 	capture.drawn += 1;
 	eprintln!("{} {} {ready}/{}", view.name, capture.drawn, tiles.iter().count());
 	if capture.drawn == 6 {
+		let file = match capture.eclipse {
+			Some(recipe) if study.series => format!("{}-{}.png", recipe.seed, view.name),
+			_ => format!("{}.png", view.name),
+		};
+
 		commands
 			.spawn(Screenshot::primary_window())
-			.observe(save_to_disk(study.output.join(format!("{}.png", view.name))));
+			.observe(save_to_disk(study.output.join(file)));
 	}
 	if capture.drawn >= 9 {
 		capture.views.pop_front();

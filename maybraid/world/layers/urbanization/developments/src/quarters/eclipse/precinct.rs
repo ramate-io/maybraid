@@ -25,8 +25,7 @@ impl Wing {
 
 pub(super) fn build(q: &mut Quarter, plan: Plan) {
 	let h = SeededHash::new(plan.seed);
-	q.block(v(0., -6.2, -3.), v(80., 11.8, 58.), basalt(0x66595a));
-	q.block(v(0., -0.16, -3.), v(80., 0.32, 58.), flagstone(0xc4aa8c));
+	lower::build(q, plan);
 	for wing in plan.wings {
 		let s = if wing.west { -1. } else { 1. };
 		let x = wing.x * s;
@@ -38,9 +37,7 @@ pub(super) fn build(q: &mut Quarter, plan: Plan) {
 		}
 		for (i, z) in wing.courts.into_iter().enumerate() {
 			let archive = (i == 0) == (s == plan.hand);
-			q.section(v(x, 0., z), if i == 0 { PI } else { 0. }, |q| {
-				room(q, archive, if i == 0 { s } else { -s })
-			});
+			q.section(v(x, 0., z), if i == 0 { PI } else { 0. }, |q| room(q, archive));
 			if archive && wing.west {
 				let sign = if i == 0 { -1. } else { 1. };
 				q.view(
@@ -63,10 +60,7 @@ pub(super) fn build(q: &mut Quarter, plan: Plan) {
 			q.cylinder(p + Vec3::Y * 0.51, 1.32, 0.09, INK);
 			q.trees.push(q.point(p + Vec3::Y * 0.54));
 		}
-		for (i, (px, z)) in [(18.4, 15.9), (19.12, -15.76), (16.6, -21.4), (9.4, -26.)]
-			.into_iter()
-			.enumerate()
-		{
+		for (i, (px, z)) in [(18.4, 16.9), (18.64, -24.65)].into_iter().enumerate() {
 			let height = [34., 52., 58., 42.][i] + (h.unit(k + 10 + i as u32) - 0.5) * 12.;
 			q.section(v(px * s, 0., z), s * (0.04 + i as f32 * 0.09), |q| fin(q, s, height));
 		}
@@ -100,7 +94,7 @@ pub(super) fn build(q: &mut Quarter, plan: Plan) {
 			q.block(p + Vec3::Y * 0.54, size * v(1., 0.085, 1.), COPPER);
 		}
 	}
-	bridge(q);
+	bridge(q, plan.split);
 	q.view("eclipse-passage", v(10., 1.65, 0.), v(26., 2., 0.), 1.26);
 	q.view("eclipse-garden", v(-36.4, 1.65, -22.7), v(-30., 4., -8.), 1.32);
 	q.view("eclipse-court", v(36.2, 1.62, 1.), v(17., 5., -3.), 1.32);
@@ -130,7 +124,7 @@ fn fin(q: &mut Quarter, s: f32, h: f32) {
 	}
 }
 
-fn room(q: &mut Quarter, archive: bool, side: f32) {
+fn room(q: &mut Quarter, archive: bool) {
 	let dye = if archive { 0x8d3930 } else { 0x145863 };
 	// Covered room with a double entrance and slits to the planted walk.
 	q.block(v(0., 6.83, 0.), v(12.17, 0.21, 11.71), COPPER);
@@ -173,6 +167,9 @@ fn room(q: &mut Quarter, archive: bool, side: f32) {
 			if i % 2 == 0 { JADE } else { CHALK },
 		);
 	}
+}
+pub(super) fn furnish(q: &mut Quarter, archive: bool, side: f32) {
+	let dye = if archive { 0x8d3930 } else { 0x145863 };
 	q.group(Detail::Hall, |q| {
 		q.block(v(0., 0.017, -2.71), v(8.57, 0.038, 3.58), cloth(dye));
 		for z in [-4.38, -1.04] {
@@ -216,10 +213,20 @@ fn room(q: &mut Quarter, archive: bool, side: f32) {
 	});
 }
 
-fn bridge(q: &mut Quarter) {
-	q.block(v(0., -0.57, 41.), v(10.8, 1.14, 30.), flagstone(0xba9f77));
+fn bridge(q: &mut Quarter, split: bool) {
+	if split {
+		for z in [30., 52.] {
+			q.block(v(0., -0.57, z), v(10.8, 1.14, 8.), WHITE);
+		}
+		for side in [-1., 1.] {
+			q.block(v(3.43 * side, -0.57, 41.), v(3.94, 1.14, 14.), flagstone(0xba9f77));
+			lower::rail(q, v(side * 1.48, 0., 34.), v(side * 1.48, 0., 48.));
+		}
+	} else {
+		q.block(v(0., -0.57, 41.), v(10.8, 1.14, 30.), flagstone(0xba9f77));
+	}
 	q.block(v(0., -5., 62.), v(15., 10., 12.), basalt(0x68514d));
-	for i in 0..30 {
+	for i in 0..34 {
 		q.block(
 			v(0., -0.17 - i as f32 * 0.18, 68.175 + i as f32 * 0.35),
 			v(7., 0.34, 0.352),

@@ -1,5 +1,7 @@
 # Eclipse · The open crown
 
+[Newer study · five floor plans, the lower walk and the spire crossings](plans/README.md)
+
 The best place to see the eclipse is halfway up the stairs. The dark disk hangs in front of the bright one, so the crescent changes width as you walk. At the top, look past the hanging points of gold to see the sky through the crown.
 
 [![The approach from the bridge](rise.webp)](rise.webp)
