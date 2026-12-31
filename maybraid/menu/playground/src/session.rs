@@ -172,7 +172,7 @@ fn persist_character(
 		};
 		// Retry a failed save with exactly the same grant for this character.
 		let mut rng = ItemRng::from_seed(id.0 as u64 ^ (id.0 >> 64) as u64);
-		Inventory::with_starter_outfit(rng.starter_loadout_for(wardrobe))
+		rng.starter_inventory(wardrobe)
 	} else {
 		menu.inventory.clone().unwrap_or_default()
 	};
@@ -256,16 +256,14 @@ pub fn set_active_character(commands: &mut Commands, root: &SaveRoot, id: Charac
 }
 
 fn load_active_character(mut commands: Commands, save_root: Res<SaveRoot>) {
-	if let Some(id) = character_persist::load_active(&save_root) {
-		if save_root.character_path(id).is_file() {
-			commands.insert_resource(ActiveCharacter { id });
-			return;
-		}
-	}
-	let Ok(ids) = save_root.list_ids() else {
+	let roster = character_model_user::list_summaries(&save_root);
+	if let Some(id) = character_persist::load_active(&save_root)
+		.filter(|id| roster.iter().any(|entry| entry.id == *id))
+	{
+		commands.insert_resource(ActiveCharacter { id });
 		return;
-	};
-	let Some(id) = ids.first().copied() else {
+	}
+	let Some(id) = roster.first().map(|entry| entry.id) else {
 		return;
 	};
 	set_active_character(&mut commands, &save_root, id);

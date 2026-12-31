@@ -86,7 +86,25 @@ impl Default for Cut {
 }
 
 options!(Face: Neri, Seren, Orr);
-options!(Hair: Ponytail, Bun, Swept);
+options!(Hair: Ponytail, Bun, Swept, Braids, Afro, Puffs, Bald);
+options!(Eyes: Natural, Almond, Round, Narrow);
+options!(Nose: Natural, Broad, High, Short);
+options!(Beard: None, Moustache, Pointed, Full);
+impl Default for Eyes {
+	fn default() -> Self {
+		Self::Natural
+	}
+}
+impl Default for Nose {
+	fn default() -> Self {
+		Self::Natural
+	}
+}
+impl Default for Beard {
+	fn default() -> Self {
+		Self::None
+	}
+}
 options!(Cape: Draped, Windblown);
 options!(Clasp: River, Star, Tassel, None);
 
@@ -102,6 +120,18 @@ pub struct Shape {
 	pub chest: Volume,
 	#[serde(default)]
 	pub belly: Volume,
+	#[serde(default)]
+	pub hips: Volume,
+	#[serde(default)]
+	pub butt: Volume,
+	#[serde(default)]
+	pub back: Volume,
+	#[serde(default)]
+	pub eyes: Eyes,
+	#[serde(default)]
+	pub nose: Nose,
+	#[serde(default)]
+	pub beard: Beard,
 	pub face: Face,
 	pub hair: Hair,
 	pub cape: Cape,
@@ -187,6 +217,12 @@ impl KinRecipe {
 			head_size: Volume::default(),
 			chest: Volume::default(),
 			belly: Volume::default(),
+			hips: Volume::default(),
+			butt: Volume::default(),
+			back: Volume::default(),
+			eyes: Eyes::default(),
+			nose: Nose::default(),
+			beard: if i == 2 { Beard::Pointed } else { Beard::None },
 			face: Face::ALL[i],
 			hair: Hair::ALL[i],
 			cape: if i == 1 { Cape::Windblown } else { Cape::Draped },

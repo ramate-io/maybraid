@@ -105,6 +105,11 @@ pub fn list_summaries(root: &SaveRoot) -> Vec<CharacterSummary> {
 		let Ok(model) = load(root, id) else {
 			continue;
 		};
+		// Old Braidman saves lack a Kin recipe. Keep their files intact.
+		if matches!(&model.appearance, CharacterAppearance::Braidman(config) if config.kin.is_none())
+		{
+			continue;
+		}
 		summaries.push(CharacterSummary {
 			id: model.id,
 			name: model.name,
@@ -130,6 +135,7 @@ mod tests {
 		let dir = tempfile::tempdir().expect("tempdir");
 		let root = SaveRoot::at(dir.path());
 		let mut config = BraidmanConfig::default_preview();
+		config.kin = Some(characters::kin::KinRecipe::dressed());
 		config.clothing.push(character_items::ClothingMesh::Pants);
 		let model = CharacterModel::new(
 			CharacterId(11),
@@ -145,7 +151,14 @@ mod tests {
 		assert_eq!(loaded.name, "Misty");
 		assert_eq!(loaded.appearance.species_id(), "braidman");
 		assert_eq!(loaded.appearance, model.appearance);
+		let old = CharacterModel::new(
+			CharacterId(12),
+			"Legacy",
+			CharacterAppearance::Braidman(BraidmanConfig::default_preview()),
+		);
+		save(&root, &old).unwrap();
 		let listed = list_summaries(&root);
+		assert!(root.character_path(old.id).is_file());
 		assert_eq!(listed.len(), 1);
 		assert_eq!(listed[0].name, "Misty");
 		assert_eq!(listed[0].species_title, "Braidman");

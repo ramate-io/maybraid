@@ -1,5 +1,5 @@
-# Script API 6. Home → Characters → Create → Back while the reveal spins →
-# expect gallery, then wait past the spin time and expect gallery again.
+# Script API 6. Home → Characters → Create → Save → Back during icon capture →
+# expect gallery, then wait for delayed captures and expect gallery again.
 # Boot on Home with an empty roster.
 
 {"cmd":"wait_for","screen":"home","timeout":15}
@@ -9,7 +9,14 @@
 {"cmd":"wait_for","screen":"gallery","timeout":10}
 {"cmd":"wait","secs":0.2}
 {"cmd":"press","button":"start"}
+{"cmd":"wait_for","screen":"character","timeout":15}
+{"cmd":"wait","secs":0.4}
+{"cmd":"press","button":"start"}
+{"cmd":"wait_for","modal":"save","timeout":5}
+{"cmd":"wait","secs":0.3}
+{"cmd":"press","button":"confirm"}
 {"cmd":"wait_for","screen":"spin_reveal","timeout":10}
+{"cmd":"wait","secs":0.3}
 {"cmd":"press","button":"back"}
 {"cmd":"wait_for","screen":"gallery","timeout":5}
 {"cmd":"expect","screen":"gallery"}

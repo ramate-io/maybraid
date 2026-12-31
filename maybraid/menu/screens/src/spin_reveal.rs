@@ -1,29 +1,20 @@
-//! Starter Kit: the shared inventory layout in read-only mode.
+//! Show the whole saved grant together. Only the footer takes focus.
 
 use bevy::prelude::*;
 use bevy::ui_widgets::Button;
-use character_creation_menus::{
-	inventory_paint_state, InventoryLayout, InventoryPaint, INVENTORY_CAPTURE_TIMEOUT,
-};
+use character_creation_menus::InventoryLayout;
 use character_items::{catalog_key_uses_yellow_silhouette, Inventory, InventoryItem};
-use character_ui_menu::{InventoryDrawerMode, InventoryRegion, InventorySection};
 use item_icons::{
 	request_inventory_icons, CaptureClient, ItemCaptureSubjects, ItemIconCache, ItemIconDiscovery,
 	ItemIconPlugin, PoseCaptureSubjects,
 };
-use maybraid_character_ui_menu_renderer::{
-	fill_inventory_loading, fill_inventory_screen, spawn_starter_kit_shell, InventoryMenuSession,
-	MenuThumbnailContext,
-};
+use maybraid_character_ui_menu_renderer::spawn_starter_kit_shell;
 use maybraid_menu_controller::{MenuController, MenuStartPolicy};
-use menu_components::InputPromptDevice;
 use menu_components::{
 	spawn_hud_action, spawn_hud_text, HudFonts, HudMenu, HudMenuItem, HudOverlayMenu,
-	HudScrollViewport, KeyboardMenuNav, MenuComponentsPlugin, ScreenBack, TextMenuInputLock,
-	MENU_CLEAR, RIVER_PAPER,
+	KeyboardMenuNav, MenuComponentsPlugin, ScreenBack, TextMenuInputLock, MENU_CLEAR, RIVER_PAPER,
 };
 use menu_components::{MenuAction, MenuActionImpulse, MenuNav, MenuNavImpulse};
-use std::time::Duration;
 use tanz_user::request_inventory_tanz_icons;
 
 use crate::input::add_menu_input;
@@ -59,25 +50,9 @@ pub struct SpinRevealScreen;
 #[derive(Component, Debug, Default, Clone, Copy)]
 pub struct StarterKitViewport;
 
-impl StarterKitViewport {
-	fn initial_session() -> InventoryMenuSession {
-		InventoryMenuSession {
-			region: InventoryRegion::Drawer,
-			folder_navigation: false,
-			..default()
-		}
-	}
-}
-
 /// Continue footer. Activate finishes the grant.
 #[derive(Component, Debug, Default, Clone, Copy)]
 pub struct StarterKitContinue;
-
-#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
-struct StarterKitRenderedView {
-	section: InventorySection,
-	drawer: InventoryDrawerMode,
-}
 
 /// Continue from the saved character’s Starter Kit to the gallery.
 #[derive(Clone, Copy, Debug, Default, Message, Component, PartialEq, Eq)]
@@ -100,7 +75,6 @@ pub fn request_show_spin_reveal(commands: &mut Commands, items: Vec<InventoryIte
 /// Drop an in-flight reveal so Back cannot rebuild the screen on top of gallery.
 pub fn cancel_spin_reveal(commands: &mut Commands) {
 	commands.remove_resource::<SpinRevealCurrent>();
-	commands.remove_resource::<StarterKitIconWait>();
 	commands.remove_resource::<SpinRevealItems>();
 }
 
@@ -132,7 +106,6 @@ impl Plugin for SpinRevealScreenPlugin {
 					finish_spin_reveal,
 					drop_stale_gallery,
 					reveal_starter_kit_icons,
-					sync_starter_kit_inventory,
 				)
 					.chain()
 					.in_set(SpinRevealSystems::Apply),
@@ -148,7 +121,7 @@ fn apply_show_spin_reveal(
 	screens: MenuScreens,
 	items: Option<Res<SpinRevealItems>>,
 	assets: Res<AssetServer>,
-	time: Res<Time>,
+
 	mut discovery: ResMut<ItemIconDiscovery>,
 	mut subjects: ResMut<ItemCaptureSubjects>,
 	mut poses: ResMut<PoseCaptureSubjects>,
@@ -164,7 +137,7 @@ fn apply_show_spin_reveal(
 	let bag = Inventory { items: items.0.clone(), ..Inventory::default() };
 	request_inventory_icons(&bag, &mut discovery, &mut subjects, &mut client, &mut cache);
 	request_inventory_tanz_icons(&bag, &mut discovery, &mut poses, &mut client, &mut cache);
-	spawn_starter_kit(&mut commands, &items, &HudFonts::load(assets.as_ref()), time.elapsed());
+	spawn_starter_kit(&mut commands, &items, &HudFonts::load(assets.as_ref()));
 }
 
 /// If another screen replaced the Starter Kit, drop the current-item binding so
@@ -178,17 +151,11 @@ fn drop_stale_gallery(
 		return;
 	}
 	commands.remove_resource::<SpinRevealCurrent>();
-	commands.remove_resource::<StarterKitIconWait>();
 }
 
-fn spawn_starter_kit(
-	commands: &mut Commands,
-	items: &SpinRevealItems,
-	fonts: &HudFonts,
-	started: Duration,
-) {
+fn spawn_starter_kit(commands: &mut Commands, items: &SpinRevealItems, fonts: &HudFonts) {
 	commands.insert_resource(SpinRevealCurrent { items: items.0.clone(), revealed: false });
-	commands.insert_resource(StarterKitIconWait { started, revealed: false });
+
 	let layout = InventoryLayout::starter_kit(items.0.clone());
 	let mut viewport = Entity::PLACEHOLDER;
 	let mut continue_parent = Entity::PLACEHOLDER;
@@ -215,13 +182,8 @@ fn spawn_starter_kit(
 			Pickable::IGNORE,
 		))
 		.with_children(|root| {
-			viewport = spawn_starter_kit_shell(
-				root,
-				fonts,
-				layout.title,
-				RIVER_PAPER,
-				(StarterKitViewport, StarterKitViewport::initial_session()),
-			);
+			viewport =
+				spawn_starter_kit_shell(root, fonts, layout.title, RIVER_PAPER, StarterKitViewport);
 			let mut footer = root.spawn((
 				Node {
 					position_type: PositionType::Absolute,
@@ -261,8 +223,8 @@ fn spawn_starter_kit(
 					});
 			});
 		});
-	fill_inventory_loading(commands, viewport, fonts);
-	let count = 0;
+
+	paint_grant(commands, viewport, fonts, &items.0);
 	if let Ok(mut footer) = commands.get_entity(continue_parent) {
 		footer.with_children(|footer| {
 			spawn_hud_action(
@@ -270,241 +232,143 @@ fn spawn_starter_kit(
 				fonts,
 				"Continue",
 				JustifyContent::Center,
-				(StarterKitContinue, HudMenuItem { index: count, menu: viewport }),
+				(StarterKitContinue, HudMenuItem { index: 0, menu: viewport }),
 			);
 		});
 	}
 	if let Ok(mut entity) = commands.get_entity(viewport) {
-		entity.insert((HudMenu::retain(count + 1, None), HudOverlayMenu));
+		entity.insert((HudMenu::retain(1, None), HudOverlayMenu));
 	}
 }
 
-#[derive(Resource, Debug)]
-struct StarterKitIconWait {
-	started: Duration,
-	revealed: bool,
-}
-
-struct CatalogThumbs<'a> {
-	icons: Option<&'a ItemIconCache>,
-}
-
-impl MenuThumbnailContext for CatalogThumbs<'_> {
-	fn image_for_asset(
-		&mut self,
-		_label: &'static str,
-		_asset_path: &'static str,
-		_color: Color,
-		_camera: character_ui_menu::ThumbnailCamera,
-	) -> Option<Handle<Image>> {
-		None
-	}
-
-	fn image_for_key(&mut self, key: u64) -> Option<Handle<Image>> {
-		let icons = self.icons?;
-		if catalog_key_uses_yellow_silhouette(key) {
-			icons.silhouette_for_key(key)
-		} else {
-			icons.catalog_for_key(key)
-		}
-	}
-
-	fn silhouette_for_key(&mut self, key: u64) -> Option<Handle<Image>> {
-		self.icons?.silhouette_for_key(key)
-	}
-
-	fn tint_for_key(&mut self, key: u64) -> Color {
-		if catalog_key_uses_yellow_silhouette(key) {
-			RIVER_PAPER
-		} else {
-			Color::WHITE
-		}
-	}
+/// Bind each still as it arrives. Missing artwork never blocks Continue.
+#[derive(Component)]
+struct PendingGrantIcon {
+	key: u64,
+	silhouette: bool,
 }
 
 fn reveal_starter_kit_icons(
 	mut commands: Commands,
-	time: Res<Time>,
-	assets: Res<AssetServer>,
-	device: Res<InputPromptDevice>,
 	cache: Option<Res<ItemIconCache>>,
-	current: Option<Res<SpinRevealCurrent>>,
-	wait: Option<ResMut<StarterKitIconWait>>,
-	viewports: Query<Entity, With<StarterKitViewport>>,
-	sessions: Query<&InventoryMenuSession, With<StarterKitViewport>>,
-	continues: Query<Entity, With<StarterKitContinue>>,
+	mut current: Option<ResMut<SpinRevealCurrent>>,
 	screens: Query<Entity, With<SpinRevealScreen>>,
+	mut waiting: Query<(Entity, &PendingGrantIcon, &mut ImageNode)>,
 	mut celebrations: MessageWriter<celebration::StarterKitRevealed>,
 ) {
-	let Some(mut wait) = wait else {
+	let Ok(screen) = screens.single() else {
 		return;
 	};
-	if wait.revealed {
-		return;
-	}
-	let Some(current) = current else {
-		return;
-	};
-	let Ok(viewport) = viewports.single() else {
-		return;
-	};
-	let layout = InventoryLayout::starter_kit(current.items.clone());
-	let icons = cache.as_deref();
-	let reports = layout.captures.iter().map(|need| {
-		icons.is_some_and(|cache| cache.catalog_need_is_terminal(need.key, need.silhouette))
-	});
-	let waited = time.elapsed().saturating_sub(wait.started);
-	if inventory_paint_state(reports, waited, INVENTORY_CAPTURE_TIMEOUT) != InventoryPaint::Ready {
-		return;
-	}
-	if waited >= INVENTORY_CAPTURE_TIMEOUT
-		&& !layout.captures.iter().all(|need| {
-			icons.is_some_and(|cache| cache.catalog_need_is_terminal(need.key, need.silhouette))
-		}) {
-		warn!(
-			waited_secs = waited.as_secs_f32(),
-			"starter kit icons timed out; showing the layout without every capture"
-		);
-	}
-	let fonts = HudFonts::load(assets.as_ref());
-	let session = sessions.get(viewport).copied().unwrap_or_default();
-	paint_starter_kit_inventory(
-		&mut commands,
-		viewport,
-		&fonts,
-		assets.as_ref(),
-		*device,
-		&layout,
-		&session,
-		icons,
-		&continues,
-	);
-	wait.revealed = true;
-	commands.insert_resource(SpinRevealCurrent { items: current.items.clone(), revealed: true });
-	if let Ok(screen) = screens.single() {
-		celebrations.write(celebration::StarterKitRevealed(screen));
-	}
-}
-
-fn sync_starter_kit_inventory(
-	mut commands: Commands,
-	assets: Res<AssetServer>,
-	device: Res<InputPromptDevice>,
-	cache: Option<Res<ItemIconCache>>,
-	current: Option<Res<SpinRevealCurrent>>,
-	sessions: Query<
-		(Entity, &InventoryMenuSession, Option<&StarterKitRenderedView>),
-		With<StarterKitViewport>,
-	>,
-	continues: Query<Entity, With<StarterKitContinue>>,
-) {
-	if !current.as_ref().is_some_and(|current| current.revealed) {
-		return;
-	}
-	let icons = cache.as_deref();
-	let fonts = HudFonts::load(assets.as_ref());
-	for (viewport, session, rendered) in &sessions {
-		if rendered.is_some_and(|rendered| {
-			rendered.section == session.section && rendered.drawer == session.drawer
-		}) {
-			continue;
+	if let Some(grant) = current.as_deref_mut() {
+		if !grant.revealed {
+			grant.revealed = true;
+			celebrations.write(celebration::StarterKitRevealed(screen));
 		}
-		let layout = InventoryLayout::starter_kit(
-			current.as_ref().map(|current| current.items.clone()).unwrap_or_default(),
-		);
-		paint_starter_kit_inventory(
-			&mut commands,
-			viewport,
-			&fonts,
-			assets.as_ref(),
-			*device,
-			&layout,
-			&session,
-			icons,
-			&continues,
-		);
+	}
+	let Some(cache) = cache else {
+		return;
+	};
+	for (entity, icon, mut node) in &mut waiting {
+		let image = if icon.silhouette {
+			cache.silhouette_for_key(icon.key)
+		} else {
+			cache.catalog_for_key(icon.key)
+		};
+		if let Some(image) = image {
+			node.image = image;
+			commands
+				.entity(entity)
+				.remove::<PendingGrantIcon>()
+				.insert(Visibility::Inherited);
+		} else if cache.catalog_need_is_terminal(icon.key, icon.silhouette) {
+			commands.entity(entity).despawn();
+		}
 	}
 }
 
-fn paint_starter_kit_inventory(
+fn grant_label(item: &InventoryItem) -> &'static str {
+	match item {
+		InventoryItem::Tanz { id } => id.display_name(),
+		InventoryItem::Fisticuffs => "Paired blades",
+		_ => item.label(),
+	}
+}
+
+fn paint_grant(
 	commands: &mut Commands,
 	viewport: Entity,
 	fonts: &HudFonts,
-	assets: &AssetServer,
-	device: InputPromptDevice,
-	layout: &InventoryLayout,
-	session: &InventoryMenuSession,
-	icons: Option<&ItemIconCache>,
-	continues: &Query<Entity, With<StarterKitContinue>>,
+	items: &[InventoryItem],
 ) {
-	let mut thumbnails = CatalogThumbs { icons };
-	let slots = fill_inventory_screen(
-		commands,
-		viewport,
-		fonts,
-		assets,
-		device,
-		&layout.node,
-		false,
-		session,
-		&mut thumbnails,
-	);
-	commands
-		.entity(viewport)
-		.insert(StarterKitRenderedView { section: session.section, drawer: session.drawer });
-	populate_starter_kit_preview(commands, slots.preview, fonts);
-	commands
-		.entity(viewport)
-		.remove::<HudMenu>()
-		.remove::<HudOverlayMenu>()
-		.remove::<HudScrollViewport>();
-	let drawer = slots.menus[0];
-	let count = slots.item_count[0];
-	if drawer != Entity::PLACEHOLDER {
-		let selected = slots.focused_index[0].unwrap_or(0).min(count);
-		commands.entity(drawer).insert(HudMenu { selected, item_count: count + 1 });
-		for entity in continues {
-			commands.entity(entity).insert(HudMenuItem { index: count, menu: drawer });
-		}
-	} else {
-		commands.entity(viewport).insert((HudMenu::retain(1, None), HudOverlayMenu));
-		for entity in continues {
-			commands.entity(entity).insert(HudMenuItem { index: 0, menu: viewport });
-		}
-	}
-}
-
-fn populate_starter_kit_preview(commands: &mut Commands, preview: Entity, fonts: &HudFonts) {
-	if preview == Entity::PLACEHOLDER {
-		return;
-	}
-	commands.entity(preview).with_children(|preview| {
-		preview
-			.spawn(Node {
-				width: Val::Percent(100.0),
-				height: Val::Percent(100.0),
-				flex_direction: FlexDirection::Column,
-				align_items: AlignItems::Center,
-				justify_content: JustifyContent::Center,
-				row_gap: Val::Px(12.0),
+	let mut view = commands.entity(viewport);
+	view.despawn_related::<Children>();
+	view.with_children(|body| {
+		body.spawn((
+			Node {
+				width: percent(100),
+				height: percent(100),
+				display: Display::Grid,
+				grid_template_columns: RepeatedGridTrack::flex(4, 1.),
+				grid_template_rows: RepeatedGridTrack::flex(
+					items.len().div_ceil(4).max(1) as u16,
+					1.,
+				),
+				row_gap: px(6),
+				column_gap: px(8),
 				..default()
-			})
-			.with_children(|summary| {
-				spawn_hud_text(
-					summary,
-					fonts.item(32.0),
-					"Your Starter Kit",
-					RIVER_PAPER,
-					bevy::text::Justify::Center,
-				);
-				spawn_hud_text(
-					summary,
-					fonts.item(20.0),
-					"Your character has received these items.",
-					RIVER_PAPER,
-					bevy::text::Justify::Center,
-				);
-			});
+			},
+			Pickable::IGNORE,
+		))
+		.with_children(|grid| {
+			for item in items {
+				let pose = item.tanz_id().is_some() || item.is_fisticuffs();
+				let tint = if item.is_fisticuffs() {
+					menu_components::RIVER_GOLD
+				} else if pose {
+					Color::srgb(0.48, 0.89, 0.81)
+				} else {
+					Color::WHITE
+				};
+				let key = item
+					.tanz_id()
+					.map(|id| tanz_user::TanzPose(id).icon_catalog_key())
+					.or_else(|| item.icon_catalog_key());
+				grid.spawn((
+					Node {
+						flex_direction: FlexDirection::Column,
+						justify_content: JustifyContent::Center,
+						align_items: AlignItems::Center,
+						min_height: px(0),
+						row_gap: px(3),
+						border_radius: BorderRadius::all(px(8)),
+						..default()
+					},
+					BackgroundColor(Color::srgba(0.12, 0.28, 0.30, 0.36)),
+					Pickable::IGNORE,
+				))
+				.with_children(|cell| {
+					if let Some(key) = key {
+						cell.spawn((
+							PendingGrantIcon {
+								key,
+								silhouette: pose || catalog_key_uses_yellow_silhouette(key),
+							},
+							Visibility::Hidden,
+							ImageNode { color: tint, ..default() },
+							Node { height: percent(63), aspect_ratio: Some(1.), ..default() },
+							Pickable::IGNORE,
+						));
+					}
+					spawn_hud_text(
+						cell,
+						fonts.item(19.),
+						grant_label(item),
+						RIVER_PAPER,
+						bevy::text::Justify::Center,
+					);
+				});
+			}
+		});
 	});
 }
 
@@ -594,7 +458,6 @@ fn finish_spin_reveal(
 	finished.write(SpinRevealFinished { items: items.0.clone() });
 	commands.remove_resource::<SpinRevealItems>();
 	commands.remove_resource::<SpinRevealCurrent>();
-	commands.remove_resource::<StarterKitIconWait>();
 }
 
 impl SpinRevealScreen {
@@ -660,12 +523,7 @@ mod tests {
 					regular: Handle::default(),
 					logo: Handle::default(),
 				};
-				super::spawn_starter_kit(
-					&mut commands,
-					&SpinRevealItems(vec![pants()]),
-					&fonts,
-					std::time::Duration::ZERO,
-				);
+				super::spawn_starter_kit(&mut commands, &SpinRevealItems(vec![pants()]), &fonts);
 			})
 			.map_err(|error| anyhow::anyhow!("{error}"))?;
 		let back = world.query_filtered::<&ChildOf, With<super::ScreenBack>>().single(&world)?;
@@ -833,175 +691,23 @@ mod tests {
 	}
 
 	#[test]
-	fn painted_starter_kit_browses_without_a_picker_and_reaches_continue() -> anyhow::Result<()> {
-		use bevy::asset::{AssetApp, AssetPlugin};
-		use character_ui_menu::{InventoryDrawerMode, InventoryRegion};
-		use maybraid_character_ui_menu_renderer::{
-			InventoryMenuSession, InventoryScreenArea, InventoryScreenReadOnly,
-		};
-		use menu_components::{
-			HudFonts, HudMenu, HudMenuItem, HudOverlayMenu, MenuModal, MenuModalStack, MenuNav,
-			MenuNavImpulse, TextMenuInputLock,
-		};
-		for drawer_mode in [InventoryDrawerMode::Rotary, InventoryDrawerMode::Gallery] {
-			let mut app = App::new();
-			app.add_plugins((MinimalPlugins, AssetPlugin::default()));
-			app.init_asset::<Image>();
-			app.init_resource::<MenuModalStack>();
-			app.init_resource::<TextMenuInputLock>();
-			app.init_resource::<Messages<SpinRevealChoice>>();
-			app.add_observer(maybraid_character_ui_menu_renderer::input::navigate_inventory_menu);
-			app.add_observer(super::select_starter_kit_continue);
-			let mut session = StarterKitViewport::initial_session();
-			session.drawer = drawer_mode;
-			let viewport = app.world_mut().spawn((StarterKitViewport, session)).id();
-			let footer = app.world_mut().spawn(StarterKitContinue).id();
-			app.world_mut()
-				.run_system_once(
-					move |mut commands: Commands,
-					      assets: Res<AssetServer>,
-					      continues: Query<Entity, With<StarterKitContinue>>| {
-						let fonts = HudFonts {
-							black: Handle::default(),
-							semibold: Handle::default(),
-							regular: Handle::default(),
-							logo: Handle::default(),
-						};
-						super::paint_starter_kit_inventory(
-							&mut commands,
-							viewport,
-							&fonts,
-							&assets,
-							menu_components::InputPromptDevice::Keyboard,
-							&SpinRevealScreen::layout(&[pants()]),
-							&session,
-							None,
-							&continues,
-						);
-					},
-				)
-				.map_err(|error| anyhow::anyhow!("Starter Kit paint: {error}"))?;
-			app.world_mut().flush();
-			assert!(app.world().get::<InventoryScreenReadOnly>(viewport).is_some());
-			assert!(app.world().get::<MenuModal>(viewport).is_none());
-			let drawer = app
-				.world_mut()
-				.query::<(Entity, &InventoryScreenArea, &HudMenu, &HudOverlayMenu)>()
-				.iter(app.world())
-				.find_map(|(entity, area, _, _)| {
-					(area.0 == InventoryRegion::Drawer).then_some(entity)
-				})
-				.ok_or_else(|| anyhow::anyhow!("active Starter Kit drawer"))?;
-			let continue_index = app
-				.world()
-				.get::<HudMenuItem>(footer)
-				.ok_or_else(|| anyhow::anyhow!("Continue position"))?
-				.index;
-			assert_eq!(continue_index, 1);
-			app.world_mut().trigger(MenuNavImpulse::new(drawer, MenuNav::Right));
-			app.world_mut().flush();
-			assert_eq!(
-				app.world().get::<HudMenu>(drawer).map(|menu| menu.selected),
-				Some(continue_index)
-			);
-			assert!(app
-				.world()
-				.get::<InventoryMenuSession>(viewport)
-				.is_some_and(|session| session.picker_source.is_none()));
-			app.world_mut().trigger(MenuNavImpulse::new(drawer, MenuNav::Select));
-			app.world_mut().flush();
-			assert_eq!(continue_choices(app.world_mut()), 1);
-		}
-		Ok(())
-	}
-
-	#[test]
-	fn painted_starter_kit_uses_character_creation_item_scale() -> anyhow::Result<()> {
-		use bevy::asset::{AssetApp, AssetPlugin};
-		use character_ui_menu::InventoryDrawerMode;
-		use maybraid_character_ui_menu_renderer::{
-			InventoryItemArt, InventoryItemMetrics, InventoryScreenArea, InventoryScreenReadOnly,
-		};
-		use menu_components::{HudFonts, RotaryLayout};
-
-		let grant = InventoryItemMetrics::CHARACTER_CREATION;
-		for drawer_mode in [InventoryDrawerMode::Rotary, InventoryDrawerMode::Gallery] {
-			let mut app = App::new();
-			app.add_plugins((MinimalPlugins, AssetPlugin::default()));
-			app.init_asset::<Image>();
-			let mut session = StarterKitViewport::initial_session();
-			session.drawer = drawer_mode;
-			let viewport = app.world_mut().spawn((StarterKitViewport, session)).id();
-			app.world_mut()
-				.run_system_once(
-					move |mut commands: Commands,
-					      assets: Res<AssetServer>,
-					      continues: Query<Entity, With<StarterKitContinue>>| {
-						let fonts = HudFonts {
-							black: Handle::default(),
-							semibold: Handle::default(),
-							regular: Handle::default(),
-							logo: Handle::default(),
-						};
-						super::paint_starter_kit_inventory(
-							&mut commands,
-							viewport,
-							&fonts,
-							&assets,
-							menu_components::InputPromptDevice::Keyboard,
-							&SpinRevealScreen::layout(&[pants()]),
-							&session,
-							None,
-							&continues,
-						);
-					},
-				)
-				.map_err(|error| anyhow::anyhow!("Starter Kit paint: {error}"))?;
-			app.world_mut().flush();
-			assert_eq!(app.world().get::<InventoryItemMetrics>(viewport), Some(&grant));
-			assert!(app.world().get::<InventoryScreenReadOnly>(viewport).is_some());
-			let expected_art = match drawer_mode {
-				InventoryDrawerMode::Rotary => grant.rotary_art_size,
-				InventoryDrawerMode::Gallery => grant.gallery_art_size,
-			};
-			let drawer = app
-				.world_mut()
-				.query::<(Entity, &InventoryScreenArea)>()
-				.iter(app.world())
-				.find_map(|(entity, area)| {
-					(area.0 == character_ui_menu::InventoryRegion::Drawer).then_some(entity)
-				})
-				.ok_or_else(|| anyhow::anyhow!("Starter Kit drawer"))?;
-			let mut pending = vec![drawer];
-			let mut arts = Vec::new();
-			while let Some(entity) = pending.pop() {
-				if let Some(art) = app.world().get::<InventoryItemArt>(entity) {
-					arts.push(art.px);
-				}
-				if let Some(children) = app.world().get::<Children>(entity) {
-					pending.extend(children.iter());
-				}
-			}
-			assert!(!arts.is_empty(), "Starter Kit {drawer_mode:?} must stamp item art");
-			assert!(
-				arts.iter().all(|px| *px == expected_art),
-				"Starter Kit {drawer_mode:?} art {arts:?} should be {expected_art}"
-			);
-			assert!(arts.iter().all(|px| *px > InventoryItemMetrics::PLAY.gallery_art_size));
-			if drawer_mode == InventoryDrawerMode::Rotary {
-				let layout =
-					app.world_mut().query::<&RotaryLayout>().iter(app.world()).next().copied();
-				assert_eq!(layout, Some(RotaryLayout::for_inventory(false)));
-			} else {
-				let mut grids = app.world_mut().query::<&Node>();
-				assert!(grids.iter(app.world()).any(|node| {
-					node.display == Display::Grid
-						&& node.grid_template_columns.len() == grant.gallery_columns
-						&& node.grid_auto_rows.first()
-							== Some(&GridTrack::px(grant.gallery_row_height))
-				}));
-			}
-		}
+	fn grant_has_a_label_for_every_item_even_without_icons() -> anyhow::Result<()> {
+		let mut app = App::new();
+		app.add_plugins((MinimalPlugins, bevy::asset::AssetPlugin::default()))
+			.init_asset::<Font>()
+			.init_asset::<Image>();
+		let viewport = app.world_mut().spawn(StarterKitViewport).id();
+		let items = character_items::ItemRng::from_seed(42).random_starter_loadout();
+		let count = items.len();
+		app.world_mut()
+			.run_system_once(move |mut commands: Commands, assets: Res<AssetServer>| {
+				let fonts = menu_components::HudFonts::load(&assets);
+				super::paint_grant(&mut commands, viewport, &fonts, &items);
+			})
+			.map_err(|e| anyhow::anyhow!("{e:?}"))?;
+		let world = app.world_mut();
+		assert_eq!(world.query::<&Text>().iter(world).count(), count);
+		assert_eq!(world.query::<&menu_components::HudMenuItem>().iter(world).count(), 0);
 		Ok(())
 	}
 

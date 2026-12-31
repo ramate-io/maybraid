@@ -133,7 +133,15 @@ pub fn controls(menu: &BraidmanMenu, classic: Node, locked: bool) -> Node {
 	use KinColor::*;
 	Node::fragment([
 		if locked { Node::fragment([]) } else { style },
-		cycle("Face", s.face.label(), Field::KinFace),
+		Node::section(
+			"Features",
+			Node::fragment([
+				cycle("Face", s.face.label(), Field::KinFace),
+				cycle("Eyes", s.eyes.label(), Field::KinEyes),
+				cycle("Nose", s.nose.label(), Field::KinNose),
+				cycle("Facial hair", s.beard.label(), Field::KinBeard),
+			]),
+		),
 		cycle("Hair", s.hair.label(), Field::KinHair),
 		cycle("Cape", s.cape.label(), Field::KinCape),
 		cycle("Clasp", s.clasp.label(), Field::KinClasp),
@@ -156,6 +164,9 @@ pub fn controls(menu: &BraidmanMenu, classic: Node, locked: bool) -> Node {
 			Node::fragment([
 				slider("Chest", s.chest, Field::KinChest),
 				slider("Belly", s.belly, Field::KinBelly),
+				slider("Back", s.back, Field::KinBack),
+				slider("Butt", s.butt, Field::KinButt),
+				slider("Hips", s.hips, Field::KinHips),
 				slider("Head size", s.head_size, Field::KinHeadSize),
 			]),
 		),
@@ -180,9 +191,14 @@ pub fn apply(menu: &mut BraidmanMenu, event: MenuEvent) -> bool {
 	}
 	if let MenuEvent::Cycle(Field::KinStyle, delta) = event {
 		let current = preset(menu.kin) as i32;
-		let next = (current + delta).rem_euclid(4);
-		menu.kin = (next != 0).then(|| {
-			let mut recipe = KinRecipe::example((next - 1) as u8);
+		let start = match current {
+			1..=3 => current - 1,
+			_ if delta < 0 => 0,
+			_ => -1,
+		};
+		let next = (start + delta).rem_euclid(3);
+		menu.kin = Some({
+			let mut recipe = KinRecipe::example(next as u8);
 			recipe.shape.upper = characters::kin::Cut::Worn;
 			recipe.shape.lower = characters::kin::Cut::Worn;
 			recipe
@@ -203,12 +219,18 @@ pub fn apply(menu: &mut BraidmanMenu, event: MenuEvent) -> bool {
 				[r, g, b]
 			});
 		}
+		MenuEvent::SliderDelta(Field::KinBack, d) => return s.back.adjust(d),
+		MenuEvent::SliderDelta(Field::KinButt, d) => return s.butt.adjust(d),
+		MenuEvent::SliderDelta(Field::KinHips, d) => return s.hips.adjust(d),
 		MenuEvent::SliderDelta(Field::KinChest, d) => return s.chest.adjust(d),
 		MenuEvent::SliderDelta(Field::KinBelly, d) => return s.belly.adjust(d),
 		MenuEvent::SliderDelta(Field::KinHeadSize, d) => return s.head_size.adjust(d),
 		MenuEvent::Cycle(Field::KinUpper, d) => s.upper = s.upper.cycle(d),
 		MenuEvent::Cycle(Field::KinLower, d) => s.lower = s.lower.cycle(d),
 		MenuEvent::Cycle(Field::KinFace, d) => s.face = s.face.cycle(d),
+		MenuEvent::Cycle(Field::KinEyes, d) => s.eyes = s.eyes.cycle(d),
+		MenuEvent::Cycle(Field::KinNose, d) => s.nose = s.nose.cycle(d),
+		MenuEvent::Cycle(Field::KinBeard, d) => s.beard = s.beard.cycle(d),
 		MenuEvent::Cycle(Field::KinHair, d) => s.hair = s.hair.cycle(d),
 		MenuEvent::Cycle(Field::KinCape, d) => s.cape = s.cape.cycle(d),
 		MenuEvent::Cycle(Field::KinClasp, d) => s.clasp = s.clasp.cycle(d),
@@ -263,7 +285,14 @@ mod tests {
 	fn independent_creator_choices_survive_inventory_and_reload() {
 		let mut menu = CharacterMenu::for_create(vec![]);
 		menu.braidman.kin_editor = true;
-		for field in [Field::KinStyle, Field::KinFace, Field::KinCape] {
+		for field in [
+			Field::KinStyle,
+			Field::KinFace,
+			Field::KinCape,
+			Field::KinEyes,
+			Field::KinNose,
+			Field::KinBeard,
+		] {
 			assert!(menu.apply(MenuEvent::Cycle(field, 1)));
 		}
 		assert!(menu.apply(MenuEvent::Cycle(Field::KinClasp, -1)));
@@ -273,6 +302,9 @@ mod tests {
 		assert!(menu.apply(MenuEvent::SliderDelta(Field::KinChest, 0.41)));
 		assert!(menu.apply(MenuEvent::SliderDelta(Field::KinBelly, 2.)));
 		let recipe = menu.braidman.kin.unwrap();
+		assert_eq!(recipe.shape.eyes, characters::kin::Eyes::Almond);
+		assert_eq!(recipe.shape.nose, characters::kin::Nose::Broad);
+		assert_eq!(recipe.shape.beard, characters::kin::Beard::Moustache);
 		assert_eq!(recipe.shape.chest.fraction(), 0.63);
 		assert_eq!(recipe.shape.belly.fraction(), 1.);
 		assert_eq!(recipe.shape.face, Face::Seren);

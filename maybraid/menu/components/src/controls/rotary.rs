@@ -2,7 +2,7 @@
 //!
 //! Motion matches the inventory carousel from [#1567](https://github.com/ramate-io/maybraid/pull/1567):
 //! a flattened ring with no track disc. Gallery cards reuse the same easing
-//! and caption treatment; they only swap the art slot for a standing portrait.
+//! with additional footer clearance for the standing portraits.
 
 use bevy::prelude::*;
 
@@ -42,7 +42,7 @@ impl RotaryLayout {
 
 	/// Same inventory motion, with a standing portrait slot instead of a 56px icon.
 	pub fn with_standing_portraits(self) -> Self {
-		Self { card_width: 258.0, card_height: 415.0, radius: 340.0, front_offset: 16.0, ..self }
+		Self { card_width: 258.0, card_height: 415.0, radius: 340.0, front_offset: -14.0, ..self }
 	}
 
 	/// Larger inventory cards for character-creation / Starter Kit, where the
@@ -336,11 +336,15 @@ pub fn animate_rotary_cards(
 		layout.apply_transform(&mut transform, &mut z_index, motion.angle, motion.scale);
 	}
 	for (entity, mut label, children, mut background) in &mut labels {
-		let Some(_) = label.bind_menu(entity, &child_of, &layouts) else {
+		let Some(menu) = label.bind_menu(entity, &child_of, &layouts) else {
 			continue;
 		};
 		let selected = label.is_selected(&hud, &text);
-		let (fill, face) = label.paint(selected);
+		let (fill, face) = if text.contains(menu) && selected {
+			(Color::srgba(0.10, 0.25, 0.27, 0.95), RIVER_PAPER)
+		} else {
+			label.paint(selected)
+		};
 		background.0 = fill;
 		for child in children.iter() {
 			if let Ok(text_children) = caption_groups.get(child) {

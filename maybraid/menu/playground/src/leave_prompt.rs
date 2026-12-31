@@ -228,12 +228,27 @@ fn close_leave_on_modal_dismiss(
 }
 
 fn sync_character_leave_prompt(
+	keyboard: Res<menu_components::ShortTextModal>,
+	mut controllers: Query<&mut maybraid_menu_controller::MenuController, With<CharacterScreen>>,
 	prompt: Res<CharacterLeavePrompt>,
 	asset_server: Res<AssetServer>,
 	screens: Query<Entity, With<CharacterScreen>>,
 	roots: Query<(Entity, &CharacterLeavePromptKind), With<CharacterLeavePromptRoot>>,
 	mut commands: Commands,
 ) {
+	// The keyboard and confirmation prompt consume Start as Select. In
+	// the editor itself Start must leave the highlighted value untouched.
+	if let Ok(mut controller) = controllers.single_mut() {
+		use maybraid_menu_controller::MenuStartPolicy;
+		let policy = if prompt.kind.is_some() || keyboard.is_open() {
+			MenuStartPolicy::Select
+		} else {
+			MenuStartPolicy::Shell
+		};
+		if controller.start != policy {
+			controller.start = policy;
+		}
+	}
 	let have = roots.iter().next().map(|(_, kind)| kind.0);
 	if prompt.kind == have {
 		return;

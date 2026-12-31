@@ -10,7 +10,7 @@ mod gpu;
 mod parts;
 mod pose;
 mod recipe;
-pub use parts::Assemble;
+pub use parts::{pose_mesh, Assemble};
 pub use recipe::*;
 mod runtime;
 pub use runtime::{FirstPersonArms, KinAnimated};

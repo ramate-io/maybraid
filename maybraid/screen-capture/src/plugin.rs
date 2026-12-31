@@ -220,6 +220,26 @@ fn advance_sessions(
 
 	if let Some(entity) = session.readback_entity() {
 		if let Ok((readback, captured)) = queries.pixels.get(entity) {
+			// The first fitted readback can arrive while the material pipeline
+			// is still compiling. Keep the existing live readback for a few
+			// frames instead of permanently caching an empty portrait.
+			if readback.crop.is_some() && captured.0.chunks_exact(4).all(|pixel| pixel[3] == 0) {
+				if let CapturePhase::Readback { frames, .. } = session.phase {
+					if frames < cache.max_wait_frames.min(24) {
+						commands.entity(entity).remove::<CapturePixels>();
+						session.phase = CapturePhase::Readback { frames: frames + 1, entity };
+						return;
+					}
+				}
+				fail_session(
+					&mut commands,
+					session,
+					&mut failed,
+					crate::error::CaptureError::Readback,
+				);
+				active.session = None;
+				return;
+			}
 			match take_pixels(&mut images, readback, &captured.0) {
 				Ok(rgba) => {
 					let mut write_warnings = Vec::new();

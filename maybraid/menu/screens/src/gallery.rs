@@ -141,6 +141,24 @@ fn gallery_scene(
 		),
 		Box::new(gallery_action_prompts_scene(device)),
 	];
+	{
+		let tint = Color::WHITE.with_alpha(0.22);
+		let bounds = Node {
+			position_type: PositionType::Absolute,
+			top: percent(2),
+			left: percent(50),
+			margin: UiRect::left(Val::Vh(-39.)),
+			width: Val::Vh(78.),
+			height: Val::Vh(78.),
+			..default()
+		};
+		children.insert(
+			0,
+			Box::new(
+				bsn! {ImageNode { image: "menu/sun.png", color: tint } ~{bounds} Pickable::IGNORE},
+			),
+		);
+	}
 	if summaries.is_empty() {
 		children.push(Box::new(bsn! {
 			Node {

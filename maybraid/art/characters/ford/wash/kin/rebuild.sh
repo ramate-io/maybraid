@@ -20,5 +20,6 @@ done
 python3 bake.py
 python3 weights.py
 python3 parts.py
+python3 styles.py
 cd ..
 python3 -m unittest test_kit kin.test_kin kin.test_atlas
