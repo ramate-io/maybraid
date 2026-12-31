@@ -1,5 +1,7 @@
 //! Photograph generated districts on a streamed Discovery site.
 //! cargo run -p maybraid-world-playground --example quarters -- OUT [seed] [view ...]
+#[path = "quarters/arcade.rs"]
+mod arcade;
 #[path = "quarters/district.rs"]
 mod district;
 #[path = "quarters/earth.rs"]
@@ -35,8 +37,8 @@ use std::{
 	time::Duration,
 };
 use urbanization_developments::quarters::{
-	CourtPlan, CourtRoom, Finish, Form, Instance, MarketTradition, Quarter, QuarterKind, View,
-	WeirFloor, WeirPlan,
+	CourtPlan, CourtRoom, ExchangePlan, Finish, Form, Instance, MarketTradition, Quarter,
+	QuarterKind, ShopFloor, View, WeirFloor, WeirPlan,
 };
 use world_player::PlaygroundMode;
 
@@ -179,6 +181,9 @@ fn shape(form: Form) -> Mesh {
 		Form::Blade => shells::shell(true),
 		Form::Crown => shells::crown(),
 		Form::Boulder => shells::shell(false),
+		Form::Arcade(kind) => arcade::mesh(kind),
+		Form::Awning => shells::awning(),
+		Form::Ware(kind) => shells::ware(kind, 20),
 		Form::Sail(rise) => shells::sail(rise as f32 / 100.),
 		Form::Ring(tube) => {
 			let r = tube as f32 / 1000.;
@@ -235,10 +240,11 @@ fn surface_material(
 		| Finish::Ashlar
 		| Finish::Basalt
 		| Finish::Tessera
-		| Finish::Flagstone => RECIPE_STONE,
+		| Finish::Flagstone
+		| Finish::Pavers => RECIPE_STONE,
 		Finish::Wood => RECIPE_WOOD,
-		Finish::Tile => RECIPE_TERRACOTTA,
-		Finish::Cloth | Finish::Linen | Finish::Sailcloth => RECIPE_FABRIC,
+		Finish::Tile | Finish::Enamel => RECIPE_TERRACOTTA,
+		Finish::Cloth | Finish::Linen | Finish::Sailcloth | Finish::Brocade => RECIPE_FABRIC,
 		_ => RECIPE_STUCCO,
 	};
 	let accent = match kind {
@@ -262,6 +268,9 @@ fn surface_material(
 		Finish::Basalt => 3.,
 		Finish::Tessera => 4.,
 		Finish::Flagstone => 5.,
+		Finish::Brocade => 3.,
+		Finish::Pavers => 6.,
+		Finish::Enamel => 1.,
 		Finish::Cast | Finish::Linen => 1.,
 		Finish::Frit | Finish::Sailcloth => 2.,
 		Finish::Window => 3.,
@@ -272,10 +281,11 @@ fn surface_material(
 		_ if upright => 1.,
 		_ => 0.,
 	};
+	let axis = if kind == Finish::Pavers { (site.rotation * Vec3::X).xz() } else { Vec2::ZERO };
 	let mut surface = UrbanSurfaceMaterial::from_material_ref(
 		&MaterialRef::named(recipe)
 			.with_palette([base, accent])
-			.with_scalars([roughness, 0., 0., profile]),
+			.with_scalars([roughness, axis.x, axis.y, profile]),
 	);
 	if let Some(map) = field.as_ref() {
 		surface.params.site = site.translation.extend(1. / district::SPAN);
@@ -314,9 +324,14 @@ impl Kit<'_> {
 		kind: QuarterKind,
 		palette: &mut Palette,
 	) -> Entity {
-		let field =
-			matches!(kind, QuarterKind::PalmCourt | QuarterKind::LoomGate | QuarterKind::BlackWeir)
-				.then(|| self.images.add(district::bake(q)));
+		let field = matches!(
+			kind,
+			QuarterKind::PalmCourt
+				| QuarterKind::LoomGate
+				| QuarterKind::BlackWeir
+				| QuarterKind::Exchange
+		)
+		.then(|| self.images.add(district::bake(q, site.rotation)));
 		*palette = Palette { field, ..default() };
 		let root = commands.spawn((site, Visibility::default())).id();
 		palette.catalog.enable(&self.adapter, &self.device, kind);
@@ -385,6 +400,7 @@ impl Kit<'_> {
 enum Address {
 	Weir(WeirFloor),
 	Court(CourtRoom),
+	Shop(ShopFloor),
 }
 
 #[derive(Default)]
@@ -397,6 +413,7 @@ struct Capture {
 	weir: Option<Box<WeirPlan>>,
 	last_eye: Option<Vec3>,
 	court: Option<Box<CourtPlan>>,
+	exchange: Option<Box<ExchangePlan>>,
 	floors: HashMap<Address, Entity>,
 }
 
@@ -423,6 +440,13 @@ impl Capture {
 				plan.select(eye, &previous)
 			};
 			floors.into_iter().map(Address::Weir).collect()
+		} else if let Some(plan) = &self.exchange {
+			let previous: Vec<_> = self
+				.floors
+				.keys()
+				.filter_map(|id| if let Address::Shop(k) = id { Some(*k) } else { None })
+				.collect();
+			plan.select(eye, &previous).into_iter().map(Address::Shop).collect()
 		} else if let Some(plan) = &self.court {
 			let previous: Vec<_> = self
 				.floors
@@ -448,6 +472,10 @@ impl Capture {
 			let detail = match id {
 				Address::Weir(key) => {
 					let Some(plan) = &self.weir else { continue };
+					plan.detail(key)
+				}
+				Address::Shop(key) => {
+					let Some(plan) = &self.exchange else { continue };
 					plan.detail(key)
 				}
 				Address::Court(key) => {
@@ -623,6 +651,7 @@ fn compose(
 		}
 		capture.weir = q.weir.take();
 		capture.court = q.court.take();
+		capture.exchange = q.exchange.take();
 		capture.last_eye = None;
 		capture.floors.clear();
 		let root = kit.place(&mut commands, study.site, &q, kind, &mut capture.palette);
@@ -651,7 +680,9 @@ fn compose(
 			);
 		}
 	}
-	if (capture.weir.is_some() || capture.court.is_some()) && capture.last_eye != Some(view.eye) {
+	if (capture.weir.is_some() || capture.court.is_some() || capture.exchange.is_some())
+		&& capture.last_eye != Some(view.eye)
+	{
 		capture.last_eye = Some(view.eye);
 		capture.select_interiors(&mut commands, &mut kit, study.site, view.eye);
 	}

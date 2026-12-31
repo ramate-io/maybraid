@@ -1,0 +1,120 @@
+use super::*;
+use crate::quarters::walk::{spans, walk};
+
+fn check(seed: u32, report: bool) -> Result<(usize, usize), &'static str> {
+	let q = Quarter::generate(QuarterKind::Exchange, seed);
+	let plan = q.exchange.as_deref().ok_or("no merchant register")?;
+	assert!((37..=39).contains(&plan.houses.len()));
+	assert_eq!(plan.houses.iter().filter(|h| h.bridge).count(), 4);
+	assert_eq!(size_of::<ShopFloor>(), 2);
+	let bytes = size_of::<ExchangePlan>() + plan.houses.capacity() * size_of::<House>();
+	assert!(bytes <= 1024);
+	let mut costs = Vec::new();
+	let mut programs = std::collections::BTreeSet::new();
+	let street = spans(&q);
+	walk(&street, &[vec3(0., 0., 42.), vec3(0., 0., -21.)]);
+	for (lot, &h) in plan.houses.iter().enumerate() {
+		if report {
+			eprintln!(
+				"LOT {seed} {lot} {} {} {} {} {} {} {}",
+				h.at.x, h.at.z, h.yaw, h.width, h.levels, h.trade, h.bridge
+			);
+		}
+		let yaw = Quat::from_rotation_y(h.yaw);
+		let mut room = Quarter::default();
+		for part in &q.parts {
+			let mut p = *part;
+			p.center = yaw.inverse() * (p.center - h.at);
+			if p.center.x.abs() > 5.6 || p.center.z.abs() > 6.6 {
+				if p.scale.x.max(p.scale.z) < 10. {
+					continue;
+				}
+			}
+			p.rotation = yaw.inverse() * p.rotation;
+			// Subdivide long, oblique ramparts before taking local bounds.
+			if p.form == Form::Block && p.scale.z > 10. && p.scale.x < 4. {
+				let count = p.scale.z.ceil() as usize;
+				p.scale.z /= count as f32;
+				for i in 0..count {
+					let along = (i as f32 + 0.5 - count as f32 * 0.5) * p.scale.z;
+					room.parts
+						.push(Instance { center: p.center + p.rotation * Vec3::Z * along, ..p });
+				}
+			} else {
+				room.parts.push(p);
+			}
+		}
+		for level in 0..h.levels {
+			let id = ShopFloor { lot: lot as u8, level };
+			programs.insert(if level == 0 { h.trade % 5 } else { 5 + (h.trade + level) % 4 });
+			let detail = plan.detail(id);
+			assert_eq!(detail.lamps.len(), 1);
+			costs.push(detail.parts.len());
+			for mut p in detail.parts {
+				p.center = yaw.inverse() * (p.center - h.at);
+				p.rotation = yaw.inverse() * p.rotation;
+				room.parts.push(p);
+			}
+			for eye in [vec3(0., 1.5, 3.5), vec3(-2.4, 3.96, -2.35)] {
+				let selected = plan.select(h.at + yaw * (eye + Vec3::Y * level as f32 * RISE), &[]);
+				assert!(selected.len() <= ExchangePlan::LIMIT && selected.contains(&id));
+				if level + 1 < h.levels {
+					assert!(selected.contains(&ShopFloor { level: level + 1, ..id }));
+				}
+			}
+		}
+		let parts = spans(&room);
+		let rim = h.width * 0.5;
+		let lane = 2.34 - rim;
+		let x = 1.23 - rim;
+		walk(&parts, &[vec3(0., 0., 4.88), vec3(0., 0., 2.95)]);
+		for level in 0..h.levels {
+			let y = level as f32 * RISE;
+			let p = |x, z| vec3(x, y, z);
+			walk(&parts, &[p(lane, 2.95), p(0., 2.95), p(1., 2.95), p(1., 1.84)]);
+			if level + 1 == h.levels && !h.bridge {
+				continue;
+			}
+			walk(&parts, &[p(lane, 2.95), p(x, 2.95), p(x, 2.63)]);
+			for k in 0..21 {
+				let at = p(x, 2.5 - (k as f32 + 0.5) * 5.03 / 21.)
+					+ Vec3::Y * (RISE * (k + 1) as f32 / 21.);
+				walk(&parts, &[at, at]);
+			}
+			let up = |x, z| p(x, z) + Vec3::Y * RISE;
+			walk(&parts, &[up(x, -2.54), up(x, -3.), up(lane, -3.), up(lane, 2.95)]);
+			if level + 1 == h.levels {
+				walk(&parts, &[up(lane, 2.95), up(0., 2.95), up(0., h.at.x.abs())]);
+			}
+		}
+	}
+	costs.sort_unstable();
+	let max = q.parts.len() + costs.iter().rev().take(ExchangePlan::LIMIT).sum::<usize>();
+	let payload =
+		max * size_of::<Instance>() + (q.lamps.len() + ExchangePlan::LIMIT) * size_of::<Lamp>();
+	assert!(payload <= 256 * 1024, "seed {seed} uses {payload} bytes");
+	if report {
+		eprintln!("Exchange {seed}: {} houses, {} floors, {} programs, {bytes} plan bytes, {} shell parts, {max} resident bound, {} expanded",plan.houses.len(),costs.len(),programs.len(),q.parts.len(),q.parts.len()+costs.iter().sum::<usize>());
+	}
+	Ok((costs.len(), max))
+}
+#[test]
+fn shop_routes() -> Result<(), &'static str> {
+	for s in [73, 0, 114, 17, u32::MAX] {
+		check(s, true)?;
+	}
+	Ok(())
+}
+#[test]
+#[ignore = "sweep merchant stairs and both crossings"]
+fn exchange_corpus() -> Result<(), &'static str> {
+	let (mut lo, mut hi, mut max) = (usize::MAX, 0, 0);
+	for seed in 0..512 {
+		let (n, b) = check(seed, false)?;
+		lo = lo.min(n);
+		hi = hi.max(n);
+		max = max.max(b);
+	}
+	eprintln!("Exchange sweep {lo}–{hi} levels, {max} max parts");
+	Ok(())
+}

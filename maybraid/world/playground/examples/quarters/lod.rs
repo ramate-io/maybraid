@@ -110,13 +110,14 @@ impl Catalog {
 	}
 
 	pub fn enable(&mut self, adapter: &RenderAdapter, device: &RenderDevice, kind: QuarterKind) {
-		self.enabled = matches!(kind, QuarterKind::BlackWeir | QuarterKind::LoomGate)
-			&& std::env::var_os("MAYBRAID_QUARTER_REFERENCE").is_none()
-			&& adapter
-				.get_downlevel_capabilities()
-				.flags
-				.contains(DownlevelFlags::INDIRECT_EXECUTION | DownlevelFlags::COMPUTE_SHADERS)
-			&& device.limits().max_storage_buffers_per_shader_stage >= 6;
+		self.enabled =
+			matches!(kind, QuarterKind::BlackWeir | QuarterKind::LoomGate | QuarterKind::Exchange)
+				&& std::env::var_os("MAYBRAID_QUARTER_REFERENCE").is_none()
+				&& adapter
+					.get_downlevel_capabilities()
+					.flags
+					.contains(DownlevelFlags::INDIRECT_EXECUTION | DownlevelFlags::COMPUTE_SHADERS)
+				&& device.limits().max_storage_buffers_per_shader_stage >= 6;
 	}
 }
 impl Scene {
@@ -156,7 +157,7 @@ impl Kit<'_> {
 			m.insert_attribute(Mesh::ATTRIBUTE_COLOR, vec![[1.; 4]; m.count_vertices()]);
 			self.meshes.add(m)
 		});
-		let page = Page::new(q, &mut catalog.templates, site.translation, |part| {
+		let page = Page::new(q, &mut catalog.templates, site, |part| {
 			let upright = super::upright(part);
 			*catalog.finishes.entry((part.finish, upright)).or_insert_with(|| {
 				let mut entity = commands.spawn((

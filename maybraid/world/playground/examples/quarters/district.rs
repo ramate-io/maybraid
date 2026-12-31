@@ -1,7 +1,7 @@
 //! A cheap, static approximation for Palm Court. Bake the major footprints
 //! into one overhead map when the district is placed. R is proximity to a
 //! footing, G is roof height in metres / 64. Neither changes as the camera
-//! moves. The Palm Court site is axis-aligned in Discovery.
+//! moves. Bake in world axes so angled sites sample the same footprints.
 use bevy::{
 	asset::RenderAssetUsages,
 	image::ImageSampler,
@@ -14,7 +14,7 @@ pub(super) const SPAN: f32 = 176.;
 const SIZE: usize = 512;
 const CELL: f32 = SPAN / SIZE as f32;
 
-pub(super) fn bake(q: &Quarter) -> Image {
+pub(super) fn bake(q: &Quarter, rotation: Quat) -> Image {
 	let mut data = vec![0u8; SIZE * SIZE * 2];
 	for part in &q.parts {
 		let body = matches!(part.finish_kind(), Finish::Window | Finish::CollectorPane)
@@ -30,7 +30,7 @@ pub(super) fn bake(q: &Quarter) -> Image {
 			Form::Block | Form::Batter(_) | Form::Shard => size.xz() * 0.5,
 			_ => continue,
 		};
-		let c = part.center.xz();
+		let c = (rotation * part.center).xz();
 		let height = bottom + size.y;
 		let spread = if body { 6. } else { (height * 0.7).clamp(0.52, 2.6) };
 		let bound = Vec2::splat(half.length() + spread);
@@ -39,7 +39,7 @@ pub(super) fn bake(q: &Quarter) -> Image {
 		};
 		let lo = pixel(c - bound);
 		let hi = pixel(c + bound);
-		let axis = (part.rotation * Vec3::X).xz().normalize_or_zero();
+		let axis = (rotation * part.rotation * Vec3::X).xz().normalize_or_zero();
 		for y in lo.y as usize..hi.y as usize {
 			for x in lo.x as usize..hi.x as usize {
 				let p = (Vec2::new(x as f32, y as f32) + 0.5) * CELL - SPAN * 0.5 - c;
@@ -77,7 +77,7 @@ mod tests {
 	#[test]
 	fn collector_and_open_avenue_have_distinct_footprints() {
 		let q = Quarter::generate(QuarterKind::PalmCourt, 73);
-		let image = bake(&q);
+		let image = bake(&q, Quat::IDENTITY);
 		let data = image.data.as_ref().unwrap();
 		assert_eq!(data.len(), 512 * 512 * 2);
 		let at = |x: usize, y: usize| &data[2 * (y * SIZE + x)..][..2];

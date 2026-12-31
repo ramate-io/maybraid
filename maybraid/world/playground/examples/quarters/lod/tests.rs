@@ -4,7 +4,7 @@ use urbanization_developments::quarters::PalmSkin;
 fn check_page(q: &Quarter, templates: &mut Templates) {
 	let mut owners = HashMap::new();
 	let mut world = World::new();
-	let page = Page::new(q, templates, Vec3::ZERO, |p| {
+	let page = Page::new(q, templates, Transform::IDENTITY, |p| {
 		*owners.entry((p.finish, upright(p))).or_insert_with(|| world.spawn_empty().id())
 	});
 	assert_eq!(page.parts.len(), q.parts.len());
@@ -96,7 +96,7 @@ fn loom_rooms_round_trip_through_their_recipes() -> Result<(), &'static str> {
 fn cloth_and_frames_keep_their_silhouette_and_pump_spans_two_levels() {
 	let mut templates = Templates::default();
 	let court = Quarter::loom_shell(73);
-	let page = Page::new(&court, &mut templates, Vec3::ZERO, |_| Entity::PLACEHOLDER);
+	let page = Page::new(&court, &mut templates, Transform::IDENTITY, |_| Entity::PLACEHOLDER);
 	for (p, part) in court.parts.iter().zip(page.parts) {
 		if matches!(
 			p.form,
@@ -108,7 +108,7 @@ fn cloth_and_frames_keep_their_silhouette_and_pump_spans_two_levels() {
 		}
 	}
 	let yard = Quarter::loom_shell(114);
-	let page = Page::new(&yard, &mut templates, Vec3::ZERO, |_| Entity::PLACEHOLDER);
+	let page = Page::new(&yard, &mut templates, Transform::IDENTITY, |_| Entity::PLACEHOLDER);
 	let supports: Vec<_> = yard.details.iter().filter(|g| g.layer == Detail::Structure).collect();
 	assert_eq!(supports.len(), 6);
 	for g in supports {
@@ -122,7 +122,8 @@ fn cloth_and_frames_keep_their_silhouette_and_pump_spans_two_levels() {
 		let room = plan.detail(id);
 		if let Some(hall) = room.details.iter().find(|r| r.layer == Detail::Hall) {
 			halls += 1;
-			let page = Page::new(&room, &mut templates, Vec3::ZERO, |_| Entity::PLACEHOLDER);
+			let page =
+				Page::new(&room, &mut templates, Transform::IDENTITY, |_| Entity::PLACEHOLDER);
 			// The raked uprights run from the quay to just below the second ceiling.
 			let bounds = page.bounds[page.parts[hall.parts.start][7] as usize];
 			let landing = 0.24 + 3.6;
@@ -133,4 +134,63 @@ fn cloth_and_frames_keep_their_silhouette_and_pump_spans_two_levels() {
 		}
 	}
 	assert_eq!(halls, 1);
+}
+
+#[test]
+fn tilted_market_preserves_draw_bounds_and_local_selection() -> Result<(), &'static str> {
+	let site =
+		Transform::from_xyz(21618., -424., 20762.).with_rotation(Quat::from_rotation_y(0.73));
+	let mut templates = Templates::default();
+	let q = Quarter::generate(QuarterKind::Exchange, 73);
+	check_page(&q, &mut templates);
+	let page = Page::new(&q, &mut templates, site, |_| Entity::PLACEHOLDER);
+	for (p, raw) in q.parts.iter().zip(&page.parts) {
+		let c = Vec3::new(f32::from_bits(raw[0]), f32::from_bits(raw[1]), f32::from_bits(raw[2]));
+		let rot = Quat::from_xyzw(
+			f32::from_bits(raw[8]),
+			f32::from_bits(raw[9]),
+			f32::from_bits(raw[10]),
+			f32::from_bits(raw[11]),
+		);
+		assert!(c.abs_diff_eq(site.transform_point(p.center), 0.001));
+		assert!(rot.abs_diff_eq(site.rotation * p.rotation, 0.00001));
+		let batch = &page.batches[raw[3] as usize];
+		let placed = Instance { center: c, rotation: rot, ..*p };
+		for i in [raw[3], batch.coarse] {
+			let b = &page.batches[i as usize];
+			let (lo, hi) = b.template.bounds(&placed);
+			let center: Vec3 = b.envelope.center.into();
+			let half: Vec3 = b.envelope.half_extents.into();
+			assert!((center - half).cmple(lo).all() && (center + half).cmpge(hi).all());
+		}
+	}
+	let plan = q.exchange.as_deref().ok_or("missing exchange")?;
+	let mut sizes = Vec::new();
+	for key in plan.floors() {
+		let detail = plan.detail(key);
+		check_page(&detail, &mut templates);
+		sizes.push(
+			detail.parts.len() * size_of::<Instance>()
+				+ detail.lamps.len() * size_of::<urbanization_developments::quarters::Lamp>(),
+		);
+	}
+	sizes.sort_unstable();
+	let bound = q.parts.len() * size_of::<Instance>()
+		+ q.lamps.len() * size_of::<urbanization_developments::quarters::Lamp>()
+		+ sizes.iter().rev().take(ExchangePlan::LIMIT).sum::<usize>();
+	assert!(bound <= 256 * 1024);
+	eprintln!(
+		"Exchange: {} shell instances, {bound} bytes including eight largest floors and lamps",
+		q.parts.len()
+	);
+	for view in &q.views {
+		let selection = plan.select(view.eye, &[]);
+		if view.name == "town" {
+			assert!(selection.is_empty());
+		}
+		if view.name == "saffron-home" {
+			assert!(!selection.is_empty());
+		}
+	}
+	Ok(())
 }

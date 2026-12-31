@@ -725,6 +725,28 @@ fn spillway(p: vec3<f32>, px: f32) -> vec4<f32> {
     return vec4<f32>(mix(stream,vec3<f32>(0.67,0.92,0.86),light),0.23);
 }
 
+// The trade road uses three cuts of the same stone. Wear follows the
+// cart tracks. The dark border and brass stitch turn with the street.
+fn market_paving(world: vec2<f32>, px: f32) -> vec4<f32> {
+    let axis = material.scalars[0].yz;
+    let p = vec2<f32>(dot(world,axis),dot(world,vec2<f32>(-axis.y,axis.x)));
+    let edge = abs(p.x);
+    let inner = edge < 2.36;
+    let border = abs(edge-2.55);
+    let size = select(select(vec2<f32>(0.74,0.38),vec2<f32>(1.58,0.91),inner),vec2<f32>(0.19,0.25),border<0.19);
+    let grid = p/size + vec2<f32>(0.5*floor(p.y/size.y),0.0);
+    let shade = relief_random(vec2<i32>(floor(grid)),173u);
+    let d = (0.5-abs(fract(grid)-0.5))*size;
+    let thickness = 0.009+0.007*shade;
+    let seam = (1.0-smoothstep(0.0,thickness+px,min(d.x,d.y)))*(1.0-smoothstep(0.04,0.17,px));
+    let worn = 1.0-smoothstep(0.08,0.46,abs(edge-1.07));
+    let band = 1.0-smoothstep(0.18,0.19+px,border);
+    let wire = 1.0-smoothstep(0.007,0.017+px,abs(border-0.15));
+    let ink = mix(palette_base(),vec3<f32>(0.034,0.123,0.135),band);
+    let gold = mix(ink,vec3<f32>(0.75,0.38,0.092),wire);
+    return vec4<f32>(mineral_wash(p,px,gold)*(0.71+0.36*shade-0.47*seam+0.09*worn),0.79-0.32*worn-0.32*wire);
+}
+
 // Large flags give way to concentric, offset wedge courses at the pool.
 // The glazed band marks the high-water line. No height tracing on paving.
 fn court_paving(at: vec2<f32>, px: f32) -> vec4<f32> {
@@ -815,12 +837,51 @@ fn fragment(
     let profile = material.scalars[0].w;
     var look = vec4<f32>(0.0);
     var n = N;
-    if (material.kind == KIND_STONE && cut_profile() == 1u) {
+    if (mapped && material.kind == KIND_STONE && profile == 6.0 && N.y > 0.9) {
+        look = market_paving(local.xz,footprint);
+    } else if (material.kind == KIND_STONE && cut_profile() == 1u) {
         look = marble_look(P, footprint);
     } else if (mapped && material.kind == KIND_STONE && cut_profile() == 5u && local.y < 0.01 && N.y > 0.9) {
         look = court_paving(local.xz, footprint);
+    } else if (material.kind == KIND_TERRACOTTA && profile == 1.0) {
+        // Clay at the foot, pooled slip on the belly and a combed band
+        // under the shoulder. Interpolated ring coordinates avoid a UV seam.
+        @if(VERTEX_COLORS) let pot = mesh.color.xyz;
+        @if(!VERTEX_COLORS) let pot = vec3<f32>(0.0,0.5,0.0);
+        let h = pot.y;
+        let px_wide = max(footprint, max(abs(dpdx(h)),abs(dpdy(h))));
+        let uv = vec2<f32>(pot.x+pot.z*0.5, h*2.0);
+        let grain = grain_noise(uv*vec2<f32>(9.0,1.8));
+        let wet = smoothstep(0.10,0.14,h+0.095*grain);
+        let rim = abs(h-0.62);
+        let line = min(abs(rim-0.053),abs(h-0.903));
+        let tooth = abs(fract(uv.x*4.0)-0.5);
+        let motif = min(line,abs(rim+tooth*0.072-0.033));
+        let ink = (1.0-smoothstep(0.002,0.011+px_wide,motif))*(1.0-smoothstep(0.012,0.055,px_wide));
+        let glaze = mineral_wash(uv*2.8,footprint,palette_base())*(0.58+0.64*grain);
+        let body = mix(vec3<f32>(0.32,0.131,0.079),glaze,wet);
+        let fired = mix(body,vec3<f32>(0.94,0.54,0.20),ink);
+        let gleam = pow(1.0-saturate(dot(N,V)),3.0);
+        look = vec4<f32>(fired*(0.51+0.49*smoothstep(0.0,0.37,h))+vec3<f32>(0.062,0.093,0.12)*gleam*wet,0.72-wet*(0.27+0.20*grain));
     } else if (material.kind == KIND_FABRIC) {
-        if (mapped && profile == 2.0) {
+        if (profile == 3.0) {
+            // Woven ends repeat at the five scallops. Keep broad washes
+            // through the roof, with the finest thread on the turned hem.
+            @if(VERTEX_COLORS) let st = mesh.color.xy;
+            @if(!VERTEX_COLORS) let st = uv0 * 0.06;
+            let aa = min(0.09, max(length(dpdx(st)),length(dpdy(st))));
+            let uv = st * vec2<f32>(4.0,3.6);
+            let field = plain_weave(uv,aa*4.0);
+            let warp = abs(fract(st.x*5.0)-0.5);
+            let stitch = abs(st.y-0.90)+warp*0.115;
+            let brocade = min(abs(stitch-0.051),abs(stitch-0.030));
+            let thread = min(min(abs(st.y-0.976),abs(st.y-0.82)),brocade);
+            let fade = 1.0-smoothstep(0.004,0.035,aa);
+            let braid = (1.0-smoothstep(0.002,0.006+aa,thread))*fade;
+            let binding = smoothstep(0.942,0.958,st.y)+0.36*smoothstep(0.42,0.47,warp);
+            let pigment = mineral_wash(uv,aa*4.0,field.rgb)*(1.02-0.4*binding);
+            look = vec4<f32>(mix(pigment,vec3<f32>(0.97,0.59,0.21),braid),0.83-0.33*braid);
+        } else if (mapped && profile == 2.0) {
             // Cut on the bias. The dyed stripes follow the cloth into
             // each valley, even where its dominant world axis changes.
             @if(VERTEX_COLORS) let st = mesh.color.xy;
@@ -896,7 +957,7 @@ fn fragment(
         // darken where they meet the street, below the reach of sky fill.
         let shelter = smoothstep(0.26,0.93,-N.y);
         let foot = (1.0 - smoothstep(0.0,1.14,local.y)) * (1.0-abs(N.y));
-        var shade_factor = (1.0 - select(0.61,0.18,material.kind == KIND_FABRIC && profile == 2.0)*shelter) * (1.0-0.55*foot);
+        var shade_factor = (1.0 - select(0.61,0.18,material.kind == KIND_FABRIC && profile >= 2.0)*shelter) * (1.0-0.55*foot);
         if (local.y < 0.15 && N.y > 0.8) {
             let contact = textureSampleLevel(district,map_sampler,local.xz*material.site.w+0.5,0.0).r;
             shade_factor *= 1.0 - contact;

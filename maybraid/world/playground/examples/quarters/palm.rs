@@ -9,13 +9,18 @@ use std::f32::consts::TAU;
 use urbanization_developments::quarters::{collector, terrace, Drape, PalmSkin};
 
 #[derive(Default)]
-struct Sweep {
+pub(super) struct Sweep {
 	points: Vec<[f32; 3]>,
 	indices: Vec<u32>,
 }
 
 impl Sweep {
-	fn rail<const N: usize>(&mut self, n: usize, closed: bool, profile: impl Fn(f32) -> [Vec3; N]) {
+	pub(super) fn rail<const N: usize>(
+		&mut self,
+		n: usize,
+		closed: bool,
+		profile: impl Fn(f32) -> [Vec3; N],
+	) {
 		let count = if closed { n } else { n + 1 };
 		let rings: Vec<_> = (0..count).map(|i| profile(i as f32 / n as f32)).collect();
 		for side in 0..N {
@@ -43,7 +48,7 @@ impl Sweep {
 		}
 	}
 
-	fn finish(self) -> Mesh {
+	pub(super) fn finish(self) -> Mesh {
 		let mut mesh = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default());
 		mesh.insert_attribute(Mesh::ATTRIBUTE_UV_0, vec![[0., 0.]; self.points.len()]);
 		mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, self.points);

@@ -16,6 +16,7 @@ pub fn bytes(words: impl IntoIterator<Item = u32>) -> Vec<u8> {
 impl Template {
 	fn new(form: Form, coarse: bool) -> Self {
 		let mesh = match (form, coarse) {
+			(Form::Ware(kind), true) => shells::ware(kind, 9),
 			(Form::Batter(top), true) => {
 				earth::batter_profile(top as f32 / 100., 12, &[(0., 1.), (1., 0.96)])
 			}
@@ -107,7 +108,7 @@ fn exterior(p: &Instance) -> f32 {
 	match p.form {
 		Form::Shard if p.scale.x > 0.4 || p.scale.y > 9. => 0.,
 		Form::Palm(PalmSkin::Rail | PalmSkin::Shutter) => 96.,
-		Form::Palm(_) | Form::Sail(_) => 0.,
+		Form::Awning | Form::Arcade(_) | Form::Palm(_) | Form::Sail(_) => 0.,
 		Form::Crown => 42.,
 		_ => {
 			let mut axes = p.scale.to_array();
@@ -126,7 +127,7 @@ impl Page {
 	pub fn new(
 		q: &Quarter,
 		templates: &mut Templates,
-		site: Vec3,
+		site: Transform,
 		mut owner: impl FnMut(&Instance) -> Entity,
 	) -> Self {
 		let mut page = Self { lamps: q.lamps.len(), ..Self::default() };
@@ -143,15 +144,16 @@ impl Page {
 				let first = page.batches.len() as u32;
 				let simplify = matches!(
 					p.form,
-					Form::Ring(_)
-						| Form::Ellipsoid | Form::Frustum(_)
-						| Form::Batter(_) | Form::Palm(
-						PalmSkin::Lancet
-							| PalmSkin::Port | PalmSkin::Keel
-							| PalmSkin::Eye | PalmSkin::Rail
-							| PalmSkin::Landing | PalmSkin::Parapet
-							| PalmSkin::Shutter
-					)
+					Form::Ware(_)
+						| Form::Ring(_) | Form::Ellipsoid
+						| Form::Frustum(_) | Form::Batter(_)
+						| Form::Palm(
+							PalmSkin::Lancet
+								| PalmSkin::Port | PalmSkin::Keel
+								| PalmSkin::Eye | PalmSkin::Rail
+								| PalmSkin::Landing | PalmSkin::Parapet
+								| PalmSkin::Shutter
+						)
 				);
 				for coarse in [false, true].into_iter().take(1 + usize::from(simplify)) {
 					let form = (p.form, coarse);
@@ -183,8 +185,12 @@ impl Page {
 			// commands in side views and individual shadow cascades.
 			let b = &mut page.batches[index];
 			let pad = Vec3::splat(0.06);
-			let mut min = lo + site - pad;
-			let mut max = hi + site + pad;
+			// Selection uses the local camera. Draw bounds and the instance
+			// transform must include the site's yaw in world space.
+			let center = site.transform_point((lo + hi) * 0.5);
+			let radius = Mat3::from_quat(site.rotation).abs() * ((hi - lo) * 0.5);
+			let mut min = center - radius - pad;
+			let mut max = center + radius + pad;
 			if b.capacity > 0 {
 				min = min.min((b.envelope.center - b.envelope.half_extents).into());
 				max = max.max((b.envelope.center + b.envelope.half_extents).into());
@@ -197,9 +203,9 @@ impl Page {
 				group.0 = group.0.min(lo);
 				group.1 = group.1.max(hi);
 			}
-			let [x, y, z] = (p.center + site).to_array().map(f32::to_bits);
+			let [x, y, z] = site.transform_point(p.center).to_array().map(f32::to_bits);
 			let [a, b, c] = p.scale.to_array().map(f32::to_bits);
-			let [u, v, w, r] = p.rotation.to_array().map(f32::to_bits);
+			let [u, v, w, r] = (site.rotation * p.rotation).to_array().map(f32::to_bits);
 			let id = page.bounds.len() as u32;
 			let center = (lo + hi) * 0.5;
 			let extent = (hi - lo) * 0.5;

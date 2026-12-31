@@ -26,6 +26,7 @@ mod textiles;
 #[cfg(test)]
 mod walk;
 mod weir;
+pub use bazaar::{ExchangePlan, ShopFloor};
 pub use choir::HornSkin;
 pub use modern::loom::{CourtDeck, CourtPlan, CourtRoom};
 pub use modern::profile::{collector, terrace, Drape, PalmSkin};
@@ -76,8 +77,35 @@ pub enum Form {
 	Ring(u16),
 	/// End-to-end rise in hundredths of a sag depth.
 	Sail(i16),
+	Awning,
+	Ware(Ware),
+	Arcade(Arcade),
 	/// Top radius relative to the bottom radius, in thousandths.
 	Frustum(u16),
+}
+
+/// Unit-width assemblies spanning a row of three windows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Arcade {
+	Wall,
+	Shutters,
+	Frame,
+	Rail,
+	Rear,
+	Mark,
+	Ribs,
+	Merlons(u8),
+	Cage,
+}
+
+/// Wheel-thrown profiles. XZ scale is radius, Y is height above the foot.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Ware {
+	Flask,
+	Storage,
+	Dish,
+	Spice,
+	Lamp,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -132,6 +160,7 @@ pub struct Quarter {
 	/// The base district owns the catalog. Floor addresses are local to this plan.
 	pub weir: Option<Box<WeirPlan>>,
 	pub court: Option<Box<CourtPlan>>,
+	pub exchange: Option<Box<ExchangePlan>>,
 	origin: Vec3,
 	rotation: Quat,
 }
@@ -166,6 +195,9 @@ pub enum Finish {
 	Sailcloth,
 	Slate,
 	Spill,
+	Brocade,
+	Pavers,
+	Enamel,
 }
 impl Finish {
 	const fn tint(self, rgb: u32) -> u32 {
@@ -199,6 +231,9 @@ impl Instance {
 			value if value == Finish::Pool as u32 => Finish::Pool,
 			value if value == Finish::Sailcloth as u32 => Finish::Sailcloth,
 			value if value == Finish::Slate as u32 => Finish::Slate,
+			value if value == Finish::Brocade as u32 => Finish::Brocade,
+			value if value == Finish::Enamel as u32 => Finish::Enamel,
+			value if value == Finish::Pavers as u32 => Finish::Pavers,
 			value if value == Finish::Spill as u32 => Finish::Spill,
 			_ => Finish::Stucco,
 		}

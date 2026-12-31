@@ -1,4 +1,4 @@
-//! Geometry probes shared by the canal and the weaving district.
+//! Geometry probes shared by the canal, weaving district and exchange.
 use super::*;
 #[derive(Clone, Copy)]
 pub(super) struct Bounds {
@@ -11,8 +11,28 @@ pub(super) fn spans(q: &Quarter) -> Vec<Bounds> {
 	q.parts
 		.iter()
 		.filter_map(|p| {
+			let mut center = p.center;
 			let radius = match p.form {
-				Form::Block | Form::Shard | Form::Palm(PalmSkin::Cushion) => p.scale * 0.5,
+				Form::Boulder => p.scale * 1.17,
+				Form::Ware(_) => {
+					center.y += p.scale.y * 0.54;
+					p.scale * vec3(1.18, 0.54, 1.18)
+				}
+				Form::Awning => {
+					center += p.rotation * vec3(0., -0.565, 0.25);
+					vec3(2.02, 0.565, 1.57)
+				}
+				Form::Arcade(Arcade::Ribs) => {
+					center += p.rotation * Vec3::Y * (p.scale.y * 0.72);
+					p.scale * vec3(1.03, 0.59, 1.03)
+				}
+				Form::Arcade(_) | Form::Block | Form::Shard | Form::Palm(PalmSkin::Cushion) => {
+					p.scale * 0.5
+				}
+				Form::Arc { degrees: 180, .. } => {
+					center += p.rotation * Vec3::Y * (0.5 * p.scale.y);
+					p.scale * vec3(1., 0.5, 0.5)
+				}
 				Form::Arc { .. } => p.scale * vec3(1., 1., 0.5),
 				Form::Batter(_) => p.scale * 0.52,
 				Form::Frustum(top) => p.scale * vec3(1., 0.5, 1.) * (top as f32 / 1000.).max(1.),
@@ -29,8 +49,8 @@ pub(super) fn spans(q: &Quarter) -> Vec<Bounds> {
 				+ (p.rotation * Vec3::Y).abs() * radius.y
 				+ (p.rotation * Vec3::Z).abs() * radius.z;
 			Some(Bounds {
-				lo: p.center - half,
-				hi: p.center + half,
+				lo: center - half,
+				hi: center + half,
 				floor: p.form == Form::Block && (p.rotation * Vec3::Y).y > 0.999,
 			})
 		})
