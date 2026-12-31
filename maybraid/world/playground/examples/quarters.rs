@@ -35,8 +35,8 @@ use std::{
 	time::Duration,
 };
 use urbanization_developments::quarters::{
-	CourtRoom, Finish, Form, Instance, MarketTradition, Quarter, QuarterKind, View, WeirFloor,
-	WeirPlan,
+	CourtPlan, CourtRoom, Finish, Form, Instance, MarketTradition, Quarter, QuarterKind, View,
+	WeirFloor, WeirPlan,
 };
 use world_player::PlaygroundMode;
 
@@ -79,13 +79,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 		if hillside {
 			break;
 		}
-		let mut q = if kind == QuarterKind::LoomGate
-			&& std::env::var_os("MAYBRAID_QUARTER_REFERENCE").is_none()
-		{
-			Quarter::loom_shell(seed)
-		} else {
-			Quarter::generate(kind, seed)
-		};
+		let mut q = Quarter::generate(kind, seed);
 		q.views.retain(|v| selected.is_empty() || selected.iter().any(|n| n == v.name));
 		if !selected.is_empty() {
 			q.views.sort_by_key(|v| selected.iter().position(|n| n == v.name));
@@ -390,7 +384,7 @@ impl Kit<'_> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum Address {
 	Weir(WeirFloor),
-	Court(usize),
+	Court(CourtRoom),
 }
 
 #[derive(Default)]
@@ -402,7 +396,7 @@ struct Capture {
 	palette: Palette,
 	weir: Option<Box<WeirPlan>>,
 	last_eye: Option<Vec3>,
-	rooms: Vec<CourtRoom>,
+	court: Option<Box<CourtPlan>>,
 	floors: HashMap<Address, Entity>,
 }
 
@@ -429,16 +423,15 @@ impl Capture {
 				plan.select(eye, &previous)
 			};
 			floors.into_iter().map(Address::Weir).collect()
+		} else if let Some(plan) = &self.court {
+			let previous: Vec<_> = self
+				.floors
+				.keys()
+				.filter_map(|id| if let Address::Court(k) = id { Some(*k) } else { None })
+				.collect();
+			plan.select(eye, &previous).into_iter().map(Address::Court).collect()
 		} else {
-			self.rooms
-				.iter()
-				.enumerate()
-				.filter_map(|(i, r)| {
-					let key = Address::Court(i);
-					let limit = if self.floors.contains_key(&key) { 28. } else { 24. };
-					(r.distance(eye) <= limit).then_some(key)
-				})
-				.collect()
+			Vec::new()
 		};
 		self.floors.retain(|id, entity| {
 			if selected.contains(id) {
@@ -457,7 +450,10 @@ impl Capture {
 					let Some(plan) = &self.weir else { continue };
 					plan.detail(key)
 				}
-				Address::Court(i) => self.rooms[i].detail(),
+				Address::Court(key) => {
+					let Some(plan) = &self.court else { continue };
+					plan.detail(key)
+				}
 			};
 			let floor = commands
 				.spawn((ChildOf(root), Transform::default(), Visibility::default()))
@@ -626,7 +622,7 @@ fn compose(
 			commands.entity(root).despawn();
 		}
 		capture.weir = q.weir.take();
-		capture.rooms = q.court.take().unwrap_or_default();
+		capture.court = q.court.take();
 		capture.last_eye = None;
 		capture.floors.clear();
 		let root = kit.place(&mut commands, study.site, &q, kind, &mut capture.palette);
@@ -655,7 +651,7 @@ fn compose(
 			);
 		}
 	}
-	if (capture.weir.is_some() || !capture.rooms.is_empty()) && capture.last_eye != Some(view.eye) {
+	if (capture.weir.is_some() || capture.court.is_some()) && capture.last_eye != Some(view.eye) {
 		capture.last_eye = Some(view.eye);
 		capture.select_interiors(&mut commands, &mut kit, study.site, view.eye);
 	}

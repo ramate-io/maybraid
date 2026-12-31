@@ -206,6 +206,15 @@ pub(super) fn profile(kind: PalmSkin, coarse: bool) -> Mesh {
 				}
 			});
 		}
+		Deck(deck) => {
+			// The same four strips drive the floor probes in the generator.
+			for [x0, x1, z0, z1] in deck.panels() {
+				mesh.rail(1, false, |u| {
+					let x = if u == 0. { x0 } else { x1 };
+					[vec3(x, 0., z1), vec3(x, 0., z0), vec3(x, -0.24, z0), vec3(x, -0.24, z1)]
+				});
+			}
+		}
 		Cushion => return upholstery(),
 	}
 	mesh.finish()
@@ -372,6 +381,33 @@ mod tests {
 			};
 			let mut triangles = cost(&q);
 			let mut parts = q.parts.len();
+			if let Some(plan) = &q.court {
+				use urbanization_developments::quarters::{CourtPlan, Instance, Lamp};
+				let mut sizes = Vec::new();
+				let mut costs = Vec::new();
+				let mut payloads = Vec::new();
+				for id in plan.floors() {
+					let room = plan.detail(id);
+					sizes.push(room.parts.len());
+					costs.push(cost(&room));
+					payloads.push(
+						room.parts.len() * size_of::<Instance>()
+							+ room.lamps.len() * size_of::<Lamp>(),
+					);
+				}
+				eprintln!("Loom Gate shell {parts} parts {triangles} triangles. Fully expanded {} parts {} triangles",parts+sizes.iter().sum::<usize>(),triangles+costs.iter().sum::<usize>());
+				let upper = |mut values: Vec<usize>| {
+					values.sort_unstable();
+					values.iter().rev().take(CourtPlan::LIMIT).sum::<usize>()
+				};
+				let bytes = parts * size_of::<Instance>() + upper(payloads);
+				parts += upper(sizes);
+				triangles += upper(costs);
+				eprintln!(
+					"Loom Gate upper bound {parts} parts {triangles} triangles {bytes} bytes"
+				);
+				assert!(bytes <= 256 * 1024, "{bytes} bytes");
+			}
 			if let Some(plan) = &q.weir {
 				use urbanization_developments::quarters::{Instance, Lamp, WeirPlan};
 				// Independent upper bounds over every possible selection, even
@@ -507,6 +543,44 @@ mod tests {
 			assert_eq!(normals.len(), mesh.count_vertices());
 			assert!(normals.iter().all(|p| Vec3::from(*p).is_normalized()), "{kind:?}");
 		}
+	}
+
+	#[test]
+	fn deck_mesh_has_a_walkable_face_above_each_probe_panel() -> Result<(), &'static str> {
+		use urbanization_developments::quarters::CourtDeck::*;
+		for deck in [Return, Gallery, Fold, Pylon] {
+			let mesh = skin(PalmSkin::Deck(deck));
+			let Some(VertexAttributeValues::Float32x3(positions)) =
+				mesh.attribute(Mesh::ATTRIBUTE_POSITION)
+			else {
+				return Err("missing deck positions");
+			};
+			let Some(VertexAttributeValues::Float32x3(normals)) =
+				mesh.attribute(Mesh::ATTRIBUTE_NORMAL)
+			else {
+				return Err("missing deck normals");
+			};
+			assert!(normals.iter().all(|n| Vec3::from(*n).is_normalized()));
+			let mut top: Vec<_> = positions
+				.iter()
+				.zip(normals)
+				.filter(|(_, n)| n[1] > 0.99)
+				.map(|(p, _)| *p)
+				.collect();
+			assert_eq!(top.len(), 16);
+			for [a, b, c, d] in deck.panels() {
+				for x in [a, b] {
+					for z in [c, d] {
+						let i = top
+							.iter()
+							.position(|&p| p == [x, 0., z])
+							.ok_or("probe and mesh disagree")?;
+						top.swap_remove(i);
+					}
+				}
+			}
+		}
+		Ok(())
 	}
 
 	#[test]

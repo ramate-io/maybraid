@@ -15,6 +15,9 @@ const END: f32 = 1.8;
 const NEAR: f32 = -1.3;
 const FAR: f32 = -5.7;
 const MIDDLE: f32 = (NEAR + FAR) * 0.5;
+pub(super) fn stair_opening() -> (f32, f32, f32, f32) {
+	(LEFT, END, FAR, NEAR)
+}
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(super) enum Partition {

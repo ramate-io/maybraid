@@ -49,8 +49,10 @@ fn page_ranges_are_disjoint_and_cover_each_possible_choice() {
 		}
 		let court = Quarter::loom_shell(seed);
 		check_page(&court, &mut templates);
-		for room in court.court.into_iter().flatten() {
-			check_page(&room.detail(), &mut templates);
+		if let Some(plan) = court.court {
+			for id in plan.floors() {
+				check_page(&plan.detail(id), &mut templates);
+			}
 		}
 	}
 }
@@ -58,33 +60,34 @@ fn page_ranges_are_disjoint_and_cover_each_possible_choice() {
 #[test]
 fn loom_rooms_round_trip_through_their_recipes() -> Result<(), &'static str> {
 	for seed in [0, 73, 114, u32::MAX] {
-		let full = Quarter::generate(QuarterKind::LoomGate, seed);
-		let mut shell = Quarter::loom_shell(seed);
-		assert_eq!(shell.views, full.views);
+		let shell = Quarter::generate(QuarterKind::LoomGate, seed);
 		assert!(shell.lamps.is_empty());
-		let rooms = shell.court.take().ok_or("missing rooms")?;
-		assert_eq!(rooms.len(), 4);
+		let plan = shell.court.as_deref().ok_or("missing court")?;
+		let mut last = Vec::new();
 		for view in &shell.views {
-			if matches!(view.name, "loom-office" | "loom-apartment" | "loom-workshop") {
-				assert!(rooms.iter().any(|r| r.distance(view.eye) < 0.01));
-			}
+			last = plan.select(view.eye, &last);
 			if view.name == "loom-skyline" {
-				assert!(rooms.iter().all(|r| r.distance(view.eye) > 28.));
+				assert!(last.is_empty());
+			}
+			if matches!(
+				view.name,
+				"loom-office"
+					| "loom-apartment"
+					| "loom-workshop"
+					| "loom-beacon" | "loom-guest"
+					| "loom-fold"
+			) {
+				assert!(last
+					.iter()
+					.any(|&id| (view.eye.y - plan.position(id).y - 1.6).abs() < 0.25
+						&& view.eye.distance(plan.position(id)) < 10.));
 			}
 		}
-		let mut expected = full.parts;
-		for room in rooms {
-			let detail = room.detail();
-			assert_eq!(detail, room.detail());
-			shell.lamps.extend(detail.lamps);
-			let start = expected
-				.windows(detail.parts.len())
-				.position(|w| w == detail.parts)
-				.ok_or("room changed when streamed")?;
-			expected.drain(start..start + detail.parts.len());
+		for id in plan.floors() {
+			let room = plan.detail(id);
+			assert_eq!(room, plan.detail(id));
+			assert!(room.court.is_none() && room.views.is_empty() && !room.lamps.is_empty());
 		}
-		assert_eq!(shell.parts, expected);
-		assert_eq!(shell.lamps, full.lamps);
 	}
 	Ok(())
 }

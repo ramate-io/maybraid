@@ -5,6 +5,7 @@ use super::*;
 /// different finish from the structural concrete and the laminated screen.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum PalmSkin {
+	Deck(CourtDeck),
 	Ribs,
 	Runoff,
 	Port,

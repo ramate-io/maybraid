@@ -1,8 +1,12 @@
 //! Loom Gate. The unequal pylons and double row of palms retain the
 //! footprint of the pedestrian court. Woven runners shade the walk.
 use super::*;
+mod interior;
 pub(in crate::quarters) mod plan;
+mod rooms;
 mod yard;
+pub use interior::{CourtDeck, CourtPlan, CourtRoom};
+use interior::{Kind, Tower};
 
 const MADDER: u32 = 0x9d3d3e;
 const INDIGO: u32 = 0x32365a;
@@ -13,19 +17,20 @@ const GILT: u32 = 0xe0a454;
 pub(in crate::quarters) fn build(q: &mut Quarter, seed: u32) {
 	let h = SeededHash::new(seed);
 	let plan = plan::Plan::new(&h);
+	let mut catalog = CourtPlan::default();
 	q.block(vec3(0., -3., 0.), vec3(166., 6., 166.), flagstone(0xc2aa86));
 	for side in [-1., 1.] {
 		let office = side == plan.office;
-		let dye = if office { JADE } else { MADDER };
-		q.section(vec3(side * 22., 0., 1.), 0., |q| {
-			house(
-				q,
-				if office { 8 } else { 6 },
-				dye,
-				Some(office),
-				h.unit(if office { 41 } else { 42 }),
-			);
-		});
+		let anchor = Tower {
+			at: vec3(side * 22., 0.02, 1.),
+			yaw: 0.,
+			levels: if office { 8 } else { 6 },
+			dye: if office { JADE } else { MADDER },
+			kind: if office { Kind::Studio } else { Kind::Home },
+			phase: h.unit(if office { 41 } else { 42 }),
+			trade: if office { 0 } else { 1 },
+		};
+		catalog.add(q, anchor);
 		for i in 0..plan::PLOTS.len() {
 			let at = plan.position(side, i);
 			if side == plan.bank && plan.yard == Some(i) {
@@ -33,22 +38,34 @@ pub(in crate::quarters) fn build(q: &mut Quarter, seed: u32) {
 				continue;
 			}
 			let key = i as u32 + if office { 87 } else { 120 };
-			let floors = 5 + (h.unit(key) * 8.) as usize;
-			let tint = [0x736e73, 0x964e3e, 0x52716b, 0xbc8b63][(h.unit(key + 28) * 3.99) as usize];
-			if side == plan.bank && i == plan.shop {
-				q.section(at, -side * FRAC_PI_2, |q| {
-					weaving_house(q, floors, h.unit(key + 50));
-				});
-				continue;
-			}
-			q.section(at, side * (h.unit(key + 15) - 0.5) * 0.66, |q| {
-				// Alternate the simpler stair towers on the outside row.
-				if i >= 4 && i % 2 == 0 {
-					housing::tenement(q, floors, tint)
-				} else {
-					house(q, floors, tint, None, h.unit(key + 50))
-				}
-			});
+			let shop = side == plan.bank && i == plan.shop;
+			let kind = if shop {
+				Kind::Weaver
+			} else if i >= 4 && i % 2 == 0 {
+				Kind::Fold
+			} else {
+				Kind::House
+			};
+			catalog.add(
+				q,
+				Tower {
+					at: at + Vec3::Y * 0.02,
+					yaw: if shop {
+						-side * FRAC_PI_2
+					} else {
+						side * (h.unit(key + 15) - 0.5) * 0.66
+					},
+					levels: 5 + (h.unit(key) * 8.) as u8,
+					dye: if shop {
+						JADE
+					} else {
+						[0x736e73, 0x964e3e, 0x52716b, 0xbc8b63][(h.unit(key + 28) * 3.99) as usize]
+					},
+					kind,
+					phase: h.unit(key + 50),
+					trade: (h.unit(key + 370) * 251.) as u8,
+				},
+			);
 		}
 		garden(q, side, plan);
 	}
@@ -60,9 +77,10 @@ pub(in crate::quarters) fn build(q: &mut Quarter, seed: u32) {
 		(31., 16.3, 9.2, 7.2, JADE),
 		(61., 14.9, 8.5, 6., MADDER),
 	] {
-		carpet(q, z, y, depth, rise, dye);
+		carpet(q, &catalog, z, y, depth, rise, dye);
 	}
-	q.section(vec3(0., 0., -46.), 0., |q| gate(q, 1.));
+	q.section(vec3(0., 0., -46.), 0., |q| gate_frame(q, 1., Some(&mut catalog)));
+	q.court = Some(Box::new(catalog));
 	// The round inlay in the paving marks the shallow dye bath.
 	q.section(vec3(0., 0., plan.bath), 0., bath);
 
@@ -114,49 +132,10 @@ fn garden(q: &mut Quarter, side: f32, plan: plan::Plan) {
 
 // Each screen turns its deep central slit towards the palm walk.
 // Scale the side openings by the number of floors behind the screen.
-fn house(q: &mut Quarter, floors: usize, dye: u32, office: Option<bool>, phase: f32) {
-	let house = housing::CourtHouse { floors, accent: dye, office, phase: phase * TAU };
-	let base = house.podium(q, gate);
-	facade(q, floors, dye, phase, base);
-}
-
-// The canal's two-bay workshop fits under this court facade at a
-// different storey height. Keep the passage facing the palm walk.
-fn weaving_house(q: &mut Quarter, floors: usize, phase: f32) {
-	use hall::Partition;
-	let building = weaving_hall();
-	q.section(Vec3::Y * 0.02, 0., |q| {
-		building.envelope(q);
-		for level in 0..building.levels {
-			let ground = level == 0;
-			let partition = if ground { Partition::Open } else { Partition::Screen };
-			q.section(Vec3::Y * (level as f32 * STOREY), 0., |q| {
-				building.floor(q, level, partition, ground);
-				if ground {
-					q.section(Vec3::X * 6.2, 0., |q| {
-						q.view(
-							"loom-workshop",
-							vec3(-2.36, 1.69, 4.16),
-							vec3(0.36, 1.36, -0.8),
-							1.13,
-						);
-					});
-				}
-				if q.court.is_some() {
-					record(q, Recipe::Weave(level));
-				} else {
-					furnish(q, level);
-				}
-			});
-		}
-	});
-	facade(q, floors, JADE, phase, 2. * STOREY + 0.02);
-}
-
 fn facade(q: &mut Quarter, floors: usize, dye: u32, phase: f32, base: f32) {
 	let top = STOREY * floors as f32;
 	let h = top - base;
-	q.block(Vec3::Y * (base + 0.5 * h), vec3(20., h, 12.4), Finish::Window.tint(0x1d3348));
+
 	q.batter(Vec3::Y * (top + 0.19), vec3(20.46, 0.54, 12.86), 0.91, cast(LIME));
 	q.batter(Vec3::Y * (top + 0.96), vec3(13.8, 1.32, 8.2), 0.66, alloy(SHADE));
 	for wall in 0..4 {
@@ -210,12 +189,17 @@ fn facade(q: &mut Quarter, floors: usize, dye: u32, phase: f32, base: f32) {
 				PI * 0.25,
 				if end { dye } else { BONE },
 			);
-			q.batter(vec3(0., base - 0.23, depth), vec3(span, 0.69, 3.7), 0.86, cast(0xc8ac90));
+			q.batter(
+				vec3(0., base - 0.23, depth + 0.83),
+				vec3(span, 0.69, 2.04),
+				0.86,
+				cast(0xc8ac90),
+			);
 		});
 	}
 }
 
-fn carpet(q: &mut Quarter, z: f32, y: f32, depth: f32, rise: f32, dye: u32) {
+fn carpet(q: &mut Quarter, catalog: &CourtPlan, z: f32, y: f32, depth: f32, rise: f32, dye: u32) {
 	let drape = Drape::Runner;
 	let origin = vec3(-10., y, z);
 	let size = vec3(20., rise, depth);
@@ -225,7 +209,7 @@ fn carpet(q: &mut Quarter, z: f32, y: f32, depth: f32, rise: f32, dye: u32) {
 		q.beam(at(0.), at(1.), 0.14, alloy(INK));
 		for v in [0., 1.] {
 			let p = at(v);
-			let socket = vec3((2. * u - 1.) * 16.8, p.y.min(20.35), z + (v - 0.5) * depth * 0.56);
+			let socket = catalog.socket(p, z, v);
 			q.beam(socket, p, 0.18, alloy(INK));
 			q.beam(socket + Vec3::Y * 2.2, p, 0.063, brass(BRASS));
 			q.cylinder(p, 0.21, 0.33, brass(GILT));
@@ -260,6 +244,9 @@ fn bath(q: &mut Quarter) {
 // The two halves gather the warp over an open passage. The studio
 // maquette uses the very same opening, suspension and shuttle.
 fn gate(q: &mut Quarter, s: f32) {
+	gate_frame(q, s, None)
+}
+fn gate_frame(q: &mut Quarter, s: f32, mut court: Option<&mut CourtPlan>) {
 	let beam =
 		|q: &mut Quarter, a: Vec3, b: Vec3, w: f32, finish| q.beam(a * s, b * s, w * s, finish);
 	let skin = |q: &mut Quarter, kind, p: Vec3, size: Vec3, yaw: f32, finish| {
@@ -270,13 +257,30 @@ fn gate(q: &mut Quarter, s: f32) {
 		let x = side * 8.15;
 		let dye = if side < 0. { JADE } else { INDIGO };
 		q.section(Vec3::X * x * s, -side * 0.15, |q| {
-			q.batter(
-				vec3(0., (h - 6.) * 0.5, 0.) * s,
-				vec3(9.3, h - 6., 20.) * s,
-				0.65,
-				Finish::CollectorPane.tint(0x122e41),
-			);
-			q.batter(Vec3::Y * 2.4 * s, vec3(10.1, 4.8, 22.2) * s, 0.84, basalt(INK));
+			if let Some(plan) = court.as_deref_mut() {
+				// Both entrances face the passage. The right pylon rotates
+				// its entire floor stack, including the stair aperture.
+				plan.add(
+					q,
+					Tower {
+						at: q.origin + Vec3::Y * 0.02,
+						yaw: -side * 0.15 + if side > 0. { PI } else { 0. },
+						levels: ((h - 6.) / STOREY) as u8,
+						kind: Kind::Pylon,
+						phase: 0.,
+						trade: u8::from(side > 0.),
+						dye,
+					},
+				);
+			} else {
+				q.batter(
+					vec3(0., (h - 6.) * 0.5, 0.) * s,
+					vec3(9.3, h - 6., 20.) * s,
+					0.65,
+					Finish::CollectorPane.tint(0x122e41),
+				);
+				q.batter(Vec3::Y * 2.4 * s, vec3(10.1, 4.8, 22.2) * s, 0.84, basalt(INK));
+			}
 			for (j, a) in [0., PI].into_iter().enumerate() {
 				q.section(Vec3::ZERO, a, |q| {
 					let tall = if j == 0 { h } else { h - 5. };
@@ -359,75 +363,6 @@ fn gate(q: &mut Quarter, s: f32) {
 			q.batter(vec3(x, h * 0.5, 13.) * s, vec3(1.28, h, 4.) * s, 0.79, basalt(SHADE));
 			q.batter(vec3(x, h, 13.) * s, vec3(1.14, 0.19, 3.55) * s, 0.9, brass(BRASS));
 		}
-	}
-}
-
-fn weaving_hall() -> hall::Hall {
-	let building = hall::Hall { rise: STOREY, wall: cast, base: LIME, dye: JADE, levels: 2 };
-	building
-}
-fn furnish(q: &mut Quarter, level: u8) {
-	let building = weaving_hall();
-	let ground = level == 0;
-	let partition = if ground { hall::Partition::Open } else { hall::Partition::Screen };
-	q.group(Detail::Circulation, |q| building.detail(q, level, partition));
-	q.group(Detail::Fittings, |q| {
-		q.section(Vec3::X * 6.2, 0., |q| {
-			textiles::rack(q, if ground { MADDER } else { INDIGO });
-			if ground {
-				hall::work_lights(q, INDIGO);
-				q.light(vec3(0., 2.71, 1.36), 0xffdfa0, 9600., 8.);
-				textiles::loom(q, JADE, BONE);
-			} else {
-				for x in [-1.3, 1.3] {
-					q.block(vec3(x, 0.53, 0.), vec3(1.8, 1.06, 1.6), cloth(INDIGO));
-					q.block(vec3(x, 0.53, 0.), vec3(0.14, 1.09, 1.64), brass(GILT));
-				}
-			}
-		})
-	});
-}
-#[derive(Clone, Copy, Debug, PartialEq)]
-enum Recipe {
-	Suite(bool),
-	Weave(u8),
-}
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct CourtRoom {
-	origin: Vec3,
-	rotation: Quat,
-	recipe: Recipe,
-}
-
-impl Quarter {
-	pub fn loom_shell(seed: u32) -> Self {
-		let mut q = Self { court: Some(Vec::with_capacity(4)), ..Self::default() };
-		build(&mut q, seed);
-		q
-	}
-}
-fn record(q: &mut Quarter, recipe: Recipe) {
-	if let Some(rooms) = &mut q.court {
-		rooms.push(CourtRoom { origin: q.origin, rotation: q.rotation, recipe });
-	}
-}
-pub(super) fn suite_recipe(q: &mut Quarter, office: bool) {
-	record(q, Recipe::Suite(office));
-}
-impl CourtRoom {
-	pub fn distance(self, eye: Vec3) -> f32 {
-		let half = vec3(10., STOREY * 0.5, hall::FACE);
-		((self.rotation.inverse() * (eye - self.origin) - Vec3::Y * half.y).abs() - half)
-			.max(Vec3::ZERO)
-			.length()
-	}
-	pub fn detail(self) -> Quarter {
-		let mut q = Quarter { origin: self.origin, rotation: self.rotation, ..Quarter::default() };
-		match self.recipe {
-			Recipe::Suite(office) => q.group(Detail::Workroom, |q| suite(q, office, gate)),
-			Recipe::Weave(level) => furnish(&mut q, level),
-		}
-		q
 	}
 }
 

@@ -178,7 +178,10 @@ fn suite(q: &mut Quarter, office: bool, model: fn(&mut Quarter, f32)) {
 fn fern(q: &mut Quarter, p: Vec3, s: f32) {
 	q.cone(p + Vec3::Y * (0.27 * s), 0.24 * s, 0.36 * s, 0.54 * s, tile(0xe77c43));
 	q.cylinder(p + Vec3::Y * (0.55 * s), 0.38 * s, 0.08 * s, LIME);
-	let root = p + Vec3::Y * (0.55 * s);
+	fronds(q, p + Vec3::Y * (0.55 * s), s);
+}
+
+fn fronds(q: &mut Quarter, root: Vec3, s: f32) {
 	for i in 0..12 {
 		let a = i as f32 * 2.4;
 		let tip = root + vec3(a.cos() * 0.62, 0.55 + 0.27 * (i % 5) as f32, a.sin() * 0.62) * s;
@@ -477,7 +480,10 @@ mod tests {
 				let mut count = 0;
 				for deck in q.parts.iter().filter(|p| p.form == Form::Palm(PalmSkin::Landing)) {
 					count += 1;
-					assert_eq!(deck.center.y, STOREY);
+					assert_eq!(
+						deck.center.y,
+						STOREY + if kind == QuarterKind::LoomGate { 0.02 } else { 0. }
+					);
 					assert_eq!(deck.scale, Vec3::ONE);
 					for skin in [PalmSkin::Parapet, PalmSkin::Rail, PalmSkin::Shutter] {
 						assert!(q.parts.iter().any(|p| p.form == Form::Palm(skin)

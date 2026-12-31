@@ -11,6 +11,7 @@ mod bourse;
 mod choir;
 mod cistern;
 mod fold;
+mod furniture;
 mod hall;
 mod houses;
 mod meridian;
@@ -22,9 +23,11 @@ mod shop;
 mod site;
 mod souk;
 mod textiles;
+#[cfg(test)]
+mod walk;
 mod weir;
 pub use choir::HornSkin;
-pub use modern::loom::CourtRoom;
+pub use modern::loom::{CourtDeck, CourtPlan, CourtRoom};
 pub use modern::profile::{collector, terrace, Drape, PalmSkin};
 pub use site::QuarterSite;
 pub use souk::MarketTradition;
@@ -126,11 +129,9 @@ pub struct Quarter {
 	pub details: Vec<DetailRange>,
 	pub lamps: Vec<Lamp>,
 	pub views: Vec<View>,
-	/// Only Black Weir carries a catalog of independently expandable floors.
+	/// The base district owns the catalog. Floor addresses are local to this plan.
 	pub weir: Option<Box<WeirPlan>>,
-	/// In a streamed court, the host records the pose of each room instead
-	/// of expanding the fittings into the permanent shell.
-	pub court: Option<Vec<CourtRoom>>,
+	pub court: Option<Box<CourtPlan>>,
 	origin: Vec3,
 	rotation: Quat,
 }

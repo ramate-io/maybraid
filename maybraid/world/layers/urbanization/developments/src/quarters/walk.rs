@@ -1,0 +1,117 @@
+//! Geometry probes shared by the canal and the weaving district.
+use super::*;
+#[derive(Clone, Copy)]
+pub(super) struct Bounds {
+	lo: Vec3,
+	hi: Vec3,
+	floor: bool,
+}
+
+pub(super) fn spans(q: &Quarter) -> Vec<Bounds> {
+	q.parts
+		.iter()
+		.filter_map(|p| {
+			let radius = match p.form {
+				Form::Block | Form::Shard | Form::Palm(PalmSkin::Cushion) => p.scale * 0.5,
+				Form::Arc { .. } => p.scale * vec3(1., 1., 0.5),
+				Form::Batter(_) => p.scale * 0.52,
+				Form::Frustum(top) => p.scale * vec3(1., 0.5, 1.) * (top as f32 / 1000.).max(1.),
+				Form::Ring(tube) => {
+					let tube = tube as f32 / 1000.;
+					p.scale * vec3(1. + tube, tube, 1. + tube)
+				}
+				Form::Ellipsoid | Form::Crown => p.scale * 1.15,
+				// Runners hang between the deck and the open water.
+				Form::Sail(_) => return None,
+				_ => panic!("unbounded form {:?}", p.form),
+			};
+			let half = (p.rotation * Vec3::X).abs() * radius.x
+				+ (p.rotation * Vec3::Y).abs() * radius.y
+				+ (p.rotation * Vec3::Z).abs() * radius.z;
+			Some(Bounds {
+				lo: p.center - half,
+				hi: p.center + half,
+				floor: p.form == Form::Block && (p.rotation * Vec3::Y).y > 0.999,
+			})
+		})
+		.collect()
+}
+
+// A 70 cm wide, 1.8 m tall walker. Sample flat runs every 15 cm,
+// allowing for hairline plank seams and one riser at the next tread.
+pub(super) fn walk(parts: &[Bounds], path: &[Vec3]) {
+	for segment in path.windows(2) {
+		let (a, b) = (segment[0], segment[1]);
+		let steps = (a.distance(b) / 0.15).ceil().max(1.) as usize;
+		let mut supported = vec![false; steps + 1];
+		let low = a.min(b) - vec3(0.35, 0.01, 0.35);
+		let high = a.max(b) + vec3(0.35, 1.8, 0.35);
+		for part in parts {
+			if part.lo.cmpgt(high).any() || part.hi.cmplt(low).any() {
+				continue;
+			}
+			for (j, ok) in supported.iter_mut().enumerate() {
+				let p = a.lerp(b, j as f32 / steps as f32);
+				let d = (part.lo - p).max(p - part.hi);
+				let edge = d.x.max(d.z);
+				if part.floor && edge <= 0.005 && (part.hi.y - p.y).abs() < 0.005 {
+					*ok = true;
+				}
+				assert!(
+					edge >= 0.35 - 1e-4 || part.hi.y <= p.y + 0.19 || part.lo.y >= p.y + 1.8,
+					"blocked at {p:?} by {:?}..{:?}",
+					part.lo,
+					part.hi
+				);
+			}
+		}
+		assert!(supported.iter().all(|s| *s), "missing floor from {a:?} to {b:?}");
+	}
+}
+
+pub(super) fn check_hall(
+	parts: &[Bounds],
+	origin: Vec3,
+	facing: f32,
+	mirror: f32,
+	top: u8,
+	rise: f32,
+	steps: u32,
+) {
+	let parts: Vec<_> = parts
+		.iter()
+		.copied()
+		.filter(|b| {
+			b.lo.x < origin.x + 7.
+				&& b.hi.x > origin.x - 7.
+				&& b.lo.z < origin.z + 10.
+				&& b.hi.z > origin.z - 10.
+		})
+		.collect();
+	for level in 0..=top {
+		let p =
+			|x: f32, z: f32| origin + vec3(facing * z, level as f32 * rise, -facing * x * mirror);
+		walk(&parts, &[p(0., 0.), p(-4.7, 0.), p(-4.7, -2.4)]);
+		walk(&parts, &[p(0., 0.), p(0., 4.), p(6., 4.), p(6., 2.4)]);
+		walk(&parts, &[p(0., 0.), p(2.37, 0.), p(2.37, -3.56), p(5.4, -3.56)]);
+		if level == top {
+			continue;
+		}
+		walk(&parts, &[p(-4.7, -2.4), p(-3.55, -2.4)]);
+		let turn = -3.4 + 0.3 * steps as f32;
+		let half = |x, z| p(x, z) + Vec3::Y * (rise * 0.5);
+		walk(
+			&parts,
+			&[half(turn + 0.05, -2.4), half(0.65, -2.4), half(0.65, -4.6), half(turn + 0.05, -4.6)],
+		);
+		for j in 0..steps {
+			let d = (j as f32 + 0.5) * 0.3;
+			for (x, z, h) in [(-3.4 + d, -2.4, 0.), (turn - d, -4.6, rise * 0.5)] {
+				let foot = p(x, z) + Vec3::Y * (h + (j + 1) as f32 * rise / (2 * steps) as f32);
+				walk(&parts, &[foot, foot]);
+			}
+		}
+		let up = |x, z| p(x, z) + Vec3::Y * rise;
+		walk(&parts, &[up(-3.45, -4.6), up(-4.7, -4.6), up(-4.7, -2.4)]);
+	}
+}

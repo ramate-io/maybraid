@@ -111,7 +111,7 @@ impl CourtHouse {
 		base
 	}
 
-	fn garden(&self, q: &mut Quarter) {
+	pub(super) fn garden(&self, q: &mut Quarter) {
 		let y = Vec3::Y * STOREY;
 		for (part, tint) in [
 			(PalmSkin::Landing, cast(CHALK)),
@@ -188,11 +188,7 @@ impl CourtHouse {
 			);
 		}
 		q.section(Vec3::Y * STOREY, 0., |q| {
-			if q.court.is_some() {
-				loom::suite_recipe(q, office);
-			} else {
-				suite(q, office, model);
-			}
+			suite(q, office, model);
 		});
 	}
 }
@@ -201,9 +197,14 @@ impl CourtHouse {
 /// opening spans the stair core, with smaller paired windows alongside.
 pub(super) fn tenement(q: &mut Quarter, floors: usize, hue: u32) {
 	let h = floors as f32 * STOREY;
+	q.block(Vec3::Y * (h * 0.5), vec3(23.85, h, 11.72), Finish::Window.tint(0x1c3645));
+	folded_facade(q, floors, hue);
+}
+
+pub(super) fn folded_facade(q: &mut Quarter, floors: usize, hue: u32) {
+	let h = floors as f32 * STOREY;
 	let foot = STOREY;
 	let face = h - foot;
-	q.block(Vec3::Y * (h * 0.5), vec3(23.85, h, 11.72), Finish::Window.tint(0x1c3645));
 	q.batter(Vec3::Y * (h + 0.24), vec3(24.07, 0.66, 12.42), 0.93, cast(hue));
 	for side in [0., PI] {
 		q.section(Vec3::ZERO, side, |q| {
