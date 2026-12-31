@@ -1,8 +1,9 @@
 //! Photograph generated districts on a streamed Discovery site.
 //! cargo run -p maybraid-world-playground --example quarters -- OUT [seed] [--disk-gate|--gallery-gate] [--inlaid] [--ochre-vault|--marble-vault] [view ...]
 //! Use OUT 73 --eclipse-seeds=73,0,114,4,6 VIEW ... to capture matched sites.
-//! Use OUT 73 --walk-ring for Ring Hall. F visits the roof. L, T and N visit the
-//! suspended gallery, public stair and ground floor. R returns to the entrance.
+//! Use --ring-style=arcade or --ring-style=suspended to override the seeded market.
+//! Use OUT 73 --walk-ring for Ring Hall. F visits the top level. L, T and N visit
+//! the display or stalls, public stair and ground floor. R returns to the entrance.
 //! Use OUT 73 --ring-seeds=73,0,114 VIEW ... for repeated Ring Hall captures.
 //! Use OUT 73 --walk-eclipse for the globe. F visits the gallery, R returns to the bridge.
 //! L starts below the bridge, T at the spire stair and N inside the nave.
@@ -52,7 +53,7 @@ use urbanization_developments::quarters::{
 	CourtPlan, CourtRoom, EclipseHall, EclipsePlan, EclipseRoom, ExchangeGate, ExchangePaving,
 	ExchangePlan, Finish, FoldPlan, FoldRoom, Form, Instance, MarketTradition, MeridianPlan,
 	MeridianVault, OrraPlan, OrraRoom, PodSkin, PortRoom, Quarter, QuarterKind, RainSkin, RingPlan,
-	RingRoom, ShopFloor, VesperPlan, VesperRoom, View, WeirFloor, WeirPlan,
+	RingRoom, RingStyle, ShopFloor, VesperPlan, VesperRoom, View, WeirFloor, WeirPlan,
 };
 use world_player::PlaygroundMode;
 
@@ -76,6 +77,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 	let mut hall = None;
 	let mut series = Vec::new();
 	let mut market = false;
+	let mut ring_style = None;
 	for option in &selected {
 		if let Some(names) = option
 			.strip_prefix("--ring-seeds=")
@@ -86,6 +88,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 			}
 			market = option.starts_with("--ring-seeds=");
 			series = names.split(',').map(str::parse::<u32>).collect::<Result<_, _>>()?;
+		}
+		if let Some(name) = option.strip_prefix("--ring-style=") {
+			ring_style = Some(match name {
+				"arcade" => RingStyle::Arcade,
+				"suspended" => RingStyle::Suspended,
+				_ => return Err("expected --ring-style=arcade or --ring-style=suspended".into()),
+			});
 		}
 		if let Some(name) = option.strip_prefix("--eclipse-hall=") {
 			hall = Some(match name {
@@ -99,7 +108,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 		}
 	}
 	selected.retain(|a| {
-		!a.starts_with("--ring-seeds=")
+		!a.starts_with("--ring-style=")
+			&& !a.starts_with("--ring-seeds=")
 			&& !a.starts_with("--eclipse-seeds=")
 			&& !a.starts_with("--eclipse-hall=")
 	});
@@ -138,6 +148,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 	if !series.is_empty() && (hillside || walking.is_some()) {
 		return Err("A seed series requires still cameras".into());
 	}
+	if ring_style.is_some()
+		&& (hall.is_some()
+			|| (!series.is_empty() && !market)
+			|| hillside
+			|| walking.is_some_and(|kind| kind != QuarterKind::Halles))
+	{
+		return Err("a Ring Hall style requires a Ring Hall preview".into());
+	}
+	let ring = |n| {
+		Quarter::ring(match ring_style {
+			Some(style) => RingPlan::with_style(n, style),
+			None => RingPlan::new(n),
+		})
+	};
 	let mut queue = VecDeque::new();
 	let eclipse = |n| {
 		let mut recipe = EclipsePlan::new(n);
@@ -148,7 +172,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 	};
 	for &n in &series {
 		let (kind, mut q) = if market {
-			(QuarterKind::Halles, Quarter::generate(QuarterKind::Halles, n))
+			(QuarterKind::Halles, ring(n))
 		} else {
 			(QuarterKind::Eclipse, eclipse(n))
 		};
@@ -178,10 +202,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 		if hillside || !series.is_empty() {
 			break;
 		}
-		if hall.is_some() && kind != QuarterKind::Eclipse {
+		if (hall.is_some() && kind != QuarterKind::Eclipse)
+			|| (ring_style.is_some() && kind != QuarterKind::Halles)
+		{
 			continue;
 		}
-		let mut q = if kind == QuarterKind::Eclipse {
+		let mut q = if kind == QuarterKind::Halles {
+			ring(seed)
+		} else if kind == QuarterKind::Eclipse {
 			eclipse(seed)
 		} else if kind == QuarterKind::Exchange {
 			Quarter::exchange_with_gate(seed, road, gate)
@@ -939,7 +967,7 @@ fn compose(
 		capture.eclipse = q.eclipse.take();
 		capture.ring = q.ring.take();
 		if let Some(plan) = capture.ring {
-			eprintln!("Ring seed {}", plan.seed());
+			eprintln!("Ring seed {} {:?}", plan.seed(), plan.style);
 		}
 		if let Some(plan) = capture.eclipse {
 			eprintln!("Eclipse seed {} {:?}", plan.seed, plan.hall);

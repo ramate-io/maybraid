@@ -1,7 +1,7 @@
-//! Ring Hall. +Z is the public entrance. Each trading bay has a front
-//! threshold on the inner gallery and a delivery door on the outer walk.
+//! Ring Hall. Both markets share the +Z entrance and twenty bays per level.
 use super::*;
 use bevy_math::vec3 as v;
+mod arcade;
 #[cfg(test)]
 mod checks;
 mod circulation;
@@ -9,7 +9,7 @@ mod crown;
 mod plan;
 mod shop;
 use plan::Trade;
-pub use plan::{RingPlan, RingRoom};
+pub use plan::{RingPlan, RingRoom, RingStyle};
 
 const H: f32 = 4.5;
 const ROOF: f32 = 3. * H;
@@ -48,9 +48,29 @@ fn post(q: &mut Quarter, p: Vec3, h: f32) {
 	q.block(p + Vec3::Y * (h - 0.53), v(0.52, 0.16, 0.68), GOLD);
 }
 
-pub(super) fn build(q: &mut Quarter, seed: u32) {
-	let plan = RingPlan::new(seed);
-	q.ring = Some(plan);
+impl Quarter {
+	pub fn ring(plan: RingPlan) -> Self {
+		let mut q = Self::default();
+		q.ring = Some(plan);
+		match plan.style {
+			RingStyle::Arcade => arcade::build(&mut q, plan),
+			RingStyle::Suspended => suspended(&mut q, plan),
+		}
+		// Same lens and pose as the original three reviews.
+		q.view("ring", v(24., 35., 39.), v(0., 7., 0.), 1.04);
+		q.view("trading", v(2., 1.73, 9.4), v(0., 7.55, -8.), 1.28);
+		q.view("landing", v(-8.12, 6.21, -5.78), v(5.5, 6.74, 1.8), 1.16);
+		q.view("ring-skyline", v(38., 38., 58.), v(0., 10., 0.), 1.03);
+		q.view("ring-approach", v(-3.8, 3.9, 47.), v(0., 10.61, 3.), 1.08);
+		q.view("ring-entry", v(0., 1.62, 28.4), v(0., 3.9, 10.), 1.28);
+		q.view("ring-court", v(-6.2, 1.62, 2.), v(1., 9., -6.2), 1.41);
+		q.view("ring-map", v(0., 64., 0.3), v(0., 0., 0.), 1.06);
+
+		q
+	}
+}
+
+fn suspended(q: &mut Quarter, plan: RingPlan) {
 	q.block(v(0., -2.53, 0.), v(58., 5., 66.), basalt(0x86634e));
 	q.block(v(0., -0.24, 0.), v(57.6, 0.48, 65.6), SAND);
 	q.cylinder(v(0., -0.16, 0.), 23.94, 0.34, Finish::MarketFlags.tint(0xd3ac80));
@@ -67,15 +87,6 @@ pub(super) fn build(q: &mut Quarter, seed: u32) {
 		q.section(Vec3::Y * id.floor(), id.angle().to_radians(), |q| shop::shell(q, plan, id));
 	}
 	crown::build(q, plan);
-	// Same lens and pose as the original three reviews.
-	q.view("ring", v(24., 35., 39.), v(0., 7., 0.), 1.04);
-	q.view("trading", v(2., 1.73, 9.4), v(0., 7.55, -8.), 1.28);
-	q.view("landing", v(-8.12, 6.21, -5.78), v(5.5, 6.74, 1.8), 1.16);
-	q.view("ring-skyline", v(38., 38., 58.), v(0., 10., 0.), 1.03);
-	q.view("ring-approach", v(-3.8, 3.9, 47.), v(0., 10.61, 3.), 1.08);
-	q.view("ring-entry", v(0., 1.62, 28.4), v(0., 3.9, 10.), 1.28);
-	q.view("ring-court", v(-6.2, 1.62, 2.), v(1., 9., -6.2), 1.41);
-	q.view("ring-map", v(0., 64., 0.3), v(0., 0., 0.), 1.06);
 	q.view("ring-stair", ray(35., 8.65, 1.62), ray(73., 8.65, 3.25), 1.34);
 	q.view("ring-roof", v(0., ROOF + 1.62, 12.), v(0., ROOF + 2., -12.), 1.34);
 	q.view("ring-street", ray(12., 12., H + 1.62), ray(38., 14., H + 1.8), 1.37);

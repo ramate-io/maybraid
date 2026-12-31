@@ -718,6 +718,26 @@ fn vault(q: &mut Quarter, z: f32, bay: u32) {
 }
 
 pub(super) fn booth(q: &mut Quarter, h: SeededHash, index: usize) {
+	booth_front(q, h, index);
+	booth_shelves(q, h, index);
+}
+
+pub(super) fn booth_shelves(q: &mut Quarter, h: SeededHash, index: usize) {
+	let cedar = wood(0x82482b);
+	for j in 0..2 {
+		let shelf = 0.96 + j as f32 * 0.68;
+		q.block(vec3(0., shelf, -0.80), vec3(3.54, 0.13, 0.62), cedar);
+		for k in 0..5 {
+			let a = h.unit(100 + j * 7 + k);
+			let c = DYES[(k as usize + index) % DYES.len()];
+			let p = vec3((k as f32 - 2.) * 0.65, shelf + 0.07, -0.81);
+			q.cylinder(p + Vec3::Y * 0.17, 0.19, 0.34, tile(c));
+			q.cone(p + Vec3::Y * (0.42 + a * 0.04), 0.19, 0.09, 0.16 + a * 0.08, LIME);
+		}
+	}
+}
+
+pub(super) fn booth_front(q: &mut Quarter, h: SeededHash, index: usize) {
 	let cedar = wood(0x82482b);
 	let stain = wood(0x52283a);
 	let dye = DYES[(index + (h.unit(22) * 4.) as usize) % DYES.len()];
@@ -767,17 +787,6 @@ pub(super) fn booth(q: &mut Quarter, h: SeededHash, index: usize) {
 	q.batter(vec3(0., 0.91, 1.), vec3(3.86, 0.12, 0.98), 0.98, stain);
 	q.block(vec3(0., 0.62, 1.49), vec3(2.95, 0.72, 0.048), trim);
 	q.block(vec3(0., 0.28, 1.52), vec3(2.96, 0.07, 0.045), SUN);
-	for j in 0..2 {
-		let shelf = 0.96 + j as f32 * 0.68;
-		q.block(vec3(0., shelf, -0.80), vec3(3.54, 0.13, 0.62), cedar);
-		for k in 0..5 {
-			let a = h.unit(100 + j * 7 + k);
-			let c = DYES[(k as usize + index) % DYES.len()];
-			let p = vec3((k as f32 - 2.) * 0.65, shelf + 0.07, -0.81);
-			q.cylinder(p + Vec3::Y * 0.17, 0.19, 0.34, tile(c));
-			q.cone(p + Vec3::Y * (0.42 + a * 0.04), 0.19, 0.09, 0.16 + a * 0.08, LIME);
-		}
-	}
 	match index % 3 {
 		0 => {
 			// Cinnabar, indigo, yellow ochre and two sacks of spices.

@@ -524,11 +524,15 @@ fn eclipse_pages_round_trip_across_all_halls() {
 
 #[test]
 fn ring_hall_rebuilds_stalls_with_bounded_residency() {
-	assert_eq!(size_of::<RingPlan>(), 4);
+	// The style tag fits in the previous optional recipe allocation.
+	assert_eq!(size_of::<Option<RingPlan>>(), 8);
 	assert_eq!(size_of::<RingRoom>(), 1);
 	let mut templates = Templates::default();
-	for seed in [73, 114, 0] {
-		let q = Quarter::generate(QuarterKind::Halles, seed);
+	for (seed, style) in [73, 114, 0]
+		.into_iter()
+		.flat_map(|n| [RingStyle::Arcade, RingStyle::Suspended].map(|s| (n, s)))
+	{
+		let q = Quarter::ring(RingPlan::with_style(seed, style));
 		let plan = q.ring.unwrap();
 		check_page(&q, &mut templates);
 		let mut selected = vec![];

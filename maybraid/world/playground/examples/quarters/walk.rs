@@ -23,15 +23,16 @@ impl Walk {
 	pub(super) fn new(q: &Quarter) -> Self {
 		let pos = |name| q.views.iter().find(|v| v.name == name).unwrap().eye - Vec3::Y * EYE;
 		let wing = q.ports.is_some();
+		let arcade = q.ring.is_some_and(|plan| plan.style == RingStyle::Arcade);
 		let (start, hall, yaw) = if q.ring.is_some() {
-			(pos("ring-entry"), pos("ring-roof"), 0.)
+			(pos("ring-entry"), pos(if arcade { "ring-upper" } else { "ring-roof" }), 0.)
 		} else if wing {
 			(pos("meridian-landing"), pos("meridian-screen"), -FRAC_PI_2)
 		} else {
 			(pos("eclipse-bridge"), pos("eclipse-crescent"), 0.)
 		};
 		let landmarks = if q.ring.is_some() {
-			Some(["ring-span", "ring-stair", "ring-court"])
+			Some([if arcade { "ring-stalls" } else { "ring-span" }, "ring-stair", "ring-court"])
 		} else if q.eclipse.is_some() {
 			Some(["eclipse-low", "eclipse-turn", "eclipse-nave"])
 		} else {
@@ -255,7 +256,7 @@ fn eclipse_walk_climbs_both_flights_from_the_bridge() {
 #[test]
 fn hall_landmarks_are_on_walkable_floors() {
 	for kind in [QuarterKind::Halles, QuarterKind::Eclipse] {
-		for seed in [73, 0, 114, 4, 6] {
+		for seed in [73, 0, 114, 4, 6, 1] {
 			let q = Quarter::generate(kind, seed);
 			let mut walk = Walk::new(&q);
 			for (key, view) in [KeyCode::KeyL, KeyCode::KeyT, KeyCode::KeyN]
@@ -278,7 +279,8 @@ fn hall_landmarks_are_on_walkable_floors() {
 fn ring_walk_reaches_the_roof_and_returns_through_the_shops() {
 	for seed in [73, 114, 0] {
 		for side in [1., -1.] {
-			let mut walk = Walk::new(&Quarter::generate(QuarterKind::Halles, seed));
+			let plan = RingPlan::with_style(seed, RingStyle::Suspended);
+			let mut walk = Walk::new(&Quarter::ring(plan));
 			let point = |a: f32, r: f32| {
 				let (s, c) = a.to_radians().sin_cos();
 				vec2(side * s, c) * r
@@ -298,23 +300,50 @@ fn ring_walk_reaches_the_roof_and_returns_through_the_shops() {
 				}
 			}
 			route.extend((0..14).rev().map(|i| point(i as f32 * 9., 12.)));
-			for expected in [walk.hall, walk.start] {
-				for &target in &route {
-					let d = target - walk.foot.xz();
-					let k = (d.length() / 0.056).ceil().max(1.);
-					for _ in 0..k as usize {
-						walk.advance(Vec3::X * (d.x / k));
-						walk.advance(Vec3::Z * (d.y / k));
-					}
-					assert!(
-						walk.foot.xz().distance(target) < 0.01,
-						"seed {seed}, {:?} heading to {target:?}",
-						walk.foot
-					);
-				}
-				route.reverse();
-				assert!(walk.foot.distance(expected) < 0.05);
-			}
+			check_round_trip(&mut walk, route, seed);
 		}
+	}
+}
+
+#[test]
+fn arcade_walk_climbs_both_stairs_and_returns() {
+	for seed in [1, 73] {
+		let plan = RingPlan::with_style(seed, RingStyle::Arcade);
+		for side in [-1., 1.] {
+			let mut walk = Walk::new(&Quarter::ring(plan));
+			let x = side * 8.39;
+			let mut route = vec![walk.start.xz(), vec2(0., 12.)];
+			let gallery = |a: f32| vec2(side * a.to_radians().sin(), a.to_radians().cos()) * 12.;
+			route.extend((1..=5).map(|i| gallery(9. * i as f32)));
+			for level in 0..2 {
+				route.extend([vec2(x, 8.6), vec2(x, -8.6)]);
+				if level == 0 {
+					route.extend((5..=15).rev().map(|i| gallery(9. * i as f32)));
+				}
+			}
+			route.extend((0..=15).rev().map(|i| gallery(9. * i as f32)));
+			check_round_trip(&mut walk, route, seed);
+		}
+	}
+}
+
+#[cfg(test)]
+fn check_round_trip(walk: &mut Walk, mut route: Vec<Vec2>, seed: u32) {
+	for expected in [walk.hall, walk.start] {
+		for &target in &route {
+			let d = target - walk.foot.xz();
+			let k = (d.length() / 0.056).ceil().max(1.);
+			for _ in 0..k as usize {
+				walk.advance(Vec3::X * (d.x / k));
+				walk.advance(Vec3::Z * (d.y / k));
+			}
+			assert!(
+				walk.foot.xz().distance(target) < 0.01,
+				"seed {seed}, {:?} heading to {target:?}",
+				walk.foot
+			);
+		}
+		route.reverse();
+		assert!(walk.foot.distance(expected) < 0.05);
 	}
 }

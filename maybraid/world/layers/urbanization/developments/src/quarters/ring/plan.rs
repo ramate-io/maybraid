@@ -5,7 +5,17 @@ use super::*;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct RingRoom(pub(super) u8);
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct RingPlan(u32);
+pub enum RingStyle {
+	/// Low striped roof, straight stairs and free-standing market stalls.
+	Arcade,
+	/// Tensioned sails, suspended crossings and recessed through shops.
+	Suspended,
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RingPlan {
+	seed: u32,
+	pub style: RingStyle,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Trade {
@@ -33,16 +43,26 @@ impl RingRoom {
 impl RingPlan {
 	pub const LIMIT: usize = 6;
 	pub fn new(seed: u32) -> Self {
-		Self(seed)
+		// Draw the style independently of the shop and gallery rolls.
+		let style = if SeededHash::new(seed).unit(1) < 0.5 {
+			RingStyle::Arcade
+		} else {
+			RingStyle::Suspended
+		};
+		Self { seed, style }
+	}
+	/// Pin a market independently of the seed used for its bays and fittings.
+	pub fn with_style(seed: u32, style: RingStyle) -> Self {
+		Self { seed, style }
 	}
 	pub fn seed(self) -> u32 {
-		self.0
+		self.seed
 	}
 	pub fn rooms(self) -> impl Iterator<Item = RingRoom> {
 		(0..60).filter(|i| i % 5 != 0).map(RingRoom)
 	}
 	pub(super) fn roll(self, key: u32) -> f32 {
-		SeededHash::new(self.0).unit(key)
+		SeededHash::new(self.seed).unit(key)
 	}
 	pub(super) fn dye(self, i: u8) -> u32 {
 		DYES[(self.roll(700 + i as u32) * 4.999) as usize]
@@ -98,7 +118,10 @@ impl RingPlan {
 		}
 	}
 	pub fn position(self, id: RingRoom) -> Vec3 {
-		ray(id.angle(), 17.52, id.floor() + self.lift(id) + 1.55)
+		match self.style {
+			RingStyle::Arcade => ray(id.angle(), arcade::STALL, id.floor() + 1.55),
+			RingStyle::Suspended => ray(id.angle(), 17.52, id.floor() + self.lift(id) + 1.55),
+		}
 	}
 	pub fn select(self, eye: Vec3, previous: &[RingRoom]) -> Vec<RingRoom> {
 		let mut near = Vec::with_capacity(12);
@@ -115,9 +138,14 @@ impl RingPlan {
 	}
 	pub fn detail(self, id: RingRoom) -> Quarter {
 		let mut q = Quarter::default();
-		q.section(Vec3::Y * (id.floor() + self.lift(id)), id.angle().to_radians(), |q| {
-			shop::goods(q, self, id)
-		});
+		match self.style {
+			RingStyle::Arcade => arcade::goods(&mut q, self, id),
+			RingStyle::Suspended => {
+				q.section(Vec3::Y * (id.floor() + self.lift(id)), id.angle().to_radians(), |q| {
+					shop::goods(q, self, id)
+				})
+			}
+		}
 		q
 	}
 }

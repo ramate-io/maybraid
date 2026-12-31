@@ -25,8 +25,8 @@ impl Path<'_> {
 		assert!((self.foot.y - target.y).abs() < 0.095, "{:?} instead of {target:?}", self.foot);
 	}
 }
-fn routes(seed: u32, short: bool) -> usize {
-	let mut q = Quarter::generate(QuarterKind::Halles, seed);
+fn suspended_routes(seed: u32, short: bool) -> usize {
+	let mut q = Quarter::ring(RingPlan::with_style(seed, RingStyle::Suspended));
 	let plan = q.ring.unwrap();
 	let count = q.parts.len();
 	assert_eq!(plan.rooms().count(), 48);
@@ -116,7 +116,7 @@ fn routes(seed: u32, short: bool) -> usize {
 #[test]
 fn ring_routes() {
 	for seed in [73, 0, 114, u32::MAX] {
-		routes(seed, true);
+		suspended_routes(seed, true);
 	}
 }
 
@@ -124,13 +124,83 @@ fn ring_routes() {
 #[ignore = "Ring Hall thresholds, wells, bridges, stairs and freight routes"]
 fn ring_corpus() {
 	let mut n = [0; 3];
+	let mut arcade = 0;
 	let mut bounds = (usize::MAX, 0);
 	let short = std::env::var_os("MAYBRAID_RING_STRIDES").is_some();
 	for seed in 0..512 {
-		n[RingPlan::new(seed).layout() as usize] += 1;
-		let k = routes(seed, short);
+		arcade += usize::from(RingPlan::new(seed).style == RingStyle::Arcade);
+		n[RingPlan::with_style(seed, RingStyle::Suspended).layout() as usize] += 1;
+		let k = suspended_routes(seed, short);
+		arcade_routes(seed, short);
 		bounds = (bounds.0.min(k), bounds.1.max(k));
 	}
-	eprintln!("{n:?} layouts, {bounds:?} base instances");
+	assert!((1..512).contains(&arcade));
+	eprintln!(
+		"{arcade} Arcade defaults, {n:?} Suspended layouts, {bounds:?} Suspended base instances"
+	);
 	assert!(n.iter().all(|&k| k > 0));
+}
+
+#[test]
+fn seeded_markets_allow_same_site_overrides() {
+	for (seed, natural) in [
+		(1, RingStyle::Arcade),
+		(73, RingStyle::Suspended),
+		(114, RingStyle::Suspended),
+		(0, RingStyle::Suspended),
+	] {
+		let mut plan = RingPlan::new(seed);
+		assert_eq!(plan.style, natural);
+		let automatic = Quarter::generate(QuarterKind::Halles, seed);
+		assert_eq!(automatic, Quarter::ring(plan));
+		plan.style = match natural {
+			RingStyle::Arcade => RingStyle::Suspended,
+			RingStyle::Suspended => RingStyle::Arcade,
+		};
+		let other = Quarter::ring(plan);
+		assert_eq!(other.ring.unwrap().seed(), seed);
+		assert_ne!(automatic.parts, other.parts);
+		for name in ["ring", "trading", "landing"] {
+			let camera = |q: &Quarter| *q.views.iter().find(|v| v.name == name).unwrap();
+			assert_eq!(camera(&automatic), camera(&other));
+		}
+	}
+}
+
+fn arcade_routes(seed: u32, short: bool) {
+	let plan = RingPlan::with_style(seed, RingStyle::Arcade);
+	let mut q = Quarter::ring(plan);
+	for room in plan.rooms() {
+		q.parts.extend(plan.detail(room).parts);
+	}
+	let map = Survey::new(q.parts);
+	let path = |p: Vec3| Path {
+		map: &map,
+		foot: map.step(p).unwrap_or_else(|| {
+			map.probe(p);
+			panic!("start {p:?}")
+		}),
+		short,
+	};
+	for a in [0., 90., 180., 270.] {
+		path(ray(a, 27., 0.)).to(Vec3::ZERO);
+	}
+	for floor in 0..3 {
+		let y = floor as f32 * H;
+		let mut walk = path(ray(0., 12.3, y));
+		for bay in 1..=20 {
+			let a = bay as f32 * 18.;
+			walk.to(ray(a, 12.3, y));
+			if bay % 5 != 0 {
+				walk.to(ray(a, 14.3, y));
+				walk.to(ray(a, 12.3, y));
+			}
+		}
+	}
+}
+#[test]
+fn arcade_streets_and_counter_approaches() {
+	for seed in [1, 73, u32::MAX] {
+		arcade_routes(seed, true);
+	}
 }

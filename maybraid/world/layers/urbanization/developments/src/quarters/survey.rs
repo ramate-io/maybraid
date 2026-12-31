@@ -11,6 +11,13 @@ pub struct Survey {
 	bins: Vec<Vec<usize>>,
 }
 pub(super) const R: f32 = 0.34;
+// The taper scales the top radius only. Extending the height as well
+// makes flared capitals below a floor obstruct the gallery above.
+fn frustum_half(scale: Vec3, top: u16) -> Vec3 {
+	let radius = (top as f32 / 1000.).max(1.);
+	scale * v(radius, 0.5, radius)
+}
+
 impl Survey {
 	fn cell(d: f32) -> usize {
 		((d + 100.) / 4.).clamp(0., 49.) as usize
@@ -35,7 +42,7 @@ impl Survey {
 					v(s.x * sin, (s.y - lo) * 0.5, s.z * 0.5) + Vec3::splat(0.14)
 				}
 				Form::Arc { .. } => s * v(1., 1., 0.5),
-				Form::Frustum(top) => s * v(1., 0.5, 1.) * (top as f32 / 1000.).max(1.),
+				Form::Frustum(top) => frustum_half(s, top),
 				Form::Ellipsoid => s,
 				Form::Ware(_) => s,
 				_ => continue,
@@ -162,7 +169,7 @@ impl Survey {
 					supported |= r <= s.x && (d.y - s.y * 0.5).abs() < 0.004;
 					s * v(1., 0.5, 1.)
 				}
-				Form::Frustum(t) => s * v(1., 0.5, 1.) * (t as f32 / 1000.).max(1.),
+				Form::Frustum(t) => frustum_half(s, t),
 				Form::Ellipsoid | Form::Ware(_) => s,
 				_ => s * 0.5,
 			};

@@ -37,7 +37,7 @@ pub use meridian::{port_veil, Hull, MeridianPlan, MeridianVault, PortRoom, PORT_
 pub use modern::loom::{CourtDeck, CourtPlan, CourtRoom};
 pub use modern::profile::{collector, terrace, Drape, PalmSkin};
 pub use rain::{OrraPlan, OrraRoom, RainSkin};
-pub use ring::{RingPlan, RingRoom};
+pub use ring::{RingPlan, RingRoom, RingStyle};
 pub use site::QuarterSite;
 pub use souk::MarketTradition;
 pub use weir::{WeirFloor, WeirPlan};
@@ -342,7 +342,7 @@ impl Quarter {
 		let mut q = Self::default();
 		match kind {
 			QuarterKind::Fold => fold::build(&mut q, seed),
-			QuarterKind::Halles => ring::build(&mut q, seed),
+			QuarterKind::Halles => return Self::ring(RingPlan::new(seed)),
 			QuarterKind::Bourse => bourse::build(&mut q, seed),
 			QuarterKind::Choir => choir::build(&mut q, seed),
 			QuarterKind::Raincourt => rain::build(&mut q, seed),

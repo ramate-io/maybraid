@@ -1,4 +1,37 @@
-# Ring Hall · A market in the air
+# Ring Hall · Two market halls
+
+Both designs are available on the same site. The seed chooses a style unless you pin one. Seed **1** gives Arcade, while **73**, **114** and **0** retain the Suspended markets shown below.
+
+| Arcade · Seed 1 | Suspended · Seed 73 |
+| --- | --- |
+| [![Arcade roof](1-ring.webp)](1-ring.webp) | [![Suspended roof](73-ring.webp)](73-ring.webp) |
+| [![Open court](1-trading.webp)](1-trading.webp) | [![Court below the display](73-trading.webp)](73-trading.webp) |
+| [![Arcade landing](1-landing.webp)](1-landing.webp) | [![Suspended landing](73-landing.webp)](73-landing.webp) |
+
+**Arcade** keeps the low striped canopy, bright central well, straight stairs and 48 freestanding counters. The three trading levels each have a continuous gallery. The entry posts now straddle the four approaches and the braces sit below the upper floors. Counter displays remain visible from across the court while the stocked shelves load nearby.
+
+| At the counter | Straight stair | Upper gallery |
+| --- | --- | --- |
+| [![Market counter](1-ring-stalls.webp)](1-ring-stalls.webp) | [![Stair](1-ring-stair.webp)](1-ring-stair.webp) | [![Upper walk](1-ring-upper.webp)](1-ring-upper.webp) |
+
+**Suspended** keeps the high sails, curved stairs, bridges, through shops and rooftop seating. Its three gallery layouts are independent of the style choice.
+
+## Choose a style
+
+Use the same seed to compare the variants. Omit the style flag for automatic selection.
+
+```sh
+cargo run --locked -p maybraid-world-playground --example quarters -- OUT 73 --walk-ring --ring-style=arcade
+cargo run --locked -p maybraid-world-playground --example quarters -- OUT 73 --walk-ring --ring-style=suspended
+```
+
+**R** returns to the entrance, **N** to the court and **T** to the stairs. **L** visits the stalls or suspended display. **F** takes you to the highest walkable level. For photographs, replace `--walk-ring` with `ring trading landing`. Use separate output folders to keep both sets.
+
+In Rust, `Quarter::generate(QuarterKind::Halles, seed)` selects automatically. Use `Quarter::ring(RingPlan::with_style(seed, RingStyle::Arcade))` or `RingStyle::Suspended` to pin the design. The optional plan still fits in eight bytes, including the seed and style. Both variants use one-byte shop addresses and retain at most six nearby detail pages plus the shell.
+
+The first 512 seeds selected Arcade 265 times and Suspended 247 times. The preview survey tested both styles at every seed. It reached all 24,576 Arcade counters and crossed all 24,576 Suspended shops. [Renderer samples](Variants.csv) cover both styles in one capture run. At the market-floor camera, Arcade on seed 1 selected 226,200 camera triangles and 494,096 shadow triangles. Suspended on seed 73 selected 112,090 and 216,226 respectively. These are geometry counts on software Vulkan. Production player traversal and hardware timing remain unverified.
+
+## Suspended market study
 
 At the top of either stair, step through the shop straight ahead. Out back, follow the freight walk toward the entrance. A second shop leads back to the next flight. This route works even when the gallery has a missing section.
 
@@ -7,6 +40,8 @@ At the top of either stair, step through the shop straight ahead. Out back, foll
 [Before and after](#before-and-after) · [Three markets](#three-markets) · [Inside](#inside) · [Walk it](#walk-it) · [Generation and cost](#generation-and-cost)
 
 ## Before and after
+
+These are the original reference images and the Suspended revision. The restored Arcade above includes small changes to the entry paths and shelf loading.
 
 Same seed 73, site, sun, lenses and camera poses as the [earlier generator](https://github.com/ramate-io/maybraid/tree/6616c0bd8fec94844c0f54110ed5f1fbcdf88fa0). Select any image or plan to enlarge it.
 
@@ -81,7 +116,7 @@ Seed 73 has sixteen rooms per trading floor. The four other bays carry streets a
 Run from the workspace root with a display available. Try seed 0 for both bridges.
 
 ```sh
-cargo run --locked -p maybraid-world-playground --example quarters -- OUT 0 --walk-ring
+cargo run --locked -p maybraid-world-playground --example quarters -- OUT 0 --walk-ring --ring-style=suspended
 ```
 
 Move with **WASD**, look with the **arrow keys** and exit with **Escape**. **R** returns to the entrance, **N** to the court, **T** to the first stair, **L** to the suspended display and **F** to the roof.
@@ -91,16 +126,16 @@ To capture the same views on multiple sites, use
 ```sh
 export MAYBRAID_VISUAL_STYLE=native MAYBRAID_SKY_PHASE=0.56
 export MAYBRAID_SHADOWS=low MAYBRAID_CANOPY_SHADOWS=proxy MAYBRAID_QUARTER_AUDIT=1
-cargo run --locked -p maybraid-world-playground --example quarters -- OUT 73 --ring-seeds=73,114,0 ring trading landing ring-span ring-court ring-skyline ring-well
+cargo run --locked -p maybraid-world-playground --example quarters -- OUT 73 --ring-style=suspended --ring-seeds=73,114,0 ring trading landing ring-span ring-court ring-skyline ring-well
 ```
 
 ## Generation and cost
 
-Across [512 seeds](Sites.csv), 173 have full rings, 165 alternate gaps and 174 split both galleries. There were 128 combinations of openings, display level and bridge angles. All 512 sequences of room use and raised floors differed. The footprint, four entrances, stair positions and outer walk stay fixed. Within each quadrant the arrangement rotates a four-room sequence, so room shapes still repeat.
+With Suspended pinned across [512 seeds](Sites.csv), 173 have full rings, 165 alternate gaps and 174 split both galleries. There were 128 combinations of openings, display level and bridge angles. All 512 sequences of room use and raised floors differed. The footprint, four entrances, stair positions and outer walk stay fixed. Within each quadrant the arrangement rotates a four-room sequence, so room shapes still repeat.
 
 The site table uses layout codes 0, 1 and 2 in the order above. Gap flags describe the middle floor. The upper floor swaps them. A zero bridge angle means no crossing. Read the room string from the ground up in groups of sixteen, starting just right of the entrance and continuing toward the right-hand well. Uppercase means raised.
 
-The [generator](../../../maybraid/world/layers/urbanization/developments/src/quarters/ring.rs) uses a four-byte seed and a one-byte local room address. These sizes exclude the generated geometry, entity bookkeeping and preview collision index. The shell includes the circulating routes and public displays. It ranges from 4,012 to 4,131 instances. Building all merchandise at once would add another 2,086 to 2,302 instances.
+The [generator](../../../maybraid/world/layers/urbanization/developments/src/quarters/ring.rs) uses a four-byte seed, a style selection and a one-byte local room address. These sizes exclude the generated geometry, entity bookkeeping and preview collision index. The shell includes the circulating routes and public displays. It ranges from 4,012 to 4,131 instances. Building all merchandise at once would add another 2,086 to 2,302 instances.
 
 * The preview selects up to six nearby shops on the CPU. It scales vertical distance by 2.15, admits rooms within 12.6 m of their center in that metric and gives resident rooms a 2 m preference.
 * The shared GPU path selects geometry within resident pages. The nominal group distances are 24 m for interior furnishings and 16 m for pottery details. The collision survey loads all furnishings independently.
