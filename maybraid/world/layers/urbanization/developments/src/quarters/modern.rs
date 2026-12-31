@@ -4,15 +4,15 @@ mod collection;
 mod housing;
 pub mod profile;
 
-const LIME: u32 = 0xd4c6ad;
-const CHALK: u32 = 0xe2d8bd;
-const OCEAN: u32 = 0x376268;
+const LIME: u32 = 0xd5bf9d;
+const CHALK: u32 = 0xffedcb;
+const OCEAN: u32 = 0x357373;
 const SHADE: u32 = 0x214353;
 const TEAK: u32 = 0x99532e;
-const BRASS: u32 = 0xb0884f;
-const GUAVA: u32 = 0xa24a30;
+const BRASS: u32 = 0xd8a654;
+const GUAVA: u32 = 0x983c42;
 const LAGOON: u32 = 0x577778;
-const INK: u32 = 0x232b34;
+const INK: u32 = 0x27263f;
 const PAPAYA: u32 = 0xc99558;
 const FERN: u32 = 0x24744b;
 const STOREY: f32 = 3.8;
@@ -31,13 +31,13 @@ fn linen(tint: u32) -> u32 {
 
 pub(super) fn build(q: &mut Quarter, seed: u32) {
 	let h = SeededHash::new(seed);
-	q.block(vec3(0., -3., 0.), vec3(166., 6., 166.), flagstone(0xb49e86));
+	q.block(vec3(0., -3., 0.), vec3(166., 6., 166.), flagstone(0xd6bb91));
 	collection::boulevard(q);
 	for (i, (x, z, floors, hue)) in [
-		(-26., 4., 7, 0x457373),
-		(26., 4., 5, 0xb15436),
-		(-29., 39., 5, 0x97553a),
-		(32., 52., 7, 0x9d6237),
+		(-26., 4., 7, 0x215361),
+		(26., 4., 5, 0x953848),
+		(-29., 39., 5, 0x345563),
+		(32., 52., 7, 0xa8523b),
 	]
 	.into_iter()
 	.enumerate()
@@ -61,7 +61,7 @@ pub(super) fn build(q: &mut Quarter, seed: u32) {
 		}
 	}
 	for x in [-45., -16., 14., 44.] {
-		q.section(vec3(x, 0., -73.), 0., |q| housing::tenement(q, 7, 0xb6a28e));
+		q.section(vec3(x, 0., -73.), 0., |q| housing::tenement(q, 7, 0xd4c1a8));
 	}
 
 	q.view("avenue", vec3(-4.3, 2.2, 20.5), vec3(0., 21.5, -41.), 1.115);
@@ -69,6 +69,8 @@ pub(super) fn build(q: &mut Quarter, seed: u32) {
 	q.view("boulevard", vec3(3.4, 3., 23.), vec3(1., 22., -43.), 1.095);
 	q.view("skyline", vec3(41., 86., 115.), vec3(0., 21., -11.), 0.90);
 	q.view("city", vec3(14., 39., 39.), vec3(0., 24., -25.), 1.025);
+	q.view("rill", vec3(5.95, 1.64, -12.1), vec3(-2., 3.25, -22.), 1.01);
+	q.view("porch", vec3(8.1, 1.64, 14.6), vec3(19., 6.3, 0.), 1.12);
 	q.view("pool", vec3(0.3, 2.23, -9.), vec3(0., 7., -38.), 1.09);
 	q.view("fins", vec3(1.6, 9., -14.), vec3(25., 12., 4.), 1.03);
 	q.view("loom", vec3(20., 52., -6.), vec3(0., 43., -44.), 0.94);

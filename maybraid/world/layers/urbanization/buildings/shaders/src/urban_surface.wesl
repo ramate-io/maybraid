@@ -660,25 +660,61 @@ fn pool_look(p: vec3<f32>, v: vec3<f32>, px: f32) -> vec4<f32> {
         (0.17+0.54*pow(1.0-facing,3.0)+0.7*glint),0.14);
 }
 
-// Tie cones in large, twice-reused moulds. The water stains are continuous
-// across lift lines. Filter the holes and the sand separately at distance.
+// Palm Court. Lay dilute colour over the formwork, then pick out
+// the low tide mark of the wash. Local metres keep the pigment fixed.
+fn mineral_wash(uv: vec2<f32>, px: f32, base: vec3<f32>) -> vec3<f32> {
+    let w = grain_noise(uv*vec2<f32>(0.29,0.18));
+    let granule = grain_noise(uv*5.2)-0.5;
+    let detail = 1.0-smoothstep(0.045,0.24,px);
+    let bleed = w + 0.24*granule*detail;
+    let tide = 1.0-smoothstep(0.0,0.044+px*0.13,abs(bleed-0.43));
+    let settled = 1.0-smoothstep(0.39,0.56,bleed);
+    let tint = mix(vec3<f32>(1.09,1.01,0.88),vec3<f32>(0.72,0.78,1.01),settled);
+    return base*tint*(0.96+0.15*w+detail*(0.28*granule-0.13*tide));
+}
+
 fn board_cast(uv: vec2<f32>, px: f32) -> vec4<f32> {
     let panel = vec2<f32>(3.6, 1.9);
     let v = (fract(uv / panel) - 0.5) * panel;
     let edge = 0.5 * panel - abs(v);
     let joint = 1.0 - smoothstep(0.002, 0.011 + px, min(edge.x, edge.y));
-    let tie = length(abs(v) - vec2<f32>(1.38,0.61));
-    let hole = 1.0 - smoothstep(0.018, 0.036 + px, tie);
-    let fine = 1.0 - smoothstep(0.007,0.061,px);
-    let pores = grain_noise(uv * 87.0);
-    let sand = grain_noise(uv * 13.0);
-    let streak = grain_noise(uv * vec2<f32>(2.6,0.23));
     let pour = relief_random(vec2<i32>(floor(uv/panel)),253u);
+    let streak = grain_noise(uv * vec2<f32>(2.6,0.23));
+    let tone = 0.80 + 0.27*streak + 0.13*pour
+        - 0.29 * joint * (1.0 - smoothstep(0.04,0.18,px));
+    return vec4<f32>(mineral_wash(uv,px,palette_base()) * tone, 0.62 + 0.21 * streak);
+}
 
-    let tone = 0.68 + 0.33*streak + 0.16*sand + 0.16*pour
-        + fine * (0.14 * (pores - 0.5) - 0.57 * hole)
-        - 0.38 * joint * (1.0 - smoothstep(0.04,0.18,px));
-    return vec4<f32>(palette_base() * tone, 0.62 + 0.21 * sand);
+// Large flags give way to concentric, offset wedge courses at the pool.
+// The glazed band marks the high-water line. No height tracing on paving.
+fn court_paving(at: vec2<f32>, px: f32) -> vec4<f32> {
+    let p = at + vec2<f32>(0.0,20.0);
+    let r = length(p);
+    var uv = p;
+    var size = vec2<f32>(3.6,1.8);
+    var ink = palette_base();
+    if (r > 0.01 && r < 10.5) {
+        let phase = atan2(p.y,p.x) * 0.15915494;
+        let row = floor(r/0.75);
+        size = vec2<f32>(1.26,0.75);
+        uv = vec2<f32>(phase*max(12.0,row*4.0)*size.x,r);
+        let band = abs(r-7.125);
+        let rim = smoothstep(0.29,0.32,band);
+        let gold = vec3<f32>(0.81,0.46,0.13);
+        let wave = abs(fract(phase*48.0)-0.5);
+        let diamond = 1.0-smoothstep(0.15,0.18+px,wave*0.65+band);
+        let border = mix(vec3<f32>(0.027,0.12,0.15),gold,max(rim,diamond));
+        ink = mix(border,ink,smoothstep(0.365,0.38+px,band));
+    }
+    let grid = vec2<f32>(uv.x/size.x + 0.5*floor(uv.y/size.y),uv.y/size.y);
+    let d = (0.5-abs(fract(grid)-0.5))*size;
+    let joint = min(d.x,d.y);
+    let detail = 1.0-smoothstep(0.055,0.27,px);
+    let shade = relief_random(vec2<i32>(floor(grid)),173u);
+    let seam = 1.0-smoothstep(0.001,0.018+px,joint);
+    let worn = smoothstep(0.0,0.24,joint);
+    let painted = mineral_wash(p,px,ink);
+    return vec4<f32>(painted*(0.78 + 0.30*shade - detail*0.52*seam),0.79-0.27*worn);
 }
 
 // A fired ceramic dot screen on blue glazing. The grazing band follows
@@ -738,6 +774,8 @@ fn fragment(
     var n = N;
     if (material.kind == KIND_STONE && cut_profile() == 1u) {
         look = marble_look(P, footprint);
+    } else if (mapped && material.kind == KIND_STONE && cut_profile() == 5u && local.y < 0.01 && N.y > 0.9) {
+        look = court_paving(local.xz, footprint);
     } else if (material.kind == KIND_FABRIC) {
         if (material.scalars[0].w == 1.0) {
             look = plain_weave(uv0, footprint);
@@ -801,7 +839,8 @@ fn fragment(
             let contact = textureSampleLevel(district,map_sampler,local.xz*material.site.w+0.5,0.0).r;
             shade_factor *= 1.0 - contact;
         }
-        look = vec4<f32>(look.rgb * shade_factor,look.w);
+        let pooling = vec3<f32>(0.055,0.054,0.14)*(1.0-shade_factor);
+        look = vec4<f32>(look.rgb * shade_factor + pooling * dot(look.rgb,vec3<f32>(0.333)),look.w);
     }
     pbr_input.material.base_color = vec4<f32>(look.xyz, 1.0);
     pbr_input.material.perceptual_roughness = look.w;
@@ -819,6 +858,10 @@ fn fragment(
     let exposure = value / max(dot(look.xyz, lum), 0.012);
     let shade = 1.0 - smoothstep(0.27, 0.94, exposure);
     let bounce = lit_color * vec3<f32>(0.14, 0.21, 0.29) + value * vec3<f32>(0.04, 0.075, 0.16);
-    let fill = select(1.0,0.26,mapped);
-    return tone_mapping(vec4<f32>(lit_color + shade * bounce * fill, 1.0), view.color_grading);
+    if (mapped) {
+        let indigo = vec3<f32>(0.21,0.15,0.48)*value;
+        let wash = lit_color*vec3<f32>(0.77,0.84,1.05) + indigo;
+        return tone_mapping(vec4<f32>(mix(lit_color,wash,shade),1.0), view.color_grading);
+    }
+    return tone_mapping(vec4<f32>(lit_color + shade * bounce, 1.0), view.color_grading);
 }

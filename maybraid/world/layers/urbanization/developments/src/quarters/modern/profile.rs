@@ -6,6 +6,9 @@ use super::*;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum PalmSkin {
 	Ribs,
+	Runoff,
+	Vane,
+	Selvedge,
 	Warp,
 	Weft,
 	Rim,

@@ -61,8 +61,31 @@ pub(super) fn skin(kind: PalmSkin) -> Mesh {
 	use PalmSkin::*;
 	let mut mesh = Sweep::default();
 	match kind {
-		Ribs | Warp | Weft => {
-			let ribs = kind == Ribs;
+		// Each pleated sunshade drops to a long central point.
+		// The brass return follows the same hem as the ceramic.
+		Vane | Selvedge => {
+			if kind == Selvedge {
+				// Return into the edge of the slab even at the curved bays.
+				mesh.rail(2, false, |t| {
+					let fold = 1. - (2. * t - 1.).abs();
+					band(vec3(t - 0.5, 0., 0.12 * fold - 0.18), Vec3::Z * 0.25, Vec3::Y * 0.022)
+				});
+			}
+			mesh.rail(4, false, |t| {
+				let x = t - 0.5;
+				let fold = 1. - 2. * x.abs();
+				let head = vec3(x, 0., 0.12 * fold);
+				let hem = vec3(x * 0.91, -0.62 - 0.38 * fold, 0.53 + 0.29 * fold);
+				let lip = Vec3::Z * 0.047;
+				if kind == Vane {
+					[hem + lip, head + lip, head - lip, hem - lip]
+				} else {
+					band(hem, Vec3::Z * 0.063, Vec3::Y * 0.016)
+				}
+			});
+		}
+		Ribs | Runoff | Warp | Weft => {
+			let ribs = matches!(kind, Ribs | Runoff);
 			let count = if ribs { 16 } else { 40 };
 			for i in 0..count {
 				let start = (i as f32 + 0.5) * TAU / count as f32;
@@ -78,11 +101,12 @@ pub(super) fn skin(kind: PalmSkin) -> Mesh {
 					let tangent = Vec3::Y.cross(out);
 					if ribs {
 						let foot = (1. - u).powi(10);
-						band(
-							p,
-							out * (0.34 + 0.46 * foot + 0.36 * u.powi(5)),
-							-tangent * (0.145 + 0.57 * foot + 0.12 * u.powi(6)),
-						)
+						let face = out * (0.34 + 0.46 * foot + 0.36 * u.powi(5));
+						if kind == Runoff {
+							band(p + face, out * 0.032, -tangent * (0.054 + 0.21 * foot))
+						} else {
+							band(p, face, -tangent * (0.145 + 0.57 * foot + 0.12 * u.powi(6)))
+						}
 					} else {
 						// Half a pitch between crossings. Offset the two
 						// tapes in opposite directions at each intersection.
@@ -216,17 +240,18 @@ fn upholstery() -> Mesh {
 pub(super) fn spray() -> Mesh {
 	let mut mesh = Sweep::default();
 	let mut colours = Vec::new();
-	for i in 0..32 {
+	const LEAVES: usize = 26;
+	for i in 0..LEAVES {
 		let a = i as f32 * 2.399963;
 		let outward = vec3(a.cos(), 0., a.sin());
-		let height = i as f32 / 31.;
+		let height = i as f32 / (LEAVES - 1) as f32;
 		let cross = Vec3::Y.cross(outward);
 		let reach = 1.05 - 0.68 * height * height + 0.13 * (3.1 * a).sin();
 		let y = 1.69 * height - 0.69;
 		let root = outward * 0.06 - Vec3::Y * 0.38;
 		let tip = outward * reach + Vec3::Y * y;
 		let ridge = tip * 0.66 + Vec3::Y * (0.38 - 0.18 * height);
-		let side = 0.23 + 0.045 * (7.2 * a).cos();
+		let side = 0.262 + 0.045 * (7.2 * a).cos();
 		let mid = ridge - Vec3::Y * 0.091 + outward * 0.066;
 		let colour = 0.67 + 0.42 * height + 0.17 * (3.1 * a).cos();
 		for flip in [false, true] {
@@ -256,6 +281,27 @@ mod tests {
 	use bevy::mesh::VertexAttributeValues;
 
 	#[test]
+	fn palm_court_triangle_budget() {
+		use std::collections::HashMap;
+		use urbanization_developments::quarters::{Form, Quarter, QuarterKind};
+		let q = Quarter::generate(QuarterKind::PalmCourt, 73);
+		let mut counts = HashMap::new();
+		let mut triangles = 0;
+		for part in &q.parts {
+			let cost = counts.entry(part.form).or_insert_with(|| {
+				let m =
+					if part.form == Form::Crown { spray() } else { super::super::shape(part.form) };
+				m.indices().map_or(m.count_vertices(), |i| i.len()) / 3
+			});
+			triangles += *cost;
+		}
+		// Sum all instances, before culling. Chico supplies its own palm trees.
+		// The material pass used 977,816 triangles for these assemblies.
+		assert!(triangles <= 977_816, "{triangles} triangles");
+		assert!(q.parts.len() <= 7200, "{} parts", q.parts.len());
+	}
+
+	#[test]
 	fn detail_stays_within_the_previous_mesh_budget() {
 		let triangles = |m: Mesh| m.indices().unwrap().len() / 3;
 		assert!(triangles(spray()) <= triangles(super::super::shells::crown()));
@@ -268,8 +314,8 @@ mod tests {
 	fn palm_surfaces_have_complete_finite_normals() {
 		use PalmSkin::*;
 		for kind in [
-			Ribs, Warp, Weft, Rim, Gutter, Basin, Balcony, Landing, Parapet, Rail, Shutter, Soffit,
-			Cushion,
+			Runoff, Vane, Selvedge, Ribs, Warp, Weft, Rim, Gutter, Basin, Balcony, Landing,
+			Parapet, Rail, Shutter, Soffit, Cushion,
 		] {
 			let mesh = skin(kind);
 			let Some(VertexAttributeValues::Float32x3(normals)) =

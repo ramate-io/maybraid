@@ -14,9 +14,12 @@ impl CourtHouse {
 		let floors = self.floors;
 		let height = floors as f32 * STOREY;
 		let start = if self.office.is_some() { 2. * STOREY } else { STOREY };
+		// Terminate the glass inside the roof slab. Its dark top face would
+		// otherwise fight the coplanar radial triangles of the terrace.
+		let top = height - 0.19;
 		q.block(
-			Vec3::Y * ((height + start) * 0.5),
-			vec3(18.5, height - start, 10.7),
+			Vec3::Y * ((top + start) * 0.5),
+			vec3(18.5, top - start, 10.7),
 			Finish::Window.tint(0x204153),
 		);
 		if let Some(office) = self.office {
@@ -79,9 +82,37 @@ impl CourtHouse {
 						finish,
 					);
 				}
+				// Shutters hang from the rim above the gallery. Group them at
+				// alternate corners so there is always an open side to each room.
+				if floor >= 2 {
+					for side in [0., PI] {
+						let centre = side + if floor % 3 == 0 { 1.39 } else { 1.88 };
+						for j in -2..=2 {
+							let a = centre + j as f32 * 0.177;
+							let outer = |a| terrace(a) * vec3(reach, 1., 1.);
+							let tangent = outer(a + 0.0885) - outer(a - 0.0885);
+							let yaw = Quat::from_rotation_y((-tangent.z).atan2(tangent.x));
+							let at = outer(a) + yaw * Vec3::Z * 0.12 - Vec3::Y * 0.09;
+							let size =
+								vec3(tangent.length() * 0.99, 3.1 - 0.36 * (j as f32).abs(), 1.);
+							let colour = if floor % 3 == 0 {
+								self.accent
+							} else if j == 0 {
+								OCEAN
+							} else {
+								SHADE
+							};
+							for (part, finish) in
+								[(PalmSkin::Vane, cast(colour)), (PalmSkin::Selvedge, brass(BRASS))]
+							{
+								q.instance(Form::Palm(part), at, size, yaw, finish);
+							}
+						}
+					}
+				}
 				// The uprights return into the concrete below the glass.
-				for i in 0..26 {
-					let a = i as f32 * TAU / 26.;
+				for i in 0..20 {
+					let a = i as f32 * TAU / 20.;
 					let p = terrace(a);
 					let at = (p - p.normalize() * 0.14) * vec3(reach, 1., 1.);
 					q.block(at + Vec3::Y * 0.81, vec3(0.115, 0.52, 0.124), alloy(0x544433));
@@ -128,13 +159,16 @@ impl CourtHouse {
 				q.block(Vec3::Y * (y - 0.22), vec3(19., 0.43, 11.2), cast(LIME));
 			}
 		}
-		q.block(Vec3::Y * (height + 1.59), vec3(9.6, 3.2, 5.85), cast(self.accent));
-		for k in 0..15 {
-			q.rot(
-				vec3(0., height + 3.31, k as f32 * 0.5 - 3.5),
-				vec3(12.4, 0.15, 0.55),
-				Quat::from_rotation_x(0.31),
-				alloy(0x503a32),
+		// Recess the roof plant behind a sloped shell and leave a narrow
+		// air gap under its cap. The louvers face the sides of the house.
+		q.batter(Vec3::Y * (height + 1.17), vec3(10.2, 2.4, 6.23), 0.72, cast(self.accent));
+		q.batter(Vec3::Y * (height + 2.74), vec3(7.07, 0.89, 4.17), 0.96, alloy(INK));
+		q.batter(Vec3::Y * (height + 3.21), vec3(9.5, 0.38, 5.5), 0.84, alloy(OCEAN));
+		for i in 0..3 {
+			q.block(
+				Vec3::Y * (height + 2.44 + 0.23 * i as f32),
+				vec3(7.54, 0.055, 4.36),
+				brass(BRASS),
 			);
 		}
 	}
@@ -143,6 +177,15 @@ impl CourtHouse {
 		for k in 0..21 {
 			let y = STOREY * (k + 1) as f32 / 21.;
 			q.block(vec3(-8., y * 0.5, 3. - k as f32 * 0.3), vec3(1.95, y, 0.301), cast(LIME));
+		}
+		// Follow the stair pitch with a slim handrail and a low stringer.
+		let step = |k: f32| vec3(-8.94, STOREY * (k + 1.) / 21., 3. - k * 0.3);
+		for k in [0., 5., 10., 15., 20.] {
+			let p = step(k);
+			q.beam(p - Vec3::Y * 0.10, p + Vec3::Y * 0.91, 0.064, alloy(INK));
+		}
+		for (rise, width, finish) in [(0.91, 0.094, brass(BRASS)), (-0.1, 0.22, cast(SHADE))] {
+			q.beam(step(0.) + Vec3::Y * rise, step(20.) + Vec3::Y * rise, width, finish);
 		}
 		for (x, z, dx, dz) in [
 			(-9.48, 0., 0.96, 12.42),
@@ -206,7 +249,7 @@ pub(super) fn tenement(q: &mut Quarter, floors: usize, hue: u32) {
 						q.block(
 							vec3(x, y + 2.56, side * 6.56),
 							vec3(2.81, 1.89, 0.15),
-							cast(0xb36243),
+							cast(0x92424b),
 						);
 					}
 				}
@@ -224,7 +267,7 @@ pub(super) fn fan(q: &mut Quarter, side: f32, n: usize) {
 		let r = 7.5 + 3.62 * t + 0.63 * (TAU * t).sin();
 		(vec3(side * (1.6 - 5.5 * t), i as f32 * STOREY, 0.), r)
 	};
-	let shell = if side < 0. { 0x28706d } else { 0x844136 };
+	let shell = if side < 0. { 0x285462 } else { 0x722e42 };
 	for i in 0..n {
 		let (a, r) = section(i);
 		let (b, end) = section(i + 1);

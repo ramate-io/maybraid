@@ -92,9 +92,11 @@ fn grow(
 		}
 		QuarterKind::OldCity => street_trees(&roots, trees.len(), &extent),
 	};
-	// Keep the original port and relic palettes on the native crowns.
-	if matches!(kind, QuarterKind::Meridian | QuarterKind::Eclipse) {
-		let palette = if kind == QuarterKind::Eclipse {
+	// Tint the native crowns with the district palette.
+	if matches!(kind, QuarterKind::Meridian | QuarterKind::Eclipse | QuarterKind::PalmCourt) {
+		let palette = if kind == QuarterKind::PalmCourt {
+			[0x337563, 0x6b965f, 0x296261]
+		} else if kind == QuarterKind::Eclipse {
 			[0xc54a2b, 0xec802a, 0xc22d27]
 		} else {
 			[0x439682, 0x317867, 0x4c9859]
@@ -130,7 +132,7 @@ fn palms(
 		palm.placement.scale = Vec3::splat(if exchange {
 			3. + h * 0.44
 		} else if i < count {
-			3. + h * 0.20
+			2.48 + h * 0.20 + ((i * 7) % 5) as f32 * 0.32
 		} else {
 			2.8 + h * 0.14
 		});
