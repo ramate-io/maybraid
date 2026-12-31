@@ -119,6 +119,8 @@ pub enum Boss {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
 pub enum MobKindArg {
+	/// Pack with a Brenal-only roster for repeatable crowd runs.
+	Brenal,
 	Herd,
 	Pack,
 	Raider,
@@ -132,7 +134,7 @@ impl From<MobKindArg> for MobKind {
 	fn from(kind: MobKindArg) -> Self {
 		match kind {
 			MobKindArg::Herd => Self::Herd,
-			MobKindArg::Pack => Self::Pack,
+			MobKindArg::Pack | MobKindArg::Brenal => Self::Pack,
 			MobKindArg::Raider => Self::Raider,
 			MobKindArg::Guard => Self::Guard,
 			MobKindArg::Pleb => Self::Pleb,
@@ -155,6 +157,7 @@ impl Mobs {
 			Mobs::Spawn { kind, count, at, spacing, seed } => {
 				commands.spawn(RequestSpawnMobs {
 					kind: kind.into(),
+					brenals: kind == MobKindArg::Brenal,
 					count,
 					at,
 					spacing: spacing.max(1.0),
@@ -725,6 +728,15 @@ mod tests {
 
 	#[test]
 	fn parse_mobs_spawn() {
+		assert!(matches!(
+			PlaygroundCommand::parse_line("mobs spawn brenal 4 --seed 7").unwrap(),
+			PlaygroundCommand::Mobs(Mobs::Spawn {
+				kind: MobKindArg::Brenal,
+				count: 4,
+				seed: 7,
+				..
+			})
+		));
 		let cmd =
 			PlaygroundCommand::parse_line("mobs spawn pleb 6 --at 40,-12.5 --seed 3").unwrap();
 		let PlaygroundCommand::Mobs(Mobs::Spawn { kind, count, at, spacing, seed }) = cmd else {

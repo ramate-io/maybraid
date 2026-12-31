@@ -162,6 +162,8 @@ fn concept_for(species: CharacterSpecies) -> Option<characters::ConceptSpecies> 
 
 pub(crate) fn materialize_character_scenes(
 	preview: Option<Res<PreviewGeneratedMobs>>,
+	clock: Option<Res<crate::brenal::PatchClock>>,
+	keys: Query<(&mob_intelligence::MobId, &MobSlot)>,
 	assets: Option<Res<AssetServer>>,
 	mut commands: Commands,
 	scenes: Query<
@@ -196,48 +198,63 @@ pub(crate) fn materialize_character_scenes(
 			recipe.species.flinch_profile(),
 		));
 		spawn_bag(&mut commands, body, recipe.inventory.clone());
-		let visual = model.spawn_visual(&mut commands, body, Quat::from_rotation_y(FRAC_PI_2));
-		if let (Some(looks), Some(assets)) = (&preview, &assets) {
-			if let Some(species) = concept_for(recipe.species) {
-				let member = crate::number::index(recipe.num, 0x4b49_4e00, 3) as u8;
-				if species == characters::ConceptSpecies::Braidman {
-					commands.entity(visual).insert(characters::kin::Assemble {
-						recipe: {
-							use characters::kin::{Cut, KinRecipe};
-							let mut look = KinRecipe::example(member);
-							look.shape.upper =
-								Cut::ALL[crate::number::index(recipe.num, 0x4241_5301, 5) as usize];
-							look.shape.lower =
-								Cut::ALL[crate::number::index(recipe.num, 0x4241_5302, 5) as usize];
-							look.shape.chest.adjust(
-								crate::number::index(recipe.num, 0x4241_5303, 80) as f32 / 100.
-									- 0.19,
-							);
-							look.shape.belly.adjust(
-								crate::number::index(recipe.num, 0x4241_5304, 80) as f32 / 100.
-									- 0.19,
-							);
-							look
-						},
-						hull,
-					});
-				} else if matches!(
-					species,
-					characters::ConceptSpecies::Chupri | characters::ConceptSpecies::Hars
-				) || looks.all_studies
-				{
-					characters::kin::KinPreview::spawn(
-						&mut commands,
-						assets,
-						visual,
+		let packed = clock.as_ref().and_then(|clock| {
+			let (&id, &slot) = keys.get(body).ok()?;
+			crate::brenal::eligible(recipe, slot).then_some(((id, slot), clock.0))
+		});
+		if let Some((key, tick)) = packed {
+			crate::brenal::spawn(
+				&mut commands,
+				body,
+				recipe,
+				key,
+				transform.translation,
+				tick,
+				hull,
+			);
+		} else {
+			let visual = model.spawn_visual(&mut commands, body, Quat::from_rotation_y(FRAC_PI_2));
+			if let (Some(looks), Some(assets)) = (&preview, &assets) {
+				if let Some(species) = concept_for(recipe.species) {
+					let member = crate::number::index(recipe.num, 0x4b49_4e00, 3) as u8;
+					if species == characters::ConceptSpecies::Braidman {
+						commands.entity(visual).insert(characters::kin::Assemble {
+							recipe: {
+								use characters::kin::{Cut, KinRecipe};
+								let mut look = KinRecipe::example(member);
+								look.shape.upper = Cut::ALL
+									[crate::number::index(recipe.num, 0x4241_5301, 5) as usize];
+								look.shape.lower = Cut::ALL
+									[crate::number::index(recipe.num, 0x4241_5302, 5) as usize];
+								look.shape.chest.adjust(
+									crate::number::index(recipe.num, 0x4241_5303, 80) as f32 / 100.
+										- 0.19,
+								);
+								look.shape.belly.adjust(
+									crate::number::index(recipe.num, 0x4241_5304, 80) as f32 / 100.
+										- 0.19,
+								);
+								look
+							},
+							hull,
+						});
+					} else if matches!(
 						species,
-						member,
-						hull,
-					);
+						characters::ConceptSpecies::Chupri | characters::ConceptSpecies::Hars
+					) || looks.all_studies
+					{
+						characters::kin::KinPreview::spawn(
+							&mut commands,
+							assets,
+							visual,
+							species,
+							member,
+							hull,
+						);
+					}
 				}
 			}
 		}
-
 		if let Some(InventoryItem::Firearm { spec, stats }) = recipe.inventory.primary_weapon() {
 			let live = live_weapon_from_stats(*stats, sheet.damage).with_weapon_identity(spec);
 			spawn_held_kit(
@@ -275,7 +292,9 @@ pub(crate) fn materialize_character_scenes(
 	}
 }
 
-pub(crate) fn configure_character_scene_systems(app: &mut App) {
+/// Register just the recipe materializer for a controlled physics or rendering fixture.
+/// Games install this via MobCharacterScenesPlugin.
+pub fn configure_character_scene_systems(app: &mut App) {
 	app.configure_sets(Update, CharacterSceneSystems::Materialize.before(MobSystems::Bind))
 		.add_systems(
 			Update,

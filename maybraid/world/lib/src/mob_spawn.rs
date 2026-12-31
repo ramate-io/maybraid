@@ -16,6 +16,7 @@ use world_player::{surface_or_hold_at, Player};
 #[derive(Component, Clone, Debug, PartialEq)]
 pub struct RequestSpawnMobs {
 	pub kind: MobKind,
+	pub brenals: bool,
 	pub count: u32,
 	/// Grid center; the player's XZ when `None`.
 	pub at: Option<Vec2>,
@@ -27,6 +28,20 @@ pub struct RequestSpawnMobs {
 pub struct RequestMobInspect;
 
 impl RequestSpawnMobs {
+	fn scene(&self, index: usize) -> MobScene {
+		let num = self.roster_num(index);
+		if self.brenals && self.kind == MobKind::Pack {
+			mob_scenes::Mob::of_kind_among(
+				self.kind,
+				num,
+				&[mob_characters::CharacterSpecies::Brenal],
+			)
+			.into_scene()
+		} else {
+			MobScene::of_kind(self.kind, num)
+		}
+	}
+
 	/// Row-major square grid centered on `center`, `spacing` apart.
 	pub fn grid(&self, center: Vec2) -> Vec<Vec2> {
 		let count = self.count as usize;
@@ -106,7 +121,7 @@ fn apply_spawn_mob_requests_impl(
 			.enumerate()
 			.map(|(index, xz)| {
 				let elevation = surface_or_hold_at(&surface, xz);
-				let scene = MobScene::of_kind(request.kind, request.roster_num(index));
+				let scene = request.scene(index);
 				members += scene.mob.roster.members.len();
 				PlacedMob {
 					scene,
@@ -140,6 +155,7 @@ pub(crate) fn apply_mob_inspect(
 	mut commands: Commands,
 	requests: Query<Entity, With<RequestMobInspect>>,
 	hosts: Query<&MobScene>,
+	stats: Option<Res<mob_characters::brenal::PatchStats>>,
 	members: Query<&MemberOf>,
 	npcs: Query<&Npc>,
 	pending: Option<Res<PendingMobGroups>>,
@@ -176,8 +192,10 @@ pub(crate) fn apply_mob_inspect(
 			if nearby_hosts.is_empty() {
 				"none".to_string()
 			} else {
-				let list: Vec<_> =
-					nearby_hosts.iter().map(|(kind, dist)| format!("{:?}@{:.1}m", kind, dist)).collect();
+				let list: Vec<_> = nearby_hosts
+					.iter()
+					.map(|(kind, dist)| format!("{:?}@{:.1}m", kind, dist))
+					.collect();
 				list.join(", ")
 			}
 		)
@@ -185,8 +203,9 @@ pub(crate) fn apply_mob_inspect(
 		String::new()
 	};
 
+	let patch=stats.map(|s|format!(", Brenal {} bodies / {} packs / {} visual entities / {} coarse packs / {} bytes submitted",s.members,s.packs,s.draws,s.coarse,s.uploaded_bytes)).unwrap_or_default();
 	let line = format!(
-		"mobs: {} host(s), {} member(s), {} npc(s), {} pending group(s){}",
+		"mobs: {} host(s), {} member(s), {} npc(s), {} pending group(s){}{patch}",
 		host_count, member_count, npc_count, pending_count, nearby_info
 	);
 	info!(target: "maybraid.mobs", "{line}");
@@ -200,7 +219,46 @@ mod tests {
 	use super::*;
 
 	fn request(count: u32) -> RequestSpawnMobs {
-		RequestSpawnMobs { kind: MobKind::Pleb, count, at: None, spacing: 10.0, seed: 1 }
+		RequestSpawnMobs {
+			brenals: false,
+			kind: MobKind::Pleb,
+			count,
+			at: None,
+			spacing: 10.0,
+			seed: 1,
+		}
+	}
+
+	#[test]
+	fn brenal_grid_keeps_pack_sizes_and_brains() {
+		let q = RequestSpawnMobs { kind: MobKind::Pack, brenals: true, ..request(8) };
+		for i in 0..8 {
+			let mob = q.scene(i).mob;
+			assert_eq!(mob.kind, MobKind::Pack);
+			assert_eq!(
+				mob.roster.members.len(),
+				MobScene::of_kind(MobKind::Pack, q.roster_num(i)).mob.roster.members.len()
+			);
+			assert!(mob
+				.roster
+				.members
+				.iter()
+				.all(|m| m.character.species == mob_characters::CharacterSpecies::Brenal
+					&& m.character.brains == mob_characters::CharacterBrains::PackHunter));
+		}
+	}
+
+	#[test]
+	fn benchmark_seeds_match_documented_roster_totals() {
+		for (seed, count, expected) in
+			[(8, 1, 3), (10, 1, 12), (0, 10, 64), (1, 32, 256), (9, 135, 1024), (6, 537, 4096)]
+		{
+			let q = RequestSpawnMobs { kind: MobKind::Pack, brenals: true, seed, ..request(count) };
+			assert_eq!(
+				(0..count).map(|i| q.scene(i as usize).mob.roster.members.len()).sum::<usize>(),
+				expected
+			);
+		}
 	}
 
 	#[test]

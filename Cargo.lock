@@ -8472,6 +8472,7 @@ name = "mob-characters"
 version = "0.1.5"
 dependencies = [
  "anyhow",
+ "avian3d",
  "bevy",
  "character-inventory-user",
  "character-items",
