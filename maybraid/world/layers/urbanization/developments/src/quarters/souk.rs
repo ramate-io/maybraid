@@ -15,6 +15,7 @@ fn yaw(p: Vec2) -> f32 {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MarketTradition {
+	Hollow,
 	Ridge,
 	Confluence,
 }
@@ -24,20 +25,28 @@ impl Quarter {
 		ground: &mut impl SiteGround,
 		seed: u32,
 	) -> Option<(Self, crate::OldCityMarket)> {
-		Self::hillside_with(ground, seed, MarketTradition::Confluence)
+		Self::hillside_with(ground, seed, MarketTradition::Hollow)
 	}
 	pub fn hillside_with(
 		ground: &mut impl SiteGround,
 		seed: u32,
 		tradition: MarketTradition,
 	) -> Option<(Self, crate::OldCityMarket)> {
-		let (plan, _) = hillside::plan(ground, Vec2::ZERO, seed)?;
+		let river = tradition == MarketTradition::Hollow;
+		let (plan, _) = hillside::layout(ground, Vec2::ZERO, seed, river)?;
 		let mut q = Self::default();
 		let h = SeededHash::new(seed);
+
 		for n in &plan.nodes {
 			let level = n.elevation + MARKET_PLATFORM_HEIGHT;
-			let w = n.terrace.footprint.x;
-			q.block(xyz(n.position, level - 1.), vec3(w, 2., w), stone(0xae9d84));
+			// Wide square corners can rise through a neighbouring stair on
+			// oblique lots. The radial paving continues into the landing.
+			if river {
+				q.cylinder(xyz(n.position, level - 1.), 1.55, 2., flagstone(0xbfa081));
+			} else {
+				let w = n.terrace.footprint.x;
+				q.block(xyz(n.position, level - 1.), vec3(w, 2., w), stone(0xae9d84));
+			}
 			for piece in &n.terrace.building.paving {
 				q.rot(
 					piece.center,
@@ -62,6 +71,9 @@ impl Quarter {
 						0.97,
 						flagstone(0xbca286),
 					);
+				}
+				if river {
+					return;
 				}
 				// Keep some of the old shopfronts when a district changes hands.
 				if tradition == MarketTradition::Ridge || k.unit(515) < 0.17 {
@@ -107,7 +119,7 @@ impl Quarter {
 					frontages += 1;
 				}
 			}
-			if frontages == 2 {
+			if frontages == 2 && !river {
 				q.section(xyz(mid, l), yaw(dir), |q| {
 					for hand in [-1., 1.] {
 						// Fix the rope to the lintel, leaving the entrance open.
@@ -134,12 +146,22 @@ impl Quarter {
 			// landings and junctions clear.
 			for sign in [-1., 1.] {
 				for (lo, hi) in [(1, 2), (3, 4)] {
-					let delta = side * sign * (road.half_width - 0.11);
+					let half = if river { hillside::FLIGHT_HALF_WIDTH } else { road.half_width };
+					let delta = side * sign * (half - 0.11);
 					let p = road.path[lo] + delta;
 					let t = road.path[hi] + delta;
 					let foot = p.midpoint(t);
 					let (y, z) = (road.levels[lo], road.levels[hi]);
 					if (y + z) * 0.5 - ground.height_at(foot.x, foot.y)? < 0.51 {
+						continue;
+					}
+					if river
+						&& plan.corridors().enumerate().any(|(j, other)| {
+							i != j
+								&& [p, foot, t].into_iter().any(|at| {
+									hollow::lanes::distance(at, other.path[0], other.path[5]) < 1.
+								})
+						}) {
 						continue;
 					}
 					let mat = wood(0x62452d);
@@ -159,7 +181,9 @@ impl Quarter {
 			let dir = n.position.normalize_or_zero();
 			let pos = n.position + dir * 9.6;
 			if n.position.length() < 26.
-				|| plan.buildings().any(|b| b.center_xz.distance(pos) < 10.1)
+				|| plan
+					.buildings()
+					.any(|b| b.center_xz.distance(pos) < if river { 13.5 } else { 10.1 })
 				|| plan.nodes.iter().any(|j| j.position.distance(pos) < 9.)
 			{
 				continue;
@@ -194,13 +218,17 @@ impl Quarter {
 				bell_gate::build(q, seed);
 			});
 		}
+		if river {
+			hollow::build(&mut q, &plan, seed, ground, seat.map(|s| s.3))?;
+		}
 		// Sample vacant, dry pockets between roads. Leave room for each
 		// canopy, and never scatter through the fabric of the district.
 		for i in 0..620 {
 			let p = Vec2::new(h.unit(i * 2 + 5000) - 0.5, h.unit(i * 2 + 5001) - 0.5) * 87.;
 			let sapling = i % 3 == 0;
 			let margin = if sapling { 1.2 } else { 3. };
-			if seat.is_some_and(|s| p.distance(s.3) < 10.)
+			if q.hollow.as_ref().is_some_and(|plan| plan.under_deck(p, margin))
+				|| seat.is_some_and(|s| p.distance(s.3) < 10.)
 				|| q.trees.iter().chain(&q.saplings).any(|t| t.xz().distance(p) < margin + 3.)
 				|| plan.buildings().any(|b| b.center_xz.distance(p) < 3.65 + margin)
 				|| plan.corridors().any(|c| {
@@ -267,7 +295,8 @@ mod tests {
 	#[test]
 	fn traditions_change_houses_without_moving_streets_or_plantings() {
 		let (ridge, old) = Quarter::hillside_with(&mut Slope, 73, MarketTradition::Ridge).unwrap();
-		let (mixed, new) = Quarter::hillside(&mut Slope, 73).unwrap();
+		let (mixed, new) =
+			Quarter::hillside_with(&mut Slope, 73, MarketTradition::Confluence).unwrap();
 		let poses = |p: &crate::OldCityMarket| {
 			p.buildings().map(|b| (b.center_xz, b.ground_height, b.yaw)).collect::<Vec<_>>()
 		};

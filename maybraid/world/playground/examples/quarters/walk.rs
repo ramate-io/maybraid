@@ -12,6 +12,7 @@ pub(super) struct Walk {
 	foot: Vec3,
 	start: Vec3,
 	hall: Vec3,
+	reset_yaw: [f32; 2],
 	yaw: f32,
 	pitch: f32,
 }
@@ -24,7 +25,11 @@ impl Walk {
 		let pos = |name| q.views.iter().find(|v| v.name == name).unwrap().eye - Vec3::Y * EYE;
 		let wing = q.ports.is_some();
 		let arcade = q.ring.is_some_and(|plan| plan.style == RingStyle::Arcade);
-		let (start, hall, yaw) = if q.overhang.is_some() {
+		let (start, hall, yaw) = if q.hollow.is_some() {
+			let v = q.views.iter().find(|v| v.name == "hollow-shop").unwrap();
+			let d = v.target - v.eye;
+			(pos("hollow-shop"), pos("hollow-home"), (-d.x).atan2(-d.z))
+		} else if q.overhang.is_some() {
 			(pos("overhang-lane"), pos("overhang-high"), 0.)
 		} else if q.ring.is_some() {
 			(pos("ring-entry"), pos(if arcade { "ring-upper" } else { "ring-roof" }), 0.)
@@ -33,7 +38,9 @@ impl Walk {
 		} else {
 			(pos("eclipse-bridge"), pos("eclipse-crescent"), 0.)
 		};
-		let landmarks = if q.overhang.is_some() {
+		let landmarks = if q.hollow.is_some() {
+			Some(["hollow-crossing", "hollow-stair", "hollow-shop"])
+		} else if q.overhang.is_some() {
 			Some(["overhang-walk", "overhang-stair", "overhang-office"])
 		} else if q.ring.is_some() {
 			Some([if arcade { "ring-stalls" } else { "ring-span" }, "ring-stair", "ring-court"])
@@ -44,6 +51,11 @@ impl Walk {
 		}
 		.map(|names| names.map(|name| *q.views.iter().find(|v| v.name == name).unwrap()));
 		let mut parts = q.parts.clone();
+		if let Some(plan) = &q.hollow {
+			for id in plan.rooms() {
+				parts.extend(plan.detail(id).parts);
+			}
+		}
 		if let Some(plan) = q.overhang {
 			for w in plan.rooms() {
 				parts.extend(plan.detail(w).parts);
@@ -66,7 +78,9 @@ impl Walk {
 		}
 		let mut walk = Self {
 			survey: Survey::new(parts),
-			name: if q.overhang.is_some() {
+			name: if q.hollow.is_some() {
+				"hollow-walk"
+			} else if q.overhang.is_some() {
 				"overhang-walkthrough"
 			} else if q.ring.is_some() {
 				"ring-walk"
@@ -80,6 +94,13 @@ impl Walk {
 			foot: start,
 			start,
 			hall,
+			reset_yaw: if q.hollow.is_some() {
+				let v = q.views.iter().find(|v| v.name == "hollow-home").unwrap();
+				let d = v.target - v.eye;
+				[yaw, (-d.x).atan2(-d.z)]
+			} else {
+				[0., 0.]
+			},
 			yaw,
 			pitch: 0.,
 		};
@@ -106,6 +127,18 @@ impl Walk {
 		}
 	}
 
+	// Follow the intended heading through oblique landings. Moving in
+	// world X first can put the foot into a rail even when the diagonal
+	// step is clear. Slide along an axis only if that stride is blocked.
+	fn stride(&mut self, delta: Vec3) {
+		let from = self.foot;
+		self.advance(delta);
+		if self.foot == from && delta.x != 0. && delta.z != 0. {
+			self.advance(Vec3::X * delta.x);
+			self.advance(Vec3::Z * delta.z);
+		}
+	}
+
 	pub(super) fn view(&mut self, keys: &ButtonInput<KeyCode>, dt: f32) -> View {
 		use KeyCode::*;
 		if keys.just_pressed(KeyR) || keys.just_pressed(KeyF) || self.wing && keys.just_pressed(Tab)
@@ -119,7 +152,7 @@ impl Walk {
 			self.foot.x *= side;
 			self.pitch = 0.;
 			self.yaw = if !self.wing {
-				0.
+				self.reset_yaw[usize::from(keys.just_pressed(KeyF))]
 			} else if keys.just_pressed(KeyF) {
 				-2. * side
 			} else {
@@ -149,8 +182,7 @@ impl Walk {
 			turn * vec3(axis(KeyD, KeyA), 0., axis(KeyS, KeyW)).normalize_or_zero() * (dt * 3.6);
 		let n = (stride.length() / 0.065).ceil() as usize;
 		for _ in 0..n {
-			self.advance(Vec3::X * stride.x / n as f32);
-			self.advance(Vec3::Z * stride.z / n as f32);
+			self.stride(stride / n as f32);
 		}
 		let eye = self.foot + Vec3::Y * EYE;
 		View {
@@ -345,8 +377,7 @@ fn check_round_trip(walk: &mut Walk, mut route: Vec<Vec2>, seed: u32) {
 			let d = target - walk.foot.xz();
 			let k = (d.length() / 0.056).ceil().max(1.);
 			for _ in 0..k as usize {
-				walk.advance(Vec3::X * (d.x / k));
-				walk.advance(Vec3::Z * (d.y / k));
+				walk.stride(vec3(d.x, 0., d.y) / k);
 			}
 			assert!(
 				walk.foot.xz().distance(target) < 0.01,
@@ -395,5 +426,37 @@ fn overhang_round_trips(seeds: impl IntoIterator<Item = u32>) {
 			route.push(walk.hall.xz());
 			check_round_trip(&mut walk, route, seed);
 		}
+	}
+}
+
+#[test]
+fn hollow_walk_round_trip_via_both_flights_and_the_span() {
+	use urbanization_developments::{PadPlan, SiteGround};
+	struct Slope;
+	impl SiteGround for Slope {
+		fn height_at(&mut self, x: f32, z: f32) -> Option<f32> {
+			Some(80. - 0.115 * x + 0.07 * z)
+		}
+		fn hydro_overlaps(&mut self, _: &PadPlan) -> bool {
+			false
+		}
+	}
+	for seed in [0, 51, 73, 389] {
+		let (q, _) = Quarter::hillside(&mut Slope, seed).unwrap();
+		let mut walk = Walk::new(&q);
+		let view = |name| q.views.iter().find(|v| v.name == name).unwrap();
+		let stair = view("hollow-stair");
+		let start = walk.start.xz();
+		let foot = stair.eye.xz();
+		let rear = stair.target.xz();
+		let landing = rear - (rear - foot).normalize() * 0.48;
+		let axis = (rear - foot).normalize();
+		let shift = ((start - foot) - axis * (start - foot).dot(axis)).normalize() * 0.965;
+		let hall = walk.hall.xz();
+		let door = view("hollow-crossing").eye.xz();
+		let span = view("hollow-span").eye.xz();
+		let route =
+			vec![start, foot, landing, landing + shift, foot + shift, hall, door, span, door, hall];
+		check_round_trip(&mut walk, route, seed);
 	}
 }

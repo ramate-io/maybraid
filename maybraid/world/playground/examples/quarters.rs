@@ -1,3 +1,5 @@
+//! OUT 73 souk captures River Hollow. OUT 73 --walk-hollow walks it.
+//! The earlier mixed frontage remains available as OUT 73 confluence.
 //! Photograph generated districts on a streamed Discovery site.
 //! cargo run -p maybraid-world-playground --example quarters -- OUT [seed] [--disk-gate|--gallery-gate] [--inlaid] [--ochre-vault|--marble-vault] [view ...]
 //! OUT 73 --walk-overhang visits the cantilever district. Use --overhang-seeds=73,1,2
@@ -54,16 +56,17 @@ use std::{
 };
 use urbanization_developments::quarters::{
 	CourtPlan, CourtRoom, EclipseHall, EclipsePlan, EclipseRoom, ExchangeGate, ExchangePaving,
-	ExchangePlan, Finish, FoldPlan, FoldRoom, Form, Instance, MarketTradition, MeridianPlan,
-	MeridianVault, OrraPlan, OrraRoom, OverhangPlan, PodSkin, PortRoom, Quarter, QuarterKind,
-	RainSkin, RingPlan, RingRoom, RingStyle, ShopFloor, VesperPlan, VesperRoom, View, WeirFloor,
-	WeirPlan, Wing,
+	ExchangePlan, Finish, FoldPlan, FoldRoom, Form, HollowPlan, HollowRoom, Instance,
+	MarketTradition, MeridianPlan, MeridianVault, OrraPlan, OrraRoom, OverhangPlan, PodSkin,
+	PortRoom, Quarter, QuarterKind, RainSkin, RingPlan, RingRoom, RingStyle, ShopFloor, VesperPlan,
+	VesperRoom, View, WeirFloor, WeirPlan, Wing,
 };
 use world_player::PlaygroundMode;
 
 #[derive(Resource)]
 struct Study {
 	walk: Option<walk::Walk>,
+	walk_hollow: bool,
 	site: Transform,
 	output: PathBuf,
 	series: bool,
@@ -157,8 +160,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 		}
 		false
 	});
+	let walk_hollow = selected.first().is_some_and(|arg| arg == "--walk-hollow");
+	let old_hollow = selected.first().is_some_and(|arg| arg == "confluence");
 	let ridge = selected.first().is_some_and(|arg| arg == "ridge");
-	let hillside = ridge || selected.first().is_some_and(|arg| arg == "souk");
+	let hillside =
+		ridge || walk_hollow || old_hollow || selected.first().is_some_and(|arg| arg == "souk");
 	if hillside {
 		selected.remove(0);
 	}
@@ -269,6 +275,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 	App::new()
 		.insert_resource(Study {
 			walk,
+			walk_hollow,
 			site: Transform::from_xyz(x, 0., z),
 			output,
 			series: !series.is_empty(),
@@ -277,7 +284,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 			hillside: hillside.then_some((
 				seed,
 				selected,
-				if ridge { MarketTradition::Ridge } else { MarketTradition::Confluence },
+				if ridge {
+					MarketTradition::Ridge
+				} else if old_hollow {
+					MarketTradition::Confluence
+				} else {
+					MarketTradition::Hollow
+				},
 			)),
 		})
 		.insert_resource(chico::hcsg::ForestClearings(vec![if hillside {
@@ -555,25 +568,28 @@ impl Kit<'_> {
 		kind: QuarterKind,
 		palette: &mut Palette,
 	) -> Entity {
-		let field = matches!(
-			kind,
-			QuarterKind::PalmCourt
-				| QuarterKind::LoomGate
-				| QuarterKind::BlackWeir
-				| QuarterKind::Exchange
-				| QuarterKind::Fold
-				| QuarterKind::Raincourt
-				| QuarterKind::Choir
-				| QuarterKind::Meridian
-				| QuarterKind::Eclipse
-				| QuarterKind::Halles
-				| QuarterKind::Bourse
-				| QuarterKind::IronHall
-		)
+		let field = (q.hollow.is_some()
+			|| matches!(
+				kind,
+				QuarterKind::PalmCourt
+					| QuarterKind::LoomGate
+					| QuarterKind::BlackWeir
+					| QuarterKind::Exchange
+					| QuarterKind::Fold
+					| QuarterKind::Raincourt
+					| QuarterKind::Choir
+					| QuarterKind::Meridian
+					| QuarterKind::Eclipse
+					| QuarterKind::Halles
+					| QuarterKind::Bourse
+					| QuarterKind::IronHall
+			))
 		.then(|| self.images.add(district::bake(q, site.rotation)));
 		*palette = Palette { field, ..default() };
 		let root = commands.spawn((site, Visibility::default())).id();
-		palette.catalog.enable(&self.adapter, &self.device, kind);
+		if kind != QuarterKind::OldCity || q.hollow.is_some() {
+			palette.catalog.enable(&self.adapter, &self.device, kind);
+		}
 		*self.scene = lod::Scene { root: palette.catalog.enabled.then_some(root), ..default() };
 		self.populate(commands, site, q, root, palette);
 		root
@@ -647,6 +663,7 @@ enum Address {
 	Eclipse(EclipseRoom),
 	Ring(RingRoom),
 	Overhang(Wing),
+	Hollow(HollowRoom),
 }
 
 #[derive(Default)]
@@ -667,6 +684,7 @@ struct Capture {
 	eclipse: Option<EclipsePlan>,
 	ring: Option<RingPlan>,
 	overhang: Option<OverhangPlan>,
+	hollow: Option<HollowPlan>,
 	floors: HashMap<Address, Entity>,
 }
 
@@ -707,6 +725,13 @@ impl Capture {
 				.filter_map(|id| if let Address::Fold(k) = id { Some(*k) } else { None })
 				.collect();
 			plan.select(eye, &previous).into_iter().map(Address::Fold).collect()
+		} else if let Some(plan) = &self.hollow {
+			let previous: Vec<_> = self
+				.floors
+				.keys()
+				.filter_map(|id| if let Address::Hollow(k) = id { Some(*k) } else { None })
+				.collect();
+			plan.select(eye, &previous).into_iter().map(Address::Hollow).collect()
 		} else if let Some(plan) = &self.overhang {
 			let previous: Vec<_> = self
 				.floors
@@ -782,6 +807,10 @@ impl Capture {
 				}
 				Address::Fold(key) => {
 					let Some(plan) = &self.fold else { continue };
+					plan.detail(key)
+				}
+				Address::Hollow(key) => {
+					let Some(plan) = &self.hollow else { continue };
 					plan.detail(key)
 				}
 				Address::Overhang(key) => {
@@ -877,7 +906,9 @@ fn compose(
 			exit.write(AppExit::error());
 			return;
 		};
-		q.views.retain(|v| selected.is_empty() || selected.iter().any(|n| n == v.name));
+		if !study.walk_hollow {
+			q.views.retain(|v| selected.is_empty() || selected.iter().any(|n| n == v.name));
+		}
 		if q.views.is_empty() {
 			eprintln!("No matching hillside views");
 			exit.write(AppExit::error());
@@ -899,7 +930,15 @@ fn compose(
 			plan.edges.len(),
 			hi - lo
 		);
+		if let Some(hollow) = &q.hollow {
+			let (yards, bridges, alleys) = hollow.connections();
+			eprintln!("{yards} rear courts, {bridges} upper crossings, {alleys} back lanes");
+		}
+		if study.walk_hollow {
+			study.walk = Some(walk::Walk::new(&q));
+		}
 		let root = kit.place(&mut commands, site, &q, QuarterKind::OldCity, &mut capture.palette);
+		capture.hollow = q.hollow.take();
 		planting::place(&mut commands, root, site, QuarterKind::OldCity, &q);
 		study.site = site;
 		study.hillside = None;
@@ -1054,6 +1093,7 @@ fn compose(
 		|| capture.vesper.is_some()
 		|| capture.ports.is_some()
 		|| capture.overhang.is_some()
+		|| capture.hollow.is_some()
 		|| capture.ring.is_some()
 		|| capture.eclipse.is_some()
 		|| capture.orra.is_some())

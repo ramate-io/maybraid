@@ -123,6 +123,7 @@ impl Catalog {
 				| QuarterKind::Halles
 				| QuarterKind::Bourse
 				| QuarterKind::IronHall
+				| QuarterKind::OldCity
 		) && std::env::var_os("MAYBRAID_QUARTER_REFERENCE").is_none()
 			&& adapter
 				.get_downlevel_capabilities()

@@ -207,7 +207,7 @@ pub(super) fn fit(q: &mut Quarter, h: SeededHash, width: f32, depth: f32, trade:
 	}
 }
 
-fn stock(q: &mut Quarter, top: Vec3, trade: u32, h: SeededHash) {
+pub(super) fn stock(q: &mut Quarter, top: Vec3, trade: u32, h: SeededHash) {
 	match trade {
 		0 => {
 			cup(q, top + vec3(0.142, 0., -0.041), PORCELAIN);

@@ -14,6 +14,7 @@ mod eclipse;
 mod fold;
 mod furniture;
 mod hall;
+mod hollow;
 mod houses;
 mod iron_hall;
 mod meridian;
@@ -35,6 +36,7 @@ pub use bourse::{OverhangPlan, Wing};
 pub use choir::{HornSkin, PodSkin, VesperPlan, VesperRoom};
 pub use eclipse::{sky_profile, EclipseHall, EclipsePlan, EclipseRoom};
 pub use fold::{FoldPlan, FoldRoom, FoldSkin};
+pub use hollow::{HollowPlan, HollowRoom};
 pub use meridian::{port_veil, Hull, MeridianPlan, MeridianVault, PortRoom, PORT_EAVE};
 pub use modern::loom::{CourtDeck, CourtPlan, CourtRoom};
 pub use modern::profile::{collector, terrace, Drape, PalmSkin};
@@ -211,6 +213,7 @@ pub struct Quarter {
 	pub eclipse: Option<EclipsePlan>,
 	pub ring: Option<RingPlan>,
 	pub overhang: Option<OverhangPlan>,
+	pub hollow: Option<HollowPlan>,
 	origin: Vec3,
 	rotation: Quat,
 }
