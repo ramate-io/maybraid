@@ -102,11 +102,21 @@ pub(crate) fn apply_attack_routing(
 
 pub(crate) fn tick_attack_state(
 	time: Res<Time>,
-	mut users: Query<(Entity, &mut FisticuffsUser, Option<&ActorControlStatus>)>,
+	mut users: Query<(
+		Entity,
+		&mut FisticuffsUser,
+		Option<&ActorControlStatus>,
+		Option<&maybraid_character_controller::RoutedActorControl>,
+	)>,
 	mut strikes: MessageWriter<FisticuffsStrike>,
 ) {
 	let dt = time.delta_secs();
-	for (attacker, mut user, control) in &mut users {
+	for (attacker, mut user, control, sample) in &mut users {
+		if sample.and_then(|c| c.payload()).is_some_and(|f| f.paired_sticks().is_some()) {
+			user.state.cancel();
+			user.pending_attacks.clear();
+			continue;
+		}
 		if control.is_some_and(|control| control.is_frozen()) {
 			continue;
 		}

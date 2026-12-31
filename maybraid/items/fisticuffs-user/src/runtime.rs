@@ -24,6 +24,12 @@ pub fn register_fisticuffs_user_runtime(app: &mut App) {
 	app.init_resource::<FisticuffsUserRuntime>()
 		.add_message::<FisticuffsStrike>()
 		.add_message::<FisticuffsImpact>()
+		.add_systems(
+			Update,
+			crate::blades::pose
+				.in_set(player::PlayerPoseSystems::Item)
+				.after(player::PlayerSystems::Intent),
+		)
 		.add_observer(drive::apply_attack_routing)
 		.add_observer(drive::apply_attack_intents)
 		.add_systems(

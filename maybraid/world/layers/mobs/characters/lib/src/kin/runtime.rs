@@ -24,7 +24,7 @@ pub(super) struct Request {
 pub struct KinAnimated {
 	modular: bool,
 	// Consumed once per render, so holstering never freezes the last grip.
-	gun: Option<[Vec3; 2]>,
+	hands: Option<[Transform; 2]>,
 	body: Entity,
 	matrices: [Mat4; JOINTS],
 }
@@ -37,7 +37,17 @@ impl KinAnimated {
 	/// Both sockets are supplied together in this mesh's local space.
 	pub fn aim_at(&mut self, trigger: Vec3, support: Vec3) {
 		if self.modular && trigger.is_finite() && support.is_finite() {
-			self.gun = Some([trigger, support]);
+			let bore = Quat::from_rotation_arc(Vec3::Z, (support - trigger).normalize_or(Vec3::Z));
+			self.hands = Some(
+				[trigger, support].map(|p| Transform::from_translation(p).with_rotation(bore)),
+			);
+		}
+	}
+
+	/// Per-wrist sockets in normalized Kin space. Rig joints run right first.
+	pub fn wield(&mut self, left: Transform, right: Transform) {
+		if self.modular {
+			self.hands = Some([right, left]);
 		}
 	}
 
@@ -101,7 +111,7 @@ pub(super) fn bind(
 		commands.entity(entity).insert((
 			KinAnimated {
 				modular: req.species == ConceptSpecies::Braidman,
-				gun: None,
+				hands: None,
 				body,
 				matrices: [Mat4::IDENTITY; JOINTS],
 			},
@@ -150,7 +160,7 @@ pub(super) fn publish(
 		tag.set_if_neq(MeshTag::new(staging.len() as u32));
 		// Preserve the unsolved animation when the mailbox is on a budget.
 		if let (Some(targets), Some(binding)) =
-			(state.gun.take(), req.binding.as_ref().and_then(|h| bindings.get(h)))
+			(state.hands.take(), req.binding.as_ref().and_then(|h| bindings.get(h)))
 		{
 			let mut posed = state.matrices;
 			pose::aim_hands(&mut posed, &binding.pivots, targets);
@@ -193,7 +203,7 @@ mod tests {
 					Request { species: ConceptSpecies::Braidman, member: 0, binding: None },
 					KinAnimated {
 						modular: false,
-						gun: None,
+						hands: None,
 						body: Entity::PLACEHOLDER,
 						matrices: [Mat4::from_translation(Vec3::X * x); JOINTS],
 					},

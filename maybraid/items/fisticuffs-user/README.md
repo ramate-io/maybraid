@@ -1,18 +1,17 @@
-# Fisticuffs user
+# Fisticuffs and paired relics
 
-Bare-handed combat for the player. v1 is two jabs: left trigger is a left jab,
-right trigger is a right jab. A small [`AttackState`](src/attack.rs) sits between
-input and both gameplay events and the `Jab` clip so a combo graph can grow here
-later without rewriting the mailbox path.
+Select Fisticuffs as the primary tool in the weapons queue, in Standard mode.
+Hold LT to draw Ochre Moon (left) and Tideglass (right). Each stick points
+one blade in the screen plane. The rim is vertical or sideways, half throw
+gives 45 degrees of depth, and the center points straight ahead. Bringing a
+stick home from the rim is a thrust. With LT up, RT still throws a jab.
+Keyboard uses F, WASD for left, IJKL for right, and G to jab.
 
-## Controls
-
-| Input | Intent | Attack |
-|---|---|---|
-| Gamepad **LT** | `AttackLeft` (+ `Focus`) | Left jab |
-| Gamepad **RT** | `AttackRight` (+ `UseItem`) | Right jab |
-| Keyboard **F** | left trigger | Left jab |
-| Keyboard **G** | right trigger | Right jab |
+Point both sticks together for a short beat to step in that direction while
+facing forward. Releasing LT restores ordinary movement and camera control.
+The [character controller](../../controllers/character/README.md#paired-sticks)
+resolves ownership before action dispatch. The Kin overlay supports independent
+Braidman wrists. The two relics currently share the intrinsic tool slot.
 
 Mouse **RMB** is analog focus / aim and **LMB** is UseItem. They share the
 trigger axes but **do not** emit `AttackLeft` / `AttackRight` — starting to aim
