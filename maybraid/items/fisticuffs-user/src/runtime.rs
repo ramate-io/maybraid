@@ -45,7 +45,7 @@ pub fn register_fisticuffs_user_runtime(app: &mut App) {
 		)
 		.add_systems(
 			PostUpdate,
-			sensor::resolve_fist_hits
+			(sensor::resolve_fist_hits, crate::contact::resolve)
 				.after(bevy::transform::TransformSystems::Propagate)
 				.before(damage::DamageSystems::Apply),
 		)

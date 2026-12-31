@@ -50,6 +50,7 @@ fn grip(stick: Vec2, side: f32, roll: &mut f32) -> Transform {
 
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Guard {
+	pub history: crate::contact::History,
 	roll: [f32; 2],
 	/// Character root space, left first. None immediately retires both weapons.
 	pub hands: Option<[Transform; 2]>,

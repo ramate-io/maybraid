@@ -151,3 +151,25 @@ attack tick, so retired input cannot start a punch and chamber-time aim remains
 observable. `ActorRoutingEvent` cancellation applies only to the actor that lost
 delivery. Per-actor `ActorControlStatus` freezes attack time and damage during
 suspension; autonomous actors continue independently.
+
+## Paired contact rules
+
+* Drawing, walking and holding a guard do no damage. Each hand must travel
+  14 cm at the tip and reach 2.6 m/s to strike. Settle it between strokes.
+* The sweep tests the nearest solid along successive blade directions. A
+  solid contact consumes the stroke. Recovery is 200 ms. Moving an opposing
+  blade into the path at over 3.5 m/s extends the attacker's recovery to 420 ms.
+* The volume is a straight padded segment for each relic. The two tips of
+  Tideglass and the curve of Ochre Moon are visual details. Interception
+  currently applies between paired relics only. It does not modify incoming
+  projectiles, jabs or area attacks.
+* Physical contacts use the ordinary damage, hurtbox and impact sound paths.
+  The grip sample and stroke history are owned by the equipped actor.
+  Rebinding and interrupted delivery reset the stroke history.
+
+For a repeatable front view, run
+`cargo run --locked -p fisticuffs-user --example paired -- /tmp/paired-frames`
+from the workspace root. The example produces 96 frames at 24 fps using
+scripted virtual pads and the modular Kin body. It exercises the pose and
+rendering path only. The routed thrust test in [lifetime.rs](src/lifetime.rs)
+uses the physics runtime and a target collider.

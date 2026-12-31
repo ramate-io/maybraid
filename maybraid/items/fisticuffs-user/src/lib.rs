@@ -3,6 +3,7 @@
 mod aim;
 mod attack;
 mod blades;
+mod contact;
 mod drive;
 mod relic_mesh;
 mod runtime;
