@@ -203,6 +203,49 @@ fn writeback_clears_a_culled_pointer_without_respawn() {
 }
 
 #[test]
+fn writeback_rejects_stale_membership_and_uses_parented_world_pose() {
+	let mut world = World::new();
+	let host = spawn_host(
+		&mut world,
+		MobId(44),
+		vec![RosterMember::new(Personality::Grazer, Vec3::ZERO); 3],
+	);
+	let other = world.spawn_empty().id();
+	for (slot, membership) in [
+		MemberOf { mob: host, slot: 0 },
+		MemberOf { mob: host, slot: 0 },
+		MemberOf { mob: other, slot: 2 },
+	]
+	.into_iter()
+	.enumerate()
+	{
+		let entity = world
+			.spawn((
+				membership,
+				Transform::from_xyz(1., 2., 3.),
+				GlobalTransform::from_xyz(5., 6., 7.),
+				ChildOf(host),
+			))
+			.id();
+		world
+			.get_mut::<MobRoster>(host)
+			.expect("roster")
+			.get_mut(slot as u16)
+			.expect("slot")
+			.entity = Some(entity);
+	}
+	world.run_system_once(write_back_mob_roster).expect("writeback");
+	let roster = world.get::<MobRoster>(host).expect("roster");
+	assert_eq!(roster.get(0).expect("slot").pose, Vec3::new(5., 6., 7.));
+	for slot in [1, 2] {
+		let member = roster.get(slot).expect("slot");
+		assert_eq!(member.entity, None);
+		assert_eq!(member.pose, Vec3::ZERO);
+		assert_eq!(member.respawn_at, None);
+	}
+}
+
+#[test]
 fn settled_writeback_leaves_roster_unchanged() -> anyhow::Result<()> {
 	let mut world = World::new();
 	let pose = Vec3::new(8.0, 0.9, -2.0);

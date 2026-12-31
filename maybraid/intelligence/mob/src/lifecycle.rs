@@ -68,70 +68,38 @@ pub(crate) fn write_back_mob_roster(
 	members: Query<LiveMember<'_>>,
 	mut rosters: Query<(Entity, &mut MobRoster), With<Mob>>,
 ) {
-	let live: Vec<_> = members
-		.iter()
-		.map(|(entity, membership, transform, global, parented, health)| {
-			(
-				entity,
-				membership.mob,
-				membership.slot,
-				member_translation(transform, global, parented),
-				health.copied(),
-			)
-		})
-		.collect();
-
 	for (host, mut roster) in &mut rosters {
-		if !roster_needs_writeback(&roster, host, &live) {
-			continue;
-		}
-		for (slot, member) in roster.iter_mut() {
-			if let Some((_, _, _, pose, health)) =
-				live.iter().find(|(entity, mob, live_slot, ..)| {
-					*mob == host && *live_slot == slot && member.entity == Some(*entity)
-				}) {
-				if member.pose != *pose {
-					member.pose = *pose;
-				}
-				if let Some(health) = health {
-					if member.health != *health {
-						member.health = *health;
-					}
-				}
-				continue;
-			}
-			if member.entity.is_some() {
+		// The slot already holds the entity, including its generation. Query it
+		// directly and reject stale assignments without scanning other packs.
+		let mut changed = false;
+		for (slot, member) in roster.bypass_change_detection().iter_mut() {
+			let Some(entity) = member.entity else { continue };
+			let live = members
+				.get(entity)
+				.ok()
+				.filter(|(_, membership, ..)| membership.mob == host && membership.slot == slot);
+			let Some((_, _, transform, global, parented, health)) = live else {
 				member.entity = None;
+				changed = true;
+				continue;
+			};
+			let pose = member_translation(transform, global, parented);
+			if member.pose != pose {
+				member.pose = pose;
+				changed = true;
 			}
+			if let Some(health) = health {
+				if member.health != *health {
+					member.health = *health;
+					changed = true;
+				}
+			}
+		}
+		// Settled rosters must not dirty downstream Changed<MobRoster> queries.
+		if changed {
+			roster.set_changed();
 		}
 	}
-}
-
-fn roster_needs_writeback(
-	roster: &MobRoster,
-	host: Entity,
-	live: &[(Entity, Entity, u16, Vec3, Option<Health>)],
-) -> bool {
-	roster
-		.iter()
-		.any(|(slot, member)| match live_snapshot(live, host, slot, member.entity) {
-			Some((pose, health)) => {
-				member.pose != pose || health.is_some_and(|health| member.health != health)
-			}
-			None => member.entity.is_some(),
-		})
-}
-
-fn live_snapshot(
-	live: &[(Entity, Entity, u16, Vec3, Option<Health>)],
-	host: Entity,
-	slot: u16,
-	entity: Option<Entity>,
-) -> Option<(Vec3, Option<Health>)> {
-	live.iter().find_map(|(live_entity, mob, live_slot, pose, health)| {
-		(*mob == host && *live_slot == slot && entity == Some(*live_entity))
-			.then_some((*pose, *health))
-	})
 }
 
 fn member_translation(transform: &Transform, global: &GlobalTransform, parented: bool) -> Vec3 {

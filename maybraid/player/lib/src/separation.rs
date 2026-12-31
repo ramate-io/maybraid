@@ -115,25 +115,7 @@ pub(crate) fn declare_npc_soft_bump(
 		.collect();
 	agents.sort_by_key(|(entity, _, _)| entity.to_bits());
 
-	let mut pushes = vec![Vec2::ZERO; agents.len()];
-	let bump = SoftBump::default();
-	for i in 0..agents.len() {
-		for j in (i + 1)..agents.len() {
-			let Some((left, right)) = bump.pair_push(
-				agents[i].1,
-				agents[j].1,
-				agents[i].2,
-				agents[j].2,
-				agents[i].0,
-				agents[j].0,
-			) else {
-				continue;
-			};
-			pushes[i] += left;
-			pushes[j] += right;
-		}
-	}
-
+	let pushes = separation_pushes(&agents);
 	for (i, push) in pushes.into_iter().enumerate() {
 		if push.length_squared() < 1e-8 {
 			continue;
@@ -143,6 +125,60 @@ pub(crate) fn declare_npc_soft_bump(
 		};
 		intent.add_separation(push);
 	}
+}
+
+/// Preserve the original entity-pair order, including floating-point summation
+/// and the deterministic direction chosen for coincident centers.
+fn separation_pushes(agents: &[(Entity, Vec2, f32)]) -> Vec<Vec2> {
+	let mut pushes = vec![Vec2::ZERO; agents.len()];
+	let bump = SoftBump::default();
+	let mut apply = |i: usize, j: usize| {
+		let (a, left, ra) = agents[i];
+		let (b, right, rb) = agents[j];
+		if let Some((l, r)) = bump.pair_push(left, right, ra, rb, a, b) {
+			pushes[i] += l;
+			pushes[j] += r;
+		}
+	};
+
+	// Sorting and building candidate lists costs more than a direct scan for
+	// small groups. The sort requires finite positions.
+	if agents.len() < 128 || agents.iter().any(|(_, p, r)| !p.is_finite() || !r.is_finite()) {
+		for i in 0..agents.len() {
+			for j in i + 1..agents.len() {
+				apply(i, j);
+			}
+		}
+		return pushes;
+	}
+
+	let max_radius = agents.iter().map(|a| a.2).fold(0.0, f32::max);
+	let mut by_x: Vec<_> = agents.iter().enumerate().map(|(i, a)| (a.1, i)).collect();
+	by_x.sort_unstable_by(|a, b| a.0.x.total_cmp(&b.0.x));
+	let mut nearby = Vec::new();
+	for (i, &(_, center, radius)) in agents.iter().enumerate() {
+		let reach = bump.min_separation.max(radius + max_radius);
+		let lo = by_x.partition_point(|(p, _)| center.x - p.x > reach);
+		let hi = by_x.partition_point(|(p, _)| p.x - center.x <= reach);
+		// Avoid sorting a dense cluster of candidates for every member.
+		if hi - lo > agents.len() / 2 {
+			for j in i + 1..agents.len() {
+				apply(i, j);
+			}
+			continue;
+		}
+		nearby.clear();
+		for &(p, j) in &by_x[lo..hi] {
+			if j > i && (center.y - p.y).abs() <= reach {
+				nearby.push(j);
+			}
+		}
+		nearby.sort_unstable();
+		for &j in &nearby {
+			apply(i, j);
+		}
+	}
+	pushes
 }
 
 #[cfg(test)]
@@ -158,6 +194,32 @@ mod tests {
 
 	fn entity(bits: u64) -> Entity {
 		Entity::from_bits(bits)
+	}
+
+	#[test]
+	fn crowd_pushes_match_all_pairs_in_entity_order() {
+		for n in [12, 128, 1024] {
+			let agents: Vec<_> = (0..n)
+				.map(|i| {
+					let center = if i % 23 == 0 {
+						Vec2::ZERO
+					} else {
+						Vec2::new((i * 37 % 89) as f32 - 44., (i * 47 % 71) as f32 - 35.) * 0.65
+					};
+					(entity(i + 1), center, if i % 7 == 0 { 2.8 } else { 0.4 })
+				})
+				.collect();
+			let mut expected = vec![Vec2::ZERO; agents.len()];
+			for (i, &(a, p, ra)) in agents.iter().enumerate() {
+				for (j, &(b, q, rb)) in agents.iter().enumerate().skip(i + 1) {
+					if let Some((l, r)) = SoftBump::default().pair_push(p, q, ra, rb, a, b) {
+						expected[i] += l;
+						expected[j] += r;
+					}
+				}
+			}
+			assert_eq!(separation_pushes(&agents), expected);
+		}
 	}
 
 	#[test]

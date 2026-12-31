@@ -146,3 +146,89 @@ fn adaptive_switch_preserves_support_and_the_same_avian_body() {
 		assert_eq!(app.world().get::<Transform>(id), Some(&root));
 	}
 }
+
+#[test]
+fn parallel_crowd_hits_match_avian_when_support_changes() {
+	use avian3d::prelude::{PhysicsPlugins, ShapeCaster, ShapeHits};
+	use std::time::Duration;
+	let mut app = App::new();
+	app.add_plugins((
+		MinimalPlugins,
+		TransformPlugin,
+		PhysicsPlugins::default(),
+		AssetPlugin::default(),
+		bevy::mesh::MeshPlugin,
+	));
+	ground::install(&mut app);
+	app.finish();
+	let tick = app.world().resource::<Time<Fixed>>().timestep();
+	app.insert_resource(TimeUpdateStrategy::ManualDuration(tick * 3));
+	let floor = app
+		.world_mut()
+		.spawn((
+			RigidBody::Static,
+			Collider::cuboid(30., 0.2, 12.),
+			Transform::from_xyz(0., -0.1, 0.).with_rotation(Quat::from_rotation_x(0.08)),
+		))
+		.id();
+	let cast = || {
+		ShapeCaster::new(Collider::capsule(0.25, 0.5), Vec3::ZERO, Quat::IDENTITY, Dir3::NEG_Y)
+			.with_max_distance(0.45)
+	};
+	let mut pairs = Vec::new();
+	for i in 0..64 {
+		let pose = Transform::from_xyz(i as f32 * 0.1, 0.65, 0.);
+		let control = app.world_mut().spawn((pose, cast())).id();
+		let hunter = app.world_mut().spawn((pose, cast(), ground::CrowdCast::default())).id();
+		pairs.push((control, hunter));
+	}
+	let check = |app: &App, supported: bool| {
+		for &(control, hunter) in &pairs {
+			let reference = app.world().get::<ShapeHits>(control).unwrap();
+			assert_eq!(!reference.is_empty(), supported);
+			assert_eq!(app.world().get::<ShapeHits>(hunter), Some(reference));
+			assert!(app.world().get::<ShapeCaster>(hunter).unwrap().enabled);
+		}
+	};
+	app.update();
+	app.update();
+	check(&app, true);
+	app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::ZERO));
+	app.update();
+	check(&app, true);
+	app.insert_resource(TimeUpdateStrategy::ManualDuration(tick));
+	app.world_mut().despawn(floor);
+	app.update();
+	check(&app, false);
+	app.world_mut().spawn((
+		RigidBody::Static,
+		Collider::cuboid(30., 0.2, 12.),
+		Transform::from_xyz(0., -0.1, 0.),
+	));
+	app.update();
+	check(&app, true);
+	// A disabled probe must stay disabled. Multi-hit probes keep Avian's
+	// own traversal, including its hit ordering.
+	for (i, &(control, hunter)) in pairs.iter().enumerate() {
+		for entity in [control, hunter] {
+			let mut probe = app.world_mut().get_mut::<ShapeCaster>(entity).unwrap();
+			if i % 2 == 0 {
+				probe.enabled = false;
+			} else {
+				probe.max_hits = 2;
+			}
+		}
+	}
+	app.update();
+	for (i, &(control, hunter)) in pairs.iter().enumerate() {
+		assert_eq!(app.world().get::<ShapeHits>(control), app.world().get::<ShapeHits>(hunter));
+		assert_eq!(app.world().get::<ShapeCaster>(hunter).unwrap().enabled, i % 2 != 0);
+	}
+	for &(control, hunter) in &pairs {
+		for entity in [control, hunter] {
+			app.world_mut().entity_mut(entity).insert(cast().with_max_distance(0.01));
+		}
+	}
+	app.update();
+	check(&app, false);
+}

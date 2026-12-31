@@ -113,7 +113,13 @@ impl IntelligencePriority {
 
 /// Sort a due set by shared rank. Do not walk `priority.rank` with `query.get`.
 pub fn due_by_rank(due: &mut [Entity], priority: &IntelligencePriority) {
-	due.sort_by_key(|entity| (priority.rank_of(*entity), entity.to_bits()));
+	// A dense due set otherwise hashes each entity on every comparison.
+	let key = |entity: &Entity| (priority.rank_of(*entity), entity.to_bits());
+	if due.len() >= 64 {
+		due.sort_by_cached_key(key);
+	} else {
+		due.sort_by_key(key);
+	}
 }
 
 /// Frame-local buffer for intelligence systems that build a due-entity set each tick.
@@ -189,6 +195,19 @@ mod tests {
 		assert_eq!(IntelligenceBand::Mid.scale_count(8), 4);
 		assert_eq!(IntelligenceBand::Far.scale_count(8), 1);
 		assert_eq!(IntelligenceBand::Mid.scale_count(1), 0);
+	}
+
+	#[test]
+	fn cached_priority_matches_direct_ranks_with_ties_and_missing_entities() {
+		let mut priority = IntelligencePriority::default();
+		let mut due: Vec<_> = (1..=256).rev().map(Entity::from_bits).collect();
+		for (i, &entity) in due.iter().enumerate().step_by(2) {
+			priority.rank.insert(entity, (i % 7) as u32);
+		}
+		let mut expected = due.clone();
+		expected.sort_by_key(|e| (priority.rank_of(*e), e.to_bits()));
+		due_by_rank(&mut due, &priority);
+		assert_eq!(due, expected);
 	}
 
 	#[test]

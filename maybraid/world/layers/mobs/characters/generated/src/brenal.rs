@@ -1,5 +1,6 @@
 //! Persistent Kin draw pages. Avian owns the root, visibility only changes draws.
 //! Each member keeps the heading the player hit-volume systems consume.
+mod ground;
 mod mesh;
 
 use std::collections::HashMap;
@@ -115,6 +116,7 @@ pub(crate) fn spawn(
 	tick: u64,
 	hull: LocomotionCapsule,
 ) {
+	commands.entity(body).insert(ground::CrowdCast::default());
 	let facing = Quat::from_rotation_y(std::f32::consts::FRAC_PI_2);
 	let half = hull.half_height();
 	commands.spawn((
@@ -403,6 +405,7 @@ fn publish(
 pub struct BrenalPlugin(pub BrenalMode);
 impl Plugin for BrenalPlugin {
 	fn build(&self, app: &mut App) {
+		ground::install(app);
 		bevy::asset::embedded_asset!(app, "brenal/coat.wesl");
 		app.insert_resource(self.0)
 			.init_resource::<Pages>()
