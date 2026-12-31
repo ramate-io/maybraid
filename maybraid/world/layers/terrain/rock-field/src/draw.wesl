@@ -85,8 +85,13 @@ fn fragment(in: StoneVertex) -> @location(0) vec4<f32> {
     let face = in.mineral*(0.72+0.24*patina+0.24*deposit+0.14*smoothstep(0.10,0.28,band));
     let cap = mix(in.mineral,vec3<f32>(0.83,0.81,0.63),0.31+0.22*wash);
     let edge = smoothstep(0.36,0.83,n.y+0.24*(wash-0.5));
-    let stone = mix(face,cap,edge) + vein*vec3<f32>(0.143,0.114,0.085);
-    let damp = select(1.0,0.55+0.45*smoothstep(-0.15,0.25,in.world.y-in.data.y),in.data.y!=0.0);
+    // Dust at the foot and broken lichen on weather-facing ledges.
+    let lichen = smoothstep(0.66,0.82,0.54 * deposit + 0.46 * wash) * edge;
+    let foot = 1.0 - smoothstep(-0.29,0.21,h + 0.18 * (wash - 0.5));
+    let patinated = mix(mix(face,cap,edge),vec3<f32>(0.38,0.39,0.105),0.56 * lichen);
+    let stone = (patinated + vein * vec3<f32>(0.143,0.114,0.085))
+        * mix(vec3<f32>(1.0),vec3<f32>(0.78,0.66,0.58),foot);
+    let damp = 0.55+0.45*smoothstep(-0.15,0.25,in.world.y-in.data.y);
     let lit = painterly_lit(stone,n,sun,h*0.32+0.19)*damp*mix(0.52,1.0,shade);
     if (in.data.z>0.0) {return vec4<f32>(in.data.z,1.0-in.data.z,in.data.w,1.0);}
     return vec4<f32>(apply_fog(lit,in.world),1.0);

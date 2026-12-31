@@ -1,5 +1,8 @@
 //! Dressing reads the final surface. The underlying crest is a Durham height
 //! operation and cannot be affected by patch residency or mesh resolution.
+mod river;
+pub(crate) use river::dress_banks;
+
 use super::*;
 use crate::recipe::rand;
 use durham::terrain::coast::ShoreSpine;
@@ -68,7 +71,7 @@ pub(crate) fn dress(
 			yaw,
 			dip,
 			tone,
-			wet: spine.level,
+			water_level: Some(spine.level),
 			support: low,
 		});
 	}
@@ -83,7 +86,7 @@ mod tests {
 		let spine = ShoreSpine { station: Vec2::new(92., 30.), axis: Vec2::X, level: 7. };
 		let mut ids = std::collections::HashSet::new();
 		for cell in [(1, 0), (0, 0)] {
-			let mut patch = Patch { owner: cell, blocks: vec![], overflow: 0 };
+			let mut patch = Patch { owner: cell, blocks: vec![], dunes: None, overflow: 0 };
 			dress(&mut patch, 42, spine, |p| {
 				Ok(if p.x < 112. {
 					Surface { bed: 8., water: None }

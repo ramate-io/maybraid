@@ -77,6 +77,22 @@ pub struct LeafTemplate {
 }
 
 impl LeafTemplate {
+	// Append 12 frond slots and a second template-sized range for indexed crowns.
+	// The indirect base vertex identifies the range in the shared shader.
+	// Vertex fetch must be in bounds even though authored kits use the ID only.
+	const FROND_VERTICES: usize = 12;
+
+	pub(crate) fn draw_vertices(&self, fronds: bool) -> Vec<u8> {
+		let mut bytes = self.vertex_bytes();
+		if fronds {
+			bytes.resize(
+				2 * bytes.len() + Self::FROND_VERTICES * WoodTemplate::VERTEX_STRIDE as usize,
+				0,
+			);
+		}
+		bytes
+	}
+
 	/// Each vertex is a shared invocation slot. Authored foliage expands the
 	/// source kit in WESL; experimental cards retain their original fan UVs.
 	pub const TEARDROP_INDEX_COUNT: u32 = 432;
@@ -142,6 +158,23 @@ impl LeafTemplate {
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn frond_draw_fetches_exactly_the_appended_vertices() {
+		for lod in [WoodLod::Near, WoodLod::Mid, WoodLod::Far] {
+			let leaf = LeafTemplate::for_lod(lod);
+			let base = leaf.index_count() as usize;
+			let bytes = leaf.draw_vertices(true);
+			assert!(bytes.starts_with(&leaf.draw_vertices(false)));
+			let end = bytes.len() / WoodTemplate::VERTEX_STRIDE as usize;
+			let fetched =
+				leaf.indices[..LeafTemplate::FROND_VERTICES].iter().map(|&i| base + i as usize);
+			assert!(fetched.eq(base..base + LeafTemplate::FROND_VERTICES));
+			assert_eq!(end, base * 2 + LeafTemplate::FROND_VERTICES);
+		}
+		assert!(include_str!("shaders/finalize.wesl")
+			.contains("DrawIndexedIndirect(12u, count, 0u, i32(foliage.index_count), 0u)"));
+	}
 
 	#[test]
 	fn foliage_tessellation_counts_match_gpu_indirect_arguments() {

@@ -16,7 +16,7 @@ use lod::hcsg::{self, Busy, GenerationContext, HcsgStorage};
 use lod::lod_ref::LodRef;
 use lod::scene::{LodScene, LodSceneLevel, LodSceneStatus};
 use render_item::mesh::handle::Cached;
-use render_item::sdf::cpu_shot::{CpuShotBuilder, WallFaces};
+use render_item::sdf::cpu_shot::WallFaces;
 use std::marker::PhantomData;
 use std::sync::Arc;
 use terrain_shaders::TerrainShader;
@@ -28,6 +28,8 @@ use crate::pad::PadComplex;
 /// Durham [`Terrain`] plus overlapping development pads.
 #[derive(Debug, Clone, Component)]
 pub struct TerrainWithPads {
+	/// Shared water surfaces. Query against the final bed, including any pads.
+	pub fills: Vec<terrain_watersheds::WaterFill>,
 	pub cell: Aabb3d,
 	pub sdf: Arc<ComposedTerrain>,
 	pub material: Handle<TerrainShader>,
@@ -57,6 +59,7 @@ impl TerrainWithPads {
 				wall_faces: terrain.wall_faces,
 				pad_count: 0,
 				stream_ring: terrain.stream_ring,
+				fills: terrain.marazion_fills.clone(),
 			};
 		}
 		let mut sdf: TerrainSdf = terrain.sdf.terrain().clone();
@@ -71,11 +74,12 @@ impl TerrainWithPads {
 			wall_faces: WallFaces::ALL,
 			pad_count,
 			stream_ring: terrain.stream_ring,
+			fills: terrain.marazion_fills.clone(),
 		}
 	}
 
 	pub fn mesh_builder(&self) -> TerrainMeshBuilder {
-		CpuShotBuilder::new(Arc::clone(&self.sdf)).with_wall_faces(self.wall_faces)
+		TerrainMeshBuilder::new(Arc::clone(&self.sdf)).with_wall_faces(self.wall_faces)
 	}
 
 	/// World pose for CpuShot verts, which are local to the cascade origin.
@@ -296,6 +300,7 @@ mod tests {
 			wall_faces: WallFaces::NONE,
 			pad_count: 0,
 			stream_ring: Some(ring),
+			fills: Vec::new(),
 		}
 	}
 

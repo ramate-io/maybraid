@@ -1,5 +1,5 @@
 use crate::mesh::IdentifiedMesh;
-use bevy::mesh::SerializedMesh;
+use bevy::mesh::{MeshDeserializer, SerializedMesh};
 use bevy::prelude::*;
 use chunk::cascade::CascadeChunk;
 use std::fmt::Debug;
@@ -175,7 +175,23 @@ impl<T: Clone + IdentifiedMesh> DiskMeshCache<T> {
 		let raw = decompress_size_prepended(&compressed).ok()?;
 
 		let serialized: SerializedMesh = bincode::deserialize(&raw).ok()?;
-		Some(serialized.into_mesh())
+		let mut deserializer = MeshDeserializer::new();
+		let attributes = identified_mesh.custom_vertex_attributes();
+		for attribute in attributes {
+			deserializer.add_custom_vertex_attribute(attribute.name, *attribute);
+		}
+		let mesh = deserializer.deserialize(serialized);
+		// Old/incomplete entries must regenerate, never publish a mesh whose
+		// material cannot specialize its vertex layout. Existing cache bytes
+		// already contain custom channels, so no format/key migration is needed.
+		attributes
+			.iter()
+			.all(|attribute| {
+				mesh.attribute(*attribute).is_some_and(|values| {
+					bevy::render::render_resource::VertexFormat::from(values) == attribute.format
+				})
+			})
+			.then_some(mesh)
 	}
 
 	pub fn evict_oldest_cached_meshes(&self) {
@@ -213,5 +229,112 @@ impl<T: Clone + IdentifiedMesh> DiskMeshCache<T> {
 		for (path, _) in files.into_iter().take(to_remove) {
 			let _ = fs::remove_file(&path);
 		}
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+	use bevy::{
+		asset::RenderAssetUsages,
+		mesh::{Indices, MeshVertexAttribute, PrimitiveTopology},
+		render::render_resource::VertexFormat,
+	};
+
+	const REST: MeshVertexAttribute =
+		MeshVertexAttribute::new("TestWaterRest", 0x57415400, VertexFormat::Float32x4);
+	const FLOW: MeshVertexAttribute =
+		MeshVertexAttribute::new("TestWaterFlow", 0x57415401, VertexFormat::Float32x4);
+	const BODY: MeshVertexAttribute =
+		MeshVertexAttribute::new("TestWaterBody", 0x57415402, VertexFormat::Float32);
+
+	#[derive(Clone)]
+	struct WaterChannels;
+	impl IdentifiedMesh for WaterChannels {
+		fn id(&self) -> crate::mesh::MeshId {
+			crate::mesh::MeshId::new("custom-attribute-roundtrip".into())
+		}
+		fn custom_vertex_attributes(&self) -> &'static [MeshVertexAttribute] {
+			&[REST, FLOW, BODY]
+		}
+	}
+
+	struct TestDirectory(PathBuf);
+	impl TestDirectory {
+		fn new() -> anyhow::Result<Self> {
+			let nonce = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH)?.as_nanos();
+			let path = std::env::temp_dir()
+				.join(format!("maybraid-mesh-roundtrip-{}-{nonce}", std::process::id()));
+			fs::create_dir(&path)?;
+			Ok(Self(path))
+		}
+	}
+	impl Drop for TestDirectory {
+		fn drop(&mut self) {
+			let _ = fs::remove_dir_all(&self.0);
+		}
+	}
+
+	#[test]
+	fn disk_roundtrip_preserves_custom_vertex_channels() -> anyhow::Result<()> {
+		let directory = TestDirectory::new()?;
+		let cache = DiskMeshCache::try_new(directory.0.clone(), 4)?;
+		let chunk = CascadeChunk::unit_chunk();
+		let mut mesh = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default());
+		mesh.insert_attribute(
+			Mesh::ATTRIBUTE_POSITION,
+			vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]],
+		);
+		mesh.insert_attribute(
+			REST,
+			vec![[0.0, 1.0, 0.0, 3.0], [0.0, 1.0, 0.0, 4.0], [0.0, 1.0, 0.0, 5.0]],
+		);
+		mesh.insert_attribute(FLOW, vec![[2.0, 0.25, 0.7, 1.0]; 3]);
+		mesh.insert_attribute(BODY, vec![42.0; 3]);
+		mesh.insert_indices(Indices::U32(vec![0, 1, 2]));
+		cache.save_mesh_blocking(&WaterChannels, &mesh, &chunk);
+		drop(cache);
+		// A fresh cache object must restore the persisted file, not live assets.
+		let reloaded_cache = DiskMeshCache::try_new(directory.0.clone(), 4)?;
+		let restored = reloaded_cache
+			.load_mesh(&WaterChannels, &chunk)
+			.ok_or_else(|| anyhow::anyhow!("disk mesh missing"))?;
+		assert_eq!(restored.primitive_topology(), mesh.primitive_topology());
+		assert_eq!(restored.get_index_buffer_bytes(), mesh.get_index_buffer_bytes());
+		assert_eq!(restored.attributes().count(), mesh.attributes().count());
+		for (attribute, values) in mesh.attributes() {
+			assert_eq!(restored.attribute(*attribute), Some(values));
+		}
+		assert_eq!(restored.get_vertex_size(), mesh.get_vertex_size());
+		Ok(())
+	}
+
+	#[test]
+	fn disk_entry_missing_required_channel_is_a_cache_miss() -> anyhow::Result<()> {
+		let directory = TestDirectory::new()?;
+		let cache = DiskMeshCache::try_new(directory.0.clone(), 4)?;
+		let chunk = CascadeChunk::unit_chunk();
+		let mut old_mesh = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default());
+		old_mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, vec![[0.0, 0.0, 0.0]; 3]);
+		cache.save_mesh_blocking(&WaterChannels, &old_mesh, &chunk);
+		assert!(cache.load_mesh(&WaterChannels, &chunk).is_none());
+		Ok(())
+	}
+	#[test]
+	fn disk_entry_with_wrong_custom_format_is_a_cache_miss() -> anyhow::Result<()> {
+		let directory = TestDirectory::new()?;
+		let cache = DiskMeshCache::try_new(directory.0.clone(), 4)?;
+		let chunk = CascadeChunk::unit_chunk();
+		let mut old_mesh = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default());
+		old_mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, vec![[0.0, 0.0, 0.0]; 3]);
+		old_mesh.insert_attribute(
+			MeshVertexAttribute { format: VertexFormat::Float32x2, ..REST },
+			vec![[0.0, 1.0]; 3],
+		);
+		old_mesh.insert_attribute(FLOW, vec![[0.0; 4]; 3]);
+		old_mesh.insert_attribute(BODY, vec![42.0; 3]);
+		cache.save_mesh_blocking(&WaterChannels, &old_mesh, &chunk);
+		assert!(cache.load_mesh(&WaterChannels, &chunk).is_none());
+		Ok(())
 	}
 }

@@ -18,9 +18,11 @@ import bevy_pbr::render::fog::{
 
 fn directional_count() -> u32 { return lights.n_directional_lights; }
 
+// Index the resident uniform in place. Copying the full light before a
+// dynamic cascade lookup can materialize every matrix per fragment.
 fn has_cascades(index: u32) -> bool {
-    let light = lights.directional_lights[index];
-    return (light.flags & DIRECTIONAL_LIGHT_FLAGS_SHADOWS_ENABLED_BIT) != 0u && light.num_cascades > 0u;
+    let light = &lights.directional_lights[index];
+    return ((*light).flags & DIRECTIONAL_LIGHT_FLAGS_SHADOWS_ENABLED_BIT) != 0u && (*light).num_cascades > 0u;
 }
 
 // Single-sun surfaces can skip unshadowed fills without sampling a second light.
@@ -47,41 +49,41 @@ fn ambient_color() -> vec3<f32> {
 }
 
 fn cascade_shadow(light_index: u32, index: u32, world: vec3<f32>, normal: vec3<f32>) -> f32 {
-    let light = lights.directional_lights[light_index];
-    let cascade = light.cascades[index];
-    let offset = world + normal * (light.shadow_normal_bias * cascade.texel_size)
-        + light.direction_to_light * light.shadow_depth_bias;
-    let clip = cascade.clip_from_world * vec4<f32>(offset, 1.0);
+    let light = &lights.directional_lights[light_index];
+    let cascade = &(*light).cascades[index];
+    let offset = world + normal * ((*light).shadow_normal_bias * (*cascade).texel_size)
+        + (*light).direction_to_light * (*light).shadow_depth_bias;
+    let clip = (*cascade).clip_from_world * vec4<f32>(offset, 1.0);
     let ndc = clip.xyz / clip.w;
     if (clip.w <= 0.0 || any(ndc.xy < vec2<f32>(-1.0)) || ndc.z < 0.0
         || any(ndc > vec3<f32>(1.0))) { return 1.0; }
     let uv = ndc.xy * vec2<f32>(0.5, -0.5) + vec2<f32>(0.5);
     // Hardware 2x2 comparison PCF, same reverse-Z depth convention as Bevy.
     return textureSampleCompareLevel(directional_depth, directional_compare, uv,
-        i32(light.depth_texture_base_index + index), ndc.z);
+        i32((*light).depth_texture_base_index + index), ndc.z);
 }
 
 fn directional_shadow(light_index: u32, world: vec3<f32>, normal: vec3<f32>) -> f32 {
     @if(WORLD_NO_RECEIVE) return 1.0;
     if (light_index >= lights.n_directional_lights || !has_cascades(light_index)) { return 1.0; }
-    let light = lights.directional_lights[light_index];
+    let light = &lights.directional_lights[light_index];
     let depth = -(camera.view_from_world * vec4<f32>(world, 1.0)).z;
     var index = 0u;
     loop {
-        if (index >= light.num_cascades) { return 1.0; }
-        if (depth < light.cascades[index].far_bound) { break; }
+        if (index >= (*light).num_cascades) { return 1.0; }
+        if (depth < (*light).cascades[index].far_bound) { break; }
         index += 1u;
     }
     var visibility = cascade_shadow(light_index, index, world, normal);
-    if (index + 1u < light.num_cascades) {
-        let far = light.cascades[index].far_bound;
-        let near = (1.0 - light.cascades_overlap_proportion) * far;
+    if (index + 1u < (*light).num_cascades) {
+        let far = (*light).cascades[index].far_bound;
+        let near = (1.0 - (*light).cascades_overlap_proportion) * far;
         if (depth >= near) {
             visibility = mix(visibility, cascade_shadow(light_index, index + 1u, world, normal),
                 saturate((depth - near) / max(far - near, 1e-5)));
         }
     } else {
-        let far = light.cascades[index].far_bound;
+        let far = (*light).cascades[index].far_bound;
         visibility = mix(visibility, 1.0, smoothstep(0.72 * far, far, depth));
     }
     return visibility;

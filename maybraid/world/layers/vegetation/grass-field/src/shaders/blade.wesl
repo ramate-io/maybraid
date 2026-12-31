@@ -4,8 +4,8 @@
 //! wind-deformed point so arch and gusts are not evaluated twice.
 
 import vegetation_shaders::wesl::hash::value_noise_2;
-import vegetation_grass_field::shaders::stand::{HABITAT_MARK, GROUND_STROKE, stroke_radius};
-import vegetation_grass_field::shaders::cover::{cover_plant, cover_surface, cover_color, FERN};
+import vegetation_grass_field::shaders::stand::{POPULATION_BIAS, HABITAT_MARK, GROUND_STROKE, stroke_radius, bed_ranges};
+import vegetation_grass_field::shaders::cover::{cover_plant, cover_surface, cover_color, CoverSurface, FERN};
 
 import vegetation_shaders::wesl::shadows::{
     sun_index, directional_count, directional_direction, directional_shadow,
@@ -198,6 +198,30 @@ fn parting_offset_xz(tip: vec3<f32>, root: vec3<f32>, plant_id: u32, distance_m:
     return vec2<f32>(0.0);
 }
 
+fn deform_surface(surface: CoverSurface, blade: BladeDescriptor) -> vec3<f32> {
+    // The wind and parting helpers pin t=0 to the centreline. Pin each
+    // corner to its own rest position so a one-segment card keeps its base.
+    let t = surface.weight;
+    if (t == 0.0) { return surface.position; }
+    let wind_now = wind_field(
+        blade.root.xz,
+        WindInputs(view.wind.xy, view.lod_distances.x, view.wind.w, view.world_position.w),
+    );
+    var world = deform_along_curve(surface.position, blade.root, t, wind_now, blade.shape.z);
+    let distance_m = length(view.world_position.xyz - blade.root);
+    let part_xz = parting_offset_xz(world, blade.root, blade.plant_id, distance_m);
+    if (u32(parting.params.w) == PARTING_MODE_RASTER) {
+        world = part_along_length(world, blade.root, t, part_xz, blade.shape.z);
+    } else {
+        // Multiple actors can overlap. Respect the per-height envelope used
+        // by the patch AABB and selection even for the shortest blades.
+        let budget = max(0.0, blade.height_m * parting.params.x);
+        let lean = part_xz * min(1.0, budget / max(length(part_xz), 1e-5));
+        world = part_along_curve(world, blade.root, t, lean, blade.shape.z);
+    }
+    return world;
+}
+
 @vertex
 fn vertex(vert: TemplateVertex, @builtin(instance_index) instance_index: u32) -> BladeVertexOutput {
     var out: BladeVertexOutput;
@@ -205,7 +229,7 @@ fn vertex(vert: TemplateVertex, @builtin(instance_index) instance_index: u32) ->
     if ((packed & 0xc0000000u) == GROUND_STROKE) {
         let b = blades[packed & 0x3fffffffu];
         let d = length(view.world_position.xyz - b.root);
-        let drop = view.lod_distances.w;
+        let drop = bed_ranges(b.shape.y,b.shape.w,view.lod_distances.w,view.counts.w).x;
         let uv = vec2<f32>(vert.t_side.x * 2.0 - 1.0, vert.t_side.y);
         let radius = stroke_radius(-b.palette.w, d, drop) * b.normal.y;
         let offset = b.facing * uv.x + cross(b.normal, b.facing) * (uv.y * 0.72);
@@ -226,29 +250,43 @@ fn vertex(vert: TemplateVertex, @builtin(instance_index) instance_index: u32) ->
             vec3<f32>(0.0,1.0,0.0),1.0,descriptor.palette.xyz,vec2<f32>(0.0));
     }
     let plant = cover_plant(descriptor, packed & 63u, tuft, draw.lod_bucket);
-    let blade = plant.blade;
-    let surface = cover_surface(plant, vert.t_side.x, vert.t_side.y, draw.lod_bucket);
+    var blade = plant.blade;
+    var surface = cover_surface(plant, vert.t_side.x, vert.t_side.y, draw.lod_bucket);
     let t = surface.weight;
     let side = vert.t_side.y;
     let fern = plant.kind == FERN;
     out.frond = vec2<f32>(side, select(0.0, 1.0, fern && draw.lod_bucket == 0u));
-    let rest_pos = surface.position;
-    let wind_now = wind_field(
-        blade.root.xz,
-        WindInputs(view.wind.xy, view.lod_distances.x, view.wind.w, view.world_position.w),
-    );
-    var world = deform_along_curve(rest_pos, blade.root, t, wind_now, blade.shape.z);
-    let distance_m = length(view.world_position.xyz - blade.root);
-    let part_xz = parting_offset_xz(world, blade.root, blade.plant_id, distance_m);
-    if (u32(parting.params.w) == PARTING_MODE_RASTER) {
-        world = part_along_length(world, blade.root, t, part_xz, blade.shape.z);
-    } else {
-        // Multiple actors can overlap. Respect the per-height envelope used
-        // by the patch AABB and selection even for the shortest blades.
-        let budget = max(0.0, blade.height_m * parting.params.x);
-        let lean = part_xz * min(1.0, budget / max(length(part_xz), 1e-5));
-        world = part_along_curve(world, blade.root, t, lean, blade.shape.z);
+    // Turn the first two surviving bed ribbons into upright, intersecting
+    // clumps. Use the same site, wind and draw slots as the near grass.
+    let lane = packed & 63u;
+    if (tuft && lane < 2u && descriptor.shape.x < 0.0 &&
+        descriptor.shape.z >= POPULATION_BIAS && draw.lod_bucket > 0u) {
+        let d = distance(view.world_position.xyz, descriptor.root);
+        let cutoff = view.lod_distances.w;
+        let ranges = bed_ranges(descriptor.shape.y,descriptor.shape.w,cutoff,view.counts.w);
+        let drop = select(cutoff, ranges.y, lane == 0u);
+        let expand = smoothstep(21.0, 42.0, d);
+        // Thin the stand by lane count and width. Retain the tips until
+        // their own site retires, even when only one plane survives.
+        let seed = descriptor.shape.w;
+        let fade = 1.0 - smoothstep(drop * (0.80 + 0.09 * seed), drop, d);
+        let axis = select(descriptor.facing, cross(descriptor.normal, descriptor.facing), lane == 1u);
+        // Let the last plane cover a little more of its original footprint.
+        let broadening = select(0.0,0.36,drop > cutoff) * smoothstep(0.68*cutoff,cutoff,d);
+        let span = min(-descriptor.palette.w * (0.43 + 0.18 * seed + broadening), 1.27 + 1.6*broadening);
+        let lift = min(0.67, descriptor.height_m * 0.82);
+        let h = min(6.0,descriptor.height_m + lift * (0.55 + 0.80 * seed));
+        let up = normalize(mix(descriptor.normal, vec3<f32>(0.0,1.0,0.0), 0.72));
+        let lean = axis * (0.28 * seed - 0.14);
+        let clump = descriptor.root + axis * (span * side * fade)
+            + (up + lean) * (h * t) - descriptor.normal * 0.045;
+        surface.position = mix(surface.position, clump, expand);
+        // Wind must bend around the clump root, not the old offset blade.
+        blade.root = mix(blade.root, descriptor.root, expand);
+        surface.normal = normalize(mix(surface.normal, descriptor.normal, 0.82 * expand));
+        out.frond = vec2<f32>(side, 2.0 + expand);
     }
+    let world = deform_surface(surface, blade);
     let n = surface.normal;
     let pal = grass_variation_palette(blade.palette.xyz, blade.root.xz, blade.plant_id);
     out.position = view.clip_from_world * vec4<f32>(world, 1.0);
@@ -277,6 +315,20 @@ fn fragment(in: BladeVertexOutput) -> @location(0) vec4<f32> {
         let rim = smoothstep(0.38, 1.0, dot(uv, uv) + (0.5 - fleck) * 0.38);
         if (cover < 0.30 + 0.70 * rim) { discard; }
         color *= 0.86 + 0.32 * meadow;
+    } else if (in.frond.y >= 2.0) {
+        // A ragged crest with a solid base. Soften fine teeth before they
+        // become subpixel, retaining the larger notches in the silhouette.
+        let x = in.frond.x + 0.08 * in.t;
+        let patch_tone = value_noise_2(in.world_position.xz * 1.82);
+        // Stagger tall and short blades. The large gaps survive minification.
+        let cluster = abs(fract(3.7 * x + 0.49 * patch_tone) - 0.5) * 2.0;
+        let teeth = abs(fract(9.5 * x + 0.31 * sin(10.0 * x)) - 0.5) * 2.0;
+        let fine = 1.0 - smoothstep(0.48, 2.3, pitch);
+        let edge = 0.45 + 0.21 * patch_tone + 0.34 * cluster - 0.27 * x*x
+            + (teeth - 0.37) * 0.48 * fine;
+        if (in.t > mix(1.0, edge, in.frond.y - 2.0)) { discard; }
+        color *= mix(1.0, 0.56 + 0.39 * patch_tone + 0.39 * in.t
+            + fine * (teeth - 0.5) * 0.23, in.frond.y - 2.0);
     } else if (in.frond.y > 0.5 && pitch < 0.5) {
         let x = abs(in.frond.x);
         let row = fract(in.t * 13.0 - x * 0.62 + 0.13 * sign(in.frond.x));
@@ -296,6 +348,6 @@ fn fragment(in: BladeVertexOutput) -> @location(0) vec4<f32> {
             + in.albedo * (visibility * backlight * (0.04 + 0.12 * in.t));
     }
     // Blue skylight and green bounce preserve the root-to-tip colour gradient.
-    let skylight = vec3<f32>(0.30, 0.52, 0.79);
+    let skylight = vec3<f32>(0.42, 0.53, 0.62);
     return vec4<f32>(color * mix(skylight, vec3<f32>(1.0), visibility), 1.0);
 }

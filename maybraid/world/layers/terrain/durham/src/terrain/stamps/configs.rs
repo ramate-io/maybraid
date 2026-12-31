@@ -102,6 +102,8 @@ pub struct DualBandFamilyConfig<P> {
 /// Universal configs for every jersey family's dual-band guillotine grids.
 #[derive(Resource, Debug, Clone)]
 pub struct TerrainStampConfigs {
+	/// Independent world-space relief, roughness and Jersey occupancy controls.
+	pub character: terrain_stamps::TerrainCharacterField,
 	pub plateau: DualBandFamilyConfig<PlateauCapParams>,
 	pub massif: DualBandFamilyConfig<RuggedMassifParams>,
 	pub canyon: DualBandFamilyConfig<CanyonParams>,
@@ -139,6 +141,7 @@ impl TerrainStampConfigs {
 	/// Per-family cut seeds derived from a world seed (default world seed is `42`).
 	pub fn from_world_seed(seed: u32) -> Self {
 		Self {
+			character: terrain_stamps::TerrainCharacterField::new(seed),
 			plateau: DualBandFamilyConfig {
 				low_pass: band_from_layout!(low_pass, seed, PlateauLowPassControllerLayout),
 				high_pass: band_from_layout!(

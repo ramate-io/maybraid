@@ -12,6 +12,31 @@ use crate::{
 };
 
 impl SelectedLayers {
+	/// Underpaint survives grass and tree LOD cutoffs. The fourth channel
+	/// controls sand independently of the arid soil shared with badlands.
+	fn pigment(self) -> Vec4 {
+		use LayeringKind::*;
+		let tint = match self.layering {
+			OwlsDesert => return Vec3::ONE.extend(1.0),
+			SunsBarren => Vec3::new(1.12, 0.77, 0.64),
+			OldNevada | DamasEdge => Vec3::new(1.03, 0.94, 0.88),
+			OldSteppe => Vec3::new(1.20, 1.02, 0.71),
+			SteppeDown => Vec3::new(0.94, 1.10, 1.09),
+			MiRobles => Vec3::new(1.24, 1.03, 0.75),
+			Storybook => Vec3::new(1.13, 0.83, 1.38),
+			WestMaui => Vec3::new(1.29, 0.89, 1.03),
+			FruitPlains | AgTown => Vec3::new(1.21, 1.09, 0.81),
+			UpperPark | Meadowland => Vec3::new(1.08, 1.16, 0.88),
+			Taiga => Vec3::new(0.84, 0.93, 1.03),
+			Seceda => Vec3::new(1.18, 1.16, 0.95),
+			LushJungle | TrapThicket => Vec3::new(0.78, 0.91, 0.75),
+			Riparian => Vec3::new(0.94, 1.12, 0.92),
+			OpenTropics => Vec3::new(1.21, 1.15, 0.82),
+			_ => Vec3::ONE,
+		};
+		tint.extend(0.0)
+	}
+
 	/// Ground plants dominate the immediate surface. Repeated canopies
 	/// contribute once, so a tall tree above a sapling won't double the litter.
 	fn habitat_weights(self) -> Vec4 {
@@ -50,9 +75,8 @@ impl SelectedLayers {
 			Meadowland | FruitPlains | AgTown | Storybook => Vec4::Y,
 			LushJungle | Riparian | Kumulipo | OpenTropics | TrapThicket | WestMaui => Vec4::Z,
 			Taiga | Seceda | LiamsSummer => Vec4::W,
-			MiRobles | UpperPark | Bush | Waiguo | TemperateHoly => {
-				Vec4::new(0.0, 0.38, 0.48, 0.14)
-			}
+			MiRobles => Vec4::new(0.52, 0.32, 0.16, 0.0),
+			UpperPark | Bush | Waiguo | TemperateHoly => Vec4::new(0.0, 0.38, 0.48, 0.14),
 		};
 		// A rare tuft in Sun's Barren should still sit on exposed soil.
 		let mut total = if self.layering == SunsBarren { 12.0 } else { 2.0 };
@@ -90,6 +114,28 @@ impl SelectedLayers {
 }
 
 impl ForestSelection {
+	/// Reserve open sand for relief. Keep planted desert and its transition
+	/// zone clear so that groves stay rooted on the original heightfield.
+	pub fn open_sand_at(self, position: Vec2) -> f32 {
+		TerrainGroundUniform::interpolate(
+			position,
+			DEFAULT_FOREST_EXTENT_XZ,
+			GROVE_BLEND_INFLUENCE,
+			|p| {
+				let layers = self.layers_for(ForestExtent::from_cell_index(p.x, p.y));
+				if [layers.tufts, layers.understory, layers.lower_canopy, layers.upper_canopy]
+					.iter()
+					.all(Option::is_none)
+				{
+					layers.pigment()
+				} else {
+					Vec4::ZERO
+				}
+			},
+		)
+		.w
+	}
+
 	fn ground_sample(self, index: IVec2) -> Vec4 {
 		self.layers_for(ForestExtent::from_cell_index(index.x, index.y))
 			.ground_weights()
@@ -139,14 +185,14 @@ fn update_ground_palette(
 	// Pinned layering trials are spatially uniform. Natural selection only
 	// runs when entering another 1600 m forest or changing the world seed.
 	let pinned = selection.layering.map(|kind| kind.layering().typical_layers());
-	material.ground = TerrainGroundUniform::around_habitats(
+	material.ground = TerrainGroundUniform::around_pigments(
 		anchor,
 		DEFAULT_FOREST_EXTENT_XZ,
 		GROVE_BLEND_INFLUENCE,
 		|p| {
 			let layers = pinned
 				.unwrap_or_else(|| selection.layers_for(ForestExtent::from_cell_index(p.x, p.y)));
-			(layers.ground_weights(), layers.habitat_weights())
+			(layers.ground_weights(), layers.habitat_weights(), layers.pigment())
 		},
 	);
 	*previous = Some(key);
@@ -155,6 +201,18 @@ fn update_ground_palette(
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn only_unplanted_desert_receives_dune_relief() {
+		let position = Vec2::new(102400., 68800.);
+		let natural = ForestSelection::default();
+		assert!(natural.open_sand_at(position) > 0.99);
+		// The pinned desert includes oasis palms and scrub.
+		let oasis = ForestSelection { layering: Some(LayeringKind::OwlsDesert), ..natural };
+		assert_eq!(oasis.open_sand_at(position), 0.);
+		assert_eq!(LayeringKind::OwlsDesert.layering().typical_layers().pigment().w, 1.);
+		assert_eq!(LayeringKind::SunsBarren.layering().typical_layers().pigment().w, 0.);
+	}
 
 	#[test]
 	fn forest_climate_and_realized_lower_layers_both_color_the_ground() {

@@ -153,12 +153,51 @@ pub(super) enum Stage {
 static MODE: std::sync::LazyLock<String> =
 	std::sync::LazyLock::new(|| std::env::var("MAYBRAID_FOLIAGE_PATH").unwrap_or_default());
 
-pub fn core(samples: u32) -> bool {
-	samples == 1 && MODE.as_str() == "core"
+/// The two camera layouts share counters 12..15 for their reverse range.
+/// Fronds also uses 15..18 for full-size indexed crowns beyond the input span.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum Partition {
+	None,
+	Crowns,
+	Fronds,
+}
+
+impl Partition {
+	pub fn requested(samples: u32) -> Self {
+		Self::choose(samples, &MODE, cfg!(all(target_os = "macos", target_arch = "aarch64")))
+	}
+
+	fn choose(samples: u32, mode: &str, apple_silicon: bool) -> Self {
+		match (samples, mode) {
+			(1, "core") => Self::Crowns,
+			(1, "fronds") => Self::Fronds,
+			(1, "") if apple_silicon => Self::Fronds,
+			_ => Self::None,
+		}
+	}
+
+	pub fn camera(samples: u32, gpu_driven: bool) -> Self {
+		if gpu_driven {
+			Self::requested(samples)
+		} else {
+			Self::None
+		}
+	}
+
+	pub fn indirect_slots(self) -> u64 {
+		match self {
+			Self::None => 6,
+			Self::Fronds => 12,
+			Self::Crowns => 15,
+		}
+	}
 }
 
 impl Stage {
-	pub fn for_view(foliage: bool, samples: u32) -> Self {
+	pub fn for_view(foliage: bool, samples: u32, partition: Partition) -> Self {
+		if foliage && partition == Partition::Fronds {
+			return Self::Single;
+		}
 		Self::choose(foliage, samples, &MODE)
 	}
 
@@ -168,7 +207,7 @@ impl Stage {
 		}
 		match mode {
 			"reference" => Self::Reference,
-			"single" => Self::Single,
+			"single" | "fronds" => Self::Single,
 			"" | "depth" | "core" if samples == 1 => Self::Visible,
 			_ => Self::Single,
 		}
@@ -305,6 +344,24 @@ mod tests {
 				}
 			}
 		}
+	}
+
+	#[test]
+	fn fronds_only_partition_single_sample_camera_draws() {
+		assert_eq!(Partition::choose(1, "", true), Partition::Fronds);
+		assert_eq!(Partition::choose(1, "", false), Partition::None);
+		assert_eq!(Partition::choose(1, "depth", true), Partition::None);
+		assert_eq!(Partition::choose(1, "core", true), Partition::Crowns);
+		assert_eq!(Partition::camera(1, false), Partition::None);
+		for apple in [false, true] {
+			assert_eq!(Partition::choose(1, "fronds", apple), Partition::Fronds);
+			for mode in ["", "core", "fronds", "depth", "single"] {
+				assert_eq!(Partition::choose(4, mode, apple), Partition::None);
+			}
+		}
+		assert_eq!(Partition::Fronds.indirect_slots(), 4 * super::super::TREE_LOD_COUNT as u64);
+		assert_eq!(Stage::for_view(true, 1, Partition::Fronds), Stage::Single);
+		assert_eq!(Stage::for_view(false, 1, Partition::Fronds), Stage::Wood);
 	}
 
 	#[test]

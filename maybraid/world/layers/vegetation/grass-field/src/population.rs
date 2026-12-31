@@ -7,7 +7,8 @@ use std::sync::Arc;
 /// Three independent stratified lattices. See populate.wesl.
 pub(crate) const SLOTS: usize = 40 * 40 + 24 * 24 + 16 * 8;
 const GRID: usize = 33;
-pub(crate) const TILE_BYTES: usize = (20 + GRID * GRID) * 4;
+const WATER_WORDS: usize = (GRID * GRID).div_ceil(32);
+pub(crate) const TILE_BYTES: usize = (20 + WATER_WORDS + GRID * GRID) * 4;
 const HOLE: f32 = -1.0e20;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -33,6 +34,7 @@ pub struct Population {
 	habitats: [GrassHabitat; 9],
 	// Four corner samples, packed as unorm8 arid, meadow, jungle, woodland.
 	climate: [u32; 4],
+	wet: [u32; WATER_WORDS],
 	heights: Arc<[f32]>,
 	y_range: Vec2,
 	debug: bool,
@@ -49,14 +51,33 @@ impl GrassPatch {
 		habitats: [GrassHabitat; 9],
 		mut height: impl FnMut(Vec2) -> Option<f32>,
 	) -> Self {
+		Self::population_with_water(origin, side_m, seed, habitats, |p| {
+			height(p).map(|h| (h, false))
+		})
+	}
+
+	/// Attach one bit of water coverage per terrain vertex, independent of
+	/// grass density. None denotes missing ground, never an artificial shore.
+	pub fn population_with_water(
+		origin: Vec2,
+		side_m: f32,
+		seed: u32,
+		habitats: [GrassHabitat; 9],
+		mut column: impl FnMut(Vec2) -> Option<(f32, bool)>,
+	) -> Self {
+		let mut wet = [0u32; WATER_WORDS];
 		assert!(side_m.is_finite() && side_m > 0.0 && origin.is_finite());
 		let mut y_range = Vec2::new(f32::MAX, f32::MIN);
 		let heights = (0..GRID * GRID)
 			.map(|i| {
 				let uv = Vec2::new((i % GRID) as f32, (i / GRID) as f32) / (GRID - 1) as f32;
-				let Some(y) = height(origin + uv * side_m).filter(|v| v.is_finite()) else {
+				let Some((y, water)) = column(origin + uv * side_m).filter(|(v, _)| v.is_finite())
+				else {
 					return HOLE;
 				};
+				if water {
+					wet[i / 32] |= 1 << (i % 32);
+				}
 				y_range.x = y_range.x.min(y);
 				y_range.y = y_range.y.max(y);
 				y
@@ -72,6 +93,7 @@ impl GrassPatch {
 				seed,
 				habitats,
 				climate: [0; 4],
+				wet,
 				heights,
 				y_range,
 				debug: false,
@@ -108,6 +130,15 @@ impl GrassPatch {
 }
 
 impl Population {
+	pub(crate) fn has_tall_beds(&self) -> bool {
+		!self.debug
+			&& (self
+				.habitats
+				.iter()
+				.any(|h| matches!(h, GrassHabitat::Tall | GrassHabitat::Monster))
+				|| self.wet.iter().any(|word| *word != 0))
+	}
+
 	pub(crate) fn bounds(&self, settings: &GrassFieldSettings) -> GrassBounds {
 		// The tallest colony (monster) is bounded by 6 m, with a 2.5 m
 		// footprint plus a margin for width, wind and player displacement.
@@ -133,7 +164,9 @@ impl Population {
 	pub(crate) fn encode(&self, offset: u32) -> Vec<u8> {
 		let mut bytes = Vec::with_capacity(TILE_BYTES);
 		let uniform = self.habitats.iter().all(|h| *h == self.habitats[4]);
-		let flags = u32::from(uniform) | (u32::from(self.debug) << 1);
+		let flags = u32::from(uniform)
+			| (u32::from(self.debug) << 1)
+			| (u32::from(self.wet.iter().any(|w| *w != 0)) << 2);
 		for word in [
 			self.origin.x.to_bits(),
 			self.origin.y.to_bits(),
@@ -146,6 +179,7 @@ impl Population {
 		.into_iter()
 		.chain(self.habitats.map(|h| h as u32))
 		.chain(self.climate)
+		.chain(self.wet)
 		.chain(self.heights.iter().map(|y| y.to_bits()))
 		{
 			bytes.extend_from_slice(&word.to_le_bytes());
@@ -267,7 +301,7 @@ mod tests {
 		assert_eq!(word(4), 900);
 		assert_eq!(word(5), 0);
 		assert_eq!(word(15), Coral as u32);
-		assert_eq!(f32::from_bits(word(20)), 12.5);
+		assert_eq!(f32::from_bits(word(20 + WATER_WORDS)), 12.5);
 		assert_eq!(b.encode(0)[20], 1);
 		assert_eq!(recipe_bytes().len(), 9 * 3 * 48);
 	}
@@ -281,6 +315,24 @@ mod tests {
 			let start = 64 + corner * 4;
 			assert_eq!(bytes[start..start + 4], (255u32 << (8 * corner)).to_le_bytes());
 		}
+	}
+
+	#[test]
+	fn water_mask_follows_the_same_inclusive_grid_as_the_bed() -> anyhow::Result<()> {
+		let tile =
+			GrassPatch::population_with_water(Vec2::ZERO, 32., 7, [GrassHabitat::Dry; 9], |p| {
+				(p.y != 1.).then_some((-5., p.x == 32.))
+			})
+			.population
+			.ok_or_else(|| anyhow::anyhow!("expected a populated patch"))?;
+		let buffer = tile.encode(0);
+		let word = |i: usize| u32::from_le_bytes(buffer[i * 4..i * 4 + 4].try_into().unwrap());
+		assert_eq!(word(5) & 4, 4);
+		assert_eq!(word(21), 1);
+		assert_eq!(word(22), 0);
+		assert_eq!(word(54), 1);
+		assert_eq!(f32::from_bits(word(55)), -5.);
+		Ok(())
 	}
 
 	#[test]

@@ -1,7 +1,7 @@
 # Rock field
 
-Start Discovery with the GPU forest settings you normally use. Set
-`MAYBRAID_ROCKS=on` to add rock detail or leave it unset for the baseline.
+Discovery streams rock detail by default on supported adapters. Set
+`MAYBRAID_ROCKS=off` to omit structural rocks and their lake headlands.
 `debug` colors blocks by owner, marks the smaller LOD in blue and draws
 96 m owner bounds. `MAYBRAID_ROCK_STATS=1` enables extra logging and an
 asynchronous four-byte copy of each indirect count for validation. Leave
@@ -9,6 +9,10 @@ it unset for frame timing. The field requires compute, vertex storage,
 indirect execution and four storage buffers per shader stage.
 
 ## Formations
+
+Loose boulders favor bands of exposed stone. Narrow upright slabs follow
+steep contours, leaving breaks between them. Both reuse the dry support
+samples, placement slots and physical hulls of the scattered stone layer.
 
 Each outcrop grows along one strike. A world-space mineral field spans
 owner boundaries, with one sample per formation and local variations on

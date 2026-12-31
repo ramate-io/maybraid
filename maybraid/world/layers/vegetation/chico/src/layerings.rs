@@ -1,4 +1,6 @@
 //! Well-known forest layerings ([RFC-183 §3.5.4]). Tufts include GPU ground cover.
+//! Upper canopy weights control how often a forest has an overstory. The
+//! per-grove planting grid and variant budget stay fixed across biomes.
 //! Missing groves (Conifer Lower Massives) are dropped, not aliased.
 
 use super::{ForestGroveKind, ForestLayering, LayeringKind, WeightedGrove};
@@ -29,23 +31,23 @@ pub fn lush_jungle() -> ForestLayering {
 			none(1.0),
 			grove(ForestGroveKind::BraidGrass, 0.5),
 			grove(ForestGroveKind::MonsterGrass, 0.75),
-			grove(ForestGroveKind::TropicalUndergrowth, 1.0),
+			grove(ForestGroveKind::TropicalUndergrowth, 1.75),
 			grove(ForestGroveKind::TropicalThicket, 1.0),
-			grove(ForestGroveKind::SpottyBushes, 1.0),
+			grove(ForestGroveKind::SpottyBushes, 0.55),
 		],
 		lower_canopy: vec![
-			none(2.0),
-			grove(ForestGroveKind::UnendingJungle, 2.0),
+			none(0.8),
+			grove(ForestGroveKind::UnendingJungle, 2.6),
 			grove(ForestGroveKind::Shamanhome, 0.5),
 			grove(ForestGroveKind::JungleLowerMassives, 0.2),
 		],
 		upper_canopy: vec![
-			none(2.0),
-			grove(ForestGroveKind::TradeWinds, 4.0),
-			grove(ForestGroveKind::PalmShade, 2.0),
+			none(0.8),
+			grove(ForestGroveKind::TradeWinds, 2.8),
+			grove(ForestGroveKind::PalmShade, 3.8),
 			grove(ForestGroveKind::RiparianGeneral, 2.0),
 			grove(ForestGroveKind::Leeward, 1.0),
-			grove(ForestGroveKind::JungleMassives, 0.2),
+			grove(ForestGroveKind::JungleMassives, 0.6),
 		],
 	}
 }
@@ -75,11 +77,11 @@ pub fn riparian() -> ForestLayering {
 			grove(ForestGroveKind::StrangeOasis, 0.25),
 		],
 		upper_canopy: vec![
-			none(1.0),
+			none(0.45),
 			grove(ForestGroveKind::RiparianGeneral, 2.0),
-			grove(ForestGroveKind::RiparianMix, 1.5),
+			grove(ForestGroveKind::RiparianMix, 1.8),
 			grove(ForestGroveKind::PalmShade, 0.35),
-			grove(ForestGroveKind::RollingOaks, 0.35),
+			grove(ForestGroveKind::RollingOaks, 0.60),
 		],
 	}
 }
@@ -95,21 +97,21 @@ pub fn taiga() -> ForestLayering {
 			grove(ForestGroveKind::WildGrass, 0.75),
 		],
 		understory: vec![
-			none(5.0),
+			none(2.5),
 			grove(ForestGroveKind::JerrysChaparral, 0.5),
 			grove(ForestGroveKind::SpottyBushes, 0.5),
-			grove(ForestGroveKind::LowBush, 0.35),
+			grove(ForestGroveKind::LowBush, 1.2),
 		],
 		lower_canopy: vec![
-			none(2.0),
-			grove(ForestGroveKind::ConiferSapling, 1.5),
+			none(0.9),
+			grove(ForestGroveKind::ConiferSapling, 2.7),
 			grove(ForestGroveKind::AridConiferSapling, 0.75),
 		],
 		upper_canopy: vec![
-			none(1.0),
-			grove(ForestGroveKind::ChristmasTaiga, 2.0),
-			grove(ForestGroveKind::Alpine, 1.5),
-			grove(ForestGroveKind::ConiferMassives, 0.01),
+			none(0.5),
+			grove(ForestGroveKind::ChristmasTaiga, 4.0),
+			grove(ForestGroveKind::Alpine, 0.7),
+			grove(ForestGroveKind::ConiferMassives, 0.16),
 			grove(ForestGroveKind::Dryland, 0.25),
 		],
 	}
@@ -186,13 +188,17 @@ pub fn mi_robles() -> ForestLayering {
 			grove(ForestGroveKind::WildGrass, 1.0),
 		],
 		understory: vec![
-			none(5.0),
+			none(2.75),
 			grove(ForestGroveKind::LowBush, 0.5),
 			grove(ForestGroveKind::SpottyBushes, 0.5),
-			grove(ForestGroveKind::RiverineGreen, 0.5),
+			grove(ForestGroveKind::RiverineGreen, 1.25),
 		],
-		lower_canopy: vec![none(5.0), grove(ForestGroveKind::GoettingenFollow, 0.5)],
-		upper_canopy: vec![none(1.5), grove(ForestGroveKind::RollingOaks, 3.0)],
+		lower_canopy: vec![none(5.0), grove(ForestGroveKind::GoettingenFollow, 1.25)],
+		upper_canopy: vec![
+			none(0.75),
+			grove(ForestGroveKind::RollingOaks, 3.5),
+			grove(ForestGroveKind::TemperateMassives, 0.25),
+		],
 	}
 }
 
@@ -203,7 +209,7 @@ pub fn seceda() -> ForestLayering {
 		tufts: vec![
 			none(1.0),
 			grove(ForestGroveKind::CommonTufts, 1.5),
-			grove(ForestGroveKind::WildGrass, 0.75),
+			grove(ForestGroveKind::WildGrass, 2.0),
 			grove(ForestGroveKind::TallGrass, 0.25),
 		],
 		understory: vec![
@@ -213,8 +219,8 @@ pub fn seceda() -> ForestLayering {
 		],
 		lower_canopy: vec![none(1.5), grove(ForestGroveKind::AridConiferSapling, 2.0)],
 		upper_canopy: vec![
-			none(1.0),
-			grove(ForestGroveKind::Alpine, 2.0),
+			none(0.65),
+			grove(ForestGroveKind::Alpine, 3.25),
 			grove(ForestGroveKind::Dryland, 0.35),
 			grove(ForestGroveKind::ChristmasTaiga, 0.35),
 			grove(ForestGroveKind::ConiferMassives, 0.25),
@@ -239,9 +245,9 @@ pub fn kumulipo() -> ForestLayering {
 		],
 		lower_canopy: vec![none(1.0), grove(ForestGroveKind::Shamanhome, 2.0)],
 		upper_canopy: vec![
-			none(1.0),
+			none(0.65),
 			grove(ForestGroveKind::PalmShade, 2.0),
-			grove(ForestGroveKind::TradeWinds, 0.35),
+			grove(ForestGroveKind::TradeWinds, 0.70),
 			grove(ForestGroveKind::Leeward, 0.35),
 			grove(ForestGroveKind::WanderingAcacia, 0.25),
 			grove(ForestGroveKind::JungleMassives, 0.20),
@@ -328,9 +334,9 @@ pub fn temperate_holy() -> ForestLayering {
 		],
 		lower_canopy: vec![none(1.0), grove(ForestGroveKind::TemperateLowerMassives, 2.0)],
 		upper_canopy: vec![
-			none(2.0),
-			grove(ForestGroveKind::TemperateMassives, 1.0),
-			grove(ForestGroveKind::ConiferMassives, 0.25),
+			none(1.2),
+			grove(ForestGroveKind::TemperateMassives, 1.6),
+			grove(ForestGroveKind::ConiferMassives, 0.45),
 		],
 	}
 }
@@ -356,20 +362,20 @@ pub fn trap_thicket() -> ForestLayering {
 		kind: LayeringKind::TrapThicket,
 		tufts: vec![
 			none(0.5),
-			grove(ForestGroveKind::TropicalTufts, 1.75),
+			grove(ForestGroveKind::TallGrass, 2.0),
 			grove(ForestGroveKind::WildGrass, 0.75),
 		],
 		understory: vec![
 			none(0.75),
 			grove(ForestGroveKind::MonsterGrass, 1.5),
 			grove(ForestGroveKind::BraidGrass, 1.5),
-			grove(ForestGroveKind::TropicalThicket, 1.5),
+			grove(ForestGroveKind::TropicalThicket, 3.5),
 			grove(ForestGroveKind::TropicalUndergrowth, 1.5),
 		],
 		lower_canopy: vec![none(1.0), grove(ForestGroveKind::UnendingJungle, 2.5)],
 		upper_canopy: vec![
-			none(2.0),
-			grove(ForestGroveKind::TradeWinds, 0.75),
+			none(1.35),
+			grove(ForestGroveKind::PalmShade, 1.8),
 			grove(ForestGroveKind::JungleMassives, 0.20),
 		],
 	}
@@ -438,9 +444,9 @@ pub fn storybook() -> ForestLayering {
 			grove(ForestGroveKind::UnendingJungle, 0.25),
 		],
 		upper_canopy: vec![
-			none(1.0),
+			none(0.5),
 			grove(ForestGroveKind::RiparianMix, 2.0),
-			grove(ForestGroveKind::Storytellers, 0.75),
+			grove(ForestGroveKind::Storytellers, 1.25),
 			grove(ForestGroveKind::Leeward, 0.75),
 			grove(ForestGroveKind::TradeWinds, 0.75),
 		],
@@ -482,14 +488,14 @@ pub fn fruit_plains() -> ForestLayering {
 		],
 		understory: vec![
 			none(6.0),
-			grove(ForestGroveKind::BraidGrass, 0.5),
+			grove(ForestGroveKind::BraidGrass, 1.5),
 			grove(ForestGroveKind::LowBush, 0.25),
 		],
 		lower_canopy: vec![none(8.0)],
 		upper_canopy: vec![
 			none(3.0),
 			grove(ForestGroveKind::RollingOaks, 0.75),
-			grove(ForestGroveKind::Orchard, 0.75),
+			grove(ForestGroveKind::Orchard, 2.5),
 			grove(ForestGroveKind::Vineyard, 0.75),
 			grove(ForestGroveKind::DateGrove, 0.75),
 		],
@@ -537,7 +543,7 @@ pub fn open_tropics() -> ForestLayering {
 			grove(ForestGroveKind::TallGrass, 0.75),
 		],
 		understory: vec![none(6.0), grove(ForestGroveKind::TropicalUndergrowth, 0.5)],
-		lower_canopy: vec![none(7.0), grove(ForestGroveKind::UnendingJungle, 0.35)],
+		lower_canopy: vec![none(7.0), grove(ForestGroveKind::Shamanhome, 0.35)],
 		upper_canopy: vec![none(3.0), grove(ForestGroveKind::TradeWinds, 1.0)],
 	}
 }
@@ -548,13 +554,13 @@ pub fn west_maui() -> ForestLayering {
 		kind: LayeringKind::WestMaui,
 		tufts: vec![
 			none(0.75),
-			grove(ForestGroveKind::WildGrass, 1.0),
+			grove(ForestGroveKind::BraidGrass, 3.0),
 			grove(ForestGroveKind::BushScrub, 1.0),
-			grove(ForestGroveKind::TropicalTufts, 2.0),
+			grove(ForestGroveKind::TropicalTufts, 1.25),
 		],
 		understory: vec![none(5.0)],
 		lower_canopy: vec![none(8.0)],
-		upper_canopy: vec![none(3.0), grove(ForestGroveKind::WanderingAcacia, 1.0)],
+		upper_canopy: vec![none(3.0), grove(ForestGroveKind::TradeWinds, 1.5)],
 	}
 }
 
@@ -564,17 +570,17 @@ pub fn upper_park() -> ForestLayering {
 		kind: LayeringKind::UpperPark,
 		tufts: vec![
 			none(0.5),
-			grove(ForestGroveKind::WildGrass, 1.0),
+			grove(ForestGroveKind::WildGrass, 2.5),
 			grove(ForestGroveKind::BushScrub, 1.0),
-			grove(ForestGroveKind::CommonTufts, 2.0),
+			grove(ForestGroveKind::TallGrass, 1.5),
 		],
 		understory: vec![
-			none(6.0),
-			grove(ForestGroveKind::LowBush, 0.35),
+			none(2.5),
+			grove(ForestGroveKind::LowBush, 1.0),
 			grove(ForestGroveKind::SpottyBushes, 0.35),
 		],
 		lower_canopy: vec![none(8.0)],
-		upper_canopy: vec![none(3.0), grove(ForestGroveKind::RollingOaks, 1.0)],
+		upper_canopy: vec![none(2.5), grove(ForestGroveKind::RollingOaks, 1.5)],
 	}
 }
 
@@ -584,9 +590,9 @@ pub fn steppe_down() -> ForestLayering {
 		kind: LayeringKind::SteppeDown,
 		tufts: vec![
 			none(1.0),
-			grove(ForestGroveKind::WildGrass, 2.0),
+			grove(ForestGroveKind::WildGrass, 0.5),
 			grove(ForestGroveKind::BushScrub, 1.0),
-			grove(ForestGroveKind::TallGrass, 1.0),
+			grove(ForestGroveKind::TallGrass, 2.5),
 		],
 		understory: vec![none(8.0)],
 		lower_canopy: vec![none(10.0)],
@@ -628,6 +634,22 @@ impl LayeringKind {
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn upper_canopy_favors_woodlands_and_keeps_the_open_plains() {
+		use LayeringKind::*;
+		let canopy_share = |kind: LayeringKind| {
+			let buckets = kind.layering().upper_canopy;
+			let total: f32 = buckets.iter().map(|b| b.weight).sum();
+			buckets.iter().filter(|b| b.kind.is_some()).map(|b| b.weight).sum::<f32>() / total
+		};
+		for biome in [LushJungle, Riparian, Taiga, MiRobles, Seceda, Kumulipo, Storybook] {
+			assert!((0.8..1.0).contains(&canopy_share(biome)), "{biome:?}");
+		}
+		for biome in [OwlsDesert, OldNevada, Meadowland, OldSteppe, SteppeDown, SunsBarren] {
+			assert!(canopy_share(biome) < 0.20, "{biome:?}");
+		}
+	}
 
 	#[test]
 	fn grass_beds_outweigh_clearings_in_wet_forests_but_deserts_keep_open_ground() {

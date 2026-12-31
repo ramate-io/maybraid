@@ -29,6 +29,7 @@ pub enum Recipe {
 	Fin,
 	Shelf,
 	Tor,
+	Dune,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -55,7 +56,7 @@ pub struct Block {
 	pub yaw: f32,
 	pub dip: f32,
 	pub tone: f32,
-	pub wet: f32,
+	pub water_level: Option<f32>,
 	/// Lowest sampled contact, also anchors the small GPU-only stones.
 	pub support: f32,
 }
@@ -90,6 +91,7 @@ pub type Samples = Result<Surface, Pending>;
 pub struct Patch {
 	pub owner: Owner,
 	pub blocks: Vec<Block>,
+	pub dunes: Option<crate::Dunes>,
 	pub overflow: usize,
 }
 
@@ -153,7 +155,7 @@ impl Patch {
 			yaw,
 			dip,
 			tone,
-			wet: 0.,
+			water_level: None,
 			support: lo,
 		});
 		Ok(())
@@ -164,7 +166,7 @@ impl Patch {
 		cell: Owner,
 		mut sample: impl FnMut(Vec2) -> Samples,
 	) -> Result<Self, Pending> {
-		let mut patch = Self { owner: cell, blocks: Vec::new(), overflow: 0 };
+		let mut patch = Self { owner: cell, blocks: Vec::new(), dunes: None, overflow: 0 };
 		let base = origin(cell);
 		let id = |recipe, candidate| FeatureId { world, owner: cell, recipe, candidate };
 		for site in outcrop(world, cell) {
@@ -197,20 +199,30 @@ impl Patch {
 				bank |= a.water.is_some() || b.water.is_some();
 			}
 			let slope = grade.length();
+			// Use the same candidate grid, terrain probes and collider budget.
+			// Scatter torso-high blocks in bands of exposed rock, with larger
+			// vertical faces aligned along steep contours. Retain open valleys.
+			let tone = lithology(world, point);
+			let exposed = tone > 0.52 && rand(k, 18) < (tone - 0.52) * 0.58;
+			let shoulder =
+				!bank && (0.38..1.35).contains(&slope) && rand(k, 19) < 0.018 + 0.15 * tone;
 			let recipe = if bank {
 				if slope < 0.18 || rand(k, 16) < 0.58 {
 					continue;
 				}
 				Recipe::Shore
-			} else if bend > 0.35 && slope > 0.24 {
+			} else if shoulder || (bend > 0.35 && slope > 0.24) {
 				Recipe::Talus
-			} else if rand(k, 4) < 0.21 && slope < 0.55 {
+			} else if (exposed || rand(k, 4) < 0.21) && slope < 0.55 {
 				Recipe::Stone
 			} else {
 				continue;
 			};
-			let tone = lithology(world, point);
-			let radius = 0.32 + rand(k, 5).powi(3) * 2.68;
+			let radius = if shoulder || (exposed && recipe == Recipe::Stone) {
+				1.15 + 1.65 * rand(k, 5)
+			} else {
+				0.32 + rand(k, 5).powi(3) * 2.68
+			};
 			let yaw = if recipe == Recipe::Stone {
 				rand(k, 6) * std::f32::consts::TAU
 			} else {
@@ -218,6 +230,7 @@ impl Patch {
 			};
 			let half = match recipe {
 				Recipe::Shore => Vec3::new(1.4, 0.52, 0.96),
+				Recipe::Talus if shoulder => Vec3::new(1.45, 1.32 + 0.66 * rand(k, 7), 0.63),
 				Recipe::Talus => Vec3::new(1.32, 0.65 + 0.46 * rand(k, 7), 0.71),
 				_ => Vec3::new(0.94 + 0.6 * rand(k, 10), 0.58 + 0.85 * rand(k, 7), 0.9),
 			} * radius;
@@ -265,6 +278,21 @@ mod tests {
 	}
 
 	#[test]
+	fn steep_shoulders_gain_cover_without_sealing_every_pass() -> Result<(), Pending> {
+		let mut sheltered = 0;
+		for x in -32..32 {
+			let patch =
+				Patch::generate(42, (x, 0), |p| Ok(Surface { bed: 0.67 * p.y, water: None }))?;
+			assert_eq!(patch.overflow, 0);
+			if patch.blocks.iter().any(|b| b.id.recipe == Recipe::Talus && b.half.y > 1.5) {
+				sheltered += 1;
+			}
+		}
+		assert!((32..64).contains(&sheltered), "{sheltered} sheltered slopes");
+		Ok(())
+	}
+
+	#[test]
 	fn unavailable_surface_never_produces_a_dry_admission() {
 		for pending in [Pending::Busy, Pending::Missing] {
 			assert_eq!(Patch::generate(1, (0, 0), |_| Err(pending)), Err(pending));
@@ -275,7 +303,7 @@ mod tests {
 
 	#[test]
 	fn overflow_preserves_the_first_structural_records() {
-		let mut p = Patch { owner: (0, 0), blocks: vec![], overflow: 0 };
+		let mut p = Patch { owner: (0, 0), blocks: vec![], dunes: None, overflow: 0 };
 		for i in 0..CAPACITY + 7 {
 			p.insert(Block {
 				id: FeatureId {
@@ -289,7 +317,7 @@ mod tests {
 				yaw: 0.,
 				dip: 0.,
 				tone: 0.,
-				wet: 0.,
+				water_level: None,
 				support: 0.,
 			});
 		}

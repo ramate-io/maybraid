@@ -10,7 +10,9 @@ pub mod host;
 pub mod index;
 pub mod mesh;
 pub mod plugin;
+pub mod regional;
 pub mod render;
+pub mod sampling;
 pub mod sdf;
 pub mod stamp_modulation;
 pub mod stamps;
@@ -31,7 +33,7 @@ use lod::hcsg::{self, GenerationContext};
 use lod::lod_ref::LodRef;
 use lod::scene::{LodScene, LodSceneLevel, LodSceneStatus};
 use render_item::mesh::handle::Cached;
-use render_item::sdf::cpu_shot::{CpuShotBuilder, WallFaces};
+use render_item::sdf::cpu_shot::WallFaces;
 use std::sync::Arc;
 use terrain_shaders::TerrainShader;
 use terrain_stamps::StampModulation;
@@ -101,8 +103,8 @@ pub use watersheds::{
 	PrePocketLowPassCell as PrePocketCell, PrePocketLowPassLayout as PrePocketLayout,
 };
 
-/// CpuShot wrapper stored on [`Terrain`] and used by Durham fill + overlay presenters.
-pub type TerrainMeshBuilder = CpuShotBuilder<Arc<ComposedTerrain>>;
+pub(crate) mod adaptive;
+pub use adaptive::TerrainMeshBuilder;
 
 /// Stamp-composed terrain **before** watershed stamps.
 #[derive(Debug, Clone, Component)]
@@ -174,9 +176,9 @@ impl Terrain {
 		ComposedTerrain::from_terrain(sdf)
 	}
 
-	/// Shared CpuShot identity for fill [`Cached`] dispatch and overlay chunk refs.
+	/// Shared terrain mesh identity for fill [`Cached`] dispatch and overlay chunk refs.
 	pub fn mesh_builder(&self) -> TerrainMeshBuilder {
-		CpuShotBuilder::new(Arc::clone(&self.sdf)).with_wall_faces(self.wall_faces)
+		TerrainMeshBuilder::new(Arc::clone(&self.sdf)).with_wall_faces(self.wall_faces)
 	}
 
 	/// World pose for CpuShot verts, which are local to the cascade origin.
@@ -332,6 +334,11 @@ impl hcsg::GenerationScheme for PreWatershedTerrain {
 
 		// Composition order is global: high-pass (regional) bands, then low-pass (detail).
 		let mut stamps = JerseyStamps::default();
+		for region in regional::RegionalTerrain::ordered_regions(
+			cx.get_or_generate_all_in::<regional::RegionalLandformCell>(bounds)?,
+		) {
+			stamps.modulations.extend_from_slice(&region.stamps.modulations);
+		}
 		stamps.pull_in::<PlateauHighPassStampCell>(cx, bounds)?;
 		stamps.pull_in::<MassifHighPassStampCell>(cx, bounds)?;
 		stamps.pull_in::<CanyonHighPassStampCell>(cx, bounds)?;
@@ -344,6 +351,11 @@ impl hcsg::GenerationScheme for PreWatershedTerrain {
 		stamps.pull_in::<PocketWaterLowPassStampCell>(cx, bounds)?;
 		stamps.pull_in::<RollingLowPassStampCell>(cx, bounds)?;
 		stamps.pull_in::<ValleyLowPassStampCell>(cx, bounds)?;
+		// Regional grading is shared with the hydraulic realization and precedes
+		// pocket surveys. Final terrain reuses this ordered list exactly once.
+		for feature in cx.get_or_generate_all_in::<watersheds::basin::BasinFeatureCell>(bounds)? {
+			stamps.modulations.extend_from_slice(&feature.stamps.modulations);
+		}
 		Some((Self::compose(bounds, BaseTerrainNoise::clone(&base), stamps), bounds))
 	}
 }

@@ -273,7 +273,7 @@ impl Stream {
 			Some(&self.corridor.rim_backfill),
 		)
 		.into_iter()
-		.filter(|n| n.inbounds(self.bounds))
+		.map(|n| n.with_support_bounds(self.bounds))
 		.collect()
 	}
 

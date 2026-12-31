@@ -1,0 +1,65 @@
+{
+  "published1700": {
+    "crest42": 678.2963,
+    "crest256": -294.50168,
+    "shoulder256": -225.84052
+  },
+  "rejected5": {
+    "crest42": {
+      "seed": 42,
+      "x": 9800.0,
+      "z": 19600.0,
+      "ground": 264.1045
+    },
+    "enclave71": {
+      "seed": 71,
+      "x": 25820.0,
+      "z": 13015.0,
+      "ground": -50.20819
+    },
+    "summit127": {
+      "seed": 127,
+      "x": 10440.821,
+      "z": 20480.0,
+      "ground": 1300.088
+    },
+    "crest256": {
+      "seed": 256,
+      "x": 10284.402,
+      "z": 20480.0,
+      "ground": 25.027542
+    },
+    "shoulder256": {
+      "seed": 256,
+      "x": 9109.102,
+      "z": 20237.787,
+      "ground": 141.5432
+    }
+  },
+  "final6": {
+    "crest42": {
+      "seed": 42,
+      "x": 9800.0,
+      "z": 19600.0,
+      "ground": 1136.386
+    },
+    "crest256": {
+      "seed": 256,
+      "x": 10284.402,
+      "z": 20480.0,
+      "ground": 1375.2329
+    },
+    "shoulder256": {
+      "seed": 256,
+      "x": 9109.102,
+      "z": 20237.787,
+      "ground": 662.4367
+    }
+  },
+  "method": "Capture WorldBaseTerrain camera_ground query, not regional-only height; exact coordinates are in final6 entries.",
+  "sha256": {
+    "published1700": "42b7a0c158b7edf10ab496dc77d7727074e6345596b3bab76d10d01631224196",
+    "rejected5": "35297b9025b511bf678f2f8578ecabd23cf99a6d4332f160859929573225492d",
+    "final6": "70f8c742f862a6d24c9c6a776f65731a265447701eca8202cba140cbffe0bb11"
+  }
+}

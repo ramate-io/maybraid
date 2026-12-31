@@ -1,6 +1,7 @@
 //! 2D stamp footprints with optional boundary noise.
 
 mod polyline;
+pub(crate) use polyline::grade_at_segment;
 
 pub use polyline::{closest_on_polyline, grade_along_polyline, ClosestOnPolyline, PolylineRegion};
 

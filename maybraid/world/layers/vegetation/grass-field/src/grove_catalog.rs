@@ -322,6 +322,9 @@ impl GrassGroveCatalog {
 			species: 0,
 			flags: if span.count == 0 { 0 } else { GrassPatchHeader::FLAG_ACTIVE },
 		};
+		if field.populations.iter().any(|(_, pop)| pop.has_tall_beds()) {
+			self.patches[slot as usize].flags |= GrassPatchHeader::FLAG_TALL_BEDS;
+		}
 		self.generation = self.generation.wrapping_add(1);
 		self.last_writes += 1;
 		self.last_write_bytes += field.blades.len() as u64 * BLADE_DESCRIPTOR_STRIDE

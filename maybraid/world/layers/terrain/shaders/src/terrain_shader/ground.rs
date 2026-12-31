@@ -17,12 +17,19 @@ pub struct TerrainGroundUniform {
 	/// Braid grass, fern, needles and broadleaf litter. Unassigned weight
 	/// retains the local climate's ordinary turf.
 	pub habitat: [Vec4; COUNT],
+	/// Linear RGB multiplier for the forest floor, W is windblown sand.
+	pub pigment: [Vec4; COUNT],
 }
 
 impl Default for TerrainGroundUniform {
 	fn default() -> Self {
 		// Standalone terrain previews retain their authored material.
-		Self { grid: Vec4::ZERO, weights: [Vec4::ZERO; COUNT], habitat: [Vec4::ZERO; COUNT] }
+		Self {
+			grid: Vec4::ZERO,
+			weights: [Vec4::ZERO; COUNT],
+			habitat: [Vec4::ZERO; COUNT],
+			pigment: [Vec3::ONE.extend(0.0); COUNT],
+		}
 	}
 }
 
@@ -42,18 +49,33 @@ impl TerrainGroundUniform {
 		influence: f32,
 		mut sample: impl FnMut(IVec2) -> (Vec4, Vec4),
 	) -> Self {
+		Self::around_pigments(center, spacing, influence, |at| {
+			let (climate, species) = sample(at);
+			(climate, species, Vec3::ONE.extend(0.0))
+		})
+	}
+
+	pub fn around_pigments(
+		center: IVec2,
+		spacing: f32,
+		influence: f32,
+		mut sample: impl FnMut(IVec2) -> (Vec4, Vec4, Vec4),
+	) -> Self {
+		let mut pigment = [Vec4::ZERO; COUNT];
 		let origin = center - IVec2::splat(WIDTH as i32 / 2);
 		let mut habitat = [Vec4::ZERO; COUNT];
 		let weights = std::array::from_fn(|i| {
-			let (climate, species) =
+			let (climate, species, color) =
 				sample(origin + IVec2::new((i % WIDTH) as i32, (i / WIDTH) as i32));
 			habitat[i] = species;
+			pigment[i] = color;
 			climate
 		});
 		Self {
 			grid: Vec4::new(origin.x as f32, origin.y as f32, spacing.recip(), influence / spacing),
 			weights,
 			habitat,
+			pigment,
 		}
 	}
 

@@ -99,6 +99,11 @@ impl Plugin for PlayerPlugin {
 			app.add_plugins(maybraid_controllers_core::ControllersCorePlugin);
 		}
 		MotorRequestStage::configure(app);
+		app.add_systems(
+			PostUpdate,
+			spawn::sync_water_interactor_hulls
+				.before(durham::water::interaction::WaterInteractionSystems),
+		);
 		app.init_resource::<CharacterLocomotion>()
 			.init_resource::<maybraid_controllers_core::InputRouter>()
 			.add_message::<maybraid_controllers_core::RoutingEvent>()

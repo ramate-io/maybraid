@@ -83,6 +83,9 @@ fn discovery_seeds_its_session_and_streams_only_when_enabled() -> anyhow::Result
 	app.add_plugins((MinimalPlugins, AssetPlugin::default(), StatesPlugin, ScenePlugin))
 		.init_asset::<Mesh>()
 		.init_asset::<StandardMaterial>()
+		// The water material imports a WESL module even in headless fixtures.
+		.init_asset::<bevy::shader::Shader>()
+		.init_asset_loader::<bevy::shader::ShaderLoader>()
 		.init_asset::<bevy::world_serialization::WorldAsset>();
 	app.add_plugins(WorldLayersPlugin);
 	app.finish();

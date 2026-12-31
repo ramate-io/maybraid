@@ -361,6 +361,47 @@ impl AuthoredWaters for PocketWatersLowPass {
 /// An authored lake, bog or stream, named once across the cells it feeds.
 pub struct Waters<T>(PhantomData<fn() -> T>);
 
+/// Regional bodies are named from the owning plan, once per authored body.
+/// Terrain cells and river section slots never acquire independent names.
+pub struct RegionalWaters;
+
+impl NameSource for RegionalWaters {
+	const INDEX_SCALE: DVec3 = crate::hcsg::TILE_INDEX_SCALE;
+	fn original_ids_for(cx: &mut GenerationContext, region: Aabb3d) -> Vec<OriginalId> {
+		cx.original_ids_for::<durham::terrain::watersheds::DrainageComplexCell>(region)
+	}
+	fn nameables(cx: &mut GenerationContext, id: Id) -> Option<(Vec<Nameable>, Aabb3d)> {
+		let (owner, bounds) =
+			cx.get_or_generate_stored::<durham::terrain::watersheds::DrainageComplexCell>(id)?;
+		let mut bodies = std::collections::BTreeMap::new();
+		for feature in &owner.plan.features {
+			let kind = match feature.kind {
+				terrain_watersheds::BasinFeatureKind::Lake => GeographicFeatureKind::Lake,
+				terrain_watersheds::BasinFeatureKind::River => GeographicFeatureKind::Stream,
+				terrain_watersheds::BasinFeatureKind::DryValley => continue,
+			};
+			let entry = bodies.entry(feature.body_key).or_insert((kind, feature.max_effect_bounds));
+			entry.1.min = entry.1.min.min(feature.max_effect_bounds.min);
+			entry.1.max = entry.1.max.max(feature.max_effect_bounds.max);
+		}
+		let names = bodies
+			.into_iter()
+			.map(|(key, (kind, source))| {
+				let mut bytes = [0; 32];
+				bytes[..8].copy_from_slice(&key.to_le_bytes());
+				bytes[24..32].copy_from_slice(b"BASINAME");
+				let id = GeographicFeatureId {
+					family: GeographicFamily::Watershed,
+					band: GeographicBand::HighPass,
+					source: Id::Bytes(lod::gen::Bytes(bytes)),
+				};
+				geographic(id, kind, source)
+			})
+			.collect();
+		Some((names, bounds))
+	}
+}
+
 impl<T: AuthoredWaters> NameSource for Waters<T> {
 	const INDEX_SCALE: DVec3 = crate::hcsg::TILE_INDEX_SCALE;
 

@@ -57,6 +57,11 @@ pub trait ForestGround: Send + Sync + 'static {
 	/// Surface height at `(x, z)` within the cell.
 	fn height_at(surface: &Self::Surface, x: f32, z: f32) -> f32;
 
+	/// Query at the already-composed height so raised pads and exposed bars stay dry.
+	fn submerged(_surface: &Self::Surface, _x: f32, _z: f32, _bed: f32) -> bool {
+		false
+	}
+
 	/// The cell's mesh, keyed as the cell's own host presents it.
 	fn chunk_ref(surface: &Self::Surface) -> TerrainChunkRef<Self::Mesh>;
 
@@ -115,6 +120,13 @@ impl<T: RichmondGround> ForestGround for Urbanization<Richmond<T>> {
 
 	fn height_at(surface: &Self::Surface, x: f32, z: f32) -> f32 {
 		surface.surface.sdf.terrain().height_at_with_all_modulations(x, z)
+	}
+
+	fn submerged(surface: &Self::Surface, x: f32, z: f32, bed: f32) -> bool {
+		surface.surface.fills.iter().any(|fill| {
+			fill.wet_y_span_at(x, z, bed)
+				.is_some_and(|(_, top)| top.is_finite() && top > bed)
+		})
 	}
 
 	fn chunk_ref(surface: &Self::Surface) -> TerrainChunkRef<TerrainMeshBuilder> {
@@ -319,13 +331,20 @@ impl<G: ForestGround> GroundSurface<G> {
 
 	/// Surface height at `(x, z)`; `None` off the surface.
 	pub fn height(&self, x: f32, z: f32) -> Option<f32> {
-		self.cells
-			.iter()
-			.find(|cell| {
-				let bounds = G::footprint(cell);
-				x >= bounds.min.x && x <= bounds.max.x && z >= bounds.min.z && z <= bounds.max.z
-			})
-			.map(|cell| G::height_at(cell, x, z))
+		self.cell_at(x, z).map(|cell| G::height_at(cell, x, z))
+	}
+
+	fn column(&self, x: f32, z: f32) -> Option<(f32, bool)> {
+		let cell = self.cell_at(x, z)?;
+		let bed = G::height_at(cell, x, z);
+		Some((bed, G::submerged(cell, x, z, bed)))
+	}
+
+	fn cell_at(&self, x: f32, z: f32) -> Option<&G::Surface> {
+		self.cells.iter().map(Arc::as_ref).find(|cell| {
+			let bounds = G::footprint(cell);
+			x >= bounds.min.x && x <= bounds.max.x && z >= bounds.min.z && z <= bounds.max.z
+		})
 	}
 }
 
@@ -346,7 +365,9 @@ impl<G: ForestGround> GroveWorldSample for GroundSurface<G> {
 	}
 
 	fn allows_placement_at(&self, position: Vec3) -> bool {
-		self.height(position.x, position.z).is_some()
+		// Placement has just evaluated height_at on this same surface.
+		self.cell_at(position.x, position.z)
+			.is_some_and(|cell| !G::submerged(cell, position.x, position.z, position.y))
 	}
 }
 
@@ -386,7 +407,7 @@ impl<G: ForestGround> hcsg::GenerationScheme for GrownGrove<G> {
 		let (tiles, population) = if let Some(grass) =
 			grove.grass.as_ref().filter(|_| GroveGpuVisuals::population_requested())
 		{
-			let patch = grass.patch(grove.extent, |p| surface.height(p.x, p.y));
+			let patch = grass.patch(grove.extent, |p| surface.column(p.x, p.y));
 			let tiles = grove.grow_wood(&surface);
 			(tiles, Some(PopulationSource { grove, surface, patch }))
 		} else {
@@ -778,7 +799,7 @@ mod tests {
 			let region = Aabb3d::from_min_max(tile.min(), tile.max());
 			let surface = GroundSurface::<Urban>::generate(&mut cx, region);
 			for grown in &node.value.tiles {
-				let ForestGroveTile::TradeWinds(grove) = grown else {
+				let ForestGroveTile::PalmShade(grove) = grown else {
 					continue;
 				};
 				for plant in grove.plants.iter() {
@@ -791,7 +812,7 @@ mod tests {
 				}
 			}
 		}
-		assert!(checked > 0, "the upper canopy grows trade winds");
+		assert!(checked > 0, "the jungle upper canopy grows palms");
 		Ok(())
 	}
 
@@ -1176,7 +1197,7 @@ mod tests {
 		assert!(grove
 			.grass
 			.as_ref()
-			.and_then(|grass| grass.patch(tile, |_| Some(0.0)))
+			.and_then(|grass| grass.patch(tile, |_| Some((0.0, false))))
 			.is_some());
 		Ok(())
 	}

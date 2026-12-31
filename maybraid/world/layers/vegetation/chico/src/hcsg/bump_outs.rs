@@ -20,7 +20,9 @@ use lod::scene::{LodScene, LodSceneLevel, LodSceneStatus};
 use lod::{LodSceneRefreshRegionPlugin, LodViewer};
 use lod_gimme::GimmeLodSceneRefreshPlugin;
 use terrain_chunk_ref::{TerrainChunkRef, TerrainChunkRefPlugin};
-use vegetation_bumpout::{BumpOut, BumpOutPlugin, StandPatch, RASTER_BITE_SIZE};
+use vegetation_bumpout::{
+	BumpOut, BumpOutPlugin, StandPatch, RASTER_BITE_SIZE, RASTER_BITE_SIZE_DEVIATION,
+};
 use vegetation_components::scene_children;
 
 use super::{ForestGround, GROVE_COLUMN_Y};
@@ -157,6 +159,26 @@ const STAND_PALETTE: [&str; 8] = [
 	"emerald_green",
 ];
 
+// Family 8 shares the broadleaf base, with a stable per-site accent
+// selected from the same palette as the close Storytellers grove.
+const STORYBOOK: usize = 8;
+const STORY_ACCENTS: [&str; 6] =
+	["rose_leaf", "gold_leaf", "copper_leaf", "violet_leaf", "blue_leaf", "cyan_leaf"];
+
+// StandPatch writes the ground heights and water mask into scalar rows
+// 2 through 7. Stands never need the bite deviation raster, so store
+// one linear RGB8 colour per sample there. All 24-bit words fit in f32.
+fn story_accents() -> [f32; 9] {
+	let mut samples = [0.; 9];
+	for (slot, name) in samples.iter_mut().zip(STORY_ACCENTS) {
+		let color = vegetation_groves::resolve_palette_color(name).expect("Storytellers palette");
+		let c = LinearRgba::from(color);
+		let byte = |x: f32| (x.clamp(0., 1.) * 255.).round() as u32;
+		*slot = (byte(c.red) | byte(c.green) << 8 | byte(c.blue) << 16) as f32;
+	}
+	samples
+}
+
 impl BumpOutSelectionSample {
 	// The overlay averages heights. A stand chooses a whole tree at each
 	// site, so retain the selected species' dimensions even on mixed cells.
@@ -177,6 +199,7 @@ impl BumpOutSelectionSample {
 				Alpine | ChristmasTaiga | ConiferMassives | AridConiferSapling | ConiferSapling,
 			) => 2,
 			Some(Orchard) => 3,
+			Some(Storytellers) => STORYBOOK,
 			Some(RiparianGeneral | RiparianMix | RiverineGreen | Shamanhome) => 4,
 			Some(DateGrove | Leeward | PalmShade | StrangeOasis) => 5,
 			Some(Dryland | ForlornSavanna | WanderingAcacia) => 6,
@@ -263,13 +286,20 @@ impl<P: CanopyProxy, G: ForestGround> hcsg::GenerationScheme for BumpedOut<P, G>
 				vegetation_groves::resolve_palette_color(name)
 					.unwrap_or(proxy.samples[4].palette[1])
 			});
+			let families = proxy.samples.map(|s| s.stand_species());
 			bump_out.material = bump_out
 				.material
 				.with_palette(palette)
-				.with_raster(RASTER_BITE_SIZE, proxy.samples.map(|s| s.stand_species() as f32))
+				.with_raster(RASTER_BITE_SIZE, families.map(|family| family as f32))
 				.with_scalars(style.into_iter().chain([GROVE_PRESENT_RADIUS_M]));
-			Some(StandPatch::sample(cell.max.x - cell.min.x, |x, z| {
-				G::height_at(&surface, cell.min.x + x, cell.min.z + z)
+			if families.contains(&STORYBOOK) {
+				bump_out.material =
+					bump_out.material.with_raster(RASTER_BITE_SIZE_DEVIATION, story_accents());
+			}
+			Some(StandPatch::sample_with_water(cell.max.x - cell.min.x, |x, z| {
+				let (x, z) = (cell.min.x + x, cell.min.z + z);
+				let bed = G::height_at(&surface, x, z);
+				(bed, G::submerged(&surface, x, z, bed))
 			}))
 		} else {
 			None
@@ -405,6 +435,17 @@ mod tests {
 	use std::collections::HashSet;
 
 	#[test]
+	fn story_accents_round_trip_as_linear_rgb() {
+		for (sample, name) in story_accents().into_iter().zip(STORY_ACCENTS) {
+			let color = LinearRgba::from(vegetation_groves::resolve_palette_color(name).unwrap());
+			let bytes = (sample as u32).to_le_bytes();
+			for (byte, value) in bytes.into_iter().zip([color.red, color.green, color.blue]) {
+				assert!((f32::from(byte) / 255. - value).abs() <= 0.5 / 255.);
+			}
+		}
+	}
+
+	#[test]
 	fn playable_stands_skip_ground_cover_and_keep_grove_identity() {
 		use crate::ForestGroveKind::*;
 		let species = |kind| BumpOutSelectionSample::from_kind(kind).stand_species();
@@ -423,6 +464,11 @@ mod tests {
 		assert_eq!(STAND_PALETTE[species(Orchard)], "fresh_green");
 		assert_eq!(STAND_PALETTE[species(RiparianMix)], "deep_teal");
 		assert_ne!(species(JungleMassives), species(TemperateMassives));
+		assert_eq!(species(Storytellers), STORYBOOK);
+		assert_ne!(species(Storytellers), species(RollingOaks));
+		assert!(STORY_ACCENTS
+			.iter()
+			.all(|name| vegetation_groves::resolve_palette_color(name).is_some()));
 		assert!(STAND_PALETTE
 			.iter()
 			.all(|name| vegetation_groves::resolve_palette_color(name).is_some()));

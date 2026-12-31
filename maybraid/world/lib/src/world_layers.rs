@@ -93,6 +93,13 @@ impl Plugin for WorldLayersPlugin {
 		}))
 		.insert_resource(crate::poi::PaddedTerrainPoiGround)
 		.insert_resource(RockExclusions(rock_exclusions))
+		.insert_resource(terrain_rock_field::SandCover(|storage, xz| {
+			let selection = storage.try_entry::<chico::ForestSelection>(lod::gen::Id::Universal)
+				.map_err(|_| Pending::Busy)?
+				.ok_or(Pending::Missing)?;
+			let cover = selection.value.open_sand_at(xz);
+			Ok(((cover - 0.82) / 0.18).clamp(0.0, 1.0))
+		}))
 		.add_systems(Update, update_durham_terrain_provider)
 		.insert_resource(richmond.development_config())
 		.insert_resource(richmond.urbanization_selection())

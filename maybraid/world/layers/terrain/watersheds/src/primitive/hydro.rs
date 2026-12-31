@@ -40,7 +40,11 @@ impl HydroPrimitive {
 		match (&self.footprint, &self.elevation) {
 			(HydroFootprint::Reach(seg), HydroElevation::Reach(profile)) => {
 				let (z, x_signed) = seg.frame(p);
-				let w = profile.surface_a + (profile.surface_b - profile.surface_a) * z;
+				let w = if z == 1.0 {
+					profile.surface_b
+				} else {
+					profile.surface_a + (profile.surface_b - profile.surface_a) * z
+				};
 				let xn = (x_signed.abs() / seg.half_width.max(1e-3)).clamp(0.0, 1.0);
 				let depth = profile.center_depth.max(0.0) * transverse_bowl(xn);
 				(w, w - depth)
@@ -96,7 +100,7 @@ pub fn primitives_from_polyline(
 	out
 }
 
-fn transverse_bowl(t: f32) -> f32 {
+pub(super) fn transverse_bowl(t: f32) -> f32 {
 	// Cosine lobe: 1 at center, 0 at bank.
 	let t = t.clamp(0.0, 1.0);
 	0.5 * (1.0 + (std::f32::consts::PI * t).cos())

@@ -43,6 +43,10 @@ fn cover_plant(source: BladeDescriptor, lane: u32, tuft: bool, lod: u32) -> Cove
     // Decode the population flag before evaluating the wind response.
     if (blade.shape.z >= POPULATION_BIAS) { blade.shape.z -= POPULATION_BIAS; }
     let form = cover_kind(source.shape.y);
+    let bed = source.shape.z >= POPULATION_BIAS && source.shape.x < 0.0;
+    // Keep the four card lanes independent at every distance. Otherwise
+    // the last few mid ribbons all land on one stalk as the bed thins.
+    let first_stem = select(0u, 4u, bed);
     var kind = form;
     var part = 0u;
     var group = lane;
@@ -53,8 +57,8 @@ fn cover_plant(source: BladeDescriptor, lane: u32, tuft: bool, lod: u32) -> Cove
     }
     // Alternate a stalk + two leaves + plume with a fan of four basal blades.
     if (kind == REED) {
-        if (lane % 8u < 4u) {
-            group = lane - lane % 8u;
+        if (lane % 8u >= first_stem && lane % 8u < first_stem + 4u) {
+            group = lane - lane % 4u;
             part = lane % 4u;
         } else {
             kind = MEADOW;
@@ -63,9 +67,9 @@ fn cover_plant(source: BladeDescriptor, lane: u32, tuft: bool, lod: u32) -> Cove
         }
     }
     // One flowering stalk/head pair per sixteen meadow lanes.
-    if (kind == FLOWERS && lane % 16u < 2u) {
-        group = lane - lane % 16u;
-        part = 4u + lane % 16u;
+    if (kind == FLOWERS && lane % 16u >= first_stem && lane % 16u < first_stem + 2u) {
+        group = lane - lane % 2u;
+        part = 4u + lane % 2u;
     }
     if (tuft) {
         let id = hash_u32(source.plant_id ^ (group * 0x9e3779b9u));
@@ -73,11 +77,10 @@ fn cover_plant(source: BladeDescriptor, lane: u32, tuft: bool, lod: u32) -> Cove
         let tangent = normalize(source.facing);
         let across = normalize(cross(source.normal, tangent));
         let facing = tangent * cos(angle) + across * sin(angle);
-        let bed = source.shape.z >= POPULATION_BIAS && source.shape.x < 0.0;
         if (bed) {
             let offset = bed_offset(group, source.plant_id, -source.palette.w);
             blade.root += tangent * offset.x + across * offset.y;
-            blade.width_m *= 1.08;
+            blade.width_m *= 1.18;
         } else {
             let radius = -source.palette.w * sqrt(hash_u32_to_unit(id ^ 0x27d4eb2du));
             blade.root += facing * radius;
@@ -90,7 +93,10 @@ fn cover_plant(source: BladeDescriptor, lane: u32, tuft: bool, lod: u32) -> Cove
             }
         }
         blade.facing = facing;
-        blade.height_m *= 0.65 + 0.35 * hash_u32_to_unit(id ^ 0xa0761d65u);
+        // Keep the canopy high in the surviving prefix. Shorter blades
+        // remain interleaved in the dense foreground.
+        let floor_height = select(0.65, select(0.76, 0.88, lane < 4u), bed);
+        blade.height_m *= mix(floor_height, 1.0, hash_u32_to_unit(id ^ 0xa0761d65u));
         blade.width_m *= 0.8 + 0.4 * hash_u32_to_unit(id ^ 0x165667b1u);
         blade.shape.x = abs(source.shape.x) * (0.7 + 0.6 * hash_u32_to_unit(id ^ 0x3c6ef372u));
         blade.plant_id = id;
@@ -107,7 +113,13 @@ fn cover_plant(source: BladeDescriptor, lane: u32, tuft: bool, lod: u32) -> Cove
 fn cover_ribbon(plant: CoverPlant, t: f32, side: f32, lod: u32) -> CoverSurface {
     let blade = plant.blade;
     let taper = abs(blade.shape.y) - floor(abs(blade.shape.y) * 0.25) * 4.0;
-    let rest = blade_rest_sample(blade.root, blade.normal, blade.facing, blade.height_m, blade.shape.x, t);
+    // A straight card has no intermediate vertices to carry the crest of
+    // an arch. Limit droop there, and span the blade plane even at t=0,
+    // where the vertical tangent alone cannot determine its orientation.
+    let bend = select(blade.shape.x, min(blade.shape.x, 0.42), lod == 2u);
+    var rest = blade_rest_sample(blade.root, blade.normal, blade.facing, blade.height_m, bend, t);
+    rest.frame.across = normalize(cross(blade.normal, blade.facing));
+    rest.frame.facing = cross(rest.frame.across, rest.tangent);
     var width = blade_width_at(blade.width_m, taper, t);
     let widen = select(select(1.0, 2.35, lod == 1u), 5.8, lod == 2u);
     width *= widen;

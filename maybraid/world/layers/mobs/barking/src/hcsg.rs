@@ -433,6 +433,10 @@ mod tests {
 	#[test]
 	fn urban_families_gather_at_built_places() -> anyhow::Result<()> {
 		let mut app = app(UrbanizationKind::Frontier);
+		// Vegetation weights the family draw. Keep a four-layer forest
+		// here so changes to the origin biome don't remove the subjects.
+		app.world_mut().resource_mut::<chico::ForestSelection>().layering =
+			Some(chico::LayeringKind::Riparian);
 		settle(&mut app)?;
 
 		let storage = app.world().resource::<hcsg::HcsgStorage>().clone();

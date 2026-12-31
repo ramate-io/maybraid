@@ -3,7 +3,8 @@
 // Only the standalone path displaces the terrain mesh.
 //---------------------------------------------------------
 
-import vegetation_shaders::wesl::stand::{half_spread, crown_mask};
+import vegetation_shaders::wesl::hash::value_noise_2;
+import vegetation_shaders::wesl::stand::{half_spread, crown_mask, stand_scale, crown_edge};
 import bevy_pbr::render::forward_io::{Vertex, UncompressedVertex, decompress_vertex};
 import bevy_pbr::render::mesh_functions;
 import bevy_pbr::render::mesh_view_bindings::view;
@@ -120,14 +121,29 @@ fn ground_height(i: u32, side: u32) -> f32 {
     return bump.scalars[2].z + bump.scalars[2].w * f32(height);
 }
 
-fn ground_at(uv: vec2<f32>) -> f32 {
+// Six exact 24-bit integers share the two spare rows of the stand material.
+fn stand_water(i: u32) -> f32 {
+    let word = i / 24u;
+    var bits: u32;
+    if (word < 3u) { bits = u32(bump.scalars[3][word + 1u]); }
+    else { bits = u32(bump.scalars[7][word - 3u]); }
+    return f32((bits >> (i % 24u)) & 1u);
+}
+
+fn ground_at(uv: vec2<f32>) -> vec2<f32> {
     let side = u32(bump.scalars[3].x);
     let grid = saturate(uv) * f32(side - 1u);
     let cell = min(vec2<u32>(grid), vec2<u32>(side - 2u));
     let i = cell.x + side * cell.y;
     let f = grid - vec2<f32>(cell);
-    return mix(mix(ground_height(i, side), ground_height(i + 1u, side), f.x),
+    var water = 0.0;
+    if (bump.scalars[7].w > 0.0) {
+        water = mix(mix(stand_water(i), stand_water(i+1u), f.x),
+                    mix(stand_water(i+side), stand_water(i+side+1u), f.x), f.y);
+    }
+    let height = mix(mix(ground_height(i, side), ground_height(i + 1u, side), f.x),
         mix(ground_height(i + side, side), ground_height(i + side + 1u, side), f.x), f.y);
+    return vec2<f32>(height, water);
 }
 
 // Pick one of four child sites. The 320 m and 640 m terrain cells
@@ -151,7 +167,8 @@ fn stand_vertex(slot: vec3<f32>, origin: vec3<f32>) -> BumpOutVertexOutput {
     let jitter = vec2<f32>(hash21(key + 12.4), hash21(key - 18.7));
     let xz = (key + 0.08 + jitter * 0.84) * (pitch / stride);
     let uv = (xz - origin.xz) / span;
-    let root = vec3<f32>(xz.x, ground_at(uv), xz.y);
+    let column = ground_at(uv);
+    let root = vec3<f32>(xz.x, column.x, xz.y);
     let distance_m = distance(root, view.world_position.xyz);
     let radius = bump.scalars[1].w;
     let growth = smoothstep(0.90 * radius, 1.06 * radius, distance_m);
@@ -164,16 +181,21 @@ fn stand_vertex(slot: vec3<f32>, origin: vec3<f32>) -> BumpOutVertexOutput {
     // Give giant crowns room. A shared low-frequency field leaves clearings
     // without changing the population when the camera turns.
     let grove = value_noise_2d(xz * 0.009, bump.noise.z + 91.7);
-    let spacing = min(1.0, pitch / max(1.0, average * 0.49));
-    let chance = density * (1.2 + 3.7 * grove) * spacing * spacing;
-    if (growth <= 0.0 || species == 0u || hash21(key + 86.2) > chance) {
+    // Leave windows between mature crowns. Otherwise the high
+    // weight of a thicket can turn the entire valley rim into a wall.
+    let diameter = average * mix(0.49, 0.72, smoothstep(58.0, 144.0, average));
+    let spacing = min(1.0, pitch / max(1.0, diameter));
+    let thicket = smoothstep(0.24, 0.73, grove);
+    let chance = density * (1.03 + 4.53 * thicket) * spacing * spacing;
+    if (column.y >= 0.5 || growth <= 0.0 || species == 0u || hash21(key + 86.2) > chance) {
         out.position = vec4<f32>(0.0, 0.0, -1.0, 1.0);
         return out;
     }
     let deviation = bump.rasters[RASTER_HEIGHT_DEVIATION][pick.y][pick.x];
-    let age = 0.76 * seed + 0.24 * grove;
-    let h = growth * max(0.0, average + deviation * (2.0 * age - 1.0));
-    let w = h * half_spread(species, grove, jitter.x);
+    let age = 0.76 * seed + 0.24 * thicket;
+    let scale = stand_scale(average, pitch, seed, grove);
+    let h = growth * max(0.0, average + deviation * (2.0 * age - 1.0)) * scale.y;
+    let w = h * half_spread(species, grove, jitter.x) * scale.x;
     let corner = round(slot.y);
     let side = floor(corner * 0.5) - 1.0;
     let t = corner % 2.0;
@@ -191,13 +213,26 @@ fn stand_vertex(slot: vec3<f32>, origin: vec3<f32>) -> BumpOutVertexOutput {
     // Match the fruiting-to-pale ratio of OrchardCell. Choose the
     // palette once per plant, leaving its silhouette and size unchanged.
     let bloom = species == 3u && hash21(key + 37.6) < 1.0 / 3.0;
-    let leaves = bump.colors[select(species, 0u, bloom)].rgb;
+    // Storytellers use the broadleaf base and six accents in the unused
+    // bite deviation raster. Keep their selection independent of camera and height.
+    let story = species == 8u;
+    let base = select(species, 1u, story);
+    var leaves = bump.colors[select(base, 0u, bloom)].rgb;
+    var accent = false;
+    if (story) {
+        let choice = u32(hash21(key + 63.4) * 16.0);
+        if (choice < 6u) {
+            let rgb = bump.rasters[RASTER_BITE_SIZE_DEVIATION][choice / 3u][choice % 3u];
+            leaves = unpack4x8unorm(u32(rgb)).rgb;
+            accent = true;
+        }
+    }
     // Group sunlit crowns against cooler hollows.
     // Preserve the original pigment for blossoms.
     let warmth = smoothstep(0.29, 0.77, 0.60 * grove + 0.40 * jitter.y);
     let tint = mix(vec3<f32>(0.32, 0.72, 1.86), vec3<f32>(2.5, 1.36, 0.42), warmth)
         * (0.72 + 0.58 * seed);
-    let pigment = leaves * select(tint, vec3<f32>(1.0), bloom);
+    let pigment = leaves * select(tint, vec3<f32>(1.0), bloom || accent);
     // Interpolate normals across the fold. The view lights are visible
     // only to the fragment stage in the material pipeline.
     let plane = 0.60 * facing + side * across;
@@ -288,10 +323,35 @@ fn stand_color(mesh: BumpOutVertexOutput) -> vec4<f32> {
     // for the contour so the same hatch never stripes the whole crown.
     let rake = select(-1.0, 1.0, seed > 0.5);
     let shoulder = abs(x - rake * (0.18 + 0.29 * seed));
-    let edge = abs(fract(shoulder * (3.1 + seed) + t * (2.4 + 2.7 * x) + seed) - 0.5) - 0.25;
+    let pixel = max(fwidth(x), 2.0 * fwidth(t));
+    let hatch = crown_edge(x, t, seed, pixel);
+    // Giant crowns can still span hundreds of pixels in the outer rings.
+    // Break up the flat lower half with lit clusters. Reuse that same
+    // field along the contour and skip it entirely on small silhouettes.
+    let detail = 1.0 - smoothstep(0.016, 0.055, pixel);
+    var clusters = 0.0;
+    if (detail > 0.0 && t > 0.28) {
+        // Use the integer lattice for nearby samples. The site hash
+        // used for placement has visible diagonal runs at this scale.
+        let p = vec2<f32>(5.4 * x + 2.7 * t, 17.0 * t - 1.3 * x) + vec2<f32>(87.3, 53.8) * seed;
+        // Slanted, overlapping strokes within a billow. Filter the
+        // small breaks independently of the larger crown colouring.
+        let brush = fract(vec2<f32>(p.x + 0.63 * p.y, p.y - 0.46 * p.x) * 3.7 + hatch);
+        let grain = (0.5 - abs(brush.x - 0.5) - abs(brush.y - 0.5))
+            * (1.0 - smoothstep(0.009, 0.030, pixel));
+        let mass = value_noise_2(p + 0.38 * hatch) + 0.33 * grain;
+        clusters = detail * (smoothstep(0.23, 0.77, mass) - 0.5);
+    }
+    let edge = (0.72 - 0.39 * detail) * hatch + 0.85 * clusters;
     let cover = crown_mask(mesh.stand_species, x, t, seed, edge);
-    let leaves = t > 0.34 && cover > 0.0;
-    let trunk = a < (0.070 - t * 0.055) && t < 0.90;
+    let broad = mesh.stand_species == 1u || mesh.stand_species == 7u;
+    let skirt = select(0.34 + 0.055 * a, 0.47 - 0.08 * a + 0.07 * seed, broad) - 0.11 * edge;
+    let leaves = t > skirt && cover > 0.0;
+    // Fork into the side canopy. Taper from a buried apron so trunk
+    // coverage does not end abruptly on a hillside.
+    let stem = 0.053 - t * 0.046 + 0.032 * (1.0 - smoothstep(0.22, 0.32, t));
+    let fork = abs(a - (t - 0.36) * (1.0 + 0.7 * seed + 0.34 * x)) < stem * 0.70;
+    let trunk = (a < stem && t < 0.90) || (fork && t < 0.65 && mesh.stand_species != 5u);
     if (!trunk && !leaves) {
         discard;
     }
@@ -303,10 +363,12 @@ fn stand_color(mesh: BumpOutVertexOutput) -> vec4<f32> {
     // Broad sunlit wash with a smaller secondary lobe. Vary its height
     // independently of the silhouette without another texture lookup.
     let lobe = min(shoulder, abs(x + 0.49 * rake) + 0.19);
-    let wash = t - 0.19 * lobe + 0.12 * edge + 0.12 * (seed - 0.5);
+    let wash = t - 0.16 * lobe + 0.08 * edge + 0.12 * (seed - 0.5)
+        + detail * (0.14 - 0.14 * t) + 0.37 * clusters;
     let highlight = smoothstep(0.55, 0.87, wash);
     let glint = vec3<f32>(0.16, 0.12, 0.032) * smoothstep(0.72, 0.89, wash) * (0.32 + seed);
-    let foliage = (mesh.stand_pigment * light + sky) * (0.56 + 1.10 * highlight) + glint;
+    let shade = mix(vec3<f32>(0.40,0.62,0.83), vec3<f32>(1.61,1.58,1.14), highlight);
+    let foliage = (mesh.stand_pigment * light + sky) * shade * (1.0 + 0.43 * clusters) + glint;
     let lit = select(vec3<f32>(0.067, 0.040, 0.031), foliage, leaves) * mix(0.08, 1.0, day);
     let fogged = with_distance_fog(vec4<f32>(lit, 1.0), mesh.world_position.xyz, mesh.position.xy);
     @if(TONEMAP_IN_SHADER)

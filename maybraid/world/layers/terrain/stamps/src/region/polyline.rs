@@ -169,19 +169,29 @@ pub fn grade_along_polyline(path: &[Vec2], levels: &[f32], p: Vec2, node_blend: 
 	}
 
 	let c = closest_on_polyline(path, p);
-	let seg = c.segment_index.min(n - 2);
+	grade_at_segment(path, levels, c.segment_index, c.local_t, node_blend)
+}
+
+/// Reuse an existing projection for all the profiles sharing a grade path.
+pub(crate) fn grade_at_segment(
+	path: &[Vec2],
+	levels: &[f32],
+	seg: usize,
+	t: f32,
+	node_blend: f32,
+) -> f32 {
 	let len = segment_len(path, seg).max(1e-6);
 	let w_a = levels[seg];
 	let w_b = levels[seg + 1];
-	let w_linear = w_a + (w_b - w_a) * c.local_t;
+	let w_linear = w_a + (w_b - w_a) * t;
 
 	let blend = node_blend.max(0.0);
 	if blend <= 1e-6 {
 		return w_linear;
 	}
 
-	let s_from_a = c.local_t * len;
-	let s_from_b = (1.0 - c.local_t) * len;
+	let s_from_a = t * len;
+	let s_from_b = (1.0 - t) * len;
 	let mut w = w_linear;
 	let mut blend_w = 0.0;
 

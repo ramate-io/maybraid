@@ -124,3 +124,21 @@ fn populated_grove_is_deterministic_and_non_empty() -> Result<()> {
 		&FlatTerrainSample::default(),
 	)
 }
+
+#[test]
+fn lantern_and_moon_crowns_keep_their_colors_across_placements() -> Result<()> {
+	// Check the actual material draw, including seeds that pick the second slot.
+	for seed in -128..128 {
+		let pick = |cell: StorytellersCell| {
+			cell.canopy_palette_mix()
+				.pick_color(seed)
+				.map(|color| color.to_linear())
+				.ok_or_else(|| anyhow::anyhow!("missing canopy color for {cell:?}"))
+		};
+		let rose = pick(StorytellersCell::PinkLanternStorybook)?;
+		let moon = pick(StorytellersCell::BlueMoonStorybook)?;
+		assert!(rose.red > rose.green && rose.red > rose.blue);
+		assert!(moon.blue > moon.green && moon.blue > moon.red);
+	}
+	Ok(())
+}

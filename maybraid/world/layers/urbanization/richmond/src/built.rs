@@ -16,7 +16,7 @@ use urbanization_layer_model::UrbanSetting;
 use crate::artifact::BuiltDevelopment;
 use crate::developments::RichmondDevelopment;
 use crate::ground::RichmondGround;
-use crate::host::DevelopmentHosts;
+use crate::host::{DevelopmentHosts, PreparedHost};
 /// Buildings fitted to one filled [`RichmondDevelopment`] over ground `G`.
 pub struct Built<G> {
 	pub development: BuiltDevelopment,
@@ -58,14 +58,64 @@ impl<G: RichmondGround> hcsg::GenerationScheme for Built<G> {
 	}
 }
 
-/// One level: the [`UrbanSetting`] and a nested host per building, each
-/// streaming its own levels.
+/// Separate presentation demand keeps expensive collision geometry out of
+/// distant POI, language and furnishing queries for the same development.
+pub struct PreparedBuilt<G> {
+	hosts: Vec<PreparedHost>,
+	setting: UrbanSetting,
+	setting_at: Vec3,
+	_ground: PhantomData<fn() -> G>,
+}
+
+impl<G> PreparedBuilt<G> {
+	fn new(built: &Built<G>) -> Self {
+		let hosts = built
+			.development
+			.hosts()
+			.iter()
+			.map(|host| host.prepare(Some(built.setting.id)))
+			.collect();
+		Self { hosts, setting: built.setting, setting_at: built.setting_at, _ground: PhantomData }
+	}
+}
+
+impl<G: RichmondGround> hcsg::GenerationScheme for PreparedBuilt<G> {
+	lod::hcsg_index_scale!(crate::storage::COLUMN_INDEX_SCALE);
+
+	fn original_ids_for(cx: &mut GenerationContext, region: Aabb3d) -> Vec<OriginalId> {
+		cx.original_ids_for::<Built<G>>(region)
+	}
+
+	fn build_with_id(cx: &mut GenerationContext, id: Id) -> Option<(Self, Aabb3d)> {
+		let (built, bounds) = cx.get_or_generate_stored::<Built<G>>(id)?;
+		Some((Self::new(&built), bounds))
+	}
+}
+
+// Preserve direct use outside the HCSG presenter.
 impl<G: RichmondGround> LodScene for Built<G> {
 	fn scene_lod_status(&self, _lod_ref: &LodRef) -> LodSceneStatus {
 		LodSceneStatus::Unchanged
 	}
 
 	fn scene_with_level(&self, lod_ref: &LodRef, _level: LodSceneLevel) -> impl Scene + 'static {
+		PreparedBuilt::new(self).scene(lod_ref)
+	}
+}
+
+/// One setting and its nested building hosts. Each streams its own levels.
+impl<G: RichmondGround> LodScene for PreparedBuilt<G> {
+	fn scene_lod_status(&self, _lod_ref: &LodRef) -> LodSceneStatus {
+		LodSceneStatus::Unchanged
+	}
+
+	fn scene_with_level(&self, lod_ref: &LodRef, _level: LodSceneLevel) -> impl Scene + 'static {
+		self.scene(lod_ref)
+	}
+}
+
+impl<G> PreparedBuilt<G> {
+	fn scene(&self, lod_ref: &LodRef) -> impl Scene + 'static {
 		let setting = self.setting;
 		let at = Transform::from_translation(self.setting_at);
 		let mut children: Vec<Box<dyn Scene>> = vec![Box::new(bsn! {
@@ -73,12 +123,7 @@ impl<G: RichmondGround> LodScene for Built<G> {
 			template(move |_ctx| Ok(setting))
 			~{at}
 		})];
-		children.extend(
-			self.development
-				.hosts()
-				.iter()
-				.map(|host| host.scene(Some(setting.id), lod_ref)),
-		);
+		children.extend(self.hosts.iter().map(|host| host.scene(lod_ref)));
 		scene_children(children)
 	}
 }

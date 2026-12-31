@@ -125,6 +125,14 @@ jobs:
           export MAYBRAID_RESOLUTION=960x540
           export MAYBRAID_VISUAL_STYLE=sharp
           export MAYBRAID_RENDER_SCALE=0.5
+          # Full foliage draws can stall lavapipe in long world runs and map
+          # views. The origin walk keeps the default vegetation and shadows.
+          case "${{ matrix.script }}" in
+            smoke-pause-menu|smoke-mobs-guard|smoke-player-down)
+              export MAYBRAID_SHADOWS=off
+              export MAYBRAID_SKIP_CAMERA_DRAWS=foliage
+              ;;
+          esac
           xvfb-run -a -s "-screen 0 1280x720x24 -ac +extension GLX +render -noreset" \
             bin/script-smoke.sh "${{ matrix.script }}"
 

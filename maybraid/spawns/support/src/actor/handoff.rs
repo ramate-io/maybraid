@@ -6,7 +6,7 @@ use characters::{CharacterLocomotion, LocomotionCapsule};
 use chunk::cascade::CascadeChunk;
 
 mod coverage;
-use coverage::Footprint;
+pub use coverage::terrain_covers_capsule;
 use lod_avian::PhysicsInteractionLayer;
 use std::time::Duration;
 
@@ -127,41 +127,39 @@ impl SupportGeometry<'_, '_> {
 		if !support.is_some_and(|hit| self.terrain.contains(hit.entity)) {
 			return true;
 		}
-		Footprint::capsule(position, hull.radius).covered_by(
-			self.terrain
-				.iter()
-				.filter_map(|(entity, chunk)| {
-					let (
-						position,
-						rotation,
-						collider,
-						fixed_layers,
-						sensor,
-						disabled,
-						body_disabled,
-						body,
-					) = self.colliders.get(entity).ok()?;
-					if sensor
-						|| disabled || body_disabled
-						|| body.is_some_and(|body| self.disabled_bodies.contains(body.body))
-						|| !fixed_layers.memberships.has_all(PhysicsInteractionLayer::Fixed)
-						|| !fixed_layers.interacts_with(*layers)
-					{
-						return None;
-					}
-					let chunk = chunk?;
-					// Durham vertices are local to chunk.origin. Do not credit stale
-					// authored bounds after a collider has moved, rotated, or scaled.
-					if position.0 != chunk.origin
-						|| (rotation.0 != Quat::IDENTITY && rotation.0 != -Quat::IDENTITY)
-						|| collider.scale() != Vec3::ONE
-					{
-						return None;
-					}
-					Some(Footprint::chunk(chunk))
-				})
-				.flatten()
-				.flatten(),
+		terrain_covers_capsule(
+			position,
+			hull.radius,
+			self.terrain.iter().filter_map(|(entity, chunk)| {
+				let (
+					position,
+					rotation,
+					collider,
+					fixed_layers,
+					sensor,
+					disabled,
+					body_disabled,
+					body,
+				) = self.colliders.get(entity).ok()?;
+				if sensor
+					|| disabled || body_disabled
+					|| body.is_some_and(|body| self.disabled_bodies.contains(body.body))
+					|| !fixed_layers.memberships.has_all(PhysicsInteractionLayer::Fixed)
+					|| !fixed_layers.interacts_with(*layers)
+				{
+					return None;
+				}
+				let chunk = chunk?;
+				// Durham vertices are local to chunk.origin. Do not credit stale
+				// authored bounds after a collider has moved, rotated, or scaled.
+				if position.0 != chunk.origin
+					|| (rotation.0 != Quat::IDENTITY && rotation.0 != -Quat::IDENTITY)
+					|| collider.scale() != Vec3::ONE
+				{
+					return None;
+				}
+				Some(chunk)
+			}),
 		)
 	}
 

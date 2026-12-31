@@ -489,6 +489,12 @@ mod tests {
 	fn publish_lush_origin_cells() -> anyhow::Result<HcsgStorage> {
 		let storage = HcsgStorage::default();
 		storage.seed(lush_selection(), universal_bounds());
+		// These reward tests require a banyan grove. The typical upper canopy
+		// is a biome tuning choice and can change independently of rewards.
+		let extent = ForestExtent::default_cell();
+		let mut banyan = ChicoForest::select_layering(extent, LayeringKind::LushJungle);
+		banyan.layers.upper_canopy = Some(ForestGroveKind::TradeWinds);
+		storage.publish(extent.id(), std::sync::Arc::new(banyan), extent.aabb());
 		let mut cx = GenerationContext::new(&storage);
 		let forest = cx
 			.get_or_generate::<ChicoForest>(ForestExtent::default_cell().id())

@@ -5,7 +5,7 @@ use avian3d::{
 	parry::{
 		math::Pose,
 		query::{cast_shapes, Ray, RayCast, ShapeCastOptions},
-		shape::{Ball, Cuboid, SharedShape},
+		shape::{Ball, Cuboid, SharedShape, TriMeshFlags},
 	},
 	prelude::{Collider, RigidBody},
 };
@@ -31,15 +31,41 @@ struct Region {
 	shapes: Arc<[OnceLock<SharedShape>]>,
 	entity: Entity,
 	resident: bool,
+	sand: Arc<OnceLock<Option<SharedShape>>>,
+	sand_body: Option<Entity>,
 }
 
 impl Region {
 	fn new(patch: Arc<Patch>, sentinel: Entity, previous: Option<&Self>) -> Self {
+		let previous = previous.filter(|r| Arc::ptr_eq(&patch, &r.patch));
 		let shapes = previous
-			.filter(|r| Arc::ptr_eq(&patch, &r.patch))
 			.map(|r| r.shapes.clone())
 			.unwrap_or_else(|| (0..patch.blocks.len()).map(|_| OnceLock::new()).collect());
-		Self { patch, shapes, entity: sentinel, resident: false }
+		let sand = previous.map(|r| r.sand.clone()).unwrap_or_default();
+		Self { patch, shapes, entity: sentinel, resident: false, sand, sand_body: None }
+	}
+
+	fn sand_shape(&self) -> Option<&SharedShape> {
+		let dunes = self.patch.dunes.as_ref()?;
+		self.sand
+			.get_or_init(|| {
+				SharedShape::trimesh_with_flags(
+					dunes.vertices.clone(),
+					dunes.triangles.clone(),
+					TriMeshFlags::FIX_INTERNAL_EDGES,
+				)
+				.ok()
+			})
+			.as_ref()
+	}
+
+	fn retire(&self, commands: &mut Commands) {
+		if self.resident {
+			commands.entity(self.entity).try_despawn();
+		}
+		if let Some(body) = self.sand_body {
+			commands.entity(body).try_despawn();
+		}
 	}
 
 	fn shape(&self, i: usize) -> &SharedShape {
@@ -54,7 +80,16 @@ impl Region {
 		// Avoid constructing any hull for distant blocks missed by the ray.
 		let bounds = Cuboid::new(b.half * 1.5 + radius);
 		bounds.cast_local_ray(&local, limit, true)?;
-		let shape = self.shape(i);
+		Self::cast_shape(self.shape(i), local, rot, limit, radius)
+	}
+
+	fn cast_shape(
+		shape: &SharedShape,
+		local: Ray,
+		rot: Quat,
+		limit: f32,
+		radius: f32,
+	) -> Option<(f32, Vec3)> {
 		let (time, normal) = if radius > 0. {
 			let hit = cast_shapes(
 				&Pose::IDENTITY,
@@ -71,7 +106,7 @@ impl Region {
 			let hit = shape.cast_local_ray_and_get_normal(&local, limit, true)?;
 			(hit.time_of_impact, hit.normal)
 		};
-		Some((time, (rot * normal).normalize_or(-ray.dir)))
+		Some((time, (rot * normal).normalize_or(-(rot * local.dir))))
 	}
 
 	fn compound(&self) -> Option<(Vec3, Collider)> {
@@ -110,18 +145,29 @@ impl RockQuery {
 		let ray = Ray::new(origin, *direction);
 		let regions = self.regions.read().unwrap_or_else(PoisonError::into_inner);
 		for region in regions.values() {
-			if skip_resident && region.resident {
+			if skip_resident && (region.resident || region.sand_body.is_some()) {
 				continue;
 			}
 			let p = crate::origin(region.patch.owner) + SIDE * 0.5;
+			let apron = if region.patch.dunes.is_some() { crate::dune::RIDGE_APRON } else { 12. };
 			let bounds = Cuboid::new(Vec3::new(
-				SIDE * 0.5 + 12. + radius,
+				SIDE * 0.5 + apron + radius,
 				100000.,
-				SIDE * 0.5 + 12. + radius,
+				SIDE * 0.5 + apron + radius,
 			));
 			let local = Ray::new(ray.origin - Vec3::new(p.x, 0., p.y), ray.dir);
 			if bounds.cast_local_ray(&local, limit, true).is_none() {
 				continue;
+			}
+			if let Some(dunes) = &region.patch.dunes {
+				let local = Ray::new(ray.origin - dunes.root, ray.dir);
+				if let Some((distance, normal)) = region.sand_shape().and_then(|shape| {
+					Region::cast_shape(shape, local, Quat::IDENTITY, limit, radius)
+				}) {
+					limit = distance;
+					let entity = region.sand_body.unwrap_or(region.entity);
+					best = Some((dunes.id, DistantHit::Solid { distance, normal, entity }));
+				}
 			}
 			for (i, b) in region.patch.blocks.iter().enumerate() {
 				if let Some((distance, normal)) = region.hit(i, &ray, limit, radius) {
@@ -161,12 +207,16 @@ struct Physics {
 	revision: Option<u64>,
 }
 
-fn required(at: Vec2, keys: &mut BTreeSet<Owner>) {
+fn required(world: u32, at: Vec2, keys: &mut BTreeSet<Owner>) {
 	let (x, z) = owner(at);
 	for i in x - 1..=x + 1 {
 		for j in z - 1..=z + 1 {
 			let delta = (at - crate::origin((i, j)) - SIDE * 0.5).abs() - SIDE * 0.5;
-			if delta.max(Vec2::ZERO).length_squared() <= 48. * 48. {
+			let distance = delta.max(Vec2::ZERO).length_squared();
+			if distance <= 48. * 48.
+				|| (distance <= (crate::dune::RIDGE_APRON + 32.).powi(2)
+					&& crate::dune::ridge_site(world, (i, j)))
+			{
 				keys.insert((i, j));
 			}
 		}
@@ -185,12 +235,13 @@ fn maintain(
 	layout: Option<Res<TerrainCellLayout>>,
 	storage: Option<Res<HcsgStorage>>,
 	exclusions: Option<Res<RockExclusions>>,
+	sand: Option<Res<SandCover>>,
 ) {
 	let s = &mut *local;
 	if !settings.enabled || !settings.active {
 		if s.epoch.is_some() {
-			for entity in s.held.values().filter(|r| r.resident).map(|r| r.entity) {
-				commands.entity(entity).try_despawn();
+			for region in s.held.values() {
+				region.retire(&mut commands);
 			}
 			if let Some(e) = s.sentinel {
 				commands.entity(e).try_despawn();
@@ -208,8 +259,8 @@ fn maintain(
 	let Ok(epoch) = demand.try_epoch() else { return };
 	let world = config.seed;
 	if s.epoch != Some((epoch, world)) {
-		for entity in s.held.values().filter(|r| r.resident).map(|r| r.entity) {
-			commands.entity(entity).try_despawn();
+		for region in s.held.values() {
+			region.retire(&mut commands);
 		}
 		*s = Physics { epoch: Some((epoch, world)), sentinel: s.sentinel, ..default() };
 	}
@@ -218,16 +269,14 @@ fn maintain(
 		.get_or_insert_with(|| commands.spawn(Name::new("Distant rocks")).id());
 	let mut keys = BTreeSet::new();
 	for actor in &actors {
-		required(actor.translation.xz(), &mut keys);
+		required(world, actor.translation.xz(), &mut keys);
 	}
 	let mut dirty = s.revision != Some(field.revision);
 	s.held.retain(|k, region| {
 		if keys.contains(k) {
 			return true;
 		}
-		if region.resident {
-			commands.entity(region.entity).try_despawn();
-		}
+		region.retire(&mut commands);
 		dirty = true;
 		false
 	});
@@ -248,7 +297,9 @@ fn maintain(
 			if s.pending.len() >= 4 {
 				continue;
 			}
-			let Ok(ground) = Ground::gather(&storage, &layout, k, exclusions.as_deref()) else {
+			let Ok(ground) =
+				Ground::gather(&storage, &layout, world, k, exclusions.as_deref(), sand.as_deref())
+			else {
 				continue;
 			};
 			s.pending.insert(
@@ -274,6 +325,20 @@ fn maintain(
 			region.entity = entity;
 			region.resident = true;
 		}
+		// Avian compounds take convex parts. The concave sand sheet needs
+		// its own static trimesh so the hollow between horns remains open.
+		if let (Some(dunes), Some(shape)) = (&patch.dunes, region.sand_shape()) {
+			region.sand_body = Some(
+				commands
+					.spawn((
+						RigidBody::Static,
+						PhysicsInteractionLayer::fixed_layers(),
+						Collider::from(shape.clone()),
+						Transform::from_translation(dunes.root),
+					))
+					.id(),
+			);
+		}
 		dirty = true;
 		s.held.insert(k, region);
 	}
@@ -281,7 +346,7 @@ fn maintain(
 		let mut regions = index.0.regions.write().unwrap_or_else(PoisonError::into_inner);
 		let mut next = s.held.clone();
 		for (&k, patch) in &field.patches {
-			if !patch.blocks.is_empty() {
+			if !patch.blocks.is_empty() || patch.dunes.is_some() {
 				next.entry(k)
 					.or_insert_with(|| Region::new(patch.clone(), sentinel, regions.get(&k)));
 			}
@@ -295,6 +360,81 @@ fn maintain(
 mod tests {
 	use super::*;
 	use lod::LodViewer;
+
+	#[test]
+	fn sand_uses_the_same_crest_for_fixed_and_distant_support() -> anyhow::Result<()> {
+		check_crest(false)?;
+		check_crest(true)
+	}
+
+	fn check_crest(broad: bool) -> anyhow::Result<()> {
+		let key = if broad {
+			(-32..32)
+				.map(|x| (x, 32))
+				.find(|&k| crate::dune::ridge_site(42, k))
+				.ok_or_else(|| anyhow::anyhow!("no ridge site"))?
+		} else {
+			(-12, 32)
+		};
+		let dunes =
+			Dunes::generate(42, key, 1., broad, |_| Ok(Surface { bed: 600., water: None }), &[])
+				.map_err(|e| anyhow::anyhow!("{e:?}"))?
+				.ok_or_else(|| anyhow::anyhow!("missing dunes"))?;
+		let crest = if broad {
+			// Probe a shoulder beyond the ordinary owner's query bounds.
+			let p = dunes.root + dunes.vertices[23 * 11 + 6];
+			assert!(
+				(p.xz() - crate::origin(key) - SIDE * 0.5).abs().max_element() > SIDE * 0.5 + 12.
+			);
+			p
+		} else {
+			dunes.root
+				+ dunes
+					.vertices
+					.iter()
+					.copied()
+					.max_by(|a, b| a.y.total_cmp(&b.y))
+					.ok_or_else(|| anyhow::anyhow!("no crest"))?
+		};
+		assert!(crest.y > 601.);
+		let ray = Ray3d::new(crest + Vec3::Y * 6., Dir3::NEG_Y);
+		let id = dunes.id;
+		let patch = Arc::new(Patch { owner: key, blocks: vec![], dunes: Some(dunes), overflow: 0 });
+		let mut app = App::new();
+		app.add_plugins(MinimalPlugins)
+			.insert_resource(RockSettings { enabled: true, ..default() })
+			.init_resource::<RockField>()
+			.init_resource::<HcsgDemand>()
+			.init_resource::<HcsgStorage>()
+			.init_resource::<TerrainCellLayout>()
+			.insert_resource(TerrainConfig::new(42));
+		install(&mut app);
+		app.world_mut().resource_mut::<RockField>().patches.insert(key, patch);
+		let index = app.world().resource::<RockIndex>().0.clone();
+		app.update();
+		let (hit, distance) =
+			index.first_hit(ray, 12.).ok_or_else(|| anyhow::anyhow!("no surface"))?;
+		assert_eq!(hit, id);
+		assert!((distance - 6.).abs() < 0.001);
+		let swept = index
+			.cast(ray.origin, ray.direction, 12., 0.25)
+			.ok_or_else(|| anyhow::anyhow!("no sweep"))?;
+		assert!(swept.distance() < distance);
+		let actor = app.world_mut().spawn((RockActor, Transform::from_translation(crest))).id();
+		app.update();
+		let world = app.world_mut();
+		let (collider, t) = world.query::<(&Collider, &Transform)>().single(world)?;
+		let (near, _) = collider
+			.cast_ray(t.translation, t.rotation, ray.origin, *ray.direction, 12., true)
+			.ok_or_else(|| anyhow::anyhow!("no fixed contact"))?;
+		assert!((near - distance).abs() < 0.001);
+		assert!(index.cast(ray.origin, ray.direction, 12., 0.).is_none());
+		world.despawn(actor);
+		app.update();
+		assert_eq!(app.world_mut().query::<&Collider>().iter(app.world()).count(), 0);
+		assert_eq!(index.first_hit(ray, 12.), Some((hit, distance)));
+		Ok(())
+	}
 
 	#[test]
 	fn tapered_edges_and_sweeps_share_one_lazy_hull() {
@@ -342,10 +482,10 @@ mod tests {
 			yaw: 0.6,
 			dip: 0.1,
 			tone: 0.,
-			wet: 0.,
+			water_level: None,
 			support: 0.,
 		};
-		let patch = Arc::new(Patch { owner: key, blocks: vec![block], overflow: 0 });
+		let patch = Arc::new(Patch { owner: key, blocks: vec![block], dunes: None, overflow: 0 });
 		app.world_mut().resource_mut::<RockField>().patches.insert(key, patch.clone());
 		let viewer = app.world_mut().spawn((LodViewer, Transform::from_translation(center))).id();
 		let actor = app.world_mut().spawn((RockActor, Transform::from_translation(center))).id();

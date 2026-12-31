@@ -4525,8 +4525,10 @@ dependencies = [
  "lod",
  "lod-avian",
  "log",
+ "procedural-common",
  "render-item",
  "terrain-shaders",
+ "terrain-watersheds",
 ]
 
 [[package]]
@@ -7929,6 +7931,7 @@ dependencies = [
  "tempfile",
  "terrain-layer-model",
  "terrain-rock-field",
+ "terrain-shaders",
  "tether-intelligence",
  "threat-intelligence",
  "threat-intelligence-damage",
@@ -12442,6 +12445,7 @@ dependencies = [
  "durham",
  "lod",
  "lod-avian",
+ "terrain-watersheds",
  "vegetation-grass-field",
  "vegetation-shaders",
 ]

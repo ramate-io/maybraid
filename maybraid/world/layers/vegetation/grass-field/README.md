@@ -95,9 +95,17 @@ device capabilities, so generation order cannot lock in CPU-authored tufts.
 
 The primary and low layers share a rotated world-space growth field. Within
 each accepted site the GPU distributes roots over the tangent plane with a
-progressive sequence. Each LOD uses a prefix of the same roots. Multipart
-flowers and reeds share their stem position. Ferns and accents keep their
-individual clump shapes.
+progressive sequence. Each LOD uses a prefix of the same roots. The first
+four lanes keep separate, taller blades so a thinning bed still has a canopy.
+Multipart flowers and reeds start after those lanes and share a stem within
+each plant. Ferns and accents keep their individual clump shapes.
+
+Single-segment cards have no intermediate vertices to show a curved crest.
+The shader limits their droop and pins each base corner at its own rest
+position, preserving width through wind and parting. By default the grove
+card band keeps two or three upright blades per bed before the outer fade.
+It thins them alongside the ground strokes over the last 18 m of the 90 m
+range, or from the card transition if that comes later.
 
 Coarse culling retains grove spans. Movement beyond 2 m refreshes per-site
 bands inside those spans without repopulating grass. Accents and tall spears
@@ -150,7 +158,7 @@ CPU and GPU use the same ordinals, including sparse arena offsets. Consequently
 capacity never depends on GPU invocation order. Culled/density-rejected sites
 and lanes absent at coarse LOD can leave unused reservations; no extra packing
 pass recovers them. Counts are bounded by the same cap even when all sites are
-near. GPU list allocation grows to at most eight candidates per site (rounded
+near. GPU list allocation allows up to 64 lanes per site (rounded
 by the shared allocator); the uniform enforces the configured cap exactly.
 Resident “blade” counters count descriptors/sites; submitted counts and indirect
 arguments count expanded ribbon instances.

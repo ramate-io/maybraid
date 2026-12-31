@@ -42,6 +42,9 @@ pub mod world_encounter;
 pub mod world_debug;
 
 mod mob_spawn;
+mod physics_transforms;
+#[cfg(target_os = "macos")]
+mod pipeline_warmup;
 mod pitch;
 mod player_lifecycle;
 mod player_position;
@@ -244,6 +247,7 @@ fn mark_encounter_ooze_targets(
 impl Plugin for WorldPlugin {
 	fn build(&self, app: &mut App) {
 		register_motor_traction_physics(app);
+		physics_transforms::configure(app);
 		app.init_resource::<lod::LodJobCounter>()
 			.insert_resource(PlaygroundMode::Character)
 			.insert_resource(PlaygroundDiag {
@@ -346,6 +350,8 @@ impl Plugin for WorldPlugin {
 			),
 		);
 		render_scale::configure(app);
+		#[cfg(target_os = "macos")]
+		pipeline_warmup::configure(app);
 		screenshot::configure(app);
 		app.add_systems(PostStartup, spawn_default_braidman)
 			.add_systems(

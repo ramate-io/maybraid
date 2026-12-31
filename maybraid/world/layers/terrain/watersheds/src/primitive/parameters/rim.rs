@@ -6,6 +6,8 @@
 /// Raise-only bank band and rim-height noise recipe.
 #[derive(Debug, Clone, Copy)]
 pub struct RimParams {
+	/// Keep incoming cliffs above the bank target; false retains the shelf recipe.
+	pub minimum_containment: bool,
 	/// Berm width outside wet support (world units).
 	pub width: f32,
 	/// Raise above shelf / free surface before height noise.
@@ -27,6 +29,7 @@ pub struct RimParams {
 impl Default for RimParams {
 	fn default() -> Self {
 		Self {
+			minimum_containment: false,
 			width: 4.0,
 			lift: 1.1,
 			shelf_anchor: None,

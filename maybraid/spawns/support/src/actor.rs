@@ -9,6 +9,7 @@ use characters::{CharacterLocomotion, LocomotionCapsule};
 use lod_avian::PhysicsInteractionLayer;
 
 mod handoff;
+pub use handoff::terrain_covers_capsule;
 
 use crate::actor::handoff::{
 	confirm_actor_support, guard_actor_support, PoseRejection, SettlingSupport, SupportGeometry,

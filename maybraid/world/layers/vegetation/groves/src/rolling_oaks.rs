@@ -70,19 +70,19 @@ pub struct RollingOaksStorybook {
 
 const ROLLING_BRAID_OAK: RollingOaksBraidOak = RollingOaksBraidOak {
 	height: UnitRange::new(5.0, 20.0),
-	canopy_spread: UnitRange::new(2.0, 7.0),
+	canopy_spread: UnitRange::new(3.2, 9.5),
 	canopy_density: MODERATE_CANOPY_DENSITY,
 };
 
 const RARE_TALL_ROLLING_BRAID_OAK: RollingOaksBraidOak = RollingOaksBraidOak {
 	height: UnitRange::new(20.0, 32.0),
-	canopy_spread: UnitRange::new(5.0, 11.0),
+	canopy_spread: UnitRange::new(6.5, 14.0),
 	canopy_density: MODERATE_CANOPY_DENSITY,
 };
 
 const RARE_SENTINEL_ROLLING_BRAID_OAK: RollingOaksBraidOak = RollingOaksBraidOak {
 	height: UnitRange::new(28.0, 40.0),
-	canopy_spread: UnitRange::new(7.0, 14.0),
+	canopy_spread: UnitRange::new(9.0, 18.0),
 	canopy_density: MODERATE_CANOPY_DENSITY,
 };
 
@@ -136,8 +136,7 @@ const ROLLING_STORYBOOK_CANOPY_MIX: PaletteMix = PaletteMix::new(&[
 impl RollingOaksCell {
 	/// Authored ordered distribution: explicit `None`, then variants in declaration order.
 	///
-	/// Placed weights total `2.55`; the `None` weight of `12.4` puts the placed share at
-	/// `2.55 / 14.95 ≈ 0.17`, mid RFC `DENSITY_RANGE` (`0.08..0.24`).
+	/// The placed share before terrain constraints and young trees is `2.55 / 10.65 ≈ 0.239`.
 	pub fn distribution() -> GroveDistribution<Self> {
 		let braid_oak =
 			PlacementConstraints::new(UnitRange::new(0.0, 1.0), UnitRange::new(0.0, 0.48));
@@ -148,7 +147,7 @@ impl RollingOaksCell {
 		let storybook =
 			PlacementConstraints::new(UnitRange::new(0.0, 1.0), UnitRange::new(0.0, 0.54));
 		GroveDistribution::new(vec![
-			GroveBucket::none(12.4),
+			GroveBucket::none(8.1),
 			GroveBucket::placed(2.0, braid_oak, Self::RollingBraidOak),
 			GroveBucket::placed(0.15, tall_braid_oak, Self::RareTallRollingBraidOak),
 			GroveBucket::placed(0.05, sentinel_braid_oak, Self::RareSentinelRollingBraidOak),

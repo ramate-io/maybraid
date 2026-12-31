@@ -12,8 +12,8 @@ pub(super) fn patch(tile: &ForestGroveTile, sites: Vec<GrovePlantSite>) -> Grass
 	// Overlap neighbouring cells in continuous stands. Understory plants
 	// keep discrete crowns and the smaller lane budget of a single tuft.
 	let (species, radius) = match tile {
-		CommonTufts(_) => (GrassSpecies::flowers(), Some(2.4)),
-		WildGrass(_) => (GrassSpecies::dry(), Some(1.65)),
+		CommonTufts(_) => (GrassSpecies::flowers(), Some(2.7)),
+		WildGrass(_) => (GrassSpecies::dry(), Some(1.95)),
 		TallGrass(_) => (GrassSpecies::reed(), Some(1.85)),
 		MonsterGrass(_) => (GrassSpecies::monster(), Some(2.25)),
 		BraidGrass(_) => {
@@ -21,8 +21,8 @@ pub(super) fn patch(tile: &ForestGroveTile, sites: Vec<GrovePlantSite>) -> Grass
 			coral.palette.tip_rgb = Vec3::new(0.88, 0.13, 0.27);
 			(coral, Some(2.1))
 		}
-		TropicalUndergrowth(_) => (GrassSpecies::fern(), None),
-		TropicalTufts(_) => (GrassSpecies::tropical(), None),
+		TropicalUndergrowth(_) => (GrassSpecies::fern(), Some(1.5)),
+		TropicalTufts(_) => (GrassSpecies::tropical(), Some(2.75)),
 		BushScrub(_) => (GrassSpecies::dry(), None),
 		_ => unreachable!("only recipes with grass sites produce ground cover"),
 	};
@@ -53,6 +53,8 @@ mod tests {
 		let world = forest_world_sample();
 		for (kind, form) in [
 			(CommonTufts, GrassForm::Flowers),
+			(TropicalTufts, GrassForm::Meadow),
+			(TropicalUndergrowth, GrassForm::Fern),
 			(BraidGrass, GrassForm::Flowers),
 			(MonsterGrass, GrassForm::Spear),
 			(TallGrass, GrassForm::Reed),

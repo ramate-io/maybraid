@@ -31,7 +31,9 @@ impl ReachSegment {
 		}
 		let dir = ab / len;
 		let rel = p - self.a;
-		let z = (rel.dot(dir) / len).clamp(0.0, 1.0);
+		// Dividing the same dot products gives an exact fraction at
+		// both shared endpoints, even for long, oblique segments.
+		let z = (rel.dot(ab) / ab.length_squared()).clamp(0.0, 1.0);
 		let perp = Vec2::new(-dir.y, dir.x);
 		let x = rel.dot(perp);
 		(z, x)
