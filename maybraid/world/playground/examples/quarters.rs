@@ -37,8 +37,8 @@ use std::{
 	time::Duration,
 };
 use urbanization_developments::quarters::{
-	CourtPlan, CourtRoom, ExchangePlan, Finish, Form, Instance, MarketTradition, Quarter,
-	QuarterKind, ShopFloor, View, WeirFloor, WeirPlan,
+	CourtPlan, CourtRoom, ExchangePaving, ExchangePlan, Finish, Form, Instance, MarketTradition,
+	Quarter, QuarterKind, ShopFloor, View, WeirFloor, WeirPlan,
 };
 use world_player::PlaygroundMode;
 
@@ -57,6 +57,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 	std::fs::create_dir_all(&output)?;
 	let seed = args.next().map(|v| v.parse()).transpose()?.unwrap_or(73);
 	let mut selected: Vec<_> = args.collect();
+	let inlaid = selected.iter().any(|arg| arg == "--inlaid");
+	selected.retain(|arg| arg != "--inlaid");
 	let ridge = selected.first().is_some_and(|arg| arg == "ridge");
 	let hillside = ridge || selected.first().is_some_and(|arg| arg == "souk");
 	if hillside {
@@ -81,7 +83,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 		if hillside {
 			break;
 		}
-		let mut q = Quarter::generate(kind, seed);
+		let mut q = if kind == QuarterKind::Exchange && inlaid {
+			Quarter::exchange(seed, ExchangePaving::Inlaid)
+		} else {
+			Quarter::generate(kind, seed)
+		};
 		q.views.retain(|v| selected.is_empty() || selected.iter().any(|n| n == v.name));
 		if !selected.is_empty() {
 			q.views.sort_by_key(|v| selected.iter().position(|n| n == v.name));
@@ -241,6 +247,7 @@ fn surface_material(
 		| Finish::Basalt
 		| Finish::Tessera
 		| Finish::Flagstone
+		| Finish::MarketFlags
 		| Finish::Pavers => RECIPE_STONE,
 		Finish::Wood => RECIPE_WOOD,
 		Finish::Tile | Finish::Enamel => RECIPE_TERRACOTTA,
@@ -270,6 +277,7 @@ fn surface_material(
 		Finish::Flagstone => 5.,
 		Finish::Brocade => 3.,
 		Finish::Pavers => 6.,
+		Finish::MarketFlags => 7.,
 		Finish::Enamel => 1.,
 		Finish::Cast | Finish::Linen => 1.,
 		Finish::Frit | Finish::Sailcloth => 2.,
@@ -281,7 +289,11 @@ fn surface_material(
 		_ if upright => 1.,
 		_ => 0.,
 	};
-	let axis = if kind == Finish::Pavers { (site.rotation * Vec3::X).xz() } else { Vec2::ZERO };
+	let axis = if matches!(kind, Finish::Pavers | Finish::MarketFlags) {
+		(site.rotation * Vec3::X).xz()
+	} else {
+		Vec2::ZERO
+	};
 	let mut surface = UrbanSurfaceMaterial::from_material_ref(
 		&MaterialRef::named(recipe)
 			.with_palette([base, accent])

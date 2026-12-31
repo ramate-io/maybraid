@@ -17,12 +17,29 @@ const MADDER: u32 = 0xa33b34;
 const DYES: [u32; 6] = [MADDER, INDIGO, SUN, JADE, 0x922957, 0xbe6633];
 const PLASTERS: [u32; 6] = [LIME, 0xe39e67, 0xf0c790, 0xe5a64f, 0xe38464, 0xf7d5a6];
 
-pub(super) fn build(q: &mut Quarter, seed: u32) {
+/// Select the trade road independently of the merchant register.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ExchangePaving {
+	Flagstone,
+	Inlaid,
+}
+impl Quarter {
+	pub fn exchange(seed: u32, paving: ExchangePaving) -> Self {
+		let mut q = Self::default();
+		build(&mut q, seed, paving);
+		q
+	}
+}
+
+pub(super) fn build(q: &mut Quarter, seed: u32, paving: ExchangePaving) {
 	let hash = SeededHash::new(seed);
 	let mut plan = ExchangePlan { houses: Vec::with_capacity(39) };
-	let marble = Finish::Pavers.tint(0xcaa680);
+	let paving = match paving {
+		ExchangePaving::Flagstone => Finish::MarketFlags.tint(0xcfac80),
+		ExchangePaving::Inlaid => Finish::Pavers.tint(0xcaa680),
+	};
 	ramparts(q, hash);
-	q.block(vec3(0., -2., 0.), vec3(46., 4., 78.), marble);
+	q.block(vec3(0., -2., 0.), vec3(46., 4., 78.), paving);
 	for s in [-1., 1.] {
 		q.block(vec3(32. * s, -2., 0.), vec3(18., 4., 66.), stone(0xae8361));
 	}
@@ -219,6 +236,9 @@ pub(super) fn build(q: &mut Quarter, seed: u32) {
 		vec3(1., 8., 3.),
 		1.24,
 	);
+	q.view("north-passage", vec3(0.89, 1.68, -43.4), vec3(-0.50, 3.32, -31.6), 1.18);
+	q.view("causeway", vec3(-6.5, 4.4, 55.6), vec3(0., 4.76, 39.), 1.01);
+	q.view("customs", vec3(1.13, 1.75, 49.4), vec3(-0.63, 4.57, 39.), 1.28);
 	q.view("rampart", vec3(9., 5.98, 39.), vec3(24., 4.36, 37.), 1.17);
 	q.view("town", vec3(35., 39., 76.), vec3(0., 5.2, -1.), 0.80);
 	q.view("lane", vec3(1.55, 1.75, 29.), vec3(-0.5, 3.2, 12.), 0.98);
@@ -283,11 +303,46 @@ fn scales(q: &mut Quarter, p: Vec3, r: f32, phase: f32) {
 	}
 }
 
+// The north lantern stands on the trade axis. Spring its base across
+// the road, keeping a clear route from the causeway to the fountain.
+fn lantern_passage(q: &mut Quarter) {
+	let spring = Vec3::Y * 2.62;
+	for side in [-1., 1.] {
+		let foot = Vec3::X * side * 3.48;
+		q.batter(foot + Vec3::Y * 2.89, vec3(2.56, 5.78, 6.72), 0.81, ashlar(0xb5845b));
+		q.block(foot + Vec3::Y * 2.59, vec3(2.55, 0.21, 6.88), stone(0xd8ae79));
+		q.arc(
+			spring + Vec3::Z * side * 3.39,
+			vec3(3.14, 2.82, 0.33),
+			Quat::IDENTITY,
+			180,
+			75,
+			tessera(0x235457),
+		);
+		q.arc(
+			spring + Vec3::Z * side * 3.56,
+			vec3(2.40, 2.13, 0.075),
+			Quat::IDENTITY,
+			180,
+			97,
+			GOLD,
+		);
+	}
+	q.arc(spring, vec3(4.34, 3.76, 6.56), Quat::IDENTITY, 180, 55, stone(0xd8ae79));
+	q.cylinder(Vec3::Y * 5.74, 4.43, 0.48, stone(0xbf865a));
+}
+
 fn tower(q: &mut Quarter, center: Vec3, r: f32, h: f32) {
 	// Keep the slender colonnade with its dome even at skyline distance.
 	q.group(Detail::Structure, |q| {
 		q.section(center, 0., |q| {
-			q.cone(Vec3::Y * (h - 6.) * 0.5, r * 1.24, r * 0.79, h - 6., 0xe69f60);
+			let (start, foot) = if r > 4. {
+				lantern_passage(q);
+				(5.96, r * 0.99)
+			} else {
+				(0., r * 1.24)
+			};
+			q.cone(Vec3::Y * (h - 6. + start) * 0.5, foot, r * 0.79, h - 6. - start, 0xe69f60);
 			q.cylinder(Vec3::Y * (h - 3.), r * 0.83, 6., 0xf3bf74);
 			for y in [h - 6., h - 0.4, h + 2.6] {
 				q.cone(Vec3::Y * (y - 0.3), r * 0.79, r * 1.09, 0.7, tile(JADE));
@@ -300,7 +355,7 @@ fn tower(q: &mut Quarter, center: Vec3, r: f32, h: f32) {
 					q.ball(vec3(0., h - 1.65, r * 0.83), vec3(0.31, 0.46, 0.12), INK);
 					q.cylinder(vec3(0., h + 1.18, r * 0.84), 0.16, 2.5, LIME);
 					q.beam(
-						vec3(0., 0.1, r * 1.24),
+						vec3(0., start + 0.1, foot),
 						vec3(0., h - 6.2, r * 0.79),
 						0.25,
 						stone(0xf0bf84),
@@ -645,35 +700,111 @@ fn crossing(q: &mut Quarter, z: f32) {
 	}
 }
 
-// Two stepped jambs mark the western and eastern guilds. The glazed
-// thread of the vault runs down the piers to meet the street mosaic.
-fn gate_pier(q: &mut Quarter, side: f32) {
-	let p = vec3(5.10 * side, 0., 12.98);
-	let dye = if side < 0. { MADDER } else { INDIGO };
-	q.block(p + Vec3::Y * 3.91, vec3(1.52, 7.82, 1.03), ashlar(0xbd8054));
-	for y in [0.54, 3.66, 7.53] {
-		q.block(p + Vec3::Y * y, vec3(1.72, 0.36, 1.32), tile(JADE));
-		q.block(p + Vec3::Y * (y + 0.24), vec3(1.82, 0.12, 1.37), LIME);
+// The counting houses echo the hanging scales without repeating the seal.
+// Two deep stone cheeks shade each graduated bronze strip. A crossbar
+// above carries the counterweight clear of the face.
+fn measure(q: &mut Quarter, h: f32) {
+	let bronze = brass(0xad7850);
+	q.block(vec3(0., 0., 0.), vec3(0.74, h, 0.10), glaze(0x163d43));
+	q.block(vec3(0., h * 0.5, 0.18), vec3(0.92, 0.12, 0.55), DARK);
+	q.beam(vec3(0., h * 0.5, 0.36), vec3(0., -0.24 * h, 0.36), 0.044, bronze);
+	q.batter(vec3(0., -0.29 * h, 0.36), vec3(0.24, 0.83, 0.24), 0.43, GOLD);
+	for j in 0..7 {
+		let w = if j % 3 == 0 { 0.32 } else { 0.15 };
+		q.block(
+			vec3(-0.36 + w * 0.5, -h * 0.4 + h * j as f32 * 0.13, 0.061),
+			vec3(w, 0.041, 0.045),
+			bronze,
+		);
 	}
-	for s in [-1., 1.] {
-		q.cylinder(p + vec3(s * 0.56, 2., 0.52), 0.12, 3.38, LIME);
-	}
-	q.block(p + vec3(0., 5.92, 0.58), vec3(1.04, 2.83, 0.09), cloth(dye));
-	q.rot(p + vec3(0., 5.91, 0.66), vec3(0.64, 0.64, 0.10), Quat::from_rotation_z(PI * 0.25), GOLD);
-	q.block(p + vec3(0., 5.91, 0.75), vec3(0.31, 0.31, 0.10), glaze(JADE));
-	q.batter(p + Vec3::Y * 8.18, vec3(1.36, 1.38, 0.89), 0.52, tessera(JADE));
-	q.batter(p + Vec3::Y * 9.09, vec3(0.67, 0.49, 0.48), 0.23, GOLD);
-	let lamp = p + vec3(0., 2.61, 1.06);
-	q.beam(lamp + Vec3::Y * 0.49, p + vec3(0., 3.45, 0.46), 0.10, wood(0x663624));
-	pendant(q, lamp, 3.10, 0.93);
-	q.light(lamp, 0xffc981, 1100., 4.);
 }
 
-/// The raised causeway enters between watch drums. A second, narrower
+// A high shaded watch gallery occupies the gap between a battered
+// sandstone abutment and a shallow copper roof. Local +Z faces out.
+fn watch(q: &mut Quarter) {
+	let stonework = ashlar(0xad7251);
+	let edge = stone(0xd8ae79);
+	let patina = alloy(0x235457);
+	q.batter(vec3(0., 1.61, 0.), vec3(5.75, 11.22, 5.32), 0.79, stonework);
+	q.batter(vec3(0., -1.64, 0.), vec3(6.04, 5.32, 5.66), 0.94, stone(0x815945));
+	// Split the outer face. The two narrow ribs also brace the deck.
+	for side in [-1., 1.] {
+		q.batter(vec3(side * 1.36, 2.12, 2.19), vec3(1.78, 10.6, 1.85), 0.68, stone(0xc49268));
+		q.batter(vec3(side * 1.35, 7.27, 2.18), vec3(1.32, 0.44, 1.43), 0.96, edge);
+		q.block(vec3(side * 1.37, 7.52, 2.23), vec3(1.44, 0.12, 1.58), patina);
+	}
+	q.section(vec3(0., 4.27, 2.44), 0., |q| measure(q, 5.1));
+	q.block(vec3(0., 7.21, 0.), vec3(4.86, 0.36, 4.78), edge);
+	q.block(vec3(0., 7.48, 0.), vec3(5.06, 0.23, 4.94), DARK);
+	q.batter(vec3(0., 7.89, 0.), vec3(4.85, 0.66, 4.78), 0.96, stonework);
+	q.block(vec3(0., 8.21, 0.), vec3(4.89, 0.067, 4.89), GOLD);
+	for s in [-1., 1.] {
+		for z in [-1.96, 1.96] {
+			q.beam(vec3(1.82 * s, 8.15, z), vec3(2.14 * s, 10.37, z), 0.26, CEDAR);
+			q.beam(vec3(1.45 * s, 8.15, z), vec3(1.68 * s, 10.09, z), 0.063, GOLD);
+		}
+		q.block(vec3(s * 2.06, 10.23, 0.), vec3(0.26, 0.24, 5.66), DARK);
+	}
+	// The two low screens leave a central opening. The offset fins cast
+	// narrow bars of shade even when the gallery is seen obliquely.
+	for side in [-1., 1.] {
+		for i in 0..4 {
+			let x = side * (0.89 + i as f32 * 0.22);
+			let height = 1.68 + 0.34 * (x.abs() - 0.89);
+			q.rot(
+				vec3(x, 8.21 + height * 0.5, 2.21),
+				vec3(0.065, height, 0.28),
+				Quat::from_rotation_y(side * 0.44),
+				if i == 0 { GOLD } else { patina },
+			);
+		}
+	}
+	// A folded roof carries rain towards the centre. The lower timber
+	// ribs project beyond the soffit, exposing the thickness at the ends.
+	let pivot = Vec3::Y * 13.38;
+	let flip = Quat::from_rotation_z(PI);
+	q.arc(pivot, vec3(4.44, 3.56, 5.95), flip, 82, 91, patina);
+	for z in [-2.76, 0., 2.76] {
+		q.arc(pivot + Vec3::Z * z, vec3(4.62, 3.72, 0.16), flip, 82, 95, CEDAR);
+	}
+	for side in [-1., 1.] {
+		q.block(vec3(2.93 * side, 10.63, 0.), vec3(0.13, 0.17, 6.07), brass(0xa47148));
+	}
+	for z in [-2.99, 2.99] {
+		q.arc(pivot + Vec3::Z * z, vec3(4.45, 3.57, 0.085), flip, 82, 98, brass(0xb37942));
+	}
+}
+
+// The old pointed caps competed with the market domes. The stone
+// shoulders now continue the curve of the vault down to the two lamps.
+fn gate_pier(q: &mut Quarter, side: f32) {
+	let p = vec3(5.10 * side, 0., 12.98);
+	q.group(Detail::Structure, |q| {
+		q.batter(p + Vec3::Y * 3.66, vec3(1.88, 7.32, 1.52), 0.84, stone(0xd5a472));
+		for s in [-1., 1.] {
+			let foot = p + vec3(s * 0.65, 0., 0.59);
+			q.batter(foot + Vec3::Y * 3.51, vec3(0.67, 7.02, 0.93), 0.61, ashlar(0xb78362));
+			q.beam(
+				foot + vec3(0., 6.78, 0.),
+				p + vec3((s * 0.65) - side * 0.93, 7.69, 0.32),
+				0.41,
+				stone(0xd5a472),
+			);
+		}
+		q.block(p + vec3(-side * 0.48, 7.35, 0.30), vec3(2.01, 0.19, 0.89), alloy(0x235457));
+		q.section(p + vec3(0., 5.11, 0.72), 0., |q| measure(q, 3.24));
+		q.block(p + vec3(0., 3.37, 0.71), vec3(1.81, 0.21, 1.12), alloy(0x235457));
+		let lamp = p + vec3(0., 2.59, 1.12);
+		pendant(q, lamp, 3.29, 0.93);
+		q.light(lamp, 0xffc981, 1100., 4.);
+	});
+}
+
+/// The raised causeway enters between watch galleries. A second, narrower
 /// gate opens east and west to the orchards along the outer trade road.
 fn ramparts(q: &mut Quarter, h: SeededHash) {
 	let sandstone = ashlar(0xb68059);
-	let limestone = marble(0xdaba8b);
+	let limestone = stone(0xf2cc91);
 	for side in [-1., 1.] {
 		for end in [-1., 1.] {
 			let drum = vec3(side * 5.82, 0., end * 39.);
@@ -702,9 +833,13 @@ fn ramparts(q: &mut Quarter, h: SeededHash) {
 						vec3(1.34 * outside, 4.86, 0.),
 						vec3(0.51, 1.03, length),
 						Quat::IDENTITY,
-						sandstone,
+						stone(0xc78d58),
 					);
-					q.block(vec3(1.34 * outside, 4.57, 0.), vec3(0.5, 0.41, length), sandstone);
+					q.block(
+						vec3(1.34 * outside, 4.57, 0.),
+						vec3(0.5, 0.41, length),
+						stone(0xc78d58),
+					);
 					let lo = -length * 0.5 + 1.4;
 					let hi = if a == drum {
 						17.45 - a.x.abs() - length * 0.5
@@ -714,7 +849,7 @@ fn ramparts(q: &mut Quarter, h: SeededHash) {
 					q.block(
 						vec3(-1.49 * outside, 4.71, (lo + hi) * 0.5),
 						vec3(0.24, 0.73, hi - lo),
-						marble(0xa77652),
+						stone(0xb28059),
 					);
 				});
 			}
@@ -733,7 +868,11 @@ fn ramparts(q: &mut Quarter, h: SeededHash) {
 				q.cone(p + Vec3::Y * 0.02, 2.43, 1.96, 8., sandstone);
 				q.cylinder(p + Vec3::Y * 4.19, 2.21, 0.40, stone(0xdfba84));
 			}
-			for (p, r, y) in [(drum, 2.68, 8.6), (wicket, 1.31, 5.8)] {
+			q.group(Detail::Structure, |q| {
+				q.section(drum, if end > 0. { 0. } else { PI }, watch);
+			});
+			{
+				let (p, r, y) = (wicket, 1.31, 5.8);
 				q.cone(p + Vec3::Y * (y - 4.) * 0.5, r * 1.19, r * 0.91, y + 4., sandstone);
 				q.cone(p + Vec3::Y * (y - 0.60), r * 0.89, r * 1.13, 0.87, limestone);
 				q.cylinder(p + Vec3::Y * (y - 0.1), r * 1.13, 0.35, tile(JADE));
@@ -748,8 +887,6 @@ fn ramparts(q: &mut Quarter, h: SeededHash) {
 					});
 				}
 			}
-			q.cone(drum + Vec3::Y * 9.32, 1.91, 0.1, 2.66, tile(INDIGO));
-			q.ball(drum + Vec3::Y * 10.77, Vec3::splat(0.24), SUN);
 			// A planted berm follows the glacis, with clusters of
 			// columnar evergreens marking the turns in the wall.
 			for j in 0..18 {
@@ -779,9 +916,37 @@ fn ramparts(q: &mut Quarter, h: SeededHash) {
 		}
 		q.block(vec3(43. * side, -2., 0.), vec3(4., 4., 3.5), sandstone);
 		let gate = vec3(0., 0., 39. * side);
-		q.block(gate + Vec3::Y * 6.7, vec3(9., 0.71, 2.18), limestone);
-		q.block(gate + Vec3::Y * 7.21, vec3(9., 0.48, 2.13), tile(JADE));
-		q.block(gate + Vec3::Y * 7.54, vec3(9., 0.18, 2.29), SUN);
+		q.group(Detail::Structure, |q| {
+			let spring = gate + Vec3::Y * 3.12;
+			q.arc(spring, vec3(4.69, 4.19, 2.78), Quat::IDENTITY, 180, 76, stone(0xd8ae79));
+			q.arc(spring, vec3(3.59, 3.22, 2.91), Quat::IDENTITY, 180, 95, alloy(0x235457));
+			q.arc(
+				spring + Vec3::Z * side * 1.47,
+				vec3(3.61, 3.23, 0.07),
+				Quat::IDENTITY,
+				180,
+				98,
+				GOLD,
+			);
+			// Seat the lintel on recessed masonry behind the curved face.
+			q.block(gate + Vec3::Y * 6.91, vec3(5.14, 1., 2.38), ashlar(0x995d43));
+			for hand in [-1., 1.] {
+				q.block(
+					gate + vec3(hand * 3.13, 6.58, 0.),
+					vec3(1.98, 1.68, 2.38),
+					ashlar(0x995d43),
+				);
+			}
+			q.block(gate + Vec3::Y * 7.47, vec3(8.32, 0.26, 2.94), DARK);
+			q.block(gate + Vec3::Y * 7.87, vec3(8.37, 0.59, 2.75), ashlar(0xad7251));
+			q.block(gate + Vec3::Y * 8.21, vec3(8.44, 0.067, 2.89), GOLD);
+			q.batter(
+				gate + vec3(0., 7.27, 1.45 * side),
+				vec3(0.53, 1.57, 0.43),
+				0.57,
+				brass(0xa47148),
+			);
+		});
 		q.block(gate + vec3(0., -0.32, 4. * side), vec3(6.4, 0.64, 8.), sandstone);
 		for hand in [-1., 1.] {
 			let rail = gate + vec3(3. * hand, 0., 4. * side);

@@ -256,6 +256,8 @@ var<private> look_domain: ReliefDomain;
 // Stone profile is independent of pigment. Keep ordinary rubble as
 // profile zero for existing kits, including those without any scalars.
 fn cut_profile() -> u32 {
+    // Both market profiles share the broad flagstone cut at the top
+    // of this range. The full profile selects the surface treatment.
     return u32(clamp(round(material.scalars[0].w), 0.0, 5.0));
 }
 
@@ -725,11 +727,28 @@ fn spillway(p: vec3<f32>, px: f32) -> vec4<f32> {
     return vec4<f32>(mix(stream,vec3<f32>(0.67,0.92,0.86),light),0.23);
 }
 
-// The trade road uses three cuts of the same stone. Wear follows the
-// cart tracks. The dark border and brass stitch turn with the street.
-fn market_paving(world: vec2<f32>, px: f32) -> vec4<f32> {
+// Keep the inlay in street coordinates on rotated sites.
+fn street_axes(world: vec2<f32>) -> vec2<f32> {
     let axis = material.scalars[0].yz;
-    let p = vec2<f32>(dot(world,axis),dot(world,vec2<f32>(-axis.y,axis.x)));
+    return vec2<f32>(dot(world,axis),dot(world,vec2<f32>(-axis.y,axis.x)));
+}
+
+// The old red border and jade lozenges sit flush in the worn flags.
+// Both follow the street even when the site is rotated.
+fn market_border(p: vec2<f32>, px: f32, slab: vec4<f32>) -> vec4<f32> {
+    let x = abs(abs(p.x) - 2.55);
+    let z = abs(fract(p.y * 0.5 + 0.5) - 0.5) * 2.0;
+    let aa = clamp(px, 0.006, 0.23);
+    let strip = 1.0 - smoothstep(0.13 - aa, 0.13 + aa, x);
+    let jade = 1.0 - smoothstep(0.24 - aa, 0.24 + aa, x + z);
+    let band = mix(slab.rgb, slab.rgb * vec3<f32>(0.36,0.22,0.24), strip);
+    let tile = vec3<f32>(0.018,0.12,0.113) * (0.6 + slab.g);
+    return vec4<f32>(mix(band,tile,jade),mix(slab.w,0.36,jade));
+}
+
+// The inlaid variant uses three cuts of stone and worn cart tracks.
+fn market_paving(world: vec2<f32>, px: f32) -> vec4<f32> {
+    let p = street_axes(world);
     let edge = abs(p.x);
     let inner = edge < 2.36;
     let border = abs(edge-2.55);
@@ -841,7 +860,7 @@ fn fragment(
         look = market_paving(local.xz,footprint);
     } else if (material.kind == KIND_STONE && cut_profile() == 1u) {
         look = marble_look(P, footprint);
-    } else if (mapped && material.kind == KIND_STONE && cut_profile() == 5u && local.y < 0.01 && N.y > 0.9) {
+    } else if (mapped && material.kind == KIND_STONE && profile == 5.0 && local.y < 0.01 && N.y > 0.9) {
         look = court_paving(local.xz, footprint);
     } else if (material.kind == KIND_TERRACOTTA && profile == 1.0) {
         // Clay at the foot, pooled slip on the belly and a combed band
@@ -952,6 +971,9 @@ fn fragment(
         look = vec4<f32>(dye * mix(1.0, cavity, resolved * facing_w), albedo.w);
     }
 
+    if (mapped && material.kind == KIND_STONE && profile == 7.0 && N.y > 0.9) {
+        look = market_border(street_axes(local.xz), footprint, look);
+    }
     if (mapped) {
         // Keep slab soffits in shade. Recessed ground-floor panels
         // darken where they meet the street, below the reach of sky fill.

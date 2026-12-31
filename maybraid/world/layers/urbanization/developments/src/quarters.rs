@@ -26,7 +26,7 @@ mod textiles;
 #[cfg(test)]
 mod walk;
 mod weir;
-pub use bazaar::{ExchangePlan, ShopFloor};
+pub use bazaar::{ExchangePaving, ExchangePlan, ShopFloor};
 pub use choir::HornSkin;
 pub use modern::loom::{CourtDeck, CourtPlan, CourtRoom};
 pub use modern::profile::{collector, terrace, Drape, PalmSkin};
@@ -198,6 +198,7 @@ pub enum Finish {
 	Brocade,
 	Pavers,
 	Enamel,
+	MarketFlags,
 }
 impl Finish {
 	const fn tint(self, rgb: u32) -> u32 {
@@ -233,6 +234,7 @@ impl Instance {
 			value if value == Finish::Slate as u32 => Finish::Slate,
 			value if value == Finish::Brocade as u32 => Finish::Brocade,
 			value if value == Finish::Enamel as u32 => Finish::Enamel,
+			value if value == Finish::MarketFlags as u32 => Finish::MarketFlags,
 			value if value == Finish::Pavers as u32 => Finish::Pavers,
 			value if value == Finish::Spill as u32 => Finish::Spill,
 			_ => Finish::Stucco,
@@ -317,7 +319,7 @@ impl Quarter {
 			QuarterKind::Choir => choir::build(&mut q, seed),
 			QuarterKind::Raincourt => rain::build(&mut q, seed),
 			QuarterKind::OldCity => old_city::build(&mut q, seed),
-			QuarterKind::Exchange => bazaar::build(&mut q, seed),
+			QuarterKind::Exchange => bazaar::build(&mut q, seed, ExchangePaving::Flagstone),
 			QuarterKind::Sanctuary => sanctuary::build(&mut q, seed),
 			QuarterKind::PalmCourt => modern::build(&mut q, seed),
 			QuarterKind::LoomGate => modern::loom::build(&mut q, seed),
