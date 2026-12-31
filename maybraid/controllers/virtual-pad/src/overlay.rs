@@ -50,6 +50,8 @@ pub struct PadOverlay {
 	pub mode: PadOverlayMode,
 	pub move_stick: Vec2,
 	pub look_stick: Vec2,
+	/// Raw right stick, independent of camera pixel deltas.
+	pub look_throw: Vec2,
 	pub trigger_focus: f32,
 	pub trigger_fire: f32,
 	pub buttons: [bool; PAD_BUTTON_COUNT],
@@ -61,6 +63,7 @@ impl Default for PadOverlay {
 			mode: PadOverlayMode::Additive,
 			move_stick: Vec2::ZERO,
 			look_stick: Vec2::ZERO,
+			look_throw: Vec2::ZERO,
 			trigger_focus: 0.0,
 			trigger_fire: 0.0,
 			buttons: [false; PAD_BUTTON_COUNT],
@@ -80,7 +83,7 @@ impl PadOverlay {
 	pub fn apply(&self, pad: &mut VirtualPad) {
 		pad.add_move(self.move_stick);
 		pad.add_look(self.look_stick);
-		pad.add_look_throw(self.look_stick.clamp_length_max(1.));
+		pad.add_look_throw(self.look_throw.clamp_length_max(1.));
 		pad.max_triggers(self.trigger_focus, self.trigger_fire);
 		for button in PadButton::ALL {
 			if self.buttons[button.index()] {
