@@ -4,6 +4,12 @@ use super::*;
 
 pub(super) const RISE: f32 = 3.95;
 #[derive(Debug, PartialEq, Clone, Copy)]
+pub(super) enum Front {
+	Shop,
+	Passage,
+	Yard,
+}
+#[derive(Debug, PartialEq, Clone, Copy)]
 pub(super) struct House {
 	pub at: Vec3,
 	pub yaw: f32,
@@ -11,6 +17,7 @@ pub(super) struct House {
 	pub levels: u8,
 	pub trade: u8,
 	pub bridge: bool,
+	pub front: Front,
 }
 #[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
 pub struct ShopFloor {
@@ -110,10 +117,36 @@ impl House {
 				q.beam(post(0.), post(20.), 0.075, GOLD);
 			}
 		});
-		let bay = vec3(1., 0., -0.45);
+		if self.front == Front::Yard {
+			q.group(Detail::Workroom, |q| {
+				let lamp = vec3(1.59, 2.62, 0.);
+				q.light(lamp, 0xffcb87, 4200., 5.);
+				pendant(q, lamp, 4.6, 0.81);
+				q.block(vec3(2.32, 0.48, 0.), vec3(1.24, 0.96, 3.99), CEDAR);
+				q.block(vec3(2.32, 1., 0.), vec3(1.36, 0.12, 4.08), stone(LIME));
+			});
+			q.group(Detail::Fittings, |q| {
+				if self.trade == 1 {
+					for (z, r) in [(-1.28, 0.38), (0., 0.52), (1.28, 0.41)] {
+						ware(q, Ware::Storage, vec3(-2.51, 0.82, z), r, 1.78 * r, glaze(0xac5832));
+					}
+				}
+				q.section(vec3(2.22, 1.06, 0.), -FRAC_PI_2, |q| {
+					goods(q, self.trade, Vec3::ZERO, self.trade as u32)
+				});
+			});
+			return;
+		}
+		let through = self.front == Front::Passage && level == 0;
+		let bay = if through { vec3(1.45, 0., -0.32) } else { vec3(1., 0., -0.45) };
 		q.group(Detail::Workroom, |q| {
 			q.light(bay + vec3(0., 2.8, 0.88), 0xffcb87, 6000., 6.);
 			pendant(q, bay + vec3(0., 2.81, 0.88), 3.71, 0.67);
+			if through {
+				q.block(vec3(3.16, 1.84, -0.32), vec3(0.06, 3., 3.65), cloth(dye));
+				q.block(vec3(-0.43, 0.018, 0.), vec3(1.46, 0.036, 7.03), linen(dye));
+				return;
+			}
 			q.block(bay + vec3(0., 1.82, -2.98), vec3(2.65, 2.91, 0.06), cloth(dye));
 			q.block(bay + vec3(0., 3.3, -2.96), vec3(2.96, 0.06, 0.10), GOLD);
 			q.block(bay + vec3(0., 0.016, 0.), vec3(3.56, 0.032, 4.41), linen(dye));
@@ -122,7 +155,7 @@ impl House {
 			}
 		});
 		q.group(Detail::Fittings, |q| {
-			q.section(bay, 0., |q| {
+			q.section(bay, if through { -FRAC_PI_2 } else { 0. }, |q| {
 				if level == 0 {
 					let kind = self.trade % 5;
 					if kind == 4 {
@@ -153,6 +186,9 @@ impl House {
 							q.section(Vec3::Y * 0.07, 0., furniture::scrolls);
 						} else {
 							goods(q, kind, vec3(0., 1.01, 0.), self.trade as u32);
+						}
+						if through {
+							return;
 						}
 						q.block(vec3(0., 1.1, -2.51), vec3(3.27, 0.1, 0.72), CEDAR);
 						goods(q, (kind + 1) % 3, vec3(0., 1.15, -2.51), 1 + self.trade as u32);

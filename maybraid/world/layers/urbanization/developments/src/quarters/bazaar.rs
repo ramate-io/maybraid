@@ -5,7 +5,7 @@ use super::*;
 mod houses;
 mod trade;
 pub use houses::{ExchangePlan, ShopFloor};
-use houses::{House, RISE};
+use houses::{Front, House, RISE};
 use trade::*;
 
 const LIME: u32 = 0xe6cea7;
@@ -46,6 +46,9 @@ impl Quarter {
 	}
 }
 
+// The bridge decks, approaches and houses share the same landing positions.
+const INNER_ROW: [f32; 8] = [-30.8, -22.5, -13.9, -3.99, 3.99, 13.9, 22.5, 30.8];
+
 fn build(q: &mut Quarter, seed: u32, paving: ExchangePaving, gate: ExchangeGate) {
 	let hash = SeededHash::new(seed);
 	let mut plan = ExchangePlan { houses: Vec::with_capacity(39) };
@@ -61,25 +64,40 @@ fn build(q: &mut Quarter, seed: u32, paving: ExchangePaving, gate: ExchangeGate)
 	// Vary the roof crossings and transverse aisles while preserving
 	// the two forecourts, straight trade axis and six vault bays.
 	let crossings = if hash.unit(5) < 0.5 { [1, 7] } else { [1, 6] };
-	let split = 1 + (hash.unit(984) * 2.99) as u32;
+	// Opposite courts draw traffic through both halves of the bazaar.
+	let court_side = usize::from(hash.unit(984) < 0.5);
 	// A pair of stair flights in each bridge house connects roof and street.
 	// Outer rows follow a broken building line, leaving shortcuts to both
 	// cross streets. Orient their open fronts towards the exchange.
 	for (side, s) in [-1., 1.].into_iter().enumerate() {
-		for (row, (x, count)) in [(11.65, 8), (22.55, 7), (34.15, 6)].into_iter().enumerate() {
+		let court = if side == court_side { 2 } else { 4 };
+		let shortcut = if hash.unit(982 + side as u32) < 0.5 { 2 } else { 5 };
+		for (row, (x, count)) in [(11.65, 8), (22.82, 7), (34.15, 6)].into_iter().enumerate() {
 			for i in 0..count {
 				let lot = (side * 100 + row * 20 + i) as u32;
 				let h = SeededHash::new(seed.wrapping_add(7717 * (lot + 1)));
-				let z = (i as f32 - (count - 1) as f32 * 0.5) * 9.;
+				// Reserve two cross streets at ±9 m, room to turn at the
+				// wall stairs, and a gap on axis with each orchard gate.
+				let z = match row {
+					0 => INNER_ROW[i],
+					1 => (i as f32 - 3.) * 9.,
+					_ => (i as f32 - 2.5) * 9. + if i < 3 { -0.98 } else { 0.98 },
+				};
+				let front = match (row, i) {
+					(1, j) if j == court => Front::Yard,
+					(1, 2 | 4) => Front::Passage,
+					(0, j) if j == shortcut => Front::Passage,
+					_ => Front::Shop,
+				};
 				// Follow a bend in the trade road. Fix the landings on
 				// the two crossings and let each outer lane turn independently.
 				let bridge = row == 0 && crossings.contains(&i);
 				let bend = z * 0.155 + 4. * hash.unit(90 + side as u32);
 				let (setback, turn, z) = match row {
-					0 if bridge => (0., 0., z),
-					0 => (0.12 + h.unit(17) * 0.29, 0.10 * (h.unit(12) - 0.5), z),
-					1 => (0.32 * bend.sin(), s * 0.13 * bend.cos(), z + 0.35 * bend.sin()),
-					_ => (0.58 * bend.sin(), s * 0.16 * bend.cos(), z + 2.4 * s),
+					0 if bridge || i == 0 => (0., 0., z),
+					0 => (0.09 + h.unit(17) * 0.19, 0.05 * (h.unit(12) - 0.5), z),
+					1 => (0.27 * bend.sin(), s * 0.085 * bend.cos(), z + 0.17 * bend.sin()),
+					_ => (0.41 * bend.sin(), s * 0.12 * bend.cos(), z),
 				};
 				if matches!((side, row, i), (0, 1, 1) | (1, 2, 4) | (0, 2, 5)) {
 					tower(q, vec3(s * (x + setback), 0., z), 3.18, 16. + h.unit(8) * 4.);
@@ -122,18 +140,44 @@ fn build(q: &mut Quarter, seed: u32, paving: ExchangePaving, gate: ExchangeGate)
 					});
 					continue;
 				}
-				let width = 7.38 + 0.79 * h.unit(11) - turn.abs() * 2.3;
+				let width = if row == 0 {
+					7.2 + 0.22 * h.unit(11)
+				} else {
+					7.4 + 0.52 * h.unit(11) - turn.abs() * 2.3
+				};
 				let high = if row == 0 { 1 } else { (3. * h.unit(5) + 0.37) as usize };
 				q.section(vec3((x + setback) * s, 0., z), -s * FRAC_PI_2 + turn, |q| {
 					let house = House {
 						at: q.origin,
 						yaw: -s * FRAC_PI_2 + turn,
 						width,
-						levels: high as u8 + 1,
-						trade: (h.unit(605) * 99.) as u8,
+						levels: if front == Front::Yard { 1 } else { high as u8 + 1 },
+						front,
+						trade: if front == Front::Yard {
+							1 + side as u8
+						} else {
+							(h.unit(605) * 99.) as u8
+						},
 						bridge,
 					};
-					merchant_house(q, h, house);
+					if front == Front::Yard {
+						yard(q, house.trade);
+						let name = if side == 0 { "potters-yard" } else { "dyers-yard" };
+						q.view(name, vec3(0.24, 1.67, 5.34), vec3(-0.26, 1.98, -0.5), 1.08);
+						if side == 0 {
+							q.view("cross-street", vec3(0., 1.64, 5.6), vec3(0., 2.42, 18.), 1.08);
+						}
+					} else {
+						merchant_house(q, h, house);
+						if row == 1 && front == Front::Passage && side == 0 {
+							q.view(
+								"through-shop",
+								vec3(-0.93, 1.63, 3.28),
+								vec3(0.08, 1.52, -2.2),
+								1.19,
+							);
+						}
+					}
 					if row == 0 && i == 3 && side == 0 {
 						q.view("saffron-shop", vec3(-0.25, 1.59, 3.29), vec3(1., 1.27, -1.), 1.21);
 						q.view(
@@ -170,8 +214,29 @@ fn build(q: &mut Quarter, seed: u32, paving: ExchangePaving, gate: ExchangeGate)
 		let z = 10. - 5. * i as f32;
 		vault(q, z, i);
 		for (side, s) in [-1., 1.].into_iter().enumerate() {
-			// Leave two diagonal cross passages between the trade rows.
-			if i == split + side as u32 {
+			// The two gaps lead to the courts. Repeat the color of the
+			// awning in the pavement and over the mouth of each lane.
+			if i == 0 || i == 4 {
+				let pottery = if i == 0 { side != court_side } else { side == court_side };
+				let dye = if pottery { INDIGO } else { MADDER };
+				let lane = z.signum() * 9.;
+				for edge in [-1., 1.] {
+					q.block(
+						vec3(10.61 * s, 0.012, lane + edge * 0.57),
+						vec3(13.16, 0.024, 0.12),
+						tessera(dye),
+					);
+				}
+				let tie = vec3(12.84 * s, 4.36, lane);
+				q.beam(tie - Vec3::Z * 1.6, tie + Vec3::Z * 1.6, 0.15, CEDAR);
+				pendant(q, vec3(tie.x, 3.23, lane), tie.y, 0.84);
+				q.arc_sail(
+					vec3(7.72 * s, 6.67, lane - 1.44),
+					vec3(7.72 * s, 6.67, lane + 1.44),
+					2.64,
+					1.45,
+					linen(dye),
+				);
 				continue;
 			}
 			let h = SeededHash::new(seed.wrapping_add(313 * (i + 1) + side as u32));
@@ -204,7 +269,7 @@ fn build(q: &mut Quarter, seed: u32, paving: ExchangePaving, gate: ExchangeGate)
 	});
 	// Upper galleries span the alleys. Leave the central sightline open.
 	for k in crossings {
-		let z = (k as f32 - 3.5) * 9.;
+		let z = INNER_ROW[k];
 		crossing(q, z);
 	}
 	tower(q, vec3(0., 0., -32.5), 4.20, 15. + hash.unit(9) * 2.);
@@ -221,11 +286,12 @@ fn build(q: &mut Quarter, seed: u32, paving: ExchangePaving, gate: ExchangeGate)
 		q.cylinder(at, 2.84, 1.8, LIME);
 		dome(q, at + Vec3::Y * 0.85, 3.14, if i == 0 { JADE } else { INDIGO });
 	}
-	for s in [-1., 1.] {
-		for z in [-33., -12., 14., 34.] {
-			let at = vec3(s * 17.12, 0., z);
-			q.cone(at + Vec3::Y * 0.4, 0.58, 0.80, 0.80, tile(0x993e28));
-			q.trees.push(q.point(at + Vec3::Y * 0.79));
+	// Palms stand in the outer forecourts, clear of the sails and stairs.
+	for side in [-1., 1.] {
+		for end in [-1., 1.] {
+			let p = vec3(side * 31., 0., end * 30.6);
+			q.cone(p + Vec3::Y * 0.4, 0.52, 0.68, 0.8, tile(0x993e28));
+			q.trees.push(q.point(p + Vec3::Y * 0.79));
 		}
 	}
 	// Dye banners above the open lane. Keep the middle open to frame
@@ -245,13 +311,9 @@ fn build(q: &mut Quarter, seed: u32, paving: ExchangePaving, gate: ExchangeGate)
 	q.view("saffron-gate", vec3(0.17, 2.11, 22.2), vec3(0., 6.7, 12.4), 1.22);
 	q.view("saffron-wares", vec3(0.47, 1.54, 27.8), vec3(-3.7, 1.51, 26.5), 1.09);
 	q.view("saffron-court", vec3(1.82, 1.88, -18.5), vec3(-0.34, 4.52, -25.), 1.32);
-	q.view(
-		"saffron-roof",
-		vec3(-6.73, 9.53, (crossings[1] as f32 - 3.5) * 9.),
-		vec3(1., 8., 3.),
-		1.24,
-	);
+	q.view("saffron-roof", vec3(-6.73, 9.53, INNER_ROW[crossings[1]]), vec3(1., 8., 3.), 1.24);
 	q.view("north-passage", vec3(0.89, 1.68, -43.4), vec3(-0.50, 3.32, -31.6), 1.18);
+	q.view("stair-lane", vec3(9.26, 1.66, 36.39), vec3(16.94, 3.25, 36.86), 1.11);
 	q.view("watch-roof", vec3(-13.9, 15.7, 48.1), vec3(-3.4, 8.65, 38.95), 0.89);
 	q.view("causeway", vec3(-6.5, 4.4, 55.6), vec3(0., 4.76, 39.), 1.01);
 	q.view("customs", vec3(1.13, 1.75, 49.4), vec3(-0.63, 4.57, 39.), 1.28);
@@ -388,6 +450,54 @@ fn tower(q: &mut Quarter, center: Vec3, r: f32, h: f32) {
 	});
 }
 
+// A shared working court takes a merchant address. Clear the center
+// from street to street, with a shaded bench and a planted cistern.
+fn yard(q: &mut Quarter, trade: u8) {
+	let dye = if trade == 1 { INDIGO } else { MADDER };
+	for side in [-1., 1.] {
+		let x = side * 3.02;
+		for z in [-3.42, 3.42] {
+			let p = vec3(x, 0., z);
+			q.batter(p + Vec3::Y * 0.48, vec3(0.56, 0.96, 0.56), 0.74, ashlar(0xac704a));
+			q.cylinder(p + Vec3::Y * 2.91, 0.14, 4.03, CEDAR);
+			q.cylinder(p + Vec3::Y * 4.43, 0.22, 0.21, brass(SUN));
+		}
+		q.beam(vec3(x, 4.61, -3.56), vec3(x, 4.61, 3.56), 0.17, CEDAR);
+		q.arc_sail(
+			vec3(-3.02, 4.62, side * 1.82),
+			vec3(3.02, 4.62, side * 1.82),
+			3.11,
+			1.17,
+			linen(dye),
+		);
+	}
+	// A transverse arm carries the lamp between the two sails.
+	q.beam(vec3(3.02, 4.6, 0.), vec3(1.36, 4.6, 0.), 0.115, CEDAR);
+	q.beam(vec3(3.02, 4.6, 1.2), vec3(1.49, 4.6, 0.), 0.086, GOLD);
+	if trade == 2 {
+		// Hang the newly dyed lengths above the wash basin.
+		q.beam(vec3(-2.71, 3.44, -3.42), vec3(-2.71, 3.44, 3.42), 0.085, brass(SUN));
+		for z in [-3.42, 3.42] {
+			q.beam(vec3(-3.02, 3.44, z), vec3(-2.71, 3.44, z), 0.11, CEDAR);
+		}
+		for (j, color) in [JADE, INDIGO, MADDER, SUN].into_iter().enumerate() {
+			let z = j as f32 * 0.87 - 1.31;
+			let drop = 1.55 + 0.24 * j as f32;
+			q.block(vec3(-2.71, 3.44 - drop * 0.5, z), vec3(0.06, drop, 0.78), linen(color));
+			q.block(vec3(-2.71, 3.49 - drop, z), vec3(0.07, 0.055, 0.78), linen(LIME));
+		}
+	}
+	q.batter(vec3(-2.59, 0.33, 0.), vec3(1.39, 0.66, 4.31), 0.9, ashlar(0xca9464));
+	q.block(vec3(-2.59, 0.69, 0.), vec3(1.41, 0.13, 4.36), tessera(JADE));
+	q.block(vec3(-2.59, 0.76, 0.), vec3(1.14, 0.03, 4.08), Finish::Pool.tint(0x357477));
+	// Dry the fired pots on a slatted shelf over the cooling trough.
+	if trade == 1 {
+		for x in [-2.86, -2.52, -2.18] {
+			q.block(vec3(x, 0.79, 0.), vec3(0.24, 0.06, 4.38), CEDAR);
+		}
+	}
+}
+
 fn merchant_house(q: &mut Quarter, h: SeededHash, house: House) {
 	let House { width, levels, bridge, .. } = house;
 	let high = levels as usize - 1;
@@ -399,10 +509,23 @@ fn merchant_house(q: &mut Quarter, h: SeededHash, house: House) {
 	// A genuinely open lower shop, flanked by a narrow service passage.
 	// Deep shutters and contrasting whitewash carry around the rear
 	// elevation, where the cross streets meet the loading entrances.
-	q.block(vec3(0., top * 0.5, -3.70), vec3(width, top, 0.38), plaster);
+	let passage = house.front == Front::Passage;
+	if passage {
+		// Open the rear wall under a continuous bearing for the floors above.
+		for (lo, hi) in [(-rim, -1.42), (0.54, rim)] {
+			q.block(vec3((lo + hi) * 0.5, 1.4, -3.70), vec3(hi - lo, 2.8, 0.38), plaster);
+		}
+		q.block(vec3(0., (top + 2.8) * 0.5, -3.70), vec3(width, top - 2.8, 0.38), plaster);
+		q.block(vec3(-0.44, 2.79, -3.70), vec3(2.56, 0.23, 0.76), tile(JADE));
+	} else {
+		q.block(vec3(0., top * 0.5, -3.70), vec3(width, top, 0.38), plaster);
+	}
 	for j in 0..=high {
 		let y = j as f32 * RISE;
 		q.block(vec3(0., y + 3.80, -3.97), vec3(width, 0.23, 0.42), oak);
+		if passage && j == 0 {
+			continue;
+		}
 		q.instance(
 			Form::Arcade(Arcade::Rear),
 			vec3(0., y + 1.94, -4.),
@@ -496,7 +619,7 @@ fn merchant_house(q: &mut Quarter, h: SeededHash, house: House) {
 			let height = top + 0.77 + 0.23 * h.unit(91);
 			q.batter(
 				foot + Vec3::Y * (height * 0.5),
-				vec3(1.09, height, 1.07),
+				vec3(0.74, height, 0.86),
 				0.52,
 				Finish::Cast.tint(plaster),
 			);
@@ -974,12 +1097,12 @@ fn ramparts(q: &mut Quarter, h: SeededHash, style: ExchangeGate) {
 			for i in 0..25 {
 				let y = 4.39 * (i + 1) as f32 / 25.;
 				q.block(
-					vec3(side * (10.75 + 0.3 * i as f32), y * 0.5, 36.5 * end),
+					vec3(side * (10.75 + 0.3 * i as f32), y * 0.5, 36.9 * end),
 					vec3(0.3, y, 1.8),
 					sandstone,
 				);
 			}
-			q.block(vec3(19. * side, 2.195, 36.5 * end), vec3(1.8, 4.39, 1.8), limestone);
+			q.block(vec3(19. * side, 2.195, 36.9 * end), vec3(1.8, 4.39, 1.8), limestone);
 			for p in [shoulder, elbow] {
 				q.cone(p + Vec3::Y * 0.02, 2.43, 1.96, 8., sandstone);
 				q.cylinder(p + Vec3::Y * 4.19, 2.21, 0.40, stone(0xdfba84));
@@ -1063,7 +1186,7 @@ mod tests {
 					.parts
 					.iter()
 					.filter(|p| {
-						p.center.x * side > 0. && p.center.z * end == 36.5 && p.scale.z == 1.8
+						p.center.x * side > 0. && p.center.z * end == 36.9 && p.scale.z == 1.8
 					})
 					.collect::<Vec<_>>();
 				steps.sort_by(|a, b| a.center.x.abs().total_cmp(&b.center.x.abs()));

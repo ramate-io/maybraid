@@ -1,6 +1,9 @@
 use super::*;
 use crate::quarters::walk::{spans, walk};
 
+#[path = "streets.rs"]
+mod streets;
+
 fn check(seed: u32, report: bool) -> Result<(usize, usize), &'static str> {
 	let q = Quarter::generate(QuarterKind::Exchange, seed);
 	let plan = q.exchange.as_deref().ok_or("no merchant register")?;
@@ -9,7 +12,11 @@ fn check(seed: u32, report: bool) -> Result<(usize, usize), &'static str> {
 	assert_eq!(size_of::<ShopFloor>(), 2);
 	let bytes = size_of::<ExchangePlan>() + plan.houses.capacity() * size_of::<House>();
 	assert!(bytes <= 1024);
+	assert_eq!(plan.houses.iter().filter(|h| h.front == Front::Yard).count(), 2);
+	assert_eq!(plan.houses.iter().filter(|h| h.front == Front::Passage).count(), 4);
 	let street = spans(&q);
+	let mut ground = streets::Ground::new();
+	ground.add(&q);
 	let mut costs = Vec::new();
 	let mut programs = std::collections::BTreeSet::new();
 	walk(&street, &[vec3(0., 0., 42.), vec3(0., 0., -21.)]);
@@ -50,6 +57,9 @@ fn check(seed: u32, report: bool) -> Result<(usize, usize), &'static str> {
 			let detail = plan.detail(id);
 			assert_eq!(detail.lamps.len(), 1);
 			costs.push(detail.parts.len());
+			if level == 0 {
+				ground.add(&detail);
+			}
 			for mut p in detail.parts {
 				p.center = yaw.inverse() * (p.center - h.at);
 				p.rotation = yaw.inverse() * p.rotation;
@@ -71,7 +81,14 @@ fn check(seed: u32, report: bool) -> Result<(usize, usize), &'static str> {
 		for level in 0..h.levels {
 			let y = level as f32 * RISE;
 			let p = |x, z| vec3(x, y, z);
-			walk(&parts, &[p(lane, 2.95), p(0., 2.95), p(1., 2.95), p(1., 1.84)]);
+			if h.front == Front::Yard {
+				walk(&parts, &[p(0., 2.95), p(0., 0.), p(1., 0.)]);
+				walk(&parts, &[p(0., 0.), p(0., -4.52)]);
+			} else if h.front == Front::Passage && level == 0 {
+				walk(&parts, &[p(lane, 2.95), p(0., 2.95), p(-0.44, 2.95), p(-0.44, -4.52)]);
+			} else {
+				walk(&parts, &[p(lane, 2.95), p(0., 2.95), p(1., 2.95), p(1., 1.84)]);
+			}
 			if level + 1 == h.levels && !h.bridge {
 				continue;
 			}
@@ -88,6 +105,7 @@ fn check(seed: u32, report: bool) -> Result<(usize, usize), &'static str> {
 			}
 		}
 	}
+	ground.check_access(seed, plan);
 	costs.sort_unstable();
 	let max = q.parts.len() + costs.iter().rev().take(ExchangePlan::LIMIT).sum::<usize>();
 	let payload =
