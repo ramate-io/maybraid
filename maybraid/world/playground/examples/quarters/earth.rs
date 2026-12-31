@@ -7,6 +7,43 @@ use bevy::{
 };
 use std::f32::consts::PI;
 use urbanization_developments::quarters::HornSkin;
+
+/// The front (+Z) breaks into two unequal facets with a narrow polished
+/// arris. Intersect the rising edges with one oblique plane, keeping the
+/// walls planar even when a deep stone tapers to a scalpel-thin end.
+pub(super) fn shard() -> Mesh {
+	let foot = [
+		(-0.44, -0.5),
+		(0.42, -0.5),
+		(0.5, -0.39),
+		(0.5, 0.14),
+		(0.29, 0.46),
+		(0.22, 0.5),
+		(-0.43, 0.21),
+		(-0.5, 0.1),
+		(-0.5, -0.37),
+	]
+	.map(|(x, z)| vec3(x, -0.5, z));
+	let crown = foot.map(|p| {
+		let h = 0.72 + 0.43 * p.x + 0.18 * p.z;
+		let t = h / (1. + 0.16 * (h - 0.72));
+		vec3(p.x * (1. - 0.16 * t), t - 0.5, p.z * (1. - 0.16 * t))
+	});
+	let mut xyz = Vec::new();
+	for i in 0..foot.len() {
+		let j = (i + 1) % foot.len();
+		xyz.extend([foot[i], crown[i], foot[j], foot[j], crown[i], crown[j]]);
+		if i > 0 && j != 0 {
+			xyz.extend([foot[0], foot[i], foot[j], crown[0], crown[j], crown[i]]);
+		}
+	}
+	let mut mesh = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default());
+	mesh.insert_attribute(Mesh::ATTRIBUTE_UV_0, vec![[0., 0.]; xyz.len()]);
+	mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, xyz);
+	mesh.compute_flat_normals();
+	mesh
+}
+
 // Sweep a hollow segment. Four strips keep the arrises hard and the
 // cylindrical walls smooth. The two end faces close the cut.
 pub(super) fn arc(degrees: u16, inner: u8) -> Mesh {
@@ -128,6 +165,30 @@ pub(super) fn horn(skin: HornSkin) -> Mesh {
 mod tests {
 	use super::*;
 	use bevy::mesh::VertexAttributeValues;
+	#[test]
+	fn shard_is_closed_outward_and_inside_its_footprint() {
+		use std::collections::HashSet;
+		let mesh = shard();
+		let Some(VertexAttributeValues::Float32x3(points)) =
+			mesh.attribute(Mesh::ATTRIBUTE_POSITION)
+		else {
+			panic!("missing shard positions")
+		};
+		let mut edges = HashSet::new();
+		for tri in points.chunks_exact(3) {
+			let [a, b, c] = [0, 1, 2].map(|i| Vec3::from(tri[i]));
+			assert!((b - a).cross(c - a).dot(a - Vec3::NEG_Y * 0.25) > 0.);
+			for i in 0..3 {
+				assert!(Vec3::from(tri[i]).abs().max_element() <= 0.5);
+				let a = tri[i].map(f32::to_bits);
+				let b = tri[(i + 1) % 3].map(f32::to_bits);
+				if !edges.remove(&(b, a)) {
+					assert!(edges.insert((a, b)));
+				}
+			}
+		}
+		assert!(edges.is_empty());
+	}
 	#[test]
 	fn arc_has_an_open_throat_and_outward_cut_faces() {
 		for degrees in [15, 164, 180, 221] {

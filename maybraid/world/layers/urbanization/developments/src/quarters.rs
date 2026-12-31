@@ -20,6 +20,7 @@ mod sanctuary;
 mod shop;
 mod site;
 mod souk;
+mod weir;
 pub use choir::HornSkin;
 pub use modern::profile::{collector, terrace, Drape, PalmSkin};
 pub use site::QuarterSite;
@@ -37,6 +38,7 @@ pub enum QuarterKind {
 	Sanctuary,
 	PalmCourt,
 	LoomGate,
+	BlackWeir,
 	Meridian,
 	Eclipse,
 }
@@ -50,6 +52,8 @@ pub enum Form {
 	},
 	Horn(HornSkin),
 	Palm(PalmSkin),
+	/// Cut stone with an oblique crown, centred in a unit box.
+	Shard,
 	/// Rounded rammed-earth profile with top width in percent of the base.
 	Batter(u8),
 	/// Half-ellipse, with its spring line at local Y = 0 and crest at Y = 1.
@@ -133,6 +137,8 @@ pub enum Finish {
 	CollectorPane,
 	Pool,
 	Sailcloth,
+	Slate,
+	Spill,
 }
 impl Finish {
 	const fn tint(self, rgb: u32) -> u32 {
@@ -165,6 +171,8 @@ impl Instance {
 			value if value == Finish::CollectorPane as u32 => Finish::CollectorPane,
 			value if value == Finish::Pool as u32 => Finish::Pool,
 			value if value == Finish::Sailcloth as u32 => Finish::Sailcloth,
+			value if value == Finish::Slate as u32 => Finish::Slate,
+			value if value == Finish::Spill as u32 => Finish::Spill,
 			_ => Finish::Stucco,
 		}
 	}
@@ -251,6 +259,7 @@ impl Quarter {
 			QuarterKind::Sanctuary => sanctuary::build(&mut q, seed),
 			QuarterKind::PalmCourt => modern::build(&mut q, seed),
 			QuarterKind::LoomGate => modern::loom::build(&mut q, seed),
+			QuarterKind::BlackWeir => weir::build(&mut q, seed),
 			QuarterKind::Meridian => meridian::build(&mut q, seed, false),
 			QuarterKind::Eclipse => meridian::build(&mut q, seed, true),
 		}
@@ -383,6 +392,7 @@ mod tests {
 			QuarterKind::Sanctuary,
 			QuarterKind::PalmCourt,
 			QuarterKind::LoomGate,
+			QuarterKind::BlackWeir,
 			QuarterKind::Meridian,
 			QuarterKind::Eclipse,
 		] {

@@ -59,7 +59,8 @@ fn grow(
 		QuarterKind::Raincourt
 		| QuarterKind::Exchange
 		| QuarterKind::PalmCourt
-		| QuarterKind::LoomGate => palms(kind, &roots, trees.len(), &extent),
+		| QuarterKind::LoomGate
+		| QuarterKind::BlackWeir => palms(kind, &roots, trees.len(), &extent),
 		QuarterKind::Fold
 		| QuarterKind::Halles
 		| QuarterKind::Bourse
@@ -100,8 +101,11 @@ fn grow(
 			| QuarterKind::Eclipse
 			| QuarterKind::PalmCourt
 			| QuarterKind::LoomGate
+			| QuarterKind::BlackWeir
 	) {
-		let palette = if matches!(kind, QuarterKind::PalmCourt | QuarterKind::LoomGate) {
+		let palette = if kind == QuarterKind::BlackWeir {
+			[0x24433f, 0x536244, 0x275456]
+		} else if matches!(kind, QuarterKind::PalmCourt | QuarterKind::LoomGate) {
 			[0x337563, 0x6b965f, 0x296261]
 		} else if kind == QuarterKind::Eclipse {
 			[0xc54a2b, 0xec802a, 0xc22d27]
@@ -221,6 +225,7 @@ mod tests {
 			(QuarterKind::Exchange, DatePalm, NorthernConifer),
 			(QuarterKind::PalmCourt, WaialeaPalm, WaialeaPalm),
 			(QuarterKind::LoomGate, WaialeaPalm, WaialeaPalm),
+			(QuarterKind::BlackWeir, WaialeaPalm, WaialeaPalm),
 			(QuarterKind::Halles, Storybook, Storybook),
 			(QuarterKind::Bourse, Storybook, Storybook),
 			(QuarterKind::Fold, Storybook, Storybook),

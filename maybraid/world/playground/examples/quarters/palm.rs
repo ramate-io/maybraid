@@ -345,10 +345,10 @@ mod tests {
 	use bevy::mesh::VertexAttributeValues;
 
 	#[test]
-	fn palm_court_and_loom_gate_triangle_budgets() {
+	fn mapped_district_triangle_budgets() {
 		use std::collections::HashMap;
 		use urbanization_developments::quarters::{Form, Quarter, QuarterKind};
-		for kind in [QuarterKind::PalmCourt, QuarterKind::LoomGate] {
+		for kind in [QuarterKind::PalmCourt, QuarterKind::LoomGate, QuarterKind::BlackWeir] {
 			let q = Quarter::generate(kind, 73);
 			let mut counts = HashMap::new();
 			let mut triangles = 0;
@@ -364,7 +364,7 @@ mod tests {
 				triangles += *cost;
 			}
 			// Sum all instances, before culling. Chico supplies its own palm trees.
-			// Both districts should fit the original watercolor study budget.
+			// Each district should fit the original watercolor study budget.
 			eprintln!("{kind:?}: {} parts, {triangles} triangles", q.parts.len());
 			assert!(triangles <= 930_552, "{triangles} triangles");
 			assert!(q.parts.len() <= 7117, "{} parts", q.parts.len());

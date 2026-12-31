@@ -24,7 +24,7 @@ impl QuarterKind {
 			Self::Exchange => Vec2::new(41., 39.),
 			Self::Sanctuary => Vec2::splat(67.5),
 			Self::Meridian | Self::Eclipse => Vec2::splat(66.),
-			Self::PalmCourt | Self::LoomGate => Vec2::splat(84.),
+			Self::PalmCourt | Self::LoomGate | Self::BlackWeir => Vec2::splat(84.),
 			Self::OldCity => Vec2::new(29., 51.),
 		}
 	}
@@ -42,6 +42,7 @@ impl QuarterKind {
 			| Self::Raincourt
 			| Self::PalmCourt
 			| Self::LoomGate
+			| Self::BlackWeir
 			| Self::OldCity => self.foundation(),
 		}
 	}
@@ -85,6 +86,7 @@ mod tests {
 			QuarterKind::Sanctuary,
 			QuarterKind::PalmCourt,
 			QuarterKind::LoomGate,
+			QuarterKind::BlackWeir,
 			QuarterKind::Meridian,
 			QuarterKind::Eclipse,
 		] {
@@ -94,7 +96,7 @@ mod tests {
 					let r = match p.form {
 						Form::Arc { .. } => p.scale * Vec3::new(1., 1., 0.5),
 						Form::Batter(_) => p.scale * 0.52,
-						Form::Block => p.scale * 0.5,
+						Form::Block | Form::Shard => p.scale * 0.5,
 						Form::Frustum(top) => {
 							let wide = (top as f32 / 1000.).max(1.);
 							p.scale * Vec3::new(wide, 0.5, wide)
@@ -128,6 +130,7 @@ mod tests {
 			QuarterKind::Sanctuary,
 			QuarterKind::PalmCourt,
 			QuarterKind::LoomGate,
+			QuarterKind::BlackWeir,
 			QuarterKind::Meridian,
 			QuarterKind::Eclipse,
 		] {

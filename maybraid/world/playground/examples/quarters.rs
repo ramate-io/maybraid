@@ -71,6 +71,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 		QuarterKind::Sanctuary,
 		QuarterKind::PalmCourt,
 		QuarterKind::LoomGate,
+		QuarterKind::BlackWeir,
 	] {
 		if hillside {
 			break;
@@ -162,6 +163,7 @@ fn shape(form: Form) -> Mesh {
 	match form {
 		Form::Arc { degrees, inner } => earth::arc(degrees, inner),
 		Form::Palm(skin) => palm::skin(skin),
+		Form::Shard => earth::shard(),
 		Form::Horn(skin) => earth::horn(skin),
 		Form::Batter(top) => earth::batter(top as f32 / 100.),
 		Form::Vault => earth::vault(),
@@ -204,8 +206,9 @@ impl Kit<'_> {
 		q: &Quarter,
 		kind: QuarterKind,
 	) -> Entity {
-		let field = matches!(kind, QuarterKind::PalmCourt | QuarterKind::LoomGate)
-			.then(|| self.images.add(district::bake(q)));
+		let field =
+			matches!(kind, QuarterKind::PalmCourt | QuarterKind::LoomGate | QuarterKind::BlackWeir)
+				.then(|| self.images.add(district::bake(q)));
 		let mut meshes = HashMap::new();
 		let mut surfaces = HashMap::new();
 		let mut polished = HashMap::new();
@@ -284,6 +287,8 @@ impl Kit<'_> {
 						Finish::Window => 3.,
 						Finish::CollectorPane => 4.,
 						Finish::Pool => 5.,
+						Finish::Slate => 6.,
+						Finish::Spill => 7.,
 						_ if upright => 1.,
 						_ => 0.,
 					};
@@ -422,7 +427,9 @@ fn compose(
 			| QuarterKind::Halles
 			| QuarterKind::Fold
 			| QuarterKind::Raincourt => (21636., 20792., -std::f32::consts::FRAC_PI_2),
-			QuarterKind::PalmCourt | QuarterKind::LoomGate => (21636., 20792., 0.),
+			QuarterKind::PalmCourt | QuarterKind::LoomGate | QuarterKind::BlackWeir => {
+				(21636., 20792., 0.)
+			}
 		};
 		let mut site = Transform::from_xyz(x, 0., z).with_rotation(Quat::from_rotation_y(yaw));
 		let half = kind.foundation();

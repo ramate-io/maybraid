@@ -691,6 +691,40 @@ fn board_cast(uv: vec2<f32>, px: f32) -> vec4<f32> {
     return vec4<f32>(mineral_wash(uv,px,palette_base()) * tone, 0.62 + 0.21 * streak);
 }
 
+// The cut follows a bed of slate. Sample the whole block in site
+// coordinates so the veins turn its corners without changing scale.
+fn cleaved_slate(p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, px: f32) -> vec4<f32> {
+    let bed = p.y + dot(p.xz,vec2<f32>(0.62,-0.34));
+    let run = dot(p.xz,vec2<f32>(0.73,0.84));
+    let uv = vec2<f32>(run,bed);
+    let stain = grain_noise(uv*vec2<f32>(0.23,0.12));
+    let strata = grain_noise(vec2<f32>(run*0.49,bed*1.9+stain));
+    let split = 1.0-smoothstep(0.0,0.024+0.19*px,abs(strata-0.47));
+    let mica = split*(1.0-smoothstep(0.055,0.22,px));
+    let rake = pow(1.0-saturate(dot(n,v)),3.0);
+    let stone = mineral_wash(uv,px,palette_base())*(0.62+0.60*stain+0.25*strata);
+    let luster = vec3<f32>(0.067,0.09,0.135)*(rake+0.28*mica);
+    return vec4<f32>(stone+luster,0.57+0.19*stain-0.24*mica);
+}
+
+// Silver threads catch the light at the lip and break into froth at
+// the foot of each spill. Static, like the pool reflections below.
+fn spillway(p: vec3<f32>, px: f32) -> vec4<f32> {
+    // Measure from the bottom of each 2.76 m drop in the cascade.
+    let height = fract(p.y / 2.76) * 2.76;
+    let flow = vec2<f32>(p.x, p.y - p.z);
+    let wash = grain_noise(flow*vec2<f32>(1.8,0.78));
+    let uv = flow*vec2<f32>(11.4,0.51) + 0.46*wash;
+    let run = grain_noise(uv) + 0.34*grain_noise(uv * vec2<f32>(0.27,2.9));
+    let sheen = mix(smoothstep(0.58,1.2,run),0.24,smoothstep(0.06,0.32,px));
+    let churn = grain_noise(flow*vec2<f32>(4.7,6.1));
+    let foam = 1.0 - smoothstep(0.16,0.69,height+0.57*(churn-0.5));
+    let rim = smoothstep(2.29,2.78,height+0.15*(wash-0.5));
+    let stream = palette_base() * (0.56+0.91*wash) + vec3<f32>(0.06,0.27,0.21)*sheen;
+    let light = 0.19*sheen + 0.34*rim + foam*(0.24+0.62*churn);
+    return vec4<f32>(mix(stream,vec3<f32>(0.67,0.92,0.86),light),0.23);
+}
+
 // Large flags give way to concentric, offset wedge courses at the pool.
 // The glazed band marks the high-water line. No height tracing on paving.
 fn court_paving(at: vec2<f32>, px: f32) -> vec4<f32> {
@@ -811,6 +845,10 @@ fn fragment(
         look = window_look(local,N,V,footprint,profile == 4.0);
     } else if (mapped && material.kind == KIND_STUCCO && profile == 5.0) {
         look = pool_look(local,V,footprint);
+    } else if (mapped && material.kind == KIND_STUCCO && profile == 6.0) {
+        look = cleaved_slate(local,N,V,footprint);
+    } else if (mapped && material.kind == KIND_STUCCO && profile == 7.0) {
+        look = spillway(local,footprint);
     } else if (mapped && material.kind == KIND_IRON) {
         // Brushed sheet has no height march. Keep long sky and ground
         // highlights across folds while the brushed grain breaks them up.

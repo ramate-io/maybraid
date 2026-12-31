@@ -17,7 +17,8 @@ const CELL: f32 = SPAN / SIZE as f32;
 pub(super) fn bake(q: &Quarter) -> Image {
 	let mut data = vec![0u8; SIZE * SIZE * 2];
 	for part in &q.parts {
-		let body = matches!(part.finish_kind(), Finish::Window | Finish::CollectorPane);
+		let body = matches!(part.finish_kind(), Finish::Window | Finish::CollectorPane)
+			|| part.form == Form::Shard;
 		let size = part.scale;
 		let bottom = part.center.y - 0.5 * size.y;
 		if (!body && bottom > 0.08) || size.y < 0.18 || part.center.y < 0. {
@@ -26,7 +27,7 @@ pub(super) fn bake(q: &Quarter) -> Image {
 		let circle = matches!(part.form, Form::Frustum(_));
 		let half = match part.form {
 			Form::Frustum(_) => size.xz(),
-			Form::Block | Form::Batter(_) => size.xz() * 0.5,
+			Form::Block | Form::Batter(_) | Form::Shard => size.xz() * 0.5,
 			_ => continue,
 		};
 		let c = part.center.xz();
