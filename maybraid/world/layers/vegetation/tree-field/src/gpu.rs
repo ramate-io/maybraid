@@ -3,6 +3,7 @@
 mod audit;
 mod crown;
 mod paint;
+use paint::Partition;
 mod prepass;
 mod shadows;
 use shadows::TreePass;
@@ -481,7 +482,7 @@ fn init_templates(mut commands: Commands, device: Res<RenderDevice>) {
 		let template = LeafTemplate::for_lod(lod);
 		gpu_template(
 			&device,
-			&template.vertex_bytes(),
+			&template.draw_vertices(Partition::requested(1) == Partition::Fronds),
 			&template.index_bytes(),
 			template.index_count(),
 			"tree_leaf_template",
@@ -497,7 +498,7 @@ fn init_templates(mut commands: Commands, device: Res<RenderDevice>) {
 		indices.len() as u32,
 		"tree_shadow_quad",
 	);
-	let crowns = paint::core(1).then(|| {
+	let crowns = (Partition::requested(1) == Partition::Crowns).then(|| {
 		std::array::from_fn(|lod| {
 			device.create_buffer_with_data(&BufferInitDescriptor {
 				label: Some("tree_crown_indices"),
@@ -628,7 +629,7 @@ struct ViewWork {
 	early_leaves: std::sync::atomic::AtomicBool,
 	cull_key: Option<CullKey>,
 	pass: TreePass,
-	core: bool,
+	partition: Partition,
 	view_uniform: Buffer,
 	counters: Buffer,
 	wood_lists: [Buffer; TREE_LOD_COUNT],
@@ -822,12 +823,13 @@ fn prepare_tree_buffers(
 	// UI cameras otherwise allocate and compact additional copies of the grove.
 	let submitted_views = || {
 		views.iter().filter_map(|(view, camera, light, msaa)| {
-			let core = camera
-				&& capability.mode == GrassGpuMode::GpuDriven
-				&& msaa.is_some_and(|m| paint::core(m.samples()));
+			let partition = Partition::camera(
+				msaa.map_or(0, |m| m.samples()),
+				camera && capability.mode == GrassGpuMode::GpuDriven,
+			);
 			let sun = matches!(light, Some(bevy::pbr::LightEntity::Directional { .. }));
 			(camera || (sun && extracted.shadow_mode != CanopyShadowMode::Off))
-				.then_some((view, core))
+				.then_some((view, partition))
 		})
 	};
 	let mut live = HashSet::new();
@@ -853,12 +855,12 @@ fn prepare_tree_buffers(
 	state.active_views = live;
 
 	let mut pending_copies = std::mem::take(&mut state.pending_copies);
-	for (view, core) in submitted_views() {
+	for (view, partition) in submitted_views() {
 		let Some(work) = state.views.get_mut(&view.retained_view_entity) else {
 			continue;
 		};
-		work.selection.invalidate(work.core != core);
-		work.core = core;
+		work.selection.invalidate(work.partition != partition);
+		work.partition = partition;
 		let (span_grew, list_grew) = refresh_tree_view(
 			&device,
 			&queue,
@@ -1112,7 +1114,7 @@ fn create_view_work(
 	});
 	let indirect = device.create_buffer(&BufferDescriptor {
 		label: Some("tree_indirect"),
-		size: DRAW_INDEXED_INDIRECT_STRIDE * if paint::core(1) { 15 } else { 6 },
+		size: DRAW_INDEXED_INDIRECT_STRIDE * Partition::requested(1).indirect_slots(),
 		usage: BufferUsages::STORAGE
 			| BufferUsages::INDIRECT
 			| BufferUsages::COPY_DST
@@ -1216,7 +1218,7 @@ fn create_view_work(
 	ViewWork {
 		cull_key: None,
 		pass: TreePass::for_view(view, extracted.shadow_mode),
-		core: false,
+		partition: Partition::None,
 		view_uniform,
 		counters,
 		wood_lists,
@@ -1363,8 +1365,10 @@ fn write_tree_view(queue: &RenderQueue, work: &ViewWork, mut uniform: GrassViewU
 	uniform.counts.z = work.visible_leaves as f32;
 	uniform.light_direction.w = work.span_count as f32;
 	// Negative tags are partitioned cameras, positive tags are light views.
-	if work.core {
-		uniform.resolution.w = -1.0;
+	match work.partition {
+		Partition::None => {}
+		Partition::Crowns => uniform.resolution.w = -1.0,
+		Partition::Fronds => uniform.resolution.w = -2.0,
 	}
 	write_view_uniform(queue, &work.view_uniform, &uniform);
 }
@@ -1764,14 +1768,16 @@ fn queue_tree(
 					true,
 				),
 			};
-			let stage = paint::Stage::for_view(alpha_to_coverage, msaa.samples());
+			let partition =
+				Partition::camera(msaa.samples(), capability.mode == GrassGpuMode::GpuDriven);
+			let stage = paint::Stage::for_view(alpha_to_coverage, msaa.samples(), partition);
 			let key = TreeDrawKey { msaa: msaa.samples(), format, alpha_to_coverage, stage };
 			let Ok(pipeline) = variants.specialize(&pipeline_cache, key) else {
 				continue;
 			};
 			let early = if world_surface::tree_depth()
 				&& msaa.samples() == 1
-				&& !paint::core(1)
+				&& partition != Partition::Crowns
 				&& !vegetation_grass_field::GroveDrawMask::camera().coverage
 			{
 				match stage {
@@ -1792,7 +1798,7 @@ fn queue_tree(
 				) else {
 					continue;
 				};
-				if capability.mode == GrassGpuMode::GpuDriven && paint::core(msaa.samples()) {
+				if partition == Partition::Crowns {
 					use paint::Stage::{BodyDepth, CrownVisible, FringeDepth};
 					let [Ok(body), Ok(fringe), Ok(shade)] = [BodyDepth, FringeDepth, CrownVisible]
 						.map(|stage| {
@@ -1833,6 +1839,9 @@ fn queue_tree(
 				BinnedRenderPhaseType::NonMesh,
 			);
 			encode.draws += stage.draw_count();
+			if alpha_to_coverage && partition == Partition::Fronds {
+				encode.draws += TREE_LOD_COUNT as u32;
+			}
 			if pipelines.crowns.contains_key(&pipeline) {
 				let mask = vegetation_grass_field::GroveDrawMask::camera();
 				let passes = u32::from(!mask.body)
@@ -1954,6 +1963,10 @@ impl<const EARLY: bool, P: bevy::render::render_phase::CachedRenderPipelinePhase
 			ENCODED.get_or_init(|| info!("tree depth encoded in camera prepass"));
 			return RenderCommandResult::Success;
 		}
+		if work.partition == Partition::Fronds {
+			pass.insert_debug_marker("grove/straight-fronds");
+			draw(pass, 2 * TREE_LOD_COUNT);
+		}
 		let color = item.cached_pipeline();
 		let coverage = pipelines.coverage.get(&color).copied();
 		if let Some(coverage) = coverage {
@@ -1968,7 +1981,7 @@ impl<const EARLY: bool, P: bevy::render::render_phase::CachedRenderPipelinePhase
 			};
 			let mask = vegetation_grass_field::GroveDrawMask::camera();
 			let mut crown_shade = None;
-			if work.core {
+			if work.partition == Partition::Crowns {
 				let Some(ids) = pipelines.crowns.get(&color) else {
 					return RenderCommandResult::Skip;
 				};
@@ -2019,7 +2032,7 @@ impl<const EARLY: bool, P: bevy::render::render_phase::CachedRenderPipelinePhase
 			capability,
 			&work.cpu_foliage_counts,
 			coverage.is_some(),
-			work.core,
+			work.partition == Partition::Crowns,
 		);
 		RenderCommandResult::Success
 	}

@@ -307,6 +307,11 @@ fn crown_vertex(@builtin(instance_index) instance_index: u32, @builtin(vertex_in
 @vertex
 fn vertex(vert: TemplateVertex, @builtin(instance_index) instance_index: u32, @builtin(vertex_index) vertex_index: u32) -> LeafVertexOutput {
     var out: LeafVertexOutput;
+    // Only the short straight-frond draw uses a nonzero base vertex.
+    if (vertex_index >= draw.vertex_count && view.resolution.w < -1.5) {
+        let slot = u32(view.counts.y) - 1u - instance_index;
+        return authored_vertex(vertex_index - draw.vertex_count, leaves[compacted[slot]], false);
+    }
     let leaf = leaves[compacted[instance_index]];
     if (leaf.geometry != 0u) {
         return authored_vertex(vertex_index, leaf, false);

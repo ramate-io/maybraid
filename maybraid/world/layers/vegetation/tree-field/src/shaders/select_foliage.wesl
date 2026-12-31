@@ -77,14 +77,14 @@ fn density_for(lod: u32) -> f32 {
     return view.lod_density.z;
 }
 
-fn append_list(lod: u32, index: u32, capacity: u32, crown: bool) {
-    // Ordinary leaves grow from the front and crowns from the back.
+fn append_list(lod: u32, index: u32, capacity: u32, tail: bool) {
+    // Ordinary leaves grow from the front and specialized leaves from the back.
     // Each input contributes to at most one list. No second arena or scan.
     var counter = lod + 3u;
-    if (crown) { counter = lod + 12u; }
+    if (tail) { counter = lod + 12u; }
     let rank = atomicAdd(&counters[counter], 1u);
     var slot = rank;
-    if (crown) { slot = capacity - 1u - rank; }
+    if (tail) { slot = capacity - 1u - rank; }
     if (rank >= capacity) {
         atomicAdd(&counters[lod + 9u], 1u);
         return;
@@ -104,10 +104,10 @@ fn select(
     @builtin(num_workgroups) nwg: vec3<u32>,
 ) {
     var leaf_index = catalog_select_index(gid, nwg);
-    let split_crowns = view.resolution.w < 0.0;
+    let partitioned = view.resolution.w < 0.0;
     // Bound the sum of both ends before mapping the dense ordinal to a
     // potentially much larger sparse catalog index.
-    if (split_crowns && leaf_index >= u32(view.counts.y)) { return; }
+    if (partitioned && leaf_index >= u32(view.counts.y)) { return; }
     var leaf_count = u32(view.counts.z);
     let span_count = u32(view.light_direction.w);
     var bucket = 3u;
@@ -144,9 +144,11 @@ fn select(
     if (leaf.geometry != 0u) {
         bucket = authored_leaf_bucket(view, plant, leaf, leaf_index, bucket);
         if (bucket < 3u) {
-            let crown = split_crowns && (leaf.geometry == 1u || leaf.geometry == 4u)
-                && !is_conifer(plant.species);
-            append_list(bucket, leaf_index, u32(view.counts.y), crown);
+            let fronds = view.resolution.w < -1.5;
+            let crown = (leaf.geometry == 1u || leaf.geometry == 4u) && !is_conifer(plant.species);
+            let straight = leaf.geometry == 2u || leaf.geometry == 3u;
+            let tail = partitioned && ((fronds && straight) || (!fronds && crown));
+            append_list(bucket, leaf_index, u32(view.counts.y), tail);
         }
         return;
     }

@@ -1,6 +1,6 @@
 //! Optional diagnostics for selection work. Read only the camera's counters
 //! after a dispatch. Retained frames do not dispatch or request readback.
-use super::{paint, ViewWork};
+use super::{paint, Partition, ViewWork};
 use bevy::render::render_resource::{BufferDescriptor, BufferUsages, CommandEncoder, MapMode};
 use bevy::render::renderer::RenderDevice;
 use std::sync::LazyLock;
@@ -14,6 +14,7 @@ pub(super) fn sample(device: &RenderDevice, encoder: &mut CommandEncoder, work: 
 	};
 	let (generation, camera) = (key.generation, key.camera);
 	let (spans, wood, leaves) = (work.span_count, work.visible_branches, work.visible_leaves);
+	let fronds = work.partition == Partition::Fronds;
 	let staging = device.create_buffer(&BufferDescriptor {
 		label: Some("tree_selection_audit"),
 		size: work.counters.size(),
@@ -35,13 +36,14 @@ pub(super) fn sample(device: &RenderDevice, encoder: &mut CommandEncoder, work: 
 			bevy::log::info!(
 				"tree audit generation={generation} camera={camera:?} clusters={} atlas={} \
                  spans={spans} candidates=[{wood}, {leaves}] wood={:?} foliage={:?} \
-                 core={:?} overflow={:?}",
+                 core={:?} overflow={:?} fronds={:?}",
 				crate::select::cluster_culling(),
 				*paint::ATLAS,
 				&counts[..3],
 				&counts[3..6],
-				&counts[12..15],
+				if fronds { &[0; 3][..] } else { &counts[12..15] },
 				&counts[6..12],
+				if fronds { &counts[12..15] } else { &[0; 3][..] },
 			);
 		}
 		read.unmap();
