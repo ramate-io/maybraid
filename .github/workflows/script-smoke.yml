@@ -125,18 +125,14 @@ jobs:
           export MAYBRAID_RESOLUTION=960x540
           export MAYBRAID_VISUAL_STYLE=sharp
           export MAYBRAID_RENDER_SCALE=0.5
-          # The first map draw can exhaust the wall-clock budget on lavapipe.
-          # Keep world geometry, navigation and event assertions in the pause run.
-          args=()
-          case "${{ matrix.script }}" in
-            smoke-pause-menu)
-              export MAYBRAID_SHADOWS=off
-              export MAYBRAID_WORLD_RENDER=flat
-              args=(--timeout 360)
-              ;;
-          esac
+          # The overhead map submits distant crowns across the whole view.
+          # Keep selection, physics and the UI live on the software renderer.
+          if [[ "${{ matrix.script }}" == smoke-pause-menu ]]; then
+            export MAYBRAID_SHADOWS=off
+            export MAYBRAID_SKIP_CAMERA_DRAWS=foliage
+          fi
           xvfb-run -a -s "-screen 0 1280x720x24 -ac +extension GLX +render -noreset" \
-            bin/script-smoke.sh "${args[@]}" "${{ matrix.script }}"
+            bin/script-smoke.sh "${{ matrix.script }}"
 
       - uses: actions/upload-artifact@v4
         if: failure()
