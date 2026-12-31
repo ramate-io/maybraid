@@ -28,6 +28,14 @@ pub enum FirearmMesh {
 }
 
 impl FirearmMesh {
+	pub(crate) const fn relic(self) -> Finish {
+		match self {
+			FirearmMesh::Snailer => Finish::Tern,
+			FirearmMesh::Samsonist | FirearmMesh::Reltor => Finish::Sandpiper,
+			FirearmMesh::Silopup | FirearmMesh::Bullpup => Finish::Redstart,
+		}
+	}
+
 	pub const VALUES: &'static [Self] =
 		&[Self::Bullpup, Self::Silopup, Self::Reltor, Self::Samsonist, Self::Snailer];
 
@@ -524,7 +532,7 @@ pub enum Finish {
 }
 impl Finish {
 	pub const ALL: [Self; 4] = [Self::Original, Self::Sandpiper, Self::Tern, Self::Redstart];
-	pub fn label(self) -> &'static str {
+	pub const fn label(self) -> &'static str {
 		match self {
 			Self::Original => "Original",
 			Self::Sandpiper => "Sandpiper",
@@ -561,14 +569,26 @@ impl FirearmSpec {
 		}
 	}
 
+	/// The stat body is retained even when a relic supplies the visible kit.
+	pub const fn label(self) -> &'static str {
+		match self.finish {
+			Finish::Original => self.kit.body.label(),
+			finish => finish.label(),
+		}
+	}
+
+	pub const fn path(self) -> &'static str {
+		match self.finish {
+			Finish::Original => self.kit.body.path(),
+			Finish::Sandpiper => "items/guns/relics/Sandpiper-body.glb",
+			Finish::Tern => "items/guns/relics/Tern-body.glb",
+			Finish::Redstart => "items/guns/relics/Redstart-body.glb",
+		}
+	}
+
 	pub fn roll(rng: &mut ItemRng, body: FirearmMesh) -> Self {
 		Self {
-			finish: match body {
-				FirearmMesh::Snailer => Finish::Tern,
-				FirearmMesh::Samsonist => Finish::Sandpiper,
-				FirearmMesh::Silopup => Finish::Redstart,
-				_ => Finish::Original,
-			},
+			finish: body.relic(),
 			kit: FirearmKitSpec {
 				body,
 				barrel: *rng.choose(FirearmBarrel::VALUES).unwrap_or(&FirearmBarrel::None),

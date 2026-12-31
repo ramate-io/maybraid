@@ -90,14 +90,30 @@ pub enum ClothingKind {
 	Footwear,
 }
 
+/// Both wardrobes issue modular items. Classic uses the subset with distinct
+/// fitted upper and lower silhouettes on the older rigs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Wardrobe {
+	Kin,
+	Classic,
+}
+
 impl ClothingKind {
 	/// Meshes the starter roll may pick for a lower.
-	pub const STARTER_LOWERS: &'static [ClothingMesh] =
-		&[ClothingMesh::HaremPants, ClothingMesh::Pants];
+	pub const STARTER_LOWERS: &'static [ClothingMesh] = &[
+		ClothingMesh::VesperBottom,
+		ClothingMesh::ThornBottom,
+		ClothingMesh::BarleyBottom,
+		ClothingMesh::KestrelBottom,
+	];
 
 	/// Meshes the starter roll may pick for an upper.
-	pub const STARTER_UPPERS: &'static [ClothingMesh] =
-		&[ClothingMesh::TankTop, ClothingMesh::Tunic];
+	pub const STARTER_UPPERS: &'static [ClothingMesh] = &[
+		ClothingMesh::VesperTop,
+		ClothingMesh::ThornTop,
+		ClothingMesh::BarleyTop,
+		ClothingMesh::KestrelTop,
+	];
 }
 
 /// Shared clothing catalog; layers compose across species.
@@ -116,9 +132,51 @@ pub enum ClothingMesh {
 	HaremPants,
 	HaremPantsUpper,
 	HaremPantsLowerWrap,
+	VesperTop,
+	ThornTop,
+	BarleyTop,
+	KestrelTop,
+	VesperBottom,
+	ThornBottom,
+	BarleyBottom,
+	KestrelBottom,
 }
 
 impl ClothingMesh {
+	/// Authored cuts in braidman.wear, separate from the GLB picker.
+	pub const KIN: &'static [Self] = &[
+		Self::VesperTop,
+		Self::VesperBottom,
+		Self::ThornTop,
+		Self::ThornBottom,
+		Self::BarleyTop,
+		Self::BarleyBottom,
+		Self::KestrelTop,
+		Self::KestrelBottom,
+	];
+
+	pub fn is_kin(self) -> bool {
+		Self::KIN.contains(&self)
+	}
+
+	/// Avoid duplicate fitted silhouettes and the full-length robe over trousers.
+	pub const FITTED_STARTERS: &'static [Self] =
+		&[Self::BarleyBottom, Self::ThornBottom, Self::BarleyTop, Self::ThornTop, Self::KestrelTop];
+
+	/// Classic rigs need a fitted counterpart for gear picked up from a Kin.
+	pub const fn classic_fit(self) -> Self {
+		match self {
+			Self::VesperTop => Self::RobeCoat,
+			Self::ThornTop => Self::FittedCoat,
+			Self::BarleyTop => Self::Tunic,
+			Self::KestrelTop => Self::TankTop,
+			Self::VesperBottom | Self::BarleyBottom => Self::HaremPants,
+			Self::ThornBottom | Self::KestrelBottom => Self::Pants,
+			other => other,
+		}
+	}
+
+	/// Unpacked GLBs available to the Classic catalog.
 	pub const VALUES: &'static [Self] = &[
 		Self::TankTop,
 		Self::Tunic,
@@ -148,6 +206,14 @@ impl ClothingMesh {
 			Self::HaremPants => "harem-pants",
 			Self::HaremPantsUpper => "harem-pants-upper",
 			Self::HaremPantsLowerWrap => "harem-pants-lower-wrap",
+			Self::VesperTop => "vesper-top",
+			Self::ThornTop => "thorn-top",
+			Self::BarleyTop => "barley-top",
+			Self::KestrelTop => "kestrel-top",
+			Self::VesperBottom => "vesper-bottom",
+			Self::ThornBottom => "thorn-bottom",
+			Self::BarleyBottom => "barley-bottom",
+			Self::KestrelBottom => "kestrel-bottom",
 		}
 	}
 
@@ -165,6 +231,7 @@ impl ClothingMesh {
 			Self::HaremPants => "harem_pants_unified",
 			Self::HaremPantsUpper => "harem_pants_top",
 			Self::HaremPantsLowerWrap => "harem_pants_bottom_wrap",
+			kin => kin.classic_fit().file_stem(),
 		}
 	}
 
@@ -174,10 +241,21 @@ impl ClothingMesh {
 
 	pub const fn kind(self) -> ClothingKind {
 		match self {
-			Self::Pants | Self::HaremPants | Self::HaremPantsLowerWrap => ClothingKind::Lower,
-			Self::TankTop | Self::Tunic | Self::HaremPantsUpper | Self::FittedCoat => {
-				ClothingKind::Upper
-			}
+			Self::Pants
+			| Self::HaremPants
+			| Self::HaremPantsLowerWrap
+			| Self::VesperBottom
+			| Self::ThornBottom
+			| Self::BarleyBottom
+			| Self::KestrelBottom => ClothingKind::Lower,
+			Self::TankTop
+			| Self::Tunic
+			| Self::HaremPantsUpper
+			| Self::FittedCoat
+			| Self::VesperTop
+			| Self::ThornTop
+			| Self::BarleyTop
+			| Self::KestrelTop => ClothingKind::Upper,
 			Self::KneeHighBoots => ClothingKind::Footwear,
 			Self::LongDress | Self::ShortDress | Self::RobeCoat | Self::Robe => ClothingKind::Full,
 		}
@@ -203,6 +281,7 @@ impl ClothingMesh {
 			Self::HaremPants => CLOTHING_HAREM_PANTS,
 			Self::HaremPantsUpper => CLOTHING_HAREM_PANTS_UPPER,
 			Self::HaremPantsLowerWrap => CLOTHING_HAREM_PANTS_LOWER_WRAP,
+			_ => "", // Kin inventory captures use the packed cut, never a catalog GLB.
 		}
 	}
 
@@ -215,7 +294,7 @@ impl ClothingMesh {
 			(ClothingSlot::Head, ClothingHost::Head(stem)) if self.uses_host_fit() => {
 				format!("characters/clothes/head/{stem}/{}.glb", self.file_stem())
 			}
-			_ => self.path().to_string(),
+			_ => self.classic_fit().path().to_string(),
 		}
 	}
 }
@@ -324,6 +403,17 @@ mod tests {
 			ClothingMesh::TankTop.path_on(ClothingHost::Canonical),
 			ClothingMesh::TankTop.path()
 		);
+	}
+
+	#[test]
+	fn fitted_starters_keep_the_slot_and_use_distinct_fits() {
+		let mut seen = std::collections::HashSet::new();
+		for &item in ClothingMesh::FITTED_STARTERS {
+			assert!(item.is_kin());
+			assert!(seen.insert(item.classic_fit()));
+			assert_eq!(item.kind(), item.classic_fit().kind());
+			assert!(!item.path_on(ClothingHost::Canonical).is_empty());
+		}
 	}
 
 	#[test]

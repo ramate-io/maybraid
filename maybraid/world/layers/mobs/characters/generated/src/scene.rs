@@ -197,6 +197,7 @@ pub(crate) fn materialize_character_scenes(
 			health,
 			recipe.species.flinch_profile(),
 		));
+		crate::attack::install(&mut commands, body, recipe, hull);
 		spawn_bag(&mut commands, body, recipe.inventory.clone());
 		let packed = clock.as_ref().and_then(|clock| {
 			let (&id, &slot) = keys.get(body).ok()?;
@@ -222,10 +223,14 @@ pub(crate) fn materialize_character_scenes(
 							recipe: {
 								use characters::kin::{Cut, KinRecipe};
 								let mut look = KinRecipe::example(member);
-								look.shape.upper = Cut::ALL
-									[crate::number::index(recipe.num, 0x4241_5301, 5) as usize];
-								look.shape.lower = Cut::ALL
-									[crate::number::index(recipe.num, 0x4241_5302, 5) as usize];
+								look.shape.upper = Cut::Worn;
+								look.shape.lower = Cut::Worn;
+								let worn: Vec<_> = recipe
+									.inventory
+									.worn_items()
+									.filter_map(InventoryItem::mesh)
+									.collect();
+								look = look.fitted(&worn);
 								look.shape.chest.adjust(
 									crate::number::index(recipe.num, 0x4241_5303, 80) as f32 / 100.
 										- 0.19,
@@ -295,6 +300,7 @@ pub(crate) fn materialize_character_scenes(
 /// Register just the recipe materializer for a controlled physics or rendering fixture.
 /// Games install this via MobCharacterScenesPlugin.
 pub fn configure_character_scene_systems(app: &mut App) {
+	crate::attack::configure(app);
 	app.configure_sets(Update, CharacterSceneSystems::Materialize.before(MobSystems::Bind))
 		.add_systems(
 			Update,

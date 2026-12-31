@@ -79,7 +79,7 @@ struct StarterKitRenderedView {
 	drawer: InventoryDrawerMode,
 }
 
-/// Continue from the Starter Kit into the body editor.
+/// Continue from the saved character’s Starter Kit to the gallery.
 #[derive(Clone, Copy, Debug, Default, Message, Component, PartialEq, Eq)]
 pub enum SpinRevealChoice {
 	#[default]
@@ -500,7 +500,7 @@ fn populate_starter_kit_preview(commands: &mut Commands, preview: Entity, fonts:
 				spawn_hud_text(
 					summary,
 					fonts.item(20.0),
-					"The items below will be ready for your character.",
+					"Your character has received these items.",
 					RIVER_PAPER,
 					bevy::text::Justify::Center,
 				);

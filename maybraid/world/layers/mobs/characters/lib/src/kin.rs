@@ -13,7 +13,7 @@ mod recipe;
 pub use parts::Assemble;
 pub use recipe::*;
 mod runtime;
-pub use runtime::KinAnimated;
+pub use runtime::{FirstPersonArms, KinAnimated};
 
 use crate::{ConceptSpecies, LocomotionCapsule};
 

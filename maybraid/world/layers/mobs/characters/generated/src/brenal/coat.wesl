@@ -1,6 +1,6 @@
 import bevy_pbr::render::{mesh_functions, view_transformations::position_world_to_clip};
 
-// World-space feet and scale, +Z heading and stride, velocity and seed,
+// World-space feet and scale, +Z heading and stride, XZ velocity with attack phase in Y and seed in W,
 // support plane and hit envelope, fixed seconds / grounded / signed tick (negative when armed) / HP.
 struct Member {
     feet: vec4<f32>,
@@ -193,6 +193,50 @@ fn crowd_pose(v: Vertex, m: Member, species: u32, i: u32) -> vec3<f32> {
     return p;
 }
 
+// Phase 0..1 is the species-specific windup. The last third releases
+// the strike. Phase 1..2 recovers from the exact damage marker.
+fn strike_pose(rest: vec3<f32>, v: Vertex, species: u32, phase: f32) -> vec3<f32> {
+    let load = smoothstep(0., .59, phase)*(1.-smoothstep(.61, 1., phase));
+    let drive = smoothstep(.61, 1., phase)*(1.-smoothstep(1.06, 2., phase));
+    let b = v.position;
+    let fore = smoothstep(-.2, .3, b.z);
+    let neck = v.weights.z;
+    let tail = v.weights.w;
+    var p = rest;
+    if species == 1u {
+        // Brenal crouches on its haunches and springs, forepaws first.
+        let paw = fore*v.weights.x;
+        let arc = smoothstep(.56, .93, phase)*(1.-smoothstep(.93, 1.6, phase));
+        let leap = bend(p.yz, vec2<f32>(.49,.30), -.98*arc*paw);
+        p = vec3<f32>(p.x, leap);
+        p.y += .16*arc - .17*load*smoothstep(.01,.5,b.y);
+        p.z += .32*drive - .14*load*smoothstep(.01,.5,b.y);
+        let bite = bend(p.yz, vec2<f32>(.54,.34+.32*drive), neck*(.41*drive-.24*load));
+        p = vec3<f32>(p.x,bite);
+        p.y += tail*(.21*load-.13*drive);
+    } else if species == 6u {
+        // Claber rocks back on planted hind feet and slams its crown down.
+        let rear = bend(p.yz, vec2<f32>(.03,-.56), -.37*load*fore);
+        p = vec3<f32>(p.x,rear);
+        p.z += .27*drive*smoothstep(-.82,.1,b.z);
+        p.y -= .12*drive*smoothstep(.01,.33,b.y);
+        let ram = bend(p.yz,vec2<f32>(.40,.92), .09*neck*drive);
+        p = vec3<f32>(p.x,ram);
+        p.x += sign(b.x)*v.weights.x*fore*.14*load;
+    } else if species == 7u {
+        // Croconot coils sideways and snaps across the prey. The long tail
+        // counterbalances the neck, then unwinds after the jaws pass.
+        let swing = -.76*load+.32*smoothstep(.95,1.24,phase)*(1.-smoothstep(1.24,2.,phase));
+        let yaw = bend(p.xz, vec2<f32>(0.,.77), neck*swing);
+        p = vec3<f32>(yaw.x, p.y+.12*neck*load, yaw.y);
+        p.z += .34*drive*smoothstep(-.9,1.1,b.z);
+        let whip = bend(p.xz, vec2<f32>(0.,-.56), tail*swing*.81);
+        p = vec3<f32>(whip.x,p.y,whip.y);
+    }
+    p.y = max(0.,p.y);
+    return p;
+}
+
 @vertex
 fn vertex(v: Vertex) -> Painted {
     let address = u32(v.pigment.w);
@@ -208,10 +252,14 @@ fn vertex(v: Vertex) -> Painted {
     }
     var local: vec3<f32>;
     if species == 1u {
-        local = pose(v,m)*m.feet.w;
+        local = pose(v,m);
     } else {
-        local = crowd_pose(v,m,species,i)*m.feet.w;
+        local = crowd_pose(v,m,species,i);
     }
+    if m.velocity.y > 0. {
+        local = strike_pose(local,v,species,m.velocity.y);
+    }
+    local *= m.feet.w;
     let up = m.support.xyz;
     let right = normalize(cross(up,m.heading.xyz));
     let fwd = cross(right,up);

@@ -150,10 +150,13 @@ impl FirearmComponents for GeneratedFirearm {
 	}
 
 	fn sight_nodes_for_level(&self, level: LodSceneLevel) -> Layers<PartNode> {
-		if self.spec.finish != Finish::Original {
-			return Layers::new();
+		// All finishes share the receiver's sight rail. A plain kit gets
+		// the open 1x frame without changing its rolled stats or identity.
+		let mut kit = self.kit;
+		if kit.sight == SightMesh::None {
+			kit.sight = SightMesh::Holorand;
 		}
-		Self::paint(self.kit.sight_nodes_for_level(level), self.spec.looks.sight)
+		Self::paint(kit.sight_nodes_for_level(level), self.spec.looks.sight)
 	}
 }
 
@@ -201,6 +204,26 @@ mod tests {
 		let rolled = GeneratedFirearm::from_spec(FirearmSpec::from_mesh(FirearmMesh::Snailer));
 		assert_eq!(rolled.kit.stock, StockMesh::None);
 		assert_eq!(rolled.icon_pose().stock.length, 0.0);
+	}
+
+	#[test]
+	fn all_finishes_mount_an_open_frame_or_the_rolled_scope() {
+		for finish in Finish::ALL {
+			for (roll, expected) in [
+				(FirearmSight::None, SightMesh::Holorand),
+				(FirearmSight::Holorand, SightMesh::Holorand),
+				(FirearmSight::Leskop, SightMesh::Leskop),
+			] {
+				let mut spec = FirearmSpec::from_mesh(FirearmMesh::Bullpup);
+				spec.finish = finish;
+				spec.kit.sight = roll;
+				let rolled = GeneratedFirearm::from_spec(spec);
+				let sights = rolled.sight_nodes_for_level(LodSceneLevel::High).flatten();
+				assert_eq!(sights.len(), 1);
+				assert_eq!(sights[0].scene.path, expected.path().unwrap().as_str());
+				assert_eq!(rolled.spec.kit.sight, roll);
+			}
+		}
 	}
 
 	#[test]

@@ -90,7 +90,7 @@ pub struct FirearmUserSettings {
 impl Default for FirearmUserSettings {
 	fn default() -> Self {
 		Self {
-			sight_camera_back: 0.05,
+			sight_camera_back: 0.10,
 			held_length: 0.72,
 			stock_along_right_chest: 0.82,
 			stock_forward_of_arm_reach: 0.3,

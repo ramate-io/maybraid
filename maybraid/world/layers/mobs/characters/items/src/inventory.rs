@@ -5,6 +5,7 @@
 //! indices (clothing wear order, weapons switch queue, skill-map queue,
 //! Tanz matching priority).
 
+use crate::clothing::Wardrobe;
 use bevy::prelude::*;
 use procedural_common::Fnv1a64;
 
@@ -14,7 +15,7 @@ use crate::{
 	SkillMapSpec, TanzId, BASE_STARTER_TANZES,
 };
 
-/// How many garments character creation rolls before the body editor.
+/// How many garments character creation grants after the body editor.
 pub const STARTER_CLOTHING_COUNT: usize = 3;
 
 /// Capture-id label for the always-equipped Self Lubikan catalog tile.
@@ -356,7 +357,7 @@ impl InventoryItem {
 	pub const fn label(&self) -> &'static str {
 		match self {
 			Self::Clothing { mesh, .. } => mesh.label(),
-			Self::Firearm { spec, .. } => spec.kit.body.label(),
+			Self::Firearm { spec, .. } => spec.label(),
 			Self::Grenade { spec, .. } => spec.mesh.label(),
 			Self::SkillMap { spec } => spec.kind.label(),
 			Self::Tanz { id } => id.script_id(),
@@ -378,7 +379,7 @@ impl InventoryItem {
 	pub const fn path(&self) -> &'static str {
 		match self {
 			Self::Clothing { mesh, .. } => mesh.path(),
-			Self::Firearm { spec, .. } => spec.kit.body.path(),
+			Self::Firearm { spec, .. } => spec.path(),
 			Self::Grenade { .. } | Self::SkillMap { .. } | Self::Tanz { .. } | Self::Fisticuffs => {
 				""
 			}
@@ -401,7 +402,9 @@ impl InventoryItem {
 				material.id.label(),
 				material.color.label()
 			)),
-			Self::Grenade { spec, .. } => Some(format!("grenade:{}", spec.mesh.label())),
+			Self::Grenade { spec, stats, .. } => {
+				Some(format!("grenade:{}:{:?}", spec.mesh.label(), stats.finish()))
+			}
 			Self::SkillMap { spec } => {
 				Some(format!("skill-map:{}:{}:script3", spec.kind.label(), spec.seed))
 			}
@@ -1062,7 +1065,7 @@ impl ItemRng {
 
 	/// One random clothing item (mesh, look, color). Stats roll from identity.
 	pub fn random_clothing_item(&mut self) -> InventoryItem {
-		let mesh = *self.choose(ClothingMesh::VALUES).unwrap_or(&ClothingMesh::TankTop);
+		let mesh = ClothingMesh::KIN[self.gen_index(ClothingMesh::KIN.len())];
 		self.random_item_for_mesh(mesh)
 	}
 
@@ -1074,10 +1077,24 @@ impl ItemRng {
 
 	/// Starter roll: one lower, one upper, then unique “any” fills to `count`.
 	pub fn random_starter_clothing(&mut self, count: usize) -> Vec<InventoryItem> {
-		let lower = *self.choose(ClothingKind::STARTER_LOWERS).unwrap_or(&ClothingMesh::Pants);
-		let upper = *self.choose(ClothingKind::STARTER_UPPERS).unwrap_or(&ClothingMesh::TankTop);
+		self.starter_clothing_for(Wardrobe::Kin, count)
+	}
+
+	fn starter_clothing_for(&mut self, wardrobe: Wardrobe, count: usize) -> Vec<InventoryItem> {
+		let (lowers, uppers, catalog) = match wardrobe {
+			Wardrobe::Kin => {
+				(ClothingKind::STARTER_LOWERS, ClothingKind::STARTER_UPPERS, ClothingMesh::KIN)
+			}
+			Wardrobe::Classic => (
+				&ClothingMesh::FITTED_STARTERS[..2],
+				&ClothingMesh::FITTED_STARTERS[2..],
+				ClothingMesh::FITTED_STARTERS,
+			),
+		};
+		let lower = lowers[self.gen_index(lowers.len())];
+		let upper = uppers[self.gen_index(uppers.len())];
 		let mut items = vec![self.random_item_for_mesh(lower), self.random_item_for_mesh(upper)];
-		let mut remaining: Vec<ClothingMesh> = ClothingMesh::VALUES
+		let mut remaining: Vec<ClothingMesh> = catalog
 			.iter()
 			.copied()
 			.filter(|mesh| *mesh != lower && *mesh != upper)
@@ -1095,11 +1112,13 @@ impl ItemRng {
 	pub fn random_starter_firearms(&mut self, count: usize) -> Vec<InventoryItem> {
 		let mut remaining: Vec<FirearmMesh> = FirearmMesh::VALUES.to_vec();
 		let mut items = Vec::new();
-		let take = count.min(remaining.len());
-		for _ in 0..take {
+		while items.len() < count && !remaining.is_empty() {
 			let index = self.gen_index(remaining.len());
 			let mesh = remaining.swap_remove(index);
-			items.push(InventoryItem::from_firearm_spec(FirearmSpec::roll(self, mesh)));
+			let spec = FirearmSpec::roll(self, mesh);
+			items.push(InventoryItem::from_firearm_spec(spec));
+			// Keep distinct visible designs as well as distinct stat bodies.
+			remaining.retain(|body| body.relic() != spec.finish);
 		}
 		items
 	}
@@ -1130,7 +1149,11 @@ impl ItemRng {
 	/// Clothing starter, two unique firearms, one grenade, one rolled skill map,
 	/// Fisticuffs, and the four base Tanzes.
 	pub fn random_starter_loadout(&mut self) -> Vec<InventoryItem> {
-		let mut items = self.random_starter_clothing(STARTER_CLOTHING_COUNT);
+		self.starter_loadout_for(Wardrobe::Kin)
+	}
+
+	pub fn starter_loadout_for(&mut self, wardrobe: Wardrobe) -> Vec<InventoryItem> {
+		let mut items = self.starter_clothing_for(wardrobe, STARTER_CLOTHING_COUNT);
 		items.extend(self.random_starter_firearms(STARTER_WEAPON_COUNT));
 		items.push(InventoryItem::rolled_grenade(self));
 		items.push(InventoryItem::Fisticuffs);
@@ -1185,6 +1208,36 @@ fn remap_selected(selected: &[usize], remap: &[Option<usize>]) -> Vec<usize> {
 mod tests {
 	use super::*;
 	use crate::{ClothingKind, ClothingMaterial, ClothingMesh, ItemColor};
+
+	#[test]
+	fn generated_gear_uses_modular_cuts_and_distinct_relics() {
+		use crate::firearm::Finish;
+		for seed in 1..=64 {
+			let mut rng = ItemRng::from_seed(seed);
+			let kit = rng.random_starter_loadout();
+			let clothes: Vec<_> = kit.iter().filter_map(InventoryItem::mesh).collect();
+			assert_eq!(clothes.len(), STARTER_CLOTHING_COUNT);
+			assert!(clothes.iter().all(|mesh| mesh.is_kin()));
+			assert!(rng.random_clothing_item().mesh().unwrap().is_kin());
+			let guns: Vec<_> = kit.iter().filter_map(InventoryItem::firearm_spec).collect();
+			assert_eq!(guns.len(), STARTER_WEAPON_COUNT);
+			assert_ne!(guns[0].finish, guns[1].finish);
+			for spec in guns {
+				assert_ne!(spec.finish, Finish::Original);
+				assert!(spec.path().starts_with("items/guns/relics/"));
+				assert!(spec.hashed_name().ends_with(spec.finish.label()));
+			}
+		}
+		for &body in FirearmMesh::VALUES {
+			let old = FirearmSpec::from_mesh(body);
+			assert_eq!(old.finish, Finish::Original);
+			assert_eq!(old.path(), body.path());
+			assert_ne!(
+				FirearmSpec::roll(&mut ItemRng::from_seed(1), body).finish,
+				Finish::Original
+			);
+		}
+	}
 
 	#[test]
 	fn starter_rolls_are_unique_meshes() {
@@ -1664,7 +1717,7 @@ mod tests {
 		);
 		assert_eq!(
 			InventoryItem::standard_grenade().capture_id_label().as_deref(),
-			Some("grenade:Grenade")
+			Some("grenade:Grenade:Jade")
 		);
 		assert_eq!(
 			InventoryItem::skill_map(SkillMapSpec::new(SkillMapKind::Fireball, 1))

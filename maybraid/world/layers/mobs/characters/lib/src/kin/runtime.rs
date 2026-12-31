@@ -25,6 +25,14 @@ enum HandPose {
 	Melee { targets: [Transform; 2], chest: Quat },
 }
 
+/// Show only the followed player's arms in the combined Kin skin.
+#[derive(Component)]
+pub struct FirstPersonArms;
+
+// The low bits index the matrix palette. The top bit selects the arm
+// weights in skin.wesl without modifying meshes shared with other actors.
+const ARMS_ONLY: u32 = 1 << 31;
+
 /// A weighted look retargeted from an existing body host.
 #[derive(Component)]
 pub struct KinAnimated {
@@ -145,6 +153,7 @@ pub(super) fn publish(
 		&GlobalTransform,
 		&mut KinAnimated,
 		&mut MeshTag,
+		Has<FirstPersonArms>,
 		Option<&super::parts::Paint>,
 	)>,
 	rigs: Query<
@@ -157,7 +166,7 @@ pub(super) fn publish(
 		return;
 	}
 	staging.clear();
-	for (req, tf, root, mut state, mut tag, paint) in &mut actors {
+	for (req, tf, root, mut state, mut tag, arms_only, paint) in &mut actors {
 		if mailbox_apply_allows(allowed.as_deref(), state.body) {
 			if let (Ok((mail, human, quad)), Some(binding)) =
 				(rigs.get(state.body), req.binding.as_ref().and_then(|h| bindings.get(h)))
@@ -168,7 +177,8 @@ pub(super) fn publish(
 				}
 			}
 		}
-		tag.set_if_neq(MeshTag::new(staging.len() as u32));
+		let offset = staging.len() as u32;
+		tag.set_if_neq(MeshTag::new(if arms_only { offset | ARMS_ONLY } else { offset }));
 		// Preserve the unsolved animation when the mailbox is on a budget.
 		let hands = state.hands.take();
 		if let Some(binding) = req
@@ -257,7 +267,9 @@ mod tests {
 		let a = spawn(1.);
 		let b = spawn(2.);
 		let check = |world: &World, id: Entity, n: usize, value: f32| {
-			let tag = world.get::<MeshTag>(id).unwrap().value as usize;
+			let tag = world.get::<MeshTag>(id).unwrap().value;
+			assert_eq!(tag & ARMS_ONLY != 0, world.get::<FirstPersonArms>(id).is_some());
+			let tag = (tag & !ARMS_ONLY) as usize;
 			let buf = world.resource::<Assets<ShaderBuffer>>().get(&handle).unwrap();
 			let data = buf.cast_slice::<Mat4>().unwrap();
 			assert_eq!(data.len(), JOINTS * n);
@@ -266,7 +278,14 @@ mod tests {
 		app.update();
 		check(app.world(), a, 2, 1.);
 		check(app.world(), b, 2, 2.);
+		app.world_mut().entity_mut(b).insert(FirstPersonArms);
+		app.update();
+		check(app.world(), a, 2, 1.);
+		check(app.world(), b, 2, 2.);
 		app.world_mut().despawn(a);
+		app.update();
+		check(app.world(), b, 1, 2.);
+		app.world_mut().entity_mut(b).remove::<FirstPersonArms>();
 		app.update();
 		check(app.world(), b, 1, 2.);
 	}

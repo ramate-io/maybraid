@@ -47,7 +47,9 @@ pub fn spawn_held_firearm_with(
 	user: Entity,
 	settings: FirearmUserSettings,
 ) -> Entity {
-	spawn_held_kit(commands, user, settings, FirearmConcept::Bullpup.kit(), LiveWeapon::default())
+	let mut kit = FirearmConcept::Bullpup.kit();
+	kit.sight = firearms::SightMesh::Holorand;
+	spawn_held_kit(commands, user, settings, kit, LiveWeapon::default())
 }
 
 pub fn spawn_held_kit<T>(
@@ -148,6 +150,14 @@ fn right_shoulder_anchor(
 		+ forward * (arm_length * settings.stock_forward_of_arm_reach)
 }
 
+/// Keep the sight below and to the right of the eyes at the hip, with
+/// enough eye relief for the camera to blend onto the bore. Framing is
+/// in view space so tilting the stock uphill cannot sweep the sight
+/// backwards through the head. Gun +Z is forward and -X is camera right.
+fn first_person_sight_anchor(eyes: Vec3, rotation: Quat, back: f32) -> Vec3 {
+	eyes + rotation * Vec3::new(-0.10, -0.11, back + 0.09)
+}
+
 pub fn pose_held_firearm(
 	users: Query<
 		(&FirearmUser, &PlayerLook, Option<&Visibility>, Option<&damage::Health>),
@@ -242,7 +252,26 @@ pub fn pose_held_firearm(
 		let wearer = children
 			.and_then(|c| c.iter().find(|id| kin.get(*id).is_ok_and(|k| k.has_gun_hands())));
 		trace!("held {:?} wearer={wearer:?}", user.held);
-		let translation = if let Some(actor) = wearer {
+		let first_person = || {
+			let left = named_translation(members, &maps, &current, "eye_socket.L")?;
+			let right = named_translation(members, &maps, &current, "eye_socket.R")?;
+			let sight = firearm_landmark_local(
+				user.held,
+				gun_members,
+				&maps,
+				&current,
+				"sight_camera_socket",
+			)?;
+			let anchor = first_person_sight_anchor(
+				(left + right) * 0.5,
+				rotation,
+				user.settings.sight_camera_back,
+			);
+			Some(held.root_translation_for(anchor, rotation, sight))
+		};
+		let translation = if let Some(root) = look.first_person.then(first_person).flatten() {
+			root
+		} else if let Some(actor) = wearer {
 			// Center the two REAL sockets within the smaller Kin reach envelope.
 			// The stock and muzzle stay on the same moving gameplay assembly.
 			let Ok(model) = current.compute_global_transform(actor) else { continue };
@@ -398,6 +427,26 @@ mod tests {
 		let bore = q * Vec3::Z;
 		assert!(bore.y < -0.2, "{bore}");
 		assert!(bore.z < -0.9, "{bore}");
+	}
+
+	#[test]
+	fn steep_aim_keeps_the_sight_ahead_of_the_eyes_and_on_the_bore() {
+		let eyes = Vec3::new(2., 1.5, -1.);
+		let back = settings().sight_camera_back;
+		let held = HeldFirearm { scale: 0.27 };
+		let socket = Vec3::Y * 0.5;
+		for pitch in [-1.35, 0., 1.35] {
+			let rotation = gun_aim_rotation_for(Vec3::X, Vec3::X, pitch, true, 0.);
+			let forward = rotation * Vec3::Z;
+			let target = first_person_sight_anchor(eyes, rotation, back);
+			let root = held.root_translation_for(target, rotation, socket);
+			let sight = root + rotation * (socket * held.scale);
+			let camera = sight - forward * back;
+			assert!((sight - target).length() < 1e-5);
+			assert!((camera - eyes).dot(forward) > 0.08);
+			assert!((camera - eyes).length() < 0.2);
+			assert!((sight - camera).normalize().dot(forward) > 0.999);
+		}
 	}
 
 	#[test]

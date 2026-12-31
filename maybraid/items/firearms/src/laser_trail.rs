@@ -21,6 +21,8 @@ use bevy::{
 	},
 	shader::{load_shader_library, ShaderRef},
 };
+use maybraid_spawns_projectiles::ProjectileVisual;
+use projectiles::{Flight, ProjectileSystems};
 
 /// Scripted endpoints for the firing range. Spawn alongside a LaserStyle.
 /// Despawning the source plays the same release as letting go of the trigger.
@@ -44,9 +46,13 @@ impl Plugin for LaserTrailPlugin {
 			.add_systems(
 				PostUpdate,
 				(
+					spawn_bolt_trails
+						.after(maybraid_spawns_projectiles::realize_projectiles)
+						.before(sync_trails),
 					spawn_previews.before(VisibilitySystems::VisibilityPropagate),
 					sync_trails
 						.after(tick_lasers)
+						.after(ProjectileSystems::Sweep)
 						.after(VisibilitySystems::VisibilityPropagate)
 						.before(bevy::asset::AssetEventSystems)
 						.before(VisibilitySystems::CheckVisibility),
@@ -161,6 +167,7 @@ impl Line {
 
 #[derive(Component)]
 pub(crate) struct LaserTrail {
+	bolt: bool,
 	source: Entity,
 	style: LaserStyle,
 	radius: f32,
@@ -183,6 +190,7 @@ impl LaserTrail {
 		commands.spawn((
 			Name::new("Laser trail"),
 			Self {
+				bolt: false,
 				source,
 				style,
 				radius: radius * style.width,
@@ -231,7 +239,7 @@ impl LaserTrail {
 		};
 		data[3] = accent.to_linear().to_vec4().with_w(style.seed);
 		data[4] = Vec4::new(style.strands as f32, style.winding, style.rate, style.turbulence);
-		data[5] = Vec4::new(fade, self.contact as u8 as f32, 0., 0.);
+		data[5] = Vec4::new(fade, self.contact as u8 as f32, self.bolt as u8 as f32, 0.);
 		let mut min = self.line.start.min(self.line.end);
 		let mut max = self.line.start.max(self.line.end);
 		for (i, &(line, stamp)) in self.history.iter().enumerate() {
@@ -254,6 +262,42 @@ impl LaserTrail {
 	}
 }
 
+// Use the same six brushes and shared GPU buffer as the continuous beams.
+// The launch's own specs are stable even when the shooter swaps guns.
+fn spawn_bolt_trails(
+	mut commands: Commands,
+	assets: Res<LaserTrailAssets>,
+	flights: Query<(Entity, &ProjectileVisual), (Added<ProjectileVisual>, With<Flight>)>,
+) {
+	for (entity, spec) in &flights {
+		let Some(speed) = spec.bolt_speed else { continue };
+		let seed = speed.to_bits().wrapping_mul(0x9e3779b9)
+			^ spec.radius.to_bits().rotate_left(9)
+			^ spec.length.to_bits().rotate_left(21);
+		let families = crate::LaserFamily::ALL;
+		let mut style = LaserStyle::authored(
+			families[(seed ^ (seed >> 16)) as usize % families.len()],
+			spec.color,
+		);
+		style.seed = (seed >> 16) as f32 / 655.36;
+		style.persistence = (style.persistence * 0.6).clamp(0.075, 0.16);
+		LaserTrail::spawn(
+			&mut commands,
+			&assets,
+			entity,
+			style,
+			(spec.radius * 0.65).clamp(0.022, 0.075),
+		);
+	}
+}
+
+fn bolt_line(flight: &Flight, speed: f32) -> Line {
+	let delta = flight.last - flight.origin;
+	// Flight.last is the post-sweep position, clamped to the first blocking surface.
+	let reach = (speed * 0.036).clamp(0.8, 6.5);
+	Line { start: flight.last - delta.clamp_length_max(reach), end: flight.last }
+}
+
 fn spawn_previews(
 	mut commands: Commands,
 	assets: Res<LaserTrailAssets>,
@@ -273,6 +317,7 @@ fn sync_trails(
 	anchors: Query<(&LaserBeam, &Transform, &ChildOf, &InheritedVisibility)>,
 	globals: Query<&GlobalTransform>,
 	previews: Query<&LaserTrailPreview>,
+	flights: Query<(&Flight, &ProjectileVisual)>,
 	mut trails: Query<(Entity, &mut LaserTrail, &mut MeshTag, &mut Aabb)>,
 ) {
 	if trails.is_empty() {
@@ -297,6 +342,10 @@ fn sync_trails(
 			let age = if armed.as_ref().is_some_and(|a| !a.0) { trail.age } else { trail.age + dt };
 			trail.visible = visibility.get();
 			trail.track(Line { start, end: start + dir * local.scale.y }, age, beam.contact);
+		} else if let Ok((flight, spec)) = flights.get(trail.source) {
+			trail.bolt = true;
+			trail.line = bolt_line(flight, spec.bolt_speed.unwrap_or_default());
+			trail.age = flight.age;
 		} else if let Some(p) = previews.get(trail.source).ok().filter(|p| !p.released) {
 			trail.track(Line { start: p.start, end: p.end }, p.age, p.contact);
 		} else {
@@ -321,6 +370,46 @@ fn sync_trails(
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn bolt_tails_follow_the_sweep_then_fade_without_a_live_projectile() {
+		let mut app = App::new();
+		app.init_resource::<Assets<Mesh>>()
+			.init_resource::<Assets<LaserTrailMaterial>>()
+			.init_resource::<Assets<ShaderBuffer>>()
+			.init_resource::<Time>()
+			.add_systems(Startup, LaserTrailAssets::setup)
+			.add_systems(Update, (spawn_bolt_trails, sync_trails).chain());
+		let mut flight = Flight::spawn(Vec3::X, 80., 1., 3.);
+		flight.last = Vec3::X * 2.;
+		let bullet = ProjectileVisual::new(0.4, 0.05, Color::WHITE);
+		app.world_mut().spawn((Flight::spawn(Vec3::ZERO, 80., 1., 3.), bullet));
+		let bolt = app
+			.world_mut()
+			.spawn((flight, ProjectileVisual { bolt_speed: Some(100.), ..bullet }))
+			.id();
+		app.update();
+		let mut q = app.world_mut().query::<&LaserTrail>();
+		let tail = q.single(app.world()).unwrap();
+		assert!(tail.bolt);
+		assert_eq!(tail.line.start, Vec3::X);
+		assert_eq!(tail.line.end, Vec3::X * 2.);
+		app.world_mut().get_mut::<Flight>(bolt).unwrap().last = Vec3::X * 22.;
+		app.update();
+		let tail = q.single(app.world()).unwrap();
+		assert!((tail.line.start.x - 18.4).abs() < 0.001);
+		app.world_mut().despawn(bolt);
+		app.world_mut()
+			.resource_mut::<Time>()
+			.advance_by(std::time::Duration::from_millis(30));
+		app.update();
+		assert!(q.single(app.world()).unwrap().release > 0.);
+		app.world_mut()
+			.resource_mut::<Time>()
+			.advance_by(std::time::Duration::from_millis(250));
+		app.update();
+		assert!(q.iter(app.world()).next().is_none());
+	}
 
 	#[test]
 	fn clipping_is_not_a_sweep() {

@@ -63,6 +63,30 @@ entity count precedes culling and batching. It cannot establish a hardware draw
 count. Bytes are the per-frame slot payload submitted to ShaderBuffer. Measure
 actual device traffic separately. Avoid recording screenshots during profiling.
 
+## Spotting a pack attack
+
+Discovery packs pursue spotted hostile targets, including herd members and the
+player. Watch the hunter’s first movement to tell which strike is coming.
+
+| Hunter | Windup | Strike | Base damage |
+| --- | ---: | --- | ---: |
+| Brenal | 0.30 s | Crouches, then springs forward with its forepaws | 16 |
+| Claber | 0.40 s | Rocks back onto its hind feet, then slams its crown down | 21 |
+| Croconot | 0.50 s | Coils sideways and sweeps its head across the target | 26 |
+
+The build adds its damage bonus. At impact the hunter checks the original
+target, sighting, direction, reach and cover again. A successful strike sends
+one attributed hit through the damage system. A target can dodge the swing.
+
+To record the three attacks against a stationary Hars, run the example below.
+It stages sightings and hostility, then runs the game’s targeting, strike and
+damage systems. The console reports each impact and remaining health.
+
+```sh
+mkdir -p /tmp/strikes
+STRIKE_DIR=/tmp/strikes cargo run --locked -p mob-characters --example strikes
+```
+
 ## Repeatable visual check
 
 ```sh
@@ -98,11 +122,12 @@ transitions without recording.
   one lightweight heading child for the game's hurtbox yaw. No per-joint ECS
   hierarchy is assembled. Avian alone moves and collides. Resolved travel
   advances the gait phase. The vertex shader poses the legs, neck, ears and
-  tail and aligns the body to the controller's walkable support plane.
+  tail and aligns the body to the controller's walkable support plane. The
+  heading smooths abrupt support changes across slope seams and draw tiers.
 - Normal health loss triggers a flinch. A separate PackImpulse message samples
   distance and falloff on CPU, rejecting old events and events from before a
   replacement. The GPU animates the response. The message never deals damage.
 - This is a procedural gait with baked weights. It does not play the original
   authored clip library. The controller supplies support on both terrain and
-  structures. A GPU height atlas, per-paw foot locking, independent GPU
-  simulation and new hunting attacks remain outside this pass.
+  structures. A GPU height atlas, per-paw foot locking and independent GPU
+  simulation remain outside this pass.

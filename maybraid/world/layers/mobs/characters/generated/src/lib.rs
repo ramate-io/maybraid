@@ -1,5 +1,6 @@
 //! Generated mob characters: build, species, inventory, brains, and real scenes.
 
+mod attack;
 mod brain;
 pub mod brenal;
 mod build;

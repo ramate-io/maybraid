@@ -87,3 +87,39 @@ fn cast_ground(
 		probes.par_iter_mut().for_each(cast);
 	}
 }
+
+/// A single contact can cross several triangle edges per step. The resulting
+/// normal changes are magnified at the tips of long tails and snouts. Keep
+/// the support frame and airborne blend on the heading across draw changes,
+/// never feed the filtered result back to the motor or its shape casts.
+#[derive(Default)]
+pub(super) struct VisualSupport {
+	up: Vec3,
+	contact: f32,
+}
+
+impl VisualSupport {
+	pub(super) fn follow(&mut self, normal: Vec3, grounded: bool, dt: f32) -> (Vec3, f32) {
+		let measured = if grounded && normal.is_finite() && normal.y > 0.1 {
+			normal.normalize_or_zero()
+		} else {
+			Vec3::Y
+		};
+		let contact = f32::from(grounded);
+		if self.up == Vec3::ZERO {
+			self.up = measured;
+			self.contact = contact;
+		} else if dt > 0. && (self.up != measured || self.contact != contact) {
+			let blend = 1. - (-dt * 13.).exp();
+			self.up = self.up.lerp(measured, blend).normalize_or_zero();
+			self.contact += (contact - self.contact) * blend;
+			if self.up.abs_diff_eq(measured, 0.0001) {
+				self.up = measured;
+			}
+			if (contact - self.contact).abs() < 0.0001 {
+				self.contact = contact;
+			}
+		}
+		(self.up, self.contact)
+	}
+}

@@ -66,6 +66,19 @@ impl Volume {
 }
 
 options!(Cut: Base, Vesper, Thorn, Barley, Kestrel, Worn);
+impl Cut {
+	pub fn garment(mesh: character_items::ClothingMesh) -> Option<Self> {
+		use character_items::ClothingMesh::*;
+		match mesh {
+			VesperTop | VesperBottom => Some(Self::Vesper),
+			ThornTop | ThornBottom => Some(Self::Thorn),
+			BarleyTop | BarleyBottom => Some(Self::Barley),
+			KestrelTop | KestrelBottom => Some(Self::Kestrel),
+			_ => None,
+		}
+	}
+}
+
 impl Default for Cut {
 	fn default() -> Self {
 		Self::Base
@@ -131,6 +144,15 @@ impl KinRecipe {
 		let mut top = Cut::Base;
 		let mut bottom = Cut::Base;
 		for &item in worn {
+			if let Some(cut) = Cut::garment(item) {
+				if item.kind() == ClothingKind::Upper {
+					top = cut;
+				} else {
+					bottom = cut;
+				}
+				continue;
+			}
+			// Legacy saves predate modular clothing identities.
 			match item.kind() {
 				ClothingKind::Upper => {
 					top = match item {

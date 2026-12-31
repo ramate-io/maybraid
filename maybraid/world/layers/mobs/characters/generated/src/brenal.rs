@@ -5,7 +5,7 @@ mod mesh;
 
 use std::{collections::HashMap, sync::Arc};
 
-use crate::{CharacterSceneRecipe, CharacterSpecies};
+use crate::{attack::PackAttack, CharacterSceneRecipe, CharacterSpecies};
 use avian3d::prelude::LinearVelocity;
 use bevy::{
 	asset::AssetEventSystems,
@@ -106,6 +106,7 @@ struct CrowdMember {
 	last: Vec3,
 	health: f32,
 	hit: f32,
+	support: ground::VisualSupport,
 }
 
 fn firearm_anchor(species: CharacterSpecies, hull: LocomotionCapsule) -> PackedFirearmPose {
@@ -162,6 +163,7 @@ pub(crate) fn spawn(
 			last: origin,
 			health: f32::from(recipe.sheet().health),
 			hit: 0.,
+			support: default(),
 		},
 	));
 	if recipe.armed() {
@@ -347,6 +349,7 @@ fn publish(
 	mode: Res<BrenalMode>,
 	clock: Res<PatchClock>,
 	time: Res<Time<Fixed>>,
+	frame: Res<Time>,
 	mut pages: ResMut<Pages>,
 	mut stats: ResMut<PatchStats>,
 	mut meshes: ResMut<Assets<Mesh>>,
@@ -361,6 +364,7 @@ fn publish(
 		Has<Grounded>,
 		&Health,
 		Option<&Visibility>,
+		Option<&PackAttack>,
 	)>,
 	mut impulses: MessageReader<PackImpulse>,
 ) {
@@ -372,7 +376,8 @@ fn publish(
 		page.armed = false;
 	}
 	for (parent, heading, mut h, weapon) in &mut members {
-		let Ok((root, v, ground, grounded, hp, visibility)) = bodies.get(parent.parent()) else {
+		let Ok((root, v, ground, grounded, hp, visibility, attack)) = bodies.get(parent.parent())
+		else {
 			continue;
 		};
 		if hp.current <= 0. || visibility == Some(&Visibility::Hidden) {
@@ -396,11 +401,7 @@ fn publish(
 		}
 		page.mask |= 1 << h.slot;
 		stats.species[h.look.0 as usize] += 1;
-		let normal = if grounded && ground.normal.is_finite() && ground.normal.y > 0.45 {
-			ground.normal.normalize_or_zero()
-		} else {
-			Vec3::Y
-		};
+		let (normal, contact) = h.support.follow(ground.normal, grounded, frame.delta_secs());
 		// Contact on the lower hemisphere, including on ramps and on bridges.
 		let feet = root.translation - Vec3::Y * (h.half - h.radius) - normal * h.radius;
 		// Unarmed pages keep the pilot's 960 byte payload. Armed pages
@@ -423,9 +424,9 @@ fn publish(
 		page.records[h.slot] = [
 			feet.extend(h.height),
 			heading.0.extend(h.travel),
-			v.0.extend(h.seed),
+			Vec4::new(v.x, attack.map_or(0., PackAttack::phase), v.z, h.seed),
 			normal.extend(h.hit),
-			Vec4::new(time.elapsed_secs_wrapped(), f32::from(grounded), tick, hp.current / hp.max),
+			Vec4::new(time.elapsed_secs_wrapped(), contact, tick, hp.current / hp.max),
 		];
 		stats.members += 1;
 	}

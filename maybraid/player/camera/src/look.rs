@@ -82,6 +82,8 @@ pub struct CameraController {
 	/// Iron ADS (LB / middle mouse). Pose only; FOV stays [`crate::FollowCamera::sight_fov`].
 	pub ads: f32,
 	pub focus_blend: f32,
+	/// Magnification fades independently when moving between iron and optic ADS.
+	pub optic_blend: f32,
 	/// XZ the overhead map looks at. Follow writes this pose when [`CameraPov::Map`].
 	pub map_focus: Vec2,
 	pub map_height: f32,
@@ -99,6 +101,7 @@ impl Default for CameraController {
 			focus: 0.0,
 			ads: 0.0,
 			focus_blend: 0.0,
+			optic_blend: 0.0,
 			map_focus: Vec2::ZERO,
 			map_height: 420.0,
 			map_ground_y: 0.0,
@@ -114,6 +117,8 @@ impl CameraController {
 		}
 		self.pov = CameraPov::Map;
 		self.map_focus = focus;
+		self.focus_blend = 0.;
+		self.optic_blend = 0.;
 		self.map_height = height.max(1.0);
 		self.map_ground_y = ground_y;
 		self.focus = 0.0;
@@ -137,6 +142,7 @@ impl CameraController {
 		self.focus = 0.0;
 		self.ads = 0.0;
 		self.focus_blend = 0.0;
+		self.optic_blend = 0.0;
 		self.pitch = -0.12;
 	}
 }
@@ -232,6 +238,7 @@ pub(crate) fn apply_look_intent(
 				controller.focus = 0.0;
 				controller.ads = 0.0;
 				controller.focus_blend = 0.0;
+				controller.optic_blend = 0.0;
 			}
 			CharacterIntent::Focus(value) => {
 				controller.focus = controller.focus.max(value).clamp(0.0, 1.0)
@@ -316,7 +323,7 @@ pub(crate) fn turn_body_with_look(
 	control: Query<&maybraid_character_controller::RoutedActorControl>,
 	time: Res<Time>,
 	mut cameras: Query<(&CameraTarget, &mut CameraController, &FollowCamera), With<FollowCamera>>,
-	followers: Query<(), With<CameraFollow>>,
+	mut followers: Query<Option<&mut PlayerLook>, With<CameraFollow>>,
 	mut visuals: Query<
 		(Entity, &ChildOf, &mut Transform, &mut CharacterHeading),
 		(With<PlayerVisual>, Without<Camera3d>),
@@ -326,9 +333,10 @@ pub(crate) fn turn_body_with_look(
 	for (target, mut controller, follow) in &mut cameras {
 		let Some(actor) = target.0 else { continue };
 		let guard = paired(&control, actor) && !controller.pov.is_map();
-		if !followers.contains(actor) || (!controller.pov.is_first_person() && !guard) {
+		if !controller.pov.is_first_person() && !guard {
 			continue;
 		}
+		let Ok(mut look) = followers.get_mut(actor) else { continue };
 		for (entity, parent, mut visual, mut heading) in &mut visuals {
 			if parent.parent() != actor
 				|| owners.get(entity).ok().copied().unwrap_or(PlayerYawOwner::Look)
@@ -354,6 +362,11 @@ pub(crate) fn turn_body_with_look(
 					body_yaw(&heading, &visual),
 					follow.max_look_yaw,
 				);
+				// Item pose runs after the body turn. Give the sight the same
+				// constrained yaw the camera will use on this frame.
+				if let Some(look) = look.as_deref_mut() {
+					look.yaw = controller.yaw;
+				}
 			}
 			break;
 		}
@@ -449,6 +462,38 @@ mod tests {
 		assert_eq!(first_controller.focus, 0.0);
 		assert_eq!(first_controller.ads, 0.0);
 		assert_eq!(first_controller.focus_blend, 0.0);
+		Ok(())
+	}
+
+	#[test]
+	fn fast_pan_keeps_the_gun_and_camera_on_the_same_yaw() -> anyhow::Result<()> {
+		let mut app = App::new();
+		app.init_resource::<Time>()
+			.add_systems(Update, (sync_player_look, turn_body_with_look).chain());
+		let actor = app.world_mut().spawn((CameraFollow, PlayerLook::default())).id();
+		app.world_mut().spawn((
+			ChildOf(actor),
+			PlayerVisual,
+			Transform::IDENTITY,
+			CharacterHeading(Vec3::NEG_Z),
+		));
+		let camera = app
+			.world_mut()
+			.spawn((
+				FollowCamera::default(),
+				CameraTarget(Some(actor)),
+				CameraController { pov: CameraPov::FirstPerson, yaw: FRAC_PI_2, ..default() },
+			))
+			.id();
+		app.update();
+		let yaw = app
+			.world()
+			.get::<CameraController>(camera)
+			.ok_or_else(|| anyhow::anyhow!("controller"))?
+			.yaw;
+		let look = app.world().get::<PlayerLook>(actor).ok_or_else(|| anyhow::anyhow!("look"))?;
+		assert!(yaw < FRAC_PI_2);
+		assert_eq!(look.yaw, yaw);
 		Ok(())
 	}
 

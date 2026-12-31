@@ -55,6 +55,14 @@ impl ClothingMesh {
 			Self::HaremPants => &["Harems", "Pants", "Sarouel", "Wardshale"],
 			Self::HaremPantsUpper => &["Harems", "Pants", "Sarouel", "Wardshale"],
 			Self::HaremPantsLowerWrap => &["Wrap", "Bindings", "Cuffs"],
+			Self::VesperTop => &["Vesper Top"],
+			Self::ThornTop => &["Thorn Top"],
+			Self::BarleyTop => &["Barley Top"],
+			Self::KestrelTop => &["Kestrel Top"],
+			Self::VesperBottom => &["Vesper Bottom"],
+			Self::ThornBottom => &["Thorn Bottom"],
+			Self::BarleyBottom => &["Barley Bottom"],
+			Self::KestrelBottom => &["Kestrel Bottom"],
 		}
 	}
 }
@@ -88,7 +96,10 @@ impl FirearmSpec {
 			"{} {} {}",
 			pick(self.looks.body.material.adjectives(), hash),
 			pick(self.looks.body.color.adjectives(), hash >> 17),
-			pick(self.kit.body.nouns(), hash >> 33),
+			match self.finish {
+				crate::firearm::Finish::Original => pick(self.kit.body.nouns(), hash >> 33),
+				finish => finish.label(),
+			},
 		)
 	}
 }

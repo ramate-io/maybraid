@@ -143,12 +143,37 @@ fn adaptive_switch_preserves_support_and_the_same_avian_body() {
 		let p = page(&app);
 		assert_eq!(p.tier, Some(expected));
 		assert_eq!(p.buffer.id(), original);
-		assert_eq!(p.records[0][3].truncate(), normal);
-		let feet =
-			root.translation - Vec3::Y * (hull.half_height() - hull.radius) - normal * hull.radius;
+		let filtered = p.records[0][3].truncate();
+		assert!(filtered.z > 0. && filtered.z < normal.z);
+		let feet = root.translation
+			- Vec3::Y * (hull.half_height() - hull.radius)
+			- filtered * hull.radius;
 		assert!(p.records[0][0].truncate().abs_diff_eq(feet, 0.0001));
 		assert_eq!(app.world().get::<Transform>(id), Some(&root));
 	}
+}
+
+#[test]
+fn slope_blend_dampens_seams_and_brief_contact_loss_then_settles() {
+	let mut support = ground::VisualSupport::default();
+	let incline = Vec3::new(0., 0.8, 0.6);
+	assert_eq!(support.follow(incline, true, 0.), (incline, 1.));
+	let (up, weight) = support.follow(Vec3::NAN, false, 1. / 60.);
+	assert!(weight > 0.8 && up.z > 0.45 && up.is_normalized());
+	assert_eq!(support.follow(Vec3::Y, true, 0.), (up, weight));
+	for i in 0..60 {
+		// Normals either side of the old hard cutoff on steep ground.
+		let y: f32 = if i % 2 == 0 { 0.44 } else { 0.46 };
+		let measured = Vec3::new(0., y, (1. - y * y).sqrt());
+		let (up, _) = support.follow(measured, true, 1. / 60.);
+		if i > 30 {
+			assert!((up.y - 0.45).abs() < 0.003);
+		}
+	}
+	for _ in 0..60 {
+		support.follow(incline, true, 1. / 60.);
+	}
+	assert_eq!(support.follow(incline, true, 0.), (incline, 1.));
 }
 
 #[test]
@@ -272,4 +297,105 @@ fn mixed_rosters_span_pages_and_replace_only_changed_geometry() {
 	app.insert_resource(BrenalMode::Individual);
 	app.update();
 	assert_eq!(app.world().resource::<PatchStats>().draws, bodies.len());
+}
+
+#[test]
+fn spotted_enemies_take_one_attributed_hit_per_swing_across_tier_changes() {
+	use combat_targeting::{
+		sync_spotted_to_combat_targeting, CombatTargeting, CombatTargetingPlugin,
+		CombatTargetingSystems, TargetSource,
+	};
+	use damage::{DamageApplied, DamagePlugin};
+	use spotting_intelligence::{SpottedContact, SpottingUser};
+
+	for (species, amount) in [
+		(CharacterSpecies::Brenal, 16.),
+		(CharacterSpecies::Claber, 21.),
+		(CharacterSpecies::Croconot, 26.),
+	] {
+		let mut app = fixture();
+		app.add_plugins((DamagePlugin, CombatTargetingPlugin)).add_systems(
+			Update,
+			sync_spotted_to_combat_targeting.before(CombatTargetingSystems::Rank),
+		);
+		crate::attack::configure(&mut app);
+		let hunter = member_of(&mut app, 0, 0., species);
+		let grazer = member_of(&mut app, 1, 1., CharacterSpecies::Hars);
+		let bystander = member_of(&mut app, 2, 0.6, CharacterSpecies::Ylter);
+		app.update();
+		assert!(app.world().get::<PackAttack>(grazer).is_none());
+		let mut sight = SpottingUser::default();
+		for target in [grazer, bystander] {
+			let position = app.world().get::<Transform>(target).unwrap().translation;
+			sight.contacts.insert(
+				target,
+				SpottedContact::new(target, position, Vec3::ZERO, position, None, 0., 0.1),
+			);
+		}
+		app.world_mut().entity_mut(hunter).insert(sight);
+		app.world_mut()
+			.get_mut::<CombatTargeting>(hunter)
+			.unwrap()
+			.include(grazer, TargetSource::ENEMYSHIP);
+		let mut cursor = app.world().resource::<Messages<DamageApplied>>().get_cursor();
+		let mut received = Vec::new();
+		for step in 0..56 {
+			if step == 8 {
+				app.insert_resource(BrenalMode::Individual);
+			}
+			let now = app.world().resource::<Time>().elapsed_secs();
+			app.world_mut()
+				.get_mut::<SpottingUser>(hunter)
+				.unwrap()
+				.contacts
+				.get_mut(&grazer)
+				.unwrap()
+				.last_success_at = now;
+			app.update();
+			let phase = page(&app).records[0][2].y;
+			if step == 10 {
+				assert!(phase > 0. && phase < 1.);
+				assert_eq!(app.world().get::<Health>(grazer).unwrap().current, 100.);
+			}
+			for event in cursor.read(app.world().resource::<Messages<DamageApplied>>()) {
+				assert!((1.0..1.1).contains(&phase));
+				received.push((event.source, event.target, event.applied));
+			}
+		}
+		assert_eq!(received, [(Some(hunter), grazer, amount)]);
+		assert_eq!(app.world().get::<Health>(grazer).unwrap().current, 100. - amount);
+		assert_eq!(page(&app).records[0][2].y, 0.);
+	}
+}
+
+#[test]
+fn ducking_out_of_range_during_windup_evades_the_hit() {
+	use combat_targeting::{CombatContact, CombatTargeting, TargetSource};
+	let mut app = fixture();
+	app.add_plugins(damage::DamagePlugin);
+	crate::attack::configure(&mut app);
+	let hunter = member(&mut app, 0, 0.);
+	let grazer = member_of(&mut app, 1, 1., CharacterSpecies::Hars);
+	app.update();
+	let position = app.world().get::<Transform>(grazer).unwrap().translation;
+	let mut targeting = app.world_mut().get_mut::<CombatTargeting>(hunter).unwrap();
+	targeting.include(grazer, TargetSource::ENEMYSHIP);
+	targeting.upsert_contact(CombatContact {
+		subject: grazer,
+		position,
+		movement_vector: Vec3::ZERO,
+		visible_point: position,
+		visible_head: None,
+		last_spotted_at: 0.,
+	});
+	targeting.rebalance(0.);
+	app.update();
+	app.update();
+	assert!(page(&app).records[0][2].y > 0.);
+	app.world_mut().get_mut::<Transform>(grazer).unwrap().translation.x = 8.;
+	for _ in 0..18 {
+		app.update();
+	}
+	assert!(page(&app).records[0][2].y > 1.);
+	assert_eq!(app.world().get::<Health>(grazer).unwrap().current, 100.);
 }

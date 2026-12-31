@@ -2,7 +2,7 @@
 
 use bevy::prelude::*;
 use character_ragdoll::Corpse;
-use characters::{ActorBodyRig, CharacterRoot, PendingCharacterAssembly};
+use characters::{ActorBodyRig, CharacterRoot, LocomotionCapsule, PendingCharacterAssembly};
 use damage::Downed;
 use maybraid_session::WorldGameplayEnabled;
 use maybraid_spawns_support::PendingActorSupport;
@@ -50,6 +50,7 @@ pub(crate) fn begin_spirit_materialize(
 		&GlobalTransform,
 		(With<CharacterRoot>, Without<PendingCharacterAssembly>, Without<Corpse>),
 	>,
+	hulls: Query<&LocomotionCapsule>,
 	tints: Query<&SpiritTint>,
 	effects: Query<&CombatEffect>,
 	mut commands: Commands,
@@ -82,12 +83,24 @@ pub(crate) fn begin_spirit_materialize(
 		if !near || remaining == 0 {
 			continue;
 		}
+		// Center the gather above the waist, even on a low quadruped.
+		let (lift, scale) = hulls.get(body).map_or((0.4, 1.0), |hull| {
+			let h = hull.half_height();
+			(
+				if hull.pronograde { h * 0.06 } else { h * 0.28 },
+				(h / LocomotionCapsule::HUMANOID.half_height()).clamp(0.55, 1.55),
+			)
+		});
+		let mut palette = resolve_spirit_palette(body, &tints);
+		// Keep each spirit's own hue through the fade. Only the sparks open gold.
+		palette.spark = LinearRgba::rgb(1.35, 0.81, 0.31);
 		let effect = commands.spawn_vfx(
 			&library.spirit_spawn.effect_definition(),
 			VfxSpawn {
-				transform: Transform::from_translation(origin + Vec3::Y * 0.4),
-				intensity: crate::spirit_intensity(),
-				palette: Some(resolve_spirit_palette(body, &tints)),
+				transform: Transform::from_translation(origin + Vec3::Y * lift),
+				scale,
+				intensity: crate::spirit_intensity() * if player { 1.0 } else { 0.7 },
+				palette: Some(palette),
 				seed: Some(body.to_bits() ^ visual.to_bits() ^ 0x5a17_5ca4),
 				..default()
 			},

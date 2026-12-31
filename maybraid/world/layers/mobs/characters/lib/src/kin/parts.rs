@@ -95,6 +95,67 @@ fn fit_torso([x, y, z]: [f32; 3], shape: Shape) -> [f32; 3] {
 	]
 }
 
+const WEAR: &[u8] = include_bytes!("../../../../../../../assets/characters/kin/braidman.wear");
+
+impl Part {
+	fn read(r: &mut Cursor<&[u8]>) -> Result<Self, Error> {
+		let n = word(r)? as usize;
+		let m = word(r)? as usize;
+		if !(1..=100_000).contains(&n) || !(3..=600_000).contains(&m) || m % 3 != 0 {
+			return Err(invalid());
+		}
+		let mut part = Part {
+			positions: Vec::with_capacity(n),
+			colors: Vec::with_capacity(n),
+			records: vec![0; 8 * n],
+			indices: Vec::with_capacity(m),
+		};
+		for _ in 0..n {
+			part.positions.push(vector(r)?);
+		}
+		for _ in 0..n {
+			let color: [f32; 4] = vector(r)?;
+			if !(1.0..=9.0).contains(&color[3]) || color[3].fract() != 0. {
+				return Err(invalid());
+			}
+			part.colors.push(color);
+		}
+		r.read_exact(&mut part.records)?;
+		if !Binding::valid_records(&part.records) {
+			return Err(invalid());
+		}
+		for _ in 0..m {
+			let idx = word(r)?;
+			if idx as usize >= n {
+				return Err(invalid());
+			}
+			part.indices.push(idx);
+		}
+		Ok(part)
+	}
+}
+
+impl Cut {
+	/// Bind-pose garment for inventory capture and ground piles. The eight
+	/// wear parts contain baked colors, independent of the actor’s dye channels.
+	pub fn garment_mesh(garment: character_items::ClothingMesh) -> Option<Mesh> {
+		use character_items::ClothingKind;
+		let cut = Self::garment(garment)?;
+		let index = 2 * (cut as usize - 1) + usize::from(garment.kind() == ClothingKind::Lower);
+		static PARTS: std::sync::OnceLock<Result<Vec<Part>, Error>> = std::sync::OnceLock::new();
+		let parts = PARTS.get_or_init(|| {
+			let mut r = Cursor::new(WEAR);
+			(0..8).map(|_| Part::read(&mut r)).collect()
+		});
+		let part = parts.as_ref().ok()?.get(index)?;
+		let mut mesh = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default());
+		mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, part.positions.clone());
+		mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, part.colors.clone());
+		mesh.insert_indices(Indices::U32(part.indices.clone()));
+		Some(mesh)
+	}
+}
+
 impl Kit {
 	fn decode(data: &[u8]) -> Result<Self, Error> {
 		let mut r = Cursor::new(data);
@@ -107,49 +168,16 @@ impl Kit {
 		}
 		let mut parts = Vec::new();
 		// The extra cuts use the same packed layout as the original kit.
-		let wear = include_bytes!("../../../../../../../assets/characters/kin/braidman.wear");
 		for slot in 0..24 {
 			if slot == 16 {
 				if r.position() != data.len() as u64 {
 					return Err(invalid());
 				}
-				r = Cursor::new(wear.as_slice());
+				r = Cursor::new(WEAR);
 			}
-			let n = word(&mut r)? as usize;
-			let m = word(&mut r)? as usize;
-			if !(1..=100_000).contains(&n) || !(3..=600_000).contains(&m) || m % 3 != 0 {
-				return Err(invalid());
-			}
-			let mut part = Part {
-				positions: Vec::with_capacity(n),
-				colors: Vec::with_capacity(n),
-				records: vec![0; 8 * n],
-				indices: Vec::with_capacity(m),
-			};
-			for _ in 0..n {
-				part.positions.push(vector(&mut r)?);
-			}
-			for _ in 0..n {
-				let color: [f32; 4] = vector(&mut r)?;
-				if !(1.0..=9.0).contains(&color[3]) || color[3].fract() != 0. {
-					return Err(invalid());
-				}
-				part.colors.push(color);
-			}
-			r.read_exact(&mut part.records)?;
-			if !Binding::valid_records(&part.records) {
-				return Err(invalid());
-			}
-			for _ in 0..m {
-				let idx = word(&mut r)?;
-				if idx as usize >= n {
-					return Err(invalid());
-				}
-				part.indices.push(idx);
-			}
-			parts.push(part);
+			parts.push(Part::read(&mut r)?);
 		}
-		if r.position() != wear.len() as u64 {
+		if r.position() != WEAR.len() as u64 {
 			return Err(invalid());
 		}
 		Ok(Self { pivots, parts })
@@ -326,6 +354,30 @@ pub(super) fn assemble(
 mod tests {
 	use super::*;
 	use crate::species::braidman::BraidmanConfig;
+	#[test]
+	fn inventory_cuts_match_the_worn_meshes() {
+		use character_items::{ClothingKind, ClothingMesh};
+		let kit = Kit::decode(include_bytes!(
+			"../../../../../../../assets/characters/kin/braidman.kinparts"
+		))
+		.unwrap();
+		for (slot, &item) in ClothingMesh::KIN.iter().enumerate() {
+			let icon = Cut::garment_mesh(item).unwrap();
+			let part = &kit.parts[16 + slot];
+			assert_eq!(icon.count_vertices(), part.positions.len());
+			assert_eq!(icon.indices().unwrap().len(), part.indices.len());
+			assert!(part.colors.iter().all(|rgba| rgba[3] == 1.));
+			let shape = KinRecipe::dressed().fitted(&[item]).shape;
+			let cut = Cut::ALL[1 + slot / 2];
+			if item.kind() == ClothingKind::Lower {
+				assert_eq!((shape.upper, shape.lower), (Cut::Base, cut));
+			} else {
+				assert_eq!((shape.upper, shape.lower), (cut, Cut::Base));
+			}
+		}
+		assert!(Cut::garment_mesh(ClothingMesh::TankTop).is_none());
+	}
+
 	#[test]
 	fn classic_and_custom_recipes_round_trip() {
 		let mut config = BraidmanConfig::default_preview();

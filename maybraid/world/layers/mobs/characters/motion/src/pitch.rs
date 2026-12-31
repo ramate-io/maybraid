@@ -122,6 +122,8 @@ struct GirdleSnapshot {
 /// Visual tilt plus the rest support span used to sample terrain.
 #[derive(Component, Clone, Copy, Debug)]
 pub struct TerrainPitch {
+	/// Retain the rig family so humanoid stance updates respect other footprints.
+	pub skeleton: RigSkeletonKind,
 	pub half_span: f32,
 	pub half_width: f32,
 	pub pitch_weight: f32,
@@ -144,6 +146,7 @@ pub struct TerrainPitch {
 impl TerrainPitch {
 	pub fn new(kind: RigSkeletonKind, half_span: f32, half_width: f32) -> Self {
 		Self {
+			skeleton: kind,
 			half_span,
 			half_width,
 			pitch_weight: kind.default_pitch_weight(),
@@ -267,6 +270,22 @@ impl TerrainPitch {
 	/// Front/hind sample direction: live spine when girdles exist, else mesh `+Z`.
 	pub fn sample_facing(&self, visual_facing: Vec3) -> Vec3 {
 		xz_unit(self.sagittal).unwrap_or(visual_facing)
+	}
+
+	/// The live shoulder axis oscillates with each stride. Carry the last
+	/// probe around with the heading, then damp the residual swing. Otherwise
+	/// a stable pitch still rotates the whole body around a noisy axis.
+	pub fn stable_sample_facing(&self, facing: Vec3, dt: f32) -> Vec3 {
+		let measured = self.sample_facing(facing);
+		let Some(previous) = xz_unit(self.probe.sample_facing) else { return measured };
+		let Some(heading) = xz_unit(self.probe.visual_facing) else { return measured };
+		if self.sagittal == Vec3::ZERO {
+			return measured;
+		}
+		let turn = heading.cross(facing).y.atan2(heading.dot(facing));
+		let predicted = Quat::from_rotation_y(turn) * previous;
+		let error = predicted.cross(measured).y.atan2(predicted.dot(measured));
+		Quat::from_rotation_y(Self::follow_target(0., error, dt, TILT_RATE)) * predicted
 	}
 
 	/// Local-X angle: nose up when the front sample is higher (`+Z` mesh).
@@ -568,6 +587,24 @@ mod tests {
 		pitch.sagittal = Vec3::X;
 		let spine = pitch.sample_facing(visual);
 		assert!((spine - Vec3::X).length() < 1e-5);
+	}
+
+	#[test]
+	fn gait_sway_is_damped_without_lagging_a_heading_turn() {
+		let mut pitch = TerrainPitch::new(RigSkeletonKind::Quadruped, 1.2, 0.45);
+		pitch.sagittal = Vec3::Z;
+		assert_eq!(pitch.stable_sample_facing(Vec3::Z, 0.), Vec3::Z);
+		pitch.probe.visual_facing = Vec3::Z;
+		pitch.probe.sample_facing = Vec3::Z;
+		for i in 0..60 {
+			let sway = if i % 2 == 0 { 0.15 } else { -0.15 };
+			pitch.sagittal = Quat::from_rotation_y(sway) * Vec3::Z;
+			let axis = pitch.stable_sample_facing(Vec3::Z, 1. / 60.);
+			assert!(axis.x.abs() < 0.012);
+			pitch.probe.sample_facing = axis;
+		}
+		pitch.sagittal = Vec3::X;
+		assert!(pitch.stable_sample_facing(Vec3::X, 1. / 60.).x > 0.999);
 	}
 
 	#[test]

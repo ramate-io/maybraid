@@ -537,7 +537,7 @@ impl CharacterMenu {
 			let mut controls = Vec::new();
 			let primary = bag.primary_weapon().and_then(InventoryItem::firearm_spec);
 			if bag.weapons.len() > 1 {
-				let label = primary.map(|s| s.kit.body.label()).unwrap_or(
+				let label = primary.map(|s| s.label()).unwrap_or(
 					if bag.primary_weapon().is_some_and(InventoryItem::is_fisticuffs) {
 						"Fists"
 					} else {
@@ -745,8 +745,7 @@ impl CharacterMenu {
 	pub fn apply(&mut self, event: MenuEvent) -> bool {
 		match event {
 			MenuEvent::Save => return self.is_create(),
-			// A new character can equip items already granted by the roll.
-			// Design overrides belong to the saved character's editor.
+			// Gear is granted on save. Design overrides belong to the saved editor.
 			MenuEvent::Cycle(
 				CharacterField::KinUpper
 				| CharacterField::KinLower
@@ -2978,7 +2977,11 @@ impl MenuComponent<MenuEvent> for CharacterMenu {
 				self.species_node(),
 			),
 		];
-		if let Some(inventory) = &self.inventory {
+		if let Some(inventory) = self
+			.inventory
+			.as_ref()
+			.filter(|bag| self.appearance_locked || !bag.items.is_empty())
+		{
 			nodes.push(
 				crate::InventoryLayout::character_menu_with_lubikans(inventory, &self.lubikans)
 					.node,

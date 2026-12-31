@@ -38,6 +38,8 @@ fn vertex(input: Input) -> Varyings {
     let age = beam.end.w;
     let clock = age * beam.brush.z;
     let life = beam.state.x;
+    let bolt = beam.state.z > 0.5;
+    let tail = select(1.0, smoothstep(0.0, 1.0, u), bolt);
     let radius = beam.start.w;
     let delta = beam.end.xyz - beam.start.xyz;
     let len = max(length(delta), 0.0001);
@@ -65,12 +67,12 @@ fn vertex(input: Input) -> Varyings {
         let head = 1.0 - smoothstep(0.0, 9.0 * radius, len - d);
         let width = select(1.55, 1.0, family == 0u) + 0.36 * pulse * pulse + head * 0.5;
         let dissolve = smoothstep(0.0, 0.45, life - 0.35 * hash(floor(u * 64.) + seed));
-        world += normal * side * max(radius * width, pixel * 1.75) * dissolve;
+        world += normal * side * max(radius * width, pixel * 1.75) * dissolve * tail;
         // The same wave traverses the core in both palette modes.
         // In solid mode the two pigments are identical.
         tint = mix(tint, beam.accent.rgb, 0.86 * pulse * pulse);
         hot = (0.16 + 0.09 * pulse + head * 0.12) * life;
-        opacity *= life;
+        opacity *= life * tail;
     } else if id <= 3u {
         let lane = f32(id);
         if lane > beam.brush.x || detail <= 0.0 {
@@ -87,7 +89,7 @@ fn vertex(input: Input) -> Varyings {
             }
             world += normal * (offset + side * s.y) * radius * taper * grow;
             tint = mix(tint, beam.accent.rgb, s.w);
-            opacity *= s.z * detail * taper;
+            opacity *= s.z * detail * taper * tail;
             hot = select(0.03, 0.24, family == 3u);
             if family == 4u { hot = -0.08; }
         }
@@ -100,6 +102,7 @@ fn vertex(input: Input) -> Varyings {
         tint = mix(beam.accent.rgb, tint, b.w);
     } else if id <= 9u {
         let muzzle = id == 8u;
+        if bolt && muzzle { opacity = 0.0; }
         let flash = 1.0 - smoothstep(0.0, 0.14, age);
         let strength = select(1.1 + beam.state.y + 0.17 * sin(clock * 10.), 0.75 + 1.6 * flash, muzzle);
         x = u * 2.0 - 1.0;

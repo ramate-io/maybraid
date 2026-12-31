@@ -337,7 +337,7 @@ fn tools_tile(
 	let (path, thumbnail_camera) = match item.firearm_mesh() {
 		Some(mesh) => {
 			let asset = mesh.asset();
-			(asset.path, asset.thumbnail_camera)
+			(item.path(), asset.thumbnail_camera)
 		}
 		None => (item.path(), ThumbnailCamera::DEFAULT),
 	};
@@ -912,7 +912,10 @@ mod tests {
 			Some(TanzPose(TanzId::HealingSalute).icon_catalog_key())
 		);
 		assert_eq!(tanz_row.choices[0].tile.rank, Some(1));
-		assert_eq!(tanz_row.choices[0].tile.silhouette, Some(character_ui_menu::SilhouetteInk::Tanz));
+		assert_eq!(
+			tanz_row.choices[0].tile.silhouette,
+			Some(character_ui_menu::SilhouetteInk::Tanz)
+		);
 		assert_eq!(tanz_row.choices[0].unequip, Some(MenuEvent::UnequipInventory(salute)));
 		let tanzes = children.iter().find_map(|child| match child {
 			MenuNode::Section { label: "Tanzes", children } => children.get(1),
