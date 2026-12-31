@@ -122,13 +122,15 @@ bin/script-smoke.sh smoke-origin-walk
 The GitHub [Script Smoke](../../.github/workflows/script-smoke.yml) workflow
 builds the release binary once and runs five smokes in parallel. They check
 waypoint arrival, the death picker, Home, pause navigation and the actor host
-count. The pause script closes and reopens the map. On lavapipe this case
-disables shadows and skips foliage camera draws. Forest generation, selection,
-collision, wood and grass remain active. To reproduce it locally, use the
-environment above and run
+count. The origin walk uses the default foliage and shadows. The longer
+world and map runs disable shadows and skip foliage camera draws on lavapipe.
+Forest generation, selection, collision, wood and grass remain active. To
+reproduce those three cases locally, use the environment above and run
 
 ```bash
-MAYBRAID_SHADOWS=off MAYBRAID_SKIP_CAMERA_DRAWS=foliage bin/script-smoke.sh smoke-pause-menu
+for script in smoke-pause-menu smoke-mobs-guard smoke-player-down; do
+    MAYBRAID_SHADOWS=off MAYBRAID_SKIP_CAMERA_DRAWS=foliage bin/script-smoke.sh "$script"
+done
 ```
 
 Logs upload only on failure. Do not commit captures.
