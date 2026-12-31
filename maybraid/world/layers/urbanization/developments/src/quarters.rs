@@ -21,7 +21,7 @@ mod shop;
 mod site;
 mod souk;
 pub use choir::HornSkin;
-pub use modern::profile::{collector, terrace, PalmSkin};
+pub use modern::profile::{collector, sail_point, terrace, PalmSkin};
 pub use site::QuarterSite;
 pub use souk::MarketTradition;
 
@@ -131,6 +131,7 @@ pub enum Finish {
 	Window,
 	CollectorPane,
 	Pool,
+	Sailcloth,
 }
 impl Finish {
 	const fn tint(self, rgb: u32) -> u32 {
@@ -162,6 +163,7 @@ impl Instance {
 			value if value == Finish::Window as u32 => Finish::Window,
 			value if value == Finish::CollectorPane as u32 => Finish::CollectorPane,
 			value if value == Finish::Pool as u32 => Finish::Pool,
+			value if value == Finish::Sailcloth as u32 => Finish::Sailcloth,
 			_ => Finish::Stucco,
 		}
 	}

@@ -35,7 +35,6 @@ pub(super) fn tower(q: &mut Quarter, scale: f32) {
 			Finish::CollectorPane.tint(if i % 3 == 0 { 0x214854 } else { 0x173745 }),
 		);
 		q.cylinder(Vec3::Y * y * scale, (r + 0.22) * scale, 0.41 * scale, alloy(0x332c2c));
-		q.cylinder(Vec3::Y * (y + 0.18) * scale, (r + 0.25) * scale, 0.07 * scale, brass(BRASS));
 	}
 	q.cone(
 		Vec3::Y * 2. * scale,
@@ -44,15 +43,17 @@ pub(super) fn tower(q: &mut Quarter, scale: f32) {
 		4. * scale,
 		Finish::CollectorPane.tint(INK),
 	);
-	// Each gallery collects runoff. Only the thin edge of the channel
-	// is luminous, leaving the walking surface in oxidised bronze.
-	for (y, r) in [(20.7, 8.25), (22.2, 9.62), (23.6, 10.4)] {
-		q.cone(Vec3::Y * y * scale, 7.1 * scale, r * scale, 0.74 * scale, alloy(OCEAN));
-		q.cylinder(Vec3::Y * (y + 0.37) * scale, r * scale, 0.19 * scale, brass(BRASS));
-		q.cylinder(Vec3::Y * (y + 0.48) * scale, (r - 0.19) * scale, 0.12 * scale, alloy(SHADE));
-		if scale >= 1. {
-			q.torus(Vec3::Y * (y + 0.52), r - 0.22, 0.044, Quat::IDENTITY, glow(0x589c93));
-		}
+	// Slim fins overlap the waist where the ribs turn out toward the bowl.
+	for i in 0..16 {
+		let a = (i as f32 + 0.5) * TAU / 16.;
+		let at = vec3(6.86 * a.sin(), 13.4, 6.86 * a.cos());
+		q.instance(
+			Form::Palm(PalmSkin::Keel),
+			at * scale,
+			vec3(1.23, 17.6 + 3.7 * (a * 3.).cos(), 1.44) * scale,
+			Quat::from_rotation_y(a) * Quat::from_rotation_x(0.046),
+			if i % 4 == 0 { alloy(OCEAN) } else { cast(CHALK) },
+		);
 	}
 	if scale < 1. {
 		return;
@@ -176,7 +177,57 @@ fn bend(q: &mut Quarter, side: f32, offset: f32, width: f32, y: f32, c: u32) {
 	q.block(vec3(side * 48.5, y, -8. - radius + 0.5 * width), vec3(67., 0.044, width), c);
 }
 
+// Tension diagonally opposite corners of a sail. The corners on the
+// street side hang from the opposite wall by two fine stays.
+fn shade(q: &mut Quarter, origin: Vec3, yaw: f32, size: Vec3, colour: u32, anchor: Vec3) {
+	q.section(origin, yaw, |q| {
+		for (part, dye) in [(PalmSkin::Mantle, colour), (PalmSkin::Border, 0xf4bb64)] {
+			q.instance(
+				Form::Palm(part),
+				Vec3::ZERO,
+				size,
+				Quat::IDENTITY,
+				Finish::Sailcloth.tint(dye),
+			);
+		}
+		for v in [0., 1.] {
+			let wall = size * sail_point(0., v);
+			let tip = size * sail_point(1., v);
+			let socket = vec3(-4.3, wall.y, wall.z * 0.56);
+			q.beam(socket, wall, 0.17, alloy(INK));
+			q.beam(socket + Vec3::Y * 1.36, wall, 0.079, brass(BRASS));
+			let stay = anchor + Vec3::Z * (v - 0.5) * 6.;
+			q.beam(tip, stay, 0.032, alloy(SHADE));
+			q.cylinder(tip, 0.14, 0.18, brass(BRASS));
+		}
+	});
+}
+
+fn sails(q: &mut Quarter) {
+	for side in [-1., 1.] {
+		let turn = if side < 0. { 0. } else { PI };
+		let dye = if side < 0. { 0xb84832 } else { 0xd27d30 };
+		shade(
+			q,
+			vec3(side * 14.4, 12.5 + side * 0.85, 4.),
+			turn,
+			vec3(8.6, 5.2, 16.9),
+			dye,
+			vec3(30.9, 6.33 - side * 0.85, 0.),
+		);
+		shade(
+			q,
+			vec3(side * 24.95, 9.7, -39.),
+			turn,
+			vec3(16.8, 8.92, 14.1),
+			0x247681,
+			vec3(20.6, 10.7, 5. * side),
+		);
+	}
+}
+
 pub(super) fn boulevard(q: &mut Quarter) {
+	sails(q);
 	q.section(vec3(0., 0., -44.), 0.58, |q| tower(q, 1.));
 	q.section(vec3(0., 0., -20.), 0., settling_pool);
 	for side in [-1., 1.] {
@@ -207,19 +258,16 @@ pub(super) fn boulevard(q: &mut Quarter) {
 				let foot = p + Vec3::X * side * 1.14;
 				q.batter(foot + Vec3::Y * 0.19, vec3(0.94, 0.38, 4.65), 0.79, cast(LIME));
 				q.block(foot + Vec3::Y * 0.43, vec3(0.88, 0.12, 4.69), wood(TEAK));
-				let far = end + Vec3::X * side * 3.29 + Vec3::Y * 0.62;
-				q.beam(far - Vec3::Y * 4.86, far, 0.14, brass(BRASS));
-				for at in [end, far] {
-					q.beam(at - Vec3::Z * 2.89, at + Vec3::Z * 2.89, 0.12, brass(BRASS));
-				}
-				for k in -2..=2 {
-					let shift = Vec3::Z * k as f32 * 1.13;
-					q.arc_sail(
-						end + shift,
-						far + shift,
-						1.12,
-						0.93,
-						linen(if k == 0 { GUAVA } else { 0xeac078 }),
+				// Leave the larger avenue canopies a clear span above the bench.
+				let fork = p + Vec3::X * side * 2.19 + Vec3::Y * 4.8;
+				q.beam(end - Vec3::Y * 1.42, fork, 0.14, cast(LIME));
+				for dir in [-1., 1.] {
+					q.beam(fork, end + Vec3::Z * dir * 2.31, 0.076, alloy(SHADE));
+					q.rot(
+						end + vec3(1.11 * side, 0.37, dir * 1.12),
+						vec3(2.42, 0.14, 2.33),
+						Quat::from_rotation_z(0.27 * side) * Quat::from_rotation_x(0.20 * dir),
+						cast(CHALK),
 					);
 				}
 			}

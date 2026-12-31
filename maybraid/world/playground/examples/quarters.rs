@@ -253,7 +253,7 @@ impl Kit<'_> {
 						| Finish::Flagstone => RECIPE_STONE,
 						Finish::Wood => RECIPE_WOOD,
 						Finish::Tile => RECIPE_TERRACOTTA,
-						Finish::Cloth | Finish::Linen => RECIPE_FABRIC,
+						Finish::Cloth | Finish::Linen | Finish::Sailcloth => RECIPE_FABRIC,
 						_ => RECIPE_STUCCO,
 					};
 					let accent = match kind {
@@ -278,7 +278,7 @@ impl Kit<'_> {
 						Finish::Tessera => 4.,
 						Finish::Flagstone => 5.,
 						Finish::Cast | Finish::Linen => 1.,
-						Finish::Frit => 2.,
+						Finish::Frit | Finish::Sailcloth => 2.,
 						Finish::Window => 3.,
 						Finish::CollectorPane => 4.,
 						Finish::Pool => 5.,

@@ -1,4 +1,21 @@
-# Palm Court · The water clock
+# Palm Court · Sails over the water clock
+
+## The third pass
+
+From the avenue, two dyed sails frame the walk to the clock. A second pair reaches from the side towers to the rain collector. Each sail pulls up at two opposite corners and dips between its anchors. The stitching follows the folds. The gold hems repeat the edges of the garments at the scale of the street.
+
+| [Watercolor study](https://github.com/ramate-io/maybraid/commit/a5664dd0a21665b4cd751d7c64e9a6e83bc61bc9) | Sails |
+| --- | --- |
+| [![Avenue with ringed balconies](avenue-watercolor.webp)](avenue-watercolor.webp) | [![Sails framing the clock](avenue-sails.webp)](avenue-sails.webp) |
+| [![Corner shades on the gallery](fins-watercolor.webp)](fins-watercolor.webp) | [![Deep, rounded window openings above the planted gallery](fins-sails.webp)](fins-sails.webp) |
+| [![Collector and stepped towers](city-watercolor.webp)](city-watercolor.webp) | [![Open crowns above the two pairs of sails](city-sails.webp)](city-sails.webp) |
+| [![Stone pivots and bronze needle](pool-watercolor.webp)](pool-watercolor.webp) | [![Clock backed by tall ribs and teal sails](pool-sails.webp)](pool-sails.webp) |
+
+One garden gallery remains outside each furnished suite. Above it, thick walls group several floors inside a single opening. The mesh forms the deep bevels and the shader rounds the edges of individual panes. The fins rise to different heights around the two towers. Smaller versions join the collector’s base to its woven bowl.
+
+The sails are static. The field and hem share a tessellation and carry cloth coordinates in vertex colours. This keeps the pattern attached without a cloth simulation or another texture. The street, clock and fitted rooms keep the dimensions of the previous pass.
+
+## The first two passes
 
 The [material pass](https://github.com/ramate-io/maybraid/commit/4cb71216d03f15a218fc4cf2f61b77ffb4045c2a) restores the planted boulevard and gives the glass, metal, concrete and water different responses to light. The second pass keeps its street plan and cameras. It takes two ideas from the character designs, Meridian’s layered collar and the folded, metal-edged scales on Thorn’s armour.
 
@@ -9,7 +26,7 @@ The [material pass](https://github.com/ramate-io/maybraid/commit/4cb71216d03f15a
 | [![Glass screens and planted balconies](fins-material.webp)](fins-material.webp) | [![Folded shades grouped around the gallery](fins-watercolor.webp)](fins-watercolor.webp) |
 | [![Rain collector from above](city-material.webp)](city-material.webp) | [![Three collection galleries and the inlaid court](city-watercolor.webp)](city-watercolor.webp) |
 
-## Reading the changes
+### Reading the watercolor study
 
 The clock is a static architectural model. Its weighted needle sits over a channel that feeds the upper bowl. The guideways bend around the pool, where large street slabs give way to smaller radial courses. Bronze edges repeat at three scales, around the collector, below the gallery shades and along the handrails.
 

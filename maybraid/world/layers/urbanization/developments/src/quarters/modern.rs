@@ -60,8 +60,8 @@ pub(super) fn build(q: &mut Quarter, seed: u32) {
 			});
 		}
 	}
-	for x in [-45., -16., 14., 44.] {
-		q.section(vec3(x, 0., -73.), 0., |q| housing::tenement(q, 7, 0xd4c1a8));
+	for (x, floors) in [(-45., 7), (-16., 9), (14., 6), (44., 8)] {
+		q.section(vec3(x, 0., -73.), 0., |q| housing::tenement(q, floors, 0xd4c1a8));
 	}
 
 	q.view("avenue", vec3(-4.3, 2.2, 20.5), vec3(0., 21.5, -41.), 1.115);

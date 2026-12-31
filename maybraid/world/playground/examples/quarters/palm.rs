@@ -6,7 +6,7 @@ use bevy::{
 	prelude::*,
 };
 use std::f32::consts::TAU;
-use urbanization_developments::quarters::{collector, terrace, PalmSkin};
+use urbanization_developments::quarters::{collector, sail_point, terrace, PalmSkin};
 
 #[derive(Default)]
 struct Sweep {
@@ -61,29 +61,51 @@ pub(super) fn skin(kind: PalmSkin) -> Mesh {
 	use PalmSkin::*;
 	let mut mesh = Sweep::default();
 	match kind {
-		// Each pleated sunshade drops to a long central point.
-		// The brass return follows the same hem as the ceramic.
-		Vane | Selvedge => {
-			if kind == Selvedge {
-				// Return into the edge of the slab even at the curved bays.
-				mesh.rail(2, false, |t| {
-					let fold = 1. - (2. * t - 1.).abs();
-					band(vec3(t - 0.5, 0., 0.12 * fold - 0.18), Vec3::Z * 0.25, Vec3::Y * 0.022)
-				});
-			}
-			mesh.rail(4, false, |t| {
-				let x = t - 0.5;
-				let fold = 1. - 2. * x.abs();
-				let head = vec3(x, 0., 0.12 * fold);
-				let hem = vec3(x * 0.91, -0.62 - 0.38 * fold, 0.53 + 0.29 * fold);
-				let lip = Vec3::Z * 0.047;
-				if kind == Vane {
-					[hem + lip, head + lip, head - lip, hem - lip]
-				} else {
-					band(hem, Vec3::Z * 0.063, Vec3::Y * 0.016)
-				}
+		// Wind a closed moulding clockwise around a tapered, rounded
+		// opening. The bevel catches light, the deep return meets the glass.
+		Port | Lancet => {
+			let tall = kind == Lancet;
+			const STEPS: usize = 5;
+			let count = 4 * STEPS;
+			mesh.rail(count, true, |t| {
+				let i = (t * count as f32).round() as usize;
+				let a = ((i / STEPS) as f32 + (i % STEPS) as f32 / (STEPS - 1) as f32) * TAU / 4.;
+				let (s, c) = a.sin_cos();
+				let sx = if i / STEPS < 2 { 1. } else { -1. };
+				let sy = if matches!(i / STEPS, 0 | 3) { 1. } else { -1. };
+				let rim = |w: f32, h: f32, r: f32, depth: f32| {
+					let y = sy * (h - r) + c * r;
+					let x = sx * (w - r) + s * r;
+					vec3(x * (1. + (0.44 - w).max(0.) * y * 2.4), y, depth)
+				};
+				let (w, h, r) = if tall { (0.225, 0.416, 0.115) } else { (0.389, 0.318, 0.114) };
+				[
+					rim(w - 0.036, h - 0.055, r, -0.12),
+					rim(w - 0.036, h - 0.055, r, 0.18),
+					rim(w, h, r + 0.012, 0.92),
+					rim(w + 0.022, h + 0.022, r + 0.026, 1.),
+					rim(0.497, 0.499, 0.022, 1.),
+					rim(0.497, 0.499, 0.022, -0.12),
+				]
 			});
 		}
+		// Rake the face over the pavement, then cut it back to a narrow
+		// peak. A long straight section breaks up the rounded apertures.
+		Keel => {
+			mesh.rail(10, false, |u| {
+				let shoulder = ((1. - u) * 4.).min(1.);
+				let foot = (u * 6.).min(1.);
+				let w = 0.084 + (0.22 + 0.23 * u) * foot * shoulder;
+				let prow = 0.25 + 0.32 * foot + 0.56 * u - 0.45 * (1. - shoulder);
+				[
+					vec3(-w, u, -0.24),
+					vec3(w, u, -0.24),
+					vec3(w * 0.34, u, prow),
+					vec3(-w * 0.34, u, prow),
+				]
+			});
+		}
+		Mantle | Border => return mantle(kind == Border),
 		Ribs | Runoff | Warp | Weft => {
 			let ribs = matches!(kind, Ribs | Runoff);
 			let count = if ribs { 16 } else { 40 };
@@ -129,19 +151,8 @@ pub(super) fn skin(kind: PalmSkin) -> Mesh {
 				}
 			});
 		}
-		Soffit => {
-			// Nested bronze and timber fillets catch light on the underside.
-			for k in 0..4 {
-				mesh.rail(84, true, |u| {
-					let p = terrace(u * TAU);
-					let x = 0.959 - 0.043 * k as f32;
-					band(p * x - 0.38 * Vec3::Y, p.normalize() * 0.058, 0.052 * Vec3::Y)
-				});
-			}
-		}
 		Rail => {
-			// 12 mm rolled edges. Spend the strips saved on the thin
-			// underside fillets on the hand-height silhouette instead.
+			// A single rolled cap at hand height on the inhabited terrace.
 			mesh.rail(112, true, |u| {
 				let p = terrace(u * TAU);
 				let r = p.normalize();
@@ -159,20 +170,16 @@ pub(super) fn skin(kind: PalmSkin) -> Mesh {
 				.map(|(x, y)| c + r * x + Vec3::Y * y)
 			});
 		}
-		Balcony | Landing | Parapet | Shutter => {
+		Landing | Parapet | Shutter => {
 			mesh.rail(112, true, |u| {
 				let p = terrace(u * TAU);
 				let r = p.normalize();
 				let y = Vec3::Y;
 				match kind {
-					Balcony | Landing => {
+					Landing => {
 						// The landing returns to the edges of the floor
 						// plates, leaving the entire stairwell open.
-						let inner = if kind == Landing {
-							p / (p.x.abs() / 9.42).max(p.z.abs() / 5.85)
-						} else {
-							p * 0.45
-						};
+						let inner = p / (p.x.abs() / 9.42).max(p.z.abs() / 5.85);
 						[p * 0.972 - 0.36 * y, p, inner, inner - 0.36 * y]
 					}
 					Parapet => [
@@ -188,6 +195,52 @@ pub(super) fn skin(kind: PalmSkin) -> Mesh {
 		Cushion => return upholstery(),
 	}
 	mesh.finish()
+}
+
+// Opposite high corners take the tension. Both faces share the same
+// catenary-like dip, scalloped edges and shallow folds. Split off the
+// woven border at the same grid lines so the hems never float.
+fn mantle(border: bool) -> Mesh {
+	const N: usize = 24;
+	const M: usize = 32;
+	let mut m = Sweep::default();
+	let mut uv = Vec::new();
+	for underside in [false, true] {
+		// Duplicate only the vertices used by this strip of cloth.
+		let mut vertices = [[None; M + 1]; N + 1];
+		for i in 0..N {
+			for j in 0..M {
+				if (i == 0 || i == N - 1 || j == 0 || j == M - 1 || j == 3 || j == M - 4) != border
+				{
+					continue;
+				}
+				let mut vertex = |x: usize, z: usize| {
+					*vertices[x][z].get_or_insert_with(|| {
+						let u = x as f32 / N as f32;
+						let v = z as f32 / M as f32;
+						let lift = if underside { -0.002 } else { 0.002 };
+						let p = sail_point(u, v) + Vec3::Y * lift;
+						uv.push([u, v, 0., 1.]);
+						m.points.push(p.to_array());
+						m.points.len() as u32 - 1
+					})
+				};
+				let (a, b, c, d) =
+					(vertex(i, j), vertex(i, j + 1), vertex(i + 1, j + 1), vertex(i + 1, j));
+				let mut quad = [a, b, c, a, c, d];
+				if underside {
+					quad.reverse();
+				}
+				m.indices.extend(quad);
+			}
+		}
+	}
+	let mut cloth = m.finish();
+	// The opaque urban pipeline drops UV0. Pass the warp and weft
+	// coordinates in the red and green channels of the vertex colour.
+	cloth.remove_attribute(Mesh::ATTRIBUTE_UV_0);
+	cloth.insert_attribute(Mesh::ATTRIBUTE_COLOR, uv);
+	cloth
 }
 
 // Rounded rectangular upholstery with a pulled-in seam below the welt.
@@ -296,26 +349,74 @@ mod tests {
 			triangles += *cost;
 		}
 		// Sum all instances, before culling. Chico supplies its own palm trees.
-		// The material pass used 977,816 triangles for these assemblies.
-		assert!(triangles <= 977_816, "{triangles} triangles");
-		assert!(q.parts.len() <= 7200, "{} parts", q.parts.len());
+		// The watercolor pass used 930,552 triangles for these assemblies.
+		assert!(triangles <= 930_552, "{triangles} triangles");
+		assert!(q.parts.len() <= 7117, "{} parts", q.parts.len());
 	}
 
 	#[test]
-	fn detail_stays_within_the_previous_mesh_budget() {
+	fn spray_and_cloth_stay_within_their_mesh_budgets() {
 		let triangles = |m: Mesh| m.indices().unwrap().len() / 3;
 		assert!(triangles(spray()) <= triangles(super::super::shells::crown()));
 		assert_eq!(
-			triangles(skin(PalmSkin::Rail)) + triangles(skin(PalmSkin::Soffit)),
-			5 * 112 * 8
+			triangles(skin(PalmSkin::Mantle)) + triangles(skin(PalmSkin::Border)),
+			24 * 32 * 4
 		);
 	}
+
+	#[test]
+	fn sail_and_hem_share_edges_and_pattern_coordinates() {
+		let mut edges = std::collections::HashMap::new();
+		let mut shared = 0;
+		for kind in [PalmSkin::Mantle, PalmSkin::Border] {
+			let mesh = skin(kind);
+			let Some(VertexAttributeValues::Float32x3(points)) =
+				mesh.attribute(Mesh::ATTRIBUTE_POSITION)
+			else {
+				panic!("missing positions")
+			};
+			let Some(VertexAttributeValues::Float32x4(uv)) = mesh.attribute(Mesh::ATTRIBUTE_COLOR)
+			else {
+				panic!("missing sail coordinates")
+			};
+			assert_eq!(points.len(), uv.len());
+			for (point, st) in points.iter().zip(uv) {
+				assert!(st.iter().all(|u| (0.0..=1.0).contains(u)));
+				let key = point.map(f32::to_bits);
+				if kind == PalmSkin::Mantle {
+					edges.insert(key, *st);
+				} else if let Some(other) = edges.get(&key) {
+					assert_eq!(st, other);
+					shared += 1;
+				}
+			}
+		}
+		// Both sides of each of the two inset stripes meet the field.
+		assert!(shared >= 2 * 2 * 2 * 23);
+	}
+
+	#[test]
+	fn window_reveals_clear_the_glass_and_stay_inside_one_bay() {
+		for kind in [PalmSkin::Port, PalmSkin::Lancet] {
+			let mesh = skin(kind);
+			let Some(VertexAttributeValues::Float32x3(points)) =
+				mesh.attribute(Mesh::ATTRIBUTE_POSITION)
+			else {
+				panic!("missing positions")
+			};
+			for [x, y, _] in points {
+				assert!(x.abs() <= 0.5 && y.abs() <= 0.5);
+				assert!(x.abs() > 0.14 || y.abs() > 0.21);
+			}
+		}
+	}
+
 	#[test]
 	fn palm_surfaces_have_complete_finite_normals() {
 		use PalmSkin::*;
 		for kind in [
-			Runoff, Vane, Selvedge, Ribs, Warp, Weft, Rim, Gutter, Basin, Balcony, Landing,
-			Parapet, Rail, Shutter, Soffit, Cushion,
+			Runoff, Port, Lancet, Keel, Mantle, Border, Ribs, Warp, Weft, Rim, Gutter, Basin,
+			Landing, Parapet, Rail, Shutter, Cushion,
 		] {
 			let mesh = skin(kind);
 			let Some(VertexAttributeValues::Float32x3(normals)) =

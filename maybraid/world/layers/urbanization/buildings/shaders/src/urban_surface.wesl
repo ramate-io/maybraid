@@ -627,8 +627,12 @@ fn window_look(p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, px: f32, civic: bool) -
     let pos = fract(uv/size);
     let room = pos - vec2<f32>(select(v.x,v.z,x_face),v.y) * (0.82 / max(0.32,facing)) / size;
     let aa = clamp(px*0.43,0.008,0.15);
-    let edge = min(pos,1.0-pos) * size;
-    let seal = smoothstep(0.017,0.045+aa,min(edge.x,edge.y*0.24));
+    // A rounded gasket at pane scale, inside the deep architectural
+    // reveals. Filter its lip independently of the room behind it.
+    let rad = select(0.29,0.21,civic);
+    let d = abs(pos-0.5)*size - (0.5*size - vec2<f32>(0.062,0.19) - rad);
+    let edge = length(max(d,vec2<f32>(0.0))) + min(max(d.x,d.y),0.0) - rad;
+    let seal = 1.0-smoothstep(-aa,aa,edge);
     let reveal = smoothstep(0.0,0.24, min(room.x,1.0-room.x));
     let ceiling = smoothstep(0.74,0.79,room.y);
     let warm = smoothstep(0.68,0.87,state);
@@ -645,7 +649,9 @@ fn window_look(p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, px: f32, civic: bool) -
     let tint = palette_base()*0.36 + back * (0.12 + 0.50*state);
     let pane = tint + reflected * (0.10+0.45*fresnel+0.15*blind);
     let recess = 0.46 + 0.54*smoothstep(0.0,0.31,1.0-pos.y);
-    return vec4<f32>(mix(vec3<f32>(0.016,0.024,0.032),pane,seal)*recess,0.15+0.08*blind);
+    let lip = 1.0-smoothstep(0.0,0.022+aa,abs(edge-0.035));
+    let rim = vec3<f32>(0.018,0.029,0.046)+vec3<f32>(0.08,0.105,0.13)*lip;
+    return vec4<f32>(mix(rim,pane,seal)*recess,0.15+0.08*blind+0.3*(1.0-seal));
 }
 
 fn pool_look(p: vec3<f32>, v: vec3<f32>, px: f32) -> vec4<f32> {
@@ -777,7 +783,19 @@ fn fragment(
     } else if (mapped && material.kind == KIND_STONE && cut_profile() == 5u && local.y < 0.01 && N.y > 0.9) {
         look = court_paving(local.xz, footprint);
     } else if (material.kind == KIND_FABRIC) {
-        if (material.scalars[0].w == 1.0) {
+        if (mapped && profile == 2.0) {
+            // Cut on the bias. The dyed stripes follow the cloth into
+            // each valley, even where its dominant world axis changes.
+            @if(VERTEX_COLORS) let st = mesh.color.xy;
+            @if(!VERTEX_COLORS) let st = uv0 * 0.06;
+            let cloth = plain_weave(st * 15.0, footprint);
+            let seam = 1.0 - smoothstep(0.0,0.014+footprint*0.16,abs(fract(st.y*8.0+0.5)-0.5));
+            let tooth = abs(fract(st.x*22.0)-0.5);
+            let band = abs(min(st.y,1.0-st.y)-0.073);
+            let embroidery = (1.0-smoothstep(0.02,0.024+0.06*footprint,band+tooth*0.07));
+            let dye = mix(cloth.rgb,vec3<f32>(0.96,0.64,0.28),embroidery);
+            look = vec4<f32>(mineral_wash(st*10.0,footprint,dye)*(1.0-0.24*seam),0.87);
+        } else if (material.scalars[0].w == 1.0) {
             look = plain_weave(uv0, footprint);
         } else {
             look = woven_cloth(uv0, footprint);
@@ -834,7 +852,7 @@ fn fragment(
         // darken where they meet the street, below the reach of sky fill.
         let shelter = smoothstep(0.26,0.93,-N.y);
         let foot = (1.0 - smoothstep(0.0,1.14,local.y)) * (1.0-abs(N.y));
-        var shade_factor = (1.0 - 0.61*shelter) * (1.0-0.55*foot);
+        var shade_factor = (1.0 - select(0.61,0.18,material.kind == KIND_FABRIC && profile == 2.0)*shelter) * (1.0-0.55*foot);
         if (local.y < 0.15 && N.y > 0.8) {
             let contact = textureSampleLevel(district,map_sampler,local.xz*material.site.w+0.5,0.0).r;
             shade_factor *= 1.0 - contact;

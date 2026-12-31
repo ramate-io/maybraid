@@ -7,19 +7,20 @@ use super::*;
 pub enum PalmSkin {
 	Ribs,
 	Runoff,
-	Vane,
-	Selvedge,
+	Port,
+	Lancet,
+	Keel,
+	Mantle,
+	Border,
 	Warp,
 	Weft,
 	Rim,
 	Gutter,
 	Basin,
-	Balcony,
 	Landing,
 	Parapet,
 	Rail,
 	Shutter,
-	Soffit,
 	Cushion,
 }
 
@@ -42,4 +43,17 @@ pub fn terrace(a: f32) -> Vec3 {
 	let r = (s.powi(6) + c.powi(6)).powf(-1. / 6.);
 	let lobe = (2. * a + 0.64).sin();
 	vec3(12.55 * s * r, 0., 8.73 * c * r) * (1. + 0.123 * lobe + 0.029 * (3. * a).cos())
+}
+
+/// The cloth mesh and its four attachment points share this surface.
+/// U runs from the wall to the street, V across the bolt of fabric.
+pub fn sail_point(u: f32, v: f32) -> Vec3 {
+	let a = (PI * u).sin();
+	let b = (PI * v).sin();
+	let crease = (v * TAU * 7. + u * 2.).cos() * 0.023 * a;
+	vec3(
+		u + 0.27 * (0.5 - u) * b,
+		u + v - 2. * u * v - 0.31 * a - 0.21 * b + crease,
+		(v - 0.5) * (1. - 0.25 * a) - 0.21 * u,
+	)
 }
