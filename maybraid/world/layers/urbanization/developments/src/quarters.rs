@@ -26,7 +26,7 @@ mod textiles;
 #[cfg(test)]
 mod walk;
 mod weir;
-pub use bazaar::{ExchangePaving, ExchangePlan, ShopFloor};
+pub use bazaar::{ExchangeGate, ExchangePaving, ExchangePlan, ShopFloor};
 pub use choir::HornSkin;
 pub use modern::loom::{CourtDeck, CourtPlan, CourtRoom};
 pub use modern::profile::{collector, terrace, Drape, PalmSkin};
@@ -319,7 +319,7 @@ impl Quarter {
 			QuarterKind::Choir => choir::build(&mut q, seed),
 			QuarterKind::Raincourt => rain::build(&mut q, seed),
 			QuarterKind::OldCity => old_city::build(&mut q, seed),
-			QuarterKind::Exchange => bazaar::build(&mut q, seed, ExchangePaving::Flagstone),
+			QuarterKind::Exchange => return Self::exchange(seed, ExchangePaving::Flagstone),
 			QuarterKind::Sanctuary => sanctuary::build(&mut q, seed),
 			QuarterKind::PalmCourt => modern::build(&mut q, seed),
 			QuarterKind::LoomGate => modern::loom::build(&mut q, seed),

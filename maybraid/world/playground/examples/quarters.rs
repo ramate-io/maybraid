@@ -1,5 +1,5 @@
 //! Photograph generated districts on a streamed Discovery site.
-//! cargo run -p maybraid-world-playground --example quarters -- OUT [seed] [view ...]
+//! cargo run -p maybraid-world-playground --example quarters -- OUT [seed] [--gallery-gate] [--inlaid] [view ...]
 #[path = "quarters/arcade.rs"]
 mod arcade;
 #[path = "quarters/district.rs"]
@@ -37,8 +37,8 @@ use std::{
 	time::Duration,
 };
 use urbanization_developments::quarters::{
-	CourtPlan, CourtRoom, ExchangePaving, ExchangePlan, Finish, Form, Instance, MarketTradition,
-	Quarter, QuarterKind, ShopFloor, View, WeirFloor, WeirPlan,
+	CourtPlan, CourtRoom, ExchangeGate, ExchangePaving, ExchangePlan, Finish, Form, Instance,
+	MarketTradition, Quarter, QuarterKind, ShopFloor, View, WeirFloor, WeirPlan,
 };
 use world_player::PlaygroundMode;
 
@@ -57,8 +57,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 	std::fs::create_dir_all(&output)?;
 	let seed = args.next().map(|v| v.parse()).transpose()?.unwrap_or(73);
 	let mut selected: Vec<_> = args.collect();
-	let inlaid = selected.iter().any(|arg| arg == "--inlaid");
-	selected.retain(|arg| arg != "--inlaid");
+	let mut gate = ExchangeGate::default();
+	let mut road = ExchangePaving::Flagstone;
+	selected.retain(|arg| {
+		match arg.as_str() {
+			"--gallery-gate" => gate = ExchangeGate::Gallery,
+			"--inlaid" => road = ExchangePaving::Inlaid,
+			_ => return true,
+		}
+		false
+	});
 	let ridge = selected.first().is_some_and(|arg| arg == "ridge");
 	let hillside = ridge || selected.first().is_some_and(|arg| arg == "souk");
 	if hillside {
@@ -83,8 +91,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 		if hillside {
 			break;
 		}
-		let mut q = if kind == QuarterKind::Exchange && inlaid {
-			Quarter::exchange(seed, ExchangePaving::Inlaid)
+		let mut q = if kind == QuarterKind::Exchange {
+			Quarter::exchange_with_gate(seed, road, gate)
 		} else {
 			Quarter::generate(kind, seed)
 		};

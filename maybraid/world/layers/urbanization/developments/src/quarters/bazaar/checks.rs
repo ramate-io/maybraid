@@ -120,24 +120,38 @@ fn exchange_corpus() -> Result<(), &'static str> {
 }
 
 #[test]
-fn exchange_paving_changes_only_the_road() {
-	let standard = Quarter::generate(QuarterKind::Exchange, 73);
-	assert_eq!(standard, Quarter::exchange(73, ExchangePaving::Flagstone));
-	let mut variant = Quarter::exchange(73, ExchangePaving::Inlaid);
-	let road = variant.parts.iter_mut().find(|p| p.finish_kind() == Finish::Pavers).unwrap();
-	assert_eq!(road.center, vec3(0., -2., 0.));
-	road.finish = Finish::MarketFlags.tint(0xcfac80);
-	assert_eq!(variant, standard);
+fn gate_and_paving_are_independent_of_the_market() {
+	let base = Quarter::generate(QuarterKind::Exchange, 73);
+	assert_eq!(base, Quarter::exchange(73, ExchangePaving::Flagstone));
+	for gate in [ExchangeGate::Round, ExchangeGate::Gallery] {
+		let standard = Quarter::exchange_with_gate(73, ExchangePaving::Flagstone, gate);
+		assert_eq!(standard.parts == base.parts, gate == ExchangeGate::Round);
+		// The ramparts precede the road. Everything from the road onward
+		// must agree, including the north passage and the market piers.
+		let street = |q: &Quarter| {
+			q.parts.iter().position(|p| p.finish_kind() == Finish::MarketFlags).unwrap()
+		};
+		assert_eq!(standard.parts[street(&standard)..], base.parts[street(&base)..]);
+		assert_eq!(standard.exchange, base.exchange);
+		assert_eq!(standard.views, base.views);
+		let mut variant = Quarter::exchange_with_gate(73, ExchangePaving::Inlaid, gate);
+		let road = variant.parts.iter_mut().find(|p| p.finish_kind() == Finish::Pavers).unwrap();
+		assert_eq!(road.center, vec3(0., -2., 0.));
+		road.finish = Finish::MarketFlags.tint(0xcfac80);
+		assert_eq!(variant, standard);
+	}
 }
 
 #[test]
-fn causeways_clear_the_tower_footings_and_arch() {
-	let q = Quarter::generate(QuarterKind::Exchange, 73);
-	let parts = spans(&q);
-	for end in [-1., 1.] {
-		let inside = if end < 0. { -27. } else { 35.8 };
-		for x in [-1.7, 0., 1.7] {
-			walk(&parts, &[vec3(x, 0., end * 46.8), vec3(x, 0., inside)]);
+fn causeways_clear_both_gate_styles() {
+	for gate in [ExchangeGate::Round, ExchangeGate::Gallery] {
+		let q = Quarter::exchange_with_gate(73, ExchangePaving::Flagstone, gate);
+		let parts = spans(&q);
+		for end in [-1., 1.] {
+			let inside = if end < 0. { -27. } else { 35.8 };
+			for x in [-1.7, 0., 1.7] {
+				walk(&parts, &[vec3(x, 0., end * 46.8), vec3(x, 0., inside)]);
+			}
 		}
 	}
 }
