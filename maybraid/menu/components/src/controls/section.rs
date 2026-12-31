@@ -3,7 +3,7 @@
 use bevy::prelude::*;
 use bevy::ui_widgets::Button;
 
-use crate::theme::{PANEL_HEADER_FONT_SIZE, RIVER_PAPER};
+use crate::theme::{PANEL_VALUE_FONT_SIZE, RIVER_PAPER};
 
 use super::focus::{first_focus_tag, paint_focus_tag, spawn_focus_tag, FocusTag};
 use super::hud_menu::{HudMenu, HudMenuItem};
@@ -55,7 +55,7 @@ pub fn spawn_section_header(
 		))
 		.with_children(|row| {
 			spawn_focus_tag(row, color, false, |tag| {
-				spawn_header_line(tag, fonts, label, value, PANEL_HEADER_FONT_SIZE, color);
+				spawn_header_line(tag, fonts, label, value, PANEL_VALUE_FONT_SIZE, color);
 			});
 		});
 }

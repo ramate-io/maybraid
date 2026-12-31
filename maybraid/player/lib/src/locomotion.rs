@@ -8,7 +8,7 @@ use characters::{
 };
 
 use crate::body::{
-	CharacterController, Grounded, JOG_SPEED, Jumping, LEAP_SPEED, MOVE_SPEED, MoveWish,
+	CharacterController, Grounded, Jumping, MoveWish, JOG_SPEED, LEAP_SPEED, MOVE_SPEED,
 };
 use crate::identity::PlayerYawOwner;
 use crate::stance::{CharacterStance, StanceKind};
@@ -37,7 +37,11 @@ impl StandLocomotionBand {
 			Self::Still => STAND_MOVE_ENTER,
 			Self::Moving => STAND_MOVE_EXIT,
 		};
-		if speed > threshold { Self::Moving } else { Self::Still }
+		if speed > threshold {
+			Self::Moving
+		} else {
+			Self::Still
+		}
 	}
 
 	fn clip(self, speed: f32) -> AnimClip {
@@ -53,7 +57,7 @@ impl StandLocomotionBand {
 
 pub(crate) fn face_wish_yaw(
 	time: Res<Time>,
-	wishes: Query<&MoveWish, With<CharacterController>>,
+	wishes: Query<(&MoveWish, Has<crate::Npc>), With<CharacterController>>,
 	mut visuals: Query<
 		(&mut Transform, &mut CharacterHeading, Option<&PlayerYawOwner>, &ChildOf),
 		With<CharacterRoot>,
@@ -63,9 +67,14 @@ pub(crate) fn face_wish_yaw(
 		if owner.copied().unwrap_or_default() != PlayerYawOwner::Wish {
 			continue;
 		}
-		let Ok(wish) = wishes.get(child_of.parent()) else {
+		let Ok((wish, npc)) = wishes.get(child_of.parent()) else {
 			continue;
 		};
+		// Minor spacing corrections still move the capsule. At rest they
+		// should not turn the animal to face every tiny change of push.
+		if npc && wish.0.xz().length_squared() < 0.08_f32.powi(2) {
+			continue;
+		}
 		if !heading.would_turn_toward(&visual, wish.0) {
 			continue;
 		}
@@ -275,7 +284,7 @@ mod tests {
 
 	#[test]
 	fn production_quadruped_trot_stops_once_and_allows_movement_or_jump() -> anyhow::Result<()> {
-		use characters::{MemberOf, tick_anim_mailbox};
+		use characters::{tick_anim_mailbox, MemberOf};
 		use std::time::Duration;
 
 		let mut world = World::new();
@@ -510,7 +519,7 @@ mod tests {
 
 	#[test]
 	fn production_gait_and_stance_transitions_share_the_mailbox_clock() -> anyhow::Result<()> {
-		use characters::{MemberOf, tick_anim_mailbox};
+		use characters::{tick_anim_mailbox, MemberOf};
 		use std::time::Duration;
 		let mut world = World::new();
 		let mut time = Time::<()>::default();

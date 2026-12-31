@@ -96,16 +96,24 @@ fn cast_ground(
 pub(super) struct VisualSupport {
 	up: Vec3,
 	contact: f32,
+	unsupported_secs: f32,
 }
 
 impl VisualSupport {
 	pub(super) fn follow(&mut self, normal: Vec3, grounded: bool, dt: f32) -> (Vec3, f32) {
-		let measured = if grounded && normal.is_finite() && normal.y > 0.1 {
-			normal.normalize_or_zero()
+		// Preserve the last complete support frame over brief cast gaps at
+		// triangle seams. A sustained departure still blends into the air pose.
+		let supported = grounded && normal.is_finite() && normal.y > 0.1;
+		if supported {
+			self.unsupported_secs = 0.;
 		} else {
-			Vec3::Y
-		};
-		let contact = f32::from(grounded);
+			self.unsupported_secs += dt.max(0.);
+			if self.up != Vec3::ZERO && self.unsupported_secs < 0.055 {
+				return (self.up, self.contact);
+			}
+		}
+		let measured = if supported { normal.normalize_or_zero() } else { Vec3::Y };
+		let contact = f32::from(supported);
 		if self.up == Vec3::ZERO {
 			self.up = measured;
 			self.contact = contact;

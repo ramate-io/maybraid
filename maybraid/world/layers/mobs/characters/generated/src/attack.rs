@@ -7,6 +7,7 @@ use combat_targeting::{
 	CombatContact, CombatTargeting, CombatTargetingSystems, SpottingTargetingSettings, TargetSource,
 };
 use damage::{Downed, Health, Hit};
+use mob_intelligence::{MobId, MobSlot};
 use movement_intelligence::{
 	MovementIntelligence, MovementIntelligenceSystems, MovementLocation, MovementObjective,
 	ReplanMovement, ReplanThreshold,
@@ -119,18 +120,37 @@ fn prey(targeting: &CombatTargeting) -> Option<&CombatContact> {
 	targeting.ranked.iter().find_map(|rank| enemy(targeting, rank.entity))
 }
 
+// Stable approach disks around the target avoid a single-file pursuit. Each
+// disk contains the target and stays inside the original melee distance. A
+// hunter already beside its prey need not cross through it to reach its slot.
+fn approach(target: Vec3, reach: f32, id: MobId, slot: MobSlot) -> MovementLocation {
+	let rotation =
+		(poi_intelligence::mix_seed(id.0) >> 40) as f32 * (std::f32::consts::TAU / 16_777_216.);
+	let direction = Vec2::from_angle(rotation + f32::from(slot.0) * 2.399_963_1);
+	let offset = Vec3::new(direction.x, 0., direction.y) * (reach * 0.40);
+	MovementLocation::new(target + offset, reach * 0.46)
+}
+
 // Let the usual movement planner and motor handle slopes, walls and separation.
 fn pursue(
 	mut commands: Commands,
 	mut hunters: Query<
-		(Entity, &PackAttack, &CombatTargeting, &mut MovementIntelligence),
+		(
+			Entity,
+			&PackAttack,
+			&CombatTargeting,
+			&mut MovementIntelligence,
+			Option<(&MobId, &MobSlot)>,
+		),
 		Without<Downed>,
 	>,
 ) {
-	for (entity, attack, targeting, mut movement) in &mut hunters {
+	for (entity, attack, targeting, mut movement, membership) in &mut hunters {
 		let Some(contact) = prey(targeting) else { continue };
-		let goal =
-			MovementObjective::Reach(MovementLocation::new(contact.position, attack.reach * 0.86));
+		let goal = MovementObjective::Reach(match membership {
+			Some((&id, &slot)) => approach(contact.position, attack.reach, id, slot),
+			None => MovementLocation::new(contact.position, attack.reach * 0.86),
+		});
 		let threshold = ReplanThreshold {
 			refresh_distance: 0.35,
 			check_radius: true,
@@ -216,6 +236,26 @@ fn strike(
 			if heading.0.dot(facing) > 0.98 {
 				attack.swing = Some(Swing { target, facing, elapsed: 0. });
 			}
+		}
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn hunters_have_distinct_stable_approaches_inside_striking_distance() {
+		let prey = Vec3::new(12., 8., 3.);
+		let reach = 2.;
+		let first = approach(prey, reach, MobId(4), MobSlot(0));
+		let second = approach(prey, reach, MobId(4), MobSlot(1));
+		assert!(first.point.distance(second.point) > 1.);
+		assert_eq!(first, approach(prey, reach, MobId(4), MobSlot(0)));
+		for disk in [first, second] {
+			assert!(disk.contains(prey));
+			assert!(disk.point.distance(prey) + disk.radius <= reach);
+			assert_eq!(disk.point.y, prey.y);
 		}
 	}
 }

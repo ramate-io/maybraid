@@ -207,7 +207,7 @@ fn spawn_starter_kit(commands: &mut Commands, items: &SpinRevealItems, fonts: &H
 						ScreenBack,
 						Node {
 							position_type: PositionType::Absolute,
-							left: Val::Px(24.0),
+							left: Val::Px(42.0),
 							padding: UiRect::all(Val::Px(6.0)),
 							..default()
 						},
@@ -215,7 +215,7 @@ fn spawn_starter_kit(commands: &mut Commands, items: &SpinRevealItems, fonts: &H
 					.with_children(|back| {
 						spawn_hud_text(
 							back,
-							fonts.item(22.0),
+							fonts.body(21.0),
 							"Back",
 							RIVER_PAPER,
 							bevy::text::Justify::Left,
@@ -339,11 +339,9 @@ fn paint_grant(
 						justify_content: JustifyContent::Center,
 						align_items: AlignItems::Center,
 						min_height: px(0),
-						row_gap: px(3),
-						border_radius: BorderRadius::all(px(8)),
+						row_gap: px(6),
 						..default()
 					},
-					BackgroundColor(Color::srgba(0.12, 0.28, 0.30, 0.36)),
 					Pickable::IGNORE,
 				))
 				.with_children(|cell| {
@@ -361,7 +359,7 @@ fn paint_grant(
 					}
 					spawn_hud_text(
 						cell,
-						fonts.item(19.),
+						fonts.body(19.),
 						grant_label(item),
 						RIVER_PAPER,
 						bevy::text::Justify::Center,

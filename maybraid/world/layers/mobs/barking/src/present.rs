@@ -12,13 +12,13 @@ use lod::{
 	LodSceneRefreshAabb, LodSceneRefreshRegion, LodSceneRefreshRegionPlugin, LodViewer,
 };
 use lod_gimme::GimmeLodSceneRefreshPlugin;
-use mob_scenes::{MobLodRefreshMode, MobScene, DEFAULT_MOB_RETAIN_RADIUS};
+use mob_scenes::{MobLodRefreshMode, MobScene, WORLD_MOB_RETAIN_RADIUS};
 
 use crate::plugin::MobGroupsPlugin;
 
-/// Half-extent of the High produce cube, including the default retention envelope.
+/// Half-extent of the High produce cube, including the largest Discovery retention envelope.
 /// The margin covers host motion between the existing 250 ms pulses.
-pub const MOB_HIGH_LOD_REFRESH_RADIUS: f32 = DEFAULT_MOB_RETAIN_RADIUS + 50.0;
+pub const MOB_HIGH_LOD_REFRESH_RADIUS: f32 = WORLD_MOB_RETAIN_RADIUS + 50.0;
 pub const MOB_HIGH_LOD_REFRESH_INTERVAL: Duration = Duration::from_millis(250);
 pub const MOB_HIGH_LOD_RECONCILE_INTERVAL: Duration = Duration::from_secs(1);
 

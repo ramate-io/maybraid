@@ -18,6 +18,10 @@ use crate::{MobBrain, MobKind, MobMemberRecipe, MobRosterRecipe};
 pub const DEFAULT_MOB_HIGH_RADIUS: f32 = 300.0;
 /// Experimental outer envelope for already materialized members.
 pub const DEFAULT_MOB_RETAIN_RADIUS: f32 = 400.0;
+/// Farthest acquisition band in Discovery. Keep the extra 100 m of hysteresis
+/// so circling a distant herd doesn't continually recreate the same bodies.
+const ROAMING_RADIUS: f32 = 425.0;
+pub const WORLD_MOB_RETAIN_RADIUS: f32 = ROAMING_RADIUS + 100.0;
 
 #[derive(Clone, Debug)]
 pub struct Mob<Roster = MobRosterRecipe, Intelligence = MobBrain> {
@@ -82,9 +86,18 @@ impl MobScene {
 	/// Streamed and homeostatic encounters share the same population rules.
 	/// Explicitly spawned scenes keep the full roster range and combat setup.
 	pub fn for_world(kind: MobKind, num: f32) -> Self {
-		let intelligence = MobBrain::for_world(kind);
+		let intelligence = MobBrain::for_world(kind, num);
 		let roster = MobRosterRecipe::for_world(kind, num, intelligence.leash);
-		Mob { num, kind, roster, intelligence }.into_scene()
+		// Large open-country silhouettes can be seen across a valley. Limit
+		// the extra physics and AI in settlements with their larger rosters.
+		let radius = match kind {
+			MobKind::Herd | MobKind::Pack | MobKind::Rambles | MobKind::Raider => ROAMING_RADIUS,
+			MobKind::Pleb | MobKind::Guard | MobKind::Brawler => 360.0,
+		};
+		Mob { num, kind, roster, intelligence }
+			.into_scene()
+			.with_high_radius(radius)
+			.with_retain_radius(radius + 100.0)
 	}
 
 	pub fn with_high_radius(mut self, radius: f32) -> Self {
@@ -307,6 +320,21 @@ mod tests {
 				.scene_lod_culls(lod_ref, LodSceneLevel::UltraLow)
 				.should_cull(LodSceneLevel::High));
 		});
+	}
+
+	#[test]
+	fn discovery_extends_spotting_and_keeps_the_outer_band_for_live_members() {
+		for (kind, radius) in [(MobKind::Herd, 425.0), (MobKind::Guard, 360.0)] {
+			let mut mob = MobScene::for_world(kind, 4.0);
+			assert!(mob.retain_radius <= WORLD_MOB_RETAIN_RADIUS);
+			with_lod(radius, |r| assert_eq!(mob.scene_lod_level(r), LodSceneLevel::High));
+			with_lod(radius + 1., |r| assert_eq!(mob.scene_lod_level(r), LodSceneLevel::UltraLow));
+			mob.retaining_members = true;
+			with_lod(radius + 100., |r| assert_eq!(mob.scene_lod_level(r), LodSceneLevel::High));
+			with_lod(radius + 101., |r| {
+				assert_eq!(mob.scene_lod_level(r), LodSceneLevel::UltraLow)
+			});
+		}
 	}
 
 	#[test]

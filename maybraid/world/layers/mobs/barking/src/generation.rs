@@ -7,8 +7,8 @@ use mob_scenes::{MobKind, MobScene};
 use urbanization_cells::UrbanizationKind;
 
 pub const DEFAULT_GROUP_EXTENT: f32 = 400.0;
-/// Same agent disk as High fulfill / death replace ([#738](https://github.com/ramate-io/maybraid/issues/738)).
-const MEMBER_SEPARATION: f32 = 2.0;
+/// These points are entire party centers. Reserve space for both leashes.
+const GROUP_SEPARATION: f32 = 48.0;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct MobEnvironmentSample {
@@ -257,12 +257,15 @@ impl MobGroup {
 		let wanted = rng.in_range(min, max).min(max_mobs);
 		let hosts = world.plant_hosts(origin, extent);
 		let mut mobs = Vec::with_capacity(wanted);
+		let spacing = GROUP_SEPARATION.min(extent * 0.12);
+		// Leave half the gap on each side of the cell boundary. Single
+		// encounters choose their own footprint and need no extra inset.
+		let span = if max_mobs == 1 { extent } else { extent - spacing };
 		let mut probes = 0;
 		let mut hostile_count = 0;
 		while mobs.len() < wanted && probes < wanted.saturating_mul(16) {
 			probes += 1;
-			let mut xz =
-				origin + Vec2::new((rng.unit() - 0.5) * extent, (rng.unit() - 0.5) * extent);
+			let mut xz = origin + Vec2::new((rng.unit() - 0.5) * span, (rng.unit() - 0.5) * span);
 			let mut environment = world.sample_mobs(xz);
 			let Some(mut elevation) = environment.elevation else {
 				continue;
@@ -276,7 +279,7 @@ impl MobGroup {
 				}
 			}
 			if mobs.iter().any(|placed: &PlacedMob| {
-				placed.transform.translation.xz().distance(xz) < MEMBER_SEPARATION
+				placed.transform.translation.xz().distance_squared(xz) < spacing * spacing
 			}) {
 				continue;
 			}
@@ -393,6 +396,23 @@ mod tests {
 				for placed in group.mobs {
 					let offset = placed.transform.translation.xz() - origin;
 					assert!(offset.abs().max_element() <= 100.0);
+				}
+			}
+		}
+	}
+
+	#[test]
+	fn wild_parties_leave_room_for_one_another_across_cell_edges() {
+		let world = FlatWorld(MobEnvironmentSample { elevation: Some(1.), ..default() });
+		for seed in 1..=32 {
+			let mut positions = Vec::new();
+			for center in [Vec2::ZERO, Vec2::X * DEFAULT_GROUP_EXTENT] {
+				let group = MobGroup::generate(GroupKind::Wild, seed, center, &world);
+				assert!(group.mobs.len() >= 2);
+				for mob in group.mobs {
+					let xz = mob.transform.translation.xz();
+					assert!(positions.iter().all(|p| xz.distance(*p) >= GROUP_SEPARATION));
+					positions.push(xz);
 				}
 			}
 		}

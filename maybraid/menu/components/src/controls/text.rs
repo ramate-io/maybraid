@@ -32,7 +32,7 @@ pub fn spawn_header_line(
 	parent
 		.spawn((
 			Text::new(menu_display_name(title)),
-			fonts.item(title_size),
+			fonts.body(title_size),
 			TextColor(title_color),
 			TextLayout::new(Justify::Left, LineBreak::NoWrap),
 			LineHeight::RelativeToFont(1.0),

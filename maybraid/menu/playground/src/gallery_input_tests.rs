@@ -250,6 +250,33 @@ fn pad_dpad_and_stick_wrap_the_character_wheel() -> Result<()> {
 }
 
 #[test]
+fn only_the_active_status_occupies_caption_space() -> Result<()> {
+	let (mut app, root, jeff, roamer) = two_character_app()?;
+	for id in [jeff, roamer] {
+		app.insert_resource(ActiveCharacter { id });
+		app.update();
+		let mut markers = app
+			.world_mut()
+			.query_filtered::<(Entity, &Visibility, &Node), With<menu_components::MenuObjectiveMarker>>(
+			);
+		let world = app.world();
+		assert_eq!(markers.iter(world).count(), 2);
+		for (entity, visibility, node) in markers.iter(world) {
+			let owner = std::iter::successors(Some(entity), |e| {
+				world.get::<ChildOf>(*e).map(ChildOf::parent)
+			})
+			.find_map(|parent| world.get::<GalleryChoice>(parent))
+			.context("status must belong to a gallery row")?;
+			let active = owner.saved_id() == Some(id);
+			assert_eq!(*visibility == Visibility::Inherited, active);
+			assert_eq!(node.display == Display::Flex, active);
+		}
+	}
+	std::fs::remove_dir_all(&root.path)?;
+	Ok(())
+}
+
+#[test]
 fn pad_a_selects_the_highlighted_character() -> Result<()> {
 	let (mut app, root, jeff, roamer) = two_character_app()?;
 	assert_eq!(active_id(&app), Some(jeff));

@@ -43,7 +43,7 @@ pub fn spawn_text_button(
 			button.spawn((
 				super::tile::TileWrap,
 				Text::new(label),
-				fonts.item(PANEL_VALUE_FONT_SIZE),
+				fonts.body(PANEL_VALUE_FONT_SIZE),
 				TextColor(RIVER_PAPER),
 				TextLayout::new(Justify::Center, bevy::text::LineBreak::NoWrap),
 				Pickable::IGNORE,
@@ -100,17 +100,14 @@ pub fn spawn_corner_action(
 				flex_direction: FlexDirection::Row,
 				justify_content: JustifyContent::FlexStart,
 				align_items: AlignItems::Center,
-				padding: UiRect::axes(Val::Px(14.0), Val::Px(8.0)),
-				border_radius: BorderRadius::all(px(5.0)),
-				border: UiRect::all(px(1.0)),
+				padding: UiRect::axes(px(6), px(9)),
 				..default()
 			},
-			BackgroundColor(crate::theme::RIVER_INK),
-			BorderColor::all(crate::theme::RIVER_RULE),
+			BackgroundColor(Color::NONE),
 		))
 		.with_children(|row| {
 			spawn_focus_tag(row, RIVER_PAPER, false, |tag| {
-				spawn_hud_text(tag, fonts.item(30.0), label, RIVER_PAPER, Justify::Left);
+				spawn_hud_text(tag, fonts.body(23.0), label, RIVER_PAPER, Justify::Left);
 			});
 		});
 }

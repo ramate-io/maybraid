@@ -251,13 +251,8 @@ impl<E: Copy + Send + Sync + 'static> MenuSink<E> for MaybraidMenuSink {
 								))
 								.with_children(|track| {
 									track.spawn((
-										Node {
-											width: percent(100),
-											height: px(4),
-											border_radius: BorderRadius::all(px(2)),
-											..default()
-										},
-										BackgroundColor(RIVER_MIST),
+										Node { width: percent(100), height: px(2), ..default() },
+										BackgroundColor(RIVER_MIST.with_alpha(0.45)),
 										Pickable::IGNORE,
 									));
 									track.spawn((
@@ -265,22 +260,22 @@ impl<E: Copy + Send + Sync + 'static> MenuSink<E> for MaybraidMenuSink {
 											position_type: PositionType::Absolute,
 											left: px(0),
 											width: percent(100. * *value),
-											height: px(5),
+											height: px(2),
 											..default()
 										},
-										BackgroundColor(Color::srgb(0.35, 0.83, 0.75)),
+										BackgroundColor(menu_components::theme::LUBIKAN_INK),
 										Pickable::IGNORE,
 									));
 									track.spawn((
 										Node {
 											position_type: PositionType::Absolute,
-											left: px(*value * 124. - 7.),
-											width: px(14),
-											height: px(18),
+											left: px(*value * 124. - 6.),
+											width: px(12),
+											height: px(12),
 											border_radius: BorderRadius::all(px(7)),
 											..default()
 										},
-										BackgroundColor(Color::srgb(1., 0.82, 0.46)),
+										BackgroundColor(menu_components::RIVER_GOLD),
 										Pickable::IGNORE,
 									));
 								});
@@ -432,7 +427,7 @@ impl MaybraidMenuSink {
 		spawn_labeled_row(parent, self.justify.content(), |row| {
 			spawn_hud_text(
 				row,
-				context.fonts.item(PANEL_LABEL_FONT_SIZE),
+				context.fonts.body(PANEL_LABEL_FONT_SIZE),
 				label,
 				context.face_color(),
 				bevy::text::Justify::Left,

@@ -1,10 +1,35 @@
 # Mobs
 
-Discovery streams groups from the world surface. A deterministic 68% of
-400 m cells are eligible. Wild groups request 2–4 hosts and other generated
-groups request 2–5. Placement can yield fewer. Each group admits at most
-one hostile party, or two on a warfront. A separate 200 m homeostatic grid
-can add a peaceful encounter near the player.
+Discovery streams groups from the world surface. The origin and a deterministic
+82% of the other 400 m cells are eligible. Wild groups request 2–4 parties
+and other generated groups request 2–5. Placement can yield fewer. Outdoor
+party centers leave 48 m of space, including across adjoining cells. Each
+group admits at most one hostile party, or two on a warfront.
+
+### Seeing an encounter
+
+| Discovery party | Spawn members | Retain existing members |
+| --- | ---: | ---: |
+| Herd, pack, rambles, raider | 425 m | 525 m |
+| Guard, brawler, pleb | 360 m | 460 m |
+
+Only an already populated host gets the extra 100 m. The distant members
+use the same reduced, packed Kin meshes as other crowds. They still have
+gameplay bodies, terrain support and brains. Keep the cost of those systems
+in the moving-camera benchmark. Explicit playground overrides are unchanged.
+
+A second grid provides peaceful encounters. Half of its 200 m cells are
+eligible. The player checks for nearby parties on cell entry and after
+moving 16 m. Eligible cells within 188 m of their center can wake early.
+The check counts streamed parties too and stops adding groups at three
+nearby parties within 200 m. This is a refill target. Travelers can arrive
+later and earlier groups persist across turns. Each encounter keeps its
+home cell and retreats near the edge of its 3×3 neighborhood.
+
+About a third of herds migrate. The others graze locally, picking individual
+forage positions and pausing for different durations. Hunters still travel
+and spread their approaches around prey. Moving bodies steer according to
+their horizontal reach, using a spatial grid for nearby neighbors.
 
 See [Kin crowds](characters/generated/README.md) for the renderer, console
 commands, comparison modes and repeatable capture examples.

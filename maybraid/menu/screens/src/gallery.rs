@@ -142,14 +142,14 @@ fn gallery_scene(
 		Box::new(gallery_action_prompts_scene(device)),
 	];
 	{
-		let tint = Color::WHITE.with_alpha(0.22);
+		let tint = Color::WHITE.with_alpha(0.15);
 		let bounds = Node {
 			position_type: PositionType::Absolute,
-			top: percent(2),
+			top: percent(7),
 			left: percent(50),
-			margin: UiRect::left(Val::Vh(-39.)),
-			width: Val::Vh(78.),
-			height: Val::Vh(78.),
+			margin: UiRect::left(Val::Vh(-33.5)),
+			width: Val::Vh(67.),
+			height: Val::Vh(67.),
 			..default()
 		};
 		children.insert(
@@ -163,7 +163,7 @@ fn gallery_scene(
 		children.push(Box::new(bsn! {
 			Node {
 				position_type: PositionType::Absolute,
-				top: percent(53),
+				top: percent(69),
 				width: percent(100),
 				justify_content: JustifyContent::Center,
 			}
@@ -173,14 +173,14 @@ fn gallery_scene(
 				~{GalleryPromptKind::Create}
 				BackgroundColor(menu_components::RIVER_GOLD)
 				Node {
-					padding: UiRect::axes(px(26), px(12)),
+					padding: UiRect::axes(px(20), px(10)),
 					border_radius: BorderRadius::all(px(5)),
 				}
 				Children [
 					~{Text::new("Create your first character")}
 					TextFont {
 						font: bevy::text::FontSourceTemplate::Handle(menu_components::theme::BARLOW_SEMIBOLD),
-						font_size: px(30),
+						font_size: px(22),
 					}
 					TextColor(menu_components::RIVER_INK)
 					Pickable::IGNORE
