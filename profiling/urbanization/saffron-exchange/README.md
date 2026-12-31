@@ -1,5 +1,9 @@
 # Saffron Exchange
 
+**[Latest revision · restored paving, wall walk and rebuilt gatehouses](Gate.md)**
+
+The views and measurements below document the first merchant-house pass.
+
 Follow the brass lines under six vaulted bays to the fountain. A row of suspended weights marks the market gate. Look for the same traders’ seal in miniature above the water.
 
 ## Four matched views
