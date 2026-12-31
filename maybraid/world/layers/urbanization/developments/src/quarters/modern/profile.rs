@@ -10,8 +10,8 @@ pub enum PalmSkin {
 	Port,
 	Lancet,
 	Keel,
-	Mantle,
-	Border,
+	Mantle(Drape),
+	Border(Drape),
 	Warp,
 	Weft,
 	Rim,
@@ -45,15 +45,50 @@ pub fn terrace(a: f32) -> Vec3 {
 	vec3(12.55 * s * r, 0., 8.73 * c * r) * (1. + 0.123 * lobe + 0.029 * (3. * a).cos())
 }
 
-/// The cloth mesh and its four attachment points share this surface.
-/// U runs from the wall to the street, V across the bolt of fabric.
-pub fn sail_point(u: f32, v: f32) -> Vec3 {
-	let a = (PI * u).sin();
-	let b = (PI * v).sin();
-	let crease = (v * TAU * 7. + u * 2.).cos() * 0.023 * a;
-	vec3(
-		u + 0.27 * (0.5 - u) * b,
-		u + v - 2. * u * v - 0.31 * a - 0.21 * b + crease,
-		(v - 0.5) * (1. - 0.25 * a) - 0.21 * u,
-	)
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Drape {
+	Taut,
+	Loose,
+}
+
+impl Drape {
+	/// The cloth mesh and its four attachment points share this surface.
+	/// U runs from the wall to the street, V across the bolt of fabric.
+	pub fn point(self, u: f32, v: f32) -> Vec3 {
+		let a = (PI * u).sin();
+		let b = (PI * v).sin();
+		// Extra slack along both grain directions leaves all four corners fixed.
+		let sag = match self {
+			Self::Taut => 0.,
+			Self::Loose => 0.26 * a + 0.18 * b,
+		};
+		let crease = (v * TAU * 7. + u * 2.).cos() * 0.023 * a;
+		vec3(
+			u + 0.27 * (0.5 - u) * b,
+			u + v - 2. * u * v - 0.31 * a - 0.21 * b - sag + crease,
+			(v - 0.5) * (1. - 0.25 * a) - 0.21 * u,
+		)
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn the_lower_drape_keeps_its_anchors_and_clears_the_benches() {
+		for u in [0., 1.] {
+			for v in [0., 1.] {
+				assert!(Drape::Loose.point(u, v).distance(Drape::Taut.point(u, v)) < 1e-5);
+			}
+		}
+		let drop = (Drape::Taut.point(0.5, 0.5).y - Drape::Loose.point(0.5, 0.5).y) * 5.2;
+		assert!((2.2..2.4).contains(&drop));
+		for i in 0..=24 {
+			for j in 0..=32 {
+				let y = Drape::Loose.point(i as f32 / 24., j as f32 / 32.).y;
+				assert!(11.65 + 5.2 * y > 8.);
+			}
+		}
+	}
 }

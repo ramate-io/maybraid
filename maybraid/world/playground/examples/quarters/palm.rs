@@ -6,7 +6,7 @@ use bevy::{
 	prelude::*,
 };
 use std::f32::consts::TAU;
-use urbanization_developments::quarters::{collector, sail_point, terrace, PalmSkin};
+use urbanization_developments::quarters::{collector, terrace, Drape, PalmSkin};
 
 #[derive(Default)]
 struct Sweep {
@@ -105,7 +105,8 @@ pub(super) fn skin(kind: PalmSkin) -> Mesh {
 				]
 			});
 		}
-		Mantle | Border => return mantle(kind == Border),
+		Mantle(drape) => return mantle(drape, false),
+		Border(drape) => return mantle(drape, true),
 		Ribs | Runoff | Warp | Weft => {
 			let ribs = matches!(kind, Ribs | Runoff);
 			let count = if ribs { 16 } else { 40 };
@@ -200,7 +201,7 @@ pub(super) fn skin(kind: PalmSkin) -> Mesh {
 // Opposite high corners take the tension. Both faces share the same
 // catenary-like dip, scalloped edges and shallow folds. Split off the
 // woven border at the same grid lines so the hems never float.
-fn mantle(border: bool) -> Mesh {
+fn mantle(drape: Drape, border: bool) -> Mesh {
 	const N: usize = 24;
 	const M: usize = 32;
 	let mut m = Sweep::default();
@@ -219,7 +220,7 @@ fn mantle(border: bool) -> Mesh {
 						let u = x as f32 / N as f32;
 						let v = z as f32 / M as f32;
 						let lift = if underside { -0.002 } else { 0.002 };
-						let p = sail_point(u, v) + Vec3::Y * lift;
+						let p = drape.point(u, v) + Vec3::Y * lift;
 						uv.push([u, v, 0., 1.]);
 						m.points.push(p.to_array());
 						m.points.len() as u32 - 1
@@ -358,41 +359,46 @@ mod tests {
 	fn spray_and_cloth_stay_within_their_mesh_budgets() {
 		let triangles = |m: Mesh| m.indices().unwrap().len() / 3;
 		assert!(triangles(spray()) <= triangles(super::super::shells::crown()));
-		assert_eq!(
-			triangles(skin(PalmSkin::Mantle)) + triangles(skin(PalmSkin::Border)),
-			24 * 32 * 4
-		);
+		for drape in [Drape::Loose, Drape::Taut] {
+			assert_eq!(
+				triangles(skin(PalmSkin::Mantle(drape))) + triangles(skin(PalmSkin::Border(drape))),
+				24 * 32 * 4
+			);
+		}
 	}
 
 	#[test]
 	fn sail_and_hem_share_edges_and_pattern_coordinates() {
-		let mut edges = std::collections::HashMap::new();
-		let mut shared = 0;
-		for kind in [PalmSkin::Mantle, PalmSkin::Border] {
-			let mesh = skin(kind);
-			let Some(VertexAttributeValues::Float32x3(points)) =
-				mesh.attribute(Mesh::ATTRIBUTE_POSITION)
-			else {
-				panic!("missing positions")
-			};
-			let Some(VertexAttributeValues::Float32x4(uv)) = mesh.attribute(Mesh::ATTRIBUTE_COLOR)
-			else {
-				panic!("missing sail coordinates")
-			};
-			assert_eq!(points.len(), uv.len());
-			for (point, st) in points.iter().zip(uv) {
-				assert!(st.iter().all(|u| (0.0..=1.0).contains(u)));
-				let key = point.map(f32::to_bits);
-				if kind == PalmSkin::Mantle {
-					edges.insert(key, *st);
-				} else if let Some(other) = edges.get(&key) {
-					assert_eq!(st, other);
-					shared += 1;
+		for drape in [Drape::Loose, Drape::Taut] {
+			let mut edges = std::collections::HashMap::new();
+			let mut shared = 0;
+			for kind in [PalmSkin::Mantle(drape), PalmSkin::Border(drape)] {
+				let mesh = skin(kind);
+				let Some(VertexAttributeValues::Float32x3(points)) =
+					mesh.attribute(Mesh::ATTRIBUTE_POSITION)
+				else {
+					panic!("missing positions")
+				};
+				let Some(VertexAttributeValues::Float32x4(uv)) =
+					mesh.attribute(Mesh::ATTRIBUTE_COLOR)
+				else {
+					panic!("missing sail coordinates")
+				};
+				assert_eq!(points.len(), uv.len());
+				for (point, st) in points.iter().zip(uv) {
+					assert!(st.iter().all(|u| (0.0..=1.0).contains(u)));
+					let key = point.map(f32::to_bits);
+					if kind == PalmSkin::Mantle(drape) {
+						edges.insert(key, *st);
+					} else if let Some(other) = edges.get(&key) {
+						assert_eq!(st, other);
+						shared += 1;
+					}
 				}
 			}
+			// Both sides of each of the two inset stripes meet the field.
+			assert!(shared >= 2 * 2 * 2 * 23);
 		}
-		// Both sides of each of the two inset stripes meet the field.
-		assert!(shared >= 2 * 2 * 2 * 23);
 	}
 
 	#[test]
@@ -415,8 +421,25 @@ mod tests {
 	fn palm_surfaces_have_complete_finite_normals() {
 		use PalmSkin::*;
 		for kind in [
-			Runoff, Port, Lancet, Keel, Mantle, Border, Ribs, Warp, Weft, Rim, Gutter, Basin,
-			Landing, Parapet, Rail, Shutter, Cushion,
+			Runoff,
+			Port,
+			Lancet,
+			Keel,
+			Mantle(Drape::Taut),
+			Border(Drape::Taut),
+			Mantle(Drape::Loose),
+			Border(Drape::Loose),
+			Ribs,
+			Warp,
+			Weft,
+			Rim,
+			Gutter,
+			Basin,
+			Landing,
+			Parapet,
+			Rail,
+			Shutter,
+			Cushion,
 		] {
 			let mesh = skin(kind);
 			let Some(VertexAttributeValues::Float32x3(normals)) =

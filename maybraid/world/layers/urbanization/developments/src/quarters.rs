@@ -21,7 +21,7 @@ mod shop;
 mod site;
 mod souk;
 pub use choir::HornSkin;
-pub use modern::profile::{collector, sail_point, terrace, PalmSkin};
+pub use modern::profile::{collector, terrace, Drape, PalmSkin};
 pub use site::QuarterSite;
 pub use souk::MarketTradition;
 

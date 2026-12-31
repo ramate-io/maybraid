@@ -179,9 +179,18 @@ fn bend(q: &mut Quarter, side: f32, offset: f32, width: f32, y: f32, c: u32) {
 
 // Tension diagonally opposite corners of a sail. The corners on the
 // street side hang from the opposite wall by two fine stays.
-fn shade(q: &mut Quarter, origin: Vec3, yaw: f32, size: Vec3, colour: u32, anchor: Vec3) {
+fn shade(
+	q: &mut Quarter,
+	origin: Vec3,
+	yaw: f32,
+	size: Vec3,
+	colour: u32,
+	anchor: Vec3,
+	drape: Drape,
+) {
 	q.section(origin, yaw, |q| {
-		for (part, dye) in [(PalmSkin::Mantle, colour), (PalmSkin::Border, 0xf4bb64)] {
+		for (part, dye) in [(PalmSkin::Mantle(drape), colour), (PalmSkin::Border(drape), 0xf4bb64)]
+		{
 			q.instance(
 				Form::Palm(part),
 				Vec3::ZERO,
@@ -191,8 +200,8 @@ fn shade(q: &mut Quarter, origin: Vec3, yaw: f32, size: Vec3, colour: u32, ancho
 			);
 		}
 		for v in [0., 1.] {
-			let wall = size * sail_point(0., v);
-			let tip = size * sail_point(1., v);
+			let wall = size * drape.point(0., v);
+			let tip = size * drape.point(1., v);
 			let socket = vec3(-4.3, wall.y, wall.z * 0.56);
 			q.beam(socket, wall, 0.17, alloy(INK));
 			q.beam(socket + Vec3::Y * 1.36, wall, 0.079, brass(BRASS));
@@ -214,6 +223,7 @@ fn sails(q: &mut Quarter) {
 			vec3(8.6, 5.2, 16.9),
 			dye,
 			vec3(30.9, 6.33 - side * 0.85, 0.),
+			Drape::Loose,
 		);
 		shade(
 			q,
@@ -222,6 +232,7 @@ fn sails(q: &mut Quarter) {
 			vec3(16.8, 8.92, 14.1),
 			0x247681,
 			vec3(20.6, 10.7, 5. * side),
+			Drape::Taut,
 		);
 	}
 }
