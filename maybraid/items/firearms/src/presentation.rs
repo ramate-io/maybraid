@@ -39,6 +39,9 @@ pub fn register_firearm_presentation(app: &mut App) {
 		app.add_plugins(bevy_hanabi::HanabiPlugin);
 	}
 	init_muzzle_flame_caches(app);
+	if !app.is_plugin_added::<crate::LaserTrailPlugin>() {
+		app.add_plugins(crate::LaserTrailPlugin);
+	}
 	if !app.is_plugin_added::<MuzzleFlameMaterialPlugin>() {
 		app.add_plugins(MuzzleFlameMaterialPlugin);
 	}

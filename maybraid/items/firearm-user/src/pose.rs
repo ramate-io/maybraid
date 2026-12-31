@@ -78,6 +78,9 @@ where
 			ProjectileSource(user),
 			HeldFirearm { scale },
 		));
+		if let Some(style) = live.laser_style() {
+			commands.entity(entity).insert_if_new(style);
+		}
 		root = entity;
 	}
 	let mut entity = commands.entity(user);

@@ -18,7 +18,7 @@ mod vantage;
 
 pub use commands::{PlaygroundCommand, PLAYGROUND_CLI_NAME};
 pub use game_commands::command::PendingStartupCommand;
-pub use session::{FreeForAllBody, FreeForAllHost};
+pub use session::{FreeForAllBody, FreeForAllHost, LaserDuel};
 
 use bevy::ecs::schedule::common_conditions::resource_exists;
 use bevy::prelude::*;
@@ -162,7 +162,7 @@ impl Plugin for FiringRangePlugin {
 					setup_lighting,
 					range::setup_range,
 					spawn_reticle_system,
-					hud::spawn_firing_range_hud,
+					hud::spawn_firing_range_hud.run_if(not(resource_exists::<LaserDuel>)),
 				)
 					.chain(),
 			)
@@ -195,7 +195,7 @@ impl Plugin for FiringRangePlugin {
 					vantage::sync_combat_spot_subjects
 						.after(ThreatSystems::Discover)
 						.before(SpottingSystems::Observe),
-					les_halles::draw_circulation_gizmos,
+					les_halles::draw_circulation_gizmos.run_if(not(resource_exists::<LaserDuel>)),
 					hit_debug::draw_dummy_hit_volumes,
 					apply_parent_confines.after(LodRefreshSystems::Cull),
 					ui::sync_command_status_text.before(game_commands::ui::update_debug_ui),
