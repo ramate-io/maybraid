@@ -1,108 +1,56 @@
-//! Emissive open-cross reticle at the first fixed hit along the firearm barrel.
-
+//! Project the barrel contact into HUD space, independent of world depth and zoom.
 use avian3d::prelude::SpatialQueryFilter;
-use bevy::light::NotShadowCaster;
-#[cfg(test)]
-use bevy::mesh::VertexAttributeValues;
-use bevy::mesh::{Indices, Mesh, PrimitiveTopology};
 use bevy::prelude::*;
 use damage::DamageApplied;
 use firearms::{muzzle_world, BoneMap, FirearmMembers, FirearmRoot, RigRoot};
 use lod_avian::{DistantHit, GameplayQuery, PhysicsInteractionLayer};
-
 use player::CameraFollow;
+use player_camera::{CameraController, FollowCamera};
 
 use crate::pose::HeldFirearm;
 use crate::FirearmUser;
 
-const REST_COLOR: Color = Color::srgb(0.45, 1.0, 0.95);
-const FLASH_COLOR: Color = Color::srgb(1.0, 0.88, 0.28);
-const REST_EMISSIVE: f32 = 12.0;
-const FLASH_EMISSIVE: f32 = 26.0;
-const FLASH_SECS: f32 = 0.12;
-const FLASH_SCALE: f32 = 1.45;
+const FLASH_SECS: f32 = 0.20;
 
-/// Half-extent of the cross in mesh space. Uniform scale turns this into world size.
-const OUTER: f32 = 1.0;
-/// Inner radius of the open center. Strokes start here so the aim point stays clear.
-const GAP: f32 = 0.36;
-/// Half-width of each stroke.
-const HALF_THICK: f32 = 0.11;
-
-/// Four strokes, each listed counter-clockwise when looking along -Z (mesh normal is +Z).
-const ARMS: [[[f32; 2]; 4]; 4] = [
-	[[OUTER, HALF_THICK], [GAP, HALF_THICK], [GAP, -HALF_THICK], [OUTER, -HALF_THICK]],
-	[[-GAP, HALF_THICK], [-OUTER, HALF_THICK], [-OUTER, -HALF_THICK], [-GAP, -HALF_THICK]],
-	[[HALF_THICK, OUTER], [-HALF_THICK, OUTER], [-HALF_THICK, GAP], [HALF_THICK, GAP]],
-	[[HALF_THICK, -GAP], [-HALF_THICK, -GAP], [-HALF_THICK, -OUTER], [HALF_THICK, -OUTER]],
-];
-
-#[derive(Component, Clone, Copy, Debug)]
+#[derive(Component, Default)]
 pub struct Reticle {
-	pub aim_distance: f32,
-	pub surface_lift: f32,
-	pub angular_size: f32,
-	pub flash_until: f32,
-}
-
-impl Default for Reticle {
-	fn default() -> Self {
-		Self { aim_distance: 100.0, surface_lift: 0.015, angular_size: 0.018, flash_until: 0.0 }
-	}
+	flash_until: f32,
+	lethal: bool,
+	rest: Handle<Image>,
+	hit: Handle<Image>,
+	down: Handle<Image>,
 }
 
 impl Reticle {
-	pub fn flashing(self, now: f32) -> bool {
+	pub fn flashing(&self, now: f32) -> bool {
 		now < self.flash_until
-	}
-
-	/// Unit open cross in the XY plane, facing +Z.
-	pub fn mesh() -> Mesh {
-		let mut positions = Vec::with_capacity(ARMS.len() * 4);
-		let mut normals = Vec::with_capacity(ARMS.len() * 4);
-		let mut uvs = Vec::with_capacity(ARMS.len() * 4);
-		let mut indices = Vec::with_capacity(ARMS.len() * 6);
-		for corners in ARMS {
-			let base = positions.len() as u32;
-			for [x, y] in corners {
-				positions.push([x, y, 0.0]);
-				normals.push([0.0, 0.0, 1.0]);
-				uvs.push([0.0, 0.0]);
-			}
-			indices.extend([base, base + 1, base + 2, base, base + 2, base + 3]);
-		}
-		Mesh::new(PrimitiveTopology::TriangleList, default())
-			.with_inserted_indices(Indices::U32(indices))
-			.with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, positions)
-			.with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, normals)
-			.with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uvs)
-	}
-
-	/// Place the cross on `target`, facing the camera so the opening stays square in view.
-	pub fn pose(target: Vec3, camera: &GlobalTransform, size: f32) -> Transform {
-		let mut transform = Transform::from_translation(target).with_scale(Vec3::splat(size));
-		let away = target - camera.translation();
-		if away.length_squared() > 1e-8 {
-			transform.look_to(away, camera.up());
-		}
-		transform
 	}
 }
 
-pub fn spawn_reticle(
-	commands: &mut Commands,
-	meshes: &mut Assets<Mesh>,
-	materials: &mut Assets<StandardMaterial>,
-) {
-	commands.spawn((
-		Name::new("reticle"),
-		Reticle::default(),
-		Mesh3d(meshes.add(Reticle::mesh())),
-		MeshMaterial3d(materials.add(glow_material(REST_COLOR, REST_EMISSIVE))),
-		Transform::IDENTITY,
-		Visibility::Hidden,
-		NotShadowCaster,
-	));
+pub fn spawn_reticle(commands: &mut Commands, assets: &AssetServer) -> Entity {
+	let mark = Reticle {
+		rest: assets.load("hud/inlay/aim.png"),
+		hit: assets.load("hud/inlay/hit.png"),
+		down: assets.load("hud/inlay/down.png"),
+		..default()
+	};
+	commands
+		.spawn((
+			Name::new("reticle"),
+			ImageNode::new(mark.rest.clone()),
+			mark,
+			Node {
+				position_type: PositionType::Absolute,
+				width: px(36),
+				height: px(36),
+				..default()
+			},
+			UiTransform::from_translation(Val2::percent(-50., -50.)),
+			GlobalZIndex(50),
+			Pickable::IGNORE,
+			Visibility::Hidden,
+		))
+		.id()
 }
 
 pub(crate) fn ingest_hit_markers(
@@ -111,81 +59,86 @@ pub(crate) fn ingest_hit_markers(
 	followed: Query<Entity, With<CameraFollow>>,
 	mut reticles: Query<&mut Reticle>,
 ) {
-	let Ok(shooter) = followed.single() else {
+	let (Ok(shooter), Ok(mut reticle)) = (followed.single(), reticles.single_mut()) else {
+		hits.clear();
 		return;
 	};
-	if !hits.read().any(|hit| hit.source == Some(shooter)) {
-		return;
+	let now = time.elapsed_secs();
+	for hit in hits.read() {
+		if hit.source != Some(shooter) || hit.target == shooter || hit.is_zero_effect() {
+			continue;
+		}
+		reticle.lethal = hit.remaining <= 0. || (reticle.flashing(now) && reticle.lethal);
+		reticle.flash_until = now + FLASH_SECS;
 	}
-	let until = time.elapsed_secs() + FLASH_SECS;
-	for mut reticle in &mut reticles {
-		reticle.flash_until = until;
+}
+
+fn hud_percent(ndc: Vec3) -> Option<Vec2> {
+	if !ndc.is_finite() || !(0.0..=1.0).contains(&ndc.z) || ndc.xy().abs().max_element() > 1. {
+		return None;
 	}
+	Some(Vec2::new(1. + ndc.x, 1. - ndc.y) * 50.)
 }
 
 pub(crate) fn update_reticle(
 	time: Res<Time>,
 	spatial: GameplayQuery,
-	cameras: Query<&GlobalTransform, (With<Camera3d>, With<player_camera::FollowCamera>)>,
-	users: Query<&FirearmUser, With<CameraFollow>>,
+	cameras: Query<
+		(&Camera, &GlobalTransform, Option<&CameraController>),
+		(With<Camera3d>, With<FollowCamera>),
+	>,
+	users: Query<(Entity, &FirearmUser), With<CameraFollow>>,
 	guns: Query<&FirearmMembers, (With<HeldFirearm>, With<FirearmRoot>)>,
 	maps: Query<&BoneMap, With<RigRoot>>,
 	globals: Query<&GlobalTransform, Without<Camera3d>>,
-	mut materials: ResMut<Assets<StandardMaterial>>,
-	mut reticles: Query<(
-		&Reticle,
-		&MeshMaterial3d<StandardMaterial>,
-		&mut Transform,
-		&mut Visibility,
-	)>,
+	mut reticles: Query<(&Reticle, &mut ImageNode, &mut Node, &mut UiTransform, &mut Visibility)>,
 ) {
-	let Ok(camera) = cameras.single() else {
+	let Ok((mark, mut image, mut node, mut pose, mut visibility)) = reticles.single_mut() else {
 		return;
 	};
-	let Some(user) = users.iter().next() else {
-		return;
-	};
-	let Some((origin, direction)) = barrel_ray(user.held, &guns, &maps, &globals) else {
-		return;
-	};
-	let Ok((reticle, mesh_material, mut transform, mut visibility)) = reticles.single_mut() else {
-		return;
-	};
-
-	let filter = SpatialQueryFilter::from_mask(PhysicsInteractionLayer::Fixed);
-	let (range, normal) =
-		match spatial.cast_ray(origin, direction, reticle.aim_distance, true, &filter) {
-			Some(DistantHit::Solid { distance, normal, .. }) => (distance, normal),
-			Some(DistantHit::Pending { .. }) => {
-				*visibility = Visibility::Hidden;
-				return;
-			}
-			None => (reticle.aim_distance, -*direction),
+	let project = || {
+		let (camera, view, controller) = cameras.single().ok()?;
+		if !camera.is_active || controller.is_some_and(|c| c.pov.is_map()) {
+			return None;
+		}
+		let (owner, user) = users.single().ok()?;
+		let (origin, direction) = barrel_ray(user.held, &guns, &maps, &globals)?;
+		let filter = SpatialQueryFilter::from_mask([
+			PhysicsInteractionLayer::Fixed,
+			PhysicsInteractionLayer::Animated,
+		])
+		.with_excluded_entities([owner]);
+		let range = match spatial.cast_ray(origin, direction, 100., true, &filter) {
+			Some(DistantHit::Solid { distance, .. }) => distance,
+			Some(DistantHit::Pending { .. }) => return None,
+			None => 100.,
 		};
-	let target = origin + *direction * range + normal * reticle.surface_lift;
-	let distance = camera.translation().distance(target);
-	let flashing = reticle.flashing(time.elapsed_secs());
-	let size = (distance * reticle.angular_size).clamp(0.04, 1.8);
-	let size = if flashing { size * FLASH_SCALE } else { size };
-	*transform = Reticle::pose(target, camera, size);
-	*visibility = Visibility::Visible;
-	if let Some(mut standard) = materials.get_mut(&mesh_material.0) {
-		let (color, gain) =
-			if flashing { (FLASH_COLOR, FLASH_EMISSIVE) } else { (REST_COLOR, REST_EMISSIVE) };
-		*standard = glow_material(color, gain);
+		// The world camera can render to a reduced target. NDC maps directly
+		// to the full HUD even when that target is smaller than the window.
+		hud_percent(camera.world_to_ndc(view, origin + *direction * range)?)
+	};
+	let Some(point) = project() else {
+		*visibility = Visibility::Hidden;
+		return;
+	};
+	node.left = Val::Percent(point.x);
+	node.top = Val::Percent(point.y);
+	let now = time.elapsed_secs();
+	let art = if mark.flashing(now) {
+		if mark.lethal {
+			&mark.down
+		} else {
+			&mark.hit
+		}
+	} else {
+		&mark.rest
+	};
+	if &image.image != art {
+		image.image = art.clone();
 	}
-}
-
-fn glow_material(color: Color, gain: f32) -> StandardMaterial {
-	let glow = color.to_linear();
-	StandardMaterial {
-		base_color: color,
-		emissive: LinearRgba::rgb(glow.red * gain, glow.green * gain, glow.blue * gain),
-		unlit: true,
-		cull_mode: None,
-		depth_bias: -10.0,
-		..default()
-	}
+	let pulse = ((mark.flash_until - now) / FLASH_SECS).clamp(0., 1.);
+	pose.scale = Vec2::splat(1. + 0.32 * pulse * pulse);
+	*visibility = Visibility::Inherited;
 }
 
 fn barrel_ray(
@@ -219,50 +172,35 @@ mod tests {
 	use super::*;
 
 	#[test]
-	fn flash_is_live_until_deadline() {
-		let reticle = Reticle { flash_until: 1.2, ..Reticle::default() };
-		assert!(reticle.flashing(1.1));
-		assert!(!reticle.flashing(1.2));
-	}
-
-	#[test]
-	fn open_cross_leaves_the_center_clear() -> anyhow::Result<()> {
-		let mesh = Reticle::mesh();
-		let VertexAttributeValues::Float32x3(positions) =
-			mesh.try_attribute(Mesh::ATTRIBUTE_POSITION)?
-		else {
-			anyhow::bail!("expected positions");
-		};
-		anyhow::ensure!(positions.len() == 16, "four strokes");
-		let mut right = false;
-		let mut left = false;
-		let mut up = false;
-		let mut down = false;
-		for p in positions {
-			let inside = p[0].abs() < GAP - 1e-4 && p[1].abs() < GAP - 1e-4;
-			anyhow::ensure!(!inside, "vertex in the open center: {p:?}");
-			right |= p[0] > GAP && p[1].abs() <= HALF_THICK + 1e-4;
-			left |= p[0] < -GAP && p[1].abs() <= HALF_THICK + 1e-4;
-			up |= p[1] > GAP && p[0].abs() <= HALF_THICK + 1e-4;
-			down |= p[1] < -GAP && p[0].abs() <= HALF_THICK + 1e-4;
+	fn projection_is_view_relative_and_rejects_invisible_points() {
+		assert_eq!(hud_percent(Vec3::new(0., 0., 0.01)), Some(Vec2::splat(50.)));
+		assert_eq!(hud_percent(Vec3::new(-0.5, 0.5, 1.)), Some(Vec2::splat(25.)));
+		for pos in [Vec3::NAN, Vec3::NEG_Z, Vec3::X * 1.1, Vec3::Z * 1.1] {
+			assert!(hud_percent(pos).is_none());
 		}
-		anyhow::ensure!(right && left && up && down, "missing a stroke");
-		Ok(())
 	}
 
 	#[test]
-	fn pose_faces_the_camera() -> anyhow::Result<()> {
-		let camera = GlobalTransform::from_xyz(0.0, 1.0, 4.0);
-		let target = Vec3::new(0.0, 1.0, 0.0);
-		let size = 0.4;
-		let pose = Reticle::pose(target, &camera, size);
-		let away = (target - camera.translation()).normalize();
-		let facing = pose.forward().as_vec3().dot(away);
-		anyhow::ensure!(facing > 0.99, "cross should look along the view, got {facing}");
-		anyhow::ensure!((pose.translation - target).length() < 1e-4);
-		anyhow::ensure!((pose.scale.x - size).abs() < 1e-4);
-		let upright = pose.up().as_vec3().dot(camera.up().as_vec3());
-		anyhow::ensure!(upright > 0.99, "cross should stay screen-up, got {upright}");
-		Ok(())
+	fn volley_flashes_once_and_retains_down_confirmation() {
+		let mut app = App::new();
+		app.init_resource::<Time>()
+			.add_message::<DamageApplied>()
+			.add_systems(Update, ingest_hit_markers);
+		let id = app.world_mut().spawn(Reticle::default()).id();
+		let source = app.world_mut().spawn(CameraFollow).id();
+		for remaining in [0., 5.] {
+			app.world_mut().write_message(DamageApplied {
+				source: Some(source),
+				target: Entity::PLACEHOLDER,
+				point: Vec3::ZERO,
+				amount: 2.,
+				applied: 2.,
+				remaining,
+			});
+		}
+		app.update();
+		let mark = app.world().get::<Reticle>(id).unwrap();
+		assert!(mark.lethal && mark.flashing(0.1));
+		assert!(!mark.flashing(FLASH_SECS));
 	}
 }

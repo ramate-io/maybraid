@@ -263,6 +263,11 @@ fn vertex(v: Vertex) -> Painted {
         articulated.weights = vec4<f32>(0.,0.,1.,0.);
     }
     var local: vec3<f32>;
+    if species == 1u {
+        local = pose(articulated,m);
+    } else {
+        local = crowd_pose(articulated,m,species,i);
+    }
     if m.velocity.y < 0. {
         // Fold the legs, roll onto the support plane, then hold still
         // until the gameplay corpse retires or the spirit effect hides it.
@@ -277,16 +282,9 @@ fn vertex(v: Vertex) -> Painted {
         b.y -= .09*fold*articulated.weights.z;
         let lean = bend(b.xy,vec2<f32>(0.,.36),side*(1.49*roll+.10*sin(t*3.14159)));
         let height = mix(b.y*(1.-.43*fold),lean.y-.36+spread,roll);
-        local = vec3<f32>(lean.x, max(.005,height),b.z);
-    } else {
-        if species == 1u {
-            local = pose(articulated,m);
-        } else {
-            local = crowd_pose(articulated,m,species,i);
-        }
-        if m.velocity.y > 0. {
-            local = strike_pose(local,articulated,species,m.velocity.y);
-        }
+        local = mix(local,vec3<f32>(lean.x, max(.005,height),b.z),smoothstep(0.,.27,t));
+    } else if m.velocity.y > 0. {
+        local = strike_pose(local,articulated,species,m.velocity.y);
     }
     local *= m.feet.w;
     let up = m.support.xyz;
@@ -295,8 +293,9 @@ fn vertex(v: Vertex) -> Painted {
     let world = m.feet.xyz + right*local.x + up*local.y + fwd*local.z;
     out.clip = position_world_to_clip(world);
     let wash = mix(vec3<f32>(.84,.91,1.10),vec3<f32>(1.16,1.,.83),m.velocity.w);
-    let warm = vec3<f32>(.26,.059,.016)*m.support.w;
-    out.color = v.pigment.rgb*wash*(.86+.14*m.state.w)+warm;
+    // Tint the paint without washing the dark edges out of the silhouette.
+    let paint = v.pigment.rgb*wash*(.86+.14*m.state.w);
+    out.color = mix(paint,paint*vec3<f32>(1.22,.71,.67)+vec3<f32>(.056,.012,.004),m.support.w);
     return out;
 }
 

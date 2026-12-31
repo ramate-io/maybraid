@@ -556,12 +556,8 @@ fn respawn_combatants(
 	}
 }
 
-fn spawn_reticle_system(
-	mut commands: Commands,
-	mut meshes: ResMut<Assets<Mesh>>,
-	mut materials: ResMut<Assets<StandardMaterial>>,
-) {
-	spawn_reticle(&mut commands, &mut meshes, &mut materials);
+fn spawn_reticle_system(mut commands: Commands, assets: Res<AssetServer>) {
+	spawn_reticle(&mut commands, &assets);
 }
 
 #[derive(Resource, Default)]

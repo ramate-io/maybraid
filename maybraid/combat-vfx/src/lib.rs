@@ -29,9 +29,11 @@ pub struct CombatVfxPlugin;
 impl Plugin for CombatVfxPlugin {
 	fn build(&self, app: &mut App) {
 		app.add_message::<WorldPlaySessionEnded>()
+			.init_resource::<impact::Impacts>()
+			.add_systems(PreUpdate, (impact::spawn_impacts, spirit::begin_spirit_dissolve))
 			.add_systems(
 				PostUpdate,
-				impact::spawn_ooze_on_damage
+				impact::collect_impacts
 					.after(DamageSystems::Apply)
 					// Damage targets still carry their actor markers here.
 					.before(DamageSystems::Down)
@@ -42,7 +44,6 @@ impl Plugin for CombatVfxPlugin {
 				(
 					spawn_in::begin_spirit_materialize,
 					spawn_in::finish_spirit_materialize,
-					spirit::begin_spirit_dissolve,
 					clear_effects_at_session_end,
 				)
 					.chain()
@@ -55,9 +56,11 @@ impl Plugin for CombatVfxPlugin {
 fn clear_effects_at_session_end(
 	mut ended: MessageReader<WorldPlaySessionEnded>,
 	effects: Query<Entity, With<CombatEffect>>,
+	mut pending: ResMut<impact::Impacts>,
 	mut commands: Commands,
 ) {
 	if ended.read().count() != 0 {
+		pending.0.clear();
 		for effect in &effects {
 			commands.entity(effect).try_despawn();
 		}

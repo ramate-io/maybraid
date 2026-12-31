@@ -388,10 +388,9 @@ fn publish(
 		else {
 			continue;
 		};
-		if (hp.current <= 0. && downed.is_none())
-			|| visibility == Some(&Visibility::Hidden)
-			|| visual == Some(&Visibility::Hidden)
-		{
+		// Publication can run between zero HP and the deferred Downed insert.
+		// Keep the lane until the visual itself is hidden or retired.
+		if visibility == Some(&Visibility::Hidden) || visual == Some(&Visibility::Hidden) {
 			continue;
 		}
 

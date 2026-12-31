@@ -20,26 +20,26 @@ use crate::parts::particle::{
 	update_palette_color, update_scaled_size3, value_lifetime_gradient,
 };
 
-pub const OOZE_DROPLETS_COUNT: f32 = 96.0;
-pub const OOZE_DROPLETS_CAPACITY: u32 = 128;
-pub const OOZE_DROPLET_LIFE_MIN: f32 = 0.7;
-pub const OOZE_DROPLET_LIFE_MAX: f32 = 1.35;
-pub const OOZE_DROPLET_SIZE_START: Vec3 = Vec3::splat(0.115);
-pub const OOZE_DROPLET_SIZE_END: Vec3 = Vec3::splat(0.05);
+pub const OOZE_DROPLETS_COUNT: f32 = 26.0;
+pub const OOZE_DROPLETS_CAPACITY: u32 = 40;
+pub const OOZE_DROPLET_LIFE_MIN: f32 = 0.32;
+pub const OOZE_DROPLET_LIFE_MAX: f32 = 0.63;
+pub const OOZE_DROPLET_SIZE_START: Vec3 = Vec3::new(0.070, 0.108, 0.070);
+pub const OOZE_DROPLET_SIZE_END: Vec3 = Vec3::splat(0.019);
 
-pub const OOZE_DRIP_COUNT: f32 = 22.0;
-pub const OOZE_DRIP_CAPACITY: u32 = 32;
-pub const OOZE_DRIP_LIFE_MIN: f32 = 0.55;
-pub const OOZE_DRIP_LIFE_MAX: f32 = 1.15;
-pub const OOZE_DRIP_DELAY: f32 = 0.05;
-pub const OOZE_DRIP_SIZE_START: Vec3 = Vec3::splat(0.075);
+pub const OOZE_DRIP_COUNT: f32 = 8.0;
+pub const OOZE_DRIP_CAPACITY: u32 = 12;
+pub const OOZE_DRIP_LIFE_MIN: f32 = 0.27;
+pub const OOZE_DRIP_LIFE_MAX: f32 = 0.54;
+pub const OOZE_DRIP_DELAY: f32 = 0.075;
+pub const OOZE_DRIP_SIZE_START: Vec3 = Vec3::splat(0.058);
 pub const OOZE_DRIP_SIZE_END: Vec3 = Vec3::splat(0.03);
 
-pub const OOZE_MIST_COUNT: f32 = 22.0;
-pub const OOZE_MIST_CAPACITY: u32 = 32;
-pub const OOZE_MIST_LIFE_MIN: f32 = 0.4;
-pub const OOZE_MIST_LIFE_MAX: f32 = 0.9;
-pub const OOZE_MIST_SIZE_START: Vec3 = Vec3::splat(0.10);
+pub const OOZE_MIST_COUNT: f32 = 6.0;
+pub const OOZE_MIST_CAPACITY: u32 = 12;
+pub const OOZE_MIST_LIFE_MIN: f32 = 0.14;
+pub const OOZE_MIST_LIFE_MAX: f32 = 0.29;
+pub const OOZE_MIST_SIZE_START: Vec3 = Vec3::splat(0.14);
 pub const OOZE_MIST_SIZE_END: Vec3 = Vec3::splat(0.03);
 
 pub const OOZE_GRAVITY: Vec3 = Vec3::new(0.0, -7.8, 0.0);
@@ -55,9 +55,9 @@ fn init_cone_velocity(
 	let pos = writer.attr(Attribute::POSITION);
 	let forward = writer.lit(Vec3::Z);
 	let lateral = pos;
-	let spread = seeded_range(writer, seed, 4.2, 8.0, 16.0);
+	let spread = seeded_range(writer, seed, 4.2, 7.0, 18.0);
 	let speed = seeded_range(writer, seed, 5.1, speed_min, speed_max);
-	let up = writer.lit(Vec3::Y) * seeded_range(writer, seed, 6.4, 0.8, 2.4);
+	let up = writer.lit(Vec3::Y) * seeded_range(writer, seed, 6.4, 0.28, 1.88);
 	let vel = (forward * speed + lateral * spread + up) * scale.clone() * playback.clone();
 	SetAttributeModifier::new(Attribute::VELOCITY, vel.expr())
 }
@@ -71,7 +71,7 @@ pub fn compile_droplets(effects: &mut Assets<EffectAsset>, blob: Handle<Image>) 
 		dimension: ShapeDimension::Volume,
 	};
 	let init_vel =
-		init_cone_velocity(&writer, &props.scale, &props.playback, &props.seed, 3.4, 6.2);
+		init_cone_velocity(&writer, &props.scale, &props.playback, &props.seed, 0.68, 2.65);
 	let init_age = SetAttributeModifier::new(Attribute::AGE, writer.lit(0.).expr());
 	let init_lifetime = init_lifetime(
 		&writer,
@@ -83,14 +83,14 @@ pub fn compile_droplets(effects: &mut Assets<EffectAsset>, blob: Handle<Image>) 
 	let init_color = init_palette_color(&props);
 	let init_size = init_scaled_size3(&writer, &props.scale, OOZE_DROPLET_SIZE_START);
 	let update_color = update_palette_color(&writer, &props);
-	let update_drag = LinearDragModifier::new((writer.lit(0.35) * props.playback.clone()).expr());
+	let update_drag = LinearDragModifier::new((writer.lit(1.7) * props.playback.clone()).expr());
 	let update_accel = AccelModifier::new(
 		(writer.lit(OOZE_GRAVITY) * props.scale.clone() * props.playback).expr(),
 	);
 	let update_size =
 		update_scaled_size3(&writer, &props.scale, OOZE_DROPLET_SIZE_START, OOZE_DROPLET_SIZE_END);
 	let texture_slot = 0;
-	let color = value_lifetime_gradient(&[(0.0, 0.92), (0.12, 1.0), (0.58, 0.72), (1.0, 0.0)]);
+	let color = value_lifetime_gradient(&[(0.0, 0.92), (0.12, 1.0), (0.64, 0.84), (1.0, 0.0)]);
 
 	let mut module = writer.finish();
 	module.add_texture_slot("ooze", bevy_hanabi::SlotDimension::D2);

@@ -68,3 +68,12 @@ gun assembly. In play, the same two sockets on the held gun drive the
 visible Kin hands. Each frame the palette solver bends the elbows around
 the animated shoulders and clamps distant targets to arm length. The
 underlying rig retains its own animation, recoil and projectile origin.
+
+### Combat feedback
+
+Run `node maybraid/art/relics/marks/mist.mjs` with Inkscape installed to
+regenerate the three small reticle images and the animated incoming damage
+strip in `maybraid/assets/hud/inlay`. The SVGs share a centered 36-unit
+canvas. Leave the aim point on the origin. The strip faces up and contains
+16 vertical frames at twice the HUD resolution. Each damage direction
+uses one UI image, rotated toward the attacker.

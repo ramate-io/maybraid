@@ -406,8 +406,11 @@ fn downed_pack_member_falls_then_yields_to_the_spirit_effect() {
 	let body = member(&mut app, 0, 0.);
 	member(&mut app, 1, 1.);
 	app.update();
-	let at = app.world().resource::<Time>().elapsed_secs();
 	app.world_mut().get_mut::<Health>(body).unwrap().current = 0.;
+	app.update();
+	assert_eq!(page(&app).mask, 3);
+	assert!(page(&app).records[0][0].w > 0.);
+	let at = app.world().resource::<Time>().elapsed_secs();
 	app.world_mut()
 		.entity_mut(body)
 		.insert(Downed { at, source: None, point: Vec3::ZERO });
