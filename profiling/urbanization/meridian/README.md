@@ -1,12 +1,16 @@
 # Meridian · The ochre vault
 
+**[Current review · Enter the marble wings, visit the outdoor amphitheatre and compare the hangar](Works.md)**
+
+The images and counts below document an earlier version.
+
 **[See the long arch, expanded park and wing interiors](Long.md)**
 
-These measurements describe the shorter layout. The current generator stores its seed and layout flag in eight bytes.
+The current generator stores its seed and vault choice in eight bytes.
 
 **[Compare the new white marble vault and garden with this version](Marble.md)**
 
-This study records the ochre variant. Use `--ochre-vault` to reproduce these views.
+This study records the ochre variant. Use `--ochre-vault` for the current version of this profile.
 
 [![The gate, customs houses and covered quays](meridian-face.webp)](meridian-face.webp)
 

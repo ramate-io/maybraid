@@ -148,9 +148,7 @@ pub(super) fn hall(q: &mut Quarter, side: f32, z: f32) {
 	});
 }
 
-pub(super) fn garden(q: &mut Quarter, [a, b, c]: [f32; 3]) {
-	// One large park and a quieter grove on the far bank. Every cross
-	// aisle has a clear approach on both sides, even on the shortest seed.
+pub(super) fn streets(q: &mut Quarter, [a, b, c]: [f32; 3]) {
 	// A continuous paved path from each doorway to the launch lane.
 	for s in [-1., 1.] {
 		for street in [a, b, c] {
@@ -158,89 +156,6 @@ pub(super) fn garden(q: &mut Quarter, [a, b, c]: [f32; 3]) {
 			for edge in [-1., 1.] {
 				q.block(v(s * 25.14, 0.018, street + edge * 1.83), v(43.6, 0.018, 0.1), COPPER);
 			}
-		}
-		// Planted rills flank the threshold, with a walk to customs
-		// on the bridge side. Keep the trees off the flight axis.
-		let at = v(26. * s, 0., 10.);
-		q.block(at + Vec3::Y * 0.17, v(23., 0.34, 4.9), SHADE);
-		q.block(at + Vec3::Y * 0.36, v(23.15, 0.12, 5.08), WHITE);
-		q.block(at + v(0., 0.44, 1.12), v(22.51, 0.06, 1.83), Finish::Pool.tint(0x33797c));
-		q.block(at + v(0., 0.55, -1.13), v(22.53, 0.28, 2.41), matte(0x597448));
-		for x in [-9., -3., 3., 9.] {
-			q.trees.push(q.point(at + v(x, 0.69, -1.13)));
-		}
-	}
-	let z = (a + b) * 0.5;
-	q.section(v(0., 0., z), 0., |q| {
-		let turn = Quat::from_rotation_y(-FRAC_PI_2) * Quat::from_rotation_x(FRAC_PI_2);
-		let at = |r: f32, t: f32, y| v(42. - r * t.cos(), y, r * t.sin());
-		let band = |q: &mut Quarter, r: f32, inner, angle, lo: f32, hi: f32, mat| {
-			q.arc(v(42., (lo + hi) * 0.5, 0.), v(r, r, hi - lo), turn, angle, inner, mat);
-		};
-		band(q, 35., 30, 35, 0., 0.03, flagstone(0xc4b398));
-		band(q, 34., 89, 30, 0., 0.21, SHADE);
-		band(q, 34., 99, 30, 0.21, 0.29, WHITE);
-		band(q, 33.66, 91, 30, 0.21, 0.24, Finish::Pool.tint(0x398380));
-		band(q, 30.64, 99, 30, 0.21, 0.29, WHITE);
-		for s in [-1., 1.] {
-			let cap = at(32.14, s * 15_f32.to_radians(), 0.);
-			q.cylinder(cap + Vec3::Y * 0.148, 1.85, 0.296, WHITE);
-			q.cylinder(cap + Vec3::Y * 0.299, 1.47, 0.023, Finish::Pool.tint(0x398380));
-			q.cylinder(cap + Vec3::Y * 0.34, 0.38, 0.1, COPPER);
-			q.ball(cap + Vec3::Y * 0.41, v(0.24, 0.09, 0.24), LAMP);
-		}
-		for (r, arc, count) in [(27., 40, 5), (18., 62, 4)] {
-			band(q, r, 84, arc, 0., 0.37, SHADE);
-			band(q, r, 97, arc, 0.37, 0.46, WHITE);
-			band(q, r * 0.97, 88, arc, 0.37, 0.42, matte(0x688748));
-			band(q, r * 0.94, 89, arc, 0.42, 0.84, WHITE);
-			band(q, r * 0.94, 97, arc, 0.84, 0.91, wood(0xa06541));
-			band(q, r * 0.91, 94, arc, 0.84, 0.88, matte(0x456639));
-			for i in 0..count {
-				let t = ((i as f32 + 0.5) / count as f32 - 0.5) * (arc as f32).to_radians();
-				let p = at(r * 0.883, t, 0.);
-				q.cylinder(p + Vec3::Y * 0.55, 1.12, 1.1, SHADE);
-				q.cylinder(p + Vec3::Y * 1.1, 0.99, 0.08, matte(0x54794a));
-				q.trees.push(q.point(p + Vec3::Y * 1.14));
-			}
-			q.group(Detail::Circulation, |q| {
-				for j in 0..32 {
-					let t = (j as f32 / 32. - 0.48) * (arc as f32).to_radians();
-					let p = at(r * 0.956, t, 0.41);
-					for k in 0..3 {
-						let spin = j as f32 * 3.7 + k as f32 * 2.4;
-						let h = 0.23 + 0.12 * spin.sin();
-						let rot = Quat::from_rotation_y(spin) * Quat::from_rotation_z(-0.74);
-						q.instance(
-							Form::Frustum(50),
-							p + rot * Vec3::Y * h,
-							v(0.059, h * 2.1, 0.153),
-							rot,
-							[0x719456, 0x325b48, 0xabac5b][k],
-						);
-					}
-				}
-			});
-		}
-		q.view("meridian-garden", v(2., 5.7, 14.), v(18., 2.15, 0.), 1.01);
-		q.view("meridian-bench", v(15.52, 1.23, -4.61), v(11.9, 1.86, 4.), 1.39);
-		q.view("meridian-terrace", v(1., 16., 16.), v(19., 0., 0.), 1.06);
-		q.view("meridian-grove", v(21.51, 1.62, 8.2), v(20., 2.75, -4.), 1.28);
-	});
-	for s in [-1., 1.] {
-		// The far grove has continuous low walls to sit on, with a
-		// shaded promenade between the two rows of trees.
-		let at = v(-25.5, 0., (b + c) * 0.5 + s * 4.5);
-		q.block(at + Vec3::Y * 0.19, v(21., 0.38, 4.24), SHADE);
-		q.block(at + Vec3::Y * 0.408, v(21., 0.074, 4.33), WHITE);
-		q.block(at + Vec3::Y * 0.449, v(21., 0.04, 3.16), matte(0x60834b));
-		q.block(at + v(0., 0.012, -s * 3.), v(29., 0.024, 0.15), COPPER);
-		for x in [-15., -22., -29., -36.] {
-			let p = v(x, 0., (b + c) * 0.5 + s * 4.5);
-			q.cylinder(p + Vec3::Y * 0.18, 2.51, 0.36, SHADE);
-			q.cylinder(p + Vec3::Y * 0.39, 2.6, 0.1, WHITE);
-			q.cylinder(p + Vec3::Y * 0.45, 1.97, 0.09, matte(0x60834b));
-			q.trees.push(q.point(p + Vec3::Y * 0.49));
 		}
 	}
 	q.view("meridian-wing", v(59.48, 1.62, b - 1.32), v(53.5, 1.5, b + 0.88), 1.35);
@@ -250,5 +165,4 @@ pub(super) fn garden(q: &mut Quarter, [a, b, c]: [f32; 3]) {
 		v(-53., GALLERY + 1.63, b - 1.62),
 		1.39,
 	);
-	q.view("meridian-orchard", v(-8., 2.1, (b + c) * 0.5), v(-31., 2.9, (b + c) * 0.5), 1.15);
 }

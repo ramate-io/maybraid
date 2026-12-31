@@ -1,5 +1,9 @@
 # Meridian · The long arch
 
+**[Current review · Enter the marble wings, visit the outdoor amphitheatre and compare the hangar](Works.md)**
+
+The images and counts below document an earlier version.
+
 [![The approach from the bridge](long-rise.webp)](long-rise.webp)
 
 A single ellipse springs from the deck again. Narrow joints cross the white marble face, copper points descend along both shoulders and nineteen dark ribs recede over the flight lane. The last rib stands 40 metres farther back than it did in the [white vault](Marble.md).

@@ -42,8 +42,13 @@ pub(super) fn approach(q: &mut Quarter) {
 			q.trees.push(q.point(p + Vec3::Y * 1.17));
 		}
 		let x = 6.73 * s;
-		rail(q, v(x, 0., 32.), v(x, 0., 62.8));
-		for z in [33., 41., 51., 61.] {
+		if s > 0. {
+			rail(q, v(x, 0., 32.), v(x, 0., park::Z - 3.));
+			rail(q, v(x, 0., park::Z + 3.), v(x, 0., 62.8));
+		} else {
+			rail(q, v(x, 0., 32.), v(x, 0., 62.8));
+		}
+		for z in [33., 41., if s > 0. { 53.6 } else { 51. }, 61.] {
 			let p = v(x, 0., z);
 			q.batter(p - Vec3::Y * 5., v(2.6, 12.8, 2.56), 0.52, DARK);
 			q.cone(p + Vec3::Y * 1.57, 0.58, 0.32, 0.35, BRONZE);

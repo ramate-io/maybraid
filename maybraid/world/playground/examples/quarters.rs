@@ -1,5 +1,7 @@
 //! Photograph generated districts on a streamed Discovery site.
 //! cargo run -p maybraid-world-playground --example quarters -- OUT [seed] [--disk-gate|--gallery-gate] [--inlaid] [--ochre-vault|--marble-vault] [view ...]
+//! Use OUT 73 --walk-wing for Meridian. WASD moves, arrows look, Tab switches sides,
+//! F visits the upper hall, R returns to the crossing and Escape exits.
 #[path = "quarters/arcade.rs"]
 mod arcade;
 #[path = "quarters/district.rs"]
@@ -20,6 +22,8 @@ mod port;
 mod shells;
 #[path = "quarters/survey.rs"]
 mod survey;
+#[path = "quarters/walk.rs"]
+mod walk;
 use bevy::{
 	prelude::*,
 	render::view::screenshot::{save_to_disk, Screenshot},
@@ -48,6 +52,7 @@ use world_player::PlaygroundMode;
 
 #[derive(Resource)]
 struct Study {
+	walk: Option<walk::Walk>,
 	site: Transform,
 	output: PathBuf,
 	queue: VecDeque<(QuarterKind, Quarter)>,
@@ -61,6 +66,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 	std::fs::create_dir_all(&output)?;
 	let seed = args.next().map(|v| v.parse()).transpose()?.unwrap_or(73);
 	let mut selected: Vec<_> = args.collect();
+	let walking = selected.iter().any(|s| s == "--walk-wing");
+	if walking {
+		selected = vec!["--marble-vault".into(), "meridian-stair".into()];
+	}
+	let mut walk = None;
 	let mut gate = ExchangeGate::default();
 	let mut vault = MeridianVault::Long;
 	let mut road = ExchangePaving::Flagstone;
@@ -106,6 +116,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 		} else {
 			Quarter::generate(kind, seed)
 		};
+		if walking && kind == QuarterKind::Meridian {
+			walk = Some(walk::Walk::new(&q));
+		}
 		q.views.retain(|v| selected.is_empty() || selected.iter().any(|n| n == v.name));
 		if !selected.is_empty() {
 			q.views.sort_by_key(|v| selected.iter().position(|n| n == v.name));
@@ -132,6 +145,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 	let assets = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets");
 	App::new()
 		.insert_resource(Study {
+			walk,
 			site: Transform::from_xyz(x, 0., z),
 			output,
 			queue,
@@ -647,6 +661,8 @@ fn compose(
 	mut clock: ResMut<SkyClock>,
 	tiles: Query<Has<Mesh3d>, With<CascadeChunk>>,
 	mut study: ResMut<Study>,
+	keys: Res<ButtonInput<KeyCode>>,
+	time: Res<Time<Real>>,
 	mut capture: Local<Capture>,
 	mut kit: Kit,
 	mut exit: MessageWriter<AppExit>,
@@ -655,7 +671,11 @@ fn compose(
 		return;
 	};
 	capture.frame += 1;
-	if capture.frame > 1000 {
+	if study.walk.is_some() && keys.just_pressed(KeyCode::Escape) {
+		exit.write(AppExit::Success);
+		return;
+	}
+	if capture.frame > 1000 && (capture.root.is_none() || study.walk.is_none()) {
 		exit.write(AppExit::error());
 		return;
 	}
@@ -824,7 +844,10 @@ fn compose(
 		capture.drawn = 0;
 		eprintln!("Placed {} parts at {:?}", q.parts.len(), study.site);
 	}
-	let view = capture.views[0];
+	let view = study
+		.walk
+		.as_mut()
+		.map_or_else(|| capture.views[0], |w| w.view(&keys, time.delta_secs()));
 	if capture.palette.catalog.enabled {
 		let size = camera.physical_viewport_size().unwrap_or(UVec2::new(1280, 800));
 		kit.scene.view(view, size);
@@ -860,6 +883,9 @@ fn compose(
 		p.fov = view.fov;
 	}
 	camera.is_active = true;
+	if study.walk.is_some() {
+		return;
+	}
 	capture.drawn += 1;
 	eprintln!("{} {} {ready}/{}", view.name, capture.drawn, tiles.iter().count());
 	if capture.drawn == 6 {

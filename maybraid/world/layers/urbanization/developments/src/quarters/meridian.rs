@@ -15,9 +15,11 @@ mod checks;
 mod gallery;
 mod long;
 mod marble;
+mod park;
 mod plan;
 mod vault;
 mod vessel;
+mod yard;
 
 pub use gallery::{veil as port_veil, EAVE as PORT_EAVE};
 use plan::{Bay, DECK, GALLERY};
@@ -66,10 +68,12 @@ fn build(q: &mut Quarter, seed: u32, vault: MeridianVault) {
 		}
 		apron::approach(q);
 		match vault {
-			MeridianVault::Long => long::garden(q, plan.crossings()),
-			MeridianVault::Marble => marble::garden(q, plan.crossings()),
+			MeridianVault::Long => long::streets(q, plan.crossings()),
+			MeridianVault::Marble => marble::galleries(q, plan.crossings()[0]),
 			MeridianVault::Ochre => (),
 		}
+		park::build(q);
+		yard::build(q, plan);
 	});
 	q.section(v(-8., 13., 16.), -0.45, |q| vessel::build(q, vessel::Class::Courier, 0));
 	q.view("meridian-length", v(153., 103., 145.), v(0., 36., -26.), 0.84);

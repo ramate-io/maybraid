@@ -7,7 +7,7 @@ pub(super) const GALLERY: f32 = 5.04;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MeridianPlan {
 	seed: u32,
-	long: bool,
+	vault: MeridianVault,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct PortRoom(u8);
@@ -41,20 +41,20 @@ impl Bay {
 impl MeridianPlan {
 	pub const LIMIT: usize = 6;
 	pub(super) fn new(seed: u32, vault: MeridianVault) -> Self {
-		Self { seed, long: vault == MeridianVault::Long }
+		Self { seed, vault }
 	}
 	pub fn is_long(self) -> bool {
-		self.long
+		self.vault == MeridianVault::Long
 	}
 	pub(super) fn offset(self) -> f32 {
-		if self.long {
+		if self.is_long() {
 			27.
 		} else {
 			0.
 		}
 	}
 	pub(super) fn extension(self) -> f32 {
-		if self.long {
+		if self.is_long() {
 			40.
 		} else {
 			0.
@@ -65,7 +65,7 @@ impl MeridianPlan {
 	pub(super) fn crossings(self) -> [f32; 3] {
 		let h = SeededHash::new(self.seed);
 		[
-			-(if self.long { 5. } else { 0. }) - 5. * (h.unit(175) * 1.999).floor(),
+			-(if self.is_long() { 5. } else { 0. }) - 5. * (h.unit(175) * 1.999).floor(),
 			-15. - self.extension() * 0.5 - 5. * (h.unit(176) * 2.999).floor(),
 			-35. - self.extension() - 5. * (h.unit(177) * 1.999).floor(),
 		]
@@ -122,7 +122,12 @@ impl MeridianPlan {
 			.map(|b| (b.at() + Vec3::Y * DECK, b.yaw(), gallery::roof_size(b)))
 	}
 	pub fn rooms(self) -> impl Iterator<Item = PortRoom> {
-		(0..if self.long { 28 } else { 16 }).map(PortRoom)
+		let count = match self.vault {
+			MeridianVault::Long => 28,
+			MeridianVault::Marble => 20,
+			MeridianVault::Ochre => 16,
+		};
+		(0..count).map(PortRoom)
 	}
 	fn address(self, bays: &[Bay; 6], key: PortRoom) -> (Vec3, f32, Vec3) {
 		let floor = Vec3::Y * (DECK + GALLERY * f32::from(key.0 % 2));
@@ -136,6 +141,11 @@ impl MeridianPlan {
 				0.,
 				v(8., 4.4, 7.),
 			),
+			i if self.vault == MeridianVault::Marble => {
+				let side = if i == 8 { 1. } else { -1. };
+				let z = if key.0 % 2 == 0 { -1. } else { -39. };
+				(v(49.6 * side, DECK + marble::LEVEL, z), 0., v(16.2, 9., 9.))
+			}
 			i => {
 				let z = self.crossings()[usize::from(i - 8) % 3];
 				(floor + v(if i < 11 { 54. } else { -54. }, 0., z), FRAC_PI_2, v(7., 4.4, 7.5))
@@ -165,6 +175,10 @@ impl MeridianPlan {
 		let mut q = Quarter::default();
 		let bays = self.bays();
 		let (at, yaw, _) = self.address(&bays, key);
+		if self.vault == MeridianVault::Marble && key.0 >= 16 {
+			q.section(at, yaw, |q| marble::furnish(q, key.0 % 2 == 0));
+			return q;
+		}
 		let bay = bays.get((key.0 / 2) as usize).copied();
 		let upper = key.0 % 2 == 1;
 		let trade = if key.0 >= 16 {

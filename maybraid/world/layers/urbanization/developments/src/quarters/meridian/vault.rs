@@ -36,11 +36,24 @@ pub(super) fn build(q: &mut Quarter, plan: MeridianPlan, vault: MeridianVault) {
 					q.block(v(x, GALLERY - 0.23, z), v(16.6, 0.46, 4.98), TEAL);
 					// The open strip joins both galleries to the inner walk.
 					for side in [-1., 1.] {
+						let shaft = vault == MeridianVault::Marble;
+						if shaft && side < 0. && (z == 0. || z == -5.) {
+							rail(q, v(s * 19.9, GALLERY, z - 2.34), v(s * 24., GALLERY, z - 2.34));
+							rail(
+								q,
+								v(s * 28.7, GALLERY, z - 2.34),
+								v(s * 34.45, GALLERY, z - 2.34),
+							);
+							continue;
+						}
 						rail(
 							q,
 							v(s * 19.9, GALLERY, z + side * 2.34),
 							v(s * 34.45, GALLERY, z + side * 2.34),
 						);
+						if shaft && (z == -5. || z == -15.) {
+							continue;
+						}
 						q.beam(
 							v(s * 21., 10.53, z + side * 2.32),
 							v(s * 32.4, 10.53, z + side * 2.32),
@@ -92,7 +105,12 @@ pub(super) fn build(q: &mut Quarter, plan: MeridianPlan, vault: MeridianVault) {
 			rail(q, v(s * 19.56, GALLERY, 7.5), v(s * 19.56, GALLERY, 9.94));
 			rail(q, v(-dx * s, 0., -53.75 - dz), v(s * 47.9, 0., -53.75 - dz));
 			rail(q, v(s * 47.87, 0., -53.75 - dz), v(s * 47.87, 0., -48. - dz));
-			rail(q, v(s * (7.07 - dx), 0., 31.8), v(s * 47.93, 0., 31.8));
+			if s > 0. {
+				rail(q, v(7.07 - dx, 0., 31.8), v(25. - dx, 0., 31.8));
+				rail(q, v(31. - dx, 0., 31.8), v(47.93, 0., 31.8));
+			} else {
+				rail(q, v(s * (7.07 - dx), 0., 31.8), v(s * 47.93, 0., 31.8));
+			}
 			for z in [-48. - dz, 30.] {
 				rail(q, v(s * 48., 0., z), v(s * 62.83, 0., z));
 			}

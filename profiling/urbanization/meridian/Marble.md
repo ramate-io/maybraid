@@ -1,8 +1,12 @@
 # Meridian · The white vault
 
+**[Current review · Enter the marble wings, visit the outdoor amphitheatre and compare the hangar](Works.md)**
+
+The images and counts below document an earlier version.
+
 **[See the long arch, expanded park and wing interiors](Long.md)**
 
-These measurements describe the shorter layout. The current generator stores its seed and layout flag in eight bytes.
+The current generator stores its seed and vault choice in eight bytes.
 
 [![The white vault from the approach](marble-rise.webp)](marble-rise.webp)
 

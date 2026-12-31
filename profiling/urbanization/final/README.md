@@ -154,6 +154,8 @@ A shaded street cuts between split towers. Deep earthen fins, woven shades and p
 
 ## Meridian
 
+[Current Meridian · Explore the high wings, waiting garden and working floor](../meridian/Works.md)
+
 [Long arch · walk the garden and enter the wings](../meridian/Long.md)
 
 [White marble vault and garden · compare both vaults](../meridian/Marble.md)

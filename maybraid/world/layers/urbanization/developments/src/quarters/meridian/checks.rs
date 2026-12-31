@@ -50,6 +50,11 @@ impl Survey {
 					// local Z. Test the walker's full height against each rim.
 					if up.z.abs() > 0.999 {
 						let floor = -d.z * up.z;
+						let radius = d.truncate().length();
+						supported |= (floor + s.z * 0.5).abs() < 0.004
+							&& radius >= s.x * inner as f32 * 0.01
+							&& radius <= s.x && d.x.atan2(d.y).abs()
+							<= (degrees as f32 * 0.5).to_radians();
 						if floor + s.z * 0.5 >= 0.201 && floor - s.z * 0.5 <= 1.81 {
 							let r = d.truncate().length();
 							assert!(
@@ -88,6 +93,14 @@ impl Survey {
 						supported = true;
 					}
 					s * 0.5
+				}
+				Form::Frustum(1000) if up.y > 0.99999 => {
+					let r = d.x.hypot(d.z);
+					if r > s.x + R {
+						continue;
+					}
+					supported |= r <= s.x && (d.y - s.y * 0.5).abs() < 0.004;
+					s * v(1., 0.5, 1.)
 				}
 				Form::Frustum(t) => s * v(1., 0.5, 1.) * (t as f32 / 1000.).max(1.),
 				Form::Ellipsoid | Form::Ware(_) => s,
@@ -137,7 +150,14 @@ fn routes(seed: u32, vault: MeridianVault) {
 		counts.push(floor.parts.len());
 		q.parts.extend(floor.parts);
 	}
-	assert_eq!(counts.len(), if plan.is_long() { 28 } else { 16 });
+	assert_eq!(
+		counts.len(),
+		match vault {
+			MeridianVault::Marble => 20,
+			MeridianVault::Ochre => 16,
+			MeridianVault::Long => 28,
+		}
+	);
 	counts.sort_unstable();
 	let bound = base + counts.iter().rev().take(MeridianPlan::LIMIT).sum::<usize>();
 	assert!(
@@ -146,55 +166,71 @@ fn routes(seed: u32, vault: MeridianVault) {
 		bound * size_of::<Instance>()
 	);
 	let survey = Survey::new(q.parts);
+	let at = |x, y, z| v(x, y + DECK, z);
+	let [a, b, c] = plan.crossings();
 	if vault == MeridianVault::Marble {
 		let hull = q.views.iter().find(|v| v.name == "meridian-hull").unwrap();
 		assert!(hull.eye.x.abs() + R < 63.2);
-		let [front, mid, rear] = plan.crossings();
-		let z = marble::garden_z(plan.crossings());
-		let (a, b) = if z > mid { (front, mid) } else { (mid, rear) };
-		// Enter from each street and follow the curve between the
-		// reflecting pool and the edge of the stone bench.
-		let walk = |angle: f32| v(18. - 10.48 * angle.cos(), DECK, z + 10.48 * angle.sin());
-		for (s, street) in [(1., a), (-1., b)] {
-			let tip = walk(s * 0.6);
-			survey.line(v(tip.x, DECK, street), tip);
-			for j in 0..20 {
-				survey.line(walk(s * 0.03 * j as f32), walk(s * 0.03 * (j + 1) as f32));
+		for side in [-1., 1.] {
+			let pos = |x, y, z| at(x * side, y, z);
+			survey.line(pos(26.4, GALLERY, a), pos(26.4, GALLERY, -7.47));
+			for f in 0..marble::FLIGHTS {
+				for k in 0..marble::TREADS {
+					let p = marble::stair(side, f, k as f32 + 0.5);
+					survey.probe(p + Vec3::Y * (DECK + marble::RISE * 0.5));
+				}
+				let end = marble::stair(side, f, marble::TREADS as f32);
+				let z = if f % 2 == 0 { -16.6 } else { -5. };
+				let edge = if f % 2 == 0 { -15.84 } else { -7.47 };
+				for x in [26.4, 30.5] {
+					if f + 1 == marble::FLIGHTS && x == 26.4 {
+						continue;
+					}
+					survey.line(pos(x, end.y, edge), pos(x, end.y, z));
+				}
+				survey.line(pos(26.4, end.y, z), pos(30.5, end.y, z));
 			}
-		}
-		survey.line(walk(0.), v(7.95, DECK, z));
-		let grove: Vec<_> = q.trees.iter().filter(|p| p.z < 0.).collect();
-		assert_eq!(grove.len(), 3);
-		for root in grove {
-			assert!(root.x > 10. && root.x < 15. && root.z < a - 3. && root.z > b + 3.);
+			let high = |x, z| pos(x, marble::LEVEL, z);
+			survey.line(high(30.5, -5.), high(38.6, -5.));
+			survey.line(high(38.6, 5.), high(38.6, -46.));
+			for z in [4., -44.] {
+				survey.line(high(38.6, z), high(57., z));
+				for x in [44., 55.2] {
+					survey.line(high(x, z), high(x, if z > 0. { 1.1 } else { -41.1 }));
+				}
+				survey.line(high(48.48, z), high(48.48, if z > 0. { 6.6 } else { -46.6 }));
+			}
 		}
 	}
-	let at = |x, y, z| v(x, y + DECK, z);
+	assert!(q.trees.iter().all(|p| p.z > 8.));
+	assert_eq!(q.trees.iter().filter(|p| p.z > 32.).count(), 12);
+	let court = |x, y, z| at(park::X + x, y, park::Z + z);
+	survey.line(at(0., 0., park::Z), court(-15.45, 0., 0.));
+	survey.line(at(park::X, 0., 28.), court(0., 0., -14.75));
+	for side in [-1., 1.] {
+		for i in 0..18 {
+			survey.probe(court(
+				0.,
+				park::LOW + 0.18 * (i + 1) as f32,
+				side * (5. + (i as f32 + 0.5) * 1.6 / 3.),
+			));
+		}
+		survey.line(court(0., park::LOW, 3.94 * side), court(0., park::LOW, 4.83 * side));
+		survey.line(court(0., 0., 14.65 * side), court(0., 0., 15.5 * side));
+		let lane = if plan.is_long() { 17. } else { 5. };
+		survey.line(at(side * lane, 0., a), at(side * lane, 0., c));
+	}
+	for j in 0..256 {
+		let angle = TAU * j as f32 / 256.;
+		survey.probe(court(15.45 * angle.sin(), 0., 15.45 * angle.cos()));
+		survey.probe(court(3.94 * angle.sin(), park::LOW, 3.94 * angle.cos()));
+	}
 	if plan.is_long() {
-		let [a, b, c] = plan.crossings();
-		let z = (a + b) * 0.5;
-		let roots = q.trees.iter().filter(|p| p.z < 0.).count();
-		assert_eq!(roots, 17);
-		assert_eq!(q.trees.len(), 31);
 		for side in [-1., 1.] {
 			survey.line(at(5. * side, 0., 15.), at(42. * side, 0., 15.));
-			survey.line(at(42. * side, 0., 15.), at(42. * side, 0., a));
-		}
-		// Follow both curved walks from one cross street to the next.
-		for (r, arc) in [(28.6, 0.37), (20.1, 0.54)] {
-			let path = |t: f32| at(42. - r * t.cos(), 0., z + r * t.sin());
-			for (sign, street) in [(1., a), (-1., b)] {
-				let tip = path(sign * arc);
-				survey.line(at(tip.x, 0., street), tip);
-				for j in 0..32 {
-					let dt = arc * sign / 32.;
-					survey.line(path(j as f32 * dt), path((j + 1) as f32 * dt));
-				}
-			}
+			survey.line(at(42. * side, 0., 15.), at(42. * side, 0., c));
 		}
 		survey.line(at(-10., 0., b), at(-10., 0., c));
-		survey.line(at(-39., 0., b), at(-39., 0., c));
-		survey.line(at(-10., 0., (b + c) * 0.5), at(-39., 0., (b + c) * 0.5));
 		// Leave the centre line in each wing to reach both tables.
 		for z in plan.crossings() {
 			for x in [-54., 54.] {
@@ -279,8 +315,11 @@ fn meridian_vaults_share_the_port() {
 		let long = Quarter::generate(QuarterKind::Meridian, seed);
 		let marble = Quarter::meridian(seed, MeridianVault::Marble);
 		let ochre = Quarter::meridian(seed, MeridianVault::Ochre);
-		assert_eq!(marble.ports, ochre.ports);
-		assert_eq!(marble.trees.len(), ochre.trees.len() + 3);
+		assert_eq!(
+			marble.ports.as_ref().unwrap().canopies().collect::<Vec<_>>(),
+			ochre.ports.as_ref().unwrap().canopies().collect::<Vec<_>>()
+		);
+		assert_eq!(marble.trees, ochre.trees);
 		let arch = |q: &Quarter| {
 			q.parts
 				.iter()
