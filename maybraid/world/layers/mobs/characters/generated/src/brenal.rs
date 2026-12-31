@@ -14,7 +14,7 @@ use bevy::{
 	prelude::*,
 	render::storage::ShaderBuffer,
 };
-use characters::{CharacterHeading, CharacterRoot, LocomotionCapsule};
+use characters::{member::PackedBody, CharacterHeading, CharacterRoot, LocomotionCapsule};
 use damage::{Downed, Health};
 use firearm_user::PackedFirearmPose;
 use mesh::{Coat, Layout, Look, Templates};
@@ -146,6 +146,7 @@ pub(crate) fn spawn(
 		Name::new("Kin crowd heading"),
 		ChildOf(body),
 		CharacterRoot,
+		PackedBody::default(),
 		CharacterHeading::from_rotation(facing),
 		Transform::from_rotation(facing),
 		PlayerYawOwner::Wish,
@@ -360,6 +361,7 @@ fn publish(
 		&ChildOf,
 		&CharacterHeading,
 		&mut CrowdMember,
+		&PackedBody,
 		Option<&PackedFirearmPose>,
 		Option<&Visibility>,
 	)>,
@@ -382,7 +384,7 @@ fn publish(
 		page.mask = 0;
 		page.armed = false;
 	}
-	for (parent, heading, mut h, weapon, visual) in &mut members {
+	for (parent, heading, mut h, appearance, weapon, visual) in &mut members {
 		let Ok((root, v, ground, grounded, hp, visibility, attack, downed)) =
 			bodies.get(parent.parent())
 		else {
@@ -438,12 +440,18 @@ fn publish(
 			Some(death) => -((frame.elapsed_secs() - death.at) / 0.73).clamp(0.001, 1.),
 			None => attack.map_or(0., PackAttack::phase),
 		};
+		// A dissolving lane no longer needs HP. Keep the five-word stride.
+		let paint = if appearance.dissolve > 0. {
+			-appearance.dissolve
+		} else {
+			hp.current / hp.max
+		};
 		page.records[h.slot] = [
 			feet.extend(h.height),
 			heading.0.extend(h.travel),
 			Vec4::new(v.x, phase, v.z, h.seed),
 			normal.extend(h.hit),
-			Vec4::new(time.elapsed_secs_wrapped(), contact, tick, hp.current / hp.max),
+			Vec4::new(time.elapsed_secs_wrapped(), contact, tick, paint),
 		];
 		stats.members += 1;
 	}

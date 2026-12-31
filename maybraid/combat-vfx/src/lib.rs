@@ -5,6 +5,7 @@ mod knobs;
 mod spawn_in;
 mod spirit;
 mod tint;
+mod veil;
 
 use bevy::prelude::*;
 use bevy::transform::TransformSystems;
@@ -17,6 +18,7 @@ pub use knobs::{ooze_intensity, spirit_intensity};
 pub use spawn_in::{SpiritMaterialize, SPIRIT_SPAWN_REVEAL, SPIRIT_SPAWN_SECS};
 pub use spirit::{SpiritDissolveStarted, SPIRIT_DISSOLVE_SECS};
 pub use tint::{SpiritTint, DEFAULT_SPIRIT_TINT};
+pub use veil::{Passage, SpiritVeil, SpiritVeilPlugin};
 
 #[derive(Component)]
 pub(crate) enum CombatEffect {
@@ -28,9 +30,13 @@ pub struct CombatVfxPlugin;
 
 impl Plugin for CombatVfxPlugin {
 	fn build(&self, app: &mut App) {
-		app.add_message::<WorldPlaySessionEnded>()
+		app.add_plugins(SpiritVeilPlugin)
+			.add_message::<WorldPlaySessionEnded>()
 			.init_resource::<impact::Impacts>()
-			.add_systems(PreUpdate, (impact::spawn_impacts, spirit::begin_spirit_dissolve))
+			.add_systems(
+				PreUpdate,
+				(impact::spawn_impacts, spirit::begin_spirit_dissolve.after(veil::advance)),
+			)
 			.add_systems(
 				PostUpdate,
 				impact::collect_impacts

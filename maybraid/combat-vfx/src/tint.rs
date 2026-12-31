@@ -1,9 +1,9 @@
-//! Per-body hues for spiritual spawn and despawn bursts.
+//! Per-body hues for arrival and departure strokes.
 
 use bevy::prelude::*;
 use maybraid_vfx::ExplosionPalette;
 
-/// Hue that drives `ExplosionPalette::spirit_burst` for this character.
+/// Base pigment for this character’s spirit effect.
 #[derive(Component, Clone, Copy, Debug, PartialEq)]
 pub struct SpiritTint(pub Color);
 
@@ -19,13 +19,6 @@ impl SpiritTint {
 	pub fn palette(self) -> ExplosionPalette {
 		ExplosionPalette::spirit_burst(self.0)
 	}
-}
-
-pub(crate) fn resolve_spirit_palette(body: Entity, tints: &Query<&SpiritTint>) -> ExplosionPalette {
-	tints
-		.get(body)
-		.map(|tint| tint.palette())
-		.unwrap_or_else(|_| ExplosionPalette::spirit_burst(DEFAULT_SPIRIT_TINT))
 }
 
 #[cfg(test)]

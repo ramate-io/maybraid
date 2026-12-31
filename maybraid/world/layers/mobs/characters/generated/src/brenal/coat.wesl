@@ -1,7 +1,7 @@
 import bevy_pbr::render::{mesh_functions, view_transformations::position_world_to_clip};
 
 // World-space feet and scale, +Z heading and stride, XZ velocity with strike phase (negative for falling) in Y and seed in W,
-// support plane and hit envelope, fixed seconds / grounded / signed tick (negative when armed) / HP.
+// support plane and hit envelope, fixed seconds / grounded / signed tick (negative when armed) / HP (negative for dissolve).
 struct Member {
     feet: vec4<f32>,
     heading: vec4<f32>,
@@ -23,6 +23,7 @@ struct Vertex {
 struct Painted {
     @builtin(position) clip: vec4<f32>,
     @location(0) color: vec3<f32>,
+    @location(1) wash: vec4<f32>,
 }
 
 fn bend(p: vec2<f32>, pivot: vec2<f32>, angle: f32) -> vec2<f32> {
@@ -245,6 +246,7 @@ fn vertex(v: Vertex) -> Painted {
     let row = i*5u;
     let m = Member(pack[row], pack[row+1u], pack[row+2u], pack[row+3u], pack[row+4u]);
     var out: Painted;
+    out.wash = vec4<f32>(0.);
     if m.feet.w <= 0. {
         out.clip = vec4<f32>(0.,0.,-1.,1.);
         out.color = vec3<f32>(0.);
@@ -286,6 +288,9 @@ fn vertex(v: Vertex) -> Painted {
     } else if m.velocity.y > 0. {
         local = strike_pose(local,articulated,species,m.velocity.y);
     }
+    if m.state.w < 0. {
+        out.wash = vec4<f32>(local,-m.state.w);
+    }
     local *= m.feet.w;
     let up = m.support.xyz;
     let right = normalize(cross(up,m.heading.xyz));
@@ -294,12 +299,23 @@ fn vertex(v: Vertex) -> Painted {
     out.clip = position_world_to_clip(world);
     let wash = mix(vec3<f32>(.84,.91,1.10),vec3<f32>(1.16,1.,.83),m.velocity.w);
     // Tint the paint without washing the dark edges out of the silhouette.
-    let paint = v.pigment.rgb*wash*(.86+.14*m.state.w);
+    let paint = v.pigment.rgb*wash*(.86+.14*max(m.state.w,0.));
     out.color = mix(paint,paint*vec3<f32>(1.22,.71,.67)+vec3<f32>(.056,.012,.004),m.support.w);
     return out;
 }
 
 @fragment
 fn fragment(v: Painted) -> @location(0) vec4<f32> {
+    if v.wash.w > 0. {
+        // Anchor the moving edge in body space so it follows the support
+        // plane and never crawls when the camera moves.
+        let p = v.wash.xyz;
+        let t = v.wash.w;
+        let curl = .047*sin(p.z*10.+p.x*3.-t*4.)+.019*sin(p.x*21.+p.z*26.+t*5.);
+        let d = p.y+curl-mix(-.08,.75,t*t);
+        if d < 0. { discard; }
+        let ink = mix(v.color,vec3<f32>(.22,.46,.43),.72*(1.-smoothstep(.035,.19,d)));
+        return vec4<f32>(mix(vec3<f32>(1.38,1.03,.58),ink,smoothstep(.006,.041,d)),1.);
+    }
     return vec4<f32>(v.color,1.);
 }
