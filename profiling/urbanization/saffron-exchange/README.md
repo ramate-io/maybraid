@@ -1,6 +1,6 @@
 # Saffron Exchange
 
-**[Latest revision · restored paving, wall walk and rebuilt gatehouses](Gate.md)**
+**[Watch roofs and both gate styles](Roofs.md)** · [Restored paving and wall walk](Gate.md)
 
 The views and measurements below document the first merchant-house pass.
 

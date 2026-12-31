@@ -94,7 +94,7 @@ The climb stays close to the shopfronts. Folded roof tips and trailing planters 
 
 ## Saffron Exchange
 
-[Revised gates and paving](../saffron-exchange/Gate.md) · [Merchant houses](../saffron-exchange/README.md) · The images below record the earlier pass.
+[Gate variants](../saffron-exchange/Roofs.md) · [Paving](../saffron-exchange/Gate.md) · [Merchant houses](../saffron-exchange/README.md) · The images below record the earlier pass.
 
 Bands of small blue tile separate the ribs of the vault. Curved counters soften the stall edges. The cloth and wares still need the irregularity of daily use.
 

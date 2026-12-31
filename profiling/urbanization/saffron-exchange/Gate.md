@@ -1,5 +1,7 @@
 # Saffron Exchange · The gates
 
+[Compare the current round gate with this arched gallery](Roofs.md). The images below show the gallery variant.
+
 The old limestone walk and broad market flags are back. On the causeway, a pair of shaded galleries now frames the entrance. Look for the suspended weights set into the stonework here and again under the market arch.
 
 Seed 73, fixed cameras and lighting. The first two images on the left use the previous build with added camera positions. The remaining left-hand views are from the [previous review](README.md).
@@ -62,13 +64,13 @@ The causeway starts cold. Subsequent views reuse templates. Shadow submissions i
 
 ## Reproduce
 
-These captures use seed 73, native materials, software Vulkan, low shadows and sky phase 0.56. Select the second surface in code with `Quarter::exchange(seed, ExchangePaving::Inlaid)` or add `--inlaid` to the quarters example.
+These captures use seed 73, native materials, software Vulkan, low shadows and sky phase 0.56. Select the second surface on this gate with `Quarter::exchange_with_gate(seed, ExchangePaving::Inlaid, ExchangeGate::Gallery)` or add `--inlaid` to the quarters example.
 
 ```sh
 export MAYBRAID_VISUAL_STYLE=native MAYBRAID_SKY_PHASE=0.56
 export MAYBRAID_SHADOWS=low MAYBRAID_CANOPY_SHADOWS=proxy MAYBRAID_QUARTER_AUDIT=1
 cargo run --locked -p maybraid-world-playground --example quarters -- \
-  /tmp/gates 73 causeway customs north-passage saffron-gate lane bazaar rampart town saffron-court
+  /tmp/gates 73 --gallery-gate causeway customs north-passage saffron-gate lane bazaar rampart town saffron-court
 cargo run --locked -p maybraid-world-playground --example quarters -- \
-  /tmp/inlaid 73 --inlaid bazaar lane
+  /tmp/inlaid 73 --gallery-gate --inlaid bazaar lane
 ```
