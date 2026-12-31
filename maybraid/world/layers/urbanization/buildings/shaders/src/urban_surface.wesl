@@ -23,10 +23,13 @@ struct UrbanSurfaceUniform {
     rasters: array<array<vec4<f32>, 3>, 8>,
     kind: u32,
     _pad: vec3<u32>,
+    site: vec4<f32>,
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(0)
 var<uniform> material: UrbanSurfaceUniform;
+@group(constants::MATERIAL_BIND_GROUP) @binding(1) var district: texture_2d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(2) var map_sampler: sampler;
 
 const KIND_STUCCO: u32 = 0u;
 const KIND_TERRACOTTA: u32 = 1u;
@@ -592,6 +595,114 @@ fn relief_gradient(uv: vec2<f32>, width_m: f32) -> vec2<f32> {
     return vec2<f32>(dx, dy) / (2.0 * e);
 }
 
+// Two fixed lookups into the generated roof heights approximate the skyline.
+// Broad reflections only. There is no extra scene pass or temporal history.
+fn skyline(p: vec3<f32>, ray: vec3<f32>) -> vec3<f32> {
+    let uv = p.xz * material.site.w + 0.5;
+    let step_uv = ray.xz * material.site.w;
+    let near_h = textureSampleLevel(district, map_sampler, uv + step_uv * 18.0, 0.0).g * 64.0;
+    let far_h = textureSampleLevel(district, map_sampler, uv + step_uv * 40.0, 0.0).g * 64.0;
+    let roof = max(near_h - 18.0 * ray.y, far_h - 40.0 * ray.y);
+    let clear = smoothstep(-1.6, 1.6, p.y - roof);
+    let up = smoothstep(-0.14, 0.48, ray.y);
+    let sky = mix(vec3<f32>(0.90,0.75,0.59), vec3<f32>(0.30,0.61,0.95), up);
+    let wall = vec3<f32>(0.062,0.10,0.145) + vec3<f32>(0.093,0.060,0.028)
+        * smoothstep(0.24,0.78,fract((p.y + 23.0 * ray.y)/3.8));
+    return mix(wall, sky, clear * smoothstep(-0.46,0.05,ray.y));
+}
+
+// Inset back wall and partly lowered blinds. Each bay's state is constant
+// in site coordinates. Move the back plane with the eye, never the frames.
+fn window_look(p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, px: f32, civic: bool) -> vec4<f32> {
+    let width = select(1.91,1.46,civic);
+    let height = select(3.8,3.4,civic);
+    let x_face = abs(n.x) > abs(n.z);
+    let uv = vec2<f32>(select(p.x,p.z,x_face), p.y-select(0.0,4.0,civic));
+    let size = vec2<f32>(width,height);
+    let cell = floor(uv/size);
+    let bay = vec2<i32>(cell) + vec2<i32>(select(-13, 31, x_face),select(-27, 7, n.x+n.z>0.0));
+    let state = relief_random(bay, 311u);
+    let blind = relief_random(bay, 173u);
+    let facing = saturate(dot(n,v));
+    let pos = fract(uv/size);
+    let room = pos - vec2<f32>(select(v.x,v.z,x_face),v.y) * (0.82 / max(0.32,facing)) / size;
+    let aa = clamp(px*0.43,0.008,0.15);
+    let edge = min(pos,1.0-pos) * size;
+    let seal = smoothstep(0.017,0.045+aa,min(edge.x,edge.y*0.24));
+    let reveal = smoothstep(0.0,0.24, min(room.x,1.0-room.x));
+    let ceiling = smoothstep(0.74,0.79,room.y);
+    let warm = smoothstep(0.68,0.87,state);
+    let lining = mix(vec3<f32>(0.034,0.088,0.118),vec3<f32>(0.91,0.49,0.19),warm);
+    let shade = smoothstep(0.97-blind*blind*0.70,1.0-blind*blind*0.70,pos.y);
+    let slats = (0.5 - abs(fract(uv.y*6.0)-0.5)) * (1.0-smoothstep(0.018,0.11,px));
+    let shade_tint = mix(vec3<f32>(0.08,0.18,0.20),vec3<f32>(0.61,0.45,0.29),state);
+    let inside = lining * (0.28 + 0.53 * reveal + 0.40 * ceiling);
+    let back = mix(inside,shade_tint*(0.54+0.8*slats),shade);
+    // Tiny variations in pane alignment interrupt a long reflection.
+    let pane_n = normalize(n + vec3<f32>(0.0,0.044*(state-0.5),0.0));
+    let reflected = skyline(p,reflect(-v,pane_n));
+    let fresnel = pow(1.0-facing,3.0);
+    let tint = palette_base()*0.36 + back * (0.12 + 0.50*state);
+    let pane = tint + reflected * (0.10+0.45*fresnel+0.15*blind);
+    let recess = 0.46 + 0.54*smoothstep(0.0,0.31,1.0-pos.y);
+    return vec4<f32>(mix(vec3<f32>(0.016,0.024,0.032),pane,seal)*recess,0.15+0.08*blind);
+}
+
+fn pool_look(p: vec3<f32>, v: vec3<f32>, px: f32) -> vec4<f32> {
+    let chop = grain_noise(p.xz*vec2<f32>(2.7,11.0))-0.5;
+    let crest = grain_noise(p.zx*vec2<f32>(1.3,6.2))-0.5;
+    let n = normalize(vec3<f32>(crest*0.13,1.0,chop*0.21));
+    let facing = saturate(dot(v,n));
+    let ray = reflect(-v,n);
+    let ripple = (0.86 + 0.36*chop + 0.18*crest);
+    let glint = smoothstep(0.33,0.47,chop)*(1.0-smoothstep(0.02,0.13,px));
+    return vec4<f32>(palette_base()*ripple*0.54 + skyline(p,ray)*
+        (0.17+0.54*pow(1.0-facing,3.0)+0.7*glint),0.14);
+}
+
+// Tie cones in large, twice-reused moulds. The water stains are continuous
+// across lift lines. Filter the holes and the sand separately at distance.
+fn board_cast(uv: vec2<f32>, px: f32) -> vec4<f32> {
+    let panel = vec2<f32>(3.6, 1.9);
+    let v = (fract(uv / panel) - 0.5) * panel;
+    let edge = 0.5 * panel - abs(v);
+    let joint = 1.0 - smoothstep(0.002, 0.011 + px, min(edge.x, edge.y));
+    let tie = length(abs(v) - vec2<f32>(1.38,0.61));
+    let hole = 1.0 - smoothstep(0.018, 0.036 + px, tie);
+    let fine = 1.0 - smoothstep(0.007,0.061,px);
+    let pores = grain_noise(uv * 87.0);
+    let sand = grain_noise(uv * 13.0);
+    let streak = grain_noise(uv * vec2<f32>(2.6,0.23));
+    let pour = relief_random(vec2<i32>(floor(uv/panel)),253u);
+
+    let tone = 0.68 + 0.33*streak + 0.16*sand + 0.16*pour
+        + fine * (0.14 * (pores - 0.5) - 0.57 * hole)
+        - 0.38 * joint * (1.0 - smoothstep(0.04,0.18,px));
+    return vec4<f32>(palette_base() * tone, 0.62 + 0.21 * sand);
+}
+
+// A fired ceramic dot screen on blue glazing. The grazing band follows
+// the actual view direction around the curved facade.
+fn frit_glass(p: vec3<f32>, uv: vec2<f32>, px: f32, n: vec3<f32>, v: vec3<f32>) -> vec4<f32> {
+    let ray = reflect(-v,n);
+    let sky = smoothstep(-0.16,0.62,ray.y);
+    let haze = value_noise_3d(ray * 6.0 + vec3<f32>(1.0,3.0,1.0));
+    let edge = pow(1.0 - saturate(dot(n,v)),3.0);
+    let stripe = abs(fract(uv.y * 7.0) - 0.5);
+    let frit = (1.0 - smoothstep(0.045,0.085+px*4.0,stripe))
+        * (1.0-smoothstep(0.018,0.082,px));
+    let dark = palette_base() * (0.54 + 0.32 * value_noise_3d(p * vec3<f32>(0.58,0.1,0.58)));
+    let sheen = vec3<f32>(0.38,0.58,0.67) * (sky * (0.08 + 0.24*haze) + 0.38*edge);
+    return vec4<f32>(dark + sheen + vec3<f32>(0.042)*frit, 0.19+0.19*frit);
+}
+
+fn plain_weave(uv: vec2<f32>, px: f32) -> vec4<f32> {
+    let fibre = grain_noise(uv * vec2<f32>(96.0,43.0)) - 0.5;
+    let yarn = 0.93 + 0.13 * grain_noise(uv * 6.0) +
+        0.40 * fibre * (1.0-smoothstep(0.006,0.035,px));
+    return vec4<f32>(palette_base()*yarn,0.81);
+}
+
 @fragment
 fn fragment(
     @builtin(front_facing) is_front: bool,
@@ -620,12 +731,36 @@ fn fragment(
 
     // Fade the displacement rather than evaluating the entire color recipe
     // twice. The palette, grain and relief then stay in register at the seam.
+    let mapped = material.site.w > 0.0;
+    let local = P - material.site.xyz;
+    let profile = material.scalars[0].w;
     var look = vec4<f32>(0.0);
     var n = N;
     if (material.kind == KIND_STONE && cut_profile() == 1u) {
         look = marble_look(P, footprint);
     } else if (material.kind == KIND_FABRIC) {
-        look = woven_cloth(uv0, footprint);
+        if (material.scalars[0].w == 1.0) {
+            look = plain_weave(uv0, footprint);
+        } else {
+            look = woven_cloth(uv0, footprint);
+        }
+    } else if (material.kind == KIND_STUCCO && material.scalars[0].w == 1.0) {
+        look = board_cast(relief_uv(local,domain), footprint);
+    } else if (material.kind == KIND_STUCCO && material.scalars[0].w == 2.0) {
+        look = frit_glass(local, relief_uv(local,domain), footprint, N, V);
+    } else if (mapped && material.kind == KIND_STUCCO && (profile == 3.0 || profile == 4.0)) {
+        look = window_look(local,N,V,footprint,profile == 4.0);
+    } else if (mapped && material.kind == KIND_STUCCO && profile == 5.0) {
+        look = pool_look(local,V,footprint);
+    } else if (mapped && material.kind == KIND_IRON) {
+        // Brushed sheet has no height march. Keep long sky and ground
+        // highlights across folds while the brushed grain breaks them up.
+        let ray = reflect(-V,N);
+        let grain = grain_noise(uv0*vec2<f32>(6.0,61.0));
+        let shine = smoothstep(-0.24,0.20,ray.y);
+        let stripe = 1.0 - smoothstep(0.0,0.16,abs(ray.y-0.16));
+        let tint = palette_base()*(0.56+0.20*grain+0.77*shine+1.63*stripe);
+        look = vec4<f32>(tint,0.24+0.18*grain);
     } else {
         var sample_at = P;
         var height = 1.0;
@@ -656,6 +791,18 @@ fn fragment(
         look = vec4<f32>(dye * mix(1.0, cavity, resolved * facing_w), albedo.w);
     }
 
+    if (mapped) {
+        // Keep slab soffits in shade. Recessed ground-floor panels
+        // darken where they meet the street, below the reach of sky fill.
+        let shelter = smoothstep(0.26,0.93,-N.y);
+        let foot = (1.0 - smoothstep(0.0,1.14,local.y)) * (1.0-abs(N.y));
+        var shade_factor = (1.0 - 0.61*shelter) * (1.0-0.55*foot);
+        if (local.y < 0.15 && N.y > 0.8) {
+            let contact = textureSampleLevel(district,map_sampler,local.xz*material.site.w+0.5,0.0).r;
+            shade_factor *= 1.0 - contact;
+        }
+        look = vec4<f32>(look.rgb * shade_factor,look.w);
+    }
     pbr_input.material.base_color = vec4<f32>(look.xyz, 1.0);
     pbr_input.material.perceptual_roughness = look.w;
     pbr_input.material.metallic = surface_metallic(look);
@@ -672,5 +819,6 @@ fn fragment(
     let exposure = value / max(dot(look.xyz, lum), 0.012);
     let shade = 1.0 - smoothstep(0.27, 0.94, exposure);
     let bounce = lit_color * vec3<f32>(0.14, 0.21, 0.29) + value * vec3<f32>(0.04, 0.075, 0.16);
-    return tone_mapping(vec4<f32>(lit_color + shade * bounce, 1.0), view.color_grading);
+    let fill = select(1.0,0.26,mapped);
+    return tone_mapping(vec4<f32>(lit_color + shade * bounce * fill, 1.0), view.color_grading);
 }

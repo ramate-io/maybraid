@@ -21,6 +21,7 @@ mod shop;
 mod site;
 mod souk;
 pub use choir::HornSkin;
+pub use modern::profile::{collector, terrace, PalmSkin};
 pub use site::QuarterSite;
 pub use souk::MarketTradition;
 
@@ -47,6 +48,7 @@ pub enum Form {
 		inner: u8,
 	},
 	Horn(HornSkin),
+	Palm(PalmSkin),
 	/// Rounded rammed-earth profile with top width in percent of the base.
 	Batter(u8),
 	/// Half-ellipse, with its spring line at local Y = 0 and crest at Y = 1.
@@ -123,6 +125,12 @@ pub enum Finish {
 	Basalt,
 	Tessera,
 	Flagstone,
+	Cast,
+	Frit,
+	Linen,
+	Window,
+	CollectorPane,
+	Pool,
 }
 impl Finish {
 	const fn tint(self, rgb: u32) -> u32 {
@@ -148,6 +156,12 @@ impl Instance {
 			value if value == Finish::Basalt as u32 => Finish::Basalt,
 			value if value == Finish::Tessera as u32 => Finish::Tessera,
 			value if value == Finish::Flagstone as u32 => Finish::Flagstone,
+			value if value == Finish::Cast as u32 => Finish::Cast,
+			value if value == Finish::Frit as u32 => Finish::Frit,
+			value if value == Finish::Linen as u32 => Finish::Linen,
+			value if value == Finish::Window as u32 => Finish::Window,
+			value if value == Finish::CollectorPane as u32 => Finish::CollectorPane,
+			value if value == Finish::Pool as u32 => Finish::Pool,
 			_ => Finish::Stucco,
 		}
 	}

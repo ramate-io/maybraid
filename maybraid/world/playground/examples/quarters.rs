@@ -1,9 +1,13 @@
 //! Photograph generated districts on a streamed Discovery site.
 //! cargo run -p maybraid-world-playground --example quarters -- OUT [seed] [view ...]
+#[path = "quarters/district.rs"]
+mod district;
 #[path = "quarters/earth.rs"]
 mod earth;
 #[path = "quarters/giwa.rs"]
 mod giwa;
+#[path = "quarters/palm.rs"]
+mod palm;
 #[path = "quarters/planting.rs"]
 mod planting;
 #[path = "quarters/shells.rs"]
@@ -156,6 +160,7 @@ fn smooth_finish(kind: Finish) -> Option<(f32, f32, f32)> {
 fn shape(form: Form) -> Mesh {
 	match form {
 		Form::Arc { degrees, inner } => earth::arc(degrees, inner),
+		Form::Palm(skin) => palm::skin(skin),
 		Form::Horn(skin) => earth::horn(skin),
 		Form::Batter(top) => earth::batter(top as f32 / 100.),
 		Form::Vault => earth::vault(),
@@ -185,18 +190,32 @@ fn shape(form: Form) -> Mesh {
 
 #[derive(bevy::ecs::system::SystemParam)]
 struct Kit<'w> {
+	images: ResMut<'w, Assets<Image>>,
 	meshes: ResMut<'w, Assets<Mesh>>,
 	surfaces: ResMut<'w, Assets<UrbanSurfaceMaterial>>,
 	smooth: ResMut<'w, Assets<StandardMaterial>>,
 }
 impl Kit<'_> {
-	fn place(&mut self, commands: &mut Commands, site: Transform, q: &Quarter) -> Entity {
+	fn place(
+		&mut self,
+		commands: &mut Commands,
+		site: Transform,
+		q: &Quarter,
+		kind: QuarterKind,
+	) -> Entity {
+		let field = (kind == QuarterKind::PalmCourt).then(|| self.images.add(district::bake(q)));
 		let mut meshes = HashMap::new();
 		let mut surfaces = HashMap::new();
 		let mut polished = HashMap::new();
 		let root = commands.spawn((site, Visibility::default())).id();
 		for p in &q.parts {
-			let mesh = meshes.entry(p.form).or_insert_with(|| self.meshes.add(shape(p.form)));
+			let mesh = meshes.entry(p.form).or_insert_with(|| {
+				self.meshes.add(if field.is_some() && p.form == Form::Crown {
+					palm::spray()
+				} else {
+					shape(p.form)
+				})
+			});
 			let mut entity = commands.spawn((
 				ChildOf(root),
 				Mesh3d(mesh.clone()),
@@ -234,7 +253,7 @@ impl Kit<'_> {
 						| Finish::Flagstone => RECIPE_STONE,
 						Finish::Wood => RECIPE_WOOD,
 						Finish::Tile => RECIPE_TERRACOTTA,
-						Finish::Cloth => RECIPE_FABRIC,
+						Finish::Cloth | Finish::Linen => RECIPE_FABRIC,
 						_ => RECIPE_STUCCO,
 					};
 					let accent = match kind {
@@ -258,14 +277,24 @@ impl Kit<'_> {
 						Finish::Basalt => 3.,
 						Finish::Tessera => 4.,
 						Finish::Flagstone => 5.,
+						Finish::Cast | Finish::Linen => 1.,
+						Finish::Frit => 2.,
+						Finish::Window => 3.,
+						Finish::CollectorPane => 4.,
+						Finish::Pool => 5.,
 						_ if upright => 1.,
 						_ => 0.,
 					};
-					self.surfaces.add(UrbanSurfaceMaterial::from_material_ref(
+					let mut surface = UrbanSurfaceMaterial::from_material_ref(
 						&MaterialRef::named(recipe)
 							.with_palette([base, accent])
 							.with_scalars([roughness, 0., 0., profile]),
-					))
+					);
+					if let Some(map) = &field {
+						surface.params.site = site.translation.extend(1. / district::SPAN);
+						surface.district = Some(map.clone());
+					}
+					self.surfaces.add(surface)
 				});
 				entity.insert(MeshMaterial3d(handle.clone()));
 			}
@@ -365,7 +394,7 @@ fn compose(
 			plan.edges.len(),
 			hi - lo
 		);
-		let root = kit.place(&mut commands, site, &q);
+		let root = kit.place(&mut commands, site, &q, QuarterKind::OldCity);
 		planting::place(&mut commands, root, site, QuarterKind::OldCity, &q);
 		study.site = site;
 		study.hillside = None;
@@ -449,7 +478,7 @@ fn compose(
 		if let Some(root) = capture.root.take() {
 			commands.entity(root).despawn();
 		}
-		let root = kit.place(&mut commands, study.site, &q);
+		let root = kit.place(&mut commands, study.site, &q, kind);
 		planting::place(&mut commands, root, study.site, kind, &q);
 		capture.root = Some(root);
 		capture.views = q.views.into();
