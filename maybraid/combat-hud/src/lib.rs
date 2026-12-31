@@ -47,7 +47,10 @@ impl Default for CombatHudVisible {
 }
 
 const INDICATOR_COUNT: usize = 8;
-const INDICATOR_RADIUS: f32 = 148.0;
+const INDICATOR_RADIUS: f32 = 126.0;
+// See art/relics/marks/mist.mjs. Sixteen frames share one texture.
+const WISP_FRAMES: usize = 16;
+const WISP_SIZE: Vec2 = Vec2::new(126., 48.);
 const INDICATOR_LIFE: f32 = 1.4;
 const INDICATOR_GROUP: f32 = 0.5;
 const POPUP_LIFE: f32 = 0.9;
@@ -272,15 +275,21 @@ fn spawn_combat_hud(
 		))
 		.with_children(|root| {
 			if config.0.directional_damage {
-				spawn_directional_damage_ring(root);
+				spawn_directional_damage_ring(root, asset_server.as_deref());
 			}
 			let fonts = vitals_fonts(asset_server.as_deref());
 			let health_config = ContinuousHealthConfig::default();
 			if config.0.lubikan_charge {
-				spawn_lubikan_charge(root, &fonts, &health_config);
+				spawn_lubikan_charge(root, asset_server.as_deref(), &fonts, &health_config);
 			}
 			if config.0.player_vitals {
-				spawn_player_vitals(root, &fonts, &health_config, Entity::PLACEHOLDER);
+				spawn_player_vitals(
+					root,
+					asset_server.as_deref(),
+					&fonts,
+					&health_config,
+					Entity::PLACEHOLDER,
+				);
 			}
 			if config.0.score {
 				spawn_combat_score(root, &fonts);
@@ -288,7 +297,8 @@ fn spawn_combat_hud(
 		});
 }
 
-fn spawn_directional_damage_ring(root: &mut ChildSpawnerCommands) {
+fn spawn_directional_damage_ring(root: &mut ChildSpawnerCommands, assets: Option<&AssetServer>) {
+	let art = assets.map(|server| server.load("hud/inlay/incoming.png")).unwrap_or_default();
 	root.spawn((
 		Node {
 			position_type: PositionType::Absolute,
@@ -306,16 +316,13 @@ fn spawn_directional_damage_ring(root: &mut ChildSpawnerCommands) {
 				DamageTick { slot },
 				Node {
 					position_type: PositionType::Absolute,
-					left: Val::Px(-7.0),
-					top: Val::Px(-22.0),
-					width: Val::Px(14.0),
-					height: Val::Px(28.0),
-					border: UiRect::all(Val::Px(2.0)),
-					border_radius: BorderRadius::all(Val::Px(2.0)),
+					left: px(-WISP_SIZE.x * 0.5),
+					top: px(-WISP_SIZE.y * 0.5),
+					width: px(WISP_SIZE.x),
+					height: px(WISP_SIZE.y),
 					..default()
 				},
-				BackgroundColor(Color::srgba(1.0, 0.22, 0.16, 0.0)),
-				BorderColor::all(Color::srgba(1.0, 0.85, 0.7, 0.0)),
+				ImageNode::new(art.clone()),
 				UiTransform::IDENTITY,
 				Visibility::Hidden,
 				Pickable::IGNORE,
@@ -337,7 +344,7 @@ fn ingest_directional_damage(
 	};
 	let now = time.elapsed_secs();
 	for hit in hits.read() {
-		if players.get(hit.target).is_err() {
+		if players.get(hit.target).is_err() || hit.is_zero_effect() {
 			continue;
 		}
 		let origin = hit
@@ -345,7 +352,13 @@ fn ingest_directional_damage(
 			.and_then(|source| transforms.get(source).ok())
 			.map(GlobalTransform::translation)
 			.unwrap_or(hit.point);
-		assign_tick(&mut ticks.0, camera, origin, now);
+		// Store the bearing at impact. Camera offsets in third person and
+		// subsequent player movement must not reverse a close rear hit.
+		let Ok(target) = transforms.get(hit.target) else { continue };
+		let bearing = origin - target.translation();
+		if bearing.is_finite() && bearing.xz().length_squared() > 1e-6 {
+			assign_tick(&mut ticks.0, camera, bearing, now);
+		}
 	}
 }
 
@@ -353,13 +366,7 @@ fn update_directional_damage(
 	time: Res<Time>,
 	cameras: Query<&GlobalTransform, With<Camera3d>>,
 	mut ticks: ResMut<DamageTicks>,
-	mut nodes: Query<(
-		&DamageTick,
-		&mut UiTransform,
-		&mut BackgroundColor,
-		&mut BorderColor,
-		&mut Visibility,
-	)>,
+	mut nodes: Query<(&DamageTick, &mut UiTransform, &mut ImageNode, &mut Visibility)>,
 ) {
 	let now = time.elapsed_secs();
 	for slot in &mut ticks.0 {
@@ -368,12 +375,12 @@ fn update_directional_damage(
 		}
 	}
 	let Ok(camera) = cameras.single() else {
-		for (_, _, _, _, mut visibility) in &mut nodes {
+		for (_, _, _, mut visibility) in &mut nodes {
 			*visibility = Visibility::Hidden;
 		}
 		return;
 	};
-	for (tick, mut transform, mut fill, mut border, mut visibility) in &mut nodes {
+	for (tick, mut transform, mut image, mut visibility) in &mut nodes {
 		let Some(live) = ticks.0[tick.slot] else {
 			*visibility = Visibility::Hidden;
 			continue;
@@ -381,11 +388,17 @@ fn update_directional_damage(
 		let age = now - live.born;
 		let alpha = indicator_alpha(age);
 		let yaw = incoming_yaw(camera, live.origin);
-		let offset = indicator_offset(yaw, INDICATOR_RADIUS);
+		let kick = (1. - age / 0.19).clamp(0., 1.).powi(2);
+		let progress = (age / INDICATOR_LIFE).clamp(0., 1.);
+		let offset = indicator_offset(yaw, INDICATOR_RADIUS + 12. * kick + 14. * progress);
 		transform.translation = Val2::px(offset.x, offset.y);
 		transform.rotation = Rot2::radians(yaw);
-		fill.0 = Color::srgba(1.0, 0.22, 0.16, alpha);
-		*border = BorderColor::all(Color::srgba(1.0, 0.9, 0.75, alpha * 0.9));
+		transform.scale = Vec2::new(0.86 + 0.32 * progress, 1. + 0.17 * kick);
+		let frame = ((progress * WISP_FRAMES as f32) as usize).min(WISP_FRAMES - 1);
+		let size = WISP_SIZE * 2.;
+		let min = Vec2::new(0., size.y * frame as f32);
+		image.rect = Some(Rect { min, max: min + size });
+		image.color = Color::WHITE.with_alpha(alpha);
 		*visibility = gameplay_hud_visibility(true);
 	}
 }
@@ -406,13 +419,13 @@ fn ingest_hit_markers(
 	};
 	let now = time.elapsed_secs();
 	for hit in hits.read() {
-		if hit.source != Some(player) {
+		if hit.source != Some(player) || hit.target == player || hit.is_zero_effect() {
 			continue;
 		}
 		let points = hit_points(targets.get(hit.target).ok(), hit.point);
 		spawn_hit_marker(&mut commands, hud, hit.point, now, points);
 		if hit.remaining <= 0.0 {
-			spawn_hit_marker(&mut commands, hud, hit.point + Vec3::Y * 0.16, now, DOWN_POINTS);
+			spawn_hit_marker(&mut commands, hud, hit.point, now, DOWN_POINTS);
 		}
 	}
 }
@@ -443,6 +456,8 @@ fn spawn_hit_marker(commands: &mut Commands, hud: Entity, world: Vec3, born: f32
 			Text::new(hit_marker_label(points)),
 			TextFont { font_size: FontSize::Px(size), ..default() },
 			TextColor(fill),
+			TextShadow { offset: Vec2::new(1., 1.5), color: Color::BLACK },
+			Visibility::Hidden,
 			Pickable::IGNORE,
 		));
 	});
@@ -451,30 +466,43 @@ fn spawn_hit_marker(commands: &mut Commands, hud: Entity, world: Vec3, born: f32
 fn update_hit_markers(
 	time: Res<Time>,
 	cameras: Query<(&Camera, &GlobalTransform), With<Camera3d>>,
-	mut markers: Query<(Entity, &HitMarker, &mut Node, &mut TextColor, &mut Visibility)>,
+	mut markers: Query<(
+		Entity,
+		&HitMarker,
+		&mut Node,
+		&mut TextColor,
+		&mut TextShadow,
+		&mut Visibility,
+	)>,
 	mut commands: Commands,
 ) {
 	let now = time.elapsed_secs();
-	let Ok((camera, camera_transform)) = cameras.single() else {
-		for (_, _, _, _, mut visibility) in &mut markers {
-			*visibility = Visibility::Hidden;
-		}
-		return;
-	};
-	for (entity, marker, mut node, mut color, mut visibility) in &mut markers {
+	for (entity, marker, mut node, mut color, mut shadow, mut visibility) in &mut markers {
 		let age = now - marker.born;
 		if age >= POPUP_LIFE {
 			commands.entity(entity).try_despawn();
 			continue;
 		}
-		let Ok(screen) = camera.world_to_viewport(camera_transform, marker.world) else {
+		let Some(ndc) = cameras
+			.single()
+			.ok()
+			.and_then(|(camera, view)| camera.world_to_ndc(view, marker.world))
+			.filter(|p| {
+				p.is_finite() && p.xy().abs().max_element() <= 1. && (0.0..=1.0).contains(&p.z)
+			})
+		else {
 			*visibility = Visibility::Hidden;
 			continue;
 		};
+		// Leave the aiming mark clear. Keep a fixed line gap at every zoom.
 		let rise = age / POPUP_LIFE * POPUP_RISE;
-		node.left = Val::Px(screen.x - 16.0);
-		node.top = Val::Px(screen.y - 18.0 - rise);
-		color.0 = hit_marker_style(marker.points).0.with_alpha(marker_alpha(age));
+		node.left = Val::Percent((1. + ndc.x) * 50.);
+		node.top = Val::Percent((1. - ndc.y) * 50.);
+		node.margin.left = px(20);
+		node.margin.top = px(-19. - rise - if marker.points == DOWN_POINTS { 24. } else { 0. });
+		let alpha = marker_alpha(age);
+		color.0 = hit_marker_style(marker.points).0.with_alpha(alpha);
+		shadow.color = Color::srgba(0.04, 0.10, 0.13, alpha * 0.95);
 		*visibility = gameplay_hud_visibility(true);
 	}
 }
@@ -485,11 +513,11 @@ fn hit_marker_label(points: u8) -> String {
 
 fn hit_marker_style(points: u8) -> (Color, f32) {
 	if points >= DOWN_POINTS {
-		(Color::srgb(1.0, 0.82, 0.28), 28.0)
+		(Color::srgb(1.0, 0.78, 0.36), 23.0)
 	} else if points >= HEAD_POINTS {
-		(Color::srgb(0.42, 0.86, 1.0), 24.0)
+		(Color::srgb(0.45, 0.96, 0.83), 21.0)
 	} else {
-		(Color::srgb(0.92, 0.98, 1.0), 22.0)
+		(Color::srgb(1., 0.94, 0.79), 18.0)
 	}
 }
 
@@ -530,8 +558,9 @@ fn assign_tick(
 
 /// Camera-local yaw: 0 is forward / screen-up, positive is clockwise (right).
 fn incoming_yaw(camera: &GlobalTransform, origin: Vec3) -> f32 {
-	let local = camera.rotation().inverse() * (origin - camera.translation());
-	local.x.atan2(-local.z)
+	let right = camera.right().xz().normalize_or_zero();
+	let forward = Vec2::new(right.y, -right.x);
+	origin.xz().dot(right).atan2(origin.xz().dot(forward))
 }
 
 fn indicator_offset(yaw: f32, radius: f32) -> Vec2 {
@@ -750,6 +779,16 @@ mod tests {
 		assert_eq!(rebound.0, bar.0, "the player widget is persistent");
 		assert_eq!(rebound.1, second);
 		Ok(())
+	}
+
+	#[test]
+	fn close_rear_hits_ignore_camera_offset_and_pitch() {
+		let camera = GlobalTransform::from(
+			Transform::from_xyz(0., 3., 6.).with_rotation(Quat::from_rotation_x(-0.8)),
+		);
+		let rear = indicator_offset(incoming_yaw(&camera, Vec3::Z), 100.);
+		assert!(rear.y > 99.);
+		assert!(indicator_offset(incoming_yaw(&camera, Vec3::X), 100.).x > 99.);
 	}
 
 	#[test]

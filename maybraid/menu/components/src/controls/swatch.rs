@@ -3,24 +3,22 @@
 use bevy::prelude::*;
 use bevy::ui_widgets::Button;
 
-use crate::theme::{
-	PANEL_CHIP_GAP, PANEL_SWATCH_SIZE, TEXT_YELLOW, TEXT_YELLOW_FAINT, TILE_FOCUS_PAD,
-};
+use crate::theme::{PANEL_CHIP_GAP, PANEL_SWATCH_SIZE, RIVER_MIST, RIVER_PAPER, TILE_FOCUS_PAD};
 
 /// Parse `#RRGGBB`; malformed input falls back to faint yellow.
 pub fn color_from_hex(hex: &str) -> Color {
 	let hex = hex.strip_prefix('#').unwrap_or(hex);
 	if hex.len() != 6 {
-		return TEXT_YELLOW_FAINT;
+		return RIVER_MIST;
 	}
 	let Ok(red) = u8::from_str_radix(&hex[0..2], 16) else {
-		return TEXT_YELLOW_FAINT;
+		return RIVER_MIST;
 	};
 	let Ok(green) = u8::from_str_radix(&hex[2..4], 16) else {
-		return TEXT_YELLOW_FAINT;
+		return RIVER_MIST;
 	};
 	let Ok(blue) = u8::from_str_radix(&hex[4..6], 16) else {
-		return TEXT_YELLOW_FAINT;
+		return RIVER_MIST;
 	};
 	Color::srgb(red as f32 / 255.0, green as f32 / 255.0, blue as f32 / 255.0)
 }
@@ -38,17 +36,18 @@ pub fn spawn_swatch(
 		crate::controls::tile::HoverTile {
 			equipped: selected,
 			preserve_fill: true,
-			face: TEXT_YELLOW,
+			face: RIVER_PAPER,
 		},
 		extra,
 		Node {
 			width: Val::Px(PANEL_SWATCH_SIZE),
 			height: Val::Px(PANEL_SWATCH_SIZE),
+			border_radius: BorderRadius::MAX,
 			flex_shrink: 0.0,
 			border: UiRect::all(Val::Px(if selected { 2.0 } else { 1.0 })),
 			..default()
 		},
-		BorderColor::all(if selected { TEXT_YELLOW } else { TEXT_YELLOW_FAINT }),
+		BorderColor::all(if selected { RIVER_PAPER } else { RIVER_MIST }),
 		BackgroundColor(color_from_hex(hex)),
 		Outline::new(Val::Px(2.0), Val::Px(2.0), Color::NONE),
 	));
@@ -79,7 +78,7 @@ pub fn spawn_swatch_row(
 #[cfg(test)]
 mod tests {
 	use super::color_from_hex;
-	use crate::theme::TEXT_YELLOW_FAINT;
+	use crate::theme::RIVER_MIST;
 
 	#[test]
 	fn parses_rrggbb() {
@@ -90,6 +89,6 @@ mod tests {
 
 	#[test]
 	fn malformed_falls_back() {
-		assert_eq!(color_from_hex("zzz"), TEXT_YELLOW_FAINT);
+		assert_eq!(color_from_hex("zzz"), RIVER_MIST);
 	}
 }

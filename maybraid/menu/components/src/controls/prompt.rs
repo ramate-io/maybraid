@@ -11,7 +11,7 @@ use crate::theme::{
 	BARLOW_SEMIBOLD, CORNER_BOTTOM, PANEL_BLOCK_FONT_SIZE, PANEL_GROUP_FONT_SIZE, PROMPT_KEY_BACK,
 	PROMPT_KEY_CREATE, PROMPT_KEY_DELETE, PROMPT_KEY_DROP, PROMPT_KEY_EDIT, PROMPT_KEY_SELECT,
 	PROMPT_KEY_UNEQUIP, PROMPT_PAD_BACK, PROMPT_PAD_CREATE, PROMPT_PAD_DELETE, PROMPT_PAD_DROP,
-	PROMPT_PAD_EDIT, PROMPT_PAD_SELECT, PROMPT_PAD_UNEQUIP, TEXT_YELLOW,
+	PROMPT_PAD_EDIT, PROMPT_PAD_SELECT, PROMPT_PAD_UNEQUIP, RIVER_PAPER,
 };
 use crate::HudFonts;
 
@@ -142,7 +142,7 @@ impl GalleryPromptKind {
 	}
 
 	pub fn needs_character(self) -> bool {
-		matches!(self, Self::Edit | Self::Delete)
+		matches!(self, Self::Select | Self::Edit | Self::Delete)
 	}
 }
 
@@ -220,7 +220,7 @@ fn spawn_prompt_chip(
 		chip.spawn((
 			Text::new(kind.label()),
 			fonts.item(PANEL_GROUP_FONT_SIZE),
-			TextColor(TEXT_YELLOW),
+			TextColor(RIVER_PAPER),
 			Pickable::IGNORE,
 		));
 	});
@@ -313,7 +313,7 @@ fn gallery_prompt_chip_scene(
 			~{GalleryPromptGlyph(kind)}
 			ImageNode {
 				image: icon,
-				color: TEXT_YELLOW,
+				color: RIVER_PAPER,
 			}
 			Node {
 				width: px(GALLERY_PROMPT_ICON_PX),
@@ -328,7 +328,7 @@ fn gallery_prompt_chip_scene(
 				font: FontSourceTemplate::Handle(BARLOW_SEMIBOLD),
 				font_size: px(PANEL_BLOCK_FONT_SIZE),
 			}
-			TextColor(TEXT_YELLOW)
+			TextColor(RIVER_PAPER)
 			TextLayout::new(Justify::Left, bevy::text::LineBreak::NoWrap)
 			Pickable::IGNORE
 		}),
@@ -439,7 +439,7 @@ mod tests {
 		assert_eq!(GalleryPromptKind::Create.label(), "Create");
 		assert!(GalleryPromptKind::Edit.needs_character());
 		assert!(GalleryPromptKind::Delete.needs_character());
-		assert!(!GalleryPromptKind::Select.needs_character());
+		assert!(GalleryPromptKind::Select.needs_character());
 		assert!(!GalleryPromptKind::Back.needs_character());
 		assert!(!GalleryPromptKind::Create.needs_character());
 	}

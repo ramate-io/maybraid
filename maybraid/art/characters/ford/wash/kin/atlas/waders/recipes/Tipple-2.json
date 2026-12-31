@@ -1,0 +1,12 @@
+{
+  "fit": "Tipple",
+  "palette": "ford",
+  "swap": {
+    "body": "Tipple.body.2",
+    "bill": "Tipple.bill.2",
+    "crest": "Tipple.crest.2",
+    "legs": "Tipple.legs.2",
+    "wings": "Tipple.wings.2",
+    "tail": "Tipple.tail.2"
+  }
+}

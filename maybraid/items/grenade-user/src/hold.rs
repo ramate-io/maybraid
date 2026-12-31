@@ -84,6 +84,26 @@ pub fn realize_held_grenade_visuals(
 	}
 }
 
+pub(crate) fn sync_held_fuses(
+	users: Query<(&GrenadeUser, &GrenadeThrow, &InventoryUser)>,
+	bags: Query<&Inventory>,
+	held: Query<&MeshMaterial3d<GrenadeMaterial>, With<HeldGrenade>>,
+	mut materials: ResMut<Assets<GrenadeMaterial>>,
+) {
+	for (user, throw, carrier) in &users {
+		let Ok(handle) = held.get(user.held) else { continue };
+		let Some(stats) = bags
+			.get(carrier.bag)
+			.ok()
+			.and_then(Inventory::primary_weapon)
+			.and_then(InventoryItem::grenade_stats)
+		else {
+			continue;
+		};
+		GrenadeMaterial::sync(&mut materials, &handle.0, stats, throw.live_fuse());
+	}
+}
+
 pub fn stamp_holding_grenade(
 	mut commands: Commands,
 	users: Query<&GrenadeThrow, With<GrenadeUser>>,
@@ -449,6 +469,47 @@ mod tests {
 	use bevy::ecs::system::RunSystemOnce;
 
 	use super::*;
+
+	#[test]
+	fn held_windows_follow_the_owned_finish_and_cook_clock() {
+		let mut world = World::new();
+		world.init_resource::<Assets<GrenadeMaterial>>();
+		let handle = world.resource_mut::<Assets<GrenadeMaterial>>().add(grenade_material());
+		let held = world
+			.spawn((HeldGrenade { scale: HELD_SCALE }, MeshMaterial3d(handle.clone())))
+			.id();
+		let stats = GrenadeStats { blast_radius: 12., ..GrenadeStats::standard() };
+		let bag = world
+			.spawn(Inventory {
+				items: vec![InventoryItem::grenade(Default::default(), stats)],
+				weapons: vec![0],
+				..default()
+			})
+			.id();
+		let owner = world
+			.spawn((
+				InventoryUser::carrying(bag),
+				GrenadeUser::holding(held),
+				GrenadeThrow::default(),
+			))
+			.id();
+		for remaining in [Some(1.25), Some(0.5), None] {
+			*world.get_mut::<GrenadeThrow>(owner).unwrap() = if let Some(fuse) = remaining {
+				GrenadeThrow {
+					phase: GrenadePhase::Cooking { age: stats.fuse - fuse },
+					fuse,
+					..default()
+				}
+			} else {
+				GrenadeThrow::default()
+			};
+			world.run_system_once(sync_held_fuses).unwrap();
+			assert_eq!(
+				world.resource::<Assets<GrenadeMaterial>>().get(&handle).unwrap().params,
+				GrenadeMaterial::for_stats(stats, remaining).params
+			);
+		}
+	}
 
 	#[test]
 	fn pose_queries_do_not_alias_transform() -> anyhow::Result<()> {

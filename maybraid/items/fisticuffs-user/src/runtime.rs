@@ -24,6 +24,12 @@ pub fn register_fisticuffs_user_runtime(app: &mut App) {
 	app.init_resource::<FisticuffsUserRuntime>()
 		.add_message::<FisticuffsStrike>()
 		.add_message::<FisticuffsImpact>()
+		.add_systems(
+			Update,
+			crate::blades::pose
+				.in_set(player::PlayerPoseSystems::Item)
+				.after(player::PlayerSystems::Intent),
+		)
 		.add_observer(drive::apply_attack_routing)
 		.add_observer(drive::apply_attack_intents)
 		.add_systems(
@@ -39,7 +45,7 @@ pub fn register_fisticuffs_user_runtime(app: &mut App) {
 		)
 		.add_systems(
 			PostUpdate,
-			sensor::resolve_fist_hits
+			(sensor::resolve_fist_hits, crate::contact::resolve)
 				.after(bevy::transform::TransformSystems::Propagate)
 				.before(damage::DamageSystems::Apply),
 		)
@@ -57,7 +63,7 @@ pub fn register_fisticuffs_user_runtime(app: &mut App) {
 pub fn teardown_fisticuffs(commands: &mut Commands, user: Entity, fisticuffs: &mut FisticuffsUser) {
 	fisticuffs.state.cancel();
 	if let Ok(mut entity) = commands.get_entity(user) {
-		entity.remove::<FisticuffsUser>();
+		entity.remove::<(FisticuffsUser, maybraid_character_controller::PairedSticks)>();
 	}
 }
 
@@ -78,7 +84,10 @@ fn realize_equipment_hold(mut commands: Commands, pending: Query<(Entity, &Pendi
 			continue;
 		}
 		if let Ok(mut entity) = commands.get_entity(entity) {
-			entity.try_insert(FisticuffsUser::default());
+			entity.try_insert((
+				FisticuffsUser::default(),
+				maybraid_character_controller::PairedSticks::default(),
+			));
 			EquippedItemHandler::Fisticuffs.install(&mut entity);
 		}
 	}

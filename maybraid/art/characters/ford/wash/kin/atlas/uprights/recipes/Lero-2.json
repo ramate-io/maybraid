@@ -1,0 +1,11 @@
+{
+  "fit": "Lero",
+  "palette": "ford",
+  "swap": {
+    "body": "Lero.body.2",
+    "coat": "Lero.coat.2",
+    "sleeves": "Lero.sleeves.2",
+    "head": "Lero.head.2",
+    "tail": "Lero.tail.2"
+  }
+}

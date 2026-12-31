@@ -1,0 +1,11 @@
+{
+  "fit": "Tuberwaber",
+  "palette": "ford",
+  "swap": {
+    "body": "Tuberwaber.body.1",
+    "coat": "Tuberwaber.coat.1",
+    "sleeves": "Tuberwaber.sleeves.1",
+    "head": "Tuberwaber.head.1",
+    "crown": "Tuberwaber.crown.1"
+  }
+}

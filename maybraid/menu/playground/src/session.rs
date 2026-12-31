@@ -3,7 +3,7 @@
 use bevy::prelude::*;
 use character_creation_menus::{CharacterMenu, MenuEvent};
 use character_inventory_user::{spawn_bag, InventoryUser, InventoryUserPlugin};
-use character_items::Inventory;
+use character_items::{clothing::Wardrobe, Inventory, InventoryItem, ItemRng};
 use character_model_user::{
 	list_summaries, spawn_model, CharacterModel, CharacterModelUser, CharacterModelUserPlugin,
 };
@@ -154,10 +154,47 @@ pub fn save_editing_character(
 	id: CharacterId,
 	menu: &CharacterMenu,
 ) -> Result<(), PersistError> {
-	let inventory = menu.inventory.clone().unwrap_or_default();
-	let model = CharacterModel::new(id, menu.saved_name(), menu.appearance());
+	persist_character(root, id, menu).map(|_| ())
+}
+
+fn persist_character(
+	root: &SaveRoot,
+	id: CharacterId,
+	menu: &CharacterMenu,
+) -> Result<Option<Vec<InventoryItem>>, PersistError> {
+	let appearance = menu.appearance();
+	let inventory = if menu.is_create() {
+		let wardrobe = match &appearance {
+			characters::CharacterAppearance::Braidman(config) if config.kin.is_some() => {
+				Wardrobe::Kin
+			}
+			_ => Wardrobe::Classic,
+		};
+		// Retry a failed save with exactly the same grant for this character.
+		let mut rng = ItemRng::from_seed(id.0 as u64 ^ (id.0 >> 64) as u64);
+		Inventory::with_starter_outfit(rng.starter_loadout_for(wardrobe))
+	} else {
+		menu.inventory.clone().unwrap_or_default()
+	};
+	let model = CharacterModel::new(id, menu.saved_name(), appearance);
 	character_model_user::save(root, &model)?;
 	character_inventory_user::save(root, id, &inventory)?;
+	Ok(menu.is_create().then_some(inventory.items))
+}
+
+/// Both Save and Start show exactly the items persisted for a new character.
+pub(crate) fn save_and_activate_character(
+	commands: &mut Commands,
+	root: &SaveRoot,
+	id: CharacterId,
+	menu: &CharacterMenu,
+) -> Result<(), PersistError> {
+	let grant = persist_character(root, id, menu)?;
+	set_active_character(commands, root, id);
+	if let Some(items) = grant {
+		end_character_editor(commands);
+		menu_screens::request_show_spin_reveal(commands, items);
+	}
 	Ok(())
 }
 
@@ -478,7 +515,7 @@ fn open_create_character_hud(
 	let Some(ready) = ready.read().last() else {
 		return;
 	};
-	let inventory = Inventory::with_starter_outfit(ready.items.clone());
+	*menu_state = CharacterMenuState::for_create(Vec::new());
 	commands.insert_resource(EditingCharacter { id: ready.id });
 	commands.remove_resource::<CharacterEditBaseline>();
 	commands.remove_resource::<CharacterEditorExit>();
@@ -486,11 +523,10 @@ fn open_create_character_hud(
 		&mut commands,
 		&sessions,
 		ready.id,
-		String::from("Unnamed"),
-		characters::CharacterAppearance::default(),
-		inventory,
+		menu_state.0.saved_name(),
+		menu_state.0.appearance(),
+		Inventory::default(),
 	);
-	*menu_state = CharacterMenuState::for_create(ready.items.clone());
 	request_show_character(&mut commands);
 }
 
@@ -510,14 +546,13 @@ fn on_save_character(
 		warn!("save character: no editing id");
 		return;
 	};
-	if let Err(error) = save_editing_character(&save_root, editing.id, &menu_state.0) {
+	if let Err(error) =
+		save_and_activate_character(&mut commands, &save_root, editing.id, &menu_state.0)
+	{
 		warn!("failed to save character {}: {error}", editing.id.to_hex());
 		return;
 	}
-	set_active_character(&mut commands, &save_root, editing.id);
 	if menu_state.0.is_create() {
-		commands.remove_resource::<CharacterEditBaseline>();
-		request_show_gallery(&mut commands);
 		return;
 	}
 	if let Some(mut baseline) = baseline {
@@ -538,7 +573,7 @@ mod tests {
 	use bevy::ecs::system::RunSystemOnce;
 	use bevy::prelude::*;
 	use character_inventory_user::InventoryUser;
-	use character_items::{Inventory, ItemRng};
+	use character_items::{Inventory, InventoryItem};
 	use character_model_user::CharacterModelUser;
 	use character_persist::{CharacterId, SaveRoot};
 
@@ -559,17 +594,39 @@ mod tests {
 	}
 
 	#[test]
-	fn a_freshly_created_character_saves_and_loads() -> Result<(), Box<dyn std::error::Error>> {
+	fn grant_uses_final_appearance_and_is_not_repeated_on_edit(
+	) -> Result<(), Box<dyn std::error::Error>> {
+		use character_creation_menus::{CharacterMenu, ConceptSpecies, MenuEvent};
+		use menu_screens::SpinRevealItems;
+
 		let root = scratch_root();
-		for seed in 1..=16 {
-			let mut rng = ItemRng::from_seed(seed);
-			let items = rng.random_starter_loadout();
-			let menu = CharacterMenuState::for_create(items);
+		let mut menu = CharacterMenuState::for_create(Vec::new()).0;
+		menu.braidman.kin = Some(characters::kin::KinRecipe::dressed());
+		menu.name = "Fern".into();
+		assert!(menu.inventory.as_ref().unwrap().items.is_empty());
+		for (species, kin) in [(ConceptSpecies::Brodler, false), (ConceptSpecies::Braidman, true)] {
+			assert!(menu.apply(MenuEvent::SetSpecies(species)));
 			let id = CharacterId::new();
-			save_editing_character(&root, id, &menu.0)?;
+			let mut world = World::new();
+			super::save_and_activate_character(&mut world.commands(), &root, id, &menu)?;
+			world.flush();
 			let model = character_model_user::load(&root, id)?;
-			assert_eq!(model.id, id);
-			character_inventory_user::load(&root, id)?;
+			assert_eq!(model.appearance, menu.appearance());
+			assert_eq!(model.name, "Fern");
+			let mut bag = character_inventory_user::load(&root, id)?;
+			let grant = world.remove_resource::<SpinRevealItems>().ok_or("missing grant")?;
+			assert_eq!(grant.0, bag.items);
+			assert_eq!(bag.worn_items().count(), 2);
+			assert!(bag.items.iter().filter_map(InventoryItem::mesh).all(|mesh| mesh.is_kin()
+				&& (kin || character_items::ClothingMesh::FITTED_STARTERS.contains(&mesh))));
+			assert_eq!(world.resource::<super::ActiveCharacter>().id, id);
+
+			assert!(bag.unequip(0));
+			let saved = CharacterMenu::for_saved(model.name, &model.appearance, bag.clone());
+			super::save_and_activate_character(&mut world.commands(), &root, id, &saved)?;
+			world.flush();
+			assert!(!world.contains_resource::<SpinRevealItems>());
+			assert_eq!(character_inventory_user::load(&root, id)?, bag);
 		}
 		std::fs::remove_dir_all(&root.path)?;
 		Ok(())
@@ -668,6 +725,7 @@ mod tests {
 		world.insert_resource(CharacterEditorReturn::InGame);
 		world.insert_resource(super::EditingCharacter { id: CharacterId(3) });
 		world.insert_resource(CharacterEditBaseline {
+			kin: None,
 			name: String::from("Roamer"),
 			inventory: Inventory::default(),
 			lubikans: lubikans::LubikanOrder::default(),

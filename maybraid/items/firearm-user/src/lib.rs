@@ -7,6 +7,7 @@ mod aim;
 mod fire;
 mod hold;
 mod kit;
+mod packed;
 mod pose;
 mod presentation;
 mod reticle;
@@ -23,6 +24,7 @@ pub use fire::{apply_fire_intents, apply_fire_routing};
 pub use hold::{sync_hands_to_firearm, HoldingArms};
 pub use kit::{kit_from_spec, GeneratedFirearm};
 pub use maybraid_equipment::EquippedItemHandler;
+pub use packed::PackedFirearmPose;
 pub use pose::{
 	held_scale_from_bounds, pose_held_firearm, spawn_held_firearm, spawn_held_firearm_with,
 	spawn_held_kit, stamp_holding_arms, HeldFirearm,
@@ -88,7 +90,7 @@ pub struct FirearmUserSettings {
 impl Default for FirearmUserSettings {
 	fn default() -> Self {
 		Self {
-			sight_camera_back: 0.05,
+			sight_camera_back: 0.10,
 			held_length: 0.72,
 			stock_along_right_chest: 0.82,
 			stock_forward_of_arm_reach: 0.3,

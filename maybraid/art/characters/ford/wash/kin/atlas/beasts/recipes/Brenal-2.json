@@ -1,0 +1,10 @@
+{
+  "fit": "Brenal",
+  "palette": "ford",
+  "swap": {
+    "body": "Brenal.body.2",
+    "head": "Brenal.head.2",
+    "crest": "Brenal.crest.2",
+    "tail": "Brenal.tail.2"
+  }
+}

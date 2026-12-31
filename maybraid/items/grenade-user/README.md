@@ -2,6 +2,12 @@
 
 Held grenade, cook / windup / release, and owned recharge clocks.
 
+The shell color indicates blast radius. Indigo is under 10 m, jade is 10 m
+to under 11 m, and vermilion is 11 m or more. The ready charge glows turquoise.
+Pulling the pin turns the lamps amber. The two six-window displays on opposite
+sides of the belt count down together, turning red near detonation. A released
+or dropped charge shows the same remaining fuse it had in hand.
+
 Throw realization reads addressed
 [`EquippedItemUse`](../equipment/src/dispatch.rs) for the
 grenade [`EquippedItemHandler`](../equipment/src/dispatch.rs).

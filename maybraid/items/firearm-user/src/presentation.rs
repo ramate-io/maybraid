@@ -50,7 +50,9 @@ pub fn register_firearm_user_presentation(app: &mut App) {
 			(reticle::ingest_hit_markers, reticle::update_reticle)
 				.chain()
 				.after(TransformSystems::Propagate)
-				.after(DamageSystems::Apply),
+				.after(DamageSystems::Apply)
+				.after(bevy::camera::CameraUpdateSystems)
+				.before(bevy::ui::UiSystems::Layout),
 		)
 		.add_systems(
 			PostUpdate,

@@ -1,0 +1,17 @@
+{
+  "fit": "Mygr",
+  "palette": "ford",
+  "swap": {
+    "coat_tails": "Mygr.coat_tails.wind",
+    "clasp": "clasp.star",
+    "head": "Mygr.head.1",
+    "ears": "Mygr.ears.1"
+  },
+  "dyes": {
+    "copper": "c1a887",
+    "saffron": "efd6ac",
+    "pepper": "514358",
+    "plum": "384862",
+    "wine": "38666a"
+  }
+}

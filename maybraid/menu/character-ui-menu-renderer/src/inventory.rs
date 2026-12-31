@@ -13,7 +13,7 @@ use menu_components::{
 	InputPromptDevice, InventoryHudMenu, RotaryCaption, RotaryCaptionGroup, RotaryCaptionText,
 	RotaryCard, RotaryLayout, RotaryMotion, TileWrap, MENU_CLEAR, PANEL_HEADER_FONT_SIZE,
 	PANEL_ITEM_FONT_SIZE, PROMPT_PAD_NEXT_SECTION, PROMPT_PAD_PREVIOUS_SECTION,
-	PROMPT_PAD_TOGGLE_DRAWER, TEXT_YELLOW, TEXT_YELLOW_FAINT,
+	PROMPT_PAD_TOGGLE_DRAWER, RIVER_MIST, RIVER_PAPER,
 };
 
 use crate::sink::MenuThumbnailContext;
@@ -410,7 +410,7 @@ pub fn fill_inventory_screen<E: Copy + Send + Sync + 'static, C: MenuThumbnailCo
 						"Equipped Items",
 						(!interactive).then_some(equipped_count.as_str()),
 						PANEL_ITEM_FONT_SIZE,
-						TEXT_YELLOW,
+						RIVER_PAPER,
 					);
 					let mut list_root = aiop.spawn((
 						InventoryScreenArea(InventoryRegion::Equipped),
@@ -567,7 +567,7 @@ pub fn fill_inventory_screen<E: Copy + Send + Sync + 'static, C: MenuThumbnailCo
 							"Pick Items",
 							Some(&format!("{} owned", choices.len())),
 							PANEL_ITEM_FONT_SIZE,
-							TEXT_YELLOW,
+							RIVER_PAPER,
 						);
 						slots.menus[0] = match session.drawer {
 							InventoryDrawerMode::Rotary => spawn_rotary_carousel(
@@ -649,7 +649,7 @@ fn spawn_inventory_folder_header(
 			bevy::picking::hover::Hovered::default(),
 			InventoryFolderHeader(section),
 			HudMenuItem { menu, index },
-			HoverTile { equipped: false, preserve_fill: false, face: TEXT_YELLOW },
+			HoverTile { equipped: false, preserve_fill: false, face: RIVER_PAPER },
 			Node {
 				width: Val::Percent(100.0),
 				height: Val::Px(38.0),
@@ -672,7 +672,7 @@ fn spawn_inventory_folder_header(
 				// ASCII folder indicators are supported by the shared HUD font.
 				Text::new(if expanded { "-" } else { "+" }),
 				fonts.item(18.0),
-				TextColor(TEXT_YELLOW),
+				TextColor(RIVER_PAPER),
 				Node { min_width: Val::Px(14.0), ..default() },
 				Pickable::IGNORE,
 			));
@@ -685,7 +685,7 @@ fn spawn_inventory_folder_header(
 				TileWrap,
 				Text::new(label),
 				fonts.item(PANEL_ITEM_FONT_SIZE),
-				TextColor(TEXT_YELLOW),
+				TextColor(RIVER_PAPER),
 				Node { flex_grow: 1.0, min_width: Val::Px(0.0), ..default() },
 				Pickable::IGNORE,
 			));
@@ -693,7 +693,7 @@ fn spawn_inventory_folder_header(
 				TileWrap,
 				Text::new(format!("{equipped}/{capacity}")),
 				fonts.item(12.0),
-				TextColor(TEXT_YELLOW_FAINT),
+				TextColor(RIVER_MIST),
 				Pickable::IGNORE,
 			));
 		});
@@ -753,7 +753,7 @@ fn spawn_inventory_header(
 						section.label(),
 						None,
 						PANEL_HEADER_FONT_SIZE,
-						TEXT_YELLOW,
+						RIVER_PAPER,
 					);
 					if section_controls {
 						spawn_inventory_icon_button(
@@ -794,7 +794,7 @@ fn spawn_inventory_header(
 					mode.spawn((
 						Text::new(label),
 						fonts.item(15.0),
-						TextColor(TEXT_YELLOW_FAINT),
+						TextColor(RIVER_MIST),
 						Pickable::IGNORE,
 					));
 				});
@@ -1077,7 +1077,7 @@ fn spawn_rotary_button<E: Copy + Send + Sync + 'static>(
 	layout: RotaryLayout,
 	extra: impl Bundle,
 ) {
-	let face = if choice.selected { TEXT_YELLOW } else { TEXT_YELLOW_FAINT };
+	let face = if choice.selected { RIVER_PAPER } else { RIVER_MIST };
 	parent
 		.spawn((
 			Button::default(),
@@ -1187,7 +1187,7 @@ fn spawn_rotary_button<E: Copy + Send + Sync + 'static>(
 								TileWrap,
 								Text::new(choice.detail.clone()),
 								fonts.item(metrics.rotary_detail_px),
-								TextColor(TEXT_YELLOW_FAINT),
+								TextColor(RIVER_MIST),
 								TextLayout::new(
 									bevy::text::Justify::Center,
 									bevy::text::LineBreak::WordOrCharacter,
@@ -1260,7 +1260,7 @@ fn spawn_compact_gallery_button<E: Copy + Send + Sync + 'static>(
 	metrics: InventoryItemMetrics,
 	extra: impl Bundle,
 ) {
-	let face = if choice.selected { TEXT_YELLOW } else { TEXT_YELLOW_FAINT };
+	let face = if choice.selected { RIVER_PAPER } else { RIVER_MIST };
 	parent
 		.spawn((
 			Button::default(),
@@ -1282,7 +1282,7 @@ fn spawn_compact_gallery_button<E: Copy + Send + Sync + 'static>(
 				overflow: Overflow::clip(),
 				..default()
 			},
-			BorderColor::all(if choice.selected { TEXT_YELLOW } else { Color::NONE }),
+			BorderColor::all(if choice.selected { RIVER_PAPER } else { Color::NONE }),
 			BackgroundColor(Color::NONE),
 			Outline::new(Val::Px(2.0), Val::Px(2.0), Color::NONE),
 		))
@@ -1384,7 +1384,7 @@ fn spawn_equipped_slot<E: Copy + Send + Sync + 'static, C: MenuThumbnailContext>
 		},
 	);
 	let (thumbnail, viewport, tint) = image;
-	let face = if tile.selected { TEXT_YELLOW } else { TEXT_YELLOW_FAINT };
+	let face = if tile.selected { RIVER_PAPER } else { RIVER_MIST };
 	let mut row = parent.spawn((
 		Button::default(),
 		bevy::picking::hover::Hovered::default(),
@@ -1404,7 +1404,7 @@ fn spawn_equipped_slot<E: Copy + Send + Sync + 'static, C: MenuThumbnailContext>
 			position_type: PositionType::Relative,
 			..default()
 		},
-		BorderColor::all(if tile.selected { TEXT_YELLOW } else { Color::NONE }),
+		BorderColor::all(if tile.selected { RIVER_PAPER } else { Color::NONE }),
 		BackgroundColor(Color::NONE),
 		Outline::new(Val::Px(2.0), Val::Px(2.0), Color::NONE),
 	));
@@ -1518,7 +1518,7 @@ fn spawn_inventory_rank_badge(
 				..default()
 			},
 			UiTransform { rotation: Rot2::radians(angle), ..default() },
-			BackgroundColor(TEXT_YELLOW),
+			BackgroundColor(RIVER_PAPER),
 			Pickable::IGNORE,
 		));
 		badge.spawn((
@@ -1543,7 +1543,7 @@ fn spawn_empty_slot(
 	metrics: InventoryItemMetrics,
 ) {
 	// Match the dim idle text used by locked TemporarilyRemoved menu rows.
-	let face = if interactive { TEXT_YELLOW } else { TEXT_YELLOW_FAINT };
+	let face = if interactive { RIVER_PAPER } else { RIVER_MIST };
 	let mut slot = parent.spawn((
 		Node {
 			width: Val::Percent(100.0),
@@ -1601,7 +1601,7 @@ fn spawn_empty_storage(parent: &mut ChildSpawnerCommands, fonts: &HudFonts) {
 				empty,
 				fonts.item(PANEL_ITEM_FONT_SIZE),
 				"No owned items",
-				TEXT_YELLOW_FAINT,
+				RIVER_MIST,
 				bevy::text::Justify::Center,
 			);
 		});
@@ -1712,7 +1712,7 @@ fn catalog_image<E, C: MenuThumbnailContext>(
 	let thumbnail = if viewport.is_some() {
 		None
 	} else {
-		choice.image_key.and_then(|key| thumbnails.image_for_key(key)).or_else(|| {
+		crate::sink::catalog_art(choice, thumbnails).or_else(|| {
 			(!choice.path.is_empty())
 				.then(|| {
 					thumbnails.image_for_asset(
@@ -1725,7 +1725,7 @@ fn catalog_image<E, C: MenuThumbnailContext>(
 				.flatten()
 		})
 	};
-	let tint = choice.image_key.map(|key| thumbnails.tint_for_key(key)).unwrap_or(Color::WHITE);
+	let tint = crate::sink::catalog_tint(choice, thumbnails);
 	(thumbnail, viewport, tint)
 }
 
@@ -1745,7 +1745,7 @@ fn current_equipped_rank<E>(choice: &GridCatalogChoice<E>) -> Option<u8> {
 mod tests {
 	use super::*;
 	use bevy::ecs::system::RunSystemOnce;
-	use menu_components::{HudFonts, TEXT_DEEP_BLUE};
+	use menu_components::{HudFonts, RIVER_INK};
 
 	fn grid_section(section: InventorySection, capacity: usize) -> MenuNode<()> {
 		MenuNode::Section {
@@ -1788,6 +1788,7 @@ mod tests {
 	fn clothing_choices(count: usize) -> Vec<GridCatalogChoice<u8>> {
 		(0..count)
 			.map(|index| GridCatalogChoice {
+				silhouette: None,
 				label: format!("item-{index}"),
 				detail: "W10".into(),
 				path: "",
@@ -1800,6 +1801,46 @@ mod tests {
 				event: Some(index as u8),
 			})
 			.collect()
+	}
+
+	#[test]
+	fn inventory_uses_masks_and_menu_colors_for_tanz_and_lubikan() -> anyhow::Result<()> {
+		use character_ui_menu::{SilhouetteInk, ThumbnailCamera};
+		use menu_components::theme::{LUBIKAN_INK, TANZ_INK};
+
+		struct Masks;
+		impl MenuThumbnailContext for Masks {
+			fn image_for_asset(
+				&mut self,
+				_: &'static str,
+				_: &'static str,
+				_: Color,
+				_: ThumbnailCamera,
+			) -> Option<Handle<Image>> {
+				None
+			}
+
+			fn silhouette_for_key(&mut self, key: u64) -> Option<Handle<Image>> {
+				(key == 42).then(Handle::default)
+			}
+		}
+
+		let mut choice = clothing_choices(1).pop().ok_or_else(|| anyhow::anyhow!("no tile"))?;
+		choice.image_key = Some(42);
+		for (role, color) in [
+			(SilhouetteInk::Tanz, TANZ_INK),
+			(SilhouetteInk::Lubikan, LUBIKAN_INK),
+		] {
+			choice.silhouette = Some(role);
+			let (image, _, tint) = catalog_image(&choice, &mut Masks);
+			assert!(image.is_some());
+			assert_eq!(tint, color);
+		}
+		choice.silhouette = None;
+		let (image, _, tint) = catalog_image(&choice, &mut Masks);
+		assert!(image.is_none());
+		assert_eq!(tint, Color::WHITE);
+		Ok(())
 	}
 
 	fn clothing_inventory_node(count: usize) -> anyhow::Result<MenuNode<u8>> {
@@ -2068,6 +2109,7 @@ mod tests {
 				.into_iter()
 				.enumerate()
 				.map(|(index, rank)| GridCatalogChoice {
+					silhouette: None,
 					label: format!("item-{index}"),
 					detail: String::new(),
 					path: "",
@@ -2171,6 +2213,7 @@ mod tests {
 			.map(|item_key| EquipmentChoice {
 				item_key,
 				tile: GridCatalogChoice::<()> {
+					silhouette: None,
 					label: format!("account-{item_key}"),
 					detail: "Always equipped".into(),
 					path: "",
@@ -2443,7 +2486,7 @@ mod tests {
 				.map_err(|error| anyhow::anyhow!("folder focus paint: {error}"))?;
 			assert_eq!(
 				app.world().get::<BackgroundColor>(header).map(|color| color.0),
-				Some(TEXT_YELLOW),
+				Some(RIVER_PAPER),
 			);
 			let captions = app
 				.world()
@@ -2464,7 +2507,7 @@ mod tests {
 				assert!(app.world().get::<TileWrap>(*caption).is_some());
 				assert_eq!(
 					app.world().get::<TextColor>(*caption).map(|color| color.0),
-					Some(TEXT_DEEP_BLUE),
+					Some(RIVER_INK),
 				);
 			}
 			app.world_mut()
@@ -2481,7 +2524,7 @@ mod tests {
 			for caption in captions {
 				assert_eq!(
 					app.world().get::<TextColor>(caption).map(|color| color.0),
-					Some(TEXT_YELLOW),
+					Some(RIVER_PAPER),
 				);
 			}
 		}
@@ -2493,6 +2536,7 @@ mod tests {
 	) -> anyhow::Result<()> {
 		let choices = (0..15)
 			.map(|index| GridCatalogChoice {
+				silhouette: None,
 				label: format!("item-{index}"),
 				detail: String::new(),
 				path: "",
@@ -2644,7 +2688,7 @@ mod tests {
 			let locked = row != reachable;
 			assert_eq!(
 				app.world().get::<TextColor>(label).map(|color| color.0),
-				Some(if locked { TEXT_YELLOW_FAINT } else { TEXT_YELLOW })
+				Some(if locked { RIVER_MIST } else { RIVER_PAPER })
 			);
 			if locked {
 				assert!(app.world().get::<HudMenuItem>(row).is_none());
@@ -2652,7 +2696,7 @@ mod tests {
 				assert!(app.world().get::<HoverTile>(row).is_none());
 				assert_eq!(
 					app.world().get::<BorderColor>(row),
-					Some(&BorderColor::all(TEXT_YELLOW_FAINT))
+					Some(&BorderColor::all(RIVER_MIST))
 				);
 			}
 		}
@@ -2666,17 +2710,11 @@ mod tests {
 			.map_err(|error| anyhow::anyhow!("empty slot highlight: {error}"))?;
 		assert_eq!(
 			app.world().get::<BackgroundColor>(reachable).map(|color| color.0),
-			Some(TEXT_YELLOW)
+			Some(RIVER_PAPER)
 		);
-		assert_eq!(
-			app.world().get::<TextColor>(caption).map(|color| color.0),
-			Some(TEXT_DEEP_BLUE)
-		);
+		assert_eq!(app.world().get::<TextColor>(caption).map(|color| color.0), Some(RIVER_INK));
 		for &(label, row) in pluses.iter().filter(|(_, row)| *row != reachable) {
-			assert_eq!(
-				app.world().get::<TextColor>(label).map(|color| color.0),
-				Some(TEXT_YELLOW_FAINT)
-			);
+			assert_eq!(app.world().get::<TextColor>(label).map(|color| color.0), Some(RIVER_MIST));
 			assert_eq!(
 				app.world().get::<BackgroundColor>(row).map(|color| color.0),
 				Some(Color::NONE)
@@ -2694,7 +2732,7 @@ mod tests {
 			app.world().get::<BackgroundColor>(reachable).map(|color| color.0),
 			Some(Color::NONE)
 		);
-		assert_eq!(app.world().get::<TextColor>(caption).map(|color| color.0), Some(TEXT_YELLOW));
+		assert_eq!(app.world().get::<TextColor>(caption).map(|color| color.0), Some(RIVER_PAPER));
 		assert_ne!(app.world().get::<BorderColor>(reachable), Some(&BorderColor::all(Color::NONE)));
 		Ok(())
 	}
@@ -2818,6 +2856,7 @@ mod tests {
 	fn rotary_selection_keeps_cards_and_omits_the_track_ring() -> anyhow::Result<()> {
 		let choices = (0..3)
 			.map(|index| GridCatalogChoice {
+				silhouette: None,
 				label: format!("item-{index}"),
 				detail: String::new(),
 				path: "",

@@ -1,0 +1,9 @@
+{
+  "fit": "Thumplus",
+  "palette": "ford",
+  "swap": {
+    "body": "Thumplus.body.0",
+    "tail": "Thumplus.tail.0",
+    "head": "Thumplus.head.0"
+  }
+}

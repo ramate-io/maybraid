@@ -45,7 +45,14 @@ pub fn register_grenade_user_presentation(app: &mut App) {
 				.after(CharacterPoseSystems::Overlay)
 				.before(advance_throw),
 		)
-		.add_systems(Update, cook_hud::sync_cook_fuse_hud.after(advance_throw))
+		.add_systems(
+			Update,
+			(
+				cook_hud::sync_cook_fuse_hud,
+				hold::sync_held_fuses.after(hold::realize_held_grenade_visuals),
+			)
+				.after(advance_throw),
+		)
 		.add_systems(
 			Update,
 			feel::pulse_blast_feel

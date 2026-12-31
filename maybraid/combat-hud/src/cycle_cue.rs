@@ -7,10 +7,9 @@
 use bevy::prelude::*;
 
 /// Bright teal outline on the HUD panel the D-pad has selected.
-pub const CYCLE_ACTIVE_TEAL: Color =
-	Color::srgb(0x2E as f32 / 255.0, 0xF2 as f32 / 255.0, 0xE0 as f32 / 255.0);
+pub const CYCLE_ACTIVE_TEAL: Color = Color::srgb(0.48, 0.90, 0.81);
 
-pub const CYCLE_OUTLINE_WIDTH: f32 = 3.0;
+pub const CYCLE_OUTLINE_WIDTH: f32 = 1.5;
 pub const CYCLE_OUTLINE_OFFSET: f32 = 2.0;
 
 /// Which equipped queue Y will cycle. Upstream inventory code owns updates.

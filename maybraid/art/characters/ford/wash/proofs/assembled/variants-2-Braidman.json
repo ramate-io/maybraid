@@ -1,0 +1,14 @@
+{
+  "fit": "Braidman",
+  "palette": "dusk",
+  "swap": {
+    "clasp": "clasp.tassel"
+  },
+  "local": {
+    "cape": {
+      "red": "30455c",
+      "flame": "b7835c",
+      "wine": "213849"
+    }
+  }
+}

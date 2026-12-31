@@ -8,7 +8,9 @@ use crate::generation::MobGroup;
 
 pub const MOB_CELL_EXTENT: f32 = 400.0;
 pub const MOB_WORLD_SEED: u64 = 42;
-pub const MOB_CELL_OCCUPANCY_PERCENT: u64 = 35;
+/// Spread smaller groups across more of the map. Wild cells average 2.04
+/// hosts per grid square including empty cells, settlements average 2.38.
+pub const MOB_CELL_OCCUPANCY_PERCENT: u64 = 68;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct MobCellExtent {

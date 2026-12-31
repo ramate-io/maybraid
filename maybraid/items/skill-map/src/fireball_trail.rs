@@ -19,6 +19,7 @@ const BEAD_DAMAGE_FRACTION: f32 = 0.22;
 #[derive(Component)]
 pub(crate) struct FireballTrail {
 	last_drop: Vec3,
+	pub(crate) struck: bool,
 }
 
 #[derive(Component)]
@@ -62,7 +63,7 @@ fn spawn_bead(
 		Name::new("fireball-bead"),
 		FireballBead { age: 0.0, max_age: BEAD_LIFE, start_scale: scale, contacted: Vec::new() },
 		Mesh3d(effects.mesh.clone()),
-		MeshMaterial3d(effects.material.clone()),
+		MeshMaterial3d(effects.wake.clone()),
 		Transform { scale: Vec3::splat(scale), ..transform },
 		Visibility::default(),
 		ProjectileSource(source),
@@ -79,7 +80,9 @@ pub(crate) fn tick_fireball_beads(
 	for (entity, mut bead, mut transform) in &mut beads {
 		bead.age = (bead.age + dt).min(bead.max_age);
 		let life = bead.age / bead.max_age.max(1e-3);
-		transform.scale = Vec3::splat(bead.start_scale.lerp(BEAD_END_SCALE, life));
+		let width = bead.start_scale.lerp(BEAD_END_SCALE, life);
+		transform.scale =
+			Vec3::new(width * 0.88, 1.38 - 0.64 * life, width * 0.88) * (1. - life.powi(6));
 		if bead.age >= bead.max_age {
 			commands.entity(entity).despawn();
 		}
@@ -125,7 +128,9 @@ pub(crate) fn contact_fireball_beads(
 }
 
 pub(crate) fn dress_trail(commands: &mut Commands, projectile: Entity, origin: Vec3) {
-	commands.entity(projectile).insert(FireballTrail { last_drop: origin });
+	commands
+		.entity(projectile)
+		.insert(FireballTrail { last_drop: origin, struck: false });
 }
 
 #[cfg(test)]

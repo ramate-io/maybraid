@@ -8,7 +8,7 @@ use bevy::prelude::*;
 
 use super::hud_menu::HudMenu;
 use crate::single_select::text_menu::TextMenu;
-use crate::theme::{TEXT_DEEP_BLUE, TEXT_YELLOW, TEXT_YELLOW_FAINT};
+use crate::theme::{RIVER_INK, RIVER_MIST, RIVER_PAPER};
 
 /// Ring size and easing. Inventory and the gallery share this flattened carousel.
 #[derive(Component, Clone, Copy, Debug, PartialEq)]
@@ -42,7 +42,7 @@ impl RotaryLayout {
 
 	/// Same inventory motion, with a standing portrait slot instead of a 56px icon.
 	pub fn with_standing_portraits(self) -> Self {
-		Self { card_width: 220.0, card_height: 360.0, radius: 340.0, front_offset: 16.0, ..self }
+		Self { card_width: 258.0, card_height: 415.0, radius: 340.0, front_offset: 16.0, ..self }
 	}
 
 	/// Larger inventory cards for character-creation / Starter Kit, where the
@@ -294,9 +294,9 @@ impl RotaryCaption {
 
 	pub fn paint(self, selected: bool) -> (Color, Color) {
 		if selected {
-			(TEXT_YELLOW, TEXT_DEEP_BLUE)
+			(RIVER_PAPER, RIVER_INK)
 		} else {
-			(Color::NONE, TEXT_YELLOW_FAINT)
+			(Color::NONE, RIVER_MIST)
 		}
 	}
 }

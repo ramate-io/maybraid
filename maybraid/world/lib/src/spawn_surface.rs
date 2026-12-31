@@ -25,11 +25,48 @@ impl Plugin for SpawnSurfacePlugin {
 		register_actor_support(app);
 		app.add_systems(
 			Update,
-			prepare_mob_support
+			(recover_fallen_mobs, prepare_mob_support)
+				.chain()
 				.after(MobSceneSystems::Respawn)
 				.in_set(MobSceneSystems::Surface)
 				.in_set(ActorSupportSystems::Prepare),
 		);
+	}
+}
+
+/// A previously released actor can lose collision at a streaming boundary.
+/// Only sample terrain during a rapid fall. Allow ordinary drops, ground
+/// movement below a pad and explicit interior placements to proceed.
+fn recover_fallen_mobs(
+	mut commands: Commands,
+	surface: DurhamSurface,
+	storage: Option<Res<HcsgStorage>>,
+	members: Query<
+		(
+			Entity,
+			&Transform,
+			&avian3d::prelude::LinearVelocity,
+			&LocomotionCapsule,
+			Option<&MobRespawnSupport>,
+		),
+		(With<MobSlot>, With<MobSupportQueued>, Without<PendingActorSupport>),
+	>,
+) {
+	for (entity, transform, velocity, hull, respawn) in &members {
+		if velocity.y >= -24.0 || respawn.is_some_and(|r| r.support == PoiSupport::Floor) {
+			continue;
+		}
+		let point = transform.translation;
+		let Some(ground) = terrain_height_at(&surface, storage.as_deref(), point.xz()) else {
+			continue;
+		};
+		if point.y < ground - 16.0 {
+			debug!(target: "maybraid.mobs", ?entity, ?point, ground, "reacquiring lost terrain support");
+			commands.entity(entity).insert(
+				PendingActorSupport::new(point, *hull, None)
+					.with_nearby_terrain(INITIAL_MOB_SEARCH_RADIUS),
+			);
+		}
 	}
 }
 
@@ -187,6 +224,39 @@ mod tests {
 			"member did not complete physics handoff: {:?}",
 			app.world().get::<PendingActorSupport>(entity)
 		))
+	}
+
+	#[test]
+	fn lost_terrain_reuses_the_same_body_and_waits_for_collision() -> anyhow::Result<()> {
+		let mut app = support_app();
+		let ground = publish_origin(&mut app);
+		let point = Vec3::new(8., ground - 45., 8.);
+		let lost = member(&mut app, point, 0);
+		let normal = member(&mut app, point + Vec3::Y * 60., 1);
+		let floor = member(&mut app, point, 2);
+		let slow = member(&mut app, point, 3);
+		for id in [lost, normal, floor, slow] {
+			app.world_mut().entity_mut(id).insert(MobSupportQueued);
+			if id != slow {
+				app.world_mut().entity_mut(id).insert(LinearVelocity(Vec3::NEG_Y * 60.));
+			}
+		}
+		app.world_mut()
+			.entity_mut(floor)
+			.insert(MobRespawnSupport::new(PoiSupport::Floor, Some(point.y)));
+		app.world_mut().run_system_once(recover_fallen_mobs).expect("recover");
+		assert!(app.world().get::<PendingActorSupport>(lost).is_some());
+		for id in [normal, floor, slow] {
+			assert!(app.world().get::<PendingActorSupport>(id).is_none());
+			app.world_mut().despawn(id);
+		}
+		advance(&mut app);
+		assert_eq!(app.world().get::<LinearVelocity>(lost).unwrap().0, Vec3::ZERO);
+		fixed_floor(&mut app, point.xz(), ground);
+		advance_until_released(&mut app, lost)?;
+		assert!(app.world().get::<Transform>(lost).unwrap().translation.y > ground);
+		assert_eq!(app.world().get::<GravityScale>(lost).unwrap().0, 1.25);
+		Ok(())
 	}
 
 	#[test]

@@ -1,7 +1,7 @@
 //! Firearms spawn [`::projectiles`] from the receiver `barrel` bone.
 //!
-//! Lasers are visuals parented to the barrel (not a [`::projectiles::Flight`]).
-//! They grow to the first bore hit and despawn when the trigger is released.
+//! A barrel-local [`LaserBeam`] grows to the first bore hit and despawns on release.
+//! Its world-space trail can fade independently of the beam and its audio.
 //! Every shot shows a white flame cone on that bone, with a small ember burst at the cone's tip.
 //! The flash stays parented to the barrel and is hidden between shots. A laser keeps a smaller
 //! cone and a thin ember jet while the beam is on.
@@ -35,6 +35,8 @@ use crate::cadence::{
 	WeaponFired, WeaponRecoil, WeaponShotRequest,
 };
 use crate::impact::{puff_mask, spawn_impact, ImpactEffects};
+use crate::laser_style::{LaserFamily, LaserStyle};
+use crate::laser_trail::{LaserTrail, LaserTrailAssets};
 use crate::muzzle_flame::{
 	muzzle_flame_ref, resolve_muzzle_flame, MuzzleFlameMaterial, MuzzleFlameMaterialRefCache,
 };
@@ -66,6 +68,7 @@ pub struct LaserSpec {
 	pub radius: f32,
 	pub max_length: f32,
 	pub max_time: f32,
+	/// Needle color when the weapon has no explicit [`LaserStyle`].
 	pub color: Color,
 }
 
@@ -148,6 +151,8 @@ impl Weapon {
 pub struct LaserBeam {
 	pub spec: LaserSpec,
 	pub age: f32,
+	/// True only once the growing tip reaches a solid or shield.
+	pub(crate) contact: bool,
 }
 
 /// Avian flights + fire / despawn / laser grow. Hosts still add [`crate::FirearmHostsPlugin`].
@@ -166,9 +171,7 @@ type ArmedWeaponQuery<'w, 's> = Query<
 		Has<FireOnTrigger>,
 		Option<&'static WeaponTrigger>,
 		Option<&'static ProjectileSource>,
-		Option<&'static mut FireControl>,
-		Option<&'static HitPayload>,
-		Option<&'static WeaponRecoil>,
+		Option<&'static LaserStyle>,
 	),
 	With<FirearmRoot>,
 >;
@@ -224,16 +227,6 @@ fn barrel_global<'a>(
 		return Some((bone, global));
 	}
 	None
-}
-
-fn glow_material(color: Color) -> StandardMaterial {
-	let glow = color.to_linear();
-	StandardMaterial {
-		base_color: color,
-		emissive: LinearRgba::rgb(glow.red * 14.0, glow.green * 14.0, glow.blue * 14.0),
-		unlit: true,
-		..default()
-	}
 }
 
 /// How long the cone takes to shrink away. The ember entity outlives the particles.
@@ -622,8 +615,6 @@ pub(crate) fn tick_muzzle_flashes(
 
 fn spawn_laser(
 	commands: &mut Commands,
-	meshes: &mut Assets<Mesh>,
-	materials: &mut Assets<StandardMaterial>,
 	barrel: Entity,
 	spec: LaserSpec,
 	source: Option<ProjectileSource>,
@@ -633,10 +624,8 @@ fn spawn_laser(
 		Name::new("laser"),
 		Transform { translation, rotation: Quat::IDENTITY, scale },
 		Visibility::default(),
-		Mesh3d(meshes.add(Mesh::from(Cylinder::new(1.0, 1.0)))),
-		MeshMaterial3d(materials.add(glow_material(spec.color))),
 		ChildOf(barrel),
-		LaserBeam { spec, age: 0.0 },
+		LaserBeam { spec, age: 0.0, contact: false },
 	));
 	if let Some(source) = source {
 		entity.insert(source);
@@ -652,10 +641,14 @@ fn laser_local(spec: LaserSpec, age: f32, range: f32) -> (Vec3, Vec3) {
 	(translation, scale)
 }
 
-fn apply_laser_pose(transform: &mut Transform, spec: LaserSpec, age: f32, range: f32) {
-	let (translation, scale) = laser_local(spec, age, range);
-	transform.translation = translation;
-	transform.scale = scale;
+impl LaserBeam {
+	fn advance(&mut self, transform: &mut Transform, dt: f32, bore: LaserBore) {
+		self.age = (self.age + dt).min(self.spec.max_time);
+		let (translation, scale) = laser_local(self.spec, self.age, bore.distance);
+		transform.translation = translation;
+		transform.scale = scale;
+		self.contact = bore.contact && scale.y >= bore.distance;
+	}
 }
 
 fn laser_bore_hit(
@@ -679,6 +672,19 @@ fn laser_bore_hit(
 	spatial.cast_ray(muzzle, direction, max_length, true, &filter)
 }
 
+/// A shield blocks without a damage target. Unresolved space clips without a flash.
+struct LaserBore {
+	target: Option<Entity>,
+	distance: f32,
+	contact: bool,
+}
+
+impl LaserBore {
+	fn clear(distance: f32) -> Self {
+		Self { target: None, distance, contact: false }
+	}
+}
+
 /// Cap both damage and the visible bore at the first obstruction.
 fn laser_bore(
 	spatial: &GameplayQuery,
@@ -687,13 +693,15 @@ fn laser_bore(
 	direction: Vec3,
 	max_length: f32,
 	source: Option<Entity>,
-) -> (Option<Entity>, f32) {
+) -> LaserBore {
 	let range = barriers.ray_range(muzzle, direction, max_length, source);
-	laser_bore_hit(spatial, muzzle, direction, range, source).map_or((None, range), |hit| match hit
-	{
-		DistantHit::Solid { entity, distance, .. } => (Some(entity), distance),
-		DistantHit::Pending { distance } => (None, distance),
-	})
+	match laser_bore_hit(spatial, muzzle, direction, range, source) {
+		Some(DistantHit::Solid { entity, distance, .. }) => {
+			LaserBore { target: Some(entity), distance, contact: true }
+		}
+		Some(DistantHit::Pending { distance }) => LaserBore::clear(distance),
+		None => LaserBore { target: None, distance: range, contact: range < max_length },
+	}
 }
 
 /// Authoritative fire decision and clock. Emits [`WeaponShotRequest`] /
@@ -786,9 +794,7 @@ pub(crate) fn fire_weapons(
 	time: Res<Time>,
 	armed: Res<WeaponsArmed>,
 	mut shots: MessageReader<WeaponShotRequest>,
-	mut meshes: ResMut<Assets<Mesh>>,
-	mut materials: ResMut<Assets<StandardMaterial>>,
-	_projectile_visuals: ResMut<ProjectileVisualCache>,
+	trails: Res<LaserTrailAssets>,
 	mut weapons: ArmedWeaponQuery,
 	maps: Query<&BoneMap, With<RigRoot>>,
 	globals: Query<&GlobalTransform>,
@@ -807,9 +813,7 @@ pub(crate) fn fire_weapons(
 	for request in shots.read() {
 		pending.entry(request.weapon).or_default().push(*request);
 	}
-	for (root, members, mut weapon, manual, trigger, source, _control, _payload, _recoil) in
-		&mut weapons
-	{
+	for (root, members, mut weapon, manual, trigger, source, style) in &mut weapons {
 		let Some((barrel, global)) = barrel_global(members, &maps, &globals) else {
 			continue;
 		};
@@ -828,15 +832,12 @@ pub(crate) fn fire_weapons(
 					continue;
 				}
 				if live.is_none() {
-					let laser = spawn_laser(
-						&mut commands,
-						&mut meshes,
-						&mut materials,
-						barrel,
-						spec,
-						source.copied(),
-					);
-					fx.loop_laser(&mut commands, laser, muzzle_world(global).0, manual);
+					let laser = spawn_laser(&mut commands, barrel, spec, source.copied());
+					let style = style
+						.copied()
+						.unwrap_or_else(|| LaserStyle::authored(LaserFamily::Needle, spec.color));
+					LaserTrail::spawn(&mut commands, &trails, laser, style, spec.radius);
+					fx.loop_laser(&mut commands, laser, now.0, manual);
 					ignite_muzzle_flash(
 						&mut commands,
 						&fx.flashes,
@@ -1049,7 +1050,7 @@ pub(crate) fn tick_laser_hits(
 		}
 		let (muzzle, dir) = muzzle_world(global);
 		let shooter = source.map(|source| source.0);
-		let (target, distance) =
+		let LaserBore { target, distance, .. } =
 			laser_bore(&spatial, &barriers, muzzle, dir, spec.max_length, shooter);
 		for age in tick.ages() {
 			if let Some(shooter) = shooter {
@@ -1080,13 +1081,13 @@ pub fn tick_lasers(
 	}
 	let dt = time.delta_secs();
 	for (mut beam, mut transform, child_of, source) in &mut lasers {
-		beam.age = (beam.age + dt).min(beam.spec.max_time);
-		let range = globals.get(child_of.parent()).ok().map_or(beam.spec.max_length, |global| {
+		let max_length = beam.spec.max_length;
+		let bore = globals.get(child_of.parent()).map_or(LaserBore::clear(max_length), |global| {
 			let (muzzle, dir) = muzzle_world(global);
 			let shooter = source.map(|source| source.0);
-			laser_bore(&spatial, &barriers, muzzle, dir, beam.spec.max_length, shooter).1
+			laser_bore(&spatial, &barriers, muzzle, dir, max_length, shooter)
 		});
-		apply_laser_pose(&mut transform, beam.spec, beam.age, range);
+		beam.advance(&mut transform, dt, bore);
 	}
 }
 
@@ -1169,12 +1170,47 @@ mod tests {
 				},
 			)
 		};
-		assert_eq!(bore_from(&mut app, -90.0)?.0, Some(cover));
-		let (target, length) = bore_from(&mut app, -75.0)?;
-		assert_eq!(target, None);
-		assert!((length - 5.0).abs() < 0.01);
-		assert_eq!(bore_from(&mut app, -69.0)?.0, Some(protected));
+		let wall = bore_from(&mut app, -90.0)?;
+		assert_eq!(wall.target, Some(cover));
+		assert!(wall.contact);
+		let shield = bore_from(&mut app, -75.0)?;
+		assert_eq!(shield.target, None);
+		assert!((shield.distance - 5.0).abs() < 0.01);
+		assert!(shield.contact);
+		assert_eq!(bore_from(&mut app, -69.0)?.target, Some(protected));
+		assert!(!bore_from(&mut app, 75.0)?.contact);
 		Ok(())
+	}
+
+	#[test]
+	fn laser_anchor_follows_the_barrel_and_keeps_its_source_without_a_mesh() {
+		let mut world = World::new();
+		let barrel = world.spawn(Transform::IDENTITY).id();
+		let owner = world.spawn_empty().id();
+		let source = ProjectileSource(owner);
+		let laser = spawn_laser(&mut world.commands(), barrel, LaserSpec::default(), Some(source));
+		world.flush();
+		assert_eq!(world.get::<ChildOf>(laser).map(ChildOf::parent), Some(barrel));
+		assert_eq!(world.get::<ProjectileSource>(laser), Some(&source));
+		assert!(world.get::<Mesh3d>(laser).is_none());
+		world.despawn(barrel);
+		assert!(world.get::<LaserBeam>(laser).is_none());
+	}
+
+	#[test]
+	fn laser_contact_follows_the_growing_tip_and_clears_on_a_miss() {
+		let spec = LaserSpec { max_length: 10.0, max_time: 1.0, ..default() };
+		let mut beam = LaserBeam { spec, age: 0.0, contact: false };
+		let mut pose = Transform::IDENTITY;
+		let shield = || LaserBore { target: None, distance: 5.0, contact: true };
+		beam.advance(&mut pose, 0.25, shield());
+		assert!(!beam.contact);
+		beam.advance(&mut pose, 0.25, shield());
+		assert!(beam.contact);
+		assert_eq!(pose.translation.y + 0.5 * pose.scale.y, BARREL_REST_LENGTH + 5.0);
+		beam.advance(&mut pose, 0.5, LaserBore::clear(spec.max_length));
+		assert!(!beam.contact);
+		assert_eq!(pose.scale.y, spec.max_length);
 	}
 
 	#[test]

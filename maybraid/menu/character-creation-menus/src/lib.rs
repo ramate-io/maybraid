@@ -5,6 +5,7 @@ pub mod characters;
 pub mod event;
 pub mod focus;
 pub mod inventory_layout;
+mod kin;
 pub mod section_open;
 pub mod shared;
 

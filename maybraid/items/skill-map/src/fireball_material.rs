@@ -1,4 +1,4 @@
-//! Shared fireball [`Material`]. One handle for the head and every bead;
+//! Shared fireball [`Material`]. One opaque head and one translucent wake;
 //! pose and scale stay on [`Transform`].
 
 use bevy::{
@@ -17,11 +17,12 @@ const FIRE_FILL: Vec4 = Vec4::new(1.0, 0.28, 0.05, 1.0);
 pub struct FireballMaterial {
 	#[uniform(0)]
 	pub base_color: Vec4,
+	pub wake: bool,
 }
 
 impl FireballMaterial {
 	pub fn new(intensity: f32) -> Self {
-		Self { base_color: FIRE_FILL * intensity.max(0.0) }
+		Self { base_color: FIRE_FILL * intensity.max(0.0), wake: false }
 	}
 }
 
@@ -41,7 +42,11 @@ impl Material for FireballMaterial {
 	}
 
 	fn alpha_mode(&self) -> AlphaMode {
-		AlphaMode::Opaque
+		if self.wake {
+			AlphaMode::Blend
+		} else {
+			AlphaMode::Opaque
+		}
 	}
 
 	fn reads_view_transmission_texture(&self) -> bool {

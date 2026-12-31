@@ -24,6 +24,9 @@ pub struct SpatialIndex<Id> {
 	bounds: HashMap<Id, Aabb3d>,
 	id_cells: HashMap<Id, Vec<GridKey>>,
 	max_level: Level,
+	/// Conservative world bounds. Removing a host can leave extra empty cells
+	/// in this envelope, but cannot exclude a live host.
+	envelope: Option<Aabb3d>,
 }
 
 impl<Id> SpatialIndex<Id>
@@ -37,6 +40,7 @@ where
 			bounds: HashMap::new(),
 			id_cells: HashMap::new(),
 			max_level: 0,
+			envelope: None,
 		})
 	}
 
@@ -82,6 +86,9 @@ where
 			self.cells.entry(*key).or_default().insert(id);
 		}
 
+		let envelope = self.envelope.get_or_insert(bounds);
+		envelope.min = envelope.min.min(bounds.min);
+		envelope.max = envelope.max.max(bounds.max);
 		self.bounds.insert(id, bounds);
 		self.id_cells.insert(id, keys);
 		Ok(())
@@ -96,6 +103,9 @@ where
 					self.cells.remove(&key);
 				}
 			}
+		}
+		if self.id_cells.is_empty() {
+			self.envelope = None;
 		}
 		self.bounds.remove(&id)
 	}
@@ -150,14 +160,28 @@ where
 		Ok(sub)
 	}
 
+	/// Cull slabs span far beyond the loaded world, especially in Y. Only
+	/// clip cell enumeration. Exact hit tests keep the original region.
+	fn grid_region(&self, region: Aabb3d) -> Option<Aabb3d> {
+		let envelope = self.envelope?;
+		if !envelope.intersects(&region) {
+			return None;
+		}
+		let mut clipped = region;
+		clipped.min = clipped.min.max(envelope.min);
+		clipped.max = clipped.max.min(envelope.max);
+		Some(clipped)
+	}
+
 	fn extend_intersecting_in(
 		&self,
 		region: Aabb3d,
 		levels: impl IntoIterator<Item = Level>,
 		out: &mut HashSet<Id>,
 	) {
+		let Some(grid_region) = self.grid_region(region) else { return };
 		for level in levels {
-			self.base_scale.for_each_coord(&region, level, |coord| {
+			self.base_scale.for_each_coord(&grid_region, level, |coord| {
 				let Some(bucket) = self.cells.get(&(level, coord)) else {
 					return;
 				};
@@ -184,8 +208,9 @@ where
 		let mut seen = CellSet::new();
 		let mut result = Vec::new();
 
+		let Some(grid_region) = self.grid_region(region) else { return Vec::new() };
 		for level in levels {
-			self.base_scale.for_each_coord(&region, level, |coord| {
+			self.base_scale.for_each_coord(&grid_region, level, |coord| {
 				let Some(bucket) = self.cells.get(&(level, coord)) else {
 					return;
 				};
@@ -220,6 +245,47 @@ mod tests {
 
 	fn aabb(min: [f32; 3], max: [f32; 3]) -> Aabb3d {
 		Aabb3d::from_min_max(Vec3::from_array(min), Vec3::from_array(max))
+	}
+
+	#[test]
+	fn tall_slabs_match_exact_hits_across_moves_and_removals() -> Result<()> {
+		let mut idx = SpatialIndex::new(DVec3::new(64., 4096., 64.))?;
+		let slab = aabb([-500., -1_000_000., -500.], [0., 1_000_000., 0.]);
+		assert!(idx.grid_region(slab).is_none());
+		// Include an exact tile boundary, a coarse volume spanning levels,
+		// an elevated object and a miss in the same horizontal cell.
+		idx.insert(1, aabb([0., -1., -4.], [1., 1., -2.]))?;
+		idx.insert(2, aabb([-650., -30., -600.], [-300., 10., -400.]))?;
+		idx.insert(3, aabb([-20., 9000., -5.], [-10., 9002., -3.]))?;
+		idx.insert(4, aabb([1., 5., -50.], [4., 10., -10.]))?;
+		let clipped = idx.grid_region(slab).unwrap();
+		assert_eq!((clipped.min.y, clipped.max.y), (-30., 9002.));
+		let check = |idx: &SpatialIndex<u32>| {
+			for region in [slab, aabb([-700., -5., -700.], [-500., 0., -400.])] {
+				let expected: Vec<_> =
+					idx.iter_all().filter(|(_, b)| b.intersects(&region)).collect();
+				assert_eq!(
+					idx.query_iter(region, 0..=idx.max_level()).collect::<Vec<_>>(),
+					expected
+				);
+				let mut union = HashSet::from_iter([99]);
+				idx.extend_intersecting(region, &mut union);
+				let ids = expected.iter().map(|&(id, _)| id).chain([99]);
+				assert_eq!(union, HashSet::from_iter(ids));
+			}
+		};
+		check(&idx);
+		idx.remove(3);
+		idx.insert(4, aabb([-5., -16000., -5.], [-1., -15999., -1.]))?;
+		check(&idx);
+		for id in [1, 2, 4] {
+			idx.remove(id);
+		}
+		assert!(idx.grid_region(slab).is_none());
+		idx.insert(1, aabb([15., 2., 5.], [16., 3., 6.]))?;
+		assert!(idx.grid_region(slab).is_none());
+		check(&idx);
+		Ok(())
 	}
 
 	#[test]

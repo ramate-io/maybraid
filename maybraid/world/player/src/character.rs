@@ -370,7 +370,16 @@ fn spawn_appearance(
 		}};
 	}
 	match appearance {
-		CharacterAppearance::Braidman(config) => spawn_config!(config),
+		CharacterAppearance::Braidman(config) => {
+			let root = spawn_fixed_character_assembly(commands, &config.clothed(), transform);
+			if let Some(recipe) = config.kin {
+				commands.entity(root).insert(characters::kin::Assemble {
+					recipe: recipe.fitted(&config.clothing),
+					hull: config.locomotion_capsule(),
+				});
+			}
+			vec![root]
+		}
 		CharacterAppearance::Brodler(config) => spawn_config!(config),
 		CharacterAppearance::Mygr(config) => spawn_config!(config),
 		CharacterAppearance::Dui(config) => spawn_config!(config),

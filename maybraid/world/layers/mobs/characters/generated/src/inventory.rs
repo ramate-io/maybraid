@@ -105,13 +105,27 @@ mod tests {
 
 	#[test]
 	fn armed_profiles_materialize_a_selected_firearm() {
-		for (index, profile) in
-			[CharacterInventory::Grunt, CharacterInventory::Mercenary, CharacterInventory::Mist]
-				.into_iter()
-				.enumerate()
+		for (index, profile) in [
+			CharacterInventory::Grunt,
+			CharacterInventory::Mercenary,
+			CharacterInventory::Specialist,
+			CharacterInventory::Mist,
+		]
+		.into_iter()
+		.enumerate()
 		{
 			let inventory = profile.generate(index as f32 + 0.25);
-			assert!(inventory.primary_weapon().is_some());
+			let weapon = inventory.primary_weapon().unwrap();
+			assert_ne!(
+				weapon.firearm_spec().unwrap().finish,
+				character_items::firearm::Finish::Original
+			);
+			assert_eq!(inventory.worn_items().count(), 2);
+			assert!(inventory
+				.items
+				.iter()
+				.filter_map(InventoryItem::mesh)
+				.all(|mesh| mesh.is_kin()));
 		}
 	}
 

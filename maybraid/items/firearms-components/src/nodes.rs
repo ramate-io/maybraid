@@ -56,7 +56,8 @@ pub struct PartNode {
 	pub label: &'static str,
 	pub scene: SceneRef,
 	pub socket: Option<SocketRef>,
-	pub material: MaterialRef,
+	/// None preserves the asset's own pigment and shading.
+	pub material: Option<MaterialRef>,
 }
 
 impl Default for PartNode {
@@ -66,7 +67,7 @@ impl Default for PartNode {
 			label: "",
 			scene: SceneRef::default(),
 			socket: None,
-			material: MaterialRef::default(),
+			material: Some(MaterialRef::default()),
 		}
 	}
 }
@@ -78,7 +79,7 @@ impl PartNode {
 			label,
 			scene: SceneRef::glb(path),
 			socket: slot.socket_bone().map(SocketRef::bone),
-			material: MaterialRef::default(),
+			material: Some(MaterialRef::default()),
 		}
 	}
 
@@ -117,8 +118,13 @@ impl PartNode {
 		self
 	}
 
+	pub fn with_asset_material(mut self) -> Self {
+		self.material = None;
+		self
+	}
+
 	pub fn with_material(mut self, material: MaterialRef) -> Self {
-		self.material = material;
+		self.material = Some(material);
 		self
 	}
 }
@@ -151,15 +157,15 @@ impl LodScene for PartNode {
 		let _ = lod_ref;
 		let node = self.clone();
 		let socket = node.socket.map(SocketRefRoot);
-		let material = MaterialRefRoot(node.material.clone());
+		let material = node.material.clone().map(MaterialRefRoot);
 		(
 			bsn! {
 				~{node}
 				Transform::IDENTITY
 				AssemblyHost
-				~{material}
-				PropagateToDescendants
 			},
+			maybe_component(material.as_ref().map(|_| PropagateToDescendants)),
+			maybe_component(material),
 			maybe_component(socket),
 		)
 	}

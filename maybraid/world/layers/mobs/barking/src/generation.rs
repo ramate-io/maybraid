@@ -131,8 +131,8 @@ impl GroupKind {
 
 	pub const fn count_range(self) -> (usize, usize) {
 		match self {
-			Self::Wild => (2, 8),
-			Self::Peaceful | Self::Frontier | Self::Warfront | Self::Dystopian => (2, 12),
+			Self::Wild => (2, 4),
+			Self::Peaceful | Self::Frontier | Self::Warfront | Self::Dystopian => (2, 5),
 			Self::Placed => (0, 0),
 		}
 	}
@@ -142,14 +142,19 @@ impl GroupKind {
 			&& matches!(kind, MobKind::Guard | MobKind::Brawler | MobKind::Pleb)
 	}
 
-	fn choose_mob(self, sample: MobEnvironmentSample, rng: &mut GroupRng) -> MobKind {
+	fn choose_mob(
+		self,
+		sample: MobEnvironmentSample,
+		rng: &mut GroupRng,
+		hostile_count: usize,
+	) -> MobKind {
 		let urban = sample.urbanization.clamp(0.0, 1.0);
 		let vegetation = sample.vegetation.clamp(0.0, 1.0);
 		let weights: &[(MobKind, f32)] = match self {
 			Self::Peaceful => &[
 				(MobKind::Pleb, 0.2 + urban * 4.0),
 				(MobKind::Herd, 0.2 + vegetation * 4.0),
-				(MobKind::Rambles, 0.35),
+				(MobKind::Rambles, 1.0),
 			],
 			Self::Wild => &[
 				(MobKind::Raider, 0.7 + urban),
@@ -179,15 +184,24 @@ impl GroupKind {
 			],
 			Self::Placed => &[(MobKind::Brawler, 1.0)],
 		};
-		let total: f32 = weights.iter().map(|(_, weight)| *weight).sum();
+		// Avoid stacking multiple hunting parties on a single patch. A
+		// warfront can sustain two hostile parties alongside its defenders.
+		let limit = if self == Self::Warfront { 2 } else { 1 };
+		let eligible = weights
+			.iter()
+			.copied()
+			.filter(|(kind, _)| hostile_count < limit || !kind.hostile_to_player());
+		let total: f32 = eligible.clone().map(|(_, weight)| weight).sum();
 		let mut throw = rng.unit() * total;
-		for (kind, weight) in weights {
-			if throw <= *weight {
-				return *kind;
+		let mut chosen = MobKind::Rambles;
+		for (kind, weight) in eligible {
+			chosen = kind;
+			if throw <= weight {
+				break;
 			}
-			throw -= *weight;
+			throw -= weight;
 		}
-		weights.last().map(|(kind, _)| *kind).unwrap_or(MobKind::Rambles)
+		chosen
 	}
 }
 
@@ -244,6 +258,7 @@ impl MobGroup {
 		let hosts = world.plant_hosts(origin, extent);
 		let mut mobs = Vec::with_capacity(wanted);
 		let mut probes = 0;
+		let mut hostile_count = 0;
 		while mobs.len() < wanted && probes < wanted.saturating_mul(16) {
 			probes += 1;
 			let mut xz =
@@ -252,7 +267,7 @@ impl MobGroup {
 			let Some(mut elevation) = environment.elevation else {
 				continue;
 			};
-			let mob_kind = kind.choose_mob(environment, &mut rng);
+			let mob_kind = kind.choose_mob(environment, &mut rng, hostile_count);
 			if kind.plants_on_urban_host(mob_kind) {
 				if let Some(host) = MobPlantHost::pick(&hosts, &mut rng) {
 					xz = host.jittered_xz(&mut rng);
@@ -266,8 +281,9 @@ impl MobGroup {
 				continue;
 			}
 			let num = rng.unit() * 1_000_000.0 + mobs.len() as f32;
+			hostile_count += usize::from(mob_kind.hostile_to_player());
 			mobs.push(PlacedMob {
-				scene: MobScene::of_kind(mob_kind, num),
+				scene: MobScene::for_world(mob_kind, num),
 				transform: Transform::from_xyz(xz.x, elevation, xz.y),
 				environment,
 			});
@@ -394,6 +410,34 @@ mod tests {
 			let (min, max) = kind.count_range();
 			assert!((min..=max).contains(&group.mobs.len()));
 		}
+	}
+
+	#[test]
+	fn terrain_groups_limit_simultaneous_hostiles() {
+		let world = FlatWorld(MobEnvironmentSample {
+			elevation: Some(0.0),
+			urbanization: 0.5,
+			vegetation: 0.5,
+		});
+		let mut seen = std::collections::HashSet::new();
+		for kind in GroupKind::VALUES {
+			for seed in 1..=12 {
+				let group = MobGroup::generate(kind, seed, Vec2::ZERO, &world);
+				let mut hostiles = 0;
+				for placed in group.mobs {
+					let family = placed.scene.mob.kind;
+					seen.insert(family);
+					hostiles += usize::from(family.hostile_to_player());
+				}
+				let limit = match kind {
+					GroupKind::Peaceful | GroupKind::Dystopian => 0,
+					GroupKind::Warfront => 2,
+					_ => 1,
+				};
+				assert!(hostiles <= limit, "{kind:?} seed {seed}");
+			}
+		}
+		assert_eq!(seen, std::collections::HashSet::from(MobKind::VALUES));
 	}
 
 	#[test]

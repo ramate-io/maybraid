@@ -179,7 +179,11 @@ fn try_despawn(commands: &mut Commands, entity: Entity) {
 	}
 }
 
-fn is_descendant_of(entity: Entity, ancestor: Entity, parents: &Query<&ChildOf>) -> bool {
+pub(crate) fn is_descendant_of(
+	entity: Entity,
+	ancestor: Entity,
+	parents: &Query<&ChildOf>,
+) -> bool {
 	let mut current = entity;
 	loop {
 		let Ok(child_of) = parents.get(current) else {

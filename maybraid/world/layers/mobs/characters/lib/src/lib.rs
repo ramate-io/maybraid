@@ -28,6 +28,7 @@ pub mod concept_species;
 pub mod concepts;
 pub mod fixed;
 pub mod hosts;
+pub mod kin;
 pub mod layer;
 pub mod locomotion;
 pub mod material_lib;
