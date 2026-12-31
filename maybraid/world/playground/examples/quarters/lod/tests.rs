@@ -557,3 +557,33 @@ fn ring_hall_rebuilds_stalls_with_bounded_residency() {
 		}
 	}
 }
+
+#[test]
+fn overhang_stays_loaded_to_the_tip_of_each_office() {
+	assert_eq!(size_of::<OverhangPlan>(), 4);
+	assert_eq!(size_of::<Wing>(), 1);
+	let mut templates = Templates::default();
+	for seed in [0, 73, 114] {
+		let q = Quarter::generate(QuarterKind::Bourse, seed);
+		let plan = q.overhang.unwrap();
+		check_page(&q, &mut templates);
+		let mut selected = Vec::new();
+		for w in plan.rooms() {
+			let page = plan.detail(w);
+			check_page(&page, &mut templates);
+			assert_eq!(page, plan.detail(w));
+			selected = plan.select(plan.position(w), &selected);
+			assert!(selected.contains(&w) && selected.len() <= OverhangPlan::LIMIT);
+		}
+		for view in &q.views {
+			selected = plan.select(view.eye, &selected);
+			assert!(selected.len() <= OverhangPlan::LIMIT);
+			if view.name == "hall" {
+				assert!(selected.is_empty());
+			}
+			if matches!(view.name, "overhang-office" | "overhang-bow" | "overhang-press") {
+				assert!(!selected.is_empty());
+			}
+		}
+	}
+}

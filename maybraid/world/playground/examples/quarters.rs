@@ -1,5 +1,7 @@
 //! Photograph generated districts on a streamed Discovery site.
 //! cargo run -p maybraid-world-playground --example quarters -- OUT [seed] [--disk-gate|--gallery-gate] [--inlaid] [--ochre-vault|--marble-vault] [view ...]
+//! OUT 73 --walk-overhang visits the cantilever district. Use --overhang-seeds=73,1,2
+//! for a series of stills, or OUT 73 --iron-hall for the original market.
 //! Use OUT 73 --eclipse-seeds=73,0,114,4,6 VIEW ... to capture matched sites.
 //! Use --ring-style=arcade or --ring-style=suspended to override the seeded market.
 //! Use OUT 73 --walk-ring for Ring Hall. F visits the top level. L, T and N visit
@@ -52,8 +54,9 @@ use std::{
 use urbanization_developments::quarters::{
 	CourtPlan, CourtRoom, EclipseHall, EclipsePlan, EclipseRoom, ExchangeGate, ExchangePaving,
 	ExchangePlan, Finish, FoldPlan, FoldRoom, Form, Instance, MarketTradition, MeridianPlan,
-	MeridianVault, OrraPlan, OrraRoom, PodSkin, PortRoom, Quarter, QuarterKind, RainSkin, RingPlan,
-	RingRoom, RingStyle, ShopFloor, VesperPlan, VesperRoom, View, WeirFloor, WeirPlan,
+	MeridianVault, OrraPlan, OrraRoom, OverhangPlan, PodSkin, PortRoom, Quarter, QuarterKind,
+	RainSkin, RingPlan, RingRoom, RingStyle, ShopFloor, VesperPlan, VesperRoom, View, WeirFloor,
+	WeirPlan, Wing,
 };
 use world_player::PlaygroundMode;
 
@@ -76,17 +79,25 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 	let mut selected: Vec<_> = args.collect();
 	let mut hall = None;
 	let mut series = Vec::new();
-	let mut market = false;
+	let mut series_kind = QuarterKind::Eclipse;
+	let iron = selected.iter().any(|arg| arg == "--iron-hall");
 	let mut ring_style = None;
 	for option in &selected {
 		if let Some(names) = option
 			.strip_prefix("--ring-seeds=")
+			.or_else(|| option.strip_prefix("--overhang-seeds="))
 			.or_else(|| option.strip_prefix("--eclipse-seeds="))
 		{
 			if !series.is_empty() {
 				return Err("choose one seed series".into());
 			}
-			market = option.starts_with("--ring-seeds=");
+			series_kind = if option.starts_with("--ring-seeds=") {
+				QuarterKind::Halles
+			} else if option.starts_with("--overhang-seeds=") {
+				QuarterKind::Bourse
+			} else {
+				QuarterKind::Eclipse
+			};
 			series = names.split(',').map(str::parse::<u32>).collect::<Result<_, _>>()?;
 		}
 		if let Some(name) = option.strip_prefix("--ring-style=") {
@@ -108,12 +119,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 		}
 	}
 	selected.retain(|a| {
-		!a.starts_with("--ring-style=")
+		a != "--iron-hall"
+			&& !a.starts_with("--overhang-seeds=")
+			&& !a.starts_with("--ring-style=")
 			&& !a.starts_with("--ring-seeds=")
 			&& !a.starts_with("--eclipse-seeds=")
 			&& !a.starts_with("--eclipse-hall=")
 	});
-	let walking = if selected.iter().any(|s| s == "--walk-ring") {
+	let walking = if selected.iter().any(|s| s == "--walk-overhang") {
+		selected = vec!["overhang-lane".into()];
+		Some(QuarterKind::Bourse)
+	} else if selected.iter().any(|s| s == "--walk-ring") {
 		selected = vec!["ring-entry".into()];
 		Some(QuarterKind::Halles)
 	} else if selected.iter().any(|s| s == "--walk-eclipse") {
@@ -148,9 +164,23 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 	if !series.is_empty() && (hillside || walking.is_some()) {
 		return Err("A seed series requires still cameras".into());
 	}
+	if iron
+		&& (hillside
+			|| walking.is_some()
+			|| !series.is_empty()
+			|| hall.is_some()
+			|| ring_style.is_some())
+	{
+		return Err("--iron-hall requires a single still site".into());
+	}
+	if hall.is_some()
+		&& (series_kind == QuarterKind::Bourse || walking == Some(QuarterKind::Bourse))
+	{
+		return Err("an Eclipse hall cannot be used with Overhang".into());
+	}
 	if ring_style.is_some()
 		&& (hall.is_some()
-			|| (!series.is_empty() && !market)
+			|| (!series.is_empty() && series_kind != QuarterKind::Halles)
 			|| hillside
 			|| walking.is_some_and(|kind| kind != QuarterKind::Halles))
 	{
@@ -171,10 +201,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 		Quarter::eclipse(recipe)
 	};
 	for &n in &series {
-		let (kind, mut q) = if market {
-			(QuarterKind::Halles, ring(n))
-		} else {
-			(QuarterKind::Eclipse, eclipse(n))
+		let kind = series_kind;
+		let mut q = match kind {
+			QuarterKind::Halles => ring(n),
+			QuarterKind::Eclipse => eclipse(n),
+			_ => Quarter::generate(kind, n),
 		};
 		q.views
 			.retain(|v| selected.is_empty() || selected.iter().any(|arg| arg == v.name));
@@ -202,12 +233,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 		if hillside || !series.is_empty() {
 			break;
 		}
-		if (hall.is_some() && kind != QuarterKind::Eclipse)
+		if (iron && kind != QuarterKind::Bourse)
+			|| (hall.is_some() && kind != QuarterKind::Eclipse)
 			|| (ring_style.is_some() && kind != QuarterKind::Halles)
 		{
 			continue;
 		}
-		let mut q = if kind == QuarterKind::Halles {
+		let mut q = if iron {
+			Quarter::iron_hall(seed)
+		} else if kind == QuarterKind::Halles {
 			ring(seed)
 		} else if kind == QuarterKind::Eclipse {
 			eclipse(seed)
@@ -546,6 +580,7 @@ impl Kit<'_> {
 				| QuarterKind::Meridian
 				| QuarterKind::Eclipse
 				| QuarterKind::Halles
+				| QuarterKind::Bourse
 		)
 		.then(|| self.images.add(district::bake(q, site.rotation)));
 		*palette = Palette { field, ..default() };
@@ -623,6 +658,7 @@ enum Address {
 	Port(PortRoom),
 	Eclipse(EclipseRoom),
 	Ring(RingRoom),
+	Overhang(Wing),
 }
 
 #[derive(Default)]
@@ -642,6 +678,7 @@ struct Capture {
 	ports: Option<Box<MeridianPlan>>,
 	eclipse: Option<EclipsePlan>,
 	ring: Option<RingPlan>,
+	overhang: Option<OverhangPlan>,
 	floors: HashMap<Address, Entity>,
 }
 
@@ -682,6 +719,13 @@ impl Capture {
 				.filter_map(|id| if let Address::Fold(k) = id { Some(*k) } else { None })
 				.collect();
 			plan.select(eye, &previous).into_iter().map(Address::Fold).collect()
+		} else if let Some(plan) = &self.overhang {
+			let previous: Vec<_> = self
+				.floors
+				.keys()
+				.filter_map(|id| if let Address::Overhang(k) = id { Some(*k) } else { None })
+				.collect();
+			plan.select(eye, &previous).into_iter().map(Address::Overhang).collect()
 		} else if let Some(plan) = &self.ring {
 			let previous: Vec<_> = self
 				.floors
@@ -750,6 +794,10 @@ impl Capture {
 				}
 				Address::Fold(key) => {
 					let Some(plan) = &self.fold else { continue };
+					plan.detail(key)
+				}
+				Address::Overhang(key) => {
+					let Some(plan) = self.overhang else { continue };
 					plan.detail(key)
 				}
 				Address::Ring(key) => {
@@ -965,6 +1013,10 @@ fn compose(
 		capture.vesper = q.vesper.take();
 		capture.ports = q.ports.take();
 		capture.eclipse = q.eclipse.take();
+		capture.overhang = q.overhang.take();
+		if let Some(plan) = capture.overhang {
+			eprintln!("Overhang seed {}", plan.0);
+		}
 		capture.ring = q.ring.take();
 		if let Some(plan) = capture.ring {
 			eprintln!("Ring seed {} {:?}", plan.seed(), plan.style);
@@ -1012,6 +1064,7 @@ fn compose(
 		|| capture.fold.is_some()
 		|| capture.vesper.is_some()
 		|| capture.ports.is_some()
+		|| capture.overhang.is_some()
 		|| capture.ring.is_some()
 		|| capture.eclipse.is_some()
 		|| capture.orra.is_some())
@@ -1031,11 +1084,15 @@ fn compose(
 	capture.drawn += 1;
 	eprintln!("{} {} {ready}/{}", view.name, capture.drawn, tiles.iter().count());
 	if capture.drawn == 6 {
-		let file =
-			match capture.ring.map(RingPlan::seed).or_else(|| capture.eclipse.map(|p| p.seed)) {
-				Some(seed) if study.series => format!("{}-{}.png", seed, view.name),
-				_ => format!("{}.png", view.name),
-			};
+		let file = match capture
+			.overhang
+			.map(|p| p.0)
+			.or_else(|| capture.ring.map(RingPlan::seed))
+			.or_else(|| capture.eclipse.map(|p| p.seed))
+		{
+			Some(seed) if study.series => format!("{}-{}.png", seed, view.name),
+			_ => format!("{}.png", view.name),
+		};
 
 		commands
 			.spawn(Screenshot::primary_window())

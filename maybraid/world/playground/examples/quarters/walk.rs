@@ -7,7 +7,7 @@ use urbanization_developments::quarters::survey::Survey;
 pub(super) struct Walk {
 	survey: Survey,
 	wing: bool,
-	ring: bool,
+	name: &'static str,
 	landmarks: Option<[View; 3]>,
 	foot: Vec3,
 	start: Vec3,
@@ -24,14 +24,18 @@ impl Walk {
 		let pos = |name| q.views.iter().find(|v| v.name == name).unwrap().eye - Vec3::Y * EYE;
 		let wing = q.ports.is_some();
 		let arcade = q.ring.is_some_and(|plan| plan.style == RingStyle::Arcade);
-		let (start, hall, yaw) = if q.ring.is_some() {
+		let (start, hall, yaw) = if q.overhang.is_some() {
+			(pos("overhang-lane"), pos("overhang-high"), 0.)
+		} else if q.ring.is_some() {
 			(pos("ring-entry"), pos(if arcade { "ring-upper" } else { "ring-roof" }), 0.)
 		} else if wing {
 			(pos("meridian-landing"), pos("meridian-screen"), -FRAC_PI_2)
 		} else {
 			(pos("eclipse-bridge"), pos("eclipse-crescent"), 0.)
 		};
-		let landmarks = if q.ring.is_some() {
+		let landmarks = if q.overhang.is_some() {
+			Some(["overhang-walk", "overhang-stair", "overhang-office"])
+		} else if q.ring.is_some() {
 			Some([if arcade { "ring-stalls" } else { "ring-span" }, "ring-stair", "ring-court"])
 		} else if q.eclipse.is_some() {
 			Some(["eclipse-low", "eclipse-turn", "eclipse-nave"])
@@ -40,6 +44,11 @@ impl Walk {
 		}
 		.map(|names| names.map(|name| *q.views.iter().find(|v| v.name == name).unwrap()));
 		let mut parts = q.parts.clone();
+		if let Some(plan) = q.overhang {
+			for w in plan.rooms() {
+				parts.extend(plan.detail(w).parts);
+			}
+		}
 		if let Some(plan) = q.ring {
 			for id in plan.rooms() {
 				parts.extend(plan.detail(id).parts);
@@ -57,7 +66,15 @@ impl Walk {
 		}
 		let mut walk = Self {
 			survey: Survey::new(parts),
-			ring: q.ring.is_some(),
+			name: if q.overhang.is_some() {
+				"overhang-walkthrough"
+			} else if q.ring.is_some() {
+				"ring-walk"
+			} else if wing {
+				"meridian-walk"
+			} else {
+				"eclipse-walk"
+			},
 			landmarks,
 			wing,
 			foot: start,
@@ -137,13 +154,7 @@ impl Walk {
 		}
 		let eye = self.foot + Vec3::Y * EYE;
 		View {
-			name: if self.ring {
-				"ring-walk"
-			} else if self.wing {
-				"meridian-walk"
-			} else {
-				"eclipse-walk"
-			},
+			name: self.name,
 			eye,
 			target: eye - turn * Quat::from_rotation_x(self.pitch) * Vec3::Z,
 			fov: 1.23,
@@ -255,7 +266,7 @@ fn eclipse_walk_climbs_both_flights_from_the_bridge() {
 
 #[test]
 fn hall_landmarks_are_on_walkable_floors() {
-	for kind in [QuarterKind::Halles, QuarterKind::Eclipse] {
+	for kind in [QuarterKind::Halles, QuarterKind::Eclipse, QuarterKind::Bourse] {
 		for seed in [73, 0, 114, 4, 6, 1] {
 			let q = Quarter::generate(kind, seed);
 			let mut walk = Walk::new(&q);
@@ -345,5 +356,44 @@ fn check_round_trip(walk: &mut Walk, mut route: Vec<Vec2>, seed: u32) {
 		}
 		route.reverse();
 		assert!(walk.foot.distance(expected) < 0.05);
+	}
+}
+
+#[test]
+fn overhang_walk_crosses_both_high_streets_and_returns() {
+	overhang_round_trips([0, 73, 114]);
+}
+
+#[test]
+#[ignore = "Both stair approaches on each of 512 sites"]
+fn overhang_walk_corpus() {
+	overhang_round_trips(0..512);
+}
+
+#[cfg(test)]
+fn overhang_round_trips(seeds: impl IntoIterator<Item = u32>) {
+	for seed in seeds {
+		let q = Quarter::generate(QuarterKind::Bourse, seed);
+		for end in [-1., 1.] {
+			let mut walk = Walk::new(&q);
+			let mut route = vec![walk.start.xz(), vec2(20.1, 34.)];
+			let mut side = 1.;
+			for level in 1..=5 {
+				route.extend([
+					vec2(side * 20.1, end * 25.),
+					vec2(side * 24.5, end * 25.),
+					vec2(side * 24.5, end * 6.85),
+					vec2(side * 20.1, end * 6.85),
+				]);
+				if level == 2 || level == 4 {
+					let z = q.overhang.unwrap().promenade(level).unwrap();
+					route.push(vec2(side * 20.1, z));
+					side *= -1.;
+					route.push(vec2(side * 20.1, z));
+				}
+			}
+			route.push(walk.hall.xz());
+			check_round_trip(&mut walk, route, seed);
+		}
 	}
 }

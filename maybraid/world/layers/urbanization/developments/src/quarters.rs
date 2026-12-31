@@ -30,6 +30,7 @@ mod textiles;
 mod walk;
 mod weir;
 pub use bazaar::{ExchangeGate, ExchangePaving, ExchangePlan, ShopFloor};
+pub use bourse::{OverhangPlan, Wing};
 pub use choir::{HornSkin, PodSkin, VesperPlan, VesperRoom};
 pub use eclipse::{sky_profile, EclipseHall, EclipsePlan, EclipseRoom};
 pub use fold::{FoldPlan, FoldRoom, FoldSkin};
@@ -185,6 +186,7 @@ pub struct Quarter {
 	pub ports: Option<Box<MeridianPlan>>,
 	pub eclipse: Option<EclipsePlan>,
 	pub ring: Option<RingPlan>,
+	pub overhang: Option<OverhangPlan>,
 	origin: Vec3,
 	rotation: Quat,
 }

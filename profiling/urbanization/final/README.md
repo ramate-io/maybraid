@@ -20,6 +20,8 @@ An open well brings daylight down through three trading floors. Two flights clim
 
 ## The Spindle
 
+**[Overhang · latest comparison, plans and walking controls](../overhang/README.md)**
+
 The long hall keeps its translucent canopy. Four rows of traders leave a cross aisle between them. Compare the scale of the new paving with the stalls and the narrow iron feet.
 
 [Compare The Spindle with the previous pass](comparisons.md#the-spindle)

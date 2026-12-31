@@ -1,155 +1,99 @@
-//! The Spindle. Repeating iron bays, open cross aisles and two low sheds
-//! flank a lantern roof. Goods arrive through the back of each stall.
+//! Overhang. Two cliff-like streets hold a changing skyline of inhabited
+//! cantilevers. The older iron hall remains available as a separate study.
 use super::*;
 use bevy_math::vec3 as v;
-const IRON: u32 = alloy(0x28443d);
-const COPPER: u32 = alloy(0x587968);
-const RUST: u32 = brass(0xab6a31);
-const BONE: u32 = 0xe0c8a3;
+#[cfg(test)]
+mod checks;
+mod iron;
+mod plan;
+mod rooms;
+mod streets;
+mod wings;
+use plan::Use;
+pub use plan::{OverhangPlan, Wing};
+
+const H: f32 = 6.3;
+const ROOT: f32 = 17.8;
+const WALK: f32 = 20.1;
+const STAIR: f32 = 24.5;
+const TOP: u8 = 5;
+const INK: u32 = alloy(0x172737);
+const BONE: u32 = Finish::Cast.tint(0xf0dfbf);
+const GILT: u32 = brass(0xf4b251);
+const TEAL: u32 = glaze(0x166267);
+const RUST: u32 = Finish::Enamel.tint(0xad4228);
+const COPPER: u32 = brass(0xb47445);
+const NIGHT: u32 = Finish::Slate.tint(0x303148);
+const LAMP: u32 = glow(0xffca82);
+const SEA: u32 = glow(0x93e0d8);
+fn street(lot: u8) -> f32 {
+	(lot as f32 - 1.5) * 15.
+}
+fn rail(q: &mut Quarter, a: Vec3, b: Vec3) {
+	let n = (a.distance(b) / 3.).ceil().max(1.) as usize;
+	for i in 0..=n {
+		let p = a.lerp(b, i as f32 / n as f32);
+		q.beam(p, p + Vec3::Y * 1.1, 0.075, COPPER);
+	}
+	for (h, t, m) in [(0.46, 0.3, INK), (1.1, 0.105, GILT)] {
+		q.beam(a + Vec3::Y * h, b + Vec3::Y * h, t, m);
+	}
+}
 
 pub(super) fn build(q: &mut Quarter, seed: u32) {
-	let bays = 7 + 2 * (seed % 2);
-	let len = bays as f32 * 5.;
-	q.block(v(0., -2.53, 0.), v(61., 5., 74.), flagstone(0x98745b));
-	q.block(v(0., -0.26, 0.), v(40., 0.52, len + 2.), flagstone(0xd5b585));
-	for side in [-1., 1.] {
-		for x in [3.26, 9.1, 16.9] {
-			q.block(v(x * side, 0.02, 0.), v(0.33, 0.04, len), tile(0x304f4a));
+	let plan = OverhangPlan(seed);
+	q.overhang = Some(plan);
+	streets::build(q, plan);
+	for w in plan.rooms() {
+		q.section(w.origin(), w.yaw(), |q| wings::build(q, plan, w));
+	}
+	q.view("hall", v(46., 52., 79.), v(0., 24., 0.), 1.07);
+	q.view("overhang-rise", v(-9., 17., 55.), v(0., 29., 11.), 1.38);
+	q.view("overhang-roofs", v(21., 67., 59.), v(0., 27., 4.), 1.22);
+	q.view("nave", v(1.14, 1.68, 21.), v(0., 8., 3.), 1.32);
+	q.view("fanlight", v(-6., 3., 49.), v(1., 17., 6.), 1.37);
+	q.view("sheds", v(-WALK, 1.62, 28.), v(-18., 3., 12.), 1.21);
+	q.view("overhang-cliff", v(-53., 31., 69.), v(0., 25., 1.), 1.15);
+	q.view("overhang-lane", v(1., 1.62, 34.), v(0., 8., -5.), 1.32);
+	q.view("overhang-stair", v(STAIR, 1.62, 25.), v(STAIR, 5.8, 10.), 1.23);
+	q.view("overhang-high", v(WALK, TOP as f32 * H + 1.62, 28.4), v(WALK, 33., -8.), 1.35);
+	q.view("overhang-street", v(-WALK, 3. * H + 1.62, 27.5), v(-17., 20.5, 4.), 1.33);
+	let z = plan.promenade(4).unwrap();
+	q.view("overhang-walk", v(-14., 4. * H + 1.62, z), v(6., 4. * H + 2.3, z), 1.43);
+	q.view(
+		"overhang-depth",
+		v(0., 4. * H + 1.78, z - z.signum() * 1.54),
+		v(5., 16., z - z.signum() * 23.),
+		1.42,
+	);
+	q.view("overhang-map", v(0., 125., 0.1), v(0., 0., 0.), 0.91);
+	for (job, name) in [
+		(Use::Foundry, "overhang-press"),
+		(Use::Survey, "overhang-office"),
+		(Use::Council, "overhang-council"),
+		(Use::Dining, "overhang-table"),
+		(Use::Archive, "overhang-records"),
+		(Use::Nursery, "overhang-garden"),
+	] {
+		if let Some(w) = plan
+			.rooms()
+			.filter(|&w| plan.job(w) == job)
+			.max_by(|&a, &b| plan.length(a).total_cmp(&plan.length(b)))
+		{
+			q.section(w.origin(), w.yaw(), |q| {
+				let l = plan.length(w);
+				q.view(name, v(0., 1.62, 1.1), v(0.8, 1.72, 7.5), 1.46);
+				if job == Use::Survey {
+					q.view("overhang-bow", v(0., 1.62, l - 2.6), v(-1.7, 1.7, l + 3.), 1.5);
+				}
+			});
 		}
-		for j in 0..7 {
-			let z = (j as f32 - 3.) * 9.;
-			let p = v(side * 24., 0., z);
-			q.batter(p, v(3., 0.97, 4.88), 0.92, flagstone(0x907054));
-			q.trees.push(p + Vec3::Y * 0.44);
-		}
 	}
-	for bay in 0..=bays {
-		let z = 5. * bay as f32 - len * 0.5;
-		q.section(v(0., 0., z), 0., |q| {
-			truss(q, bay == 0 || bay == bays);
-			if bay == bays {
-				return;
-			}
-			// Each side has a continuous loading aisle behind the booths.
-			for s in [-1., 1.] {
-				q.rot(
-					v(13.29 * s, 7.1, 2.5),
-					v(11.86, 0.23, 5.04),
-					Quat::from_rotation_z(-0.25 * s),
-					COPPER,
-				);
-				q.rot(
-					v(1.84 * s, 15.66, 2.5),
-					v(4.12, 0.23, 5.05),
-					Quat::from_rotation_z(-0.39 * s),
-					IRON,
-				);
-				q.block(v(s * 3.58, 13.48, 2.5), v(0.175, 0.26, 5.1), RUST);
-				// Gaps at the ridge let daylight in between the ribs.
-				q.arc(
-					v(0., 6., 2.5),
-					v(8.58, 8.58, 5.01),
-					Quat::from_rotation_z(s * 0.99),
-					61,
-					98,
-					COPPER,
-				);
-				for k in 0..5 {
-					q.cylinder(v(s * 3.6, 14.11, k as f32 + 0.5), 0.043, 1.76, IRON);
-				}
-				if bay == bays / 2 {
-					continue;
-				}
-				for (row, x) in [5.9, 14.44].into_iter().enumerate() {
-					let id = bay as usize * 4 + row * 2 + usize::from(s > 0.);
-					q.section(v(x * s, 0., 2.5), -s * FRAC_PI_2, |q| {
-						bazaar::booth(q, SeededHash::new(seed.wrapping_add(id as u32 * 521)), id)
-					});
-				}
-			}
-			if bay % 2 == 0 {
-				q.light(v(0., 5.3, 2.5), 0xffbd72, 3400., 9.);
-			}
-		});
-	}
-	for s in [-1., 1.] {
-		q.section(v(0., 0., s * len * 0.5), if s < 0. { PI } else { 0. }, |q| {
-			// Woven fanlight. Leave a clear entrance for carts below it.
-			for j in -15..=15 {
-				let x = j as f32 * 0.48;
-				let high = (7.72f32.powi(2) - x * x).sqrt();
-				q.beam(v(x, 6.2, 0.13), v(x, 6. + high, 0.13), 0.092, IRON);
-				q.rot(
-					v(x, 6.1 + high * 0.37, 0.18),
-					v(0.45, 0.45, 0.09),
-					Quat::from_rotation_z(PI / 4.),
-					if j % 3 == 0 { RUST } else { tile(0x217579) },
-				);
-			}
-			for side in [-1., 1.] {
-				for j in 0..4 {
-					let x = side * (9.71 + j as f32 * 2.57);
-					let p = v(x, 0., 0.);
-					q.batter(p + Vec3::Y * 2.59, v(0.66, 5.19, 1.2), 0.7, flagstone(0x956440));
-					if j < 3 {
-						q.arc(
-							p + v(side * 1.285, 4.25, 0.),
-							v(1.44, 1.26, 0.81),
-							Quat::IDENTITY,
-							180,
-							76,
-							BONE,
-						);
-					}
-				}
-				q.arc_sail(
-					v(5.87 * side, 6., 0.),
-					v(5.87 * side, 3.85, 5.),
-					3.69,
-					0.27,
-					cloth(0x984026),
-				);
-				q.cylinder(v(side * 5.87, 1.95, 5.), 0.103, 3.91, IRON);
-				q.beam(v(side * 4., 3.84, 5.), v(side * 7.75, 3.84, 5.), 0.115, IRON);
-			}
-		});
-	}
-	q.view("hall", v(29., 22., 52.), v(0., 6., 2.), 0.93);
-	q.view("nave", v(1.14, 1.68, 21.), v(0., 5.62, 3.), 1.19);
-	q.view("fanlight", v(2., 2., 36.), v(0., 7., 18.), 1.18);
-	q.view("sheds", v(-9.71, 1.7, -6.), v(-7.6, 2.9, 2.), 1.15);
 }
-fn truss(q: &mut Quarter, end: bool) {
-	let hub = v(0., 6., 0.);
-	q.arc(hub, v(8.6, 8.6, 0.47), Quat::IDENTITY, 180, 95, IRON);
-	q.arc(hub, v(7.82, 7.82, 0.33), Quat::IDENTITY, 180, 97, RUST);
-	for j in 0..44 {
-		let joint = |i: i32| {
-			let t = PI * i as f32 / 44.;
-			hub + v(t.cos(), t.sin(), 0.) * if i % 2 == 0 { 7.68 } else { 8.45 }
-		};
-		q.beam(joint(j), joint(j + 1), 0.113, IRON);
+impl Quarter {
+	pub fn iron_hall(seed: u32) -> Self {
+		let mut q = Self::default();
+		iron::build(&mut q, seed);
+		q
 	}
-	for s in [-1., 1.] {
-		for (x, y) in [(8., 6.2), (18., 5.87)] {
-			let foot = Vec3::X * s * x;
-			q.cylinder(foot + Vec3::Y * y * 0.5, 0.225, y, IRON);
-			q.batter(foot + Vec3::Y * 0.64, v(0.98, 1.36, 1.05), 0.72, flagstone(0x925441));
-			q.cone(foot + Vec3::Y * (y - 0.43), 0.23, 0.69, 0.95, RUST);
-			for hand in [-1., 1.] {
-				q.beam(foot + Vec3::Y * 3.86, foot + v(0., y - 0.13, 1.92 * hand), 0.13, IRON);
-			}
-		}
-		q.beam(v(s * 8., 8.34, 0.), v(s * 19., 5.65, 0.), 0.38, IRON);
-		q.beam(v(s * 3.68, 14., 0.), v(0., 16.56, 0.), 0.29, RUST);
-		q.beam(v(s * 3.68, 13., 0.), v(s * 3.68, 15., 0.), 0.24, IRON);
-		if !end {
-			let lamp = v(s * 2.9, 4.76, 0.);
-			q.beam(lamp, lamp + Vec3::Y * 3.64, 0.039, RUST);
-			q.cone(lamp, 0.26, 0.38, 0.74, glow(0xf5b262));
-			q.cone(lamp + Vec3::Y * 0.51, 0.54, 0.13, 0.34, IRON);
-		}
-	}
-	let y = if end { 6.2 } else { 8.4 };
-	q.block(v(0., y, 0.), v(16.7, 0.22, 0.3), IRON);
 }
