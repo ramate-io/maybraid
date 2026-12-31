@@ -1,5 +1,7 @@
 # Black Weir and Loom Gate
 
+> This comparison records the [four-room revision](https://github.com/ramate-io/maybraid/tree/dbdf051a706bef67d89d25225be3f7461c4cdb60). See [Inside Loom Gate](../loom-gate/README.md) for the full court, eight-floor working set and updated measurements.
+
 **Review seed 73 at the same camera positions, then follow the weaving house through three plans.** The two districts now share a GPU detail selector in the quarters example. Black Weir keeps the wheel visible through both levels of the pump hall. Loom Gate keeps its sagging cloth, hems and window surrounds in the distant silhouette.
 
 From the skyline, Black Weir goes from **3,132 district entities to 68** and Loom Gate from **3,241 to 54**. The district root, material owners, active room roots and lights count here. Independently planted groves and terrain have their own budgets. Frame times still need a hardware test.
@@ -95,7 +97,7 @@ A tower plot behind the shop can open to the sky. Two bronze-edged troughs flank
 | --- | --- |
 | ![Central aisle from the back of the yard](gpu/114-aisle.webp) | ![Winding wheel and return cables](gpu/0-winch.webp) |
 
-Seed 73 preserves the original layout. The variants change the location and spacing of buildings within two rows. They still share one gate, one main walk and four fitted spaces. The other tower storeys remain exterior shells.
+Seed 73 preserves the original layout. The variants change the location and spacing of buildings within two rows. At this stage they shared one gate, one main walk and four fitted spaces. The other tower storeys were exterior shells.
 
 ## Loading distances
 

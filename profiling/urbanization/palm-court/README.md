@@ -2,6 +2,8 @@
 
 ## Loom Gate
 
+[Inside Loom Gate](../loom-gate/README.md) follows the completed floors through the weaving house, garden apartment, studio and both gate pylons.
+
 [The pedestrian version of Palm Court in #1751](../final/README.md#palm-court) has a second life as Loom Gate. Its twenty building sites, unequal towers, two rows of palms and furnished rooms remain in place. The walk leads to a dye bath and an open passage under a suspended shuttle. Look for a miniature of the gate on the architect’s table.
 
 | Pedestrian court in #1751 | Loom Gate |
