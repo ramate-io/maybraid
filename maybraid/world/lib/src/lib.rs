@@ -43,6 +43,8 @@ pub mod world_debug;
 
 mod mob_spawn;
 mod physics_transforms;
+#[cfg(target_os = "macos")]
+mod pipeline_warmup;
 mod pitch;
 mod player_lifecycle;
 mod player_position;
@@ -348,6 +350,8 @@ impl Plugin for WorldPlugin {
 			),
 		);
 		render_scale::configure(app);
+		#[cfg(target_os = "macos")]
+		pipeline_warmup::configure(app);
 		screenshot::configure(app);
 		app.add_systems(PostStartup, spawn_default_braidman)
 			.add_systems(

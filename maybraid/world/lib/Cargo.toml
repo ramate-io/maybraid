@@ -118,6 +118,7 @@ threat-intelligence-damage = { workspace = true }
 threat-management-intelligence = { workspace = true }
 terrain-layer-model = { workspace = true }
 terrain-rock-field = { workspace = true }
+terrain-shaders = { workspace = true }
 urbanization-layer-model = { workspace = true }
 vegetation-grass-field = { workspace = true }
 vegetation-layer-model = { workspace = true }
