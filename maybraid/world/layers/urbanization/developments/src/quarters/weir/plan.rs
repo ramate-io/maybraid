@@ -211,11 +211,19 @@ impl WeirPlan {
 	}
 	/// Load within 16 m, retain to 20 m. Only reuse keys from this plan.
 	pub fn select(&self, eye: Vec3, previous: &[WeirFloor]) -> Vec<WeirFloor> {
+		self.nearest(eye, previous, 16., 20.)
+	}
+	/// Keep a short lead over visual selection. A longer lens can request
+	/// more detail inside the resident set, never a larger working set.
+	pub fn prefetch(&self, eye: Vec3, previous: &[WeirFloor]) -> Vec<WeirFloor> {
+		self.nearest(eye, previous, 24., 28.)
+	}
+	fn nearest(&self, eye: Vec3, previous: &[WeirFloor], enter: f32, exit: f32) -> Vec<WeirFloor> {
 		let mut candidates: Vec<_> = self
 			.floors()
 			.filter_map(|key| {
 				let d = self.distance(key, eye);
-				(d <= 16. || (d <= 20. && previous.contains(&key))).then_some((d, key))
+				(d <= enter || (d <= exit && previous.contains(&key))).then_some((d, key))
 			})
 			.collect();
 		candidates.sort_unstable_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));

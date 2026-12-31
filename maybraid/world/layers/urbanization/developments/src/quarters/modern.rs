@@ -96,50 +96,52 @@ fn suite(q: &mut Quarter, office: bool, model: fn(&mut Quarter, f32)) {
 	q.block(vec3(1.12, 1.75, -3.65), vec3(11.9, 3.5, 0.2), if office { OCEAN } else { 0xe1c990 });
 	q.block(vec3(1.12, 0.1, -3.52), vec3(11.9, 0.2, 0.09), wood(TEAK));
 	q.block(vec3(1.12, 3.32, -3.5), vec3(11.9, 0.24, 0.12), wood(TEAK));
-	// A shelving wall with alternating books, art vessels and paper files.
-	q.section(vec3(-3.12, 0., -3.23), 0., |q| {
-		q.block(vec3(0., 1.63, -0.24), vec3(3.35, 3.26, 0.1), wood(0x5b3323));
-		for x in [-1.64, 0., 1.64] {
-			q.block(vec3(x, 1.63, 0.), vec3(0.09, 3.26, 0.56), wood(TEAK));
-		}
-		for k in 0..=5 {
-			let y = 0.27 + k as f32 * 0.57;
-			q.block(vec3(0., y, 0.), vec3(3.34, 0.075, 0.6), wood(0xd49457));
-			if k == 5 {
-				continue;
+	q.group(Detail::Fittings, |q| {
+		// A shelving wall with alternating books, art vessels and paper files.
+		q.section(vec3(-3.12, 0., -3.23), 0., |q| {
+			q.block(vec3(0., 1.63, -0.24), vec3(3.35, 3.26, 0.1), wood(0x5b3323));
+			for x in [-1.64, 0., 1.64] {
+				q.block(vec3(x, 1.63, 0.), vec3(0.09, 3.26, 0.56), wood(TEAK));
 			}
-			for side in [-1., 1.] {
-				if (k % 2 == 0) == (side < 0.) {
-					for j in 0..8 {
-						let h = 0.26 + 0.047 * ((j + k) % 4) as f32;
-						let x = side * (0.16 + j as f32 * 0.136);
-						let tint = [BRASS, GUAVA, LIME, OCEAN, INK][(j + k) % 5];
-						q.block(vec3(x, y + 0.04 + h * 0.5, 0.05), vec3(0.128, h, 0.38), tint);
-						q.block(vec3(x, y + 0.15, 0.247), vec3(0.094, 0.028, 0.018), LIME);
-					}
-				} else if office {
-					for j in 0..2 {
-						q.block(
-							vec3(side * 0.79, y + 0.13 + j as f32 * 0.18, 0.),
-							vec3(1.05, 0.17, 0.41),
-							if j == 0 { LIME } else { 0xbe8753 },
-						);
-						q.block(
-							vec3(side * 0.79, y + 0.13 + j as f32 * 0.18, 0.22),
-							vec3(0.25, 0.055, 0.025),
-							INK,
-						);
-					}
-				} else {
-					for j in 0..2 {
-						let p = vec3(side * (0.56 + 0.51 * j as f32), y + 0.04, 0.02);
-						let hue = if j == 0 { OCEAN } else { GUAVA };
-						q.ball(p + Vec3::Y * 0.16, vec3(0.21, 0.18, 0.21), hue);
-						q.cylinder(p + Vec3::Y * 0.33, 0.088, 0.16, hue);
+			for k in 0..=5 {
+				let y = 0.27 + k as f32 * 0.57;
+				q.block(vec3(0., y, 0.), vec3(3.34, 0.075, 0.6), wood(0xd49457));
+				if k == 5 {
+					continue;
+				}
+				for side in [-1., 1.] {
+					if (k % 2 == 0) == (side < 0.) {
+						for j in 0..8 {
+							let h = 0.26 + 0.047 * ((j + k) % 4) as f32;
+							let x = side * (0.16 + j as f32 * 0.136);
+							let tint = [BRASS, GUAVA, LIME, OCEAN, INK][(j + k) % 5];
+							q.block(vec3(x, y + 0.04 + h * 0.5, 0.05), vec3(0.128, h, 0.38), tint);
+							q.block(vec3(x, y + 0.15, 0.247), vec3(0.094, 0.028, 0.018), LIME);
+						}
+					} else if office {
+						for j in 0..2 {
+							q.block(
+								vec3(side * 0.79, y + 0.13 + j as f32 * 0.18, 0.),
+								vec3(1.05, 0.17, 0.41),
+								if j == 0 { LIME } else { 0xbe8753 },
+							);
+							q.block(
+								vec3(side * 0.79, y + 0.13 + j as f32 * 0.18, 0.22),
+								vec3(0.25, 0.055, 0.025),
+								INK,
+							);
+						}
+					} else {
+						for j in 0..2 {
+							let p = vec3(side * (0.56 + 0.51 * j as f32), y + 0.04, 0.02);
+							let hue = if j == 0 { OCEAN } else { GUAVA };
+							q.ball(p + Vec3::Y * 0.16, vec3(0.21, 0.18, 0.21), hue);
+							q.cylinder(p + Vec3::Y * 0.33, 0.088, 0.16, hue);
+						}
 					}
 				}
 			}
-		}
+		});
 	});
 	// Slatted privacy screen, open return beside it.
 	for k in 0..12 {
@@ -170,11 +172,7 @@ fn suite(q: &mut Quarter, office: bool, model: fn(&mut Quarter, f32)) {
 		q.block(vec3(-5.4 + 0.76 * i as f32, 3.30, -0.4), vec3(0.084, 0.13, 6.5), wood(0x533323));
 	}
 	q.block(vec3(0., 3.29, -3.34), vec3(10., 0.042, 0.05), glow(0xffd192));
-	if office {
-		studio(q, model)
-	} else {
-		living(q)
-	}
+	q.group(Detail::Fittings, |q| if office { studio(q, model) } else { living(q) });
 }
 
 fn fern(q: &mut Quarter, p: Vec3, s: f32) {

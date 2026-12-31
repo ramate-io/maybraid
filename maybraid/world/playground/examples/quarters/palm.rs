@@ -58,6 +58,9 @@ fn band(p: Vec3, edge: Vec3, height: Vec3) -> [Vec3; 4] {
 }
 
 pub(super) fn skin(kind: PalmSkin) -> Mesh {
+	profile(kind, false)
+}
+pub(super) fn profile(kind: PalmSkin, coarse: bool) -> Mesh {
 	use PalmSkin::*;
 	let mut mesh = Sweep::default();
 	match kind {
@@ -65,14 +68,14 @@ pub(super) fn skin(kind: PalmSkin) -> Mesh {
 		// opening. The bevel catches light, the deep return meets the glass.
 		Port | Lancet => {
 			let tall = kind == Lancet;
-			const STEPS: usize = 5;
-			let count = 4 * STEPS;
+			let steps = if coarse { 2 } else { 5 };
+			let count = 4 * steps;
 			mesh.rail(count, true, |t| {
 				let i = (t * count as f32).round() as usize;
-				let a = ((i / STEPS) as f32 + (i % STEPS) as f32 / (STEPS - 1) as f32) * TAU / 4.;
+				let a = ((i / steps) as f32 + (i % steps) as f32 / (steps - 1) as f32) * TAU / 4.;
 				let (s, c) = a.sin_cos();
-				let sx = if i / STEPS < 2 { 1. } else { -1. };
-				let sy = if matches!(i / STEPS, 0 | 3) { 1. } else { -1. };
+				let sx = if i / steps < 2 { 1. } else { -1. };
+				let sy = if matches!(i / steps, 0 | 3) { 1. } else { -1. };
 				let rim = |w: f32, h: f32, r: f32, depth: f32| {
 					let y = sy * (h - r) + c * r;
 					let x = sx * (w - r) + s * r;
@@ -92,7 +95,7 @@ pub(super) fn skin(kind: PalmSkin) -> Mesh {
 		// Rake the face over the pavement, then cut it back to a narrow
 		// peak. A long straight section breaks up the rounded apertures.
 		Keel => {
-			mesh.rail(10, false, |u| {
+			mesh.rail(if coarse { 5 } else { 10 }, false, |u| {
 				let shoulder = ((1. - u) * 4.).min(1.);
 				let foot = (u * 6.).min(1.);
 				let w = 0.084 + (0.22 + 0.23 * u) * foot * shoulder;
@@ -108,7 +111,7 @@ pub(super) fn skin(kind: PalmSkin) -> Mesh {
 		// A hollow shuttle, pointed at the poles. The sloping lips
 		// of the nested rings take different amounts of sky light.
 		Eye => {
-			mesh.rail(72, true, |t| {
+			mesh.rail(if coarse { 24 } else { 72 }, true, |t| {
 				let (s, c) = (TAU * t).sin_cos();
 				let x = s * (0.47 + 0.53 * s.abs());
 				let rim = |r: f32, z: f32| vec3(x * r, c * r, z);
@@ -164,7 +167,7 @@ pub(super) fn skin(kind: PalmSkin) -> Mesh {
 		}
 		Rail => {
 			// A single rolled cap at hand height on the inhabited terrace.
-			mesh.rail(112, true, |u| {
+			mesh.rail(if coarse { 40 } else { 112 }, true, |u| {
 				let p = terrace(u * TAU);
 				let r = p.normalize();
 				let c = p - r * 0.127 + Vec3::Y * 1.07;
@@ -182,7 +185,7 @@ pub(super) fn skin(kind: PalmSkin) -> Mesh {
 			});
 		}
 		Landing | Parapet | Shutter => {
-			mesh.rail(112, true, |u| {
+			mesh.rail(if coarse { 40 } else { 112 }, true, |u| {
 				let p = terrace(u * TAU);
 				let r = p.normalize();
 				let y = Vec3::Y;

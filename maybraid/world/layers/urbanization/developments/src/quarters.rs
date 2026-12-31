@@ -24,6 +24,7 @@ mod souk;
 mod textiles;
 mod weir;
 pub use choir::HornSkin;
+pub use modern::loom::CourtRoom;
 pub use modern::profile::{collector, terrace, Drape, PalmSkin};
 pub use site::QuarterSite;
 pub use souk::MarketTradition;
@@ -101,15 +102,34 @@ pub struct View {
 	pub fov: f32,
 }
 
+/// Nested visual ranges. A narrower range overrides the surrounding one.
+/// They never remove geometry from the source used for walkability tests.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Detail {
+	Circulation,
+	Hall,
+	Workroom,
+	Fittings,
+	Tools,
+}
+#[derive(Debug, PartialEq)]
+pub struct DetailRange {
+	pub parts: std::ops::Range<usize>,
+	pub layer: Detail,
+}
 #[derive(Debug, Default, PartialEq)]
 pub struct Quarter {
 	pub trees: Vec<Vec3>,
 	pub saplings: Vec<Vec3>,
 	pub parts: Vec<Instance>,
+	pub details: Vec<DetailRange>,
 	pub lamps: Vec<Lamp>,
 	pub views: Vec<View>,
 	/// Only Black Weir carries a catalog of independently expandable floors.
 	pub weir: Option<Box<WeirPlan>>,
+	/// In a streamed court, the host records the pose of each room instead
+	/// of expanding the fittings into the permanent shell.
+	pub court: Option<Vec<CourtRoom>>,
 	origin: Vec3,
 	rotation: Quat,
 }
@@ -273,6 +293,13 @@ impl Quarter {
 
 	fn point(&self, local: Vec3) -> Vec3 {
 		self.origin + self.rotation * local
+	}
+	fn group(&mut self, layer: Detail, build: impl FnOnce(&mut Self)) {
+		let start = self.parts.len();
+		let index = self.details.len();
+		self.details.push(DetailRange { parts: start..start, layer });
+		build(self);
+		self.details[index].parts.end = self.parts.len();
 	}
 	fn section(&mut self, origin: Vec3, yaw: f32, build: impl FnOnce(&mut Self)) {
 		let parent = (self.origin, self.rotation);

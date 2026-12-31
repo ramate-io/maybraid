@@ -126,7 +126,7 @@ fn house(q: &mut Quarter, floors: usize, dye: u32, office: Option<bool>, phase: 
 // different storey height. Keep the passage facing the palm walk.
 fn weaving_house(q: &mut Quarter, floors: usize, phase: f32) {
 	use hall::Partition;
-	let building = hall::Hall { rise: STOREY, wall: cast, base: LIME, dye: JADE, levels: 2 };
+	let building = weaving_hall();
 	q.section(Vec3::Y * 0.02, 0., |q| {
 		building.envelope(q);
 		for level in 0..building.levels {
@@ -134,26 +134,21 @@ fn weaving_house(q: &mut Quarter, floors: usize, phase: f32) {
 			let partition = if ground { Partition::Open } else { Partition::Screen };
 			q.section(Vec3::Y * (level as f32 * STOREY), 0., |q| {
 				building.floor(q, level, partition, ground);
-				building.detail(q, level, partition);
-				q.section(Vec3::X * 6.2, 0., |q| {
-					textiles::rack(q, if ground { MADDER } else { INDIGO });
-					if ground {
-						hall::work_lights(q, INDIGO);
-						q.light(vec3(0., 2.71, 1.36), 0xffdfa0, 9600., 8.);
-						textiles::loom(q, JADE, BONE);
+				if ground {
+					q.section(Vec3::X * 6.2, 0., |q| {
 						q.view(
 							"loom-workshop",
 							vec3(-2.36, 1.69, 4.16),
 							vec3(0.36, 1.36, -0.8),
 							1.13,
 						);
-					} else {
-						for x in [-1.3, 1.3] {
-							q.block(vec3(x, 0.53, 0.), vec3(1.8, 1.06, 1.6), cloth(INDIGO));
-							q.block(vec3(x, 0.53, 0.), vec3(0.14, 1.09, 1.64), brass(GILT));
-						}
-					}
-				});
+					});
+				}
+				if q.court.is_some() {
+					record(q, Recipe::Weave(level));
+				} else {
+					furnish(q, level);
+				}
 			});
 		}
 	});
@@ -368,5 +363,74 @@ fn gate(q: &mut Quarter, s: f32) {
 			q.batter(vec3(x, h * 0.5, 13.) * s, vec3(1.28, h, 4.) * s, 0.79, basalt(SHADE));
 			q.batter(vec3(x, h, 13.) * s, vec3(1.14, 0.19, 3.55) * s, 0.9, brass(BRASS));
 		}
+	}
+}
+
+fn weaving_hall() -> hall::Hall {
+	let building = hall::Hall { rise: STOREY, wall: cast, base: LIME, dye: JADE, levels: 2 };
+	building
+}
+fn furnish(q: &mut Quarter, level: u8) {
+	let building = weaving_hall();
+	let ground = level == 0;
+	let partition = if ground { hall::Partition::Open } else { hall::Partition::Screen };
+	q.group(Detail::Circulation, |q| building.detail(q, level, partition));
+	q.group(Detail::Fittings, |q| {
+		q.section(Vec3::X * 6.2, 0., |q| {
+			textiles::rack(q, if ground { MADDER } else { INDIGO });
+			if ground {
+				hall::work_lights(q, INDIGO);
+				q.light(vec3(0., 2.71, 1.36), 0xffdfa0, 9600., 8.);
+				textiles::loom(q, JADE, BONE);
+			} else {
+				for x in [-1.3, 1.3] {
+					q.block(vec3(x, 0.53, 0.), vec3(1.8, 1.06, 1.6), cloth(INDIGO));
+					q.block(vec3(x, 0.53, 0.), vec3(0.14, 1.09, 1.64), brass(GILT));
+				}
+			}
+		})
+	});
+}
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Recipe {
+	Suite(bool),
+	Weave(u8),
+}
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CourtRoom {
+	origin: Vec3,
+	rotation: Quat,
+	recipe: Recipe,
+}
+
+impl Quarter {
+	pub fn loom_shell(seed: u32) -> Self {
+		let mut q = Self { court: Some(Vec::with_capacity(4)), ..Self::default() };
+		build(&mut q, seed);
+		q
+	}
+}
+fn record(q: &mut Quarter, recipe: Recipe) {
+	if let Some(rooms) = &mut q.court {
+		rooms.push(CourtRoom { origin: q.origin, rotation: q.rotation, recipe });
+	}
+}
+pub(super) fn suite_recipe(q: &mut Quarter, office: bool) {
+	record(q, Recipe::Suite(office));
+}
+impl CourtRoom {
+	pub fn distance(self, eye: Vec3) -> f32 {
+		let half = vec3(10., STOREY * 0.5, hall::FACE);
+		((self.rotation.inverse() * (eye - self.origin) - Vec3::Y * half.y).abs() - half)
+			.max(Vec3::ZERO)
+			.length()
+	}
+	pub fn detail(self) -> Quarter {
+		let mut q = Quarter { origin: self.origin, rotation: self.rotation, ..Quarter::default() };
+		match self.recipe {
+			Recipe::Suite(office) => q.group(Detail::Workroom, |q| suite(q, office, gate)),
+			Recipe::Weave(level) => furnish(&mut q, level),
+		}
+		q
 	}
 }

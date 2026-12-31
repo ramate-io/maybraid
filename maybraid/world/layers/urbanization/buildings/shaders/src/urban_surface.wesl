@@ -789,6 +789,9 @@ fn fragment(
     @if(WORLD_FLAT) return vec4<f32>(0.5, 0.5, 0.5, 1.0);
     var pbr_input = pbr_input_from_vertex_output(mesh, is_front, false);
 
+    // Indirect district instances share a draw owner and always have
+    // positive scale. Their slot in a compacted list is not a mesh ID.
+    @if(QUARTER_PATCH) pbr_input.flags = (1u << 29u) | (1u << 31u);
     let P = mesh.world_position.xyz;
     let N = normalize(pbr_input.world_normal);
     let V = pbr_input.V;

@@ -286,6 +286,10 @@ fn detail_is_bounded_and_reaches_every_stair() {
 	assert!(!plan.select(at(17.), &[]).contains(&id));
 	assert!(plan.select(at(17.), &[id]).contains(&id));
 	assert!(!plan.select(at(20.1), &[id]).contains(&id));
+	assert!(plan.prefetch(at(24.), &[]).contains(&id));
+	assert!(!plan.prefetch(at(25.), &[]).contains(&id));
+	assert!(plan.prefetch(at(25.), &[id]).contains(&id));
+	assert!(!plan.prefetch(at(28.1), &[id]).contains(&id));
 }
 
 #[test]

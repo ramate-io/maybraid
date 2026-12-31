@@ -121,15 +121,19 @@ fn sweep(count: u32, rings: u32, point: impl Fn(u32, u32) -> Vec3, ends: &[Vec3]
 pub(super) fn batter(ratio: f32) -> Mesh {
 	// A square with hand-rounded corners. Reserve a flat part on every
 	// side for recessed openings. Shrink the lip of the last two courses.
-	const N: u32 = 32;
-	let profile =
-		[(0., 0.99), (0.035, 1.), (0.34, 1.), (0.68, 1.), (0.955, 1.), (0.991, 0.973), (1., 0.89)];
+	batter_profile(
+		ratio,
+		32,
+		&[(0., 0.99), (0.035, 1.), (0.34, 1.), (0.68, 1.), (0.955, 1.), (0.991, 0.973), (1., 0.89)],
+	)
+}
+pub(super) fn batter_profile(ratio: f32, n: u32, profile: &[(f32, f32)]) -> Mesh {
 	sweep(
-		N,
+		n,
 		profile.len() as u32 - 1,
 		|i, j| {
 			let (t, r) = profile[j as usize];
-			let a = 2. * PI * i as f32 / N as f32;
+			let a = 2. * PI * i as f32 / n as f32;
 			let (s, c) = a.sin_cos();
 			let w = 1. + 0.014 * (a * 3. + 4. * t).sin() + 0.008 * (a * 7. - t * 9.).cos();
 			let extent =

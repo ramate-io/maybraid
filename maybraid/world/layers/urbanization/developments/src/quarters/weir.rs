@@ -129,8 +129,10 @@ impl WeirPlan {
 		let plot = self.plot(key);
 		q.section(plot.position(key.level), plot.facing() * FRAC_PI_2, |q| {
 			hall::handed(q, plot.mirror, |q| {
-				plot.hall().detail(q, key.level, plot.partition(key.level));
-				rooms::fit(q, plot, key.level);
+				q.group(Detail::Circulation, |q| {
+					plot.hall().detail(q, key.level, plot.partition(key.level))
+				});
+				q.group(Detail::Workroom, |q| rooms::fit(q, plot, key.level));
 			});
 		});
 		q

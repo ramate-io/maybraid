@@ -92,7 +92,7 @@ pub(super) fn fit(q: &mut Quarter, plot: Plot, level: u8) {
 	}
 	q.block(vec3(-7.96, 0.23, -3.82), vec3(2.68, 0.46, 0.77), wood(0x6a3b2b));
 	if level == 0 {
-		trades::alcove(q, trade);
+		q.group(Detail::Fittings, |q| trades::alcove(q, trade));
 	} else if plot.support(level) && (plot.phase + level) % 2 == 0 {
 		// A screened receiving bay leaves the stair approach clear.
 		q.block(vec3(-5.81, 1.47, 2.7), vec3(0.13, 2.94, 3.6), cloth(dye));
@@ -102,66 +102,68 @@ pub(super) fn fit(q: &mut Quarter, plot: Plot, level: u8) {
 		q.block(vec3(6.25, 3.1, 0.), vec3(6.88, 0.23, 0.31), wood(0x704234));
 	}
 	q.light(vec3(6.22, 2.68, 1.36), 0xffd7a3, 8800., 8.);
-	q.section(vec3(6.2, 0., 0.), 0., |q| {
-		if top || matches!(trade, Inn) || (level == 0 && !matches!(trade, Pump)) {
-			lighting(q, trade);
-		}
-		// At the upper walk, tables overlook the canal. Intermediate
-		// levels mix the work of the house with its stores.
-		if top {
-			table(q);
-			if matches!(trade, Pump | Exchange | Archive | Survey | Signal | Clock) {
-				model(q);
-			} else {
-				meal(q);
+	q.group(Detail::Fittings, |q| {
+		q.section(vec3(6.2, 0., 0.), 0., |q| {
+			if top || matches!(trade, Inn) || (level == 0 && !matches!(trade, Pump)) {
+				lighting(q, trade);
 			}
-			benches(q);
-		} else if matches!(trade, Pump) && level == 1 {
-			// The governor rises through the floor from below.
-		} else if plot.support(level) {
-			match trade {
-				Inn | Hostel | Clinic => berth(q),
-				School | Survey | Bindery => {
-					table(q);
-					scrolls(q);
-					benches(q);
-				}
-				Tailor | Loom | Glass | Dye | Market => rack(q, dye),
-				_ => shelves(q, dye),
-			}
-		} else {
-			match trade {
-				Pump if level == 0 => governor(q),
-				Pump => {
-					table(q);
+			// At the upper walk, tables overlook the canal. Intermediate
+			// levels mix the work of the house with its stores.
+			if top {
+				table(q);
+				if matches!(trade, Pump | Exchange | Archive | Survey | Signal | Clock) {
 					model(q);
-				}
-				Archive => {
-					shelves(q, dye);
-					table(q);
-					scrolls(q);
-					// Readers sit inside an L of folio cases.
-					q.section(vec3(-2.38, 0., 0.12), -FRAC_PI_2, |q| shelves(q, dye));
-				}
-				Market => market(q),
-				Exchange => {
-					table(q);
-					balance(q);
-					shelves(q, dye);
-				}
-				Dye => {
-					rack(q, dye);
-					vats(q);
-				}
-				Inn => {
-					rack(q, dye);
-					table(q);
+				} else {
 					meal(q);
-					benches(q);
 				}
-				_ => trades::workshop(q, trade),
+				benches(q);
+			} else if matches!(trade, Pump) && level == 1 {
+				// The governor rises through the floor from below.
+			} else if plot.support(level) {
+				match trade {
+					Inn | Hostel | Clinic => berth(q),
+					School | Survey | Bindery => {
+						table(q);
+						scrolls(q);
+						benches(q);
+					}
+					Tailor | Loom | Glass | Dye | Market => rack(q, dye),
+					_ => shelves(q, dye),
+				}
+			} else {
+				match trade {
+					Pump if level == 0 => q.group(Detail::Hall, governor),
+					Pump => {
+						table(q);
+						model(q);
+					}
+					Archive => {
+						shelves(q, dye);
+						table(q);
+						scrolls(q);
+						// Readers sit inside an L of folio cases.
+						q.section(vec3(-2.38, 0., 0.12), -FRAC_PI_2, |q| shelves(q, dye));
+					}
+					Market => market(q),
+					Exchange => {
+						table(q);
+						balance(q);
+						shelves(q, dye);
+					}
+					Dye => {
+						rack(q, dye);
+						vats(q);
+					}
+					Inn => {
+						rack(q, dye);
+						table(q);
+						meal(q);
+						benches(q);
+					}
+					_ => trades::workshop(q, trade),
+				}
 			}
-		}
+		})
 	});
 }
 
@@ -328,15 +330,17 @@ fn governor(q: &mut Quarter) {
 		let v = Quat::from_rotation_z(i as f32 * TAU / 3.) * Vec3::Y;
 		q.beam(hub, hub + v * 2.55, 0.22, brass(GILT));
 	}
-	for j in 0..24 {
-		let turn = Quat::from_rotation_z(j as f32 * TAU / 24.);
-		q.rot(hub + turn * vec3(0., 2.48, 0.11), vec3(0.085, 0.47, 0.15), turn, brass(GILT));
-	}
-	for i in 0..7 {
-		let x = -1.68 + i as f32 * 0.56;
-		let h = 1.64 + 0.73 * (x * 3.).cos();
-		q.block(vec3(x, h * 0.5, -5.86), vec3(0.18, h, 0.1), glow(0x74e8ce));
-	}
+	q.group(Detail::Tools, |q| {
+		for j in 0..24 {
+			let turn = Quat::from_rotation_z(j as f32 * TAU / 24.);
+			q.rot(hub + turn * vec3(0., 2.48, 0.11), vec3(0.085, 0.47, 0.15), turn, brass(GILT));
+		}
+		for i in 0..7 {
+			let x = -1.68 + i as f32 * 0.56;
+			let h = 1.64 + 0.73 * (x * 3.).cos();
+			q.block(vec3(x, h * 0.5, -5.86), vec3(0.18, h, 0.1), glow(0x74e8ce));
+		}
+	});
 }
 
 pub(super) fn shelves(q: &mut Quarter, dye: u32) {

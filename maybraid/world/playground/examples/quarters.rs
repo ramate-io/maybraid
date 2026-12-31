@@ -6,6 +6,8 @@ mod district;
 mod earth;
 #[path = "quarters/giwa.rs"]
 mod giwa;
+#[path = "quarters/lod.rs"]
+mod lod;
 #[path = "quarters/palm.rs"]
 mod palm;
 #[path = "quarters/planting.rs"]
@@ -33,7 +35,8 @@ use std::{
 	time::Duration,
 };
 use urbanization_developments::quarters::{
-	Finish, Form, MarketTradition, Quarter, QuarterKind, View, WeirFloor, WeirPlan,
+	CourtRoom, Finish, Form, Instance, MarketTradition, Quarter, QuarterKind, View, WeirFloor,
+	WeirPlan,
 };
 use world_player::PlaygroundMode;
 
@@ -76,8 +79,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 		if hillside {
 			break;
 		}
-		let mut q = Quarter::generate(kind, seed);
+		let mut q = if kind == QuarterKind::LoomGate
+			&& std::env::var_os("MAYBRAID_QUARTER_REFERENCE").is_none()
+		{
+			Quarter::loom_shell(seed)
+		} else {
+			Quarter::generate(kind, seed)
+		};
 		q.views.retain(|v| selected.is_empty() || selected.iter().any(|n| n == v.name));
+		if !selected.is_empty() {
+			q.views.sort_by_key(|v| selected.iter().position(|n| n == v.name));
+		}
 		if !q.views.is_empty() {
 			queue.push_back((kind, q));
 		}
@@ -131,6 +143,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 		)
 		.add_plugins(WorldPlugin::game())
 		.add_plugins(GameplayPlugin)
+		.add_plugins(lod::DistrictPlugin)
 		.insert_resource(PlaygroundMode::Free)
 		.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(Duration::from_secs_f32(
 			1. / 60.,
@@ -191,8 +204,98 @@ fn shape(form: Form) -> Mesh {
 	}
 }
 
+fn upright(p: &Instance) -> bool {
+	let kind = p.finish_kind();
+	let upright = kind == Finish::Wood
+		&& p.scale.y > 1.35 * p.scale.x.max(p.scale.z)
+		&& (p.rotation * Vec3::Y).y.abs() > 0.85;
+	upright
+}
+fn smooth_material(p: &Instance, (metal, rough, coat): (f32, f32, f32)) -> StandardMaterial {
+	let kind = p.finish_kind();
+	let base = rgb(p.finish);
+	// Smooth finishes use the hardware PBR path. There is no
+	// height intersection or relief normal on the glazed ceramic.
+	let mut mat = StandardMaterial { base_color: base, ..default() };
+	if kind == Finish::Glow {
+		mat.emissive = base.to_linear() * 5.;
+	}
+	mat.metallic = metal;
+	mat.perceptual_roughness = rough;
+	mat.clearcoat = coat;
+	mat.clearcoat_perceptual_roughness = 0.18;
+	mat
+}
+fn surface_material(
+	p: &Instance,
+	upright: bool,
+	site: Transform,
+	field: &Option<Handle<Image>>,
+) -> UrbanSurfaceMaterial {
+	let kind = p.finish_kind();
+	let base = rgb(p.finish);
+	let recipe = match kind {
+		Finish::Brass | Finish::Alloy => RECIPE_IRON,
+		Finish::Stone
+		| Finish::Marble
+		| Finish::Ashlar
+		| Finish::Basalt
+		| Finish::Tessera
+		| Finish::Flagstone => RECIPE_STONE,
+		Finish::Wood => RECIPE_WOOD,
+		Finish::Tile => RECIPE_TERRACOTTA,
+		Finish::Cloth | Finish::Linen | Finish::Sailcloth => RECIPE_FABRIC,
+		_ => RECIPE_STUCCO,
+	};
+	let accent = match kind {
+		Finish::Cloth => rgb(0xcca86e),
+		Finish::Marble => rgb(0x604e50),
+		Finish::Tessera => rgb(0xdbab60),
+		Finish::Brass => rgb(0x497264),
+		Finish::Alloy => rgb(0x8e5031),
+		_ => Color::from(base.to_linear() * 0.52),
+	};
+	let roughness = match kind {
+		Finish::Lacquer => 0.49,
+		Finish::Brass => 0.41,
+		Finish::Alloy => 0.54,
+		_ => 0.,
+	};
+	// Recipe scalar four selects the stone cut or timber grain.
+	let profile = match kind {
+		Finish::Marble => 1.,
+		Finish::Ashlar => 2.,
+		Finish::Basalt => 3.,
+		Finish::Tessera => 4.,
+		Finish::Flagstone => 5.,
+		Finish::Cast | Finish::Linen => 1.,
+		Finish::Frit | Finish::Sailcloth => 2.,
+		Finish::Window => 3.,
+		Finish::CollectorPane => 4.,
+		Finish::Pool => 5.,
+		Finish::Slate => 6.,
+		Finish::Spill => 7.,
+		_ if upright => 1.,
+		_ => 0.,
+	};
+	let mut surface = UrbanSurfaceMaterial::from_material_ref(
+		&MaterialRef::named(recipe)
+			.with_palette([base, accent])
+			.with_scalars([roughness, 0., 0., profile]),
+	);
+	if let Some(map) = field.as_ref() {
+		surface.params.site = site.translation.extend(1. / district::SPAN);
+		surface.district = Some(map.clone());
+	}
+	surface
+}
 #[derive(bevy::ecs::system::SystemParam)]
 struct Kit<'w> {
+	patch_smooth: ResMut<'w, Assets<lod::Smooth>>,
+	patch_surfaces: ResMut<'w, Assets<lod::Surface>>,
+	scene: ResMut<'w, lod::Scene>,
+	adapter: Res<'w, bevy::render::renderer::RenderAdapter>,
+	device: Res<'w, bevy::render::renderer::RenderDevice>,
 	images: ResMut<'w, Assets<Image>>,
 	meshes: ResMut<'w, Assets<Mesh>>,
 	surfaces: ResMut<'w, Assets<UrbanSurfaceMaterial>>,
@@ -201,6 +304,7 @@ struct Kit<'w> {
 // The district and all its active storeys share the same asset handles.
 #[derive(Default)]
 struct Palette {
+	catalog: lod::Catalog,
 	field: Option<Handle<Image>>,
 	meshes: HashMap<Form, Handle<Mesh>>,
 	surfaces: HashMap<(u32, bool), Handle<UrbanSurfaceMaterial>>,
@@ -221,6 +325,8 @@ impl Kit<'_> {
 				.then(|| self.images.add(district::bake(q)));
 		*palette = Palette { field, ..default() };
 		let root = commands.spawn((site, Visibility::default())).id();
+		palette.catalog.enable(&self.adapter, &self.device, kind);
+		*self.scene = lod::Scene { root: palette.catalog.enabled.then_some(root), ..default() };
 		self.populate(commands, site, q, root, palette);
 		root
 	}
@@ -233,98 +339,37 @@ impl Kit<'_> {
 		root: Entity,
 		palette: &mut Palette,
 	) {
-		let Palette { meshes, surfaces, polished, field } = palette;
-		for p in &q.parts {
-			let mesh = meshes.entry(p.form).or_insert_with(|| {
-				self.meshes.add(if field.is_some() && p.form == Form::Crown {
-					palm::spray()
+		if palette.catalog.enabled {
+			self.add_page(commands, site, q, root, palette);
+		} else {
+			let Palette { meshes, surfaces, polished, field, .. } = palette;
+			for p in &q.parts {
+				let mesh = meshes.entry(p.form).or_insert_with(|| {
+					self.meshes.add(if field.is_some() && p.form == Form::Crown {
+						palm::spray()
+					} else {
+						shape(p.form)
+					})
+				});
+				let mut entity = commands.spawn((
+					ChildOf(root),
+					Mesh3d(mesh.clone()),
+					Transform { translation: p.center, scale: p.scale, rotation: p.rotation },
+				));
+				let kind = p.finish_kind();
+
+				if let Some((metal, rough, coat)) = smooth_finish(kind) {
+					let handle = polished.entry(p.finish).or_insert_with(|| {
+						self.smooth.add(smooth_material(p, (metal, rough, coat)))
+					});
+					entity.insert(MeshMaterial3d(handle.clone()));
 				} else {
-					shape(p.form)
-				})
-			});
-			let mut entity = commands.spawn((
-				ChildOf(root),
-				Mesh3d(mesh.clone()),
-				Transform { translation: p.center, scale: p.scale, rotation: p.rotation },
-			));
-			let kind = p.finish_kind();
-			let base = rgb(p.finish);
-			if let Some((metal, rough, coat)) = smooth_finish(kind) {
-				let handle = polished.entry(p.finish).or_insert_with(|| {
-					// Smooth finishes use the hardware PBR path. There is no
-					// height intersection or relief normal on the glazed ceramic.
-					let mut mat = StandardMaterial { base_color: base, ..default() };
-					if kind == Finish::Glow {
-						mat.emissive = base.to_linear() * 5.;
-					}
-					mat.metallic = metal;
-					mat.perceptual_roughness = rough;
-					mat.clearcoat = coat;
-					mat.clearcoat_perceptual_roughness = 0.18;
-					self.smooth.add(mat)
-				});
-				entity.insert(MeshMaterial3d(handle.clone()));
-			} else {
-				let upright = kind == Finish::Wood
-					&& p.scale.y > 1.35 * p.scale.x.max(p.scale.z)
-					&& (p.rotation * Vec3::Y).y.abs() > 0.85;
-				let handle = surfaces.entry((p.finish, upright)).or_insert_with(|| {
-					let recipe = match kind {
-						Finish::Brass | Finish::Alloy => RECIPE_IRON,
-						Finish::Stone
-						| Finish::Marble
-						| Finish::Ashlar
-						| Finish::Basalt
-						| Finish::Tessera
-						| Finish::Flagstone => RECIPE_STONE,
-						Finish::Wood => RECIPE_WOOD,
-						Finish::Tile => RECIPE_TERRACOTTA,
-						Finish::Cloth | Finish::Linen | Finish::Sailcloth => RECIPE_FABRIC,
-						_ => RECIPE_STUCCO,
-					};
-					let accent = match kind {
-						Finish::Cloth => rgb(0xcca86e),
-						Finish::Marble => rgb(0x604e50),
-						Finish::Tessera => rgb(0xdbab60),
-						Finish::Brass => rgb(0x497264),
-						Finish::Alloy => rgb(0x8e5031),
-						_ => Color::from(base.to_linear() * 0.52),
-					};
-					let roughness = match kind {
-						Finish::Lacquer => 0.49,
-						Finish::Brass => 0.41,
-						Finish::Alloy => 0.54,
-						_ => 0.,
-					};
-					// Recipe scalar four selects the stone cut or timber grain.
-					let profile = match kind {
-						Finish::Marble => 1.,
-						Finish::Ashlar => 2.,
-						Finish::Basalt => 3.,
-						Finish::Tessera => 4.,
-						Finish::Flagstone => 5.,
-						Finish::Cast | Finish::Linen => 1.,
-						Finish::Frit | Finish::Sailcloth => 2.,
-						Finish::Window => 3.,
-						Finish::CollectorPane => 4.,
-						Finish::Pool => 5.,
-						Finish::Slate => 6.,
-						Finish::Spill => 7.,
-						_ if upright => 1.,
-						_ => 0.,
-					};
-					let mut surface = UrbanSurfaceMaterial::from_material_ref(
-						&MaterialRef::named(recipe)
-							.with_palette([base, accent])
-							.with_scalars([roughness, 0., 0., profile]),
-					);
-					if let Some(map) = field.as_ref() {
-						surface.params.site = site.translation.extend(1. / district::SPAN);
-						surface.district = Some(map.clone());
-					}
-					self.surfaces.add(surface)
-				});
-				entity.insert(MeshMaterial3d(handle.clone()));
+					let upright = upright(p);
+					let handle = surfaces.entry((p.finish, upright)).or_insert_with(|| {
+						self.surfaces.add(surface_material(p, upright, site, field))
+					});
+					entity.insert(MeshMaterial3d(handle.clone()));
+				}
 			}
 		}
 		for lamp in &q.lamps {
@@ -342,6 +387,12 @@ impl Kit<'_> {
 	}
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum Address {
+	Weir(WeirFloor),
+	Court(usize),
+}
+
 #[derive(Default)]
 struct Capture {
 	frame: u32,
@@ -351,7 +402,8 @@ struct Capture {
 	palette: Palette,
 	weir: Option<Box<WeirPlan>>,
 	last_eye: Option<Vec3>,
-	floors: HashMap<WeirFloor, Entity>,
+	rooms: Vec<CourtRoom>,
+	floors: HashMap<Address, Entity>,
 }
 
 impl Capture {
@@ -365,26 +417,53 @@ impl Capture {
 		let Some(root) = self.root else {
 			return;
 		};
-		let previous: Vec<_> = self.floors.keys().copied().collect();
-		let Some(plan) = self.weir.as_ref() else {
-			return;
+		let selected: Vec<Address> = if let Some(plan) = self.weir.as_ref() {
+			let previous: Vec<_> = self
+				.floors
+				.keys()
+				.filter_map(|k| if let Address::Weir(id) = k { Some(*id) } else { None })
+				.collect();
+			let floors = if self.palette.catalog.enabled {
+				plan.prefetch(eye, &previous)
+			} else {
+				plan.select(eye, &previous)
+			};
+			floors.into_iter().map(Address::Weir).collect()
+		} else {
+			self.rooms
+				.iter()
+				.enumerate()
+				.filter_map(|(i, r)| {
+					let key = Address::Court(i);
+					let limit = if self.floors.contains_key(&key) { 28. } else { 24. };
+					(r.distance(eye) <= limit).then_some(key)
+				})
+				.collect()
 		};
-		let selected = plan.select(eye, &previous);
 		self.floors.retain(|id, entity| {
 			if selected.contains(id) {
 				return true;
 			}
+			kit.scene.remove(*entity);
 			commands.entity(*entity).despawn();
 			false
 		});
 		for id in selected {
-			self.floors.entry(id).or_insert_with(|| {
-				let floor = commands
-					.spawn((ChildOf(root), Transform::default(), Visibility::default()))
-					.id();
-				kit.populate(commands, site, &plan.detail(id), floor, &mut self.palette);
-				floor
-			});
+			let std::collections::hash_map::Entry::Vacant(slot) = self.floors.entry(id) else {
+				continue;
+			};
+			let detail = match id {
+				Address::Weir(key) => {
+					let Some(plan) = &self.weir else { continue };
+					plan.detail(key)
+				}
+				Address::Court(i) => self.rooms[i].detail(),
+			};
+			let floor = commands
+				.spawn((ChildOf(root), Transform::default(), Visibility::default()))
+				.id();
+			kit.populate(commands, site, &detail, floor, &mut self.palette);
+			slot.insert(floor);
 		}
 	}
 }
@@ -547,6 +626,7 @@ fn compose(
 			commands.entity(root).despawn();
 		}
 		capture.weir = q.weir.take();
+		capture.rooms = q.court.take().unwrap_or_default();
 		capture.last_eye = None;
 		capture.floors.clear();
 		let root = kit.place(&mut commands, study.site, &q, kind, &mut capture.palette);
@@ -557,7 +637,25 @@ fn compose(
 		eprintln!("Placed {} parts at {:?}", q.parts.len(), study.site);
 	}
 	let view = capture.views[0];
-	if capture.weir.is_some() && capture.last_eye != Some(view.eye) {
+	if capture.palette.catalog.enabled {
+		let size = camera.physical_viewport_size().unwrap_or(UVec2::new(1280, 800));
+		kit.scene.view(view, size);
+		kit.scene.sample =
+			capture.drawn == 5 && std::env::var_os("MAYBRAID_QUARTER_AUDIT").is_some();
+		if kit.scene.sample {
+			let owners = capture.palette.catalog.owners();
+			let lights = kit.scene.pages.values().map(|p| p.lamps).sum::<usize>();
+			eprintln!(
+				"RESIDENT {} entities={} owners={} pages={} lights={}",
+				view.name,
+				owners + kit.scene.pages.len() + lights,
+				owners,
+				kit.scene.pages.len(),
+				lights
+			);
+		}
+	}
+	if (capture.weir.is_some() || !capture.rooms.is_empty()) && capture.last_eye != Some(view.eye) {
 		capture.last_eye = Some(view.eye);
 		capture.select_interiors(&mut commands, &mut kit, study.site, view.eye);
 	}

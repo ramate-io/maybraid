@@ -187,7 +187,13 @@ impl CourtHouse {
 				brass(BRASS),
 			);
 		}
-		q.section(Vec3::Y * STOREY, 0., |q| suite(q, office, model));
+		q.section(Vec3::Y * STOREY, 0., |q| {
+			if q.court.is_some() {
+				loom::suite_recipe(q, office);
+			} else {
+				suite(q, office, model);
+			}
+		});
 	}
 }
 
