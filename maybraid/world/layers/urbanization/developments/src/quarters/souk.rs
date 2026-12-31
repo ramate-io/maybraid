@@ -4,7 +4,7 @@
 use super::*;
 use crate::{development::old_city_market::hillside, SiteGround, MARKET_PLATFORM_HEIGHT};
 use bevy_math::{Vec2, Vec3Swizzles};
-use houses::{Style, STYLES};
+use houses::Style;
 
 fn xyz(p: Vec2, y: f32) -> Vec3 {
 	vec3(p.x, y, p.y)
@@ -16,6 +16,7 @@ fn yaw(p: Vec2) -> f32 {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MarketTradition {
 	Hollow,
+	Legacy,
 	Ridge,
 	Confluence,
 }
@@ -25,14 +26,15 @@ impl Quarter {
 		ground: &mut impl SiteGround,
 		seed: u32,
 	) -> Option<(Self, crate::OldCityMarket)> {
-		Self::hillside_with(ground, seed, MarketTradition::Hollow)
+		Self::hillside_with(ground, seed, MarketTradition::Confluence)
 	}
 	pub fn hillside_with(
 		ground: &mut impl SiteGround,
 		seed: u32,
 		tradition: MarketTradition,
 	) -> Option<(Self, crate::OldCityMarket)> {
-		let river = tradition == MarketTradition::Hollow;
+		let mixed = tradition == MarketTradition::Confluence;
+		let river = mixed || tradition == MarketTradition::Hollow;
 		let (plan, _) = hillside::layout(ground, Vec2::ZERO, seed, river)?;
 		let mut q = Self::default();
 		let h = SeededHash::new(seed);
@@ -76,23 +78,12 @@ impl Quarter {
 					return;
 				}
 				// Keep some of the old shopfronts when a district changes hands.
-				if tradition == MarketTradition::Ridge || k.unit(515) < 0.17 {
-					old_city::shop_house(q, k, w, d, trade, k.unit(28) < 0.4);
+				let style = if tradition == MarketTradition::Ridge {
+					Style::Ridge
 				} else {
-					let district = if b.center_xz.y < -8. {
-						Style::Canal
-					} else if b.center_xz.x < 0. {
-						Style::Rain
-					} else {
-						Style::Clock
-					};
-					let style = if k.unit(516) < 0.3 {
-						STYLES[(district as usize + 1 + id % 2) % STYLES.len()]
-					} else {
-						district
-					};
-					houses::build(q, k, w, d, trade, style);
-				}
+					Style::at(k, id, b.center_xz.x, b.center_xz.y)
+				};
+				houses::build(q, k, w, d, trade, style, false);
 				shop::fit(q, k, w, d, trade);
 				if trade == 2 && !q.views.iter().any(|view| view.name == "potter") {
 					q.view(
@@ -114,22 +105,35 @@ impl Quarter {
 			let side = dir.perp();
 			let l = road.levels[2];
 			let mut frontages = 0;
+			let mut wire = l;
 			for shop in &plan.nodes[link.from].buildings {
-				if shop.center_xz.distance(mid) < 5.6 {
+				if shop.center_xz.distance(mid) < 5.6
+					&& (!mixed || (shop.center_xz - mid).dot(dir).abs() < 0.01)
+				{
+					// A steep approach can put the last few steps right
+					// underneath a lantern. Hang it from the higher shop.
+					if mixed {
+						wire = wire.max(shop.ground_height - 0.16);
+					}
 					frontages += 1;
 				}
 			}
-			if frontages == 2 && !river {
-				q.section(xyz(mid, l), yaw(dir), |q| {
+			if frontages == 2 && tradition != MarketTradition::Hollow {
+				q.section(xyz(mid, wire), yaw(dir), |q| {
 					for hand in [-1., 1.] {
 						// Fix the rope to the lintel, leaving the entrance open.
-						let p = vec3(hand * 2., 2.89, 0.);
-						q.beam(p, p + vec3(hand * 0.74, 0.20, 0.), 0.076, wood(0x593f2c));
+						let p = vec3(hand * if mixed { 1.55 } else { 2. }, 2.89, 0.);
+						let hook = if mixed {
+							vec3(hand * (road.half_width + 0.49), 2.89, 0.)
+						} else {
+							p + vec3(hand * 0.74, 0.2, 0.)
+						};
+						q.beam(p, hook, 0.076, wood(0x593f2c));
 						q.ball(p, Vec3::splat(0.082), brass(0xa48146));
 					}
-					old_city::garland(q, i);
+					old_city::garland(q, i, if mixed { 1.55 } else { 2. });
 				});
-				q.light(xyz(mid, l + 2.16), 0xffb775, 290., 4.8);
+				q.light(xyz(mid, wire + 2.16), 0xffb775, 290., 4.8);
 			}
 			if frontages > 0 {
 				let up = road.levels[0] < road.levels[5];
@@ -219,7 +223,7 @@ impl Quarter {
 			});
 		}
 		if river {
-			hollow::build(&mut q, &plan, seed, ground, seat.map(|s| s.3))?;
+			hollow::build(&mut q, &plan, seed, ground, seat.map(|s| s.3), mixed)?;
 		}
 		// Sample vacant, dry pockets between roads. Leave room for each
 		// canopy, and never scatter through the fabric of the district.
@@ -295,8 +299,7 @@ mod tests {
 	#[test]
 	fn traditions_change_houses_without_moving_streets_or_plantings() {
 		let (ridge, old) = Quarter::hillside_with(&mut Slope, 73, MarketTradition::Ridge).unwrap();
-		let (mixed, new) =
-			Quarter::hillside_with(&mut Slope, 73, MarketTradition::Confluence).unwrap();
+		let (mixed, new) = Quarter::hillside_with(&mut Slope, 73, MarketTradition::Legacy).unwrap();
 		let poses = |p: &crate::OldCityMarket| {
 			p.buildings().map(|b| (b.center_xz, b.ground_height, b.yaw)).collect::<Vec<_>>()
 		};

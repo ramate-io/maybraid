@@ -39,7 +39,15 @@ impl Walk {
 			(pos("eclipse-bridge"), pos("eclipse-crescent"), 0.)
 		};
 		let landmarks = if q.hollow.is_some() {
-			Some(["hollow-crossing", "hollow-stair", "hollow-shop"])
+			Some([
+				if q.views.iter().any(|v| v.name == "hollow-crossing") {
+					"hollow-crossing"
+				} else {
+					"work-aisle"
+				},
+				"hollow-stair",
+				"hollow-shop",
+			])
 		} else if q.overhang.is_some() {
 			Some(["overhang-walk", "overhang-stair", "overhang-office"])
 		} else if q.ring.is_some() {
@@ -431,6 +439,16 @@ fn overhang_round_trips(seeds: impl IntoIterator<Item = u32>) {
 
 #[test]
 fn hollow_walk_round_trip_via_both_flights_and_the_span() {
+	market_walk(MarketTradition::Hollow);
+}
+
+#[test]
+fn confluence_walk_climbs_to_the_highest_loft_and_returns() {
+	market_walk(MarketTradition::Confluence);
+}
+
+#[cfg(test)]
+fn market_walk(tradition: MarketTradition) {
 	use urbanization_developments::{PadPlan, SiteGround};
 	struct Slope;
 	impl SiteGround for Slope {
@@ -442,7 +460,7 @@ fn hollow_walk_round_trip_via_both_flights_and_the_span() {
 		}
 	}
 	for seed in [0, 51, 73, 389] {
-		let (q, _) = Quarter::hillside(&mut Slope, seed).unwrap();
+		let (q, _) = Quarter::hillside_with(&mut Slope, seed, tradition).unwrap();
 		let mut walk = Walk::new(&q);
 		let view = |name| q.views.iter().find(|v| v.name == name).unwrap();
 		let stair = view("hollow-stair");
@@ -453,10 +471,16 @@ fn hollow_walk_round_trip_via_both_flights_and_the_span() {
 		let axis = (rear - foot).normalize();
 		let shift = ((start - foot) - axis * (start - foot).dot(axis)).normalize() * 0.965;
 		let hall = walk.hall.xz();
-		let door = view("hollow-crossing").eye.xz();
-		let span = view("hollow-span").eye.xz();
-		let route =
-			vec![start, foot, landing, landing + shift, foot + shift, hall, door, span, door, hall];
+		let mut route = vec![start];
+		let flight = [foot, landing, landing + shift, foot + shift, hall];
+		route.extend(flight);
+		if tradition == MarketTradition::Hollow {
+			let door = view("hollow-crossing").eye.xz();
+			let span = view("hollow-span").eye.xz();
+			route.extend([door, span, door, hall]);
+		} else if walk.hall.y - walk.start.y > 4. {
+			route.extend(flight);
+		}
 		check_round_trip(&mut walk, route, seed);
 	}
 }

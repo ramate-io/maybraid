@@ -87,7 +87,7 @@ pub(super) fn build(q: &mut Quarter, seed: u32) {
 			let at = v(b.center_xz.x, b.ground_height, b.center_xz.y);
 			q.section(at, b.yaw, |q| {
 				let (w, d) = (b.footprint.x, b.footprint.y);
-				shop_house(q, k, w, d, trade, j == 2 || j == 3);
+				shop_house(q, k, w, d, trade, j == 2 || j == 3, false);
 				shop::fit(q, k, w, d, trade);
 			});
 			if trade == 2 && j == 2 && !q.views.iter().any(|x| x.name == "kiln") {
@@ -101,7 +101,7 @@ pub(super) fn build(q: &mut Quarter, seed: u32) {
 			let p = pair[0].center_xz.midpoint(pair[1].center_xz);
 			let sign = if (i + lane) % 2 == 0 { 1. } else { -1. };
 			let at = v(p.x, level, z + sign * 1.6);
-			q.section(at, sign * 0.13, |q| garland(q, i + lane));
+			q.section(at, sign * 0.13, |q| garland(q, i + lane, 2.));
 			if lane == 0 {
 				let anchor = v(p.x, level, z);
 				if let Some(&prev) = covered.last() {
@@ -169,15 +169,19 @@ pub(super) fn shop_house(
 	d: f32,
 	trade: u32,
 	central: bool,
+	occupied: bool,
 ) {
 	let (x, z) = (w * 0.5, d * 0.5);
 	let lime = [0xd9c298, 0xd6c8a8, 0xc49469, 0xe6d3b2][trade as usize];
 	let trim = [PINE, lacquer(0x8e3026), lacquer(0x304557), lacquer(0x77384a)][trade as usize];
 	let roof = [0x29404c, 0x25474a, 0x303440, 0x3e4759][(h.unit(11) * 3.99) as usize];
 	let upstairs = h.unit(30) < if central { 0.32 } else { 0.58 };
-	q.block(v(0., 0.042, 0.), v(w, 0.084, d), wood(0xba7c4c));
-	q.block(v(0., 2.73, 0.), v(w, 0.18, d), FRAME);
-	q.block(v(0., 1.39, z - 0.07), v(w, 2.78, 0.14), lime);
+	let floor = if occupied { 0.034 } else { 0.084 };
+	q.block(v(0., floor * 0.5, 0.), v(w, floor, d), wood(0xba7c4c));
+	if !occupied {
+		q.block(v(0., 2.73, 0.), v(w, 0.18, d), FRAME);
+		q.block(v(0., 1.39, z - 0.07), v(w, 2.78, 0.14), lime);
+	}
 	for s in [-1., 1.] {
 		q.block(v(s * (x - 0.07), 1.39, 0.), v(0.14, 2.78, d), lime);
 		q.section(v(s * x, 1.48, 0.), -s * FRAC_PI_2, |q| {
@@ -295,22 +299,24 @@ pub(super) fn shop_house(
 	}
 	q.block(v(0., 2.53, -z), v(w, 0.37, 0.34), trim);
 	q.block(v(0., 2.41, -z - 0.18), v(w, 0.041, 0.052), CAP);
-	q.block(v(0., 2.76, -z), v(w + 0.66, 0.22, 0.47), FRAME);
+	q.block(v(0., 2.76, -z - if occupied { 0.15 } else { 0. }), v(w + 0.66, 0.22, 0.47), FRAME);
 	let terrace = h.unit(112) < 0.34;
 	if !terrace && !upstairs && h.unit(788) < 0.46 {
-		wing(q, w, d, 2.82, roof);
-	} else if !terrace {
+		wing(q, w, d, 2.82, roof, occupied);
+	} else if !terrace && !(occupied && upstairs) {
 		q.giwa(Vec3::Y * 2.73, w + 1.49, d + 1.66, 1.48, roof);
 	} else if !upstairs {
 		roof_deck(q, h, w, d, 2.82, lime);
 	}
 	if upstairs {
 		let high = 5.24 + h.unit(59) * 0.97;
-		let w = w - 0.42;
-		let d = d - 0.58;
-		q.block(v(0., (high + 2.81) * 0.5, 0.), v(w, high - 2.81, d), lime);
+		let w = if occupied { w } else { w - 0.42 };
+		let d = if occupied { d } else { d - 0.58 };
+		if !occupied {
+			q.block(v(0., (high + 2.81) * 0.5, 0.), v(w, high - 2.81, d), lime);
+		}
 		for side in [-1., 1.] {
-			let face = side * d * 0.5;
+			let face = side * (d * 0.5 + if occupied { 0.12 } else { 0. });
 			let p = v(w * 0.5 * side, high - 0.83, 0.);
 			q.block(p, v(0.11, 1.24, d - 0.09), trim);
 			for j in -3..=3 {
@@ -347,17 +353,17 @@ pub(super) fn shop_house(
 		if terrace {
 			roof_deck(q, h, w, d, high, lime);
 		} else if h.unit(788) < 0.46 {
-			wing(q, w, d, high, roof);
+			wing(q, w, d, high, roof, occupied);
 		} else {
 			q.giwa(Vec3::Y * high, w + 1.67, d + 1.59, 1.55, roof);
 		}
 	}
 }
 
-pub(super) fn garland(q: &mut Quarter, row: usize) {
+pub(super) fn garland(q: &mut Quarter, row: usize, reach: f32) {
 	let at = |i: i32| {
 		let x = i as f32 / 4.;
-		v(x * 2., 2.52 + 0.37 * x * x, 0.)
+		v(x * reach, 2.52 + 0.37 * x * x, 0.)
 	};
 	for i in -4..4 {
 		q.beam(at(i), at(i + 1), 0.029, FRAME);
@@ -464,11 +470,13 @@ fn roof_deck(q: &mut Quarter, h: SeededHash, w: f32, d: f32, y: f32, lime: u32) 
 
 // A single upswept metal leaf over the flat weather deck. Its edge ribs
 // follow the same sinusoidal droop and narrowing as the tensioned skin.
-fn wing(q: &mut Quarter, w: f32, d: f32, y: f32, tint: u32) {
+fn wing(q: &mut Quarter, w: f32, d: f32, y: f32, tint: u32, occupied: bool) {
 	// A shorter opposing leaf gutters into the long one. Their
 	// separated tips leave a clerestory slit seen from the lane.
-	let reach = w + 1.51;
-	let depth = d + 1.66;
+	// At a diagonal corner both eaves can meet the next house.
+	// Keep the raised tips inside the planner's 31 cm lot margin.
+	let reach = w + if occupied { 0.50 } else { 1.51 };
+	let depth = d + if occupied { 0.50 } else { 1.66 };
 	let rib = |i: usize, s: f32| {
 		let t = i as f32 / 8.;
 		let sag = (PI * t).sin();

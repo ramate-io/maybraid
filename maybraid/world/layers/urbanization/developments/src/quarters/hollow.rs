@@ -1,11 +1,12 @@
 //! River Hollow. Keep the graded landings of the hillside market. A shop
-//! has a stair to a dwelling and can join two networks: the upper street
-//! over its entrance and a service passage behind its workshop.
+//! may have up to two occupied lofts, a service passage or a private
+//! rear deck. The bridge variant pairs houses across a landing.
 use super::*;
 use crate::{OldCityMarket, SiteGround};
 use bevy_math::{vec2, vec3 as v, Vec2, Vec3Swizzles};
 #[cfg(test)]
 mod checks;
+mod confluence;
 mod house;
 pub(super) mod lanes;
 mod rooms;
@@ -28,6 +29,7 @@ pub struct HollowPlan {
 }
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Home {
+	style: Option<houses::Style>,
 	at: Vec3,
 	yaw: f32,
 	a: f32,
@@ -71,6 +73,15 @@ impl Home {
 
 impl HollowPlan {
 	pub const LIMIT: usize = 6;
+	/// Single-storey shops, shops with one loft, shops with two lofts.
+	pub fn storeys(&self) -> [usize; 3] {
+		let mut counts = [0; 3];
+		for id in self.rooms() {
+			let n = self.home(id).style.map_or(1, |style| style.lofts(self.hash(id)).0);
+			counts[n as usize] += 1;
+		}
+		counts
+	}
 	/// Rear decks, upper crossings and through passages, counting shared spans once.
 	pub fn connections(&self) -> (usize, usize, usize) {
 		let mut counts = (0, 0, 0);
@@ -103,7 +114,11 @@ impl HollowPlan {
 		for id in self.rooms() {
 			let h = self.home(id);
 			let d = (h.local(eye.xz()).abs() - vec2(h.a, h.b)).max(Vec2::ZERO);
-			let vertical = ((eye.y - h.at.y - FLOOR).abs() - FLOOR).max(0.);
+			let top = h.style.map_or(FLOOR * 2., |style| {
+				let (n, rise) = style.lofts(self.hash(id));
+				houses::EAVES + n as f32 * rise
+			});
+			let vertical = (eye.y - h.at.y - (eye.y - h.at.y).clamp(0., top)).abs();
 			let distance =
 				d.length().hypot(vertical * 1.6) - if previous.contains(&id) { 1.35 } else { 0. };
 			if distance < 9. {
@@ -116,7 +131,10 @@ impl HollowPlan {
 	pub fn detail(&self, id: HollowRoom) -> Quarter {
 		let home = self.home(id);
 		let mut q = Quarter::default();
-		q.section(home.at, home.yaw, |q| rooms::fit(q, home, self.hash(id), self.trade(id)));
+		q.section(home.at, home.yaw, |q| match home.style {
+			Some(style) => confluence::fit(q, home, style, self.hash(id), self.trade(id)),
+			None => rooms::fit(q, home, self.hash(id), self.trade(id)),
+		});
 		q
 	}
 	pub(super) fn under_deck(&self, p: Vec2, margin: f32) -> bool {
@@ -144,6 +162,7 @@ pub(super) fn build(
 	seed: u32,
 	ground: &mut impl SiteGround,
 	shrine: Option<Vec2>,
+	mixed: bool,
 ) -> Option<()> {
 	let homes = market
 		.buildings()
@@ -151,6 +170,7 @@ pub(super) fn build(
 		.map(|(i, b)| {
 			let h = SeededHash::new(seed.wrapping_add(3571 * i as u32));
 			Home {
+				style: mixed.then(|| houses::Style::at(h, i, b.center_xz.x, b.center_xz.y)),
 				at: v(b.center_xz.x, b.ground_height, b.center_xz.y),
 				yaw: b.yaw,
 				a: b.footprint.x * 0.5,
@@ -166,9 +186,17 @@ pub(super) fn build(
 	lanes::connect(&mut plan, market, ground, shrine)?;
 	for id in plan.rooms() {
 		let h = plan.home(id);
-		q.section(h.at, h.yaw, |q| house::build(q, h, plan.hash(id), plan.trade(id), market));
+		q.section(h.at, h.yaw, |q| match h.style {
+			Some(style) => confluence::build(q, h, style, plan.hash(id), plan.trade(id)),
+			None => house::build(q, h, plan.hash(id), plan.trade(id), market),
+		});
 	}
 	lanes::build(q, &plan);
+	if mixed {
+		confluence::views(q, &plan)?;
+		q.hollow = Some(plan);
+		return Some(());
+	}
 	let hero = plan.rooms().max_by_key(|&id| {
 		let h = plan.home(id);
 		(h.bridge.is_some(), h.alley.is_some(), h.court > 0., (h.a * 100.) as u32)

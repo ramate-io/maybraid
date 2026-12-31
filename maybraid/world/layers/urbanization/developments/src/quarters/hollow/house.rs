@@ -110,47 +110,54 @@ pub(super) fn build(q: &mut Quarter, h: Home, k: SeededHash, trade: u32, market:
 		);
 	}
 	q.block(v(0., (roof + 2.36) * 0.5, b - 0.06), v(2. * a, roof - 2.36, 0.13), wall);
-	stair(q, h);
+	stair(q, h, FLOOR, true);
 	if h.court > 0. {
 		court(q, h, skin);
 	}
 	roofline(q, h, k, roof, skin, wall);
 }
 
-fn stair(q: &mut Quarter, h: Home) {
+pub(super) fn stair(q: &mut Quarter, h: Home, height: f32, top: bool) {
+	let (rail, cap) =
+		if h.style.is_some() { (wood(0x72452f), wood(0xbb7a45)) } else { (JADE, GOLD) };
 	let (a, b, s) = (h.a, h.b, h.side);
 	let inner = a - 2.06;
 	let z = b - 0.85;
-	q.block(v(-1.03 * s, FLOOR - 0.109, 0.), v(2. * a - 2.06, 0.218, 2. * b), WOOD);
-	q.block(v(s * (a - 1.03), FLOOR - 0.109, -b + 0.425), v(2.06, 0.218, 0.85), WOOD);
-	q.block(v(s * (a - 1.03), FLOOR * 0.5 - 0.106, b - 0.425), v(2.06, 0.212, 0.85), DARK);
+	q.block(v(-1.03 * s, height - 0.109, 0.), v(2. * a - 2.06, 0.218, 2. * b), WOOD);
+	q.block(v(s * (a - 1.03), height - 0.109, -b + 0.425), v(2.06, 0.218, 0.85), WOOD);
+	q.block(v(s * (a - 1.03), height * 0.5 - 0.106, b - 0.425), v(2.06, 0.212, 0.85), DARK);
 	q.block(
-		v(s * inner, FLOOR * 0.5, 0.425),
-		v(0.09, FLOOR, 2. * b - 0.85),
+		v(s * inner, height * 0.5, 0.425),
+		v(0.09, height, 2. * b - 0.85),
 		Finish::Cast.tint(0xc58e6a),
 	);
-	q.block(v(s * inner, FLOOR + 0.45, 0.425), v(0.084, 0.9, 2. * b - 0.85), JADE);
-	q.block(v(s * inner, FLOOR + 0.94, 0.425), v(0.13, 0.08, 2. * b - 0.85), GOLD);
+	if top {
+		q.block(v(s * inner, height + 0.45, 0.425), v(0.084, 0.9, 2. * b - 0.85), rail);
+		q.block(v(s * inner, height + 0.94, 0.425), v(0.13, 0.08, 2. * b - 0.85), cap);
+	}
 	let run = 2. * z / 7.;
 	q.group(Detail::Circulation, |q| {
 		for i in 0..7 {
 			let at = -z + (i as f32 + 0.5) * run;
 			for (x, rise) in [(a - 0.595, i + 1), (a - 1.56, 15 - i)] {
 				q.block(
-					v(x * s, FLOOR * rise as f32 / 16. - 0.098, at),
+					v(x * s, height * rise as f32 / 16. - 0.098, at),
 					v(0.97, 0.196, run + 0.004),
-					if i == 3 { GOLD } else { WOOD },
+					if i == 3 && h.style.is_none() { GOLD } else { WOOD },
 				);
 			}
 		}
 		for y in [0.42, 0.97] {
-			q.beam(v((a - 1.08) * s, y, -z), v((a - 1.08) * s, y + FLOOR * 0.5, z), 0.064, DARK);
+			let z = if h.style.is_some() { z - 0.12 } else { z };
+			q.beam(v((a - 1.08) * s, y, -z), v((a - 1.08) * s, y + height * 0.5, z), 0.064, DARK);
 		}
-		q.block(v((a - 0.595) * s, FLOOR + 0.47, -z), v(0.96, 0.94, 0.075), DARK);
+		if top {
+			q.block(v((a - 0.595) * s, height + 0.47, -z), v(0.96, 0.94, 0.075), DARK);
+		}
 	});
 }
 
-fn court(q: &mut Quarter, h: Home, skin: u32) {
+pub(super) fn court(q: &mut Quarter, h: Home, skin: u32) {
 	let (s, l) = (h.side, h.court);
 	q.section(v(-0.67 * s, 0., h.b), 0., |q| {
 		q.block(v(0., -0.12, l * 0.5), v(2.48, 0.24, l), flagstone(0xb68862));

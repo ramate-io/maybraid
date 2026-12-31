@@ -1,4 +1,4 @@
-//! Houses over the market. All three building traditions share the clear bay
+//! Houses over the market. The four building traditions share the clear bay
 //! at street level. Their upper walls, roof lines and water systems differ.
 
 use super::*;
@@ -9,29 +9,101 @@ const BRONZE: u32 = brass(0xa87943);
 const GLASS: u32 = glaze(0x263e47);
 const VERDIGRIS: u32 = alloy(0x3b726e);
 const CHALK: u32 = 0xe4d3af;
-const EAVES: f32 = 2.82;
+pub(super) const EAVES: f32 = 2.82;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Style {
 	Rain,
 	Clock,
 	Canal,
+	Ridge,
 }
 pub(super) const STYLES: [Style; 3] = [Style::Rain, Style::Clock, Style::Canal];
 
-pub(super) fn build(q: &mut Quarter, h: SeededHash, w: f32, d: f32, trade: u32, style: Style) {
-	let tone = (h.unit(431) * 3.99) as usize;
-	let wall = match style {
-		Style::Rain => [0xbd7f50, 0xac6841, 0xd59262, 0xc58c58][tone],
-		Style::Clock => [0xd4c1a3, 0xe1ceb0, 0xcfb899, 0xe0d4ba][tone],
-		Style::Canal => [0xc9cabc, 0xb4c5bd, 0xc6b9ab, 0xb0b7ae][tone],
-	};
+impl Style {
+	pub(super) fn wall(self, h: SeededHash, trade: u32) -> u32 {
+		let tone = (h.unit(431) * 3.99) as usize;
+		match self {
+			Style::Ridge => [0xd9c298, 0xd6c8a8, 0xc49469, 0xe6d3b2][trade as usize],
+			Style::Rain => [0xbd7f50, 0xac6841, 0xd59262, 0xc58c58][tone],
+			Style::Clock => [0xd4c1a3, 0xe1ceb0, 0xcfb899, 0xe0d4ba][tone],
+			Style::Canal => [0xc9cabc, 0xb4c5bd, 0xc6b9ab, 0xb0b7ae][tone],
+		}
+	}
+
+	// Keep the original district boundaries, exceptions and stable lot order.
+	pub(super) fn at(k: SeededHash, id: usize, x: f32, z: f32) -> Self {
+		if k.unit(515) < 0.17 {
+			return Self::Ridge;
+		}
+		let district = if z < -8. {
+			Self::Canal
+		} else if x < 0. {
+			Self::Rain
+		} else {
+			Self::Clock
+		};
+		if k.unit(516) < 0.3 {
+			STYLES[(district as usize + 1 + id % 2) % STYLES.len()]
+		} else {
+			district
+		}
+	}
+
+	// Number of habitable lofts and height of each. Short catchments
+	// are storage over a shop. They keep their original parapet level.
+	pub(super) fn lofts(self, h: SeededHash) -> (u8, f32) {
+		match self {
+			Self::Rain => {
+				let rise = 1.33 + 3.42 * h.unit(448);
+				if rise >= 4.44 {
+					(2, rise * 0.5)
+				} else {
+					(u8::from(rise >= 2.2), rise)
+				}
+			}
+			Self::Clock => (
+				if h.unit(466) < 0.18 {
+					0
+				} else if h.unit(445) < 0.62 {
+					1
+				} else {
+					2
+				},
+				2.23 + h.unit(487) * 0.17,
+			),
+			Self::Canal => (if h.unit(470) < 0.55 { 1 } else { 2 }, 2.545 + h.unit(453) * 0.357),
+			Self::Ridge => (
+				u8::from(h.unit(30) < if h.unit(28) < 0.4 { 0.32 } else { 0.58 }),
+				5.24 + h.unit(59) * 0.97 - EAVES,
+			),
+		}
+	}
+}
+
+pub(super) fn build(
+	q: &mut Quarter,
+	h: SeededHash,
+	w: f32,
+	d: f32,
+	trade: u32,
+	style: Style,
+	occupied: bool,
+) {
+	if style == Style::Ridge {
+		old_city::shop_house(q, h, w, d, trade, h.unit(28) < 0.4, occupied);
+		return;
+	}
+	let wall = style.wall(h, trade);
 	let dye = [0x315a4e, 0x903f2b, 0x28425a, 0x754347][trade as usize];
 	let front = -d * 0.5;
 	// Floor and soffit levels match the freestanding fit in shop.rs.
-	q.block(v(0., 0.042, 0.), v(w, 0.084, d), wood(0xa7744d));
-	q.block(v(0., 2.73, 0.), v(w, 0.18, d), OAK);
-	q.block(v(0., 1.32, -front - 0.07), v(w, 2.64, 0.14), wall);
+	let floor = if occupied { 0.034 } else { 0.084 };
+	q.block(v(0., floor * 0.5, 0.), v(w, floor, d), wood(0xa7744d));
+	if !occupied {
+		q.block(v(0., 2.73, 0.), v(w, 0.18, d), OAK);
+		q.block(v(0., 1.32, -front - 0.07), v(w, 2.64, 0.14), wall);
+	}
 	q.block(
 		v(0., 2.49, front + 0.01),
 		v(w, 0.3, 0.27),
@@ -48,21 +120,24 @@ pub(super) fn build(q: &mut Quarter, h: SeededHash, w: f32, d: f32, trade: u32, 
 		);
 	}
 	match style {
-		Style::Rain => cistern(q, h, w, d, wall, dye),
-		Style::Clock => clockhouse(q, h, w, d, wall, dye),
-		Style::Canal => canal(q, h, w, d, wall, dye),
+		Style::Ridge => unreachable!(),
+		Style::Rain => cistern(q, h, w, d, wall, dye, occupied),
+		Style::Clock => clockhouse(q, h, w, d, wall, dye, occupied),
+		Style::Canal => canal(q, h, w, d, wall, dye, occupied),
 	}
 }
 
 // A parapet interrupts the wind over the catchment roof. Paired lengths of
 // exposed hardwood (toron) double as scaffolding for annual re-plastering.
-fn cistern(q: &mut Quarter, h: SeededHash, w: f32, d: f32, wall: u32, dye: u32) {
+fn cistern(q: &mut Quarter, h: SeededHash, w: f32, d: f32, wall: u32, dye: u32, occupied: bool) {
 	let rise = 1.33 + 3.42 * h.unit(448);
 	let roof = EAVES + rise;
 	let taper = 0.85 + 0.077 * h.unit(449);
 	let lip = 0.5 * d * taper;
 	let clay = if h.unit(420) < 0.6 { 0x9a5635 } else { 0xb27147 };
-	q.batter(v(0., EAVES + rise * 0.5, 0.), v(w, rise, d), taper, wall);
+	if !occupied || rise < 2.2 {
+		q.batter(v(0., EAVES + rise * 0.5, 0.), v(w, rise, d), taper, wall);
+	}
 	// Deep, battered piers. One street pier rises to shelter a small
 	// collection drum, capped with the guild's glazed rain bead.
 	let high = if h.unit(424) < 0.5 { -1. } else { 1. };
@@ -72,7 +147,15 @@ fn cistern(q: &mut Quarter, h: SeededHash, w: f32, d: f32, wall: u32, dye: u32) 
 			let z = face * (0.5 * d - 0.31);
 			let extra = if face < 0. && side == high { 0.94 + h.unit(461) * 0.57 } else { 0.24 };
 			let ht = roof + extra;
-			q.batter(v(x, ht * 0.5, z), v(0.96, ht, 0.98), 0.59, wall);
+			if occupied {
+				// Keep the rounded outside faces but return the pier around the
+				// corner so the room can use the space behind it.
+				q.batter(v(x, ht * 0.5, face * (d * 0.5 + 0.045)), v(0.96, ht, 0.245), 0.59, wall);
+				q.batter(v(side * (w * 0.5 + 0.02), ht * 0.5, z), v(0.22, ht, 0.98), 0.59, wall);
+				q.batter(v(x, ht - 0.29, z), v(0.67, 0.42, 0.67), 0.97, wall);
+			} else {
+				q.batter(v(x, ht * 0.5, z), v(0.96, ht, 0.98), 0.59, wall);
+			}
 			q.batter(v(x, ht - 0.08, z), v(0.71, 0.23, 0.71), 0.92, clay);
 			q.blade(
 				v(x, ht + 0.46, z),
@@ -139,15 +222,27 @@ fn cistern(q: &mut Quarter, h: SeededHash, w: f32, d: f32, wall: u32, dye: u32) 
 		}
 	}
 	let mid = EAVES + rise * 0.49;
-	let face = -0.25 * d * (1. + taper);
+	let face = if occupied && rise >= 2.2 { -d * 0.5 } else { -0.25 * d * (1. + taper) };
 	let opening = (rise - 0.58).clamp(0.46, 1.08);
 	for i in -1..=1 {
 		let x = i as f32 * (w - 1.83) * 0.32;
-		let pitch = Quat::from_rotation_x(((1. - taper) * d * 0.5 / rise).atan());
+		let pitch = if occupied && rise >= 2.2 {
+			Quat::IDENTITY
+		} else {
+			Quat::from_rotation_x(((1. - taper) * d * 0.5 / rise).atan())
+		};
 		q.rot(v(x, mid, face - 0.025), v(0.458, opening, 0.132), pitch, matte(0x33201a));
 		q.rot(v(x, mid, face - 0.107), v(0.07, opening, 0.06), pitch, OAK);
 		q.batter(
-			v(x, mid + opening * 0.5, face + opening * (1. - taper) * d * 0.25 / rise - 0.087),
+			v(
+				x,
+				mid + opening * 0.5,
+				if occupied && rise >= 2.2 {
+					face - 0.215
+				} else {
+					face + opening * (1. - taper) * d * 0.25 / rise - 0.087
+				},
+			),
 			v(0.686, 0.122, 0.42),
 			0.89,
 			clay,
@@ -160,22 +255,16 @@ fn cistern(q: &mut Quarter, h: SeededHash, w: f32, d: f32, wall: u32, dye: u32) 
 
 // Clockwrights keep north light in the loft. Copper seams follow the curve
 // of the zinc roof and a dogleg flue bends clear of the ridge.
-fn clockhouse(q: &mut Quarter, h: SeededHash, w: f32, d: f32, wall: u32, dye: u32) {
+fn clockhouse(q: &mut Quarter, h: SeededHash, w: f32, d: f32, wall: u32, dye: u32, occupied: bool) {
 	let rust = alloy(0x915039);
 	let slate = alloy(if h.unit(434) > 0.5 { 0x414652 } else { 0x365055 });
 	let iron = alloy(0x38363a);
 	let front = -0.5 * d;
-	let floors = if h.unit(466) < 0.18 {
-		0
-	} else if h.unit(445) < 0.62 {
-		1
-	} else {
-		2
-	};
-	let story = 2.23 + h.unit(487) * 0.17;
+	let (count, story) = Style::Clock.lofts(h);
+	let floors = u32::from(count);
 	let roof = EAVES + floors as f32 * story;
 	let lift = 1.41 + h.unit(486) * 0.445;
-	if floors > 0 {
+	if floors > 0 && !occupied {
 		q.block(v(0., (roof + EAVES) * 0.5, 0.), v(w, roof - EAVES, d), wall);
 	}
 	for side in [-1., 1.] {
@@ -200,7 +289,11 @@ fn clockhouse(q: &mut Quarter, h: SeededHash, w: f32, d: f32, wall: u32, dye: u3
 	}
 	for j in 0..floors {
 		let y = EAVES + j as f32 * story;
-		q.block(v(0., y - 0.082, front), v(w + 0.18, 0.188, 0.54), stone(0x988471));
+		q.block(
+			v(0., y - 0.082, front - if occupied { 0.18 } else { 0. }),
+			v(w + 0.18, 0.188, 0.54),
+			stone(0x988471),
+		);
 		for i in -1..=1 {
 			let p = v(i as f32 * w * 0.299, y + story * 0.5, front - 0.046);
 			let frame = w * 0.193;
@@ -272,14 +365,16 @@ fn port(q: &mut Quarter, r: f32, glass: u32, metal: u32) {
 	}
 }
 
-fn canal(q: &mut Quarter, h: SeededHash, w: f32, d: f32, wall: u32, dye: u32) {
-	let stories = if h.unit(470) < 0.55 { 1 } else { 2 };
-	let step = 2.545 + h.unit(453) * 0.357;
+fn canal(q: &mut Quarter, h: SeededHash, w: f32, d: f32, wall: u32, dye: u32, occupied: bool) {
+	let (count, step) = Style::Canal.lofts(h);
+	let stories = u32::from(count);
 	let roof = EAVES + stories as f32 * step;
 	let front = -d * 0.5;
 	let hull = alloy(if h.unit(459) < 0.5 { 0x253d43 } else { 0x425b65 });
 	let metal = alloy(if h.unit(451) < 0.5 { 0x3c7c75 } else { 0x618481 });
-	q.block(v(0., (roof + EAVES) * 0.5, 0.), v(w - 0.14, roof - EAVES, d - 0.17), wall);
+	if !occupied {
+		q.block(v(0., (roof + EAVES) * 0.5, 0.), v(w - 0.14, roof - EAVES, d - 0.17), wall);
+	}
 	// Ribbed bronze services recessed in the jambs, facing the quay.
 	for hand in [-1., 1.] {
 		let x = hand * (w * 0.5 - 0.27);
@@ -313,7 +408,11 @@ fn canal(q: &mut Quarter, h: SeededHash, w: f32, d: f32, wall: u32, dye: u32) {
 		let pitch = (w * 0.331).min(1.789);
 		let r = pitch * 0.51;
 		q.block(at + Vec3::Z * (depth * 0.5 + 0.083), v(w - 0.44, step, depth + 0.089), hull);
-		q.block(v(0., y, front - 0.21), v(w - 0.094, 0.21, 1.47), CHALK);
+		q.block(
+			v(0., y, front - if occupied { 0.44 } else { 0.21 }),
+			v(w - 0.094, 0.21, if occupied { 1.02 } else { 1.47 }),
+			CHALK,
+		);
 		q.block(v(0., y + 0.124, front - 0.929), v(w - 0.174, 0.161, 0.146), metal);
 		for j in -1..=1 {
 			let yaw = -0.186 * j as f32;
@@ -381,6 +480,7 @@ mod tests {
 					if seed < 32 { 4.1 } else { 6. },
 					seed % 4,
 					style,
+					false,
 				);
 				assert!(
 					q.parts.len() < 115,

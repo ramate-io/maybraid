@@ -41,10 +41,15 @@ pub(super) fn connect(
 			half: vec2(h.b, h.a) + Vec2::splat(0.22),
 		})
 		.collect();
+	let paired = plan.homes.first().is_some_and(|h| h.style.is_none());
 	for road in market.corridors() {
 		let (a, b) = (road.path[0], road.path[5]);
 		let mid = a.midpoint(b);
 		closed.push(Strip::between(a, b, road.half_width + 0.36));
+		// The original Confluence leaves the lamp strings open to the sky.
+		if !paired {
+			continue;
+		}
 		let mut pair = [None; 2];
 		for id in plan.rooms() {
 			let h = plan.home(id);

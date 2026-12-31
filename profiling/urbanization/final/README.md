@@ -68,7 +68,7 @@ The images below record the earlier town. Three forked crowns rise above a marbl
 
 ## River Hollow
 
-[Walk the new River Hollow and compare the earlier Confluence shopfronts](../river-hollow/README.md)
+[Walk Confluence and compare the earlier shopfronts](../confluence/README.md) · [River Hollow bridge variant](../river-hollow/README.md)
 
 Look under the shop sill on the inside of the bend. The flanking stones now reach into the bank and leave a clear passage in front of the door. The clock connects this street to Orra.
 

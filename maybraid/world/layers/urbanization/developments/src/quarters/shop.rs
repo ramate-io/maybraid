@@ -13,7 +13,7 @@ const GOLD: u32 = brass(0xb18649);
 const PORCELAIN: u32 = glaze(0xe2d7be);
 const CELADON: u32 = glaze(0x8cae9f);
 
-pub(super) fn fit(q: &mut Quarter, h: SeededHash, width: f32, depth: f32, trade: u32) {
+pub(super) fn frontage(q: &mut Quarter, h: SeededHash, depth: f32, trade: u32) -> (f32, u32) {
 	let side = if h.unit(57) < 0.5 { -1. } else { 1. };
 	let swatches = [
 		[PINE, 0x694032, 0x525842],
@@ -23,8 +23,6 @@ pub(super) fn fit(q: &mut Quarter, h: SeededHash, width: f32, depth: f32, trade:
 	];
 	let tint = swatches[trade as usize][(h.unit(83) * 2.99) as usize];
 	let front = -depth * 0.5;
-	let back = depth * 0.5;
-	let edge = side * (width * 0.5 - 0.72);
 	let angle = side * (0.15 + 0.29 * h.unit(26));
 	q.section(vec3(-side * 1.02, 1.96 + 0.081 * h.unit(62), front - 0.29), -angle, |q| {
 		seal(q, trade, tint, h.unit(14))
@@ -65,6 +63,13 @@ pub(super) fn fit(q: &mut Quarter, h: SeededHash, width: f32, depth: f32, trade:
 		q.block(fold + vec3(0., 0.006, 0.275), vec3(0.247, 0.012, 0.548), cloth(tint));
 		stock(q, Vec3::Y * (height + 0.01), trade, h);
 	});
+	(side, tint)
+}
+
+pub(super) fn fit(q: &mut Quarter, h: SeededHash, width: f32, depth: f32, trade: u32) {
+	let (side, tint) = frontage(q, h, depth, trade);
+	let back = depth * 0.5;
+	let edge = side * (width * 0.5 - 0.72);
 	// A full-depth approach leads to the service counter. A recessed band
 	// of warm paper above the worktop keeps the goods legible from the lane.
 	let span = width - 0.52;
@@ -302,7 +307,7 @@ fn seal(q: &mut Quarter, trade: u32, tint: u32, variation: f32) {
 }
 
 // Counter-local coordinates. The back rail is 28 cm behind its centre.
-fn coffee(q: &mut Quarter, span: f32, h: SeededHash) {
+pub(super) fn coffee(q: &mut Quarter, span: f32, h: SeededHash) {
 	// Copper group head, porcelain drip tray and the grinder beside it.
 	q.block(vec3(0., 0.34, 0.105), vec3(1.17, 0.68, 0.21), lacquer(CLAY));
 	q.block(vec3(0., 0.58, -0.06), vec3(1.22, 0.21, 0.49), brass(0xb36432));
@@ -334,7 +339,7 @@ fn coffee(q: &mut Quarter, span: f32, h: SeededHash) {
 	q.beam(vec3(-0.68, 0.38, -0.17), vec3(-0.68, 0.21, -0.17), 0.029, GOLD);
 }
 
-fn oven(q: &mut Quarter, span: f32, h: SeededHash) {
+pub(super) fn oven(q: &mut Quarter, span: f32, h: SeededHash) {
 	q.ball(vec3(0., 0.22, 0.), vec3(0.83, 0.91, 0.28), stone(0xd79453));
 	q.ball(vec3(0., 0., -0.13), vec3(0.589, 0.734, 0.23), 0x36211a);
 	q.ball(vec3(0., 0.102, -0.25), vec3(0.428, 0.247, 0.145), glow(0xe67a33));
@@ -371,7 +376,7 @@ fn oven(q: &mut Quarter, span: f32, h: SeededHash) {
 	}
 }
 
-fn kiln(q: &mut Quarter, span: f32, h: SeededHash) {
+pub(super) fn kiln(q: &mut Quarter, span: f32, h: SeededHash) {
 	// Moon jar on a low walnut stand. An ochre sun sets behind its
 	// shoulder, beside a mixed stack of small bowls and a tall bottle.
 	let moon = vec3(-0.168 * span, 0.129, -0.080);
@@ -404,7 +409,7 @@ fn kiln(q: &mut Quarter, span: f32, h: SeededHash) {
 	);
 }
 
-fn dispensary(q: &mut Quarter, span: f32, h: SeededHash) {
+pub(super) fn dispensary(q: &mut Quarter, span: f32, h: SeededHash) {
 	// Lacquer drawer fronts and a brass pull for each blend.
 	let w = (span - 0.26) / 4.;
 	for i in 0..4 {

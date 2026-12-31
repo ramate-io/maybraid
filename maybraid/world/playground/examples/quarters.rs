@@ -1,5 +1,5 @@
-//! OUT 73 souk captures River Hollow. OUT 73 --walk-hollow walks it.
-//! The earlier mixed frontage remains available as OUT 73 confluence.
+//! OUT 73 souk or confluence captures the mixed hillside. --walk-confluence walks it.
+//! OUT 73 legacy keeps the earlier static shops. hollow and --walk-hollow select the bridge variant.
 //! Photograph generated districts on a streamed Discovery site.
 //! cargo run -p maybraid-world-playground --example quarters -- OUT [seed] [--disk-gate|--gallery-gate] [--inlaid] [--ochre-vault|--marble-vault] [view ...]
 //! OUT 73 --walk-overhang visits the cantilever district. Use --overhang-seeds=73,1,2
@@ -66,7 +66,7 @@ use world_player::PlaygroundMode;
 #[derive(Resource)]
 struct Study {
 	walk: Option<walk::Walk>,
-	walk_hollow: bool,
+	walk_market: bool,
 	site: Transform,
 	output: PathBuf,
 	series: bool,
@@ -161,10 +161,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 		false
 	});
 	let walk_hollow = selected.first().is_some_and(|arg| arg == "--walk-hollow");
-	let old_hollow = selected.first().is_some_and(|arg| arg == "confluence");
+	let walk_mixed = selected.first().is_some_and(|arg| arg == "--walk-confluence");
+	let legacy = selected.first().is_some_and(|arg| arg == "legacy");
+	let bridges = walk_hollow || selected.first().is_some_and(|arg| arg == "hollow");
 	let ridge = selected.first().is_some_and(|arg| arg == "ridge");
-	let hillside =
-		ridge || walk_hollow || old_hollow || selected.first().is_some_and(|arg| arg == "souk");
+	let hillside = ridge
+		|| bridges
+		|| legacy
+		|| walk_mixed
+		|| selected
+			.first()
+			.is_some_and(|arg| matches!(arg.as_str(), "souk" | "confluence"));
 	if hillside {
 		selected.remove(0);
 	}
@@ -275,7 +282,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 	App::new()
 		.insert_resource(Study {
 			walk,
-			walk_hollow,
+			walk_market: walk_hollow || walk_mixed,
 			site: Transform::from_xyz(x, 0., z),
 			output,
 			series: !series.is_empty(),
@@ -286,10 +293,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 				selected,
 				if ridge {
 					MarketTradition::Ridge
-				} else if old_hollow {
-					MarketTradition::Confluence
-				} else {
+				} else if legacy {
+					MarketTradition::Legacy
+				} else if bridges {
 					MarketTradition::Hollow
+				} else {
+					MarketTradition::Confluence
 				},
 			)),
 		})
@@ -906,7 +915,7 @@ fn compose(
 			exit.write(AppExit::error());
 			return;
 		};
-		if !study.walk_hollow {
+		if !study.walk_market {
 			q.views.retain(|v| selected.is_empty() || selected.iter().any(|n| n == v.name));
 		}
 		if q.views.is_empty() {
@@ -932,9 +941,10 @@ fn compose(
 		);
 		if let Some(hollow) = &q.hollow {
 			let (yards, bridges, alleys) = hollow.connections();
+			eprintln!("Shop counts by number of lofts: {:?}", hollow.storeys());
 			eprintln!("{yards} rear courts, {bridges} upper crossings, {alleys} back lanes");
 		}
-		if study.walk_hollow {
+		if study.walk_market {
 			study.walk = Some(walk::Walk::new(&q));
 		}
 		let root = kit.place(&mut commands, site, &q, QuarterKind::OldCity, &mut capture.palette);
