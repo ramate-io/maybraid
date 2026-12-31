@@ -99,14 +99,18 @@ def sight(house, scope):
         stripe(i,i+1,radius+.19,radius+.255,front-.02,.15,GOLD,BRONZE)
         stripe(i,i+1,radius+.18,radius+.26,front+length-.14,.15,BRONZE,GOLD)
         stripe(i+.19,i+.81,radius+.085,radius+.122,front-.03,.033,glaze,ink)
-        if i in (0,n//4,3*n//4,n//2):
-            # Floating enamel markers on minute brass shoulders.
-            x,y=point(i,radius)
-            u,v=point(i,radius-.34)
-            mesh.extrude([(x-.124*y,y+.124*x),(u,v),(x+.124*y,y-.124*x),
-                          (1.10*x,1.10*y)],front-.055,.15,GOLD,BRONZE)
-            mesh.extrude([(x-.064*y,y+.064*x),(.82*x,.82*y),(x+.064*y,y-.064*x),
-                          (1.04*x,1.04*y)],front-.075,.04,light,light)
+
+    # Place markers on the endpoints too, even when the next segment
+    # is cut away to open the top of the sight.
+    for i in (0, n//4, 3*n//4, n//2):
+        if i == n//2 and not scope:
+            continue
+        x,y=point(i,radius)
+        u,v=point(i,radius-.34)
+        mesh.extrude([(x-.124*y,y+.124*x),(u,v),(x+.124*y,y-.124*x),
+                      (1.10*x,1.10*y)],front-.055,.15,GOLD,BRONZE)
+        mesh.extrude([(x-.064*y,y+.064*x),(.82*x,.82*y),(x+.064*y,y-.064*x),
+                      (1.04*x,1.04*y)],front-.075,.04,light,light)
 
     def foot(y,h,a,b,z,face,side):
         mesh.extrude([(-a,y),(a,y),(b,y+h),(-b,y+h)],z,length,face,side)
