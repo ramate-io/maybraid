@@ -1,4 +1,4 @@
-//! Orra. The head races feed two streets of clockmakers. Each house
+//! Orra. The head races feed two streets of canal houses. Each house
 //! has a public workshop, a private stair and a loggia above the walk.
 use super::*;
 use bevy_math::vec3 as v;
@@ -126,7 +126,7 @@ pub(super) fn build(q: &mut Quarter, seed: u32) {
 	q.block(v(0., -2.5, 0.), v(96., 5., 94.), flagstone(0xb69878));
 	district::procession(q);
 	q.section(v(0., 2.35, 29.), 0., |q| cistern::build(q, seed));
-	works::build(q, seed);
+	works::build(q);
 	for i in 0..2 {
 		district::bank(q, plan.bank(i));
 	}

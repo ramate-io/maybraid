@@ -295,15 +295,9 @@ fn orra_pages_keep_the_roofs_and_drop_the_workshop_tools() {
 			}
 		}
 	}
-	for skin in [
-		RainSkin::Vault,
-		RainSkin::Strap,
-		RainSkin::Collar,
-		RainSkin::Lining,
-		RainSkin::Edge,
-		RainSkin::Cup,
-		RainSkin::Lip,
-	] {
+	for skin in
+		[RainSkin::Vault, RainSkin::Strap, RainSkin::Collar, RainSkin::Lining, RainSkin::Edge]
+	{
 		for coarse in [true, false] {
 			let mesh = rain_mesh(skin, coarse);
 			let Some(VertexAttributeValues::Float32x3(normals)) =

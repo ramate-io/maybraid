@@ -127,11 +127,8 @@ pub(super) fn shell(q: &mut Quarter, plan: &OrraPlan, id: u8) {
 			);
 		}
 	}
-	// Shade the upper landing. Drape and clock never occupy the same bay.
-	if id % 4 == 0 {
-		houses::sector_clock(q, h, v(0., roof - 0.44, -8.72), INK);
-		q.beam(v(0., roof, -8.65), v(0., roof + 1.54, -8.82), 0.08, GOLD);
-	} else {
+	// Leave occasional open bays for light on the upper landing.
+	if id % 4 != 0 {
 		let a = v(-3.56, roof - 0.12, -8.);
 		let b = v(3.56, roof - 0.12, -8.);
 		q.arc_sail(a, b, 1.28, 0.4 + 0.81 * h.unit(7), dye);
@@ -191,7 +188,7 @@ pub(super) fn shell(q: &mut Quarter, plan: &OrraPlan, id: u8) {
 		}
 	}
 	if id == ((4 - plan.0 % 4) % 4) as u8 {
-		q.view("orra-clockmaker", v(0., 1.68, -2.12), v(-s * 2.49, 1.81, -4.6), 1.18);
+		q.view("orra-counter", v(0., 1.68, -2.12), v(-s * 2.49, 1.18, -4.6), 1.18);
 	}
 	if id == 1 {
 		let bed = if h.unit(15) > 0.5 { s } else { -s };
@@ -312,8 +309,19 @@ pub(super) fn fit(q: &mut Quarter, plan: &OrraPlan, id: OrraRoom) {
 		q.group(Detail::Fittings, |q| {
 			let a = v(-2.49 * s, 1.04, -4.6);
 			if trade == 0 {
-				q.section(a, -s * FRAC_PI_2, |q| houses::sector_clock(q, h, v(0., 0.99, 0.), INK));
-				q.beam(a, a + Vec3::Y * 1.12, 0.17, GOLD);
+				// Folded lengths of cloth with the selvedges facing the aisle.
+				for (j, dye) in [color, cloth(0xd2ab78), color].into_iter().enumerate() {
+					let fold = a + v(s * 0.04 * j as f32, 0.16 * j as f32 + 0.02, -0.41);
+					q.block(fold, v(0.95, 0.16, 1.42), dye);
+					q.block(fold - Vec3::X * s * 0.48, v(0.022, 0.031, 1.42), cloth(0xf7db9b));
+				}
+				q.instance(
+					Form::Ware(Ware::Flask),
+					a + Vec3::Z * 0.81,
+					v(0.32, 0.74, 0.32),
+					Quat::IDENTITY,
+					JADE,
+				);
 			} else {
 				for j in [-1., 0., 1.] {
 					q.instance(

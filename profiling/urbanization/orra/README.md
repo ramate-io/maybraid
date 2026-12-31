@@ -1,22 +1,22 @@
-# Orra · House of Measures
+# Orra · Rain Court
 
-[![The clock above the rain court](orra-crown.webp)](orra-crown.webp)
+[![The three forked crowns above the rain court](orra-crown.webp)](orra-crown.webp)
 
-From the old red road you can read the city’s water level on the great clock. Follow a channel into a workshop and look for the smaller version on the bench. Beyond the gate, two passages open beside the measuring pool. Each leads to a flight of sixty steps inside the works.
+The three original crowns are visible from the red road again. The tallest stands on the far side of the pool. The two smaller crowns flank the marble arch. Follow the water under the arch, then turn left or right to climb to the aqueduct.
 
 [Same cameras](#same-cameras) · [Walk through Orra](#walk-through-orra) · [Compare seeds](#compare-seeds) · [Routes and cost](#routes-and-cost)
 
 ## Same cameras
 
-Both columns use seed 73, the same valley, sky phase, lens and camera positions. Select any image for a larger view.
+Both columns use seed 73, the same valley, sky phase, lens and camera positions. Select any image for a larger view. The [intermediate study](https://github.com/ramate-io/maybraid/blob/decf52bda7bc2a9ba0ad0e444faa139682876772/profiling/urbanization/orra/README.md#same-cameras) records the gate before the crowns were restored.
 
-| Previous town | Clockmakers’ district |
+| Original town | Revised rain court |
 | --- | --- |
-| [![Earlier procession](old-races.webp)](old-races.webp) | [![The large dial above the marble arch](races.webp)](races.webp) |
+| [![Earlier procession](old-races.webp)](old-races.webp) | [![The crowns above the marble arch](races.webp)](races.webp) |
 | [![Earlier skyline](old-orra.webp)](old-orra.webp) | [![Split vaults over the rain courts](orra.webp)](orra.webp) |
 | [![Earlier alley](old-gutter.webp)](old-gutter.webp) | [![Water and a raised street run side by side](gutter.webp)](gutter.webp) |
 | [![Earlier gate from the stair](old-steps.webp)](old-steps.webp) | [![The arch at the top of the steps](steps.webp)](steps.webp) |
-| [![Earlier inlay](old-veins.webp)](old-veins.webp) | [![Original marble and tesserae below the works](veins.webp)](veins.webp) |
+| [![Earlier inlay](old-veins.webp)](old-veins.webp) | [![Original marble and tesserae](veins.webp)](veins.webp) |
 | [![Earlier street seen from above](old-court.webp)](old-court.webp) | [![The two rows of inner galleries](court.webp)](court.webp) |
 | [![Earlier east bank](old-kilns.webp)](old-kilns.webp) | [![Upper walks on the east bank](kilns.webp)](kilns.webp) |
 | [![Earlier measuring pool](old-well.webp)](old-well.webp) | [![Openings on either side of the pool](well.webp)](well.webp) |
@@ -30,21 +30,17 @@ On seed 73, enter the second workshop on the west bank, counting from the end of
 | Street and workshop | Above the shop |
 | --- | --- |
 | [![The open cross street](orra-cross.webp)](orra-cross.webp) | [![Raised crossing](orra-bridge.webp)](orra-bridge.webp) |
-| [![Clockmaker’s workbench](orra-clockmaker.webp)](orra-clockmaker.webp) | [![A shared meal or a ledger](orra-home.webp)](orra-home.webp) |
+| [![Folded cloth on the counter](orra-counter.webp)](orra-counter.webp) | [![A shared meal or a ledger](orra-home.webp)](orra-home.webp) |
 | [![The pool in the house](orra-court.webp)](orra-court.webp) | [![The upper gallery](orra-gallery.webp)](orra-gallery.webp) |
 
 [Look along the side channel toward its branch.](orra-branch.webp)
 
-The needle and counterweight from the [older sector clock](../final/frames/dial.webp) appear above the street and on the workbench. The gate uses a seven-spoke mechanism with a ceramic bearing, a smaller dial and a weighted yoke. The old marble arch and blue-green inlay still frame the threshold.
+The three rain catchers share the same forked profile. Their spread changes with the width of each tower. The smaller ribs have their original pointed tips and rows of timber pegs. Glazed panels and brass lamps rise with the stairs inside each wing.
 
-| Read the measure | Follow the machinery |
+| The crowns and stairs | The aqueduct |
 | --- | --- |
-| [![Local sector clock](dial.webp)](dial.webp) | [![The great wheel and its satellite](orra-bearing.webp)](orra-bearing.webp) |
-| [![Inside the reservoir wing](orra-works.webp)](orra-works.webp) | [![The aqueduct walk](orra-high.webp)](orra-high.webp) |
-
-| The service stair | Its driving wheel |
-| --- | --- |
-| [![Stairs to the aqueduct](orra-climb.webp)](orra-climb.webp) | [![Bearing viewed from the stair](orra-wheel.webp)](orra-wheel.webp) |
+| [![Split terracotta vanes](orra-vanes.webp)](orra-vanes.webp) | [![Walk along the aqueduct](orra-high.webp)](orra-high.webp) |
+| [![Stairs to the aqueduct](orra-climb.webp)](orra-climb.webp) | [![Tile and brass beside the stairs](orra-sills.webp)](orra-sills.webp) |
 
 | At the front counter | At the back of the home |
 | --- | --- |
@@ -75,26 +71,26 @@ House numbers start at one. The [survey CSV](Survey.csv) uses zero-based bridge 
 
 The [geometry tests](../../../maybraid/world/layers/urbanization/developments/src/quarters/rain/checks.rs) sample the furnished layouts for a walker 70 cm wide and 1.8 m tall. They cover the street approaches, shop passages, every stair tread, home landings, four galleries, four upper bridges, the court and the aqueduct. Across 512 seeds that covers 30,720 occupied floors and 367 combinations of cross streets, bridge pairs and rises.
 
-These are geometry probes. They skip hanging sails and do not simulate player movement, crowds or camera collision. The instruments and water levels are static. The quarter is a playground study.
+These are geometry probes. They skip hanging sails and do not simulate player movement, crowds or camera collision. Water levels are static. The quarter is a playground study.
 
-The [plan](../../../maybraid/world/layers/urbanization/developments/src/quarters/rain.rs) stores a four-byte seed. A two-byte address specifies the house and level. The exterior keeps its stairs, roofs, bridges and stalls. The CPU selects up to eight rooms within 15 m, retaining previous pages out to 19 m when space permits. The [renderer](../../../maybraid/world/playground/examples/quarters/lod/catalog.rs) uses shared geometry and GPU visibility selection. The seven new sweep profiles have two resolutions. The coarser one uses half the sections.
+The [plan](../../../maybraid/world/layers/urbanization/developments/src/quarters/rain.rs) stores a four-byte seed. A two-byte address specifies the house and level. The exterior keeps its stairs, roofs, bridges and stalls. The CPU selects up to eight rooms within 15 m, retaining previous pages out to 19 m when space permits. The [renderer](../../../maybraid/world/playground/examples/quarters/lod/catalog.rs) uses shared geometry and GPU visibility selection. The five roof profiles have two resolutions. The coarser one uses half the sections.
 
-The previous seed 73 capture placed 13,054 parts. The new exterior has 4,905 instances. Furnishing all 60 floors at once would raise that to 7,256. With the eight largest floors it reaches 5,313. Both the reduced building count and the room selection contribute to the change. Across all seeds the peak bound was **5,332 instances, or 256,224 logical bytes including lamps**. The logical bound excludes allocation overhead and GPU buffers.
+The previous seed 73 capture placed 13,054 parts. The new exterior has 4,864 instances. Furnishing all 60 floors at once would raise that to 7,173. With the eight largest floors it reaches 5,230. Both the reduced building count and the room selection contribute to the change. Across all seeds the peak bound was **5,253 instances, or 252,432 logical bytes including lamps**. The logical bound excludes allocation overhead and GPU buffers.
 
-[GPU samples](Buffers.csv) were captured with software Vulkan. They exclude terrain and vegetation. The template cache grows during each capture run. The four extra interior views start a fresh run. Shadow triangles are counted before cascade draws. Hardware frame time remains unmeasured.
+[GPU samples](Buffers.csv) were captured with software Vulkan. They exclude terrain and vegetation. The template cache grows during each capture run. Each seed starts a fresh run. Shadow triangles are counted before cascade draws. Hardware frame time remains unmeasured.
 
 | Seed 73 | Resident instances | Page bytes | Template bytes | Camera triangles | Shadow triangles |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Procession | 5,209 | 1,072,052 | 2,019,040 | 202,218 | 406,916 |
-| Skyline | 4,905 | 998,388 | 2,019,040 | 275,268 | 284,990 |
-| Canal | 5,219 | 1,073,660 | 2,019,040 | 206,214 | 368,234 |
-| Bridge | 5,219 | 1,073,660 | 2,019,040 | 45,084 | 357,954 |
-| Clock bench | 5,219 | 1,073,660 | 2,019,040 | 192,880 | 399,040 |
-| Home | 5,219 | 1,073,660 | 2,019,040 | 70,384 | 383,130 |
-| Gate works | 4,905 | 998,388 | 2,019,040 | 70,958 | 356,350 |
-| Aqueduct | 4,976 | 1,014,848 | 2,019,040 | 194,980 | 309,640 |
+| Procession | 5,168 | 1,063,904 | 1,602,008 | 186,426 | 384,836 |
+| Skyline | 4,864 | 990,240 | 1,602,008 | 254,968 | 264,690 |
+| Canal | 5,172 | 1,064,464 | 1,602,008 | 188,834 | 345,202 |
+| Bridge | 5,172 | 1,064,464 | 1,602,008 | 44,100 | 336,266 |
+| Cloth counter | 5,172 | 1,064,464 | 1,602,008 | 158,684 | 375,840 |
+| Home | 5,172 | 1,064,464 | 1,602,008 | 67,348 | 361,730 |
+| Stair lights | 4,864 | 990,240 | 1,602,008 | 34,522 | 304,298 |
+| Aqueduct | 4,935 | 1,006,700 | 1,602,008 | 177,844 | 286,300 |
 
-The home is a useful shadow test. Only 70,384 camera triangles remain in that view, while the light still selects 383,130 triangles across the district. The gallery and workshop doors stay open, so a future culling test should check the shadows visible through them.
+The home is a useful shadow test. Only 67,348 camera triangles remain in that view, while the light still selects 361,730 triangles across the district. The gallery and workshop doors stay open, so a future culling test should check the shadows visible through them.
 
 
 ### Reproduce
@@ -104,7 +100,6 @@ cargo test --locked -p maybraid-world-playground -p urbanization-developments -p
 cargo test --locked -p urbanization-developments --lib orra_corpus -- --ignored --nocapture
 export MAYBRAID_QUARTER_AUDIT=1 MAYBRAID_VISUAL_STYLE=native MAYBRAID_SKY_PHASE=0.56
 export MAYBRAID_SHADOWS=low MAYBRAID_CANOPY_SHADOWS=proxy
-cargo run --locked -p maybraid-world-playground --example quarters -- /tmp/orra73 73 races orra orra-works gutter orra-crown orra-bridge orra-gallery orra-clockmaker orra-home orra-court orra-high orra-bearing well dial veins steps kilns court orra-cross orra-branch orra-map
-cargo run --locked -p maybraid-world-playground --example quarters -- /tmp/orra-detail 73 orra-wheel orra-climb orra-rest orra-shop
+cargo run --locked -p maybraid-world-playground --example quarters -- /tmp/orra73 73 races orra gutter orra-crown orra-bridge orra-gallery orra-counter orra-home orra-court orra-high orra-vanes well veins steps kilns court orra-cross orra-branch orra-map orra-sills orra-climb orra-rest orra-shop
 cargo run --locked -p maybraid-world-playground --example quarters -- /tmp/orra114 114 races orra orra-map orra-bridge gutter
 ```

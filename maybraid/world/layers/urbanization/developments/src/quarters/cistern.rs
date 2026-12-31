@@ -19,7 +19,7 @@ pub(super) fn build(q: &mut Quarter, seed: u32) {
 	for (i, s) in [-1., 1.].into_iter().enumerate() {
 		let wing = 10.65 + 1.15 * h.unit(81 + i as u32);
 		// Hollow side reservoirs. Leave the centre of each wing open
-		// from the pool to the service stair behind the measuring gear.
+		// from the pool to the service stair up to the aqueduct.
 		for (x, z, w, d) in
 			[(14., -6.85, 11.52, 0.5), (19.41, 0.9, 0.54, 16.), (8.52, 2.87, 0.6, 2.26)]
 		{
@@ -81,12 +81,13 @@ fn slit(q: &mut Quarter, p: Vec3, height: f32) {
 }
 
 fn rib(q: &mut Quarter, p: Vec3, h: f32, w: f32, age: f32) {
-	let clay = if age > 0.6 { 0xc9673a } else { SUN };
+	let clay = if age > 0.6 { Finish::Cast.tint(0xc9673a) } else { SUN };
 	q.batter(p + Vec3::Y * h * 0.5, vec3(w * 1.51, h, w * 1.96), 0.49, clay);
-	q.batter(p + Vec3::Y * h, vec3(w * 0.91, 0.56, w * 1.2), 0.77, TEAL);
-	q.block(p + Vec3::Y * (h + 0.29), vec3(w * 0.65, 0.11, w * 0.93), BRONZE);
+	q.cone(p + Vec3::Y * (h - 0.37), w * 0.46, w * 0.24, 1.58, clay);
+	q.cone(p + Vec3::Y * (h + 0.50), w * 0.26, w * 0.11, 0.68, PEARL);
+	q.ball(p + Vec3::Y * (h + 0.84), Vec3::splat(0.16), glaze(PEARL));
 	// The pegs diminish with the lean of the pier.
-	for level in (1..=(h / 2.16) as u32).step_by(2) {
+	for level in 1..=(h / 2.16) as u32 {
 		let y = level as f32 * 2.03 + age * 0.28;
 		let nose = w * (0.96 - 0.47 * y / h);
 		let pin = p + vec3(0., y, -nose);

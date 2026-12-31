@@ -44,9 +44,9 @@ The images below record the earlier pass. Ten residential towers face a launch t
 
 ## Orra
 
-**[House of Measures · compare the new district, explore its workshops and see the route survey](../orra/README.md)**
+**[Rain Court · compare the restored crowns, explore the workshops and see the route survey](../orra/README.md)**
 
-A pale marble rib carries the hanging weights. Blue-green tesserae follow its curve. The clockmakers use a brass index and counterweight against a recessed sector of tile.
+The images below record the earlier town. Three forked crowns rise above a marble arch lined with blue-green tesserae.
 
 [Compare Orra with the previous pass](comparisons.md#orra)
 
