@@ -10,8 +10,16 @@ Keyboard uses F, WASD for left, IJKL for right, and G to jab.
 Point both sticks together for a short beat to step in that direction while
 facing forward. Releasing LT restores ordinary movement and camera control.
 The [character controller](../../controllers/character/README.md#paired-sticks)
-resolves ownership before action dispatch. The Kin overlay supports independent
-Braidman wrists. The two relics currently share the intrinsic tool slot.
+resolves ownership before action dispatch. The two relics currently share
+the intrinsic tool slot.
+
+The two sticks drive independent grips along wide outside arcs and shorter
+inside arcs. The blade meshes and hit sweeps use those same sockets. On
+Braidman, the [Kin pose solver](../../world/layers/mobs/characters/lib/src/kin/pose.rs)
+turns the chest toward the cut, raises the leading shoulder and bends each
+elbow toward its grip. Only the torso has follow-through. It cannot move a
+stationary blade or trigger a hit. The neck counters the turn, and the legs
+keep the underlying locomotion pose.
 
 Mouse **RMB** is analog focus / aim and **LMB** is UseItem. They share the
 trigger axes but **do not** emit `AttackLeft` / `AttackRight` — starting to aim

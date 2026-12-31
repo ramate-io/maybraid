@@ -19,12 +19,17 @@ pub(super) struct Request {
 	pub binding: Option<Handle<Binding>>,
 }
 
+enum HandPose {
+	Gun([Transform; 2]),
+	Melee { targets: [Transform; 2], chest: Quat },
+}
+
 /// A weighted look retargeted from an existing body host.
 #[derive(Component)]
 pub struct KinAnimated {
 	modular: bool,
 	// Consumed once per render, so holstering never freezes the last grip.
-	hands: Option<[Transform; 2]>,
+	hands: Option<HandPose>,
 	body: Entity,
 	matrices: [Mat4; JOINTS],
 }
@@ -38,16 +43,16 @@ impl KinAnimated {
 	pub fn aim_at(&mut self, trigger: Vec3, support: Vec3) {
 		if self.modular && trigger.is_finite() && support.is_finite() {
 			let bore = Quat::from_rotation_arc(Vec3::Z, (support - trigger).normalize_or(Vec3::Z));
-			self.hands = Some(
+			self.hands = Some(HandPose::Gun(
 				[trigger, support].map(|p| Transform::from_translation(p).with_rotation(bore)),
-			);
+			));
 		}
 	}
 
 	/// Per-wrist sockets in normalized Kin space. Rig joints run right first.
-	pub fn wield(&mut self, left: Transform, right: Transform) {
+	pub fn wield(&mut self, left: Transform, right: Transform, chest: Quat) {
 		if self.modular {
-			self.hands = Some([right, left]);
+			self.hands = Some(HandPose::Melee { targets: [right, left], chest });
 		}
 	}
 
@@ -159,11 +164,18 @@ pub(super) fn publish(
 		}
 		tag.set_if_neq(MeshTag::new(staging.len() as u32));
 		// Preserve the unsolved animation when the mailbox is on a budget.
-		if let (Some(targets), Some(binding)) =
+		if let (Some(hands), Some(binding)) =
 			(state.hands.take(), req.binding.as_ref().and_then(|h| bindings.get(h)))
 		{
 			let mut posed = state.matrices;
-			pose::aim_hands(&mut posed, &binding.pivots, targets);
+			match hands {
+				HandPose::Gun(targets) => {
+					pose::aim_hands(&mut posed, &binding.pivots, targets, None)
+				}
+				HandPose::Melee { targets, chest } => {
+					pose::aim_hands(&mut posed, &binding.pivots, targets, Some(chest))
+				}
+			}
 			staging.extend_from_slice(&posed);
 		} else {
 			staging.extend_from_slice(&state.matrices);

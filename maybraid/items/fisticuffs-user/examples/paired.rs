@@ -39,7 +39,7 @@ fn main() -> AppExit {
 				..default()
 			})
 			.set(WindowPlugin {
-				primary_window: Some(Window { resolution: (896, 720).into(), ..default() }),
+				primary_window: Some(Window { resolution: (980, 840).into(), ..default() }),
 				..default()
 			})
 			.set(bevy::render::RenderPlugin {
@@ -92,7 +92,7 @@ fn setup(mut commands: Commands, mut router: ResMut<InputRouter>) {
 		bevy::core_pipeline::tonemapping::Tonemapping::Linear,
 		Projection::Orthographic(OrthographicProjection {
 			scaling_mode: bevy::camera::ScalingMode::FixedVertical {
-				viewport_height: (height * 1.28).max(2.83),
+				viewport_height: (height * 1.50).max(3.30),
 			},
 			..OrthographicProjection::default_3d()
 		}),
