@@ -1,5 +1,7 @@
 # Black Weir
 
+[Compare GPU detail in Black Weir and three Loom Gate plans](GPU.md)
+
 [Compare the generated districts](Seeds.md)
 
 [Explore all twenty furnished towers](Walk.md) · [Loading distances and GPU proposal](LOD.md)

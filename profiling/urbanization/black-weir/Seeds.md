@@ -1,5 +1,7 @@
 # Black Weir across three seeds
 
+[Compare GPU detail in Black Weir and three Loom Gate plans](GPU.md)
+
 Follow the market. In **73** it faces the exchange, with a covered bridge five storeys above the quay. In **114** it moves upstream to the opposite bank, across from the dye house. In **0** it faces the exchange again, but the high crossing is gone. The upper route now leads to the inn. To enter the exchange you have to return to street level.
 
 The canal, split headworks, five footbridges and twenty inhabited towers give Black Weir its identity. The seed changes the route through the district, the trades along it and which rooms open onto the bridges.
@@ -67,7 +69,7 @@ The [hall](../../../maybraid/world/layers/urbanization/developments/src/quarters
 
 ## Size and loading
 
-The plan measured **419 bytes** on this 64-bit build, including capacity for seven links. This excludes the owning pointer, allocator overhead, geometry and scene state. A two-byte address identifies a tower and level within that plan. The example expands the nearest eligible floors within 16 m and retains them through 20 m, up to 16 floors at once.
+The plan measured **419 bytes** on this 64-bit build, including capacity for seven links. This excludes the owning pointer, allocator overhead, geometry and scene state. A two-byte address identifies a tower and level within that plan. The mesh reference path expands the nearest eligible floors within 16 m and retains them through 20 m, up to 16 floors at once.
 
 | Seed 73, starting with an empty selection | Detailed floors | Instances | District entities | Instance and light bytes |
 | --- | ---: | ---: | ---: | ---: |
@@ -76,7 +78,7 @@ The plan measured **419 bytes** on this 64-bit build, including capacity for sev
 | Pump floor | 5 | 3,582 | 3,598 | 172,176 |
 | Pump inspection walk | 11 | 4,076 | 4,110 | 196,176 |
 
-Entity counts follow the [example spawner](../../../maybraid/world/playground/examples/quarters.rs). Count one district root, one entity per instance and three per detailed floor for its root and lights. Terrain and separately planted palms are excluded. The compact plan still expands to thousands of entities. The [streaming proposal](LOD.md) describes GPU selection. Draw counts and upload traffic remain unmeasured. Distinct large-room detail layers are also future work.
+Reference counts follow the [example spawner](../../../maybraid/world/playground/examples/quarters.rs). Count one district root, one entity per instance and three per detailed floor for its root and lights. Terrain and separately planted palms are excluded. These figures describe the mesh reference path. The [GPU comparison](GPU.md#measured-costs) measures the new default, including uploads, draw counts and separate detail ranges within the pump hall.
 
 ## Verification
 

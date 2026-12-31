@@ -1,5 +1,7 @@
 # Streaming Black Weir
 
+[Compare GPU detail in Black Weir and three Loom Gate plans](GPU.md)
+
 [Compare the generated districts](Seeds.md) · This page records the [earlier fixed plan](https://github.com/ramate-io/maybraid/blob/7690680619d6488d3a97009588a8322f500ea930/profiling/urbanization/black-weir/LOD.md).
 
 ## What loaded in the fixed plan
