@@ -947,6 +947,21 @@ fn fragment(
         let pearl = mix(vec3<f32>(0.05,0.17,0.18),vec3<f32>(0.28,0.13,0.075),0.5+0.5*flute.z);
         let shell = wash*(0.42+0.56*stain+0.12*flute.y+0.15*tone)+pearl*rim;
         look = vec4<f32>(mix(shell,vec3<f32>(0.88,0.49,0.18),edge),0.61-0.23*stain+0.095*tone);
+    } else if (mapped && material.kind == KIND_STUCCO && profile == 9.0) {
+        // Lofts supply a longitudinal station and two section coordinates.
+        // Old paint survives between the transverse laps of the skin.
+        @if(VERTEX_COLORS) let hull = mesh.color.xyz;
+        @if(!VERTEX_COLORS) let hull = vec3<f32>(0.0,0.0,0.5);
+        let station = hull.z*8.0;
+        let px = max(0.001,fwidth(station));
+        let seam = abs(fract(station+0.5)-0.5);
+        let joint = (1.0-smoothstep(0.006,0.013+px,seam))*(1.0-smoothstep(0.04,0.24,px));
+        let wear = grain_noise(uv0*vec2<f32>(1.7,5.4));
+        let seal = 1.0-smoothstep(0.014,0.022+0.18*px,abs(hull.z-0.746));
+        let sun = pow(1.0-saturate(dot(N,V)),3.0);
+        let glaze = mineral_wash(uv0*0.82,footprint,palette_base())*(0.73+0.36*wear+0.14*hull.y);
+        let panel = mix(glaze,vec3<f32>(0.74,0.41,0.12),0.82*seal);
+        look = vec4<f32>(panel*(1.0-0.53*joint)+vec3<f32>(0.13,0.16,0.19)*sun,0.31+0.22*wear+0.14*joint);
     } else if (mapped && material.kind == KIND_IRON) {
         // Brushed sheet has no height march. Keep long sky and ground
         // highlights across folds while the brushed grain breaks them up.

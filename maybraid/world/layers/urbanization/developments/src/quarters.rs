@@ -29,6 +29,7 @@ mod weir;
 pub use bazaar::{ExchangeGate, ExchangePaving, ExchangePlan, ShopFloor};
 pub use choir::{HornSkin, PodSkin, VesperPlan, VesperRoom};
 pub use fold::{FoldPlan, FoldRoom, FoldSkin};
+pub use meridian::{port_veil, Hull, MeridianPlan, PortRoom, PORT_EAVE};
 pub use modern::loom::{CourtDeck, CourtPlan, CourtRoom};
 pub use modern::profile::{collector, terrace, Drape, PalmSkin};
 pub use rain::{OrraPlan, OrraRoom, RainSkin};
@@ -62,6 +63,7 @@ pub enum Form {
 	},
 	Horn(HornSkin),
 	Pod(PodSkin),
+	Hull(Hull),
 	Fold(FoldSkin),
 	Rain(RainSkin),
 	Palm(PalmSkin),
@@ -173,6 +175,7 @@ pub struct Quarter {
 	pub fold: Option<Box<FoldPlan>>,
 	pub orra: Option<Box<OrraPlan>>,
 	pub vesper: Option<Box<VesperPlan>>,
+	pub ports: Option<Box<MeridianPlan>>,
 	origin: Vec3,
 	rotation: Quat,
 }
@@ -212,6 +215,7 @@ pub enum Finish {
 	Enamel,
 	MarketFlags,
 	Nacre,
+	HullPaint,
 }
 impl Finish {
 	const fn tint(self, rgb: u32) -> u32 {
@@ -248,6 +252,7 @@ impl Instance {
 			value if value == Finish::Brocade as u32 => Finish::Brocade,
 			value if value == Finish::Enamel as u32 => Finish::Enamel,
 			value if value == Finish::MarketFlags as u32 => Finish::MarketFlags,
+			value if value == Finish::HullPaint as u32 => Finish::HullPaint,
 			value if value == Finish::Nacre as u32 => Finish::Nacre,
 			value if value == Finish::Pavers as u32 => Finish::Pavers,
 			value if value == Finish::Spill as u32 => Finish::Spill,
@@ -338,8 +343,8 @@ impl Quarter {
 			QuarterKind::PalmCourt => modern::build(&mut q, seed),
 			QuarterKind::LoomGate => modern::loom::build(&mut q, seed),
 			QuarterKind::BlackWeir => weir::build(&mut q, seed),
-			QuarterKind::Meridian => meridian::build(&mut q, seed, false),
-			QuarterKind::Eclipse => meridian::build(&mut q, seed, true),
+			QuarterKind::Meridian => meridian::build(&mut q, seed),
+			QuarterKind::Eclipse => meridian::eclipse(&mut q, seed),
 		}
 		q
 	}

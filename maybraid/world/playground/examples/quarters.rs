@@ -14,6 +14,8 @@ mod lod;
 mod palm;
 #[path = "quarters/planting.rs"]
 mod planting;
+#[path = "quarters/port.rs"]
+mod port;
 #[path = "quarters/shells.rs"]
 mod shells;
 #[path = "quarters/survey.rs"]
@@ -38,8 +40,8 @@ use std::{
 };
 use urbanization_developments::quarters::{
 	CourtPlan, CourtRoom, ExchangeGate, ExchangePaving, ExchangePlan, Finish, FoldPlan, FoldRoom,
-	Form, Instance, MarketTradition, OrraPlan, OrraRoom, PodSkin, Quarter, QuarterKind, RainSkin,
-	ShopFloor, VesperPlan, VesperRoom, View, WeirFloor, WeirPlan,
+	Form, Instance, MarketTradition, MeridianPlan, OrraPlan, OrraRoom, PodSkin, PortRoom, Quarter,
+	QuarterKind, RainSkin, ShopFloor, VesperPlan, VesperRoom, View, WeirFloor, WeirPlan,
 };
 use world_player::PlaygroundMode;
 
@@ -234,6 +236,7 @@ fn shape(form: Form) -> Mesh {
 		Form::Palm(skin) => palm::skin(skin),
 		Form::Fold(skin) => fold_mesh(skin, false),
 		Form::Rain(skin) => rain_mesh(skin, false),
+		Form::Hull(skin) => port::hull(skin, false),
 		Form::Pod(skin) => pod_mesh(skin, false),
 		Form::Shard => earth::shard(),
 		Form::Horn(skin) => earth::horn(skin, false),
@@ -348,6 +351,7 @@ fn surface_material(
 		Finish::Pavers => 6.,
 		Finish::MarketFlags => 7.,
 		Finish::Nacre => 8.,
+		Finish::HullPaint => 9.,
 		Finish::Enamel => 1.,
 		Finish::Cast | Finish::Linen => 1.,
 		Finish::Frit | Finish::Sailcloth => 2.,
@@ -415,6 +419,7 @@ impl Kit<'_> {
 				| QuarterKind::Fold
 				| QuarterKind::Raincourt
 				| QuarterKind::Choir
+				| QuarterKind::Meridian
 		)
 		.then(|| self.images.add(district::bake(q, site.rotation)));
 		*palette = Palette { field, ..default() };
@@ -489,6 +494,7 @@ enum Address {
 	Fold(FoldRoom),
 	Orra(OrraRoom),
 	Vesper(VesperRoom),
+	Port(PortRoom),
 }
 
 #[derive(Default)]
@@ -505,6 +511,7 @@ struct Capture {
 	fold: Option<Box<FoldPlan>>,
 	orra: Option<Box<OrraPlan>>,
 	vesper: Option<Box<VesperPlan>>,
+	ports: Option<Box<MeridianPlan>>,
 	floors: HashMap<Address, Entity>,
 }
 
@@ -545,6 +552,13 @@ impl Capture {
 				.filter_map(|id| if let Address::Fold(k) = id { Some(*k) } else { None })
 				.collect();
 			plan.select(eye, &previous).into_iter().map(Address::Fold).collect()
+		} else if let Some(plan) = &self.ports {
+			let previous: Vec<_> = self
+				.floors
+				.keys()
+				.filter_map(|id| if let Address::Port(k) = id { Some(*k) } else { None })
+				.collect();
+			plan.select(eye, &previous).into_iter().map(Address::Port).collect()
 		} else if let Some(plan) = &self.vesper {
 			let previous: Vec<_> = self
 				.floors
@@ -592,6 +606,10 @@ impl Capture {
 				}
 				Address::Fold(key) => {
 					let Some(plan) = &self.fold else { continue };
+					plan.detail(key)
+				}
+				Address::Port(key) => {
+					let Some(plan) = &self.ports else { continue };
 					plan.detail(key)
 				}
 				Address::Vesper(key) => {
@@ -779,9 +797,13 @@ fn compose(
 		capture.fold = q.fold.take();
 		capture.orra = q.orra.take();
 		capture.vesper = q.vesper.take();
+		capture.ports = q.ports.take();
 		capture.last_eye = None;
 		capture.floors.clear();
 		let root = kit.place(&mut commands, study.site, &q, kind, &mut capture.palette);
+		if let Some(plan) = capture.ports.as_deref() {
+			port::cover(&mut commands, &mut kit, root, *plan);
+		}
 		planting::place(&mut commands, root, study.site, kind, &q);
 		capture.root = Some(root);
 		capture.views = q.views.into();
@@ -812,6 +834,7 @@ fn compose(
 		|| capture.exchange.is_some()
 		|| capture.fold.is_some()
 		|| capture.vesper.is_some()
+		|| capture.ports.is_some()
 		|| capture.orra.is_some())
 		&& capture.last_eye != Some(view.eye)
 	{

@@ -400,3 +400,54 @@ fn vesper_horns_change_resolution_as_one_and_rooms_stream_separately() {
 		}
 	}
 }
+
+#[test]
+fn meridian_hulls_keep_outward_normals_and_reduce_at_distance() {
+	use urbanization_developments::quarters::Hull::*;
+	for kind in [Spine, Cabin, Foil, Engine, Hold] {
+		for coarse in [false, true] {
+			let (n, m) = if coarse { (12, 8) } else { (24, 16) };
+			let mesh = port::hull(kind, coarse);
+			let Some(VertexAttributeValues::Float32x3(normals)) =
+				mesh.attribute(Mesh::ATTRIBUTE_NORMAL)
+			else {
+				panic!("hull normals")
+			};
+			assert!(normals.iter().all(|&n| Vec3::from(n).is_normalized()), "{kind:?}");
+			for ring in 0..=m {
+				assert!(normals[ring * n][0] > 0., "inward skin {kind:?}");
+				assert!(normals[ring * n + n / 4][1] < 0.);
+			}
+			assert!(normals[(m + 1) * n][2] < -0.99);
+			assert!(normals[(m + 1) * n + n + 1][2] > 0.99);
+			assert_eq!(mesh.indices().unwrap().len(), 6 * n * (m + 1));
+		}
+	}
+}
+#[test]
+fn meridian_pages_follow_the_room_and_leave_the_flight_corridor_clear() {
+	let mut templates = Templates::default();
+	for seed in [0, 73, 114] {
+		let q = Quarter::generate(QuarterKind::Meridian, seed);
+		check_page(&q, &mut templates);
+		let plan = q.ports.as_deref().unwrap();
+		assert_eq!(plan.canopies().count(), 6);
+		for room in plan.rooms() {
+			let page = plan.detail(room);
+			assert_eq!(page, plan.detail(room));
+			check_page(&page, &mut templates);
+		}
+		let mut prior = Vec::new();
+		for view in &q.views {
+			prior = plan.select(view.eye, &prior);
+			assert!(prior.len() <= MeridianPlan::LIMIT);
+			match view.name {
+				"span" | "port" | "meridian-map" => assert!(prior.is_empty()),
+				"meridian-gallery" | "meridian-shop" | "meridian-customs" => {
+					assert!(!prior.is_empty())
+				}
+				_ => {}
+			}
+		}
+	}
+}

@@ -86,7 +86,12 @@ pub(super) fn arc(degrees: u16, inner: u8) -> Mesh {
 	mesh
 }
 
-fn sweep(count: u32, rings: u32, mut point: impl FnMut(u32, u32) -> Vec3, ends: &[Vec3]) -> Mesh {
+pub(super) fn sweep(
+	count: u32,
+	rings: u32,
+	mut point: impl FnMut(u32, u32) -> Vec3,
+	ends: &[Vec3],
+) -> Mesh {
 	let mut pos = Vec::new();
 	let mut indices = Vec::new();
 	for j in 0..=rings {

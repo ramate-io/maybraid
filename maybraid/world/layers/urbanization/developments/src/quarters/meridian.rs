@@ -6,85 +6,128 @@ use bevy_math::vec3 as v;
 const BRASS: u32 = brass(0xe19739);
 const BRONZE: u32 = brass(0x985222);
 const INK: u32 = alloy(0x162637);
-const MINT: u32 = 0xc4d8c6;
 const DAWN: u32 = 0xff982b;
-const RED: u32 = lacquer(0xbe4127);
 const JADE: u32 = 0x365754;
 
-pub(super) fn build(q: &mut Quarter, seed: u32, eclipse: bool) {
-	let h = SeededHash::new(seed);
-	if eclipse {
-		q.section(v(0., 2., -5.), 0., |q| {
-			q.batter(v(0., -5., -5.), v(68., 10., 58.), 0.94, ashlar(0xa47254));
-			// The hill grows into two uneven flanks. Broken walls screen
-			// the garden walks without blocking the processional axis.
-			for s in [-1., 1.] {
-				for i in 0..6 {
-					let z = 17. - i as f32 * 8.;
-					let y = 4. + h.unit(400 + i + if s > 0. { 8 } else { 0 }) * 15.;
-					let p = v(s * (26. - 0.035 * z * z), 0., z);
-					q.batter(
-						p + Vec3::Y * (y * 0.5 - 2.),
-						v(7.4, y + 4., 8.4),
-						0.6,
-						basalt(0x594a44),
-					);
-					q.blade(
-						p + Vec3::Y * y,
-						v(2.3, y * 0.56, 3.2),
-						Quat::from_rotation_z(-s * 0.21),
-						alloy(JADE),
-					);
-					let bed = v(28. * s, 0., z);
-					q.cylinder(bed, 1.76, 1.2, marble(0xdbab83));
-					q.trees.push(q.point(bed + Vec3::Y * 0.6));
-				}
+mod apron;
+#[cfg(test)]
+mod checks;
+mod gallery;
+mod plan;
+mod vault;
+mod vessel;
+
+pub use gallery::{veil as port_veil, EAVE as PORT_EAVE};
+use plan::{Bay, DECK, GALLERY};
+pub use plan::{MeridianPlan, PortRoom};
+pub use vessel::Hull;
+
+const LAMP: u32 = glow(0xffca7a);
+const OPAL: u32 = glow(0x9cded9);
+const TEAL: u32 = Finish::Slate.tint(0x225159);
+const BONE: u32 = Finish::Cast.tint(0xdcc5a2);
+const COPPER: u32 = brass(0xc38349);
+const DARK: u32 = basalt(0x51454b);
+
+pub(super) fn build(q: &mut Quarter, seed: u32) {
+	let plan = MeridianPlan::new(seed);
+	let bays = plan.bays();
+	q.section(Vec3::Y * DECK, 0., |q| {
+		q.block(v(0., -7., -11.), v(96., 14., 86.), basalt(0x75635c));
+		vault::build(q, plan.crossings());
+		for side in [-1., 1.] {
+			gallery::customs(q, side);
+		}
+		for bay in bays {
+			q.section(bay.at(), bay.yaw(), |q| {
+				gallery::build(q, bay);
+				apron::build(q, bay);
+			});
+		}
+		apron::approach(q);
+	});
+	q.section(v(-8., 13., 16.), -0.45, |q| vessel::build(q, vessel::Class::Courier, 0));
+	q.view("port", v(81., 62., 118.), v(0., 22., -8.), 0.99);
+	q.view("span", v(-3.8, 5., 47.), v(0., 24., -8.), 1.17);
+	q.view("flight", v(-19., 17., 28.), v(-5., 13., 11.), 0.98);
+	q.view("slip", v(54., 5.1, 32.), v(43., 5., 11.), 1.18);
+	q.view("meridian-map", v(0., 154., 0.1), v(0., 0., 0.), 0.88);
+	q.view("meridian-approach", v(2.2, 3.63, 61.), v(0., 19., 1.), 1.15);
+	q.view("meridian-face", v(27., 23., 63.), v(-1., 23., -5.), 1.15);
+	q.view("meridian-customs", v(22.8, 3.62, 25.9), v(25.85, 3.55, 17.), 1.25);
+	q.view("meridian-watch", v(17.9, 8.69, 1.), v(-3., 13., -26.), 1.29);
+	let through = plan.crossings()[1];
+	q.view("meridian-portal", v(13., 3.62, through - 1.), v(36., 4.4, through + 0.5), 1.2);
+	for (i, bay) in bays.iter().copied().enumerate() {
+		q.section(bay.at() + Vec3::Y * DECK, bay.yaw(), |q| {
+			if i == 2 {
+				q.view(
+					"meridian-broadside",
+					v(26.3, 5.8, bay.shift - 2.8),
+					v(12.5, 2.08, bay.shift),
+					1.01,
+				);
+				q.view("meridian-gallery", v(5., 6.67, 9.), v(9., 6.2, -9.), 1.26);
+				q.view("meridian-floor", v(4.8, 1.63, 9.), v(5.5, 2.8, -12.), 1.29);
+				q.view("meridian-shop", v(1.5, 1.62, 5.8), v(-0.57, 1.37, -2.), 1.32);
+				q.view("meridian-loft", v(1.7, 6.66, 5.9), v(-0.28, 6.45, -2.), 1.28);
+				q.view(
+					"meridian-steps",
+					v(-3., 1.61, -9. * bay.turn),
+					v(-2.95, 4.8, 4. * bay.turn),
+					1.25,
+				);
+				q.view(
+					"meridian-board",
+					v(5.39, 1.62, -2. + bay.shift),
+					v(12., 2.73, bay.shift - 1.83),
+					1.21,
+				);
 			}
-			relic(q);
-		});
-		bridge(q, v(0., 2., 16.), v(0., 2., 52.), 8., DAWN);
-		q.view("eclipse", v(-39., 39., 86.), v(0., 20., -5.), 0.94);
-		q.view("relic", v(4., 4.1, 34.), v(0., 18., -5.), 1.23);
-		q.view("apse", v(-0.8, 3.73, 5.9), v(0., 5., -12.), 1.21);
-		q.view("portal", v(1.2, 3.76, 15.), v(0., 5.4, -3.), 1.1);
-	} else {
-		q.section(v(0., 2., -2.), 0., |q| {
-			q.block(v(0., -7., -9.), v(74., 14., 83.), ashlar(0x7b6c63));
-			transit_gate(q);
-			// Sunken service lanes between the bulkhead and outboard
-			// piers. Each ship has a pair of wheeled handling rails.
-			for s in [-1., 1.] {
-				let a = h.unit(if s > 0. { 31 } else { 11 });
-				let z = 18.5 + 3. * a;
-				for i in 0..3 {
-					let p = v(45. * s, 0., z - i as f32 * 25.);
-					q.batter(p - Vec3::Y * 6., v(29., 12., 24.3), 0.94, basalt(0x584d44));
-					q.section(p, if s > 0. { PI } else { 0. }, |q| {
-						berth(q, MINT);
-						if i != 1 {
-							q.section(Vec3::Y * 1.03, 0., |q| {
-								ship(q, if i == 0 { RED } else { alloy(0xad9e7d) })
-							});
-						}
-					});
-					let bed = v(33. * s, 0., p.z + 5.);
-					q.batter(bed, v(4., 1.36, 6.), 0.86, INK);
-					q.trees.push(q.point(bed + Vec3::Y * 0.68));
-				}
-				for i in 0..5 {
-					let p = v(s * 23., 0., 13. + i as f32 * 4.);
-					let h = 13. - 2.4 * i as f32;
-					q.batter(p + Vec3::Y * h * 0.5, v(9., h, 4.), 0.58, ashlar(0x896a53));
-				}
+			if Some(i) == bays.iter().position(|b| b.ship.is_some()) {
+				q.view("meridian-hull", v(22.4, 5.7, -13.), v(11., 2., 0.), 1.07);
+			}
+			if bay.ship.is_none() && i < 3 {
+				q.view("meridian-pit", v(12.5, -1.61, 7.5 + bay.shift), v(12.55, -0.3, -5.), 1.29);
+				q.view("meridian-cradle", v(6., 3.2, 11.), v(12.5, 0., -2.), 1.17);
 			}
 		});
-		bridge(q, v(0., 2., 30.), v(0., 2., 52.), 10., MINT);
-		q.section(v(-8., 13., 16.), -0.45, |q| ship(q, RED));
-		q.view("port", v(81., 62., 118.), v(0., 22., -8.), 0.99);
-		q.view("span", v(-3.8, 5., 47.), v(0., 24., -8.), 1.17);
-		q.view("flight", v(-19., 17., 28.), v(-5., 13., 11.), 0.98);
-		q.view("slip", v(54., 5.1, 32.), v(43., 5., 11.), 1.18);
 	}
+	q.ports = Some(Box::new(plan));
+}
+
+pub(super) fn eclipse(q: &mut Quarter, seed: u32) {
+	let h = SeededHash::new(seed);
+
+	q.section(v(0., 2., -5.), 0., |q| {
+		q.batter(v(0., -5., -5.), v(68., 10., 58.), 0.94, ashlar(0xa47254));
+		// The hill grows into two uneven flanks. Broken walls screen
+		// the garden walks without blocking the processional axis.
+		for s in [-1., 1.] {
+			for i in 0..6 {
+				let z = 17. - i as f32 * 8.;
+				let y = 4. + h.unit(400 + i + if s > 0. { 8 } else { 0 }) * 15.;
+				let p = v(s * (26. - 0.035 * z * z), 0., z);
+				q.batter(p + Vec3::Y * (y * 0.5 - 2.), v(7.4, y + 4., 8.4), 0.6, basalt(0x594a44));
+				q.blade(
+					p + Vec3::Y * y,
+					v(2.3, y * 0.56, 3.2),
+					Quat::from_rotation_z(-s * 0.21),
+					alloy(JADE),
+				);
+				let bed = v(28. * s, 0., z);
+				q.cylinder(bed, 1.76, 1.2, marble(0xdbab83));
+				q.trees.push(q.point(bed + Vec3::Y * 0.6));
+			}
+		}
+		relic(q);
+	});
+	bridge(q, v(0., 2., 16.), v(0., 2., 52.), 8., DAWN);
+	q.view("eclipse", v(-39., 39., 86.), v(0., 20., -5.), 0.94);
+	q.view("relic", v(4., 4.1, 34.), v(0., 18., -5.), 1.23);
+	q.view("apse", v(-0.8, 3.73, 5.9), v(0., 5., -12.), 1.21);
+	q.view("portal", v(1.2, 3.76, 15.), v(0., 5.4, -3.), 1.1);
+
 	q.batter(v(0., -2., 57.), v(14., 8., 14.), 0.94, ashlar(0x896b50));
 	for i in 0..30 {
 		let y = 2. - i as f32 * 0.18;
@@ -119,65 +162,6 @@ fn bridge(q: &mut Quarter, a: Vec3, b: Vec3, w: f32, light: u32) {
 			}
 		}
 	});
-}
-
-fn transit_gate(q: &mut Quarter) {
-	// A deep, receding tunnel. Never close the flight corridor at its base.
-	for i in 0..11 {
-		let z = 7. - i as f32 * 5.;
-		let r = if i % 5 == 0 { 1. } else { 0.949 };
-		q.arc(
-			v(0., 0., z),
-			v(33. * r, 58. * r, 5.06),
-			Quat::IDENTITY,
-			180,
-			67,
-			if i % 5 == 0 { ashlar(0xc9ac86) } else { basalt(0x77685e) },
-		);
-		q.arc(v(0., 0., z + 2.42), v(22.5 * r, 39.2 * r, 0.54), Quat::IDENTITY, 180, 94, INK);
-		q.arc(
-			v(0., 0., z + 2.43),
-			v(21.27 * r, 37.1 * r, 0.19),
-			Quat::IDENTITY,
-			180,
-			99,
-			glow(0xffbc76),
-		);
-		for s in [-1., 1.] {
-			let at = v(30. * s, 0., z);
-			let h = 44. - i as f32 * 2.;
-			q.batter(at + Vec3::Y * h * 0.5, v(8.5, h, 4.84), 0.48, basalt(0x615344));
-			q.blade(at + Vec3::Y * h, v(1.78, 10., 1.8), Quat::from_rotation_z(s * 0.09), BRONZE);
-			q.block(v(10. * s, 0.025, z), v(0.39, 0.064, 4.93), BRONZE);
-			q.block(v(9.6 * s, 0.025, z), v(0.11, 0.065, 2.52), glow(DAWN));
-		}
-	}
-	for i in 0..=36 {
-		let a = (i as f32 - 18.) * PI / 36.;
-		let point = |r: f32| v(a.sin() * 33. * r, a.cos() * 58. * r, 9.58);
-		q.beam(
-			point(0.68),
-			point(0.995),
-			if i % 3 == 0 { 0.46 } else { 0.18 },
-			if i % 3 == 0 { BRONZE } else { INK },
-		);
-	}
-}
-fn berth(q: &mut Quarter, light: u32) {
-	q.block(Vec3::Y * 0.04, v(15., 0.09, 21.), INK);
-	for side in [-1., 1.] {
-		for j in 0..10 {
-			let p = v(side * 5.6, 0.13, j as f32 * 2. - 9.);
-			q.block(p, v(3.15, 0.18, 1.88), alloy(0x655749));
-			q.block(p + v(side * 1.26, 0.11, 0.), v(0.12, 0.1, 1.46), glow(light));
-		}
-		q.block(v(side * 1.74, 0.14, 0.), v(0.72, 0.27, 20.), alloy(0x976544));
-		for z in [-6., 6.] {
-			let a = v(side * 8., 0., z);
-			q.batter(a + Vec3::Y * 1.22, v(2., 2.44, 2.93), 0.7, basalt(0x857767));
-			q.beam(a + Vec3::Y * 2., a + v(-side * 2., 4.6, 0.), 0.54, BRONZE);
-		}
-	}
 }
 
 // Docked and airborne craft share a long spine, recessed cabin,
