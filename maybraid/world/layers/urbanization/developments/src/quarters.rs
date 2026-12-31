@@ -106,6 +106,7 @@ pub struct View {
 /// They never remove geometry from the source used for walkability tests.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Detail {
+	Structure,
 	Circulation,
 	Hall,
 	Workroom,

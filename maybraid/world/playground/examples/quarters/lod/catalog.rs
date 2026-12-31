@@ -94,6 +94,7 @@ pub struct Page {
 }
 fn reach(layer: Detail) -> f32 {
 	match layer {
+		Detail::Structure => 0.,
 		Detail::Hall | Detail::Circulation => 24.,
 		Detail::Workroom => 16.,
 		Detail::Fittings => 12.,

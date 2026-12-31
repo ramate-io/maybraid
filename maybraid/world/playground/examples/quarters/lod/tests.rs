@@ -104,6 +104,15 @@ fn cloth_and_frames_keep_their_silhouette_and_pump_spans_two_levels() {
 			assert_eq!(page.bounds[part[7] as usize][3], 0.);
 		}
 	}
+	let yard = Quarter::loom_shell(114);
+	let page = Page::new(&yard, &mut templates, Vec3::ZERO, |_| Entity::PLACEHOLDER);
+	let supports: Vec<_> = yard.details.iter().filter(|g| g.layer == Detail::Structure).collect();
+	assert_eq!(supports.len(), 6);
+	for g in supports {
+		for i in g.parts.clone() {
+			assert_eq!(page.bounds[page.parts[i][7] as usize][3], 0.);
+		}
+	}
 	let plan = WeirPlan::generate(73);
 	let mut halls = 0;
 	for id in plan.floors() {

@@ -120,13 +120,29 @@ fn check_hall(
 
 #[test]
 fn loom_workshop_preserves_the_route_at_a_different_rise() {
-	let mut district = Quarter::generate(QuarterKind::LoomGate, 73);
-	// Custom gate and curtain meshes belong to the other court buildings.
-	district.parts.retain(|p| !matches!(p.form, Form::Palm(_)));
-	let parts = spans(&district);
-	let origin = vec3(-22., 0.02, -27.);
-	walk(&parts, &[origin + Vec3::X * 6.28, origin]);
-	check_hall(&parts, origin, 1., 1., 1, 3.8, 11);
+	use crate::quarters::modern::loom::plan::Plan;
+	let mut visited = std::collections::HashSet::new();
+	for seed in [73, 114].into_iter().chain(0..128) {
+		let plan = Plan::new(&SeededHash::new(seed));
+		if !visited.insert((plan.bank as i8, plan.shop, plan.yard.is_some())) {
+			continue;
+		}
+		let mut district = Quarter::generate(QuarterKind::LoomGate, seed);
+		// The custom gate and curtain meshes sit above these routes.
+		district.parts.retain(|p| !matches!(p.form, Form::Palm(_)));
+		let parts = spans(&district);
+		let frontage = plan.position(plan.bank, plan.shop);
+		let facing = -plan.bank;
+		let origin = frontage + Vec3::Y * 0.02;
+		walk(&parts, &[vec3(plan.bank * 5.7, 0., frontage.z), frontage + Vec3::X * facing * 6.35]);
+		walk(&parts, &[origin + Vec3::X * facing * 6.28, origin]);
+		check_hall(&parts, origin, facing, 1., 1, 3.8, 11);
+		if let Some(i) = plan.yard {
+			let at = plan.position(plan.bank, i);
+			walk(&parts, &[at - Vec3::X * 10., at + Vec3::X * 10.]);
+		}
+	}
+	assert_eq!(visited.len(), 12);
 }
 
 #[test]

@@ -1,6 +1,8 @@
 //! Loom Gate. The unequal pylons and double row of palms retain the
 //! footprint of the pedestrian court. Woven runners shade the walk.
 use super::*;
+pub(in crate::quarters) mod plan;
+mod yard;
 
 const MADDER: u32 = 0x9d3d3e;
 const INDIGO: u32 = 0x32365a;
@@ -10,9 +12,10 @@ const GILT: u32 = 0xe0a454;
 
 pub(in crate::quarters) fn build(q: &mut Quarter, seed: u32) {
 	let h = SeededHash::new(seed);
+	let plan = plan::Plan::new(&h);
 	q.block(vec3(0., -3., 0.), vec3(166., 6., 166.), flagstone(0xc2aa86));
 	for side in [-1., 1.] {
-		let office = side < 0.;
+		let office = side == plan.office;
 		let dye = if office { JADE } else { MADDER };
 		q.section(vec3(side * 22., 0., 1.), 0., |q| {
 			house(
@@ -23,39 +26,31 @@ pub(in crate::quarters) fn build(q: &mut Quarter, seed: u32) {
 				h.unit(if office { 41 } else { 42 }),
 			);
 		});
-		for (i, (x, z)) in [
-			(22., -27.),
-			(26., -58.),
-			(24., 31.),
-			(22., 62.),
-			(56., -56.),
-			(56., -23.),
-			(57., 8.),
-			(56., 38.),
-			(54., 66.),
-		]
-		.into_iter()
-		.enumerate()
-		{
+		for i in 0..plan::PLOTS.len() {
+			let at = plan.position(side, i);
+			if side == plan.bank && plan.yard == Some(i) {
+				q.section(at, -side * FRAC_PI_2, yard::build);
+				continue;
+			}
 			let key = i as u32 + if office { 87 } else { 120 };
 			let floors = 5 + (h.unit(key) * 8.) as usize;
 			let tint = [0x736e73, 0x964e3e, 0x52716b, 0xbc8b63][(h.unit(key + 28) * 3.99) as usize];
-			if office && i == 0 {
-				q.section(vec3(side * x, 0., z), FRAC_PI_2, |q| {
+			if side == plan.bank && i == plan.shop {
+				q.section(at, -side * FRAC_PI_2, |q| {
 					weaving_house(q, floors, h.unit(key + 50));
 				});
 				continue;
 			}
-			q.section(vec3(side * x, 0., z), side * (h.unit(key + 15) - 0.5) * 0.66, |q| {
+			q.section(at, side * (h.unit(key + 15) - 0.5) * 0.66, |q| {
 				// Alternate the simpler stair towers on the outside row.
-				if x > 50. && i % 2 == 0 {
+				if i >= 4 && i % 2 == 0 {
 					housing::tenement(q, floors, tint)
 				} else {
 					house(q, floors, tint, None, h.unit(key + 50))
 				}
 			});
 		}
-		garden(q, side);
+		garden(q, side, plan);
 	}
 	// The former rows of narrow streamers are now alternating broad,
 	// scalloped widths of cloth. Leave a shaft of light between them.
@@ -69,7 +64,7 @@ pub(in crate::quarters) fn build(q: &mut Quarter, seed: u32) {
 	}
 	q.section(vec3(0., 0., -46.), 0., |q| gate(q, 1.));
 	// The round inlay in the paving marks the shallow dye bath.
-	q.section(vec3(0., 0., -20.), 0., bath);
+	q.section(vec3(0., 0., plan.bath), 0., bath);
 
 	q.view("loom-skyline", vec3(42., 93., 135.), vec3(0., 23., -9.), 0.91);
 	q.view("loom-pool", vec3(-0.9, 3., -2.), vec3(0., 23., -47.), 1.22);
@@ -79,14 +74,17 @@ pub(in crate::quarters) fn build(q: &mut Quarter, seed: u32) {
 	q.view("loom-eye", vec3(3.2, 1.7, -9.), vec3(-0.6, 14.8, -34.), 1.23);
 	q.view("loom-roofs", vec3(-8., 40., 48.), vec3(0., 20., -27.), 1.06);
 	q.view("loom-walk", vec3(-2.6, 1.68, 17.6), vec3(1., 9., -10.), 1.28);
-	for (name, x) in [("loom-office", -22.), ("loom-apartment", 22.)] {
+	for (name, x) in [("loom-office", plan.office * 22.), ("loom-apartment", -plan.office * 22.)] {
 		q.view(name, vec3(x + 3.9, STOREY + 1.58, 5.2), vec3(x - 0.65, STOREY + 1.28, 0.), 1.03);
 	}
 }
 
-fn garden(q: &mut Quarter, side: f32) {
+fn garden(q: &mut Quarter, side: f32, plan: plan::Plan) {
 	for i in -2..=6 {
 		let foot = vec3(side * 6.5, 0., 9.8 * i as f32);
+		if side == plan.bank && (foot.z - plan.position(side, plan.shop).z).abs() < 5.2 {
+			continue;
+		}
 		q.batter(foot, vec3(4.12, 0.58, 8.4), 0.92, basalt(INK));
 		q.batter(foot + Vec3::Y * 0.29, vec3(3.94, 0.12, 8.12), 0.97, cast(LIME));
 		q.block(foot + Vec3::Y * 0.35, vec3(3.57, 0.04, 7.73), Finish::Pool.tint(JADE));
@@ -221,9 +219,7 @@ fn carpet(q: &mut Quarter, z: f32, y: f32, depth: f32, rise: f32, dye: u32) {
 	let drape = Drape::Runner;
 	let origin = vec3(-10., y, z);
 	let size = vec3(20., rise, depth);
-	for (piece, tint) in [(PalmSkin::Mantle(drape), dye), (PalmSkin::Border(drape), GILT)] {
-		q.instance(Form::Palm(piece), origin, size, Quat::IDENTITY, Finish::Sailcloth.tint(tint));
-	}
+	runner(q, origin, size, dye);
 	for u in [0., 1.] {
 		let at = |v| origin + size * drape.point(u, v);
 		q.beam(at(0.), at(1.), 0.14, alloy(INK));
@@ -432,5 +428,12 @@ impl CourtRoom {
 			Recipe::Weave(level) => furnish(&mut q, level),
 		}
 		q
+	}
+}
+
+fn runner(q: &mut Quarter, origin: Vec3, size: Vec3, dye: u32) {
+	let drape = Drape::Runner;
+	for (piece, tint) in [(PalmSkin::Mantle(drape), dye), (PalmSkin::Border(drape), GILT)] {
+		q.instance(Form::Palm(piece), origin, size, Quat::IDENTITY, Finish::Sailcloth.tint(tint));
 	}
 }
