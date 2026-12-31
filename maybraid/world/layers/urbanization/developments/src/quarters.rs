@@ -28,7 +28,7 @@ mod walk;
 mod weir;
 pub use bazaar::{ExchangeGate, ExchangePaving, ExchangePlan, ShopFloor};
 pub use choir::HornSkin;
-pub use fold::{FoldPlan, FoldRoom};
+pub use fold::{FoldPlan, FoldRoom, FoldSkin};
 pub use modern::loom::{CourtDeck, CourtPlan, CourtRoom};
 pub use modern::profile::{collector, terrace, Drape, PalmSkin};
 pub use site::QuarterSite;
@@ -60,6 +60,7 @@ pub enum Form {
 		inner: u8,
 	},
 	Horn(HornSkin),
+	Fold(FoldSkin),
 	Palm(PalmSkin),
 	/// Cut stone with an oblique crown, centred in a unit box.
 	Shard,

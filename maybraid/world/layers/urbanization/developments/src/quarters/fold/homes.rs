@@ -1,7 +1,10 @@
 use super::*;
 
 fn reach(level: u8, levels: u8) -> f32 {
-	11. + 3.8 * (level as f32 * PI / levels as f32).sin()
+	// Pinch in below a cantilevered upper fan, then draw back toward
+	// the roof. Lower tiers stay close to the circulation spine.
+	let t = level as f32 / (levels - 1) as f32;
+	11. + 6.8 * (t.powf(1.52) * PI).sin().max(0.) + t * 0.9
 }
 fn turn() -> Quat {
 	Quat::from_rotation_z(FRAC_PI_2) * Quat::from_rotation_y(FRAC_PI_2)
@@ -16,11 +19,10 @@ pub(super) fn stack(q: &mut Quarter, plan: &FoldPlan, t: u8) {
 		let r = reach(k, n);
 		q.section(Vec3::Y * (PITCH * k as f32), 0., |q| {
 			if k > 0 {
-				q.arc(v(0., -0.19, 0.), v(11.46, r + 0.73, 0.36), turn(), 180, 20, SHELL);
+				q.arc(v(0., -0.19, 0.), v(11.16, r + 0.47, 0.36), turn(), 180, 20, INK);
 				q.block(v(-1., -0.19, 0.), v(7.2, 0.38, 21.4), SILT);
 			}
-			// The dark reveal and bright lip stay continuous. Shorter
-			// visor leaves change the depth of shade on each tier.
+			// A continuous sill stays inside the scalloped apron.
 			for (y, rx, rz, d, inner, mat) in [
 				(0.44, r, 10.7, 0.88, 96, Finish::Cast.tint(0xbca581)),
 				(0.91, r + 0.18, 10.88, 0.084, 93, BRONZE),
@@ -28,9 +30,17 @@ pub(super) fn stack(q: &mut Quarter, plan: &FoldPlan, t: u8) {
 			] {
 				q.arc(Vec3::Y * y, v(rz, rx, d), turn(), 180, inner, mat);
 			}
-			let visor = [82, 114, 146][(hash.unit(300 + k as u32) * 2.99) as usize];
-			q.arc(v(0., 3.28, 0.), v(11.84, r + 1.36, 0.26), turn(), visor, 87, lip);
-			q.arc(v(0., 3.15, 0.), v(11.85, r + 1.38, 0.07), turn(), visor, 98, BRONZE);
+			// Fold an outer skin around the sill. The deep keel shades the
+			// level below and frames the opening between the plates.
+			let skin = v(r, 1., 10.66);
+			for (piece, tint) in [
+				(FoldSkin::Deck, BLACK),
+				(FoldSkin::Flank, if (k + t) % 3 == 0 { lip } else { SHELL }),
+				(FoldSkin::Fin, BRONZE),
+				(FoldSkin::Eave, JADE),
+			] {
+				shell(q, piece, Vec3::ZERO, skin, tint);
+			}
 			// Keep the occupied edge readable after the room page unloads.
 			let wind = if hash.unit(450 + k as u32) < 0.5 { 1. } else { -1. };
 			let dye = match (hash.unit(500 + k as u32) * 3.99) as usize {
@@ -77,16 +87,17 @@ pub(super) fn stack(q: &mut Quarter, plan: &FoldPlan, t: u8) {
 	q.arc(Vec3::Y * (height - 0.19), v(11.45, r + 0.8, 0.36), turn(), 180, 20, SHELL);
 	q.block(v(-1., height - 0.19, 0.), v(7.2, 0.38, 21.4), SILT);
 	q.block(v(6.4, height - 0.19, 0.), v(7.6, 0.38, 13.), BLACK);
-	// Wind scoops at the head of the shaft.
-	for j in -2i32..=2 {
-		let h = 3.1 + (2 - j.abs()) as f32;
-		q.blade(
-			v(6., height + 0.87 * h, j as f32 * 1.45),
-			v(1.76, h, 0.53),
-			Quat::from_rotation_z(0.3),
-			BRONZE,
-		);
+	// A single eccentric collector spans the apartment and stair.
+	// Its raised edge catches the wind above the service gallery.
+	let center = v(-2., height - 0.04, 0.);
+	let scale = v(13.6, 7.2 + 8.2 * hash.unit(64), 11.89);
+	for (skin, tint) in
+		[(FoldSkin::Hood, SHELL), (FoldSkin::Soffit, lip), (FoldSkin::Skylight, BRONZE)]
+	{
+		shell(q, skin, center, scale, tint);
 	}
+	q.cylinder(v(-3.9, height + 0.09, 0.), 5.66, 0.16, JADE);
+	q.torus(v(-3.9, height + 0.21, 0.), 4.45, 0.12, Quat::IDENTITY, LIGHT);
 }
 
 // Each screen spans two mullions. The outer cords pull down beyond
@@ -106,7 +117,7 @@ fn screen(q: &mut Quarter, r: f32, wind: f32, dye: u32, open: f32) {
 		q.beam(p - arm * 1.18, p + arm * 1.12, 0.096, BRONZE);
 	}
 	let j = -wind * PI / 7.;
-	let out = v(-j.cos() * (r + 0.17), 0.81, j.sin() * 10.84);
+	let out = v(-j.cos() * (r + 0.96), 1.18, j.sin() * 11.04);
 	let yaw = (r * j.sin()).atan2(10.7 * j.cos());
 	q.section(out, yaw, |q| {
 		q.batter(Vec3::ZERO, v(0.87, 0.54, 3.64), 0.88, JADE);

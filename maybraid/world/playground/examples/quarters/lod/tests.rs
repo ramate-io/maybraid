@@ -232,3 +232,42 @@ fn fold_rooms_share_templates_and_leave_the_skyline_unfurnished() {
 		}
 	}
 }
+
+#[test]
+fn fold_shells_keep_clean_faces_at_both_resolutions() {
+	let q = Quarter::generate(QuarterKind::Fold, 73);
+	let skins: std::collections::HashSet<_> = q
+		.parts
+		.iter()
+		.filter_map(|p| match p.form {
+			Form::Fold(skin) => Some(skin),
+			_ => None,
+		})
+		.collect();
+	assert_eq!(skins.len(), 16);
+	for skin in skins {
+		for coarse in [false, true] {
+			let mesh = fold_mesh(skin, coarse);
+			let Some(VertexAttributeValues::Float32x3(points)) =
+				mesh.attribute(Mesh::ATTRIBUTE_POSITION)
+			else {
+				panic!("missing positions")
+			};
+			let Some(VertexAttributeValues::Float32x3(normals)) =
+				mesh.attribute(Mesh::ATTRIBUTE_NORMAL)
+			else {
+				panic!("missing normals")
+			};
+			assert_eq!(points.len(), normals.len());
+			assert!(normals.iter().all(|n| Vec3::from_array(*n).is_normalized()), "{skin:?}");
+			let indices = mesh.indices().unwrap();
+			let caps = if skin.closed() { 0 } else { 4 };
+			assert_eq!(indices.len(), 3 * (8 * skin.steps(coarse) + caps));
+			let positions = indices.iter().map(|i| Vec3::from_array(points[i])).collect::<Vec<_>>();
+			for tri in positions.chunks_exact(3) {
+				let area = (tri[1] - tri[0]).cross(tri[2] - tri[0]);
+				assert!(area.is_finite() && area.length_squared() > 0., "{skin:?} {coarse}");
+			}
+		}
+	}
+}

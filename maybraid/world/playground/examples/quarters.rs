@@ -183,10 +183,17 @@ fn smooth_finish(kind: Finish) -> Option<(f32, f32, f32)> {
 	}
 }
 
+fn fold_mesh(skin: urbanization_developments::quarters::FoldSkin, coarse: bool) -> Mesh {
+	let mut sweep = palm::Sweep::default();
+	sweep.rail(skin.steps(coarse), skin.closed(), |t| skin.section(t));
+	sweep.finish()
+}
+
 fn shape(form: Form) -> Mesh {
 	match form {
 		Form::Arc { degrees, inner } => earth::arc(degrees, inner),
 		Form::Palm(skin) => palm::skin(skin),
+		Form::Fold(skin) => fold_mesh(skin, false),
 		Form::Shard => earth::shard(),
 		Form::Horn(skin) => earth::horn(skin),
 		Form::Batter(top) => earth::batter(top as f32 / 100.),

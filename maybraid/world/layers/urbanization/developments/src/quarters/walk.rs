@@ -12,9 +12,10 @@ pub(super) fn spans(q: &Quarter) -> Vec<Bounds> {
 }
 
 pub(super) fn parts_with_bounds(q: &Quarter) -> impl Iterator<Item = (&Instance, Bounds)> {
-	q.parts.iter().filter_map(|p| {
+	let simple = q.parts.iter().filter_map(|p| {
 		let mut center = p.center;
 		let radius = match p.form {
+			Form::Fold(_) => return None, // bounded per section below
 			Form::Boulder => p.scale * 1.17,
 			Form::Blade => p.scale * vec3(3.5, 1., 1.5),
 			Form::Ware(_) => {
@@ -59,7 +60,35 @@ pub(super) fn parts_with_bounds(q: &Quarter) -> impl Iterator<Item = (&Instance,
 				floor: p.form == Form::Block && (p.rotation * Vec3::Y).y > 0.999,
 			},
 		))
-	})
+	});
+	// Use the actual sweep sections. One box around a curved blade
+	// would fill the gap between the vanes and close the flight line.
+	let swept = q
+		.parts
+		.iter()
+		.filter_map(|p| match p.form {
+			Form::Fold(skin) => Some((p, skin)),
+			_ => None,
+		})
+		.flat_map(|(p, skin)| {
+			let n = skin.steps(false);
+			let ring = move |i| {
+				skin.section(i as f32 / n as f32).map(|v| p.center + p.rotation * (p.scale * v))
+			};
+			let mut previous = ring(0);
+			(1..=n).map(move |i| {
+				let next = ring(i);
+				let mut lo = previous[0];
+				let mut hi = lo;
+				for v in previous.into_iter().chain(next) {
+					lo = lo.min(v);
+					hi = hi.max(v);
+				}
+				previous = next;
+				(p, Bounds { lo, hi, floor: false })
+			})
+		});
+	simple.chain(swept)
 }
 
 // A 70 cm wide, 1.8 m tall walker. Sample flat runs every 15 cm,

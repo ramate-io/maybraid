@@ -22,7 +22,7 @@ pub(super) fn linked(plan: &FoldPlan, t: u8, s: f32) -> bool {
 }
 pub(super) fn hall(q: &mut Quarter, plan: &FoldPlan, t: u8) {
 	let y = plan.height();
-	let h = y + 10. + plan.hash(t).unit(43) * 23.;
+	let h = y + 8.1 + plan.hash(t).unit(43) * 6.;
 	let trim = BAY[trade(plan, t, 0)];
 	// The winding shaft is visible between the two crown forks.
 	let shaft = Quat::from_rotation_x(FRAC_PI_2);
@@ -33,7 +33,21 @@ pub(super) fn hall(q: &mut Quarter, plan: &FoldPlan, t: u8) {
 	q.block(v(5.84, h * 0.52, 0.), v(0.72, h * 0.96, 2.58), BLACK);
 	q.block(v(6.23, h * 0.61, 0.), v(0.07, h * 0.7, 0.34), trim);
 	q.block(v(5.79, y, 0.), v(0.34, 1.02, 12.94), trim);
+	// The closed back stops at the drum. The open spars above carry
+	// the return lines high over the warehouse.
 	q.block(v(5.52, h * 0.5, 0.), v(0.36, h, 13.), INK);
+	let high = 9.7 + plan.hash(t).unit(77) * 21.;
+	for s in [-1., 1.] {
+		let hinge = v(0., h - 0.58, s * 3.14);
+		let size = v(1., if s > 0. { high } else { high * 0.74 }, 1.);
+		for (skin, tint) in
+			[(FoldSkin::Fork, trim), (FoldSkin::Cable, BRONZE), (FoldSkin::Rib, SHELL)]
+		{
+			shell(q, skin, hinge, size, tint);
+		}
+		let end = FoldSkin::Fork.section(0.94);
+		q.beam(hinge + end[0].midpoint(end[2]) * size, v(-1.1, h + 2.36, s * 3.04), 0.135, BRONZE);
+	}
 	q.block(v(0., y - 0.21, 0.), v(11.4, 0.42, 13.), SILT);
 	q.batter(v(0., h + 0.58, 0.), v(11.9, 1.16, 12.98), 0.9, BLACK);
 	for s in [-1., 1.] {
@@ -51,7 +65,7 @@ pub(super) fn hall(q: &mut Quarter, plan: &FoldPlan, t: u8) {
 		q.batter(v(-5.89, h * 0.5, s * 4.96), v(1.48, h, 1.85), 0.55, BLACK);
 		q.block(v(-5.78, h * 0.5, s * 2.26), v(0.3, h, 0.32), BRONZE);
 		// Split fork of the winch above each stack.
-		q.blade(v(-2.7, h + 1., s * 3.3), v(1.75, 4.2, 0.42), Quat::from_rotation_z(-0.24), trim);
+		q.batter(v(-1.12, h + 1.45, s * 3.36), v(3.6, 2.91, 0.56), 0.56, trim);
 		q.block(v(4.6, h * 0.5, s * 3.1), v(0.35, h, 0.34), BLACK);
 	}
 	for (level, (lo, hi)) in [(0., y), (y, h)].into_iter().enumerate() {

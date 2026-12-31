@@ -216,3 +216,44 @@ fn flight_line_clears_every_bridge_and_its_supports() {
 		}
 	}
 }
+
+#[test]
+fn flared_terraces_clear_the_field_blades() {
+	// In plan, a diagonal separates the outer edge of every blade from
+	// the widest tier next door. Check the half-resolution mesh too.
+	// The home centre is 32 m from the rail and 13 m from the crossing.
+	use FoldSkin::*;
+	let plan = FoldPlan::new(73);
+	let mut q = Quarter::default();
+	crossings::coil(&mut q, &plan, 0);
+	let mut homes = Quarter::default();
+	for levels in 5..=13 {
+		let mut variant = FoldPlan::new(73);
+		variant.heights[0] = levels;
+		homes::stack(&mut homes, &variant, 0);
+	}
+	for coarse in [false, true] {
+		for (parts, blade) in [(&q.parts, true), (&homes.parts, false)] {
+			for p in parts {
+				let Form::Fold(skin) = p.form else { continue };
+				if !matches!(skin, Vane | Edge | Return | Conductor | Fin | Flank | Deck | Eave) {
+					continue;
+				}
+				let n = skin.steps(coarse);
+				for i in 0..=n {
+					for local in skin.section(i as f32 / n as f32) {
+						let v = p.center + p.rotation * (p.scale * local);
+						if blade {
+							assert!(
+								v.x.abs() + 2. * (v.z - crossing(0)).abs() < 25.2,
+								"{skin:?} {v}"
+							);
+						} else {
+							assert!(32. + v.x + 2. * (13. - v.z.abs()) > 26., "{skin:?} {v}");
+						}
+					}
+				}
+			}
+		}
+	}
+}

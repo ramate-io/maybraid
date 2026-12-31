@@ -7,6 +7,12 @@ mod checks;
 mod crossings;
 mod freight;
 mod homes;
+mod profile;
+pub use profile::FoldSkin;
+
+fn shell(q: &mut Quarter, skin: FoldSkin, at: Vec3, scale: Vec3, tint: u32) {
+	q.instance(Form::Fold(skin), at, scale, Quat::IDENTITY, tint);
+}
 
 const ROAD: f32 = 1.12;
 const PITCH: f32 = 4.1;
@@ -98,7 +104,7 @@ impl FoldPlan {
 		for id in self.rooms() {
 			let (at, yaw) = pose(id.tower);
 			let p = Quat::from_rotation_y(-yaw) * (eye - at);
-			let (lo, hi, z) = if id.tower < 10 { (-15., 10.2, 10.7) } else { (-5.7, 5.7, 6.5) };
+			let (lo, hi, z) = if id.tower < 10 { (-19., 10.2, 10.7) } else { (-5.7, 5.7, 6.5) };
 			let dy = p.y - self.offset(id);
 			let d = (lo - p.x).max(p.x - hi).max(0.).powi(2)
 				+ (p.z.abs() - z).max(0.).powi(2)
@@ -140,7 +146,7 @@ pub(super) fn build(q: &mut Quarter, seed: u32) {
 			let t = bank * 5 + i;
 			let (at, yaw) = pose(t);
 			q.section(at, yaw, |q| homes::stack(q, &plan, t));
-			let p = v(10.9 * s, ROAD, at.z);
+			let p = v(9.2 * s, ROAD, at.z);
 			q.cone(p + Vec3::Y * 0.42, 2.1, 2.4, 0.84, basalt(0x55535a));
 			q.torus(p + Vec3::Y * 0.8, 2.36, 0.09, Quat::IDENTITY, BRONZE);
 			q.trees.push(p + Vec3::Y * 0.84);
@@ -167,5 +173,10 @@ pub(super) fn build(q: &mut Quarter, seed: u32) {
 	let z = crossing(plan.spans[0]);
 	q.view("fold-crossing", v(16., y + 1.67, z), v(-12., y + 5., z), 1.25);
 	q.view("fold-plan", v(0., 170., 4.), v(0., 0., 0.), 0.82);
+	q.view("fold-throat", v(0., 10., 65.), v(0., 26., 10.), 1.22);
+	q.view("fold-dawn", v(-54., 59., 101.), v(0., 28., 0.), 1.03);
+	q.view("fold-bank", v(3., 7., 6.), v(32., 19., 0.), 1.28);
+	q.view("fold-winch", v(45., y + 32., 74.), v(55., y + 17., 36.), 1.04);
+	q.view("fold-rim", v(9., y + 11., 33.), v(28., y + 4., 10.), 1.22);
 	q.fold = Some(Box::new(plan));
 }

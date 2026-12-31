@@ -16,6 +16,7 @@ pub fn bytes(words: impl IntoIterator<Item = u32>) -> Vec<u8> {
 impl Template {
 	fn new(form: Form, coarse: bool) -> Self {
 		let mesh = match (form, coarse) {
+			(Form::Fold(skin), true) => fold_mesh(skin, true),
 			(Form::Ware(kind), true) => shells::ware(kind, 9),
 			(Form::Batter(top), true) => {
 				earth::batter_profile(top as f32 / 100., 12, &[(0., 1.), (1., 0.96)])
@@ -108,7 +109,7 @@ fn exterior(p: &Instance) -> f32 {
 	match p.form {
 		Form::Shard if p.scale.x > 0.4 || p.scale.y > 9. => 0.,
 		Form::Palm(PalmSkin::Rail | PalmSkin::Shutter) => 96.,
-		Form::Awning | Form::Arcade(_) | Form::Palm(_) | Form::Sail(_) => 0.,
+		Form::Fold(_) | Form::Awning | Form::Arcade(_) | Form::Palm(_) | Form::Sail(_) => 0.,
 		Form::Crown => 42.,
 		_ => {
 			let mut axes = p.scale.to_array();
@@ -144,16 +145,16 @@ impl Page {
 				let first = page.batches.len() as u32;
 				let simplify = matches!(
 					p.form,
-					Form::Ware(_)
-						| Form::Ring(_) | Form::Ellipsoid
-						| Form::Frustum(_) | Form::Batter(_)
-						| Form::Palm(
-							PalmSkin::Lancet
-								| PalmSkin::Port | PalmSkin::Keel
-								| PalmSkin::Eye | PalmSkin::Rail
-								| PalmSkin::Landing | PalmSkin::Parapet
-								| PalmSkin::Shutter
-						)
+					Form::Fold(_)
+						| Form::Ware(_) | Form::Ring(_)
+						| Form::Ellipsoid | Form::Frustum(_)
+						| Form::Batter(_) | Form::Palm(
+						PalmSkin::Lancet
+							| PalmSkin::Port | PalmSkin::Keel
+							| PalmSkin::Eye | PalmSkin::Rail
+							| PalmSkin::Landing | PalmSkin::Parapet
+							| PalmSkin::Shutter
+					)
 				);
 				for coarse in [false, true].into_iter().take(1 + usize::from(simplify)) {
 					let form = (p.form, coarse);
@@ -214,7 +215,7 @@ impl Page {
 				* match p.form {
 					Form::Palm(PalmSkin::Keel) => 0.004,
 					Form::Palm(PalmSkin::Port | PalmSkin::Lancet) => 0.03,
-					Form::Palm(_) => 0.011,
+					Form::Palm(_) | Form::Fold(_) => 0.011,
 					Form::Ring(_) => 0.025,
 					Form::Batter(_) => 0.08,
 					_ => 0.09,

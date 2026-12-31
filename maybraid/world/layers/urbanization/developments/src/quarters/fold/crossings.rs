@@ -1,4 +1,4 @@
-//! The old coils carry the tensile roof and the two occupied spans.
+//! Two of four pairs of field blades carry the occupied spans.
 //! Keep the swept volume of the flight line clear below the deck.
 use super::*;
 
@@ -37,7 +37,10 @@ pub(super) fn gallery(q: &mut Quarter, plan: &FoldPlan, s: f32) {
 		q.batter(v(post.x, (y + 6.) * 0.5, post.z), v(0.78, y + 6., 0.78), 0.61, BLACK);
 		let b = at(50.25, z + 4.91) + Vec3::Y * 6.;
 		q.beam(post + Vec3::Y * 6., b, 0.23, BRONZE);
-		q.beam(post + Vec3::Y * 3.7, b, 0.16, BLACK);
+		q.section(post + Vec3::Y * 1.88, if s < 0. { PI } else { 0. }, |q| {
+			shell(q, FoldSkin::Brace, Vec3::ZERO, v(7.25, 4.09, 1.), SHELL);
+			shell(q, FoldSkin::Brace, v(0., 0.09, 0.32), v(7.25, 4.09, 0.31), BRONZE);
+		});
 		let lamp = post + v(1.59 * s, 3.14, 0.);
 		q.beam(lamp, post + v(1.59 * s, 6., 0.), 0.08, BRONZE);
 		q.cone(lamp, 0.33, 0.19, 0.81, LIGHT);
@@ -60,42 +63,42 @@ pub(super) fn gallery(q: &mut Quarter, plan: &FoldPlan, s: f32) {
 pub(super) fn coil(q: &mut Quarter, plan: &FoldPlan, i: u8) {
 	let y = ROAD + plan.height();
 	let z = crossing(i);
-	let rise = 16. + i as f32 * 3.65;
 	let bridge = plan.spans.contains(&i);
-	let base = if bridge { y } else { y + 5. };
-	let w = 18.4;
+	let height = y + 18. + 5.6 * i as f32 + 7. * plan.hash(28 + i).unit(2);
+	let lead = if plan.hash(28 + i).unit(4) < 0.5 { 1. } else { -1. };
 	for s in [-1., 1.] {
-		for end in [-1., 1.] {
-			let foot = v(w * s, 0., z + end * 2.54);
-			q.batter(foot + Vec3::Y * base * 0.5, v(3.2, base, 2.12), 0.62, INK);
-			q.batter(foot + Vec3::Y * 2.12, v(3.65, 4.24, 2.45), 0.81, basalt(0x564c48));
-			q.beam(foot + v(-1.67 * s, 3., 0.), foot + v(-s, base, 0.), 0.21, BRONZE);
-		}
-		q.batter(v(w * s, base - 0.65, z), v(3.42, 1.3, 6.96), 0.88, JADE);
-		q.block(v(w * s, base - 1.3, z), v(3.56, 0.16, 7.08), BRONZE);
-		let p = v(0., base, z + 2.54 * s);
-		for (delta, width, tint) in [(0., 1.24, INK), (-1.3, 0.25, BRONZE), (-1.93, 0.11, LIGHT)] {
-			q.arc(
-				p,
-				v(w + delta, rise + delta, width),
-				Quat::IDENTITY,
-				180,
-				if delta == 0. { 93 } else { 99 },
-				tint,
-			);
-		}
-		// A set of taut fans leaves the centre of the arch open.
-		for end in [-1., 1.] {
-			for j in 0..5 {
-				let a = 0.39 + 0.18 * j as f32;
-				let top = p + v(end * w * a.sin(), rise * a.cos(), 0.);
-				q.beam(p + v(end * (8. + 1.84 * j as f32), 0., 0.), top, 0.12, BRONZE);
+		// The taller prong changes bank by seed. Each blade passes the
+		// nose of its partner on the other side of the flight line.
+		let yaw = if s < 0. { PI } else { 0. };
+		let rise = if lead == s { height } else { height * 0.79 };
+		q.section(v(0., 0., z), yaw, |q| {
+			let scale = v(1., rise, 1.);
+			for (profile, tint) in [
+				(FoldSkin::Vane, if bridge { SHELL } else { INK }),
+				(FoldSkin::Return, JADE),
+				(FoldSkin::Conductor, LIGHT),
+				(FoldSkin::Edge, BRONZE),
+			] {
+				shell(q, profile, Vec3::ZERO, scale, tint);
 			}
-		}
-		// The central sight ring hangs well above the walkway.
-		q.torus(p + Vec3::Y * (rise - 5.19), 2.43, 0.24, Quat::from_rotation_x(FRAC_PI_2), BRONZE);
-		q.beam(p + Vec3::Y * (rise - 2.76), p + Vec3::Y * rise, 0.32, BRONZE);
-		q.torus(p + Vec3::Y * (rise - 5.19), 1.85, 0.096, Quat::from_rotation_x(FRAC_PI_2), LIGHT);
+			let foot = v(12.85, 0., 2.7);
+			q.batter(foot + Vec3::Y * 1.66, v(5.64, 3.32, 3.56), 0.81, basalt(0x434551));
+			q.batter(foot + Vec3::Y * 3.31, v(4.58, 0.26, 2.95), 0.93, BRONZE);
+			// Spacers tie the two windings together.
+			for j in 1..=6 {
+				let t = j as f32 / 8.;
+				let edge = |skin: FoldSkin| {
+					let r = skin.section(t);
+					r[0].midpoint(r[2]) * scale
+				};
+				q.beam(edge(FoldSkin::Vane), edge(FoldSkin::Return), 0.34, BRONZE);
+			}
+			if bridge {
+				let mount = FoldSkin::Vane.section(y / rise);
+				let x = mount[0].midpoint(mount[2]).x;
+				q.beam(v(x, y - 0.62, 1.79), v(x, y - 0.62, 4.), 1.04, BLACK);
+			}
+		});
 		if bridge {
 			// Narrow approaches between the residential half-discs.
 			q.block(v(31.08 * s, y - 0.24, z), v(22.24, 0.48, 2.36), SILT);
@@ -111,11 +114,12 @@ pub(super) fn coil(q: &mut Quarter, plan: &FoldPlan, i: u8) {
 		}
 	}
 	if bridge {
-		q.block(v(0., y - 0.44, z), v(39.92, 0.88, 5.34), SHELL);
+		let at = v(0., y, z);
+		shell(q, FoldSkin::Bridge, at, v(20., 1.36, 3.28), INK);
+		q.block(v(0., y - 0.115, z), v(39.92, 0.23, 5.34), SHELL);
 		for s in [-1., 1.] {
 			q.block(v(0., y + 0.018, z + s * 0.83), v(84.4, 0.036, 0.14), JADE);
+			q.block(v(0., y - 0.19, z + s * 3.15), v(40., 0.12, 0.19), BRONZE);
 		}
-	} else {
-		q.batter(v(0., base - 0.48, z), v(40., 0.96, 6.1), 0.93, BLACK);
 	}
 }
