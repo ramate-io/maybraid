@@ -479,13 +479,14 @@ fn surface_material(
 	let kind = p.finish_kind();
 	let base = rgb(p.finish);
 	let recipe = match kind {
-		Finish::Brass | Finish::Alloy => RECIPE_IRON,
+		Finish::Brass | Finish::Alloy | Finish::BandedAlloy => RECIPE_IRON,
 		Finish::Stone
 		| Finish::Marble
 		| Finish::Ashlar
 		| Finish::Basalt
 		| Finish::Tessera
 		| Finish::Flagstone
+		| Finish::StreetFlags
 		| Finish::MarketFlags
 		| Finish::Pavers => RECIPE_STONE,
 		Finish::Wood => RECIPE_WOOD,
@@ -498,13 +499,17 @@ fn surface_material(
 		Finish::Marble => rgb(0x604e50),
 		Finish::Tessera => rgb(0xdbab60),
 		Finish::Brass => rgb(0x497264),
-		Finish::Alloy => rgb(0x8e5031),
+		Finish::Alloy | Finish::BandedAlloy => rgb(0x8e5031),
+		Finish::WornLime => {
+			let c = base.to_linear();
+			Color::linear_rgb(0.38 * c.red, 0.27 * c.green, 0.19 * c.blue)
+		}
 		_ => Color::from(base.to_linear() * 0.52),
 	};
 	let roughness = match kind {
 		Finish::Lacquer => 0.49,
 		Finish::Brass => 0.41,
-		Finish::Alloy => 0.54,
+		Finish::Alloy | Finish::BandedAlloy => 0.54,
 		_ => 0.,
 	};
 	// Recipe scalar four selects the stone cut or timber grain.
@@ -513,7 +518,7 @@ fn surface_material(
 		Finish::Ashlar => 2.,
 		Finish::Basalt => 3.,
 		Finish::Tessera => 4.,
-		Finish::Flagstone => 5.,
+		Finish::Flagstone | Finish::StreetFlags => 5.,
 		Finish::Brocade => 3.,
 		Finish::Pavers => 6.,
 		Finish::MarketFlags => 7.,
@@ -530,17 +535,27 @@ fn surface_material(
 		_ if upright => 1.,
 		_ => 0.,
 	};
-	let axis = if matches!(kind, Finish::Pavers | Finish::MarketFlags) {
+	let parameters = if kind == Finish::WornLime {
+		// Smaller flakes, more exposed clay. The existing lime height and
+		// pigment functions read the same two controls.
+		Vec2::new(0.48, 0.89)
+	} else if matches!(kind, Finish::Pavers | Finish::MarketFlags) {
 		(site.rotation * Vec3::X).xz()
 	} else {
 		Vec2::ZERO
 	};
 	let mut surface = UrbanSurfaceMaterial::from_material_ref(
-		&MaterialRef::named(recipe)
-			.with_palette([base, accent])
-			.with_scalars([roughness, axis.x, axis.y, profile]),
+		&MaterialRef::named(recipe).with_palette([base, accent]).with_scalars([
+			roughness,
+			parameters.x,
+			parameters.y,
+			profile,
+		]),
 	);
-	if let Some(map) = field.as_ref() {
+	// Select the original relief and sky bounce per finish. The district
+	// field switches iron to brushed sheet and low flags to court paving.
+	let weathered = matches!(kind, Finish::BandedAlloy | Finish::WornLime | Finish::StreetFlags);
+	if let Some(map) = field.as_ref().filter(|_| !weathered) {
 		surface.params.site = site.translation.extend(1. / district::SPAN);
 		surface.district = Some(map.clone());
 	}

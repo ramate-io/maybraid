@@ -587,3 +587,40 @@ fn overhang_stays_loaded_to_the_tip_of_each_office() {
 		}
 	}
 }
+
+#[test]
+fn weathered_finishes_keep_legacy_relief_on_mapped_pages() {
+	use building_shaders::UrbanSurfaceKind;
+	let field = Some(Handle::default());
+	let sample = |kind: Finish, map| {
+		let part = Instance {
+			form: Form::Frustum(1000),
+			center: Vec3::ZERO,
+			scale: vec3(0.125, 2.64, 0.125),
+			rotation: Quat::IDENTITY,
+			finish: ((kind as u32) << 24) | 0x3c7c75,
+		};
+		surface_material(&part, false, Transform::IDENTITY, map)
+	};
+	let old = sample(Finish::Alloy, &None);
+	let banded = sample(Finish::BandedAlloy, &field);
+	assert_eq!(banded.params.kind, UrbanSurfaceKind::Iron.as_u32());
+	assert_eq!(banded.params.colors, old.params.colors);
+	assert_eq!(banded.params.scalars, old.params.scalars);
+	assert_eq!(banded.params.site, Vec4::ZERO);
+	assert!(banded.district.is_none());
+	let worn = sample(Finish::WornLime, &field);
+	assert_eq!(worn.params.kind, UrbanSurfaceKind::Stucco.as_u32());
+	assert!(worn.params.scalars[0].z > 0.);
+	assert!(worn.district.is_none());
+	let street = sample(Finish::StreetFlags, &field);
+	let flags = sample(Finish::Flagstone, &None);
+	assert_eq!(street.params.kind, UrbanSurfaceKind::Stone.as_u32());
+	assert_eq!(street.params.scalars, flags.params.scalars);
+	assert!(street.district.is_none());
+	for kind in [Finish::Alloy, Finish::Stucco, Finish::Flagstone] {
+		let standard = sample(kind, &field);
+		assert!(standard.params.site.w > 0.);
+		assert!(standard.district.is_some());
+	}
+}

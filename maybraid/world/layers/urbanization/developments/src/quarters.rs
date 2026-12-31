@@ -254,6 +254,12 @@ pub enum Finish {
 	MarketFlags,
 	Nacre,
 	HullPaint,
+	/// Rolled metal with recessed joints in the near-field height map.
+	BandedAlloy,
+	/// Limewash weathered through to its warm scratch coat.
+	WornLime,
+	/// Worn street flags, including below the local ground datum.
+	StreetFlags,
 }
 impl Finish {
 	const fn tint(self, rgb: u32) -> u32 {
@@ -294,6 +300,9 @@ impl Instance {
 			value if value == Finish::Nacre as u32 => Finish::Nacre,
 			value if value == Finish::Pavers as u32 => Finish::Pavers,
 			value if value == Finish::Spill as u32 => Finish::Spill,
+			value if value == Finish::BandedAlloy as u32 => Finish::BandedAlloy,
+			value if value == Finish::WornLime as u32 => Finish::WornLime,
+			value if value == Finish::StreetFlags as u32 => Finish::StreetFlags,
 			_ => Finish::Stucco,
 		}
 	}

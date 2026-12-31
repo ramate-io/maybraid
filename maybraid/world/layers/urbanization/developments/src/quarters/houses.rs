@@ -31,6 +31,12 @@ impl Style {
 		}
 	}
 
+	// A pair of quay jambs is fitted together. Keep the decision independent
+	// of the house plan, trade and number of lofts.
+	pub(super) fn banded(h: SeededHash) -> bool {
+		h.unit(891) < 0.67
+	}
+
 	// Keep the original district boundaries, exceptions and stable lot order.
 	pub(super) fn at(k: SeededHash, id: usize, x: f32, z: f32) -> Self {
 		if k.unit(515) < 0.17 {
@@ -95,6 +101,7 @@ pub(super) fn build(
 		return;
 	}
 	let wall = style.wall(h, trade);
+	let facing = if occupied { Finish::WornLime.tint(wall) } else { wall };
 	let dye = [0x315a4e, 0x903f2b, 0x28425a, 0x754347][trade as usize];
 	let front = -d * 0.5;
 	// Floor and soffit levels match the freestanding fit in shop.rs.
@@ -111,8 +118,12 @@ pub(super) fn build(
 	);
 	for s in [-1., 1.] {
 		let shoulder = (w - 2.70) * 0.5;
-		q.block(v((w - 0.14) * s * 0.5, 1.32, 0.), v(0.14, 2.64, d), wall);
-		q.block(v(s * (1.35 + shoulder * 0.5), 1.17, front + 0.07), v(shoulder, 2.34, 0.14), wall);
+		q.block(v((w - 0.14) * s * 0.5, 1.32, 0.), v(0.14, 2.64, d), facing);
+		q.block(
+			v(s * (1.35 + shoulder * 0.5), 1.17, front + 0.07),
+			v(shoulder, 2.34, 0.14),
+			facing,
+		);
 		q.block(
 			v(s * 1.396, 1.21, front - 0.024),
 			v(0.108, 2.42, 0.19),
@@ -121,7 +132,7 @@ pub(super) fn build(
 	}
 	match style {
 		Style::Ridge => unreachable!(),
-		Style::Rain => cistern(q, h, w, d, wall, dye, occupied),
+		Style::Rain => cistern(q, h, w, d, facing, dye, occupied),
 		Style::Clock => clockhouse(q, h, w, d, wall, dye, occupied),
 		Style::Canal => canal(q, h, w, d, wall, dye, occupied),
 	}
@@ -375,11 +386,12 @@ fn canal(q: &mut Quarter, h: SeededHash, w: f32, d: f32, wall: u32, dye: u32, oc
 	if !occupied {
 		q.block(v(0., (roof + EAVES) * 0.5, 0.), v(w - 0.14, roof - EAVES, d - 0.17), wall);
 	}
+	let shaft = if occupied && Style::banded(h) { Finish::BandedAlloy.tint(metal) } else { metal };
 	// Ribbed bronze services recessed in the jambs, facing the quay.
 	for hand in [-1., 1.] {
 		let x = hand * (w * 0.5 - 0.27);
 		let p = v(x, 0., front - 0.112);
-		q.cylinder(p + Vec3::Y * 1.32, 0.125, 2.64, metal);
+		q.cylinder(p + Vec3::Y * 1.32, 0.125, 2.64, shaft);
 		for i in 0..3 {
 			q.torus(p + Vec3::Y * (0.268 + i as f32 * 0.118), 0.139, 0.034, Quat::IDENTITY, BRONZE);
 		}
@@ -468,6 +480,37 @@ fn canal(q: &mut Quarter, h: SeededHash, w: f32, d: f32, wall: u32, dye: u32, oc
 #[cfg(test)]
 mod tests {
 	use super::*;
+	#[test]
+	fn canal_jambs_change_finish_as_a_pair() {
+		let mut variants = [0, 0];
+		for seed in 0..64 {
+			let pair = |occupied| {
+				let mut q = Quarter::default();
+				build(&mut q, SeededHash::new(seed), 5., 5., 0, Style::Canal, occupied);
+				let shafts = q
+					.parts
+					.iter()
+					.filter(|p| p.form == Form::Frustum(1000) && p.scale == v(0.125, 2.64, 0.125))
+					.copied()
+					.collect::<Vec<_>>();
+				assert_eq!(shafts.len(), 2);
+				assert_eq!(shafts[0].finish, shafts[1].finish);
+				shafts[0]
+			};
+			let original = pair(false);
+			let fitted = pair(true);
+			assert_eq!(original.finish_kind(), Finish::Alloy);
+			assert_eq!(original, Instance { finish: original.finish, ..fitted });
+			assert_eq!(original.finish & 0xffffff, fitted.finish & 0xffffff);
+			match fitted.finish_kind() {
+				Finish::BandedAlloy => variants[0] += 1,
+				Finish::Alloy => variants[1] += 1,
+				kind => panic!("unexpected shaft finish {kind:?}"),
+			}
+		}
+		assert!(variants.iter().all(|&n| n > 0));
+	}
+
 	#[test]
 	fn street_shells_fit_the_lot_budget() {
 		for style in STYLES {

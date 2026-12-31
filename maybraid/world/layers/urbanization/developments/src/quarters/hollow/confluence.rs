@@ -14,6 +14,7 @@ pub(super) fn build(q: &mut Quarter, h: Home, style: Style, k: SeededHash, trade
 	let (a, b, s) = (h.a, h.b, h.side);
 	let (n, rise) = style.lofts(k);
 	let wall = style.wall(k, trade);
+	let facing = Finish::WornLime.tint(wall);
 	houses::build(q, k, a * 2., b * 2., trade, style, true);
 	q.group(Detail::Facade, |q| {
 		shop::frontage(q, k, b * 2., trade);
@@ -47,7 +48,7 @@ pub(super) fn build(q: &mut Quarter, h: Home, style: Style, k: SeededHash, trade
 		let sill = 0.75;
 		let head = (rise - 0.44).min(2.03);
 		for side in [-1., 1.] {
-			q.block(v(side * (a - 0.057), y + rise * 0.5, 0.), v(0.114, rise, b * 2.), wall);
+			q.block(v(side * (a - 0.057), y + rise * 0.5, 0.), v(0.114, rise, b * 2.), facing);
 			let edge = x + side * width * 0.5;
 			q.block(
 				v((edge + side * a) * 0.5, y + rise * 0.5, b - 0.05),
@@ -55,7 +56,7 @@ pub(super) fn build(q: &mut Quarter, h: Home, style: Style, k: SeededHash, trade
 				wall,
 			);
 		}
-		q.block(v(0., y + rise * 0.5, -b + 0.04), v(a * 2., rise, 0.08), wall);
+		q.block(v(0., y + rise * 0.5, -b + 0.04), v(a * 2., rise, 0.08), facing);
 		q.block(v(x, y + sill * 0.5, b - 0.05), v(width, sill, 0.1), wall);
 		q.block(v(x, y + (head + rise) * 0.5, b - 0.05), v(width, rise - head, 0.1), wall);
 		q.block(v(x, y + sill, b - 0.075), v(width + 0.19, 0.09, 0.36), PINE);
@@ -402,6 +403,20 @@ pub(super) fn views(q: &mut Quarter, plan: &HollowPlan) -> Option<()> {
 	let x = (h.a - 0.36) * h.side * hand;
 	q.view("rain-house", h.world(x * 1.39, 1.68, -h.b - 2.89), h.world(x * 0.21, 3.13, -h.b), 1.48);
 	q.view("rain-chain", h.world(x * 0.51, 1.58, -h.b - 1.85), h.world(x, 2.04, -h.b - 0.34), 1.3);
+	// Photograph both finishes at the same distance from the near jamb.
+	for (banded, name) in [(true, "canal-bands"), (false, "canal-brush")] {
+		if let Some(id) = plan.rooms().find(|&id| {
+			plan.home(id).style == Some(Style::Canal) && Style::banded(plan.hash(id)) == banded
+		}) {
+			let g = plan.home(id);
+			q.view(
+				name,
+				g.world(g.a - 1.4, 1.39, -g.b - 1.44),
+				g.world(g.a - 0.26, 1.24, -g.b - 0.12),
+				1.26,
+			);
+		}
+	}
 	for (trade, name) in ["roaster", "bread", "potter", "herbs"].into_iter().enumerate() {
 		if let Some(id) = plan
 			.rooms()

@@ -1,5 +1,7 @@
 # Confluence
 
+[Updated street finishes and pillar comparison](weathering/README.md) · The frames below show the first occupied version.
+
 [Compare streets](#the-old-mix) · [Step inside](#inside-the-rain-house) · [Check the plans](#the-hillside) · [Walk the market](#walk-the-market)
 
 The apothecary lives in one of the tall mud houses. Cups threaded onto a line carry rain from the parapet to the old jar by the door. Three strokes of paint on the other pier mark high water. Across the way, a much shorter house keeps its low roof and has room for customers to sit.

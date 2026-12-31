@@ -39,12 +39,15 @@ impl Quarter {
 		let mut q = Self::default();
 		let h = SeededHash::new(seed);
 
+		// A downhill street can fall below the site origin. Keep the same
+		// joint scale there instead of picking up the court inlay.
+		let flags = |rgb| if mixed { Finish::StreetFlags.tint(rgb) } else { flagstone(rgb) };
 		for n in &plan.nodes {
 			let level = n.elevation + MARKET_PLATFORM_HEIGHT;
 			// Wide square corners can rise through a neighbouring stair on
 			// oblique lots. The radial paving continues into the landing.
 			if river {
-				q.cylinder(xyz(n.position, level - 1.), 1.55, 2., flagstone(0xbfa081));
+				q.cylinder(xyz(n.position, level - 1.), 1.55, 2., flags(0xbfa081));
 			} else {
 				let w = n.terrace.footprint.x;
 				q.block(xyz(n.position, level - 1.), vec3(w, 2., w), stone(0xae9d84));
@@ -54,7 +57,7 @@ impl Quarter {
 					piece.center,
 					piece.size,
 					Quat::from_rotation_y(piece.yaw),
-					if piece.size.z < 1. { stone(0x978673) } else { flagstone(0xb9a793) },
+					if piece.size.z < 1. { stone(0x978673) } else { flags(0xb9a793) },
 				);
 			}
 		}
@@ -71,7 +74,7 @@ impl Quarter {
 						vec3(side * (1.17 + shelf * 0.5), -0.08, -d * 0.5 - 0.22),
 						vec3(shelf + 0.046, 0.16, 0.856),
 						0.97,
-						flagstone(0xbca286),
+						flags(0xbca286),
 					);
 				}
 				if river {
@@ -280,7 +283,7 @@ mod tests {
 	fn each_display_cap_bears_on_a_full_height_wing() {
 		let (q, plan) = Quarter::hillside(&mut Slope, 73).unwrap();
 		let mut count = 0;
-		for cap in q.parts.iter().filter(|p| p.finish == flagstone(0xbca286)) {
+		for cap in q.parts.iter().filter(|p| p.finish == Finish::StreetFlags.tint(0xbca286)) {
 			let support = q
 				.parts
 				.iter()
