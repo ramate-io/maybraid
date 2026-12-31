@@ -5,6 +5,7 @@ use bevy::{
 	camera::visibility::VisibilitySystems, ecs::relationship::RelationshipTarget, prelude::*,
 };
 use scene_ref::SceneRefRoot;
+mod footwork;
 mod gpu;
 mod parts;
 mod pose;
@@ -71,7 +72,12 @@ impl Plugin for KinPreviewPlugin {
 			.add_plugins(MaterialPlugin::<gpu::Wash>::default())
 			.add_systems(Startup, runtime::setup)
 			.add_systems(Update, (resolve_mesh, runtime::bind))
-			.add_systems(PostUpdate, runtime::publish.before(bevy::asset::AssetEventSystems))
+			.add_systems(
+				PostUpdate,
+				runtime::publish
+					.after(bevy::transform::TransformSystems::Propagate)
+					.before(bevy::asset::AssetEventSystems),
+			)
 			.add_systems(PostUpdate, mask_originals.before(VisibilitySystems::VisibilityPropagate));
 	}
 }

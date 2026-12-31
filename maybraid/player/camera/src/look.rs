@@ -272,7 +272,20 @@ pub(crate) fn sync_player_look(
 	}
 }
 
+fn paired(
+	control: &Query<&maybraid_character_controller::RoutedActorControl>,
+	actor: Entity,
+) -> bool {
+	control
+		.get(actor)
+		.ok()
+		.and_then(|f| f.payload())
+		.and_then(|s| s.paired_sticks())
+		.is_some()
+}
+
 pub(crate) fn sync_yaw_owner(
+	control: Query<&maybraid_character_controller::RoutedActorControl>,
 	cameras: Query<(&CameraTarget, &CameraController), With<FollowCamera>>,
 	children: Query<&Children>,
 	mut owners: Query<&mut PlayerYawOwner>,
@@ -280,6 +293,7 @@ pub(crate) fn sync_yaw_owner(
 	for (target, controller) in &cameras {
 		let Some(follower) = target.0 else { continue };
 		let owner = match controller.pov {
+			CameraPov::ThirdPerson if paired(&control, follower) => PlayerYawOwner::Look,
 			CameraPov::FirstPerson => PlayerYawOwner::Look,
 			CameraPov::ThirdPerson | CameraPov::Map => PlayerYawOwner::Wish,
 		};
@@ -299,6 +313,7 @@ fn set_yaw_owner(owners: &mut Query<&mut PlayerYawOwner>, entity: Entity, owner:
 }
 
 pub(crate) fn turn_body_with_look(
+	control: Query<&maybraid_character_controller::RoutedActorControl>,
 	time: Res<Time>,
 	mut cameras: Query<(&CameraTarget, &mut CameraController, &FollowCamera), With<FollowCamera>>,
 	followers: Query<(), With<CameraFollow>>,
@@ -310,7 +325,8 @@ pub(crate) fn turn_body_with_look(
 ) {
 	for (target, mut controller, follow) in &mut cameras {
 		let Some(actor) = target.0 else { continue };
-		if !followers.contains(actor) || !controller.pov.is_first_person() {
+		let guard = paired(&control, actor) && !controller.pov.is_map();
+		if !followers.contains(actor) || (!controller.pov.is_first_person() && !guard) {
 			continue;
 		}
 		for (entity, parent, mut visual, mut heading) in &mut visuals {
@@ -321,15 +337,24 @@ pub(crate) fn turn_body_with_look(
 				continue;
 			}
 			let body = body_yaw(&heading, &visual);
-			let target = follow_body_yaw(controller.yaw, body, follow.max_look_yaw);
+			let target = if guard {
+				controller.yaw
+			} else {
+				follow_body_yaw(controller.yaw, body, follow.max_look_yaw)
+			};
 			let step = wrap_pi(target - body);
 			let max_step = follow.body_turn_rate * time.delta_secs();
 			let applied = step.abs().min(max_step).copysign(step);
 			if applied.abs() > 1e-5 {
 				set_body_yaw(&mut heading, &mut visual, body + applied);
 			}
-			controller.yaw =
-				clamp_look_yaw(controller.yaw, body_yaw(&heading, &visual), follow.max_look_yaw);
+			if !guard {
+				controller.yaw = clamp_look_yaw(
+					controller.yaw,
+					body_yaw(&heading, &visual),
+					follow.max_look_yaw,
+				);
+			}
 			break;
 		}
 	}

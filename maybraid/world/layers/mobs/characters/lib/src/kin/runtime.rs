@@ -1,4 +1,5 @@
 use super::{
+	footwork::Footwork,
 	gpu::{Binding, Wash, JOINTS},
 	pose, KinPreview,
 };
@@ -19,12 +20,18 @@ pub(super) struct Request {
 	pub binding: Option<Handle<Binding>>,
 }
 
+enum HandPose {
+	Gun([Transform; 2]),
+	Melee { targets: [Transform; 2], chest: Quat },
+}
+
 /// A weighted look retargeted from an existing body host.
 #[derive(Component)]
 pub struct KinAnimated {
 	modular: bool,
 	// Consumed once per render, so holstering never freezes the last grip.
-	gun: Option<[Vec3; 2]>,
+	hands: Option<HandPose>,
+	footwork: Option<Box<Footwork>>,
 	body: Entity,
 	matrices: [Mat4; JOINTS],
 }
@@ -37,7 +44,17 @@ impl KinAnimated {
 	/// Both sockets are supplied together in this mesh's local space.
 	pub fn aim_at(&mut self, trigger: Vec3, support: Vec3) {
 		if self.modular && trigger.is_finite() && support.is_finite() {
-			self.gun = Some([trigger, support]);
+			let bore = Quat::from_rotation_arc(Vec3::Z, (support - trigger).normalize_or(Vec3::Z));
+			self.hands = Some(HandPose::Gun(
+				[trigger, support].map(|p| Transform::from_translation(p).with_rotation(bore)),
+			));
+		}
+	}
+
+	/// Per-wrist sockets in normalized Kin space. Rig joints run right first.
+	pub fn wield(&mut self, left: Transform, right: Transform, chest: Quat) {
+		if self.modular {
+			self.hands = Some(HandPose::Melee { targets: [right, left], chest });
 		}
 	}
 
@@ -101,7 +118,8 @@ pub(super) fn bind(
 		commands.entity(entity).insert((
 			KinAnimated {
 				modular: req.species == ConceptSpecies::Braidman,
-				gun: None,
+				hands: None,
+				footwork: None,
 				body,
 				matrices: [Mat4::IDENTITY; JOINTS],
 			},
@@ -115,6 +133,8 @@ pub(super) fn bind(
 // Compact in query order so teardown cannot leak palette slots. Keep the last
 // sampled pose for hosts skipped by the stock animation budget.
 pub(super) fn publish(
+	time: Option<Res<Time>>,
+	clips: Query<&crate::AnimRefRoot>,
 	pool: Res<Pool>,
 	mut buffers: ResMut<Assets<ShaderBuffer>>,
 	bindings: Res<Assets<Binding>>,
@@ -122,6 +142,7 @@ pub(super) fn publish(
 	mut actors: Query<(
 		&Request,
 		&Transform,
+		&GlobalTransform,
 		&mut KinAnimated,
 		&mut MeshTag,
 		Option<&super::parts::Paint>,
@@ -136,7 +157,7 @@ pub(super) fn publish(
 		return;
 	}
 	staging.clear();
-	for (req, tf, mut state, mut tag, paint) in &mut actors {
+	for (req, tf, root, mut state, mut tag, paint) in &mut actors {
 		if mailbox_apply_allows(allowed.as_deref(), state.body) {
 			if let (Ok((mail, human, quad)), Some(binding)) =
 				(rigs.get(state.body), req.binding.as_ref().and_then(|h| bindings.get(h)))
@@ -149,11 +170,41 @@ pub(super) fn publish(
 		}
 		tag.set_if_neq(MeshTag::new(staging.len() as u32));
 		// Preserve the unsolved animation when the mailbox is on a budget.
-		if let (Some(targets), Some(binding)) =
-			(state.gun.take(), req.binding.as_ref().and_then(|h| bindings.get(h)))
+		let hands = state.hands.take();
+		if let Some(binding) = req
+			.binding
+			.as_ref()
+			.and_then(|h| bindings.get(h))
+			.filter(|_| hands.is_some() || state.footwork.is_some())
 		{
 			let mut posed = state.matrices;
-			pose::aim_hands(&mut posed, &binding.pivots, targets);
+			let chest = match hands {
+				Some(HandPose::Melee { chest, .. }) => Some(chest),
+				_ => None,
+			};
+			if chest.is_some() || state.footwork.is_some() {
+				use crate::AnimId;
+				let standing = clips.get(state.body).is_ok_and(|a| {
+					matches!(
+						a.0.clip.id(),
+						AnimId::Still | AnimId::GroundedGait | AnimId::Walk | AnimId::Run
+					)
+				});
+				if !standing
+					|| matches!(hands, Some(HandPose::Gun(_)))
+					|| !state.footwork.get_or_insert_with(Default::default).apply(
+						&mut posed,
+						&binding.pivots,
+						*root,
+						time.as_ref().map_or(0., |t| t.delta_secs()),
+						chest,
+					) {
+					state.footwork = None;
+				}
+			}
+			if let Some(HandPose::Gun(targets) | HandPose::Melee { targets, .. }) = hands {
+				pose::aim_hands(&mut posed, &binding.pivots, targets, chest);
+			}
 			staging.extend_from_slice(&posed);
 		} else {
 			staging.extend_from_slice(&state.matrices);
@@ -193,7 +244,8 @@ mod tests {
 					Request { species: ConceptSpecies::Braidman, member: 0, binding: None },
 					KinAnimated {
 						modular: false,
-						gun: None,
+						hands: None,
+						footwork: None,
 						body: Entity::PLACEHOLDER,
 						matrices: [Mat4::from_translation(Vec3::X * x); JOINTS],
 					},

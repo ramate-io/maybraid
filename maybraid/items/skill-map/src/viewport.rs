@@ -468,7 +468,7 @@ fn spawn_firearm_hud(
 				Node { max_width: px(169), overflow: Overflow::clip(), ..default() },
 				Pickable::IGNORE,
 			));
-			spawn_firearm_silhouette(stack, asset_server);
+			spawn_firearm_silhouette(stack, asset_server, fonts);
 			spawn_grenade_silhouette(stack);
 			stack
 				.spawn((
@@ -535,7 +535,11 @@ fn spawn_prompt_chip(
 	}
 }
 
-fn spawn_firearm_silhouette(parent: &mut ChildSpawnerCommands, asset_server: &AssetServer) {
+fn spawn_firearm_silhouette(
+	parent: &mut ChildSpawnerCommands,
+	asset_server: &AssetServer,
+	fonts: &HudFonts,
+) {
 	parent
 		.spawn((
 			SkillMapFirearmSilhouette,
@@ -554,6 +558,14 @@ fn spawn_firearm_silhouette(parent: &mut ChildSpawnerCommands, asset_server: &As
 					..default()
 				},
 				Node { width: percent(80.), aspect_ratio: Some(480. / 168.), ..default() },
+				Pickable::IGNORE,
+			));
+			gun.spawn((
+				SkillMapFirearmSilhouettePlaceholder,
+				Text::new("Hold LT · Blades"),
+				fonts.item(HUD_TEXT_CARD_FACE_PX),
+				TextColor(HUD_INK),
+				Node { display: Display::None, ..default() },
 				Pickable::IGNORE,
 			));
 			gun.spawn((
@@ -740,7 +752,7 @@ pub fn sync_firearm_chrome(
 		),
 	>,
 	mut placeholders: Query<
-		&mut Node,
+		(&mut Node, Has<Text>),
 		(
 			With<SkillMapFirearmSilhouettePlaceholder>,
 			Without<SkillMapFirearmSilhouette>,
@@ -779,13 +791,15 @@ pub fn sync_firearm_chrome(
 	let show_orb = grenade.is_some();
 	let silhouette =
 		weapon.and_then(|item| icons.as_ref().and_then(|cache| cache.silhouette_for_item(item)));
-	let gun_icon = if show_orb { None } else { silhouette };
+	let melee = weapon.is_some_and(InventoryItem::is_fisticuffs);
+	let gun_icon = if show_orb || melee { None } else { silhouette };
 	for (mut node, mut visibility) in &mut guns {
 		node.display = weapon_slot_display(!show_orb);
 		*visibility = if show_orb { Visibility::Hidden } else { Visibility::Inherited };
 	}
-	for mut node in &mut placeholders {
-		node.display = if show_orb || gun_icon.is_some() { Display::None } else { Display::Flex };
+	for (mut node, is_blade_prompt) in &mut placeholders {
+		node.display =
+			weapon_slot_display(!show_orb && gun_icon.is_none() && is_blade_prompt == melee);
 	}
 	for (mut image, mut visibility) in &mut silhouettes {
 		if let Some(handle) = gun_icon.as_ref() {
@@ -796,7 +810,13 @@ pub fn sync_firearm_chrome(
 			*visibility = Visibility::Hidden;
 		}
 	}
-	let verb = if show_orb { "Throw" } else { "Fire" };
+	let verb = if melee {
+		"Jab"
+	} else if show_orb {
+		"Throw"
+	} else {
+		"Fire"
+	};
 	for mut text in &mut actions {
 		if text.0 != verb {
 			text.0 = verb.to_string();

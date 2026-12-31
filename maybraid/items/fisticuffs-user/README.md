@@ -1,18 +1,35 @@
-# Fisticuffs user
+# Fisticuffs and paired relics
 
-Bare-handed combat for the player. v1 is two jabs: left trigger is a left jab,
-right trigger is a right jab. A small [`AttackState`](src/attack.rs) sits between
-input and both gameplay events and the `Jab` clip so a combo graph can grow here
-later without rewriting the mailbox path.
+Select Fisticuffs as the primary tool in the weapons queue, in Standard mode.
+Hold LT to draw Ochre Moon (left) and Tideglass (right). Each stick points
+one blade in the screen plane. The rim is vertical or sideways, half throw
+gives 45 degrees of depth, and the center points straight ahead. Bringing a
+stick home from the rim is a thrust. With LT up, RT still throws a jab.
+Keyboard uses F, WASD for left, IJKL for right, and G to jab.
 
-## Controls
+Point both sticks together for a short beat to step in that direction while
+facing forward. Releasing LT restores ordinary movement and camera control.
+The [character controller](../../controllers/character/README.md#paired-sticks)
+resolves ownership before action dispatch. The two relics currently share
+the intrinsic tool slot.
 
-| Input | Intent | Attack |
-|---|---|---|
-| Gamepad **LT** | `AttackLeft` (+ `Focus`) | Left jab |
-| Gamepad **RT** | `AttackRight` (+ `UseItem`) | Right jab |
-| Keyboard **F** | left trigger | Left jab |
-| Keyboard **G** | right trigger | Right jab |
+The two sticks drive independent grips along wide outside arcs and shorter
+inside arcs. The blade meshes and hit sweeps use those same sockets. On
+Braidman, the [Kin pose solver](../../world/layers/mobs/characters/lib/src/kin/pose.rs)
+turns the chest toward the cut, raises the leading shoulder and bends each
+elbow toward its grip. The neck counters the turn. Neither
+torso follow-through nor footwork can move a stationary blade or trigger a hit.
+
+On level ground the [guard stance](../../world/layers/mobs/characters/lib/src/kin/footwork.rs)
+blends in over 160 ms and out over 180 ms. A cut loads one bent leg. During
+movement the supporting foot compensates for actual root travel while the
+other foot steps toward its next plant. A stop finishes the step and brings
+the trailing foot back. Reach limits can shorten a plant on fast reversals.
+Jumps, crouches and special clips retain their own leg poses.
+
+Run `cargo run -p fisticuffs-user --example paired -- /tmp/guard --steps` to
+capture the scripted guard, sidestep, advance and recovery. This flat stage
+uses routed move intents and the player clip driver with simulated translation.
 
 Mouse **RMB** is analog focus / aim and **LMB** is UseItem. They share the
 trigger axes but **do not** emit `AttackLeft` / `AttackRight` — starting to aim
@@ -152,3 +169,25 @@ attack tick, so retired input cannot start a punch and chamber-time aim remains
 observable. `ActorRoutingEvent` cancellation applies only to the actor that lost
 delivery. Per-actor `ActorControlStatus` freezes attack time and damage during
 suspension; autonomous actors continue independently.
+
+## Paired contact rules
+
+* Drawing, walking and holding a guard do no damage. Each hand must travel
+  14 cm at the tip and reach 2.6 m/s to strike. Settle it between strokes.
+* The sweep tests the nearest solid along successive blade directions. A
+  solid contact consumes the stroke. Recovery is 200 ms. Moving an opposing
+  blade into the path at over 3.5 m/s extends the attacker's recovery to 420 ms.
+* The volume is a straight padded segment for each relic. The two tips of
+  Tideglass and the curve of Ochre Moon are visual details. Interception
+  currently applies between paired relics only. It does not modify incoming
+  projectiles, jabs or area attacks.
+* Physical contacts use the ordinary damage, hurtbox and impact sound paths.
+  The grip sample and stroke history are owned by the equipped actor.
+  Rebinding and interrupted delivery reset the stroke history.
+
+For a repeatable front view, run
+`cargo run --locked -p fisticuffs-user --example paired -- /tmp/paired-frames`
+from the workspace root. The example produces 96 frames at 24 fps using
+scripted virtual pads and the modular Kin body. It exercises the pose and
+rendering path only. The routed thrust test in [lifetime.rs](src/lifetime.rs)
+uses the physics runtime and a target collider.

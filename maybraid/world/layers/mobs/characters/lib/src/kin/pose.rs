@@ -235,13 +235,37 @@ impl Palette<'_> {
 	}
 }
 
-/// Two-bone reach in Kin bind space. Keep the shoulder fixed to the animated
-/// chest. Rotate the sculpted segments from their own rest vectors, since
+/// Turn around the animated waist. The mantle rides the shoulders while
+/// the neck counters most of the turn to keep the eyes on the opponent.
+fn turn_chest(m: &mut [Mat4; JOINTS], p: &[Vec3; JOINTS], chest: Quat) {
+	let around = |at: Vec3, q: Quat| Mat4::from_rotation_translation(q, at - q * at);
+	let turn = around(m[1].transform_point3(p[1]), chest);
+	let counter =
+		around(m[18].transform_point3(p[18]), chest.inverse().slerp(Quat::IDENTITY, 0.19));
+	for id in [1, 15] {
+		m[id] = turn * m[id];
+	}
+	let follow = turn * counter;
+	for id in [18, 2, 17] {
+		m[id] = follow * m[id];
+	}
+}
+
+/// Two-bone reach in Kin bind space, rooted on the animated chest.
+/// Rotate the sculpted segments from their own rest vectors, since
 /// the source rig's arms have different lengths and elbow angles.
-pub(super) fn aim_hands(m: &mut [Mat4; JOINTS], p: &[Vec3; JOINTS], targets: [Vec3; 2]) {
+pub(super) fn aim_hands(
+	m: &mut [Mat4; JOINTS],
+	p: &[Vec3; JOINTS],
+	targets: [Transform; 2],
+	chest: Option<Quat>,
+) {
+	if let Some(q) = chest {
+		turn_chest(m, p, q);
+	}
 	for (i, side, target) in [(9, -1., targets[0]), (12, 1., targets[1])] {
 		let shoulder = m[1].transform_point3(p[i]);
-		let axis = target - shoulder;
+		let axis = target.translation - shoulder;
 		let Some(dir) = axis.try_normalize() else { continue };
 		let upper = p[i + 1] - p[i];
 		let lower = p[i + 2] - p[i + 1];
@@ -249,9 +273,23 @@ pub(super) fn aim_hands(m: &mut [Mat4; JOINTS], p: &[Vec3; JOINTS], targets: [Ve
 		if a < 1e-5 || b < 1e-5 {
 			continue;
 		}
-		let distance = axis.length().clamp((a - b).abs() + 1e-6, a + b - 1e-6);
+		// During a reversal the wrist can arrive before the chest. Let
+		// the clavicle slide the last few centimetres instead of locking
+		// the elbow or stretching either arm segment.
+		let reach = axis.length();
+		let glide =
+			if chest.is_some() { (reach - 0.94 * (a + b)).clamp(0., 0.12 * (a + b)) } else { 0. };
+		let shoulder = shoulder + dir * glide;
+		let distance = (reach - glide).clamp((a - b).abs() + 1e-6, a + b - 1e-6);
 		let along = (a * a - b * b + distance * distance) / (2. * distance);
-		let pole = Vec3::new(side * 0.68, -1., -0.3);
+		// Flare the striking elbow as the arm rises. Keep the pole
+		// behind the arm so it cannot flip on a low outward cut.
+		let pole = if chest.is_some() {
+			let high = (dir.y + 0.35).clamp(0., 1.);
+			Vec3::new(side * (0.64 + 0.85 * high), -1. + high * 0.64, -0.72)
+		} else {
+			Vec3::new(side * 0.68, -1., -0.3)
+		};
 		let bend = (pole - dir * pole.dot(dir)).normalize_or(dir.any_orthonormal_vector());
 		let elbow = shoulder + dir * along + bend * (a * a - along * along).max(0.).sqrt();
 		let hand = shoulder + dir * distance;
@@ -259,14 +297,13 @@ pub(super) fn aim_hands(m: &mut [Mat4; JOINTS], p: &[Vec3; JOINTS], targets: [Ve
 			let rot = Quat::from_rotation_arc(rest.normalize(), (to - from).normalize_or(dir));
 			m[j] = Mat4::from_rotation_translation(rot, from - rot * p[j]);
 		}
-		// Keep the hand rigid and align its local forward axis with the bore.
-		let rot = Quat::from_rotation_arc(Vec3::Z, (targets[1] - targets[0]).normalize_or(Vec3::Z));
+		let rot = target.rotation;
 		m[i + 2] = Mat4::from_rotation_translation(rot, hand - rot * p[i + 2]);
 	}
 }
 
-#[test]
-fn gun_reach_preserves_elbows_and_places_both_hands_on_sockets() {
+#[cfg(test)]
+fn arm_pivots() -> [Vec3; JOINTS] {
 	let mut p = [Vec3::ZERO; JOINTS];
 	p[9..15].copy_from_slice(&[
 		Vec3::new(-0.088, 0.59, 0.),
@@ -276,12 +313,55 @@ fn gun_reach_preserves_elbows_and_places_both_hands_on_sockets() {
 		Vec3::new(0.19, 0.456, 0.),
 		Vec3::new(0.129, 0.43, 0.06),
 	]);
+	p[1] = Vec3::Y * 0.49;
+	p[18] = Vec3::Y * 0.628;
+	p
+}
+
+#[test]
+fn melee_turn_keeps_the_feet_planted_and_the_eyes_forward() {
+	let p = arm_pivots();
+	let base = Mat4::from_translation(Vec3::Y * 0.012);
+	let mut m = [base; JOINTS];
+	let sockets =
+		[Transform::from_xyz(-0.106, 0.555, 0.247), Transform::from_xyz(0.269, 0.555, 0.086)];
+	let chest = Quat::from_euler(EulerRot::YXZ, 0.55, 0.21, -0.09);
+	aim_hands(&mut m, &p, sockets, Some(chest));
+	for j in [0, 3, 4, 5, 6, 7, 8, 16] {
+		assert_eq!(m[j], base);
+	}
+	assert!(m[1].transform_point3(p[1]).abs_diff_eq(base.transform_point3(p[1]), 1e-5));
+	assert!(m[1].transform_point3(p[9]).z > 0.05);
+	assert_eq!(m[15], m[1]);
+	assert!(m[18].transform_point3(p[18]).abs_diff_eq(m[1].transform_point3(p[18]), 1e-5));
+	assert!(m[2].transform_vector3(Vec3::Z).angle_between(Vec3::Z) < 0.14);
+	assert_eq!(m[17], m[2]);
+	for (i, socket) in [9, 12].into_iter().zip(sockets) {
+		for j in i..i + 2 {
+			assert!(m[j]
+				.transform_point3(p[j + 1])
+				.abs_diff_eq(m[j + 1].transform_point3(p[j + 1]), 1e-5));
+		}
+		assert!(m[i + 2].transform_point3(p[i + 2]).abs_diff_eq(socket.translation, 1e-5));
+	}
+}
+
+#[test]
+fn gun_reach_preserves_elbows_and_places_both_hands_on_sockets() {
+	let p = arm_pivots();
 	for pitch in [-0.41, 0., 0.52] {
 		let mut m = [Mat4::IDENTITY; JOINTS];
 		m[1] = Mat4::from_translation(Vec3::Y * 0.014);
 		let trigger = Vec3::new(-0.02, 0.56, 0.10);
 		let grip = trigger + Quat::from_rotation_x(pitch) * Vec3::Z * 0.10;
-		aim_hands(&mut m, &p, [trigger, grip]);
+		let sockets = [
+			Transform::from_translation(trigger).with_rotation(Quat::from_rotation_x(pitch)),
+			Transform::from_translation(grip).with_rotation(Quat::from_rotation_z(1.2)),
+		];
+		aim_hands(&mut m, &p, sockets, None);
+		for (j, socket) in [11, 14].into_iter().zip(sockets) {
+			assert!(m[j].transform_vector3(Vec3::Y).abs_diff_eq(socket.rotation * Vec3::Y, 1e-5));
+		}
 		for (i, target) in [(9, trigger), (12, grip)] {
 			for j in i..i + 2 {
 				assert!(
@@ -291,7 +371,7 @@ fn gun_reach_preserves_elbows_and_places_both_hands_on_sockets() {
 			}
 			assert!(m[i + 2].transform_point3(p[i + 2]).distance(target) < 1e-5);
 		}
-		aim_hands(&mut m, &p, [Vec3::splat(50.); 2]);
+		aim_hands(&mut m, &p, [Transform::from_translation(Vec3::splat(50.)); 2], None);
 		assert!(m.iter().all(|v| v.is_finite()));
 		assert!(m[14].transform_point3(p[14]).distance(m[1].transform_point3(p[12])) < 0.27);
 	}

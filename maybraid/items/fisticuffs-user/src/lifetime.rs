@@ -518,3 +518,65 @@ fn a_hitch_across_the_hit_window_still_emits_one_strike_and_deals_one_hit() -> a
 	assert_no_command_errors()?;
 	Ok(())
 }
+
+#[test]
+fn held_pair_is_safe_to_draw_and_thrust_hits_once_through_the_routed_stack() -> anyhow::Result<()> {
+	let _test_guard = lock_lifetime_test();
+	let mut app = lifetime_app_with_presentation(false);
+	let actor = spawn_attacker(&mut app);
+	app.world_mut()
+		.entity_mut(actor)
+		.insert(maybraid_character_controller::PairedSticks::default());
+	app.world_mut().spawn((
+		characters::CharacterRoot,
+		ChildOf(actor),
+		Transform::from_rotation(Quat::from_rotation_y(std::f32::consts::PI)),
+	));
+	let target = app
+		.world_mut()
+		.spawn((
+			Health::default(),
+			Transform::from_xyz(0.2, 0.11, -1.45),
+			RigidBody::Kinematic,
+			Collider::sphere(0.19),
+			PhysicsInteractionLayer::animated_layers(),
+		))
+		.id();
+	assign(&mut app, actor);
+	let hold = |app: &mut App, right| {
+		let source = app.world().resource::<PrimaryVirtualPad>().0;
+		app.world_mut().write_message(PadOverlayRequest {
+			source,
+			overlay: Some(PadOverlay {
+				trigger_focus: 1.,
+				move_stick: Vec2::NEG_X,
+				look_throw: right,
+				..default()
+			}),
+		});
+		app.update();
+	};
+	for _ in 0..4 {
+		hold(&mut app, Vec2::Y);
+	}
+	let hp = |app: &App| app.world().get::<Health>(target).map(|p| p.current).unwrap_or_default();
+	assert_eq!(hp(&app), 100.);
+	assert!(app
+		.world()
+		.get::<FisticuffsUser>(actor)
+		.is_some_and(|u| u.guard.hands.is_some() && !u.state.is_busy()));
+	hold(&mut app, Vec2::ZERO);
+	let after = hp(&app);
+	assert!(after < 100. && after >= 72., "hp after a single thrust {after}");
+	for _ in 0..18 {
+		hold(&mut app, Vec2::ZERO);
+	}
+	assert_eq!(hp(&app), after);
+	release_triggers(&mut app);
+	app.update();
+	assert!(app
+		.world()
+		.get::<FisticuffsUser>(actor)
+		.is_some_and(|u| u.guard.hands.is_none()));
+	assert_no_command_errors()
+}

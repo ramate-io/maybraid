@@ -329,7 +329,7 @@ impl InventoryItem {
 				format!("{} · {:04X}", spec.kind.display_name(), spec.seed as u16)
 			}
 			Self::Tanz { id } => String::from(id.input_summary()),
-			Self::Fisticuffs => String::from("Bare hands · left and right jabs"),
+			Self::Fisticuffs => String::from("LT · paired blades   RT · jab"),
 		}
 	}
 
@@ -348,7 +348,7 @@ impl InventoryItem {
 			],
 			Self::Fisticuffs => vec![
 				(String::from("Kind"), String::from("Tool")),
-				(String::from("Use"), String::from("Left / right jabs")),
+				(String::from("Use"), String::from("LT blades / RT jab")),
 			],
 		}
 	}
