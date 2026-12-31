@@ -120,9 +120,16 @@ bin/script-smoke.sh smoke-origin-walk
 ```
 
 The GitHub [Script Smoke](../../.github/workflows/script-smoke.yml) workflow
-builds the release binary once and runs the four smokes in parallel. It
-asserts events (`waypoint.reached`, picker/died, menu opened, actor bodies),
-never frame time. Logs upload only on failure. Do not commit captures.
+builds the release binary once and runs five smokes in parallel. They check
+waypoint arrival, the death picker, Home, pause navigation and the actor host
+count. The pause script also closes and reopens the map. To reproduce its
+software-rendering settings locally, use the environment above and run
+
+```bash
+MAYBRAID_SHADOWS=off MAYBRAID_WORLD_RENDER=flat bin/script-smoke.sh --timeout 360 smoke-pause-menu
+```
+
+Logs upload only on failure. Do not commit captures.
 
 See [`scripts/origin-walk.jsonl`](scripts/origin-walk.jsonl),
 [`scripts/origin-idle.jsonl`](scripts/origin-idle.jsonl),
