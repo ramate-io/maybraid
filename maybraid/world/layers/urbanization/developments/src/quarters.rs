@@ -27,7 +27,7 @@ mod textiles;
 mod walk;
 mod weir;
 pub use bazaar::{ExchangeGate, ExchangePaving, ExchangePlan, ShopFloor};
-pub use choir::HornSkin;
+pub use choir::{HornSkin, PodSkin, VesperPlan, VesperRoom};
 pub use fold::{FoldPlan, FoldRoom, FoldSkin};
 pub use modern::loom::{CourtDeck, CourtPlan, CourtRoom};
 pub use modern::profile::{collector, terrace, Drape, PalmSkin};
@@ -61,6 +61,7 @@ pub enum Form {
 		inner: u8,
 	},
 	Horn(HornSkin),
+	Pod(PodSkin),
 	Fold(FoldSkin),
 	Rain(RainSkin),
 	Palm(PalmSkin),
@@ -82,6 +83,8 @@ pub enum Form {
 	/// End-to-end rise in hundredths of a sag depth.
 	Sail(i16),
 	Awning,
+	/// A woven length with embroidery on both selvedges.
+	Runner,
 	Ware(Ware),
 	Arcade(Arcade),
 	/// Top radius relative to the bottom radius, in thousandths.
@@ -169,6 +172,7 @@ pub struct Quarter {
 	pub exchange: Option<Box<ExchangePlan>>,
 	pub fold: Option<Box<FoldPlan>>,
 	pub orra: Option<Box<OrraPlan>>,
+	pub vesper: Option<Box<VesperPlan>>,
 	origin: Vec3,
 	rotation: Quat,
 }
@@ -207,6 +211,7 @@ pub enum Finish {
 	Pavers,
 	Enamel,
 	MarketFlags,
+	Nacre,
 }
 impl Finish {
 	const fn tint(self, rgb: u32) -> u32 {
@@ -243,6 +248,7 @@ impl Instance {
 			value if value == Finish::Brocade as u32 => Finish::Brocade,
 			value if value == Finish::Enamel as u32 => Finish::Enamel,
 			value if value == Finish::MarketFlags as u32 => Finish::MarketFlags,
+			value if value == Finish::Nacre as u32 => Finish::Nacre,
 			value if value == Finish::Pavers as u32 => Finish::Pavers,
 			value if value == Finish::Spill as u32 => Finish::Spill,
 			_ => Finish::Stucco,

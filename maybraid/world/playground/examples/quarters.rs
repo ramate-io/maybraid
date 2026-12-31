@@ -38,8 +38,8 @@ use std::{
 };
 use urbanization_developments::quarters::{
 	CourtPlan, CourtRoom, ExchangeGate, ExchangePaving, ExchangePlan, Finish, FoldPlan, FoldRoom,
-	Form, Instance, MarketTradition, OrraPlan, OrraRoom, Quarter, QuarterKind, RainSkin, ShopFloor,
-	View, WeirFloor, WeirPlan,
+	Form, Instance, MarketTradition, OrraPlan, OrraRoom, PodSkin, Quarter, QuarterKind, RainSkin,
+	ShopFloor, VesperPlan, VesperRoom, View, WeirFloor, WeirPlan,
 };
 use world_player::PlaygroundMode;
 
@@ -196,18 +196,63 @@ fn rain_mesh(skin: RainSkin, coarse: bool) -> Mesh {
 	sweep.finish()
 }
 
+fn pod_mesh(skin: PodSkin, coarse: bool) -> Mesh {
+	let mut sweep = palm::Sweep::default();
+	let n = skin.steps(coarse);
+	sweep.rail(n, skin.closed(), |t| skin.section(t));
+	let mut mesh = sweep.finish();
+	if matches!(skin, PodSkin::Mantle | PodSkin::Shade) {
+		let Some(bevy::mesh::VertexAttributeValues::Float32x3(points)) =
+			mesh.attribute(Mesh::ATTRIBUTE_POSITION)
+		else {
+			unreachable!()
+		};
+		let paint = points
+			.iter()
+			.map(|&[x, y, z]| {
+				if skin == PodSkin::Shade {
+					// Mirror about the centre seam. Each scallop carries one repeat.
+					[
+						x.atan2(z).abs() * (0.9 / std::f32::consts::PI),
+						if y < 4. { 1. } else { 0. },
+						0.,
+						1.,
+					]
+				} else {
+					[x, y.min(1.), z, 1.]
+				}
+			})
+			.collect::<Vec<_>>();
+		mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, paint);
+	}
+	mesh
+}
+
 fn shape(form: Form) -> Mesh {
 	match form {
 		Form::Arc { degrees, inner } => earth::arc(degrees, inner),
 		Form::Palm(skin) => palm::skin(skin),
 		Form::Fold(skin) => fold_mesh(skin, false),
 		Form::Rain(skin) => rain_mesh(skin, false),
+		Form::Pod(skin) => pod_mesh(skin, false),
 		Form::Shard => earth::shard(),
-		Form::Horn(skin) => earth::horn(skin),
+		Form::Horn(skin) => earth::horn(skin, false),
 		Form::Batter(top) => earth::batter(top as f32 / 100.),
 		Form::Vault => earth::vault(),
 		Form::Giwa(part) => giwa::roof(part),
 		Form::Block => Cuboid::default().into(),
+		Form::Runner => {
+			let mut mesh = Mesh::from(Cuboid::default());
+			let Some(bevy::mesh::VertexAttributeValues::Float32x3(points)) =
+				mesh.attribute(Mesh::ATTRIBUTE_POSITION)
+			else {
+				unreachable!()
+			};
+			let paint =
+				points.iter().map(|&[x, _, z]| [z + 0.5, x + 0.5, 0., 1.]).collect::<Vec<_>>();
+			mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, paint);
+			mesh
+		}
 		Form::Blade => shells::shell(true),
 		Form::Crown => shells::crown(),
 		Form::Boulder => shells::shell(false),
@@ -302,6 +347,7 @@ fn surface_material(
 		Finish::Brocade => 3.,
 		Finish::Pavers => 6.,
 		Finish::MarketFlags => 7.,
+		Finish::Nacre => 8.,
 		Finish::Enamel => 1.,
 		Finish::Cast | Finish::Linen => 1.,
 		Finish::Frit | Finish::Sailcloth => 2.,
@@ -368,6 +414,7 @@ impl Kit<'_> {
 				| QuarterKind::Exchange
 				| QuarterKind::Fold
 				| QuarterKind::Raincourt
+				| QuarterKind::Choir
 		)
 		.then(|| self.images.add(district::bake(q, site.rotation)));
 		*palette = Palette { field, ..default() };
@@ -441,6 +488,7 @@ enum Address {
 	Shop(ShopFloor),
 	Fold(FoldRoom),
 	Orra(OrraRoom),
+	Vesper(VesperRoom),
 }
 
 #[derive(Default)]
@@ -456,6 +504,7 @@ struct Capture {
 	exchange: Option<Box<ExchangePlan>>,
 	fold: Option<Box<FoldPlan>>,
 	orra: Option<Box<OrraPlan>>,
+	vesper: Option<Box<VesperPlan>>,
 	floors: HashMap<Address, Entity>,
 }
 
@@ -496,6 +545,13 @@ impl Capture {
 				.filter_map(|id| if let Address::Fold(k) = id { Some(*k) } else { None })
 				.collect();
 			plan.select(eye, &previous).into_iter().map(Address::Fold).collect()
+		} else if let Some(plan) = &self.vesper {
+			let previous: Vec<_> = self
+				.floors
+				.keys()
+				.filter_map(|id| if let Address::Vesper(k) = id { Some(*k) } else { None })
+				.collect();
+			plan.select(eye, &previous).into_iter().map(Address::Vesper).collect()
 		} else if let Some(plan) = &self.orra {
 			let previous: Vec<_> = self
 				.floors
@@ -536,6 +592,10 @@ impl Capture {
 				}
 				Address::Fold(key) => {
 					let Some(plan) = &self.fold else { continue };
+					plan.detail(key)
+				}
+				Address::Vesper(key) => {
+					let Some(plan) = &self.vesper else { continue };
 					plan.detail(key)
 				}
 				Address::Orra(key) => {
@@ -718,6 +778,7 @@ fn compose(
 		capture.exchange = q.exchange.take();
 		capture.fold = q.fold.take();
 		capture.orra = q.orra.take();
+		capture.vesper = q.vesper.take();
 		capture.last_eye = None;
 		capture.floors.clear();
 		let root = kit.place(&mut commands, study.site, &q, kind, &mut capture.palette);
@@ -750,6 +811,7 @@ fn compose(
 		|| capture.court.is_some()
 		|| capture.exchange.is_some()
 		|| capture.fold.is_some()
+		|| capture.vesper.is_some()
 		|| capture.orra.is_some())
 		&& capture.last_eye != Some(view.eye)
 	{

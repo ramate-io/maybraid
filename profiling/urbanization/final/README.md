@@ -110,6 +110,8 @@ Bands of small blue tile separate the ribs of the vault. Curved counters soften 
 
 ## Vesper
 
+[Hanging galleries · compare the revised orchard, walk the pods and inspect the seed survey](../vesper/README.md)
+
 The flared bell mouths and hanging galleries keep their silhouette. Heavier joints at the base help separate the ground from the thin upper shells.
 
 [Compare Vesper with the previous pass](comparisons.md#vesper)

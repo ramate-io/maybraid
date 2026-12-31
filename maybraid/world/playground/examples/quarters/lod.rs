@@ -117,6 +117,7 @@ impl Catalog {
 				| QuarterKind::Exchange
 				| QuarterKind::Fold
 				| QuarterKind::Raincourt
+				| QuarterKind::Choir
 		) && std::env::var_os("MAYBRAID_QUARTER_REFERENCE").is_none()
 			&& adapter
 				.get_downlevel_capabilities()
@@ -154,6 +155,10 @@ impl Kit<'_> {
 		owner: Entity,
 		palette: &mut Palette,
 	) {
+		// A room containing only lights has no storage bindings.
+		if q.parts.is_empty() {
+			return;
+		}
 		let Some(root) = self.scene.root else { return };
 		let catalog = &mut palette.catalog;
 		let proxy = catalog.proxy.get_or_insert_with(|| {

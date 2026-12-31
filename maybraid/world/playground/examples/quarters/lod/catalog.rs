@@ -18,6 +18,8 @@ impl Template {
 		let mesh = match (form, coarse) {
 			(Form::Fold(skin), true) => fold_mesh(skin, true),
 			(Form::Rain(skin), true) => rain_mesh(skin, true),
+			(Form::Pod(skin), true) => pod_mesh(skin, true),
+			(Form::Horn(skin), true) => earth::horn(skin, true),
 			(Form::Ware(kind), true) => shells::ware(kind, 9),
 			(Form::Batter(top), true) => {
 				earth::batter_profile(top as f32 / 100., 12, &[(0., 1.), (1., 0.96)])
@@ -114,6 +116,8 @@ fn exterior(p: &Instance) -> f32 {
 		Form::Shard if p.scale.x > 0.4 || p.scale.y > 9. => 0.,
 		Form::Palm(PalmSkin::Rail | PalmSkin::Shutter) => FACADE_REACH,
 		Form::Rain(_)
+		| Form::Pod(_)
+		| Form::Horn(_)
 		| Form::Fold(_)
 		| Form::Awning
 		| Form::Arcade(_)
@@ -155,6 +159,7 @@ impl Page {
 				let simplify = matches!(
 					p.form,
 					Form::Rain(_)
+						| Form::Pod(_) | Form::Horn(_)
 						| Form::Fold(_) | Form::Ware(_)
 						| Form::Ring(_) | Form::Ellipsoid
 						| Form::Frustum(_) | Form::Batter(_)
@@ -221,15 +226,20 @@ impl Page {
 			let center = (lo + hi) * 0.5;
 			let extent = (hi - lo) * 0.5;
 			let distance = membership[i].map_or_else(|| exterior(p), |j| reach(q.details[j].layer));
-			let error = extent.max_element()
-				* match p.form {
-					Form::Palm(PalmSkin::Keel) => 0.004,
-					Form::Palm(PalmSkin::Port | PalmSkin::Lancet) => 0.03,
-					Form::Palm(_) | Form::Rain(_) | Form::Fold(_) => 0.011,
-					Form::Ring(_) => 0.025,
-					Form::Batter(_) => 0.08,
-					_ => 0.09,
-				};
+			// The three skins share the same decision at the rolled rim.
+			let error = if matches!(p.form, Form::Horn(_)) {
+				0.091
+			} else {
+				extent.max_element()
+					* match p.form {
+						Form::Palm(PalmSkin::Keel) => 0.004,
+						Form::Palm(PalmSkin::Port | PalmSkin::Lancet) => 0.03,
+						Form::Palm(_) | Form::Rain(_) | Form::Fold(_) | Form::Pod(_) => 0.011,
+						Form::Ring(_) => 0.025,
+						Form::Batter(_) => 0.08,
+						_ => 0.09,
+					}
+			};
 			page.bounds.push([
 				center.x, center.y, center.z, distance, extent.x, extent.y, extent.z, error,
 			]);

@@ -339,3 +339,64 @@ fn orra_pages_keep_the_roofs_and_drop_the_workshop_tools() {
 		}
 	}
 }
+
+#[test]
+fn vesper_horns_change_resolution_as_one_and_rooms_stream_separately() {
+	let mut templates = Templates::default();
+	for seed in [73, 114] {
+		let q = Quarter::generate(QuarterKind::Choir, seed);
+		check_page(&q, &mut templates);
+		let page = Page::new(&q, &mut templates, Transform::IDENTITY, |_| Entity::PLACEHOLDER);
+		let skins = q
+			.parts
+			.iter()
+			.zip(&page.parts)
+			.filter_map(|(part, raw)| {
+				if !matches!(part.form, Form::Horn(_)) {
+					return None;
+				}
+				assert_ne!(page.batches[raw[3] as usize].coarse, raw[3]);
+				let bounds = page.bounds[raw[7] as usize];
+				assert_eq!(bounds[3], 0.);
+				assert!(bounds[7] > 0.);
+				Some(bounds)
+			})
+			.collect::<Vec<_>>();
+		assert_eq!(skins.len(), 33);
+		for horn in skins.chunks_exact(3) {
+			assert_eq!(horn[0], horn[1]);
+			assert_eq!(horn[0], horn[2]);
+		}
+		let plan = q.vesper.as_ref().unwrap();
+		for id in plan.rooms() {
+			let room = plan.detail(id);
+			assert!(!room.parts.is_empty());
+			assert_eq!(room, plan.detail(id));
+			check_page(&room, &mut templates);
+		}
+		let mut last = Vec::new();
+		for view in &q.views {
+			last = plan.select(view.eye, &last);
+			assert!(last.len() <= VesperPlan::LIMIT);
+			match view.name {
+				"vesper-plan" | "vesper" => assert!(last.is_empty()),
+				"vesper-loft" | "vesper-nest" | "vesper-hall" => assert!(!last.is_empty()),
+				_ => {}
+			}
+		}
+	}
+	use PodSkin::*;
+	for skin in [Mantle, Hem, Brow, Shade, Rim, Keel, Lace] {
+		for coarse in [true, false] {
+			let mesh = pod_mesh(skin, coarse);
+			let Some(VertexAttributeValues::Float32x3(normals)) =
+				mesh.attribute(Mesh::ATTRIBUTE_NORMAL)
+			else {
+				panic!("missing normals")
+			};
+			assert!(normals.iter().all(|&n| Vec3::from_array(n).is_normalized()), "{skin:?}");
+			let caps = if skin.closed() { 0 } else { 4 };
+			assert_eq!(mesh.indices().unwrap().len(), 3 * (8 * skin.steps(coarse) + caps));
+		}
+	}
+}

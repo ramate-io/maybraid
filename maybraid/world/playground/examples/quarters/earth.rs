@@ -86,7 +86,7 @@ pub(super) fn arc(degrees: u16, inner: u8) -> Mesh {
 	mesh
 }
 
-fn sweep(count: u32, rings: u32, point: impl Fn(u32, u32) -> Vec3, ends: &[Vec3]) -> Mesh {
+fn sweep(count: u32, rings: u32, mut point: impl FnMut(u32, u32) -> Vec3, ends: &[Vec3]) -> Mesh {
 	let mut pos = Vec::new();
 	let mut indices = Vec::new();
 	for j in 0..=rings {
@@ -159,10 +159,31 @@ pub(super) fn vault() -> Mesh {
 }
 
 /// Adjacent materials share positions, with a hard edge at the rolled lip.
-pub(super) fn horn(skin: HornSkin) -> Mesh {
-	const N: u32 = 108;
-	let rows = if skin == HornSkin::Lip { 1 } else { 30 };
-	sweep(N, rows, |i, j| skin.point(i as f32 * 2. * PI / N as f32, j as f32 / rows as f32), &[])
+pub(super) fn horn(skin: HornSkin, coarse: bool) -> Mesh {
+	let n = if coarse { 54 } else { 108 };
+	let rows = if skin == HornSkin::Lip {
+		1
+	} else if coarse {
+		15
+	} else {
+		30
+	};
+	let mut wash = Vec::new();
+	let mut mesh = sweep(
+		n,
+		rows,
+		|i, j| {
+			let a = i as f32 * 2. * PI / n as f32;
+			let t = j as f32 / rows as f32;
+			let h = if skin == HornSkin::Lining { 1. - t } else { t };
+			let flute = 9. * a - 3.8 * h;
+			wash.push([h, flute.cos(), flute.sin(), 1.]);
+			skin.point(a, t)
+		},
+		&[],
+	);
+	mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, wash);
+	mesh
 }
 
 #[cfg(test)]
@@ -231,15 +252,25 @@ mod tests {
 			assert_eq!(Lip.point(a, 1.), Lining.point(a, 0.));
 		}
 		for skin in [Shell, Lip, Lining] {
-			let mesh = horn(skin);
-			let Some(VertexAttributeValues::Float32x3(normals)) =
-				mesh.attribute(Mesh::ATTRIBUTE_NORMAL)
-			else {
-				panic!("missing normals")
-			};
-			assert!(normals.iter().all(|&n| Vec3::from(n).is_normalized()));
+			for coarse in [true, false] {
+				let mesh = horn(skin, coarse);
+				let Some(VertexAttributeValues::Float32x4(wash)) =
+					mesh.attribute(Mesh::ATTRIBUTE_COLOR)
+				else {
+					panic!("missing flute coordinates")
+				};
+				assert_eq!(wash.len(), mesh.count_vertices());
+				assert!(wash.iter().flatten().all(|x| x.is_finite()));
+				let Some(VertexAttributeValues::Float32x3(normals)) =
+					mesh.attribute(Mesh::ATTRIBUTE_NORMAL)
+				else {
+					panic!("missing normals")
+				};
+				assert!(normals.iter().all(|&n| Vec3::from(n).is_normalized()));
+			}
 		}
 	}
+
 	#[test]
 	fn closed_profiles_face_outwards() {
 		for (mesh, inside) in

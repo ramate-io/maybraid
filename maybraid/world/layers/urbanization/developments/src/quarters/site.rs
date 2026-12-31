@@ -35,7 +35,8 @@ impl QuarterKind {
 			Self::Exchange => Vec2::splat(52.),
 			Self::Sanctuary => Vec2::splat(70.),
 			Self::Meridian | Self::Eclipse => Vec2::new(66., 75.),
-			Self::Choir => Vec2::new(64., 75.),
+			// Farthest bank stair extends 47 + (7.5 - 0.54) + 66 × 0.34 m.
+			Self::Choir => Vec2::new(64., 77.),
 			Self::Bourse
 			| Self::Halles
 			| Self::Fold

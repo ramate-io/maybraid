@@ -932,6 +932,21 @@ fn fragment(
         look = cleaved_slate(local,N,V,footprint);
     } else if (mapped && material.kind == KIND_STUCCO && profile == 7.0) {
         look = spillway(local,footprint);
+    } else if (mapped && material.kind == KIND_STUCCO && profile == 8.0) {
+        // Height and the phase of a flute come from the swept horn.
+        // Keep the warm pigment in the throat. A nacreous film catches
+        // the sky at grazing angles, strongest just inside the rolled lip.
+        @if(VERTEX_COLORS) let flute = mesh.color.xyz;
+        @if(!VERTEX_COLORS) let flute = vec3<f32>(0.5,0.0,0.0);
+        let tone = grain_noise(uv0*vec2<f32>(2.3,0.72));
+        let stain = smoothstep(0.23,0.96,flute.x+0.09*tone);
+        let wash = mineral_wash(uv0*0.64,footprint,palette_base());
+        let band = abs(flute.x-0.891-0.018*flute.y);
+        let edge = 1.0-smoothstep(0.002,0.008+min(0.025,footprint*0.03),band);
+        let rim = pow(1.0-saturate(dot(N,V)),2.0);
+        let pearl = mix(vec3<f32>(0.05,0.17,0.18),vec3<f32>(0.28,0.13,0.075),0.5+0.5*flute.z);
+        let shell = wash*(0.42+0.56*stain+0.12*flute.y+0.15*tone)+pearl*rim;
+        look = vec4<f32>(mix(shell,vec3<f32>(0.88,0.49,0.18),edge),0.61-0.23*stain+0.095*tone);
     } else if (mapped && material.kind == KIND_IRON) {
         // Brushed sheet has no height march. Keep long sky and ground
         // highlights across folds while the brushed grain breaks them up.
