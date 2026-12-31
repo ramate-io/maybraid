@@ -17,7 +17,7 @@ impl QuarterKind {
 	/// Half extents of the main structure used to set the street datum.
 	pub fn foundation(self) -> Vec2 {
 		match self {
-			Self::Halles | Self::Bourse => Vec2::new(32., 39.),
+			Self::Halles | Self::Bourse | Self::IronHall => Vec2::new(32., 39.),
 			Self::Fold => Vec2::splat(71.),
 			Self::Choir => Vec2::splat(64.),
 			Self::Raincourt => Vec2::new(52., 51.),
@@ -40,6 +40,7 @@ impl QuarterKind {
 			Self::Choir => Vec2::new(64., 77.),
 			Self::Meridian
 			| Self::Bourse
+			| Self::IronHall
 			| Self::Halles
 			| Self::Fold
 			| Self::Raincourt
@@ -78,21 +79,7 @@ mod tests {
 		use crate::quarters::{Form, Quarter};
 		use bevy_math::{Vec3, Vec3Swizzles};
 
-		for kind in [
-			QuarterKind::Bourse,
-			QuarterKind::Halles,
-			QuarterKind::Fold,
-			QuarterKind::Choir,
-			QuarterKind::Raincourt,
-			QuarterKind::OldCity,
-			QuarterKind::Exchange,
-			QuarterKind::Sanctuary,
-			QuarterKind::PalmCourt,
-			QuarterKind::LoomGate,
-			QuarterKind::BlackWeir,
-			QuarterKind::Meridian,
-			QuarterKind::Eclipse,
-		] {
+		for kind in QuarterKind::ALL {
 			for seed in [0, 17, 73, u32::MAX] {
 				for p in Quarter::generate(kind, seed).parts {
 					// Bound the ground-bearing shapes in the quarter's local axes.
@@ -122,21 +109,7 @@ mod tests {
 	#[test]
 	fn water_vetoes_each_layout_before_detail_generation() {
 		let mut ground = FlatGround { height: 42., wet: false };
-		for kind in [
-			QuarterKind::Bourse,
-			QuarterKind::Halles,
-			QuarterKind::Fold,
-			QuarterKind::Choir,
-			QuarterKind::Raincourt,
-			QuarterKind::OldCity,
-			QuarterKind::Exchange,
-			QuarterKind::Sanctuary,
-			QuarterKind::PalmCourt,
-			QuarterKind::LoomGate,
-			QuarterKind::BlackWeir,
-			QuarterKind::Meridian,
-			QuarterKind::Eclipse,
-		] {
+		for kind in QuarterKind::ALL {
 			ground.wet = false;
 			let site = kind.plan(&mut ground, Vec2::ZERO, 0.75, 12);
 			assert_eq!(site.map(|s| s.pad.height), Some(42.));

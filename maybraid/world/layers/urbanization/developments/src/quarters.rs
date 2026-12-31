@@ -15,6 +15,7 @@ mod fold;
 mod furniture;
 mod hall;
 mod houses;
+mod iron_hall;
 mod meridian;
 mod modern;
 mod old_city;
@@ -45,6 +46,7 @@ pub use weir::{WeirFloor, WeirPlan};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum QuarterKind {
+	/// Overhang, the multilevel freight district.
 	Bourse,
 	Halles,
 	Fold,
@@ -58,6 +60,28 @@ pub enum QuarterKind {
 	BlackWeir,
 	Meridian,
 	Eclipse,
+	/// The low market beneath a lantern roof.
+	IronHall,
+}
+
+impl QuarterKind {
+	/// Independently selectable developments in preview order.
+	pub const ALL: [Self; 14] = [
+		Self::Bourse,
+		Self::IronHall,
+		Self::Halles,
+		Self::Fold,
+		Self::Choir,
+		Self::Raincourt,
+		Self::OldCity,
+		Self::Meridian,
+		Self::Eclipse,
+		Self::Exchange,
+		Self::Sanctuary,
+		Self::PalmCourt,
+		Self::LoomGate,
+		Self::BlackWeir,
+	];
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -346,6 +370,7 @@ impl Quarter {
 			QuarterKind::Fold => fold::build(&mut q, seed),
 			QuarterKind::Halles => return Self::ring(RingPlan::new(seed)),
 			QuarterKind::Bourse => bourse::build(&mut q, seed),
+			QuarterKind::IronHall => iron_hall::build(&mut q, seed),
 			QuarterKind::Choir => choir::build(&mut q, seed),
 			QuarterKind::Raincourt => rain::build(&mut q, seed),
 			QuarterKind::OldCity => old_city::build(&mut q, seed),
@@ -481,22 +506,27 @@ mod tests {
 	}
 
 	#[test]
+	fn iron_hall_and_overhang_have_independent_views() {
+		for kind in [QuarterKind::IronHall, QuarterKind::Bourse] {
+			assert_eq!(QuarterKind::ALL.iter().filter(|&&k| k == kind).count(), 1);
+		}
+		let market = Quarter::generate(QuarterKind::IronHall, 73);
+		let district = Quarter::generate(QuarterKind::Bourse, 73);
+		assert!(market.overhang.is_none() && district.overhang.is_some());
+		assert!(market.views.iter().any(|v| v.name == "iron-hall"));
+		assert!(district.views.iter().any(|v| v.name == "hall"));
+		let legacy = Quarter::iron_hall(73);
+		assert_eq!(market.parts, legacy.parts);
+		assert_eq!(market.views.len(), legacy.views.len());
+		for (view, old) in market.views.iter().zip(&legacy.views) {
+			assert_eq!(view.name.strip_prefix("iron-"), Some(old.name));
+			assert!(!district.views.iter().any(|v| v.name == view.name));
+		}
+	}
+
+	#[test]
 	fn repeatable_assemblies() {
-		for kind in [
-			QuarterKind::Bourse,
-			QuarterKind::Halles,
-			QuarterKind::Fold,
-			QuarterKind::Choir,
-			QuarterKind::Raincourt,
-			QuarterKind::OldCity,
-			QuarterKind::Exchange,
-			QuarterKind::Sanctuary,
-			QuarterKind::PalmCourt,
-			QuarterKind::LoomGate,
-			QuarterKind::BlackWeir,
-			QuarterKind::Meridian,
-			QuarterKind::Eclipse,
-		] {
+		for kind in QuarterKind::ALL {
 			let baseline = Quarter::generate(kind, 73);
 			assert_eq!(baseline, Quarter::generate(kind, 73));
 			assert_ne!(baseline.parts, Quarter::generate(kind, 74).parts);

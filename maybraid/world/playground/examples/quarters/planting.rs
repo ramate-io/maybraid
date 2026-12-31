@@ -64,6 +64,7 @@ fn grow(
 		QuarterKind::Fold
 		| QuarterKind::Halles
 		| QuarterKind::Bourse
+		| QuarterKind::IronHall
 		| QuarterKind::Choir
 		| QuarterKind::Sanctuary
 		| QuarterKind::Meridian
@@ -242,6 +243,7 @@ mod tests {
 			(QuarterKind::BlackWeir, WaialeaPalm, WaialeaPalm),
 			(QuarterKind::Halles, Storybook, Storybook),
 			(QuarterKind::Bourse, Storybook, Storybook),
+			(QuarterKind::IronHall, Storybook, Storybook),
 			(QuarterKind::Fold, Storybook, Storybook),
 			(QuarterKind::Choir, Storybook, Storybook),
 			(QuarterKind::Sanctuary, Storybook, Storybook),

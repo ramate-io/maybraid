@@ -1,4 +1,4 @@
-//! The Spindle. Repeating iron bays, open cross aisles and two low sheds
+//! Iron Hall. Repeating iron bays, open cross aisles and two low sheds
 //! flank a lantern roof. Goods arrive through the back of each stall.
 use super::*;
 use bevy_math::vec3 as v;
@@ -114,10 +114,10 @@ pub(super) fn build(q: &mut Quarter, seed: u32) {
 			}
 		});
 	}
-	q.view("hall", v(29., 22., 52.), v(0., 6., 2.), 0.93);
-	q.view("nave", v(1.14, 1.68, 21.), v(0., 5.62, 3.), 1.19);
-	q.view("fanlight", v(2., 2., 36.), v(0., 7., 18.), 1.18);
-	q.view("sheds", v(-9.71, 1.7, -6.), v(-7.6, 2.9, 2.), 1.15);
+	q.view("iron-hall", v(29., 22., 52.), v(0., 6., 2.), 0.93);
+	q.view("iron-nave", v(1.14, 1.68, 21.), v(0., 5.62, 3.), 1.19);
+	q.view("iron-fanlight", v(2., 2., 36.), v(0., 7., 18.), 1.18);
+	q.view("iron-sheds", v(-9.71, 1.7, -6.), v(-7.6, 2.9, 2.), 1.15);
 }
 fn truss(q: &mut Quarter, end: bool) {
 	let hub = v(0., 6., 0.);
@@ -152,4 +152,15 @@ fn truss(q: &mut Quarter, end: bool) {
 	}
 	let y = if end { 6.2 } else { 8.4 };
 	q.block(v(0., y, 0.), v(16.7, 0.22, 0.3), IRON);
+}
+
+// Retain the original still-camera names for callers of the pre-split API.
+impl Quarter {
+	pub fn iron_hall(seed: u32) -> Self {
+		let mut hall = Self::generate(QuarterKind::IronHall, seed);
+		for view in &mut hall.views {
+			view.name = view.name.strip_prefix("iron-").unwrap_or(view.name);
+		}
+		hall
+	}
 }

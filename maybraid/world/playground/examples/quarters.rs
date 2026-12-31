@@ -1,7 +1,8 @@
 //! Photograph generated districts on a streamed Discovery site.
 //! cargo run -p maybraid-world-playground --example quarters -- OUT [seed] [--disk-gate|--gallery-gate] [--inlaid] [--ochre-vault|--marble-vault] [view ...]
 //! OUT 73 --walk-overhang visits the cantilever district. Use --overhang-seeds=73,1,2
-//! for a series of stills, or OUT 73 --iron-hall for the original market.
+//! for a series of stills. OUT 73 hall iron-hall captures Overhang and Iron Hall
+//! together. OUT 73 --iron-hall retains the original market camera names.
 //! Use OUT 73 --eclipse-seeds=73,0,114,4,6 VIEW ... to capture matched sites.
 //! Use --ring-style=arcade or --ring-style=suspended to override the seeded market.
 //! Use OUT 73 --walk-ring for Ring Hall. F visits the top level. L, T and N visit
@@ -215,25 +216,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 		}
 	}
 
-	for kind in [
-		QuarterKind::Bourse,
-		QuarterKind::Halles,
-		QuarterKind::Fold,
-		QuarterKind::Choir,
-		QuarterKind::Raincourt,
-		QuarterKind::OldCity,
-		QuarterKind::Meridian,
-		QuarterKind::Eclipse,
-		QuarterKind::Exchange,
-		QuarterKind::Sanctuary,
-		QuarterKind::PalmCourt,
-		QuarterKind::LoomGate,
-		QuarterKind::BlackWeir,
-	] {
+	for kind in QuarterKind::ALL {
 		if hillside || !series.is_empty() {
 			break;
 		}
-		if (iron && kind != QuarterKind::Bourse)
+		if (iron && kind != QuarterKind::IronHall)
 			|| (hall.is_some() && kind != QuarterKind::Eclipse)
 			|| (ring_style.is_some() && kind != QuarterKind::Halles)
 		{
@@ -581,6 +568,7 @@ impl Kit<'_> {
 				| QuarterKind::Eclipse
 				| QuarterKind::Halles
 				| QuarterKind::Bourse
+				| QuarterKind::IronHall
 		)
 		.then(|| self.images.add(district::bake(q, site.rotation)));
 		*palette = Palette { field, ..default() };
@@ -938,6 +926,7 @@ fn compose(
 			| QuarterKind::Eclipse
 			| QuarterKind::Sanctuary => (21660., 20780., 1.14),
 			QuarterKind::Bourse
+			| QuarterKind::IronHall
 			| QuarterKind::Halles
 			| QuarterKind::Fold
 			| QuarterKind::Raincourt => (21636., 20792., -std::f32::consts::FRAC_PI_2),

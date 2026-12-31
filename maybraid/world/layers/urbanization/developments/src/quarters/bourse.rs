@@ -1,10 +1,9 @@
 //! Overhang. Two cliff-like streets hold a changing skyline of inhabited
-//! cantilevers. The older iron hall remains available as a separate study.
+//! cantilevers.
 use super::*;
 use bevy_math::vec3 as v;
 #[cfg(test)]
 mod checks;
-mod iron;
 mod plan;
 mod rooms;
 mod streets;
@@ -88,12 +87,5 @@ pub(super) fn build(q: &mut Quarter, seed: u32) {
 				}
 			});
 		}
-	}
-}
-impl Quarter {
-	pub fn iron_hall(seed: u32) -> Self {
-		let mut q = Self::default();
-		iron::build(&mut q, seed);
-		q
 	}
 }

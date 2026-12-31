@@ -4,7 +4,7 @@
 
 Fourteen architectural studies on the Discovery landscape. The 47 views include 45 new captures and the two retained Dye Mill views. Select an image to see it at full size.
 
-[The Ring Hall](#the-ring-hall) · [The Spindle](#the-spindle) · [The Fold](#the-fold) · [Orra](#orra) · [River Hollow](#river-hollow) · [East Ridge](#east-ridge) · [Dusk Chime](#dusk-chime) · [Saffron Exchange](#saffron-exchange) · [Vesper](#vesper) · [Court of the Two Suns](#court-of-the-two-suns) · [Palm Court](#palm-court) · [Meridian](#meridian) · [Eclipse](#eclipse) · [The Dye Mill](#the-dye-mill)
+[The Ring Hall](#the-ring-hall) · [Iron Hall](#iron-hall) · [The Fold](#the-fold) · [Orra](#orra) · [River Hollow](#river-hollow) · [East Ridge](#east-ridge) · [Dusk Chime](#dusk-chime) · [Saffron Exchange](#saffron-exchange) · [Vesper](#vesper) · [Court of the Two Suns](#court-of-the-two-suns) · [Palm Court](#palm-court) · [Meridian](#meridian) · [Eclipse](#eclipse) · [The Dye Mill](#the-dye-mill)
 
 ## The Ring Hall
 
@@ -18,17 +18,21 @@ An open well brings daylight down through three trading floors. Two flights clim
 |---|---|
 | [![The Ring Hall · From the well](frames/trading.webp)](frames/trading.webp) | [![The Ring Hall · Canopy](frames/ring.webp)](frames/ring.webp) |
 
-## The Spindle
+<a id="the-spindle"></a>
 
-**[Overhang · latest comparison, plans and walking controls](../overhang/README.md)**
+## Iron Hall
+
+**[Compare Iron Hall and Overhang](../overhang/README.md#iron-hall-and-overhang)**
+
+The original Spindle market is now its own development, Iron Hall. Select `iron-hall` and `iron-nave` to capture the two views below.
 
 The long hall keeps its translucent canopy. Four rows of traders leave a cross aisle between them. Compare the scale of the new paving with the stalls and the narrow iron feet.
 
-[Compare The Spindle with the previous pass](comparisons.md#the-spindle)
+[Compare the earlier Spindle studies](comparisons.md#the-spindle)
 
 | Trade aisle | Roof lantern |
 |---|---|
-| [![The Spindle · Trade aisle](frames/nave.webp)](frames/nave.webp) | [![The Spindle · Roof lantern](frames/hall.webp)](frames/hall.webp) |
+| [![Iron Hall · Trade aisle](frames/nave.webp)](frames/nave.webp) | [![Iron Hall · Roof lantern](frames/hall.webp)](frames/hall.webp) |
 
 ## The Fold
 

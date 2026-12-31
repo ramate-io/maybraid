@@ -6,11 +6,11 @@ Overhang puts a freight lane at the bottom of a six-storey city. Look up from th
 
 [![Seed 73. Two projecting survey rooms above the entrance](73-rise.webp)](73-rise.webp)
 
-## From the iron hall to Overhang
+## Iron Hall and Overhang
 
-The original hall remains available with `--iron-hall`. These are the earlier study's views and the new generator's views. Camera positions differ to fit each building.
+Iron Hall and Overhang are separate developments. Choose `QuarterKind::IronHall` for the low trading hall or `QuarterKind::Bourse` for Overhang. Both work with the same site planner and seed. Camera positions differ to fit each building.
 
-| Earlier iron hall | Overhang · 73 |
+| Iron Hall | Overhang · 73 |
 |---|---|
 | [![The old market roof](../final/frames/hall.webp)](../final/frames/hall.webp) | [![The two banks](73-hall.webp)](73-hall.webp) |
 | [![The original trading aisle](../final/frames/nave.webp)](../final/frames/nave.webp) | [![Under the cantilevers](73-nave.webp)](73-nave.webp) |
@@ -57,11 +57,16 @@ Move with WASD. Turn and look with the arrow keys. **R** returns to the lane, **
 
 [![Walking along the top street](73-high.webp)](73-high.webp)
 
-For a short comparison on the same landscape, run these from the repository root.
+Capture both developments on the same landscape with one command. Iron Hall also has `iron-fanlight` and `iron-sheds` views. The older `--iron-hall hall nave` command still produces the original filenames.
+
+```sh
+cargo run -p maybraid-world-playground --example quarters -- OUT 73 hall nave iron-hall iron-nave
+```
+
+For two Overhang seeds on that landscape, use the seed series.
 
 ```sh
 cargo run -p maybraid-world-playground --example quarters -- OUT 73 --overhang-seeds=73,0 hall overhang-rise overhang-walk overhang-bow
-cargo run -p maybraid-world-playground --example quarters -- OLD 73 --iron-hall hall nave
 ```
 
 ## Rendering
