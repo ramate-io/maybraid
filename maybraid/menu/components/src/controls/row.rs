@@ -18,7 +18,12 @@ pub fn spawn_labeled_row(
 				column_gap: Val::Px(12.0),
 				row_gap: Val::Px(PANEL_ROW_GAP),
 				align_items: AlignItems::Center,
-				justify_content: justify,
+				justify_content: if justify == JustifyContent::FlexStart {
+					JustifyContent::SpaceBetween
+				} else {
+					justify
+				},
+				padding: UiRect::horizontal(Val::Px(10.0)),
 				flex_wrap: FlexWrap::Wrap,
 				..default()
 			},

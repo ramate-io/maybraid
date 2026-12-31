@@ -11,7 +11,7 @@ use crate::MenuJustify;
 use menu_components::{
 	menu_region_wash, spawn_header_line, spawn_inventory_action_prompts, spawn_text_button,
 	HudFonts, HudMenu, InputPromptDevice, MenuModal, INVENTORY_THUMB_PX, INVENTORY_TILE_COLUMNS,
-	MENU_LIST_PAD, MENU_LIST_RADIUS, PANEL_HEADER_FONT_SIZE, PANEL_ROW_GAP, TEXT_YELLOW,
+	MENU_LIST_PAD, MENU_LIST_RADIUS, PANEL_HEADER_FONT_SIZE, PANEL_ROW_GAP, RIVER_PAPER,
 };
 
 /// Catalog nodes that can show a selected name on a header.
@@ -199,7 +199,7 @@ fn selected_select_label<E>(groups: &[SelectGroup<E>]) -> Option<&'static str> {
 		.map(|choice| choice.label)
 }
 
-/// Picker chrome that fills the host cell (left column of the character grid).
+/// Picker chrome that fills the host cell in the character grid.
 ///
 /// `action_prompts` is only for the interactive Inventory modal. The
 /// read-only Starter Kit uses [`spawn_starter_kit_shell`] and has no chips.
@@ -211,6 +211,7 @@ pub fn spawn_overlay_shell(
 	action_prompts: Option<(&AssetServer, InputPromptDevice)>,
 ) -> Entity {
 	let mut viewport = Entity::PLACEHOLDER;
+	let beside_preview = matches!(title, "Colors" | "Build" | "Dress" | "Armory");
 	parent
 		.spawn((
 			crate::widgets::OverlaySelectRoot,
@@ -241,7 +242,8 @@ pub fn spawn_overlay_shell(
 			));
 			root.spawn((
 				Node {
-					width: Val::Percent(100.0),
+					width: percent(100),
+					border: if beside_preview { UiRect::ZERO } else { UiRect::all(px(1)) },
 					height: Val::Percent(100.0),
 					min_width: Val::Px(0.0),
 					flex_direction: FlexDirection::Column,
@@ -252,6 +254,7 @@ pub fn spawn_overlay_shell(
 					..default()
 				},
 				BackgroundColor(menu_region_wash()),
+				BorderColor::all(menu_components::RIVER_RULE),
 				Pickable::IGNORE,
 			))
 			.with_children(|panel| {
@@ -275,7 +278,12 @@ pub fn spawn_overlay_shell(
 							PANEL_HEADER_FONT_SIZE,
 							title_color,
 						);
-						spawn_text_button(header, fonts, "back", CloseOverlaySelect);
+						spawn_text_button(
+							header,
+							fonts,
+							if beside_preview { "Done" } else { "Back" },
+							CloseOverlaySelect,
+						);
 					});
 				viewport = menu_components::spawn_scroll_pane(
 					panel,
@@ -382,11 +390,11 @@ pub fn fill_inventory_loading(commands: &mut Commands, viewport: Entity, fonts: 
 			Pickable::IGNORE,
 		))
 		.with_children(|center| {
-			let (icon, spinning) = menu_components::SpinningIcon::maybraid(48.0, TEXT_YELLOW);
+			let (icon, spinning) = menu_components::SpinningIcon::maybraid(48.0, RIVER_PAPER);
 			center.spawn((
 				icon,
 				spinning,
-				ImageNode { image: fonts.logo.clone(), color: TEXT_YELLOW, ..default() },
+				ImageNode { image: fonts.logo.clone(), color: RIVER_PAPER, ..default() },
 				Node { width: Val::Px(48.0), height: Val::Px(48.0), flex_shrink: 0.0, ..default() },
 				Pickable::IGNORE,
 			));
@@ -570,6 +578,7 @@ mod tests {
 		use character_ui_menu::{EquipmentChoice, GridCatalogChoice, OrderedEquipmentRow};
 
 		let choice = |label: &str| GridCatalogChoice {
+			silhouette: None,
 			label: label.to_string(),
 			detail: String::new(),
 			path: "",

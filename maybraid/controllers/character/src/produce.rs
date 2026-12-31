@@ -17,11 +17,12 @@ const STANCE_HOLD_SECS: f32 = 0.35;
 pub fn produce_character_intents(
 	event: On<ActorPadEvent>,
 	actors: Query<&OrdinaryLocomotion>,
+	mut paired: Query<&mut crate::PairedSticks>,
 	mut commands: Commands,
 ) {
 	let snapshot = event.input.payload();
 	let ordinary = actors.get(event.entity).ok().is_none_or(|flag| flag.0);
-	let intents = collect(
+	let mut intents = collect(
 		&snapshot.frame.pad,
 		snapshot.trigger_press_threshold,
 		snapshot.frame.delta.as_secs_f32(),
@@ -34,8 +35,52 @@ pub fn produce_character_intents(
 		ActorIntentEvent::queue(event.input.clone().map(|_| intent), &mut commands);
 	}
 	if !snapshot.captured {
-		let control =
+		let mut control =
 			ActorControlSample::from_frame(&snapshot.frame, snapshot.trigger_press_threshold);
+		// Decide once, before publishing either the semantic frame or its individual edges.
+		let pad = &snapshot.frame.pad;
+		if let Ok(mut state) = paired.get_mut(event.entity) {
+			if ordinary
+				&& !control.bumper_chord()
+				&& pad.attack_buttons.pressed(PadButton::TriggerFocus)
+			{
+				let sticks = [
+					control.move_stick().clamp_length_max(1.),
+					control.look_throw().clamp_length_max(1.),
+				];
+				control.paired = Some(sticks);
+				let movement = state.step(
+					event.input.binding(),
+					control.sequence(),
+					control.delta().as_secs_f32(),
+					sticks,
+				);
+				intents.retain(|action| {
+					!matches!(
+						action,
+						CharacterIntent::Move(_)
+							| CharacterIntent::Look(_)
+							| CharacterIntent::Focus(_)
+							| CharacterIntent::Ads(_)
+							| CharacterIntent::UseItem(_)
+							| CharacterIntent::AttackLeft
+							| CharacterIntent::AttackRight
+							| CharacterIntent::PowerUseItem
+							| CharacterIntent::StartSprint
+							| CharacterIntent::StopSprint
+							| CharacterIntent::Jump
+							| CharacterIntent::ChangeProne
+							| CharacterIntent::ChangeSquat
+					)
+				});
+				intents.push(CharacterIntent::StopSprint);
+				if movement != Vec2::ZERO {
+					intents.push(CharacterIntent::Move(movement));
+				}
+			} else {
+				*state = default();
+			}
+		}
 		event.input.clone().map(|_| control).queue(&mut commands, |world, input| {
 			let Some(entity) = input.target().actor_entity() else {
 				return;

@@ -102,6 +102,8 @@ enum InventoryItemFile {
 		#[serde(default)]
 		bolt: Option<BoltMaterial>,
 		#[serde(default)]
+		finish: character_items::firearm::Finish,
+		#[serde(default)]
 		stats: Option<FirearmStats>,
 	},
 	SkillMap {
@@ -180,6 +182,7 @@ impl InventoryItemFile {
 				material: Some(spec.looks.body.material),
 				color: Some(spec.looks.body.color),
 				bolt: Some(spec.bolt),
+				finish: spec.finish,
 				stats: Some(*stats),
 			},
 			InventoryItem::SkillMap { spec } => {
@@ -200,8 +203,9 @@ impl InventoryItemFile {
 				material: character_items::MaterialRefParams::new(material, color),
 				stats: stats.unwrap_or_else(|| ClothingStats::generate(mesh, material, color)),
 			},
-			Self::Firearm { mesh, kit, scales, looks, material, color, bolt, stats } => {
+			Self::Firearm { mesh, kit, scales, looks, material, color, bolt, finish, stats } => {
 				let spec = FirearmSpec {
+					finish,
 					kit: kit.map(|kit| kit.into_spec(mesh)).unwrap_or_else(|| mesh.concept_kit()),
 					scales: scales.unwrap_or(FirearmScales::UNIT),
 					looks: looks.unwrap_or_else(|| {
@@ -335,13 +339,8 @@ pub fn load(root: &SaveRoot, id: CharacterId) -> Result<Inventory, PersistError>
 	let items: Vec<InventoryItem> =
 		file.items.into_iter().map(ClothingItemFile::into_item).collect();
 	let clothing = sanitize_selection(&items, file.worn, InventorySlot::Clothing);
-	let mut inventory = Inventory {
-		items,
-		clothing,
-		weapons: Vec::new(),
-		skills: Vec::new(),
-		tanzes: Vec::new(),
-	};
+	let mut inventory =
+		Inventory { items, clothing, weapons: Vec::new(), skills: Vec::new(), tanzes: Vec::new() };
 	inventory.ensure_fisticuffs();
 	Ok(inventory)
 }
@@ -691,5 +690,18 @@ mod tests {
 		assert_eq!(loaded.tanzes, vec![1, 2]);
 		assert_eq!(loaded.equipped_tanzes(), vec![TanzId::LeftStrafe, TanzId::RightStrafe]);
 		assert!(loaded.items[3].is_fisticuffs());
+	}
+
+	#[test]
+	fn finish_persists_in_inventory_file() {
+		let dir = tempfile::tempdir().unwrap();
+		let root = SaveRoot::at(dir.path());
+		let id = CharacterId(73);
+		let mut spec = FirearmSpec::from_mesh(FirearmMesh::Bullpup);
+		spec.finish = character_items::firearm::Finish::Sandpiper;
+		let mut bag = Inventory::with_starter_outfit(vec![InventoryItem::from_firearm_spec(spec)]);
+		bag.ensure_fisticuffs();
+		save(&root, id, &bag).unwrap();
+		assert_eq!(load(&root, id).unwrap(), bag);
 	}
 }

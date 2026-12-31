@@ -1,6 +1,8 @@
 //! Generated mob characters: build, species, inventory, brains, and real scenes.
 
+mod attack;
 mod brain;
+pub mod brenal;
 mod build;
 mod inventory;
 mod number;
@@ -20,7 +22,8 @@ pub use firearm_user::GeneratedFirearm;
 pub use inventory::CharacterInventory;
 pub use number::FromMobNumber;
 pub use scene::{
-	materialize_mob_body, CharacterSceneRecipe, CharacterSceneSystems, CharacterStats, MobCharacter,
+	configure_character_scene_systems, materialize_mob_body, CharacterSceneRecipe,
+	CharacterSceneSystems, CharacterStats, MobCharacter,
 };
 pub use species::CharacterSpecies;
 
@@ -46,6 +49,23 @@ impl Plugin for MobCharacterScenesPlugin {
 		}
 		if !app.is_plugin_added::<NpcIntelligencePlugin>() {
 			app.add_plugins(NpcIntelligencePlugin);
+		}
+		if let Some(mode) = brenal::BrenalMode::configured() {
+			if app.world().contains_resource::<Assets<bevy::render::storage::ShaderBuffer>>()
+				&& !app.is_plugin_added::<brenal::BrenalPlugin>()
+			{
+				app.add_plugins(brenal::BrenalPlugin(mode));
+			}
+		}
+		let preview = std::env::var("MAYBRAID_KIN_PREVIEW");
+		if preview.as_deref() != Ok("0")
+			&& app.world().contains_resource::<Assets<Mesh>>()
+			&& !app.is_plugin_added::<characters::kin::KinPreviewPlugin>()
+		{
+			app.add_plugins(characters::kin::KinPreviewPlugin);
+			app.insert_resource(scene::PreviewGeneratedMobs {
+				all_studies: preview.as_deref() == Ok("1"),
+			});
 		}
 		add_firearm_components_host::<GeneratedFirearm>(app);
 		scene::configure_character_scene_systems(app);

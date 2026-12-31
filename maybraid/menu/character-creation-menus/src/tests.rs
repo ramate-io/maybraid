@@ -771,6 +771,20 @@ fn body_color_syncs_skin() -> anyhow::Result<()> {
 }
 
 #[test]
+fn fresh_editor_has_no_gear_to_select() -> anyhow::Result<()> {
+	let menu = CharacterMenu::for_create(Vec::new());
+	let nodes = menu.menu_nodes();
+	let (_, species) = nodes.species_select()?;
+	assert!(menu.is_create());
+	assert!(nodes.labeled("Inventory").is_err());
+	assert!(nodes.labeled("Loadout").is_err());
+	assert!(!section_labels(species)
+		.iter()
+		.any(|label| matches!(*label, "Clothing" | "Armory" | "Dress")));
+	Ok(())
+}
+
+#[test]
 fn create_menu_restricts_species_to_humanoids() -> anyhow::Result<()> {
 	use character_items::{ClothingMaterial, ClothingMesh, InventoryItem, ItemColor};
 

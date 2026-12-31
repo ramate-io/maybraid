@@ -7,7 +7,7 @@ use grenade_user::CookFuseHud;
 use maybraid_character_controller::{ActorControlStatus, ActorIntentEvent, CharacterIntent};
 use maybraid_controllers_core::{CaptureKind, InputRouting, InputSource, ScopeOwner};
 use maybraid_session::{SessionCapabilities, WorldGameplayEnabled, WorldPlaySessionEnded};
-use maybraid_skill_map::{SkillMapEnabled, SkillMapTunnelVision};
+use maybraid_skill_map::SkillMapEnabled;
 use maybraid_sky::{SkyDome, SKY_HORIZON};
 use maybraid_spawns_support::actor::terrain_covers_capsule;
 use maybraid_virtual_pad_controller::PrimaryVirtualPad;
@@ -127,7 +127,6 @@ pub(crate) fn stamp_gameplay_hud(
 pub(crate) fn sync_combat_hud_visible(
 	gameplay: Res<WorldGameplayEnabled>,
 	map: Option<Res<WorldMapView>>,
-	tunnel: Option<Res<SkillMapTunnelVision>>,
 	hud: Option<ResMut<combat_hud::CombatHudVisible>>,
 	play: Option<ResMut<GameplayHudVisible>>,
 ) {
@@ -140,9 +139,8 @@ pub(crate) fn sync_combat_hud_visible(
 	let Some(mut hud) = hud else {
 		return;
 	};
-	let next = play_next && !tunnel.is_some_and(|tunnel| tunnel.hides_hud());
-	if hud.0 != next {
-		hud.0 = next;
+	if hud.0 != play_next {
+		hud.0 = play_next;
 	}
 }
 
@@ -396,27 +394,12 @@ mod tests {
 	}
 
 	#[test]
-	fn tunnel_vision_hides_combat_hud() -> anyhow::Result<()> {
+	fn skill_projection_keeps_combat_hud_visible() -> anyhow::Result<()> {
 		let mut world = World::new();
 		world.insert_resource(WorldGameplayEnabled(true));
-		world.insert_resource(SkillMapTunnelVision::default());
+		world.spawn(maybraid_skill_map::SkillMapHeld(true));
 		world.insert_resource(combat_hud::CombatHudVisible(true));
 		world.insert_resource(GameplayHudVisible(true));
-		world
-			.run_system_once(sync_combat_hud_visible)
-			.map_err(|error| anyhow::anyhow!("{error:?}"))?;
-		assert!(world.resource::<combat_hud::CombatHudVisible>().0);
-		assert!(world.resource::<GameplayHudVisible>().0);
-		world.resource_mut::<SkillMapTunnelVision>().set_target(true);
-		world
-			.run_system_once(sync_combat_hud_visible)
-			.map_err(|error| anyhow::anyhow!("{error:?}"))?;
-		assert!(!world.resource::<combat_hud::CombatHudVisible>().0);
-		assert!(
-			world.resource::<GameplayHudVisible>().0,
-			"the play HUD layer stays up so the skill-map overlay can remain"
-		);
-		world.resource_mut::<SkillMapTunnelVision>().set_target(false);
 		world
 			.run_system_once(sync_combat_hud_visible)
 			.map_err(|error| anyhow::anyhow!("{error:?}"))?;

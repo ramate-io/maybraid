@@ -1,0 +1,12 @@
+{
+  "fit": "Kappler",
+  "palette": "ford",
+  "swap": {
+    "body": "Kappler.body.0",
+    "bill": "Kappler.bill.0",
+    "crest": "Kappler.crest.0",
+    "legs": "Kappler.legs.0",
+    "wings": "Kappler.wings.0",
+    "tail": "Kappler.tail.0"
+  }
+}

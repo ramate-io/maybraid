@@ -1,0 +1,12 @@
+{
+  "fit": "Kaller",
+  "palette": "ford",
+  "swap": {
+    "body": "Kaller.body.1",
+    "bill": "Kaller.bill.1",
+    "crest": "Kaller.crest.1",
+    "legs": "Kaller.legs.1",
+    "wings": "Kaller.wings.1",
+    "tail": "Kaller.tail.1"
+  }
+}

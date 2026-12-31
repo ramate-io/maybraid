@@ -141,10 +141,14 @@ impl MapExtents {
 	}
 }
 
-/// Grid cells that always spawn a power tile so the opening walk finds one.
-pub fn pinned_power_cells(steps: u32) -> [(u32, u32); 3] {
+/// One power on each approach, a quarter turn apart. Each has a land
+/// neighbour in the protected square, even if every noise sample is water.
+pub fn pinned_power_cells(steps: u32) -> [(u32, u32); 4] {
 	let mid = steps / 2;
-	[(mid + 2, mid), (mid.saturating_sub(2), mid + 2), (mid + 1, mid.saturating_sub(3))]
+	let reach = crate::tiles::SPAWN_CLEARING_RADIUS + 1;
+	let near = mid.saturating_sub(reach);
+	let far = mid + reach;
+	[(mid + 1, near), (far, mid + 1), (mid - 1, far), (near, mid - 1)]
 }
 
 #[cfg(test)]

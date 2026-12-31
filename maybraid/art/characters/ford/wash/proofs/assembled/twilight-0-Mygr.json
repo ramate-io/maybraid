@@ -1,0 +1,9 @@
+{
+  "fit": "Mygr",
+  "palette": "dusk",
+  "swap": {
+    "coat_tails": "Mygr.coat_tails.wind",
+    "clasp": "clasp.star"
+  },
+  "local": {}
+}

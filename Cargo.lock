@@ -8475,10 +8475,12 @@ name = "mob-characters"
 version = "0.1.5"
 dependencies = [
  "anyhow",
+ "avian3d",
  "bevy",
  "character-inventory-user",
  "character-items",
  "characters",
+ "combat-targeting",
  "damage",
  "firearm-user",
  "firearms",
@@ -8486,6 +8488,7 @@ dependencies = [
  "lod",
  "maybraid-audio",
  "mob-intelligence",
+ "movement-intelligence",
  "npc-intelligence",
  "player",
  "poi-intelligence",

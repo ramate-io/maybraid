@@ -1,34 +1,16 @@
-//! Apply [`SkillMapFlick`] throws to the map camera and bead the stroke.
+//! Hold state and timed feed input. Spatial maps only accept world contacts.
 
 use bevy::prelude::*;
 
 use crate::controller::{skill_map_steer_held, RoutedSkillMapFlickEvent, SkillMapFlick};
 use crate::feed::FeedState;
-use crate::map::{render_layer, SkillMapId};
-use crate::tile_material::SkillMapTileAssets;
-use crate::user::{SkillMapHeld, SkillMapMember, SkillMapSteerLock, SkillMapUser};
-use crate::viewport::{map_view_extent, SkillMapViewportCamera};
+use crate::user::{SkillMapHeld, SkillMapSteerLock, SkillMapUser};
 use crate::{SkillKind, SkillMapEnabled, SkillMapEvent};
 use maybraid_character_controller::{ActorControlStatus, RoutedActorControl};
 
-pub const CURSOR_SPEED: f32 = 64.0;
 pub const WATER_LOCK_SECS: f32 = 2.0;
-/// Fraction of the visible map region a unit-length flick travels.
-pub const FLICK_REGION: f32 = 0.1;
-const BEAD_SPACING: f32 = 5.5;
-const BEAD_LIFE: f32 = 0.55;
-const BEAD_START: f32 = 0.42;
-const BEAD_END: f32 = 0.14;
-
 #[derive(Component)]
 pub struct SkillMapCursor;
-
-#[derive(Component)]
-pub(crate) struct FlickBead {
-	age: f32,
-	max_age: f32,
-	start_scale: f32,
-}
 
 pub fn sync_skill_map_held(
 	enabled: Res<SkillMapEnabled>,
@@ -61,185 +43,60 @@ type FlickUsers<'w, 's> = Query<
 	'w,
 	's,
 	(
+		Entity,
 		&'static SkillMapUser,
 		&'static SkillMapSteerLock,
-		Option<&'static SkillMapHeld>,
+		&'static SkillMapHeld,
 		Option<&'static ActorControlStatus>,
 	),
 >;
 
 pub fn apply_flicks(
-	mut commands: Commands,
-	assets: Option<Res<SkillMapTileAssets>>,
 	enabled: Res<SkillMapEnabled>,
 	mut flicks: MessageReader<SkillMapFlick>,
 	users: FlickUsers,
 	mut feeds: Query<&mut FeedState>,
 	mut events: MessageWriter<SkillMapEvent>,
-	mut cameras: Query<
-		(&SkillMapId, &SkillMapMember, &mut Transform, &Projection),
-		(With<SkillMapViewportCamera>, Without<SkillMapCursor>),
-	>,
 ) {
-	if !enabled.0 {
-		for _ in flicks.read() {}
-		return;
-	}
 	for flick in flicks.read() {
-		apply_one_flick(
-			*flick,
-			&mut commands,
-			assets.as_deref(),
-			&users,
-			&mut feeds,
-			&mut events,
-			&mut cameras,
-		);
+		if enabled.0 {
+			apply_one_flick(*flick, &users, &mut feeds, &mut events);
+		}
 	}
 }
 
-/// The route gate dispatches this event immediately before map mutation.
 pub fn apply_routed_flick(
 	event: On<RoutedSkillMapFlickEvent>,
-	mut commands: Commands,
-	assets: Option<Res<SkillMapTileAssets>>,
 	enabled: Res<SkillMapEnabled>,
 	users: FlickUsers,
 	mut feeds: Query<&mut FeedState>,
 	mut events: MessageWriter<SkillMapEvent>,
-	mut cameras: Query<
-		(&SkillMapId, &SkillMapMember, &mut Transform, &Projection),
-		(With<SkillMapViewportCamera>, Without<SkillMapCursor>),
-	>,
 ) {
 	if enabled.0 {
-		apply_one_flick(
-			*event.input.payload(),
-			&mut commands,
-			assets.as_deref(),
-			&users,
-			&mut feeds,
-			&mut events,
-			&mut cameras,
-		);
+		apply_one_flick(*event.input.payload(), &users, &mut feeds, &mut events);
 	}
 }
 
 fn apply_one_flick(
 	flick: SkillMapFlick,
-	commands: &mut Commands,
-	assets: Option<&SkillMapTileAssets>,
 	users: &FlickUsers,
 	feeds: &mut Query<&mut FeedState>,
 	events: &mut MessageWriter<SkillMapEvent>,
-	cameras: &mut Query<
-		(&SkillMapId, &SkillMapMember, &mut Transform, &Projection),
-		(With<SkillMapViewportCamera>, Without<SkillMapCursor>),
-	>,
 ) {
 	if flick.throw() == Vec2::ZERO {
 		return;
 	}
-	for (map, member, mut transform, projection) in cameras.iter_mut() {
-		if !flick.addresses(member.user, member.session) {
+	for (actor, user, lock, held, status) in users {
+		if !held.0
+			|| lock.locked()
+			|| !flick.addresses(actor, user.maps)
+			|| status.is_some_and(|s| !s.is_delivered())
+		{
 			continue;
 		}
-		let Some((user, lock, held, status)) =
-			users.iter().find(|(user, _, _, _)| user.maps == member.session)
-		else {
-			continue;
-		};
-		if lock.locked() {
-			continue;
-		}
-		if !held.is_some_and(|flag| flag.0) {
-			continue;
-		}
-		if let Ok(mut feed) = feeds.get_mut(member.session) {
-			if status.is_none_or(|status| status.is_delivered()) && feed.strike(flick.throw()) {
-				events
-					.write(SkillMapEvent::Claim { user: member.user, kind: SkillKind::Rockadder });
-			}
-			continue;
-		}
-		let start = transform.translation.xy();
-		let delta = flick_delta(flick.throw(), view_region(projection), user.settings.flick_scale);
-		transform.translation.x += delta.x;
-		transform.translation.y += delta.y;
-		if let Some(assets) = assets {
-			bead_flick(
-				commands,
-				assets,
-				*map,
-				*member,
-				start,
-				start + delta,
-				transform.translation.z,
-			);
-		}
-	}
-}
-
-fn view_region(projection: &Projection) -> Vec2 {
-	if let Projection::Orthographic(ortho) = projection {
-		let size = ortho.area.size();
-		if size.min_element() > 8.0 {
-			return size;
-		}
-	}
-	map_view_extent()
-}
-
-/// Stick space → map. A unit throw crosses `scale` of the visible region, same way as the stick.
-pub fn flick_delta(stick: Vec2, region: Vec2, scale: f32) -> Vec2 {
-	stick * region * scale
-}
-
-fn bead_flick(
-	commands: &mut Commands,
-	assets: &SkillMapTileAssets,
-	map: SkillMapId,
-	member: SkillMapMember,
-	start: Vec2,
-	end: Vec2,
-	z: f32,
-) {
-	let span = end - start;
-	let length = span.length();
-	if length < 0.5 {
-		return;
-	}
-	let dir = span / length;
-	let count = ((length / BEAD_SPACING).floor() as u32).saturating_add(1).max(2);
-	for i in 0..count {
-		let t = i as f32 / (count - 1) as f32;
-		let p = start + dir * (length * t);
-		commands.spawn((
-			Name::new("skill-map-flick-bead"),
-			FlickBead { age: 0.0, max_age: BEAD_LIFE, start_scale: BEAD_START },
-			map,
-			member,
-			Mesh2d(assets.bead_mesh.clone()),
-			MeshMaterial2d(assets.cursor.clone()),
-			Transform::from_xyz(p.x, p.y, z - 0.2).with_scale(Vec3::splat(BEAD_START)),
-			render_layer(map),
-		));
-	}
-}
-
-pub fn tick_flick_beads(
-	time: Res<Time>,
-	mut commands: Commands,
-	mut beads: Query<(Entity, &mut FlickBead, &mut Transform)>,
-) {
-	let dt = time.delta_secs();
-	for (entity, mut bead, mut transform) in &mut beads {
-		bead.age = (bead.age + dt).min(bead.max_age);
-		let u = bead.age / bead.max_age;
-		let scale = bead.start_scale.lerp(BEAD_END, u);
-		transform.scale = Vec3::splat(scale);
-		if bead.age >= bead.max_age {
-			commands.entity(entity).despawn();
+		let Ok(mut feed) = feeds.get_mut(user.maps) else { continue };
+		if feed.strike(flick.throw()) {
+			events.write(SkillMapEvent::Claim { user: actor, kind: SkillKind::Rockadder });
 		}
 	}
 }
@@ -247,9 +104,10 @@ pub fn tick_flick_beads(
 #[cfg(test)]
 mod tests {
 	use super::*;
+	use crate::{SkillMapId, SkillMapMember, SkillMapViewportCamera};
 
 	#[test]
-	fn addressed_flick_moves_only_its_own_map() {
+	fn a_flick_never_pans_a_spatial_map() {
 		use crate::user::{spawn_skill_maps, SkillMapMember};
 
 		let mut app = App::new();
@@ -289,7 +147,7 @@ mod tests {
 		app.update();
 		let a = app.world().get::<Transform>(cam_a).expect("cam a").translation.xy();
 		let b = app.world().get::<Transform>(cam_b).expect("cam b").translation.xy();
-		assert!(a.x > 1.0, "addressed map should move, got {a}");
+		assert_eq!(a, Vec2::ZERO);
 		assert_eq!(b, Vec2::ZERO, "unrelated map must stay put");
 	}
 
@@ -398,13 +256,6 @@ mod tests {
 			.started());
 		assert_eq!(app.world_mut().resource_mut::<Messages<SkillMapEvent>>().drain().count(), 1);
 		Ok(())
-	}
-
-	#[test]
-	fn flick_follows_the_stick_across_a_tenth_of_the_view() {
-		let region = Vec2::new(91.2, 91.2);
-		assert_eq!(flick_delta(Vec2::X, region, 0.1), Vec2::new(9.12, 0.0));
-		assert_eq!(flick_delta(Vec2::Y, region, 0.1), Vec2::new(0.0, 9.12));
 	}
 
 	#[test]

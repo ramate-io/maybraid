@@ -15,11 +15,13 @@ pub struct ProjectileVisual {
 	pub length: f32,
 	pub radius: f32,
 	pub color: Color,
+	/// Only energy bolts leave a moving tail.
+	pub bolt_speed: Option<f32>,
 }
 
 impl ProjectileVisual {
 	pub const fn new(length: f32, radius: f32, color: Color) -> Self {
-		Self { length, radius, color }
+		Self { length, radius, color, bolt_speed: None }
 	}
 }
 

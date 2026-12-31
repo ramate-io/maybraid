@@ -78,12 +78,12 @@ impl Default for ContinuousHealthConfig {
 	fn default() -> Self {
 		Self {
 			bar_width: 120.0,
-			bar_height: 12.0,
+			bar_height: 10.0,
 			frame_thickness: 1.5,
-			corner_radius: 3.0,
-			fill_color_high: Color::srgb(0.35, 0.85, 0.45),
-			fill_color_mid: Color::srgb(0.95, 0.75, 0.22),
-			fill_color_low: Color::srgb(0.90, 0.22, 0.18),
+			corner_radius: 5.0,
+			fill_color_high: Color::srgb(0.28, 0.82, 0.71),
+			fill_color_mid: Color::srgb(0.98, 0.70, 0.30),
+			fill_color_low: Color::srgb(0.96, 0.33, 0.22),
 			trail_color: Color::srgba(0.95, 0.35, 0.30, 0.6),
 			trail_delay: 0.3,
 			trail_speed: 2.0,
@@ -236,7 +236,7 @@ pub(crate) fn spawn_meter_amount(
 		extra,
 		Text::new(initial),
 		TextFont { font_size: FontSize::Px(12.0), ..default() },
-		TextColor(Color::WHITE),
+		TextColor(menu_components::theme::HUD_INK),
 		Node { min_width: Val::Px(28.0), ..default() },
 		Pickable::IGNORE,
 	));
@@ -743,9 +743,9 @@ mod tests {
 	#[test]
 	fn meter_chrome_matches_the_health_defaults() {
 		let config = ContinuousHealthConfig::default();
-		assert_eq!(config.frame_node().height, Val::Px(12.0));
+		assert_eq!(config.frame_node().height, Val::Px(10.0));
 		assert_eq!(config.frame_node().padding.left, Val::Px(1.5));
-		assert_eq!(config.inner_radius(), 2.0);
+		assert_eq!(config.inner_radius(), 4.0);
 		assert_eq!(ContinuousHealthConfig::frame_fill(), Color::srgba(0.12, 0.13, 0.15, 0.9));
 	}
 

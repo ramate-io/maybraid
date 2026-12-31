@@ -1,29 +1,20 @@
 # Mobs
 
-- [`characters/`](characters/): characters define mob NPCs and noisy builders thereof. They include a species, an inventory, and a set of brains. We define four sets of noisy constructors: 
-    - **build:** base attribute adjustments for the character. 
-    - **species:** defines a species. 
-    - **inventory:** generates an appropriate inventory. 
-    - **brains:** defines a set of brains within a class hierarchy. 
+Discovery streams groups from the world surface. A deterministic 68% of
+400 m cells are eligible. Wild groups request 2–4 hosts and other generated
+groups request 2–5. Placement can yield fewer. Each group admits at most
+one hostile party, or two on a warfront. A separate 200 m homeostatic grid
+can add a peaceful encounter near the player.
 
-The user will then access a constructor `MobCharacter<Build, Species, Inventory, Brains>::from_num(num: f32)` that gives the character. 
-
-
-- [`scenes/`](scenes/): mobs compose rosters of characters and define mob intelligence brains. Hence we typically have `Mob<Roster, Intelligence>`.
-- [`barking/`](barking/): groups compose multiple mobs for a supposed mob cell. This is similar to forest cells where mobs are the groves. They differ from forest cells in that they map urbanization dependencies to form selection criteria. 
-
-For this version, we propose to take a direct gen model on available grove and urbanization types from `chico` and `richmond`. This will allow us to work out some initial rules before trying to take a step back and generalize. 
-
-Spawning APIs from groups targeting the Richmond Surface model `Arc<RichmonSurfaceModel>` (forgot if this is the actual name) to determine where reasonable spawn points are. We will likely make this its own crate. I'm not sure if we want to bake the Richmond type in here so that we have the right respawn brain, or if we author a patch system that will apply/make available the Richmond spawn points model at runtime. 
-
-Groups may put multiple mobs over the same area. We typically use large `400m` cells and allocate 2-12 mobs per cell. We may even use multiple groups over the same POI initialization to create a more dynamic feel.
+See [Kin crowds](characters/generated/README.md) for the renderer, console
+commands, comparison modes and repeatable capture examples.
 
 ## Implementation
 
 - [`characters/generated`](characters/generated/) provides `MobCharacter<Build, Species, Inventory, Brains>`,
   the resolved `CharacterSceneRecipe`, and `MobCharacterScenesPlugin`. A scene plant
   becomes the physical NPC controller, its real inventory bag and selected firearm,
-  the personality intelligence users, and a nested character-model LodScene.
+  the personality intelligence users, and a heading for the Kin renderer.
 - [`scenes`](scenes/) provides `Mob<Roster, Intelligence>` and the resolved `MobScene`
   semantic LodScene. Its always-on host owns roster, affiliations, POI/journey,
   travel, hunt, tether-lock, and respawn intelligence. Only High emits character
@@ -36,7 +27,7 @@ Groups may put multiple mobs over the same area. We typically use large `400m` c
   Dystopian groups plant on supplied urban-leaf / building disks. Pack members
   keep a ~2 m occupancy disk on High fulfill and death replace, remember the
   last few replace POIs, and meander with a per-slot score salt so they do not
-  stack on one pin. `MaybraidWorld` selects sparse 400 m mob cells
+  stack on one pin. `MaybraidWorld` selects 400 m mob cells
   from the live Richmond/Chico model configuration, generates them in a 3 km
   ring, and presents cell → group → `MobScene` hosts in a 1 km ring. Spawn
   elevation is resolved against composed Durham terrain and Richmond pads at
@@ -103,20 +94,19 @@ All species except the fish species are included.
 - **Roamer:** general exploring type. Local POI. Varied combat skills.
 - **Brawler:** replicates FFA behavior in real world. Creates an FFA saloon. Varied combat skills.
 
-## Mobs
+## Discovery encounters
 
-- **Herd:** 1-24 characters. Grazingers and maybe a Roamer or two. Mixed species within. Preference for herbivorous quadrupeds.  
-- **Pack:** 3-12 characters. Pack Hunters. One species. Preference for carnivorous quadrupeds.
-- **Raider:** 3-12 characters. Raiders and maybe a Roamer. Mixed bipeds within. Preference for bipeds.
-- **Guard:** 3-12 characters. Guards and maybe a Roamer. Mixed bipeds or quadrupeds within. Preference for bipeds or quadrupeds. Tending to have a most common species. 
-- **Pleb:** 10-24 characters. Civilians and maybe a Roamer.
-- **Rambles:** 1-12 characters. Roamers. Mixed species within. Prefence for either quadruped or biped as opposed to mixing across both. 
-- **Brawler:** 6-12 characters. Brawlers. Mixed species within. Bipeds. 
+The seeded patterns in [roster.rs](scenes/src/roster.rs) select up to three
+species for each encounter. Natural firearms require two Kin grip targets.
+Guards oppose raiders. Packs, raiders and brawlers recognize the player as
+a threat. The generic playground constructors keep their original ranges.
 
-## Groups
-
-- **Peaceful:** 2-12 mobs. Prioritize allocatig **Pleb** to urbanization triggers and **Herd** to vegetation triggers. 
-- **Wild:** 2-8 mobs. Allocate mix of **Raider**, **Herd**, **Pack**, and **Rambler** to form a balanced group. 
-- **Frontier:** 2-12 mobs. Prioritize **Guard**, **Raider**, and **Brawler** on urbanization triggers and **Herd** and **Pack** on vegetation triggers. 
-- **Warfront:** 2-12 mobs. Prioritize **Guard**, **Raider**, **Plebs**, and **Brawler** on urbanization triggers and **Herd** and **Pack** on vegetation triggers. 
-- **Dystopian:** 2-12 mobs. Prioritize **Guard** and **Pleb** on urbanization triggers and **Herd** on vegetation triggers. 
+| Family | Members | Example |
+| --- | ---: | --- |
+| Herd | 2–10 | Hars and Ylter grazing together |
+| Pack | 3–7 | A single species of Brenal, Claber or Croconot |
+| Raider | 3–6 | Mygr with Brodler |
+| Guard | 3–6 | Braidman with Wumbus |
+| Pleb | 10–14 | Kappler, Tipple and Topple |
+| Rambles | 1–7 | One or two Thumplus, or a traveling band |
+| Brawler | 6–9 | Wumbus, Lero and Mygr |

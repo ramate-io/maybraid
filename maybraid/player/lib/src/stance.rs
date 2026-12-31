@@ -3,7 +3,7 @@
 use bevy::prelude::*;
 use character_animations::animations::Squat;
 use character_rigs::humanoid::LegSegmentLengths;
-use characters::{CharacterRoot, LocomotionCapsule, TerrainPitch};
+use characters::{CharacterRoot, LocomotionCapsule, RigSkeletonKind, TerrainPitch};
 use damage::HeadshotBand;
 
 use crate::body::{apply_locomotion_capsule, CharacterController, Jumping};
@@ -179,25 +179,24 @@ pub(crate) fn apply_stance_hulls(
 
 /// Prone uses a long wheelbase and full pitch weight so the visual follows slope.
 pub(crate) fn sync_stance_pitch(
-	stances: Query<(Entity, &CharacterStance, &RestLocomotionCapsule), With<CharacterController>>,
+	stances: Query<(&CharacterStance, &RestLocomotionCapsule), With<CharacterController>>,
 	mut visuals: Query<(&mut TerrainPitch, &ChildOf), With<CharacterRoot>>,
 ) {
-	for (body, stance, rest) in &stances {
-		for (mut pitch, child) in &mut visuals {
-			if child.parent() != body {
-				continue;
-			}
-			match stance.kind {
-				StanceKind::Prone => {
-					pitch.pitch_weight = 1.0;
-					pitch.half_span = rest.0.half_height().max(0.7);
-					pitch.support_locked = false;
-				}
-				StanceKind::Stand | StanceKind::Squat => {
-					pitch.pitch_weight = 0.4;
-					pitch.half_span = 0.22;
-				}
-			}
+	for (mut pitch, child) in &mut visuals {
+		// Quadrupeds lock a measured wheelbase from the shoulder/hip
+		// girdles. The short standing probe would erase it every frame.
+		if pitch.skeleton != RigSkeletonKind::Humanoid {
+			continue;
+		}
+		let Ok((stance, rest)) = stances.get(child.parent()) else { continue };
+		let (weight, span) = if stance.is_prone() {
+			(1.0, rest.0.half_height().max(0.7))
+		} else {
+			(pitch.skeleton.default_pitch_weight(), pitch.skeleton.default_half_span())
+		};
+		if (pitch.pitch_weight, pitch.half_span) != (weight, span) {
+			pitch.pitch_weight = weight;
+			pitch.half_span = span;
 		}
 	}
 }
@@ -392,6 +391,29 @@ mod tests {
 		let squat = LocomotionCapsule::HUMANOID.squat(squat_drop());
 		if (live.length - squat.length).abs() > 1e-5 {
 			return Err(anyhow!("re-stamp stand hull must be reconciled back to squat"));
+		}
+		Ok(())
+	}
+
+	#[test]
+	fn grounded_stances_keep_the_measured_quadruped_support() -> Result<()> {
+		let mut app = App::new();
+		app.add_systems(Update, sync_stance_pitch);
+		let body = app
+			.world_mut()
+			.spawn((CharacterController, RestLocomotionCapsule(LocomotionCapsule::HUMANOID)))
+			.id();
+		let mut pitch = TerrainPitch::new(RigSkeletonKind::Quadruped, 1.2, 0.45);
+		let front = Some(Vec3::Z * 0.8);
+		let hind = Some(Vec3::NEG_Z * 0.8);
+		pitch.record_girdles(front, front, hind, hind);
+		let visual = app.world_mut().spawn((CharacterRoot, ChildOf(body), pitch)).id();
+		for kind in [StanceKind::Stand, StanceKind::Prone, StanceKind::Squat] {
+			app.world_mut().entity_mut(body).insert(CharacterStance::settled(kind));
+			app.update();
+			let pitch = app.world().get::<TerrainPitch>(visual).ok_or_else(|| anyhow!("pitch"))?;
+			assert_eq!((pitch.half_span, pitch.pitch_weight), (0.8, 1.0));
+			assert!(pitch.support_locked);
 		}
 		Ok(())
 	}

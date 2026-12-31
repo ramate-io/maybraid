@@ -27,12 +27,14 @@ pub(crate) struct SkillMapIconPaint {
 	stem: String,
 	booth: Entity,
 	image: Handle<Image>,
+	seal: Handle<Image>,
 	frames: u32,
 }
 
 pub(crate) fn realize_skill_map_capture_hosts(
 	mut commands: Commands,
 	mut slots: ResMut<SkillMapPaintSlots>,
+	assets: Res<AssetServer>,
 	mut submitted: ResMut<SkillMapIconSubmitted>,
 	mut client: CaptureClient,
 	subjects: Option<Res<ItemCaptureSubjects>>,
@@ -69,20 +71,27 @@ pub(crate) fn realize_skill_map_capture_hosts(
 				Visibility::default(),
 			))
 			.id();
-		let image = spawn_skill_map_paint_view(
+		let (image, seal) = spawn_skill_map_icon_view(
 			&mut commands,
 			&mut client.images,
 			&tiles,
+			&assets,
 			spec,
 			map_id,
-			PAINT_PX,
 			booth,
 		);
-		commands.spawn(SkillMapIconPaint { id, stem: item.name(), booth, image, frames: 0 });
+		commands.spawn(SkillMapIconPaint { id, stem: item.name(), booth, image, seal, frames: 0 });
 	}
 
 	let mut finished = Vec::new();
 	for (entity, mut paint) in &mut paints {
+		// Wait for actual image readiness, even on a cold boot. If a mod
+		// omits the artwork, fall back to the underlying seeded map.
+		if !assets.is_loaded(&paint.seal)
+			&& !matches!(assets.load_state(&paint.seal), bevy::asset::LoadState::Failed(_))
+		{
+			continue;
+		}
 		paint.frames = paint.frames.saturating_add(1);
 		if paint.frames < PAINT_SETTLE_FRAMES {
 			continue;
@@ -143,4 +152,32 @@ mod tests {
 		let mut system = IntoSystem::into_system(realize_skill_map_capture_hosts);
 		system.initialize(app.world_mut());
 	}
+}
+
+/// The icon is the real seeded camera with one transparent inscription.
+/// Return both handles so capture can wait for the last texture to load.
+pub fn spawn_skill_map_icon_view(
+	commands: &mut Commands,
+	images: &mut Assets<Image>,
+	tiles: &SkillMapTileAssets,
+	assets: &AssetServer,
+	spec: character_items::SkillMapSpec,
+	map_id: SkillMapId,
+	booth: Entity,
+) -> (Handle<Image>, Handle<Image>) {
+	let image = spawn_skill_map_paint_view(commands, images, tiles, spec, map_id, PAINT_PX, booth);
+	// The map remains visible through the open rune. Reuse the paint camera
+	// and keep this sprite off the live map and its collision layer.
+	let seal: Handle<Image> = assets.load(format!("skill-map/{}.png", spec.kind.label()));
+	let span = match spec.kind.category() {
+		character_items::SkillMapCategory::Map => crate::preview::catalog_world_span(),
+		character_items::SkillMapCategory::Feed => crate::viewport::map_view_extent().x,
+	};
+	commands.spawn((
+		Sprite { image: seal.clone(), custom_size: Some(Vec2::splat(span * 0.76)), ..default() },
+		crate::map::render_layer(map_id),
+		Transform::from_xyz(0., 0., 0.9),
+		ChildOf(booth),
+	));
+	(image, seal)
 }

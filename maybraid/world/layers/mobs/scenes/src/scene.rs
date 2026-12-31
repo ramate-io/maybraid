@@ -79,6 +79,14 @@ impl MobScene {
 		Mob::of_kind(kind, num).into_scene()
 	}
 
+	/// Streamed and homeostatic encounters share the same population rules.
+	/// Explicitly spawned scenes keep the full roster range and combat setup.
+	pub fn for_world(kind: MobKind, num: f32) -> Self {
+		let intelligence = MobBrain::for_world(kind);
+		let roster = MobRosterRecipe::for_world(kind, num, intelligence.leash);
+		Mob { num, kind, roster, intelligence }.into_scene()
+	}
+
 	pub fn with_high_radius(mut self, radius: f32) -> Self {
 		self.high_radius = radius.max(1.0);
 		// Existing playground overrides keep their original single boundary.
@@ -237,6 +245,45 @@ mod tests {
 			bounds: &bounds,
 		};
 		f(&lod_ref)
+	}
+
+	#[test]
+	fn world_encounters_cover_the_terrestrial_catalog_in_small_groups() {
+		use std::collections::HashSet;
+
+		let mut seen = HashSet::new();
+		for kind in MobKind::VALUES {
+			for seed in 1..=32 {
+				let scene = MobScene::for_world(kind, seed as f32);
+				let members = &scene.mob.roster.members;
+				let (min, max) = kind.count_range();
+				assert!((min..=max.min(14)).contains(&members.len()));
+				let mut species = HashSet::new();
+				for member in members {
+					let character = &member.character;
+					species.insert(character.species);
+					if matches!(kind, MobKind::Raider | MobKind::Guard | MobKind::Brawler) {
+						assert!(character.armed());
+					}
+					if !character.species.has_grips() {
+						assert!(!character.armed());
+					}
+					if character.species == CharacterSpecies::Thumplus {
+						assert_eq!(kind, MobKind::Rambles);
+						assert!(members.len() <= 2);
+					}
+				}
+				assert!(species.len() <= 3);
+				if kind == MobKind::Pack {
+					assert_eq!(species.len(), 1);
+				}
+				if matches!(kind, MobKind::Pack | MobKind::Herd) {
+					assert!(species.iter().all(|s| s.is_quadruped()));
+				}
+				seen.extend(species);
+			}
+		}
+		assert_eq!(seen, HashSet::from(CharacterSpecies::VALUES));
 	}
 
 	#[test]

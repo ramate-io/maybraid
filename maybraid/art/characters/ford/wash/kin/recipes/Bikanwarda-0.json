@@ -1,0 +1,12 @@
+{
+  "fit": "Bikanwarda",
+  "palette": "ford",
+  "swap": {
+    "hide": "Bikanwarda.hide.0",
+    "gaze": "Bikanwarda.gaze.0",
+    "ears": "Bikanwarda.ears.0",
+    "ivory": "Bikanwarda.ivory.0",
+    "crown": "Bikanwarda.crown.0"
+  },
+  "dyes": {}
+}

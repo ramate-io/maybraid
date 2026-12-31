@@ -1,4 +1,4 @@
-//! Text menu whose active row inverts to a navy-on-yellow tag.
+//! Text menu whose active row inverts to an ink-on-gold tag.
 
 use bevy::math::Rot2;
 use bevy::prelude::*;
@@ -24,8 +24,8 @@ use crate::theme::{
 	DESCRIPTION_FONT_SIZE, DESCRIPTION_PANE_LEFT_PERCENT, FOCUS_TAG_GAP, FOCUS_TAG_PAD_X,
 	FOCUS_TAG_PAD_Y, FOCUS_TAG_RADIUS, ITEM_FONT_SIZE, ITEM_ROW_GAP, OBJECTIVE_MARKER_BORDER,
 	OBJECTIVE_MARKER_FONT_SIZE, OBJECTIVE_MARKER_OFFSET_Y, OBJECTIVE_MARKER_PAD_X,
-	OBJECTIVE_MARKER_PAD_Y, OBJECTIVE_MARKER_RADIUS, TEXT_DEEP_BLUE, TEXT_LIME, TEXT_PURPLE,
-	TEXT_SALMON, TEXT_YELLOW, TEXT_YELLOW_FAINT, TILE_FOCUS_PAD,
+	OBJECTIVE_MARKER_PAD_Y, OBJECTIVE_MARKER_RADIUS, RIVER_GOLD, RIVER_MIST, RIVER_PAPER,
+	TEXT_DEEP_BLUE, TEXT_YELLOW, TILE_FOCUS_PAD,
 };
 
 /// Marker on a text-cursor column. Shares [`TextMenu`] selection with the plain column.
@@ -52,18 +52,17 @@ impl MenuObjectiveKind {
 	pub fn label(self) -> &'static str {
 		match self {
 			Self::ComingSoon => "Coming Soon",
-			Self::TemporarilyRemoved => "Temporarily Removed",
+			Self::TemporarilyRemoved => "Rebuilding",
 			Self::StartHere => "Start Here",
-			Self::NeedsCharacter => "Needs Character.",
+			Self::NeedsCharacter => "Create a character",
 			Self::Selected => "Selected",
 		}
 	}
 
 	pub fn color(self) -> Color {
 		match self {
-			Self::ComingSoon | Self::TemporarilyRemoved => TEXT_PURPLE,
-			Self::StartHere | Self::Selected => TEXT_LIME,
-			Self::NeedsCharacter => TEXT_SALMON,
+			Self::ComingSoon | Self::TemporarilyRemoved => RIVER_MIST,
+			Self::StartHere | Self::Selected | Self::NeedsCharacter => RIVER_GOLD,
 		}
 	}
 
@@ -450,8 +449,8 @@ pub struct ScreenBackPressed;
 /// on the main list cannot fire it.
 pub fn screen_back_scene() -> impl Scene + 'static {
 	let children: Vec<Box<dyn Scene>> = vec![Box::new(focus_tag_scene(
-		cursor_label_scene(String::from("Back"), TextColumnAlign::Start, TEXT_YELLOW),
-		TEXT_YELLOW,
+		cursor_label_scene(String::from("Back"), TextColumnAlign::Start, RIVER_PAPER),
+		RIVER_PAPER,
 		false,
 		false,
 	))];
@@ -494,8 +493,8 @@ pub struct ScreenEditPressed;
 
 pub fn screen_edit_scene() -> impl Scene + 'static {
 	let children: Vec<Box<dyn Scene>> = vec![Box::new(focus_tag_scene(
-		cursor_label_scene(String::from("Edit"), TextColumnAlign::Start, TEXT_YELLOW),
-		TEXT_YELLOW,
+		cursor_label_scene(String::from("Edit"), TextColumnAlign::Start, RIVER_PAPER),
+		RIVER_PAPER,
 		false,
 		false,
 	))];
@@ -626,12 +625,12 @@ fn rotary_caption_scene(
 	objective_visible: bool,
 ) -> impl Scene + 'static {
 	let mut texts: Vec<Box<dyn Scene>> =
-		vec![Box::new(rotary_caption_line_scene(label, RotaryLayout::LABEL_PX, TEXT_YELLOW))];
+		vec![Box::new(rotary_caption_line_scene(label, RotaryLayout::LABEL_PX, RIVER_PAPER))];
 	if let Some(subtext) = subtext {
 		texts.push(Box::new(rotary_caption_line_scene(
 			subtext,
 			RotaryLayout::SUBTEXT_PX,
-			TEXT_YELLOW_FAINT,
+			RIVER_MIST,
 		)));
 	}
 	let mut children: Vec<Box<dyn Scene>> = vec![Box::new(bsn! {
@@ -702,7 +701,7 @@ fn subtext_caption_scene(subtext: String, align: TextColumnAlign) -> impl Scene 
 				font: FontSourceTemplate::Handle(BARLOW_SEMIBOLD),
 				font_size: px(DESCRIPTION_FONT_SIZE),
 			}
-			TextColor(TEXT_YELLOW_FAINT)
+			TextColor(RIVER_MIST)
 			TextLayout::new(justify, bevy::text::LineBreak::NoWrap)
 			Pickable::IGNORE
 		]
@@ -810,7 +809,11 @@ fn objective_marker_scene(kind: MenuObjectiveKind, visibility: Visibility) -> im
 	let marker = kind.marker();
 	let label = marker.label.clone();
 	let color = marker.color;
-	let fill = color.with_alpha(0.14);
+	let fill = if kind == MenuObjectiveKind::Selected {
+		crate::theme::RIVER_INK
+	} else {
+		color.with_alpha(0.14)
+	};
 	let children: Vec<Box<dyn Scene>> = vec![Box::new(bsn! {
 		~{Text::new(label)}
 		TextFont {
@@ -916,7 +919,7 @@ mod tests {
 	use super::{MenuObjectiveKind, RotaryMenu, TextCursorColumn, TextCursorRow};
 	use crate::controls::rotary::RotaryLayout;
 	use crate::single_select::{TextColumnAlign, TextColumnAnchor};
-	use crate::theme::{OBJECTIVE_MARKER_FONT_SIZE, TEXT_LIME, TEXT_PURPLE, TEXT_SALMON};
+	use crate::theme::{OBJECTIVE_MARKER_FONT_SIZE, RIVER_GOLD, RIVER_MIST};
 	use crate::ITEM_FONT_SIZE;
 
 	#[derive(Clone, Copy)]
@@ -927,15 +930,15 @@ mod tests {
 	#[test]
 	fn objective_kind_copy_and_color() {
 		assert_eq!(MenuObjectiveKind::ComingSoon.label(), "Coming Soon");
-		assert_eq!(MenuObjectiveKind::TemporarilyRemoved.label(), "Temporarily Removed");
+		assert_eq!(MenuObjectiveKind::TemporarilyRemoved.label(), "Rebuilding");
 		assert_eq!(MenuObjectiveKind::StartHere.label(), "Start Here");
-		assert_eq!(MenuObjectiveKind::NeedsCharacter.label(), "Needs Character.");
+		assert_eq!(MenuObjectiveKind::NeedsCharacter.label(), "Create a character");
 		assert_eq!(MenuObjectiveKind::Selected.label(), "Selected");
-		assert_eq!(MenuObjectiveKind::ComingSoon.color(), TEXT_PURPLE);
-		assert_eq!(MenuObjectiveKind::TemporarilyRemoved.color(), TEXT_PURPLE);
-		assert_eq!(MenuObjectiveKind::StartHere.color(), TEXT_LIME);
-		assert_eq!(MenuObjectiveKind::NeedsCharacter.color(), TEXT_SALMON);
-		assert_eq!(MenuObjectiveKind::Selected.color(), TEXT_LIME);
+		assert_eq!(MenuObjectiveKind::ComingSoon.color(), RIVER_MIST);
+		assert_eq!(MenuObjectiveKind::TemporarilyRemoved.color(), RIVER_MIST);
+		assert_eq!(MenuObjectiveKind::StartHere.color(), RIVER_GOLD);
+		assert_eq!(MenuObjectiveKind::NeedsCharacter.color(), RIVER_GOLD);
+		assert_eq!(MenuObjectiveKind::Selected.color(), RIVER_GOLD);
 	}
 
 	#[test]
@@ -977,10 +980,10 @@ mod tests {
 	#[test]
 	fn live_tag_hugs_the_label_not_the_row() {
 		use crate::controls::focus::FocusTag;
-		use crate::theme::{FOCUS_TAG_PAD_X, TEXT_DEEP_BLUE, TEXT_YELLOW};
+		use crate::theme::{FOCUS_TAG_PAD_X, RIVER_INK, RIVER_PAPER};
 		assert!(FOCUS_TAG_PAD_X > 0.0);
-		assert_eq!(FocusTag::fill(true, false), TEXT_YELLOW);
-		assert_eq!(FocusTag::text(true, false, TEXT_YELLOW), TEXT_DEEP_BLUE);
+		assert_eq!(FocusTag::fill(true, false), crate::theme::RIVER_GOLD);
+		assert_eq!(FocusTag::text(true, false, RIVER_PAPER), RIVER_INK);
 	}
 
 	#[test]

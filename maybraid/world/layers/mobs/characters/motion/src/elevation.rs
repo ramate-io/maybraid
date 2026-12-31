@@ -108,7 +108,7 @@ pub fn apply_terrain_pitch<P>(
 			if heading.0 != yaw_facing {
 				heading.0 = yaw_facing;
 			}
-			let ray_facing = pitch.sample_facing(yaw_facing);
+			let ray_facing = pitch.stable_sample_facing(yaw_facing, dt);
 			let right = Vec3::new(yaw_facing.z, 0.0, -yaw_facing.x);
 
 			let (exclude, suspend) = ancestor_exclude(Some(entity), &child_of, &suspended);

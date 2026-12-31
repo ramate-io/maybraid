@@ -37,6 +37,14 @@ impl Default for MobBrain {
 
 impl MobBrain {
 	pub fn for_kind(kind: MobKind) -> Self {
+		Self::new(kind, true)
+	}
+
+	pub(crate) fn for_world(kind: MobKind) -> Self {
+		Self::new(kind, kind.hostile_to_player())
+	}
+
+	fn new(kind: MobKind, hostile_to_player: bool) -> Self {
 		let (leash, travel, journey) = match kind {
 			MobKind::Herd => (24.0, Some(MobTravel::new(1.7)), true),
 			MobKind::Pack => (16.0, Some(MobTravel::new(4.0)), true),
@@ -50,7 +58,7 @@ impl MobBrain {
 			kind,
 			leash,
 			interests: interests(kind),
-			affiliations: MobAffiliations::new(affiliations(kind)),
+			affiliations: MobAffiliations::new(affiliations(kind, hostile_to_player)),
 			respawn: MobRespawn::default(),
 			travel,
 			journey,
@@ -119,12 +127,13 @@ fn interests(kind: MobKind) -> PoiInterests {
 	}
 }
 
-fn affiliations(kind: MobKind) -> Affiliations {
+fn affiliations(kind: MobKind, hostile_to_player: bool) -> Affiliations {
 	let own = group(kind);
 	let mut affiliations = Affiliations::default();
 	affiliations.join(own, AffiliationStrength::permanent(1.0));
-	// Personality decides whether a known player threat is fought or evaded.
-	affiliations.antagonize(PLAYER_GROUP, AffiliationStrength::permanent(1.0));
+	if hostile_to_player {
+		affiliations.antagonize(PLAYER_GROUP, AffiliationStrength::permanent(1.0));
+	}
 	match kind {
 		MobKind::Pack => {
 			affiliations.antagonize(HERD_GROUP, AffiliationStrength::permanent(1.0));
@@ -166,6 +175,19 @@ const fn group(kind: MobKind) -> ThreatGroupId {
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn world_guards_protect_passersby_from_raiders_without_targeting_them() {
+		let player = player_affiliations(ThreatId(1));
+		let raider = MobBrain::for_world(MobKind::Raider).affiliations.for_member(ThreatId(2));
+		let guard = MobBrain::for_world(MobKind::Guard).affiliations.for_member(ThreatId(3));
+		assert!(guard.threat_weight(&raider, 0.0) > 0.0);
+		for kind in MobKind::VALUES {
+			let member = MobBrain::for_world(kind).affiliations.for_member(ThreatId(4));
+			let hostile = matches!(kind, MobKind::Pack | MobKind::Raider | MobKind::Brawler);
+			assert_eq!(member.threat_weight(&player, 0.0) > 0.0, hostile, "{kind:?}");
+		}
+	}
 
 	#[test]
 	fn every_mob_family_recognizes_the_player_group_as_hostile() {

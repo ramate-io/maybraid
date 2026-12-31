@@ -28,6 +28,14 @@ pub enum FirearmMesh {
 }
 
 impl FirearmMesh {
+	pub(crate) const fn relic(self) -> Finish {
+		match self {
+			FirearmMesh::Snailer => Finish::Tern,
+			FirearmMesh::Samsonist | FirearmMesh::Reltor => Finish::Sandpiper,
+			FirearmMesh::Silopup | FirearmMesh::Bullpup => Finish::Redstart,
+		}
+	}
+
 	pub const VALUES: &'static [Self] =
 		&[Self::Bullpup, Self::Silopup, Self::Reltor, Self::Samsonist, Self::Snailer];
 
@@ -512,10 +520,37 @@ impl Default for FirearmLooks {
 	}
 }
 
+/// Cosmetic treatment. Never changes the roll, ammo, or ballistics.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+#[serde(rename_all = "kebab-case")]
+pub enum Finish {
+	#[default]
+	Original,
+	Sandpiper,
+	Tern,
+	Redstart,
+}
+impl Finish {
+	pub const ALL: [Self; 4] = [Self::Original, Self::Sandpiper, Self::Tern, Self::Redstart];
+	pub const fn label(self) -> &'static str {
+		match self {
+			Self::Original => "Original",
+			Self::Sandpiper => "Sandpiper",
+			Self::Tern => "Tern",
+			Self::Redstart => "Redstart",
+		}
+	}
+	pub fn cycle(self, d: i32) -> Self {
+		Self::ALL[(self as i64 + i64::from(d)).rem_euclid(4) as usize]
+	}
+}
+
 /// Full firearm identity used to hash stats and rebuild the kit at spawn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub struct FirearmSpec {
+	#[serde(default)]
+	pub finish: Finish,
 	pub kit: FirearmKitSpec,
 	pub scales: FirearmScales,
 	pub looks: FirearmLooks,
@@ -526,6 +561,7 @@ impl FirearmSpec {
 	/// Concept kit, rest scale, brushed metal, natural, plain laser.
 	pub fn from_mesh(mesh: FirearmMesh) -> Self {
 		Self {
+			finish: Finish::Original,
 			kit: mesh.concept_kit(),
 			scales: FirearmScales::UNIT,
 			looks: FirearmLooks::uniform(FirearmMaterial::BrushedMetal, ItemColor::Natural),
@@ -533,8 +569,26 @@ impl FirearmSpec {
 		}
 	}
 
+	/// The stat body is retained even when a relic supplies the visible kit.
+	pub const fn label(self) -> &'static str {
+		match self.finish {
+			Finish::Original => self.kit.body.label(),
+			finish => finish.label(),
+		}
+	}
+
+	pub const fn path(self) -> &'static str {
+		match self.finish {
+			Finish::Original => self.kit.body.path(),
+			Finish::Sandpiper => "items/guns/relics/Sandpiper-body.glb",
+			Finish::Tern => "items/guns/relics/Tern-body.glb",
+			Finish::Redstart => "items/guns/relics/Redstart-body.glb",
+		}
+	}
+
 	pub fn roll(rng: &mut ItemRng, body: FirearmMesh) -> Self {
 		Self {
+			finish: body.relic(),
 			kit: FirearmKitSpec {
 				body,
 				barrel: *rng.choose(FirearmBarrel::VALUES).unwrap_or(&FirearmBarrel::None),

@@ -61,20 +61,17 @@ pub fn definition(
 	EffectDefinition::new(
 		SPIRIT_SPAWN,
 		[
-			EffectLayer::particle(gather_wisps.clone()),
-			EffectLayer::particle(gather_wisps).with_scale(1.18).with_delay(0.22),
+			EffectLayer::particle(gather_wisps),
 			EffectLayer::particle(gather_crackle).with_delay(0.08),
 			EffectLayer::light(spirit_energy::aura_light()).with_delay(0.12),
 			EffectLayer::light(spirit_energy::core_flash()).with_delay(1.18),
-			EffectLayer::particle(streaks.clone()).with_delay(1.16),
+			EffectLayer::particle(streaks).with_delay(1.16),
 			EffectLayer::particle(embers).with_delay(1.2),
-			EffectLayer::particle(streaks).with_scale(1.12).with_delay(1.42),
 			EffectLayer::particle(peel_wisps.clone()).with_scale(0.85).with_delay(1.38),
 			EffectLayer::particle(peel_crackle.clone()).with_delay(1.45),
-			EffectLayer::particle(peel_wisps.clone()).with_scale(1.05).with_delay(1.95),
-			EffectLayer::particle(peel_crackle).with_scale(1.15).with_delay(2.2),
-			EffectLayer::particle(peel_wisps.clone()).with_scale(1.22).with_delay(2.5),
-			EffectLayer::particle(peel_wisps).with_scale(1.4).with_delay(2.95),
+			EffectLayer::particle(peel_wisps.clone()).with_scale(0.92).with_delay(1.95),
+			EffectLayer::particle(peel_crackle).with_scale(1.32).with_delay(2.05),
+			EffectLayer::particle(peel_wisps).with_scale(0.64).with_delay(2.95),
 		],
 	)
 }

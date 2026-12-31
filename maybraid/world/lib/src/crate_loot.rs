@@ -573,7 +573,7 @@ mod tests {
 			.map_err(|error| anyhow::anyhow!("{error:?}"))?;
 		assert!(world.get::<LidSwing>(lid).is_none());
 		assert_eq!(world.query::<&WorldStash>().iter(&world).count(), 1);
-		assert_eq!(world.query::<&crate::stash::StashDisplayedItem>().iter(&world).count(), 1);
+		assert_eq!(world.query::<&crate::stash::StashDisplayedItem>().iter(&world).count(), 0);
 		let open = world.get::<Transform>(lid).ok_or_else(|| anyhow::anyhow!("lid"))?;
 		assert!(open.rotation.angle_between(Quat::IDENTITY) > 1.0);
 

@@ -1,15 +1,15 @@
 //---------------------------------------------------------
-// Shared fireball bead: short object-space tail, one material for all.
+// Opaque core and translucent, cooling wake.
 // Pose and scale live on Transform. Flight is object +Y.
 //---------------------------------------------------------
 
 import bevy_pbr::render::mesh_functions;
-import bevy_pbr::render::forward_io::{Vertex, UncompressedVertex, decompress_vertex};
-import bevy_pbr::render::forward_io::VertexOutput;
+import bevy_pbr::render::forward_io::{Vertex, decompress_vertex};
+
 import bevy_pbr::render::view_transformations::position_world_to_clip;
 import bevy_pbr::render::mesh_view_bindings::view;
 import bevy_pbr::render::mesh_view_bindings::globals;
-import bevy_core_pipeline::tonemapping::tone_mapping;
+
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(0)
 var<uniform> base_color: vec4<f32>;
@@ -44,79 +44,67 @@ fn value_noise_3d(p: vec3<f32>) -> f32 {
     return mix(mix(nx00, nx10, f.y), mix(nx01, nx11, f.y), f.z);
 }
 
-fn displace_local(local: vec3<f32>, normal: vec3<f32>, instance_index: u32) -> vec3<f32> {
-    let t = globals.time + f32(instance_index) * 0.17;
-    let boil = value_noise_3d(local * 2.2 + vec3<f32>(t * 1.7, f32(instance_index) * 0.03, -t));
-    var p = local + normal * ((boil - 0.5) * 0.14);
+fn displace_local(local: vec3<f32>, normal: vec3<f32>) -> vec3<f32> {
+    let t = globals.time;
+    let boil = value_noise_3d(local * 2.2 + vec3<f32>(t * 1.7, 0., -t));
+    var p = local + normal * ((boil - 0.5) * 0.43);
     if p.y > 0.0 {
         let r = length(p);
         if r > 1e-4 {
-            p = mix(p, normalize(p) * FIREBALL_RADIUS, 0.72);
+            p = mix(p, normalize(p) * FIREBALL_RADIUS, 0.36);
         }
         return p;
     }
     let aft = saturate(-p.y / FIREBALL_RADIUS);
     p.y -= aft * aft * TAIL;
-    let pinch = 1.0 - aft * 0.4;
+    let pinch = 1.0 - aft * 0.67;
     p.x *= pinch;
     p.z *= pinch;
     return p;
 }
 
+struct Flame {
+    @builtin(position) position:vec4<f32>,
+    @location(0) world_position:vec3<f32>,
+    @location(1) world_normal:vec3<f32>,
+    @location(2) uv:vec2<f32>,
+    @location(3) width:f32,
+}
+
 @vertex
-fn vertex(packed_vertex: Vertex) -> VertexOutput {
-    let vertex_no_morph = decompress_vertex(packed_vertex, packed_vertex.instance_index);
-    var out: VertexOutput;
-    var vertex = vertex_no_morph;
-    let world_from_local = mesh_functions::get_world_from_local(vertex_no_morph.instance_index);
-    @if(VERTEX_NORMALS)
-    let normal = vertex.normal;
-    @if(VERTEX_NORMALS)
-    out.world_normal = mesh_functions::mesh_normal_local_to_world(
-        vertex.normal,
-        vertex_no_morph.instance_index,
-    );
-    @if(!VERTEX_NORMALS)
-    let normal = vec3<f32>(0.0, 1.0, 0.0);
-    @if(!VERTEX_NORMALS)
-    out.world_normal = vec3<f32>(0.0, 1.0, 0.0);
-    @if(VERTEX_POSITIONS)
-    let local = displace_local(vertex.position, normal, vertex_no_morph.instance_index);
-    @if(VERTEX_POSITIONS)
-    out.world_position = mesh_functions::mesh_position_local_to_world(
-        world_from_local,
-        vec4<f32>(local, 1.0),
-    );
-    @if(VERTEX_POSITIONS)
-    out.position = position_world_to_clip(out.world_position.xyz);
-    @if(VERTEX_UVS_A)
-    out.uv = vertex.uv;
-    @if(VERTEX_UVS_B)
-    out.uv_b = vertex.uv_b;
-    @if(VERTEX_TANGENTS)
-    out.world_tangent = mesh_functions::mesh_tangent_local_to_world(
-        world_from_local,
-        vertex.tangent,
-        vertex_no_morph.instance_index,
-    );
-    @if(VERTEX_COLORS)
-    out.color = vertex.color;
-    @if(VERTEX_OUTPUT_INSTANCE_INDEX)
-    out.instance_index = vertex_no_morph.instance_index;
-    @if(VISIBILITY_RANGE_DITHER)
-    out.visibility_range_dither = mesh_functions::get_visibility_range_dither_level(
-        vertex_no_morph.instance_index,
-        world_from_local[3],
-    );
+fn vertex(packed:Vertex)->Flame {
+    let v=decompress_vertex(packed,packed.instance_index);
+    let world=mesh_functions::get_world_from_local(v.instance_index);
+    var out:Flame;
+    let p=displace_local(v.position,v.normal);
+    out.world_position=(world*vec4<f32>(p,1.)).xyz;
+    out.world_normal=mesh_functions::mesh_normal_local_to_world(v.normal,v.instance_index);
+    out.position=position_world_to_clip(out.world_position);
+    out.width=length(world[0].xyz);
+    out.uv=v.uv;
     return out;
 }
 
 @fragment
-fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
+fn fragment(mesh: Flame) -> @location(0) vec4<f32> {
     let n = normalize(mesh.world_normal);
     let v = normalize(view.world_position.xyz - mesh.world_position.xyz);
     let facing = saturate(dot(n, v));
-    let core = vec3<f32>(1.0, 0.95, 0.62);
-    let color = mix(base_color.xyz, core, facing * facing);
-    return tone_mapping(vec4<f32>(color * 1.55, 1.0), view.color_grading);
+    // Curl the surface bands back from the white centre toward a burnt edge.
+    let h = mesh.uv.y;
+    let a = mesh.uv.x*6.283185 + h*4. - globals.time*3.1;
+    let p = vec3<f32>(cos(a),sin(a),h*3.8+globals.time*4.5);
+    let wave = value_noise_3d(p*2.1) + 0.31*value_noise_3d(p*5.);
+    let heat = 0.65*facing + 0.54*wave + 0.095*cos(4.*a+5.*wave);
+    let shell = mix(vec3<f32>(0.36,0.024,0.008),base_color.rgb,smoothstep(0.27,0.6,heat));
+    let gold = mix(shell,vec3<f32>(1.62,0.62,0.046),smoothstep(0.61,0.67,heat));
+    let core = mix(gold,vec3<f32>(2.6,1.96,0.64),smoothstep(0.79,0.87,heat));
+    if base_color.w<0.9 {
+        // Bank the flame into darker smoke as the damaging trail thins.
+        let width=mesh.width;
+        let fire=smoothstep(0.37,0.88,width+0.32*wave-0.18);
+        let pigment=mix(vec3<f32>(0.15,0.045,0.019),mix(base_color.rgb,core,fire),fire);
+        return vec4<f32>(pigment,base_color.w*smoothstep(0.04,0.46,width)*smoothstep(0.31,0.78,heat));
+    }
+    return vec4<f32>(core,1.);
 }

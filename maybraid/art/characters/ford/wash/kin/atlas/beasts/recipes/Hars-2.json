@@ -1,0 +1,10 @@
+{
+  "fit": "Hars",
+  "palette": "ford",
+  "swap": {
+    "body": "Hars.body.2",
+    "head": "Hars.head.2",
+    "crest": "Hars.crest.2",
+    "tail": "Hars.tail.2"
+  }
+}

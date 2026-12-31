@@ -100,6 +100,9 @@ impl BraidmanColors {
 /// Minimal unresolved Braidman state used by commands and, later, UI fields.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct BraidmanConfig {
+	/// Omitted on classic characters and older saves.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub kin: Option<crate::kin::KinRecipe>,
 	// Preset IDs are shared enums today; species-owned tables will live in `presets`.
 	pub gender: GenderPreset,
 	pub build: BuildPreset,
@@ -126,6 +129,7 @@ impl BraidmanConfig {
 	/// Default command-driven preview, before any future UI field model exists.
 	pub fn default_preview() -> Self {
 		Self {
+			kin: None,
 			gender: GenderPreset::Neutral,
 			build: BuildPreset::Average,
 			body: BodyMesh::Standard,

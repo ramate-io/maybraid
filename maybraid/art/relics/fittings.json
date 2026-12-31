@@ -1,0 +1,12 @@
+{
+  "outfits": [
+    {"name":"Nightfall", "species":"Braidman", "top":"Vesper", "bottom":"Barley", "chest":"regular", "belly":"slim"},
+    {"name":"Ridgeback", "species":"Braidman", "top":"Thorn", "bottom":"Kestrel", "chest":"large", "belly":"full"},
+    {"name":"Sunward", "species":"Braidman", "top":"Barley", "bottom":"Thorn", "chest":"full", "belly":"large"}
+  ],
+  "weapons": [
+    {"name":"Sandpiper", "frame":"Pipit", "grip":"Needle", "barrel":"Spaniel"},
+    {"name":"Tern", "frame":"Quarry", "grip":"Nautilus", "barrel":"Spaniel"},
+    {"name":"Redstart", "frame":"Pipit", "grip":"Quarry", "barrel":"Quarry"}
+  ]
+}

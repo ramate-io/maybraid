@@ -27,7 +27,7 @@ use firearms_components::{
 	add_firearm_components_host, firearm_bounds, spawn_firearm_components, ActiveRigPose,
 	FirearmComponentsPlugin, PoseApplied,
 };
-use grenades::{grenade_material, grenade_mesh, GrenadeMaterial, GrenadeMaterialPlugin};
+use grenades::{grenade_mesh, GrenadeMaterial, GrenadeMaterialPlugin};
 use lod::lod_ref::LodRef;
 use lod::scene::{LodScene, LodSceneLevel};
 use lod::{
@@ -234,6 +234,30 @@ pub fn realize_capture_hosts(
 			continue;
 		}
 		if let Some(item) = subjects.get(&host.id) {
+			if let InventoryItem::Clothing { mesh, .. } = item {
+				if let Some(garment) = characters::kin::Cut::garment_mesh(*mesh) {
+					let Some(materials) = standard_materials.as_mut() else { continue };
+					let Some(bounds) = garment.get_aabb() else { continue };
+					// Fit the isolated garment in the same camera used by classic clothing.
+					let scale = 0.7 / bounds.half_extents.max_element();
+					let center = Vec3::from(bounds.center);
+					commands.spawn((
+						Name::new(mesh.label()),
+						ChildOf(root),
+						Mesh3d(meshes.add(garment)),
+						MeshMaterial3d(materials.add(StandardMaterial {
+							unlit: true,
+							cull_mode: None,
+							..default()
+						})),
+						Transform::from_translation(crate::CLOTHING_LOOK - center * scale)
+							.with_scale(Vec3::splat(scale)),
+						RenderLayers::layer(CAPTURE_RENDER_LAYER),
+					));
+					commands.entity(root).try_insert(CaptureHostRealized);
+					continue;
+				}
+			}
 			if spawn_item_host(
 				&mut commands,
 				&mut meshes,
@@ -505,7 +529,7 @@ fn spawn_item_host(
 			pin_capture_host(commands, entity, root);
 			true
 		}
-		InventoryItem::Grenade { .. } => {
+		InventoryItem::Grenade { stats, .. } => {
 			let Some(materials) = grenade_materials else {
 				return false;
 			};
@@ -513,7 +537,7 @@ fn spawn_item_host(
 				.spawn((
 					Name::new("capture-grenade"),
 					Mesh3d(meshes.add(grenade_mesh())),
-					MeshMaterial3d(materials.add(grenade_material())),
+					MeshMaterial3d(materials.add(GrenadeMaterial::for_stats(*stats, None))),
 					Transform::IDENTITY,
 					Visibility::default(),
 				))
@@ -1025,7 +1049,7 @@ mod tests {
 		let grenade = app
 			.world_mut()
 			.resource_mut::<Assets<GrenadeMaterial>>()
-			.add(grenade_material());
+			.add(grenades::grenade_material());
 		let mesh = app.world_mut().resource_mut::<Assets<Mesh>>().add(Sphere::new(0.5));
 		let root = app.world_mut().spawn(CaptureSilhouetteRoot).id();
 		let child = app

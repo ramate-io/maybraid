@@ -37,3 +37,9 @@ pub fn query_durham_terrain_height(
 ) -> Option<f32> {
 	maybraid_spawns_support::terrain_height_at(surface, storage, xz)
 }
+
+impl maybraid_skill_map::CloudSurface for PublishedTerrainHeight {
+	fn height(&self, xz: Vec2) -> Option<f32> {
+		self.height_at(xz)
+	}
+}

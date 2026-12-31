@@ -1,0 +1,12 @@
+{
+  "fit": "Dui",
+  "palette": "ford",
+  "swap": {
+    "body": "Dui.body.1",
+    "coat": "Dui.coat.1",
+    "sleeves": "Dui.sleeves.1",
+    "head": "Dui.head.1",
+    "crest": "Dui.crest.1",
+    "streamers": "Dui.streamers.1"
+  }
+}

@@ -1,0 +1,484 @@
+{
+  "fits": {
+    "Braidman": {
+      "slots": {
+        "body": "Braidman.body",
+        "boots": "Braidman.boots",
+        "braid": "Braidman.braid",
+        "face": "Braidman.face",
+        "coat": "Braidman.coat",
+        "pants": "Braidman.pants",
+        "cape": "Braidman.cape",
+        "staff": "Braidman.staff",
+        "clasp": "clasp.river"
+      },
+      "optional": [
+        "braid",
+        "clasp"
+      ],
+      "socket": {
+        "translation": [
+          0.005,
+          1.3698000000000001,
+          0.287
+        ],
+        "scale": [
+          0.058,
+          0.058,
+          0.058
+        ]
+      }
+    },
+    "Brokker": {
+      "slots": {
+        "face": "Brokker.face",
+        "body": "Brokker.body",
+        "post": "Brokker.post",
+        "wings": "Brokker.wings",
+        "crest": "Brokker.crest",
+        "clasp": "clasp.river"
+      },
+      "optional": [
+        "crest",
+        "clasp"
+      ],
+      "socket": {
+        "translation": [
+          0.179452,
+          1.346,
+          0.45
+        ],
+        "scale": [
+          0.04,
+          0.04,
+          0.04
+        ]
+      }
+    },
+    "Wumbus": {
+      "slots": {
+        "apron": "Wumbus.apron",
+        "body": "Wumbus.body",
+        "ruff": "Wumbus.ruff",
+        "tufts": "Wumbus.tufts",
+        "face": "Wumbus.face",
+        "cup": "Wumbus.cup",
+        "clasp": "clasp.river"
+      },
+      "optional": [
+        "ruff",
+        "clasp"
+      ],
+      "socket": {
+        "translation": [
+          0.06897,
+          0.68409,
+          0.67
+        ],
+        "scale": [
+          0.068,
+          0.068,
+          0.068
+        ]
+      }
+    },
+    "Mygr": {
+      "slots": {
+        "face": "Mygr.face",
+        "carbine": "Mygr.carbine",
+        "body": "Mygr.body",
+        "coat": "Mygr.coat",
+        "tufts": "Mygr.tufts",
+        "tail": "Mygr.tail",
+        "coat_tails": "Mygr.coat_tails",
+        "clasp": "clasp.river"
+      },
+      "optional": [
+        "clasp"
+      ],
+      "socket": {
+        "translation": [
+          -0.154,
+          0.9834393404004712,
+          0.244
+        ],
+        "scale": [
+          0.054,
+          0.054,
+          0.054
+        ]
+      }
+    },
+    "Epiphant": {
+      "slots": {
+        "body": "Epiphant.body",
+        "face": "Epiphant.face",
+        "ears": "Epiphant.ears",
+        "trunk": "Epiphant.trunk"
+      },
+      "optional": []
+    },
+    "Bikanwarda": {
+      "slots": {
+        "body": "Bikanwarda.body",
+        "jewelry": "Bikanwarda.jewelry",
+        "crown": "Bikanwarda.crown",
+        "face": "Bikanwarda.face",
+        "ears": "Bikanwarda.ears",
+        "trunk": "Bikanwarda.trunk"
+      },
+      "optional": [
+        "jewelry",
+        "crown"
+      ]
+    }
+  },
+  "parts": {
+    "Braidman.body": {
+      "path": "parts/Braidman.body.glb",
+      "fit": "Braidman",
+      "slot": "body"
+    },
+    "Braidman.boots": {
+      "path": "parts/Braidman.boots.glb",
+      "fit": "Braidman",
+      "slot": "boots"
+    },
+    "Braidman.braid": {
+      "path": "parts/Braidman.braid.glb",
+      "fit": "Braidman",
+      "slot": "braid"
+    },
+    "Braidman.face": {
+      "path": "parts/Braidman.face.glb",
+      "fit": "Braidman",
+      "slot": "face"
+    },
+    "Braidman.coat": {
+      "path": "parts/Braidman.coat.glb",
+      "fit": "Braidman",
+      "slot": "coat"
+    },
+    "Braidman.pants": {
+      "path": "parts/Braidman.pants.glb",
+      "fit": "Braidman",
+      "slot": "pants"
+    },
+    "Braidman.cape": {
+      "path": "parts/Braidman.cape.glb",
+      "fit": "Braidman",
+      "slot": "cape"
+    },
+    "Braidman.staff": {
+      "path": "parts/Braidman.staff.glb",
+      "fit": "Braidman",
+      "slot": "staff"
+    },
+    "Braidman.cape.wind": {
+      "path": "parts/Braidman.cape.wind.glb",
+      "fit": "Braidman",
+      "slot": "cape"
+    },
+    "Brokker.face": {
+      "path": "parts/Brokker.face.glb",
+      "fit": "Brokker",
+      "slot": "face"
+    },
+    "Brokker.body": {
+      "path": "parts/Brokker.body.glb",
+      "fit": "Brokker",
+      "slot": "body"
+    },
+    "Brokker.post": {
+      "path": "parts/Brokker.post.glb",
+      "fit": "Brokker",
+      "slot": "post"
+    },
+    "Brokker.wings": {
+      "path": "parts/Brokker.wings.glb",
+      "fit": "Brokker",
+      "slot": "wings"
+    },
+    "Brokker.crest": {
+      "path": "parts/Brokker.crest.glb",
+      "fit": "Brokker",
+      "slot": "crest"
+    },
+    "Brokker.crest.wind": {
+      "path": "parts/Brokker.crest.wind.glb",
+      "fit": "Brokker",
+      "slot": "crest"
+    },
+    "Wumbus.apron": {
+      "path": "parts/Wumbus.apron.glb",
+      "fit": "Wumbus",
+      "slot": "apron"
+    },
+    "Wumbus.body": {
+      "path": "parts/Wumbus.body.glb",
+      "fit": "Wumbus",
+      "slot": "body"
+    },
+    "Wumbus.ruff": {
+      "path": "parts/Wumbus.ruff.glb",
+      "fit": "Wumbus",
+      "slot": "ruff"
+    },
+    "Wumbus.tufts": {
+      "path": "parts/Wumbus.tufts.glb",
+      "fit": "Wumbus",
+      "slot": "tufts"
+    },
+    "Wumbus.face": {
+      "path": "parts/Wumbus.face.glb",
+      "fit": "Wumbus",
+      "slot": "face"
+    },
+    "Wumbus.cup": {
+      "path": "parts/Wumbus.cup.glb",
+      "fit": "Wumbus",
+      "slot": "cup"
+    },
+    "Wumbus.apron.wind": {
+      "path": "parts/Wumbus.apron.wind.glb",
+      "fit": "Wumbus",
+      "slot": "apron"
+    },
+    "Mygr.face": {
+      "path": "parts/Mygr.face.glb",
+      "fit": "Mygr",
+      "slot": "face"
+    },
+    "Mygr.carbine": {
+      "path": "parts/Mygr.carbine.glb",
+      "fit": "Mygr",
+      "slot": "carbine"
+    },
+    "Mygr.body": {
+      "path": "parts/Mygr.body.glb",
+      "fit": "Mygr",
+      "slot": "body"
+    },
+    "Mygr.coat": {
+      "path": "parts/Mygr.coat.glb",
+      "fit": "Mygr",
+      "slot": "coat"
+    },
+    "Mygr.tufts": {
+      "path": "parts/Mygr.tufts.glb",
+      "fit": "Mygr",
+      "slot": "tufts"
+    },
+    "Mygr.tail": {
+      "path": "parts/Mygr.tail.glb",
+      "fit": "Mygr",
+      "slot": "tail"
+    },
+    "Mygr.coat_tails": {
+      "path": "parts/Mygr.coat_tails.glb",
+      "fit": "Mygr",
+      "slot": "coat_tails"
+    },
+    "Mygr.coat_tails.wind": {
+      "path": "parts/Mygr.coat_tails.wind.glb",
+      "fit": "Mygr",
+      "slot": "coat_tails"
+    },
+    "Epiphant.body": {
+      "path": "parts/Epiphant.body.glb",
+      "fit": "Epiphant",
+      "slot": "body"
+    },
+    "Epiphant.face": {
+      "path": "parts/Epiphant.face.glb",
+      "fit": "Epiphant",
+      "slot": "face"
+    },
+    "Epiphant.ears": {
+      "path": "parts/Epiphant.ears.glb",
+      "fit": "Epiphant",
+      "slot": "ears"
+    },
+    "Epiphant.trunk": {
+      "path": "parts/Epiphant.trunk.glb",
+      "fit": "Epiphant",
+      "slot": "trunk"
+    },
+    "Bikanwarda.body": {
+      "path": "parts/Bikanwarda.body.glb",
+      "fit": "Bikanwarda",
+      "slot": "body"
+    },
+    "Bikanwarda.jewelry": {
+      "path": "parts/Bikanwarda.jewelry.glb",
+      "fit": "Bikanwarda",
+      "slot": "jewelry"
+    },
+    "Bikanwarda.crown": {
+      "path": "parts/Bikanwarda.crown.glb",
+      "fit": "Bikanwarda",
+      "slot": "crown"
+    },
+    "Bikanwarda.face": {
+      "path": "parts/Bikanwarda.face.glb",
+      "fit": "Bikanwarda",
+      "slot": "face"
+    },
+    "Bikanwarda.ears": {
+      "path": "parts/Bikanwarda.ears.glb",
+      "fit": "Bikanwarda",
+      "slot": "ears"
+    },
+    "Bikanwarda.trunk": {
+      "path": "parts/Bikanwarda.trunk.glb",
+      "fit": "Bikanwarda",
+      "slot": "trunk"
+    },
+    "clasp.river": {
+      "path": "parts/clasp.river.glb",
+      "fit": "clasp",
+      "slot": "clasp"
+    },
+    "clasp.star": {
+      "path": "parts/clasp.star.glb",
+      "fit": "clasp",
+      "slot": "clasp"
+    },
+    "clasp.tassel": {
+      "path": "parts/clasp.tassel.glb",
+      "fit": "clasp",
+      "slot": "clasp"
+    }
+  },
+  "palettes": {
+    "ford": {
+      "ink": "392b40",
+      "hair": "443347",
+      "glint": "fffcdd",
+      "cream": "ffebc7",
+      "shell": "edc7a6",
+      "gold": "eab04e",
+      "brass": "b86847",
+      "red": "ce4431",
+      "flame": "ef6d3b",
+      "wine": "873547",
+      "blue": "434467",
+      "dark": "343451",
+      "lake": "347787",
+      "jade": "62af9d",
+      "mint": "bde6c9",
+      "nut": "643736",
+      "clay": "9e5442",
+      "toast": "d99560",
+      "skin": "c8754c",
+      "blush": "bd5239",
+      "reed": "828444",
+      "larch": "b69744",
+      "pine": "254457",
+      "bark": "48283a",
+      "honey": "e39232",
+      "rust": "8c4634",
+      "copper": "de753b",
+      "saffron": "ee9940",
+      "pepper": "522840",
+      "plum": "682b46",
+      "mist": "77a7a9",
+      "tide": "384463",
+      "foam": "79b2a0",
+      "dusk": "263353",
+      "accent_743127": "743127",
+      "accent_5b3930": "5b3930",
+      "accent_ef9970": "ef9970",
+      "accent_396477": "396477",
+      "accent_edad85": "edad85",
+      "accent_cb7762": "cb7762",
+      "accent_196570": "196570"
+    },
+    "snow": {
+      "ink": "392b40",
+      "hair": "55465a",
+      "glint": "fffcdd",
+      "cream": "fff5df",
+      "shell": "edc7a6",
+      "gold": "f7daa3",
+      "brass": "b86847",
+      "red": "8dc1bb",
+      "flame": "e6b1b5",
+      "wine": "70748a",
+      "blue": "60748c",
+      "dark": "484361",
+      "lake": "6e929b",
+      "jade": "ebb6a6",
+      "mint": "d2eee5",
+      "nut": "643736",
+      "clay": "9e5442",
+      "toast": "d99560",
+      "skin": "c8754c",
+      "blush": "bd5239",
+      "reed": "9cc6bc",
+      "larch": "e1e3c1",
+      "pine": "496b7b",
+      "bark": "48283a",
+      "honey": "b3d3ca",
+      "rust": "865462",
+      "copper": "de753b",
+      "saffron": "efb378",
+      "pepper": "522840",
+      "plum": "694762",
+      "mist": "77a7a9",
+      "tide": "384463",
+      "foam": "79b2a0",
+      "dusk": "263353",
+      "accent_743127": "743127",
+      "accent_5b3930": "5b3930",
+      "accent_ef9970": "ef9970",
+      "accent_396477": "396477",
+      "accent_edad85": "edad85",
+      "accent_cb7762": "cb7762",
+      "accent_196570": "196570"
+    },
+    "dusk": {
+      "ink": "392b40",
+      "hair": "443347",
+      "glint": "fffcdd",
+      "cream": "ffebc7",
+      "shell": "edc7a6",
+      "gold": "eda35f",
+      "brass": "b86847",
+      "red": "a74550",
+      "flame": "ef6d3b",
+      "wine": "612e54",
+      "blue": "3b3559",
+      "dark": "343451",
+      "lake": "65668a",
+      "jade": "62af9d",
+      "mint": "bde6c9",
+      "nut": "643736",
+      "clay": "9e5442",
+      "toast": "d99560",
+      "skin": "c8754c",
+      "blush": "bd5239",
+      "reed": "97836e",
+      "larch": "b69744",
+      "pine": "45425b",
+      "bark": "48283a",
+      "honey": "da7548",
+      "rust": "8c4634",
+      "copper": "de753b",
+      "saffron": "ee9940",
+      "pepper": "522840",
+      "plum": "453350",
+      "mist": "77a7a9",
+      "tide": "384463",
+      "foam": "79b2a0",
+      "dusk": "263353",
+      "accent_743127": "743127",
+      "accent_5b3930": "5b3930",
+      "accent_ef9970": "ef9970",
+      "accent_396477": "396477",
+      "accent_edad85": "edad85",
+      "accent_cb7762": "cb7762",
+      "accent_196570": "196570"
+    }
+  }
+}

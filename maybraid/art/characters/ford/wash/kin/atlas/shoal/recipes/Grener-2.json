@@ -1,0 +1,9 @@
+{
+  "fit": "Grener",
+  "palette": "ford",
+  "swap": {
+    "body": "Grener.body.2",
+    "fins": "Grener.fins.2",
+    "tail": "Grener.tail.2"
+  }
+}

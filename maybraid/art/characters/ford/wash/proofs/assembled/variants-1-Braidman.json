@@ -1,0 +1,9 @@
+{
+  "fit": "Braidman",
+  "palette": "snow",
+  "swap": {
+    "cape": "Braidman.cape.wind",
+    "clasp": "clasp.star"
+  },
+  "local": {}
+}

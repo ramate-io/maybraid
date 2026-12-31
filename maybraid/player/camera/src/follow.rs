@@ -2,6 +2,7 @@
 
 use bevy::prelude::*;
 use bevy::transform::helper::TransformHelper;
+use characters::kin::{FirstPersonArms, KinAnimated, KinPreview};
 use characters::LocomotionCapsule;
 use characters::{hide_socketed_parts, BoneMap, CharacterMembers, CharacterPartSlot, PartNode};
 use player::{
@@ -118,6 +119,14 @@ pub(crate) fn follow_character_camera(
 			follow.focus_blend_speed,
 			time.delta_secs(),
 		);
+
+		controller.optic_blend = focus_blend_toward(
+			controller.optic_blend,
+			controller.focus.min(focus_target),
+			follow.focus_blend_speed,
+			time.delta_secs(),
+		)
+		.min(controller.focus_blend);
 
 		let mut pose = match controller.pov {
 			CameraPov::ThirdPerson => {
@@ -240,9 +249,13 @@ pub fn sync_camera_fov(
 		}
 		let Projection::Perspective(perspective) = projection.as_mut() else { continue };
 		let sight_fov = aim.and_then(|aim| aim.sight_fov);
-		let optic_zoom = controller.focus > 1e-4;
-		perspective.fov =
-			vertical_fov(controller.pov, controller.focus_blend, follow, sight_fov, optic_zoom);
+		perspective.fov = vertical_fov(
+			controller.pov,
+			controller.focus_blend,
+			follow,
+			sight_fov,
+			controller.optic_blend,
+		);
 	}
 }
 
@@ -251,13 +264,15 @@ fn vertical_fov(
 	focus_blend: f32,
 	follow: &FollowCamera,
 	sight_fov: Option<f32>,
-	optic_zoom: bool,
+	optic_blend: f32,
 ) -> f32 {
-	let ads_fov = if optic_zoom { sight_fov.unwrap_or(follow.sight_fov) } else { follow.sight_fov };
+	let optic = sight_fov.unwrap_or(follow.sight_fov);
 	let hip = follow.hip_fov(pov);
 	match pov {
 		CameraPov::ThirdPerson | CameraPov::Map => hip,
-		CameraPov::FirstPerson => hip + (ads_fov - hip) * focus_blend,
+		CameraPov::FirstPerson => {
+			hip + (follow.sight_fov - hip) * focus_blend + (optic - follow.sight_fov) * optic_blend
+		}
 	}
 }
 
@@ -267,18 +282,46 @@ fn focus_blend_toward(current: f32, target: f32, speed: f32, dt: f32) -> f32 {
 }
 
 pub fn sync_first_person_head_visibility(
+	mut commands: Commands,
 	followers: Query<(), With<CameraFollow>>,
 	cameras: Query<(&CameraTarget, &CameraController), With<FollowCamera>>,
-	visuals: Query<(&ChildOf, &CharacterMembers), With<PlayerVisual>>,
+	players: Query<Entity, With<PlayerVisual>>,
+	mut removed: RemovedComponents<PlayerVisual>,
+	visuals: Query<(Option<&ChildOf>, &CharacterMembers, Option<&Children>)>,
+	kin: Query<(Option<&KinAnimated>, Has<FirstPersonArms>), With<KinPreview>>,
 	parts: Query<&PartNode>,
 	mut visibilities: Query<&mut Visibility>,
 ) {
-	for (parent, members) in &visuals {
-		let hidden = cameras.iter().any(|(target, controller)| {
-			target.0 == Some(parent.parent())
-				&& followers.contains(parent.parent())
-				&& controller.pov.is_first_person()
-		});
+	// A ragdoll can keep its visual after losing the player marker.
+	for visual in players.iter().chain(removed.read()) {
+		let Ok((parent, members, children)) = visuals.get(visual) else { continue };
+		let hidden = players.contains(visual)
+			&& parent.is_some_and(|p| {
+				followers.contains(p.parent())
+					&& cameras.iter().any(|(target, controller)| {
+						target.0 == Some(p.parent()) && controller.pov.is_first_person()
+					})
+			});
+		// Kin replaces the entire assembly with one skinned mesh. Keep
+		// the gun hands on modular models and hide unsplit studies.
+		if let Some(children) = children {
+			for child in children.iter() {
+				let Ok((animated, masked)) = kin.get(child) else { continue };
+				let arms_only = hidden && animated.is_some_and(KinAnimated::has_gun_hands);
+				if arms_only && !masked {
+					commands.entity(child).try_insert(FirstPersonArms);
+				} else if !arms_only && masked {
+					commands.entity(child).try_remove::<FirstPersonArms>();
+				}
+				if let Ok(mut vis) = visibilities.get_mut(child) {
+					vis.set_if_neq(if hidden && !arms_only {
+						Visibility::Hidden
+					} else {
+						Visibility::Inherited
+					});
+				}
+			}
+		}
 		hide_socketed_parts(
 			members,
 			&parts,
@@ -505,23 +548,64 @@ mod tests {
 	}
 
 	#[test]
-	fn first_person_hides_face_not_body() {
+	fn first_person_clears_the_face_neck_and_clothes_but_preserves_the_body() {
 		assert!(CharacterPartSlot::HeadMesh.hides_in_first_person());
+		assert!(CharacterPartSlot::NeckMesh.hides_in_first_person());
+		assert!(CharacterPartSlot::Clothing.hides_in_first_person());
 		assert!(!CharacterPartSlot::BodyMesh.hides_in_first_person());
+	}
+
+	#[test]
+	fn first_person_mask_follows_camera_target_and_clears_on_ragdoll_handoff() {
+		let mut app = App::new();
+		app.add_systems(Update, sync_first_person_head_visibility);
+		let mut spawn = || {
+			let body = app.world_mut().spawn(CameraFollow).id();
+			let visual = app.world_mut().spawn((PlayerVisual, ChildOf(body))).id();
+			let collar = app
+				.world_mut()
+				.spawn((
+					characters::MemberOf(visual),
+					PartNode { slot: CharacterPartSlot::Clothing, ..default() },
+					Visibility::Inherited,
+				))
+				.id();
+			(body, visual, collar)
+		};
+		let (a, _, first) = spawn();
+		let (b, second_visual, second) = spawn();
+		let camera = app
+			.world_mut()
+			.spawn((
+				FollowCamera::default(),
+				CameraTarget(Some(a)),
+				CameraController { pov: CameraPov::FirstPerson, ..default() },
+			))
+			.id();
+		app.update();
+		assert_eq!(app.world().get::<Visibility>(first), Some(&Visibility::Hidden));
+		assert_eq!(app.world().get::<Visibility>(second), Some(&Visibility::Inherited));
+		app.world_mut().entity_mut(camera).insert(CameraTarget(Some(b)));
+		app.update();
+		assert_eq!(app.world().get::<Visibility>(first), Some(&Visibility::Inherited));
+		assert_eq!(app.world().get::<Visibility>(second), Some(&Visibility::Hidden));
+		app.world_mut().entity_mut(second_visual).remove::<PlayerVisual>();
+		app.update();
+		assert_eq!(app.world().get::<Visibility>(second), Some(&Visibility::Inherited));
 	}
 
 	#[test]
 	fn first_person_hipfire_is_wider_than_orbit() {
 		let follow = FollowCamera::default();
 		assert!(
-			vertical_fov(CameraPov::FirstPerson, 0.0, &follow, None, false)
-				> vertical_fov(CameraPov::ThirdPerson, 0.0, &follow, None, false)
+			vertical_fov(CameraPov::FirstPerson, 0.0, &follow, None, 0.)
+				> vertical_fov(CameraPov::ThirdPerson, 0.0, &follow, None, 0.)
 		);
 		assert!(
-			(vertical_fov(CameraPov::FirstPerson, 1.0, &follow, None, false) - follow.sight_fov)
-				.abs() < 1e-5
+			(vertical_fov(CameraPov::FirstPerson, 1.0, &follow, None, 0.) - follow.sight_fov).abs()
+				< 1e-5
 		);
-		let midpoint = vertical_fov(CameraPov::FirstPerson, 0.5, &follow, None, true);
+		let midpoint = vertical_fov(CameraPov::FirstPerson, 0.5, &follow, None, 0.5);
 		assert!((midpoint - (follow.first_person_fov + follow.sight_fov) * 0.5).abs() < 1e-5);
 	}
 
@@ -530,7 +614,7 @@ mod tests {
 		let follow = FollowCamera::default();
 		let optic = 18.0_f32.to_radians();
 		assert!(
-			(vertical_fov(CameraPov::FirstPerson, 1.0, &follow, Some(optic), true) - optic).abs()
+			(vertical_fov(CameraPov::FirstPerson, 1.0, &follow, Some(optic), 1.) - optic).abs()
 				< 1e-5
 		);
 	}
@@ -540,10 +624,20 @@ mod tests {
 		let follow = FollowCamera::default();
 		let optic = 18.0_f32.to_radians();
 		assert!(
-			(vertical_fov(CameraPov::FirstPerson, 1.0, &follow, Some(optic), false)
+			(vertical_fov(CameraPov::FirstPerson, 1.0, &follow, Some(optic), 0.)
 				- follow.sight_fov)
 				.abs() < 1e-5
 		);
+	}
+
+	#[test]
+	fn optic_release_eases_to_iron_or_hip_without_snapping_to_iron() {
+		let follow = FollowCamera::default();
+		let optic = 18.0_f32.to_radians();
+		let amount = focus_blend_toward(1., 0., follow.focus_blend_speed, 1. / 60.);
+		let iron = vertical_fov(CameraPov::FirstPerson, 1., &follow, Some(optic), amount);
+		let hip = vertical_fov(CameraPov::FirstPerson, amount, &follow, Some(optic), amount);
+		assert!(optic < iron && iron < hip && hip < follow.sight_fov);
 	}
 
 	#[test]

@@ -8,7 +8,7 @@ use bevy::prelude::*;
 use bevy::ui::UiGlobalTransform;
 
 use crate::single_select::{KeyboardMenuNav, TextMenuInputLock};
-use crate::theme::TEXT_YELLOW;
+use crate::theme::RIVER_GOLD;
 use crate::{InventoryHudMenu, MenuNav, MenuNavImpulse};
 
 /// Focus index for a HUD list (panel headers or overlay leaves).
@@ -216,7 +216,7 @@ pub fn navigate_hud_menus(
 	}
 }
 
-/// Yellow outline on the focused HUD pickable (tiles, swatches, keypad).
+/// Gold outline on the focused HUD pickable (tiles, swatches, keypad).
 pub fn sync_hud_item_focus(
 	items: Query<(Entity, &HudMenuItem)>,
 	menus: Query<&HudMenu>,
@@ -229,7 +229,7 @@ pub fn sync_hud_item_focus(
 		let Ok(mut outline) = outlines.get_mut(entity) else {
 			continue;
 		};
-		outline.color = if item.index == menu.selected { TEXT_YELLOW } else { Color::NONE };
+		outline.color = if item.index == menu.selected { RIVER_GOLD } else { Color::NONE };
 	}
 }
 

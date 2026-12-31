@@ -3,11 +3,8 @@
 
 use bevy::prelude::*;
 
-/// Stamp on gameplay HUD roots that should hide in menus and under focus overlay.
-///
-/// Unparented roots are adopted onto [`GameplayHudLayer`]. Children that need
-/// to yield to the skill-map overlay keep this tag; the map HUD itself is
-/// excluded from that hide so the overlay can stay up.
+/// Gameplay HUD roots share the same visibility during play and pause.
+/// Unparented roots are adopted onto [`GameplayHudLayer`].
 #[derive(Component, Clone, Copy, Debug, Default)]
 pub struct GameplayHud;
 

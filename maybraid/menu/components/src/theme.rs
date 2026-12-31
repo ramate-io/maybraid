@@ -1,8 +1,14 @@
-//! Placeholder type tokens for Maybraid HUD menus.
-//!
-//! Faces and sizes are a first cut so screens can iterate by eye.
+//! Type, spacing and paint for Maybraid menus.
 
 use bevy::prelude::*;
+
+/// The river scene uses its own ink and paper to keep play HUD colors unchanged.
+pub const RIVER_INK: Color = Color::srgb(0.062, 0.155, 0.183);
+pub const RIVER_PAPER: Color = Color::srgb(1., 0.941, 0.792);
+pub const RIVER_MIST: Color = Color::srgb(0.696, 0.808, 0.789);
+pub const RIVER_GOLD: Color = Color::srgb(1., 0.739, 0.405);
+pub const RIVER_RULE: Color = Color::srgba(0.968, 0.806, 0.555, 0.39);
+pub const RIVER_TITLE: &str = "fonts/noto/NotoSerif-Regular.ttf";
 
 /// Barlow Semi Condensed Black, under `maybraid/assets`.
 pub const BARLOW_BLACK: &str = "fonts/barlow/BarlowSemiCondensed-Black.ttf";
@@ -20,19 +26,19 @@ pub const NOTO_SANS_REGULAR: &str = "fonts/noto/NotoSans-Regular.ttf";
 pub const TANZ_CALLOUT_ICON_PX: f32 = 40.0;
 
 /// Largest face on a text menu (title / header).
-pub const HEADER_FONT_SIZE: f32 = 96.0;
+pub const HEADER_FONT_SIZE: f32 = 80.0;
 
 /// Large option labels, still smaller than [`HEADER_FONT_SIZE`].
-pub const ITEM_FONT_SIZE: f32 = 48.0;
+pub const ITEM_FONT_SIZE: f32 = 39.0;
 
 /// Full-screen menu wash (home and other title screens).
-pub const MENU_CLEAR: Color = Color::srgb(0.08, 0.10, 0.14);
+pub const MENU_CLEAR: Color = Color::srgb(0.055, 0.122, 0.151);
 
 /// Deep navy: inverted-tag text on [`TEXT_YELLOW`].
 pub const TEXT_DEEP_BLUE: Color = Color::srgb(0.07, 0.14, 0.40);
 
 /// Alpha of the in-game modal dimmer. RGB is [`MENU_CLEAR`].
-pub const MENU_REGION_WASH_ALPHA: f32 = 0.72;
+pub const MENU_REGION_WASH_ALPHA: f32 = 0.94;
 
 /// Semi-transparent home-screen blue behind in-game list panels and modal dimmers.
 ///
@@ -41,13 +47,9 @@ pub fn menu_region_wash() -> Color {
 	MENU_CLEAR.with_alpha(MENU_REGION_WASH_ALPHA)
 }
 
-/// Fill behind the inventory Equipped pane.
-///
-/// Same navy as inverted-tag text ([`TEXT_DEEP_BLUE`]) so the pane reads
-/// apart from [`menu_region_wash`] while yellow focus and reorder marks stay
-/// [`TEXT_YELLOW`].
+/// Opaque ink separates the equipped pane from the inventory wash.
 pub fn equipped_pane_fill() -> Color {
-	TEXT_DEEP_BLUE
+	RIVER_INK
 }
 
 /// Corner radius on in-game menu-item lists and modal cards.
@@ -60,7 +62,7 @@ pub const MENU_LIST_PAD: f32 = 16.0;
 pub const CHARACTER_PANEL_WIDTH: f32 = 480.0;
 
 /// Inset of the character HUD from the window top and right.
-pub const CHARACTER_PANEL_INSET: f32 = 10.0;
+pub const CHARACTER_PANEL_INSET: f32 = 24.0;
 
 /// Gap between an overlay picker and the character HUD.
 pub const CHARACTER_OVERLAY_GAP: f32 = 16.0;
@@ -74,6 +76,9 @@ pub fn character_screen_grid_node() -> Node {
 		width: Val::Percent(100.0),
 		height: Val::Percent(100.0),
 		display: Display::Grid,
+		// The viewport scrolls. Never let its content push the footer off screen.
+		min_height: px(0),
+		grid_template_rows: vec![GridTrack::flex(1.0)],
 		grid_template_columns: vec![GridTrack::flex(1.0), GridTrack::px(CHARACTER_PANEL_WIDTH)],
 		column_gap: Val::Px(CHARACTER_OVERLAY_GAP),
 		padding: UiRect {
@@ -111,14 +116,15 @@ pub const TEXT_YELLOW_FAINT: Color = Color::srgba(1.0, 0.86, 0.22, 0.42);
 /// Focused locked-row yellow: still dampened, a bit stronger than idle faint.
 pub const TEXT_YELLOW_FAINT_FOCUS: Color = Color::srgba(1.0, 0.86, 0.22, 0.68);
 
-/// Play-HUD stained-glass fill (skill-map overlay language).
-pub const HUD_GLASS_FILL: Color = Color::srgba(0.04, 0.03, 0.07, 0.28);
-/// Idle glass came. Same yellow as [`TEXT_YELLOW_FAINT`].
-pub const HUD_GLASS_STROKE: Color = TEXT_YELLOW_FAINT;
-/// In-use glass came (RB hold, Tanzer, cooking). Same as the skill-map live frame.
-pub const HUD_GLASS_STROKE_LIVE: Color = Color::srgb(1.0, 0.48, 0.08);
-pub const HUD_GLASS_RADIUS: f32 = 10.0;
-pub const HUD_GLASS_BORDER: f32 = 1.5;
+/// Reuse the River palette across the inventory and the live HUD.
+pub const HUD_INK: Color = RIVER_PAPER;
+pub const LUBIKAN_INK: Color = Color::srgb(0.47, 0.85, 0.77);
+pub const TANZ_INK: Color = RIVER_GOLD;
+pub const HUD_GLASS_FILL: Color = Color::srgba(0.062, 0.155, 0.183, 0.95);
+pub const HUD_GLASS_STROKE: Color = RIVER_RULE;
+pub const HUD_GLASS_STROKE_LIVE: Color = LUBIKAN_INK;
+pub const HUD_GLASS_RADIUS: f32 = 5.0;
+pub const HUD_GLASS_BORDER: f32 = 1.25;
 
 pub fn hud_glass_fill() -> BackgroundColor {
 	BackgroundColor(HUD_GLASS_FILL)
@@ -142,7 +148,7 @@ pub const TEXT_LIGHT_BLUE: Color = Color::srgb(0.62, 0.86, 1.0);
 
 /// Badge beside a text-cursor title. Smaller than the adjacent [`ITEM_FONT_SIZE`]
 /// line so the tag reads as a chip, not a second title.
-pub const OBJECTIVE_MARKER_FONT_SIZE: f32 = 24.0;
+pub const OBJECTIVE_MARKER_FONT_SIZE: f32 = 18.0;
 
 /// Horizontal padding inside an objective tag.
 pub const OBJECTIVE_MARKER_PAD_X: f32 = 8.0;
@@ -178,7 +184,7 @@ pub const FOCUS_TAG_PAD_X: f32 = 10.0;
 pub const FOCUS_TAG_PAD_Y: f32 = 2.0;
 
 /// Corner radius on a focused-row tag.
-pub const FOCUS_TAG_RADIUS: f32 = 6.0;
+pub const FOCUS_TAG_RADIUS: f32 = 4.0;
 
 /// Gap between a focused-row tag and a sibling objective chip.
 pub const FOCUS_TAG_GAP: f32 = 10.0;
@@ -235,16 +241,16 @@ pub const ITEM_ROW_GAP: f32 = 6.0;
 pub const COLUMN_INSET: f32 = 48.0;
 
 /// Tight inset for a corner action (spin-reveal Next — no description strip).
-pub const CORNER_INSET: f32 = 16.0;
+pub const CORNER_INSET: f32 = 24.0;
 
 /// Upper-corner brand / mode line (`Maybraid - Discovery`).
 pub const BRAND_MODE_FONT_SIZE: f32 = 36.0;
 
 /// Menu column sits above the footer chrome (Back / Edit).
-pub const COLUMN_BOTTOM: f32 = 120.0;
+pub const COLUMN_BOTTOM: f32 = 100.0;
 
 /// Corner action (Back / Edit / Save) inset from the window bottom.
-pub const CORNER_BOTTOM: f32 = 40.0;
+pub const CORNER_BOTTOM: f32 = 24.0;
 
 /// Gallery description sits above the bottom keybind row.
 pub const GALLERY_DESCRIPTION_BOTTOM: f32 = 96.0;
@@ -307,7 +313,7 @@ pub const LOADING_STACK_GAP: f32 = 28.0;
 pub const LOADING_EXPLAINER_FONT_SIZE: f32 = DESCRIPTION_FONT_SIZE;
 
 /// Collapsible section titles and overlay picker titles.
-pub const PANEL_HEADER_FONT_SIZE: f32 = 36.0;
+pub const PANEL_HEADER_FONT_SIZE: f32 = 27.0;
 
 /// Block titles above a field group (`Eyes`, `Hair`) and overlay summary names.
 pub const PANEL_BLOCK_FONT_SIZE: f32 = 28.0;
@@ -319,13 +325,13 @@ pub const PANEL_LABEL_FONT_SIZE: f32 = 22.0;
 pub const PANEL_ITEM_FONT_SIZE: f32 = 20.0;
 
 /// Numeric or cycled value in a stepper.
-pub const PANEL_VALUE_FONT_SIZE: f32 = PANEL_ITEM_FONT_SIZE;
+pub const PANEL_VALUE_FONT_SIZE: f32 = 23.0;
 
 /// Subheading above a grouped select list.
 pub const PANEL_GROUP_FONT_SIZE: f32 = 16.0;
 
 /// Color chip size in a panel swatch row.
-pub const PANEL_SWATCH_SIZE: f32 = 22.0;
+pub const PANEL_SWATCH_SIZE: f32 = 30.0;
 
 /// Floor width so a grid cell does not collapse under long wrap.
 pub const PANEL_TILE_MIN_WIDTH: f32 = 72.0;
@@ -398,10 +404,10 @@ pub const PROMPT_KEY_UNEQUIP: &str = PROMPT_PAD_UNEQUIP;
 pub const PANEL_TILE_MIN_HEIGHT: f32 = 44.0;
 
 /// Vertical rhythm inside a panel.
-pub const PANEL_ROW_GAP: f32 = 10.0;
+pub const PANEL_ROW_GAP: f32 = 5.0;
 
 /// Extra air above and below a `− / +` stepper so stacked sliders do not touch.
-pub const PANEL_STEPPER_PAD_Y: f32 = 10.0;
+pub const PANEL_STEPPER_PAD_Y: f32 = 5.0;
 
 /// Gap between swatches or tiles in a wrapping row.
 pub const PANEL_CHIP_GAP: f32 = 8.0;
@@ -416,7 +422,7 @@ pub const SCROLLBAR_WIDTH: f32 = 6.0;
 pub const SCROLLBAR_TRACK: Color = Color::srgba(1.0, 0.86, 0.22, 0.16);
 
 /// Thumb on a HUD scrollbar.
-pub const SCROLLBAR_THUMB: Color = Color::srgba(1.0, 0.86, 0.22, 0.72);
+pub const SCROLLBAR_THUMB: Color = RIVER_GOLD;
 
 #[cfg(test)]
 mod tests {
@@ -450,6 +456,8 @@ mod tests {
 		let grid = character_screen_grid_node();
 		assert_eq!(grid.display, Display::Grid);
 		assert_eq!(grid.grid_template_columns.len(), 2);
+		assert_eq!(grid.grid_template_rows.len(), 1);
+		assert_eq!(grid.grid_template_rows[0], GridTrack::flex(1.0));
 		assert_eq!(grid.column_gap, Val::Px(CHARACTER_OVERLAY_GAP));
 		assert_eq!(grid.grid_template_columns[1], GridTrack::px(CHARACTER_PANEL_WIDTH));
 	}
@@ -461,8 +469,8 @@ mod tests {
 	}
 
 	#[test]
-	fn equipped_pane_reuses_inverted_tag_navy() {
-		assert_eq!(equipped_pane_fill(), TEXT_DEEP_BLUE);
+	fn equipped_pane_reuses_menu_ink() {
+		assert_eq!(equipped_pane_fill(), super::RIVER_INK);
 		assert_ne!(equipped_pane_fill(), menu_region_wash());
 		assert_ne!(equipped_pane_fill(), MENU_CLEAR);
 	}
