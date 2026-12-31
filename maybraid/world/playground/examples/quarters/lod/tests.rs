@@ -144,6 +144,18 @@ fn tilted_market_preserves_draw_bounds_and_local_selection() -> Result<(), &'sta
 	let q = Quarter::generate(QuarterKind::Exchange, 73);
 	check_page(&q, &mut templates);
 	let page = Page::new(&q, &mut templates, site, |_| Entity::PLACEHOLDER);
+	// The tower colonnades are thin enough to be classified as small trim
+	// on their own. Each needs the full dome's bounds and unlimited reach.
+	let mut columns = 0;
+	for (p, raw) in q.parts.iter().zip(&page.parts) {
+		if p.form == Form::Frustum(1000) && p.scale == Vec3::new(0.16, 2.5, 0.16) {
+			let b = page.bounds[raw[7] as usize];
+			assert_eq!(b[3], 0.);
+			assert!(b[4] > 3. && b[6] > 3.);
+			columns += 1;
+		}
+	}
+	assert_eq!(columns, 4 * 12);
 	for (p, raw) in q.parts.iter().zip(&page.parts) {
 		let c = Vec3::new(f32::from_bits(raw[0]), f32::from_bits(raw[1]), f32::from_bits(raw[2]));
 		let rot = Quat::from_xyzw(

@@ -166,8 +166,10 @@ pub(super) fn build(q: &mut Quarter, seed: u32) {
 	}
 	// Hang the same guild seal on the gate and over the fountain.
 	let phase = TAU * hash.unit(36);
-	scales(q, vec3(0., 10.14, 12.49), 1.83, phase);
-	scales(q, vec3(0., 3.49, -24.), 0.87, phase);
+	q.group(Detail::Structure, |q| scales(q, vec3(0., 10.14, 12.49), 1.83, phase));
+	q.group(Detail::Structure, |q| {
+		scales(q, vec3(0., 3.49, -24.), 0.87, phase);
+	});
 	// Upper galleries span the alleys. Leave the central sightline open.
 	for k in crossings {
 		let z = (k as f32 - 3.5) * 9.;
@@ -282,28 +284,36 @@ fn scales(q: &mut Quarter, p: Vec3, r: f32, phase: f32) {
 }
 
 fn tower(q: &mut Quarter, center: Vec3, r: f32, h: f32) {
-	q.section(center, 0., |q| {
-		q.cone(Vec3::Y * (h - 6.) * 0.5, r * 1.24, r * 0.79, h - 6., 0xe69f60);
-		q.cylinder(Vec3::Y * (h - 3.), r * 0.83, 6., 0xf3bf74);
-		for y in [h - 6., h - 0.4, h + 2.6] {
-			q.cone(Vec3::Y * (y - 0.3), r * 0.79, r * 1.09, 0.7, tile(JADE));
-			q.torus(Vec3::Y * y, r * 1.08, 0.13, Quat::IDENTITY, GOLD);
-			q.cylinder(Vec3::Y * (y + 0.16), r * 1.08, 0.30, LIME);
-		}
-		for i in 0..12 {
-			q.section(Vec3::ZERO, i as f32 * TAU / 12., |q| {
-				q.block(vec3(0., h - 3.3, r * 0.83), vec3(0.62, 3.4, 0.14), INK);
-				q.ball(vec3(0., h - 1.65, r * 0.83), vec3(0.31, 0.46, 0.12), INK);
-				q.cylinder(vec3(0., h + 1.18, r * 0.84), 0.16, 2.5, LIME);
-				q.beam(vec3(0., 0.1, r * 1.24), vec3(0., h - 6.2, r * 0.79), 0.25, stone(0xf0bf84));
-			});
-		}
-		dome(q, Vec3::Y * (h + 3.), r, JADE);
-		if r > 4. {
-			scales(q, Vec3::Y * (h + 3. + 1.99 * r), r * 0.86, h);
-		} else {
-			q.torus(Vec3::Y * (h + 3.47), r * 1.05, 0.069, Quat::IDENTITY, GOLD);
-		}
+	// Keep the slender colonnade with its dome even at skyline distance.
+	q.group(Detail::Structure, |q| {
+		q.section(center, 0., |q| {
+			q.cone(Vec3::Y * (h - 6.) * 0.5, r * 1.24, r * 0.79, h - 6., 0xe69f60);
+			q.cylinder(Vec3::Y * (h - 3.), r * 0.83, 6., 0xf3bf74);
+			for y in [h - 6., h - 0.4, h + 2.6] {
+				q.cone(Vec3::Y * (y - 0.3), r * 0.79, r * 1.09, 0.7, tile(JADE));
+				q.torus(Vec3::Y * y, r * 1.08, 0.13, Quat::IDENTITY, GOLD);
+				q.cylinder(Vec3::Y * (y + 0.16), r * 1.08, 0.30, LIME);
+			}
+			for i in 0..12 {
+				q.section(Vec3::ZERO, i as f32 * TAU / 12., |q| {
+					q.block(vec3(0., h - 3.3, r * 0.83), vec3(0.62, 3.4, 0.14), INK);
+					q.ball(vec3(0., h - 1.65, r * 0.83), vec3(0.31, 0.46, 0.12), INK);
+					q.cylinder(vec3(0., h + 1.18, r * 0.84), 0.16, 2.5, LIME);
+					q.beam(
+						vec3(0., 0.1, r * 1.24),
+						vec3(0., h - 6.2, r * 0.79),
+						0.25,
+						stone(0xf0bf84),
+					);
+				});
+			}
+			dome(q, Vec3::Y * (h + 3.), r, JADE);
+			if r > 4. {
+				scales(q, Vec3::Y * (h + 3. + 1.99 * r), r * 0.86, h);
+			} else {
+				q.torus(Vec3::Y * (h + 3.47), r * 1.05, 0.069, Quat::IDENTITY, GOLD);
+			}
+		});
 	});
 }
 
