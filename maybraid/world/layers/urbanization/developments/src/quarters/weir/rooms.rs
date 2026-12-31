@@ -1,8 +1,9 @@
 //! Workrooms sit to the right of the stair hall. The two routes around
 //! the screen stay free, including when a table is dressed for work.
 use super::*;
+pub(super) use crate::quarters::textiles::rack;
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 pub(super) enum Trade {
 	Pump,
 	Archive,
@@ -28,9 +29,6 @@ pub(super) enum Trade {
 use Trade::*;
 
 impl Trade {
-	pub(super) fn has_balcony(self) -> bool {
-		matches!(self, Pump | Market | Exchange | Inn)
-	}
 	pub(super) fn pigment(self) -> u32 {
 		match self {
 			Pump => MALACHITE,
@@ -48,7 +46,39 @@ impl Trade {
 	}
 }
 
-pub(super) fn fit(q: &mut Quarter, trade: Trade, level: usize, top: bool) {
+// Public workshops face the street. Upstairs the work and storage
+// sequence is independent of the architectural finish and street layout.
+impl Plot {
+	fn support(self, level: u8) -> bool {
+		level > 0
+			&& level < self.top
+			&& (self.trade == Inn && level == 1 || (level + self.phase) % 3 != 0)
+	}
+	pub(super) fn partition(self, level: u8) -> Partition {
+		if self.trade == Pump && level == 1 {
+			return Partition::Well;
+		}
+		if level == self.top {
+			return if self.phase % 2 == 0 { Partition::Open } else { Partition::Screen };
+		}
+		if self.support(level) {
+			return match self.trade {
+				Inn | Clinic | Hostel => Partition::Screen,
+				_ if (level + self.phase) % 2 == 0 => Partition::Open,
+				_ => Partition::Screen,
+			};
+		}
+		match self.trade {
+			Market | Exchange | Kitchen | Pottery | Tailor | Glass => Partition::Counter,
+			Pump | Inn | School | Clock | Loom | Signal | Survey => Partition::Open,
+			_ => Partition::Screen,
+		}
+	}
+}
+
+pub(super) fn fit(q: &mut Quarter, plot: Plot, level: u8) {
+	let trade = plot.trade;
+	let top = level == plot.top;
 	// A different cut in the hanging cloth marks each landing number.
 	let dye = trade.pigment();
 	q.block(vec3(-7.83, 1.92, -5.88), vec3(2.13, 2.86, 0.09), cloth(dye));
@@ -63,6 +93,10 @@ pub(super) fn fit(q: &mut Quarter, trade: Trade, level: usize, top: bool) {
 	q.block(vec3(-7.96, 0.23, -3.82), vec3(2.68, 0.46, 0.77), wood(0x6a3b2b));
 	if level == 0 {
 		trades::alcove(q, trade);
+	} else if plot.support(level) && (plot.phase + level) % 2 == 0 {
+		// A screened receiving bay leaves the stair approach clear.
+		q.block(vec3(-5.81, 1.47, 2.7), vec3(0.13, 2.94, 3.6), cloth(dye));
+		q.section(vec3(-7.5, 0., 2.7), FRAC_PI_2, benches);
 	}
 	if level != 0 || !matches!(trade, Pump) {
 		q.block(vec3(6.25, 3.1, 0.), vec3(6.88, 0.23, 0.31), wood(0x704234));
@@ -73,7 +107,7 @@ pub(super) fn fit(q: &mut Quarter, trade: Trade, level: usize, top: bool) {
 			lighting(q, trade);
 		}
 		// At the upper walk, tables overlook the canal. Intermediate
-		// levels alternate the work of the house with its stores.
+		// levels mix the work of the house with its stores.
 		if top {
 			table(q);
 			if matches!(trade, Pump | Exchange | Archive | Survey | Signal | Clock) {
@@ -84,7 +118,7 @@ pub(super) fn fit(q: &mut Quarter, trade: Trade, level: usize, top: bool) {
 			benches(q);
 		} else if matches!(trade, Pump) && level == 1 {
 			// The governor rises through the floor from below.
-		} else if level % 2 == 1 {
+		} else if plot.support(level) {
 			match trade {
 				Inn | Hostel | Clinic => berth(q),
 				School | Survey | Bindery => {
@@ -186,14 +220,7 @@ pub(super) fn views(q: &mut Quarter, trade: Trade, level: usize, top: bool) {
 // the wear strip between the work surface and the counter stays clear.
 fn lighting(q: &mut Quarter, trade: Trade) {
 	let dye = trade.pigment();
-	q.block(vec3(0., 0.013, 0.), vec3(5.13, 0.02, 4.31), cloth(dye));
-	for sign in [-1., 1.] {
-		let x = sign * 2.24;
-		q.block(vec3(x, 0.027, 0.), vec3(0.053, 0.01, 4.28), brass(GILT));
-		q.beam(vec3(x, 3.06, 0.), vec3(x, 2.47, 0.), 0.045, brass(GILT));
-		q.cone(vec3(x, 2.55, 0.), 0.36, 0.09, 0.28, alloy(0xb6783d));
-		q.cylinder(vec3(x, 2.36, 0.), 0.24, 0.13, glow(0xffd891));
-	}
+	hall::work_lights(q, dye);
 	if !matches!(trade, Inn | Dye) {
 		return;
 	}
@@ -353,23 +380,6 @@ fn market(q: &mut Quarter) {
 		}
 	});
 	rack(q, 0x397779);
-}
-
-pub(super) fn rack(q: &mut Quarter, dye: u32) {
-	q.beam(vec3(-2.88, 2.81, -4.62), vec3(2.88, 2.81, -4.62), 0.12, brass(GILT));
-	for x in [-2.86, 2.86] {
-		q.block(vec3(x, 1.44, -4.62), vec3(0.14, 2.88, 0.14), alloy(0x683933));
-	}
-	for i in -2..=2 {
-		let x = i as f32 * 1.06;
-		let h = 2.05 + 0.33 * (x * 2.).cos();
-		q.block(
-			vec3(x, 2.8 - h * 0.5, -4.63),
-			vec3(0.96, h, 0.07),
-			cloth(if i % 2 == 0 { dye } else { 0xab5632 }),
-		);
-		q.block(vec3(x, 2.93 - h, -4.58), vec3(0.96, 0.057, 0.05), brass(GILT));
-	}
 }
 
 fn vats(q: &mut Quarter) {

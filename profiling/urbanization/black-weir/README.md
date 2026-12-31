@@ -1,5 +1,7 @@
 # Black Weir
 
+[Compare the generated districts](Seeds.md)
+
 [Explore all twenty furnished towers](Walk.md) · [Loading distances and GPU proposal](LOD.md)
 
 The images below show the [original exterior study](https://github.com/ramate-io/maybraid/commit/16662ef11c0ac4caa9c30d1ce6e2e13e16b9a73d). Use that revision for matching captures.

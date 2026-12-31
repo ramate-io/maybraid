@@ -113,20 +113,7 @@ pub(super) fn workshop(q: &mut Quarter, trade: Trade) {
 		Loom | Tailor => {
 			rack(q, dye);
 			if matches!(trade, Loom) {
-				for x in [-1.94, 1.94] {
-					q.block(vec3(x, 1.47, 0.), vec3(0.23, 2.94, 0.41), wood(0x875637));
-				}
-				for y in [0.46, 1.26, 2.74] {
-					q.block(vec3(0., y, 0.), vec3(4.34, 0.17, 0.23), brass(GILT));
-				}
-				for i in -8..=8 {
-					q.block(
-						vec3(i as f32 * 0.21, 1.61, 0.),
-						vec3(0.08, 2.24, 0.06),
-						cloth(if i % 3 == 0 { 0xeabc71 } else { 0x59adac }),
-					);
-				}
-				q.block(vec3(0., 0.83, 0.1), vec3(3.5, 0.72, 0.06), cloth(dye));
+				crate::quarters::textiles::loom(q, dye, 0x59adac);
 			} else {
 				table(q);
 				for i in -2..=2 {

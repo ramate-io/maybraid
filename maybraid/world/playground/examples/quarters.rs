@@ -33,7 +33,7 @@ use std::{
 	time::Duration,
 };
 use urbanization_developments::quarters::{
-	Finish, Form, MarketTradition, Quarter, QuarterKind, View, WeirFloor,
+	Finish, Form, MarketTradition, Quarter, QuarterKind, View, WeirFloor, WeirPlan,
 };
 use world_player::PlaygroundMode;
 
@@ -349,7 +349,7 @@ struct Capture {
 	root: Option<Entity>,
 	views: VecDeque<View>,
 	palette: Palette,
-	weir: bool,
+	weir: Option<Box<WeirPlan>>,
 	last_eye: Option<Vec3>,
 	floors: HashMap<WeirFloor, Entity>,
 }
@@ -366,7 +366,10 @@ impl Capture {
 			return;
 		};
 		let previous: Vec<_> = self.floors.keys().copied().collect();
-		let selected = WeirFloor::select(eye, &previous);
+		let Some(plan) = self.weir.as_ref() else {
+			return;
+		};
+		let selected = plan.select(eye, &previous);
 		self.floors.retain(|id, entity| {
 			if selected.contains(id) {
 				return true;
@@ -379,7 +382,7 @@ impl Capture {
 				let floor = commands
 					.spawn((ChildOf(root), Transform::default(), Visibility::default()))
 					.id();
-				kit.populate(commands, site, &id.detail(), floor, &mut self.palette);
+				kit.populate(commands, site, &plan.detail(id), floor, &mut self.palette);
 				floor
 			});
 		}
@@ -543,7 +546,7 @@ fn compose(
 		if let Some(root) = capture.root.take() {
 			commands.entity(root).despawn();
 		}
-		capture.weir = kind == QuarterKind::BlackWeir;
+		capture.weir = q.weir.take();
 		capture.last_eye = None;
 		capture.floors.clear();
 		let root = kit.place(&mut commands, study.site, &q, kind, &mut capture.palette);
@@ -554,7 +557,7 @@ fn compose(
 		eprintln!("Placed {} parts at {:?}", q.parts.len(), study.site);
 	}
 	let view = capture.views[0];
-	if capture.weir && capture.last_eye != Some(view.eye) {
+	if capture.weir.is_some() && capture.last_eye != Some(view.eye) {
 		capture.last_eye = Some(view.eye);
 		capture.select_interiors(&mut commands, &mut kit, study.site, view.eye);
 	}

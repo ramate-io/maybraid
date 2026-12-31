@@ -40,6 +40,12 @@ pub(in crate::quarters) fn build(q: &mut Quarter, seed: u32) {
 			let key = i as u32 + if office { 87 } else { 120 };
 			let floors = 5 + (h.unit(key) * 8.) as usize;
 			let tint = [0x736e73, 0x964e3e, 0x52716b, 0xbc8b63][(h.unit(key + 28) * 3.99) as usize];
+			if office && i == 0 {
+				q.section(vec3(side * x, 0., z), FRAC_PI_2, |q| {
+					weaving_house(q, floors, h.unit(key + 50));
+				});
+				continue;
+			}
 			q.section(vec3(side * x, 0., z), side * (h.unit(key + 15) - 0.5) * 0.66, |q| {
 				// Alternate the simpler stair towers on the outside row.
 				if x > 50. && i % 2 == 0 {
@@ -113,6 +119,48 @@ fn garden(q: &mut Quarter, side: f32) {
 fn house(q: &mut Quarter, floors: usize, dye: u32, office: Option<bool>, phase: f32) {
 	let house = housing::CourtHouse { floors, accent: dye, office, phase: phase * TAU };
 	let base = house.podium(q, gate);
+	facade(q, floors, dye, phase, base);
+}
+
+// The canal's two-bay workshop fits under this court facade at a
+// different storey height. Keep the passage facing the palm walk.
+fn weaving_house(q: &mut Quarter, floors: usize, phase: f32) {
+	use hall::Partition;
+	let building = hall::Hall { rise: STOREY, wall: cast, base: LIME, dye: JADE, levels: 2 };
+	q.section(Vec3::Y * 0.02, 0., |q| {
+		building.envelope(q);
+		for level in 0..building.levels {
+			let ground = level == 0;
+			let partition = if ground { Partition::Open } else { Partition::Screen };
+			q.section(Vec3::Y * (level as f32 * STOREY), 0., |q| {
+				building.floor(q, level, partition, ground);
+				building.detail(q, level, partition);
+				q.section(Vec3::X * 6.2, 0., |q| {
+					textiles::rack(q, if ground { MADDER } else { INDIGO });
+					if ground {
+						hall::work_lights(q, INDIGO);
+						q.light(vec3(0., 2.71, 1.36), 0xffdfa0, 9600., 8.);
+						textiles::loom(q, JADE, BONE);
+						q.view(
+							"loom-workshop",
+							vec3(-2.36, 1.69, 4.16),
+							vec3(0.36, 1.36, -0.8),
+							1.13,
+						);
+					} else {
+						for x in [-1.3, 1.3] {
+							q.block(vec3(x, 0.53, 0.), vec3(1.8, 1.06, 1.6), cloth(INDIGO));
+							q.block(vec3(x, 0.53, 0.), vec3(0.14, 1.09, 1.64), brass(GILT));
+						}
+					}
+				});
+			});
+		}
+	});
+	facade(q, floors, JADE, phase, 2. * STOREY + 0.02);
+}
+
+fn facade(q: &mut Quarter, floors: usize, dye: u32, phase: f32, base: f32) {
 	let top = STOREY * floors as f32;
 	let h = top - base;
 	q.block(Vec3::Y * (base + 0.5 * h), vec3(20., h, 12.4), Finish::Window.tint(0x1d3348));

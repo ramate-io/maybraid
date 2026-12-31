@@ -11,6 +11,7 @@ mod bourse;
 mod choir;
 mod cistern;
 mod fold;
+mod hall;
 mod houses;
 mod meridian;
 mod modern;
@@ -20,12 +21,13 @@ mod sanctuary;
 mod shop;
 mod site;
 mod souk;
+mod textiles;
 mod weir;
 pub use choir::HornSkin;
 pub use modern::profile::{collector, terrace, Drape, PalmSkin};
 pub use site::QuarterSite;
 pub use souk::MarketTradition;
-pub use weir::WeirFloor;
+pub use weir::{WeirFloor, WeirPlan};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum QuarterKind {
@@ -106,6 +108,8 @@ pub struct Quarter {
 	pub parts: Vec<Instance>,
 	pub lamps: Vec<Lamp>,
 	pub views: Vec<View>,
+	/// Only Black Weir carries a catalog of independently expandable floors.
+	pub weir: Option<Box<WeirPlan>>,
 	origin: Vec3,
 	rotation: Quat,
 }

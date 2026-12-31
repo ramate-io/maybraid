@@ -369,14 +369,15 @@ mod tests {
 			};
 			let mut triangles = cost(&q);
 			let mut parts = q.parts.len();
-			if kind == QuarterKind::BlackWeir {
-				use urbanization_developments::quarters::{Instance, Lamp, WeirFloor};
+			if let Some(plan) = &q.weir {
+				use urbanization_developments::quarters::{Instance, Lamp, WeirPlan};
 				// Independent upper bounds over every possible selection, even
 				// if the heaviest rooms could never be visible together.
 				eprintln!("Black Weir base: {parts} parts, {triangles} triangles");
-				let (mut sizes, mut costs): (Vec<_>, Vec<_>) = WeirFloor::all()
+				let (mut sizes, mut costs): (Vec<_>, Vec<_>) = plan
+					.floors()
 					.map(|id| {
-						let floor = id.detail();
+						let floor = plan.detail(id);
 						assert_eq!(floor.lamps.len(), 2);
 						(floor.parts.len(), cost(&floor))
 					})
@@ -388,12 +389,12 @@ mod tests {
 				);
 				sizes.sort_unstable();
 				costs.sort_unstable();
-				parts += sizes.iter().rev().take(WeirFloor::LIMIT).sum::<usize>();
-				triangles += costs.iter().rev().take(WeirFloor::LIMIT).sum::<usize>();
+				parts += sizes.iter().rev().take(WeirPlan::LIMIT).sum::<usize>();
+				triangles += costs.iter().rev().take(WeirPlan::LIMIT).sum::<usize>();
 				// Logical input records only. Bevy entities, spare vector
 				// capacity, shared assets and GPU allocations are separate.
 				let bytes = parts * size_of::<Instance>()
-					+ (q.lamps.len() + 2 * WeirFloor::LIMIT) * size_of::<Lamp>();
+					+ (q.lamps.len() + 2 * WeirPlan::LIMIT) * size_of::<Lamp>();
 				eprintln!("Black Weir instance and lamp payload: {bytes} bytes");
 				assert!(bytes <= 256 * 1024, "{bytes} bytes");
 			}

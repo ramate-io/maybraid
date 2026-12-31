@@ -1,5 +1,7 @@
 # A walk through Black Weir
 
+[Compare the generated districts](Seeds.md) · This page records the [earlier fixed plan](https://github.com/ramate-io/maybraid/blob/7690680619d6488d3a97009588a8322f500ea930/profiling/urbanization/black-weir/Walk.md).
+
 [Twenty ground floors](#twenty-ground-floors) · [Walk the service streets](#behind-the-quays) · [Loading distances and GPU design](LOD.md) · [Original skyline study](README.md)
 
 All twenty towers have street entrances, stairs and furnished rooms. The six buildings on the canal are the public face of a larger district. Behind each bank, a service street leads to seven more houses.
@@ -85,7 +87,7 @@ At this height all room detail has been released. The decks, portals and suspend
 
 The 112 levels include the ground floors, upper landings and the inspection walk around the pump void. There are 20 ground-floor uses. Upper floors reuse workshop, storage, dining and sleeping arrangements. The pointed roof volumes above the occupied floors remain architectural caps. Machinery and fittings are static.
 
-The [route test](../../../maybraid/world/layers/urbanization/developments/src/quarters/weir/tests.rs) expands every storey for verification. It samples flat routes every 15 cm and checks 1,840 individual treads per seed with a 70 cm wide, 1.8 m tall clearance volume. Seeds 73 and 114 cover streets, doors, workroom approaches, landings, five footbridges, three canal galleries, two side walks and two upper crossings over the service streets. Suspended fabric and separately generated palms are excluded. A second test checks admission, retention, eviction and the presence of adjacent stair levels. Player-controller traversal remains untested.
+The [route test](https://github.com/ramate-io/maybraid/blob/7690680619d6488d3a97009588a8322f500ea930/maybraid/world/layers/urbanization/developments/src/quarters/weir/tests.rs) expands every storey for verification. It samples flat routes every 15 cm and checks 1,840 individual treads per seed with a 70 cm wide, 1.8 m tall clearance volume. Seeds 73 and 114 cover streets, doors, workroom approaches, landings, five footbridges, three canal galleries, two side walks and two upper crossings over the service streets. Suspended fabric and separately generated palms are excluded. A second test checks admission, retention, eviction and the presence of adjacent stair levels. Player-controller traversal remains untested.
 
 The example [loads room detail by camera position](LOD.md). Its base has 3,356 instances. With any selection of 16 floors, it stays at or below 5,382 instances before culling. A full expansion would have 13,434. These counts exclude the separate palms.
 
