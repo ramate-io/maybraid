@@ -1,4 +1,4 @@
-//! Geometry probes shared by the canal, weaving district and exchange.
+//! Geometry probes shared by the walkable quarters.
 use super::*;
 #[derive(Clone, Copy)]
 pub(super) struct Bounds {
@@ -16,6 +16,7 @@ pub(super) fn parts_with_bounds(q: &Quarter) -> impl Iterator<Item = (&Instance,
 		let mut center = p.center;
 		let radius = match p.form {
 			Form::Boulder => p.scale * 1.17,
+			Form::Blade => p.scale * vec3(3.5, 1., 1.5),
 			Form::Ware(_) => {
 				center.y += p.scale.y * 0.54;
 				p.scale * vec3(1.18, 0.54, 1.18)
@@ -31,7 +32,7 @@ pub(super) fn parts_with_bounds(q: &Quarter) -> impl Iterator<Item = (&Instance,
 			Form::Arcade(_) | Form::Block | Form::Shard | Form::Palm(PalmSkin::Cushion) => {
 				p.scale * 0.5
 			}
-			Form::Arc { degrees: 180, .. } => {
+			Form::Arc { degrees: 1..=180, .. } => {
 				center += p.rotation * Vec3::Y * (0.5 * p.scale.y);
 				p.scale * vec3(1., 0.5, 0.5)
 			}

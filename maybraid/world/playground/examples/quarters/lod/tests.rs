@@ -206,3 +206,29 @@ fn tilted_market_preserves_draw_bounds_and_local_selection() -> Result<(), &'sta
 	}
 	Ok(())
 }
+
+#[test]
+fn fold_rooms_share_templates_and_leave_the_skyline_unfurnished() {
+	let mut templates = Templates::default();
+	for seed in [73, 17, 114] {
+		let shell = Quarter::generate(QuarterKind::Fold, seed);
+		check_page(&shell, &mut templates);
+		let plan = shell.fold.as_ref().unwrap();
+		assert!(shell.lamps.is_empty());
+		let mut last = Vec::new();
+		for view in &shell.views {
+			last = plan.select(view.eye, &last);
+			assert!(last.len() <= FoldPlan::LIMIT);
+			match view.name {
+				"fold" | "fold-plan" => assert!(last.is_empty()),
+				"loft" | "fold-coils" | "fold-gallery" | "fold-stairs" => assert!(!last.is_empty()),
+				_ => {}
+			}
+		}
+		for id in plan.rooms() {
+			let room = plan.detail(id);
+			assert_eq!(room, plan.detail(id));
+			check_page(&room, &mut templates);
+		}
+	}
+}

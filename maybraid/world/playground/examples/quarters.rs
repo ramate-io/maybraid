@@ -37,8 +37,8 @@ use std::{
 	time::Duration,
 };
 use urbanization_developments::quarters::{
-	CourtPlan, CourtRoom, ExchangeGate, ExchangePaving, ExchangePlan, Finish, Form, Instance,
-	MarketTradition, Quarter, QuarterKind, ShopFloor, View, WeirFloor, WeirPlan,
+	CourtPlan, CourtRoom, ExchangeGate, ExchangePaving, ExchangePlan, Finish, FoldPlan, FoldRoom,
+	Form, Instance, MarketTradition, Quarter, QuarterKind, ShopFloor, View, WeirFloor, WeirPlan,
 };
 use world_player::PlaygroundMode;
 
@@ -351,6 +351,7 @@ impl Kit<'_> {
 				| QuarterKind::LoomGate
 				| QuarterKind::BlackWeir
 				| QuarterKind::Exchange
+				| QuarterKind::Fold
 		)
 		.then(|| self.images.add(district::bake(q, site.rotation)));
 		*palette = Palette { field, ..default() };
@@ -422,6 +423,7 @@ enum Address {
 	Weir(WeirFloor),
 	Court(CourtRoom),
 	Shop(ShopFloor),
+	Fold(FoldRoom),
 }
 
 #[derive(Default)]
@@ -435,6 +437,7 @@ struct Capture {
 	last_eye: Option<Vec3>,
 	court: Option<Box<CourtPlan>>,
 	exchange: Option<Box<ExchangePlan>>,
+	fold: Option<Box<FoldPlan>>,
 	floors: HashMap<Address, Entity>,
 }
 
@@ -468,6 +471,13 @@ impl Capture {
 				.filter_map(|id| if let Address::Shop(k) = id { Some(*k) } else { None })
 				.collect();
 			plan.select(eye, &previous).into_iter().map(Address::Shop).collect()
+		} else if let Some(plan) = &self.fold {
+			let previous: Vec<_> = self
+				.floors
+				.keys()
+				.filter_map(|id| if let Address::Fold(k) = id { Some(*k) } else { None })
+				.collect();
+			plan.select(eye, &previous).into_iter().map(Address::Fold).collect()
 		} else if let Some(plan) = &self.court {
 			let previous: Vec<_> = self
 				.floors
@@ -497,6 +507,10 @@ impl Capture {
 				}
 				Address::Shop(key) => {
 					let Some(plan) = &self.exchange else { continue };
+					plan.detail(key)
+				}
+				Address::Fold(key) => {
+					let Some(plan) = &self.fold else { continue };
 					plan.detail(key)
 				}
 				Address::Court(key) => {
@@ -673,6 +687,7 @@ fn compose(
 		capture.weir = q.weir.take();
 		capture.court = q.court.take();
 		capture.exchange = q.exchange.take();
+		capture.fold = q.fold.take();
 		capture.last_eye = None;
 		capture.floors.clear();
 		let root = kit.place(&mut commands, study.site, &q, kind, &mut capture.palette);
@@ -701,7 +716,10 @@ fn compose(
 			);
 		}
 	}
-	if (capture.weir.is_some() || capture.court.is_some() || capture.exchange.is_some())
+	if (capture.weir.is_some()
+		|| capture.court.is_some()
+		|| capture.exchange.is_some()
+		|| capture.fold.is_some())
 		&& capture.last_eye != Some(view.eye)
 	{
 		capture.last_eye = Some(view.eye);

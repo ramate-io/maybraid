@@ -28,6 +28,7 @@ mod walk;
 mod weir;
 pub use bazaar::{ExchangeGate, ExchangePaving, ExchangePlan, ShopFloor};
 pub use choir::HornSkin;
+pub use fold::{FoldPlan, FoldRoom};
 pub use modern::loom::{CourtDeck, CourtPlan, CourtRoom};
 pub use modern::profile::{collector, terrace, Drape, PalmSkin};
 pub use site::QuarterSite;
@@ -161,6 +162,7 @@ pub struct Quarter {
 	pub weir: Option<Box<WeirPlan>>,
 	pub court: Option<Box<CourtPlan>>,
 	pub exchange: Option<Box<ExchangePlan>>,
+	pub fold: Option<Box<FoldPlan>>,
 	origin: Vec3,
 	rotation: Quat,
 }

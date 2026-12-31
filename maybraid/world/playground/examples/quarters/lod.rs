@@ -110,14 +110,18 @@ impl Catalog {
 	}
 
 	pub fn enable(&mut self, adapter: &RenderAdapter, device: &RenderDevice, kind: QuarterKind) {
-		self.enabled =
-			matches!(kind, QuarterKind::BlackWeir | QuarterKind::LoomGate | QuarterKind::Exchange)
-				&& std::env::var_os("MAYBRAID_QUARTER_REFERENCE").is_none()
-				&& adapter
-					.get_downlevel_capabilities()
-					.flags
-					.contains(DownlevelFlags::INDIRECT_EXECUTION | DownlevelFlags::COMPUTE_SHADERS)
-				&& device.limits().max_storage_buffers_per_shader_stage >= 6;
+		self.enabled = matches!(
+			kind,
+			QuarterKind::BlackWeir
+				| QuarterKind::LoomGate
+				| QuarterKind::Exchange
+				| QuarterKind::Fold
+		) && std::env::var_os("MAYBRAID_QUARTER_REFERENCE").is_none()
+			&& adapter
+				.get_downlevel_capabilities()
+				.flags
+				.contains(DownlevelFlags::INDIRECT_EXECUTION | DownlevelFlags::COMPUTE_SHADERS)
+			&& device.limits().max_storage_buffers_per_shader_stage >= 6;
 	}
 }
 impl Scene {
