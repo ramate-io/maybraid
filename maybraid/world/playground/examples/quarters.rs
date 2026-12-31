@@ -33,7 +33,7 @@ use std::{
 	time::Duration,
 };
 use urbanization_developments::quarters::{
-	Finish, Form, MarketTradition, Quarter, QuarterKind, View,
+	Finish, Form, MarketTradition, Quarter, QuarterKind, View, WeirFloor,
 };
 use world_player::PlaygroundMode;
 
@@ -198,6 +198,15 @@ struct Kit<'w> {
 	surfaces: ResMut<'w, Assets<UrbanSurfaceMaterial>>,
 	smooth: ResMut<'w, Assets<StandardMaterial>>,
 }
+// The district and all its active storeys share the same asset handles.
+#[derive(Default)]
+struct Palette {
+	field: Option<Handle<Image>>,
+	meshes: HashMap<Form, Handle<Mesh>>,
+	surfaces: HashMap<(u32, bool), Handle<UrbanSurfaceMaterial>>,
+	polished: HashMap<u32, Handle<StandardMaterial>>,
+}
+
 impl Kit<'_> {
 	fn place(
 		&mut self,
@@ -205,14 +214,26 @@ impl Kit<'_> {
 		site: Transform,
 		q: &Quarter,
 		kind: QuarterKind,
+		palette: &mut Palette,
 	) -> Entity {
 		let field =
 			matches!(kind, QuarterKind::PalmCourt | QuarterKind::LoomGate | QuarterKind::BlackWeir)
 				.then(|| self.images.add(district::bake(q)));
-		let mut meshes = HashMap::new();
-		let mut surfaces = HashMap::new();
-		let mut polished = HashMap::new();
+		*palette = Palette { field, ..default() };
 		let root = commands.spawn((site, Visibility::default())).id();
+		self.populate(commands, site, q, root, palette);
+		root
+	}
+
+	fn populate(
+		&mut self,
+		commands: &mut Commands,
+		site: Transform,
+		q: &Quarter,
+		root: Entity,
+		palette: &mut Palette,
+	) {
+		let Palette { meshes, surfaces, polished, field } = palette;
 		for p in &q.parts {
 			let mesh = meshes.entry(p.form).or_insert_with(|| {
 				self.meshes.add(if field.is_some() && p.form == Form::Crown {
@@ -297,7 +318,7 @@ impl Kit<'_> {
 							.with_palette([base, accent])
 							.with_scalars([roughness, 0., 0., profile]),
 					);
-					if let Some(map) = &field {
+					if let Some(map) = field.as_ref() {
 						surface.params.site = site.translation.extend(1. / district::SPAN);
 						surface.district = Some(map.clone());
 					}
@@ -318,7 +339,6 @@ impl Kit<'_> {
 				},
 			));
 		}
-		root
 	}
 }
 
@@ -328,6 +348,42 @@ struct Capture {
 	drawn: u32,
 	root: Option<Entity>,
 	views: VecDeque<View>,
+	palette: Palette,
+	weir: bool,
+	last_eye: Option<Vec3>,
+	floors: HashMap<WeirFloor, Entity>,
+}
+
+impl Capture {
+	fn select_interiors(
+		&mut self,
+		commands: &mut Commands,
+		kit: &mut Kit,
+		site: Transform,
+		eye: Vec3,
+	) {
+		let Some(root) = self.root else {
+			return;
+		};
+		let previous: Vec<_> = self.floors.keys().copied().collect();
+		let selected = WeirFloor::select(eye, &previous);
+		self.floors.retain(|id, entity| {
+			if selected.contains(id) {
+				return true;
+			}
+			commands.entity(*entity).despawn();
+			false
+		});
+		for id in selected {
+			self.floors.entry(id).or_insert_with(|| {
+				let floor = commands
+					.spawn((ChildOf(root), Transform::default(), Visibility::default()))
+					.id();
+				kit.populate(commands, site, &id.detail(), floor, &mut self.palette);
+				floor
+			});
+		}
+	}
 }
 
 fn compose(
@@ -401,7 +457,7 @@ fn compose(
 			plan.edges.len(),
 			hi - lo
 		);
-		let root = kit.place(&mut commands, site, &q, QuarterKind::OldCity);
+		let root = kit.place(&mut commands, site, &q, QuarterKind::OldCity, &mut capture.palette);
 		planting::place(&mut commands, root, site, QuarterKind::OldCity, &q);
 		study.site = site;
 		study.hillside = None;
@@ -487,7 +543,10 @@ fn compose(
 		if let Some(root) = capture.root.take() {
 			commands.entity(root).despawn();
 		}
-		let root = kit.place(&mut commands, study.site, &q, kind);
+		capture.weir = kind == QuarterKind::BlackWeir;
+		capture.last_eye = None;
+		capture.floors.clear();
+		let root = kit.place(&mut commands, study.site, &q, kind, &mut capture.palette);
 		planting::place(&mut commands, root, study.site, kind, &q);
 		capture.root = Some(root);
 		capture.views = q.views.into();
@@ -495,6 +554,10 @@ fn compose(
 		eprintln!("Placed {} parts at {:?}", q.parts.len(), study.site);
 	}
 	let view = capture.views[0];
+	if capture.weir && capture.last_eye != Some(view.eye) {
+		capture.last_eye = Some(view.eye);
+		capture.select_interiors(&mut commands, &mut kit, study.site, view.eye);
+	}
 	*t = study.site * Transform::from_translation(view.eye).looking_at(view.target, Vec3::Y);
 	if let Projection::Perspective(p) = proj.as_mut() {
 		p.fov = view.fov;

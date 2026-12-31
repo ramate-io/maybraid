@@ -25,6 +25,7 @@ pub use choir::HornSkin;
 pub use modern::profile::{collector, terrace, Drape, PalmSkin};
 pub use site::QuarterSite;
 pub use souk::MarketTradition;
+pub use weir::WeirFloor;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum QuarterKind {

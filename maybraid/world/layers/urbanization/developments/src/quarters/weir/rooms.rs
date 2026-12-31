@@ -10,6 +10,20 @@ pub(super) enum Trade {
 	Exchange,
 	Dye,
 	Inn,
+	Signal,
+	Survey,
+	Foundry,
+	Glass,
+	Clock,
+	School,
+	Joiner,
+	Clinic,
+	Loom,
+	Bindery,
+	Pottery,
+	Kitchen,
+	Tailor,
+	Hostel,
 }
 use Trade::*;
 
@@ -25,6 +39,11 @@ impl Trade {
 			Exchange => RUST,
 			Dye => 0x373558,
 			Inn => 0x85432b,
+			Signal | Foundry | Kitchen => 0x8a382d,
+			Survey | Clinic | Glass => 0x226363,
+			Clock | School | Tailor => 0x373558,
+			Loom | Bindery | Hostel => 0x693742,
+			Joiner | Pottery => 0x85432b,
 		}
 	}
 }
@@ -42,6 +61,9 @@ pub(super) fn fit(q: &mut Quarter, trade: Trade, level: usize, top: bool) {
 		);
 	}
 	q.block(vec3(-7.96, 0.23, -3.82), vec3(2.68, 0.46, 0.77), wood(0x6a3b2b));
+	if level == 0 {
+		trades::alcove(q, trade);
+	}
 	if level != 0 || !matches!(trade, Pump) {
 		q.block(vec3(6.25, 3.1, 0.), vec3(6.88, 0.23, 0.31), wood(0x704234));
 	}
@@ -54,18 +76,23 @@ pub(super) fn fit(q: &mut Quarter, trade: Trade, level: usize, top: bool) {
 		// levels alternate the work of the house with its stores.
 		if top {
 			table(q);
-			if matches!(trade, Pump | Exchange | Archive) {
+			if matches!(trade, Pump | Exchange | Archive | Survey | Signal | Clock) {
 				model(q);
 			} else {
 				meal(q);
 			}
 			benches(q);
 		} else if matches!(trade, Pump) && level == 1 {
-			q.view("weir-inspection", vec3(2.55, 1.62, 2.68), vec3(-0.62, -0.65, 0.), 1.27);
+			// The governor rises through the floor from below.
 		} else if level % 2 == 1 {
 			match trade {
-				Inn => berth(q),
-				Dye | Market => rack(q, dye),
+				Inn | Hostel | Clinic => berth(q),
+				School | Survey | Bindery => {
+					table(q);
+					scrolls(q);
+					benches(q);
+				}
+				Tailor | Loom | Glass | Dye | Market => rack(q, dye),
 				_ => shelves(q, dye),
 			}
 		} else {
@@ -98,7 +125,17 @@ pub(super) fn fit(q: &mut Quarter, trade: Trade, level: usize, top: bool) {
 					meal(q);
 					benches(q);
 				}
+				_ => trades::workshop(q, trade),
 			}
+		}
+	});
+}
+
+// The shot list belongs to the plan. Building it must not expand a workroom.
+pub(super) fn views(q: &mut Quarter, trade: Trade, level: usize, top: bool) {
+	q.section(vec3(6.2, 0., 0.), 0., |q| {
+		if matches!(trade, Pump) && level == 1 {
+			q.view("weir-inspection", vec3(2.55, 1.62, 2.68), vec3(-0.62, -0.65, 0.), 1.27);
 		}
 		if level == 0 {
 			let name = match trade {
@@ -108,6 +145,20 @@ pub(super) fn fit(q: &mut Quarter, trade: Trade, level: usize, top: bool) {
 				Exchange => "weir-scales",
 				Dye => "weir-dye",
 				Inn => "weir-mess",
+				Signal => "weir-signal",
+				Survey => "weir-survey",
+				Foundry => "weir-foundry",
+				Glass => "weir-glass",
+				Clock => "weir-clock",
+				School => "weir-school",
+				Joiner => "weir-joiner",
+				Clinic => "weir-clinic",
+				Loom => "weir-loom",
+				Bindery => "weir-bindery",
+				Pottery => "weir-pottery",
+				Kitchen => "weir-kitchen",
+				Tailor => "weir-tailor",
+				Hostel => "weir-hostel",
 			};
 			let (eye, target, fov) = match trade {
 				Pump => (vec3(-3.77, 1.66, 4.95), vec3(0.14, 2.85, -0.43), 1.19),
@@ -115,7 +166,7 @@ pub(super) fn fit(q: &mut Quarter, trade: Trade, level: usize, top: bool) {
 				Exchange => (vec3(-1.76, 1.58, 3.26), vec3(0.3, 1.51, -0.36), 1.17),
 				Archive => (vec3(-2.42, 1.68, 3.84), vec3(0.7, 1.33, -1.36), 1.14),
 				Inn => (vec3(-3.72, 1.63, 4.97), vec3(0.27, 1.18, -0.5), 1.22),
-				Dye => (vec3(-2.36, 1.69, 4.16), vec3(0.36, 1.36, -0.8), 1.13),
+				_ => (vec3(-2.36, 1.69, 4.16), vec3(0.36, 1.36, -0.8), 1.13),
 			};
 			q.view(name, eye, target, fov);
 		}
@@ -164,7 +215,7 @@ fn lighting(q: &mut Quarter, trade: Trade) {
 	}
 }
 
-fn scrolls(q: &mut Quarter) {
+pub(super) fn scrolls(q: &mut Quarter) {
 	q.block(vec3(0.35, 0.954, 0.), vec3(1.72, 0.021, 1.15), matte(0xf2d8a4));
 	for x in [-0.54, 1.24] {
 		q.rot(
@@ -184,7 +235,7 @@ fn scrolls(q: &mut Quarter) {
 	q.cone(vec3(-1.12, 1.06, 0.), 0.19, 0.115, 0.29, glaze(0x27423b));
 }
 
-fn table(q: &mut Quarter) {
+pub(super) fn table(q: &mut Quarter) {
 	for x in [-1.15, 1.15] {
 		q.block(vec3(x, 0.41, 0.), vec3(0.28, 0.82, 1.18), alloy(0x39414b));
 	}
@@ -192,14 +243,14 @@ fn table(q: &mut Quarter) {
 	q.block(vec3(0., 0.92, 0.), vec3(0.97, 0.026, 1.54), cloth(0x17606a));
 }
 
-fn benches(q: &mut Quarter) {
+pub(super) fn benches(q: &mut Quarter) {
 	for z in [-1.39, 1.39] {
 		q.block(vec3(0., 0.21, z), vec3(3.25, 0.42, 0.43), wood(0x66362a));
 		q.block(vec3(0., 0.46, z), vec3(3.36, 0.09, 0.52), cloth(0xb36436));
 	}
 }
 
-fn meal(q: &mut Quarter) {
+pub(super) fn meal(q: &mut Quarter) {
 	for x in [-1.21, 0., 1.21] {
 		q.cone(vec3(x, 1.03, 0.), 0.17, 0.31, 0.21, glaze(0x2c6972));
 		for i in 0..3 {
@@ -214,7 +265,7 @@ fn meal(q: &mut Quarter) {
 }
 
 // A section of the canal in miniature, seen from the crossing above.
-fn model(q: &mut Quarter) {
+pub(super) fn model(q: &mut Quarter) {
 	q.block(vec3(0., 0.96, 0.), vec3(2.73, 0.06, 1.29), basalt(INK));
 	q.block(vec3(0., 1., 0.), vec3(2.7, 0.022, 0.26), glaze(0x418683));
 	for i in -2..=2 {
@@ -261,7 +312,7 @@ fn governor(q: &mut Quarter) {
 	}
 }
 
-fn shelves(q: &mut Quarter, dye: u32) {
+pub(super) fn shelves(q: &mut Quarter, dye: u32) {
 	for i in -2..=2 {
 		q.block(vec3(i as f32 * 1.46, 1.58, -5.29), vec3(0.1, 3.16, 0.83), wood(0x915233));
 	}
@@ -304,7 +355,7 @@ fn market(q: &mut Quarter) {
 	rack(q, 0x397779);
 }
 
-fn rack(q: &mut Quarter, dye: u32) {
+pub(super) fn rack(q: &mut Quarter, dye: u32) {
 	q.beam(vec3(-2.88, 2.81, -4.62), vec3(2.88, 2.81, -4.62), 0.12, brass(GILT));
 	for x in [-2.86, 2.86] {
 		q.block(vec3(x, 1.44, -4.62), vec3(0.14, 2.88, 0.14), alloy(0x683933));
@@ -331,7 +382,7 @@ fn vats(q: &mut Quarter) {
 	}
 }
 
-fn balance(q: &mut Quarter) {
+pub(super) fn balance(q: &mut Quarter) {
 	q.block(vec3(0., 1.72, 0.), vec3(0.12, 1.62, 0.12), brass(GILT));
 	let y = |x: f32| 2.41 - x * 0.19;
 	q.beam(vec3(-1.32, y(-1.32), 0.), vec3(1.32, y(1.32), 0.), 0.086, brass(GILT));
@@ -343,7 +394,7 @@ fn balance(q: &mut Quarter) {
 	}
 }
 
-fn berth(q: &mut Quarter) {
+pub(super) fn berth(q: &mut Quarter) {
 	for x in [-1.77, 1.77] {
 		q.block(vec3(x, 0.21, -1.24), vec3(1.76, 0.42, 2.76), wood(0x824024));
 		q.block(vec3(x, 0.51, -1.24), vec3(1.7, 0.19, 2.7), cloth(0xe6c698));

@@ -5,6 +5,7 @@ use super::*;
 
 mod halls;
 mod rooms;
+mod trades;
 
 const QUAY: f32 = 0.24;
 const FLOOR: f32 = 3.6;
@@ -12,30 +13,135 @@ const CENTRE: f32 = 22.;
 const FACE: f32 = 6.3;
 const CROSSINGS: [f32; 5] = [-25., -8., 19., 48., 67.];
 
-// Each row owns one bridge and both of its landings. The same datum
-// sets the treads, cutouts, doorway heads and the gallery deck.
+// Each row describes a west and east tower. The two upstream houses
+// face the service street behind the headworks.
 #[derive(Clone, Copy)]
-struct Crossing {
+struct Row {
+	x: f32,
 	z: f32,
-	storeys: usize,
+	storeys: u8, // flights above street level
 	west: rooms::Trade,
 	east: rooms::Trade,
+	front: Front,
 }
 
-impl Crossing {
+#[derive(Clone, Copy, PartialEq)]
+enum Front {
+	Canal,
+	Outward,
+	Inward,
+}
+
+impl Row {
 	fn deck(self) -> f32 {
 		QUAY + self.storeys as f32 * FLOOR
 	}
+	fn facing(self, side: f32) -> f32 {
+		if self.front == Front::Outward {
+			side
+		} else {
+			-side
+		}
+	}
+	fn threshold(self) -> f32 {
+		match self.front {
+			Front::Canal => 14.5,
+			Front::Outward => 36.,
+			Front::Inward => 42.,
+		}
+	}
 }
 
-const PAIRS: [Crossing; 3] = {
+const ROWS: [Row; 10] = {
 	use rooms::Trade::*;
+	use Front::*;
 	[
-		Crossing { z: CROSSINGS[1], storeys: 6, west: Pump, east: Archive },
-		Crossing { z: CROSSINGS[2], storeys: 4, west: Market, east: Exchange },
-		Crossing { z: CROSSINGS[3], storeys: 3, west: Dye, east: Inn },
+		Row { x: 25., z: -64., storeys: 4, west: Signal, east: Survey, front: Outward },
+		Row { x: 29., z: -36., storeys: 5, west: Foundry, east: Glass, front: Outward },
+		Row { x: CENTRE, z: CROSSINGS[1], storeys: 6, west: Pump, east: Archive, front: Canal },
+		Row { x: CENTRE, z: CROSSINGS[2], storeys: 4, west: Market, east: Exchange, front: Canal },
+		Row { x: CENTRE, z: CROSSINGS[3], storeys: 3, west: Dye, east: Inn, front: Canal },
+		Row { x: 55., z: -64., storeys: 5, west: Clock, east: School, front: Inward },
+		Row { x: 59., z: -33., storeys: 4, west: Joiner, east: Clinic, front: Inward },
+		Row { x: 53., z: 0., storeys: 6, west: Loom, east: Bindery, front: Inward },
+		Row { x: 60., z: 31., storeys: 5, west: Pottery, east: Kitchen, front: Inward },
+		Row { x: 52., z: 60., storeys: 4, west: Tailor, east: Hostel, front: Inward },
 	]
 };
+const PAIRS: [Row; 3] = [ROWS[2], ROWS[3], ROWS[4]];
+
+/// Stable local key into the authored plan. All floor content is derived
+/// from these two bytes. No room instances or lighting in the catalog.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct WeirFloor {
+	tower: u8,
+	level: u8,
+}
+
+impl WeirFloor {
+	pub const LIMIT: usize = 16;
+
+	pub fn all() -> impl Iterator<Item = Self> {
+		(0..2 * ROWS.len() as u8).flat_map(|tower| {
+			(0..=ROWS[tower as usize / 2].storeys).map(move |level| Self { tower, level })
+		})
+	}
+
+	fn row(self) -> Row {
+		ROWS[self.tower as usize / 2]
+	}
+	fn side(self) -> f32 {
+		if self.tower % 2 == 0 {
+			-1.
+		} else {
+			1.
+		}
+	}
+	fn position(self) -> Vec3 {
+		vec3(self.side() * self.row().x, QUAY + self.level as f32 * FLOOR, self.row().z)
+	}
+	fn trade(self) -> rooms::Trade {
+		if self.side() < 0. {
+			self.row().west
+		} else {
+			self.row().east
+		}
+	}
+	fn distance(self, eye: Vec3) -> f32 {
+		// Towers face +/- X. Include the pump wheel's second storey.
+		let height = if matches!(self.trade(), rooms::Trade::Pump) && self.level == 0 {
+			2. * FLOOR
+		} else {
+			FLOOR
+		};
+		let half = vec3(FACE, height * 0.5, 10.);
+		((eye - self.position() - Vec3::Y * half.y).abs() - half)
+			.max(Vec3::ZERO)
+			.length()
+	}
+
+	/// Example presenter only. Bound resident detail even when many floors
+	/// enter the retention band at once. Distance wins over retained status.
+	pub fn select(eye: Vec3, previous: &[Self]) -> Vec<Self> {
+		let mut candidates: Vec<_> = Self::all()
+			.filter_map(|floor| {
+				let d = floor.distance(eye);
+				(d <= 16. || (d <= 20. && previous.contains(&floor))).then_some((d, floor))
+			})
+			.collect();
+		candidates.sort_unstable_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+		candidates.into_iter().take(Self::LIMIT).map(|(_, floor)| floor).collect()
+	}
+
+	/// Expand only this floor, in quarter coordinates, independent of camera.
+	pub fn detail(self) -> Quarter {
+		let mut q = Quarter::default();
+		q.section(self.position(), self.row().facing(self.side()) * FRAC_PI_2, |q| {
+			halls::detail(q, self.trade(), self.level as usize, self.level == self.row().storeys);
+		});
+		q
+	}
+}
 
 const INK: u32 = 0x262438;
 const IRON: u32 = 0x34323f;
@@ -61,21 +167,8 @@ pub(super) fn build(q: &mut Quarter, seed: u32) {
 	q.block(vec3(0., -3., 0.), vec3(166., 6., 166.), basalt(0x433f48));
 	for side in [-1., 1.] {
 		let key = if side < 0. { 10 } else { 110 };
-		for (i, (x, z)) in [
-			(25., -56.),
-			(24., -32.),
-			(CENTRE, PAIRS[0].z),
-			(CENTRE, PAIRS[1].z),
-			(CENTRE, PAIRS[2].z),
-			(55., -62.),
-			(59., -33.),
-			(53., 0.),
-			(60., 31.),
-			(52., 60.),
-		]
-		.into_iter()
-		.enumerate()
-		{
+		for (i, row) in ROWS.into_iter().enumerate() {
+			let (x, z) = (row.x, row.z);
 			let k = key + i as u32;
 			let phase = hash.unit(k);
 			let rise = if i < 5 { 28. + 17. * phase } else { 24. + 38. * phase };
@@ -89,17 +182,13 @@ pub(super) fn build(q: &mut Quarter, seed: u32) {
 				[0x674038, 0x363340, 0x4d4343, 0x303e4a, 0x573036]
 					[(hash.unit(k + 20) * 4.99) as usize]
 			};
-			let turn = -side * FRAC_PI_2 + (hash.unit(k + 40) - 0.5) * 0.36;
-			let pair = PAIRS.iter().find(|pair| pair.z == z && x == CENTRE).copied();
-			let yaw = if pair.is_some() { -side * FRAC_PI_2 } else { turn };
+			let yaw = row.facing(side) * FRAC_PI_2;
 			q.section(vec3(side * x, 0., z), yaw, |q| {
-				let cap = pair.map_or(0., |c| c.deck() + FLOOR);
-				house(q, rise, colour, phase, i >= 5, cap);
-				if let Some(c) = pair {
-					halls::build(q, c, if side < 0. { c.west } else { c.east });
-				}
+				house(q, rise, colour, phase, i >= 5, row.deck() + FLOOR);
+				halls::base(q, row, if side < 0. { row.west } else { row.east });
 			});
 		}
+		street(q, side);
 		bank(q, side);
 	}
 	headworks(q);
@@ -131,6 +220,41 @@ pub(super) fn build(q: &mut Quarter, seed: u32) {
 	q.view("weir-span", vec3(8., 16., 34.), vec3(-1., 18., -22.), 1.22);
 	q.view("weir-basin", vec3(-6., 2.1, -23.), vec3(2., 6., -33.), 1.18);
 	q.view("weir-downstream", vec3(-5.2, 2., -10.), vec3(2., 9., 28.), 1.16);
+}
+
+// Three alleys close a loop from the quay past the workshops. The
+// shoulders of the two streets meet the thresholds without a step.
+fn street(q: &mut Quarter, side: f32) {
+	let pave = |q: &mut Quarter, x: f32, z: f32, w: f32, l: f32| {
+		q.block(vec3(side * x, QUAY * 0.5, z), vec3(w, QUAY, l), flagstone(0x665253));
+	};
+	pave(q, 39., -2., 6., 144.);
+	// Close the upstream end of each service street with a high return.
+	let a = side * (ROWS[0].x + FACE);
+	let b = side * (ROWS[5].x - FACE);
+	let z = ROWS[0].z;
+	let y = ROWS[0].deck();
+	q.block(vec3((a + b) * 0.5, y - 0.16, z), vec3((b - a).abs(), 0.32, 2.8), wood(0x805037));
+	for sign in [-1., 1.] {
+		let edge = z + sign * 1.34;
+		for j in 0..4 {
+			let start = vec3(a + (b - a) * j as f32 / 4., y, edge);
+			halls::guard(q, start, start + Vec3::X * ((b - a) / 4.));
+		}
+		q.arc_sail(vec3(a, y - 0.38, edge), vec3(b, y - 0.38, edge), 0.58, 1.94, cloth(RUST));
+	}
+	if side < 0. {
+		q.view("weir-return", vec3(a - 1.2, y + 1.65, z), vec3(b - 4., y + 1.35, z), 1.26);
+	}
+	for z in [-22., 33.5, 67.] {
+		pave(q, 25.25, z, 21.5, 3.);
+	}
+	for x in [36.24, 41.76] {
+		q.block(vec3(side * x, QUAY + 0.004, -2.), vec3(0.075, 0.008, 144.), brass(GILT));
+	}
+	if side < 0. {
+		q.view("weir-lane", vec3(-39., 1.94, 33.), vec3(-40., 6., -28.), 1.16);
+	}
 }
 
 fn house(q: &mut Quarter, h: f32, colour: u32, phase: f32, outer: bool, cap: f32) {
@@ -173,7 +297,7 @@ fn house(q: &mut Quarter, h: f32, colour: u32, phase: f32, outer: bool, cap: f32
 				let width = pitch * if hard { 0.91 } else { 0.61 };
 				let depth_out = if hard { 4.2 } else { 3.25 };
 				// Leave the canal portal open from street to high walk.
-				let start = if cap > 0. && !end && j == n / 2 {
+				let start = if !end && j == n / 2 {
 					cap
 				} else if hard || end {
 					0.
@@ -182,9 +306,7 @@ fn house(q: &mut Quarter, h: f32, colour: u32, phase: f32, outer: bool, cap: f32
 				};
 				let foot = vec3(x, start, depth + 0.88);
 				// Corner fins must clear the side walks below.
-				let rake = if cap > 0.
-					&& ((end && (j == 0 || j == n)) || (!end && j.abs_diff(n / 2) == 1))
-				{
+				let rake = if end || j == 0 || j == n || j.abs_diff(n / 2) == 1 {
 					0.
 				} else {
 					0.054 * wave + 0.021
@@ -207,24 +329,6 @@ fn house(q: &mut Quarter, h: f32, colour: u32, phase: f32, outer: bool, cap: f32
 						0.,
 						alloy(0x966034),
 					);
-				}
-				if j == n || cap > 0. {
-					continue;
-				}
-				let at = vec3(x + pitch * 0.5, 0., depth + 0.12);
-				q.block(at + Vec3::Y * 3.48, vec3(pitch, 0.47, 2.32), alloy(0x413038));
-				if !outer {
-					for k in 1..(eave / 3.8) as usize {
-						let y = k as f32 * 3.8;
-						q.block(at + Vec3::Y * y, vec3(pitch, 0.24, 0.72), alloy(IRON));
-						if (k + j * 3 + wall) % 5 == 1 {
-							q.block(
-								at + vec3(0., y - 0.19, 0.37),
-								vec3(pitch * 0.72, 0.04, 0.07),
-								glow(0xc27738),
-							);
-						}
-					}
 				}
 			}
 		});

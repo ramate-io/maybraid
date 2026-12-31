@@ -351,23 +351,57 @@ mod tests {
 		for kind in [QuarterKind::PalmCourt, QuarterKind::LoomGate, QuarterKind::BlackWeir] {
 			let q = Quarter::generate(kind, 73);
 			let mut counts = HashMap::new();
-			let mut triangles = 0;
-			for part in &q.parts {
-				let cost = counts.entry(part.form).or_insert_with(|| {
-					let m = if part.form == Form::Crown {
-						spray()
-					} else {
-						super::super::shape(part.form)
-					};
-					m.indices().map_or(m.count_vertices(), |i| i.len()) / 3
-				});
-				triangles += *cost;
+			let mut cost = |district: &Quarter| {
+				district
+					.parts
+					.iter()
+					.map(|part| {
+						*counts.entry(part.form).or_insert_with(|| {
+							let m = if part.form == Form::Crown {
+								spray()
+							} else {
+								super::super::shape(part.form)
+							};
+							m.indices().map_or(m.count_vertices(), |i| i.len()) / 3
+						})
+					})
+					.sum::<usize>()
+			};
+			let mut triangles = cost(&q);
+			let mut parts = q.parts.len();
+			if kind == QuarterKind::BlackWeir {
+				use urbanization_developments::quarters::{Instance, Lamp, WeirFloor};
+				// Independent upper bounds over every possible selection, even
+				// if the heaviest rooms could never be visible together.
+				eprintln!("Black Weir base: {parts} parts, {triangles} triangles");
+				let (mut sizes, mut costs): (Vec<_>, Vec<_>) = WeirFloor::all()
+					.map(|id| {
+						let floor = id.detail();
+						assert_eq!(floor.lamps.len(), 2);
+						(floor.parts.len(), cost(&floor))
+					})
+					.unzip();
+				eprintln!(
+					"All floors: {} parts, {} triangles",
+					parts + sizes.iter().sum::<usize>(),
+					triangles + costs.iter().sum::<usize>()
+				);
+				sizes.sort_unstable();
+				costs.sort_unstable();
+				parts += sizes.iter().rev().take(WeirFloor::LIMIT).sum::<usize>();
+				triangles += costs.iter().rev().take(WeirFloor::LIMIT).sum::<usize>();
+				// Logical input records only. Bevy entities, spare vector
+				// capacity, shared assets and GPU allocations are separate.
+				let bytes = parts * size_of::<Instance>()
+					+ (q.lamps.len() + 2 * WeirFloor::LIMIT) * size_of::<Lamp>();
+				eprintln!("Black Weir instance and lamp payload: {bytes} bytes");
+				assert!(bytes <= 256 * 1024, "{bytes} bytes");
 			}
 			// Sum all instances, before culling. Chico supplies its own palm trees.
 			// Each district should fit the original watercolor study budget.
-			eprintln!("{kind:?}: {} parts, {triangles} triangles", q.parts.len());
+			eprintln!("{kind:?}: {parts} parts, {triangles} triangles");
 			assert!(triangles <= 930_552, "{triangles} triangles");
-			assert!(q.parts.len() <= 7117, "{} parts", q.parts.len());
+			assert!(parts <= 7117, "{parts} parts");
 		}
 	}
 

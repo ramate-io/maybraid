@@ -72,7 +72,11 @@ fn walk(parts: &[Bounds], path: &[Vec3]) {
 #[test]
 fn routes_between_quays_stairs_workrooms_and_galleries() {
 	for seed in [73, 114] {
-		let parts = spans(&Quarter::generate(QuarterKind::BlackWeir, seed));
+		let mut district = Quarter::generate(QuarterKind::BlackWeir, seed);
+		for id in WeirFloor::all() {
+			district.parts.extend(id.detail().parts);
+		}
+		let parts = spans(&district);
 		let cross = |z, y| walk(&parts, &[vec3(-CENTRE, y, z), vec3(CENTRE, y, z)]);
 		for z in CROSSINGS {
 			walk(&parts, &[vec3(-5.3, QUAY, z), vec3(5.3, QUAY, z)]);
@@ -86,10 +90,28 @@ fn routes_between_quays_stairs_workrooms_and_galleries() {
 		for c in PAIRS {
 			cross(c.z, c.deck());
 			cross(c.z, QUAY);
+		}
+		for side in [-1., 1.] {
+			let at = |x: f32, z| vec3(side * x, QUAY, z);
+			walk(&parts, &[at(39., -64.), at(39., 67.)]);
+			let y = ROWS[0].deck();
+			walk(
+				&parts,
+				&[vec3(side * ROWS[0].x, y, ROWS[0].z), vec3(side * ROWS[5].x, y, ROWS[5].z)],
+			);
+			for z in [-22., 33.5, 67.] {
+				walk(&parts, &[at(5.3, z), at(39., z)]);
+			}
+		}
+		for c in ROWS {
 			for side in [-1., 1.] {
+				let start = if c.front == Front::Canal { 5.3 } else { 39. };
+				walk(&parts, &[vec3(side * start, QUAY, c.z), vec3(side * c.x, QUAY, c.z)]);
 				for level in 0..=c.storeys {
 					let y = QUAY + level as f32 * FLOOR;
-					let p = |x: f32, z: f32| vec3(side * (CENTRE - z), y, c.z + side * x);
+					let p = |x: f32, z: f32| {
+						vec3(side * c.x + c.facing(side) * z, y, c.z - c.facing(side) * x)
+					};
 					walk(&parts, &[p(0., 0.), p(-4.7, 0.), p(-4.7, -2.4)]);
 					walk(&parts, &[p(0., 0.), p(0., 4.), p(6., 4.), p(6., 2.4)]);
 					walk(&parts, &[p(0., 0.), p(2.37, 0.), p(2.37, -3.56), p(5.4, -3.56)]);
@@ -115,4 +137,53 @@ fn routes_between_quays_stairs_workrooms_and_galleries() {
 			}
 		}
 	}
+}
+
+#[test]
+fn detail_is_bounded_and_reaches_every_stair() {
+	assert_eq!(size_of::<WeirFloor>(), 2);
+	let keys: Vec<_> = WeirFloor::all().collect();
+	assert_eq!(keys.len(), 112);
+	assert_eq!(keys.iter().filter(|f| f.level == 0).count(), 20);
+	assert_eq!(keys.iter().collect::<std::collections::HashSet<_>>().len(), keys.len());
+	let district = Quarter::generate(QuarterKind::BlackWeir, 73);
+	assert!(district.lamps.is_empty());
+	assert!(WeirFloor::select(Vec3::Y * 93., &keys).is_empty());
+	for id in keys.iter().copied() {
+		let d = id.detail();
+		assert_eq!(d, id.detail());
+		assert_eq!(d.lamps.len(), 2);
+		assert!(d.views.is_empty());
+		assert!(d.parts.iter().all(|p| p.center.is_finite()
+			&& p.rotation.is_normalized()
+			&& p.scale.min_element() > 0.));
+		// Sweep a one-metre grid over each room and its threshold.
+		// Offer the selector every possible retention candidate so that
+		// competing floors can fill the cap even on a cold test run.
+		let yaw = Quat::from_rotation_y(id.row().facing(id.side()) * FRAC_PI_2);
+		for x in -9..=9 {
+			for z in -5..=9 {
+				let eye = id.position() + yaw * vec3(x as f32, 1.75, z as f32);
+				let selection = WeirFloor::select(eye, &keys);
+				assert!(selection.len() <= WeirFloor::LIMIT && selection.contains(&id));
+				if id.level > 0 {
+					assert!(selection.contains(&WeirFloor { level: id.level - 1, ..id }));
+				}
+				if id.level < id.row().storeys {
+					assert!(selection.contains(&WeirFloor { level: id.level + 1, ..id }));
+				}
+			}
+		}
+	}
+	for pair in PAIRS {
+		let visible = WeirFloor::select(vec3(0., pair.deck() + 1.65, pair.z), &[]);
+		for id in keys.iter().filter(|i| i.row().z == pair.z && i.level == pair.storeys) {
+			assert!(visible.contains(id));
+		}
+	}
+	let id = keys[0];
+	let at = |d| id.position() + Vec3::X * (FACE + d);
+	assert!(!WeirFloor::select(at(17.), &[]).contains(&id));
+	assert!(WeirFloor::select(at(17.), &[id]).contains(&id));
+	assert!(!WeirFloor::select(at(20.1), &[id]).contains(&id));
 }

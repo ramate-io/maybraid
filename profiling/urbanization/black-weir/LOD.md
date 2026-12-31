@@ -1,6 +1,48 @@
 # Streaming Black Weir
 
-This is a design for the next implementation. Today the [quarters example](../../../maybraid/world/playground/examples/quarters.rs) builds an entire quarter, reuses meshes and materials, and spawns an entity per part. The [generator](../../../maybraid/world/layers/urbanization/developments/src/quarters/weir.rs) now separates crossings, tower structure and room fittings. Black Weir still needs a Richmond development, walk colliders and a GPU renderer.
+## What loads today
+
+The [quarters example](../../../maybraid/world/playground/examples/quarters.rs) has one district and a moving sequence of cameras. Its [plan and floor selector](../../../maybraid/world/layers/urbanization/developments/src/quarters/weir.rs) use the same geometry for all shots. The example selects on the CPU. The HCSG and GPU stages below are the proposed production path.
+
+| Trigger | Result |
+| --- | --- |
+| Build the quarter | A ten-row table describes both banks. Generate the streets, facades, floor plates with openings, crossings, roof profiles and camera list. No fitted rooms, stair flights or room lights yet. |
+| Eye comes within 16 m of a storey | Measure distance to the nearest point of its 3D box. Expand stairs, guards, screens, fittings and two lights on first admission. Include the full two-storey pump in its box. |
+| Eye moves | Hold existing floors through 20 m. Keep the nearest 16 eligible floors, with the floor key breaking ties. Capacity can evict a more distant floor early. A stationary camera reuses its previous selection. |
+| Floor leaves the set | Despawn its root and children. Mesh and finish handles stay shared for the life of the district. Re-entry reconstructs the same layout. |
+
+The centre of a canal gallery is 15.7 m from its two doors. The 16 m band admits both landing floors there. The 4 m retention margin avoids repeated expansion on small reversals. A [retention stress test](../../../maybraid/world/layers/urbanization/developments/src/quarters/weir/tests.rs) samples a metre grid over every room and entrance, offering every possible prior key. Of 31,920 samples, 3,144 reached the limit. The current and adjacent stair levels survived all selections. This deliberately overstates competition from prior rooms. Only the camera drives this study. A long view through a window can still miss distant furniture. No actor relies on this selector for footing.
+
+## An enforceable size limit
+
+A floor key is two bytes, one tower index and one level index. The iterator derives all 112 keys from ten shared rows. No per-site vector of 112 room meshes is required. The generator builds just the requested floor. The [room list](../../../maybraid/world/layers/urbanization/developments/src/quarters/weir/rooms.rs) and [workshop recipes](../../../maybraid/world/layers/urbanization/developments/src/quarters/weir/trades.rs) share reusable components.
+
+These are seed 73 counts before culling, excluding the separate palm groves. Each named view starts with an empty detail set. A moving camera can retain additional floors.
+
+| Case | Detailed floors | Instances | Triangles | Point lights |
+| --- | ---: | ---: | ---: | ---: |
+| Skyline | 0 | 3,356 | 132,440 | 0 |
+| Canal approach | 3 | 3,686 | 137,040 | 6 |
+| Fish counter | 5 | 3,768 | 156,012 | 10 |
+| Service street | 11 | 4,339 | 175,728 | 22 |
+| Independent worst cases | 16 | 5,382 | 257,832 | 32 |
+| Expand everything for comparison | 112 | 13,434 | 435,216 | 224 |
+
+The [budget test](../../../maybraid/world/playground/examples/quarters/palm.rs) expands all floors individually, ranks them separately by instance count and triangle cost, then adds each heaviest group of 16 to the base. This covers any admitted combination. The maxima need not coincide. The test also caps the logical instance and lamp records at 256 KiB. On this build that is 5,382 × 48 bytes plus 32 × 24 bytes, or **259,104 bytes**. This counts record contents only. ECS storage, vector capacity, the district map, shared assets and GPU buffers are separate costs.
+
+## Proposed production loading schedule
+
+Use [Richmond's existing cell ranges](../../../maybraid/world/layers/urbanization/richmond/src/layer_config.rs) and [urbanization defaults](../../../maybraid/world/layers/urbanization/cells/src/generation.rs) for the outer two stages. [DevelopmentNeighborhood](../../../maybraid/world/layers/urbanization/richmond/src/hcsg.rs) subscribes to overlapping cells, so cell edges affect the actual moment of admission. The inner distances are initial tuning values in metres from the nearest bounds.
+
+| When | Request | Release or fallback |
+| --- | --- | --- |
+| Generation window, default 3 km | Discover site, seed, pad and connection plan through the terrain dependencies. | Shared HCSG cache policy. No room expansion. |
+| Presentation window, default 1 km | Present one compact skyline per site with the major spans, canal and broad fabric silhouettes. | Keep this coverage until replacements are ready. |
+| Within 96 m of a plot or crossing | Request separate facade and crossing patches with thresholds, shade structures and window runs. | Return to skyline beyond 120 m once coarse coverage is ready. |
+| Within 32 m of a simulated actor, or on its predicted path | Pin walk shapes, stairs, partitions, furniture footprints and use points for the current and next reachable spaces. | Release beyond 40 m only after every actor releases its pin. Never charge these to the visual cap. |
+| Within 24 m of a visible entrance or connected landing | Prefetch storey recipes and upload optional detail. Add a lead distance for fast travel based on speed times measured generation and upload latency. | Keep the coarse facade if a job stalls. |
+| Within 16 m, or visible through an important opening | Activate room detail. Reuse the example's 20 m release distance and prioritize the current room and next landing. | Under pressure drop distant decoration first. A changed door or view invalidates portal visibility. |
+| Every changed view | Submit retained patch ranges and let the GPU select the resident visual level by projected error. | No generation or readback in the draw path. |
 
 ## Start with a crossing
 
@@ -32,18 +74,9 @@ Use stable subkeys from the plan, never an index into the expanded parts vector.
 
 ## Where to spend the budget
 
-The seed 73 capture has 5,938 parts from 22 mesh keys, 227,104 triangles before culling, 64 lamp placements and separately generated palms. The full quarter uses 121 packed finishes. Instance counts are neither draw calls nor measured timing.
+The base alone spends 54,208 triangles on 121 tapered forms and 28,056 on 2,338 blocks. Reduce the small posts and plinths first. Use shared instanced runs for the repeated slabs, treads, rails and shelves. Keep the tall cut faces and hanging fabric silhouettes. A full expansion has only 28 mesh keys. A practical GPU catalog can store one shared template per form and resolution, one palette per district, and offsets into common ranges for repeated room types.
 
-| Family | Instances | Triangles | First reduction |
-| --- | ---: | ---: | --- |
-| Block | 4,622 | 55,464 | Instance repeated treads, shelves and casings. Combine opaque runs only where no opening is lost. |
-| Shard | 840 | 26,880 | Keep the skyline and broad coloured fins. Fold fine copper edge strips into the surface. |
-| Batter | 121 | 54,208 | Lower the tessellation of small posts and plinths. |
-| Ellipsoid and ring | 76 | 51,120 | Replace distant fruit, lamp fittings and metal hoops with low-sided templates or paint. Keep the pump wheel silhouette. |
-| Frustum | 174 | 16,008 | Select radial resolution by projected radius. |
-| Crown and sail | 105 | 23,424 | Retain the suspended cloth profile and large planting masses. |
-
-The first geometry experiment should target the 197 battered, round and ring-shaped pieces. Together they account for 105,328 triangles, about 46% of this study. The largest CPU experiment is batching the blocks. Treat the 64 light sources separately. Keep visible emissive housings and budget nearby real lights by room, range and contribution.
+For the first GPU prototype, budget 32 bytes per local instance. Three packed pairs of 16-bit values cover local translation and scale, two pairs cover rotation, and three words encode template and material, group, and error or flags. Give each patch its own origin and quantization scale. Check dequantized portal edges against the exact socket coordinates and keep shared structural vertices exact. At the current upper bound the instance stream would occupy 172,224 bytes before headers, templates, lights, visibility lists and draw arguments. Enforce separate fixed capacities for those buffers and count overflow. This is a proposed layout, not a measured GPU allocation.
 
 ## Acceptance checks
 
