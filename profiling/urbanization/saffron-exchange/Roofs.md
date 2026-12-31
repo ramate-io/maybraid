@@ -1,5 +1,7 @@
 # Saffron Exchange · Watch roofs
 
+[Latest street survey and courtyard views](Streets.md) · The route maps below record the layout before the cross streets were built.
+
 The cone rises clear of the battlements. Twelve brass seams run from the glazed tiles up to a narrow point. A copper eave casts a band of shade across the original round towers.
 
 ## From the causeway
