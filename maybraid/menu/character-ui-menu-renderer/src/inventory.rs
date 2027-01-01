@@ -370,7 +370,18 @@ pub fn fill_inventory_with_details<E: Copy + Send + Sync + 'static, C: MenuThumb
 		item_count: [0; 2],
 		focused_index: [None; 2],
 	};
-	let (choices, equipment, capacity) = section_data(node, session.section).unwrap_or_default();
+	let (mut choices, equipment, capacity) =
+		section_data(node, session.section).unwrap_or_default();
+	let styled = interactive && details.height > 0.;
+	if styled && session.section == InventorySection::Tools {
+		choices.sort_by_key(|choice| {
+			let info = choice.item_key.and_then(|i| details.items.get(i));
+			(
+				info.is_none_or(|i| i.blade.is_none()),
+				info.filter(|i| i.blade.is_some()).map(|i| &i.short),
+			)
+		});
+	}
 	let data = InventorySection::ALL.map(|section| {
 		let (_, equipment, capacity) = section_data(node, section).unwrap_or_default();
 		(section, equipment, capacity)
@@ -380,6 +391,20 @@ pub fn fill_inventory_with_details<E: Copy + Send + Sync + 'static, C: MenuThumb
 		let count = lines.iter().filter(|line| line.occupied()).count();
 		(*section, lines, count)
 	});
+	let design = court::Design {
+		assets,
+		section: session.section,
+		first: folders.each_ref().map(|(_, lines, _)| {
+			lines.first().and_then(|line| line.first).map(|c| InventoryItemKey {
+				index: c.item_key,
+				region: InventoryRegion::Equipped,
+				equipped: true,
+			})
+		}),
+		details,
+		face: &fonts.semibold,
+		serif: details.serif.as_ref().unwrap_or(&fonts.semibold),
+	};
 	let mut metrics = InventoryItemMetrics::for_interactive(interactive);
 	if interactive {
 		metrics = court::metrics(metrics, session.section, details);
@@ -484,8 +509,8 @@ pub fn fill_inventory_with_details<E: Copy + Send + Sync + 'static, C: MenuThumb
 				min_height: Val::Px(0.0),
 				flex_direction: FlexDirection::Column,
 				position_type: PositionType::Relative,
-				row_gap: Val::Px(8.0),
-				padding: UiRect::all(Val::Px(12.0)),
+				row_gap: Val::Px(0.),
+				padding: UiRect::all(Val::Px(if interactive { 0. } else { 12. })),
 				overflow: Overflow::clip(),
 				..default()
 			},
@@ -515,7 +540,8 @@ pub fn fill_inventory_with_details<E: Copy + Send + Sync + 'static, C: MenuThumb
 				let equipped_count = format!("{}/{}", equipment.len().min(capacity), capacity);
 				aiop.with_children(|aiop| {
 					if interactive {
-						court::titles(aiop, fonts, details, session, device);
+						let (_, lines, count) = &folders[session.section.index()];
+						court::titles(aiop, &design, session, *count, lines.len());
 					} else {
 						spawn_header_line(
 							aiop,
@@ -558,11 +584,8 @@ pub fn fill_inventory_with_details<E: Copy + Send + Sync + 'static, C: MenuThumb
 							if interactive {
 								court::category(
 									list,
-									assets,
-									fonts,
+									&design,
 									*section,
-									*count,
-									capacity,
 									session.expanded_section == Some(*section),
 									slots.menus[1],
 									menu_index,
@@ -575,6 +598,26 @@ pub fn fill_inventory_with_details<E: Copy + Send + Sync + 'static, C: MenuThumb
 								continue;
 							}
 							let mut render_lines = |list: &mut ChildSpawnerCommands| {
+								let weights = |line: &EquippedLine<E>| {
+									if !line.occupied() {
+										0.68
+									} else if line.split {
+										1.88
+									} else {
+										1.
+									}
+								};
+								let budget =
+									if *section == InventorySection::Tools { 0.565 } else { 0.631 };
+								let total: f32 = lines.iter().take(count + 1).map(weights).sum();
+								let unit = details.height
+									* (budget / total.max(1.)).min(
+										if *section == InventorySection::Tools {
+											0.154
+										} else {
+											0.135
+										},
+									);
 								for (row, line) in lines.iter().enumerate() {
 									if interactive && row > *count {
 										break;
@@ -605,6 +648,7 @@ pub fn fill_inventory_with_details<E: Copy + Send + Sync + 'static, C: MenuThumb
 													metrics,
 													thumbnails,
 													slots.menus[1],
+													styled.then_some(&design),
 												);
 											} else {
 												spawn_empty_slot(
@@ -618,13 +662,28 @@ pub fn fill_inventory_with_details<E: Copy + Send + Sync + 'static, C: MenuThumb
 													active,
 													metrics,
 													line.split,
+													styled.then_some(&design),
+													!line.occupied(),
 												);
 											}
 											if active || (!interactive && choice.is_some()) {
 												menu_index += 1;
 											}
 										};
-									if line.split {
+									if styled {
+										court::row(
+											list,
+											&design,
+											row,
+											unit * weights(line),
+											|cells| {
+												draw(cells, 0, line.first);
+												if line.split {
+													draw(cells, 1, line.second);
+												}
+											},
+										);
+									} else if line.split {
 										list.spawn((
 											Node {
 												width: Val::Percent(100.),
@@ -655,9 +714,18 @@ pub fn fill_inventory_with_details<E: Copy + Send + Sync + 'static, C: MenuThumb
 								list.spawn((
 									Node {
 										flex_direction: FlexDirection::Column,
-										row_gap: Val::Vh(1.),
+										row_gap: Val::Vh(if styled { 0. } else { 1. }),
 										overflow: Overflow::scroll_y(),
-										..court::rect(64., 22., 34., 75.)
+										..court::rect(
+											65.6,
+											24.,
+											29.9,
+											if *section == InventorySection::Tools {
+												57.
+											} else {
+												64.
+											},
+										)
 									},
 									HudScrollViewport,
 									ScrollPosition::default(),
@@ -670,30 +738,7 @@ pub fn fill_inventory_with_details<E: Copy + Send + Sync + 'static, C: MenuThumb
 						}
 					});
 					if interactive && session.expanded_section == Some(InventorySection::Tools) {
-						let values = details
-							.items
-							.iter()
-							.map(|info| {
-								info.stats
-									.iter()
-									.take(if info.blade.is_some() { 3 } else { 2 })
-									.map(|(label, value)| format!("{label} {value}"))
-									.collect::<Vec<_>>()
-									.join("    /    ")
-							})
-							.collect();
-						aiop.spawn((
-							court::Readout(slots.menus[1], values),
-							Text::default(),
-							TextFont {
-								font: fonts.semibold.clone().into(),
-								font_size: FontSize::VMin(2.15),
-								..default()
-							},
-							TextColor(menu_components::RIVER_GOLD),
-							court::rect(64., 85., 34., 10.),
-							Pickable::IGNORE,
-						));
+						court::readout(aiop, &design, slots.menus[1]);
 					}
 				});
 				let mut center = main.spawn((
@@ -745,7 +790,7 @@ pub fn fill_inventory_with_details<E: Copy + Send + Sync + 'static, C: MenuThumb
 							if interactive {
 								Node {
 									flex_direction: FlexDirection::Column,
-									..court::rect(26., 3., 38., 97.)
+									..court::rect(26., -4.6, 38., 100.)
 								}
 							} else {
 								Node { display: Display::None, ..default() }
@@ -777,7 +822,7 @@ pub fn fill_inventory_with_details<E: Copy + Send + Sync + 'static, C: MenuThumb
 						}));
 						backdrop.with_children(|panel| {
 							detail = Some(court::picker(
-								panel, fonts, session, &choices, &equipment, details, thumbnails,
+								panel, fonts, session, &choices, &equipment, &design, thumbnails,
 								can_cycle, device,
 							));
 						});
@@ -828,6 +873,8 @@ pub fn fill_inventory_with_details<E: Copy + Send + Sync + 'static, C: MenuThumb
 								thumbnails,
 								session.region == InventoryRegion::Drawer,
 								drawer_memory.gallery_scroll,
+								styled.then_some(&design),
+								&equipment,
 							),
 						};
 						if let Some((entity, mut inspector)) = detail {
@@ -838,7 +885,11 @@ pub fn fill_inventory_with_details<E: Copy + Send + Sync + 'static, C: MenuThumb
 				});
 			});
 			if interactive {
-				spawn_inventory_footer_row(screen, fonts, assets, device, metrics);
+				if styled {
+					court::footer(screen, &design, session, device, can_cycle);
+				} else {
+					spawn_inventory_footer_row(screen, fonts, assets, device, metrics);
+				}
 			}
 		});
 	});
@@ -1125,13 +1176,15 @@ fn spawn_gallery<E: Copy + Send + Sync + 'static, C: MenuThumbnailContext>(
 	thumbnails: &mut C,
 	active: bool,
 	saved_scroll_rows: usize,
+	design: Option<&court::Design>,
+	equipment: &[EquipmentChoice<E>],
 ) -> Entity {
 	if choices.is_empty() {
 		return spawn_empty_drawer(
 			parent,
 			fonts,
 			active,
-			!metrics.drawer_grows && metrics.gallery_columns == 4,
+			interactive && section != InventorySection::Skills,
 		);
 	}
 	let mut scroll = parent.spawn((
@@ -1175,6 +1228,12 @@ fn spawn_gallery<E: Copy + Send + Sync + 'static, C: MenuThumbnailContext>(
 						InventoryTile { section, region: InventoryRegion::Drawer, ordinal },
 						HudMenuItem { index: ordinal, menu },
 					);
+					if let Some(style) = design {
+						court::gallery_card(
+							grid, style, choice, base, key, image.0, image.2, metrics, equipment,
+						);
+						continue;
+					}
 					spawn_compact_gallery_tile(
 						grid,
 						fonts,
@@ -1478,11 +1537,7 @@ fn spawn_compact_gallery_button<E: Copy + Send + Sync + 'static>(
 		BackgroundColor(if light { Color::srgb(0.89, 0.83, 0.715) } else { Color::NONE }),
 		Outline::new(Val::Px(2.0), Val::Px(2.0), Color::NONE),
 	));
-	if metrics.drawer_grows {
-		button.insert(HoverTile { equipped: choice.selected, preserve_fill: false, face });
-	} else {
-		button.insert(court::Swatch(light));
-	}
+	button.insert(HoverTile { equipped: choice.selected, preserve_fill: false, face });
 	button.with_children(|tile| {
 		if let Some(rank) = current_equipped_rank(choice) {
 			spawn_inventory_rank_badge(tile, fonts, rank, metrics.gallery_rank_size, true);
@@ -1550,6 +1605,7 @@ fn spawn_equipped_slot<E: Copy + Send + Sync + 'static, C: MenuThumbnailContext>
 	metrics: InventoryItemMetrics,
 	thumbnails: &mut C,
 	menu: Entity,
+	style: Option<&court::Design>,
 ) {
 	let tile = &choice.tile;
 	let split = choice.tool_cell.is_some();
@@ -1604,6 +1660,10 @@ fn spawn_equipped_slot<E: Copy + Send + Sync + 'static, C: MenuThumbnailContext>
 		if let Some(event) = tile.event {
 			row.insert(MenuButton(event));
 		}
+	}
+	if let Some(style) = style {
+		court::slot(&mut row, style, Some(choice), ordinal, split, false, thumbnail, tint);
+		return;
 	}
 	row.with_children(|row| {
 		if let Some(rank) = tile.rank.filter(|_| !split) {
@@ -1740,6 +1800,8 @@ fn spawn_empty_slot(
 	interactive: bool,
 	metrics: InventoryItemMetrics,
 	split: bool,
+	style: Option<&court::Design>,
+	empty_pair: bool,
 ) {
 	// Match the dim idle text used by locked TemporarilyRemoved menu rows.
 	let face = if interactive { RIVER_PAPER } else { RIVER_MIST };
@@ -1776,6 +1838,10 @@ fn spawn_empty_slot(
 			HudMenuItem { index: menu_index, menu },
 			InventoryControl(character_ui_menu::InventoryControlAction::FocusDrawer),
 		));
+	}
+	if let Some(style) = style {
+		court::slot::<()>(&mut slot, style, None, ordinal, split, empty_pair, None, Color::WHITE);
+		return;
 	}
 	slot.with_children(|slot| {
 		slot.spawn((
@@ -2701,56 +2767,53 @@ mod tests {
 				.iter(app.world())
 				.find_map(|(entity, _, row)| (row.index == 0).then_some((entity, row.index)))
 				.ok_or_else(|| anyhow::anyhow!("first folder header"))?;
-			app.world_mut()
-				.get_mut::<HudMenu>(slots.menus[1])
-				.ok_or_else(|| anyhow::anyhow!("folder menu"))?
-				.selected = index;
-			app.world_mut()
-				.run_system_once(menu_components::sync_hover_tiles)
-				.map_err(|error| anyhow::anyhow!("folder focus paint: {error}"))?;
-			assert_eq!(
-				app.world().get::<BackgroundColor>(header).map(|color| color.0),
-				Some(RIVER_PAPER),
-			);
-			let captions = app
+			let children = app
 				.world()
 				.get::<Children>(header)
-				.ok_or_else(|| anyhow::anyhow!("folder header captions"))?
+				.ok_or_else(|| anyhow::anyhow!("header children"))?;
+			let descendants = children
 				.iter()
+				.chain(
+					children
+						.iter()
+						.filter_map(|child| app.world().get::<Children>(child))
+						.flat_map(|c| c.iter()),
+				)
 				.collect::<Vec<_>>();
-			assert_eq!(captions.len(), 3);
-			assert!(app.world().get::<ImageNode>(captions[0]).is_some());
-			assert_eq!(
-				app.world().get::<Text>(captions[1]).map(|s| s.0.as_str()),
-				Some("Clothing")
-			);
-			for caption in &captions[1..] {
-				assert!(app.world().get::<TileWrap>(*caption).is_some());
-				assert_eq!(
-					app.world().get::<TextColor>(*caption).map(|color| color.0),
-					Some(RIVER_INK),
-				);
-			}
-			app.world_mut()
-				.get_mut::<HudMenu>(slots.menus[1])
-				.ok_or_else(|| anyhow::anyhow!("folder menu"))?
-				.selected = index + 1;
-			app.world_mut()
-				.run_system_once(menu_components::sync_hover_tiles)
-				.map_err(|error| anyhow::anyhow!("folder idle paint: {error}"))?;
-			assert_eq!(
-				app.world().get::<BackgroundColor>(header).map(|color| color.0),
-				Some(Color::NONE),
-			);
-			for caption in captions.into_iter().skip(1) {
-				assert_eq!(
-					app.world().get::<TextColor>(caption).map(|color| color.0),
-					Some(if expanded == Some(InventorySection::Clothing) {
-						menu_components::RIVER_GOLD
+			let caption = descendants
+				.iter()
+				.copied()
+				.find(|e| app.world().get::<Text>(*e).is_some_and(|text| text.0 == "Clothing"))
+				.ok_or_else(|| anyhow::anyhow!("Clothing caption"))?;
+			let gold = Color::srgb(1., 0.73, 0.36);
+			for (selected, expected) in [
+				(index, gold),
+				(
+					index + 1,
+					if expanded == Some(InventorySection::Clothing) {
+						gold
 					} else {
-						RIVER_MIST
-					}),
-				);
+						Color::srgb(0.78, 0.85, 0.81)
+					},
+				),
+			] {
+				app.world_mut()
+					.get_mut::<HudMenu>(slots.menus[1])
+					.ok_or_else(|| anyhow::anyhow!("folder menu"))?
+					.selected = selected;
+				app.world_mut()
+					.run_system_once(court::sync_ink)
+					.map_err(|e| anyhow::anyhow!("ink: {e}"))?;
+				assert_eq!(app.world().get::<TextColor>(caption).map(|c| c.0), Some(expected));
+				assert!(app
+					.world()
+					.get::<BackgroundColor>(caption)
+					.is_none_or(|c| c.0 == Color::NONE));
+				assert!(descendants.iter().any(|e| app
+					.world()
+					.get::<ImageNode>(*e)
+					.is_some_and(|icon| icon.color
+						== if expected == gold { gold } else { Color::srgb(0.59, 0.8, 0.77) })));
 			}
 		}
 		Ok(())
@@ -2963,7 +3026,72 @@ mod tests {
 	}
 
 	#[test]
-	fn top_folder_focus_ring_fits_inside_the_equipped_list_gutter() -> anyhow::Result<()> {
+	fn header_shortcuts_open_a_real_destination_and_return_to_the_same_slot() -> anyhow::Result<()>
+	{
+		let (mut app, _) = render_editable(
+			MenuNode::Fragment(
+				InventorySection::ALL
+					.into_iter()
+					.map(|section| grid_section(section, 2))
+					.collect(),
+			),
+			InventoryMenuSession::default(),
+		)?;
+		app.init_resource::<menu_components::MenuModalStack>();
+		app.add_observer(crate::input::inventory_shortcut);
+		let click = |app: &mut App, entity: Entity| {
+			use bevy::{
+				camera::NormalizedRenderTarget,
+				picking::{
+					backend::HitData,
+					pointer::{Location, PointerButton, PointerId},
+				},
+			};
+			app.world_mut().trigger(PointerClick {
+				entity,
+				pointer: Pointer::new(
+					PointerId::Mouse,
+					Location {
+						target: NormalizedRenderTarget::None { width: 800, height: 600 },
+						position: Vec2::ZERO,
+					},
+				),
+				button: PointerButton::Primary,
+				hit: HitData::new(Entity::PLACEHOLDER, 0.0, None, None),
+				duration: std::time::Duration::ZERO,
+				count: 1,
+			});
+			app.world_mut().flush();
+		};
+		let (open, item) = app
+			.world_mut()
+			.query::<(Entity, &court::Shortcut)>()
+			.iter(app.world())
+			.find_map(|(e, s)| match s {
+				court::Shortcut::Browse(InventorySection::Tools, item) => Some((e, *item)),
+				_ => None,
+			})
+			.ok_or_else(|| anyhow::anyhow!("tools shortcut"))?;
+		click(&mut app, open);
+		let mut sessions = app.world_mut().query::<(Entity, &InventoryMenuSession)>();
+		let (root, session) = sessions.single(app.world())?;
+		assert_eq!(session.section, InventorySection::Tools);
+		assert_eq!(session.region, InventoryRegion::Drawer);
+		assert_eq!(session.picker_source.map(|s| (s.ordinal, s.item)), Some((0, item)));
+		let back = app.world_mut().spawn((court::Shortcut::Loadout, ChildOf(root))).id();
+		click(&mut app, back);
+		let (_, session) = sessions.single(app.world())?;
+		assert_eq!(session.region, InventoryRegion::Equipped);
+		assert_eq!(
+			session.left_focus,
+			InventoryLeftFocus::Slot { section: InventorySection::Tools, ordinal: 0 }
+		);
+		assert!(session.picker_source.is_none());
+		Ok(())
+	}
+
+	#[test]
+	fn top_folder_focus_mark_stays_inside_the_button() -> anyhow::Result<()> {
 		let (mut app, slots) = render_editable(
 			MenuNode::Fragment(
 				InventorySection::ALL
@@ -2977,10 +3105,6 @@ mod tests {
 			.world()
 			.get::<Node>(slots.menus[1])
 			.ok_or_else(|| anyhow::anyhow!("equipped list"))?;
-		assert!(
-			InventoryFolderHeader::outline_fits_in(list.padding),
-			"equipped list padding must keep the folder focus ring unclipped"
-		);
 		assert_eq!(list.overflow, Overflow::scroll_y());
 		let header = app
 			.world_mut()
@@ -2990,12 +3114,12 @@ mod tests {
 				(header.0 == InventorySection::Clothing && row.index == 0).then_some(entity)
 			})
 			.ok_or_else(|| anyhow::anyhow!("top Clothing folder"))?;
-		let outline = app
-			.world()
-			.get::<Outline>(header)
-			.ok_or_else(|| anyhow::anyhow!("folder focus outline"))?;
-		assert_eq!(outline.width, Val::Px(InventoryFolderHeader::FOCUS_OUTLINE_WIDTH));
-		assert_eq!(outline.offset, Val::Px(InventoryFolderHeader::FOCUS_OUTLINE_OFFSET));
+		assert!(app.world().get::<Outline>(header).is_none());
+		assert!(app.world().get::<Children>(header).is_some_and(|children| children.iter().any(
+			|child| app.world().get::<Node>(child).is_some_and(|n| n.width == Val::VMin(0.45)
+				&& n.height == Val::Percent(100.)
+				&& n.left == Val::Percent(0.))
+		)));
 		let parent = app
 			.world()
 			.get::<ChildOf>(header)

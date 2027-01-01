@@ -1022,23 +1022,19 @@ fn lubikan_slot_picker_swaps_owned_accounts_and_keeps_self_protected() -> Result
 }
 
 #[test]
-fn host_inventory_keeps_folder_rings_unclipped_and_drops_aiop_sd_panels_and_rotary_track(
-) -> Result<()> {
+fn host_inventory_has_inline_folder_markers_and_no_panel_fills_or_rotary_track() -> Result<()> {
 	let (mut app, viewport) = fixture()?;
 	render(&mut app, viewport, true)?;
 	app.world_mut()
 		.run_system_once(menu_components::sync_hover_tiles)
 		.map_err(|error| anyhow::anyhow!("folder focus paint: {error}"))?;
 	let [drawer, equipped] = screen_slots(app.world_mut())?;
-	let list = app.world().get::<Node>(equipped).context("AIOP list")?;
-	assert!(
-		InventoryFolderHeader::outline_fits_in(list.padding),
-		"host AIOP list must pad the Clothing folder focus ring"
-	);
 	let clothing = folder(app.world_mut(), character_ui_menu::InventorySection::Clothing)?;
-	let outline = app.world().get::<Outline>(clothing).context("Clothing focus outline")?;
-	assert_eq!(outline.width, Val::Px(InventoryFolderHeader::FOCUS_OUTLINE_WIDTH));
-	assert_eq!(outline.offset, Val::Px(InventoryFolderHeader::FOCUS_OUTLINE_OFFSET));
+	assert!(app.world().get::<Outline>(clothing).is_none());
+	assert!(app
+		.world()
+		.get::<Children>(clothing)
+		.is_some_and(|c| c.iter().any(|child| app.world().get::<ImageNode>(child).is_some())));
 	assert_eq!(app.world().get::<ChildOf>(clothing).context("folder parent")?.parent(), equipped);
 	let aiop = app.world().get::<ChildOf>(equipped).context("AIOP panel")?.parent();
 	assert!(
@@ -1162,4 +1158,38 @@ fn tool_cells_navigate_by_hand_and_move_equipped_copies_between_rows() -> Result
 	let bag = app.world().resource::<CharacterMenuState>().0.inventory.as_ref().unwrap();
 	assert_eq!(bag.weapons, [ToolSlot::Single(9), ToolSlot::Pair { left: 7, right: 8 }]);
 	Ok(())
+}
+
+#[test]
+fn inventory_batches_incremental_icons_and_flushes_quiet_or_terminal_results() {
+	use item_icons::IconCatalogProgress;
+	let mut state = CharacterInventorySession::default();
+	let mut progress = IconCatalogProgress { pending: 16, ..default() };
+	for _ in 0..12 {
+		progress.pending -= 1;
+		progress.ready += 1;
+		assert!(!state.icons_ready_to_paint(progress));
+	}
+	// Stalled captures must not hide the thumbnails that did complete.
+	assert!((0..8).any(|_| state.icons_ready_to_paint(progress)));
+	let mut state = CharacterInventorySession::default();
+	assert!(state.icons_ready_to_paint(IconCatalogProgress { ready: 15, failed: 1, ..default() }));
+}
+
+#[test]
+fn tool_loadout_ignores_hidden_icons_until_the_picker_opens() {
+	use character_ui_menu::InventorySection;
+	let bag = character_items::Inventory {
+		items: granted_items(),
+		weapons: vec![character_items::ToolSlot::Single(5)],
+		clothing: vec![0],
+		..default()
+	};
+	let icons =
+		|section, picker| super::visible_inventory_icons(&bag, section, picker).collect::<Vec<_>>();
+	let guns = icons(InventorySection::Tools, true);
+	assert_eq!(guns.len(), 2);
+	assert_eq!(icons(InventorySection::Tools, false), guns[..1]);
+	assert_eq!(icons(InventorySection::Clothing, false).len(), 1);
+	assert!(icons(InventorySection::Skills, true).is_empty());
 }

@@ -156,6 +156,7 @@ pub(crate) struct CharacterInventorySession {
 	pub(crate) state: InventoryMenuSession,
 	rendered_section: Option<character_ui_menu::InventorySection>,
 	rendered_slot: Option<usize>,
+	icon_batch: Option<(IconCatalogProgress, u8)>,
 	rendered_height: f32,
 	rendered_device: Option<InputPromptDevice>,
 	rendered_drawer: Option<character_ui_menu::InventoryDrawerMode>,
@@ -163,6 +164,22 @@ pub(crate) struct CharacterInventorySession {
 }
 
 impl CharacterInventorySession {
+	// The input router captures a menu entity. Avoid replacing that target
+	// every frame as individual thumbnail jobs finish. A quiet interval also
+	// flushes partial results if a capture never completes.
+	fn icons_ready_to_paint(&mut self, progress: IconCatalogProgress) -> bool {
+		if progress.all_terminal() {
+			return true;
+		}
+		let (previous, quiet) = self.icon_batch.get_or_insert((progress, 0));
+		if *previous != progress {
+			*previous = progress;
+			*quiet = 0;
+		}
+		*quiet = quiet.saturating_add(1);
+		*quiet >= 8
+	}
+
 	pub(crate) fn remap_after_drop(&mut self, index: usize) {
 		self.state.remap_after_drop(index);
 	}
@@ -716,7 +733,7 @@ fn inventory_details(
 	live: bool,
 	section: character_ui_menu::InventorySection,
 ) -> maybraid_character_ui_menu_renderer::inventory::court::InventoryDetails {
-	use character_items::SkillMapKind;
+	use character_items::{ClothingKind, InventoryItem, SkillMapKind};
 	use maybraid_character_ui_menu_renderer::inventory::court::{
 		InventoryDetails, ItemDetails, MapDetails,
 	};
@@ -754,11 +771,38 @@ fn inventory_details(
 					};
 					MapDetails {
 						label: spec.kind.label(),
+						title: spec.kind.display_name(),
 						projection: maybraid_skill_map::inventory_projection(spec),
 						description,
 					}
 				});
-			ItemDetails { stats, blade, map }
+			let kind = match item {
+				InventoryItem::Clothing { mesh, .. } => match mesh.kind() {
+					ClothingKind::Upper => "Upper body",
+					ClothingKind::Lower => "Lower body",
+					ClothingKind::Full => "Full body",
+					ClothingKind::Footwear => "Footwear",
+				},
+				InventoryItem::Firearm { .. } => "Firearm",
+				InventoryItem::Grenade { .. } => "Charge",
+				InventoryItem::Melee { .. } => "Blade",
+				InventoryItem::Fisticuffs => "Unarmed",
+				InventoryItem::Tanz { .. } => "Movement",
+				InventoryItem::SkillMap { .. } => "Skill map",
+			};
+			let measures = item.relic().map(|r| {
+				let p = r.profile();
+				[p.length, p.recovery, p.radius * 100.]
+			});
+			let name = item.name();
+			let short = match item {
+				InventoryItem::Clothing { .. } | InventoryItem::Firearm { .. } => {
+					let words = name.split_whitespace().collect::<Vec<_>>();
+					words[words.len().saturating_sub(2)..].join(" ")
+				}
+				_ => name,
+			};
+			ItemDetails { stats, blade, map, kind, short, measures }
 		})
 		.collect();
 	InventoryDetails {
@@ -769,6 +813,33 @@ fn inventory_details(
 		live,
 		items,
 	}
+}
+
+// Only visible thumbnails can invalidate the controller's current menu.
+// A tanz finishing in the background must not replace a focused weapon row.
+fn visible_inventory_icons(
+	inventory: &Inventory,
+	section: character_ui_menu::InventorySection,
+	picker: bool,
+) -> impl Iterator<Item = (u64, bool)> + '_ {
+	use character_items::InventorySlot;
+	use character_ui_menu::InventorySection;
+	let slot = match section {
+		InventorySection::Clothing => Some(InventorySlot::Clothing),
+		InventorySection::Tools => Some(InventorySlot::Weapons),
+		InventorySection::Tanzes => Some(InventorySlot::Tanzes),
+		// Skill maps use static artwork. Lubikan accounts have a separate ledger.
+		InventorySection::Skills | InventorySection::Lubikan => None,
+	};
+	inventory.items.iter().enumerate().filter_map(move |(i, item)| {
+		if Some(item.slot()) != slot || (!picker && inventory.rank(i).is_none()) {
+			return None;
+		}
+		if let Some(id) = item.tanz_id() {
+			return Some((tanz_user::TanzPose(id).icon_catalog_key(), true));
+		}
+		Some((item.icon_catalog_key()?, item.catalog_thumb_is_silhouette()))
+	})
 }
 
 fn sync_inventory_overlay(
@@ -832,13 +903,27 @@ fn sync_inventory_overlay(
 		return;
 	}
 	let Some(inventory) = menu_state.0.inventory.as_ref() else { return };
-	let needs =
-		InventoryLayout::capture_needs(inventory, &menu_state.0.lubikans, catalog.as_deref());
+	let session = sessions.iter().next().map(|session| *session).unwrap_or(remembered.state);
+	let ledger = session.section == character_ui_menu::InventorySection::Lubikan;
 	let icon_progress = icons
 		.as_deref()
-		.map(|cache| cache.catalog_progress(needs.iter().map(|need| (need.key, need.silhouette))))
+		.map(|cache| {
+			if ledger {
+				let needs = InventoryLayout::capture_needs(
+					inventory,
+					&menu_state.0.lubikans,
+					catalog.as_deref(),
+				);
+				cache.catalog_progress(needs.iter().map(|need| (need.key, need.silhouette)))
+			} else {
+				cache.catalog_progress(visible_inventory_icons(
+					inventory,
+					session.section,
+					session.picker_source.is_some(),
+				))
+			}
+		})
 		.unwrap_or_default();
-	let session = sessions.iter().next().map(|session| *session).unwrap_or(remembered.state);
 	let height = windows.single().map_or(720., Window::height);
 	let slot = session.picker_source.map(|s| s.ordinal);
 	let tool_slot = session
@@ -848,22 +933,26 @@ fn sync_inventory_overlay(
 	let open_changed = overlay_sync.open != overlay.open;
 	let menu_changed = overlay_sync.menu_dirty
 		|| menu_state.is_changed()
-		|| catalog.as_ref().is_some_and(|catalog| catalog.is_changed())
+		|| (ledger && catalog.as_ref().is_some_and(|catalog| catalog.is_changed()))
 		|| remembered.rendered_section != Some(session.section)
 		|| remembered.rendered_slot != slot
 		|| remembered.rendered_device != Some(*device)
 		|| (remembered.rendered_height - height).abs() > 0.5
 		|| remembered.rendered_drawer != Some(session.drawer)
-		|| remembered.rendered_expanded_section != Some(session.expanded_section)
-		|| overlay_sync.icon_progress != icon_progress;
+		|| remembered.rendered_expanded_section != Some(session.expanded_section);
 	// The editor remains usable during icon capture. Progress refreshes the thumbnails.
-	if !open_changed && !menu_changed {
+	if !open_changed
+		&& !menu_changed
+		&& (overlay_sync.icon_progress == icon_progress
+			|| !remembered.icons_ready_to_paint(icon_progress))
+	{
 		remembered.state = session;
 		return;
 	}
 	overlay_sync.open = overlay.open;
 	overlay_sync.menu_dirty = false;
 	overlay_sync.icon_progress = icon_progress;
+	remembered.icon_batch = None;
 
 	let fonts = HudFonts::load(assets.as_ref());
 	let viewport = if let Some(viewport) = viewports.iter().next() {

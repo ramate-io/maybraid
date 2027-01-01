@@ -389,7 +389,13 @@ impl Plugin for CharacterPreviewPlugin {
 				Update,
 				(
 					sync_preview.after(SpinRevealSystems::Apply),
-					(fit_editor_firearm, fit_editor_blades).chain().after(sync_preview),
+					// A category change can remove a just-streamed firearm. Flush
+					// deferred membership and socket writes before retiring its rig.
+					(fit_editor_firearm, fit_editor_blades)
+						.chain()
+						.after(sync_preview)
+						.after(CharacterHostSystems::Fulfill)
+						.after(CharacterHostSystems::Pose),
 					realize_gallery_portraits.after(sync_preview).after(sync_gallery_lineup_roster),
 					stamp_gallery_portrait_layers
 						.after(realize_gallery_portraits)
@@ -470,7 +476,7 @@ fn sync_sun_mural(
 	let depth = 50.;
 	let units = 2. * depth * (p.fov * 0.5).tan() / height;
 	let size =
-		(height * if court { 1.06 } else { 1.27 }).min(2. * center.min(width - center) * 1.2);
+		(height * if court { 1.035 } else { 1.27 }).min(2. * center.min(width - center) * 1.2);
 	let pose = Transform::from_xyz((center - width * 0.5) * units, 0., -depth)
 		.with_scale(Vec3::splat(units * size));
 	// A full-strength sun marks an empty roster. Glaze it down once
@@ -478,7 +484,7 @@ fn sync_sun_mural(
 	let tint = Color::WHITE.with_alpha(if title && figures.is_empty() {
 		0.85
 	} else if court {
-		0.28
+		0.205
 	} else if creator {
 		0.10
 	} else {
@@ -701,6 +707,10 @@ fn preview_slot(
 	session: Option<&maybraid_character_ui_menu_renderer::InventoryMenuSession>,
 ) -> Option<character_items::ToolSlot> {
 	use maybraid_character_ui_menu_renderer::InventoryLeftFocus;
+	// Keep the outfit and movement preview clear of the primary firearm.
+	if session.is_some_and(|s| s.section != character_ui_menu::InventorySection::Tools) {
+		return None;
+	}
 	let position = match session.map(|s| s.left_focus) {
 		Some(InventoryLeftFocus::Slot {
 			section: character_ui_menu::InventorySection::Tools,
@@ -758,9 +768,9 @@ fn fit_editor_blades(
 			if pair[side].is_none() {
 				return Transform::from_xyz(0.14 * sign, 0.49, 0.11);
 			}
-			Transform::from_xyz(0.17 * sign, if side == 0 { 0.46 } else { 0.56 }, 0.143)
+			Transform::from_xyz(0.16 * sign, if side == 0 { 0.47 } else { 0.59 }, 0.143)
 				.with_rotation(
-					Quat::from_rotation_z(-sign * if side == 0 { 2.38 } else { 2.71 })
+					Quat::from_rotation_z(-sign * if side == 0 { 2.50 } else { 2.71 })
 						* Quat::from_rotation_x(0.18),
 				)
 		});
@@ -780,7 +790,7 @@ fn fit_editor_blades(
 				ChildOf(actor),
 				Mesh3d(mesh),
 				MeshMaterial3d(paint),
-				hands[side].with_scale(Vec3::splat(0.43)),
+				hands[side].with_scale(Vec3::splat(0.405)),
 			));
 		}
 	}
@@ -1382,7 +1392,15 @@ fn apply_preview_camera_focus(
 		}
 	};
 	pending.waiting = None;
-	let Some((mut target, mut look_at)) = frame.place(&mut pending.orbit, &scene.transforms) else {
+	// Look across the inventory stage at eye level. Keep the stored frame
+	// unchanged so closing the inventory restores the regular editor orbit.
+	let mut posed = frame;
+	if inventory_frame.is_some() {
+		let radius = posed.camera_delta.length();
+		posed.camera_delta.y *= 0.25;
+		posed.camera_delta = posed.camera_delta.normalize_or_zero() * radius;
+	}
+	let Some((mut target, mut look_at)) = posed.place(&mut pending.orbit, &scene.transforms) else {
 		pending.frame = None;
 		return;
 	};
@@ -1425,7 +1443,7 @@ struct InventoryPreviewFrame {
 
 impl InventoryPreviewFrame {
 	fn vertical_fov(self, base_fov: f32) -> f32 {
-		let half = (base_fov * 0.5).tan() / self.vertical_fraction.max(0.01);
+		let half = (base_fov * 0.5).tan() / (self.vertical_fraction.max(0.01) * 1.09);
 		(2.0 * half.atan()).clamp(0.05, PI - 0.05)
 	}
 }

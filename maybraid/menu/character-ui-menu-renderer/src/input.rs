@@ -121,6 +121,42 @@ fn apply_inventory_navigation(
 	session.focus.0 = session.active_memory().focused_item;
 }
 
+pub(crate) fn inventory_shortcut(
+	click: On<PointerClick>,
+	shortcuts: Query<&crate::inventory::court::Shortcut>,
+	parents: Query<&ChildOf>,
+	mut sessions: Query<&mut InventoryMenuSession>,
+	stack: Res<menu_components::MenuModalStack>,
+	mut commands: Commands,
+) {
+	use crate::inventory::court::Shortcut;
+	let Ok(shortcut) = shortcuts.get(click.entity) else { return };
+	if inventory_modal_blocks_shell(&stack) {
+		return;
+	}
+	let Some(entity) = parents.iter_ancestors(click.entity).find(|e| sessions.contains(*e)) else {
+		return;
+	};
+	let Ok(mut session) = sessions.get_mut(entity) else { return };
+	if session.interaction.reordering().is_some()
+		|| session.picker_source.is_some_and(|s| s.attempted_item.is_some())
+	{
+		return;
+	}
+	match *shortcut {
+		Shortcut::OtherHand => commands.trigger(menu_components::InventoryNavigationImpulse::new(
+			click.entity,
+			menu_components::InventoryNavigation::NextSection,
+		)),
+		Shortcut::Loadout => finish_inventory_picker(&mut session),
+		Shortcut::Browse(section, item) => {
+			finish_inventory_picker(&mut session);
+			session.section = section;
+			begin_inventory_picker(&mut session, 0, item);
+		}
+	}
+}
+
 /// Clickable shell controls share the same state transitions as routed pad input.
 pub fn emit_inventory_control_on_click<E: Copy + Send + Sync + 'static>(
 	click: On<PointerClick>,
@@ -743,7 +779,9 @@ pub(crate) fn sync_inventory_focus_from_menu(
 						.copied()
 						.unwrap_or(crate::inventory::InventoryItemMetrics::PLAY)
 						.gallery_row_step();
-					let row = (scroll.y / step).floor().max(0.0) as usize;
+					// Bevy snaps content height to physical pixels. At the lower edge
+					// the clamped offset can fall just short of a full row.
+					let row = ((scroll.y + 1.) / step).floor().max(0.0) as usize;
 					if session.active_memory().gallery_scroll != row {
 						session.active_memory_mut().gallery_scroll = row;
 					}
@@ -2535,6 +2573,42 @@ mod scoped_tests {
 		}
 		app.update();
 		Ok((app, viewport, menu, tiles))
+	}
+
+	#[test]
+	fn single_rune_row_keeps_focus_when_layout_rounds_down() -> anyhow::Result<()> {
+		use crate::inventory::InventoryItemMetrics;
+		let (mut app, viewport, menu, _) = gallery_scroll_fixture()?;
+		let metrics = InventoryItemMetrics {
+			gallery_columns: 4,
+			gallery_row_height: 127.44,
+			gallery_row_gap: 11.52,
+			gallery_visible_rows: 1,
+			..InventoryItemMetrics::PLAY
+		};
+		app.world_mut().entity_mut(viewport).insert(metrics);
+		app.world_mut().entity_mut(menu).insert((
+			HudMenu { selected: 3, item_count: 5 },
+			ComputedNode {
+				size: Vec2::new(400., 128.),
+				content_size: Vec2::new(400., 266.),
+				..default()
+			},
+		));
+		app.world_mut().trigger(MenuNavImpulse::new(menu, MenuNav::Right));
+		app.world_mut().flush();
+		for _ in 0..3 {
+			app.update();
+		}
+		assert_eq!(app.world().get::<HudMenu>(menu).map(|m| m.selected), Some(4));
+		assert_eq!(app.world().get::<ScrollPosition>(menu).map(|s| s.y), Some(138.));
+		assert_eq!(
+			app.world()
+				.get::<InventoryMenuSession>(viewport)
+				.map(|s| s.active_memory().gallery_scroll),
+			Some(1)
+		);
+		Ok(())
 	}
 
 	#[test]
