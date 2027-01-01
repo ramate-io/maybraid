@@ -23,6 +23,8 @@ use crate::{
 pub struct Settlement<G> {
 	pub anchor: Arc<RichmondDevelopment<G>>,
 	pub(crate) courts: Vec<courts::FittedCourt>,
+	pub(crate) perimeter: Option<perimeter::Perimeter>,
+	pub(crate) outskirts: Vec<outskirts::Site>,
 	pub links: Arc<[SettlementLink<G>]>,
 }
 
@@ -114,7 +116,13 @@ const TRANSITION: f32 = 7.;
 
 impl<G> Settlement<G> {
 	fn single(anchor: RichmondDevelopment<G>) -> Self {
-		Self { anchor: Arc::new(anchor), links: Arc::from([]), courts: Vec::new() }
+		Self {
+			anchor: Arc::new(anchor),
+			links: Arc::from([]),
+			courts: Vec::new(),
+			outskirts: Vec::new(),
+			perimeter: None,
+		}
 	}
 
 	/// Favor larger groups and, for equal membership, shorter walks.
@@ -137,6 +145,7 @@ impl<G> Settlement<G> {
 		self.members()
 			.flat_map(RichmondDevelopment::pad_complexes)
 			.chain(self.courts.iter().map(|c| &c.pad.complex))
+			.chain(self.perimeter.iter().map(|p| &p.pad.complex))
 			.chain(self.links.iter().filter_map(|link| link.grade.as_ref().map(|pad| &pad.complex)))
 	}
 
@@ -150,6 +159,8 @@ impl<G> Settlement<G> {
 		});
 		sites
 			.chain(self.courts.iter().map(|c| c.clearing))
+			.chain(self.outskirts.iter().map(|p| p.clearing))
+			.chain(self.perimeter.iter().flat_map(|p| p.clearings.iter().copied()))
 			.chain(self.links.iter().map(|link| {
 				let [a, _, _, b] = link.path;
 				Rect::from_corners(a.xz(), b.xz()).inflate(HALF_WIDTH + PadParams::path().berm)
@@ -330,6 +341,8 @@ fn grade(ground: &mut impl SiteGround, a: Vec3, b: Vec3) -> Option<DevelopmentPa
 
 mod centers;
 mod courts;
+mod outskirts;
+mod perimeter;
 
 impl<G: RichmondGround> Settlement<G> {
 	/// Filled settlement `id`, or `None` when the site is empty or nothing fits.

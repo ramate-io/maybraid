@@ -46,30 +46,45 @@ fn rock_exclusions(
 		.try_entry::<PaddedTerrain<Ground>>(id)
 		.map_err(|_| Pending::Busy)?
 		.ok_or(Pending::Missing)?;
-	if padded.value.surface.pad_count == 0 {
-		return Ok(None);
-	}
-	let ids = storage
-		.try_overlapping::<Settlement>(padded.bounds)
-		.map_err(|_| Pending::Busy)?;
-	let sites = storage.try_entries::<Settlement>(&ids).map_err(|_| Pending::Busy)?;
-	let settlements: Vec<_> = sites
-		.into_iter()
-		.flatten()
-		.map(|e| e.value)
-		.filter(|d| d.pad_complexes().next().is_some())
-		.collect();
-	if settlements.is_empty() {
-		return Err(Pending::Missing);
-	}
+	// Freestanding buildings have vegetation clearings but no earthworks.
+	// Even a terrain tile with zero pads may contain a porch or well.
+	let terrain = padded.value;
+	let settlements = if terrain.surface.pad_count == 0 {
+		if terrain.district_clearings.is_empty() {
+			return Ok(None);
+		}
+		Vec::new()
+	} else {
+		let ids = storage
+			.try_overlapping::<Settlement>(padded.bounds)
+			.map_err(|_| Pending::Busy)?;
+		let sites = storage.try_entries::<Settlement>(&ids).map_err(|_| Pending::Busy)?;
+		let settlements: Vec<_> = sites
+			.into_iter()
+			.flatten()
+			.map(|e| e.value)
+			.filter(|d| d.pad_complexes().next().is_some())
+			.collect();
+		if settlements.is_empty() {
+			return Err(Pending::Missing);
+		}
+		settlements
+	};
 	Ok(Some(Box::new(move |block| {
 		let radius = block.half.xz().length() + block.half.y * block.dip.sin().abs();
-		settlements
-			.iter()
-			.flat_map(|site| site.pad_complexes())
-			.flat_map(|complex| &complex.pads)
-			.any(|pad| pad.phi(block.center.xz()) <= radius + pad.index_pad())
+		touches_clearing(&terrain.district_clearings, block.center.xz(), radius)
+			|| settlements
+				.iter()
+				.flat_map(|site| site.pad_complexes())
+				.flat_map(|complex| &complex.pads)
+				.any(|pad| pad.phi(block.center.xz()) <= radius + pad.index_pad())
 	})))
+}
+
+fn touches_clearing(clearings: &[Rect], center: Vec2, radius: f32) -> bool {
+	clearings
+		.iter()
+		.any(|lot| center.distance_squared(center.clamp(lot.min, lot.max)) <= radius * radius)
 }
 
 /// Stream `R`'s cells while Discovery streams.
@@ -246,6 +261,14 @@ mod tests {
 	use maybraid_controllers_core::InputRouter;
 	use maybraid_session::WorldGameplayEnabled;
 	use mob_intelligence::{MemberOf, Mob};
+
+	#[test]
+	fn rocks_respect_the_clearance_around_an_ungraded_well() {
+		let well = [Rect::from_center_size(Vec2::ZERO, Vec2::splat(11.))];
+		assert!(touches_clearing(&well, Vec2::new(7., 0.), 2.));
+		assert!(!touches_clearing(&well, Vec2::new(7., 7.), 2.));
+		assert!(!touches_clearing(&[], Vec2::ZERO, 8.));
+	}
 
 	#[test]
 	fn pause_keeps_population_but_home_retires_it_with_the_player_still_present(

@@ -11,7 +11,7 @@ mod bourse;
 mod choir;
 mod cistern;
 mod courts;
-pub use courts::{MarketCourt, MarketPlot};
+pub use courts::{MarketCourt, MarketPlot, Outbuilding, Outlying, Promenade};
 mod eclipse;
 mod fold;
 mod furniture;
@@ -229,6 +229,8 @@ pub struct Quarter {
 	pub public_walk: Option<[Vec3; 2]>,
 	/// Household circuits on the cross streets between shops and housing.
 	pub court_walks: Vec<[Vec3; 10]>,
+	/// Lowest occupied floor relative to the local market datum.
+	pub lowest_floor: f32,
 	pub trees: Vec<Vec3>,
 	pub saplings: Vec<Vec3>,
 	pub parts: Vec<Instance>,

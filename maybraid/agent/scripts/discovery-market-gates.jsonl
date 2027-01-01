@@ -1,0 +1,88 @@
+# Seed 42. Walk a section of the perimeter and circle the first Iron Hall common.
+# Sprint through the opposite gate and return across both street links.
+{"cmd":"start","xz":[-9485.659,18750.035]}
+{"cmd":"console","line":"diagnostics health 1000000"}
+{"cmd":"console","line":"sky noon"}
+{"cmd":"console","line":"diagnostics view 0 -0.08"}
+{"cmd":"wait","secs":9}
+{"cmd":"scenario","name":"discovery-market-gates","mark":"start"}
+{"cmd":"console","line":"diagnostics view 0.00000 -0.08"}
+{"cmd":"goto","xz":[-9485.659,18739.035],"radius":0.32,"timeout":25,"sprint":false}
+{"cmd":"wait","secs":0.85}
+{"cmd":"console","line":"diagnostics view -1.57080 -0.08"}
+{"cmd":"goto","xz":[-9456.659,18739.035],"radius":0.32,"timeout":25,"sprint":false}
+{"cmd":"wait","secs":0.85}
+{"cmd":"console","line":"diagnostics view 1.57080 -0.08"}
+{"cmd":"goto","xz":[-9485.659,18739.035],"radius":0.32,"timeout":25,"sprint":false}
+{"cmd":"wait","secs":0.85}
+{"cmd":"console","line":"diagnostics view 0.00000 -0.08"}
+{"cmd":"goto","xz":[-9485.659,18728.635],"radius":0.32,"timeout":25,"sprint":false}
+{"cmd":"wait","secs":0.85}
+{"cmd":"console","line":"diagnostics view -1.57080 -0.08"}
+{"cmd":"goto","xz":[-9450.759,18728.635],"radius":0.32,"timeout":25,"sprint":false}
+{"cmd":"wait","secs":0.85}
+{"cmd":"console","line":"diagnostics view 0.00000 -0.08"}
+{"cmd":"goto","xz":[-9450.759,18710.835],"radius":0.32,"timeout":25,"sprint":false}
+{"cmd":"wait","secs":0.85}
+{"cmd":"console","line":"diagnostics view -1.57080 -0.08"}
+{"cmd":"goto","xz":[-9431.259,18710.835],"radius":0.32,"timeout":25,"sprint":false}
+{"cmd":"wait","secs":0.85}
+{"cmd":"console","line":"diagnostics view -1.98530 -0.08"}
+{"cmd":"goto","xz":[-9426.259,18713.035],"radius":0.32,"timeout":25,"sprint":false}
+{"cmd":"wait","secs":0.85}
+{"cmd":"console","line":"diagnostics view -2.03444 -0.08"}
+{"cmd":"goto","xz":[-9420.259,18716.035],"radius":0.32,"timeout":25,"sprint":false}
+{"cmd":"wait","secs":0.85}
+{"cmd":"console","line":"diagnostics view -1.57080 -0.08"}
+{"cmd":"goto","xz":[-9414.259,18716.035],"radius":0.32,"timeout":25,"sprint":false}
+{"cmd":"wait","secs":0.85}
+{"cmd":"console","line":"diagnostics view -0.92730 -0.08"}
+{"cmd":"goto","xz":[-9410.259,18713.035],"radius":0.32,"timeout":25,"sprint":false}
+{"cmd":"wait","secs":0.85}
+{"cmd":"console","line":"diagnostics view 0.00000 -0.08"}
+{"cmd":"goto","xz":[-9410.259,18709.035],"radius":0.32,"timeout":25,"sprint":false}
+{"cmd":"wait","secs":0.85}
+{"cmd":"console","line":"diagnostics view 0.19740 -0.08"}
+{"cmd":"goto","xz":[-9411.259,18704.035],"radius":0.32,"timeout":25,"sprint":false}
+{"cmd":"wait","secs":0.85}
+{"cmd":"console","line":"diagnostics view 1.24905 -0.08"}
+{"cmd":"goto","xz":[-9417.259,18702.035],"radius":0.32,"timeout":25,"sprint":false}
+{"cmd":"wait","secs":0.85}
+{"cmd":"console","line":"diagnostics view 1.84910 -0.08"}
+{"cmd":"goto","xz":[-9424.259,18704.035],"radius":0.32,"timeout":25,"sprint":false}
+{"cmd":"wait","secs":0.85}
+{"cmd":"console","line":"diagnostics view 2.34170 -0.08"}
+{"cmd":"goto","xz":[-9431.259,18710.835],"radius":0.32,"timeout":25,"sprint":false}
+{"cmd":"wait","secs":0.85}
+{"cmd":"console","line":"diagnostics view 1.57080 -0.08"}
+{"cmd":"goto","xz":[-9450.759,18710.835],"radius":0.32,"timeout":25,"sprint":false}
+{"cmd":"wait","secs":0.85}
+{"cmd":"console","line":"diagnostics view 3.14159 -0.08"}
+{"cmd":"goto","xz":[-9450.759,18728.635],"radius":0.32,"timeout":25,"sprint":false}
+{"cmd":"wait","secs":0.85}
+{"cmd":"console","line":"diagnostics view 1.57080 -0.08"}
+{"cmd":"goto","xz":[-9485.659,18728.635],"radius":0.32,"timeout":25,"sprint":false}
+{"cmd":"wait","secs":0.85}
+{"cmd":"console","line":"diagnostics view 0.00000 -0.08"}
+{"cmd":"goto","xz":[-9485.659,18644.635],"radius":0.6,"timeout":25,"sprint":true}
+{"cmd":"wait","secs":0.85}
+{"cmd":"console","line":"diagnostics view 0.00000 -0.08"}
+{"cmd":"goto","xz":[-9485.659,18563.435],"radius":0.6,"timeout":25,"sprint":true}
+{"cmd":"wait","secs":0.85}
+{"cmd":"console","line":"diagnostics view 0.00000 -0.08"}
+{"cmd":"goto","xz":[-9485.659,18479.435],"radius":0.6,"timeout":25,"sprint":true}
+{"cmd":"wait","secs":0.85}
+{"cmd":"console","line":"diagnostics view 0.00000 -0.08"}
+{"cmd":"goto","xz":[-9485.659,18461.035],"radius":0.6,"timeout":25,"sprint":true}
+{"cmd":"wait","secs":0.85}
+{"cmd":"console","line":"diagnostics view 3.14159 -0.08"}
+{"cmd":"goto","xz":[-9485.659,18563.435],"radius":0.6,"timeout":25,"sprint":true}
+{"cmd":"wait","secs":0.85}
+{"cmd":"console","line":"diagnostics view 3.14159 -0.08"}
+{"cmd":"goto","xz":[-9485.659,18644.635],"radius":0.6,"timeout":25,"sprint":true}
+{"cmd":"wait","secs":0.85}
+{"cmd":"console","line":"diagnostics view 3.14159 -0.08"}
+{"cmd":"goto","xz":[-9485.659,18748.035],"radius":0.6,"timeout":25,"sprint":true}
+{"cmd":"wait","secs":0.85}
+{"cmd":"scenario","name":"discovery-market-gates","mark":"end"}
+{"cmd":"quit"}

@@ -227,8 +227,8 @@ fn court_depth_responds_to_terrain_and_respects_the_original_owner() {
 	site.neighborhood = Some(UrbanizationKind::MixedAgeCity);
 	let mut block = Row::fit(&site, &config, &mut Ground::default());
 	block.courts = block.fit_courts(&mut Ground::default());
-	assert_eq!(block.courts.len(), 12);
-	assert_eq!(block.pad_complexes().count(), 15);
+	assert_eq!(block.courts.len(), 15);
+	assert_eq!(block.pad_complexes().count(), 18);
 	assert!(block.clearings().any(|r| r.contains(Vec2::new(-60., 18.))));
 	let merged = Row::merge_pads(site.cell, [&block]);
 	assert_eq!(merged.modify_elevation(30., -60., 18.), 42.);
@@ -283,4 +283,163 @@ fn staggered_storefronts_leave_the_center_grade_clear() {
 			}
 		}
 	}
+}
+
+#[test]
+fn settlement_keeps_internal_links_walkable_without_either_market() -> anyhow::Result<()> {
+	use crate::SettlementCell;
+	use urbanization_developments::quarters::MarketPlot;
+	for turned in [false, true] {
+		let (mut site, config) = fixture(QuarterKind::Bourse, 190., 0);
+		site.neighborhood = Some(UrbanizationKind::MixedAgeCity);
+		if turned {
+			site.cell.min.z = -120.;
+			site.cell.max.z = 120.;
+		}
+		let mut block = Row::fit(&site, &config, &mut Ground::default());
+		block.courts = block.fit_courts(&mut Ground::default());
+		let cells = block.cells();
+		let mut counts = [0; 3];
+		for cell in cells.iter().rev() {
+			let q = cell.generate();
+			match &cell.1 {
+				SettlementCell::Development => {
+					counts[0] += 1;
+					assert!(q.public_walk.is_some());
+					assert!(q.court_walks.is_empty());
+				}
+				SettlementCell::Liminal(plots) => {
+					counts[1] += 1;
+					assert!(q.public_walk.is_none());
+					assert!(
+						plots.iter().filter(|p| matches!(p, MarketPlot::Green(_))).count() <= 1
+					);
+					let survey = Survey::new(q.parts);
+					for path in q.court_walks {
+						for i in 0..path.len() {
+							let a = path[i];
+							let b = path[(i + 1) % path.len()];
+							for step in 0..=64 {
+								let p = a.lerp(b, step as f32 / 64.);
+								anyhow::ensure!(
+									survey.step(p).is_some(),
+									"blocked at {p} on {a} to {b}"
+								);
+							}
+						}
+					}
+				}
+				SettlementCell::Connectivity(crate::built::Connectivity::Perimeter(_)) => {
+					panic!("unexpected perimeter before fitting")
+				}
+				SettlementCell::Connectivity(crate::built::Connectivity::Street { path }) => {
+					counts[2] += 1;
+					assert!(q.public_walk.is_none() && q.court_walks.is_empty());
+					let survey = Survey::new(q.parts);
+					let inverse = cell.transform().to_matrix().inverse();
+					for i in 1..55 {
+						let at = path[0].lerp(path[3], i as f32 / 55.);
+						assert!(cell.demand(at).0 < 0.001);
+						let local = inverse.transform_point3(at + Vec3::Y * 0.12);
+						anyhow::ensure!(survey.step(local).is_some(), "missing street at {at}");
+					}
+				}
+			}
+		}
+		assert_eq!(counts, [3, 3, 2]);
+	}
+	Ok(())
+}
+
+#[test]
+fn formal_perimeter_has_a_supported_loop_and_two_clear_gates() -> anyhow::Result<()> {
+	use crate::built::{Connectivity, SettlementCell};
+	struct Marsh;
+	impl SiteGround for Marsh {
+		fn height_at(&mut self, _: f32, _: f32) -> Option<f32> {
+			Some(42.)
+		}
+		fn hydro_overlaps(&mut self, _: &PadPlan) -> bool {
+			true
+		}
+	}
+	for kind in [QuarterKind::Bourse, QuarterKind::IronHall] {
+		let (mut site, config) = fixture(kind, 195., 73);
+		site.neighborhood = Some(UrbanizationKind::MixedAgeCity);
+		let mut block = Row::fit(&site, &config, &mut Ground::default());
+		block.courts = block.fit_courts(&mut Ground::default());
+		assert!(block.fit_perimeter(&mut Marsh).is_none());
+		block.perimeter = block.fit_perimeter(&mut Ground::default());
+		let cells = block.cells();
+		let cell = cells
+			.iter()
+			.find(|c| matches!(c.1, SettlementCell::Connectivity(Connectivity::Perimeter(_))))
+			.ok_or_else(|| anyhow::anyhow!("no perimeter"))?;
+		let SettlementCell::Connectivity(Connectivity::Perimeter(walk)) = &cell.1 else {
+			unreachable!()
+		};
+		assert!(walk.corners.len() > 5);
+		assert_eq!(walk.corners.first(), walk.corners.last());
+		assert_eq!(walk.entrances.len(), 2);
+		let survey = Survey::new(cell.generate().parts);
+		let check = |a: Vec2, b: Vec2| -> anyhow::Result<()> {
+			let steps = (a.distance(b) / 0.25).ceil() as usize;
+			for i in 0..=steps {
+				let p = a.lerp(b, i as f32 / steps as f32);
+				anyhow::ensure!(
+					survey.step(vec3(p.x, 0., p.y)).is_some(),
+					"bad passage at {p} from {a} to {b}"
+				);
+			}
+			Ok(())
+		};
+		for pair in walk.corners.windows(2) {
+			check(pair[0], pair[1])?;
+		}
+		for &(a, b) in &walk.entrances {
+			for side in [-1., 0., 1.] {
+				let margin = Vec2::X * side * 1.8;
+				check(a + margin, b + margin + (b - a).normalize() * 4.8)?;
+			}
+		}
+	}
+	Ok(())
+}
+
+#[test]
+fn outlying_yards_preserve_the_hillside_and_skip_water() {
+	use urbanization_developments::quarters::Outbuilding;
+	let (mut site, config) = fixture(QuarterKind::Bourse, 245., 73);
+	site.neighborhood = Some(UrbanizationKind::MixedAgeCity);
+	let mut land = Ground { slope: 0.015, wet_south: false };
+	let mut block = Row::fit(&site, &config, &mut land);
+	block.courts = block.fit_courts(&mut land);
+	block.perimeter = block.fit_perimeter(&mut land);
+	let original = Row::merge_pads(site.cell, [&block]);
+	block.outskirts = block.fit_outskirts(&mut land);
+	assert!(block.outskirts.iter().any(|s| s.plot.kind == Outbuilding::Tree));
+	assert!(block.outskirts.iter().any(|s| s.plot.kind != Outbuilding::Tree));
+	let after = Row::merge_pads(site.cell, [&block]);
+	assert_eq!(original.pads.len(), after.pads.len());
+	for (i, lot) in block.outskirts.iter().enumerate() {
+		let at = lot.clearing.center();
+		let base = land.height_at(at.x, at.y).expect("dry hillside");
+		assert!(after.classification_at(at.x, at.y).is_none());
+		assert_eq!(after.modify_elevation(base, at.x, at.y), base);
+		let floor = block.anchor.pads()[0].height + lot.plot.at.y;
+		assert!((floor - base).abs() < 0.3);
+		for next in &block.outskirts[i + 1..] {
+			assert!(!lot.clearing.contains(next.clearing.center()));
+		}
+	}
+	struct Lake;
+	impl SiteGround for Lake {
+		fn height_at(&mut self, _: f32, _: f32) -> Option<f32> {
+			Some(42.)
+		}
+		fn hydro_overlaps(&mut self, _: &PadPlan) -> bool {
+			true
+		}
+	}
+	assert!(block.fit_outskirts(&mut Lake).is_empty());
 }

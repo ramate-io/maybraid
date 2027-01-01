@@ -78,10 +78,14 @@ impl<G: RichmondGround> hcsg::GenerationScheme for Settlement<G> {
 			anchor: candidate.0.anchor.clone(),
 			links: candidate.0.links.clone(),
 			courts: Vec::new(),
+			outskirts: Vec::new(),
+			perimeter: None,
 		};
 		if !result.links.is_empty() {
 			let mut ground = GroundCells::<G>::generate(cx, bounds);
 			result.courts = result.fit_courts(&mut ground);
+			result.perimeter = result.fit_perimeter(&mut ground);
+			result.outskirts = result.fit_outskirts(&mut ground);
 		}
 		Some((result, bounds))
 	}

@@ -572,9 +572,11 @@ fn compose(
 		}
 	}
 	let active = study.hcsg.and_then(|kind| {
-		districts
-			.iter()
-			.find(|(s, _)| s.0.kind == kind && s.0.center == study.site.translation.xz())
+		districts.iter().find(|(s, _)| {
+			matches!(s.1, richmond::SettlementCell::Development)
+				&& s.0.kind == kind
+				&& s.0.center == study.site.translation.xz()
+		})
 	});
 	if study.hcsg.is_some() && capture.district.root.is_some() && active.is_none() {
 		eprintln!("Lost HCSG site during capture");

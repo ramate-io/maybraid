@@ -232,9 +232,11 @@ pub(super) fn populate(
 	seed: u32,
 	q: Quarter,
 ) {
-	let Some(walk) = q.public_walk else { return };
+	if q.public_walk.is_none() && q.court_walks.is_empty() {
+		return;
+	}
 	let survey = Survey::new(q.parts);
-	let points = main_stops(walk, &survey);
+	let points = q.public_walk.map(|walk| main_stops(walk, &survey)).unwrap_or_default();
 	let mut positions = Vec::new();
 	for (i, at) in points.into_iter().enumerate() {
 		let label = match (kind, i) {
@@ -251,9 +253,8 @@ pub(super) fn populate(
 		positions.push(site.transform_point(at));
 	}
 	// Benchmark control keeps the same Discovery, ambient mobs and POIs.
-	if positions.len() < 4
-		|| (std::env::var_os("MAYBRAID_HCSG_QUARTER").is_some()
-			&& std::env::var("MAYBRAID_QUARTER_RESIDENTS").as_deref() == Ok("off"))
+	if std::env::var_os("MAYBRAID_HCSG_QUARTER").is_some()
+		&& std::env::var("MAYBRAID_QUARTER_RESIDENTS").as_deref() == Ok("off")
 	{
 		return;
 	}
@@ -289,6 +290,9 @@ pub(super) fn populate(
 			1,
 			&slots,
 		);
+	}
+	if positions.len() < 4 {
+		return;
 	}
 	let street = Street { points: positions };
 	let positions: [Vec3; 4] = std::array::from_fn(|i| street.points[street.start(i)]);

@@ -711,7 +711,7 @@ fn collision(commands: &mut Commands, q: &Quarter, owner: Entity) {
 			_ => {}
 		}
 		let half_y = (r.inverse() * Vec3::Y).abs().dot(s) * 0.5;
-		if p.y + half_y < -0.2 {
+		if p.y + half_y < q.lowest_floor - 0.2 {
 			continue;
 		}
 		// Ignore tiny trim and loose furnishings upstairs. Preserve long beams
@@ -805,9 +805,9 @@ fn stream(
 		let plan = &site.0;
 		let at = site.transform();
 		let local = at.rotation.inverse() * (eye - at.translation);
-		let distance = local.xz().length();
+		let (distance, radius) = site.demand(eye);
 		if let Some(mut district) = existing {
-			if distance > 800. {
+			if distance > radius + 100. {
 				if let Some(root) = district.root {
 					commands.entity(root).despawn();
 					kit.scene.remove(root);
@@ -819,12 +819,12 @@ fn stream(
 			} else {
 				district.select_interiors(&mut commands, &mut kit, at, local);
 			}
-			if distance <= 800. {
+			if distance <= radius + 100. {
 				if let Some(root) = district.root {
 					district.storeys.update(&mut commands, root, at, local, plan.seed);
 				}
 			}
-		} else if distance < best {
+		} else if distance < radius && distance < best {
 			best = distance;
 			nearest = Some((owner, site.clone(), at, local));
 		}
@@ -842,7 +842,12 @@ fn stream(
 	district.take_plans(&mut q);
 	if std::env::var_os("MAYBRAID_DISTRICT_LOG").is_some() {
 		eprintln!(
-			"DISTRICT {:?} seed={} x={} y={} z={} parts={} gpu={} street={:?} courts={}",
+			"{} {:?} seed={} x={} y={} z={} parts={} gpu={} street={:?} courts={}",
+			match site.1 {
+				richmond::SettlementCell::Development => "DISTRICT",
+				richmond::SettlementCell::Liminal(_) => "LIMINAL",
+				richmond::SettlementCell::Connectivity(_) => "CONNECTIVITY",
+			},
 			plan.kind,
 			plan.seed,
 			at.translation.x,

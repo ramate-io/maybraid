@@ -1,7 +1,9 @@
 //! A market's side streets. Each court has a shop lane along the hall,
 //! a cross street at its entrance and, on deeper plots, a residential mews.
 use super::*;
+mod green;
 use bevy_math::{vec3 as v, Rect, Vec2};
+pub use green::Promenade;
 
 const CEDAR: u32 = wood(0x754233);
 const BRONZE: u32 = brass(0xc59053);
@@ -9,18 +11,25 @@ const INK: u32 = alloy(0x263d40);
 const CURB: u32 = basalt(0x625650);
 const FLAGS: u32 = Finish::MarketFlags.tint(0xd0ac7e);
 
-/// Both kinds have a local address relative to their owning market.
+mod outlying;
+pub use outlying::{Outbuilding, Outlying};
+
+/// Each plot has a local address relative to its market.
 /// Step a roadside porch to the height of its own turnoff on the ramp.
 #[derive(Debug, Clone, Copy)]
 pub enum MarketPlot {
 	Court(MarketCourt),
+	Green(MarketCourt),
+	Outlying(Outlying),
 	Landing { porch: Vec3, side: f32, seed: u32 },
 }
 
 impl MarketPlot {
-	pub fn build(self, q: &mut Quarter) {
+	pub fn build(self, q: &mut Quarter, iron: bool) {
 		match self {
-			Self::Court(plot) => plot.build(q),
+			Self::Court(plot) => plot.frontage(q, iron),
+			Self::Green(plot) => plot.green(q),
+			Self::Outlying(plot) => plot.build(q),
 			Self::Landing { porch, side, seed } => {
 				let h = SeededHash::new(seed);
 				q.section(porch, side * FRAC_PI_2, |q| {
@@ -52,6 +61,9 @@ impl MarketPlot {
 						}
 					});
 					q.section(v(3., 0., -5.), 0., lantern);
+					// The outer retaining wall follows each individual landing.
+					green::wall(q, v(-5., 0., 5.65), v(5., 0., 5.65), 1.15);
+					q.section(v(-3.65, 0., -4.7), 0., green::planter);
 				});
 			}
 		}
@@ -96,6 +108,10 @@ impl MarketCourt {
 	}
 
 	pub fn build(self, q: &mut Quarter) {
+		self.frontage(q, q.overhang.is_none());
+	}
+
+	fn frontage(self, q: &mut Quarter, iron: bool) {
 		let h = SeededHash::new(self.seed);
 		let side = self.signs.x;
 		let end = self.signs.y;
@@ -110,7 +126,7 @@ impl MarketCourt {
 			q.block(at(x, 0.03, 19.), v(0.14, 0.022, 38.), tile(0x376458));
 		}
 		let yaw = if end > 0. { 0. } else { PI };
-		if q.overhang.is_none() {
+		if iron {
 			// Iron Hall's apron leaves room for an open-air produce market.
 			for i in 0..3 {
 				let z = if i == 1 { 34.6 } else { 35. };
@@ -175,6 +191,7 @@ impl MarketCourt {
 				q.section(v(0., 0., 3.25), PI, bench);
 			});
 		}
+		self.edge_gates(q);
 		// Household members stop beside the stalls and doors. A shallow
 		// terrace returns along the other side of the same lane.
 		let turn = if self.deep { 54. } else { 36. };

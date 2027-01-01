@@ -3,7 +3,7 @@
 use std::marker::PhantomData;
 
 use bevy::ecs::template::template;
-use bevy::prelude::{bsn, Name, Transform, Vec3};
+use bevy::prelude::{bsn, Name, Transform, Vec3, Vec3Swizzles};
 use bevy::scene::Scene;
 use bevy::shape::Aabb3d;
 use building_components::scene_children;
@@ -22,9 +22,8 @@ use crate::{RichmondDevelopment, Settlement};
 /// Buildings and streets of a filled [`Settlement`] over ground `G`.
 pub struct Built<G> {
 	pub development: BuiltDevelopment,
-	/// Paths use world coordinates, from primary to companion street.
-	connections: Vec<(BuiltDevelopment, [Vec3; 4])>,
-	courts: Vec<(usize, MarketPlot)>,
+	/// Sibling cells. The primary development remains available to setting queries.
+	cells: Vec<DistrictSite>,
 	/// Where people arrive: over the cell center, at the first pad's height.
 	pub setting: UrbanSetting,
 	pub setting_at: Vec3,
@@ -33,14 +32,7 @@ pub struct Built<G> {
 
 impl<G> Built<G> {
 	pub fn new(development: BuiltDevelopment, setting: UrbanSetting, setting_at: Vec3) -> Self {
-		Self {
-			development,
-			connections: Vec::new(),
-			courts: Vec::new(),
-			setting,
-			setting_at,
-			_ground: PhantomData,
-		}
+		Self { development, cells: Vec::new(), setting, setting_at, _ground: PhantomData }
 	}
 
 	/// The buildings fitted to development `id`; `None` for an empty one.
@@ -67,38 +59,118 @@ impl<G: RichmondGround> hcsg::GenerationScheme for Built<G> {
 	fn build_with_id(cx: &mut GenerationContext, id: Id) -> Option<(Self, Aabb3d)> {
 		let (settlement, bounds) = cx.get_or_generate_stored::<Settlement<G>>(id)?;
 		let mut built = Self::fit(id, &settlement.anchor)?;
-		for link in settlement.links.iter() {
-			built.connections.push((link.development.built()?, link.path));
-		}
-		built.courts = settlement.courts.iter().map(|c| (c.member, c.plot)).collect();
+		built.cells = settlement.cells();
 		Some((built, bounds))
 	}
 }
 
-/// A lightweight district plan owned by Richmond's HCSG scene.
+/// Each cell has its own admission, collision and teardown. Batch frontage
+/// sharing a local coordinate frame to bound draw calls and material catalogs.
+#[derive(Clone, Debug)]
+pub enum SettlementCell {
+	Development,
+	Liminal(Vec<MarketPlot>),
+	Connectivity(Connectivity),
+}
+#[derive(Clone, Debug)]
+pub enum Connectivity {
+	Street { path: [Vec3; 4] },
+	Perimeter(urbanization_developments::quarters::Promenade),
+}
+
 #[derive(bevy::prelude::Component, Clone, Debug)]
-pub struct DistrictSite(
-	pub urbanization_developments::quarters::QuarterSite,
-	Vec<[Vec3; 4]>,
-	Vec<MarketPlot>,
-);
+pub struct DistrictSite(pub urbanization_developments::quarters::QuarterSite, pub SettlementCell);
+
+impl<G> Settlement<G> {
+	/// Resolve sibling cells from the settlement plan without expanding geometry.
+	pub fn cells(&self) -> Vec<DistrictSite> {
+		let mut sites = Vec::new();
+		for (index, member) in self.members().enumerate() {
+			let RichmondDevelopment::Quarter { plan, .. } = member else { continue };
+			sites.push(DistrictSite((**plan).clone(), SettlementCell::Development));
+			let plots: Vec<_> = self
+				.courts
+				.iter()
+				.filter(|c| c.member == index)
+				.map(|c| c.plot)
+				.chain(
+					self.outskirts
+						.iter()
+						.filter(|c| c.member == index)
+						.map(|c| MarketPlot::Outlying(c.plot)),
+				)
+				.collect();
+			if !plots.is_empty() {
+				sites.push(DistrictSite((**plan).clone(), SettlementCell::Liminal(plots)));
+			}
+		}
+		for link in self.links.iter() {
+			// Express all slabs above the collision cutoff in the lower frame.
+			// This borrows a datum only. The street never needs that market loaded.
+			let lower = if link.path[0].y <= link.path[3].y {
+				self.anchor.as_ref()
+			} else {
+				&link.development
+			};
+			let RichmondDevelopment::Quarter { plan, .. } = lower else { continue };
+			sites.push(DistrictSite(
+				(**plan).clone(),
+				SettlementCell::Connectivity(Connectivity::Street { path: link.path }),
+			));
+		}
+		if let (Some(perimeter), RichmondDevelopment::Quarter { plan, .. }) =
+			(&self.perimeter, self.anchor.as_ref())
+		{
+			sites.push(DistrictSite(
+				(**plan).clone(),
+				SettlementCell::Connectivity(Connectivity::Perimeter(perimeter.walk.clone())),
+			));
+		}
+		sites
+	}
+}
 
 impl DistrictSite {
 	pub fn generate(&self) -> urbanization_developments::quarters::Quarter {
-		let mut q =
-			urbanization_developments::quarters::Quarter::generate(self.0.kind, self.0.seed);
-		for court in &self.2 {
-			court.build(&mut q);
-		}
-		let origin = Vec3::new(self.0.center.x, self.0.pad.height, self.0.center.y);
-		let inverse = self.transform().rotation.inverse();
-		for path in &self.1 {
-			q.pave_street(
-				path.map(|point| inverse * (point - origin)),
-				crate::settlement::HALF_WIDTH,
-			);
+		use urbanization_developments::quarters::{Quarter, QuarterKind};
+		let mut q = Quarter::default();
+		match &self.1 {
+			SettlementCell::Connectivity(Connectivity::Perimeter(walk)) => walk.build(&mut q),
+			SettlementCell::Development => return Quarter::generate(self.0.kind, self.0.seed),
+			SettlementCell::Liminal(plots) => {
+				for plot in plots {
+					plot.build(&mut q, self.0.kind == QuarterKind::IronHall);
+				}
+			}
+			SettlementCell::Connectivity(Connectivity::Street { path }) => {
+				let origin = Vec3::new(self.0.center.x, self.0.pad.height, self.0.center.y);
+				let inverse = self.transform().rotation.inverse();
+				q.pave_street(
+					path.map(|point| inverse * (point - origin)),
+					crate::settlement::HALF_WIDTH,
+				);
+			}
 		}
 		q
+	}
+
+	/// Distance to the circulation corridor, even if its origin lies outside
+	/// the viewing radius. Smaller housing groups fade before major landmarks.
+	pub fn demand(&self, eye: Vec3) -> (f32, f32) {
+		let p = eye.xz();
+		match &self.1 {
+			SettlementCell::Connectivity(Connectivity::Perimeter(_)) => {
+				(p.distance(self.0.center), 700.)
+			}
+			SettlementCell::Development => (p.distance(self.0.center), 700.),
+			SettlementCell::Liminal(_) => (p.distance(self.0.center), 530.),
+			SettlementCell::Connectivity(Connectivity::Street { path }) => {
+				let a = path[0].xz();
+				let d = path[3].xz() - a;
+				let t = ((p - a).dot(d) / d.length_squared().max(0.001)).clamp(0., 1.);
+				(p.distance(a + d * t), 700.)
+			}
+		}
 	}
 
 	/// Keep the street and its collision a small step above the triangulated
@@ -128,24 +200,10 @@ impl<G> PreparedBuilt<G> {
 			.iter()
 			.map(|host| host.prepare(Some(built.setting.id)))
 			.collect();
-		let mut districts = Vec::new();
-		if let BuiltDevelopment::Quarter(site) = &built.development {
-			let mut primary = DistrictSite((**site).clone(), Vec::new(), Vec::new());
-			for (development, path) in &built.connections {
-				let BuiltDevelopment::Quarter(site) = development else { continue };
-				let mut neighbor = DistrictSite((**site).clone(), Vec::new(), Vec::new());
-				// Own the path exactly once, on the lower side. Collision
-				// skips buried blocks below each quarter's street datum.
-				if path[0].y <= path[3].y {
-					primary.1.push(*path);
-				} else {
-					neighbor.1.push(*path);
-				}
-				districts.push(neighbor);
-			}
-			districts.insert(0, primary);
-			for &(member, court) in &built.courts {
-				districts[member].2.push(court);
+		let mut districts = built.cells.clone();
+		if districts.is_empty() {
+			if let BuiltDevelopment::Quarter(site) = &built.development {
+				districts.push(DistrictSite((**site).clone(), SettlementCell::Development));
 			}
 		}
 		Self {
@@ -308,15 +366,27 @@ mod scheme_perf_tests {
 			rows += 1;
 			assert!(built.hosts.is_empty());
 			assert_eq!(built.setting.id, id);
-			assert_eq!(built.districts.len(), 3);
-			let paths: Vec<_> = built.districts.iter().flat_map(|site| &site.1).collect();
+			assert_eq!(built.districts.len(), 8);
+			let paths: Vec<_> = built
+				.districts
+				.iter()
+				.filter_map(|site| match &site.1 {
+					SettlementCell::Connectivity(Connectivity::Street { path }) => Some(path),
+					_ => None,
+				})
+				.collect();
 			assert_eq!(paths.len(), 2);
 			assert_ne!(paths[0], paths[1]);
 			for site in &built.districts {
-				for path in &site.1 {
+				if let SettlementCell::Connectivity(Connectivity::Street { path }) = &site.1 {
 					assert_eq!(site.0.pad.height, path[0].y.min(path[3].y));
 				}
 				let q = site.generate();
+				if !matches!(site.1, SettlementCell::Development) {
+					assert!(q.public_walk.is_none());
+					assert!(!q.parts.is_empty());
+					continue;
+				}
 				let walk = q.public_walk.ok_or_else(|| anyhow::anyhow!("no public street"))?;
 				assert!((walk[0].x + site.0.center.x - 2553.946).abs() < 0.01);
 			}
@@ -340,7 +410,7 @@ mod scheme_perf_tests {
 						.ok_or_else(|| anyhow::anyhow!("missing center {id:?}"))?;
 					centers.insert(id, built.setting_at);
 					if built.districts[0].0.seed == 3530093340 {
-						assert_eq!(built.districts.len(), 3);
+						assert_eq!(built.districts.len(), 9);
 						for site in &built.districts {
 							assert_eq!(site.0.pad.height, built.setting_at.y);
 						}
