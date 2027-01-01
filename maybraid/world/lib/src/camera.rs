@@ -85,6 +85,11 @@ pub(crate) fn spawn_world_camera(
 		},
 		Msaa::Off,
 		DepthPrepass,
+		// On Apple Silicon, Bevy rebuilds indirect parameters for each shadow
+		// cascade, even for the late pass without occlusion culling. Use direct
+		// mesh batches here. Custom district and vegetation draws stay indirect.
+		#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+		bevy::render::view::NoIndirectDrawing,
 		WorldFreeCamera { speed: WORLD_FREE_CAMERA_SPEED },
 	));
 }
