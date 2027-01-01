@@ -534,6 +534,70 @@ fn routed_gamepad_b_cancels_picker_and_holds_until_release_before_closing() -> R
 }
 
 #[test]
+fn stationary_mouse_over_a_rebuilt_inventory_does_not_steal_controller_focus() -> Result<()> {
+	use bevy::{
+		camera::NormalizedRenderTarget,
+		input::mouse::AccumulatedMouseMotion,
+		picking::{
+			backend::HitData,
+			pointer::{Location, PointerId},
+		},
+	};
+	let (mut app, viewport) = fixture()?;
+	render(&mut app, viewport, true)?;
+	let list = screen_slots(app.world_mut())?[1];
+	let (index, entity) =
+		aiop_slot(app.world_mut(), list, character_ui_menu::InventorySection::Clothing, 0)?;
+	let before = app.world().get::<HudMenu>(list).context("loadout")?.selected;
+	assert_ne!(before, index);
+	for (delta, expected) in [(Vec2::ZERO, before), (Vec2::X, index)] {
+		app.insert_resource(AccumulatedMouseMotion { delta });
+		app.world_mut().trigger(PointerOver {
+			entity,
+			pointer: Pointer::new(
+				PointerId::Mouse,
+				Location {
+					target: NormalizedRenderTarget::None { width: 800, height: 600 },
+					position: Vec2::ZERO,
+				},
+			),
+			hit: HitData::new(Entity::PLACEHOLDER, 0., None, None),
+		});
+		app.world_mut().flush();
+		assert_eq!(app.world().get::<HudMenu>(list).context("loadout")?.selected, expected);
+	}
+	Ok(())
+}
+
+#[test]
+fn routed_bumpers_change_the_visible_equipment_without_editing_it() -> Result<()> {
+	use character_ui_menu::InventorySection;
+	let (mut app, viewport, gamepad) = routed_gamepad_fixture()?;
+	app.world_mut().resource_mut::<OverlaySelectState>().open = Some("Inventory");
+	app.add_systems(Update, sync_inventory_overlay.in_set(super::CharacterHudSystems::Sync));
+	app.update();
+	// Capture the new inventory menu after the host replaces the fixture tree.
+	app.update();
+	let before = clothing_order(app.world())?;
+	for (button, section) in [
+		(GamepadButton::RightTrigger, InventorySection::Tools),
+		(GamepadButton::LeftTrigger, InventorySection::Clothing),
+	] {
+		tap_gamepad(&mut app, gamepad, button)?;
+
+		app.update();
+		let session = app.world().get::<InventoryMenuSession>(viewport).context("session")?;
+		assert_eq!(session.section, section);
+		assert_eq!(session.left_focus, InventoryLeftFocus::Header(section));
+		assert_eq!(session.expanded_section, Some(section));
+		assert!(session.picker_source.is_none());
+		assert_eq!(drawer_visibility(&mut app)?, Visibility::Hidden);
+	}
+	assert_eq!(clothing_order(app.world())?, before);
+	Ok(())
+}
+
+#[test]
 fn routed_gamepad_traverses_folder_headers_and_opens_only_the_selected_category() -> Result<()> {
 	use character_ui_menu::InventorySection;
 	let (mut app, viewport, gamepad) = routed_gamepad_fixture()?;
@@ -555,15 +619,7 @@ fn routed_gamepad_traverses_folder_headers_and_opens_only_the_selected_category(
 		app.world().get::<InventoryMenuSession>(viewport).context("session")?.left_focus,
 		InventoryLeftFocus::Header(InventorySection::Tools)
 	);
-	let section = app.world().get::<InventoryMenuSession>(viewport).context("session")?.section;
-	// Bumpers no longer replace editable inventory categories.
-	for button in [GamepadButton::LeftTrigger, GamepadButton::RightTrigger] {
-		tap_gamepad(&mut app, gamepad, button)?;
-	}
-	assert_eq!(
-		app.world().get::<InventoryMenuSession>(viewport).context("session")?.section,
-		section
-	);
+	// A bumper shortcut and confirm on a category are independent entry paths.
 	tap_gamepad(&mut app, gamepad, GamepadButton::South)?;
 	render(&mut app, viewport, true)?;
 	app.update();
@@ -595,17 +651,7 @@ fn host_rebuilds_folder_expansion_without_rebuilding_for_focus_and_keeps_drawer_
 	use character_ui_menu::InventorySection;
 	let (mut app, viewport) = fixture()?;
 	app.world_mut().resource_mut::<OverlaySelectState>().open = Some("Inventory");
-	{
-		let mut sync = app.world_mut().resource_mut::<OverlayUiSyncState>();
-		sync.open = Some("Inventory");
-		sync.wait_started = Some(std::time::Duration::ZERO);
-	}
-	app.world_mut().resource_mut::<Time>().advance_by(
-		character_creation_menus::INVENTORY_CAPTURE_TIMEOUT + std::time::Duration::from_secs(1),
-	);
-	app.world_mut().resource_mut::<Time<Virtual>>().advance_by(
-		character_creation_menus::INVENTORY_CAPTURE_TIMEOUT + std::time::Duration::from_secs(1),
-	);
+	// The editor accepts input before the first thumbnail capture completes.
 	let mut schedule = Schedule::default();
 	schedule.add_systems(sync_inventory_overlay);
 	schedule.run(app.world_mut());
@@ -756,10 +802,8 @@ fn gallery_navigation_uses_five_columns_after_aiop_opens_the_drawer() -> Result<
 		.collect();
 	let (mut app, viewport) = fixture_with_items(items)?;
 	render(&mut app, viewport, true)?;
-	let drawer = start_picker(&mut app, viewport, 1)?;
-	app.world_mut()
-		.trigger(InventoryNavigationImpulse::new(drawer, InventoryNavigation::ToggleDrawer));
-	app.world_mut().flush();
+	start_picker(&mut app, viewport, 1)?;
+
 	{
 		let mut session =
 			app.world_mut().get_mut::<InventoryMenuSession>(viewport).context("session")?;
@@ -1011,7 +1055,10 @@ fn host_inventory_keeps_folder_rings_unclipped_and_drops_aiop_sd_panels_and_rota
 		.query::<&BackgroundColor>()
 		.iter(app.world())
 		.any(|color| InventoryCarouselCard::is_removed_track_fill(color.0)));
-	start_picker(&mut app, viewport, 0)?;
+	let drawer = start_picker(&mut app, viewport, 0)?;
+	app.world_mut()
+		.trigger(InventoryNavigationImpulse::new(drawer, InventoryNavigation::ToggleDrawer));
+	app.world_mut().flush();
 	render(&mut app, viewport, true)?;
 	let cards = app.world_mut().query::<&InventoryCarouselCard>().iter(app.world()).count();
 	assert!(cards > 0, "rotary cards stay after the track is removed");
@@ -1099,7 +1146,17 @@ fn tool_cells_navigate_by_hand_and_move_equipped_copies_between_rows() -> Result
 		[ToolSlot::Pair { left: 8, right: 9 }, ToolSlot::Pair { left: 7, right: 10 }]
 	);
 	// Replace only the right hand with a copy from the other pair.
-	let drawer = start_picker(&mut app, viewport, 3)?;
+	start_picker(&mut app, viewport, 2)?;
+	render(&mut app, viewport, true)?;
+	let drawer = screen_slots(app.world_mut())?[0];
+	app.world_mut()
+		.trigger(InventoryNavigationImpulse::new(drawer, InventoryNavigation::NextSection));
+	app.world_mut().flush();
+	let session = app.world().get::<InventoryMenuSession>(viewport).context("session")?;
+	let source = session.picker_source.context("hand picker")?;
+	assert_eq!(source.ordinal, 3);
+	assert_eq!(source.item.context("right hand blade")?.index, 10);
+
 	choose_item(&mut app, drawer, 8)?;
 	app.update();
 	let bag = app.world().resource::<CharacterMenuState>().0.inventory.as_ref().unwrap();

@@ -389,7 +389,7 @@ impl Plugin for CharacterPreviewPlugin {
 				Update,
 				(
 					sync_preview.after(SpinRevealSystems::Apply),
-					fit_editor_firearm.after(sync_preview),
+					(fit_editor_firearm, fit_editor_blades).chain().after(sync_preview),
 					realize_gallery_portraits.after(sync_preview).after(sync_gallery_lineup_roster),
 					stamp_gallery_portrait_layers
 						.after(realize_gallery_portraits)
@@ -428,6 +428,7 @@ fn creator_center(width: f32) -> f32 {
 struct SunMural;
 
 fn sync_sun_mural(
+	inventory: Query<(), With<crate::character::CharacterInventoryViewport>>,
 	mut commands: Commands,
 	home: Query<(), With<HomeScreen>>,
 	editor: Query<(), With<CharacterScreen>>,
@@ -458,16 +459,26 @@ fn sync_sun_mural(
 	let Projection::Perspective(p) = projection else { return };
 	let width = window.width().max(1.);
 	let height = window.height().max(1.);
-	let center = if title { width * HOME_CENTER } else { width * creator_center(width) };
+	let court = creator && !inventory.is_empty();
+	let center = if court {
+		width * 0.45
+	} else if title {
+		width * HOME_CENTER
+	} else {
+		width * creator_center(width)
+	};
 	let depth = 50.;
 	let units = 2. * depth * (p.fov * 0.5).tan() / height;
-	let size = (height * 1.27).min(2. * center.min(width - center) * 1.2);
+	let size =
+		(height * if court { 1.06 } else { 1.27 }).min(2. * center.min(width - center) * 1.2);
 	let pose = Transform::from_xyz((center - width * 0.5) * units, 0., -depth)
 		.with_scale(Vec3::splat(units * size));
 	// A full-strength sun marks an empty roster. Glaze it down once
 	// there's a character so its rays don't compete with clothing dyes.
 	let tint = Color::WHITE.with_alpha(if title && figures.is_empty() {
 		0.85
+	} else if court {
+		0.28
 	} else if creator {
 		0.10
 	} else {
@@ -681,7 +692,105 @@ fn menu_for_saved(root: &SaveRoot, id: character_persist::CharacterId) -> Option
 #[derive(Component)]
 struct EditorWeapon(FirearmSpec);
 
+#[derive(Component)]
+struct EditorBlade(usize, character_items::Relic);
+
+/// Preview a row without changing the primary weapon in the player's bag.
+fn preview_slot(
+	bag: &character_items::Inventory,
+	session: Option<&maybraid_character_ui_menu_renderer::InventoryMenuSession>,
+) -> Option<character_items::ToolSlot> {
+	use maybraid_character_ui_menu_renderer::InventoryLeftFocus;
+	let position = match session.map(|s| s.left_focus) {
+		Some(InventoryLeftFocus::Slot {
+			section: character_ui_menu::InventorySection::Tools,
+			ordinal,
+		}) => ordinal / 2,
+		_ => 0,
+	};
+	bag.weapons.get(position).copied()
+}
+
+#[derive(Default)]
+struct BladePreviewCache {
+	meshes: HashMap<character_items::Relic, Handle<Mesh>>,
+	paint: Option<Handle<StandardMaterial>>,
+}
+
+fn fit_editor_blades(
+	mut commands: Commands,
+	roots: Query<(), With<CharacterPreviewRoot>>,
+	mut wearers: Query<(Entity, &ChildOf, &mut characters::kin::KinAnimated, Option<&Children>)>,
+	blades: Query<&EditorBlade>,
+	sessions: Query<
+		&maybraid_character_ui_menu_renderer::InventoryMenuSession,
+		With<crate::character::CharacterInventoryViewport>,
+	>,
+	menu: Res<CharacterMenuState>,
+	mut meshes: ResMut<Assets<Mesh>>,
+	mut materials: ResMut<Assets<StandardMaterial>>,
+	mut cache: Local<BladePreviewCache>,
+) {
+	let requested = menu
+		.0
+		.inventory
+		.as_ref()
+		.and_then(|bag| bag.blade_hands(preview_slot(bag, sessions.single().ok())?));
+	for (actor, parent, mut anim, children) in &mut wearers {
+		if !roots.contains(parent.parent()) {
+			continue;
+		}
+		let pair = requested.unwrap_or_default();
+		let mut present = [false; 2];
+		for id in children.into_iter().flat_map(|c| c.iter()) {
+			let Ok(old) = blades.get(id) else { continue };
+			if pair[old.0] == Some(old.1) {
+				present[old.0] = true;
+			} else {
+				commands.entity(id).try_despawn();
+			}
+		}
+		if requested.is_none() {
+			continue;
+		}
+		let hands = std::array::from_fn::<_, 2, _>(|side| {
+			let sign = if side == 0 { 1. } else { -1. };
+			if pair[side].is_none() {
+				return Transform::from_xyz(0.14 * sign, 0.49, 0.11);
+			}
+			Transform::from_xyz(0.17 * sign, if side == 0 { 0.46 } else { 0.56 }, 0.143)
+				.with_rotation(
+					Quat::from_rotation_z(-sign * if side == 0 { 2.38 } else { 2.71 })
+						* Quat::from_rotation_x(0.18),
+				)
+		});
+		anim.wield(hands[0], hands[1], Quat::IDENTITY);
+		for side in 0..2 {
+			let Some(blade) = pair[side].filter(|_| !present[side]) else { continue };
+			let mesh =
+				cache.meshes.entry(blade).or_insert_with(|| meshes.add(blade.mesh())).clone();
+			let paint = cache
+				.paint
+				.get_or_insert_with(|| {
+					materials.add(StandardMaterial { unlit: true, cull_mode: None, ..default() })
+				})
+				.clone();
+			commands.spawn((
+				EditorBlade(side, blade),
+				ChildOf(actor),
+				Mesh3d(mesh),
+				MeshMaterial3d(paint),
+				hands[side].with_scale(Vec3::splat(0.43)),
+			));
+		}
+	}
+}
+
 fn fit_editor_firearm(
+	sessions: Query<
+		&maybraid_character_ui_menu_renderer::InventoryMenuSession,
+		With<crate::character::CharacterInventoryViewport>,
+	>,
 	mut commands: Commands,
 	screens: Query<(), With<CharacterScreen>>,
 	roots: Query<(), With<CharacterPreviewRoot>>,
@@ -699,7 +808,7 @@ fn fit_editor_firearm(
 		.0
 		.inventory
 		.as_ref()
-		.and_then(|i| i.primary_weapon())
+		.and_then(|bag| bag.items.get(preview_slot(bag, sessions.single().ok())?.primary()))
 		.and_then(|i| i.firearm_spec());
 	for (actor, parent, mut anim, children) in &mut wearers {
 		if !roots.contains(parent.parent()) {
@@ -1128,6 +1237,7 @@ fn steer_preview_orbit(
 }
 
 fn steer_preview_mouse_orbit(
+	sessions: Query<&maybraid_character_ui_menu_renderer::InventoryMenuSession>,
 	buttons: Res<ButtonInput<MouseButton>>,
 	motion: Res<AccumulatedMouseMotion>,
 	windows: Query<&Window, With<PrimaryWindow>>,
@@ -1141,7 +1251,8 @@ fn steer_preview_mouse_orbit(
 	mut drag: ResMut<PreviewMouseOrbitState>,
 	mut pending: ResMut<PendingCameraFocus>,
 ) {
-	let blocked = input_lock.0
+	let blocked = sessions.iter().any(|s| s.picker_source.is_some())
+		|| input_lock.0
 		|| modal_stack.contains(MenuModalId::SHORT_TEXT)
 		|| modal_stack.contains(MenuModalId::ITEM_DROP)
 		|| modal_stack.contains(MenuModalId::CHARACTER_LEAVE)

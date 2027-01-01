@@ -85,6 +85,8 @@ pub struct HudMenuNavLocked;
 
 pub fn select_hud_item_on_over(
 	over: On<PointerOver>,
+	inventory: Query<(), With<InventoryHudMenu>>,
+	motion: Option<Res<bevy::input::mouse::AccumulatedMouseMotion>>,
 	stack: Res<crate::modal::MenuModalStack>,
 	roots: Query<(Entity, &crate::modal::MenuModal)>,
 	child_of: Query<&ChildOf>,
@@ -101,6 +103,15 @@ pub fn select_hud_item_on_over(
 	let Ok(item) = items.get(over.entity) else {
 		return;
 	};
+	// Rebuilding a picker (including a new thumbnail or destination) generates
+	// PointerOver for the tile under a parked mouse. Retain gamepad focus until
+	// the mouse actually moves. Direct clicks still address the clicked tile.
+	if inventory.contains(item.menu)
+		&& over.pointer.id == bevy::picking::pointer::PointerId::Mouse
+		&& motion.is_some_and(|motion| motion.delta == Vec2::ZERO)
+	{
+		return;
+	}
 	let Ok(mut menu) = menus.get_mut(item.menu) else {
 		return;
 	};

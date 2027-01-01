@@ -38,7 +38,7 @@ pub use burst::{
 	launch_vy, COSIMO_BURST_DAMAGE, COSIMO_BURST_RADIUS, COSIMO_LAUNCH_HEIGHT, ROCKADDER_DAMAGE,
 	ROCKADDER_RADIUS,
 };
-pub use cloud::{install_cloud, CloudSurface};
+pub use cloud::{install_cloud, inventory_projection, CloudSurface};
 pub use controller::{
 	detect_skill_map_flicks, dispatch_routed_flicks, skill_map_steer_held, RoutedSkillMapFlick,
 	RoutedSkillMapFlickEvent, SkillMapController, SkillMapFlick,

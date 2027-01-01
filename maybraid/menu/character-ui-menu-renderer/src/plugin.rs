@@ -94,6 +94,9 @@ where
 				crate::input::sync_inventory_region_focus,
 				crate::input::resolve_pending_inventory_choice,
 				crate::inventory::sync_inventory_presentation,
+				crate::inventory::court::sync_inspector,
+				crate::inventory::court::sync_swatches,
+				crate::inventory::court::sync_readout,
 			)
 				.chain()
 				.after(CharacterHudSystems::Sync),
