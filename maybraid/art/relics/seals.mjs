@@ -47,12 +47,3 @@ for (const [id,code,paths] of runes) {
 const file=new URL('../../items/skill-map/src/runes.wesl',import.meta.url);
 const src=readFileSync(file,'utf8');
 writeFileSync(file,src.replace(/\/\/ BEGIN RUNES[\s\S]*?\/\/ END RUNES/,'// BEGIN RUNES\n'+shader+'    return d;\n}\n// END RUNES'));
-
-// Cold-cache firearm mark. The baked silhouette takes over as soon as it loads.
-const weapon = `<svg xmlns="http://www.w3.org/2000/svg" width="480" height="168" viewBox="0 0 240 84">
-<path fill="white" fill-rule="evenodd" d="
- M10 29L59 24L64 21H80V17H76V19H66V6H76V8H118V5H133V19H118V16H105V21H195V28H221V24H234V40H221V36H195V42H137L146 67L123 74L112 49H94L84 71L63 68L72 49L60 41L11 61Z
- M21 36L46 33L21 46Z M74 28H102V33H74Z
- M150 27H155V36H150Z M161 27H166V36H161Z M172 27H177V36H172Z"/>
-</svg>`;
-execFileSync('inkscape',['--pipe','--export-filename='+fileURLToPath(new URL('../../assets/skill-map/firearm.png',import.meta.url))],{input:weapon});

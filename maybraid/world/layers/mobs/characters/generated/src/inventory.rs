@@ -116,10 +116,7 @@ mod tests {
 		{
 			let inventory = profile.generate(index as f32 + 0.25);
 			let weapon = inventory.primary_weapon().unwrap();
-			assert_ne!(
-				weapon.firearm_spec().unwrap().finish,
-				character_items::firearm::Finish::Original
-			);
+			assert!(weapon.firearm_spec().unwrap().path().starts_with("items/guns/relics/"));
 			assert_eq!(inventory.worn_items().count(), 2);
 			assert!(inventory
 				.items

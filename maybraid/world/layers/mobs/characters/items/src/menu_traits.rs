@@ -50,7 +50,8 @@ impl AssetOption for ClothingMesh {
 
 impl AssetOption for FirearmMesh {
 	fn asset(&self) -> IdentifiedAsset {
-		IdentifiedAsset::new((*self).label(), (*self).label(), (*self).path())
+		let spec = crate::FirearmSpec::from_mesh(*self);
+		IdentifiedAsset::new((*self).label(), spec.label(), spec.path())
 			.with_thumbnail_camera(FIREARM_THUMBNAIL_CAMERA)
 	}
 }

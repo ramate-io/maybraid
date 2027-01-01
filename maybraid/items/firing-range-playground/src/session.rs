@@ -11,7 +11,7 @@ use firearm_user::{
 	live_weapon_from_stats, spawn_held_kit, FirearmUser, FirearmUserSettings, GeneratedFirearm,
 	LiveWeapon,
 };
-use firearms::{FirearmConcept, LaserStyle, Weapon, WeaponRecoil};
+use firearms::{LaserStyle, Weapon, WeaponRecoil};
 use npc_intelligence::{NpcBody, NpcInstall, Personality};
 use player::{
 	spawn_npc_visual, spawn_npc_with_hidden_capsule, spawn_player_visual,
@@ -511,8 +511,13 @@ pub(crate) fn spawn_held_system(
 			} else {
 				live
 			};
-			let held =
-				spawn_held_kit(&mut commands, body, settings, FirearmConcept::Bullpup.kit(), live);
+			let held = spawn_held_kit(
+				&mut commands,
+				body,
+				settings,
+				GeneratedFirearm::from_spec(FirearmSpec::default()),
+				live,
+			);
 			if let Some(style) = style {
 				commands.entity(held).insert(style);
 			}

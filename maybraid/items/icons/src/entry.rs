@@ -3,7 +3,7 @@
 //! dedup; this store only mirrors tickets and completion notifications.
 
 use bevy::prelude::*;
-use character_items::icon_catalog_key_for_label;
+use character_items::{firearm::Finish, icon_catalog_key_for_label, FirearmSight};
 use screen_capture::{
 	CaptureCacheKey, CaptureCompleted, CaptureFailed, CaptureId, CaptureMode, CaptureRevision,
 	CaptureTicket,
@@ -112,9 +112,37 @@ impl IconCatalogProgress {
 #[derive(Resource, Default, Debug)]
 pub struct ItemIconCache {
 	entries: HashMap<CaptureCacheKey, IconEntry>,
+	// One white mask per visible assembly. Different stat rolls share the handle.
+	profiles: HashMap<(Finish, bool), Handle<Image>>,
+}
+
+fn profile_path(finish: Finish, scoped: bool) -> String {
+	let cut = if scoped { "scope" } else { "open" };
+	format!("hud/firearms/{}-{cut}.png", finish.label())
 }
 
 impl ItemIconCache {
+	pub(crate) fn load_profiles(mut cache: ResMut<Self>, assets: Option<Res<AssetServer>>) {
+		let Some(assets) = assets else { return };
+		for finish in Finish::ALL {
+			for scoped in [false, true] {
+				cache
+					.profiles
+					.insert((finish, scoped), assets.load(profile_path(finish, scoped)));
+			}
+		}
+	}
+
+	pub(super) fn firearm_profile(
+		&self,
+		item: &character_items::InventoryItem,
+	) -> Option<Handle<Image>> {
+		let spec = item.firearm_spec()?;
+		self.profiles
+			.get(&(spec.finish, spec.kit.sight == FirearmSight::Leskop))
+			.cloned()
+	}
+
 	pub fn entry(&self, key: &CaptureCacheKey) -> Option<&IconEntry> {
 		self.entries.get(key)
 	}
@@ -218,7 +246,8 @@ impl ItemIconCache {
 		&self,
 		item: &character_items::InventoryItem,
 	) -> Option<Handle<Image>> {
-		self.silhouette(&CaptureId::new(item.capture_id_label()?))
+		self.firearm_profile(item)
+			.or_else(|| self.silhouette(&CaptureId::new(item.capture_id_label()?)))
 	}
 
 	pub fn shaded_for_item(&self, item: &character_items::InventoryItem) -> Option<Handle<Image>> {
@@ -401,6 +430,33 @@ mod tests {
 		assert!(cache.shaded_for_key(catalog).is_none());
 		assert!(!cache.catalog_need_is_terminal(catalog, false));
 		Ok(())
+	}
+
+	#[test]
+	fn firearm_profiles_follow_the_finish_and_optic_before_capture() {
+		let mut images = Assets::<Image>::default();
+		let mut cache = ItemIconCache::default();
+		let mut spec = character_items::FirearmSpec::default();
+		for finish in Finish::ALL {
+			spec.finish = finish;
+			for scoped in [false, true] {
+				let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+					.join("../../assets")
+					.join(profile_path(finish, scoped));
+				assert!(path.is_file(), "{}", path.display());
+				let handle = images.add(Image::default());
+				cache.profiles.insert((finish, scoped), handle.clone());
+				for sight in [FirearmSight::None, FirearmSight::Holorand, FirearmSight::Leskop] {
+					if (sight == FirearmSight::Leskop) != scoped {
+						continue;
+					}
+					spec.kit.sight = sight;
+					let gun = InventoryItem::from_firearm_spec(spec);
+					assert_eq!(cache.silhouette_for_item(&gun), Some(handle.clone()));
+					assert!(cache.shaded_for_item(&gun).is_none());
+				}
+			}
+		}
 	}
 
 	#[test]
