@@ -415,11 +415,22 @@ fn home_session_teardown_cleans_hosts_and_members_without_destroying_the_player(
 	use damage::Health;
 	use maybraid_controllers_core::InputRouter;
 	use maybraid_session::{SessionCapabilities, WorldGameplayEnabled};
+	use maybraid_world::{Durham, TerrainStreaming};
 	use mob_intelligence::MemberOf;
+
+	// Project the same session state as the game shell. Otherwise Discovery
+	// keeps streaming parties on Home and a nearby host can block re-entry.
+	let install = |app: &mut App, session: SessionCapabilities, router: &InputRouter| {
+		app.world_mut().resource_mut::<TerrainStreaming<Durham>>().enabled =
+			session.streaming_enabled();
+		app.insert_resource(WorldGameplayEnabled(session.gameplay_enabled(router)));
+		app.insert_resource(session);
+	};
 	let mut app = test_app();
+	let mut router = InputRouter::default();
 	let mut session = SessionCapabilities::default();
 	session.install_play(true);
-	app.insert_resource(session);
+	install(&mut app, session, &router);
 	let cell = (0..20)
 		.flat_map(|x| (0..20).map(move |z| barking::HomeostaticCellIndex(x, z)))
 		.find(|cell| cell.should_host_mob(barking::homeostatic::DEFAULT_CELL_FRACTION))
@@ -472,7 +483,6 @@ fn home_session_teardown_cleans_hosts_and_members_without_destroying_the_player(
 		*recorded = *health;
 	}
 
-	let mut router = InputRouter::default();
 	router.set_paused(true);
 	assert!(!session.gameplay_enabled(&router));
 	app.insert_resource(WorldGameplayEnabled(session.gameplay_enabled(&router)));
@@ -488,7 +498,8 @@ fn home_session_teardown_cleans_hosts_and_members_without_destroying_the_player(
 	app.update();
 	assert!(app.world().get_entity(host).is_ok());
 
-	app.world_mut().resource_mut::<SessionCapabilities>().install_menu_shell();
+	session.install_menu_shell();
+	install(&mut app, session, &router);
 	for _ in 0..20 {
 		app.update();
 	}
@@ -500,7 +511,8 @@ fn home_session_teardown_cleans_hosts_and_members_without_destroying_the_player(
 	assert_eq!(app.world().resource::<barking::PlayerHomeostaticCell>().current, None);
 	assert_eq!(app.world_mut().query::<&barking::HomeostaticMob>().iter(app.world()).count(), 0);
 
-	app.world_mut().resource_mut::<SessionCapabilities>().install_play(true);
+	session.install_play(true);
+	install(&mut app, session, &router);
 	for _ in 0..20 {
 		app.update();
 	}
