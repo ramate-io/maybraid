@@ -146,9 +146,11 @@ fn upright(p: &Instance) -> bool {
 		&& (p.rotation * Vec3::Y).y.abs() > 0.85;
 	upright
 }
-fn smooth_material(p: &Instance, (metal, rough, coat): (f32, f32, f32)) -> StandardMaterial {
-	let kind = p.finish_kind();
-	let base = rgb(p.finish);
+fn smooth_material(
+	kind: Finish,
+	base: Color,
+	(metal, rough, coat): (f32, f32, f32),
+) -> StandardMaterial {
 	// Smooth finishes use the hardware PBR path. There is no
 	// height intersection or relief normal on the glazed ceramic.
 	let mut mat = StandardMaterial { base_color: base, ..default() };
@@ -360,7 +362,7 @@ impl Kit<'_> {
 
 				if let Some((metal, rough, coat)) = smooth_finish(kind) {
 					let handle = polished.entry(p.finish).or_insert_with(|| {
-						self.smooth.add(smooth_material(p, (metal, rough, coat)))
+						self.smooth.add(smooth_material(kind, rgb(p.finish), (metal, rough, coat)))
 					});
 					entity.insert(MeshMaterial3d(handle.clone()));
 				} else {

@@ -17,6 +17,8 @@ use bevy::{
 };
 use std::sync::Arc;
 use urbanization_developments::quarters::{Detail, Instance};
+#[cfg(target_os = "macos")]
+use {bevy::material::key::ErasedMaterialKey, std::any::TypeId};
 #[path = "lod/catalog.rs"]
 mod catalog;
 #[path = "lod/gpu.rs"]
@@ -27,6 +29,15 @@ use catalog::{Page, Templates};
 pub(super) struct Patch {}
 pub(super) type Surface = ExtendedMaterial<UrbanSurfaceMaterial, Patch>;
 pub(super) type Smooth = ExtendedMaterial<StandardMaterial, Patch>;
+
+// The tint is a uniform. Only the finish affects specialization.
+#[cfg(target_os = "macos")]
+pub(crate) fn porcelain_variant() -> Option<(TypeId, ErasedMaterialKey)> {
+	let props = smooth_finish(Finish::Porcelain)?;
+	let base = smooth_material(Finish::Porcelain, Color::WHITE, props);
+	let data = Smooth { base, ..default() }.bind_group_data();
+	Some((TypeId::of::<Smooth>(), ErasedMaterialKey::new(data)))
+}
 
 impl MaterialExtension for Patch {
 	fn vertex_shader() -> ShaderRef {
@@ -213,7 +224,7 @@ impl Kit<'_> {
 					NoFrustumCulling,
 				));
 				if let Some(props) = smooth_finish(part.finish_kind()) {
-					let base = super::smooth_material(part, props);
+					let base = super::smooth_material(part.finish_kind(), rgb(part.finish), props);
 					entity.insert(MeshMaterial3d(
 						self.patch_smooth.add(Smooth { base, ..default() }),
 					));
