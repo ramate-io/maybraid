@@ -1,5 +1,7 @@
 # River Hollow · Two waterlines
 
+[Next pass · River-rock walls and shepherds’ lodges](../lodges/README.md)
+
 Walk through the last pair of shops and you’ll find a second street beneath them. On a river, the arches open onto a working inlet. Inland, rain cloths gather above a dipping well. The two sites below use seed 73 on different Discovery terrain.
 
 | River quay | Inland spring house |
@@ -38,7 +40,7 @@ The seed also changes the chosen approach, kitchen side, shop depths and setback
 
 ```sh
 cargo run --locked -p maybraid-world-playground --example quarters -- OUT 73 hollow-bank
-cargo run --locked -p maybraid-world-playground --example quarters -- OUT 73 hollow
+cargo run --locked -p maybraid-world-playground --example quarters -- OUT 73 hollow-water
 cargo run --locked -p maybraid-world-playground --example quarters -- OUT 73 hollow-bridges
 ```
 

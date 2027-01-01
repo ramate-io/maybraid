@@ -112,6 +112,8 @@ pub enum Form {
 	Block,
 	Ellipsoid,
 	Boulder,
+	/// Fractured bed of rock inside a unit half-extent box.
+	Ledge,
 	Crown,
 	Blade,
 	/// Relative minor radius, thousandths of the major radius.
@@ -263,6 +265,11 @@ pub enum Finish {
 	StreetFlags,
 	/// Thin kiln-fired inserts under roof lips and above screens.
 	Porcelain,
+	/// Rounded fieldstone in lime mortar, at two physical pitches.
+	RiverRock,
+	RiverGravel,
+	/// Uncut rock faces have continuous bedding, without masonry joints.
+	Outcrop,
 }
 impl Finish {
 	const fn tint(self, rgb: u32) -> u32 {
@@ -306,6 +313,9 @@ impl Instance {
 			value if value == Finish::BandedAlloy as u32 => Finish::BandedAlloy,
 			value if value == Finish::WornLime as u32 => Finish::WornLime,
 			value if value == Finish::StreetFlags as u32 => Finish::StreetFlags,
+			value if value == Finish::RiverRock as u32 => Finish::RiverRock,
+			value if value == Finish::RiverGravel as u32 => Finish::RiverGravel,
+			value if value == Finish::Outcrop as u32 => Finish::Outcrop,
 			value if value == Finish::Porcelain as u32 => Finish::Porcelain,
 			_ => Finish::Stucco,
 		}

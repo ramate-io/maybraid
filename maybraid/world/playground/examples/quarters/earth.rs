@@ -44,6 +44,52 @@ pub(super) fn shard() -> Mesh {
 	mesh
 }
 
+/// A single, fractured sandstone bed. Long facets on the front and
+/// shorter planes on its broken edge. All points stay inside +/-1.
+pub(super) fn ledge() -> Mesh {
+	let foot: [(f32, f32); 10] = [
+		(-0.98, -0.32),
+		(-0.76, -0.95),
+		(-0.28, -0.89),
+		(0.36, -1.),
+		(0.71, -0.92),
+		(0.99, -0.52),
+		(0.88, 0.51),
+		(0.66, 0.97),
+		(-0.42, 0.89),
+		(-1., 0.46),
+	];
+	let rings = [
+		(-0.93, 0.72, -0.06),
+		(-0.67, 0.96, -0.033),
+		(-0.16, 0.91, 0.03),
+		(0.03, 1., 0.),
+		(0.68, 0.93, 0.052),
+		(0.95, 0.72, 0.17),
+	];
+	let layers = rings.map(|(y, r, shift)| {
+		foot.map(|(x, z)| {
+			let cut: f32 = 0.077 * x + 0.048 * z;
+			vec3(x * r + shift, y + cut * (1. - y * y) + 0.036 * (8.1 * x - 3.7 * z).sin(), z * r)
+		})
+	});
+	let mut xyz = Vec::new();
+	for i in 0..foot.len() {
+		let j = (i + 1) % foot.len();
+		for pair in layers.windows(2) {
+			let (a, b) = (&pair[0], &pair[1]);
+			xyz.extend([a[i], b[i], a[j], a[j], b[i], b[j]]);
+		}
+		let (a, b) = (layers.first().unwrap(), layers.last().unwrap());
+		xyz.extend([-Vec3::Y, a[i], a[j], Vec3::Y, b[j], b[i]]);
+	}
+	let mut mesh = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default());
+	mesh.insert_attribute(Mesh::ATTRIBUTE_UV_0, vec![[0., 0.]; xyz.len()]);
+	mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, xyz);
+	mesh.compute_flat_normals();
+	mesh
+}
+
 // Sweep a hollow segment. Four strips keep the arrises hard and the
 // cylindrical walls smooth. The two end faces close the cut.
 pub(super) fn arc(degrees: u16, inner: u8) -> Mesh {
@@ -197,19 +243,26 @@ mod tests {
 	use bevy::mesh::VertexAttributeValues;
 	#[test]
 	fn shard_is_closed_outward_and_inside_its_footprint() {
+		check_rock(shard(), 0.5, Vec3::NEG_Y * 0.25);
+	}
+	#[test]
+	fn ledge_is_closed_outward_and_fits_its_survey_box() {
+		check_rock(ledge(), 1., Vec3::ZERO);
+	}
+
+	fn check_rock(mesh: Mesh, radius: f32, inside: Vec3) {
 		use std::collections::HashSet;
-		let mesh = shard();
 		let Some(VertexAttributeValues::Float32x3(points)) =
 			mesh.attribute(Mesh::ATTRIBUTE_POSITION)
 		else {
-			panic!("missing shard positions")
+			panic!("missing rock positions")
 		};
 		let mut edges = HashSet::new();
 		for tri in points.chunks_exact(3) {
 			let [a, b, c] = [0, 1, 2].map(|i| Vec3::from(tri[i]));
-			assert!((b - a).cross(c - a).dot(a - Vec3::NEG_Y * 0.25) > 0.);
+			assert!((b - a).cross(c - a).dot(a - inside) > 0.);
 			for i in 0..3 {
-				assert!(Vec3::from(tri[i]).abs().max_element() <= 0.5);
+				assert!(Vec3::from(tri[i]).abs().max_element() <= radius);
 				let a = tri[i].map(f32::to_bits);
 				let b = tri[(i + 1) % 3].map(f32::to_bits);
 				if !edges.remove(&(b, a)) {

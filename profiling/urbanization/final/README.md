@@ -68,6 +68,8 @@ The images below record the earlier town. Three forked crowns rise above a marbl
 
 ## River Hollow
 
+[Compare the shepherds’ lodges and river-rock walls](../river-hollow/lodges/README.md)
+
 [Follow the water from the shops to the quay or the inland spring house](../river-hollow/water/README.md)
 
 [Compare the pillar finishes](../confluence/weathering/README.md) · [Walk Confluence and compare the earlier shopfronts](../confluence/README.md) · [River Hollow bridge variant](../river-hollow/README.md)

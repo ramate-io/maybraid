@@ -307,7 +307,7 @@ fn hollow_uses_measured_water_and_preserves_the_old_market() {
 	for seed in [0, 1, 73, 389] {
 		routes_on(&mut Bank, seed, MarketTradition::Hollow, true).unwrap();
 		let old = Quarter::hillside_with(&mut Bank, seed, MarketTradition::Bridges).unwrap().0;
-		let new = Quarter::hillside_with(&mut Bank, seed, MarketTradition::Hollow).unwrap().0;
+		let new = Quarter::hillside_with(&mut Bank, seed, MarketTradition::Waterfront).unwrap().0;
 		assert!(old.waterfront.is_none());
 		assert!(new.parts.starts_with(&old.parts));
 		assert!(new.hollow.unwrap().homes.starts_with(&old.hollow.unwrap().homes));
@@ -326,4 +326,24 @@ fn hollow_bank_corpus() {
 			});
 		}
 	});
+}
+
+#[test]
+fn lodges_keep_the_shop_catalog_and_exclude_bridge_doors() {
+	for seed in [0, 1, 73, 389] {
+		let new = Quarter::hillside_with(&mut Slope, seed, MarketTradition::Hollow).unwrap().0;
+		let old = Quarter::hillside_with(&mut Slope, seed, MarketTradition::Waterfront).unwrap().0;
+		assert_eq!(new.hollow, old.hollow);
+		assert_eq!(new.waterfront, old.waterfront);
+		let mut plan = new.hollow.unwrap();
+		let core = plan.homes.len() - 2;
+		plan.homes = plan.homes[..core].into();
+		let lodges = lodge::select(&mut Quarter::default(), &plan);
+		assert!(!lodges.is_empty() && lodges.len() < core);
+		assert!(lodges.iter().all(|&id| plan.home(id).bridge.is_none()));
+		for finish in [Finish::RiverRock, Finish::RiverGravel, Finish::Outcrop] {
+			assert!(old.parts.iter().all(|p| p.finish_kind() != finish));
+			assert!(new.parts.iter().any(|p| p.finish_kind() == finish));
+		}
+	}
 }

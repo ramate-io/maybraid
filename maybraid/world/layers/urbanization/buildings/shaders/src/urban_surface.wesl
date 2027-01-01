@@ -310,7 +310,63 @@ fn masonry(uv: vec2<f32>) -> vec3<f32> {
     return vec3<f32>(bevel, tint, 0.5 + 0.65 * broad + 0.35 * chip);
 }
 
+// Two adjacent staggered rows, two stones per row. Limiting the jitter
+// keeps the neighbours bounded in the POM loop. The second distance
+// pinches the joint, the first rounds off isolated tips of the cobbles.
+// x is distance into the face, y its pigment seed, z its domed crown.
+fn river_stones(uv: vec2<f32>) -> vec3<f32> {
+    let pitch = max(0.10, scalar1());
+    let at = vec2<f32>(uv.x - 0.047 * uv.y, uv.y) / (pitch * vec2<f32>(1.28, 0.91));
+    let p = at + vec2<f32>(0.11,0.17)*sin(at.yx*vec2<f32>(1.17,1.52) + at*0.69);
+    var best = 9.0;
+    var next_d = 9.0;
+    var tint = 0.0;
+    for (var j = 0; j < 2; j += 1) {
+        let row = i32(floor(p.y)) + j;
+        let x = p.x - 0.5 * f32(row & 1);
+        for (var i = 0; i < 2; i += 1) {
+            let id = vec2<i32>(i32(floor(x)) + i, row);
+            let t = relief_random(id, 481u);
+            let delta = vec2<f32>(x, p.y) - vec2<f32>(id)
+                + (vec2<f32>(t, fract(51.71*t))-0.5)*vec2<f32>(0.38,0.32);
+            let r = dot(delta,delta) * (0.84 + 0.29*fract(t*19.37));
+            next_d = min(next_d,max(best,r));
+            tint = select(tint,t,r<best);
+            best = min(best,r);
+        }
+    }
+    let edge = min(0.66 * (sqrt(next_d) - sqrt(best)), 0.561 - sqrt(best));
+    return vec3<f32>(pitch * edge, tint, saturate(1.0-2.6*best));
+}
+
+fn river_look(uv: vec2<f32>, footprint: f32) -> vec4<f32> {
+    let stone = river_stones(uv);
+    let tone = stone.y;
+    let resolved = 1.0-smoothstep(0.08,0.52,footprint / scalar1());
+    let hue = mix(vec3<f32>(0.32,0.46,0.61),vec3<f32>(1.43,1.18,0.84),tone);
+    let mineral = hue * (0.52+0.79*fract(32.5*tone)+0.19*stone.z);
+    let wash = grain_noise(uv*4.3);
+    let on_face = smoothstep(0.003,0.015+0.4*footprint,stone.x);
+    let bed = palette_accent()*vec3<f32>(1.09,1.01,0.91);
+    let face = palette_base()*mineral*(0.79+0.39*wash);
+    let colour = mix(palette_base()*0.86,mix(bed,face,on_face),resolved);
+    return finish_color(colour,0.87-0.31*stone.z*on_face*resolved);
+}
+
+// A quarried face carries a continuous sediment seam around its silhouette.
+// Use the actual rock geometry for relief instead of marching it twice.
+fn outcrop_look(p: vec3<f32>, footprint: f32) -> vec4<f32> {
+    let wash = value_noise_3d(p*1.21);
+    let bedding = dot(p,vec3<f32>(0.18,1.0,-0.11)) + 0.24*wash;
+    let silt = grain_noise(vec2<f32>(p.x+p.z,bedding*8.0));
+    let band = abs(fract(bedding*1.87)-0.5);
+    let line = (1.0-smoothstep(0.014,0.064+footprint,band))*(1.0-smoothstep(0.02,0.11,footprint));
+    let base = mix(palette_accent(),palette_base(),0.31+0.69*wash);
+    return finish_color(base*(0.51+0.83*silt+0.36*line),0.85);
+}
+
 fn stone_look(uv: vec2<f32>, footprint: f32) -> vec4<f32> {
+    if (material.scalars[0].w == 8.0) { return river_look(uv, footprint); }
     let block = masonry(uv);
     if (cut_profile() == 4u) {
         let far = smoothstep(0.025, 0.098, footprint);
@@ -450,6 +506,7 @@ fn relief_style() -> ReliefStyle {
             return ReliefStyle(0.008, 0.018, 0.55);
         }
         case KIND_STONE: {
+            if (material.scalars[0].w == 8.0) { return ReliefStyle(0.155*scalar1(), 0.077*scalar1(), 0.32); }
             if (cut_profile() == 1u) { return ReliefStyle(0.0, 0.01, 1.0); }
             if (cut_profile() == 4u) { return ReliefStyle(0.004, 0.006, 0.62); }
             if (cut_profile() == 2u) { return ReliefStyle(0.028, 0.02, 0.54); }
@@ -506,6 +563,11 @@ fn iron_height(uv: vec2<f32>, width_m: f32) -> f32 {
 }
 
 fn stone_height(uv: vec2<f32>, width_m: f32) -> f32 {
+    if (material.scalars[0].w == 8.0) {
+        let stone = river_stones(uv);
+        let rim = smoothstep(0.003,width_m,stone.x);
+        return 0.055+rim*(0.38+0.43*stone.z+0.13*stone.y);
+    }
     if (cut_profile() == 1u) { return 1.0; }
     let block = masonry(uv);
     let joint = smoothstep(0.003, width_m, block.x);
@@ -856,7 +918,9 @@ fn fragment(
     let profile = material.scalars[0].w;
     var look = vec4<f32>(0.0);
     var n = N;
-    if (mapped && material.kind == KIND_STONE && profile == 6.0 && N.y > 0.9) {
+    if (material.kind == KIND_STONE && profile == 9.0) {
+        look = outcrop_look(P,footprint);
+    } else if (mapped && material.kind == KIND_STONE && profile == 6.0 && N.y > 0.9) {
         look = market_paving(local.xz,footprint);
     } else if (material.kind == KIND_STONE && cut_profile() == 1u) {
         look = marble_look(P, footprint);

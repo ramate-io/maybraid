@@ -177,14 +177,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 	let bank = selected
 		.first()
 		.is_some_and(|arg| matches!(arg.as_str(), "hollow-bank" | "--walk-bank"));
+	let waterfront = selected.first().is_some_and(|arg| arg == "hollow-water");
 	let earlier = selected.first().is_some_and(|arg| arg == "hollow-bridges");
 	let walk_hollow = selected
 		.first()
 		.is_some_and(|arg| matches!(arg.as_str(), "--walk-hollow" | "--walk-bank"));
 	let walk_mixed = selected.first().is_some_and(|arg| arg == "--walk-confluence");
 	let legacy = selected.first().is_some_and(|arg| arg == "legacy");
-	let bridges =
-		bank || earlier || walk_hollow || selected.first().is_some_and(|arg| arg == "hollow");
+	let bridges = waterfront
+		|| bank
+		|| earlier
+		|| walk_hollow
+		|| selected.first().is_some_and(|arg| arg == "hollow");
 	let walk_ridge = selected.first().is_some_and(|arg| arg == "--walk-ridge");
 	let old_ridge = selected.first().is_some_and(|arg| arg == "legacy-ridge");
 	let ridge = walk_ridge || old_ridge || selected.first().is_some_and(|arg| arg == "ridge");
@@ -339,6 +343,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 					MarketTradition::Ridge
 				} else if legacy {
 					MarketTradition::Legacy
+				} else if waterfront {
+					MarketTradition::Waterfront
 				} else if earlier {
 					MarketTradition::Bridges
 				} else if bridges {
@@ -476,6 +482,7 @@ fn shape(form: Form) -> Mesh {
 		Form::Blade => shells::shell(true),
 		Form::Crown => shells::crown(),
 		Form::Boulder => shells::shell(false),
+		Form::Ledge => earth::ledge(),
 		Form::Arcade(kind) => arcade::mesh(kind),
 		Form::Awning => shells::awning(),
 		Form::Ware(kind) => shells::ware(kind, 20),
@@ -536,6 +543,9 @@ fn surface_material(
 		Finish::Brass | Finish::Alloy | Finish::BandedAlloy => RECIPE_IRON,
 		Finish::Stone
 		| Finish::Marble
+		| Finish::RiverRock
+		| Finish::RiverGravel
+		| Finish::Outcrop
 		| Finish::Ashlar
 		| Finish::Basalt
 		| Finish::Tessera
@@ -568,6 +578,8 @@ fn surface_material(
 	};
 	// Recipe scalar four selects the stone cut or timber grain.
 	let profile = match kind {
+		Finish::RiverRock | Finish::RiverGravel => 8.,
+		Finish::Outcrop => 9.,
 		Finish::Marble => 1.,
 		Finish::Ashlar => 2.,
 		Finish::Basalt => 3.,
@@ -589,7 +601,9 @@ fn surface_material(
 		_ if upright => 1.,
 		_ => 0.,
 	};
-	let parameters = if kind == Finish::WornLime {
+	let parameters = if matches!(kind, Finish::RiverRock | Finish::RiverGravel) {
+		Vec2::new(if kind == Finish::RiverRock { 0.355 } else { 0.191 }, 0.)
+	} else if kind == Finish::WornLime {
 		// Smaller flakes, more exposed clay. The existing lime height and
 		// pigment functions read the same two controls.
 		Vec2::new(0.48, 0.89)

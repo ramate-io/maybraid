@@ -43,6 +43,7 @@ impl Survey {
 				}
 				Form::Arc { .. } => s * v(1., 1., 0.5),
 				Form::Frustum(top) => frustum_half(s, top),
+				Form::Ledge => s,
 				Form::Ellipsoid => s,
 				Form::Ware(_) => s,
 				_ => continue,
@@ -170,6 +171,7 @@ impl Survey {
 					s * v(1., 0.5, 1.)
 				}
 				Form::Frustum(t) => frustum_half(s, t),
+				Form::Ledge => s,
 				Form::Ellipsoid | Form::Ware(_) => s,
 				_ => s * 0.5,
 			};

@@ -10,6 +10,7 @@ pub(super) mod chime;
 mod confluence;
 mod house;
 pub(super) mod lanes;
+mod lodge;
 mod ridge;
 mod rooms;
 pub(super) mod water;
@@ -205,6 +206,7 @@ pub(super) fn build(
 	ground: &mut impl SiteGround,
 	shrine: Option<Vec2>,
 	tradition: MarketTradition,
+	lodges: bool,
 ) -> Option<()> {
 	let mixed = tradition == MarketTradition::Confluence;
 	let east = tradition == MarketTradition::Ridge;
@@ -233,11 +235,15 @@ pub(super) fn build(
 		.collect();
 	let mut plan = HollowPlan { seed, homes, chime: None };
 	lanes::connect(&mut plan, market, ground, shrine, tradition)?;
+	let sites = if mixed || east { Vec::new() } else { lodge::select(q, &plan) };
 	for id in plan.rooms() {
 		let h = plan.home(id);
 		q.section(h.at, h.yaw, |q| match h.style {
 			_ if east => ridge::build(q, h, plan.hash(id), plan.trade(id)),
 			Some(style) => confluence::build(q, h, style, plan.hash(id), plan.trade(id)),
+			None if lodges && sites.contains(&id) => {
+				lodge::build(q, h, plan.hash(id), plan.trade(id))
+			}
 			None => house::build(q, h, plan.hash(id), plan.trade(id), market),
 		});
 	}

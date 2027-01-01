@@ -15,7 +15,10 @@ fn yaw(p: Vec2) -> f32 {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MarketTradition {
+	/// Upper lodges and a water street.
 	Hollow,
+	/// The same landing with the first generation of vaulted houses.
+	Waterfront,
 	Bridges,
 	Legacy,
 	Ridge,
@@ -35,9 +38,14 @@ impl Quarter {
 		seed: u32,
 		tradition: MarketTradition,
 	) -> Option<(Self, crate::OldCityMarket)> {
-		let with_waterfront = tradition == MarketTradition::Hollow;
+		let lodges = tradition == MarketTradition::Hollow;
+		let with_waterfront = lodges || tradition == MarketTradition::Waterfront;
 		let tradition =
-			if tradition == MarketTradition::Bridges { MarketTradition::Hollow } else { tradition };
+			if matches!(tradition, MarketTradition::Bridges | MarketTradition::Waterfront) {
+				MarketTradition::Hollow
+			} else {
+				tradition
+			};
 		let mixed = tradition == MarketTradition::Confluence;
 		let ridge = tradition == MarketTradition::Ridge;
 		let inhabited = mixed || ridge || tradition == MarketTradition::Hollow;
@@ -255,7 +263,7 @@ impl Quarter {
 			});
 		}
 		if inhabited {
-			hollow::build(&mut q, &plan, seed, ground, seat.map(|s| s.3), tradition)?;
+			hollow::build(&mut q, &plan, seed, ground, seat.map(|s| s.3), tradition, lodges)?;
 		}
 		for (i, mid, wire, dir, width) in wires {
 			if ridge && q.hollow.as_ref()?.crosses(mid) {

@@ -1,5 +1,7 @@
 # River Hollow
 
+[Compare the shepherds’ lodges and river-rock walls](lodges/README.md)
+
 [See the new river quay and inland spring house](water/README.md)
 
 [Confluence](../confluence/README.md) is the default hillside. This study covers the bridge variant.
