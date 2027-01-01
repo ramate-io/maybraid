@@ -45,9 +45,15 @@ A [hill house](developments/src/quarters/courts/outlying.rs) stands on stone pie
 
 Each [cottage, open hay store and covered well](developments/src/quarters/courts/outlying.rs) samples a 5 × 5 grid. Fit the deck or posts to the high side and let the footings reach down the slope. Reject more than 1.25 m of relief for cottages and 1.7 m for stores and wells. Individual fruit trees follow the ground behind the yards. These lots clear vegetation and exclude overlapping boulders within their own bounds. They add no terrain pads. They share the nearest market’s Liminal cell.
 
+### Winding footpaths
+
+A separate [Connectivity cell](richmond/src/settlement/footpaths.rs) links detached houses to the open market. Lanes start at side gates and outer street entrances. On a 3 m grid, each possible step pays for distance and grade. Exclude buildings, the reserved market floors and the through road. A successful route joins the network so the next house can branch from it. The routes follow existing ground, add no pads and exclude trees and boulders from the walk.
+
+[Ochre paving](developments/src/quarters/site.rs) follows the smoothed centerline and samples both shoulders of every reach. Round landings cover sharp turns and the foot of the porch steps. Reject a route when the available grade, water or search budget prevents a safe fit. The network can leave isolated yards on steep slopes. It does not guarantee a ring or change resident navigation. No lane crosses into another settlement.
+
 ## Discovery walks
 
-Use the [native setup](../../../../profiling/urbanization/world-bench/discovery.md#natural-townships) on a fresh save with `MAYBRAID_AGENT_DIAGNOSTICS=1` and `MAYBRAID_DISTRICT_LOG=1`. Leave quarter overrides unset. Each script includes a walk and a return sprint. Check ground support across both links in both directions. The three through walks have 12 waypoints each. The 18-waypoint court walk also enters a home, visits a garden and returns through the opposite court. Start outside the covered street because a direct outdoor spawn below an overhead span can hit the upper level.
+Use the [native setup](../../../../profiling/urbanization/world-bench/discovery.md#natural-townships) on a fresh save with `MAYBRAID_AGENT_DIAGNOSTICS=1` and `MAYBRAID_DISTRICT_LOG=1`. Leave quarter overrides unset. The through routes include a walk and a return sprint. The hillside footpath route walks both ways. Check ground support across both links in both directions. The three through walks have 12 waypoints each. The 18-waypoint court walk also enters a home, visits a garden and returns through the opposite court. Start outside the covered street because a direct outdoor spawn below an overhead span can hit the upper level.
 
 | Script | Start flag | Street in walking order |
 |---|---|---|
@@ -55,6 +61,7 @@ Use the [native setup](../../../../profiling/urbanization/world-bench/discovery.
 | [Housing courts](../../../agent/scripts/discovery-market-courts.jsonl) | `--start-at=-9485.659,18728.035` | Both sides of the Bourse in the market block |
 | [Open block](../../../agent/scripts/discovery-market-open.jsonl) | `--start-at=-8573.127,18793.418` | Iron Hall, Bourse, Iron Hall at 1081.38 m with freestanding houses |
 | [Gates and common](../../../agent/scripts/discovery-market-gates.jsonl) | `--start-at=-9485.659,18750.035` | 26 waypoints through both gates, along the wall and around the well |
+| [Hillside footpaths](../../../agent/scripts/discovery-market-footpaths.jsonl) | `--start-at=2632.672,-8283.252` | Walk 88 waypoints from a side gate to a detached home and back |
 | [Market row](../../../agent/scripts/discovery-market-row.jsonl) | `--start-at=2553.946,-7916.502` | Bourse, Iron Hall, Bourse across two ramps |
 
 The graded row crosses these three developments.
@@ -83,7 +90,7 @@ A garden path used only by its own houses can stay inside the liminal cell. If i
 2. Fit the remaining spaces locally. On a hillside, bend a lane along the contour, step houses down from it and leave a wet hollow open. Derive the visible edge from occupied footprints and paths. Use the parent rectangle for queries only. A formal plan can justify a straight perimeter with a wall, gates, a boulevard or a ring road.
 3. Keep the coarse plan stable across levels of detail. Stream in parts, collision and residents around the player, retaining support and obstacles for any actively simulated route. Test unloading either market while crossing a bridge and dropping a garden at the edge of view without losing the adjacent footpath.
 
-[Streaming](../../lib/src/quarters.rs) admits one cell per frame, nearest first. Major developments and streets enter within 700 m. Measure streets from the nearest point on their centerline. Liminal cells enter within 530 m of their market. Each cell has a further 100 m of retention. Grouping adjoining plots into one Liminal cell per market bounds the number of material catalogs. Local garden walls retire with these plots. The perimeter walk streams separately with its gatehouses. The shared street has independent collision and remains available even when both endpoint meshes are absent.
+[Streaming](../../lib/src/quarters.rs) admits one cell per frame, nearest first. Major developments and streets enter within 700 m. Measure streets from the nearest point on their centerline. Liminal cells enter within 530 m of their market. Each cell has a further 100 m of retention. Grouping adjoining plots into one Liminal cell per market bounds the number of material catalogs. Local garden walls retire with these plots. The perimeter walk streams separately with its gatehouses. Open-market footpaths share one separate root with a 700 m admission radius. The shared street has independent collision and remains available even when both endpoint meshes are absent.
 
 ## Next steps
 

@@ -841,6 +841,14 @@ fn stream(
 	// The exterior bake inspects Hollow. Move the plans only after placing it.
 	district.take_plans(&mut q);
 	if std::env::var_os("MAYBRAID_DISTRICT_LOG").is_some() {
+		if let richmond::SettlementCell::Connectivity(richmond::built::Connectivity::Footpaths(
+			paths,
+		)) = &site.1
+		{
+			for path in paths.iter() {
+				eprintln!("FOOTPATH market={} points={path:?}", plan.seed);
+			}
+		}
 		if let richmond::SettlementCell::Liminal(plots) = &site.1 {
 			use urbanization_developments::quarters::MarketPlot;
 			for plot in plots {

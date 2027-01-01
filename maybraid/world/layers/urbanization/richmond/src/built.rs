@@ -74,6 +74,7 @@ pub enum SettlementCell {
 }
 #[derive(Clone, Debug)]
 pub enum Connectivity {
+	Footpaths(std::sync::Arc<[Vec<Vec3>]>),
 	Street { path: [Vec3; 4] },
 	Perimeter(urbanization_developments::quarters::Promenade),
 }
@@ -118,6 +119,14 @@ impl<G> Settlement<G> {
 				SettlementCell::Connectivity(Connectivity::Street { path: link.path }),
 			));
 		}
+		if !self.footpaths.is_empty() {
+			if let RichmondDevelopment::Quarter { plan, .. } = self.anchor.as_ref() {
+				sites.push(DistrictSite(
+					(**plan).clone(),
+					SettlementCell::Connectivity(Connectivity::Footpaths(self.footpaths.clone())),
+				));
+			}
+		}
 		if let (Some(perimeter), RichmondDevelopment::Quarter { plan, .. }) =
 			(&self.perimeter, self.anchor.as_ref())
 		{
@@ -136,6 +145,14 @@ impl DistrictSite {
 		let mut q = Quarter::default();
 		match &self.1 {
 			SettlementCell::Connectivity(Connectivity::Perimeter(walk)) => walk.build(&mut q),
+			SettlementCell::Connectivity(Connectivity::Footpaths(trails)) => {
+				let origin = Vec3::new(self.0.center.x, self.0.pad.height, self.0.center.y);
+				let inverse = self.transform().rotation.inverse();
+				for trail in trails.iter() {
+					let path: Vec<_> = trail.iter().map(|p| inverse * (*p - origin)).collect();
+					q.pave_footpath(&path);
+				}
+			}
 			SettlementCell::Development => return Quarter::generate(self.0.kind, self.0.seed),
 			SettlementCell::Liminal(plots) => {
 				for plot in plots {
@@ -159,9 +176,9 @@ impl DistrictSite {
 	pub fn demand(&self, eye: Vec3) -> (f32, f32) {
 		let p = eye.xz();
 		match &self.1 {
-			SettlementCell::Connectivity(Connectivity::Perimeter(_)) => {
-				(p.distance(self.0.center), 700.)
-			}
+			SettlementCell::Connectivity(
+				Connectivity::Perimeter(_) | Connectivity::Footpaths(_),
+			) => (p.distance(self.0.center), 700.),
 			SettlementCell::Development => (p.distance(self.0.center), 700.),
 			SettlementCell::Liminal(_) => (p.distance(self.0.center), 530.),
 			SettlementCell::Connectivity(Connectivity::Street { path }) => {
@@ -366,7 +383,8 @@ mod scheme_perf_tests {
 			rows += 1;
 			assert!(built.hosts.is_empty());
 			assert_eq!(built.setting.id, id);
-			assert_eq!(built.districts.len(), 8);
+			assert_eq!(built.districts.len(), 9);
+			assert!(built.districts.iter().any(|s| matches!(&s.1, SettlementCell::Connectivity(Connectivity::Footpaths(paths)) if !paths.is_empty())));
 			let paths: Vec<_> = built
 				.districts
 				.iter()

@@ -79,6 +79,7 @@ impl<G: RichmondGround> hcsg::GenerationScheme for Settlement<G> {
 			links: candidate.0.links.clone(),
 			courts: Vec::new(),
 			outskirts: Vec::new(),
+			footpaths: Arc::default(),
 			perimeter: None,
 		};
 		if !result.links.is_empty() {
@@ -86,6 +87,7 @@ impl<G: RichmondGround> hcsg::GenerationScheme for Settlement<G> {
 			result.courts = result.fit_courts(&mut ground);
 			result.perimeter = result.fit_perimeter(&mut ground);
 			result.outskirts = result.fit_outskirts(&mut ground);
+			result.connect_yards(&mut ground);
 		}
 		Some((result, bounds))
 	}

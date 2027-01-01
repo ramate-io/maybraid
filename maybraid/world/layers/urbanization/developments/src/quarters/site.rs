@@ -87,6 +87,49 @@ impl QuarterKind {
 }
 
 impl super::Quarter {
+	/// Low, overlapping courses of ochre paving follow the sampled surface.
+	/// A narrow band of darker stones picks out the bend at walking height.
+	pub fn pave_footpath(&mut self, path: &[bevy_math::Vec3]) {
+		use super::{flagstone, Finish};
+		use bevy_math::{vec3, Quat, Vec3, Vec3Swizzles};
+		let surface = Finish::MarketFlags.tint(0xd4a46b);
+		for (index, [a, b]) in path.array_windows().copied().enumerate() {
+			let d = b - a;
+			if d.xz().length_squared() < 0.01 {
+				continue;
+			}
+			self.lowest_floor = self.lowest_floor.min(a.y.min(b.y) - 0.5);
+			let r = Quat::from_rotation_y(d.x.atan2(d.z))
+				* Quat::from_rotation_x(-d.y.atan2(d.xz().length()));
+			let up = r * Vec3::Y;
+			let top = a.midpoint(b);
+			let length = d.length() + 0.46;
+			// A round landing joins the porch steps to the path. On tight
+			// bends follow the mean slope to cover the outside of the elbow.
+			let incoming = if index == 0 { d } else { a - path[index - 1] };
+			if index == 0 || incoming.xz().normalize().dot(d.xz().normalize()) < 0.91 {
+				let normal = |v: Vec3| (Vec3::Y - v * (v.y / v.length_squared())).normalize();
+				let n = (normal(incoming) + normal(d)).normalize();
+				self.instance(
+					super::Form::Frustum(1000),
+					a - n * 0.236,
+					vec3(1.32, 0.5, 1.32),
+					Quat::from_rotation_arc(Vec3::Y, n),
+					surface,
+				);
+			}
+			self.rot(top - up * 0.24, vec3(2.48, 0.48, length), r, surface);
+			for side in [-1., 1.] {
+				self.rot(
+					top + r * vec3(1.18 * side, -0.009, 0.),
+					vec3(0.15, 0.046, length),
+					r,
+					flagstone(0x8b6745),
+				);
+			}
+		}
+	}
+
 	/// Pave a north-south street in local coordinates. Each straight reach
 	/// contributes a single supporting block to the usual collision bake.
 	pub fn pave_street(&mut self, path: [bevy_math::Vec3; 4], half_width: f32) {

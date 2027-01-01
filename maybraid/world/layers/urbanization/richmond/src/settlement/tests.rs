@@ -329,7 +329,10 @@ fn settlement_keeps_internal_links_walkable_without_either_market() -> anyhow::R
 						}
 					}
 				}
-				SettlementCell::Connectivity(crate::built::Connectivity::Perimeter(_)) => {
+				SettlementCell::Connectivity(
+					crate::built::Connectivity::Perimeter(_)
+					| crate::built::Connectivity::Footpaths(_),
+				) => {
 					panic!("unexpected perimeter before fitting")
 				}
 				SettlementCell::Connectivity(crate::built::Connectivity::Street { path }) => {
@@ -509,4 +512,60 @@ fn an_open_market_can_place_houses_across_steeper_ground() {
 			block.anchor.pads()[0].height + s.plot.at.y - land.height_at(step.x, step.y).unwrap();
 		assert!((0.0..=1.4).contains(&rise));
 	}
+}
+
+#[test]
+fn winding_paths_connect_porch_steps_and_share_walkable_segments() -> anyhow::Result<()> {
+	use crate::built::{Connectivity, SettlementCell};
+	use urbanization_developments::quarters::{Form, Outbuilding};
+	let (mut site, config) = fixture(QuarterKind::Bourse, 245., 0);
+	site.neighborhood = Some(UrbanizationKind::MixedAgeCity);
+	let mut land = Ground::default();
+	let mut block = Row::fit(&site, &config, &mut land);
+	block.courts = block.fit_courts(&mut land);
+	block.outskirts = block.fit_outskirts(&mut land);
+	let pads = Row::merge_pads(site.cell, [&block]).pads.len();
+	block.connect_yards(&mut land);
+	assert_eq!(Row::merge_pads(site.cell, [&block]).pads.len(), pads);
+	let cell = block
+		.cells()
+		.into_iter()
+		.find(|s| matches!(&s.1, SettlementCell::Connectivity(Connectivity::Footpaths(_))))
+		.ok_or_else(|| anyhow::anyhow!("no footpaths"))?;
+	let paving = cell.generate().parts;
+	let local = cell.transform().to_matrix().inverse();
+	let mut shared = 0;
+	for (i, path) in block.footpaths.iter().enumerate() {
+		let start = path[0].xz();
+		assert!(block.outskirts.iter().any(|s| {
+			let a = s.plot.yaw;
+			matches!(s.plot.kind, Outbuilding::HillHouse | Outbuilding::Cottage)
+				&& start.distance(s.clearing.center() - Vec2::new(a.sin(), a.cos()) * 7.35) < 0.01
+		}));
+		let end = path.last().unwrap();
+		if block.footpaths[..i].iter().flatten().any(|p| p.distance(*end) < 1.3) {
+			shared += 1;
+		}
+		for [a, b] in path.array_windows() {
+			for t in 0..=6 {
+				let pos = a.lerp(*b, t as f32 / 6.);
+				let at = local.transform_point3(pos + Vec3::Y * 0.12);
+				// Survey::step only recognizes horizontal floors. Check the
+				// top face in each pitched slab's own frame, including the sill.
+				assert!(
+					paving.iter().any(|p| {
+						let d = p.rotation.inverse() * (at - p.center);
+						let half = p.scale * 0.5;
+						matches!(p.form, Form::Block)
+							&& d.x.abs() <= half.x
+							&& d.z.abs() <= half.z
+							&& (d.y - half.y).abs() < 0.004
+					}),
+					"path {i} at {pos}"
+				);
+			}
+		}
+	}
+	assert!(shared > 0);
+	Ok(())
 }

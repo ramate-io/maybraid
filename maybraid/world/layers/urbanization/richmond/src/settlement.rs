@@ -25,6 +25,7 @@ pub struct Settlement<G> {
 	pub(crate) courts: Vec<courts::FittedCourt>,
 	pub(crate) perimeter: Option<perimeter::Perimeter>,
 	pub(crate) outskirts: Vec<outskirts::Site>,
+	pub(crate) footpaths: Arc<[Vec<Vec3>]>,
 	pub links: Arc<[SettlementLink<G>]>,
 }
 
@@ -139,6 +140,7 @@ impl<G> Settlement<G> {
 			links: Arc::from([]),
 			courts: Vec::new(),
 			outskirts: Vec::new(),
+			footpaths: Arc::default(),
 			perimeter: None,
 		}
 	}
@@ -190,6 +192,9 @@ impl<G> Settlement<G> {
 			.chain(self.courts.iter().map(|c| c.clearing))
 			.chain(self.outskirts.iter().map(|p| p.clearing))
 			.chain(self.perimeter.iter().flat_map(|p| p.clearings.iter().copied()))
+			.chain(self.footpaths.iter().flat_map(|path| {
+				path.windows(2).map(|p| Rect::from_corners(p[0].xz(), p[1].xz()).inflate(1.55))
+			}))
 			.chain(self.links.iter().map(|link| {
 				let [a, _, _, b] = link.path;
 				Rect::from_corners(a.xz(), b.xz()).inflate(HALF_WIDTH + PadParams::path().berm)
@@ -370,6 +375,7 @@ fn grade(ground: &mut impl SiteGround, a: Vec3, b: Vec3) -> Option<DevelopmentPa
 
 mod centers;
 mod courts;
+mod footpaths;
 mod outskirts;
 mod perimeter;
 
