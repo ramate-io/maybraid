@@ -23,6 +23,7 @@ mod old_city;
 mod rain;
 mod ring;
 mod sanctuary;
+pub use sanctuary::{SunCrown, VaneSkin};
 mod shop;
 mod site;
 mod souk;
@@ -115,6 +116,7 @@ pub enum Form {
 	/// Fractured bed of rock inside a unit half-extent box.
 	Ledge,
 	RiverHouse,
+	SunVane(VaneSkin),
 	Crown,
 	Blade,
 	/// Relative minor radius, thousandths of the major radius.

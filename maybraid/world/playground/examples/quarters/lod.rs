@@ -120,6 +120,7 @@ impl Catalog {
 				| QuarterKind::Choir
 				| QuarterKind::Meridian
 				| QuarterKind::Eclipse
+				| QuarterKind::Sanctuary
 				| QuarterKind::Halles
 				| QuarterKind::Bourse
 				| QuarterKind::IronHall

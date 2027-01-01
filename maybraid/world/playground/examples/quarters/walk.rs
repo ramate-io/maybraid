@@ -25,7 +25,10 @@ impl Walk {
 		let pos = |name| q.views.iter().find(|v| v.name == name).unwrap().eye - Vec3::Y * EYE;
 		let wing = q.ports.is_some();
 		let arcade = q.ring.is_some_and(|plan| plan.style == RingStyle::Arcade);
-		let (start, hall, yaw) = if q.hollow.is_some() {
+		let suns = q.views.iter().any(|v| v.name == "sun-gate");
+		let (start, hall, yaw) = if suns {
+			(pos("sun-gate"), pos("sun-court"), 0.)
+		} else if q.hollow.is_some() {
 			let v = q.views.iter().find(|v| v.name == "hollow-shop").unwrap();
 			let d = v.target - v.eye;
 			(pos("hollow-shop"), pos("hollow-home"), (-d.x).atan2(-d.z))
@@ -39,7 +42,9 @@ impl Walk {
 			(pos("eclipse-bridge"), pos("eclipse-crescent"), 0.)
 		};
 		let chime = q.views.iter().any(|v| v.name == "bell-foot");
-		let landmarks = if chime {
+		let landmarks = if suns {
+			Some(["sun-well", "sun-crown", "sun-room"])
+		} else if chime {
 			Some(["gallery", "hollow-stair", "bell-foot"])
 		} else if q.hollow.is_some() {
 			Some([
@@ -71,6 +76,15 @@ impl Walk {
 			.flat_map(|names| [KeyCode::KeyL, KeyCode::KeyT, KeyCode::KeyN].into_iter().zip(names))
 			.map(|(key, name)| (key, *q.views.iter().find(|v| v.name == name).unwrap()))
 			.collect();
+		if suns {
+			for (key, name) in [
+				(KeyCode::KeyG, "sun-garden"),
+				(KeyCode::KeyB, "sun-bridge"),
+				(KeyCode::KeyK, "sun-library"),
+			] {
+				landmarks.push((key, *q.views.iter().find(|v| v.name == name).unwrap()));
+			}
+		}
 		if chime {
 			for (key, name) in [
 				(KeyCode::KeyG, "orchard"),
@@ -134,7 +148,9 @@ impl Walk {
 		}
 		let mut walk = Self {
 			survey: Survey::new(parts),
-			name: if q.hollow.is_some() {
+			name: if suns {
+				"sun-walk"
+			} else if q.hollow.is_some() {
 				"hollow-walk"
 			} else if q.overhang.is_some() {
 				"overhang-walkthrough"
@@ -704,5 +720,29 @@ fn hollow_walk_returns_through_the_lower_galleries() {
 			w.start.xz(),
 		];
 		check_round_trip(&mut walk, route, 73);
+	}
+}
+
+#[test]
+fn two_suns_returns_to_the_gate_and_reaches_each_landmark() {
+	use urbanization_developments::quarters::SunCrown;
+	for style in [SunCrown::Domes, SunCrown::Vanes] {
+		let q = Quarter::two_suns(73, style);
+		let mut walk = Walk::new(&q);
+		let route = vec![walk.start.xz(), walk.hall.xz()];
+		check_round_trip(&mut walk, route, 73);
+		for (key, name) in [
+			(KeyCode::KeyL, "sun-well"),
+			(KeyCode::KeyN, "sun-room"),
+			(KeyCode::KeyG, "sun-garden"),
+			(KeyCode::KeyB, "sun-bridge"),
+			(KeyCode::KeyK, "sun-library"),
+			(KeyCode::KeyT, "sun-crown"),
+		] {
+			let mut keys = ButtonInput::default();
+			keys.press(key);
+			let eye = q.views.iter().find(|view| view.name == name).unwrap().eye;
+			assert!(walk.view(&keys, 0.).eye.distance(eye) < 0.01, "{name}");
+		}
 	}
 }

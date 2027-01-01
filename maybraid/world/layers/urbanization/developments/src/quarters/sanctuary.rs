@@ -11,144 +11,196 @@ const GOLD: u32 = 0xcf9340;
 const INK: u32 = 0x282536;
 const ASH: [u32; 5] = [0x736257, 0x9c7963, 0xb8916b, 0x826c63, 0xa88c72];
 
-pub(super) fn build(q: &mut Quarter, seed: u32) {
-	let hash = SeededHash::new(seed);
-	q.block(v(0., -2.5, 0.), v(135., 5., 135.), stone(0xc8a37b));
-	// The windward side of the old precinct ends on a broken rock shelf.
-	for i in 0..42 {
-		let t = hash.unit(i + 944);
-		let x = -61. + i as f32 * 3.;
-		q.rock(
-			v(x, 0.4, -62.4),
-			v(3.45, 1.3 + 3.6 * t, 3.8),
-			Quat::from_rotation_x(t * 0.71),
-			stone(ASH[(t * 4.99) as usize]),
-		);
-	}
-	// A long ceremonial avenue runs past the younger foundation.
-	q.block(v(-13., 0.035, 43.), v(25., 0.07, 48.), stone(0xe4c69c));
-	for s in [-1., 1.] {
-		q.block(v(-13. + s * 6., 0.08, 43.), v(0.38, 0.03, 48.), stone(COBALT));
-		for i in 0..24 {
-			q.rot(
-				v(-13. + s * 5.24, 0.083, 20. + 2. * i as f32),
-				v(0.7, 0.03, 0.7),
-				Quat::from_rotation_y(PI / 4.),
-				stone(RED),
-			);
-		}
-	}
-	q.section(v(-13., 0., -30.), 0., |q| mountain(q, hash));
-	q.section(v(33., 0., 4.), 0., hall);
-	// Pilgrim shades sail between standing stones, skipping the broken ones.
-	for side in [-1., 1.] {
-		let x = -13. + side * 14.;
-		for i in 0..6 {
-			let z = 15. + 9. * i as f32;
-			let broken = hash.unit(200 + i + if side > 0. { 12 } else { 0 }) < 0.18 && i > 0;
-			let h = if broken { 3.6 } else { 8.8 };
-			let lean = 0.25 * hash.unit(275 + i) - 0.12;
-			q.rock(
-				v(x, h * 0.43, z),
-				v(2.4, h * 0.72, 2.24),
-				Quat::from_rotation_z(lean),
-				stone(ASH[i as usize % 5]),
-			);
-			q.cone(v(x, h * 0.5, z), 1.88, 1.1, h, stone(0x83614e));
-			if !broken {
-				q.torus(
-					v(x, h + 0.13, z),
-					1.91,
-					0.31,
-					Quat::from_rotation_z(lean),
-					stone(0xb9905d),
-				);
-				q.ball(v(x, h + 0.43, z), v(2.19, 0.93, 2.27), tile(COBALT));
-				q.torus(v(x, h + 0.49, z), 2.19, 0.1, Quat::IDENTITY, glow(0x58daca));
-				q.cone(v(x, h + 2.26, z), 0.71, 0.09, 3.3, GOLD);
-				if i % 2 == 0 && hash.unit(201 + i + if side > 0. { 12 } else { 0 }) >= 0.18 {
-					q.arc_sail(
-						v(x, 11.74, z),
-						v(x, 11.74, z + 9.),
-						2.6,
-						2.14,
-						cloth(if side > 0. { RED } else { JADE }),
-					);
-					q.arc_sail(v(x, 11.81, z), v(x, 11.81, z + 9.), 0.28, 2.14, cloth(GOLD));
-				}
-				for j in 0..4 {
-					q.rot(
-						v(x - side * 2.14, 3. + j as f32 * 1.4, z),
-						v(1.71, 0.89, 0.89),
-						Quat::from_rotation_x(PI / 4.),
-						tile(JADE),
-					);
-				}
-			}
-		}
-	}
-	// Small stepped adobe houses now inhabit the edges of the precinct.
-	for i in 0..7 {
-		let z = -54. + i as f32 * 17.;
-		q.section(v(-55., 0., z), FRAC_PI_2, |q| house(q, hash, i));
-		if i < 3 {
-			q.section(v(54., 0., z), -FRAC_PI_2, |q| house(q, hash, i + 7));
-		}
-	}
-	for i in 0..4 {
-		let z = 12. + i as f32 * 14.;
-		q.section(v(-38. - hash.unit(i) * 2., 0., z), FRAC_PI_2, |q| house(q, hash, 14 + i));
-		q.section(v(58., 0., z), -FRAC_PI_2, |q| house(q, hash, 18 + i));
-	}
-	for i in 0..3 {
-		q.section(v(12. + i as f32 * 15., 0., 53. + hash.unit(90 + i) * 4.), PI, |q| {
-			house(q, hash, 23 + i)
-		});
-	}
-	q.section(v(31., 0., -47.), 0., north_court);
-	paving(q);
-	precinct(q);
-	q.view("stairs", v(-13., 21., -7.), v(-13., 35., -32.), 1.24);
-	q.view("summit", v(57., 45., 128.), v(-3., 43., -6.), 0.99);
-	q.view("district", v(67., 58., 123.), v(-3., 24., -6.), 0.89);
-	q.view("approach", v(-17., 1.83, 52.), v(-7., 25., -10.), 1.19);
-	q.view("temple", v(34.1, 3.1, 14.5), v(32.8, 5.25, -2.), 0.99);
+mod ascent;
+#[cfg(test)]
+mod checks;
+mod drums;
+mod village;
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum VaneSkin {
+	Back,
+	Lining,
+	Fold,
 }
-
-fn mountain(q: &mut Quarter, hash: SeededHash) {
-	// A volcanic plug cut into descending circular terraces. Jointed stone
-	// protrudes through the facing, especially on the windward flank.
-	for i in 0..6 {
-		let y = i as f32 * 4.;
-		let r = 31. - i as f32 * 3.6;
-		q.cone(v(0., y + 2., 0.), r, r - 1.58, 4., stone(ASH[(i + 1) % 5]));
-		q.cylinder(v(0., y + 3.8, 0.), r - 0.9, 0.4, stone(0xe0ac77));
-		q.torus(v(0., y + 3.61, 0.), r - 0.94, 0.23, Quat::IDENTITY, stone(0x5c4546));
-		let n = 41 - i * 4;
-		for k in 0..n {
-			let a = k as f32 * TAU / n as f32 + 0.06 * i as f32;
-			let dir = v(a.cos(), 0., a.sin());
-			if dir.z > 0. && dir.x.abs() * r < 9.3 {
-				continue;
-			}
-			let noise = hash.unit((211 * i + k) as u32);
-			let drift = Quat::from_rotation_y(-a) * Quat::from_rotation_z(0.19 + 0.32 * noise);
-			let p = dir * (r - 0.91) + Vec3::Y * (y + 1.5);
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SunCrown {
+	Domes,
+	Vanes,
+}
+impl Quarter {
+	pub fn two_suns(seed: u32, crown: SunCrown) -> Self {
+		let mut q = Self::default();
+		crown.precinct(&mut q, seed);
+		q
+	}
+}
+pub(super) fn build(q: &mut Quarter, seed: u32) {
+	let crown =
+		if SeededHash::new(seed).unit(1487) < 0.5 { SunCrown::Domes } else { SunCrown::Vanes };
+	crown.precinct(q, seed);
+}
+const LIP: u32 = brass(0xe7b470);
+const SHADE: u32 = basalt(0x403742);
+const OXIDE: u32 = alloy(0x194958);
+const BLUE: u32 = tessera(0x154558);
+const COURT: f32 = 24.;
+const fn vein(c: u32) -> u32 {
+	marble(c)
+}
+const MOUNT: Vec3 = v(-13., 0., -30.);
+impl SunCrown {
+	fn precinct(self, q: &mut Quarter, seed: u32) {
+		let hash = SeededHash::new(seed);
+		q.block(v(0., -2.5, 0.), v(135., 5., 135.), flagstone(0xc8a37b));
+		// The windward side of the old precinct ends on a broken rock shelf.
+		for i in 0..42 {
+			let t = hash.unit(i + 944);
+			let x = -61. + i as f32 * 3.;
 			q.rock(
-				p,
-				v(1.31 + noise, 2.4 + noise * 1.7, 2.1 + noise),
-				drift,
-				stone(ASH[(noise * 4.99) as usize]),
+				v(x, 0.4, -62.4),
+				v(3.45, 1.3 + 3.6 * t, 3.8),
+				Quat::from_rotation_x(t * 0.71),
+				basalt(ASH[(t * 4.99) as usize]),
 			);
-			if noise > 0.78 {
-				q.rock(p + dir * 1.6, v(1.24, 1.85, 1.49), drift, stone(0x695559));
+		}
+
+		q.section(MOUNT, 0., |q| mountain(q, hash, self));
+		q.section(v(33., 0., 4.), 0., hall);
+		match self {
+			Self::Domes => {
+				// A long ceremonial avenue runs past the younger foundation.
+				q.block(v(-13., 0.035, 43.), v(25., 0.07, 48.), stone(0xe4c69c));
+				for s in [-1., 1.] {
+					q.block(v(-13. + s * 6., 0.08, 43.), v(0.38, 0.03, 48.), stone(COBALT));
+					for i in 0..24 {
+						q.rot(
+							v(-13. + s * 5.24, 0.083, 20. + 2. * i as f32),
+							v(0.7, 0.03, 0.7),
+							Quat::from_rotation_y(PI / 4.),
+							stone(RED),
+						);
+					}
+				}
+				// Pilgrim shades sail between standing stones, skipping the broken ones.
+				for side in [-1., 1.] {
+					let x = -13. + side * 14.;
+					for i in 0..6 {
+						let z = 15. + 9. * i as f32;
+						let broken =
+							hash.unit(200 + i + if side > 0. { 12 } else { 0 }) < 0.18 && i > 0;
+						let h = if broken { 3.6 } else { 8.8 };
+						let lean = 0.25 * hash.unit(275 + i) - 0.12;
+						q.rock(
+							v(x, h * 0.43, z),
+							v(2.4, h * 0.72, 2.24),
+							Quat::from_rotation_z(lean),
+							stone(ASH[i as usize % 5]),
+						);
+						q.cone(v(x, h * 0.5, z), 1.88, 1.1, h, stone(0x83614e));
+						if !broken {
+							q.torus(
+								v(x, h + 0.13, z),
+								1.91,
+								0.31,
+								Quat::from_rotation_z(lean),
+								stone(0xb9905d),
+							);
+							q.ball(v(x, h + 0.43, z), v(2.19, 0.93, 2.27), tile(COBALT));
+							q.torus(v(x, h + 0.49, z), 2.19, 0.1, Quat::IDENTITY, glow(0x58daca));
+							q.cone(v(x, h + 2.26, z), 0.71, 0.09, 3.3, GOLD);
+							if i % 2 == 0
+								&& hash.unit(201 + i + if side > 0. { 12 } else { 0 }) >= 0.18
+							{
+								q.arc_sail(
+									v(x, 11.74, z),
+									v(x, 11.74, z + 9.),
+									2.6,
+									2.14,
+									cloth(if side > 0. { RED } else { JADE }),
+								);
+								q.arc_sail(
+									v(x, 11.81, z),
+									v(x, 11.81, z + 9.),
+									0.28,
+									2.14,
+									cloth(GOLD),
+								);
+							}
+							for j in 0..4 {
+								q.rot(
+									v(x - side * 2.14, 3. + j as f32 * 1.4, z),
+									v(1.71, 0.89, 0.89),
+									Quat::from_rotation_x(PI / 4.),
+									tile(JADE),
+								);
+							}
+						}
+					}
+				}
+			}
+			Self::Vanes => {
+				// A long ceremonial avenue runs past the younger foundation.
+				q.block(v(-13., 0.035, 43.), v(25., 0.07, 48.), flagstone(0xe4c69c));
+				for s in [-1., 1.] {
+					q.block(v(-13. + s * 6., 0.08, 43.), v(0.38, 0.03, 48.), tessera(COBALT));
+					q.block(v(-13. + s * 5.69, 0.079, 43.), v(0.21, 0.026, 48.), tessera(JADE));
+					q.block(v(-13. + s * 0.44, 0.079, 46.3), v(0.065, 0.027, 41.4), brass(GOLD));
+				}
+				// Cut standing stones serve as shade anchors. The copper saddle
+				// protects the fabric from the rough edge of the quarried basalt.
+				for side in [-1., 1.] {
+					let x = -13. + side * 14.;
+					for bay in 0..3 {
+						let z = 14. + bay as f32 * 17.;
+						let high = 8.2 + hash.unit(200 + bay) * 2.4;
+						for (dz, h) in [(0., high), (10., high - 1.35)] {
+							q.batter(
+								v(x, h * 0.5, z + dz),
+								v(3.2, h, 2.18),
+								0.45,
+								basalt(0x60464a),
+							);
+							q.batter(
+								v(x - side * 0.24, h * 0.55, z + dz),
+								v(1.55, h * 1.1, 2.33),
+								0.55,
+								vein(0xc7946a),
+							);
+							q.block(v(x, h * 0.93, z + dz), v(1.87, 0.8, 2.4), tessera(COBALT));
+							q.block(v(x, h * 1.1, z + dz), v(1.93, 0.17, 2.55), brass(GOLD));
+						}
+						let a = v(x, high * 1.1, z);
+						let b = v(x, (high - 1.35) * 1.1, z + 10.);
+						q.arc_sail(a, b, 3.8, 1.86, cloth(if side > 0. { RED } else { JADE }));
+						q.arc_sail(
+							a + Vec3::Y * 0.035,
+							b + Vec3::Y * 0.035,
+							0.18,
+							1.86,
+							cloth(IVORY),
+						);
+					}
+				}
 			}
 		}
+		village::build(q, hash);
+		q.view("sun-gate", v(-13., 1.69, 61.5), v(-13., 18., -12.), 1.22);
+		q.section(v(31., 0., -47.), 0., north_court);
+		paving(q);
+		precinct(q, self);
+		q.view("stairs", v(-13., 21., -7.), v(-13., 35., -32.), 1.24);
+		q.view("summit", v(57., 45., 128.), v(-3., 43., -6.), 0.99);
+		q.view("district", v(67., 58., 123.), v(-3., 24., -6.), 0.89);
+		q.view("approach", v(-17., 1.83, 52.), v(-7., 25., -10.), 1.19);
+		q.view("temple", v(34.1, 3.1, 14.5), v(32.8, 5.25, -2.), 0.99);
 	}
+}
+fn mountain(q: &mut Quarter, hash: SeededHash, crown: SunCrown) {
+	ascent::hollow(q, hash);
 	// Tall natural needles were sleeved in glazed copper by later builders.
 	for (i, (x, z, h, r)) in [
 		(-23., 10., 29., 5.),
-		(-17., 16., 18., 4.),
+		(-20., 15., 18., 3.),
 		(-29., 6., 12., 3.6),
 		(20., 14., 16., 4.4),
 		(24., 9., 23., 4.),
@@ -168,107 +220,48 @@ fn mountain(q: &mut Quarter, hash: SeededHash) {
 		);
 		q.cone(v(x, h * 0.91, z), r * 0.85, r * 0.44, h * 0.22, tile(COBALT));
 		q.torus(v(x, h, z), r * 0.55, 0.23, Quat::IDENTITY, GOLD);
-		q.section(v(x, h * 1.02, z), 0., |q| shrine(q, r * 0.106));
+		q.section(v(x, h * 1.02, z), 0., |q| crown.cap(q, r * 0.53));
 	}
-	// The flight flares into the court, narrowing as the rock rises.
-	for i in 0..120 {
-		let h = (i + 1) as f32 * 0.2;
-		let z = 55.6 - (i as f32 + 0.5) * 0.35;
-		let w = 5.1 + 3.3 * (1. - h / 24.).powi(2);
-		q.block(
-			v(0., h / 2., z),
-			v(2. * w, h, 0.35),
-			stone(if i % 10 == 9 { 0xf1ca88 } else { 0xd1aa7d }),
-		);
-		if i % 4 == 3 {
-			for side in [-1., 1.] {
-				let t = hash.unit((700 + i) as u32);
-				let p = v(side * (w + 0.65), h * 0.5, z + 0.52);
-				q.cone(p, 1.62, 0.84, h + 0.67, stone(0x925544));
-				q.rock(
-					p + Vec3::Y * (h * 0.5 + 0.26),
-					v(1.13, 0.71 + t, 1.09),
-					Quat::from_rotation_x(0.37),
-					stone(0xefbd7c),
+
+	match crown {
+		SunCrown::Vanes => ascent::stair(q, hash),
+		SunCrown::Domes => {
+			// The flight flares into the court, narrowing as the rock rises.
+			for i in 0..132 {
+				let h = (i + 1) as f32 * (24. / 132.);
+				let z = 62.44 - (i as f32 + 0.5) * 0.37;
+				let w = 5.1 + 3.3 * (1. - h / 24.).powi(2);
+				q.block(
+					v(0., h / 2., z),
+					v(2. * w, h, 0.37),
+					stone(if i % 10 == 9 { 0xf1ca88 } else { 0xd1aa7d }),
 				);
-				if i % 20 == 19 {
-					q.cone(p + Vec3::Y * (h * 0.5 + 1.39), 0.55, 0.22, 1.74, tile(COBALT));
-					q.ball(p + Vec3::Y * (h * 0.5 + 2.34), Vec3::splat(0.37), glow(0x4dfff7));
-				}
-			}
-		}
-	}
-	// The last flight meets a projecting circular landing.
-	q.cone(v(0., 22., 6.), 7.6, 7.48, 3.98, stone(0xd1aa7d));
-	q.block(v(0., 22., 11.6), v(10.2, 3.96, 4.), stone(0xd1aa7d));
-	// Drums straddle the processional axis. Their feet descend into
-	// the stepped rock where they overhang a lower terrace.
-	for (i, (x, z, r, levels)) in [
-		(-8., 5., 3.44, 3),
-		(8., 5., 3.46, 2),
-		(-8.8, -2., 4.2, 5),
-		(8.8, -2., 4.2, 4),
-		(-5.6, -9., 3.84, 9),
-		(5.6, -9., 3.84, 11),
-		(0., -14., 4.2, 15),
-		(-14., -6., 2.71, 3),
-		(14., -6., 2.71, 4),
-		(-13., 1., 2.77, 2),
-		(13., 1., 2.77, 2),
-	]
-	.into_iter()
-	.enumerate()
-	{
-		let tint = ashlar([0xa87857, 0xba906b, 0xd5ab75, 0x8c5940][i % 4]);
-		let high = levels as f32 * 3.6;
-		q.section(v(x, 24., z), 0., |q| {
-			q.cone(Vec3::Y * (high * 0.5 - 5.), r * 1.14, r * 0.91, high + 10., tint);
-			for level in 0..levels {
-				let y = level as f32 * 3.6;
-				let ring = r * (1.095 - 0.18 * y / high);
-				q.cylinder(Vec3::Y * (y + 0.18), ring + 0.21, 0.36, stone(0xd8ad79));
-				if (level + i) % 2 == 0 && level > 0 {
-					let turn = Quat::from_rotation_y(if x < 0. { 0.7 } else { -0.7 })
-						* Quat::from_rotation_x(FRAC_PI_2);
-					for (dy, width, inner, tint) in [
-						(0., 0.45, 62, stone(0xcb9561)),
-						(0.54, 0.84, 95, tessera(COBALT)),
-						(0.99, 0.1, 94, brass(GOLD)),
-					] {
-						q.arc(
-							Vec3::Y * (y + dy),
-							v(ring + 1.92, ring + 1.92, width),
-							turn,
-							177,
-							inner,
-							tint,
+				if i % 4 == 3 {
+					for side in [-1., 1.] {
+						let t = hash.unit((700 + i) as u32);
+						let p = v(side * (w + 0.65), h * 0.5, z + 0.52);
+						q.cone(p, 1.62, 0.84, h + 0.67, stone(0x925544));
+						q.rock(
+							p + Vec3::Y * (h * 0.5 + 0.26),
+							v(1.13, 0.71 + t, 1.09),
+							Quat::from_rotation_x(0.37),
+							stone(0xefbd7c),
 						);
+						if i % 20 == 19 {
+							q.cone(p + Vec3::Y * (h * 0.5 + 1.39), 0.55, 0.22, 1.74, tile(COBALT));
+							q.ball(
+								p + Vec3::Y * (h * 0.5 + 2.34),
+								Vec3::splat(0.37),
+								glow(0x4dfff7),
+							);
+						}
 					}
 				}
-				for j in 0..9 {
-					q.section(Vec3::Y * (y + 1.76), j as f32 * TAU / 9., |q| {
-						q.batter(
-							v(0., 0., ring - 0.09),
-							v(0.86, 2.19, 0.29),
-							0.54,
-							alloy(0x3c3234),
-						);
-						q.block(v(0., -1.05, ring + 0.05), v(1.12, 0.19, 0.26), brass(GOLD));
-					});
-				}
 			}
-			q.section(Vec3::Y * high, 0., |q| shrine(q, r * 0.193));
-		});
-	}
-	for (z, y) in [(5., 28.), (-2., 31.6), (-9., 38.8)] {
-		q.arc(v(0., 24., z), v(6., y - 24., 2.45), Quat::IDENTITY, 180, 80, stone(0xe4b779));
-		q.block(v(0., y, z), v(15., 0.5, 2.51), stone(0xe4b779));
-		for side in [-1., 1.] {
-			q.block(v(0., y + 0.58, z + 1.18 * side), v(15., 0.94, 0.17), tile(COBALT));
 		}
 	}
+	drums::build(q, crown, hash);
 }
-
 fn sun(q: &mut Quarter, at: Vec3, r: f32) {
 	for i in 0..32 {
 		let a = i as f32 * TAU / 32.;
@@ -587,141 +580,6 @@ fn altar(q: &mut Quarter) {
 	}
 }
 
-// Family compounds are narrow across the lane. The upper room leaves a
-// drying terrace under a reed awning. Its colours echo the prayer hall.
-fn house(q: &mut Quarter, hash: SeededHash, id: u32) {
-	let yaw = (hash.unit(id + 5021) - 0.5) * 0.47;
-	q.section(Vec3::ZERO, yaw, |q| {
-		if id % 3 == 0 {
-			adobe(q, hash, id);
-		} else {
-			let sample = |j: u32| hash.unit(3317 + id * 13 + j);
-			let h = 3.95 + sample(0) * 4.8;
-			let plaster = [0xe6ac70, 0xec8855, 0xffdda6, 0xc2785a][(sample(1) * 3.999) as usize];
-			let enamel = [JADE, COBALT, RED, 0x28678c][(sample(2) * 3.999) as usize];
-			q.cone(v(0., h / 2., 0.), 4.53, 3.62, h, plaster);
-			q.cone(v(0., 0.46, 0.), 4.76, 4.55, 0.92, stone(0x835751));
-			q.ball(v(0., h - 0.31, 0.), v(3.93, 2.5 + sample(3), 3.93), tile(enamel));
-			q.torus(v(0., h - 0.32, 0.), 3.96, 0.21, Quat::IDENTITY, IVORY);
-			q.torus(v(0., h - 0.66, 0.), 3.82, 0.14, Quat::IDENTITY, enamel);
-			q.cone(v(0., h + 2.94, 0.), 0.44, 0.03, 2.7, GOLD);
-			q.ball(v(0., h + 3.62, 0.), Vec3::splat(0.32), glow(0xffd65c));
-			for j in 1..12 {
-				let a = TAU * j as f32 / 12.;
-				q.section(Vec3::ZERO, a, |q| {
-					q.ball(v(0., h - 1.63, 3.9), v(0.46, 0.66, 0.14), INK);
-					q.torus(
-						v(0., h - 1.63, 3.97),
-						0.53,
-						0.088,
-						Quat::from_rotation_x(FRAC_PI_2),
-						IVORY,
-					);
-				});
-			}
-			// Doorways sheltered beneath indigo or madder dyed awnings.
-			q.ball(v(0., 1., 4.35), v(1.12, 1.75, 0.42), wood(0x663325));
-			q.ball(v(0., 0.91, 4.51), v(0.9, 1.57, 0.36), INK);
-			q.arc_sail(v(0., 3.14, 3.61), v(0., 2.54, 6.38), 3.5, 0.36, cloth(enamel));
-			for side in [-1., 1.] {
-				q.beam(v(side * 1.59, 0., 6.1), v(side * 1.66, 2.72, 6.38), 0.12, wood(0x76472c));
-			}
-			// A smaller attached kiln pod, with the slanted cowl turned out of the wind.
-			let offset = v(3.21, 0., -2.2);
-			q.cone(offset + Vec3::Y * 1.53, 2.52, 2.19, 3.06, IVORY);
-			q.ball(offset + Vec3::Y * 3., v(2.3, 1.81, 2.3), tile(0xb3543c));
-			q.rock(
-				offset + Vec3::Y * 4.5,
-				v(0.68, 1.26, 0.71),
-				Quat::from_rotation_z(0.31),
-				stone(0xd69f6c),
-			);
-			q.torus(offset + Vec3::Y * 2.94, 2.3, 0.14, Quat::IDENTITY, enamel);
-		}
-	});
-}
-
-fn adobe(q: &mut Quarter, hash: SeededHash, id: u32) {
-	let t = |j: u32| hash.unit(500 + id * 41 + j);
-	let w = 8.5 + 3.7 * t(0);
-	let h = 3.4 + t(1);
-	let c = [0xf2c58a, 0xe58459, 0xf5d7aa, 0xce744b, 0xffdeaf][(t(2) * 4.999) as usize];
-	let plaster = [0xebaf7b, 0xd97c52, 0xffedc3][(t(3) * 2.999) as usize];
-	let dye = [RED, COBALT, JADE, 0xff9b23][(t(4) * 3.999) as usize];
-	let beam = wood(0x704032);
-	q.block(v(0., 0.36, 0.), v(w + 0.4, 0.72, 8.3), stone(0x9f7858));
-	q.block(v(0., (h + 0.7) * 0.5, 0.), v(w, h - 0.7, 8.), c);
-	q.block(v(0., h, 0.), v(w + 0.55, 0.37, 8.6), plaster);
-	q.block(v(0., h - 0.24, 0.), v(w + 0.26, 0.14, 8.22), dye);
-	// Twin shutters flank a timber portal with a transom.
-	q.block(v(0., 1.24, 4.08), v(1.84, 2.48, 0.19), beam);
-	q.block(v(0., 1.14, 4.2), v(1.42, 2.28, 0.08), wood(0x452936));
-	q.block(v(0., 2.54, 4.11), v(2.32, 0.19, 0.37), dye);
-	for s in [-1., 1.] {
-		let x = s * w * 0.31;
-		q.block(v(x, 1.86, 4.08), v(1.64, 1.55, 0.17), INK);
-		for dx in [-0.86, 0., 0.86] {
-			q.block(v(x + dx, 1.86, 4.21), v(0.12, 1.55, 0.11), beam);
-		}
-		for y in [1.1, 2.62] {
-			q.block(v(x, y, 4.12), v(2.17, 0.16, 0.42), plaster);
-		}
-		q.block(v(x + s * 1.23, 1.86, 4.09), v(0.62, 1.37, 0.18), wood(dye));
-		q.block(v(s * 2.12, 1.13, 5.96), v(0.15, 2.26, 0.15), beam);
-		q.block(v(s * (w * 0.5 - 0.1), h + 0.51, 0.), v(0.28, 0.82, 8.2), plaster);
-		q.block(v(s * w * 0.33, h + 0.51, 3.94), v(w * 0.34, 0.82, 0.34), plaster);
-		// Narrow vents in the gable ends.
-		for z in [-2.6, 0., 2.6] {
-			q.block(v(s * (w / 2.), 2.15, z), v(0.1, 1.25, 0.62), INK);
-			q.block(v(s * (w / 2.), 2.85, z), v(0.31, 0.16, 0.99), beam);
-		}
-	}
-	for j in -3..=3 {
-		let color = if j % 2 == 0 { dye } else { IVORY };
-		q.rot(
-			v(j as f32 * 0.7, 2.59, 5.05),
-			v(0.71, 0.09, 2.4),
-			Quat::from_rotation_x(0.32),
-			cloth(color),
-		);
-		q.block(v(j as f32 * 0.7, 2.11, 6.15), v(0.7, 0.27, 0.05), cloth(color));
-	}
-	if t(5) > 0.22 {
-		let a = 2.4 + t(6) * 2.5;
-		let x = (t(7) - 0.5) * w * 0.25;
-		q.block(v(x, h + a / 2., -1.24), v(w * 0.69, a, 5.4), plaster);
-		q.block(v(x, h + a, -1.24), v(w * 0.69 + 0.56, 0.31, 5.89), c);
-		q.block(v(x, h + a - 0.34, -1.24), v(w * 0.69 + 0.14, 0.28, 5.54), beam);
-		for i in -1..=1 {
-			q.block(v(x + i as f32 * 1.7, h + a * 0.49, 1.49), v(0.84, a * 0.52, 0.1), INK);
-		}
-		for i in -4..=4 {
-			q.block(v(x + i as f32 * w * 0.077, h + a - 0.4, 1.68), v(0.25, 0.26, 0.78), beam);
-		}
-		if t(8) > 0.49 {
-			q.block(v(x, h + a + 0.52, -1.25), v(4.6, 1., 4.6), c);
-			q.ball(v(x, h + a + 1., -1.25), v(2.32, 1.94, 2.32), tile(dye));
-			q.cone(v(x, h + a + 3.25, -1.25), 0.26, 0.02, 1.1, GOLD);
-		}
-	}
-	// Finished jars and drying strips make the rooftop parapets legible.
-	for j in 0..4 {
-		let x = w * (j as f32 - 1.5) * 0.138;
-		let base = h + if j % 3 == 0 { 0.9 } else { 0.18 };
-		let z = if j % 3 == 0 { 3.94 } else { 2.94 };
-		let r = 0.23 + t(12 + j) * 0.19;
-		q.ball(
-			v(x, base + r, z),
-			v(r, 1.14 * r, r),
-			tile(if j % 2 == 0 { 0xbd5834 } else { JADE }),
-		);
-		q.cylinder(v(x, base + 2.13 * r, z), r * 0.54, r * 0.35, tile(0xb35531));
-	}
-	q.block(v(w * 0.32, h + 0.19, 4.15), v(w * 0.18, 1.42, 0.07), cloth(dye));
-}
-
-// The high drum is the last of three builds above a much older circular
-// plinth. The builders left the split black gate standing at the lower stair.
 fn north_court(q: &mut Quarter) {
 	for i in 0..4 {
 		let r = 12. - i as f32;
@@ -804,7 +662,7 @@ fn paving(q: &mut Quarter) {
 
 // The circuit follows the rock ledge. The gate opening shares the centre
 // line of the processional pavement all the way to the stair.
-fn precinct(q: &mut Quarter) {
+fn precinct(q: &mut Quarter, crown: SunCrown) {
 	for (z, yaw, x, len) in [
 		(65., 0., -42.5, 45.),
 		(65., 0., 29.5, 71.),
@@ -830,7 +688,7 @@ fn precinct(q: &mut Quarter) {
 		for z in [-64., 64.] {
 			q.section(v(64. * s, 0., z), 0., |q| {
 				q.cone(v(0., 2.54, 0.), 3.43, 2.63, 5.08, stone(0xaf754b));
-				q.section(v(0., 5.08, 0.), 0., |q| shrine(q, 0.51));
+				q.section(v(0., 5.08, 0.), 0., |q| crown.cap(q, 2.55));
 			});
 		}
 		q.section(v(-13. + s * 7., 0., 64.9), 0., |q| {
@@ -838,7 +696,7 @@ fn precinct(q: &mut Quarter) {
 			for y in [1.07, 5.83, 7.15] {
 				q.torus(v(0., y, 0.), 2.54 - y * 0.05, 0.17, Quat::IDENTITY, JADE);
 			}
-			q.section(v(0., 7.36, 0.), 0., |q| shrine(q, 0.465));
+			q.section(v(0., 7.36, 0.), 0., |q| crown.cap(q, 2.325));
 		});
 		// These trees root in raised cisterns beyond the mosaic border.
 		for i in 0..5 {

@@ -115,7 +115,7 @@ fn reach(layer: Detail) -> f32 {
 // railing should not be classified as a slab on the strength of its length.
 fn exterior(p: &Instance) -> f32 {
 	match p.form {
-		Form::RiverHouse => 0.,
+		Form::RiverHouse | Form::SunVane(_) => 0.,
 		Form::Shard if p.scale.x > 0.4 || p.scale.y > 9. => 0.,
 		Form::Palm(PalmSkin::Rail | PalmSkin::Shutter) => FACADE_REACH,
 		Form::Rain(_)

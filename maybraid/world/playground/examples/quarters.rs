@@ -1,5 +1,6 @@
 //! OUT 73 hollow probes a dry hillside, hollow-bank probes the Discovery river.
 //! --walk-hollow and --walk-bank inspect these sites. hollow-bridges keeps the first market.
+//! OUT 73 --walk-suns explores the sanctuary. --suns=domes or --suns=vanes fixes its skyline.
 //! OUT 73 --walk-chime starts inside Dusk Chime. --legacy-chime keeps the earlier shops.
 //! OUT 73 --chime-seeds=73,0,2,1 eaves captures several Dusk Chime layouts.
 //! OUT 17 ridge, --walk-ridge or legacy-ridge selects East Ridge.
@@ -41,6 +42,8 @@ mod port;
 mod shells;
 #[path = "quarters/survey.rs"]
 mod survey;
+#[path = "quarters/vane.rs"]
+mod vane;
 #[path = "quarters/walk.rs"]
 mod walk;
 use bevy::{
@@ -89,6 +92,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 	let seed = args.next().map(|v| v.parse()).transpose()?.unwrap_or(73);
 	let mut selected: Vec<_> = args.collect();
 	let mut hall = None;
+	use urbanization_developments::quarters::SunCrown;
+	let mut crown = None;
+	for opt in selected.iter().filter_map(|a| a.strip_prefix("--suns=")) {
+		crown = Some(match opt {
+			"domes" => SunCrown::Domes,
+			"vanes" => SunCrown::Vanes,
+			_ => return Err("use --suns=domes or --suns=vanes".into()),
+		});
+	}
+	selected.retain(|a| !a.starts_with("--suns="));
 	let mut series = Vec::new();
 	let mut series_kind = QuarterKind::Eclipse;
 	let iron = selected.iter().any(|arg| arg == "--iron-hall");
@@ -143,7 +156,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 	});
 	let old_chime = selected.iter().any(|arg| arg == "--legacy-chime");
 	selected.retain(|arg| arg != "--legacy-chime");
-	let walking = if selected.iter().any(|s| s == "--walk-chime") {
+	let walking = if selected.iter().any(|s| s == "--walk-suns") {
+		selected = vec!["sun-gate".into()];
+		Some(QuarterKind::Sanctuary)
+	} else if selected.iter().any(|s| s == "--walk-chime") {
 		selected = vec!["hollow-shop".into()];
 		Some(QuarterKind::OldCity)
 	} else if selected.iter().any(|s| s == "--walk-overhang") {
@@ -272,14 +288,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 		if hillside || !series.is_empty() {
 			break;
 		}
-		if (old_chime && kind != QuarterKind::OldCity)
+		if (crown.is_some() && kind != QuarterKind::Sanctuary)
+			|| (old_chime && kind != QuarterKind::OldCity)
 			|| (iron && kind != QuarterKind::IronHall)
 			|| (hall.is_some() && kind != QuarterKind::Eclipse)
 			|| (ring_style.is_some() && kind != QuarterKind::Halles)
 		{
 			continue;
 		}
-		let mut q = if old_chime {
+		let mut q = if let Some(style) = crown {
+			Quarter::two_suns(seed, style)
+		} else if old_chime {
 			Quarter::legacy_chime(seed)
 		} else if iron {
 			Quarter::iron_hall(seed)
@@ -486,6 +505,7 @@ fn shape(form: Form) -> Mesh {
 		Form::Boulder => shells::shell(false),
 		Form::Ledge => earth::ledge(),
 		Form::RiverHouse => pebble::mesh(false),
+		Form::SunVane(skin) => vane::leaf(skin),
 		Form::Arcade(kind) => arcade::mesh(kind),
 		Form::Awning => shells::awning(),
 		Form::Ware(kind) => shells::ware(kind, 20),
@@ -677,6 +697,7 @@ impl Kit<'_> {
 					| QuarterKind::Choir
 					| QuarterKind::Meridian
 					| QuarterKind::Eclipse
+					| QuarterKind::Sanctuary
 					| QuarterKind::Halles
 					| QuarterKind::Bourse
 					| QuarterKind::IronHall
