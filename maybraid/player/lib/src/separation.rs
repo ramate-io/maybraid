@@ -127,9 +127,19 @@ pub(crate) fn declare_npc_soft_bump(
 /// Preserve the original entity-pair order, including floating-point summation
 /// and the deterministic direction chosen for coincident centers.
 fn separation_pushes(agents: &[(Entity, Vec2, f32)]) -> Vec<Vec2> {
+	// Specialize both loops so the pair calculation stays inline even
+	// when an entire pack overlaps in a single bucket.
+	if agents.len() <= 128 {
+		accumulate_pushes::<true>(agents)
+	} else {
+		accumulate_pushes::<false>(agents)
+	}
+}
+
+fn accumulate_pushes<const SMALL: bool>(agents: &[(Entity, Vec2, f32)]) -> Vec<Vec2> {
 	let mut pushes = vec![Vec2::ZERO; agents.len()];
 	let bump = SoftBump::default();
-	let mut apply = |i: usize, j: usize| {
+	let apply = |i: usize, j: usize| {
 		let (a, left, ra) = agents[i];
 		let (b, right, rb) = agents[j];
 		if let Some((l, r)) = bump.pair_push(left, right, ra, rb, a, b) {
@@ -139,9 +149,51 @@ fn separation_pushes(agents: &[(Entity, Vec2, f32)]) -> Vec<Vec2> {
 	};
 
 	// A one-axis sweep degenerates into all pairs for a column of animals.
-	// Bucket on both axes, chaining indices to avoid an allocation per bucket.
+	// Use the widest possible pair gap as the cell size on both axes.
 	let max_radius = agents.iter().map(|a| a.2).filter(|r| r.is_finite()).fold(0.0, f32::max);
 	let width = bump.min_separation.max(2. * max_radius);
+	if SMALL {
+		bitset_pairs(agents, width, apply);
+	} else {
+		grid_pairs(agents, width, apply);
+	}
+	pushes
+}
+
+fn bitset_pairs(agents: &[(Entity, Vec2, f32)], width: f32, mut apply: impl FnMut(usize, usize)) {
+	// For up to 128 agents, keep one bit per agent in each axis
+	// bucket. Wrapping only adds distant candidates, which pair_push rejects.
+	// Reading low bits first preserves the entity order without sorting.
+	let mut columns = [0_u128; 64];
+	let mut rows = [0_u128; 64];
+	let mut cells = [(0, 0); 128];
+	let mut valid = 0_u128;
+	for (i, &(_, center, radius)) in agents.iter().enumerate() {
+		if !center.is_finite() || !radius.is_finite() {
+			continue;
+		}
+		let key = (center / width).floor().as_ivec2();
+		let (x, z) = (key.x as usize & 63, key.y as usize & 63);
+		cells[i] = (x, z);
+		columns[x] |= 1 << i;
+		rows[z] |= 1 << i;
+		valid |= 1 << i;
+	}
+	let neighbors =
+		|bins: &[u128; 64], at: usize| bins[(at + 63) & 63] | bins[at] | bins[(at + 1) & 63];
+	while valid != 0 {
+		let i = valid.trailing_zeros() as usize;
+		valid &= valid - 1;
+		let (x, z) = cells[i];
+		let mut nearby = valid & neighbors(&columns, x) & neighbors(&rows, z);
+		while nearby != 0 {
+			apply(i, nearby.trailing_zeros() as usize);
+			nearby &= nearby - 1;
+		}
+	}
+}
+
+fn grid_pairs(agents: &[(Entity, Vec2, f32)], width: f32, mut apply: impl FnMut(usize, usize)) {
 	let mut heads = bevy::platform::collections::HashMap::with_capacity(agents.len());
 	let mut next = vec![agents.len(); agents.len()];
 	let mut nearby = Vec::new();
@@ -175,7 +227,6 @@ fn separation_pushes(agents: &[(Entity, Vec2, f32)]) -> Vec<Vec2> {
 			apply(i, j);
 		}
 	}
-	pushes
 }
 
 #[cfg(test)]
@@ -195,7 +246,7 @@ mod tests {
 
 	#[test]
 	fn crowd_pushes_match_all_pairs_in_entity_order() {
-		for n in [12, 128, 1024] {
+		for n in [0, 1, 12, 63, 64, 65, 127, 128, 129, 1024] {
 			let agents: Vec<_> = (0..n)
 				.map(|i| {
 					let center = if i % 23 == 0 {
@@ -216,6 +267,33 @@ mod tests {
 				}
 			}
 			assert_eq!(separation_pushes(&agents), expected);
+		}
+	}
+
+	#[test]
+	fn wrapped_buckets_keep_neighbors_and_reject_distant_aliases() {
+		let agents = [
+			(entity(1), Vec2::new(-0.5, -0.5), 0.4),
+			(entity(2), Vec2::new(0.5, 0.5), 0.4),
+			(entity(3), Vec2::new(128.5, 128.5), 0.4),
+		];
+		let pushes = separation_pushes(&agents);
+		assert_ne!(pushes[0], Vec2::ZERO);
+		assert_eq!(pushes[0], -pushes[1]);
+		assert_eq!(pushes[2], Vec2::ZERO);
+	}
+
+	#[test]
+	fn invalid_agents_do_not_poison_pushes() {
+		for n in [4, 129] {
+			let mut agents: Vec<_> =
+				(0..n).map(|i| (entity(i + 1), Vec2::splat(10.0 * i as f32), 0.4)).collect();
+			agents[1].1 = Vec2::X;
+			agents[2].1.x = f32::NAN;
+			agents[3].2 = f32::INFINITY;
+			let pushes = separation_pushes(&agents);
+			assert_eq!(&pushes[..2], separation_pushes(&agents[..2]).as_slice());
+			assert!(pushes[2..].iter().all(|push| *push == Vec2::ZERO));
 		}
 	}
 

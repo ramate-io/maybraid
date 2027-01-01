@@ -153,7 +153,7 @@ pub struct WeightedGrove {
 	pub weight: f32,
 }
 
-/// Four forest layers (no ground cover). Each is a Bucket Throw including `None`.
+/// Four weighted forest layers. Only explicit `None` buckets leave a layer empty.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ForestLayering {
 	pub kind: LayeringKind,

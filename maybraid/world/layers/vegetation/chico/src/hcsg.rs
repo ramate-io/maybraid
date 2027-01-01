@@ -678,9 +678,9 @@ mod tests {
 
 	// Under contention the worker can idle before all four covered tiles
 	// reach presentation. Wait for the actual fixture before inspecting it.
-	fn settle_origin(app: &mut App) -> anyhow::Result<()> {
+	fn settle_origin(app: &mut App, layering: LayeringKind) -> anyhow::Result<()> {
 		settle(app)?;
-		let expected = selected_layers(LayeringKind::LushJungle);
+		let expected = selected_layers(layering);
 		SettlePresentation::layer_integration(IDLE).wait_until(app, 64, |app| {
 			covered_layers(app).is_ok_and(|tiles| {
 				tiles.len() == 4 && tiles.values().all(|layers| layers == &expected)
@@ -752,7 +752,7 @@ mod tests {
 	#[test]
 	fn the_neighborhood_grows_the_selected_layers_on_the_ground() -> anyhow::Result<()> {
 		let (mut app, _lock) = app(Vec3::ZERO);
-		settle_origin(&mut app)?;
+		settle_origin(&mut app, LayeringKind::LushJungle)?;
 
 		let expected_layers = selected_layers(LayeringKind::LushJungle);
 		wait_for_grove_state(&mut app, |app| {
@@ -789,7 +789,7 @@ mod tests {
 	#[test]
 	fn groves_stand_on_the_surface() -> anyhow::Result<()> {
 		let (mut app, _lock) = app(Vec3::ZERO);
-		settle_origin(&mut app)?;
+		settle_origin(&mut app, LayeringKind::LushJungle)?;
 
 		let storage = app.world().resource::<hcsg::HcsgStorage>().clone();
 		let mut checked = 0;
@@ -890,11 +890,11 @@ mod tests {
 	#[test]
 	fn a_restart_reselects_every_grove() -> anyhow::Result<()> {
 		let (mut app, _lock) = app(Vec3::ZERO);
-		settle_origin(&mut app)?;
+		settle_origin(&mut app, LayeringKind::LushJungle)?;
 		let before: BTreeMap<Id, Version> = versions(&mut app).into_iter().collect();
 
 		select(&mut app, LayeringKind::Meadowland);
-		settle(&mut app)?;
+		settle_origin(&mut app, LayeringKind::Meadowland)?;
 
 		for layers in covered_layers(&mut app)?.values() {
 			assert_eq!(*layers, selected_layers(LayeringKind::Meadowland));
