@@ -41,7 +41,7 @@ fn rock_exclusions(
 	storage: &lod::hcsg::HcsgStorage,
 	id: lod::gen::Id,
 ) -> Result<Option<RockExclusion>, Pending> {
-	type Development = richmond::RichmondDevelopment<Ground>;
+	type Settlement = richmond::Settlement<Ground>;
 	let padded = storage
 		.try_entry::<PaddedTerrain<Ground>>(id)
 		.map_err(|_| Pending::Busy)?
@@ -50,21 +50,21 @@ fn rock_exclusions(
 		return Ok(None);
 	}
 	let ids = storage
-		.try_overlapping::<Development>(padded.bounds)
+		.try_overlapping::<Settlement>(padded.bounds)
 		.map_err(|_| Pending::Busy)?;
-	let sites = storage.try_entries::<Development>(&ids).map_err(|_| Pending::Busy)?;
-	let developments: Vec<_> = sites
+	let sites = storage.try_entries::<Settlement>(&ids).map_err(|_| Pending::Busy)?;
+	let settlements: Vec<_> = sites
 		.into_iter()
 		.flatten()
 		.map(|e| e.value)
-		.filter(|d| !d.pads().is_empty())
+		.filter(|d| d.pad_complexes().next().is_some())
 		.collect();
-	if developments.is_empty() {
+	if settlements.is_empty() {
 		return Err(Pending::Missing);
 	}
 	Ok(Some(Box::new(move |block| {
 		let radius = block.half.xz().length() + block.half.y * block.dip.sin().abs();
-		developments
+		settlements
 			.iter()
 			.flat_map(|site| site.pad_complexes())
 			.flat_map(|complex| &complex.pads)

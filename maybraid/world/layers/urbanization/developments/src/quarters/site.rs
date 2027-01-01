@@ -14,6 +14,19 @@ pub struct QuarterSite {
 }
 
 impl QuarterKind {
+	/// Local street endpoint on the requested side. Overlap the floor
+	/// slightly to avoid a seam. Ring Hall has only a +Z entrance.
+	pub fn street_entrance(self, positive_z: bool) -> Option<Vec2> {
+		let sign = if positive_z { 1. } else { -1. };
+		match self {
+			Self::Bourse => Some(Vec2::new(0., sign * 36.5)),
+			Self::IronHall => Some(Vec2::new(-1.4, sign * 36.5)),
+			Self::Halles if positive_z => Some(Vec2::new(0., 32.)),
+			Self::Exchange => Some(Vec2::new(0., sign * 46.5)),
+			_ => None,
+		}
+	}
+
 	/// Half extents of the main structure used to set the street datum.
 	pub fn foundation(self) -> Vec2 {
 		match self {
@@ -70,6 +83,37 @@ impl QuarterKind {
 			return None;
 		}
 		Some(QuarterSite { kind: self, center, yaw, pad, seed })
+	}
+}
+
+impl super::Quarter {
+	/// Pave a north-south street in local coordinates. Each straight reach
+	/// contributes a single supporting block to the usual collision bake.
+	pub fn pave_street(&mut self, path: [bevy_math::Vec3; 4], half_width: f32) {
+		use super::{flagstone, Finish};
+		use bevy_math::{vec3, Quat, Vec3};
+		for [start, finish] in path.array_windows().copied() {
+			let delta = finish - start;
+			let rotation = Quat::from_rotation_x(-(delta.y / delta.z).atan());
+			let top = (start + finish) * 0.5 + Vec3::Y * 0.02;
+			let up = rotation * Vec3::Y;
+			// A continuous structural slab per reach, with flush stone edging.
+			let length = delta.length() + 0.024;
+			self.rot(
+				top - up * 0.23,
+				vec3(2. * half_width, 0.46, length),
+				rotation,
+				Finish::MarketFlags.tint(0xc49b71),
+			);
+			for side in [-1., 1.] {
+				self.rot(
+					top + Vec3::X * side * (half_width - 0.16) - up * 0.008,
+					vec3(0.32, 0.04, length),
+					rotation,
+					flagstone(0x765441),
+				);
+			}
+		}
 	}
 }
 

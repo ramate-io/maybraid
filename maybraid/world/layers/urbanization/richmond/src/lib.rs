@@ -21,6 +21,7 @@ pub mod pad;
 pub mod padded;
 pub mod place;
 pub mod plugin;
+pub mod settlement;
 pub mod storage;
 
 pub use artifact::BuiltDevelopment;
@@ -54,6 +55,7 @@ pub use pad::{cell_bounds2, PadComplex, PadNode, PadPrimitive};
 pub use padded::{PaddedTerrain, TerrainWithPads};
 pub use place::{DiscoverablePlace, DiscoverablePlaceLabel, InteriorArea};
 pub use plugin::{register_richmond_plugin, RichmondDevelopmentModelsPlugin};
+pub use settlement::{Settlement, SettlementLink, SettlementRecipe};
 pub use storage::column_bounds;
 pub use urbanization_developments::{
 	yaw_about_xz, Development, DevelopmentFinish, DevelopmentFinishRole, PadParams, SiteGround,

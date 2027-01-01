@@ -1,0 +1,36 @@
+# Natural Mixed Age City (−6, 12). Cross Iron Hall, Bourse and Iron Hall on one terrace, then return.
+# Use MAYBRAID_AGENT_DIAGNOSTICS=1 and MAYBRAID_DISTRICT_LOG=1 with a fresh save.
+{"cmd":"start","xz":[-9485.659,18728.035]}
+{"cmd":"console","line":"diagnostics health 1000000"}
+{"cmd":"console","line":"sky noon"}
+{"cmd":"console","line":"diagnostics view 0 -0.08"}
+{"cmd":"wait","secs":9}
+{"cmd":"scenario","name":"discovery-market-block","mark":"start"}
+{"cmd":"goto","xz":[-9485.659,18658.035],"radius":0.6,"timeout":23,"sprint":false}
+{"cmd":"wait","secs":1.5}
+{"cmd":"goto","xz":[-9485.659,18646.035],"radius":0.6,"timeout":23,"sprint":false}
+{"cmd":"wait","secs":1.5}
+{"cmd":"goto","xz":[-9485.659,18624.035],"radius":0.6,"timeout":23,"sprint":false}
+{"cmd":"wait","secs":1.5}
+{"cmd":"goto","xz":[-9485.659,18574.035],"radius":0.6,"timeout":23,"sprint":false}
+{"cmd":"wait","secs":1.5}
+{"cmd":"goto","xz":[-9485.659,18562.035],"radius":0.6,"timeout":23,"sprint":false}
+{"cmd":"wait","secs":1.5}
+{"cmd":"goto","xz":[-9485.659,18538.035],"radius":0.6,"timeout":23,"sprint":false}
+{"cmd":"wait","secs":1.5}
+{"cmd":"goto","xz":[-9485.659,18480.035],"radius":0.6,"timeout":23,"sprint":false}
+{"cmd":"wait","secs":1.5}
+{"cmd":"console","line":"diagnostics view 3.14159 -0.12"}
+{"cmd":"wait","secs":1.5}
+{"cmd":"goto","xz":[-9485.659,18550.035],"radius":0.75,"timeout":18,"sprint":true}
+{"cmd":"wait","secs":1.5}
+{"cmd":"goto","xz":[-9485.659,18562.035],"radius":0.75,"timeout":18,"sprint":true}
+{"cmd":"wait","secs":1.5}
+{"cmd":"goto","xz":[-9485.659,18604.035],"radius":0.75,"timeout":18,"sprint":true}
+{"cmd":"wait","secs":1.5}
+{"cmd":"goto","xz":[-9485.659,18646.035],"radius":0.75,"timeout":18,"sprint":true}
+{"cmd":"wait","secs":1.5}
+{"cmd":"goto","xz":[-9485.659,18728.035],"radius":0.75,"timeout":18,"sprint":true}
+{"cmd":"wait","secs":1.5}
+{"cmd":"scenario","name":"discovery-market-block","mark":"end"}
+{"cmd":"quit"}

@@ -826,14 +826,15 @@ fn stream(
 			}
 		} else if distance < best {
 			best = distance;
-			nearest = Some((owner, plan.clone(), at, local));
+			nearest = Some((owner, site.clone(), at, local));
 		}
 	}
-	let Some((owner, plan, at, local)) = nearest else {
+	let Some((owner, site, at, local)) = nearest else {
 		return;
 	};
 	let _admit = bevy::log::tracing::info_span!("district_admit").entered();
-	let mut q = Quarter::generate(plan.kind, plan.seed);
+	let plan = &site.0;
+	let mut q = site.generate();
 	let mut district = District::default();
 	let root = kit.place(&mut commands, at, &q, plan.kind, &mut district.palette);
 	commands.entity(root).insert(ChildOf(owner));
