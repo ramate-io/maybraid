@@ -1,5 +1,5 @@
 //! Inspect inventory paint cameras in a strip. Press Escape or close the window to exit.
-use bevy::{audio::AudioPlugin, prelude::*, window::WindowResolution};
+use bevy::{prelude::*, window::WindowResolution};
 use character_items::{SkillMapKind, SkillMapSpec};
 use maybraid_skill_map::{
 	spawn_skill_map_icon_view, SkillMapId, SkillMapTileAssets, SkillMapTileMaterialPlugin,
@@ -20,8 +20,7 @@ fn main() {
 				.set(AssetPlugin {
 					file_path: format!("{}/../../assets", env!("CARGO_MANIFEST_DIR")),
 					..default()
-				})
-				.disable::<AudioPlugin>(),
+				}),
 		)
 		.add_plugins(SkillMapTileMaterialPlugin)
 		.insert_resource(ClearColor(Color::srgb(0.045, 0.096, 0.131)))

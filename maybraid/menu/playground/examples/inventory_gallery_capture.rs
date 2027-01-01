@@ -1093,7 +1093,7 @@ mod tests {
 		for inventory in capture_icon_inventories() {
 			for item in inventory.items {
 				if let Some(id) = item.tanz_id() {
-					use screen_capture::RepresentativePose;
+					use screen_capture::CaptureSubject;
 					cache
 						.insert_silhouette(tanz_user::TanzPose(id).capture_id(), Handle::default());
 				} else if let Some(label) = item.capture_id_label() {
