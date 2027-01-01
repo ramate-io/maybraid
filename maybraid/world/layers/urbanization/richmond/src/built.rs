@@ -58,9 +58,24 @@ impl<G: RichmondGround> hcsg::GenerationScheme for Built<G> {
 	}
 }
 
+/// A lightweight district plan owned by Richmond's HCSG scene.
+#[derive(bevy::prelude::Component, Clone, Debug)]
+pub struct DistrictSite(pub urbanization_developments::quarters::QuarterSite);
+
+impl DistrictSite {
+	/// Keep the street and its collision a small step above the triangulated
+	/// pad. Identical heights let the ground material break through paving.
+	pub fn transform(&self) -> Transform {
+		let plan = &self.0;
+		Transform::from_xyz(plan.center.x, plan.pad.height + 0.12, plan.center.y)
+			.with_rotation(bevy::math::Quat::from_rotation_y(plan.yaw))
+	}
+}
+
 /// Separate presentation demand keeps expensive collision geometry out of
 /// distant POI, language and furnishing queries for the same development.
 pub struct PreparedBuilt<G> {
+	district: Option<DistrictSite>,
 	hosts: Vec<PreparedHost>,
 	setting: UrbanSetting,
 	setting_at: Vec3,
@@ -75,7 +90,17 @@ impl<G> PreparedBuilt<G> {
 			.iter()
 			.map(|host| host.prepare(Some(built.setting.id)))
 			.collect();
-		Self { hosts, setting: built.setting, setting_at: built.setting_at, _ground: PhantomData }
+		let district = match &built.development {
+			BuiltDevelopment::Quarter(site) => Some(DistrictSite((**site).clone())),
+			_ => None,
+		};
+		Self {
+			district,
+			hosts,
+			setting: built.setting,
+			setting_at: built.setting_at,
+			_ground: PhantomData,
+		}
 	}
 }
 
@@ -123,6 +148,14 @@ impl<G> PreparedBuilt<G> {
 			template(move |_ctx| Ok(setting))
 			~{at}
 		})];
+		if let Some(site) = self.district.clone() {
+			children.push(Box::new(bsn! {
+				~{Name::new("district-site")}
+				template(move |_ctx| Ok(site.clone()))
+				~{Transform::IDENTITY}
+				~{bevy::prelude::Visibility::default()}
+			}));
+		}
 		children.extend(self.hosts.iter().map(|host| host.scene(lod_ref)));
 		scene_children(children)
 	}

@@ -142,6 +142,18 @@ fn exterior(p: &Instance) -> f32 {
 	}
 }
 impl Page {
+	// A single view selects all districts. Convert the shared local bounds
+	// once when admitting a page, including the district's yaw.
+	pub fn to_world_bounds(&mut self, site: Transform) {
+		let rotation = Mat3::from_quat(site.rotation).abs();
+		for bounds in &mut self.bounds {
+			let center = site.transform_point(Vec3::from_slice(&bounds[..3]));
+			let extent = rotation * Vec3::from_slice(&bounds[4..7]);
+			bounds[..3].copy_from_slice(&center.to_array());
+			bounds[4..7].copy_from_slice(&extent.to_array());
+		}
+	}
+
 	pub fn new(
 		q: &Quarter,
 		templates: &mut Templates,

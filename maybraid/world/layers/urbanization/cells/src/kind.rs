@@ -17,6 +17,10 @@ pub enum UrbanDevelopmentKind {
 	WizardsTower,
 	SkybridgeBazaar,
 	OldCityMarket,
+	PalmCourt,
+	IronHall,
+	SaffronExchange,
+	TwoSuns,
 }
 
 /// Well-known urbanization layer for a 1600 m cell.
@@ -114,10 +118,12 @@ impl UrbanizationKind {
 			],
 			Self::MixedAgeCity => vec![
 				w(Empty, 0.18),
-				w(OldCityMarket, 0.16),
+				w(OldCityMarket, 0.12),
+				w(SaffronExchange, 0.04),
 				w(SuburbanHomes, 0.14),
 				w(SingleHighrise, 0.14),
-				w(TempleComplex, 0.12),
+				w(TempleComplex, 0.09),
+				w(TwoSuns, 0.03),
 				w(LesHalles, 0.08),
 				w(ShepherdsCommune, 0.08),
 				w(SkybridgeBazaar, 0.06),
@@ -125,10 +131,12 @@ impl UrbanizationKind {
 			],
 			Self::ModernCity => vec![
 				w(Empty, 0.22),
-				w(SingleHighrise, 0.28),
+				w(SingleHighrise, 0.22),
+				w(PalmCourt, 0.06),
 				w(SuburbanHomes, 0.20),
 				w(SkybridgeBazaar, 0.18),
-				w(LesHalles, 0.08),
+				w(LesHalles, 0.05),
+				w(IronHall, 0.03),
 				w(TempleComplex, 0.04),
 			],
 		};

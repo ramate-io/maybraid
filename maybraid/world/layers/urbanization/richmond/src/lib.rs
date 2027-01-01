@@ -28,7 +28,7 @@ pub use buildings_lod::{
 	register_developments_buildings_lod_plugin, BuildingsBullseye, BuildingsCull,
 	BuildingsSpotlight, DevelopmentsBuildingsLodPlugin,
 };
-pub use built::Built;
+pub use built::{Built, DistrictSite};
 pub use cell::{
 	cell_selected, DevelopmentExtent, BUILDING_INSET, DEFAULT_LIKELIHOOD,
 	DEFAULT_SPATIAL_CORRELATION, DEVELOPMENT_CELL_SIZE,

@@ -1,8 +1,8 @@
 //! Ground-level route probes. Drive the production humanoid using normal motor
 //! requests, never set a transform after spawning. Only active for opt-in walks.
 use super::*;
+#[cfg(test)]
 use avian3d::prelude::{Collider, RigidBody};
-use lod_avian::PhysicsInteractionLayer;
 use player::{Grounded, LocomotionCapsule, MotorIntent, MotorSample, SpeedCapRequest};
 use std::{io::Write, time::Instant};
 
@@ -30,46 +30,6 @@ pub(super) fn start_simulation(mut session: ResMut<maybraid_session::SessionCapa
 }
 
 const HULL: LocomotionCapsule = LocomotionCapsule::HUMANOID;
-
-// Build fixed compound colliders only for the street storey. These belong to the
-// page that supplies its geometry and disappear when the page is evicted.
-pub(super) fn collision(commands: &mut Commands, q: &Quarter, owner: Entity) {
-	let mut cells = std::collections::BTreeMap::<(i32, i32), Vec<_>>::new();
-	for part in &q.parts {
-		let p = part.center;
-		let s = part.scale;
-		let r = part.rotation;
-		let half_y = (r.inverse() * Vec3::Y).abs().dot(s) * 0.5;
-		if p.y - half_y > 3. || p.y + half_y < -0.2 || s.min_element() <= 0. {
-			continue;
-		}
-		let shape = match part.form {
-			Form::Block | Form::Batter(_) if s.max_element() >= 0.32 && s.min_element() >= 0.06 => {
-				Collider::cuboid(s.x, s.y, s.z)
-			}
-			Form::Frustum(1000) if s.x >= 0.08 && s.y >= 0.08 => Collider::cylinder(s.x, s.y),
-			_ => continue,
-		};
-		let key = ((p.x / 8.).floor() as i32, (p.z / 8.).floor() as i32);
-		cells.entry(key).or_default().push((p, r, shape));
-	}
-	if !cells.is_empty() {
-		eprintln!(
-			"COLLISION compounds={} shapes={}",
-			cells.len(),
-			cells.values().map(Vec::len).sum::<usize>()
-		);
-	}
-	for parts in cells.into_values() {
-		commands.spawn((
-			ChildOf(owner),
-			Transform::IDENTITY,
-			RigidBody::Static,
-			PhysicsInteractionLayer::fixed_layers(),
-			Collider::compound(parts),
-		));
-	}
-}
 
 #[derive(Resource)]
 pub(super) struct Route {

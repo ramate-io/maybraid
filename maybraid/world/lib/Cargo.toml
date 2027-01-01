@@ -19,6 +19,11 @@ chain-review = ["debug-commands", "dep:projectiles"]
 memory-census = ["dep:maybraid-memory-census", "dep:render-item"]
 
 [dependencies]
+vegetation-groves = { workspace = true, features=["render"] }
+vegetation-tree-field = { workspace = true }
+building-shaders = { workspace = true }
+character-shaders = { workspace = true }
+urbanization-developments = { workspace = true }
 maybraid-memory-census = { path = "../../diagnostics/memory-census", optional = true }
 render-item = { workspace = true, optional = true }
 character-motion = { workspace = true }
@@ -132,8 +137,6 @@ maybraid-audio = { workspace = true }
 maybraid-gameplay = { workspace = true }
 tempfile = { workspace = true }
 vegetation-bush-field = { workspace = true }
-vegetation-groves = { workspace = true }
-vegetation-tree-field = { workspace = true }
 
 [lints]
 workspace = true

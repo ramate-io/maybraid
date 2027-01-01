@@ -358,7 +358,10 @@ fn urbanization_vocab(kind: UrbanizationKind) -> KindVocab {
 fn development_vocab(kind: UrbanDevelopmentKind) -> KindVocab {
 	match kind {
 		UrbanDevelopmentKind::Empty => KindVocab::heads_only(&[]),
-		UrbanDevelopmentKind::LesHalles | UrbanDevelopmentKind::OldCityMarket => {
+		UrbanDevelopmentKind::IronHall
+		| UrbanDevelopmentKind::SaffronExchange
+		| UrbanDevelopmentKind::LesHalles
+		| UrbanDevelopmentKind::OldCityMarket => {
 			KindVocab::new(&["busy", "open"], &["market", "bazaar", "exchange", "halls"])
 		}
 		UrbanDevelopmentKind::ShepherdsVillage => {
@@ -370,10 +373,10 @@ fn development_vocab(kind: UrbanDevelopmentKind) -> KindVocab {
 		UrbanDevelopmentKind::RingFort => {
 			KindVocab::new(&["ringed", "walled"], &["fort", "keep", "hold", "redoubt"])
 		}
-		UrbanDevelopmentKind::TempleComplex => {
+		UrbanDevelopmentKind::TwoSuns | UrbanDevelopmentKind::TempleComplex => {
 			KindVocab::new(&["hallowed", "walled"], &["temple", "shrine", "sanctuary", "fane"])
 		}
-		UrbanDevelopmentKind::SingleHighrise => {
+		UrbanDevelopmentKind::PalmCourt | UrbanDevelopmentKind::SingleHighrise => {
 			KindVocab::new(&["tall", "single"], &["highrise", "tower", "block", "spire"])
 		}
 		UrbanDevelopmentKind::SuburbanHomes => {

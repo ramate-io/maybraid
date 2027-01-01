@@ -72,16 +72,17 @@ impl MaterialExtension for Patch {
 	}
 }
 
-pub(super) struct DistrictPlugin;
+pub(crate) struct DistrictPlugin;
 impl Plugin for DistrictPlugin {
 	fn build(&self, app: &mut App) {
-		embedded_asset!(app, "examples", "lod/vertex.wesl");
-		embedded_asset!(app, "examples", "lod/select.wesl");
+		embedded_asset!(app, "src", "lod/vertex.wesl");
+		embedded_asset!(app, "src", "lod/select.wesl");
 		app.init_resource::<Scene>().add_plugins((
 			MaterialPlugin::<Surface>::default(),
 			MaterialPlugin::<Smooth>::default(),
 			ExtractResourcePlugin::<Scene>::default(),
 		));
+		app.add_systems(PostUpdate, super::stream.after(TransformSystems::Propagate));
 		let prime = cfg!(target_os = "macos")
 			&& std::env::var_os("MAYBRAID_QUARTER_ROUTE").is_some()
 			&& std::env::var_os("MAYBRAID_QUARTER_NO_PRIME").is_none();
@@ -111,15 +112,15 @@ impl Plugin for DistrictPlugin {
 
 #[derive(Resource, Default, Clone, ExtractResource)]
 #[extract_app(RenderApp)]
-pub(super) struct Scene {
-	pub root: Option<Entity>,
-	pub(super) pages: HashMap<Entity, Arc<Page>>,
+pub struct Scene {
+	pub preview: bool,
+	pub pages: HashMap<Entity, Arc<Page>>,
 	pub camera: [Vec4; 4],
 	pub sample: bool,
 	pub shot: &'static str,
 }
 #[derive(Default)]
-pub(super) struct Catalog {
+pub struct Catalog {
 	templates: Templates,
 	finishes: HashMap<(u32, bool), Entity>,
 	proxy: Option<Handle<Mesh>>,
@@ -188,7 +189,7 @@ impl Kit<'_> {
 		if q.parts.is_empty() {
 			return;
 		}
-		let Some(root) = self.scene.root else { return };
+		let Some(root) = palette.root else { return };
 		let catalog = &mut palette.catalog;
 		let proxy = catalog.proxy.get_or_insert_with(|| {
 			let mut m = Mesh::from(Cuboid::default());
@@ -196,7 +197,7 @@ impl Kit<'_> {
 			m.insert_attribute(Mesh::ATTRIBUTE_COLOR, vec![[1.; 4]; m.count_vertices()]);
 			self.meshes.add(m)
 		});
-		let page = Page::new(q, &mut catalog.templates, site, |part| {
+		let mut page = Page::new(q, &mut catalog.templates, site, |part| {
 			let upright = super::upright(part);
 			*catalog.finishes.entry((part.finish, upright)).or_insert_with(|| {
 				let mut entity = commands.spawn((
@@ -219,6 +220,7 @@ impl Kit<'_> {
 				entity.id()
 			})
 		});
+		page.to_world_bounds(site);
 		self.scene.pages.insert(owner, Arc::new(page));
 	}
 }

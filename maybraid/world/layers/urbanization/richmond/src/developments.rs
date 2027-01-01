@@ -24,6 +24,7 @@ use crate::config::DevelopmentConfig;
 use crate::ground::{GroundCells, RichmondGround};
 use crate::pad::{cell_center_xz, PadComplex};
 use crate::storage::overlaps_xz_strictly;
+use urbanization_developments::quarters::{QuarterKind, QuarterSite};
 
 use site::{AuthoredCourtyard, DevelopmentKind, DevelopmentSite};
 
@@ -99,6 +100,7 @@ impl<D: SiteDevelopment, G> DevelopmentCell<D, G> {
 /// One development cell over ground `G`.
 pub enum RichmondDevelopment<G> {
 	Empty(Aabb3d),
+	Quarter { cell: Aabb3d, plan: Box<QuarterSite>, pads: Vec<DevelopmentPad> },
 	LesHalles(DevelopmentCell<LesHalles, G>),
 	ShepherdsVillage(DevelopmentCell<ShepherdsVillage, G>),
 	ShepherdsCommune(DevelopmentCell<ShepherdsCommune, G>),
@@ -162,10 +164,7 @@ impl<G: RichmondGround> RichmondDevelopment<G> {
 	}
 
 	/// Development site ids in `region` whose [`RichmondDevelopment`] is filled.
-	pub fn original_filled_site_ids(
-		cx: &mut GenerationContext,
-		region: Aabb3d,
-	) -> Vec<OriginalId> {
+	pub fn original_filled_site_ids(cx: &mut GenerationContext, region: Aabb3d) -> Vec<OriginalId> {
 		cx.original_ids_for::<DevelopmentSite>(region)
 			.into_iter()
 			.filter(|OriginalId(id)| Self::builds_filled(cx, *id))
@@ -243,6 +242,34 @@ impl<G: RichmondGround> RichmondDevelopment<G> {
 		}
 		Some(match kind {
 			DevelopmentKind::Empty => return None,
+			DevelopmentKind::Quarter(kind) => {
+				if !matches!(
+					kind,
+					QuarterKind::PalmCourt
+						| QuarterKind::Exchange
+						| QuarterKind::IronHall
+						| QuarterKind::Sanctuary
+				) {
+					return None;
+				}
+				let cell = site.cell;
+				let seed = if site.authored.is_some() {
+					config.seed
+				} else {
+					config.seed ^ urbanization_developments::cell_salt(cell)
+				};
+				let plan = kind.plan(ground, cell_center_xz(cell), 0., seed)?;
+				// Richmond indexes by cell, so even the easing skirt must fit.
+				let half = Vec2::new(cell.max.x - cell.min.x, cell.max.z - cell.min.z) * 0.5;
+				if !PadParams::market().influence_half(kind.reservation()).cmple(half).all() {
+					return None;
+				}
+				Self::Quarter {
+					cell,
+					pads: vec![DevelopmentPad::from(&plan.pad)],
+					plan: Box::new(plan),
+				}
+			}
 			DevelopmentKind::LesHalles => Self::LesHalles(cell(site, config, ground)?),
 			DevelopmentKind::ShepherdsVillage => {
 				Self::ShepherdsVillage(cell(site, config, ground)?)
@@ -273,6 +300,7 @@ impl<G> RichmondDevelopment<G> {
 	pub fn cell(&self) -> Aabb3d {
 		match self {
 			Self::Empty(cell) => *cell,
+			Self::Quarter { cell, .. } => *cell,
 			Self::LesHalles(d) => d.cell,
 			Self::ShepherdsVillage(d) => d.cell,
 			Self::ShepherdsCommune(d) => d.cell,
@@ -289,6 +317,7 @@ impl<G> RichmondDevelopment<G> {
 	pub fn kind(&self) -> DevelopmentKind {
 		match self {
 			Self::Empty(_) => DevelopmentKind::Empty,
+			Self::Quarter { plan, .. } => DevelopmentKind::Quarter(plan.kind),
 			Self::LesHalles(_) => DevelopmentKind::LesHalles,
 			Self::ShepherdsVillage(_) => DevelopmentKind::ShepherdsVillage,
 			Self::ShepherdsCommune(_) => DevelopmentKind::ShepherdsCommune,
@@ -317,6 +346,7 @@ impl<G> RichmondDevelopment<G> {
 			Self::WizardsTower(d) => Some(&d.plan),
 			Self::SkybridgeBazaar(d) => Some(&d.plan),
 			Self::Empty(_)
+			| Self::Quarter { .. }
 			| Self::ShepherdsVillage(_)
 			| Self::ShepherdsCommune(_)
 			| Self::OldCityMarket(_) => None,
@@ -326,6 +356,7 @@ impl<G> RichmondDevelopment<G> {
 	pub fn pads(&self) -> &[DevelopmentPad] {
 		match self {
 			Self::Empty(_) => &[],
+			Self::Quarter { pads, .. } => pads,
 			Self::LesHalles(d) => &d.pads,
 			Self::ShepherdsVillage(d) => &d.pads,
 			Self::ShepherdsCommune(d) => &d.pads,
@@ -349,6 +380,7 @@ impl<G> RichmondDevelopment<G> {
 			Self::WizardsTower(d) => Some((&d.plan, &mut d.pads)),
 			Self::SkybridgeBazaar(d) => Some((&d.plan, &mut d.pads)),
 			Self::Empty(_)
+			| Self::Quarter { .. }
 			| Self::ShepherdsVillage(_)
 			| Self::ShepherdsCommune(_)
 			| Self::OldCityMarket(_) => None,
@@ -378,6 +410,7 @@ impl<G> RichmondDevelopment<G> {
 	pub fn built(&self) -> Option<BuiltDevelopment> {
 		match self {
 			Self::Empty(_) => None,
+			Self::Quarter { plan, .. } => Some(BuiltDevelopment::Quarter(plan.clone())),
 			Self::LesHalles(d) => d.built(),
 			Self::ShepherdsVillage(d) => d.built(),
 			Self::ShepherdsCommune(d) => d.built(),
@@ -397,6 +430,38 @@ mod tests {
 	use super::*;
 	use crate::cell::DevelopmentExtent;
 	use crate::config::DevelopmentConfig;
+
+	#[test]
+	fn quarter_recipes_fit_one_pad_and_defer_geometry() -> anyhow::Result<()> {
+		use urbanization_cells::UrbanDevelopmentKind as Kind;
+		for kind in [Kind::PalmCourt, Kind::IronHall, Kind::TwoSuns, Kind::SaffronExchange] {
+			let kind = DevelopmentKind::from(kind);
+			let cell = DevelopmentExtent::from_cell_index(0, 0).aabb();
+			let config = DevelopmentConfig::default();
+			let mut ground = crate::AuthoredDevelopment {
+				cell,
+				kinds: vec![kind],
+				height: 16.,
+				config: config.clone(),
+				courtyard: None,
+			};
+			let site = DevelopmentSite { cell, kind, authored: None };
+			let fit = RichmondDevelopment::<terrain_layer_model::OnTerrain<durham::Durham>>::fit(
+				&site,
+				&config,
+				&mut ground,
+			);
+			assert_eq!(fit.kind(), kind);
+			assert_eq!(fit.pads().len(), 1);
+			let Some(BuiltDevelopment::Quarter(plan)) = fit.built() else {
+				anyhow::bail!("missing quarter");
+			};
+			assert_eq!(plan.center, cell_center_xz(cell));
+			assert_eq!(plan.pad.height, 16.);
+			assert_eq!(plan.seed, config.seed ^ urbanization_developments::cell_salt(cell));
+		}
+		Ok(())
+	}
 
 	fn les_halles() -> RichmondDevelopment<()> {
 		let cell = DevelopmentExtent::from_cell_index(0, 0).aabb();

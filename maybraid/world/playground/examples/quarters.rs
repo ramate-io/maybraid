@@ -20,65 +20,37 @@
 //! L starts below the bridge, T at the spire stair and N inside the nave.
 //! Use OUT 73 --walk-wing for Meridian. WASD moves, arrows look, Tab switches sides,
 //! F visits the upper hall, R returns to the crossing and Escape exits.
-#[path = "quarters/arcade.rs"]
-mod arcade;
 #[path = "quarters/benchmark.rs"]
 mod benchmark;
-#[path = "quarters/district.rs"]
-mod district;
-#[path = "quarters/earth.rs"]
-mod earth;
-#[path = "quarters/giwa.rs"]
-mod giwa;
-#[path = "quarters/lod.rs"]
-mod lod;
-#[path = "quarters/palm.rs"]
-mod palm;
-#[path = "quarters/pebble.rs"]
-mod pebble;
-#[path = "quarters/planting.rs"]
-mod planting;
-#[path = "quarters/port.rs"]
-mod port;
-#[path = "quarters/shells.rs"]
-mod shells;
 #[path = "quarters/survey.rs"]
 mod survey;
 #[path = "quarters/traversal.rs"]
 mod traversal;
-#[path = "quarters/vane.rs"]
-mod vane;
 #[path = "quarters/walk.rs"]
 mod walk;
 use bevy::{
 	prelude::*,
 	render::view::screenshot::{save_to_disk, Screenshot},
 };
-use building_shaders::{
-	UrbanSurfaceMaterial, RECIPE_FABRIC, RECIPE_IRON, RECIPE_STONE, RECIPE_STUCCO,
-	RECIPE_TERRACOTTA, RECIPE_WOOD,
-};
 use durham::{CascadeChunk, DurhamSurface};
-use material_ref::MaterialRef;
 use maybraid_gameplay::GameplayPlugin;
 use maybraid_sky::{ShadowQuality, SkyClock};
+use maybraid_world::quarters::{lod, planting, port, District, Kit};
 use maybraid_world::{player_spawn_xz, WorldPlugin};
 use std::{
-	collections::{HashMap, VecDeque},
+	collections::VecDeque,
 	path::{Path, PathBuf},
 	time::Duration,
 };
 use urbanization_developments::quarters::{
-	CourtPlan, CourtRoom, EclipseHall, EclipsePlan, EclipseRoom, ExchangeGate, ExchangePaving,
-	ExchangePlan, Finish, FoldPlan, FoldRoom, Form, HollowPlan, HollowRoom, Instance,
-	MarketTradition, MeridianPlan, MeridianVault, OrraPlan, OrraRoom, OverhangPlan, PodSkin,
-	PortRoom, Quarter, QuarterKind, RainSkin, RingPlan, RingRoom, RingStyle, ShopFloor, VesperPlan,
-	VesperRoom, View, WeirFloor, WeirPlan, Wing,
+	EclipseHall, EclipsePlan, ExchangeGate, ExchangePaving, Form, HollowPlan, MarketTradition,
+	MeridianVault, Quarter, QuarterKind, RingPlan, RingStyle, View,
 };
 use world_player::PlaygroundMode;
 
 #[derive(Resource)]
 struct Study {
+	hcsg: Option<QuarterKind>,
 	bench: Option<benchmark::Run>,
 	controller: bool,
 	annex: bool,
@@ -100,6 +72,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 	let output = PathBuf::from(args.next().ok_or("expected output directory")?);
 	std::fs::create_dir_all(&output)?;
 	let seed = args.next().map(|v| v.parse()).transpose()?.unwrap_or(73);
+	let hcsg = std::env::var("MAYBRAID_HCSG_QUARTER")
+		.ok()
+		.map(|name| match name.as_str() {
+			"suns" => Ok(QuarterKind::Sanctuary),
+			"iron" => Ok(QuarterKind::IronHall),
+			"exchange" => Ok(QuarterKind::Exchange),
+			"palm" => Ok(QuarterKind::PalmCourt),
+			_ => Err("expected suns, iron, exchange or palm"),
+		})
+		.transpose()?;
 	let mut selected: Vec<_> = args.collect();
 	let bench = benchmark::Run::parse(&selected, seed)?;
 	if bench.is_some() {
@@ -311,7 +293,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 		if hillside || !series.is_empty() {
 			break;
 		}
-		if (bench.is_some() && !benchmark::Run::includes(kind))
+		if hcsg.is_some_and(|wanted| wanted != kind)
+			|| (bench.is_some() && !benchmark::Run::includes(kind))
 			|| (crown.is_some() && kind != QuarterKind::Sanctuary)
 			|| (old_chime && kind != QuarterKind::OldCity)
 			|| (iron && kind != QuarterKind::IronHall)
@@ -320,7 +303,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 		{
 			continue;
 		}
-		let mut q = if let Some(style) = crown {
+		let mut q = if hcsg.is_some() {
+			Quarter::generate(kind, seed)
+		} else if let Some(style) = crown {
 			Quarter::two_suns(seed, style)
 		} else if old_chime {
 			Quarter::legacy_chime(seed)
@@ -383,8 +368,25 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 		.and_then(SkyClock::parse_phase)
 		.unwrap_or(0.39);
 	let assets = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets");
-	let exit = App::new()
+	let mut app = App::new();
+	if let Some(kind) = hcsg {
+		// Keep one surveyed site per process. Richmond performs the real
+		// pad composition, HCSG presentation, foliage exclusions and teardown.
+		let mut config = richmond::DevelopmentConfig::from_world_seed(seed);
+		config.seed = seed;
+		app.insert_resource(richmond::AuthoredDevelopments(vec![richmond::AuthoredDevelopment {
+			cell: bevy::shape::Aabb3d::new(Vec3::new(x, 0., z), Vec3::new(110., 1., 110.)),
+			kinds: vec![richmond::DevelopmentKind::Quarter(kind)],
+			height: if kind == QuarterKind::PalmCourt { -421. } else { -423. },
+			config,
+			courtyard: None,
+		}]));
+	} else {
+		app.insert_resource(lod::Scene { preview: true, ..default() });
+	}
+	let exit = app
 		.insert_resource(Study {
+			hcsg,
 			bench,
 			controller: route.is_some(),
 			annex: std::env::var_os("MAYBRAID_QUARTER_ANNEX").is_some(),
@@ -431,14 +433,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 				},
 			)),
 		})
-		.insert_resource(chico::hcsg::ForestClearings(vec![if hillside {
-			Rect::from_center_size(
-				Vec2::new(x, z),
-				Vec2::splat(if bridges && !earlier { 156. } else { 100. }),
-			)
+		.insert_resource(chico::hcsg::ForestClearings(if hcsg.is_some() {
+			vec![]
 		} else {
-			Rect::new(21522., 20676., 21768., 20902.)
-		}]))
+			vec![if hillside {
+				Rect::from_center_size(
+					Vec2::new(x, z),
+					Vec2::splat(if bridges && !earlier { 156. } else { 100. }),
+				)
+			} else {
+				Rect::new(21522., 20676., 21768., 20902.)
+			}]
+		}))
 		.insert_resource(player_spawn_xz(Some(Vec2::new(x, z))))
 		.insert_resource(ShadowQuality::Low)
 		.add_plugins(
@@ -470,7 +476,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 		)
 		.add_plugins(WorldPlugin::game())
 		.add_plugins(GameplayPlugin)
-		.add_plugins(lod::DistrictPlugin)
 		.insert_resource(PlaygroundMode::Free)
 		.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(Duration::from_secs_f32(
 			1. / 60.,
@@ -496,563 +501,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 	Ok(())
 }
 
-fn rgb(n: u32) -> Color {
-	Color::srgb_u8((n >> 16) as u8, (n >> 8) as u8, n as u8)
-}
-
-// Metallic fraction, perceptual roughness and clearcoat strength.
-fn smooth_finish(kind: Finish) -> Option<(f32, f32, f32)> {
-	match kind {
-		Finish::Matte => Some((0., 0.81, 0.)),
-		Finish::Glow => Some((0., 0.5, 0.)),
-		Finish::Glaze => Some((0.04, 0.37, 0.28)),
-		Finish::Porcelain => Some((0.02, 0.27, 0.31)),
-		_ => None,
-	}
-}
-
-fn fold_mesh(skin: urbanization_developments::quarters::FoldSkin, coarse: bool) -> Mesh {
-	let mut sweep = palm::Sweep::default();
-	sweep.rail(skin.steps(coarse), skin.closed(), |t| skin.section(t));
-	sweep.finish()
-}
-
-fn rain_mesh(skin: RainSkin, coarse: bool) -> Mesh {
-	let mut sweep = palm::Sweep::default();
-	sweep.rail(skin.steps(coarse), false, |t| skin.section(t));
-	sweep.finish()
-}
-
-fn pod_mesh(skin: PodSkin, coarse: bool) -> Mesh {
-	let mut sweep = palm::Sweep::default();
-	let n = skin.steps(coarse);
-	sweep.rail(n, skin.closed(), |t| skin.section(t));
-	let mut mesh = sweep.finish();
-	if matches!(skin, PodSkin::Mantle | PodSkin::Shade) {
-		let Some(bevy::mesh::VertexAttributeValues::Float32x3(points)) =
-			mesh.attribute(Mesh::ATTRIBUTE_POSITION)
-		else {
-			unreachable!()
-		};
-		let paint = points
-			.iter()
-			.map(|&[x, y, z]| {
-				if skin == PodSkin::Shade {
-					// Mirror about the centre seam. Each scallop carries one repeat.
-					[
-						x.atan2(z).abs() * (0.9 / std::f32::consts::PI),
-						if y < 4. { 1. } else { 0. },
-						0.,
-						1.,
-					]
-				} else {
-					[x, y.min(1.), z, 1.]
-				}
-			})
-			.collect::<Vec<_>>();
-		mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, paint);
-	}
-	mesh
-}
-
-fn shape(form: Form) -> Mesh {
-	match form {
-		Form::Arc { degrees, inner } => earth::arc(degrees, inner),
-		Form::Palm(skin) => palm::skin(skin),
-		Form::Fold(skin) => fold_mesh(skin, false),
-		Form::Rain(skin) => rain_mesh(skin, false),
-		Form::Hull(skin) => port::hull(skin, false),
-		Form::Firmament => earth::firmament(),
-		Form::Pod(skin) => pod_mesh(skin, false),
-		Form::Shard => earth::shard(),
-		Form::Horn(skin) => earth::horn(skin, false),
-		Form::Batter(top) => earth::batter(top as f32 / 100.),
-		Form::Vault => earth::vault(),
-		Form::Giwa(part) => giwa::roof(part),
-		Form::Block => Cuboid::default().into(),
-		Form::Runner => {
-			let mut mesh = Mesh::from(Cuboid::default());
-			let Some(bevy::mesh::VertexAttributeValues::Float32x3(points)) =
-				mesh.attribute(Mesh::ATTRIBUTE_POSITION)
-			else {
-				unreachable!()
-			};
-			let paint =
-				points.iter().map(|&[x, _, z]| [z + 0.5, x + 0.5, 0., 1.]).collect::<Vec<_>>();
-			mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, paint);
-			mesh
-		}
-		Form::Blade => shells::shell(true),
-		Form::Crown => shells::crown(),
-		Form::Boulder => shells::shell(false),
-		Form::Ledge => earth::ledge(),
-		Form::RiverHouse => pebble::mesh(false),
-		Form::SunVane(skin) => vane::leaf(skin),
-		Form::Arcade(kind) => arcade::mesh(kind),
-		Form::Awning => shells::awning(),
-		Form::Ware(kind) => shells::ware(kind, 20),
-		Form::Sail(rise) => shells::sail(rise as f32 / 100.),
-		Form::Ring(tube) => {
-			let r = tube as f32 / 1000.;
-			Torus::new(1. - r, 1. + r)
-				.mesh()
-				.major_resolution(48)
-				.minor_resolution(10)
-				.build()
-		}
-		Form::Ellipsoid => Sphere::new(1.).mesh().uv(24, 14),
-		Form::Frustum(top) => {
-			ConicalFrustum { radius_top: top as f32 / 1000., radius_bottom: 1., height: 1. }
-				.mesh()
-				.resolution(24)
-				.build()
-		}
-	}
-}
-
-fn upright(p: &Instance) -> bool {
-	let kind = p.finish_kind();
-	let upright = kind == Finish::Wood
-		&& p.scale.y > 1.35 * p.scale.x.max(p.scale.z)
-		&& (p.rotation * Vec3::Y).y.abs() > 0.85;
-	upright
-}
-fn smooth_material(p: &Instance, (metal, rough, coat): (f32, f32, f32)) -> StandardMaterial {
-	let kind = p.finish_kind();
-	let base = rgb(p.finish);
-	// Smooth finishes use the hardware PBR path. There is no
-	// height intersection or relief normal on the glazed ceramic.
-	let mut mat = StandardMaterial { base_color: base, ..default() };
-	if kind == Finish::Porcelain {
-		// Light passes through the fired insert. Keep its depth in the opaque patch pass.
-		mat.diffuse_transmission = 0.37;
-	}
-	if kind == Finish::Glow {
-		mat.emissive = base.to_linear() * 5.;
-	}
-	mat.metallic = metal;
-	mat.perceptual_roughness = rough;
-	mat.clearcoat = coat;
-	mat.clearcoat_perceptual_roughness = 0.18;
-	mat
-}
-fn surface_material(
-	p: &Instance,
-	upright: bool,
-	site: Transform,
-	field: &Option<Handle<Image>>,
-) -> UrbanSurfaceMaterial {
-	let kind = p.finish_kind();
-	let base = rgb(p.finish);
-	let recipe = match kind {
-		Finish::Brass | Finish::Alloy | Finish::BandedAlloy => RECIPE_IRON,
-		Finish::Stone
-		| Finish::Marble
-		| Finish::RiverRock
-		| Finish::RiverGravel
-		| Finish::RiverBoulder
-		| Finish::Outcrop
-		| Finish::Ashlar
-		| Finish::Basalt
-		| Finish::Tessera
-		| Finish::Flagstone
-		| Finish::StreetFlags
-		| Finish::MarketFlags
-		| Finish::Pavers => RECIPE_STONE,
-		Finish::Wood => RECIPE_WOOD,
-		Finish::Tile | Finish::Enamel => RECIPE_TERRACOTTA,
-		Finish::Cloth | Finish::Linen | Finish::Sailcloth | Finish::Brocade => RECIPE_FABRIC,
-		_ => RECIPE_STUCCO,
-	};
-	let accent = match kind {
-		Finish::Cloth => rgb(0xcca86e),
-		Finish::Marble => rgb(0x604e50),
-		Finish::Tessera => rgb(0xdbab60),
-		Finish::Brass => rgb(0x497264),
-		Finish::Alloy | Finish::BandedAlloy => rgb(0x8e5031),
-		Finish::WornLime => {
-			let c = base.to_linear();
-			Color::linear_rgb(0.38 * c.red, 0.27 * c.green, 0.19 * c.blue)
-		}
-		_ => Color::from(base.to_linear() * 0.52),
-	};
-	let roughness = match kind {
-		Finish::Lacquer => 0.49,
-		Finish::Brass => 0.41,
-		Finish::Alloy | Finish::BandedAlloy => 0.54,
-		_ => 0.,
-	};
-	// Recipe scalar four selects the stone cut or timber grain.
-	let profile = match kind {
-		Finish::RiverRock | Finish::RiverGravel => 8.,
-		Finish::Outcrop => 9.,
-		Finish::RiverBoulder => 10.,
-		Finish::Marble => 1.,
-		Finish::Ashlar => 2.,
-		Finish::Basalt => 3.,
-		Finish::Tessera => 4.,
-		Finish::Flagstone | Finish::StreetFlags => 5.,
-		Finish::Brocade => 3.,
-		Finish::Pavers => 6.,
-		Finish::MarketFlags => 7.,
-		Finish::Nacre => 8.,
-		Finish::HullPaint => 9.,
-		Finish::Enamel => 1.,
-		Finish::Cast | Finish::Linen => 1.,
-		Finish::Frit | Finish::Sailcloth => 2.,
-		Finish::Window => 3.,
-		Finish::CollectorPane => 4.,
-		Finish::Pool => 5.,
-		Finish::Slate => 6.,
-		Finish::Spill => 7.,
-		_ if upright => 1.,
-		_ => 0.,
-	};
-	let parameters = if matches!(kind, Finish::RiverRock | Finish::RiverGravel) {
-		Vec2::new(if kind == Finish::RiverRock { 0.355 } else { 0.191 }, 0.)
-	} else if kind == Finish::WornLime {
-		// Smaller flakes, more exposed clay. The existing lime height and
-		// pigment functions read the same two controls.
-		Vec2::new(0.48, 0.89)
-	} else if matches!(kind, Finish::Pavers | Finish::MarketFlags) {
-		(site.rotation * Vec3::X).xz()
-	} else {
-		Vec2::ZERO
-	};
-	let mut surface = UrbanSurfaceMaterial::from_material_ref(
-		&MaterialRef::named(recipe).with_palette([base, accent]).with_scalars([
-			roughness,
-			parameters.x,
-			parameters.y,
-			profile,
-		]),
-	);
-	// Select the original relief and sky bounce per finish. The district
-	// field switches iron to brushed sheet and low flags to court paving.
-	let weathered = matches!(kind, Finish::BandedAlloy | Finish::WornLime | Finish::StreetFlags);
-	if let Some(map) = field.as_ref().filter(|_| !weathered) {
-		surface.params.site = site.translation.extend(1. / district::SPAN);
-		surface.district = Some(map.clone());
-	}
-	surface
-}
-#[derive(bevy::ecs::system::SystemParam)]
-struct Kit<'w> {
-	patch_smooth: ResMut<'w, Assets<lod::Smooth>>,
-	patch_surfaces: ResMut<'w, Assets<lod::Surface>>,
-	scene: ResMut<'w, lod::Scene>,
-	adapter: Res<'w, bevy::render::renderer::RenderAdapter>,
-	device: Res<'w, bevy::render::renderer::RenderDevice>,
-	images: ResMut<'w, Assets<Image>>,
-	meshes: ResMut<'w, Assets<Mesh>>,
-	surfaces: ResMut<'w, Assets<UrbanSurfaceMaterial>>,
-	smooth: ResMut<'w, Assets<StandardMaterial>>,
-}
-// The district and all its active storeys share the same asset handles.
-#[derive(Default)]
-struct Palette {
-	catalog: lod::Catalog,
-	field: Option<Handle<Image>>,
-	meshes: HashMap<Form, Handle<Mesh>>,
-	surfaces: HashMap<(u32, bool), Handle<UrbanSurfaceMaterial>>,
-	polished: HashMap<u32, Handle<StandardMaterial>>,
-}
-
-impl Kit<'_> {
-	fn place(
-		&mut self,
-		commands: &mut Commands,
-		site: Transform,
-		q: &Quarter,
-		kind: QuarterKind,
-		palette: &mut Palette,
-	) -> Entity {
-		let field = (q.hollow.is_some()
-			|| matches!(
-				kind,
-				QuarterKind::PalmCourt
-					| QuarterKind::LoomGate
-					| QuarterKind::BlackWeir
-					| QuarterKind::Exchange
-					| QuarterKind::Fold
-					| QuarterKind::Raincourt
-					| QuarterKind::Choir
-					| QuarterKind::Meridian
-					| QuarterKind::Eclipse
-					| QuarterKind::Sanctuary
-					| QuarterKind::Halles
-					| QuarterKind::Bourse
-					| QuarterKind::IronHall
-			))
-		.then(|| self.images.add(district::bake(q, site.rotation)));
-		*palette = Palette { field, ..default() };
-		let root = commands.spawn((site, Visibility::default())).id();
-		if kind != QuarterKind::OldCity || q.hollow.is_some() {
-			palette.catalog.enable(&self.adapter, &self.device, kind);
-		}
-		*self.scene = lod::Scene { root: palette.catalog.enabled.then_some(root), ..default() };
-		self.populate(commands, site, q, root, palette);
-		root
-	}
-
-	fn populate(
-		&mut self,
-		commands: &mut Commands,
-		site: Transform,
-		q: &Quarter,
-		root: Entity,
-		palette: &mut Palette,
-	) {
-		if std::env::var_os("MAYBRAID_QUARTER_ROUTE").is_some() {
-			traversal::collision(commands, q, root);
-		}
-		if palette.catalog.enabled {
-			self.add_page(commands, site, q, root, palette);
-		} else {
-			let Palette { meshes, surfaces, polished, field, .. } = palette;
-			for p in &q.parts {
-				let mesh = meshes.entry(p.form).or_insert_with(|| {
-					self.meshes.add(if field.is_some() && p.form == Form::Crown {
-						palm::spray()
-					} else {
-						shape(p.form)
-					})
-				});
-				let mut entity = commands.spawn((
-					ChildOf(root),
-					Mesh3d(mesh.clone()),
-					Transform { translation: p.center, scale: p.scale, rotation: p.rotation },
-				));
-				let kind = p.finish_kind();
-
-				if let Some((metal, rough, coat)) = smooth_finish(kind) {
-					let handle = polished.entry(p.finish).or_insert_with(|| {
-						self.smooth.add(smooth_material(p, (metal, rough, coat)))
-					});
-					entity.insert(MeshMaterial3d(handle.clone()));
-				} else {
-					let upright = upright(p);
-					let handle = surfaces.entry((p.finish, upright)).or_insert_with(|| {
-						self.surfaces.add(surface_material(p, upright, site, field))
-					});
-					entity.insert(MeshMaterial3d(handle.clone()));
-				}
-			}
-		}
-		for lamp in &q.lamps {
-			commands.spawn((
-				ChildOf(root),
-				Transform::from_translation(lamp.at),
-				PointLight {
-					color: rgb(lamp.color),
-					intensity: lamp.intensity,
-					range: lamp.range,
-					..default()
-				},
-			));
-		}
-	}
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-enum Address {
-	Weir(WeirFloor),
-	Court(CourtRoom),
-	Shop(ShopFloor),
-	Fold(FoldRoom),
-	Orra(OrraRoom),
-	Vesper(VesperRoom),
-	Port(PortRoom),
-	Eclipse(EclipseRoom),
-	Ring(RingRoom),
-	Overhang(Wing),
-	Hollow(HollowRoom),
-}
-
 #[derive(Default)]
 struct Capture {
+	district: District,
 	frame: u32,
 	drawn: u32,
 	dwell: Option<std::time::Instant>,
-	root: Option<Entity>,
 	views: VecDeque<View>,
-	palette: Palette,
-	weir: Option<Box<WeirPlan>>,
 	last_eye: Option<Vec3>,
-	court: Option<Box<CourtPlan>>,
-	exchange: Option<Box<ExchangePlan>>,
-	fold: Option<Box<FoldPlan>>,
-	orra: Option<Box<OrraPlan>>,
-	vesper: Option<Box<VesperPlan>>,
-	ports: Option<Box<MeridianPlan>>,
-	eclipse: Option<EclipsePlan>,
-	ring: Option<RingPlan>,
-	overhang: Option<OverhangPlan>,
-	hollow: Option<HollowPlan>,
-	floors: HashMap<Address, Entity>,
-}
-
-impl Capture {
-	fn select_interiors(
-		&mut self,
-		commands: &mut Commands,
-		kit: &mut Kit,
-		site: Transform,
-		eye: Vec3,
-	) {
-		let Some(root) = self.root else {
-			return;
-		};
-		let selected: Vec<Address> = if let Some(plan) = self.weir.as_ref() {
-			let previous: Vec<_> = self
-				.floors
-				.keys()
-				.filter_map(|k| if let Address::Weir(id) = k { Some(*id) } else { None })
-				.collect();
-			let floors = if self.palette.catalog.enabled {
-				plan.prefetch(eye, &previous)
-			} else {
-				plan.select(eye, &previous)
-			};
-			floors.into_iter().map(Address::Weir).collect()
-		} else if let Some(plan) = &self.exchange {
-			let previous: Vec<_> = self
-				.floors
-				.keys()
-				.filter_map(|id| if let Address::Shop(k) = id { Some(*k) } else { None })
-				.collect();
-			plan.select(eye, &previous).into_iter().map(Address::Shop).collect()
-		} else if let Some(plan) = &self.fold {
-			let previous: Vec<_> = self
-				.floors
-				.keys()
-				.filter_map(|id| if let Address::Fold(k) = id { Some(*k) } else { None })
-				.collect();
-			plan.select(eye, &previous).into_iter().map(Address::Fold).collect()
-		} else if let Some(plan) = &self.hollow {
-			let previous: Vec<_> = self
-				.floors
-				.keys()
-				.filter_map(|id| if let Address::Hollow(k) = id { Some(*k) } else { None })
-				.collect();
-			plan.select(eye, &previous).into_iter().map(Address::Hollow).collect()
-		} else if let Some(plan) = &self.overhang {
-			let previous: Vec<_> = self
-				.floors
-				.keys()
-				.filter_map(|id| if let Address::Overhang(k) = id { Some(*k) } else { None })
-				.collect();
-			plan.select(eye, &previous).into_iter().map(Address::Overhang).collect()
-		} else if let Some(plan) = &self.ring {
-			let previous: Vec<_> = self
-				.floors
-				.keys()
-				.filter_map(|id| if let Address::Ring(k) = id { Some(*k) } else { None })
-				.collect();
-			plan.select(eye, &previous).into_iter().map(Address::Ring).collect()
-		} else if let Some(plan) = &self.eclipse {
-			let previous: Vec<_> = self
-				.floors
-				.keys()
-				.filter_map(|id| if let Address::Eclipse(k) = id { Some(*k) } else { None })
-				.collect();
-			plan.select(eye, &previous).into_iter().map(Address::Eclipse).collect()
-		} else if let Some(plan) = &self.ports {
-			let previous: Vec<_> = self
-				.floors
-				.keys()
-				.filter_map(|id| if let Address::Port(k) = id { Some(*k) } else { None })
-				.collect();
-			plan.select(eye, &previous).into_iter().map(Address::Port).collect()
-		} else if let Some(plan) = &self.vesper {
-			let previous: Vec<_> = self
-				.floors
-				.keys()
-				.filter_map(|id| if let Address::Vesper(k) = id { Some(*k) } else { None })
-				.collect();
-			plan.select(eye, &previous).into_iter().map(Address::Vesper).collect()
-		} else if let Some(plan) = &self.orra {
-			let previous: Vec<_> = self
-				.floors
-				.keys()
-				.filter_map(|id| if let Address::Orra(k) = id { Some(*k) } else { None })
-				.collect();
-			plan.select(eye, &previous).into_iter().map(Address::Orra).collect()
-		} else if let Some(plan) = &self.court {
-			let previous: Vec<_> = self
-				.floors
-				.keys()
-				.filter_map(|id| if let Address::Court(k) = id { Some(*k) } else { None })
-				.collect();
-			plan.select(eye, &previous).into_iter().map(Address::Court).collect()
-		} else {
-			Vec::new()
-		};
-		self.floors.retain(|id, entity| {
-			if selected.contains(id) {
-				return true;
-			}
-			kit.scene.remove(*entity);
-			commands.entity(*entity).despawn();
-			false
-		});
-		for id in selected {
-			let std::collections::hash_map::Entry::Vacant(slot) = self.floors.entry(id) else {
-				continue;
-			};
-			let detail = match id {
-				Address::Weir(key) => {
-					let Some(plan) = &self.weir else { continue };
-					plan.detail(key)
-				}
-				Address::Shop(key) => {
-					let Some(plan) = &self.exchange else { continue };
-					plan.detail(key)
-				}
-				Address::Fold(key) => {
-					let Some(plan) = &self.fold else { continue };
-					plan.detail(key)
-				}
-				Address::Hollow(key) => {
-					let Some(plan) = &self.hollow else { continue };
-					plan.detail(key)
-				}
-				Address::Overhang(key) => {
-					let Some(plan) = self.overhang else { continue };
-					plan.detail(key)
-				}
-				Address::Ring(key) => {
-					let Some(plan) = &self.ring else { continue };
-					plan.detail(key)
-				}
-				Address::Eclipse(key) => {
-					let Some(plan) = &self.eclipse else { continue };
-					plan.detail(key)
-				}
-				Address::Port(key) => {
-					let Some(plan) = &self.ports else { continue };
-					plan.detail(key)
-				}
-				Address::Vesper(key) => {
-					let Some(plan) = &self.vesper else { continue };
-					plan.detail(key)
-				}
-				Address::Orra(key) => {
-					let Some(plan) = &self.orra else { continue };
-					plan.detail(key)
-				}
-				Address::Court(key) => {
-					let Some(plan) = &self.court else { continue };
-					plan.detail(key)
-				}
-			};
-			let floor = commands
-				.spawn((ChildOf(root), Transform::default(), Visibility::default()))
-				.id();
-			kit.populate(commands, site, &detail, floor, &mut self.palette);
-			slot.insert(floor);
-		}
-	}
 }
 
 fn compose(
@@ -1069,6 +525,7 @@ fn compose(
 	mut pad_index: Local<usize>,
 	windows: Query<&Window>,
 	mut kit: Kit,
+	districts: Query<(&richmond::DistrictSite, &District)>,
 	mut exit: MessageWriter<AppExit>,
 ) {
 	let Ok((mut t, mut camera, mut proj)) = cameras.single_mut() else {
@@ -1081,7 +538,7 @@ fn compose(
 	}
 	if route.is_none()
 		&& capture.frame > 1000
-		&& (capture.root.is_none()
+		&& (capture.district.root.is_none()
 			|| (study.walk.is_none() && (study.bench.is_none() || capture.views.is_empty())))
 	{
 		exit.write(AppExit::error());
@@ -1091,8 +548,8 @@ fn compose(
 	clock.paused = true;
 	let ready = tiles.iter().filter(|v| *v).count();
 	let center = study.site.translation.xz();
-	if capture.root.is_none() {
-		camera.is_active = false;
+	if capture.district.root.is_none() {
+		camera.is_active = study.hcsg.is_some();
 		let height = ground.composed_height_at(center);
 		if capture.frame % 40 == 1 {
 			eprintln!("{} {ready} tiles {height:?}", capture.frame);
@@ -1104,7 +561,42 @@ fn compose(
 			return;
 		}
 	}
-	if let Some((seed, selected, tradition)) = &study.hillside {
+	let active = study.hcsg.and_then(|kind| {
+		districts
+			.iter()
+			.find(|(s, _)| s.0.kind == kind && s.0.center == study.site.translation.xz())
+	});
+	if study.hcsg.is_some() && capture.district.root.is_some() && active.is_none() {
+		eprintln!("Lost HCSG site during capture");
+		exit.write(AppExit::error());
+		return;
+	}
+	if study.hcsg.is_some() && capture.district.root.is_none() {
+		let Some((s, resident)) = active else {
+			return;
+		};
+		let Some((_, q)) = study.queue.pop_front() else {
+			exit.write(AppExit::error());
+			return;
+		};
+		study.site = s.transform();
+		capture.district.root = resident.root;
+		capture.views = q.views.into();
+		if study.controller {
+			traversal::Route::start(&mut commands, study.site, capture.views[0]);
+		}
+		eprintln!(
+			"HCSG {:?} seed={} pages={} site={:?} GPU={}",
+			s.0.kind,
+			s.0.seed,
+			kit.scene.pages.len(),
+			study.site,
+			resident.palette.catalog.enabled
+		);
+		if let Ok(w) = windows.single() {
+			eprintln!("WINDOW {:?} {:?} {:?}", w.mode, w.present_mode, w.physical_size());
+		}
+	} else if let Some((seed, selected, tradition)) = &study.hillside {
 		let site = Transform { translation: study.site.translation - Vec3::Y, ..study.site };
 		let mut survey =
 			survey::Survey { surface: &ground, origin: site.translation, rotation: site.rotation };
@@ -1153,17 +645,18 @@ fn compose(
 		if study.walk_market {
 			study.walk = Some(walk::Walk::new(&q));
 		}
-		let root = kit.place(&mut commands, site, &q, QuarterKind::OldCity, &mut capture.palette);
-		capture.hollow = q.hollow.take();
+		let root =
+			kit.place(&mut commands, site, &q, QuarterKind::OldCity, &mut capture.district.palette);
+		capture.district.hollow = q.hollow.take();
 		planting::place(&mut commands, root, site, QuarterKind::OldCity, &q);
 		study.site = site;
 		study.hillside = None;
-		capture.root = Some(root);
+		capture.district.root = Some(root);
 		capture.views = q.views.into();
 	} else if capture.views.is_empty() {
 		let Some((kind, mut q)) = study.queue.pop_front() else {
 			if let Some(run) = &study.bench {
-				if let Err(e) = run.finish(&study.output) {
+				if let Err(e) = run.finish(&study.output, study.hcsg.is_some()) {
 					eprintln!("{e}");
 					exit.write(AppExit::error());
 					return;
@@ -1280,40 +773,40 @@ fn compose(
 			}
 		}
 		study.site = site;
-		if let Some(root) = capture.root.take() {
+		if let Some(root) = capture.district.root.take() {
 			commands.entity(root).despawn();
 		}
-		capture.weir = q.weir.take();
-		capture.court = q.court.take();
-		capture.exchange = q.exchange.take();
-		capture.fold = q.fold.take();
-		capture.orra = q.orra.take();
-		capture.vesper = q.vesper.take();
-		capture.ports = q.ports.take();
-		capture.eclipse = q.eclipse.take();
-		capture.overhang = q.overhang.take();
-		if let Some(plan) = capture.overhang {
+		capture.district.weir = q.weir.take();
+		capture.district.court = q.court.take();
+		capture.district.exchange = q.exchange.take();
+		capture.district.fold = q.fold.take();
+		capture.district.orra = q.orra.take();
+		capture.district.vesper = q.vesper.take();
+		capture.district.ports = q.ports.take();
+		capture.district.eclipse = q.eclipse.take();
+		capture.district.overhang = q.overhang.take();
+		if let Some(plan) = capture.district.overhang {
 			eprintln!("Overhang seed {}", plan.0);
 		}
-		capture.ring = q.ring.take();
-		if let Some(plan) = capture.ring {
+		capture.district.ring = q.ring.take();
+		if let Some(plan) = capture.district.ring {
 			eprintln!("Ring seed {} {:?}", plan.seed(), plan.style);
 		}
-		if let Some(plan) = capture.eclipse {
+		if let Some(plan) = capture.district.eclipse {
 			eprintln!("Eclipse seed {} {:?}", plan.seed, plan.hall);
 		}
 		capture.last_eye = None;
-		capture.floors.clear();
-		let root = kit.place(&mut commands, study.site, &q, kind, &mut capture.palette);
+		capture.district.floors.clear();
+		let root = kit.place(&mut commands, study.site, &q, kind, &mut capture.district.palette);
 		if study.controller {
 			traversal::Route::start(&mut commands, study.site, q.views[0]);
 		}
-		capture.hollow = q.hollow.take();
-		if let Some(plan) = capture.ports.as_deref() {
+		capture.district.hollow = q.hollow.take();
+		if let Some(plan) = capture.district.ports.as_deref() {
 			port::cover(&mut commands, &mut kit, root, *plan);
 		}
 		planting::place(&mut commands, root, study.site, kind, &q);
-		capture.root = Some(root);
+		capture.district.root = Some(root);
 		capture.views = q.views.into();
 		capture.drawn = 0;
 		if let Ok(w) = windows.single() {
@@ -1335,12 +828,19 @@ fn compose(
 			.as_mut()
 			.map_or_else(|| capture.views[0], |w| w.view(&keys, time.delta_secs()))
 	};
-	if capture.palette.catalog.enabled {
+	if capture.district.palette.catalog.enabled {
 		let size = camera.physical_viewport_size().unwrap_or(UVec2::new(1280, 800));
-		kit.scene.view(view, size);
+		kit.scene.view(
+			View {
+				eye: study.site.transform_point(view.eye),
+				target: study.site.transform_point(view.target),
+				..view
+			},
+			size,
+		);
 		kit.scene.sample = study.audit && capture.drawn + 1 == study.still_frames;
 		if kit.scene.sample {
-			let owners = capture.palette.catalog.owners();
+			let owners = capture.district.palette.catalog.owners();
 			let lights = kit.scene.pages.values().map(|p| p.lamps).sum::<usize>();
 			eprintln!(
 				"RESIDENT {} entities={} owners={} pages={} lights={}",
@@ -1352,21 +852,21 @@ fn compose(
 			);
 		}
 	}
-	if (capture.weir.is_some()
-		|| capture.court.is_some()
-		|| capture.exchange.is_some()
-		|| capture.fold.is_some()
-		|| capture.vesper.is_some()
-		|| capture.ports.is_some()
-		|| capture.overhang.is_some()
-		|| capture.hollow.is_some()
-		|| capture.ring.is_some()
-		|| capture.eclipse.is_some()
-		|| capture.orra.is_some())
+	if (capture.district.weir.is_some()
+		|| capture.district.court.is_some()
+		|| capture.district.exchange.is_some()
+		|| capture.district.fold.is_some()
+		|| capture.district.vesper.is_some()
+		|| capture.district.ports.is_some()
+		|| capture.district.overhang.is_some()
+		|| capture.district.hollow.is_some()
+		|| capture.district.ring.is_some()
+		|| capture.district.eclipse.is_some()
+		|| capture.district.orra.is_some())
 		&& capture.last_eye != Some(view.eye)
 	{
 		capture.last_eye = Some(view.eye);
-		capture.select_interiors(&mut commands, &mut kit, study.site, view.eye);
+		capture.district.select_interiors(&mut commands, &mut kit, study.site, view.eye);
 	}
 	*t = study.site * Transform::from_translation(view.eye).looking_at(view.target, Vec3::Y);
 	if let Projection::Perspective(p) = proj.as_mut() {
@@ -1384,7 +884,7 @@ fn compose(
 			camera.physical_viewport_size().unwrap_or_default(),
 			ready,
 			&kit.scene,
-			capture.floors.len(),
+			active.map_or(capture.district.floors.len(), |(_, d)| d.floors.len()),
 		) {
 			exit.write(result);
 		}
@@ -1397,7 +897,10 @@ fn compose(
 		return;
 	}
 	if let Some(run) = &mut study.bench {
-		if !capture.palette.catalog.enabled || kit.scene.pages.is_empty() {
+		if !active
+			.map_or(capture.district.palette.catalog.enabled, |(_, d)| d.palette.catalog.enabled)
+			|| kit.scene.pages.is_empty()
+		{
 			eprintln!("Benchmark requires the GPU district catalog");
 			exit.write(AppExit::error());
 			return;
@@ -1407,7 +910,7 @@ fn compose(
 			camera.physical_viewport_size().unwrap_or_default(),
 			ready,
 			&kit.scene,
-			capture.floors.len(),
+			active.map_or(capture.district.floors.len(), |(_, d)| d.floors.len()),
 		) {
 			capture.views.pop_front();
 			capture.frame = 0;
@@ -1432,11 +935,12 @@ fn compose(
 	let settle = study.still_frames;
 	if capture.drawn == settle {
 		let file = match capture
+			.district
 			.overhang
 			.map(|p| p.0)
-			.or_else(|| capture.ring.map(RingPlan::seed))
-			.or_else(|| capture.eclipse.map(|p| p.seed))
-			.or_else(|| capture.hollow.as_ref().map(HollowPlan::seed))
+			.or_else(|| capture.district.ring.map(RingPlan::seed))
+			.or_else(|| capture.district.eclipse.map(|p| p.seed))
+			.or_else(|| capture.district.hollow.as_ref().map(HollowPlan::seed))
 		{
 			Some(seed) if study.series => format!("{}-{}.png", seed, view.name),
 			_ => format!("{}.png", view.name),

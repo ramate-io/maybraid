@@ -8,6 +8,7 @@ use lod::gen::{Id, OriginalId};
 use lod::hcsg::{self, GenerationContext};
 use procedural_common::SeededHash;
 use urbanization_cells::{SelectedUrbanization, UrbanDevelopmentKind, UrbanizationExtent};
+use urbanization_developments::quarters::QuarterKind;
 use urbanization_developments::{cell_salt, PadPlan, SiteGround};
 
 use crate::cell::{cell_selected, DevelopmentExtent};
@@ -28,12 +29,17 @@ pub enum DevelopmentKind {
 	WizardsTower,
 	SkybridgeBazaar,
 	OldCityMarket,
+	Quarter(QuarterKind),
 }
 
 impl From<UrbanDevelopmentKind> for DevelopmentKind {
 	fn from(kind: UrbanDevelopmentKind) -> Self {
 		use UrbanDevelopmentKind as U;
 		match kind {
+			U::PalmCourt => Self::Quarter(QuarterKind::PalmCourt),
+			U::IronHall => Self::Quarter(QuarterKind::IronHall),
+			U::SaffronExchange => Self::Quarter(QuarterKind::Exchange),
+			U::TwoSuns => Self::Quarter(QuarterKind::Sanctuary),
 			U::Empty => Self::Empty,
 			U::LesHalles => Self::LesHalles,
 			U::ShepherdsVillage => Self::ShepherdsVillage,
@@ -50,7 +56,7 @@ impl From<UrbanDevelopmentKind> for DevelopmentKind {
 }
 
 impl DevelopmentKind {
-	/// Every authored fill. Occupancy may still pick [`Self::Empty`].
+	/// Original lattice catalog. Quarters are selected by city recipes or explicit sites. Occupancy may still pick [`Self::Empty`].
 	pub const FILLED: [Self; 10] = [
 		Self::LesHalles,
 		Self::ShepherdsVillage,
@@ -323,7 +329,7 @@ mod tests {
 			DevelopmentKind::WizardsTower => config.wizards_tower_weight = 1.0,
 			DevelopmentKind::SkybridgeBazaar => config.skybridge_bazaar_weight = 1.0,
 			DevelopmentKind::OldCityMarket => config.old_city_market_weight = 1.0,
-			DevelopmentKind::Empty => {}
+			DevelopmentKind::Empty | DevelopmentKind::Quarter(_) => {}
 		}
 		config
 	}

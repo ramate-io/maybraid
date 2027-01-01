@@ -133,6 +133,7 @@ pub use terrain_layer_model::{terrain_streaming, TerrainStreaming};
 pub use ui::waypoints::WorldWaypoints;
 pub use vsync::{default_window_present_mode, RequestVsyncToggle, VSYNC_TOGGLE_KEY};
 pub use weapon::WorldPlayerLoadout;
+pub mod quarters;
 pub use world_layers::WorldLayersPlugin;
 pub use world_materials::{WorldMaterialLib, WorldMaterialRefPlugin};
 pub use world_player::{PlayerPhysicsEnabled, PlayerSpawnXz};
