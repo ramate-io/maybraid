@@ -2,7 +2,7 @@
 
 ![The six collectible blades at game scale](gallery/paired-relics.png)
 
-[Guard poses](gallery/guard.png) · [Routed controller study](gallery/paired-relics.mp4)
+[Discovery captures](gallery/discovery.jpg) · [Guard poses](gallery/guard.png) · [Routed controller study](gallery/paired-relics.mp4)
 
 Select a pair in the weapons queue in Standard mode. Hold LT to draw.
 Fisticuffs retains Ochre Moon (left) and Tideglass (right). Each stick points
