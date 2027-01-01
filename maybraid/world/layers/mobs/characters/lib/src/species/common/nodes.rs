@@ -180,7 +180,7 @@ pub fn eye_right(eye: EyeMesh) -> PartNode {
 fn eye_pupil_shape(eye: EyeMesh) -> f32 {
 	match eye {
 		EyeMesh::Falcon => PUPIL_SHAPE_SLIT,
-		EyeMesh::Standard => PUPIL_SHAPE_ROUND,
+		EyeMesh::Standard | EyeMesh::Ovanid => PUPIL_SHAPE_ROUND,
 	}
 }
 

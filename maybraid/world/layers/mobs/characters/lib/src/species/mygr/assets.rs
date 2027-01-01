@@ -29,16 +29,23 @@ impl MygrHeadMesh {
 pub enum MygrMouthMesh {
 	#[default]
 	CanineSnout,
+	Igny,
 }
 
 impl MygrMouthMesh {
-	pub const VALUES: &'static [Self] = &[Self::CanineSnout];
+	pub const VALUES: &'static [Self] = &[Self::CanineSnout, Self::Igny];
 
 	pub const fn label(self) -> &'static str {
-		"canine-snout"
+		match self {
+			Self::CanineSnout => "canine-snout",
+			Self::Igny => "igny",
+		}
 	}
 
 	pub const fn path(self) -> crate::assets::AssetPath {
-		MOUTH_CANINE_SNOUT
+		match self {
+			Self::CanineSnout => MOUTH_CANINE_SNOUT,
+			Self::Igny => crate::assets::AssetPath::new("characters/snouts/igny_snout.glb"),
+		}
 	}
 }

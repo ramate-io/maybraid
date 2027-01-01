@@ -1,0 +1,365 @@
+//! Player variants of the painted Kin atlas. Keep the GLB as the source of
+//! geometry and pigment. Only the binding and tailoring regions live alongside it.
+use super::{
+	gpu::{Binding, JOINTS},
+	parts::Paint,
+	runtime::Request,
+	Assemble, Cut, KinPreview, KinRecipe,
+};
+use crate::{
+	CharacterAppearance, CharacterComponents, ConceptSpecies, Layers, LocomotionCapsule, RigNode,
+};
+use bevy::{
+	asset::{io::Reader, AssetLoader, LoadContext, LoadState},
+	mesh::{Indices, VertexAttributeValues},
+	prelude::*,
+};
+use character_items::{ClothingKind, ItemColor};
+use lod::scene::LodSceneLevel;
+use std::io::{Error, ErrorKind};
+
+/// The playable mesh supplies all visible parts. Retain only the armatures
+/// that animate the character and provide its socket transforms.
+#[derive(Clone, Default)]
+pub struct PlayerRig {
+	rigs: Layers<RigNode>,
+	hull: LocomotionCapsule,
+}
+impl PlayerRig {
+	pub fn new(source: &impl CharacterComponents) -> Self {
+		Self {
+			rigs: source.rig_nodes_for_level(LodSceneLevel::High),
+			hull: source.locomotion_capsule(),
+		}
+	}
+}
+impl CharacterComponents for PlayerRig {
+	fn rig_nodes_for_level(&self, _: LodSceneLevel) -> Layers<RigNode> {
+		self.rigs.clone()
+	}
+	fn locomotion_capsule(&self) -> LocomotionCapsule {
+		self.hull
+	}
+}
+
+// IDs follow the per-vertex region byte written by travelers.py.
+mod region {
+	pub const SKIN: u8 = 1;
+	pub const PROP: u8 = 2;
+	pub const OUTER: u8 = 3;
+	pub const COAT: u8 = 4;
+	pub const SLEEVE: u8 = 5;
+	pub const CREST: u8 = 6;
+	pub const IRIS: u8 = 7;
+	pub const VEST: u8 = 8;
+	pub const LEG: u8 = 9;
+}
+use region::*;
+
+#[derive(Asset, TypePath)]
+pub(super) struct Fit {
+	regions: Vec<u8>,
+	skin: Handle<Binding>,
+}
+
+fn decode(mut data: Vec<u8>) -> Result<(Binding, Vec<u8>), Error> {
+	const HEADER: usize = JOINTS * 12;
+	if data.len() <= HEADER || !(data.len() - HEADER).is_multiple_of(9) {
+		return Err(Error::new(ErrorKind::InvalidData, "bad Kin traveler binding"));
+	}
+	let regions = data.split_off(HEADER + (data.len() - HEADER) / 9 * 8);
+	if regions.iter().any(|&id| id > LEG) {
+		return Err(Error::new(ErrorKind::InvalidData, "unknown tailoring region"));
+	}
+	Ok((Binding::decode(data)?, regions))
+}
+
+#[derive(Default, TypePath)]
+pub(super) struct Loader;
+impl AssetLoader for Loader {
+	type Asset = Fit;
+	type Settings = ();
+	type Error = Error;
+	async fn load(
+		&self,
+		reader: &mut dyn Reader,
+		_: &(),
+		ctx: &mut LoadContext<'_>,
+	) -> Result<Fit, Error> {
+		let mut bytes = Vec::new();
+		reader.read_to_end(&mut bytes).await?;
+		let (binding, regions) = decode(bytes)?;
+		Ok(Fit { regions, skin: ctx.add_labeled_asset("Skin", binding) })
+	}
+	fn extensions(&self) -> &[&str] {
+		&["traveler"]
+	}
+}
+
+#[derive(Component, Clone, Debug, PartialEq)]
+pub(super) struct Traveler {
+	species: ConceptSpecies,
+	member: u8,
+	skin: Option<Color>,
+	eyes: Color,
+	upper: Cut,
+	lower: Cut,
+	dyes: [ItemColor; 2],
+	muzzle: u8,
+	crest: u8,
+}
+
+impl CharacterAppearance {
+	/// Shared by the player, the editor, and every saved portrait. The original
+	/// assembly remains the source of the animation mailbox and sockets.
+	pub fn attach_kin(&self, commands: &mut Commands, root: Entity, hull: LocomotionCapsule) {
+		use CharacterAppearance::*;
+		if let Braidman(c) = self {
+			if let Some(recipe) = c.kin {
+				commands
+					.entity(root)
+					.insert(Assemble { recipe: recipe.fitted(&c.clothing), hull });
+			}
+			return;
+		}
+		let look = Traveler::from_appearance(self);
+		commands.entity(root).insert((look, Pending { hull, source: None }));
+	}
+}
+
+impl Traveler {
+	fn from_appearance(appearance: &CharacterAppearance) -> Self {
+		use CharacterAppearance::*;
+		macro_rules! look {
+			($c:expr,$skin:ident,$member:expr,$muzzle:expr,$crest:expr) => {{
+				let c = $c;
+				let shape = KinRecipe::dressed().fitted(&c.clothing).shape;
+				let mut dyes = [ItemColor::Natural; 2];
+				for &item in &c.clothing {
+					let layer = usize::from(item.kind() == ClothingKind::Lower);
+					dyes[layer] = c.colors.clothing_color(item);
+				}
+				let skin = c.colors.$skin;
+				Self {
+					species: appearance.species(),
+					member: ($member) % 3,
+					skin: (skin != default()).then(|| skin.color()),
+					eyes: c.colors.eyes.color(),
+					upper: shape.upper,
+					lower: shape.lower,
+					dyes,
+					muzzle: $muzzle,
+					crest: $crest,
+				}
+			}};
+		}
+		match appearance {
+			Brodler(c) => look!(c, skin, c.horns as u8, c.nose as u8, c.horns as u8),
+			Dui(c) => look!(c, skin, c.nose as u8, c.nose as u8, 0),
+			Lero(c) => look!(c, skin, c.mouth as u8, c.mouth as u8, 0),
+			Tuberwaber(c) => look!(c, body, c.eye as u8, c.nose as u8, 0),
+			Mygr(c) => look!(c, skin, c.eye as u8, c.snout as u8, 0),
+			Wumbus(c) => look!(c, skin, c.eye as u8, c.snout as u8, c.horns as u8),
+			Spibmom(c) => look!(c, skin, c.eye as u8, c.snout as u8, 0),
+			Braidman(_) => unreachable!("Braidman uses the modular kit"),
+		}
+	}
+
+	fn mesh(&self, source: &Mesh, regions: &[u8], binding: &Binding) -> Option<(Mesh, Paint)> {
+		if source.count_vertices() != regions.len() {
+			return None;
+		}
+		let mut mesh = source.clone();
+		let basic = matches!(self.upper, Cut::Reed | Cut::Cicada);
+		let mut indices = Vec::new();
+		let original: Vec<_> = source.indices()?.iter().collect();
+		for tri in original.chunks_exact(3) {
+			// Props are part of the studies only. Equipment comes from the bag.
+			if regions[tri[0]] == PROP || (basic && matches!(regions[tri[0]], OUTER | COAT)) {
+				continue;
+			}
+			indices.extend(tri.iter().map(|&i| i as u32));
+		}
+		mesh.insert_indices(Indices::U32(indices));
+		let VertexAttributeValues::Float32x3(points) =
+			mesh.attribute_mut(Mesh::ATTRIBUTE_POSITION)?
+		else {
+			return None;
+		};
+		let head = binding.pivots[2];
+		let hips = binding.pivots[0].y;
+		let shoulder = binding.pivots[18].y;
+		let mut colors = match source.attribute(Mesh::ATTRIBUTE_COLOR)? {
+			VertexAttributeValues::Float32x4(c) => c.clone(),
+			_ => return None,
+		};
+		let mut hide = Vec3::ZERO;
+		let mut n = 0;
+		for (&region, c) in regions.iter().zip(&colors) {
+			if region == SKIN {
+				hide += Vec3::from_array([c[0], c[1], c[2]]);
+				n += 1;
+			}
+		}
+		let linear = |c: Color| c.to_linear().to_vec4().truncate();
+		let skin = self.skin.map(linear).unwrap_or(hide / n.max(1) as f32);
+		let [top, bottom] = self.dyes.map(|c| linear(c.color()));
+		for (i, ([x, y, z], color)) in points.iter_mut().zip(&mut colors).enumerate() {
+			let zone = regions[i];
+			let joint = binding.records[i * 8];
+			if joint == 2 && zone != CREST {
+				// A single smooth warp carries the lips and face markings with
+				// the muzzle. The rear skull stays seated on the neck.
+				let front = (*z - head.z).max(0.);
+				*z += front * (self.muzzle as f32 * 0.17);
+			}
+			// A signed bind-space distance survives interpolation across sparse
+			// triangles. The fragment shader cuts a sharp, contrasting woven edge.
+			let hem = match zone {
+				VEST if basic => {
+					let line = if self.upper == Cut::Cicada {
+						hips + (shoulder - hips) * 0.39 + *x * 0.18
+					} else {
+						hips - *x * 0.06
+					};
+					Some(*y - line)
+				}
+				LEG if self.lower != Cut::Base => {
+					Some(*y - hips * if self.lower == Cut::Reed { 0.67 } else { 0.385 })
+				}
+				_ => None,
+			};
+			let tint = match zone {
+				SKIN => self.skin.map(linear),
+				COAT if self.upper != Cut::Base => Some(top),
+				SLEEVE if basic => Some(skin),
+				SLEEVE if self.upper != Cut::Base => Some(top),
+				CREST if self.crest != 0 => {
+					*x = head.x + (*x - head.x) * (1. + 0.08 * self.crest as f32);
+					None
+				}
+				IRIS => Some(linear(self.eyes)),
+				VEST if basic => Some(top),
+				LEG if self.lower != Cut::Base => Some(bottom),
+				_ => None,
+			};
+			if let Some(rgb) = tint {
+				let shade = 0.58 + 0.46 * color[0].max(color[1]).max(color[2]).sqrt();
+				*color = (rgb * shade + Vec3::new(0.008, 0.004, 0.012))
+					.extend(hem.map_or(1., |d| d - if zone == LEG { 5. } else { 2. }))
+					.to_array();
+			}
+		}
+		mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, colors);
+		let mut paint = Paint([Mat4::IDENTITY; 2]);
+		// The under-vest runs past the pelvis on these meshes. Below the
+		// waist it belongs to the trousers, independent of the top's hem.
+		paint.0[0].x_axis = skin.extend(hips + 0.012);
+		paint.0[0].y_axis = (bottom * 0.74).extend(1.);
+		binding.attach(&mut mesh).then_some((mesh, paint))
+	}
+}
+
+#[derive(Component)]
+pub(super) struct Pending {
+	hull: LocomotionCapsule,
+	source: Option<(Handle<Mesh>, Handle<Fit>)>,
+}
+
+pub(super) fn assemble(
+	mut commands: Commands,
+	server: Res<AssetServer>,
+	fits: Res<Assets<Fit>>,
+	skins: Res<Assets<Binding>>,
+	mut meshes: ResMut<Assets<Mesh>>,
+	mut pending: Query<(Entity, &Traveler, &mut Pending)>,
+) {
+	for (root, look, mut request) in &mut pending {
+		let name = format!("characters/kin/{}-{}", look.species.label(), look.member);
+		let (source, fit) = request.source.get_or_insert_with(|| {
+			(
+				server.load(
+					GltfAssetLabel::Primitive { mesh: 0, primitive: 0 }
+						.from_asset(format!("{name}.glb")),
+				),
+				server.load(format!("{name}.traveler")),
+			)
+		});
+		if matches!(server.load_state(source.id()), LoadState::Failed(_))
+			|| matches!(server.load_state(fit.id()), LoadState::Failed(_))
+		{
+			warn!("Failed to load Kin player {name}");
+			commands.entity(root).remove::<(Traveler, Pending)>();
+			continue;
+		}
+		let (Some(source), Some(fit)) = (meshes.get(&*source), fits.get(&*fit)) else { continue };
+		let Some(binding) = skins.get(&fit.skin) else { continue };
+		let Some((mesh, paint)) = look.mesh(source, &fit.regions, binding) else {
+			warn!("Incompatible Kin mesh and binding for {name}");
+			commands.entity(root).remove::<(Traveler, Pending)>();
+			continue;
+		};
+		let half = request.hull.half_height();
+		commands.spawn((
+			Name::new(name),
+			paint,
+			ChildOf(root),
+			Transform::from_xyz(0., -half, 0.)
+				.with_scale(Vec3::splat(half + request.hull.preview_aabb().max.y)),
+			Visibility::Inherited,
+			KinPreview { mesh: meshes.add(mesh) },
+			Request { species: look.species, member: look.member, binding: Some(fit.skin.clone()) },
+		));
+		commands.entity(root).remove::<Pending>();
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+	use crate::ConceptSpeciesConfig;
+
+	#[test]
+	fn all_player_studies_have_complete_binds() {
+		let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../../assets");
+		let catalog: serde_json::Value = serde_json::from_slice(
+			&std::fs::read(root.join("characters/kin/catalog.json")).unwrap(),
+		)
+		.unwrap();
+		let mut total = 0;
+		for &species in ConceptSpecies::HUMANOIDS {
+			if species == ConceptSpecies::Braidman {
+				continue;
+			}
+			let config = ConceptSpeciesConfig::default_for(species);
+			let appearance = config.appearance().unwrap();
+			let look = Traveler::from_appearance(&appearance);
+			assert_eq!(look.species, species);
+			assert_eq!(look.member, 0);
+			let mut world = World::new();
+			let actor = world.spawn_empty().id();
+			appearance.attach_kin(&mut world.commands(), actor, config.locomotion_capsule());
+			world.flush();
+			assert_eq!(world.get::<Traveler>(actor), Some(&look));
+			for i in 0..3 {
+				let path = root.join(KinPreview::path(species, i));
+				let entry = catalog
+					.as_array()
+					.unwrap()
+					.iter()
+					.find(|row| row["file"] == path.file_name().unwrap().to_str().unwrap())
+					.unwrap();
+				let (binding, zones) =
+					decode(std::fs::read(path.with_extension("traveler")).unwrap()).unwrap();
+				assert_eq!(entry["vertices"].as_u64().unwrap() as usize, zones.len());
+				assert_eq!(binding.records.len(), zones.len() * 8);
+				assert!(zones.contains(&VEST) && zones.contains(&LEG));
+				for limb in [3, 6, 9, 12] {
+					assert!(binding.pivots[limb].distance(binding.pivots[limb + 1]) > 0.01);
+				}
+				total += 1;
+			}
+		}
+		assert_eq!(total, 21);
+	}
+}

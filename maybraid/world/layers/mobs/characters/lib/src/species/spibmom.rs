@@ -93,6 +93,8 @@ impl SpibmomColors {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SpibmomConfig {
 	pub eye: EyeMesh,
+	#[serde(default)]
+	pub snout: SpibmomMouthMesh,
 	pub hair: HairMesh,
 	pub clothing: Vec<ClothingMesh>,
 	pub colors: SpibmomColors,
@@ -108,6 +110,7 @@ impl SpibmomConfig {
 	pub fn default_preview() -> Self {
 		Self {
 			eye: EyeMesh::Standard,
+			snout: Default::default(),
 			hair: HairMesh::None,
 			clothing: Vec::new(),
 			colors: SpibmomColors::default(),

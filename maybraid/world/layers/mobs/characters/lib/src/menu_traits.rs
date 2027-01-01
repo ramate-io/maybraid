@@ -398,7 +398,7 @@ impl AssetOption for DuiNoseMesh {
 	fn asset(&self) -> IdentifiedAsset {
 		match self {
 			Self::None => IdentifiedAsset::new("none", "none", ""),
-			Self::Tbar => {
+			Self::Tbar | Self::Loaf => {
 				let path = (*self).path();
 				IdentifiedAsset::new((*self).label(), (*self).label(), path.as_str())
 					.with_thumbnail_camera(FACE_FEATURE_THUMBNAIL_CAMERA)

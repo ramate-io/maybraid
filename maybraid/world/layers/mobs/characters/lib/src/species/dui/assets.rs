@@ -53,15 +53,17 @@ pub enum DuiNoseMesh {
 	#[default]
 	None,
 	Tbar,
+	Loaf,
 }
 
 impl DuiNoseMesh {
-	pub const VALUES: &'static [Self] = &[Self::None, Self::Tbar];
+	pub const VALUES: &'static [Self] = &[Self::None, Self::Tbar, Self::Loaf];
 
 	pub const fn label(self) -> &'static str {
 		match self {
 			Self::None => "none",
 			Self::Tbar => "tbar",
+			Self::Loaf => "loaf",
 		}
 	}
 
@@ -69,6 +71,7 @@ impl DuiNoseMesh {
 		match self {
 			Self::None => NOSE_TBAR,
 			Self::Tbar => NOSE_TBAR,
+			Self::Loaf => crate::assets::AssetPath::new("characters/noses/loaf_nose.glb"),
 		}
 	}
 }

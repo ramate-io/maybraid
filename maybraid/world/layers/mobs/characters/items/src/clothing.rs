@@ -105,6 +105,8 @@ impl ClothingKind {
 		ClothingMesh::ThornBottom,
 		ClothingMesh::BarleyBottom,
 		ClothingMesh::KestrelBottom,
+		ClothingMesh::ReedShorts,
+		ClothingMesh::CicadaPants,
 	];
 
 	/// Meshes the starter roll may pick for an upper.
@@ -113,6 +115,8 @@ impl ClothingKind {
 		ClothingMesh::ThornTop,
 		ClothingMesh::BarleyTop,
 		ClothingMesh::KestrelTop,
+		ClothingMesh::ReedTank,
+		ClothingMesh::CicadaWrap,
 	];
 }
 
@@ -140,10 +144,43 @@ pub enum ClothingMesh {
 	ThornBottom,
 	BarleyBottom,
 	KestrelBottom,
+	ReedTank,
+	ReedShorts,
+	CicadaWrap,
+	CicadaPants,
+}
+
+/// Availability of the cut, independent of its rolled stats and dye.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ClothingRarity {
+	Common,
+	Uncommon,
+	Rare,
+}
+
+impl ClothingRarity {
+	pub const fn roll_weight(self) -> usize {
+		match self {
+			Self::Common => 4,
+			Self::Uncommon => 2,
+			Self::Rare => 1,
+		}
+	}
 }
 
 impl ClothingMesh {
-	/// Authored cuts in braidman.wear, separate from the GLB picker.
+	pub const fn rarity(self) -> ClothingRarity {
+		match self {
+			Self::VesperTop | Self::VesperBottom | Self::ThornTop | Self::ThornBottom => {
+				ClothingRarity::Rare
+			}
+			Self::BarleyTop | Self::BarleyBottom | Self::KestrelTop | Self::KestrelBottom => {
+				ClothingRarity::Uncommon
+			}
+			_ => ClothingRarity::Common,
+		}
+	}
+	/// Packed cuts in upper/lower pairs, in the same order as Kin's Cut.
 	pub const KIN: &'static [Self] = &[
 		Self::VesperTop,
 		Self::VesperBottom,
@@ -153,6 +190,10 @@ impl ClothingMesh {
 		Self::BarleyBottom,
 		Self::KestrelTop,
 		Self::KestrelBottom,
+		Self::ReedTank,
+		Self::ReedShorts,
+		Self::CicadaWrap,
+		Self::CicadaPants,
 	];
 
 	pub fn is_kin(self) -> bool {
@@ -169,7 +210,9 @@ impl ClothingMesh {
 			Self::VesperTop => Self::RobeCoat,
 			Self::ThornTop => Self::FittedCoat,
 			Self::BarleyTop => Self::Tunic,
-			Self::KestrelTop => Self::TankTop,
+			Self::KestrelTop | Self::ReedTank | Self::CicadaWrap => Self::TankTop,
+			Self::ReedShorts => Self::Pants,
+			Self::CicadaPants => Self::HaremPants,
 			Self::VesperBottom | Self::BarleyBottom => Self::HaremPants,
 			Self::ThornBottom | Self::KestrelBottom => Self::Pants,
 			other => other,
@@ -214,6 +257,10 @@ impl ClothingMesh {
 			Self::ThornBottom => "thorn-bottom",
 			Self::BarleyBottom => "barley-bottom",
 			Self::KestrelBottom => "kestrel-bottom",
+			Self::ReedTank => "reed-tank",
+			Self::ReedShorts => "reed-shorts",
+			Self::CicadaWrap => "cicada-wrap",
+			Self::CicadaPants => "cicada-pants",
 		}
 	}
 
@@ -247,7 +294,9 @@ impl ClothingMesh {
 			| Self::VesperBottom
 			| Self::ThornBottom
 			| Self::BarleyBottom
-			| Self::KestrelBottom => ClothingKind::Lower,
+			| Self::KestrelBottom
+			| Self::ReedShorts
+			| Self::CicadaPants => ClothingKind::Lower,
 			Self::TankTop
 			| Self::Tunic
 			| Self::HaremPantsUpper
@@ -255,7 +304,9 @@ impl ClothingMesh {
 			| Self::VesperTop
 			| Self::ThornTop
 			| Self::BarleyTop
-			| Self::KestrelTop => ClothingKind::Upper,
+			| Self::KestrelTop
+			| Self::ReedTank
+			| Self::CicadaWrap => ClothingKind::Upper,
 			Self::KneeHighBoots => ClothingKind::Footwear,
 			Self::LongDress | Self::ShortDress | Self::RobeCoat | Self::Robe => ClothingKind::Full,
 		}

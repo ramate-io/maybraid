@@ -327,7 +327,11 @@ fn spawn_species(
 		}};
 	}
 	match species {
-		CharacterSpecies::Braidman => spawn_preview!(BraidmanConfig),
+		CharacterSpecies::Braidman => {
+			let mut c = BraidmanConfig::default_preview();
+			c.kin = Some(characters::kin::KinRecipe::dressed());
+			spawn_appearance(commands, &CharacterAppearance::Braidman(c), transform)
+		}
 		CharacterSpecies::Brenal => spawn_preview!(BrenalConfig),
 		CharacterSpecies::Caole => spawn_preview!(CaoleConfig),
 		CharacterSpecies::Epiphant => spawn_preview!(EpiphantConfig),
@@ -336,9 +340,21 @@ fn spawn_species(
 		CharacterSpecies::Sonyak => spawn_preview!(SonyakConfig),
 		CharacterSpecies::Claber => spawn_preview!(ClaberConfig),
 		CharacterSpecies::Croconot => spawn_preview!(CroconotConfig),
-		CharacterSpecies::Brodler => spawn_preview!(BrodlerConfig),
-		CharacterSpecies::Mygr => spawn_preview!(MygrConfig),
-		CharacterSpecies::Dui => spawn_preview!(DuiConfig),
+		CharacterSpecies::Brodler => spawn_appearance(
+			commands,
+			&CharacterAppearance::Brodler(BrodlerConfig::default_preview()),
+			transform,
+		),
+		CharacterSpecies::Mygr => spawn_appearance(
+			commands,
+			&CharacterAppearance::Mygr(MygrConfig::default_preview()),
+			transform,
+		),
+		CharacterSpecies::Dui => spawn_appearance(
+			commands,
+			&CharacterAppearance::Dui(DuiConfig::default_preview()),
+			transform,
+		),
 		CharacterSpecies::Lidder => spawn_preview!(LidderConfig),
 		CharacterSpecies::Chupri => spawn_preview!(ChupriConfig),
 		CharacterSpecies::Brokker => spawn_preview!(BrokkerConfig),
@@ -348,13 +364,29 @@ fn spawn_species(
 		CharacterSpecies::Tapp => spawn_preview!(TappConfig),
 		CharacterSpecies::Kaller => spawn_preview!(KallerConfig),
 		CharacterSpecies::Kappler => spawn_preview!(KapplerConfig),
-		CharacterSpecies::Wumbus => spawn_preview!(WumbusConfig),
-		CharacterSpecies::Lero => spawn_preview!(LeroConfig),
-		CharacterSpecies::Spibmom => spawn_preview!(SpibmomConfig),
+		CharacterSpecies::Wumbus => spawn_appearance(
+			commands,
+			&CharacterAppearance::Wumbus(WumbusConfig::default_preview()),
+			transform,
+		),
+		CharacterSpecies::Lero => spawn_appearance(
+			commands,
+			&CharacterAppearance::Lero(LeroConfig::default_preview()),
+			transform,
+		),
+		CharacterSpecies::Spibmom => spawn_appearance(
+			commands,
+			&CharacterAppearance::Spibmom(SpibmomConfig::default_preview()),
+			transform,
+		),
 		CharacterSpecies::Grener => spawn_preview!(GrenerConfig),
 		CharacterSpecies::Thumplus => spawn_preview!(ThumplusConfig),
 		CharacterSpecies::Mistler => spawn_preview!(MistlerConfig),
-		CharacterSpecies::Tuberwaber => spawn_preview!(TuberwaberConfig),
+		CharacterSpecies::Tuberwaber => spawn_appearance(
+			commands,
+			&CharacterAppearance::Tuberwaber(TuberwaberConfig::default_preview()),
+			transform,
+		),
 	}
 }
 
@@ -366,20 +398,18 @@ fn spawn_appearance(
 	macro_rules! spawn_config {
 		($config:expr) => {{
 			let clothed = CharacterRecipe::clothed($config);
-			vec![spawn_fixed_character_assembly(commands, &clothed, transform)]
+			let root = if matches!(appearance, CharacterAppearance::Braidman(c) if c.kin.is_none()) {
+				spawn_fixed_character_assembly(commands, &clothed, transform)
+			} else {
+				let rig = characters::kin::PlayerRig::new(&clothed);
+				spawn_fixed_character_assembly(commands, &rig, transform)
+			};
+			appearance.attach_kin(commands, root, $config.locomotion_capsule());
+			vec![root]
 		}};
 	}
 	match appearance {
-		CharacterAppearance::Braidman(config) => {
-			let root = spawn_fixed_character_assembly(commands, &config.clothed(), transform);
-			if let Some(recipe) = config.kin {
-				commands.entity(root).insert(characters::kin::Assemble {
-					recipe: recipe.fitted(&config.clothing),
-					hull: config.locomotion_capsule(),
-				});
-			}
-			vec![root]
-		}
+		CharacterAppearance::Braidman(config) => spawn_config!(config),
 		CharacterAppearance::Brodler(config) => spawn_config!(config),
 		CharacterAppearance::Mygr(config) => spawn_config!(config),
 		CharacterAppearance::Dui(config) => spawn_config!(config),

@@ -65,7 +65,7 @@ impl Volume {
 	}
 }
 
-options!(Cut: Base, Vesper, Thorn, Barley, Kestrel, Worn);
+options!(Cut: Base, Vesper, Thorn, Barley, Kestrel, Reed, Cicada, Worn);
 impl Cut {
 	pub fn garment(mesh: character_items::ClothingMesh) -> Option<Self> {
 		use character_items::ClothingMesh::*;
@@ -74,6 +74,8 @@ impl Cut {
 			ThornTop | ThornBottom => Some(Self::Thorn),
 			BarleyTop | BarleyBottom => Some(Self::Barley),
 			KestrelTop | KestrelBottom => Some(Self::Kestrel),
+			ReedTank | ReedShorts => Some(Self::Reed),
+			CicadaWrap | CicadaPants => Some(Self::Cicada),
 			_ => None,
 		}
 	}

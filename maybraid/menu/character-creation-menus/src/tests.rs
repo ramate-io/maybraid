@@ -541,6 +541,7 @@ fn mygr_config_round_trip() {
 	use crate::characters::mygr::MygrMenu;
 
 	let mut config = MygrConfig::default_preview();
+	config.snout = characters::species::mygr::MygrMouthMesh::Igny;
 	config.eye = EyeMesh::Falcon;
 	config.hair = HairMesh::ThickBraids;
 	config.colors.skin = MygrSkinColor::Charcoal;
@@ -560,6 +561,7 @@ fn wumbus_config_round_trip() {
 	use crate::characters::wumbus::WumbusMenu;
 
 	let mut config = WumbusConfig::default_preview();
+	config.snout = characters::species::wumbus::WumbusMouthMesh::Bovine;
 	config.horns = WumbusHornMesh::HarrowedCrown;
 	config.eye = EyeMesh::Falcon;
 	config.hair = HairMesh::ThickBraids;
@@ -604,6 +606,7 @@ fn spibmom_config_round_trip() {
 	use crate::characters::spibmom::SpibmomMenu;
 
 	let mut config = SpibmomConfig::default_preview();
+	config.snout = characters::species::spibmom::SpibmomMouthMesh::Mumbus;
 	config.eye = EyeMesh::Falcon;
 	config.hair = HairMesh::ThickBraids;
 	config.colors.skin = SpibmomSkinColor::MistBlue;

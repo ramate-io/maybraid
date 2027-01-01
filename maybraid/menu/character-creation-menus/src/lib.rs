@@ -8,6 +8,7 @@ pub mod inventory_layout;
 mod kin;
 pub mod section_open;
 pub mod shared;
+mod travelers;
 
 pub use character::{CharacterMenu, ConceptSpecies, SectionOpenState, CHARACTER_NAME_MAX_LEN};
 pub use characters::{
