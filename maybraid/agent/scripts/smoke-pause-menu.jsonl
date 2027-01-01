@@ -20,11 +20,7 @@
 {"cmd":"expect","screen":"settings","pause":"menu","focus_label":"Shadows"}
 {"cmd":"wait","secs":0.2}
 {"cmd":"press","button":"dpad_down"}
-{"cmd":"wait","secs":0.2}
-{"cmd":"press","button":"dpad_down"}
-{"cmd":"wait_for","screen":"settings","pause":"menu","focus_label":"Map Overlay","timeout":5}
-{"cmd":"wait","secs":0.2}
-{"cmd":"press","button":"dpad_down"}
+{"cmd":"wait_for","screen":"settings","pause":"menu","focus_label":"Visual Style","timeout":5}
 {"cmd":"wait","secs":0.2}
 {"cmd":"press","button":"dpad_down"}
 {"cmd":"wait_for","screen":"settings","pause":"menu","focus_label":"Waypoints","timeout":5}
