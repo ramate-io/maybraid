@@ -18,6 +18,7 @@ struct Painted {
     @location(1) coverage: f32,
     @location(2) @interpolate(flat) skin: vec3<f32>,
     @location(3) waist: vec4<f32>,
+    @location(4) warp: f32,
 }
 
 @vertex
@@ -37,6 +38,7 @@ fn vertex(v: SkinVertex) -> Painted {
     out.coverage = 1.0;
     out.skin = vec3(0.0);
     out.waist = vec4(0.0);
+    out.warp = v.position.x;
     if v.color.a < 0.0 {
         let cloth = palettes[offset + 20u];
         out.skin = cloth[0].xyz;
@@ -78,9 +80,20 @@ fn fragment(v: Painted) -> @location(0) vec4<f32> {
             return vec4(v.waist.rgb, 1.0);
         }
         if d < 0.0 { return vec4(v.skin, 1.0); }
-        if d < 0.006 { return vec4(0.92, 0.67, 0.32, 1.0); }
-        if d < 0.011 { return vec4(0.092, 0.045, 0.078, 1.0); }
-        return vec4(v.color.rgb, 1.0);
+        // A row of split lozenges worked into the hem. Keep the pattern
+        // anchored to the cut through hip flexion and the walking cycle.
+        let straw = vec3(0.96, 0.58, 0.20);
+        let indigo = vec3(0.060, 0.033, 0.082);
+        if d < 0.006 { return vec4(straw, 1.0); }
+        if d < 0.038 {
+            let dart = abs(fract(v.warp * 23.0 + 0.5) - 0.5);
+            if dart * 3.1 + abs(d - 0.020) * 72.0 < 1.0 {
+                return vec4(select(straw, vec3(0.94,0.80,0.51), d > 0.020), 1.0);
+            }
+            if d < 0.021 { return vec4(indigo, 1.0); }
+        }
+        let fold = abs(fract(v.warp * 12.0 + 0.7 * d) - 0.5);
+        return vec4(v.color.rgb * (0.82 + 0.47 * fold), 1.0);
     }
     return v.color;
 }

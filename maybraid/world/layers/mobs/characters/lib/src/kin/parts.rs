@@ -47,11 +47,11 @@ impl Dyes {
 	}
 }
 
-struct Part {
-	positions: Vec<[f32; 3]>,
-	colors: Vec<[f32; 4]>,
-	records: Vec<u8>,
-	indices: Vec<u32>,
+pub(super) struct Part {
+	pub(super) positions: Vec<[f32; 3]>,
+	pub(super) colors: Vec<[f32; 4]>,
+	pub(super) records: Vec<u8>,
+	pub(super) indices: Vec<u32>,
 }
 
 #[derive(Asset, TypePath)]
@@ -149,7 +149,7 @@ fn garment_slot(index: usize) -> usize {
 const WEAR: &[u8] = include_bytes!("../../../../../../../assets/characters/kin/braidman.wear");
 
 impl Part {
-	fn read(r: &mut Cursor<&[u8]>) -> Result<Self, Error> {
+	pub(super) fn read(r: &mut Cursor<&[u8]>) -> Result<Self, Error> {
 		let n = word(r)? as usize;
 		let m = word(r)? as usize;
 		if !(1..=100_000).contains(&n) || !(3..=600_000).contains(&m) || m % 3 != 0 {

@@ -1,5 +1,6 @@
 //! Render the actual packed meshes for visual review, one PNG per species.
-//! Run with CROWD_DIR set to an existing output directory.
+//! Run with CROWD_DIR set to an existing output directory. Set CROWD_SOLO=1
+//! to audit the same cast without adding mob IDs or slots.
 use avian3d::prelude::*;
 use bevy::{
 	prelude::*,
@@ -13,6 +14,9 @@ use mob_characters::{
 };
 use mob_intelligence::{MobId, MobSlot};
 use std::{path::PathBuf, time::Duration};
+
+#[derive(Resource)]
+struct Solo(bool);
 
 fn main() {
 	let mut app = App::new();
@@ -29,6 +33,7 @@ fn main() {
 			}),
 	)
 	.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1. / 30.)))
+	.insert_resource(Solo(std::env::var("CROWD_SOLO").as_deref() == Ok("1")))
 	.insert_resource(ClearColor(Color::srgb(0.89, 0.86, 0.77)))
 	.add_plugins((PhysicsPlugins::default(), BrenalPlugin(BrenalMode::Packed)))
 	.add_systems(Startup, setup)
@@ -38,7 +43,7 @@ fn main() {
 	app.run();
 }
 
-fn setup(mut commands: Commands) {
+fn setup(mut commands: Commands, solo: Res<Solo>) {
 	commands.spawn((Camera3d::default(), Msaa::Off, Transform::default()));
 	for (i, species) in CharacterSpecies::VALUES.into_iter().enumerate() {
 		let recipe = MobCharacter {
@@ -52,16 +57,20 @@ fn setup(mut commands: Commands) {
 		let y = recipe.locomotion_capsule().half_height();
 		let root =
 			recipe.spawn(&mut commands, Transform::from_xyz(18. * i as f32, y, -26. * i as f32));
-		commands.entity(root).insert((MobId(1), MobSlot(i as u16), player::Grounded));
+		commands.entity(root).insert(player::Grounded);
+		if !solo.0 {
+			commands.entity(root).insert((MobId(1), MobSlot(i as u16)));
+		}
 	}
 }
 
 fn shoot(
 	mut commands: Commands,
 	mut frame: Local<usize>,
-	mut camera: Query<&mut Transform, (With<Camera3d>, Without<MobSlot>)>,
-	bodies: Query<(&MobSlot, &Transform, &characters::LocomotionCapsule)>,
+	mut camera: Query<&mut Transform, (With<Camera3d>, Without<CharacterSpecies>)>,
+	bodies: Query<(&CharacterSpecies, &Transform, &characters::LocomotionCapsule)>,
 	stats: Res<PatchStats>,
+	solo: Res<Solo>,
 	capturing: Query<(), With<Capturing>>,
 	mut exit: MessageWriter<AppExit>,
 ) {
@@ -77,8 +86,8 @@ fn shoot(
 		return;
 	};
 	assert_eq!(stats.members, CharacterSpecies::VALUES.len());
-	assert_eq!(stats.draws, 3);
-	let (_, body, hull) = bodies.iter().find(|(slot, _, _)| slot.0 as usize == i).unwrap();
+	assert_eq!(stats.draws, if solo.0 { stats.members } else { 3 });
+	let (_, body, hull) = bodies.iter().find(|(kind, _, _)| **kind == species).unwrap();
 	let h = hull.half_height() + hull.preview_aabb().max.y;
 	let mut focus = body.translation + Vec3::Y * (h * 0.5 - hull.half_height());
 	let width = match species {

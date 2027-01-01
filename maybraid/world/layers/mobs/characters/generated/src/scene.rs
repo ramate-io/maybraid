@@ -146,7 +146,7 @@ pub fn materialize_mob_body(
 	npc_body
 }
 
-/// Only the art review includes species without live poses.
+/// Mesh-only reviews can use the complete atlas without crowd buffers.
 #[derive(Resource, Default)]
 pub(crate) struct PreviewGeneratedMobs {
 	pub all_studies: bool,
@@ -199,18 +199,15 @@ pub(crate) fn materialize_character_scenes(
 		));
 		crate::attack::install(&mut commands, body, recipe, hull);
 		spawn_bag(&mut commands, body, recipe.inventory.clone());
-		let packed = clock.as_ref().and_then(|clock| {
-			let (&id, &slot) = keys.get(body).ok()?;
-			Some(((id, slot), clock.0))
-		});
-		if let Some((key, tick)) = packed {
+		if let Some(clock) = &clock {
+			let roster = keys.get(body).ok().map(|(&id, &slot)| (id, slot));
 			crate::brenal::spawn(
 				&mut commands,
 				body,
 				recipe,
-				key,
+				roster,
 				transform.translation,
-				tick,
+				clock.0,
 				hull,
 			);
 		} else {

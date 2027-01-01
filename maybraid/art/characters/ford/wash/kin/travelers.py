@@ -1,15 +1,20 @@
 """Bind the 21 painted playable GLBs without re-exporting or reordering vertices.
 
-python travelers.py [--check] requires NumPy. A .traveler contains one byte
-of tailoring metadata per vertex after the ordinary Kin binding.
+python travelers.py [--check] requires NumPy. FIT2 stores a vertex count, Kin
+binding, one region byte per vertex and four fitted garment pieces.
 """
 import argparse
 import ast
+import struct
+import sys
 from pathlib import Path
 
 import numpy as np
 
 from weights import ASSETS, SIDES, blend, geometry, kit, pack, pieces, smooth
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "relics"))
+from everyday import Loom, Part
 
 # Read the Blender source constants without importing bpy or starting Blender.
 definitions = ast.parse(Path(__file__).with_name("uprights.py").read_text())
@@ -60,6 +65,48 @@ def anchors(name, member, p, slots):
     piv[16] = [0,hip,0]
     piv[17] = piv[2]
     return piv
+
+
+def tailoring(p, faces, zone, hip, shoulder):
+    # Sample the actual body under the removable coat. The vest may be
+    # pitched forward (Mygr), or made of overlapping shells (Wumbus).
+    # At the waist include both the vest and the thighs so the belt lies
+    # over bent legs, including Lero's forward knees.
+    body = p[faces[np.isin(zone[faces[:,0]], [8, 9])]]
+    vest = p[faces[zone[faces[:,0]] == 8]]
+    def section_at(edges, y):
+        ends = np.roll(edges, 1, axis=1)
+        crosses = (edges[:,:,1] < y) != (ends[:,:,1] < y)
+        start = edges[crosses]
+        delta = ends[crosses] - start
+        q = start + delta * ((y-start[:,1])/delta[:,1])[:,None]
+        lo, hi = q.min(0), q.max(0)
+        center = (lo+hi)*.5
+        size = (hi-lo)*.5
+        return center[0], center[2], size[0], size[2]
+
+    # Below the upper thigh the panel hangs free of the legs.
+    levels = np.linspace(-.40, 1., 36)
+    sections = []
+    for t in levels:
+        y = hip + (shoulder-hip)*max(-.20, t)
+        if t < .16:
+            sections.append(section_at(body, y))
+        else:
+            sections.append(section_at(vest, y))
+    profile = np.asarray(sections).T
+
+    def section(y):
+        t = (y-hip)/(shoulder-hip)
+        return tuple(np.interp(t, levels, row) for row in profile)
+
+    loom = Loom(section, hip, shoulder, shoulder-.025)
+    reed, cicada, sash, leaves = Part(), Part(), Part(), Part()
+    loom.collar(reed, False)
+    loom.collar(cicada, True)
+    loom.sash(sash)
+    loom.overskirt(leaves)
+    return reed.encode() + cicada.encode() + sash.encode() + leaves.encode()
 
 
 def bind(path, name, member):
@@ -154,7 +201,8 @@ def bind(path, name, member):
     assert np.all(zone[faces] == zone[faces[:, :1]])
     assert all(i in zone for i in (8,9)), (name, member)
     assert set(range(15)).issubset(set(np.nonzero(w)[1]))
-    return pack(piv,w) + zone.tobytes()
+    trims = tailoring(p, faces, zone, hip, shoulder)
+    return struct.pack("<4sI", b"FIT2", len(p)) + pack(piv,w) + zone.tobytes() + trims
 
 
 if __name__ == "__main__":

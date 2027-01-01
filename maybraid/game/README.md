@@ -70,10 +70,10 @@ Use the character gallery to reopen a saved Kin, change the look or kit and
 save or discard changes. Species stays locked. Existing Classic characters
 retain their original appearance rules.
 
-Kin rendering is on by default for Braidman recipes and the animated
-Braidman, Hars and Chupri population. Set `MAYBRAID_KIN_PREVIEW=1` for
-additional static NPC studies or `MAYBRAID_KIN_PREVIEW=0` for the legacy
-renderer. See the [technical guide](../art/characters/ford/wash/kin/atlas/README.md).
+Discovery uses the painted Kin cast for all 26 terrestrial mob species,
+including actors without a roster slot. See the [crowd guide](../world/layers/mobs/characters/generated/README.md)
+for comparison modes and the [Kin atlas](../art/characters/ford/wash/kin/atlas/README.md)
+for player fits, outfit captures and source assets.
 
 Headless / Tracy flights can inject pad input from a script (same
 `VirtualPad` path as a gamepad). See [`maybraid/agent/README.md`](../agent/README.md).
