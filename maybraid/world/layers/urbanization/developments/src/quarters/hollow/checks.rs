@@ -29,7 +29,12 @@ fn routes_on(
 	let plan = q.hollow.take().unwrap();
 	let mut stats =
 		[market.edges.len() + 1 - market.nodes.len(), plan.homes.len(), 0, 0, 0, 0, 0, 0, 0];
-	assert_eq!(market.stall_count() + 2 * usize::from(q.waterfront.is_some()), plan.homes.len());
+	assert_eq!(
+		market.stall_count()
+			+ 2 * usize::from(q.waterfront.is_some())
+			+ usize::from(q.river_house.is_some()),
+		plan.homes.len()
+	);
 	let mut nearby = Vec::new();
 	for id in plan.rooms() {
 		let h = plan.home(id);
@@ -91,7 +96,9 @@ fn routes_on(
 			})
 			.unwrap();
 		let mid = road.path[2].midpoint(road.path[3]);
-		let outside = if usize::from(id.0) >= market.stall_count() {
+		let outside = if let Some(site) = q.river_house.filter(|c| c.room == id) {
+			site.street
+		} else if usize::from(id.0) >= market.stall_count() {
 			h.at - h.axis() * (h.b + 2.12)
 		} else {
 			v(mid.x, road.levels[2], mid.y)
@@ -333,9 +340,17 @@ fn lodges_keep_the_shop_catalog_and_exclude_bridge_doors() {
 	for seed in [0, 1, 73, 389] {
 		let new = Quarter::hillside_with(&mut Slope, seed, MarketTradition::Hollow).unwrap().0;
 		let old = Quarter::hillside_with(&mut Slope, seed, MarketTradition::Waterfront).unwrap().0;
-		assert_eq!(new.hollow, old.hollow);
 		assert_eq!(new.waterfront, old.waterfront);
+		let before = old.hollow.unwrap();
 		let mut plan = new.hollow.unwrap();
+		let stone = new.river_house.unwrap();
+		assert_eq!(stone.room.0 as usize, before.homes.len());
+		assert_eq!(plan.homes.len(), before.homes.len() + 1);
+		assert_eq!(plan.home(stone.room).at, stone.center);
+		assert_eq!(new.parts.iter().filter(|p| p.form == Form::RiverHouse).count(), 1);
+		plan.homes = plan.homes[..before.homes.len()].into();
+		assert_eq!(plan, before);
+
 		let core = plan.homes.len() - 2;
 		plan.homes = plan.homes[..core].into();
 		let lodges = lodge::select(&mut Quarter::default(), &plan);

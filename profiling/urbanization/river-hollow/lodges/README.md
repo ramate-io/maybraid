@@ -1,6 +1,6 @@
 # River Hollow · Shepherds’ lodges
 
-[Quay and spring house](../water/README.md) · [Earlier bridge market](../README.md)
+[One boulder house](../stone/README.md) · [Quay and spring house](../water/README.md) · [Earlier bridge market](../README.md)
 
 The street, stairs and door locations stay fixed between columns. Both sides use seed 73 on the same inland Discovery hillside. Select a frame for the full image.
 

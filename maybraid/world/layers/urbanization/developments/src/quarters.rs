@@ -36,7 +36,7 @@ pub use bourse::{OverhangPlan, Wing};
 pub use choir::{HornSkin, PodSkin, VesperPlan, VesperRoom};
 pub use eclipse::{sky_profile, EclipseHall, EclipsePlan, EclipseRoom};
 pub use fold::{FoldPlan, FoldRoom, FoldSkin};
-pub use hollow::{HollowPlan, HollowRoom, Waterfront};
+pub use hollow::{HollowPlan, HollowRoom, RiverHouse, Waterfront};
 pub use meridian::{port_veil, Hull, MeridianPlan, MeridianVault, PortRoom, PORT_EAVE};
 pub use modern::loom::{CourtDeck, CourtPlan, CourtRoom};
 pub use modern::profile::{collector, terrace, Drape, PalmSkin};
@@ -114,6 +114,7 @@ pub enum Form {
 	Boulder,
 	/// Fractured bed of rock inside a unit half-extent box.
 	Ledge,
+	RiverHouse,
 	Crown,
 	Blade,
 	/// Relative minor radius, thousandths of the major radius.
@@ -217,6 +218,7 @@ pub struct Quarter {
 	pub overhang: Option<OverhangPlan>,
 	pub hollow: Option<HollowPlan>,
 	pub waterfront: Option<Waterfront>,
+	pub river_house: Option<RiverHouse>,
 	origin: Vec3,
 	rotation: Quat,
 }
@@ -270,6 +272,7 @@ pub enum Finish {
 	RiverGravel,
 	/// Uncut rock faces have continuous bedding, without masonry joints.
 	Outcrop,
+	RiverBoulder,
 }
 impl Finish {
 	const fn tint(self, rgb: u32) -> u32 {
@@ -315,6 +318,7 @@ impl Instance {
 			value if value == Finish::StreetFlags as u32 => Finish::StreetFlags,
 			value if value == Finish::RiverRock as u32 => Finish::RiverRock,
 			value if value == Finish::RiverGravel as u32 => Finish::RiverGravel,
+			value if value == Finish::RiverBoulder as u32 => Finish::RiverBoulder,
 			value if value == Finish::Outcrop as u32 => Finish::Outcrop,
 			value if value == Finish::Porcelain as u32 => Finish::Porcelain,
 			_ => Finish::Stucco,

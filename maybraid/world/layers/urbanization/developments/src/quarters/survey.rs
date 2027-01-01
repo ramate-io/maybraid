@@ -43,7 +43,7 @@ impl Survey {
 				}
 				Form::Arc { .. } => s * v(1., 1., 0.5),
 				Form::Frustum(top) => frustum_half(s, top),
-				Form::Ledge => s,
+				Form::Ledge | Form::RiverHouse => s,
 				Form::Ellipsoid => s,
 				Form::Ware(_) => s,
 				_ => continue,
@@ -113,6 +113,21 @@ impl Survey {
 			let s = p.scale;
 			let up = p.rotation.inverse() * Vec3::Y;
 			let half = match p.form {
+				Form::RiverHouse => {
+					// Check the shell itself, including the carved jambs.
+					let feet = d + RiverHouse::OFFSET;
+					if feet.x.abs() <= s.x + R && feet.z.abs() <= s.z + R {
+						for y in [0.21, 0.59, 1., 1.44, 1.81] {
+							let center = feet + Vec3::Y * y;
+							for offset in [Vec3::X, -Vec3::X, Vec3::Z, -Vec3::Z, Vec3::ZERO] {
+								if RiverHouse::field(center + R * offset) < 0.035 {
+									return Err(Some(p));
+								}
+							}
+						}
+					}
+					continue;
+				}
 				Form::Arc { degrees, inner } => {
 					// Horizontal terraces and stairs have their height along
 					// local Z. Test the walker's full height against each rim.

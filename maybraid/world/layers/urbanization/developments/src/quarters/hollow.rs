@@ -11,6 +11,8 @@ mod confluence;
 mod house;
 pub(super) mod lanes;
 mod lodge;
+pub(super) mod pebble;
+pub use pebble::RiverHouse;
 mod ridge;
 mod rooms;
 pub(super) mod water;

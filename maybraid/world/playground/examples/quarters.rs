@@ -31,6 +31,8 @@ mod giwa;
 mod lod;
 #[path = "quarters/palm.rs"]
 mod palm;
+#[path = "quarters/pebble.rs"]
+mod pebble;
 #[path = "quarters/planting.rs"]
 mod planting;
 #[path = "quarters/port.rs"]
@@ -483,6 +485,7 @@ fn shape(form: Form) -> Mesh {
 		Form::Crown => shells::crown(),
 		Form::Boulder => shells::shell(false),
 		Form::Ledge => earth::ledge(),
+		Form::RiverHouse => pebble::mesh(false),
 		Form::Arcade(kind) => arcade::mesh(kind),
 		Form::Awning => shells::awning(),
 		Form::Ware(kind) => shells::ware(kind, 20),
@@ -545,6 +548,7 @@ fn surface_material(
 		| Finish::Marble
 		| Finish::RiverRock
 		| Finish::RiverGravel
+		| Finish::RiverBoulder
 		| Finish::Outcrop
 		| Finish::Ashlar
 		| Finish::Basalt
@@ -580,6 +584,7 @@ fn surface_material(
 	let profile = match kind {
 		Finish::RiverRock | Finish::RiverGravel => 8.,
 		Finish::Outcrop => 9.,
+		Finish::RiverBoulder => 10.,
 		Finish::Marble => 1.,
 		Finish::Ashlar => 2.,
 		Finish::Basalt => 3.,

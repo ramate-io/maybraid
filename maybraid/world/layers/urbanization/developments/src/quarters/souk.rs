@@ -323,6 +323,9 @@ impl Quarter {
 		if with_waterfront {
 			hollow::water::attach(&mut q, &plan, ground, seed, seat.map(|s| s.3));
 		}
+		if lodges {
+			hollow::pebble::attach(&mut q, &plan, ground, seed, seat.map(|s| s.3));
+		}
 		Some((q, plan))
 	}
 }

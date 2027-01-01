@@ -16,6 +16,7 @@ pub fn bytes(words: impl IntoIterator<Item = u32>) -> Vec<u8> {
 impl Template {
 	fn new(form: Form, coarse: bool) -> Self {
 		let mesh = match (form, coarse) {
+			(Form::RiverHouse, true) => pebble::mesh(true),
 			(Form::Fold(skin), true) => fold_mesh(skin, true),
 			(Form::Rain(skin), true) => rain_mesh(skin, true),
 			(Form::Hull(skin), true) => port::hull(skin, true),
@@ -114,6 +115,7 @@ fn reach(layer: Detail) -> f32 {
 // railing should not be classified as a slab on the strength of its length.
 fn exterior(p: &Instance) -> f32 {
 	match p.form {
+		Form::RiverHouse => 0.,
 		Form::Shard if p.scale.x > 0.4 || p.scale.y > 9. => 0.,
 		Form::Palm(PalmSkin::Rail | PalmSkin::Shutter) => FACADE_REACH,
 		Form::Rain(_)
@@ -160,18 +162,19 @@ impl Page {
 				let first = page.batches.len() as u32;
 				let simplify = matches!(
 					p.form,
-					Form::Rain(_)
-						| Form::Hull(_) | Form::Pod(_)
-						| Form::Horn(_) | Form::Fold(_)
-						| Form::Ware(_) | Form::Ring(_)
-						| Form::Ellipsoid | Form::Frustum(_)
-						| Form::Batter(_) | Form::Palm(
-						PalmSkin::Lancet
-							| PalmSkin::Port | PalmSkin::Keel
-							| PalmSkin::Eye | PalmSkin::Rail
-							| PalmSkin::Landing | PalmSkin::Parapet
-							| PalmSkin::Shutter
-					)
+					Form::RiverHouse
+						| Form::Rain(_) | Form::Hull(_)
+						| Form::Pod(_) | Form::Horn(_)
+						| Form::Fold(_) | Form::Ware(_)
+						| Form::Ring(_) | Form::Ellipsoid
+						| Form::Frustum(_) | Form::Batter(_)
+						| Form::Palm(
+							PalmSkin::Lancet
+								| PalmSkin::Port | PalmSkin::Keel
+								| PalmSkin::Eye | PalmSkin::Rail
+								| PalmSkin::Landing | PalmSkin::Parapet
+								| PalmSkin::Shutter
+						)
 				);
 				for coarse in [false, true].into_iter().take(1 + usize::from(simplify)) {
 					let form = (p.form, coarse);

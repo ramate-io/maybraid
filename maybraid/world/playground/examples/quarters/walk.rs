@@ -95,6 +95,17 @@ impl Walk {
 				}
 			}
 		}
+		if q.river_house.is_some() {
+			for (key, name) in [
+				(KeyCode::KeyP, "stone-street"),
+				(KeyCode::KeyU, "stone-shop"),
+				(KeyCode::KeyI, "stone-loft"),
+			] {
+				if let Some(view) = q.views.iter().find(|v| v.name == name) {
+					landmarks.push((key, *view));
+				}
+			}
+		}
 		let mut parts = q.parts.clone();
 		if let Some(plan) = &q.hollow {
 			for id in plan.rooms() {
@@ -641,6 +652,9 @@ fn hollow_walk_returns_through_the_lower_galleries() {
 		assert_eq!(w.wet, wet);
 		let mut walk = Walk::new(&q);
 		for (key, name) in [
+			(KeyCode::KeyP, "stone-street"),
+			(KeyCode::KeyU, "stone-shop"),
+			(KeyCode::KeyI, "stone-loft"),
 			(KeyCode::KeyB, "causeway"),
 			(KeyCode::KeyG, "landing"),
 			(KeyCode::KeyK, "quay-kitchen"),
@@ -652,6 +666,25 @@ fn hollow_walk_returns_through_the_lower_galleries() {
 			assert!(walk.view(&keys, 0.).eye.distance(target) < 0.01);
 			assert!(walk.survey.step(walk.foot).is_some());
 		}
+		let house = q.river_house.unwrap();
+		let stone = |x, z| house.point(x, 0., z).xz();
+		walk.start = house.street;
+		walk.foot = house.street;
+		walk.hall = house.point(-0.67, 2.88, 0.);
+		check_round_trip(
+			&mut walk,
+			vec![
+				house.street.xz(),
+				stone(0., -2.24),
+				stone(2.525, -2.24),
+				stone(2.525, 2.24),
+				stone(1.56, 2.24),
+				stone(1.56, -2.24),
+				stone(-0.67, -2.24),
+				stone(-0.67, 0.),
+			],
+			73,
+		);
 		let pos = |x, z| (w.origin + Quat::from_rotation_y(w.yaw) * vec3(x, 0., z)).xz();
 		walk.start = w.start;
 		walk.foot = walk.start;

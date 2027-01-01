@@ -353,6 +353,24 @@ fn river_look(uv: vec2<f32>, footprint: f32) -> vec4<f32> {
     return finish_color(colour,0.87-0.31*stone.z*on_face*resolved);
 }
 
+// One water-rounded stone. Sample in 3D so the same quartz threads
+// cross the crown, turn into the doorway and reappear inside the loft.
+fn river_boulder_look(p: vec3<f32>, n: vec3<f32>, footprint: f32) -> vec4<f32> {
+    let cloud = value_noise_3d(p*0.64);
+    let grains = value_noise_3d(p*3.7);
+    let detail = 1.0-smoothstep(0.015,0.10,footprint);
+    let grain = mix(0.5,grains,detail);
+    let plane = dot(p,vec3<f32>(0.27,0.91,-0.18))+0.72*cloud+0.095*grain;
+    let bands = abs(fract(plane*0.36)-0.5);
+    let quartz = (1.0-smoothstep(0.005,0.021+0.22*footprint,bands))*detail;
+    let thread = (1.0-smoothstep(0.001,0.008+0.2*footprint,abs(bands-0.043)))*detail;
+    let mineral = mix(vec3<f32>(0.49,0.63,0.76),vec3<f32>(1.19,1.10,0.91),cloud);
+    let wash = mix(palette_accent(),palette_base(),0.18+0.81*grain);
+    let face = wash*mineral*(0.92+0.17*n.y);
+    let vein = vec3<f32>(0.41,0.355,0.276)*(quartz+0.49*thread)*(0.16+0.64*grain);
+    return finish_color(face+vein,0.62+0.16*grain-0.18*quartz);
+}
+
 // A quarried face carries a continuous sediment seam around its silhouette.
 // Use the actual rock geometry for relief instead of marching it twice.
 fn outcrop_look(p: vec3<f32>, footprint: f32) -> vec4<f32> {
@@ -918,7 +936,9 @@ fn fragment(
     let profile = material.scalars[0].w;
     var look = vec4<f32>(0.0);
     var n = N;
-    if (material.kind == KIND_STONE && profile == 9.0) {
+    if (material.kind == KIND_STONE && profile == 10.0) {
+        look = river_boulder_look(local,N,footprint);
+    } else if (material.kind == KIND_STONE && profile == 9.0) {
         look = outcrop_look(P,footprint);
     } else if (mapped && material.kind == KIND_STONE && profile == 6.0 && N.y > 0.9) {
         look = market_paving(local.xz,footprint);

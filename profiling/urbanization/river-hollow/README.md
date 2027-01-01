@@ -1,5 +1,7 @@
 # River Hollow
 
+[Step inside a single river boulder](stone/README.md)
+
 [Compare the shepherds’ lodges and river-rock walls](lodges/README.md)
 
 [See the new river quay and inland spring house](water/README.md)
