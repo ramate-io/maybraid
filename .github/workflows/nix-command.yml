@@ -29,11 +29,11 @@ on:
         type: string
         default: 'shared'
         description: 'Per-workflow cache suffix so parallel jobs do not race on save'
-      rust_cache_save:
+      save_nix_cache:
         required: false
         type: boolean
-        default: true
-        description: 'Allow rust-cache to save on main (set false for restore-only jobs such as cargo-check)'
+        default: false
+        description: 'Let one Cargo job on main publish the shared Nix shell'
     secrets:
       NIX_ACCESS_TOKEN:
         required: false
@@ -46,56 +46,58 @@ jobs:
       - uses: actions/checkout@v5
 
       - name: Install Nix
-        uses: DeterminateSystems/nix-installer-action@main
+        uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
 
       - name: Enable Nix Flakes
         run: |
           mkdir -p ~/.config/nix
           echo "experimental-features = nix-command flakes" >> ~/.config/nix/nix.conf
 
-      # The rustc that compiles is the flake's rust-overlay + rust-toolchain.toml
-      # (see flake.nix `fromRustupToolchainFile`), not dtolnay/rust-toolchain.
-      # dtolnay is only so rust-cache can invoke `rustc` while computing keys.
-      # The key itself uses the channel plus a hash of those Nix inputs, and
-      # disables rust-cache's environment hash so ubuntu-latest's preinstalled
-      # stable (1.99.x) cannot fork the key. Saves are main-only so branch
-      # jobs restore main's entry instead of evicting it (10 GB repo cap).
-      - name: Read Rust toolchain channel
-        id: rust_toolchain
-        run: echo "channel=$(./packaging/version.sh --rust)" >> "$GITHUB_OUTPUT"
-
-      - name: Nix toolchain cache identity
-        id: nix_cache
+      # A Nix binary cache holds one NAR per store path, preserving store
+      # semantics without archiving a live /nix, daemon state or credentials.
+      - name: Restore the CI shell
         if: inputs.rust_cache
-        run: |
-          # Short hash of the files that select rustc/CC inside `nix develop`.
-          # flake.lock pins rust-overlay + nixpkgs (CC); rust-toolchain.toml
-          # is the channel; .cargo/config.toml holds rustflags that fingerprint
-          # target/.
-          echo "id=$(sha256sum rust-toolchain.toml flake.lock .cargo/config.toml | sha256sum | cut -c1-12)" >> "$GITHUB_OUTPUT"
+        id: nix_store
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/ci-nars
+          key: nix-ci-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('flake.nix', 'flake.lock', 'rust-toolchain.toml', 'nix/**') }}
 
-      - uses: dtolnay/rust-toolchain@master
+      - name: Import cached store paths
+        if: inputs.rust_cache && steps.nix_store.outputs.cache-hit == 'true'
+        run: |
+          # Keep Nix signature checks. Missing or unsigned paths can be
+          # substituted or rebuilt normally by nix develop.
+          nix copy --from "file://$RUNNER_TEMP/ci-nars" --all --keep-going ||
+            echo "::warning::Incomplete Nix import, continuing with normal substitution"
+
+      - name: Select the pinned Rust toolchain
+        if: inputs.rust_cache
+        id: rust_toolchain
+        run: |
+          echo "channel=$(./packaging/version.sh --rust)" >> "$GITHUB_OUTPUT"
+          echo "RUSTUP_HOME=$RUNNER_TEMP/maybraid-rustup" >> "$GITHUB_ENV"
+
+      # rust-cache probes every installed rustup toolchain. Isolate the pinned
+      # one so runner image updates cannot invalidate manifest fallback keys.
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
         if: inputs.rust_cache
         with:
           toolchain: ${{ steps.rust_toolchain.outputs.channel }}
 
-      - name: Drop runner-preinstalled stable Rust
-        if: inputs.rust_cache
-        run: |
-          # ubuntu images ship a moving `stable`. rust-cache hashes every
-          # rustup toolchain when add-rust-environment-hash-key is true.
-          rustup toolchain uninstall stable || true
-
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         if: inputs.rust_cache
         with:
-          shared-key: nix-${{ steps.rust_toolchain.outputs.channel }}-${{ inputs.rust_cache_key }}-${{ steps.nix_cache.outputs.id }}
+          shared-key: nix-${{ steps.rust_toolchain.outputs.channel }}-${{ inputs.rust_cache_key }}-${{ hashFiles('flake.nix', 'flake.lock', 'rust-toolchain.toml', '.cargo/config.toml') }}
+          cache-bin: false
+          cache-targets: true
           cache-all-crates: true
-          cache-on-failure: true
-          add-rust-environment-hash-key: false
-          save-if: ${{ github.ref == 'refs/heads/main' && inputs.rust_cache_save == true }}
+          add-rust-environment-hash-key: true
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Run Command in Nix Shell
+        env:
+          FLAKE: ${{ inputs.nix_flake_path }}
         run: |
           # Write the command to a temporary script file to handle multiline commands
           cat > /tmp/nix_command.sh << 'EOF'
@@ -111,4 +113,25 @@ jobs:
           EOF
           chmod +x /tmp/nix_command.sh
           echo "Running command in Nix shell..."
-          nix develop "${{ inputs.nix_flake_path }}" --command /tmp/nix_command.sh
+          if [[ "${{ inputs.rust_cache }}" == true ]]; then
+            nix develop --no-write-lock-file "$FLAKE#ci" --profile "$RUNNER_TEMP/ci-profile" --command /tmp/nix_command.sh
+          else
+            nix develop --no-write-lock-file "$FLAKE" --command /tmp/nix_command.sh
+          fi
+
+      - name: Export only this shell closure
+        id: export_nix
+        if: success() && inputs.rust_cache && inputs.save_nix_cache && github.ref == 'refs/heads/main' && steps.nix_store.outputs.cache-hit != 'true'
+        continue-on-error: true
+        run: |
+          profile=$(readlink -f "$RUNNER_TEMP/ci-profile")
+          nix copy --to "file://$RUNNER_TEMP/ci-nars?compression=zstd" "$profile"
+          du -sh "$RUNNER_TEMP/ci-nars"
+
+      - name: Publish the CI shell
+        if: steps.export_nix.outcome == 'success'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/ci-nars
+          key: ${{ steps.nix_store.outputs.cache-primary-key }}

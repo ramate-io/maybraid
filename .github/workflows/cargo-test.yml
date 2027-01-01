@@ -6,7 +6,7 @@ name: Cargo Test
 
 on:
   push:
-    branches:
+    branches: ["**"]
 
 jobs:
   cargo-test:
