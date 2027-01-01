@@ -3,6 +3,9 @@
 use super::*;
 use houses::{Style, EAVES};
 
+mod plan;
+mod rooms;
+pub(crate) use plan::{Pattern, PLAZA, SPLIT};
 const POST: u32 = wood(0x542f25);
 const TILE: u32 = glaze(0x304749);
 const RIM: u32 = alloy(0x768282);
@@ -15,13 +18,15 @@ enum Court {
 	Workshop,
 	Gallery,
 	Garden,
+	House,
+	Square,
 }
 impl Court {
 	fn high(self) -> bool {
-		matches!(self, Self::Garden | Self::Gallery)
+		matches!(self, Self::Garden | Self::Gallery | Self::House)
 	}
 	fn covered(self) -> bool {
-		matches!(self, Self::Workshop | Self::Gallery)
+		matches!(self, Self::Workshop | Self::Gallery | Self::House)
 	}
 }
 
@@ -52,7 +57,12 @@ pub(in crate::quarters) fn joined(p: &HollowPlan, i: usize) -> bool {
 	p.homes[i].alley.is_some()
 }
 
-pub(in crate::quarters) fn build(q: &mut Quarter, market: &OldCityMarket, seed: u32) -> HollowPlan {
+pub(in crate::quarters) fn build(
+	q: &mut Quarter,
+	market: &OldCityMarket,
+	seed: u32,
+	pattern: Pattern,
+) -> HollowPlan {
 	let homes = market
 		.buildings()
 		.enumerate()
@@ -72,12 +82,21 @@ pub(in crate::quarters) fn build(q: &mut Quarter, market: &OldCityMarket, seed: 
 			}
 		})
 		.collect();
-	let mut p = HollowPlan { seed, homes, chime: true };
+	let mut p = HollowPlan { seed, homes, chime: Some(pattern) };
+	if let Some(r) = pattern.fork {
+		let i = 6 * r + 2;
+		let center = p.homes[i].at.midpoint(p.homes[i + 1].at);
+		let h = &mut p.homes[i];
+		h.at = center.with_z(market.nodes[r].position.y);
+		h.a = 2.68;
+		h.b = 3.08;
+		h.yaw = FRAC_PI_2;
+	}
 	for row in 0..market.nodes.len() {
 		for bay in 0..2 {
 			let i = row * 6 + bay * 2 + 1;
-			let kind = court(seed, row, bay);
-			if kind == Court::Private {
+			let kind = pattern.courts[row * 2 + bay];
+			if matches!(kind, Court::Private | Court::Square) {
 				continue;
 			}
 			// Opposite handed stairs put the two doorways on the same
@@ -96,6 +115,13 @@ pub(in crate::quarters) fn build(q: &mut Quarter, market: &OldCityMarket, seed: 
 				h.court = length * 0.5;
 			}
 			passage(q, p.homes[i], p.homes[i + 1], kind);
+			if kind == Court::House {
+				let mut pair = [p.homes[i], p.homes[i + 1]];
+				for h in &mut pair {
+					h.raised = false
+				}
+				passage(q, pair[0], pair[1], Court::Workshop);
+			}
 		}
 	}
 	for id in p.rooms() {
@@ -144,7 +170,10 @@ fn shop_house(q: &mut Quarter, p: &HollowPlan, id: HollowRoom) {
 			}
 			q.block(v(0., 2.337, -b + 0.02), v(2.56, 0.041, 0.18), RIM);
 		}
-		if h.alley.is_some() && !h.raised {
+		if h.alley.is_some() && !h.raised
+			|| p.chime.unwrap().house(id.0 as usize)
+			|| p.chime.unwrap().island(id.0 as usize)
+		{
 			ridge::door(q, a, b - 0.05, EAVES, back, wall);
 		} else {
 			q.block(v(0., EAVES / 2., b - 0.05), v(a * 2., EAVES, 0.1), wall);
@@ -224,12 +253,17 @@ fn shop_house(q: &mut Quarter, p: &HollowPlan, id: HollowRoom) {
 pub(super) fn fit(q: &mut Quarter, p: &HollowPlan, id: HollowRoom) {
 	let h = p.home(id);
 	let k = p.hash(id);
-	confluence::fit(q, h, Style::Ridge, k, p.trade(id));
+	let usage = rooms::program(p, id);
+	rooms::furnish(q, p, id, usage);
+	if usage == rooms::Program::Chamber {
+		return;
+	}
 	// Flush pin inlays on the counter edge. No additional light source.
 	if k.unit(925) < 0.61 {
 		let x = -h.side * (h.a - 0.14 - 0.73);
+		let len = (h.b * 2. - 1.24).min(3.6) - 0.02;
 		q.group(Detail::Fittings, |q| {
-			q.block(v(x, 0.88, 0.), v(0.013, 0.026, h.b * 2. - 1.26), RIM);
+			q.block(v(x, 0.88, 0.), v(0.013, 0.026, len), RIM);
 			for i in 0..9 {
 				q.ball(
 					v(x + 0.009 * h.side, 0.88, -0.56 + i as f32 * 0.081),
@@ -334,7 +368,7 @@ fn passage(q: &mut Quarter, a: Home, b: Home, kind: Court) {
 
 fn views(q: &mut Quarter, p: &HollowPlan) {
 	for kind in [Court::Gallery, Court::Yard, Court::Workshop, Court::Garden] {
-		let i = (0..14).find(|&i| court(p.seed, i / 2, i % 2) == kind).unwrap();
+		let i = (0usize..14).find(|&i| p.chime.unwrap().courts[i] == kind).unwrap();
 		let j = i / 2 * 6 + i % 2 * 2 + 1;
 		let (a, b) = (p.homes[j], p.homes[j + 1]);
 		let name = match kind {
@@ -379,7 +413,12 @@ fn views(q: &mut Quarter, p: &HollowPlan) {
 			1.49,
 		);
 	}
-	if let Some(id) = p.rooms().find(|&id| p.hash(id).unit(925) < 0.61 && !stall(p, id)) {
+	rooms::views(q, p);
+	if let Some(id) = p.rooms().find(|&id| {
+		p.hash(id).unit(925) < 0.61
+			&& !stall(p, id)
+			&& rooms::program(p, id) != rooms::Program::Chamber
+	}) {
 		let a = p.home(id);
 		q.view("inlay", a.world(-0.44, 1.21, -1.23), a.world(-a.a + 0.88, 0.95, -0.09), 1.17);
 	}
@@ -389,12 +428,21 @@ fn views(q: &mut Quarter, p: &HollowPlan) {
 mod tests {
 	use super::*;
 	use crate::quarters::survey::Survey;
-	fn survey(seed: u32) -> [usize; 6] {
+	fn survey(seed: u32) -> [usize; 8] {
 		let mut q = Quarter::generate(QuarterKind::OldCity, seed);
-		let market = crate::development::old_city_market::lanes::local(seed).unwrap();
+		let mut market = crate::development::old_city_market::lanes::local(seed).unwrap();
 		let p = q.hollow.take().unwrap();
-		assert_eq!(p.homes.len(), 42);
-		let mut counts = [0; 6];
+		let pattern = p.chime.unwrap();
+		pattern.arrange(&mut market);
+		let mut squares = 0;
+		for r in 0..7 {
+			for j in 0..2 {
+				squares += usize::from(pattern.square(r, j));
+			}
+		}
+		assert_eq!(p.rooms().count(), 42 - 2 * squares - usize::from(pattern.fork.is_some()));
+		let mut counts = [0; 8];
+		counts[7] = squares;
 		for id in p.rooms() {
 			let home = p.home(id);
 			let near = p.select(home.at + Vec3::Y * 1.62, &[]);
@@ -404,6 +452,18 @@ mod tests {
 			counts[1] += usize::from(stall(&p, id));
 		}
 		let map = Survey::new(q.parts);
+		for shot in &q.views {
+			if matches!(
+				shot.name,
+				"climb" | "turn" | "descent" | "fork" | "orchard" | "kitchen" | "merchant"
+			) {
+				assert!(
+					map.step(shot.eye - Vec3::Y * 1.62).is_some(),
+					"seed {seed} obstructed {}",
+					shot.name
+				);
+			}
+		}
 		let line = |a: Vec3, b: Vec3| {
 			let mut last = a;
 			let n = (a.distance(b) / 0.055).ceil().max(1.) as usize;
@@ -435,11 +495,19 @@ mod tests {
 			let h = p.home(id);
 			let z = 0.495 - h.b;
 			let lane = p.home(HollowRoom(id.0 ^ 1));
-			let mid = h.at.midpoint(lane.at).with_z(market.nodes[id.0 as usize / 6].position.y);
+			let i = id.0 as usize;
+			let mid = if pattern.island(i) {
+				h.at - Vec3::X * SPLIT
+			} else {
+				h.at.midpoint(lane.at).with_z(market.nodes[i / 6].position.y)
+			};
 			let foot = h.world(0., 0.034, z);
 			let shop = h.world(-0.67, 0.034, z);
 			let back = h.world(-0.67, 0.034, h.b - 0.57);
 			route(&[mid, h.world(0., 0., -h.b - 1.16), foot, shop, back]);
+			if pattern.island(i) {
+				route(&[back, h.back(), h.back().with_x(h.at.x + SPLIT), h.at + Vec3::X * SPLIT]);
+			}
 			let home = h.world(-0.67, EAVES, z);
 			if h.lofts(p.hash(id)).0 > 0 {
 				let x = h.a - 0.595;
@@ -461,24 +529,43 @@ mod tests {
 				route(&[if h.raised { home } else { shop }, h.back()]);
 				if to.0 > id.0 {
 					route(&[h.back(), other.back()]);
-					let i = id.0 as usize;
-					counts[match court(seed, i / 6, (i % 6 - 1) / 2) {
+					if pattern.house(i) {
+						let door = h.back() - Vec3::Y * EAVES;
+						let rear = other.back() - Vec3::Y * EAVES;
+						route(&[back, door, rear, other.world(-0.67, 0.034, other.b - 0.57)]);
+					}
+					counts[match pattern.courts[i / 6 * 2 + (i % 6 - 1) / 2] {
 						Court::Gallery => 2,
 						Court::Workshop => 3,
 						Court::Yard => 4,
 						Court::Garden => 5,
+						Court::House => 6,
 						_ => unreachable!(),
 					}] += 1;
 				}
 			}
 		}
-		assert_eq!(p.connections(), (0, counts[2] + counts[5], counts[3] + counts[4]));
+		assert_eq!(
+			p.connections(),
+			(0, counts[2] + counts[5] + counts[6], counts[3] + counts[4] + counts[6])
+		);
+		let lane_at = |row: usize, j: usize| {
+			let i = row * 6 + 2 * j;
+			p.homes[i].at.midpoint(p.homes[i + 1].at).with_z(market.nodes[row].position.y)
+		};
+		for r in 0..7 {
+			for bay in 0..2 {
+				if pattern.square(r, bay) {
+					route(&[lane_at(r, bay), lane_at(r, bay + 1)]);
+				}
+			}
+		}
 		let view = |name| q.views.iter().find(|v| v.name == name).unwrap().eye - Vec3::Y * 1.62;
 		let low = view("bell-foot");
 		let far = view("bell-turn");
 		let top = view("bell-landing");
 		let bell = view("bell-walk");
-		let lane = p.homes[38].at.midpoint(p.homes[39].at).with_z(market.nodes[6].position.y);
+		let lane = lane_at(pattern.bell, pattern.lane);
 		let start = lane.with_z(low.z - 2.29);
 		route(&[lane, start, low.with_z(start.z), low, far, far.with_x(top.x), top, bell]);
 		let rear = bell + Vec3::Z * 8.4;
@@ -498,13 +585,13 @@ mod tests {
 	fn chime_crosses_the_households_and_reaches_the_bell() {
 		for seed in [0, 1, 17, 28, 73, 102, 389] {
 			let counts = survey(seed);
-			assert!(counts[2..].iter().all(|n| *n > 0));
+			assert!(counts[2..6].iter().all(|n| *n > 0));
 		}
 	}
 	#[test]
 	#[ignore = "Walk every Dusk Chime address and belfry"]
 	fn chime_corpus() {
-		let mut totals = [0; 6];
+		let mut totals = [0; 8];
 		for seed in 0..512 {
 			let counts = survey(seed);
 			eprintln!("chime {seed} {counts:?}");
@@ -512,6 +599,6 @@ mod tests {
 				*n += c;
 			}
 		}
-		eprintln!("homes,stalls,galleries,workshops,yards,gardens {totals:?}");
+		eprintln!("lofts,stalls,galleries,workshops,yards,gardens,compounds,squares {totals:?}");
 	}
 }

@@ -1,5 +1,7 @@
 # Dusk Chime · Above the lanterns
 
+[Compare the new street plans, merchant houses and bell courts](streets/README.md). This page records the first inhabited pass. Seed 73 still uses this layout.
+
 [Street comparison](#the-same-three-climbs) · [Crossings](#behind-the-shops) · [Bell court](#the-bell-walk) · [Plan](#where-the-back-doors-lead) · [Walk it](#walk-it)
 
 At the third landing, go into the coffee shop. Take the stair past the cloth samples. The doorway beyond the bed leads across a covered gallery into the baker’s home. Go down through the bakery and you’re on the next street.

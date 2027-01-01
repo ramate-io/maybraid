@@ -1,4 +1,5 @@
 //! OUT 73 --walk-chime starts inside Dusk Chime. --legacy-chime keeps the earlier shops.
+//! OUT 73 --chime-seeds=73,0,2,1 eaves captures several Dusk Chime layouts.
 //! OUT 17 ridge, --walk-ridge or legacy-ridge selects East Ridge.
 //! OUT 73 souk or confluence captures the mixed hillside. --walk-confluence walks it.
 //! OUT 73 legacy keeps the earlier static shops. hollow and --walk-hollow select the bridge variant.
@@ -91,13 +92,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 	for option in &selected {
 		if let Some(names) = option
 			.strip_prefix("--ring-seeds=")
+			.or_else(|| option.strip_prefix("--chime-seeds="))
 			.or_else(|| option.strip_prefix("--overhang-seeds="))
 			.or_else(|| option.strip_prefix("--eclipse-seeds="))
 		{
 			if !series.is_empty() {
 				return Err("choose one seed series".into());
 			}
-			series_kind = if option.starts_with("--ring-seeds=") {
+			series_kind = if option.starts_with("--chime-seeds=") {
+				QuarterKind::OldCity
+			} else if option.starts_with("--ring-seeds=") {
 				QuarterKind::Halles
 			} else if option.starts_with("--overhang-seeds=") {
 				QuarterKind::Bourse
@@ -129,6 +133,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 			&& !a.starts_with("--overhang-seeds=")
 			&& !a.starts_with("--ring-style=")
 			&& !a.starts_with("--ring-seeds=")
+			&& !a.starts_with("--chime-seeds=")
 			&& !a.starts_with("--eclipse-seeds=")
 			&& !a.starts_with("--eclipse-hall=")
 	});
@@ -1173,6 +1178,7 @@ fn compose(
 			.map(|p| p.0)
 			.or_else(|| capture.ring.map(RingPlan::seed))
 			.or_else(|| capture.eclipse.map(|p| p.seed))
+			.or_else(|| capture.hollow.as_ref().map(HollowPlan::seed))
 		{
 			Some(seed) if study.series => format!("{}-{}.png", seed, view.name),
 			_ => format!("{}.png", view.name),

@@ -26,7 +26,7 @@ const SILK: u32 = Finish::Sailcloth.tint(0xe9b059);
 pub struct HollowRoom(u8);
 #[derive(Clone, Debug, PartialEq)]
 pub struct HollowPlan {
-	chime: bool,
+	chime: Option<chime::Pattern>,
 	seed: u32,
 	homes: Box<[Home]>,
 }
@@ -89,6 +89,9 @@ impl HollowPlan {
 		})
 	}
 	pub const LIMIT: usize = 6;
+	pub fn seed(&self) -> u32 {
+		self.seed
+	}
 	/// Single-storey shops, shops with one loft, shops with two lofts.
 	pub fn storeys(&self) -> [usize; 3] {
 		let mut counts = [0; 3];
@@ -103,11 +106,14 @@ impl HollowPlan {
 		let mut counts = (0, 0, 0);
 		for id in self.rooms() {
 			let h = self.home(id);
-			if self.chime {
-				// Each pair shares a single span, with no private rear decks.
+			if let Some(pattern) = self.chime {
+				// Merchant courts have a separate passage on each floor.
 				if matches!(h.alley, Some(Exit::Court(to)) if to.0 > id.0) {
 					if h.raised {
 						counts.1 += 1;
+						if pattern.house(id.0 as usize) {
+							counts.2 += 1;
+						}
 					} else {
 						counts.2 += 1;
 					}
@@ -125,7 +131,10 @@ impl HollowPlan {
 		counts
 	}
 	pub fn rooms(&self) -> impl Iterator<Item = HollowRoom> {
-		(0..self.homes.len()).map(|i| HollowRoom(i as u8))
+		let pattern = self.chime;
+		(0..self.homes.len())
+			.filter(move |&i| pattern.is_none_or(|p| p.active(i)))
+			.map(|i| HollowRoom(i as u8))
 	}
 	fn home(&self, id: HollowRoom) -> Home {
 		self.homes[id.0 as usize]
@@ -134,8 +143,10 @@ impl HollowPlan {
 		SeededHash::new(self.seed.wrapping_add(3571 * u32::from(id.0)))
 	}
 	fn trade(&self, id: HollowRoom) -> u32 {
-		let row = if self.chime { id.0 / 6 } else { 0 };
-		(self.seed % 4 + u32::from(id.0 + row)) % 4
+		if let Some(p) = self.chime {
+			return p.trade(self.seed, id.0 as usize);
+		}
+		(self.seed % 4 + u32::from(id.0)) % 4
 	}
 	pub fn select(&self, eye: Vec3, previous: &[HollowRoom]) -> Vec<HollowRoom> {
 		let mut near = Vec::new();
@@ -160,7 +171,7 @@ impl HollowPlan {
 		let home = self.home(id);
 		let mut q = Quarter::default();
 		q.section(home.at, home.yaw, |q| match home.style {
-			_ if self.chime => chime::fit(q, self, id),
+			_ if self.chime.is_some() => chime::fit(q, self, id),
 			Some(style) => confluence::fit(q, home, style, self.hash(id), self.trade(id)),
 			None => rooms::fit(q, home, self.hash(id), self.trade(id)),
 		});
@@ -218,7 +229,7 @@ pub(super) fn build(
 			}
 		})
 		.collect();
-	let mut plan = HollowPlan { seed, homes, chime: false };
+	let mut plan = HollowPlan { seed, homes, chime: None };
 	lanes::connect(&mut plan, market, ground, shrine, tradition)?;
 	for id in plan.rooms() {
 		let h = plan.home(id);

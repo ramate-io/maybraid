@@ -1,8 +1,9 @@
-//! Dusk Chime Market. Read all shop poses, landing heights and stair
-//! profiles from the compact Old City plan. The bell court caps its climb.
+//! Dusk Chime adapts the compact Old City landings to the bell court,
+//! garden crossings and fork selected for this hillside.
 use super::*;
 use crate::development::old_city_market::lanes;
 use bevy_math::vec3 as v;
+use hollow::chime::{Pattern, PLAZA, SPLIT};
 
 const FRAME: u32 = wood(0x663723);
 const CAP: u32 = brass(0xefa944);
@@ -22,11 +23,17 @@ pub(super) fn build(q: &mut Quarter, seed: u32) {
 
 fn market_street(q: &mut Quarter, seed: u32, inhabited: bool) {
 	// An unbuildable market has no views. Keep the other queued sites usable.
-	let Some(market) = lanes::local(seed) else {
+	let Some(mut market) = lanes::local(seed) else {
 		return;
 	};
 	let h = SeededHash::new(seed);
-	let plan = inhabited.then(|| hollow::chime::build(q, &market, seed));
+	let pattern = Pattern::new(seed);
+	if inhabited {
+		pattern.arrange(&mut market);
+	}
+	let plan = inhabited.then(|| hollow::chime::build(q, &market, seed, pattern));
+	let bell = if inhabited { pattern.bell } else { 6 };
+	let lane = if inhabited { pattern.lane } else { 1 };
 	let mut bends = Vec::new();
 	let mut covered = Vec::new();
 	for (i, node) in market.nodes.iter().enumerate() {
@@ -96,7 +103,14 @@ fn market_street(q: &mut Quarter, seed: u32, inhabited: bool) {
 		for (j, b) in shops.iter().enumerate() {
 			let id = (i * 6 + j) as u32;
 			let k = SeededHash::new(seed.wrapping_add(3571 * id));
-			let trade = (id + i as u32 + seed % 4) % 4;
+			if inhabited && !pattern.active(id as usize) {
+				continue;
+			}
+			let trade = if inhabited {
+				pattern.trade(seed, id as usize)
+			} else {
+				(id + i as u32 + seed % 4) % 4
+			};
 			let at = v(b.center_xz.x, b.ground_height, b.center_xz.y);
 			if !inhabited {
 				q.section(at, b.yaw, |q| {
@@ -105,7 +119,10 @@ fn market_street(q: &mut Quarter, seed: u32, inhabited: bool) {
 					shop::fit(q, k, w, d, trade);
 				});
 			}
-			if trade == 2 && j == 2 && !q.views.iter().any(|x| x.name == "kiln") {
+			if trade == 2
+				&& j == 2 && !(inhabited && pattern.island(id as usize))
+				&& !q.views.iter().any(|x| x.name == "kiln")
+			{
 				q.section(at, b.yaw, |q| {
 					q.view("kiln", v(0.22, 1.48, -2.54), v(0., 1.22, 0.49), 1.17);
 				});
@@ -114,6 +131,23 @@ fn market_street(q: &mut Quarter, seed: u32, inhabited: bool) {
 		// Each pair of shopkeepers strings lamps across its own lane.
 		for (lane, pair) in shops.chunks_exact(2).enumerate() {
 			let p = pair[0].center_xz.midpoint(pair[1].center_xz);
+			if inhabited && lane == 1 && pattern.fork == Some(i) {
+				for hand in [-1., 1.] {
+					let x = p.x + hand * SPLIT;
+					for edge in [-1., 1.] {
+						q.block(
+							v(x + edge * 1.22, level + 0.01, z),
+							v(0.122, 0.024, 6.75),
+							glaze(0x394342),
+						);
+					}
+					q.light(v(x, level + 2.57, z), 0xffac5e, 320., 4.);
+				}
+				let low = bends[i - 1];
+				q.view("fork", low + v(0., 1.61, 1.67), v(p.x, level + 1.64, z), 1.39);
+				q.view("island", v(p.x - SPLIT, level + 1.5, z), v(p.x, level + 1.26, z), 1.46);
+				continue;
+			}
 			let sign = if (i + lane) % 2 == 0 { 1. } else { -1. };
 			let at = v(p.x, level, z + sign * 1.6);
 			if inhabited {
@@ -129,7 +163,9 @@ fn market_street(q: &mut Quarter, seed: u32, inhabited: bool) {
 			if lane == 0 {
 				let anchor = v(p.x, level, z);
 				if let Some(&prev) = covered.last() {
-					feeds(q, prev, anchor, i);
+					if i != bell + 1 {
+						feeds(q, prev, anchor, i);
+					}
 				}
 				covered.push(anchor);
 			}
@@ -146,6 +182,12 @@ fn market_street(q: &mut Quarter, seed: u32, inhabited: bool) {
 		}
 		// Pockets of planting occupy the side alleys between the backs of shops.
 		for j in [1, 3] {
+			if inhabited && pattern.square(i, (j - 1) / 2) {
+				let a = shops[j - 1].center_xz.midpoint(shops[j].center_xz);
+				let b = shops[j + 1].center_xz.midpoint(shops[j + 2].center_xz);
+				public_garden(q, v((a.x + b.x) * 0.5, level, z), h, i + j);
+				continue;
+			}
 			if plan.as_ref().is_some_and(|p| hollow::chime::joined(p, i * 6 + j)) {
 				continue;
 			}
@@ -162,12 +204,13 @@ fn market_street(q: &mut Quarter, seed: u32, inhabited: bool) {
 			q.block(v(side * 25.25, level + 1., z), v(0.63, 0.14, 7.8), glaze(0x374755));
 		}
 	}
-	let Some((&top, last)) = bends.last().zip(market.nodes.last()) else {
-		return;
-	};
-	let end = last.terrace.building.bounds.max.z;
-	foundation(q, -25.5, 25.5, end, end + 16., top.y, stone(0xb6a38b));
-	q.section(v(top.x, top.y, end + 8.), 0., |q| {
+	let site = &market.nodes[bell];
+	let end = site.terrace.building.bounds.max.z;
+	let pair = &site.buildings[2 * lane..2 * lane + 2];
+	let x = pair[0].center_xz.midpoint(pair[1].center_xz).x.clamp(-15.6, 15.6);
+	let top = v(x, bends[bell].y, end + PLAZA * 0.5);
+	foundation(q, -25.5, 25.5, end, end + PLAZA, top.y, stone(0xb6a38b));
+	q.section(top, 0., |q| {
 		if inhabited {
 			bell_gate::walkable(q, seed)
 		} else {
@@ -175,26 +218,69 @@ fn market_street(q: &mut Quarter, seed: u32, inhabited: bool) {
 		}
 	});
 	q.hollow = plan;
-	for side in [-1., 1.] {
-		for i in 0..4 {
-			if inhabited && i == 0 && top.x * side > 0.55 {
-				continue;
+	if bell == 6 {
+		for side in [-1., 1.] {
+			for i in 0..4 {
+				if inhabited && i == 0 && top.x * side > 0.55 {
+					continue;
+				}
+				garden(
+					q,
+					v((11. + i as f32 * 3.7) * side, top.y, end + 6. + (i % 2) as f32 * 4.),
+					h.unit(67 + i),
+					i as usize,
+				);
 			}
-			garden(
-				q,
-				v((11. + i as f32 * 3.7) * side, top.y, end + 6. + (i % 2) as f32 * 4.),
-				h.unit(67 + i),
-				i as usize,
-			);
 		}
+	} else {
+		// The other two climbs continue straight through the plaza.
+		// Keep a cross street open both in front of and behind the pier.
+		for side in [-1., 1.] {
+			for i in 0..3 {
+				let p = v(23.45 * side, top.y, end + 4. + i as f32 * 3.7);
+				if (p.x - top.x).abs() > 10.7 {
+					garden(q, p, h.unit(67 + i), i as usize);
+				}
+			}
+			q.block(v(side * 25.25, top.y + 0.42, top.z), v(0.5, 0.84, PLAZA), stone(0x845945));
+			for j in [-1., 1.] {
+				q.block(
+					v(0., top.y + 0.006, top.z + side * 6.99 + j * 0.72),
+					v(50., 0.012, 0.064),
+					PINE,
+				);
+			}
+		}
+		for pair in site.buildings.chunks_exact(2) {
+			let at = pair[0].center_xz.midpoint(pair[1].center_xz).x;
+			for s in [-1., 1.] {
+				q.block(
+					v(at + s * 1.28, top.y + 0.011, top.z),
+					v(0.11, 0.022, PLAZA),
+					glaze(0x394342),
+				);
+			}
+		}
+		q.view(
+			"court",
+			v(-top.x.signum() * 20., top.y + 3.4, top.z - 5.7),
+			top + Vec3::Y * 5.,
+			1.14,
+		);
 	}
 	q.view("canopy", covered[2] + v(-0.32, 1.52, 0.14), covered[3] + v(0., 3.1, 1.2), 1.18);
 	q.view("wire", covered[4] + v(0.07, 1.55, -1.6), covered[5] + v(0., 3.08, 0.), 1.2);
-	let eye = |i: usize| bends[i] + Vec3::Y * 1.63;
+	// Keep the street cameras on the western branch when a new
+	// through-shop occupies the old centre line.
+	let eye = |i: usize| {
+		let dx = if inhabited && pattern.fork == Some(i) { -SPLIT } else { 0. };
+		bends[i] + v(dx, 1.63, 0.)
+	};
 	q.view("climb", eye(1) - Vec3::Z * 2.98, eye(2) + v(0., 0.95, 0.), 1.08);
 	q.view("eaves", v(-27., 25., -37.), v(0., 6., 5.), 0.93);
 	q.view("turn", eye(4) - Vec3::Z * 2.85, eye(5) + v(0., 1.8, 0.), 1.13);
-	q.view("chime", eye(6) + Vec3::Z * 2.75, top + v(0., 9.3, 10.), 1.48);
+	q.view("chime", top + v(0., 1.63, -9.15), top + v(0., 9.3, -1.9), 1.48);
+	q.view("market-plan", v(0., 79., 8.), v(0., 3., 8.1), 1.17);
 	q.view("roofs", v(14., 30., -49.), v(-1., 7., 6.), 0.97);
 	q.view("descent", eye(4) + Vec3::Z * 2.1, eye(3) - Vec3::Z * 1.5, 1.08);
 }
@@ -588,4 +674,35 @@ fn wing(q: &mut Quarter, w: f32, d: f32, y: f32, tint: u32, occupied: bool) {
 		q.beam(peak, root + Vec3::Z * depth * 0.39 * s, 0.083, CAP);
 	}
 	q.beam(tip - Vec3::Z * depth * 0.39, tip + Vec3::Z * depth * 0.39, 0.117, FRAME);
+}
+
+// Two surrendered shop plots become one public crossing. A low masonry
+// seat faces a row of trees, with a clear walk between the two streets.
+fn public_garden(q: &mut Quarter, at: Vec3, k: SeededHash, id: usize) {
+	q.section(at, 0., |q| {
+		q.block(v(0., 0.011, 0.), v(11.7, 0.022, 6.52), Finish::StreetFlags.tint(0xbc926d));
+		let s = if k.unit(1500 + id as u32) < 0.5 { -1. } else { 1. };
+		for side in [-1., 1.] {
+			q.block(v(0., 0.026, 1.09 * side), v(11.7, 0.012, 0.096), glaze(0x355352));
+			for i in -2..=2 {
+				q.block(v(2.3 * i as f32, 0.034, 1.09 * side), v(0.28, 0.017, 0.1), CAP);
+			}
+		}
+		for j in -1..=1 {
+			let x = j as f32 * 3.72;
+			garden(q, v(x, 0.02, s * 2.25), k.unit(1812 + (j + 1) as u32), id);
+			let seat = v(x, 0.2, -s * 2.1);
+			q.batter(seat, v(3.29, 0.38, 0.87), 0.94, stone(0xa57d61));
+			for t in -1..=1 {
+				q.block(seat + v(0., 0.22, t as f32 * 0.24), v(3.25, 0.09, 0.22), wood(0x854428));
+			}
+			for hand in [-1., 1.] {
+				q.block(seat + v(hand * 1.34, 0.49, -s * 0.37), v(0.098, 0.62, 0.082), FRAME);
+			}
+			q.block(seat + v(0., 0.71, -s * 0.37), v(3.15, 0.18, 0.072), FRAME);
+		}
+		if !q.views.iter().any(|a| a.name == "orchard") {
+			q.view("orchard", v(-6.41, 1.58, 0.), v(1., 1.26, 0.), 1.47);
+		}
+	});
 }

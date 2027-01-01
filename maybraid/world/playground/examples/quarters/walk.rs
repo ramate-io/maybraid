@@ -8,7 +8,7 @@ pub(super) struct Walk {
 	survey: Survey,
 	wing: bool,
 	name: &'static str,
-	landmarks: Option<[View; 3]>,
+	landmarks: Vec<(KeyCode, View)>,
 	foot: Vec3,
 	start: Vec3,
 	hall: Vec3,
@@ -38,7 +38,8 @@ impl Walk {
 		} else {
 			(pos("eclipse-bridge"), pos("eclipse-crescent"), 0.)
 		};
-		let landmarks = if q.views.iter().any(|v| v.name == "bell-foot") {
+		let chime = q.views.iter().any(|v| v.name == "bell-foot");
+		let landmarks = if chime {
 			Some(["gallery", "hollow-stair", "bell-foot"])
 		} else if q.hollow.is_some() {
 			Some([
@@ -64,8 +65,24 @@ impl Walk {
 			Some(["eclipse-low", "eclipse-turn", "eclipse-nave"])
 		} else {
 			None
+		};
+		let mut landmarks: Vec<_> = landmarks
+			.into_iter()
+			.flat_map(|names| [KeyCode::KeyL, KeyCode::KeyT, KeyCode::KeyN].into_iter().zip(names))
+			.map(|(key, name)| (key, *q.views.iter().find(|v| v.name == name).unwrap()))
+			.collect();
+		if chime {
+			for (key, name) in [
+				(KeyCode::KeyG, "orchard"),
+				(KeyCode::KeyK, "kitchen"),
+				(KeyCode::KeyB, "fork"),
+				(KeyCode::KeyM, "merchant"),
+			] {
+				if let Some(view) = q.views.iter().find(|v| v.name == name) {
+					landmarks.push((key, *view));
+				}
+			}
 		}
-		.map(|names| names.map(|name| *q.views.iter().find(|v| v.name == name).unwrap()));
 		let mut parts = q.parts.clone();
 		if let Some(plan) = &q.hollow {
 			for id in plan.rooms() {
@@ -175,17 +192,13 @@ impl Walk {
 				-FRAC_PI_2 * side
 			};
 		}
-		if let Some(landmarks) = self.landmarks {
-			for (key, view) in
-				[KeyCode::KeyL, KeyCode::KeyT, KeyCode::KeyN].into_iter().zip(landmarks)
-			{
-				if keys.just_pressed(key) {
-					if let Some(foot) = self.survey.step(view.eye - Vec3::Y * EYE) {
-						self.foot = foot;
-						let forward = (view.target - view.eye).normalize();
-						self.yaw = (-forward.x).atan2(-forward.z);
-						self.pitch = forward.y.asin();
-					}
+		for &(key, view) in &self.landmarks {
+			if keys.just_pressed(key) {
+				if let Some(foot) = self.survey.step(view.eye - Vec3::Y * EYE) {
+					self.foot = foot;
+					let forward = (view.target - view.eye).normalize();
+					self.yaw = (-forward.x).atan2(-forward.z);
+					self.pitch = forward.y.asin();
 				}
 			}
 		}
@@ -318,10 +331,8 @@ fn hall_landmarks_are_on_walkable_floors() {
 		for seed in [73, 0, 114, 4, 6, 1] {
 			let q = Quarter::generate(kind, seed);
 			let mut walk = Walk::new(&q);
-			for (key, view) in [KeyCode::KeyL, KeyCode::KeyT, KeyCode::KeyN]
-				.into_iter()
-				.zip(walk.landmarks.unwrap())
-			{
+			assert_eq!(walk.landmarks.len(), 3);
+			for (key, view) in walk.landmarks.clone() {
 				let mut keys = ButtonInput::default();
 				keys.press(key);
 				let result = walk.view(&keys, 0.016);
@@ -564,5 +575,31 @@ fn chime_walk_crosses_the_gallery_and_climbs_the_belfry() {
 		let upper = view("bell-landing").eye.xz();
 		let hall = walk.hall.xz();
 		check_round_trip(&mut walk, vec![foot, far, Vec2::new(upper.x, far.y), upper, hall], seed);
+	}
+}
+
+#[test]
+fn chime_walk_visits_the_new_landings_and_crosses_the_merchant_house() {
+	for seed in [0, 1, 2] {
+		let q = Quarter::generate(QuarterKind::OldCity, seed);
+		let mut walk = Walk::new(&q);
+		for (key, name) in [
+			(KeyCode::KeyG, "orchard"),
+			(KeyCode::KeyB, "fork"),
+			(KeyCode::KeyK, "kitchen"),
+			(KeyCode::KeyM, "merchant"),
+		] {
+			let mut keys = ButtonInput::default();
+			keys.press(key);
+			walk.view(&keys, 0.);
+			let shot = q.views.iter().find(|v| v.name == name).unwrap();
+			assert!(walk.foot.xz().distance(shot.eye.xz()) < 0.01, "{name} in seed {seed}");
+			if name == "merchant" {
+				walk.start = walk.foot;
+				walk.hall = shot.target.with_y(walk.start.y);
+				let route = vec![walk.start.xz(), walk.hall.xz()];
+				check_round_trip(&mut walk, route, seed);
+			}
+		}
 	}
 }

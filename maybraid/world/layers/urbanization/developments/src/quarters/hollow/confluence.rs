@@ -117,9 +117,18 @@ pub(super) fn build(q: &mut Quarter, h: Home, style: Style, k: SeededHash, trade
 // Narrow return counter on the wall opposite the stair. The older
 // equipment lives on this bench, turned to face the aisle.
 pub(super) fn fit(q: &mut Quarter, h: Home, style: Style, k: SeededHash, trade: u32) {
+	shop_floor(q, h, k, trade);
+	living_floor(q, h, style, k, trade);
+}
+
+fn dye(trade: u32) -> u32 {
+	[0x366053, 0xa4492d, 0x384967, 0x743e43][trade as usize]
+}
+
+pub(super) fn shop_floor(q: &mut Quarter, h: Home, k: SeededHash, trade: u32) {
 	let (a, b, s) = (h.a, h.b, h.side);
-	let (n, rise) = h.lofts(k);
-	let dye = [0x366053, 0xa4492d, 0x384967, 0x743e43][trade as usize];
+	let n = h.lofts(k).0;
+	let dye = dye(trade);
 	let length = (b * 2. - 1.24).min(3.6);
 	let edge = -s * (a - 0.51);
 	q.group(Detail::Hall, |q| {
@@ -220,6 +229,16 @@ pub(super) fn fit(q: &mut Quarter, h: Home, style: Style, k: SeededHash, trade: 
 				});
 			}
 		}
+	});
+}
+
+pub(super) fn living_floor(q: &mut Quarter, h: Home, style: Style, k: SeededHash, trade: u32) {
+	let (n, rise) = h.lofts(k);
+	if n == 0 {
+		return;
+	}
+	let dye = dye(trade);
+	q.group(Detail::Hall, |q| {
 		for j in 0..n {
 			let y = EAVES + j as f32 * rise;
 			q.section(Vec3::Y * y, 0., |q| loft(q, h, style, k, trade, dye, rise, j + 1 == n));
