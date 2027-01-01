@@ -18,19 +18,19 @@ use crate::generation::{GroupKind, MobEnvironmentSample, MobGroup, MobWorldHosts
 use crate::index::{cell_seed, mixed};
 
 /// Side length of a homeostatic cell in meters.
-pub const DEFAULT_CELL_SIZE: f32 = 200.0;
+const DEFAULT_CELL_SIZE: f32 = 200.0;
 
 /// Fraction of cells that host a homeostatic mob (deterministically chosen).
-pub const DEFAULT_CELL_FRACTION: f64 = 0.33;
+const DEFAULT_CELL_FRACTION: f64 = 0.33;
 
 /// Cells in the persistence neighborhood (always 3×3).
 const NEIGHBORHOOD_RADIUS: i32 = 1;
 
 /// Default retreat margin: start retreating this many meters from the
 /// neighborhood boundary.
-pub const DEFAULT_RETREAT_MARGIN: f32 = 40.0;
+const DEFAULT_RETREAT_MARGIN: f32 = 40.0;
 /// Precision of the host's home destination; arrival does not release ownership.
-pub const DEFAULT_ARRIVAL_RADIUS: f32 = 10.0;
+const DEFAULT_ARRIVAL_RADIUS: f32 = 10.0;
 
 /// Configuration for homeostatic mob spawning.
 #[derive(Resource, Clone, Debug)]
@@ -93,7 +93,7 @@ pub fn reset_homeostatic_mobs(
 	}
 }
 
-pub fn homeostatic_mobs_enabled(lifecycle: Res<HomeostaticMobLifecycle>) -> bool {
+pub(crate) fn homeostatic_mobs_enabled(lifecycle: Res<HomeostaticMobLifecycle>) -> bool {
 	lifecycle.enabled
 }
 
@@ -179,7 +179,7 @@ pub struct PlayerHomeostaticCell {
 
 /// System to track player's current homeostatic cell and activate its mob.
 /// Generic over any player marker component P.
-pub fn track_player_homeostatic_cell<P: Component>(
+pub(crate) fn track_player_homeostatic_cell<P: Component>(
 	config: Res<HomeostaticMobConfig>,
 	players: Query<&Transform, With<P>>,
 	mut player_cell: ResMut<PlayerHomeostaticCell>,
@@ -258,7 +258,7 @@ pub fn track_player_homeostatic_cell<P: Component>(
 
 /// System to despawn homeostatic mobs outside the player's 3×3 neighborhood.
 /// Generic over any player marker component P.
-pub fn despawn_distant_homeostatic_mobs<P: Component>(
+pub(crate) fn despawn_distant_homeostatic_mobs<P: Component>(
 	_config: Res<HomeostaticMobConfig>,
 	_players: Query<&Transform, With<P>>,
 	player_cell: Res<PlayerHomeostaticCell>,
@@ -287,7 +287,7 @@ pub fn despawn_distant_homeostatic_mobs<P: Component>(
 
 /// System to trigger retreat behavior when player nears neighborhood edge.
 /// Generic over any player marker component P.
-pub fn trigger_homeostatic_retreat<P: Component>(
+pub(crate) fn trigger_homeostatic_retreat<P: Component>(
 	config: Res<HomeostaticMobConfig>,
 	players: Query<&Transform, With<P>>,
 	active_mobs: Query<
@@ -328,7 +328,7 @@ const RETREAT_POI_SALT: u64 = 0x686f_6d65_7265_7472;
 
 /// Release only after returning an additional margin inside the same neighborhood.
 /// Arrival alone keeps the held goal, so journey/pursuit cannot bounce at the edge.
-pub fn release_homeostatic_retreat<P: Component>(
+pub(crate) fn release_homeostatic_retreat<P: Component>(
 	config: Res<HomeostaticMobConfig>,
 	players: Query<&Transform, With<P>>,
 	mut retreating: Query<(Entity, &HomeostaticMob, &HomeostaticRetreat), Without<RetiredHost>>,
@@ -353,7 +353,7 @@ pub fn release_homeostatic_retreat<P: Component>(
 
 /// The controller assigns once; the shared POI hold owns arrival/completion.
 /// A current foreign held objective remains with its own controller.
-pub fn apply_homeostatic_retreat(
+pub(crate) fn apply_homeostatic_retreat(
 	time: Res<Time>,
 	config: Res<HomeostaticMobConfig>,
 	mut retreating: Query<
