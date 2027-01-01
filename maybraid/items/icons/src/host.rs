@@ -191,6 +191,26 @@ pub fn realize_capture_hosts(
 			continue;
 		}
 		if let Some(item) = subjects.get(&host.id) {
+			if let InventoryItem::Melee { pair } = item {
+				let Some(materials) = standard_materials.as_mut() else { continue };
+				let paint =
+					materials.add(StandardMaterial { unlit: true, cull_mode: None, ..default() });
+				for (blade, side) in pair.blades().into_iter().zip([-1., 1.]) {
+					let rotation = Quat::from_rotation_z(side * 0.78);
+					let center = Vec3::new(0., 0.40, side * 0.10);
+					commands.spawn((
+						Name::new(blade.name()),
+						ChildOf(root),
+						Mesh3d(meshes.add(blade.mesh())),
+						MeshMaterial3d(paint.clone()),
+						Transform::from_translation(center - rotation * Vec3::Y * 0.31)
+							.with_rotation(rotation),
+						RenderLayers::layer(CAPTURE_RENDER_LAYER),
+					));
+				}
+				commands.entity(root).try_insert(CaptureHostRealized);
+				continue;
+			}
 			if let InventoryItem::Clothing { mesh, .. } = item {
 				if let Some(garment) = characters::kin::Cut::garment_mesh(*mesh) {
 					let Some(materials) = standard_materials.as_mut() else { continue };
@@ -374,7 +394,7 @@ fn spawn_item_host(
 			true
 		}
 		InventoryItem::SkillMap { .. } | InventoryItem::Tanz { .. } => false,
-		InventoryItem::Fisticuffs => false,
+		InventoryItem::Fisticuffs | InventoryItem::Melee { .. } => false,
 	}
 }
 
@@ -532,6 +552,38 @@ mod tests {
 		let item = InventoryItem::from_firearm_spec(spec);
 		assert!(item.capture_id_label().is_some());
 		let _ = GeneratedFirearm::from_spec(spec);
+	}
+
+	#[test]
+	fn each_melee_icon_hosts_both_equipped_meshes() {
+		let mut app = App::new();
+		app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+			.init_asset::<Mesh>()
+			.init_asset::<StandardMaterial>()
+			.init_resource::<ItemCaptureSubjects>()
+			.init_resource::<PoseCaptureSubjects>()
+			.add_systems(Update, realize_capture_hosts);
+		for pair in character_items::MeleePair::ALL {
+			let item = InventoryItem::Melee { pair };
+			remember_item(&mut app.world_mut().resource_mut::<ItemCaptureSubjects>(), &item);
+			let root = app
+				.world_mut()
+				.spawn(CaptureHostRoot {
+					kind: "paired-relics".into(),
+					id: CaptureId::new(item.capture_id_label().unwrap()),
+				})
+				.id();
+			app.update();
+			let world = app.world();
+			assert!(world.get::<CaptureHostRealized>(root).is_some());
+			let kids = world.get::<Children>(root).unwrap();
+			assert_eq!(kids.len(), 2);
+			for (id, blade) in kids.iter().zip(pair.blades()) {
+				let handle = world.get::<Mesh3d>(id).unwrap();
+				let mesh = world.resource::<Assets<Mesh>>().get(&handle.0).unwrap();
+				assert_eq!(mesh.count_vertices(), blade.mesh().count_vertices());
+			}
+		}
 	}
 
 	#[test]

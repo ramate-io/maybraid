@@ -1,6 +1,6 @@
 //! Swept melee contacts. Measure effort in character space so camera turns,
 //! locomotion, equipping and history gaps cannot manufacture a strike.
-use crate::{blades::PAIR, sensor::is_descendant_of, FisticuffsImpact, FisticuffsUser, Side};
+use crate::{sensor::is_descendant_of, FisticuffsImpact, FisticuffsUser, Side};
 use avian3d::prelude::*;
 use bevy::prelude::*;
 use characters::CharacterRoot;
@@ -50,12 +50,13 @@ pub(crate) struct Defense {
 	start: Vec3,
 	end: Vec3,
 	moving: bool,
+	radius: f32,
 }
 
 impl Defense {
 	// Project the incoming segment on the plane perpendicular to this blade.
 	// Test the nearer of the projected intersection and either end cap.
-	fn intercept(&self, origin: Vec3, dir: Vec3, reach: f32) -> Option<Contact> {
+	fn intercept(&self, origin: Vec3, dir: Vec3, reach: f32, radius: f32) -> Option<Contact> {
 		let axis = self.end - self.start;
 		let unit = axis.normalize_or_zero();
 		let rel = origin - self.start;
@@ -65,14 +66,16 @@ impl Defense {
 		let on_guard = self.start + unit * u;
 		let depth = (on_guard - origin).dot(dir).clamp(0., reach);
 		let diff = origin + depth * dir - on_guard;
-		(diff.length_squared() <= 0.15 * 0.15).then_some(Contact {
-			collider: self.owner,
-			point: on_guard,
-			normal: diff.normalize_or(-dir),
-			depth,
-			blocked: true,
-			parry: self.moving,
-		})
+		(diff.length_squared() <= (0.5 * (radius + self.radius) + 0.046).powi(2)).then_some(
+			Contact {
+				collider: self.owner,
+				point: on_guard,
+				normal: diff.normalize_or(-dir),
+				depth,
+				blocked: true,
+				parry: self.moving,
+			},
+		)
 	}
 }
 
@@ -95,20 +98,21 @@ fn sweep(
 	root: &GlobalTransform,
 	prev: Transform,
 	now: Transform,
-	length: f32,
+	blade: character_items::melee::BladeProfile,
 ) -> Option<Contact> {
 	let mut filter = SpatialQueryFilter::from_mask([
 		PhysicsInteractionLayer::Fixed,
 		PhysicsInteractionLayer::Animated,
 	]);
 	filter.excluded_entities.insert(actor);
-	let sphere = Collider::sphere(0.104);
+	let length = blade.length;
+	let sphere = Collider::sphere(blade.radius);
 	let mut config = ShapeCastConfig::from_max_distance(length - 0.12);
 	config.compute_contact_on_penetration = true;
 	config.ignore_origin_penetration = false;
 	let distance = prev.rotation.angle_between(now.rotation) * length
 		+ prev.translation.distance(now.translation);
-	let steps = (distance / 0.17).ceil().clamp(1., 24.) as usize;
+	let steps = (distance / (blade.radius * 1.65)).ceil().clamp(1., 24.) as usize;
 	for i in 1..=steps {
 		let t = i as f32 / steps as f32;
 		let dir = root.rotation() * prev.rotation.slerp(now.rotation, t) * Vec3::Y;
@@ -138,7 +142,7 @@ fn sweep(
 			},
 		);
 		for guard in guards.iter().filter(|g| g.owner != actor) {
-			if let Some(c) = guard.intercept(origin, dir, length - 0.12) {
+			if let Some(c) = guard.intercept(origin, dir, length - 0.12, blade.radius) {
 				if nearest.as_ref().is_none_or(|old| c.depth < old.depth) {
 					nearest = Some(c);
 				}
@@ -181,7 +185,8 @@ pub(crate) fn resolve(
 		};
 		let sample = input.payload();
 		for (i, h) in hands.into_iter().enumerate() {
-			let l = PAIR[i].length();
+			let blade = user.guard.blades()[i].profile();
+			let l = blade.length;
 			let moving = user.guard.history.last
 				== Some((input.binding(), sample.sequence().wrapping_sub(1)))
 				&& user.guard.history.strokes[i].previous.is_some_and(|old| {
@@ -189,6 +194,7 @@ pub(crate) fn resolve(
 				});
 			guards.push(Defense {
 				owner: actor,
+				radius: blade.radius,
 				start: root.transform_point(tip(h, 0.12)),
 				end: root.transform_point(tip(h, l)),
 				moving,
@@ -207,6 +213,7 @@ pub(crate) fn resolve(
 			continue;
 		};
 		let sample = input.payload();
+		let blades = user.guard.blades();
 		let history = &mut user.guard.history;
 		if history.last != Some((input.binding(), sample.sequence().wrapping_sub(1))) {
 			*history = default();
@@ -214,17 +221,17 @@ pub(crate) fn resolve(
 		history.last = Some((input.binding(), sample.sequence()));
 		for (i, hand) in hands.into_iter().enumerate() {
 			let stroke = &mut history.strokes[i];
-			let length = PAIR[i].length();
+			let blade = blades[i].profile();
+			let length = blade.length;
 			let Some((prev, speed)) = stroke.advance(hand, length, sample.delta().as_secs_f32())
 			else {
 				continue;
 			};
-			let Some(c) = sweep(&spatial, &guards, &parents, actor, root, prev, hand, length)
-			else {
+			let Some(c) = sweep(&spatial, &guards, &parents, actor, root, prev, hand, blade) else {
 				continue;
 			};
 			stroke.consumed = true;
-			stroke.cooldown = if c.parry { 0.42 } else { 0.20 };
+			stroke.cooldown = if c.parry { 0.42 } else { blade.recovery };
 			let collider = c.collider;
 			let hurtbox = hurtboxes.get(collider).ok().map(HurtboxOf::host);
 			let parent = parents.get(collider).ok().map(|p| p.parent());
@@ -269,11 +276,12 @@ mod tests {
 			start: Vec3::new(-0.4, 0., 0.6),
 			end: Vec3::new(0.4, 0., 0.6),
 			moving: true,
+			radius: 0.104,
 		};
-		let c = guard.intercept(Vec3::ZERO, Vec3::Z, 1.).unwrap();
+		let c = guard.intercept(Vec3::ZERO, Vec3::Z, 1., 0.104).unwrap();
 		assert!(c.blocked && c.parry);
-		assert!(guard.intercept(Vec3::Y, Vec3::Z, 1.).is_none());
-		assert!(guard.intercept(Vec3::ZERO, Vec3::Z, 0.15).is_none());
+		assert!(guard.intercept(Vec3::Y, Vec3::Z, 1., 0.104).is_none());
+		assert!(guard.intercept(Vec3::ZERO, Vec3::Z, 0.15, 0.104).is_none());
 	}
 	#[test]
 	fn one_contact_per_stroke_until_settled_and_recovered() {

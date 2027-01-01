@@ -777,14 +777,18 @@ pub fn sync_firearm_chrome(
 	let show_orb = grenade.is_some();
 	let silhouette =
 		weapon.and_then(|item| icons.as_ref().and_then(|cache| cache.silhouette_for_item(item)));
-	let melee = weapon.is_some_and(InventoryItem::is_fisticuffs);
-	let gun_icon = if show_orb || melee { None } else { silhouette };
+	let melee = weapon.is_some_and(InventoryItem::is_melee);
+	let gun_icon = if show_orb || weapon.is_some_and(InventoryItem::is_fisticuffs) {
+		None
+	} else {
+		silhouette
+	};
 	for (mut node, mut visibility) in &mut guns {
 		node.display = weapon_slot_display(!show_orb);
 		*visibility = if show_orb { Visibility::Hidden } else { Visibility::Inherited };
 	}
 	for mut node in &mut melee_prompts {
-		node.display = weapon_slot_display(melee);
+		node.display = weapon_slot_display(melee && gun_icon.is_none());
 	}
 	for (mut image, mut visibility) in &mut silhouettes {
 		if let Some(handle) = gun_icon.as_ref() {
@@ -795,7 +799,9 @@ pub fn sync_firearm_chrome(
 			*visibility = Visibility::Hidden;
 		}
 	}
-	let verb = if melee {
+	let verb = if melee && gun_icon.is_some() {
+		"Jab · LT Blades"
+	} else if melee {
 		"Jab"
 	} else if show_orb {
 		"Throw"

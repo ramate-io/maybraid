@@ -121,6 +121,9 @@ enum InventoryItemFile {
 	Tanz {
 		id: TanzId,
 	},
+	Melee {
+		pair: character_items::MeleePair,
+	},
 	Fisticuffs,
 }
 
@@ -192,6 +195,7 @@ impl InventoryItemFile {
 				Self::Grenade { mesh: spec.mesh, stats: Some(*stats), recharge: recharge.remaining }
 			}
 			InventoryItem::Tanz { id } => Self::Tanz { id: *id },
+			InventoryItem::Melee { pair } => Self::Melee { pair: *pair },
 			InventoryItem::Fisticuffs => Self::Fisticuffs,
 		}
 	}
@@ -230,6 +234,7 @@ impl InventoryItemFile {
 				recharge: GrenadeRecharge { remaining: recharge },
 			},
 			Self::Tanz { id } => InventoryItem::Tanz { id },
+			Self::Melee { pair } => InventoryItem::Melee { pair },
 			Self::Fisticuffs => InventoryItem::Fisticuffs,
 		}
 	}
@@ -355,6 +360,22 @@ pub fn spawn_bag(commands: &mut Commands, host: Entity, inventory: Inventory) ->
 mod tests {
 	use super::*;
 	use character_items::{ClothingMesh, ItemRng};
+
+	#[test]
+	fn collected_pairs_keep_their_order_and_the_intrinsic_tool() {
+		let dir = tempfile::tempdir().unwrap();
+		let root = SaveRoot::at(dir.path());
+		let id = CharacterId(19);
+		let mut items = character_items::MeleePair::ALL
+			.map(|pair| InventoryItem::Melee { pair })
+			.to_vec();
+		items.push(InventoryItem::Fisticuffs);
+		let bag = Inventory::with_starter_outfit(items);
+		save(&root, id, &bag).unwrap();
+		let loaded = load(&root, id).unwrap();
+		assert_eq!(loaded, bag);
+		assert_eq!(loaded.weapons, [0, 1, 2]);
+	}
 
 	#[test]
 	fn starter_outfit_round_trips() {

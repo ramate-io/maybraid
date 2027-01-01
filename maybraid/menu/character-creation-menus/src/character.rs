@@ -540,7 +540,9 @@ impl CharacterMenu {
 			let primary = bag.primary_weapon().and_then(InventoryItem::firearm_spec);
 			if bag.weapons.len() > 1 {
 				let label = primary.map(|s| s.label()).unwrap_or(
-					if bag.primary_weapon().is_some_and(InventoryItem::is_fisticuffs) {
+					if let Some(InventoryItem::Melee { pair }) = bag.primary_weapon() {
+						pair.name()
+					} else if bag.primary_weapon().is_some_and(InventoryItem::is_fisticuffs) {
 						"Fists"
 					} else {
 						"Grenade"

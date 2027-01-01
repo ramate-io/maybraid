@@ -2,34 +2,12 @@
 //! The same grip transforms drive both the hand overlay and physical reach.
 use crate::FisticuffsUser;
 use bevy::prelude::*;
+use character_items::Relic;
 use characters::{kin::KinAnimated, CharacterRoot};
 use damage::{Downed, Health};
 use maybraid_character_controller::{ActorControlStatus, RoutedActorControl};
 use maybraid_equipment::EquippedItemHandler;
 use player::PlayerUse;
-
-#[derive(Clone, Copy, Debug)]
-pub(crate) enum Relic {
-	Sickle,
-	Spire,
-}
-
-pub(crate) const PAIR: [Relic; 2] = [Relic::Sickle, Relic::Spire];
-
-impl Relic {
-	pub(crate) fn length(self) -> f32 {
-		match self {
-			Self::Sickle => 0.98,
-			Self::Spire => 1.26,
-		}
-	}
-	pub(crate) fn name(self) -> &'static str {
-		match self {
-			Self::Sickle => "Ochre Moon",
-			Self::Spire => "Tideglass",
-		}
-	}
-}
 
 /// Stick angle selects a point on the upright rim. Radius is polar angle
 /// measured from straight ahead. Preserve the roll at the pole.
@@ -65,11 +43,18 @@ fn chest_target(hands: [Transform; 2]) -> Quat {
 
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Guard {
+	pub pair: Option<character_items::MeleePair>,
 	pub history: crate::contact::History,
 	roll: [f32; 2],
 	chest: Quat,
 	/// Character root space, left first. None immediately retires both weapons.
 	pub hands: Option<[Transform; 2]>,
+}
+
+impl Guard {
+	pub fn blades(&self) -> [Relic; 2] {
+		self.pair.map_or(Relic::ORIGINAL, |pair| pair.blades())
+	}
 }
 
 pub(crate) fn pose(
@@ -99,6 +84,14 @@ pub(crate) fn pose(
 				*guard = default();
 			}
 			continue;
+		}
+		let pair = match handler {
+			Some(EquippedItemHandler::Melee(pair)) => Some(*pair),
+			_ => None,
+		};
+		if guard.pair != pair {
+			// A longer replacement must never inherit a partly wound swing.
+			*guard = Guard { pair, ..default() };
 		}
 		let mut model = children
 			.and_then(|kids| kids.iter().find_map(|id| visuals.get(id).ok()))

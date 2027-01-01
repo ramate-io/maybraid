@@ -1,7 +1,11 @@
 # Fisticuffs and paired relics
 
-Select Fisticuffs as the primary tool in the weapons queue, in Standard mode.
-Hold LT to draw Ochre Moon (left) and Tideglass (right). Each stick points
+![The six collectible blades at game scale](gallery/paired-relics.png)
+
+[Guard poses](gallery/guard.png) · [Routed controller study](gallery/paired-relics.mp4)
+
+Select a pair in the weapons queue in Standard mode. Hold LT to draw.
+Fisticuffs retains Ochre Moon (left) and Tideglass (right). Each stick points
 one blade in the screen plane. The rim is vertical or sideways, half throw
 gives 45 degrees of depth, and the center points straight ahead. Bringing a
 stick home from the rim is a thrust. With LT up, RT still throws a jab.
@@ -10,8 +14,44 @@ Keyboard uses F, WASD for left, IJKL for right, and G to jab.
 Point both sticks together for a short beat to step in that direction while
 facing forward. Releasing LT restores ordinary movement and camera control.
 The [character controller](../../controllers/character/README.md#paired-sticks)
-resolves ownership before action dispatch. The two relics currently share
-the intrinsic tool slot.
+resolves ownership before action dispatch.
+
+## Collectible pairs
+
+A pair occupies one weapon slot. One in three generated starter bags equips
+one of the three new pairs in slot three. Both firearms stay equipped, and the
+charge stays in the bag. Mercenary, Specialist and Mist inventories have a
+one-in-four chance to carry a spare pair eligible for normal loot drops.
+Their AI keeps using the primary firearm.
+
+| Pair | Left | Right | Play |
+| --- | --- | --- | --- |
+| Tidebreakers | Bellwake · 0.95 m | Skate · 1.14 m | Broad sweeps, longest recovery |
+| Red Court | Kestrel · 0.84 m | Regent · 1.19 m | Short hooks and long thrusts |
+| Night Orchard | Lantern · 1.03 m | Thorn · 0.92 m | Wide guard, quick follow-up |
+
+[Blade profiles](../../world/layers/mobs/characters/items/src/melee.rs)
+set reach, sweep radius and recovery for each hand. Contact uses a swept
+capsule approximation. The cutouts and teeth are visual details.
+The inventory still and equipped model use the same generated mesh.
+The HUD loads the projected masks immediately. After changing the geometry,
+regenerate them from the repository root with Pillow installed.
+
+```sh
+cargo run -p fisticuffs-user --example paired -- --profiles | python3 maybraid/art/relics/profiles.py --melee
+```
+
+Capture the full rack or run the controller study with one pair.
+
+```sh
+cargo run -p fisticuffs-user --example paired -- /tmp/kin --rack
+cargo run -p fisticuffs-user --example paired -- /tmp/kin --pair red-court
+```
+
+The other pair IDs are `night-orchard` and `tidebreakers`. Omit `--pair`
+to capture the original set.
+
+## Guard and footwork
 
 The two sticks drive independent grips along wide outside arcs and shorter
 inside arcs. The blade meshes and hit sweeps use those same sockets. On
@@ -36,7 +76,7 @@ trigger axes but **do not** emit `AttackLeft` / `AttackRight` — starting to ai
 must not throw a jab. Non-mouse trigger edges remain independent while a mouse
 button is held, including after a capture ends.
 
-Jabs only start while **Fisticuffs** is the equipped primary tool. A host opts
+Jabs require Fisticuffs or a collected pair in the primary slot. A host opts
 its bag-backed actor into `items/equipment` inventory reconciliation; equipment
 queues the shared teardown/hold request, and this crate installs or immediately
 cancels/removes [`FisticuffsUser`](src/lib.rs). An empty weapon queue does not

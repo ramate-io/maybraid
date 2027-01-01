@@ -18,6 +18,7 @@ pub enum EquippedItemHandler {
 	Firearm,
 	Grenade,
 	Fisticuffs,
+	Melee(character_items::MeleePair),
 }
 
 impl EquippedItemHandler {
@@ -34,7 +35,7 @@ impl EquippedItemHandler {
 	}
 
 	pub const fn is_fisticuffs(self) -> bool {
-		matches!(self, Self::Fisticuffs)
+		matches!(self, Self::Fisticuffs | Self::Melee(_))
 	}
 
 	/// Stamp this handler at an equipment boundary. Spawn helpers and inventory
@@ -52,6 +53,7 @@ impl EquippedItemHandler {
 		match inventory.primary_weapon() {
 			Some(InventoryItem::Firearm { .. }) => Self::Firearm,
 			Some(InventoryItem::Grenade { .. }) => Self::Grenade,
+			Some(InventoryItem::Melee { pair }) => Self::Melee(*pair),
 			Some(InventoryItem::Fisticuffs) => Self::Fisticuffs,
 			_ => Self::None,
 		}

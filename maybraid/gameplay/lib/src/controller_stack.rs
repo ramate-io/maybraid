@@ -977,7 +977,7 @@ fn spawn_mixed_weapon_actor(
 		EquippedItemHandler::Grenade => {
 			entity.insert((GrenadeUser::holding(held), GrenadeThrow::default()));
 		}
-		EquippedItemHandler::Fisticuffs => {
+		EquippedItemHandler::Fisticuffs | EquippedItemHandler::Melee(_) => {
 			entity.remove::<PlayerUse>();
 		}
 		EquippedItemHandler::None => {}

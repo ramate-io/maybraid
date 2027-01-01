@@ -6,6 +6,7 @@
 //! Tanz matching priority).
 
 use crate::clothing::{ClothingRarity, Wardrobe};
+use crate::MeleePair;
 use bevy::prelude::*;
 use procedural_common::Fnv1a64;
 
@@ -145,6 +146,9 @@ pub enum InventoryItem {
 	Tanz {
 		id: TanzId,
 	},
+	Melee {
+		pair: MeleePair,
+	},
 	/// Intrinsic bare-handed tool. Every playable character owns exactly one.
 	Fisticuffs,
 }
@@ -186,6 +190,14 @@ impl InventoryItem {
 		Self::grenade(GrenadeSpec::standard(), GrenadeStats::realize(rng))
 	}
 
+	pub fn rolled_melee(rng: &mut ItemRng) -> Self {
+		Self::Melee { pair: MeleePair::ALL[rng.gen_index(MeleePair::ALL.len())] }
+	}
+
+	pub const fn is_melee(&self) -> bool {
+		matches!(self, Self::Melee { .. } | Self::Fisticuffs)
+	}
+
 	pub const fn fisticuffs() -> Self {
 		Self::Fisticuffs
 	}
@@ -203,7 +215,7 @@ impl InventoryItem {
 	pub const fn slot(&self) -> InventorySlot {
 		match self {
 			Self::Clothing { .. } => InventorySlot::Clothing,
-			Self::Firearm { .. } | Self::Grenade { .. } | Self::Fisticuffs => {
+			Self::Firearm { .. } | Self::Grenade { .. } | Self::Melee { .. } | Self::Fisticuffs => {
 				InventorySlot::Weapons
 			}
 			Self::SkillMap { .. } => InventorySlot::Skills,
@@ -218,6 +230,7 @@ impl InventoryItem {
 			| Self::Grenade { .. }
 			| Self::SkillMap { .. }
 			| Self::Tanz { .. }
+			| Self::Melee { .. }
 			| Self::Fisticuffs => None,
 		}
 	}
@@ -229,6 +242,7 @@ impl InventoryItem {
 			| Self::Grenade { .. }
 			| Self::SkillMap { .. }
 			| Self::Tanz { .. }
+			| Self::Melee { .. }
 			| Self::Fisticuffs => None,
 		}
 	}
@@ -240,6 +254,7 @@ impl InventoryItem {
 			| Self::Grenade { .. }
 			| Self::SkillMap { .. }
 			| Self::Tanz { .. }
+			| Self::Melee { .. }
 			| Self::Fisticuffs => None,
 		}
 	}
@@ -251,6 +266,7 @@ impl InventoryItem {
 			| Self::Firearm { .. }
 			| Self::Grenade { .. }
 			| Self::Tanz { .. }
+			| Self::Melee { .. }
 			| Self::Fisticuffs => None,
 		}
 	}
@@ -262,6 +278,7 @@ impl InventoryItem {
 			| Self::Firearm { .. }
 			| Self::Grenade { .. }
 			| Self::SkillMap { .. }
+			| Self::Melee { .. }
 			| Self::Fisticuffs => None,
 		}
 	}
@@ -273,6 +290,7 @@ impl InventoryItem {
 			| Self::Grenade { .. }
 			| Self::SkillMap { .. }
 			| Self::Tanz { .. }
+			| Self::Melee { .. }
 			| Self::Fisticuffs => None,
 		}
 	}
@@ -284,6 +302,7 @@ impl InventoryItem {
 			| Self::Grenade { .. }
 			| Self::SkillMap { .. }
 			| Self::Tanz { .. }
+			| Self::Melee { .. }
 			| Self::Fisticuffs => None,
 		}
 	}
@@ -295,6 +314,7 @@ impl InventoryItem {
 			| Self::Grenade { .. }
 			| Self::SkillMap { .. }
 			| Self::Tanz { .. }
+			| Self::Melee { .. }
 			| Self::Fisticuffs => None,
 		}
 	}
@@ -306,6 +326,7 @@ impl InventoryItem {
 			| Self::Firearm { .. }
 			| Self::SkillMap { .. }
 			| Self::Tanz { .. }
+			| Self::Melee { .. }
 			| Self::Fisticuffs => None,
 		}
 	}
@@ -317,6 +338,7 @@ impl InventoryItem {
 			| Self::Firearm { .. }
 			| Self::SkillMap { .. }
 			| Self::Tanz { .. }
+			| Self::Melee { .. }
 			| Self::Fisticuffs => None,
 		}
 	}
@@ -330,6 +352,10 @@ impl InventoryItem {
 				format!("{} · {:04X}", spec.kind.display_name(), spec.seed as u16)
 			}
 			Self::Tanz { id } => String::from(id.input_summary()),
+			Self::Melee { pair } => {
+				let [l, r] = pair.blades();
+				format!("{} · {}", l.name(), r.name())
+			}
 			Self::Fisticuffs => String::from("LT · paired blades   RT · jab"),
 		}
 	}
@@ -347,6 +373,18 @@ impl InventoryItem {
 				(String::from("Tanz"), String::from(id.display_name())),
 				(String::from("Input"), String::from(id.input_summary())),
 			],
+			Self::Melee { pair } => {
+				let [left, right] = pair.blades();
+				let describe = |blade: crate::Relic| {
+					let p = blade.profile();
+					format!("{} · {:.2} m · {:.2} s", blade.name(), p.length, p.recovery)
+				};
+				vec![
+					("Left".into(), describe(left)),
+					("Right".into(), describe(right)),
+					("Use".into(), "LT blades / RT jab".into()),
+				]
+			}
 			Self::Fisticuffs => vec![
 				(String::from("Kind"), String::from("Tool")),
 				(String::from("Use"), String::from("LT blades / RT jab")),
@@ -361,6 +399,7 @@ impl InventoryItem {
 			Self::Grenade { spec, .. } => spec.mesh.label(),
 			Self::SkillMap { spec } => spec.kind.label(),
 			Self::Tanz { id } => id.script_id(),
+			Self::Melee { pair } => pair.label(),
 			Self::Fisticuffs => "Fisticuffs",
 		}
 	}
@@ -372,6 +411,7 @@ impl InventoryItem {
 			Self::Grenade { spec, .. } => spec.hashed_name(),
 			Self::SkillMap { spec } => spec.hashed_name(),
 			Self::Tanz { id } => String::from(id.display_name()),
+			Self::Melee { pair } => pair.name().into(),
 			Self::Fisticuffs => String::from("Fisticuffs"),
 		}
 	}
@@ -380,9 +420,11 @@ impl InventoryItem {
 		match self {
 			Self::Clothing { mesh, .. } => mesh.path(),
 			Self::Firearm { spec, .. } => spec.path(),
-			Self::Grenade { .. } | Self::SkillMap { .. } | Self::Tanz { .. } | Self::Fisticuffs => {
-				""
-			}
+			Self::Grenade { .. }
+			| Self::SkillMap { .. }
+			| Self::Tanz { .. }
+			| Self::Melee { .. }
+			| Self::Fisticuffs => "",
 		}
 	}
 
@@ -405,6 +447,7 @@ impl InventoryItem {
 				Some(format!("skill-map:{}:{}:script3", spec.kind.label(), spec.seed))
 			}
 			Self::Tanz { id } => Some(String::from(id.capture_id_label())),
+			Self::Melee { pair } => Some(format!("melee:{}", pair.label())),
 			Self::Fisticuffs => Some(String::from(FISTICUFFS_CAPTURE_LABEL)),
 		}
 	}
@@ -431,6 +474,7 @@ impl InventoryItem {
 			) => spec == other_spec && stats == other_stats,
 			(Self::SkillMap { spec }, Self::SkillMap { spec: other_spec }) => spec == other_spec,
 			(Self::Tanz { id }, Self::Tanz { id: other_id }) => id == other_id,
+			(Self::Melee { pair: a }, Self::Melee { pair: b }) => a == b,
 			(Self::Fisticuffs, Self::Fisticuffs) => true,
 			_ => false,
 		}
@@ -1181,9 +1225,9 @@ impl ItemRng {
 	pub fn starter_inventory(&mut self, wardrobe: Wardrobe) -> Inventory {
 		let mut bag = Inventory::with_starter_outfit(self.starter_loadout_for(wardrobe));
 		if self.gen_index(3) == 0 {
-			if let Some(index) = bag.items.iter().position(InventoryItem::is_fisticuffs) {
-				bag.assign_to_slot(InventorySlot::Weapons, 2, index);
-			}
+			let index = bag.items.len();
+			bag.items.push(InventoryItem::rolled_melee(self));
+			bag.assign_to_slot(InventorySlot::Weapons, 2, index);
 		}
 		bag
 	}
@@ -1439,14 +1483,22 @@ mod tests {
 
 	#[test]
 	fn starter_melee_is_optional_and_never_displaces_a_gun_or_skill() {
+		let mut pairs = std::collections::HashSet::new();
 		let mut rolls = 0;
 		for seed in 0..64 {
 			let bag = ItemRng::from_seed(seed).starter_inventory(Wardrobe::Kin);
 			assert!(bag.primary_weapon().unwrap().firearm_mesh().is_some());
 			assert!(bag.primary_skill_map().is_some());
 			assert_eq!(bag.weapons.len(), 3);
-			rolls += usize::from(bag.items[bag.weapons[2]].is_fisticuffs());
+			assert_eq!(bag.items.iter().filter(|i| i.is_fisticuffs()).count(), 1);
+			if let InventoryItem::Melee { pair } = bag.items[bag.weapons[2]] {
+				assert!(bag.items[bag.weapons[2]].is_droppable());
+				assert!(bag.items.iter().any(|i| i.grenade_spec().is_some()));
+				pairs.insert(pair);
+				rolls += 1;
+			}
 		}
+		assert_eq!(pairs.len(), MeleePair::ALL.len());
 		assert!((1..64).contains(&rolls));
 	}
 

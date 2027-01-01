@@ -522,11 +522,26 @@ fn a_hitch_across_the_hit_window_still_emits_one_strike_and_deals_one_hit() -> a
 #[test]
 fn held_pair_is_safe_to_draw_and_thrust_hits_once_through_the_routed_stack() -> anyhow::Result<()> {
 	let _test_guard = lock_lifetime_test();
+	for pair in [
+		None,
+		Some(character_items::MeleePair::Tidebreakers),
+		Some(character_items::MeleePair::RedCourt),
+		Some(character_items::MeleePair::NightOrchard),
+	] {
+		check_thrust(pair)?;
+	}
+	Ok(())
+}
+
+fn check_thrust(pair: Option<character_items::MeleePair>) -> anyhow::Result<()> {
 	let mut app = lifetime_app_with_presentation(false);
 	let actor = spawn_attacker(&mut app);
-	app.world_mut()
-		.entity_mut(actor)
-		.insert(maybraid_character_controller::PairedSticks::default());
+	let weapon = pair
+		.map(|pair| character_items::InventoryItem::Melee { pair })
+		.unwrap_or(character_items::InventoryItem::Fisticuffs);
+	app.world_mut().entity_mut(actor).insert(PendingEquipmentHold::new(
+		character_items::Inventory::with_starter_outfit(vec![weapon]),
+	));
 	app.world_mut().spawn((
 		characters::CharacterRoot,
 		ChildOf(actor),
@@ -564,7 +579,7 @@ fn held_pair_is_safe_to_draw_and_thrust_hits_once_through_the_routed_stack() -> 
 	assert!(app
 		.world()
 		.get::<FisticuffsUser>(actor)
-		.is_some_and(|u| u.guard.hands.is_some() && !u.state.is_busy()));
+		.is_some_and(|u| u.guard.pair == pair && u.guard.hands.is_some() && !u.state.is_busy()));
 	hold(&mut app, Vec2::ZERO);
 	let after = hp(&app);
 	assert!(after < 100. && after >= 72., "hp after a single thrust {after}");

@@ -330,7 +330,7 @@ fn tools_tile(
 	item: &InventoryItem,
 	mode: InventoryLayoutMode,
 ) -> Option<GridCatalogChoice<MenuEvent>> {
-	if item.firearm_mesh().is_none() && item.grenade_spec().is_none() && !item.is_fisticuffs() {
+	if item.firearm_mesh().is_none() && item.grenade_spec().is_none() && !item.is_melee() {
 		return None;
 	}
 	let rank = inventory.rank(index);

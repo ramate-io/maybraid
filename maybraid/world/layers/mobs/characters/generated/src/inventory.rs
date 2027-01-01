@@ -50,6 +50,12 @@ impl CharacterInventory {
 		let mut items = rng.random_starter_clothing(clothing_count);
 		if let Some(weapon) = self.weapon(num, &mut rng) {
 			items.push(weapon);
+			// Spare sidearms travel in the loot bag. Keep the gun primary for NPC AI.
+			if matches!(self, Self::Mercenary | Self::Specialist | Self::Mist)
+				&& rng.gen_index(4) == 0
+			{
+				items.push(InventoryItem::rolled_melee(&mut rng));
+			}
 		}
 		Inventory::with_starter_outfit(items)
 	}
@@ -124,6 +130,22 @@ mod tests {
 				.filter_map(InventoryItem::mesh)
 				.all(|mesh| mesh.is_kin()));
 		}
+	}
+
+	#[test]
+	fn mercenary_sidearms_are_loot_and_leave_the_gun_selected() {
+		let mut pairs = std::collections::HashSet::new();
+		for n in 1..128 {
+			let bag = CharacterInventory::Mercenary.generate(n as f32);
+			assert!(bag.primary_weapon().unwrap().firearm_spec().is_some());
+			for item in &bag.items {
+				if let InventoryItem::Melee { pair } = item {
+					assert!(item.is_droppable());
+					pairs.insert(*pair);
+				}
+			}
+		}
+		assert_eq!(pairs.len(), character_items::MeleePair::ALL.len());
 	}
 
 	#[test]

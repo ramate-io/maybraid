@@ -18,6 +18,7 @@ pub mod firearm_roll;
 pub mod grenade;
 pub mod grenade_roll;
 pub mod inventory;
+pub mod melee;
 pub mod names;
 pub mod palette;
 pub mod skill_map;
@@ -60,6 +61,7 @@ pub use inventory::{
 	STARTER_SKILL_MAP_COUNT, STARTER_TANZ_COUNT, STARTER_WEAPON_COUNT, TANZ_QUEUE_LIMIT,
 	WEAPON_QUEUE_LIMIT, WORN_CLOTHING_LIMIT,
 };
+pub use melee::{MeleePair, Relic};
 pub use palette::ItemColor;
 pub use skill_map::{SkillMapCategory, SkillMapKind, SkillMapSpec};
 pub use stats::{CharacterSheet, ClothingStats, FireMode, FirearmStats, ProjectileKind};
