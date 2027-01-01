@@ -24,21 +24,26 @@ These seeds produce four Epiphants and four guards (Braidman and Wumbus).
 the older stress-test rosters, including hostility toward the player.
 `mobs spawn brenal 1 --seed 8` always selects three Brenal hunters.
 Counters include ambient actors. Armed counts members with resolved gun
-sockets. A page holds up to 12 numbered members of one host.
+sockets. A page holds up to 12 numbered members.
 
 | MAYBRAID_CROWD | Rendering |
 | --- | --- |
 | unset or `adaptive` | Individual near the camera, packed at middle distance and reduced geometry far away. |
 | `individual` | One Kin mesh entity per member with the same geometry, shader and slot data as the packed control. |
 | `packed` | One Kin mesh entity per page at matching detail. |
-| `legacy` | Original character assembly and animation path. |
+| `legacy`, `0`, `off` | Retired settings. These resolve to adaptive Kin. |
 
 The older `MAYBRAID_BRENAL` variable is accepted when `MAYBRAID_CROWD` is unset.
 For example, use `MAYBRAID_CROWD=packed cargo run --locked --release -p maybraid --bin maybraid`.
 Keep the player, location, camera, graphics settings and build profile fixed.
 
-The matched comparison is **individual versus packed**. The original renderer
-uses different art and pose work. Report it separately. Adaptive uses the
+For a matched comparison, use **individual versus packed**. The generated
+actor path no longer instantiates an older body alongside the Kin model.
+In the four Discovery quarters, a district reserves four lanes in one shared
+page across the visitor, civilian and guard rosters. Adaptive keeps that
+page packed up close and switches to the reduced mesh at distance. The
+explicit individual mode remains available for comparisons. In general,
+adaptive uses the
 closest active 3D camera to any member on a page. The entry and exit thresholds
 are 11/15 m for individual draws and 56/48 m for reduced meshes. Visual changes
 never promote or retire physics bodies.

@@ -2,6 +2,10 @@
 # Run in the dev shell on a 1920x1080 primary display.
 set -euo pipefail
 out=${1:?usage: discovery.sh NEW_DIRECTORY}
+export MAYBRAID_QUARTER_RESIDENTS=${MAYBRAID_QUARTER_RESIDENTS:-on}
+case "$MAYBRAID_QUARTER_RESIDENTS" in on|off) ;; *) exit 2 ;; esac
+export MAYBRAID_CROWD=adaptive
+unset MAYBRAID_BRENAL MAYBRAID_KIN_PREVIEW MAYBRAID_QUARTER_NO_PRIME MAYBRAID_QUARTER_PIPELINES
 mkdir "$out"
 cargo build --config 'profile.perf.package.maybraid-world.codegen-units=16' --profile perf --locked -p maybraid-world-playground --example quarters
 bin=${CARGO_TARGET_DIR:-target}/perf/examples/quarters
@@ -28,4 +32,7 @@ for site in suns iron exchange palm; do
     done
 done
 python3 "$(dirname "$0")/discovery.py" "$out" | tee "$out/summary.csv"
-python3 "$(dirname "$0")/discovery-residents.py" "$out" | tee "$out/residents.csv"
+python3 "$(dirname "$0")/discovery-kin.py" "$out" "$MAYBRAID_QUARTER_RESIDENTS" | tee "$out/kin.csv"
+if [[ "$MAYBRAID_QUARTER_RESIDENTS" == on ]]; then
+    python3 "$(dirname "$0")/discovery-residents.py" "$out" | tee "$out/residents.csv"
+fi

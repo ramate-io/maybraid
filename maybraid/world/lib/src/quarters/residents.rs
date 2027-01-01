@@ -1,8 +1,11 @@
 //! Local street destinations and small, district-owned Barking rosters.
 use bevy::prelude::*;
-use mob_characters::{CharacterBrains, CharacterSpecies};
+use mob_characters::{
+	brenal::{BrenalMode, CrowdMember, CrowdPatch, Pages},
+	CharacterBrains, CharacterSpecies,
+};
 use mob_intelligence::{MemberOf, MobRespawnSupport, RosterBinding};
-use mob_scenes::{Mob, MobKind, PLAYER_GROUP};
+use mob_scenes::{Mob, MobKind, MobScene, PLAYER_GROUP};
 use poi_intelligence::{PoiSupport, AGENT_SEPARATION};
 use richmond::{DiscoverablePlace, DiscoverablePlaceLabel};
 use urbanization_developments::quarters::{survey::Survey, Quarter, QuarterKind};
@@ -61,11 +64,12 @@ fn group(kind: MobKind, seed: u32, positions: &[Vec3]) -> Option<Mob> {
 	};
 	// Keep generated gear, scale and threat logic. Normal families can include
 	// pets and roamers, so reserve only matching human-scale street slots.
-	for lane in 0..8u32 {
+	for lane in 0..16u32 {
 		let num = (seed.wrapping_mul(2654435761).wrapping_add(lane * 7919) % 1_000_000) as f32;
-		let mut mob = Mob::of_kind_among(kind, num, &CharacterSpecies::PLAYER_SCALE_BIPEDS);
+		let mut mob = MobScene::for_world(kind, num).mob;
 		mob.roster.members.retain(|member| {
-			member.character.brains == role && member.character.species.is_biped()
+			member.character.brains == role
+				&& CharacterSpecies::PLAYER_SCALE_BIPEDS.contains(&member.character.species)
 		});
 		if mob.roster.members.len() < positions.len() {
 			continue;
@@ -116,7 +120,11 @@ pub(super) fn populate(
 		));
 		positions.push(site.transform_point(at));
 	}
-	if positions.len() < 4 {
+	// Benchmark control keeps the same Discovery, ambient mobs and POIs.
+	if positions.len() < 4
+		|| (std::env::var_os("MAYBRAID_HCSG_QUARTER").is_some()
+			&& std::env::var("MAYBRAID_QUARTER_RESIDENTS").as_deref() == Ok("off"))
+	{
 		return;
 	}
 	// Most districts are peaceful. Occasional raiders approach from the entry.
@@ -126,10 +134,10 @@ pub(super) fn populate(
 	} else {
 		MobKind::Brawler
 	};
-	for (family, slots) in [
-		(visitor, &positions[..1]),
-		(MobKind::Pleb, &positions[1..3]),
-		(MobKind::Guard, &positions[3..4]),
+	for (family, first, slots) in [
+		(visitor, 0, &positions[..1]),
+		(MobKind::Pleb, 1, &positions[1..3]),
+		(MobKind::Guard, 3, &positions[3..4]),
 	] {
 		let Some(mob) = group(family, seed, slots) else {
 			continue;
@@ -143,6 +151,7 @@ pub(super) fn populate(
 		// read the host next Update, before Bevy computes its first world pose.
 		commands.entity(host).insert((
 			ResidentOf(root),
+			CrowdPatch::new(root, first),
 			StreetSlots(slots.into()),
 			GlobalTransform::from_translation(slots[0]),
 		));
@@ -177,18 +186,27 @@ pub(super) fn street_support(
 /// Benchmark-only evidence of actual materialization and movement, separate
 /// from the general world population and the number of planned roster slots.
 pub(super) fn audit(
-	hosts: Query<(Entity, &MobKind), With<ResidentOf>>,
+	hosts: Query<(&ResidentOf, &MobKind, &CrowdPatch)>,
+	pages: Res<Pages>,
+	mode: Res<BrenalMode>,
+	visuals: Query<
+		(&ChildOf, Has<CrowdMember>, Has<characters::member::PackedBody>, Option<&Visibility>),
+		With<characters::CharacterRoot>,
+	>,
+	draws: Query<(), With<Mesh3d>>,
 	bodies: Query<(
 		Entity,
 		&MemberOf,
 		&Transform,
 		Has<maybraid_spawns_support::PendingActorSupport>,
+		Option<&Visibility>,
+		Has<damage::Downed>,
 	)>,
 	mut origins: Local<std::collections::HashMap<Entity, Vec3>>,
 	mut tick: Local<u32>,
 ) {
 	*tick += 1;
-	if !(*tick).is_multiple_of(120) || hosts.is_empty() {
+	if !(*tick).is_multiple_of(120) {
 		return;
 	}
 	let mut count = 0;
@@ -196,11 +214,46 @@ pub(super) fn audit(
 	let mut min_y = f32::INFINITY;
 	let mut max_y = f32::NEG_INFINITY;
 	let mut held = 0;
-	for (id, member, t, pending) in &bodies {
+	let Some((ResidentOf(owner), _, _)) = hosts.iter().next() else {
+		return;
+	};
+	let owner = *owner;
+	let (mask, meshes) = pages.patch(owner).unwrap_or((0, &[]));
+	let mut expected = 0u16;
+	let mut kin = 0;
+	let mut legacy = 0;
+	let mut duplicates = 0;
+	let mut hidden = 0u16;
+	let mut downed = 0u16;
+	for (id, member, t, pending, body_visibility, retiring) in &bodies {
 		if !hosts.contains(member.mob) {
 			continue;
 		}
-		if let Ok((_, kind)) = hosts.get(member.mob) {
+		if let Ok((district, kind, patch)) = hosts.get(member.mob) {
+			assert_eq!(district.0, owner, "benchmark requires one district");
+			let bit = 1u16 << patch.lane(member.slot);
+			duplicates += usize::from(expected & bit != 0);
+			expected |= bit;
+			let mut headings = 0;
+			if retiring {
+				downed |= bit;
+			}
+			for (parent, crowd, packed, visibility) in &visuals {
+				if parent.parent() == id {
+					headings += 1;
+					if body_visibility == Some(&Visibility::Hidden)
+						|| visibility == Some(&Visibility::Hidden)
+					{
+						hidden |= bit;
+					}
+					if crowd && packed {
+						kin += 1;
+					} else {
+						legacy += 1;
+					}
+				}
+			}
+			duplicates += usize::from(headings > 1);
 			eprintln!(
 				"RESIDENT frame={} kind={kind:?} slot={} at={:?}",
 				*tick, member.slot, t.translation
@@ -215,7 +268,9 @@ pub(super) fn audit(
 		min_y = min_y.min(t.translation.y);
 		max_y = max_y.max(t.translation.y);
 	}
-	let roles: Vec<_> = hosts.iter().map(|(_, kind)| *kind).collect();
+	let roles: Vec<_> = hosts.iter().map(|(_, kind, _)| *kind).collect();
+	let submitted = meshes.iter().filter(|e| draws.contains(**e)).count();
+	eprintln!("KIN frame={} mode={:?} live={count} kin={kin} legacy={legacy} duplicates={duplicates} bound={expected} hidden={hidden} downed={downed} mask={mask} draws={submitted}", *tick, *mode);
 	eprintln!("RESIDENTS frame={} roles={roles:?} members={count} moved={moving} held={held} y={min_y:.2}..{max_y:.2}",*tick);
 }
 

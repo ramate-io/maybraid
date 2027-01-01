@@ -10,13 +10,43 @@ Street collision covers structural blocks, batters and cylindrical supports clos
 
 ## Street residents
 
-Compare the same fixture on [the world integration](https://github.com/ramate-io/maybraid/pull/1780) and the resident branch. Only the walk enables the active play session. Stationary views measure the presentation workload. Each development offers up to five floor-supported local places along a public street. Districts with at least four suitable points try to admit two civilians, a guard and a visitor. Seed 73 selects a raider at Iron Hall and Saffron Exchange, and a brawler elsewhere. The controller probe drives a motor without providing a full combat player.
+Only the walk enables the active play session. Stationary views measure the presentation workload. Each development offers up to five floor-supported local places along a public street. Districts with at least four suitable points try to admit two civilians, a guard and a visitor. Seed 73 selects a raider at Iron Hall and Saffron Exchange, and a brawler elsewhere. The controller probe drives a motor without providing a full combat player.
 
 The resident branch also produces `residents.csv`. Every 120 updates the example samples bound bodies. The admission check includes settling and requires an observation of all four bodies together near street height with no physics support hold. The reported range uses samples from the first scored interval onward. An encounter can reduce the live count before that interval. The movement column counts bodies displaced more than 0.5 m horizontally from their first observed position. It does not establish that an actor reached a destination or exercised any particular combat reaction.
 
-## M4 Pro comparison
+## Kin crowd pages
 
-[Per-case CSV](discovery-m4-pro.csv) includes the world integration (`world`), the first resident pass with mobile civilian homes (`roaming`) and the final version with fixed homes (`residents`). The four cases are pooled by frame within each mode. Memory is the highest observed macOS process footprint across those cases, including startup. Frame percentiles use nearest rank.
+Run the control and resident passes from the same checkout in the Nix development shell. Use a fresh directory for each invocation.
+
+```bash
+MAYBRAID_QUARTER_RESIDENTS=off bash profiling/urbanization/world-bench/discovery.sh /tmp/quarters-control
+MAYBRAID_QUARTER_RESIDENTS=on bash profiling/urbanization/world-bench/discovery.sh /tmp/quarters-kin
+```
+
+The control keeps the Kin renderer, local destinations, HCSG scene and background population enabled. Only the fixed benchmark site honors the resident switch. Both passes use adaptive Kin. The district's four slots share one render page with a dedicated lane for the visitor, two for civilians and one for the guard. The three AI groups keep their own identities, threat responses and LOD. Close views keep the district packed. Far views can use the reduced Kin geometry. The generated mob path no longer builds a second character assembly or accepts a legacy render mode.
+
+Every 120 updates the audit compares bound residents with Kin roots, their slot mask and the page mesh entities. Hidden slots must be downed and absent from the published mask. The checker requires a sample of all four visible slots together for each resident case. These are ECS observations before view culling and hardware batching. Neither these counters nor the wall-clock frame timings establish a Metal draw count or the time spent in a GPU pass.
+
+## Native M4 Pro results with the Kin stack
+
+[Per-case timings](discovery-kin-m4-pro.csv) and [ownership samples](discovery-kin-ownership.csv) cover all four sites. The same optimized executable ran the control (`kin-off`, district residents disabled) and candidate (`kin-on`, district residents added) sequentially. Both use the [#1778](https://github.com/ramate-io/maybraid/pull/1778) stack. Pooled percentiles use nearest rank. FPS is the number of samples divided by elapsed wall time. Peak memory is the highest observed macOS process footprint across cases, including startup.
+
+| Configuration | Frames | FPS | p50 ms | p95 ms | p99 ms | Worst ms | >33 ms | Peak MiB |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Stills, control | 2880 | 128.37 | 7.49 | 11.00 | 14.29 | 18.98 | 0 | 2831 |
+| Stills, Kin | 2880 | 127.27 | 7.47 | 11.12 | 14.80 | 23.01 | 0 | 2815 |
+| Walks, control | 4552 | 126.34 | 7.75 | 10.20 | 12.32 | 24.04 | 0 | 2732 |
+| Walks, Kin | 4552 | 120.22 | 8.00 | 11.23 | 16.84 | 42.36 | 3 | 2757 |
+
+All eight walks completed both legs and every scored controller sample was grounded. Across 86 ownership samples, 81 had a populated district page and every populated page had one mesh entity. All four lanes were visible together in 64 samples. The five empty samples were distant Two Suns views. Seven samples included a hidden downed character. The published masks matched the visible slots throughout sampling, with zero legacy or duplicate resident headings. Residents moved at all four sites. One Iron Hall sample included a body waiting for support. It cleared by the next sample. No exhausted support search was logged.
+
+Terrain residency varied during early exterior views. Restricting the still comparison to street and interior passes gave 143.72 versus 140.51 FPS and 8.68 versus 8.84 ms p95. Return legs alone gave 121.95 versus 119.34 FPS and 10.23 versus 10.59 ms p95. The earlier build clustered near 60 Hz, so comparing FPS across revisions would confound pacing and content changes.
+
+The largest walking p95 increase was at Iron Hall, from 9.23 to 16.61 ms. All three frames above 33 ms clustered at the reversal, at samples 594 and 597 in Iron Hall and 681 in Exchange. A separate diagnostic pass with `MAYBRAID_QUARTER_PIPELINES=1` reproduced Iron Hall sample 597 at 40.16 ms. The synchronous queue took 22.99 ms within that frame to process two standard PBR variants, one prepass and one opaque, with UVs and vertex colors. Those descriptors use Bevy's shaders. The queue evidence explains part of the spike but does not establish the cause of the wider p95 increase. Exchange peaked at 19.21 ms on the diagnostic pass. Identify the mesh requesting these variants and test targeted warmup before increasing density.
+
+## Historical M4 Pro comparison before Kin integration
+
+This earlier run used the old character models at [484447240](https://github.com/ramate-io/maybraid/commit/4844472404262e0d9c30e9a263b0ed7d3440520a). The [per-case CSV](discovery-m4-pro.csv) includes the world integration (`world`), the first resident pass with mobile civilian homes (`roaming`) and the final version with fixed homes (`residents`). The four cases are pooled by frame within each mode. Memory is the highest observed macOS process footprint across those cases, including startup. Frame percentiles use nearest rank.
 
 | Build | Mode | Frames | FPS | p50 ms | p95 ms | p99 ms | Worst ms | >33 ms | Peak MiB |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|

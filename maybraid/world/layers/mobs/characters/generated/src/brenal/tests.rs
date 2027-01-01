@@ -492,3 +492,64 @@ fn independent_actors_share_the_kin_cast_without_claiming_roster_slots() {
 	assert_eq!(app.world().resource::<Pages>().active.len(), 1);
 	assert_eq!(page(&app).mask, 1);
 }
+
+#[test]
+fn shared_patch_combines_distinct_rosters_and_reuses_a_vacant_lane() {
+	let mut app = fixture();
+	app.insert_resource(BrenalMode::Adaptive);
+	let camera = app.world_mut().spawn((Camera3d::default(), GlobalTransform::IDENTITY)).id();
+	let district = app.world_mut().spawn_empty().id();
+	let mut hosts = Vec::new();
+	for start in [0, 1, 3] {
+		hosts.push(app.world_mut().spawn(CrowdPatch::new(district, start)).id());
+	}
+	let spawn = |app: &mut App, i: usize, host: usize, slot: u16| {
+		let entity = member_of(app, slot, i as f32, CharacterSpecies::PLAYER_SCALE_BIPEDS[i]);
+		app.world_mut()
+			.entity_mut(entity)
+			.insert((MobId(17 + host as u64), MemberOf { mob: hosts[host], slot }));
+		entity
+	};
+	let mut bodies = [
+		spawn(&mut app, 0, 0, 0),
+		spawn(&mut app, 1, 1, 0),
+		spawn(&mut app, 2, 1, 1),
+		spawn(&mut app, 3, 2, 0),
+	];
+	app.update();
+	let key = PageKey::Shared(district);
+	let original = app.world().resource::<Pages>().active[&key].buffer.id();
+	for (distance, tier) in [(5., Tier::Near), (80., Tier::Far), (5., Tier::Near)] {
+		app.world_mut()
+			.entity_mut(camera)
+			.insert(GlobalTransform::from_xyz(0., 0., distance));
+		app.update();
+		let pages = app.world().resource::<Pages>();
+		assert_eq!(pages.active.len(), 1);
+		let page = &pages.active[&key];
+		assert_eq!(page.buffer.id(), original);
+		assert_eq!(page.tier, Some(tier));
+		assert_eq!((page.mask, page.draws.len()), (15, 1));
+		for (lane, body) in bodies.iter().enumerate() {
+			assert_eq!(page.records[lane][0].x, lane as f32);
+			assert!(app.world().get::<Collider>(*body).is_some());
+		}
+	}
+	app.world_mut().despawn(bodies[1]);
+	app.update();
+	let page = &app.world().resource::<Pages>().active[&key];
+	assert_eq!(page.mask, 13);
+	assert_eq!(page.records[1], [Vec4::ZERO; WORDS]);
+	let draw = page.draws[0];
+	bodies[1] = spawn(&mut app, 1, 1, 0);
+	app.update();
+	let page = &app.world().resource::<Pages>().active[&key];
+	assert_eq!(page.draws, [draw]);
+	assert_eq!(page.mask, 15);
+	for body in bodies {
+		app.world_mut().despawn(body);
+	}
+	app.update();
+	assert!(app.world().resource::<Pages>().patch(district).is_none());
+	assert!(app.world().get_entity(draw).is_err());
+}
