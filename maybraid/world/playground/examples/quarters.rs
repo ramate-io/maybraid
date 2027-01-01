@@ -44,6 +44,8 @@ mod port;
 mod shells;
 #[path = "quarters/survey.rs"]
 mod survey;
+#[path = "quarters/traversal.rs"]
+mod traversal;
 #[path = "quarters/vane.rs"]
 mod vane;
 #[path = "quarters/walk.rs"]
@@ -78,6 +80,11 @@ use world_player::PlaygroundMode;
 #[derive(Resource)]
 struct Study {
 	bench: Option<benchmark::Run>,
+	controller: bool,
+	annex: bool,
+	audit: bool,
+	dwell_secs: Option<f64>,
+	still_frames: u32,
 	walk: Option<walk::Walk>,
 	walk_market: bool,
 	site: Transform,
@@ -268,6 +275,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 			None => RingPlan::new(n),
 		})
 	};
+	let route = std::env::var("MAYBRAID_QUARTER_ROUTE").ok();
+	if let Some(name) = route.as_deref() {
+		if !matches!(name, "sun-cross" | "lane" | "iron-nave" | "palm-stop" | "sun-gate")
+			|| selected.as_slice() != [name]
+			|| bench.is_some()
+		{
+			return Err("supply only the requested street view for a controller walk".into());
+		}
+	}
 	let mut queue = VecDeque::new();
 	let eclipse = |n| {
 		let mut recipe = EclipsePlan::new(n);
@@ -332,8 +348,22 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 			q.views.sort_by_key(|v| selected.iter().position(|n| n == v.name));
 		}
 		if !q.views.is_empty() {
+			if kind == QuarterKind::Sanctuary
+				&& std::env::var_os("MAYBRAID_QUARTER_ANNEX").is_some()
+			{
+				if !q.views.iter().any(|v| v.name == "sun-gate") {
+					return Err("annex needs sun-gate".into());
+				}
+				traversal::annex(&mut q, seed);
+			}
 			queue.push_back((kind, q));
 		}
+	}
+	if std::env::var_os("MAYBRAID_SUNS_FIRST").is_some() {
+		queue.make_contiguous().sort_by_key(|(kind, _)| *kind != QuarterKind::Sanctuary);
+	}
+	if route.is_some() && queue.len() != 1 {
+		return Err("controller requires a single district".into());
 	}
 	if queue.is_empty() && !hillside {
 		return Err("no matching views".into());
@@ -353,9 +383,23 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 		.and_then(SkyClock::parse_phase)
 		.unwrap_or(0.39);
 	let assets = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets");
-	App::new()
+	let exit = App::new()
 		.insert_resource(Study {
 			bench,
+			controller: route.is_some(),
+			annex: std::env::var_os("MAYBRAID_QUARTER_ANNEX").is_some(),
+			audit: std::env::var_os("MAYBRAID_QUARTER_AUDIT").is_some(),
+			dwell_secs: std::env::var("MAYBRAID_POSE_SECONDS")
+				.ok()
+				.map(|s| s.parse::<f64>())
+				.transpose()?
+				.filter(|n| n.is_finite() && *n > 0.),
+			still_frames: std::env::var("MAYBRAID_STILL_FRAMES")
+				.ok()
+				.map(|s| s.parse::<u32>())
+				.transpose()?
+				.unwrap_or(6)
+				.clamp(3, 900),
 			walk,
 			walk_market: walk_hollow || walk_mixed || walk_ridge,
 			site: Transform::from_xyz(x, 0., z).with_rotation(Quat::from_rotation_y(if bank {
@@ -404,7 +448,22 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 					..default()
 				})
 				.set(WindowPlugin {
-					primary_window: Some(Window { resolution: (1280, 800).into(), ..default() }),
+					primary_window: Some(Window {
+						resolution: (1280, 800).into(),
+						present_mode: maybraid_world::default_window_present_mode(),
+						mode: if std::env::var("MAYBRAID_FULLSCREEN").as_deref() == Ok("1") {
+							bevy::window::WindowMode::BorderlessFullscreen(
+								if std::env::var_os("MAYBRAID_PRIMARY_MONITOR").is_some() {
+									bevy::window::MonitorSelection::Primary
+								} else {
+									bevy::window::MonitorSelection::Current
+								},
+							)
+						} else {
+							bevy::window::WindowMode::Windowed
+						},
+						..default()
+					}),
 					..default()
 				})
 				.set(AssetPlugin { file_path: assets.to_string_lossy().into(), ..default() }),
@@ -416,6 +475,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 		.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(Duration::from_secs_f32(
 			1. / 60.,
 		)))
+		.add_systems(Startup, traversal::start_simulation)
+		.add_systems(
+			PostUpdate,
+			traversal::prime_view
+				.after(compose)
+				.before(bevy::camera::visibility::VisibilitySystems::CheckVisibility),
+		)
+		.add_systems(Update, traversal::drive.in_set(player::MotorRequestStage::Standard))
 		.add_systems(PostUpdate, compose.before(TransformSystems::Propagate))
 		.add_systems(Update, |mut nodes: Query<&mut Node, Added<Node>>| {
 			for mut node in &mut nodes {
@@ -423,6 +490,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 			}
 		})
 		.run();
+	if !exit.is_success() {
+		return Err("district run did not complete".into());
+	}
 	Ok(())
 }
 
@@ -733,6 +803,9 @@ impl Kit<'_> {
 		root: Entity,
 		palette: &mut Palette,
 	) {
+		if std::env::var_os("MAYBRAID_QUARTER_ROUTE").is_some() {
+			traversal::collision(commands, q, root);
+		}
 		if palette.catalog.enabled {
 			self.add_page(commands, site, q, root, palette);
 		} else {
@@ -800,6 +873,7 @@ enum Address {
 struct Capture {
 	frame: u32,
 	drawn: u32,
+	dwell: Option<std::time::Instant>,
 	root: Option<Entity>,
 	views: VecDeque<View>,
 	palette: Palette,
@@ -991,6 +1065,9 @@ fn compose(
 	keys: Res<ButtonInput<KeyCode>>,
 	time: Res<Time<Real>>,
 	mut capture: Local<Capture>,
+	mut route: Option<ResMut<traversal::Route>>,
+	mut pad_index: Local<usize>,
+	windows: Query<&Window>,
 	mut kit: Kit,
 	mut exit: MessageWriter<AppExit>,
 ) {
@@ -1002,7 +1079,8 @@ fn compose(
 		exit.write(AppExit::Success);
 		return;
 	}
-	if capture.frame > 1000
+	if route.is_none()
+		&& capture.frame > 1000
 		&& (capture.root.is_none()
 			|| (study.walk.is_none() && (study.bench.is_none() || capture.views.is_empty())))
 	{
@@ -1118,6 +1196,19 @@ fn compose(
 				(21636., 20792., 0.)
 			}
 		};
+		// Centre the two pads in the reserved clearing for the adjacency probe.
+		let (x, z, yaw) = if kind == QuarterKind::Sanctuary && study.annex {
+			// Fit both complete pads on dry land. Try the north-south pair, then
+			// follow the long axis of the valley if the gate would meet a river.
+			let Some(pose) = traversal::PADS.get(*pad_index) else {
+				eprintln!("No dry adjacent site");
+				exit.write(AppExit::error());
+				return;
+			};
+			*pose
+		} else {
+			(x, z, yaw)
+		};
 		let mut site = Transform::from_xyz(x, 0., z).with_rotation(Quat::from_rotation_y(yaw));
 		let half = if q.ports.as_ref().is_some_and(|p| !p.is_long()) {
 			Vec2::splat(66.)
@@ -1126,28 +1217,42 @@ fn compose(
 		};
 		let mut high = f32::NEG_INFINITY;
 		let mut low = f32::INFINITY;
-		for row in -16..=16 {
-			for col in -16..=16 {
-				let p = site
-					.transform_point(Vec3::new(
-						half.x * col as f32 / 16.,
-						0.,
-						half.y * row as f32 / 16.,
-					))
-					.xz();
-				let (Some(y), Ok(water)) =
-					(ground.composed_height_at(p), ground.water_column_at(p))
-				else {
-					study.queue.push_front((kind, q));
-					return;
-				};
-				if water.is_some() {
-					eprintln!("Wet site {kind:?} at {p:?}");
-					exit.write(AppExit::error());
-					return;
+		let mut pads = vec![(Vec3::ZERO, half)];
+		if kind == QuarterKind::Sanctuary && study.annex {
+			pads.push((traversal::annex_offset(&q), QuarterKind::IronHall.foundation()));
+		}
+		for (offset, half) in pads {
+			for row in -16..=16 {
+				for col in -16..=16 {
+					let p = site
+						.transform_point(
+							offset
+								+ Vec3::new(
+									half.x * col as f32 / 16.,
+									0.,
+									half.y * row as f32 / 16.,
+								),
+						)
+						.xz();
+					let (Some(y), Ok(water)) =
+						(ground.composed_height_at(p), ground.water_column_at(p))
+					else {
+						study.queue.push_front((kind, q));
+						return;
+					};
+					if water.is_some() {
+						eprintln!("Wet site {kind:?} at {p:?}");
+						if kind == QuarterKind::Sanctuary && study.annex {
+							*pad_index += 1;
+							study.queue.push_front((kind, q));
+							return;
+						}
+						exit.write(AppExit::error());
+						return;
+					}
+					high = high.max(y);
+					low = low.min(y);
 				}
-				high = high.max(y);
-				low = low.min(y);
 			}
 		}
 		site.translation.y = high + 0.46;
@@ -1200,6 +1305,9 @@ fn compose(
 		capture.last_eye = None;
 		capture.floors.clear();
 		let root = kit.place(&mut commands, study.site, &q, kind, &mut capture.palette);
+		if study.controller {
+			traversal::Route::start(&mut commands, study.site, q.views[0]);
+		}
 		capture.hollow = q.hollow.take();
 		if let Some(plan) = capture.ports.as_deref() {
 			port::cover(&mut commands, &mut kit, root, *plan);
@@ -1208,17 +1316,29 @@ fn compose(
 		capture.root = Some(root);
 		capture.views = q.views.into();
 		capture.drawn = 0;
+		if let Ok(w) = windows.single() {
+			eprintln!(
+				"WINDOW {:?} {:?} {:?} scale={}",
+				w.mode,
+				w.present_mode,
+				w.physical_size(),
+				w.scale_factor()
+			);
+		}
 		eprintln!("Placed {} parts at {:?}", q.parts.len(), study.site);
 	}
-	let view = study
-		.walk
-		.as_mut()
-		.map_or_else(|| capture.views[0], |w| w.view(&keys, time.delta_secs()));
+	let view = if let Some(r) = &route {
+		r.camera()
+	} else {
+		study
+			.walk
+			.as_mut()
+			.map_or_else(|| capture.views[0], |w| w.view(&keys, time.delta_secs()))
+	};
 	if capture.palette.catalog.enabled {
 		let size = camera.physical_viewport_size().unwrap_or(UVec2::new(1280, 800));
 		kit.scene.view(view, size);
-		kit.scene.sample =
-			capture.drawn == 5 && std::env::var_os("MAYBRAID_QUARTER_AUDIT").is_some();
+		kit.scene.sample = study.audit && capture.drawn + 1 == study.still_frames;
 		if kit.scene.sample {
 			let owners = capture.palette.catalog.owners();
 			let lights = kit.scene.pages.values().map(|p| p.lamps).sum::<usize>();
@@ -1253,6 +1373,26 @@ fn compose(
 		p.fov = view.fov;
 	}
 	camera.is_active = true;
+	if let Some(r) = &mut route {
+		if let Some(file) = r.snapshot() {
+			commands
+				.spawn(Screenshot::primary_window())
+				.observe(save_to_disk(study.output.join(file)));
+		}
+		if let Some(result) = r.sample(
+			&study.output,
+			camera.physical_viewport_size().unwrap_or_default(),
+			ready,
+			&kit.scene,
+			capture.floors.len(),
+		) {
+			exit.write(result);
+		}
+		return;
+	}
+	if study.controller {
+		return;
+	}
 	if study.walk.is_some() {
 		return;
 	}
@@ -1274,9 +1414,23 @@ fn compose(
 		}
 		return;
 	}
+	if let Some(seconds) = study.dwell_secs {
+		let start = capture.dwell.get_or_insert_with(|| {
+			let unix = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap();
+			eprintln!("POSE {} {:.6}", view.name, unix.as_secs_f64());
+			std::time::Instant::now()
+		});
+		if start.elapsed().as_secs_f64() >= seconds {
+			capture.views.pop_front();
+			capture.frame = 0;
+			capture.dwell = None;
+		}
+		return;
+	}
 	capture.drawn += 1;
 	eprintln!("{} {} {ready}/{}", view.name, capture.drawn, tiles.iter().count());
-	if capture.drawn == 6 {
+	let settle = study.still_frames;
+	if capture.drawn == settle {
 		let file = match capture
 			.overhang
 			.map(|p| p.0)
@@ -1292,8 +1446,9 @@ fn compose(
 			.spawn(Screenshot::primary_window())
 			.observe(save_to_disk(study.output.join(file)));
 	}
-	if capture.drawn >= 9 {
+	if capture.drawn >= settle + 3 {
 		capture.views.pop_front();
+		capture.frame = 0;
 		capture.drawn = 2;
 	}
 }

@@ -7959,18 +7959,23 @@ dependencies = [
 name = "maybraid-world-playground"
 version = "0.1.5"
 dependencies = [
+ "avian3d",
  "bevy",
  "building-components",
  "building-shaders",
+ "character-shaders",
  "chico",
  "durham",
  "lod",
+ "lod-avian",
  "material-ref",
  "maybraid-agent",
  "maybraid-gameplay",
+ "maybraid-session",
  "maybraid-sky",
  "maybraid-virtual-pad-controller",
  "maybraid-world",
+ "player",
  "urbanization-developments",
  "vegetation-groves",
  "vegetation-tree-field",
