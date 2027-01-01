@@ -1,0 +1,30 @@
+# Requires MAYBRAID_AGENT_DIAGNOSTICS=1. Raise health once, leave combat active and pause diagnostic events for timing.
+# Natural Discovery townships (6, -4). Start south of the district, follow the western edge of Raincourt and Dusk Chime, return through Iron Hall. No authored sites or teleports.
+{"cmd":"start","xz":[8979,-6960]}
+{"cmd":"console","line":"diagnostics health 1000000"}
+{"cmd":"console","line":"diagnostics off"}
+{"cmd":"console","line":"diagnostics view -1.5708 -0.12"}
+{"cmd":"console","line":"sky noon"}
+{"cmd":"scenario","name":"discovery-districts-warmup","mark":"start"}
+{"cmd":"wait","secs":15}
+{"cmd":"scenario","name":"discovery-districts-warmup","mark":"end"}
+{"cmd":"scenario","name":"discovery-districts","mark":"start"}
+{"cmd":"goto","xz":[8979,-6902],"timeout":70,"radius":2,"sprint":true}
+{"cmd":"goto","xz":[8979,-6810],"timeout":70,"radius":5,"sprint":true}
+{"cmd":"goto","xz":[8950,-6500],"timeout":70,"radius":5,"sprint":true}
+{"cmd":"goto","xz":[8920,-6240],"timeout":70,"radius":5,"sprint":true}
+{"cmd":"goto","xz":[8920,-6080],"timeout":70,"radius":5,"sprint":true}
+{"cmd":"goto","xz":[8945,-5780],"timeout":70,"radius":5,"sprint":true}
+{"cmd":"goto","xz":[8960,-5710],"timeout":70,"radius":5,"sprint":true}
+{"cmd":"goto","xz":[9100,-5690],"timeout":70,"radius":5,"sprint":true}
+{"cmd":"goto","xz":[9200,-5740],"timeout":70,"radius":5,"sprint":true}
+{"cmd":"goto","xz":[9310,-5860],"timeout":70,"radius":5,"sprint":true}
+{"cmd":"goto","xz":[9378,-5950],"timeout":70,"radius":5,"sprint":true}
+{"cmd":"goto","xz":[9435,-6080],"timeout":70,"radius":5,"sprint":true}
+{"cmd":"goto","xz":[9445,-6180],"timeout":70,"radius":5,"sprint":true}
+{"cmd":"goto","xz":[9410,-6260],"timeout":70,"radius":5,"sprint":true}
+{"cmd":"goto","xz":[9378,-6200],"timeout":70,"radius":2,"sprint":true}
+{"cmd":"goto","xz":[9378,-6187],"timeout":70,"radius":2,"sprint":true}
+{"cmd":"goto","xz":[9378,-6136],"timeout":70,"radius":2,"sprint":true}
+{"cmd":"scenario","name":"discovery-districts","mark":"end"}
+{"cmd":"quit"}

@@ -24,7 +24,7 @@ use crate::config::DevelopmentConfig;
 use crate::ground::{GroundCells, RichmondGround};
 use crate::pad::{cell_center_xz, PadComplex};
 use crate::storage::overlaps_xz_strictly;
-use urbanization_developments::quarters::{QuarterKind, QuarterSite};
+use urbanization_developments::quarters::QuarterSite;
 
 use site::{AuthoredCourtyard, DevelopmentKind, DevelopmentSite};
 
@@ -243,15 +243,6 @@ impl<G: RichmondGround> RichmondDevelopment<G> {
 		Some(match kind {
 			DevelopmentKind::Empty => return None,
 			DevelopmentKind::Quarter(kind) => {
-				if !matches!(
-					kind,
-					QuarterKind::PalmCourt
-						| QuarterKind::Exchange
-						| QuarterKind::IronHall
-						| QuarterKind::Sanctuary
-				) {
-					return None;
-				}
 				let cell = site.cell;
 				let seed = if site.authored.is_some() {
 					config.seed
@@ -433,9 +424,17 @@ mod tests {
 
 	#[test]
 	fn quarter_recipes_fit_one_pad_and_defer_geometry() -> anyhow::Result<()> {
-		use urbanization_cells::UrbanDevelopmentKind as Kind;
-		for kind in [Kind::PalmCourt, Kind::IronHall, Kind::TwoSuns, Kind::SaffronExchange] {
-			let kind = DevelopmentKind::from(kind);
+		use urbanization_cells::UrbanizationKind;
+		use urbanization_developments::quarters::QuarterKind;
+		let catalog: Vec<_> = UrbanizationKind::ALL
+			.iter()
+			.flat_map(|kind| kind.recipe().developments)
+			.filter(|bucket| bucket.weight > 0.)
+			.map(|bucket| DevelopmentKind::from(bucket.kind))
+			.collect();
+		for quarter in QuarterKind::ALL {
+			let kind = DevelopmentKind::Quarter(quarter);
+			anyhow::ensure!(catalog.contains(&kind), "{quarter:?} missing from Discovery");
 			let cell = DevelopmentExtent::from_cell_index(0, 0).aabb();
 			let config = DevelopmentConfig::default();
 			let mut ground = crate::AuthoredDevelopment {

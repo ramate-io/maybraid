@@ -181,6 +181,55 @@ mod scheme_perf_tests {
 			.collect()
 	}
 
+	/// Exercise the same unpinned parcel selection and water checks as play.
+	/// An authored quarter would bypass both, hiding regressions in the recipes.
+	#[test]
+	fn discovery_parcels_have_one_district_and_no_kit_hosts() -> anyhow::Result<()> {
+		use durham::{
+			mesh_assets, playable_world_cell_layout, terrain::host::TerrainCoverage, TerrainConfig,
+			TerrainStampConfigs, WatershedConfigs, WORLD_FINE_HALF_EXTENT_CELLS,
+		};
+		use urbanization_cells::UrbanizationExtent;
+
+		let world = crate::RichmondConfig::world_defaults();
+		let storage = HcsgStorage::default();
+		storage.seed(playable_world_cell_layout(), universal_bounds());
+		storage.seed(TerrainStampConfigs::default(), universal_bounds());
+		storage.seed(WatershedConfigs::default(), universal_bounds());
+		storage.seed(
+			mesh_assets(
+				TerrainConfig::new(42),
+				bevy::asset::Handle::default(),
+				TerrainCoverage::PlayableWorld,
+				WORLD_FINE_HALF_EXTENT_CELLS,
+			),
+			universal_bounds(),
+		);
+		storage.seed(world.development_config(), universal_bounds());
+		storage.seed(world.urbanization_selection(), universal_bounds());
+		storage.seed(crate::AuthoredDevelopments::default(), universal_bounds());
+		let mut cx = GenerationContext::new(&storage);
+		// The unpinned modern neighborhood used for the Loom Gate playtest.
+		let region = UrbanizationExtent::from_cell_index(1, -4).aabb();
+		let ids = cx.original_ids_for::<PreparedBuilt<Ground>>(region);
+		anyhow::ensure!(!ids.is_empty(), "no occupied Discovery parcels");
+		for OriginalId(id) in ids {
+			let built = cx
+				.get_or_generate::<PreparedBuilt<Ground>>(id)
+				.ok_or_else(|| anyhow::anyhow!("missing presentation for {id:?}"))?;
+			anyhow::ensure!(built.hosts.is_empty(), "legacy kit on {id:?}");
+			let site = built
+				.district
+				.as_ref()
+				.ok_or_else(|| anyhow::anyhow!("missing district on {id:?}"))?;
+			assert_eq!(built.setting.id, id);
+			assert_eq!(built.setting_at.y, site.0.pad.height);
+			assert_eq!(built.setting_at.x, site.0.center.x);
+			assert_eq!(built.setting_at.z, site.0.center.y);
+		}
+		Ok(())
+	}
+
 	#[test]
 	fn built_discovery_matches_materializing_every_development() -> anyhow::Result<()> {
 		let storage = HcsgStorage::default();

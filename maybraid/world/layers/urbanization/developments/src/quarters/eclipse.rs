@@ -83,6 +83,8 @@ pub(super) fn build(q: &mut Quarter, seed: u32) {
 }
 fn build_plan(q: &mut Quarter, recipe: EclipsePlan) {
 	q.eclipse = Some(recipe);
+	// Follow the east lane even when the bridge has a split deck.
+	q.public_walk = Some([ORIGIN + v(3.43, 0., 55.), ORIGIN + v(3.43, 0., 27.)]);
 	let plan = Plan::from(recipe);
 	q.section(ORIGIN, 0., |q| {
 		precinct::build(q, plan);

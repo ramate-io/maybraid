@@ -48,6 +48,7 @@ impl Quarter {
 
 fn build(q: &mut Quarter, seed: u32, vault: MeridianVault) {
 	let plan = MeridianPlan::new(seed, vault);
+	q.public_walk = Some([v(0., DECK, 56.), v(0., DECK, -44.)]);
 	let dx = plan.offset();
 	let dz = plan.extension();
 	let bays = plan.bays();

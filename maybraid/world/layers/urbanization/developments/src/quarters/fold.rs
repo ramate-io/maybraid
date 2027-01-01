@@ -136,6 +136,7 @@ impl FoldPlan {
 
 pub(super) fn build(q: &mut Quarter, seed: u32) {
 	let plan = FoldPlan::new(seed);
+	q.public_walk = Some([v(46., ROAD, 50.), v(46., ROAD, -50.)]);
 	q.block(v(0., -4.2, 0.), v(132., 8., 132.), basalt(0x453e39));
 	for bank in 0..2 {
 		let s = side(bank);

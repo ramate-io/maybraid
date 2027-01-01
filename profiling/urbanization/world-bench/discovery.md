@@ -1,8 +1,40 @@
 # Discovery quarter benchmark
 
+## Natural townships
+
+The [controller walk](../../../maybraid/agent/scripts/discovery-districts.jsonl) follows 17 waypoints over 2.25 km in Discovery. It starts south of Raincourt, passes Dusk Chime and Saffron Exchange and returns to Iron Hall. The game chooses parcels, pads, residents and water exclusions normally. Use a native release build with Tracy, an isolated save directory and a matching collector on PATH. Keep the game in the foreground.
+
+```sh
+unset MAYBRAID_HCSG_QUARTER MAYBRAID_QUARTER_REFERENCE MAYBRAID_QUARTER_AUDIT
+export MAYBRAID_RESOLUTION=1920x1080 MAYBRAID_FULLSCREEN=1 MAYBRAID_VSYNC=off
+export MAYBRAID_VISUAL_STYLE=native MAYBRAID_SHADOWS=low MAYBRAID_CANOPY_SHADOWS=proxy
+export MAYBRAID_SKY_PHASE=0.56 MAYBRAID_AGENT_EXCLUSIVE=1 MAYBRAID_AGENT_DIAGNOSTICS=1
+export MAYBRAID_DISTRICT_LOG=1 MAYBRAID_FLIGHT_TIMEOUT=600 RUST_LOG=info
+export MAYBRAID_SAVES="$(mktemp -d)"
+bash profiling/tracy-flight.sh discovery-districts townships 1
+```
+
+The script raises player health once to survive combat and pauses diagnostic events before timing. Score consecutive Tracy update starts inside the scenario marks. Verify that every waypoint reports arrival. Use `DISTRICT` lines to check the actual live layouts, seeds and GPU status. Revisiting a retired district can produce another admission for the same site.
+
+### Results on Apple M4 Pro
+
+One native Metal walk with a 15 s warmup reached 17/17 waypoints. Sampled horizontal travel was 2,236 m. All 843 foreground samples during measurement were fullscreen. Screenshots were outside the timing marks. The seven distinct GPU sites were three Raincourts, two Dusk Chimes, Saffron Exchange and Iron Hall. One site loaded twice. Live physics bodies ranged from 51 to 104. Peak physical footprint including startup was 3,879 MiB.
+
+| 17,300 intervals | FPS | p50 ms | p95 ms | p99 ms | Max ms | >33 ms | >50 ms |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Controller walk | 79.58 | 12.77 | 17.96 | 20.28 | 400.01 | 10 | 1 |
+
+Main App p95 was 11.80 ms, physics 1.07 ms, extraction 1.04 ms and Render App 17.03 ms including a 6.80 ms p95 window preparation span. These wall times overlap. Seven measured district admissions took 2.17–7.73 ms. None of their frames exceeded 19 ms.
+
+At 47.96 s near (8948, −6473), Bevy spent 387.23 ms in `process_pipeline_queue_system`. Dusk Chime loaded in 7.16 ms the preceding frame. The trace identifies the queue but does not identify the pipeline variant. Record the queued keys on a cold replay before extending [material warmup](../../../maybraid/world/lib/src/pipeline_warmup.rs). A second queue stall took 38.65 ms. Three consecutive early hitches had 38.57–43.60 ms Main App spans. The five remaining hitches included 21.39–25.10 ms in `prepare_windows`. The log also flagged weather swirl visibility throughout play. During warmup a clothing material command targeted an entity that had already despawned.
+
+A separate survey using the default terrain and watershed settings found 1,306 district sites across 625 cells (indices −12 through 12 on each axis). A fullscreen camera pass checked one real site per design against its coordinates, seed and GPU admission. Only four designs were on the timed route. To visit the multi-site modern neighborhood, start at (1794, −6078) for Loom Gate, then head toward (1722, −5411) for Palm Court. The internal names `OldCity` and `Sanctuary` refer to Dusk Chime and Court of the Two Suns.
+
+## Four controlled sites
+
 From the repository root in the Nix shell, run `bash profiling/urbanization/world-bench/discovery.sh /tmp/quarters-1` with a fresh output path on a 1920×1080 display. Keep the game in the foreground. The script runs four separate stationary processes and four controller processes. For an individual capture, set `MAYBRAID_HCSG_QUARTER` to `suns`, `iron`, `exchange` or `palm` in the quarters example. Without it the original previews remain available.
 
-Each process reserves a single seed-73 authored site in Richmond at (21642, 20784). The terrain pad is at −423 m, or −421 m for Palm Court. The street is 12 cm higher to prevent terrain from showing through the paving. This controls terrain and population across revisions. It bypasses the random parcel draw and hydro test. Production Mixed Age and Modern cities instead select quarters on procedural parcels and reject wet or undersized sites. The example waits for a matching resident HCSG site. Only the view list comes from the preview.
+Each process reserves a single seed-73 authored site in Richmond at (21642, 20784). The terrain pad is at −423 m, or −421 m for Palm Court. The street is 12 cm higher to prevent terrain from showing through the paving. This controls terrain and population across revisions. It bypasses the random parcel draw and hydro test. Discovery uses the full 14-design catalog across six settlement recipes and rejects wet or undersized sites. The original building kits remain available for authored sites and standalone lattice tests. The example waits for a matching resident HCSG site. Only the view list comes from the preview.
 
 The four stationary passes are exterior, street, interior and exterior again. Each discards 90 frames and retains 180. The controller uses the existing motor probe, with a 240-frame settle and a return leg. The simulation clock advances 1/60 s per update. CSV intervals use wall time. Report the two modes separately because the controller tends to pace near 60 Hz. Screenshots use separate processes.
 

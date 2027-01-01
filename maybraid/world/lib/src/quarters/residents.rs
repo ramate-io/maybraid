@@ -281,18 +281,18 @@ pub(super) fn audit(
 mod tests {
 	use super::*;
 	#[test]
-	fn every_quarter_has_separated_walkable_stops() {
-		for kind in [
-			QuarterKind::Sanctuary,
-			QuarterKind::IronHall,
-			QuarterKind::Exchange,
-			QuarterKind::PalmCourt,
-		] {
+	fn every_quarter_has_separated_walkable_stops() -> anyhow::Result<()> {
+		for kind in QuarterKind::ALL {
 			for seed in [0, 1, 7, 17, 73, 114, u32::MAX] {
-				let points = stops(Quarter::generate(kind, seed));
+				let quarter = Quarter::generate(kind, seed);
+				let [start, end] = quarter.public_walk.ok_or_else(|| {
+					anyhow::anyhow!("missing public walk for {kind:?} seed {seed}")
+				})?;
+				let points = stops(quarter);
 				assert!(points.len() >= 4, "{kind:?} seed {seed}: {points:?}");
 				for (i, point) in points.iter().enumerate() {
-					assert!(point.y.abs() <= 0.2);
+					let floor = start.y.min(end.y) - 0.2..=start.y.max(end.y) + 0.2;
+					assert!(floor.contains(&point.y), "{kind:?} seed {seed}: {point:?}");
 					for other in &points[..i] {
 						assert!(point.xz().distance(other.xz()) > AGENT_SEPARATION);
 					}
@@ -300,6 +300,35 @@ mod tests {
 			}
 		}
 		assert!(stops(Quarter::default()).is_empty());
+		Ok(())
+	}
+
+	#[test]
+	fn public_stops_have_physical_support() -> anyhow::Result<()> {
+		use avian3d::prelude::Collider;
+		for kind in QuarterKind::ALL {
+			let q = Quarter::generate(kind, 73);
+			let mut world = World::new();
+			let root = world.spawn(Transform::IDENTITY).id();
+			super::super::collision(&mut world.commands(), &q, root);
+			world.flush();
+			let mut shapes = world.query::<(&Transform, &Collider)>();
+			for foot in stops(q) {
+				let supported = shapes.iter(&world).any(|(t, c)| {
+					c.cast_ray(
+						t.translation,
+						t.rotation,
+						foot + Vec3::Y * 0.25,
+						Vec3::NEG_Y,
+						0.44,
+						true,
+					)
+					.is_some_and(|(distance, normal)| distance > 0.16 && normal.y > 0.7)
+				});
+				anyhow::ensure!(supported, "{kind:?} missing physical floor at {foot:?}");
+			}
+		}
+		Ok(())
 	}
 
 	#[test]

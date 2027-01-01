@@ -1,22 +1,20 @@
 //! Urbanization kinds and per-kind development recipes.
 
-/// Development kind selected for a guillotine leaf (mirrors Richmond recipes).
-///
-/// Kept local to this crate so urbanization does not depend on
-/// `richmond-development-models`. Convert at the models boundary.
+/// Discovery parcels have one owner. Legacy kits are only available to
+/// Richmond's explicitly authored and standalone lattice sites.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum UrbanDevelopmentKind {
 	Empty,
-	LesHalles,
-	ShepherdsVillage,
-	ShepherdsCommune,
-	RingFort,
-	TempleComplex,
-	SingleHighrise,
-	SuburbanHomes,
-	WizardsTower,
-	SkybridgeBazaar,
-	OldCityMarket,
+	Bourse,
+	Halles,
+	Fold,
+	Choir,
+	Raincourt,
+	OldCity,
+	LoomGate,
+	BlackWeir,
+	Meridian,
+	Eclipse,
 	PalmCourt,
 	IronHall,
 	SaffronExchange,
@@ -85,59 +83,56 @@ impl UrbanizationKind {
 		use UrbanDevelopmentKind::*;
 		let developments = match self {
 			Self::None => Vec::new(),
-			Self::RuralLife => vec![
-				w(Empty, 0.78),
-				w(ShepherdsVillage, 0.10),
-				w(ShepherdsCommune, 0.08),
-				w(WizardsTower, 0.04),
-			],
+			// Keep the empty bucket first and preserve each total (including
+			// Frontier's 0.98) so the same seeded parcels request construction.
+			Self::RuralLife => {
+				vec![w(Empty, 0.78), w(OldCity, 0.10), w(IronHall, 0.07), w(Choir, 0.05)]
+			}
 			Self::Townships => vec![
 				w(Empty, 0.35),
-				w(ShepherdsCommune, 0.22),
-				w(SuburbanHomes, 0.18),
-				w(OldCityMarket, 0.15),
-				w(ShepherdsVillage, 0.07),
-				w(LesHalles, 0.03),
+				w(OldCity, 0.18),
+				w(Raincourt, 0.14),
+				w(SaffronExchange, 0.15),
+				w(Halles, 0.10),
+				w(IronHall, 0.08),
 			],
 			Self::Frontier => vec![
 				w(Empty, 0.45),
-				w(ShepherdsVillage, 0.18),
-				w(ShepherdsCommune, 0.12),
-				w(RingFort, 0.20),
-				w(LesHalles, 0.03),
+				w(Fold, 0.14),
+				w(BlackWeir, 0.16),
+				w(TwoSuns, 0.12),
+				w(IronHall, 0.11),
 			],
 			Self::Colony => vec![
 				w(Empty, 0.28),
-				w(OldCityMarket, 0.18),
-				w(TempleComplex, 0.14),
-				w(SingleHighrise, 0.12),
-				w(RingFort, 0.12),
-				w(SuburbanHomes, 0.08),
-				w(ShepherdsCommune, 0.05),
-				w(LesHalles, 0.03),
+				w(Raincourt, 0.12),
+				w(Meridian, 0.14),
+				w(Choir, 0.10),
+				w(Fold, 0.09),
+				w(Bourse, 0.11),
+				w(Eclipse, 0.08),
+				w(Halles, 0.08),
 			],
 			Self::MixedAgeCity => vec![
 				w(Empty, 0.18),
-				w(OldCityMarket, 0.12),
-				w(SaffronExchange, 0.04),
-				w(SuburbanHomes, 0.14),
-				w(SingleHighrise, 0.14),
-				w(TempleComplex, 0.09),
-				w(TwoSuns, 0.03),
-				w(LesHalles, 0.08),
-				w(ShepherdsCommune, 0.08),
-				w(SkybridgeBazaar, 0.06),
-				w(RingFort, 0.04),
+				w(OldCity, 0.12),
+				w(SaffronExchange, 0.12),
+				w(Bourse, 0.10),
+				w(Halles, 0.10),
+				w(Choir, 0.10),
+				w(TwoSuns, 0.10),
+				w(Eclipse, 0.08),
+				w(IronHall, 0.10),
 			],
 			Self::ModernCity => vec![
 				w(Empty, 0.22),
-				w(SingleHighrise, 0.22),
-				w(PalmCourt, 0.06),
-				w(SuburbanHomes, 0.20),
-				w(SkybridgeBazaar, 0.18),
-				w(LesHalles, 0.05),
-				w(IronHall, 0.03),
-				w(TempleComplex, 0.04),
+				w(LoomGate, 0.14),
+				w(PalmCourt, 0.14),
+				w(BlackWeir, 0.12),
+				w(Meridian, 0.10),
+				w(Bourse, 0.10),
+				w(IronHall, 0.10),
+				w(Eclipse, 0.08),
 			],
 		};
 		UrbanizationRecipe { kind: self, developments }
@@ -171,9 +166,24 @@ mod tests {
 	}
 
 	#[test]
-	fn frontier_has_no_wizard() -> Result<()> {
-		let recipe = UrbanizationKind::Frontier.recipe();
-		assert!(recipe.developments.iter().all(|d| d.kind != UrbanDevelopmentKind::WizardsTower));
+	fn discovery_keeps_parcel_occupancy() -> Result<()> {
+		use UrbanizationKind::*;
+		for (kind, empty, total) in [
+			(RuralLife, 0.78, 1.),
+			(Townships, 0.35, 1.),
+			(Frontier, 0.45, 0.98),
+			(Colony, 0.28, 1.),
+			(MixedAgeCity, 0.18, 1.),
+			(ModernCity, 0.22, 1.),
+		] {
+			let recipe = kind.recipe();
+			let buckets = &recipe.developments;
+			assert_eq!(buckets.first(), Some(&w(UrbanDevelopmentKind::Empty, empty)));
+			assert!(buckets[1..]
+				.iter()
+				.all(|b| b.kind != UrbanDevelopmentKind::Empty && b.weight > 0.));
+			assert!((buckets.iter().map(|b| b.weight).sum::<f32>() - total).abs() < 1e-6);
+		}
 		Ok(())
 	}
 }

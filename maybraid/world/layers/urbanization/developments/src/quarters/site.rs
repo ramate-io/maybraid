@@ -58,6 +58,10 @@ impl QuarterKind {
 		yaw: f32,
 		seed: u32,
 	) -> Option<QuarterSite> {
+		// Dusk Chime needs viable lane geometry before we reserve a pad.
+		if self == Self::OldCity {
+			crate::development::old_city_market::lanes::local(seed)?;
+		}
 		let params = PadParams::market();
 		let half = self.reservation();
 		let y = ground.height_upper_on_rect(center, params.influence_half(half), yaw)?;

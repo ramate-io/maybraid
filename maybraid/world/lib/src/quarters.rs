@@ -422,6 +422,20 @@ pub struct District {
 }
 
 impl District {
+	fn take_plans(&mut self, q: &mut Quarter) {
+		self.court = q.court.take();
+		self.exchange = q.exchange.take();
+		self.weir = q.weir.take();
+		self.fold = q.fold.take();
+		self.orra = q.orra.take();
+		self.vesper = q.vesper.take();
+		self.ports = q.ports.take();
+		self.eclipse = q.eclipse.take();
+		self.ring = q.ring.take();
+		self.overhang = q.overhang.take();
+		self.hollow = q.hollow.take();
+	}
+
 	pub fn select_interiors(
 		&mut self,
 		commands: &mut Commands,
@@ -586,21 +600,70 @@ impl District {
 	}
 }
 
-// Build fixed compound colliders only for the street storey. These belong to the
-// page that supplies its geometry and disappear when the page is evicted.
+// Match the five-degree tessellation in earth::arc. Keep the hole open for
+// the stairs. A solid cylinder here would seal every well in Vesper.
+fn arc_deck(
+	part: &Instance,
+	degrees: u16,
+	inner: u8,
+	vertices: &mut Vec<Vec3>,
+	indices: &mut Vec<[u32; 3]>,
+) {
+	let up = (part.rotation * Vec3::Z).y;
+	if up.abs() < 0.999
+		|| part.scale.z < 0.08
+		|| part.scale.x * (1. - inner as f32 * 0.01) < 0.35
+		|| degrees == 0
+	{
+		return;
+	}
+	let n = degrees.div_ceil(5);
+	for i in 0..=n {
+		let theta = (i as f32 / n as f32 - 0.5) * (degrees as f32).to_radians();
+		let (x, y) = theta.sin_cos();
+		let a = vertices.len() as u32;
+		for radius in [inner as f32 * 0.01, 1.] {
+			let local = part.scale * Vec3::new(x * radius, y * radius, 0.5 * up.signum());
+			vertices.push(part.center + part.rotation * local);
+		}
+		if i > 0 {
+			let mut pair = [[a - 2, a, a - 1], [a, a + 1, a - 1]];
+			if up < 0. {
+				for face in &mut pair {
+					face.swap(1, 2);
+				}
+			}
+			indices.extend(pair);
+		}
+	}
+}
+
+// Street, raised public decks and their approaches live on the page that
+// supplies the geometry. Upper-storey flights have their own landing shapes.
 fn collision(commands: &mut Commands, q: &Quarter, owner: Entity) {
 	use avian3d::prelude::{Collider, RigidBody};
 	use lod_avian::PhysicsInteractionLayer;
 	let mut cells = std::collections::BTreeMap::<(i32, i32), Vec<_>>::new();
 	stairs::collision(commands, q, owner);
+	let mut vertices = Vec::new();
+	let mut indices = Vec::new();
+	let street = q.public_walk.map_or(0., |[a, b]| a.y.max(b.y));
 	for part in &q.parts {
 		let p = part.center;
 		let s = part.scale;
 		let r = part.rotation;
+		if let Form::Arc { degrees, inner } = part.form {
+			arc_deck(part, degrees, inner, &mut vertices, &mut indices);
+			continue;
+		}
 		let half_y = (r.inverse() * Vec3::Y).abs().dot(s) * 0.5;
+		let raised = street > 3.
+			&& p.y - half_y <= street + 0.25
+			&& s.x.max(s.z) >= 1.
+			&& s.x.min(s.z) >= 0.24;
 		// Circulation pages supply their own sloped stair colliders.
 		if stairs::tread(q, part)
-			|| p.y - half_y > 3.
+			|| (p.y - half_y > 3. && !raised)
 			|| p.y + half_y < -0.2
 			|| s.min_element() <= 0.
 		{
@@ -615,6 +678,15 @@ fn collision(commands: &mut Commands, q: &Quarter, owner: Entity) {
 		};
 		let key = ((p.x / 8.).floor() as i32, (p.z / 8.).floor() as i32);
 		cells.entry(key).or_default().push((p, r, shape));
+	}
+	if !indices.is_empty() {
+		commands.spawn((
+			ChildOf(owner),
+			Transform::IDENTITY,
+			RigidBody::Static,
+			PhysicsInteractionLayer::fixed_layers(),
+			Collider::trimesh(vertices, indices),
+		));
 	}
 	if !cells.is_empty() && std::env::var_os("MAYBRAID_QUARTER_ROUTE").is_some() {
 		eprintln!(
@@ -683,7 +755,7 @@ fn stream(
 					kit.scene.remove(*page);
 				}
 				commands.entity(owner).remove::<District>();
-			} else if district.court.is_some() || district.exchange.is_some() {
+			} else {
 				district.select_interiors(&mut commands, &mut kit, at, local);
 			}
 			if distance <= 800. {
@@ -699,10 +771,29 @@ fn stream(
 	let Some((owner, plan, at, local)) = nearest else {
 		return;
 	};
+	let _admit = bevy::log::tracing::info_span!("district_admit").entered();
 	let mut q = Quarter::generate(plan.kind, plan.seed);
-	let mut district = District { court: q.court.take(), exchange: q.exchange.take(), ..default() };
+	let mut district = District::default();
 	let root = kit.place(&mut commands, at, &q, plan.kind, &mut district.palette);
 	commands.entity(root).insert(ChildOf(owner));
+	// The exterior bake inspects Hollow. Move the plans only after placing it.
+	district.take_plans(&mut q);
+	if std::env::var_os("MAYBRAID_DISTRICT_LOG").is_some() {
+		eprintln!(
+			"DISTRICT {:?} seed={} x={} y={} z={} parts={} gpu={} street={:?}",
+			plan.kind,
+			plan.seed,
+			at.translation.x,
+			at.translation.y,
+			at.translation.z,
+			q.parts.len(),
+			district.palette.catalog.enabled,
+			q.public_walk
+		);
+	}
+	if let Some(plan) = district.ports.as_deref() {
+		port::cover(&mut commands, &mut kit, root, *plan);
+	}
 	planting::place(&mut commands, root, at, plan.kind, &q);
 	district.storeys.add(root, &q);
 	residents::populate(&mut commands, root, at, plan.kind, plan.seed, q);
