@@ -27,26 +27,33 @@ An exposed end can narrow to one row of houses. Each market also tries one [roun
 
 The common has a radius of 19.5 m. Five doors face the well. Short walls frame the entrance and follow the curved terrace. A separate residential walk loops around the well. The housing street remains straight where it serves the original market entrances.
 
-### Perimeter walk
+### Open and closed markets
 
-When a compact group of Bourses and Iron Halls shares a terrace, [fit a perimeter](richmond/src/settlement/perimeter.rs) around the actual plots. Project the occupied rectangles and circles along 16 directions, add 9 m, and intersect adjacent lines. A planted walk follows that envelope with the wall outside it. Both gatehouses align with the public street. This is a Connectivity cell owned by the settlement. Each gate approach ends just beyond its threshold.
+The recipe selects the street layout. [MarketEnclosure](richmond/src/settlement.rs) describes the fitted edge independently. Each anchor seed gets one deterministic vote for a closed or open market with equal probability. The seed combines the world seed and the parcel salt, so adjacent settlements in one world can differ. A single development has no market enclosure.
 
-Check the land under the center and both edges of each stretch at intervals of up to 3 m. Water, excessive earthwork, a blocked approach or an apron outside the parcel cancels the entire circuit. The original housing and streets survive. Graded rows retain individual terraces and short garden walls.
+**Closed.** On a shared terrace of Bourses and Iron Halls, [fit a perimeter](richmond/src/settlement/perimeter.rs) around the actual plots. Project the occupied rectangles and circles along 16 directions, add 9 m, and intersect adjacent lines. A planted walk follows that envelope with the wall outside it. Both gatehouses align with the public street. This is a Connectivity cell owned by the settlement. Each gate approach ends just beyond its threshold.
+
+Check the land under the center and both edges of each stretch at intervals of up to 3 m. Water, excessive earthwork, a blocked approach or an apron outside the parcel cancels the entire circuit. The original housing and streets survive. Graded rows and failed perimeter fits use the open layout, so the overall frequency of closed markets depends on the landscape.
+
+**Open.** Keep the local garden walls. Try one or two groups of homes on each flank, and one off the street at each exposed end. Offset each group separately from the actual edge of the earthworks. Place two to four detached houses looking into a shared yard, then try a well and trees among them. The seed varies the number of groups, distances, bearings and house styles. Individual lots can fail. This can leave one or two buildings on a steep flank and a full cluster on the next.
+
+A [hill house](developments/src/quarters/courts/outlying.rs) stands on stone piers. Admit up to 3.6 m of relief across a 14.6 m square. Try the courtyard bearing first and rotate the veranda in 45° steps if necessary. Require the ground under the foot of the stairs to be within 1.4 m of the floor at the middle and both edges. These yards use the raw ground for circulation. Residents still follow the surveyed market routes.
 
 ### Outside the built edge
 
-[Outlying sites](richmond/src/settlement/outskirts.rs) follow the ground beyond the last terrace, wall or easing skirt. Try a few working yards on either flank and near the approaches to the two ends. Vary the angle and the distance from the market. Leave a gap wherever a candidate meets water, a neighboring lot, a parcel boundary or existing earthworks. The approach to the gate remains open.
+[Outlying sites](richmond/src/settlement/outskirts.rs) follow the ground beyond the last terrace, wall or easing skirt. Try a few working yards on either flank and near the approaches to the two ends. Vary the angle and the distance from the market. Leave a gap wherever a candidate meets water, a neighboring lot, a parcel boundary or existing earthworks. The approach to the gate remains open. On an open market, additional clumps of trees can take root on the existing sloped banks. Sample the terrain after grading for these roots and keep them off the walking surfaces.
 
 Each [cottage, open hay store and covered well](developments/src/quarters/courts/outlying.rs) samples a 5 × 5 grid. Fit the deck or posts to the high side and let the footings reach down the slope. Reject more than 1.25 m of relief for cottages and 1.7 m for stores and wells. Individual fruit trees follow the ground behind the yards. These lots clear vegetation and exclude overlapping boulders within their own bounds. They add no terrain pads. They share the nearest market’s Liminal cell.
 
 ## Discovery walks
 
-Use the [native setup](../../../../profiling/urbanization/world-bench/discovery.md#natural-townships) on a fresh save with `MAYBRAID_AGENT_DIAGNOSTICS=1` and `MAYBRAID_DISTRICT_LOG=1`. Leave quarter overrides unset. Each script includes a walk and a return sprint. Check ground support across both links in both directions. The two through walks have 12 waypoints each. The 18-waypoint court walk also enters a home, visits a garden and returns through the opposite court. Start outside the covered street because a direct outdoor spawn below an overhead span can hit the upper level.
+Use the [native setup](../../../../profiling/urbanization/world-bench/discovery.md#natural-townships) on a fresh save with `MAYBRAID_AGENT_DIAGNOSTICS=1` and `MAYBRAID_DISTRICT_LOG=1`. Leave quarter overrides unset. Each script includes a walk and a return sprint. Check ground support across both links in both directions. The three through walks have 12 waypoints each. The 18-waypoint court walk also enters a home, visits a garden and returns through the opposite court. Start outside the covered street because a direct outdoor spawn below an overhead span can hit the upper level.
 
 | Script | Start flag | Street in walking order |
 |---|---|---|
 | [Market block](../../../agent/scripts/discovery-market-block.jsonl) | `--start-at=-9485.659,18728.035` | Iron Hall, Bourse, Iron Hall at 1130.71 m |
 | [Housing courts](../../../agent/scripts/discovery-market-courts.jsonl) | `--start-at=-9485.659,18728.035` | Both sides of the Bourse in the market block |
+| [Open block](../../../agent/scripts/discovery-market-open.jsonl) | `--start-at=-8573.127,18793.418` | Iron Hall, Bourse, Iron Hall at 1081.38 m with freestanding houses |
 | [Gates and common](../../../agent/scripts/discovery-market-gates.jsonl) | `--start-at=-9485.659,18750.035` | 26 waypoints through both gates, along the wall and around the well |
 | [Market row](../../../agent/scripts/discovery-market-row.jsonl) | `--start-at=2553.946,-7916.502` | Bourse, Iron Hall, Bourse across two ramps |
 

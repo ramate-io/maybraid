@@ -5,6 +5,7 @@ use super::*;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Outbuilding {
 	Cottage,
+	HillHouse,
 	Barn,
 	Shelter,
 	Tree,
@@ -14,6 +15,7 @@ impl Outbuilding {
 	pub fn radius(self) -> f32 {
 		match self {
 			Self::Cottage => 7.8,
+			Self::HillHouse => 7.3,
 			Self::Barn => 7.6,
 			Self::Shelter => 5.5,
 			Self::Tree => 2.4,
@@ -23,12 +25,13 @@ impl Outbuilding {
 		match self {
 			Self::Tree => 3.,
 			Self::Cottage => 1.25,
+			Self::HillHouse => 3.6,
 			_ => 1.7,
 		}
 	}
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Outlying {
 	pub at: Vec3,
 	pub yaw: f32,
@@ -73,11 +76,35 @@ impl Outlying {
 						);
 					}
 				}
+				Outbuilding::HillHouse => hill_house(q, h, roof),
 				Outbuilding::Barn => barn(q, roof, h),
 				Outbuilding::Shelter => shelter(q, roof),
 				Outbuilding::Tree => unreachable!(),
 			}
 		});
+	}
+}
+
+/// Keep the downhill side open between stone piers. The fitter turns the
+/// veranda towards the high ground so the last step can meet the hillside.
+fn hill_house(q: &mut Quarter, h: SeededHash, roof: u32) {
+	let style = houses::Style::at(h, 0, h.unit(721) - 0.5, h.unit(722) * 30. - 18.);
+	houses::build(q, h, 7.2, 6.2, h.seed % 4, style, false);
+	q.block(v(0., -0.15, -0.64), v(7.28, 0.32, 7.62), wood(0x885136));
+	for side in [-1., 1.] {
+		let x = 3.14 * side;
+		for z in [-4., -0.54, 2.72] {
+			q.block(v(x, -2.05, z), v(0.64, 3.99, 0.64), ashlar(0x916b54));
+			q.block(v(x, -0.49, z), v(0.86, 0.37, 0.86), CURB);
+		}
+		q.block(v(x, 1.21, -4.), v(0.2, 2.58, 0.2), CEDAR);
+		q.block(v(2.26 * side, 0.88, -4.), v(1.93, 0.16, 0.19), CEDAR);
+		q.block(v(1.38 * side, 0.43, -4.), v(0.16, 0.94, 0.19), CEDAR);
+		q.cylinder(v(2.63 * side, 1.97, -4.), 0.18, 0.46, glow(0xffcb72));
+	}
+	q.rot(v(0., 2.58, -3.83), v(7.6, 0.17, 2.12), Quat::from_rotation_x(-0.22), glaze(roof));
+	for i in 0..9 {
+		q.block(v(0., -0.165 * (i as f32 + 1.), -4.55 - 0.28 * i as f32), v(2.46, 0.31, 0.3), CURB);
 	}
 }
 

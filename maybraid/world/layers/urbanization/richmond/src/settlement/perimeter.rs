@@ -47,6 +47,9 @@ impl<G> Settlement<G> {
 		let RichmondDevelopment::Quarter { plan, cell, .. } = self.anchor.as_ref() else {
 			return None;
 		};
+		if MarketEnclosure::preferred(plan.seed) == MarketEnclosure::Open {
+			return None;
+		}
 		let axis = StreetAxis::from_yaw(plan.yaw);
 		let mut plots = Vec::new();
 		let mut portals = Vec::new();

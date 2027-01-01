@@ -443,3 +443,70 @@ fn outlying_yards_preserve_the_hillside_and_skip_water() {
 	}
 	assert!(block.fit_outskirts(&mut Lake).is_empty());
 }
+
+#[test]
+fn market_seeds_choose_both_enclosures_and_repeat_the_same_yards() {
+	use urbanization_developments::quarters::Outbuilding;
+	let mut counts = [Vec::new(), Vec::new()];
+	for seed in 0..64 {
+		let (mut site, config) = fixture(QuarterKind::Bourse, 245., seed);
+		site.neighborhood = Some(UrbanizationKind::MixedAgeCity);
+		let mut land = Ground::default();
+		let mut block = Row::fit(&site, &config, &mut land);
+		assert_eq!(block.links.len(), 2);
+		block.courts = block.fit_courts(&mut land);
+		block.perimeter = block.fit_perimeter(&mut land);
+		assert_eq!(block.market_enclosure(), Some(MarketEnclosure::preferred(seed)));
+		let before = Row::merge_pads(site.cell, [&block]);
+		block.outskirts = block.fit_outskirts(&mut land);
+		let repeat = block.fit_outskirts(&mut land);
+		assert!(block.outskirts.iter().map(|s| s.plot).eq(repeat.iter().map(|s| s.plot)));
+		assert_eq!(Row::merge_pads(site.cell, [&block]).pads.len(), before.pads.len());
+		let open = block.market_enclosure() == Some(MarketEnclosure::Open);
+		assert_eq!(block.outskirts.iter().any(|s| s.plot.kind == Outbuilding::HillHouse), open);
+		let structures =
+			block.outskirts.iter().filter(|s| s.plot.kind != Outbuilding::Tree).count();
+		counts[usize::from(open)].push(structures);
+	}
+	let [closed, open] = counts;
+	assert!(!closed.is_empty() && !open.is_empty());
+	assert!(open.iter().sum::<usize>() * closed.len() > closed.iter().sum::<usize>() * open.len());
+	eprintln!("freestanding structures on flat land, closed={closed:?} open={open:?}");
+}
+
+#[test]
+fn an_open_market_can_place_houses_across_steeper_ground() {
+	use urbanization_developments::quarters::Outbuilding;
+	let (mut site, config) = fixture(QuarterKind::IronHall, 245., 73);
+	site.neighborhood = Some(UrbanizationKind::MixedAgeCity);
+	let mut land = Ground::default();
+	let mut block = Row::fit(&site, &config, &mut land);
+	block.courts = block.fit_courts(&mut land);
+	// Keep the planned market fixed and let the outer ground rise at 20%.
+	land.slope = 0.20;
+	block.perimeter = block.fit_perimeter(&mut land);
+	assert_eq!(block.market_enclosure(), Some(MarketEnclosure::Open));
+	let lots = block.fit_outskirts(&mut land);
+	let pads = Row::merge_pads(site.cell, [&block]);
+	let mut trees = 0;
+	for lot in &lots {
+		let at = lot.clearing.center();
+		if let Some(stage) = pads.classification_at(at.x, at.y) {
+			assert_eq!(stage, crate::pad::PadStage::Ease);
+			assert_eq!(lot.plot.kind, Outbuilding::Tree);
+			let raw = land.height_at(at.x, at.y).unwrap();
+			let y = pads.modify_elevation(raw, at.x, at.y);
+			let root = block.anchor.pads()[0].height + lot.plot.at.y;
+			assert!((root + 0.45 - y).abs() < 0.01);
+			trees += 1;
+		}
+	}
+	assert!(trees > 0);
+	assert!(lots.iter().any(|s| s.plot.kind == Outbuilding::HillHouse));
+	for s in lots.iter().filter(|s| s.plot.kind == Outbuilding::HillHouse) {
+		let step = s.clearing.center() - Vec2::new(s.plot.yaw.sin(), s.plot.yaw.cos()) * 6.9;
+		let rise =
+			block.anchor.pads()[0].height + s.plot.at.y - land.height_at(step.x, step.y).unwrap();
+		assert!((0.0..=1.4).contains(&rise));
+	}
+}

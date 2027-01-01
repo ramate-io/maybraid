@@ -35,6 +35,24 @@ pub struct SettlementLink<G> {
 	pub grade: Option<DevelopmentPad>,
 }
 
+/// Market blocks can be open or closed. The choice belongs to the whole
+/// settlement, independent of the order in which its cells stream in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MarketEnclosure {
+	Open,
+	Closed,
+}
+
+impl MarketEnclosure {
+	fn preferred(seed: u32) -> Self {
+		if procedural_common::SeededHash::new(seed).unit(0x5741_4c4c) < 0.5 {
+			Self::Open
+		} else {
+			Self::Closed
+		}
+	}
+}
+
 /// Choose the neighboring development before fitting each entrance.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum SettlementRecipe {
@@ -122,6 +140,17 @@ impl<G> Settlement<G> {
 			courts: Vec::new(),
 			outskirts: Vec::new(),
 			perimeter: None,
+		}
+	}
+
+	/// Report the fitted enclosure. A rejected wall leaves an open market.
+	pub fn market_enclosure(&self) -> Option<MarketEnclosure> {
+		if self.links.is_empty() {
+			None
+		} else if self.perimeter.is_some() {
+			Some(MarketEnclosure::Closed)
+		} else {
+			Some(MarketEnclosure::Open)
 		}
 	}
 
