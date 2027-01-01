@@ -4,6 +4,8 @@
 
 [Discovery captures](gallery/discovery.jpg) · [Single and dual wielding in motion](gallery/hands.mp4)
 
+[Proposed hand picker and interactive mockup](gallery/pairing.md) · The controls below describe the current game.
+
 ## Equipping a blade
 
 In Inventory → Tools, choose a weapon slot and select an owned blade.
