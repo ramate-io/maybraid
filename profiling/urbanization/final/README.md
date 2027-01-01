@@ -98,6 +98,8 @@ Raked upper wings interrupt a family of timber roofs. Thick leaves gather at the
 
 ## Dusk Chime
 
+[Explore the shop interiors, shared gardens and bell walk](../dusk-chime/README.md). The original views follow.
+
 The climb stays close to the shopfronts. Folded roof tips and trailing planters change the light along the stair.
 
 [Compare Dusk Chime with the previous pass](comparisons.md#dusk-chime)

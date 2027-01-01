@@ -189,7 +189,7 @@ fn terrace(q: &mut Quarter, h: Home) {
 	q.block(seat + Vec3::Y * 0.23, v(0.57, 0.085, 2.42), wood(0xb37648));
 }
 
-fn door(q: &mut Quarter, a: f32, z: f32, rise: f32, x: f32, lime: u32) {
+pub(super) fn door(q: &mut Quarter, a: f32, z: f32, rise: f32, x: f32, lime: u32) {
 	for side in [-1., 1.] {
 		let edge = x + side * 0.65;
 		q.block(v((edge + side * a) * 0.5, 1.1, z), v(a - edge * side, 2.2, 0.1), lime);
@@ -200,7 +200,7 @@ fn door(q: &mut Quarter, a: f32, z: f32, rise: f32, x: f32, lime: u32) {
 	q.block(v(x, 2.12, z), v(1.23, 0.025, 0.14), COPPER);
 }
 
-fn window(q: &mut Quarter, a: f32, z: f32, rise: f32, x: f32, w: f32, lime: u32) {
+pub(super) fn window(q: &mut Quarter, a: f32, z: f32, rise: f32, x: f32, w: f32, lime: u32) {
 	let out = z.signum();
 	let face = z - 0.05 * out;
 	for side in [-1., 1.] {

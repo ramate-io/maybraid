@@ -38,7 +38,9 @@ impl Walk {
 		} else {
 			(pos("eclipse-bridge"), pos("eclipse-crescent"), 0.)
 		};
-		let landmarks = if q.hollow.is_some() {
+		let landmarks = if q.views.iter().any(|v| v.name == "bell-foot") {
+			Some(["gallery", "hollow-stair", "bell-foot"])
+		} else if q.hollow.is_some() {
 			Some([
 				if q.views.iter().any(|v| v.name == "garden") {
 					"garden"
@@ -524,5 +526,43 @@ fn market_walk(tradition: MarketTradition) {
 				seed,
 			);
 		}
+	}
+}
+
+#[test]
+fn chime_walk_crosses_the_gallery_and_climbs_the_belfry() {
+	for seed in [0, 17, 73, 102] {
+		let q = Quarter::generate(QuarterKind::OldCity, seed);
+		let mut walk = Walk::new(&q);
+		let view = |name| q.views.iter().find(|v| v.name == name).unwrap();
+		let stair = view("hollow-stair");
+		let foot = stair.eye.xz();
+		let rear = stair.target.xz();
+		let axis = (rear - foot).normalize();
+		let shift = walk.start.xz() - foot;
+		let step = (shift - axis * shift.dot(axis)).normalize() * 0.965;
+		let turn = rear - axis * 0.48;
+		let mut route = vec![walk.start.xz(), foot, turn, turn + step, foot + step, walk.hall.xz()];
+		let gallery = view("gallery");
+		route.extend([
+			gallery.eye.xz(),
+			gallery.target.xz(),
+			view("neighbor").eye.xz(),
+			gallery.target.xz(),
+			gallery.eye.xz(),
+			walk.hall.xz(),
+		]);
+		check_round_trip(&mut walk, route, seed);
+		let mut keys = ButtonInput::default();
+		keys.press(KeyCode::KeyN);
+		walk.view(&keys, 0.);
+		walk.start = walk.foot;
+		walk.hall = view("bell-walk").eye - Vec3::Y * EYE;
+		let foot = walk.start.xz();
+		assert!(foot.distance(view("bell-foot").eye.xz()) < 0.01);
+		let far = view("bell-turn").eye.xz();
+		let upper = view("bell-landing").eye.xz();
+		let hall = walk.hall.xz();
+		check_round_trip(&mut walk, vec![foot, far, Vec2::new(upper.x, far.y), upper, hall], seed);
 	}
 }

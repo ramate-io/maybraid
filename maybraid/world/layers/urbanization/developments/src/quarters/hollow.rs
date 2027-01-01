@@ -6,6 +6,7 @@ use crate::{OldCityMarket, SiteGround};
 use bevy_math::{vec2, vec3 as v, Vec2, Vec3Swizzles};
 #[cfg(test)]
 mod checks;
+pub(super) mod chime;
 mod confluence;
 mod house;
 pub(super) mod lanes;
@@ -25,6 +26,7 @@ const SILK: u32 = Finish::Sailcloth.tint(0xe9b059);
 pub struct HollowRoom(u8);
 #[derive(Clone, Debug, PartialEq)]
 pub struct HollowPlan {
+	chime: bool,
 	seed: u32,
 	homes: Box<[Home]>,
 }
@@ -101,6 +103,17 @@ impl HollowPlan {
 		let mut counts = (0, 0, 0);
 		for id in self.rooms() {
 			let h = self.home(id);
+			if self.chime {
+				// Each pair shares a single span, with no private rear decks.
+				if matches!(h.alley, Some(Exit::Court(to)) if to.0 > id.0) {
+					if h.raised {
+						counts.1 += 1;
+					} else {
+						counts.2 += 1;
+					}
+				}
+				continue;
+			}
 			counts.0 += usize::from(h.court > 0.);
 			counts.1 += usize::from(h.bridge.is_some_and(|to| to.0 > id.0));
 			counts.2 += usize::from(match h.alley {
@@ -121,7 +134,8 @@ impl HollowPlan {
 		SeededHash::new(self.seed.wrapping_add(3571 * u32::from(id.0)))
 	}
 	fn trade(&self, id: HollowRoom) -> u32 {
-		(self.seed % 4 + u32::from(id.0)) % 4
+		let row = if self.chime { id.0 / 6 } else { 0 };
+		(self.seed % 4 + u32::from(id.0 + row)) % 4
 	}
 	pub fn select(&self, eye: Vec3, previous: &[HollowRoom]) -> Vec<HollowRoom> {
 		let mut near = Vec::new();
@@ -146,6 +160,7 @@ impl HollowPlan {
 		let home = self.home(id);
 		let mut q = Quarter::default();
 		q.section(home.at, home.yaw, |q| match home.style {
+			_ if self.chime => chime::fit(q, self, id),
 			Some(style) => confluence::fit(q, home, style, self.hash(id), self.trade(id)),
 			None => rooms::fit(q, home, self.hash(id), self.trade(id)),
 		});
@@ -203,7 +218,7 @@ pub(super) fn build(
 			}
 		})
 		.collect();
-	let mut plan = HollowPlan { seed, homes };
+	let mut plan = HollowPlan { seed, homes, chime: false };
 	lanes::connect(&mut plan, market, ground, shrine, tradition)?;
 	for id in plan.rooms() {
 		let h = plan.home(id);

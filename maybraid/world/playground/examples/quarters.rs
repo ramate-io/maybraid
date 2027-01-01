@@ -1,3 +1,4 @@
+//! OUT 73 --walk-chime starts inside Dusk Chime. --legacy-chime keeps the earlier shops.
 //! OUT 17 ridge, --walk-ridge or legacy-ridge selects East Ridge.
 //! OUT 73 souk or confluence captures the mixed hillside. --walk-confluence walks it.
 //! OUT 73 legacy keeps the earlier static shops. hollow and --walk-hollow select the bridge variant.
@@ -131,7 +132,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 			&& !a.starts_with("--eclipse-seeds=")
 			&& !a.starts_with("--eclipse-hall=")
 	});
-	let walking = if selected.iter().any(|s| s == "--walk-overhang") {
+	let old_chime = selected.iter().any(|arg| arg == "--legacy-chime");
+	selected.retain(|arg| arg != "--legacy-chime");
+	let walking = if selected.iter().any(|s| s == "--walk-chime") {
+		selected = vec!["hollow-shop".into()];
+		Some(QuarterKind::OldCity)
+	} else if selected.iter().any(|s| s == "--walk-overhang") {
 		selected = vec!["overhang-lane".into()];
 		Some(QuarterKind::Bourse)
 	} else if selected.iter().any(|s| s == "--walk-ring") {
@@ -180,6 +186,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 	}
 	if !series.is_empty() && (hillside || walking.is_some()) {
 		return Err("A seed series requires still cameras".into());
+	}
+	if old_chime
+		&& (iron
+			|| hillside
+			|| walking.is_some()
+			|| !series.is_empty()
+			|| hall.is_some()
+			|| ring_style.is_some())
+	{
+		return Err("--legacy-chime requires a single still site".into());
 	}
 	if iron
 		&& (hillside
@@ -236,13 +252,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 		if hillside || !series.is_empty() {
 			break;
 		}
-		if (iron && kind != QuarterKind::IronHall)
+		if (old_chime && kind != QuarterKind::OldCity)
+			|| (iron && kind != QuarterKind::IronHall)
 			|| (hall.is_some() && kind != QuarterKind::Eclipse)
 			|| (ring_style.is_some() && kind != QuarterKind::Halles)
 		{
 			continue;
 		}
-		let mut q = if iron {
+		let mut q = if old_chime {
+			Quarter::legacy_chime(seed)
+		} else if iron {
 			Quarter::iron_hall(seed)
 		} else if kind == QuarterKind::Halles {
 			ring(seed)
@@ -1090,6 +1109,7 @@ fn compose(
 		capture.last_eye = None;
 		capture.floors.clear();
 		let root = kit.place(&mut commands, study.site, &q, kind, &mut capture.palette);
+		capture.hollow = q.hollow.take();
 		if let Some(plan) = capture.ports.as_deref() {
 			port::cover(&mut commands, &mut kit, root, *plan);
 		}

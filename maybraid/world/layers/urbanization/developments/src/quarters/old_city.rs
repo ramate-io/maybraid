@@ -8,12 +8,25 @@ const FRAME: u32 = wood(0x663723);
 const CAP: u32 = brass(0xefa944);
 const PINE: u32 = lacquer(0x144948);
 
+impl Quarter {
+	pub fn legacy_chime(seed: u32) -> Self {
+		let mut q = Self::default();
+		market_street(&mut q, seed, false);
+		q
+	}
+}
+
 pub(super) fn build(q: &mut Quarter, seed: u32) {
+	market_street(q, seed, true)
+}
+
+fn market_street(q: &mut Quarter, seed: u32, inhabited: bool) {
 	// An unbuildable market has no views. Keep the other queued sites usable.
 	let Some(market) = lanes::local(seed) else {
 		return;
 	};
 	let h = SeededHash::new(seed);
+	let plan = inhabited.then(|| hollow::chime::build(q, &market, seed));
 	let mut bends = Vec::new();
 	let mut covered = Vec::new();
 	for (i, node) in market.nodes.iter().enumerate() {
@@ -85,11 +98,13 @@ pub(super) fn build(q: &mut Quarter, seed: u32) {
 			let k = SeededHash::new(seed.wrapping_add(3571 * id));
 			let trade = (id + i as u32 + seed % 4) % 4;
 			let at = v(b.center_xz.x, b.ground_height, b.center_xz.y);
-			q.section(at, b.yaw, |q| {
-				let (w, d) = (b.footprint.x, b.footprint.y);
-				shop_house(q, k, w, d, trade, j == 2 || j == 3, false);
-				shop::fit(q, k, w, d, trade);
-			});
+			if !inhabited {
+				q.section(at, b.yaw, |q| {
+					let (w, d) = (b.footprint.x, b.footprint.y);
+					shop_house(q, k, w, d, trade, j == 2 || j == 3, false);
+					shop::fit(q, k, w, d, trade);
+				});
+			}
 			if trade == 2 && j == 2 && !q.views.iter().any(|x| x.name == "kiln") {
 				q.section(at, b.yaw, |q| {
 					q.view("kiln", v(0.22, 1.48, -2.54), v(0., 1.22, 0.49), 1.17);
@@ -101,7 +116,16 @@ pub(super) fn build(q: &mut Quarter, seed: u32) {
 			let p = pair[0].center_xz.midpoint(pair[1].center_xz);
 			let sign = if (i + lane) % 2 == 0 { 1. } else { -1. };
 			let at = v(p.x, level, z + sign * 1.6);
-			q.section(at, sign * 0.13, |q| garland(q, i + lane, 2.));
+			if inhabited {
+				q.section(at, 0., |q| {
+					garland(q, i + lane, 1.29);
+					for side in [-1., 1.] {
+						q.beam(v(side * 1.29, 2.89, 0.), v(side * 1.83, 2.73, 0.), 0.042, FRAME);
+					}
+				});
+			} else {
+				q.section(at, sign * 0.13, |q| garland(q, i + lane, 2.));
+			}
 			if lane == 0 {
 				let anchor = v(p.x, level, z);
 				if let Some(&prev) = covered.last() {
@@ -122,11 +146,18 @@ pub(super) fn build(q: &mut Quarter, seed: u32) {
 		}
 		// Pockets of planting occupy the side alleys between the backs of shops.
 		for j in [1, 3] {
+			if plan.as_ref().is_some_and(|p| hollow::chime::joined(p, i * 6 + j)) {
+				continue;
+			}
 			let at = shops[j].center_xz.midpoint(shops[j + 1].center_xz);
 			garden(q, v(at.x, level, z + 1.68), h.unit((i * 6 + j) as u32), i + j);
 		}
 		for side in [-1., 1.] {
-			garden(q, v(side * 24., level, z), h.unit(i as u32 + 50), i);
+			if !inhabited
+				|| shops.iter().all(|b| b.center_xz.x * side + b.footprint.y * 0.5 < 22.52)
+			{
+				garden(q, v(side * 24., level, z), h.unit(i as u32 + 50), i);
+			}
 			q.block(v(side * 25.25, level + 0.48, z), v(0.5, 0.96, 7.8), stone(0x75594d));
 			q.block(v(side * 25.25, level + 1., z), v(0.63, 0.14, 7.8), glaze(0x374755));
 		}
@@ -136,9 +167,19 @@ pub(super) fn build(q: &mut Quarter, seed: u32) {
 	};
 	let end = last.terrace.building.bounds.max.z;
 	foundation(q, -25.5, 25.5, end, end + 16., top.y, stone(0xb6a38b));
-	q.section(v(top.x, top.y, end + 8.), 0., |q| bell_gate::build(q, seed));
+	q.section(v(top.x, top.y, end + 8.), 0., |q| {
+		if inhabited {
+			bell_gate::walkable(q, seed)
+		} else {
+			bell_gate::build(q, seed)
+		}
+	});
+	q.hollow = plan;
 	for side in [-1., 1.] {
 		for i in 0..4 {
+			if inhabited && i == 0 && top.x * side > 0.55 {
+				continue;
+			}
 			garden(
 				q,
 				v((11. + i as f32 * 3.7) * side, top.y, end + 6. + (i % 2) as f32 * 4.),

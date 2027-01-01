@@ -10,11 +10,95 @@ const SUN: u32 = 0xffbb48;
 const BUFF: u32 = 0xe8cc99;
 
 pub(super) fn build(q: &mut Quarter, seed: u32) {
+	tower(q, seed, false)
+}
+
+pub(super) fn walkable(q: &mut Quarter, seed: u32) {
+	let hand = if SeededHash::new(seed).unit(819) < 0.5 { -1. } else { 1. };
+	tower(q, seed, true);
+	let h = 8.345;
+	let timber = wood(0x623a29);
+	let cut = stone(0x998878);
+	q.block(vec3(0., 7.255, 0.), vec3(10.62, 1.57, 6.7), stone(0x9b8d78));
+	q.block(vec3(0., 8.006, 0.), vec3(12.04, 0.28, 10.08), timber);
+	// Four strips around the original tile dais, flush with its surface.
+	for s in [-1., 1.] {
+		q.block(vec3(0., h - 0.1, s * 4.115), vec3(11.9, 0.20, 1.85), wood(0xa57351));
+		q.block(vec3(s * 5.145, h - 0.1, 0.), vec3(1.61, 0.2, 6.38), wood(0xa57351));
+		for x in [-4.67, -2.34, 0., 2.34, 4.67] {
+			q.beam(vec3(x, 6.53, s * 3.35), vec3(x, 7.91, s * 4.88), 0.24, timber);
+		}
+	}
+	let rail = |q: &mut Quarter, a: Vec3, b: Vec3| {
+		let n = (a.distance(b) / 1.23).ceil() as usize;
+		for i in 0..=n {
+			let p = a.lerp(b, i as f32 / n as f32);
+			q.block(p + Vec3::Y * 0.49, vec3(0.103, 1., 0.103), timber);
+		}
+		for y in [0.35, 0.88, 1.] {
+			q.beam(
+				a + Vec3::Y * y,
+				b + Vec3::Y * y,
+				if y == 1. { 0.116 } else { 0.065 },
+				if y == 1. { lacquer(0x863d2b) } else { timber },
+			);
+		}
+	};
+	let pt = |x: f32, y: f32, z: f32| vec3(hand * x, y, z);
+	for (x, z, x1, z1) in [
+		(-5.91, -4.97, 7.61, -4.97),
+		(-5.91, 4.97, 5.91, 4.97),
+		(-5.91, -4.97, -5.91, 4.97),
+		(5.91, -3.32, 5.91, 4.97),
+		(7.61, -4.97, 7.61, -3.36),
+	] {
+		rail(q, pt(x, h, z), pt(x1, h, z1));
+	}
+	// Two solid flights alongside a single pier. The far landing
+	// turns the climb back to the open side of the bell gallery.
+	for i in 0..22 {
+		let z = -3.36 + (i as f32 + 0.5) * 0.36;
+		for (x, j) in [(8.53, i + 1), (6.81, 44 - i)] {
+			let height = h * j as f32 / 44.;
+			q.block(
+				pt(x, height / 2., z),
+				vec3(1.72, height, 0.36),
+				if j % 5 == 0 { stone(0xa99985) } else { cut },
+			);
+		}
+	}
+	q.block(pt(7.67, h * 0.25, 5.4), vec3(3.44, h / 2., 1.68), cut);
+	q.block(pt(6.81, h * 0.5, -4.20), vec3(1.72, h, 1.68), stone(0x968575));
+	rail(q, pt(9.32, 0., -3.36), pt(9.32, h * 0.5, 4.56));
+	rail(q, pt(7.67, h, -3.36), pt(7.67, h * 0.5, 4.56));
+	rail(q, pt(9.32, h * 0.5, 4.56), pt(9.32, h * 0.5, 6.17));
+	rail(q, pt(9.32, h * 0.5, 6.17), pt(6.02, h * 0.5, 6.17));
+	rail(q, pt(6.02, h * 0.5, 6.17), pt(6.02, h * 0.5, 4.56));
+	rail(q, pt(6.02, h * 0.5, 4.56), pt(6.02, h, -3.36));
+	for i in 0..6 {
+		let z = -2.70 + i as f32 * 1.32;
+		q.block(
+			pt(9.43, (z + 3.36) * 0.251, z),
+			vec3(0.19, (z + 3.36) * 0.502, 0.17),
+			stone(0x786b5e),
+		);
+	}
+	q.view("bell-foot", pt(8.53, 1.62, -4.2), pt(8.53, 4.82, 3.36), 1.24);
+	q.view("bell-turn", pt(8.53, h * 0.5 + 1.62, 5.4), pt(6.81, h + 0.7, -4.), 1.42);
+	q.view("bell-landing", pt(6.81, h + 1.62, -4.2), pt(0., h + 2., -0.61), 1.28);
+	q.view("bell-walk", pt(0., h + 1.62, -4.2), pt(0., 12.1, 0.), 1.48);
+	q.view("bell-market", pt(-2.1, h + 1.62, -4.2), pt(1.2, 3.5, -26.), 1.21);
+	q.view("bell-side", pt(16., 10., -17.), pt(3.3, 7.4, 0.), 1.29);
+}
+
+fn tower(q: &mut Quarter, seed: u32, walkable: bool) {
 	let hash = SeededHash::new(seed);
 	gate(q);
 	// A broad eave skirts the raised terrace. The lower frame remains
 	// clear through the arch. Only the corner posts carry the belfry.
-	q.giwa(vec3(0., 6.46, 0.), 13.8, 10.1, 1.72, 0x214443);
+	if !walkable {
+		q.giwa(vec3(0., 6.46, 0.), 13.8, 10.1, 1.72, 0x214443);
+	}
 	q.block(vec3(0., 7.99, 0.), vec3(8.36, 0.46, 6.1), lacquer(OXBLOOD));
 	q.block(vec3(0., 8.25, 0.), vec3(8.68, 0.19, 6.38), glaze(JADE));
 	pavilion(q, 3.48, 2.51, 8.34, 15.52);
