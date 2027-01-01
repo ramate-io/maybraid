@@ -87,6 +87,10 @@ fn grow(
 							} else {
 								2.05
 							}
+						} else if matches!(kind, QuarterKind::IronHall | QuarterKind::Bourse)
+							&& (p - site.translation).xz().length() > 42.
+						{
+							1.65 + (i % 3) as f32 * 0.25
 						} else {
 							0.82
 						},

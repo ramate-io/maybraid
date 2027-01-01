@@ -7,7 +7,9 @@ use bevy::shape::Aabb3d;
 use lod::gen::{Id, OriginalId};
 use lod::hcsg::{self, GenerationContext};
 use procedural_common::SeededHash;
-use urbanization_cells::{SelectedUrbanization, UrbanDevelopmentKind, UrbanizationExtent};
+use urbanization_cells::{
+	SelectedUrbanization, UrbanDevelopmentKind, UrbanizationExtent, UrbanizationKind,
+};
 use urbanization_developments::quarters::QuarterKind;
 use urbanization_developments::{cell_salt, PadPlan, SiteGround};
 
@@ -185,6 +187,8 @@ impl AuthoredDevelopments {
 /// tile, or an [`AuthoredDevelopment`].
 #[derive(Debug, Clone, PartialEq)]
 pub struct DevelopmentSite {
+	/// Retain the selected neighborhood for higher-order settlement recipes.
+	pub neighborhood: Option<UrbanizationKind>,
 	pub cell: Aabb3d,
 	pub kind: DevelopmentKind,
 	pub authored: Option<AuthoredDevelopment>,
@@ -244,25 +248,26 @@ impl hcsg::GenerationScheme for DevelopmentSite {
 		let (config, authored) = DevelopmentSite::session(cx)?;
 		if let Some(entry) = authored.get(id) {
 			let kind = entry.kinds.first().copied().unwrap_or(DevelopmentKind::Empty);
-			let site = Self { cell: entry.cell, kind, authored: Some(entry.clone()) };
+			let site =
+				Self { cell: entry.cell, kind, neighborhood: None, authored: Some(entry.clone()) };
 			return Some((site, column_bounds(entry.cell)));
 		}
 		let cell = id.origin_cell_bounds()?;
-		let kind = match config.sites {
+		let (kind, neighborhood) = match config.sites {
 			DevelopmentSites::Authored => return None,
 			DevelopmentSites::Lattice => {
 				DevelopmentExtent::from_id(id)?;
-				select_kind(cell, &config)
+				(select_kind(cell, &config), None)
 			}
 			DevelopmentSites::Urbanization => {
 				let extent = UrbanizationExtent::owning_leaf(id)?;
 				let selected = cx.get_or_generate::<SelectedUrbanization>(extent.id())?;
-				DevelopmentKind::from(selected.leaf(id)?.kind)
+				(DevelopmentKind::from(selected.leaf(id)?.kind), Some(selected.kind))
 			}
 		};
 		let kind =
 			if authored.overlapping(cell).next().is_some() { DevelopmentKind::Empty } else { kind };
-		Some((Self { cell, kind, authored: None }, column_bounds(cell)))
+		Some((Self { cell, kind, neighborhood, authored: None }, column_bounds(cell)))
 	}
 }
 

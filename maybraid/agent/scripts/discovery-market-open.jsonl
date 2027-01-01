@@ -1,0 +1,36 @@
+# Open Market Block in Discovery, seed 42. Walk the public street and sprint back.
+# Use MAYBRAID_AGENT_DIAGNOSTICS=1 and MAYBRAID_DISTRICT_LOG=1 with a fresh save.
+{"cmd":"start","xz":[-8573.127,18793.418]}
+{"cmd":"console","line":"diagnostics health 1000000"}
+{"cmd":"console","line":"sky noon"}
+{"cmd":"console","line":"diagnostics view 0 -0.08"}
+{"cmd":"wait","secs":9}
+{"cmd":"scenario","name":"discovery-market-open","mark":"start"}
+{"cmd":"goto","xz":[-8573.127,18723.418],"radius":0.6,"timeout":23,"sprint":false}
+{"cmd":"wait","secs":1.5}
+{"cmd":"goto","xz":[-8573.127,18711.418],"radius":0.6,"timeout":23,"sprint":false}
+{"cmd":"wait","secs":1.5}
+{"cmd":"goto","xz":[-8573.127,18689.418],"radius":0.6,"timeout":23,"sprint":false}
+{"cmd":"wait","secs":1.5}
+{"cmd":"goto","xz":[-8573.127,18639.418],"radius":0.6,"timeout":23,"sprint":false}
+{"cmd":"wait","secs":1.5}
+{"cmd":"goto","xz":[-8573.127,18627.418],"radius":0.6,"timeout":23,"sprint":false}
+{"cmd":"wait","secs":1.5}
+{"cmd":"goto","xz":[-8573.127,18603.418],"radius":0.6,"timeout":23,"sprint":false}
+{"cmd":"wait","secs":1.5}
+{"cmd":"goto","xz":[-8573.127,18545.418],"radius":0.6,"timeout":23,"sprint":false}
+{"cmd":"wait","secs":1.5}
+{"cmd":"console","line":"diagnostics view 3.14159 -0.12"}
+{"cmd":"wait","secs":1.5}
+{"cmd":"goto","xz":[-8573.127,18615.418],"radius":0.75,"timeout":18,"sprint":true}
+{"cmd":"wait","secs":1.5}
+{"cmd":"goto","xz":[-8573.127,18627.418],"radius":0.75,"timeout":18,"sprint":true}
+{"cmd":"wait","secs":1.5}
+{"cmd":"goto","xz":[-8573.127,18669.418],"radius":0.75,"timeout":18,"sprint":true}
+{"cmd":"wait","secs":1.5}
+{"cmd":"goto","xz":[-8573.127,18711.418],"radius":0.75,"timeout":18,"sprint":true}
+{"cmd":"wait","secs":1.5}
+{"cmd":"goto","xz":[-8573.127,18793.418],"radius":0.75,"timeout":18,"sprint":true}
+{"cmd":"wait","secs":1.5}
+{"cmd":"scenario","name":"discovery-market-open","mark":"end"}
+{"cmd":"quit"}

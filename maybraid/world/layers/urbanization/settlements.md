@@ -1,0 +1,103 @@
+# From neighboring quarters to settlements
+
+The [Richmond hierarchy](README.md#hierarchy) describes transport networks, settlements, neighborhoods and individual developments. [RFC 154 §4.7–4.9](../../../../rfc/rfc-000-000-154-generalized-lod/README.md#47-integration-urbanization-loading) asks for stable placement at chunk boundaries and for teardown and re-entry checks across vegetation, buildings and NPCs. The current implementation starts with a smaller unit that already has an owner, the selected guillotine leaf.
+
+See the [proposed settlement catalog](settlement-catalog.md) for standalone sites, eight moderate families and four large cities, using Crossmarket as the moderate reference and Three Markets as the first large performance study.
+
+## Two scales of placement
+
+Like [Chico’s forest recipes](../vegetation/chico/src/recipe.rs), Richmond selects a composition before generating detailed geometry. [Settlement](richmond/src/settlement.rs) owns a primary [Richmond development](richmond/src/developments.rs), zero or more neighbors and a path to each neighbor. Bourse and Iron Hall expose compatible street entrances at both ends. The Saffron Exchange has two raised causeways. Ring Hall has a single entrance facing local +Z. The other ten quarter types currently stand alone.
+
+**Between settlements.** [Compare fitted candidates](richmond/src/settlement/centers.rs) across cell boundaries. A procedural center survives only when it outranks every candidate less than 900 m away. Prefer more connected members, then shorter total street length in whole horizontal meters. Break remaining ties by cell salt and ID. Compare candidates before filtering so visiting cells in reverse gives the same result. This can leave large open stretches when a winner loses to a stronger neighbor elsewhere. The 900 m separation is a first tuning choice, measured between centers. Authored sites and the legacy lattice stay independent.
+
+**Within a settlement.** Keep the chosen primary’s setting ID, center and seed. Align the two street centerlines and test each end independently, keeping the complete pads and easing skirts inside one parcel. A failed end leaves the other end available. Water can veto a member or a path. Terrain, trees and rocks see the combined supports. Each internal street is its own Connectivity cell. Using the lower endpoint as the vertical datum keeps all the slabs above the collision cutoff.
+
+- **Market block.** Cities, townships and colonies try a shared terrace first. When Bourse and Iron Hall share a terrace, their centers are 84 m apart and each paved connection is 11 m long. Other combinations use their own reservation sizes and street endpoints. A neighbor can shift at most 5 m from its independent datum. Sample its footprint on a 9 × 9 grid and reject cuts over 3 m or fills over 16 m. Compare the north–south and east–west fits. Prefer more links, then shorter streets. Keep the original axis on ties.
+- **Market row.** More dispersed sites and failed terrace fits try ramp lengths of 36, 16 and 72 m in order. With the two landings and berms this gives center distances of 134, 114 and 170 m between Bourse and Iron Hall. Limit the incline to 1 in 8 and sample the center and edges of the 4.8 m path every 2 m. Reject more than 8 m of fill and ridges higher than 5 cm above the planned grade.
+
+## Life off the market street
+
+Once a settlement wins its site and has at least one link, [Richmond fits the side streets](richmond/src/settlement/courts.rs). Each Bourse or Iron Hall has four potential courts, one on either side of each entrance. Try two rows of buildings first. Where the slope, water or parcel boundary rules those out, try a single row, then leave the corner open. Each court shares its market’s floor height and the same 9 × 9 cut and fill test as the market block. The edge of a deep court varies from 66 to 80 m from the development center. A shallow court reaches 49 m.
+
+[The buildings and their public spaces](developments/src/quarters/courts.rs) share a Liminal cell beside their market. Cross streets pass produce stands and benches into lanes with small shops and furnished homes. Deeper courts have a second row of residences overlooking garden seats and a fountain. Taller houses have a usable ground floor and closed upper stories. On graded links, try a small shop or stall on each side about every 12 m. Fit each landing at its own turnoff height and keep its grading clear of the through path.
+
+[Local residents](../../lib/src/quarters/residents.rs) walk a ten-stop circuit past a stall, a house and a rest area. Survey the entire loop against the built geometry before placing two residents. When the Liminal cell unloads, its household hosts and local routes retire together. These circuits stay within one quarter. The shops and water features do not simulate trade or utilities.
+
+### Rounded market commons
+
+An exposed end can narrow to one row of houses. Each market also tries one [round common](developments/src/quarters/courts/green.rs) beyond the back lane. Compare the feasible corners by the sum of absolute cut and fill over 81 terrain samples. Project the sample grid onto concentric rings to follow the circular perimeter. A failed common leaves its adjoining lane intact.
+
+The common has a radius of 19.5 m. Five doors face the well. Short walls frame the entrance and follow the curved terrace. A separate residential walk loops around the well. The housing street remains straight where it serves the original market entrances.
+
+### Open and closed markets
+
+The recipe selects the street layout. [MarketEnclosure](richmond/src/settlement.rs) describes the fitted edge independently. Each anchor seed gets one deterministic vote for a closed or open market with equal probability. The seed combines the world seed and the parcel salt, so adjacent settlements in one world can differ. A single development has no market enclosure.
+
+**Closed.** On a shared terrace of Bourses and Iron Halls, [fit a perimeter](richmond/src/settlement/perimeter.rs) around the actual plots. Project the occupied rectangles and circles along 16 directions, add 9 m, and intersect adjacent lines. A planted walk follows that envelope with the wall outside it. Both gatehouses align with the public street. This is a Connectivity cell owned by the settlement. Each gate approach ends just beyond its threshold.
+
+Check the land under the center and both edges of each stretch at intervals of up to 3 m. Water, excessive earthwork, a blocked approach or an apron outside the parcel cancels the entire circuit. The original housing and streets survive. Graded rows and failed perimeter fits use the open layout, so the overall frequency of closed markets depends on the landscape.
+
+**Open.** Keep the local garden walls. Try one or two groups of homes on each flank, and one off the street at each exposed end. Offset each group separately from the actual edge of the earthworks. Place two to four detached houses looking into a shared yard, then try a well and trees among them. The seed varies the number of groups, distances, bearings and house styles. Individual lots can fail. This can leave one or two buildings on a steep flank and a full cluster on the next.
+
+A [hill house](developments/src/quarters/courts/outlying.rs) stands on stone piers. Admit up to 3.6 m of relief across a 14.6 m square. Try the courtyard bearing first and rotate the veranda in 45° steps if necessary. Require the ground under the foot of the stairs to be within 1.4 m of the floor at the middle and both edges. These yards use the raw ground for circulation. Residents still follow the surveyed market routes.
+
+### Outside the built edge
+
+[Outlying sites](richmond/src/settlement/outskirts.rs) follow the ground beyond the last terrace, wall or easing skirt. Try a few working yards on either flank and near the approaches to the two ends. Vary the angle and the distance from the market. Leave a gap wherever a candidate meets water, a neighboring lot, a parcel boundary or existing earthworks. The approach to the gate remains open. On an open market, additional clumps of trees can take root on the existing sloped banks. Sample the terrain after grading for these roots and keep them off the walking surfaces.
+
+Each [cottage, open hay store and covered well](developments/src/quarters/courts/outlying.rs) samples a 5 × 5 grid. Fit the deck or posts to the high side and let the footings reach down the slope. Reject more than 1.25 m of relief for cottages and 1.7 m for stores and wells. Individual fruit trees follow the ground behind the yards. These lots clear vegetation and exclude overlapping boulders within their own bounds. They add no terrain pads. They share the nearest market’s Liminal cell.
+
+### Winding footpaths
+
+A separate [Connectivity cell](richmond/src/settlement/footpaths.rs) links detached houses to the open market. Lanes start at side gates and outer street entrances. On a 3 m grid, each possible step pays for distance and grade. Exclude buildings, the reserved market floors and the through road. A successful route joins the network so the next house can branch from it. The routes follow existing ground, add no pads and exclude trees and boulders from the walk.
+
+[Ochre paving](developments/src/quarters/site.rs) follows the smoothed centerline and samples both shoulders of every reach. Round landings cover sharp turns and the foot of the porch steps. Reject a route when the available grade, water or search budget prevents a safe fit. The network can leave isolated yards on steep slopes. It does not guarantee a ring or change resident navigation. No lane crosses into another settlement.
+
+## Discovery walks
+
+Use the [native setup](../../../../profiling/urbanization/world-bench/discovery.md#natural-townships) on a fresh save with `MAYBRAID_AGENT_DIAGNOSTICS=1` and `MAYBRAID_DISTRICT_LOG=1`. Leave quarter overrides unset. The through routes include a walk and a return sprint. The hillside footpath route walks both ways. Check ground support across both links in both directions. The three through walks have 12 waypoints each. The 18-waypoint court walk also enters a home, visits a garden and returns through the opposite court. Start outside the covered street because a direct outdoor spawn below an overhead span can hit the upper level.
+
+| Script | Start flag | Street in walking order |
+|---|---|---|
+| [Market block](../../../agent/scripts/discovery-market-block.jsonl) | `--start-at=-9485.659,18728.035` | Iron Hall, Bourse, Iron Hall at 1130.71 m |
+| [Housing courts](../../../agent/scripts/discovery-market-courts.jsonl) | `--start-at=-9485.659,18728.035` | Both sides of the Bourse in the market block |
+| [Open block](../../../agent/scripts/discovery-market-open.jsonl) | `--start-at=-8573.127,18793.418` | Iron Hall, Bourse, Iron Hall at 1081.38 m with freestanding houses |
+| [Gates and common](../../../agent/scripts/discovery-market-gates.jsonl) | `--start-at=-9485.659,18750.035` | 26 waypoints through both gates, along the wall and around the well |
+| [Hillside footpaths](../../../agent/scripts/discovery-market-footpaths.jsonl) | `--start-at=2632.672,-8283.252` | Walk 88 waypoints from a side gate to a detached home and back |
+| [Market row](../../../agent/scripts/discovery-market-row.jsonl) | `--start-at=2553.946,-7916.502` | Bourse, Iron Hall, Bourse across two ramps |
+
+The graded row crosses these three developments.
+
+| Member in walking order | Seed | Center X, Z (m) | Street Y (m) |
+|---|---:|---|---:|
+| Bourse | 2649959455 | 2553.946, −7956.502 | 349.46 |
+| Iron Hall | 273685412 | 2555.346, −8126.502 | 356.88 |
+| Bourse | 3692746077 | 2553.946, −8260.502 | 359.79 |
+
+The [district studies](https://github.com/ramate-io/maybraid/pull/1751) and [world tests](https://github.com/ramate-io/maybraid/pull/1752) provide the buildings. Follow the [Richmond integration](https://github.com/ramate-io/maybraid/pull/1780) for grading, clearings and presentation. Each quarter keeps its own [collision, Kin and resident systems](https://github.com/ramate-io/maybraid/pull/1781). The player should be able to walk in both directions with combat active. NPC travel between sites will require explicit navigation links and streaming behavior.
+
+## Settlement cells
+
+Each settlement owns a coarse plan of Development, Liminal and Connectivity cells. All connections in this plan begin and end within the same settlement. Routing between settlements is deferred. A cell’s role describes its obligations to other cells, independently of size. The [settlement](richmond/src/settlement.rs) stores terrain supports, members, street alignments and fitted plots. The [cell plans](richmond/src/built.rs) give those roles independent scene roots before any detailed geometry is built.
+
+| Role | Example | What must survive at a distance |
+|---|---|---|
+| Development | Bourse, Iron Hall, a residential block | Massing, foundation, public entrances and required through walks |
+| Connectivity | Street, bridge, gate, wall | Continuous alignment, grade, crossings and openings. A wall blocks movement except at its gates. |
+| Liminal | Terrace of shops, garden, courtyard, small houses | Occupied ground, any substantial silhouette and reserved access. Benches, wares and individual actors can load nearby. |
+
+A garden path used only by its own houses can stay inside the liminal cell. If it is the only route to another block, give the route its own Connectivity cell. This distinction lets a missing shop leave an empty plot without breaking the way home. All three roles can reuse the same building and paving generators.
+
+1. Select destinations and entrance elevations together with a feasible circulation network. Reserve the entire road width and gate openings before fitting frontage. The settlement owns each connection once, independent of which endpoint loads first.
+2. Fit the remaining spaces locally. On a hillside, bend a lane along the contour, step houses down from it and leave a wet hollow open. Derive the visible edge from occupied footprints and paths. Use the parent rectangle for queries only. A formal plan can justify a straight perimeter with a wall, gates, a boulevard or a ring road.
+3. Keep the coarse plan stable across levels of detail. Stream in parts, collision and residents around the player, retaining support and obstacles for any actively simulated route. Test unloading either market while crossing a bridge and dropping a garden at the edge of view without losing the adjacent footpath.
+
+[Streaming](../../lib/src/quarters.rs) admits one cell per frame, nearest first. Major developments and streets enter within 700 m. Measure streets from the nearest point on their centerline. Liminal cells enter within 530 m of their market. Each cell has a further 100 m of retention. Grouping adjoining plots into one Liminal cell per market bounds the number of material catalogs. Local garden walls retire with these plots. The perimeter walk streams separately with its gatehouses. Open-market footpaths share one separate root with a 700 m admission radius. The shared street has independent collision and remains available even when both endpoint meshes are absent.
+
+## Next steps
+
+1. **Street entrances and irregular plots.** Give each development a small set of street entrances with a position, outward direction, width, floor level and permitted approach grades. Verify the approach against the detailed collision geometry for multiple seeds. Keep rectangles for existing developments. Start irregular boundaries with a market made of convex courts and a bent lane. Reserve the union of court and lane supports, include their ease aprons in broad-phase bounds, and leave gaps for water and trees. Test two neighboring plots whose bounding boxes overlap but whose pads do not.
+2. **Terrain fitting.** Compare the current single pad with two or three terraces oriented along contours. Sample each terrace and the corridors between them against the pre-development terrain and water. Rank feasible fits by cut, fill, maximum exposed foundation and walking grade. Use retaining walls at drops, ramps on the through route and stairs as shortcuts. Reject an inaccessible terrace before generating detail. Test a dry hillside, stream, saddle and sharp ridge. Record earthwork volumes, maximum slope, supported walking distance and rerun the [stairs checks](https://github.com/ramate-io/maybraid/issues/1783).
+3. **Internal circulation.** Connect the entrances of the settlement’s own blocks, reserving road width, drainage, crossings and accessible approaches. Include a loop around a block where it provides a second useful route. Reject unsupported water crossings. Test walking a link in both directions with the two bordering blocks loaded in either order.
+4. **Walls, gates and services.** Try short retaining walls where a full circuit fails. Place drains at low points and service yards on reserved frontage. Preserve a continuous clear walking lane through gates. Verify line of sight, capsule clearance, emergency exits and collision after re-entry.
+5. **Density and cost.** Track lone sites, pairs and larger groups by urbanization recipe. Measure extra pads, collision shapes, admissions, actor counts, frame tails and peak memory. Keep a fixed comparison route beside each denser route, as proposed in [#1743](https://github.com/ramate-io/maybraid/issues/1743). Evaluate the [graded paving study](https://github.com/ramate-io/maybraid/pull/1747) for long roads. Share the same grade between rendering, collision and vegetation. Recheck native frame timing using the [profiling procedure](https://github.com/ramate-io/maybraid/issues/1784).

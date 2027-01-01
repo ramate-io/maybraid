@@ -22,9 +22,10 @@ use std::sync::Arc;
 use terrain_shaders::TerrainShader;
 
 use crate::compose::PadComposable;
-use crate::developments::RichmondDevelopment;
 use crate::ground::RichmondGround;
 use crate::pad::PadComplex;
+use crate::Settlement;
+
 /// Durham [`Terrain`] plus overlapping development pads.
 #[derive(Debug, Clone, Component)]
 pub struct TerrainWithPads {
@@ -265,22 +266,10 @@ impl<G: RichmondGround> hcsg::GenerationScheme for PaddedTerrain<G> {
 	/// The cell with the pads of every development over it.
 	fn build_with_id(cx: &mut GenerationContext, id: Id) -> Option<(Self, Aabb3d)> {
 		let (cell, bounds) = cx.get_or_generate_stored::<G::Cell>(id)?;
-		let developments = RichmondDevelopment::<G>::filled_in(cx, bounds);
-		let pads = RichmondDevelopment::merge_pads(bounds, developments.iter().map(Arc::as_ref));
+		let settlements = Settlement::<G>::filled_in(cx, bounds);
+		let pads = Settlement::merge_pads(bounds, settlements.iter().map(Arc::as_ref));
 		let mut padded = Self::new(cell.as_ref().compose_pads(&pads));
-		padded.district_clearings = developments
-			.iter()
-			.filter_map(|d| {
-				let RichmondDevelopment::Quarter { plan, .. } = d.as_ref() else {
-					return None;
-				};
-				// Production plans are axis aligned. Reserve the level berm, leaving
-				// the eased transition outside the site open to natural vegetation.
-				let half = urbanization_developments::PadParams::market()
-					.flatten_half(plan.kind.reservation());
-				Some(Rect::from_center_size(plan.center, half * 2.))
-			})
-			.collect();
+		padded.district_clearings = settlements.iter().flat_map(|s| s.clearings()).collect();
 		Some((padded, bounds))
 	}
 }
@@ -380,8 +369,8 @@ mod tests {
 	mod scheme_perf_tests {
 		use super::*;
 		use crate::config::{DevelopmentConfig, DevelopmentSites};
-		use crate::developments::RichmondDevelopment;
 		use crate::ground::GroundCell;
+		use crate::Settlement;
 		use durham::terrain::host::TerrainCoverage;
 		use durham::{
 			fine_patch_cell_layout, mesh_assets, CellTiling, Durham, Terrain, TerrainCellLayout,
@@ -424,9 +413,8 @@ mod tests {
 		fn build_padded_legacy(cx: &mut GenerationContext, id: Id) -> Option<TerrainWithPads> {
 			let cell = cx.get_or_generate::<Terrain>(id)?;
 			let bounds = GroundCell::bounds(cell.as_ref());
-			let developments = cx.get_or_generate_in::<RichmondDevelopment<Ground>>(bounds);
-			let pads =
-				RichmondDevelopment::merge_pads(bounds, developments.iter().map(Arc::as_ref));
+			let developments = cx.get_or_generate_in::<Settlement<Ground>>(bounds);
+			let pads = Settlement::merge_pads(bounds, developments.iter().map(Arc::as_ref));
 			Some(cell.as_ref().compose_pads(&pads))
 		}
 

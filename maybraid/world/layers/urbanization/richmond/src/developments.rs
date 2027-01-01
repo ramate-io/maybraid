@@ -1,18 +1,14 @@
-//! [`RichmondDevelopment`]: the development a [`DevelopmentSite`] gets.
+//! A [`RichmondDevelopment`] is a fitted member of a [`crate::Settlement`].
 //!
 //! Every [`Development`] in [`urbanization_developments`] generates the same
-//! way, as a [`DevelopmentCell`] over ground `G`; the enum generates the site,
-//! then the first of its kinds that fits.
+//! way, as a [`DevelopmentCell`] over ground `G`. The primary member uses
+//! the first kind that fits the selected [`DevelopmentSite`].
 
 pub mod site;
 
 use bevy::math::Vec2;
 use bevy::shape::Aabb3d;
-use lod::gen::{Id, OriginalId};
-use lod::hcsg::{self, GenerationContext};
-use procedural_common::Bounds2;
 use std::marker::PhantomData;
-use std::sync::Arc;
 use urbanization_developments::{
 	Development, LesHalles, OldCityMarket, PadParams, PadPlan, RingFort, ShepherdsCommune,
 	ShepherdsVillage, SingleHighrise, SiteGround, SkybridgeBazaar, SuburbanHomes, TempleComplex,
@@ -21,10 +17,9 @@ use urbanization_developments::{
 
 use crate::artifact::BuiltDevelopment;
 use crate::config::DevelopmentConfig;
-use crate::ground::{GroundCells, RichmondGround};
+use crate::ground::RichmondGround;
 use crate::pad::{cell_center_xz, PadComplex};
-use crate::storage::overlaps_xz_strictly;
-use urbanization_developments::quarters::QuarterSite;
+use urbanization_developments::quarters::{QuarterKind, QuarterSite};
 
 use site::{AuthoredCourtyard, DevelopmentKind, DevelopmentSite};
 
@@ -113,98 +108,10 @@ pub enum RichmondDevelopment<G> {
 	OldCityMarket(DevelopmentCell<OldCityMarket, G>),
 }
 
-impl<G: RichmondGround> hcsg::GenerationScheme for RichmondDevelopment<G> {
-	lod::hcsg_index_scale!(crate::storage::COLUMN_INDEX_SCALE);
-
-	fn original_ids_for(cx: &mut GenerationContext, region: Aabb3d) -> Vec<OriginalId> {
-		cx.original_ids_for::<DevelopmentSite>(region)
-	}
-
-	/// An authored site plans on its own level, dry ground; a procedural one
-	/// on `G`, and has no development without ground under its center.
-	fn build_with_id(cx: &mut GenerationContext, id: Id) -> Option<(Self, Aabb3d)> {
-		let (site, bounds) = cx.get_or_generate_stored::<DevelopmentSite>(id)?;
-		if !site.is_filled() {
-			return Some((Self::Empty(site.cell), bounds));
-		}
-		if let Some(authored) = &site.authored {
-			let fitted = Self::fit(&site, &authored.config, &mut authored.clone());
-			return Some((fitted, bounds));
-		}
-		let config = cx.get::<DevelopmentConfig>(Id::Universal)?;
-		let mut ground = GroundCells::<G>::generate(cx, bounds);
-		let center = cell_center_xz(site.cell);
-		ground.height_at(center.x, center.y)?;
-		Some((Self::fit(&site, &config, &mut ground), bounds))
-	}
-}
-
 impl<G: RichmondGround> RichmondDevelopment<G> {
-	/// Filled development `id`, or `None` when the site is empty or nothing fits.
-	///
-	/// Uses a cached value when present; otherwise builds only as much of the
-	/// site stack as needed to learn whether anything fits.
-	pub fn try_get_filled(cx: &mut GenerationContext, id: Id) -> Option<Arc<Self>> {
-		if let Some(development) = cx.get::<Self>(id) {
-			return development.is_filled().then_some(development);
-		}
-		let Some(site) = cx.get_or_generate::<DevelopmentSite>(id) else {
-			return None;
-		};
-		if !site.is_filled() {
-			return None;
-		}
-		let development = cx.get_or_generate::<Self>(id)?;
-		development.is_filled().then_some(development)
-	}
-
-	/// Whether [`crate::Built`] discovery should include `id`.
-	pub fn builds_filled(cx: &mut GenerationContext, id: Id) -> bool {
-		Self::try_get_filled(cx, id).is_some()
-	}
-
-	/// Development site ids in `region` whose [`RichmondDevelopment`] is filled.
-	pub fn original_filled_site_ids(cx: &mut GenerationContext, region: Aabb3d) -> Vec<OriginalId> {
-		cx.original_ids_for::<DevelopmentSite>(region)
-			.into_iter()
-			.filter(|OriginalId(id)| Self::builds_filled(cx, *id))
-			.collect()
-	}
-
-	/// Filled developments originating in `bounds`, for pad composition.
-	pub fn filled_in(cx: &mut GenerationContext, bounds: Aabb3d) -> Vec<Arc<Self>> {
-		cx.original_ids_for::<DevelopmentSite>(bounds)
-			.into_iter()
-			.filter_map(|OriginalId(id)| Self::try_get_filled(cx, id))
-			.collect()
-	}
-
-	/// Pad nodes of the filled `developments` affecting `region`, merged
-	/// into one sample-time blend pass.
-	///
-	/// One complex matters for overlapping pads: sequential modulation
-	/// would let later ease skirts smear earlier exact terraces.
-	pub fn merge_pads<'a>(
-		region: Aabb3d,
-		developments: impl IntoIterator<Item = &'a Self>,
-	) -> PadComplex {
-		let bounds = Bounds2::from_xz(region.min.x, region.min.z, region.max.x, region.max.z);
-		let nodes = developments
-			.into_iter()
-			.filter(|development| {
-				development.is_filled() && overlaps_xz_strictly(region, development.cell())
-			})
-			.flat_map(Self::pad_complexes)
-			.flat_map(|complex| complex.pads.iter())
-			.filter(|node| node.correction_intersects(bounds))
-			.cloned()
-			.collect();
-		PadComplex::from_nodes(nodes)
-	}
-
 	/// The first of `site`'s kinds that fits on `ground`, else [`Self::Empty`].
 	/// An authored development must also build, in its courtyard if it has one.
-	fn fit(
+	pub(crate) fn fit(
 		site: &DevelopmentSite,
 		config: &DevelopmentConfig,
 		ground: &mut impl SiteGround,
@@ -225,6 +132,30 @@ impl<G: RichmondGround> RichmondDevelopment<G> {
 			}
 		}
 		Self::Empty(site.cell)
+	}
+
+	pub(crate) fn quarter(
+		cell: Aabb3d,
+		kind: QuarterKind,
+		seed: u32,
+		axis: super::settlement::StreetAxis,
+		ground: &mut impl SiteGround,
+	) -> Option<Self> {
+		// Richmond indexes by cell, so even the easing skirt must fit.
+		let half = Vec2::new(cell.max.x - cell.min.x, cell.max.z - cell.min.z) * 0.5;
+		if !axis
+			.extent(PadParams::market().influence_half(kind.reservation()))
+			.cmple(half)
+			.all()
+		{
+			return None;
+		}
+		let plan = kind.plan(ground, cell_center_xz(cell), axis.yaw(), seed)?;
+		Some(Self::Quarter {
+			cell,
+			pads: vec![DevelopmentPad::from(&plan.pad)],
+			plan: Box::new(plan),
+		})
 	}
 
 	fn plan_kind(
@@ -249,17 +180,7 @@ impl<G: RichmondGround> RichmondDevelopment<G> {
 				} else {
 					config.seed ^ urbanization_developments::cell_salt(cell)
 				};
-				let plan = kind.plan(ground, cell_center_xz(cell), 0., seed)?;
-				// Richmond indexes by cell, so even the easing skirt must fit.
-				let half = Vec2::new(cell.max.x - cell.min.x, cell.max.z - cell.min.z) * 0.5;
-				if !PadParams::market().influence_half(kind.reservation()).cmple(half).all() {
-					return None;
-				}
-				Self::Quarter {
-					cell,
-					pads: vec![DevelopmentPad::from(&plan.pad)],
-					plan: Box::new(plan),
-				}
+				Self::quarter(cell, kind, seed, super::settlement::StreetAxis::NorthSouth, ground)?
 			}
 			DevelopmentKind::LesHalles => Self::LesHalles(cell(site, config, ground)?),
 			DevelopmentKind::ShepherdsVillage => {
@@ -444,7 +365,7 @@ mod tests {
 				config: config.clone(),
 				courtyard: None,
 			};
-			let site = DevelopmentSite { cell, kind, authored: None };
+			let site = DevelopmentSite { cell, neighborhood: None, kind, authored: None };
 			let fit = RichmondDevelopment::<terrain_layer_model::OnTerrain<durham::Durham>>::fit(
 				&site,
 				&config,

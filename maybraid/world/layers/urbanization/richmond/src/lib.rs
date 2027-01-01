@@ -21,6 +21,7 @@ pub mod pad;
 pub mod padded;
 pub mod place;
 pub mod plugin;
+pub mod settlement;
 pub mod storage;
 
 pub use artifact::BuiltDevelopment;
@@ -28,7 +29,7 @@ pub use buildings_lod::{
 	register_developments_buildings_lod_plugin, BuildingsBullseye, BuildingsCull,
 	BuildingsSpotlight, DevelopmentsBuildingsLodPlugin,
 };
-pub use built::{Built, DistrictSite};
+pub use built::{Built, DistrictSite, SettlementCell};
 pub use cell::{
 	cell_selected, DevelopmentExtent, BUILDING_INSET, DEFAULT_LIKELIHOOD,
 	DEFAULT_SPATIAL_CORRELATION, DEVELOPMENT_CELL_SIZE,
@@ -54,6 +55,7 @@ pub use pad::{cell_bounds2, PadComplex, PadNode, PadPrimitive};
 pub use padded::{PaddedTerrain, TerrainWithPads};
 pub use place::{DiscoverablePlace, DiscoverablePlaceLabel, InteriorArea};
 pub use plugin::{register_richmond_plugin, RichmondDevelopmentModelsPlugin};
+pub use settlement::{MarketEnclosure, Settlement, SettlementLink, SettlementRecipe};
 pub use storage::column_bounds;
 pub use urbanization_developments::{
 	yaw_about_xz, Development, DevelopmentFinish, DevelopmentFinishRole, PadParams, SiteGround,

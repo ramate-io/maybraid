@@ -711,7 +711,7 @@ fn collision(commands: &mut Commands, q: &Quarter, owner: Entity) {
 			_ => {}
 		}
 		let half_y = (r.inverse() * Vec3::Y).abs().dot(s) * 0.5;
-		if p.y + half_y < -0.2 {
+		if p.y + half_y < q.lowest_floor - 0.2 {
 			continue;
 		}
 		// Ignore tiny trim and loose furnishings upstairs. Preserve long beams
@@ -805,9 +805,9 @@ fn stream(
 		let plan = &site.0;
 		let at = site.transform();
 		let local = at.rotation.inverse() * (eye - at.translation);
-		let distance = local.xz().length();
+		let (distance, radius) = site.demand(eye);
 		if let Some(mut district) = existing {
-			if distance > 800. {
+			if distance > radius + 100. {
 				if let Some(root) = district.root {
 					commands.entity(root).despawn();
 					kit.scene.remove(root);
@@ -819,29 +819,61 @@ fn stream(
 			} else {
 				district.select_interiors(&mut commands, &mut kit, at, local);
 			}
-			if distance <= 800. {
+			if distance <= radius + 100. {
 				if let Some(root) = district.root {
 					district.storeys.update(&mut commands, root, at, local, plan.seed);
 				}
 			}
-		} else if distance < best {
+		} else if distance < radius && distance < best {
 			best = distance;
-			nearest = Some((owner, plan.clone(), at, local));
+			nearest = Some((owner, site.clone(), at, local));
 		}
 	}
-	let Some((owner, plan, at, local)) = nearest else {
+	let Some((owner, site, at, local)) = nearest else {
 		return;
 	};
 	let _admit = bevy::log::tracing::info_span!("district_admit").entered();
-	let mut q = Quarter::generate(plan.kind, plan.seed);
+	let plan = &site.0;
+	let mut q = site.generate();
 	let mut district = District::default();
 	let root = kit.place(&mut commands, at, &q, plan.kind, &mut district.palette);
 	commands.entity(root).insert(ChildOf(owner));
 	// The exterior bake inspects Hollow. Move the plans only after placing it.
 	district.take_plans(&mut q);
 	if std::env::var_os("MAYBRAID_DISTRICT_LOG").is_some() {
+		if let richmond::SettlementCell::Connectivity(richmond::built::Connectivity::Footpaths(
+			paths,
+		)) = &site.1
+		{
+			for path in paths.iter() {
+				eprintln!("FOOTPATH market={} points={path:?}", plan.seed);
+			}
+		}
+		if let richmond::SettlementCell::Liminal(plots) = &site.1 {
+			use urbanization_developments::quarters::MarketPlot;
+			for plot in plots {
+				if let MarketPlot::Outlying(lot) = plot {
+					let p = at.transform_point(lot.at);
+					eprintln!(
+						"OUTLYING {:?} market={} seed={} x={} y={} z={} yaw={}",
+						lot.kind,
+						plan.seed,
+						lot.seed,
+						p.x,
+						p.y,
+						p.z,
+						plan.yaw + lot.yaw
+					);
+				}
+			}
+		}
 		eprintln!(
-			"DISTRICT {:?} seed={} x={} y={} z={} parts={} gpu={} street={:?}",
+			"{} {:?} seed={} x={} y={} z={} parts={} gpu={} street={:?} courts={}",
+			match site.1 {
+				richmond::SettlementCell::Development => "DISTRICT",
+				richmond::SettlementCell::Liminal(_) => "LIMINAL",
+				richmond::SettlementCell::Connectivity(_) => "CONNECTIVITY",
+			},
 			plan.kind,
 			plan.seed,
 			at.translation.x,
@@ -849,7 +881,8 @@ fn stream(
 			at.translation.z,
 			q.parts.len(),
 			district.palette.catalog.enabled,
-			q.public_walk
+			q.public_walk,
+			q.court_walks.len()
 		);
 	}
 	if let Some(plan) = district.ports.as_deref() {
