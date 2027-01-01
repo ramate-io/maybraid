@@ -928,7 +928,7 @@ mod tests {
 	}
 
 	#[test]
-	fn unmatched_gesture_moves_only_its_own_map() -> anyhow::Result<()> {
+	fn unmatched_gesture_addresses_only_its_own_map_without_panning() -> anyhow::Result<()> {
 		use maybraid_skill_map::{
 			apply_flicks, spawn_skill_maps, SkillMapId, SkillMapMember, SkillMapViewportCamera,
 		};
@@ -996,7 +996,19 @@ mod tests {
 		assert!(app.world().get::<TanzExecution>(user_a).is_some_and(|ex| ex.active.is_none()));
 		let a = app.world().get::<Transform>(cam_a).expect("cam a").translation.xy();
 		let b = app.world().get::<Transform>(cam_b).expect("cam b").translation.xy();
-		assert!(a.x > 1.0, "unmatched Tanz still moves its map, got {a}");
+		let flicks = app
+			.world_mut()
+			.resource_mut::<Messages<SkillMapFlick>>()
+			.drain()
+			.collect::<Vec<_>>();
+		let [flick] = flicks.as_slice() else {
+			anyhow::bail!("expected one map flick, got {flicks:?}");
+		};
+		assert_eq!(flick.throw(), Vec2::X);
+		assert_eq!(flick.session(), Some(maps_a));
+		assert!(flick.addresses(user_a, maps_a));
+		assert!(!flick.addresses(user_b, maps_b));
+		assert_eq!(a, Vec2::ZERO, "flicks leave spatial maps stationary");
 		assert_eq!(b, Vec2::ZERO, "the other actor's map must stay put");
 		Ok(())
 	}
@@ -1310,6 +1322,8 @@ mod tests {
 		use maybraid_session::SessionPlugin;
 
 		let mut app = App::new();
+		// These tests supply pad input and run off the Apple main thread.
+		app.insert_resource(maybraid_virtual_pad_controller::PadHidPolicy::External);
 		app.add_plugins((
 			MinimalPlugins,
 			bevy::input::InputPlugin,
