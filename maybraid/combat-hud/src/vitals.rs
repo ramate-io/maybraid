@@ -2,9 +2,7 @@
 
 use bevy::prelude::*;
 use damage::Downed;
-use menu_components::{
-	gameplay_hud_visibility, spawn_hud_text_card, HudFonts, HUD_TEXT_CARD_FACE_PX, TEXT_YELLOW,
-};
+use menu_components::{gameplay_hud_visibility, HudFonts, HUD_TEXT_CARD_FACE_PX};
 use player::Player;
 
 use crate::continuous_health::{
@@ -13,7 +11,7 @@ use crate::continuous_health::{
 };
 use crate::plate::{spawn_hud_plate, HudPlateCorner, HudPlateLayout};
 
-pub(crate) const VITALS_WIDTH: f32 = 228.0;
+pub(crate) const VITALS_WIDTH: f32 = 232.0;
 pub(crate) const DEFAULT_VITALS_NAME: &str = "Player";
 
 #[derive(Component)]
@@ -39,32 +37,39 @@ pub(crate) fn vitals_fonts(asset_server: Option<&AssetServer>) -> HudFonts {
 
 pub(crate) fn spawn_player_vitals(
 	parent: &mut ChildSpawnerCommands,
+	assets: Option<&AssetServer>,
 	fonts: &HudFonts,
 	config: &ContinuousHealthConfig,
 	player: Entity,
 ) {
 	spawn_hud_plate(
 		parent,
+		assets,
 		"player-vitals",
 		PlayerVitalsRoot,
 		HudPlateLayout {
 			width: VITALS_WIDTH,
-			row_gap: 6.0,
+			row_gap: 1.0,
 			corner: HudPlateCorner::BottomLeft,
 			bottom_lift: 0.0,
 		},
 		|plate| {
+			plate
+				.spawn((
+					Node { align_items: AlignItems::Center, column_gap: px(5), ..default() },
+					Pickable::IGNORE,
+				))
+				.with_children(|card| {
+					card.spawn((
+						PlayerVitalsName,
+						Text::new(DEFAULT_VITALS_NAME),
+						fonts.item(HUD_TEXT_CARD_FACE_PX + 2.),
+						TextColor(menu_components::theme::HUD_INK),
+						Pickable::IGNORE,
+					));
+				});
 			let bar_entity = spawn_continuous_health_bar_in_builder(plate, player, config);
 			plate.commands().entity(bar_entity).insert(PlayerVitalsHealthBar);
-			spawn_hud_text_card(plate, (), |card| {
-				card.spawn((
-					PlayerVitalsName,
-					Text::new(DEFAULT_VITALS_NAME),
-					fonts.item(HUD_TEXT_CARD_FACE_PX),
-					TextColor(TEXT_YELLOW),
-					Pickable::IGNORE,
-				));
-			});
 		},
 	);
 }

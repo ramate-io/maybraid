@@ -16,9 +16,8 @@ use bevy::window::{Ime, PrimaryWindow};
 use crate::modal::{MenuModal, MenuModalDismiss, MenuModalId, MenuModalLayer, MenuModalStack};
 use crate::single_select::{KeyboardMenuNav, TextMenuInputLock};
 use crate::theme::{
-	menu_list_panel_node, menu_region_wash, HEADER_FONT_SIZE, PANEL_CHIP_GAP,
-	PANEL_HEADER_FONT_SIZE, PANEL_ITEM_FONT_SIZE, PANEL_ROW_GAP, PANEL_VALUE_FONT_SIZE,
-	TEXT_DEEP_BLUE, TEXT_YELLOW, TEXT_YELLOW_FAINT,
+	menu_list_panel_node, menu_region_wash, HEADER_FONT_SIZE, PANEL_CHIP_GAP, PANEL_ITEM_FONT_SIZE,
+	PANEL_ROW_GAP, PANEL_VALUE_FONT_SIZE, RIVER_INK, RIVER_MIST, RIVER_PAPER,
 };
 use crate::ScopedMenuSession;
 use crate::{MenuNav, MenuNavImpulse};
@@ -159,7 +158,7 @@ pub fn spawn_short_text_button(
 			BackgroundColor(Color::NONE),
 		))
 		.with_children(|row| {
-			spawn_focus_tag(row, TEXT_YELLOW, editing, |tag| {
+			spawn_focus_tag(row, RIVER_PAPER, editing, |tag| {
 				spawn_short_text_line(tag, fonts, label, value, editing);
 			});
 		});
@@ -172,12 +171,12 @@ fn spawn_short_text_line(
 	value: &str,
 	editing: bool,
 ) {
-	let face = if editing { TEXT_DEEP_BLUE } else { TEXT_YELLOW };
-	let value_face = if editing { TEXT_DEEP_BLUE } else { TEXT_YELLOW_FAINT };
+	let face = if editing { RIVER_INK } else { RIVER_PAPER };
+	let value_face = if editing { RIVER_INK } else { RIVER_MIST };
 	parent
 		.spawn((
 			Text::new(menu_display_name(label)),
-			fonts.header(PANEL_HEADER_FONT_SIZE),
+			fonts.item(PANEL_VALUE_FONT_SIZE),
 			TextColor(face),
 			TextLayout::new(Justify::Left, LineBreak::NoWrap),
 			LineHeight::RelativeToFont(1.0),
@@ -187,7 +186,7 @@ fn spawn_short_text_line(
 			text.spawn((
 				ShortTextValue,
 				TextSpan::new(row_value_display(value)),
-				fonts.body(PANEL_HEADER_FONT_SIZE),
+				fonts.body(PANEL_VALUE_FONT_SIZE),
 				TextColor(value_face),
 				LineHeight::RelativeToFont(1.0),
 			));
@@ -893,14 +892,14 @@ pub fn spawn_short_text_modal(
 						card,
 						fonts.header(HEADER_FONT_SIZE * 0.42),
 						session.key,
-						TEXT_YELLOW,
+						RIVER_PAPER,
 						Justify::Left,
 					);
 					card.spawn((
 						ShortTextModalValue,
 						Text::new(modal_value_display(&session.value)),
 						fonts.header(HEADER_FONT_SIZE * 0.55),
-						TextColor(TEXT_YELLOW),
+						TextColor(RIVER_PAPER),
 						TextLayout::new(Justify::Left, LineBreak::NoWrap),
 						LineHeight::RelativeToFont(1.0),
 						Pickable::IGNORE,
@@ -913,7 +912,7 @@ pub fn spawn_short_text_modal(
 							card,
 							fonts.body(PANEL_ITEM_FONT_SIZE),
 							"type to enter",
-							TEXT_YELLOW_FAINT,
+							RIVER_MIST,
 							Justify::Left,
 						);
 					}
@@ -1104,7 +1103,7 @@ fn spawn_pad_key(
 			let mut text = button.spawn((
 				Text::new(label),
 				fonts.item(PANEL_VALUE_FONT_SIZE),
-				TextColor(TEXT_YELLOW),
+				TextColor(RIVER_PAPER),
 				TextLayout::new(Justify::Center, LineBreak::NoWrap),
 				LineHeight::RelativeToFont(1.0),
 				Pickable::IGNORE,
@@ -1201,17 +1200,17 @@ pub fn sync_short_text_pad_focus(
 			}
 			let focused = item.index == menu.selected;
 			if let Ok(mut outline) = outlines.get_mut(entity) {
-				outline.color = if focused { TEXT_DEEP_BLUE } else { Color::NONE };
+				outline.color = if focused { RIVER_INK } else { Color::NONE };
 			}
 			if let Ok(mut background) = backgrounds.get_mut(entity) {
-				background.0 = if focused { TEXT_YELLOW } else { Color::NONE };
+				background.0 = if focused { RIVER_PAPER } else { Color::NONE };
 			}
 			let Ok(row_children) = children.get(entity) else {
 				continue;
 			};
 			for child in row_children {
 				if let Ok(mut color) = colors.get_mut(*child) {
-					color.0 = if focused { TEXT_DEEP_BLUE } else { TEXT_YELLOW };
+					color.0 = if focused { RIVER_INK } else { RIVER_PAPER };
 				}
 			}
 		}
@@ -1234,7 +1233,7 @@ pub fn sync_short_text_focus_tags(
 		let Some(tag) = first_focus_tag(row_children, &tags) else {
 			continue;
 		};
-		let idle = tag_idle.get(tag).map(|tag| tag.idle).unwrap_or(TEXT_YELLOW);
+		let idle = tag_idle.get(tag).map(|tag| tag.idle).unwrap_or(RIVER_PAPER);
 		paint_focus_tag(tag, show, false, idle, &children, &mut backgrounds, &mut colors);
 	}
 }

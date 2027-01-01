@@ -534,6 +534,70 @@ fn routed_gamepad_b_cancels_picker_and_holds_until_release_before_closing() -> R
 }
 
 #[test]
+fn stationary_mouse_over_a_rebuilt_inventory_does_not_steal_controller_focus() -> Result<()> {
+	use bevy::{
+		camera::NormalizedRenderTarget,
+		input::mouse::AccumulatedMouseMotion,
+		picking::{
+			backend::HitData,
+			pointer::{Location, PointerId},
+		},
+	};
+	let (mut app, viewport) = fixture()?;
+	render(&mut app, viewport, true)?;
+	let list = screen_slots(app.world_mut())?[1];
+	let (index, entity) =
+		aiop_slot(app.world_mut(), list, character_ui_menu::InventorySection::Clothing, 0)?;
+	let before = app.world().get::<HudMenu>(list).context("loadout")?.selected;
+	assert_ne!(before, index);
+	for (delta, expected) in [(Vec2::ZERO, before), (Vec2::X, index)] {
+		app.insert_resource(AccumulatedMouseMotion { delta });
+		app.world_mut().trigger(PointerOver {
+			entity,
+			pointer: Pointer::new(
+				PointerId::Mouse,
+				Location {
+					target: NormalizedRenderTarget::None { width: 800, height: 600 },
+					position: Vec2::ZERO,
+				},
+			),
+			hit: HitData::new(Entity::PLACEHOLDER, 0., None, None),
+		});
+		app.world_mut().flush();
+		assert_eq!(app.world().get::<HudMenu>(list).context("loadout")?.selected, expected);
+	}
+	Ok(())
+}
+
+#[test]
+fn routed_bumpers_change_the_visible_equipment_without_editing_it() -> Result<()> {
+	use character_ui_menu::InventorySection;
+	let (mut app, viewport, gamepad) = routed_gamepad_fixture()?;
+	app.world_mut().resource_mut::<OverlaySelectState>().open = Some("Inventory");
+	app.add_systems(Update, sync_inventory_overlay.in_set(super::CharacterHudSystems::Sync));
+	app.update();
+	// Capture the new inventory menu after the host replaces the fixture tree.
+	app.update();
+	let before = clothing_order(app.world())?;
+	for (button, section) in [
+		(GamepadButton::RightTrigger, InventorySection::Tools),
+		(GamepadButton::LeftTrigger, InventorySection::Clothing),
+	] {
+		tap_gamepad(&mut app, gamepad, button)?;
+
+		app.update();
+		let session = app.world().get::<InventoryMenuSession>(viewport).context("session")?;
+		assert_eq!(session.section, section);
+		assert_eq!(session.left_focus, InventoryLeftFocus::Header(section));
+		assert_eq!(session.expanded_section, Some(section));
+		assert!(session.picker_source.is_none());
+		assert_eq!(drawer_visibility(&mut app)?, Visibility::Hidden);
+	}
+	assert_eq!(clothing_order(app.world())?, before);
+	Ok(())
+}
+
+#[test]
 fn routed_gamepad_traverses_folder_headers_and_opens_only_the_selected_category() -> Result<()> {
 	use character_ui_menu::InventorySection;
 	let (mut app, viewport, gamepad) = routed_gamepad_fixture()?;
@@ -555,15 +619,7 @@ fn routed_gamepad_traverses_folder_headers_and_opens_only_the_selected_category(
 		app.world().get::<InventoryMenuSession>(viewport).context("session")?.left_focus,
 		InventoryLeftFocus::Header(InventorySection::Tools)
 	);
-	let section = app.world().get::<InventoryMenuSession>(viewport).context("session")?.section;
-	// Bumpers no longer replace editable inventory categories.
-	for button in [GamepadButton::LeftTrigger, GamepadButton::RightTrigger] {
-		tap_gamepad(&mut app, gamepad, button)?;
-	}
-	assert_eq!(
-		app.world().get::<InventoryMenuSession>(viewport).context("session")?.section,
-		section
-	);
+	// A bumper shortcut and confirm on a category are independent entry paths.
 	tap_gamepad(&mut app, gamepad, GamepadButton::South)?;
 	render(&mut app, viewport, true)?;
 	app.update();
@@ -595,17 +651,7 @@ fn host_rebuilds_folder_expansion_without_rebuilding_for_focus_and_keeps_drawer_
 	use character_ui_menu::InventorySection;
 	let (mut app, viewport) = fixture()?;
 	app.world_mut().resource_mut::<OverlaySelectState>().open = Some("Inventory");
-	{
-		let mut sync = app.world_mut().resource_mut::<OverlayUiSyncState>();
-		sync.open = Some("Inventory");
-		sync.wait_started = Some(std::time::Duration::ZERO);
-	}
-	app.world_mut().resource_mut::<Time>().advance_by(
-		character_creation_menus::INVENTORY_CAPTURE_TIMEOUT + std::time::Duration::from_secs(1),
-	);
-	app.world_mut().resource_mut::<Time<Virtual>>().advance_by(
-		character_creation_menus::INVENTORY_CAPTURE_TIMEOUT + std::time::Duration::from_secs(1),
-	);
+	// The editor accepts input before the first thumbnail capture completes.
 	let mut schedule = Schedule::default();
 	schedule.add_systems(sync_inventory_overlay);
 	schedule.run(app.world_mut());
@@ -756,10 +802,8 @@ fn gallery_navigation_uses_five_columns_after_aiop_opens_the_drawer() -> Result<
 		.collect();
 	let (mut app, viewport) = fixture_with_items(items)?;
 	render(&mut app, viewport, true)?;
-	let drawer = start_picker(&mut app, viewport, 1)?;
-	app.world_mut()
-		.trigger(InventoryNavigationImpulse::new(drawer, InventoryNavigation::ToggleDrawer));
-	app.world_mut().flush();
+	start_picker(&mut app, viewport, 1)?;
+
 	{
 		let mut session =
 			app.world_mut().get_mut::<InventoryMenuSession>(viewport).context("session")?;
@@ -978,23 +1022,19 @@ fn lubikan_slot_picker_swaps_owned_accounts_and_keeps_self_protected() -> Result
 }
 
 #[test]
-fn host_inventory_keeps_folder_rings_unclipped_and_drops_aiop_sd_panels_and_rotary_track(
-) -> Result<()> {
+fn host_inventory_has_inline_folder_markers_and_no_panel_fills_or_rotary_track() -> Result<()> {
 	let (mut app, viewport) = fixture()?;
 	render(&mut app, viewport, true)?;
 	app.world_mut()
 		.run_system_once(menu_components::sync_hover_tiles)
 		.map_err(|error| anyhow::anyhow!("folder focus paint: {error}"))?;
 	let [drawer, equipped] = screen_slots(app.world_mut())?;
-	let list = app.world().get::<Node>(equipped).context("AIOP list")?;
-	assert!(
-		InventoryFolderHeader::outline_fits_in(list.padding),
-		"host AIOP list must pad the Clothing folder focus ring"
-	);
 	let clothing = folder(app.world_mut(), character_ui_menu::InventorySection::Clothing)?;
-	let outline = app.world().get::<Outline>(clothing).context("Clothing focus outline")?;
-	assert_eq!(outline.width, Val::Px(InventoryFolderHeader::FOCUS_OUTLINE_WIDTH));
-	assert_eq!(outline.offset, Val::Px(InventoryFolderHeader::FOCUS_OUTLINE_OFFSET));
+	assert!(app.world().get::<Outline>(clothing).is_none());
+	assert!(app
+		.world()
+		.get::<Children>(clothing)
+		.is_some_and(|c| c.iter().any(|child| app.world().get::<ImageNode>(child).is_some())));
 	assert_eq!(app.world().get::<ChildOf>(clothing).context("folder parent")?.parent(), equipped);
 	let aiop = app.world().get::<ChildOf>(equipped).context("AIOP panel")?.parent();
 	assert!(
@@ -1011,7 +1051,10 @@ fn host_inventory_keeps_folder_rings_unclipped_and_drops_aiop_sd_panels_and_rota
 		.query::<&BackgroundColor>()
 		.iter(app.world())
 		.any(|color| InventoryCarouselCard::is_removed_track_fill(color.0)));
-	start_picker(&mut app, viewport, 0)?;
+	let drawer = start_picker(&mut app, viewport, 0)?;
+	app.world_mut()
+		.trigger(InventoryNavigationImpulse::new(drawer, InventoryNavigation::ToggleDrawer));
+	app.world_mut().flush();
 	render(&mut app, viewport, true)?;
 	let cards = app.world_mut().query::<&InventoryCarouselCard>().iter(app.world()).count();
 	assert!(cards > 0, "rotary cards stay after the track is removed");
@@ -1023,4 +1066,130 @@ fn host_inventory_keeps_folder_rings_unclipped_and_drops_aiop_sd_panels_and_rota
 			InventoryCarouselCard::is_track_transform(transform) && color.0.alpha() > 0.0
 		}));
 	Ok(())
+}
+
+#[test]
+fn tools_picker_can_mix_independent_blades_and_return_to_one_hand() -> Result<()> {
+	use character_items::Relic::{Lantern, Regent};
+	let mut items = granted_items();
+	let first = items.len();
+	items.extend([InventoryItem::blade(Regent), InventoryItem::blade(Lantern)]);
+	let (mut app, viewport) = fixture_with_items(items)?;
+	open_section(&mut app, viewport, character_ui_menu::InventorySection::Tools)?;
+	render(&mut app, viewport, true)?;
+	for (cell, item, expected) in [
+		(4, first + 1, [Some(Lantern), Some(Regent)]),
+		(5, first, [Some(Lantern), None]),
+		(5, first + 1, [None, Some(Lantern)]),
+	] {
+		let drawer = start_picker(&mut app, viewport, cell)?;
+		choose_item(&mut app, drawer, item)?;
+		app.update();
+		render(&mut app, viewport, true)?;
+		app.update();
+		let menu = &app.world().resource::<CharacterMenuState>().0;
+		let bag = menu.inventory.as_ref().context("bag")?;
+		assert_eq!(bag.blade_hands(bag.weapons[2]), Some(expected));
+		assert!(app
+			.world()
+			.get::<InventoryMenuSession>(viewport)
+			.unwrap()
+			.picker_source
+			.is_none());
+	}
+	Ok(())
+}
+
+#[test]
+fn tool_cells_navigate_by_hand_and_move_equipped_copies_between_rows() -> Result<()> {
+	use character_items::{Relic::*, ToolSlot};
+	use character_ui_menu::InventorySection::Tools;
+	let mut items = granted_items();
+	items.extend([Regent, Lantern, Skate, Kestrel].map(InventoryItem::blade));
+	let (mut app, viewport) = fixture_with_items(items)?;
+	app.world_mut()
+		.resource_mut::<CharacterMenuState>()
+		.0
+		.inventory
+		.as_mut()
+		.unwrap()
+		.weapons = vec![ToolSlot::Single(7), ToolSlot::Pair { left: 8, right: 9 }, ToolSlot::Single(10)];
+	open_section(&mut app, viewport, Tools)?;
+	render(&mut app, viewport, true)?;
+	app.update();
+	let [_, menu] = screen_slots(app.world_mut())?;
+	let first = aiop_slot(app.world_mut(), menu, Tools, 0)?.0;
+	app.world_mut().get_mut::<HudMenu>(menu).unwrap().selected = first;
+	for (dir, ordinal) in
+		[(MenuNav::Right, 1), (MenuNav::Down, 3), (MenuNav::Left, 2), (MenuNav::Down, 4)]
+	{
+		nav(&mut app, menu, dir);
+		let expected = aiop_slot(app.world_mut(), menu, Tools, ordinal)?.0;
+		assert_eq!(app.world().get::<HudMenu>(menu).unwrap().selected, expected);
+	}
+	// Borrow the blade already equipped solo in the first row. Its old row closes.
+	let drawer = start_picker(&mut app, viewport, 4)?;
+	choose_item(&mut app, drawer, 7)?;
+	app.update();
+	render(&mut app, viewport, true)?;
+	app.update();
+	let session = app.world().get::<InventoryMenuSession>(viewport).unwrap();
+	assert!(session.picker_source.is_none());
+	assert_eq!(session.left_focus, InventoryLeftFocus::Slot { section: Tools, ordinal: 2 });
+	let bag = app.world().resource::<CharacterMenuState>().0.inventory.as_ref().unwrap();
+	assert_eq!(
+		bag.weapons,
+		[ToolSlot::Pair { left: 8, right: 9 }, ToolSlot::Pair { left: 7, right: 10 }]
+	);
+	// Replace only the right hand with a copy from the other pair.
+	start_picker(&mut app, viewport, 2)?;
+	render(&mut app, viewport, true)?;
+	let drawer = screen_slots(app.world_mut())?[0];
+	app.world_mut()
+		.trigger(InventoryNavigationImpulse::new(drawer, InventoryNavigation::NextSection));
+	app.world_mut().flush();
+	let session = app.world().get::<InventoryMenuSession>(viewport).context("session")?;
+	let source = session.picker_source.context("hand picker")?;
+	assert_eq!(source.ordinal, 3);
+	assert_eq!(source.item.context("right hand blade")?.index, 10);
+
+	choose_item(&mut app, drawer, 8)?;
+	app.update();
+	let bag = app.world().resource::<CharacterMenuState>().0.inventory.as_ref().unwrap();
+	assert_eq!(bag.weapons, [ToolSlot::Single(9), ToolSlot::Pair { left: 7, right: 8 }]);
+	Ok(())
+}
+
+#[test]
+fn inventory_batches_incremental_icons_and_flushes_quiet_or_terminal_results() {
+	use item_icons::IconCatalogProgress;
+	let mut state = CharacterInventorySession::default();
+	let mut progress = IconCatalogProgress { pending: 16, ..default() };
+	for _ in 0..12 {
+		progress.pending -= 1;
+		progress.ready += 1;
+		assert!(!state.icons_ready_to_paint(progress));
+	}
+	// Stalled captures must not hide the thumbnails that did complete.
+	assert!((0..8).any(|_| state.icons_ready_to_paint(progress)));
+	let mut state = CharacterInventorySession::default();
+	assert!(state.icons_ready_to_paint(IconCatalogProgress { ready: 15, failed: 1, ..default() }));
+}
+
+#[test]
+fn tool_loadout_ignores_hidden_icons_until_the_picker_opens() {
+	use character_ui_menu::InventorySection;
+	let bag = character_items::Inventory {
+		items: granted_items(),
+		weapons: vec![character_items::ToolSlot::Single(5)],
+		clothing: vec![0],
+		..default()
+	};
+	let icons =
+		|section, picker| super::visible_inventory_icons(&bag, section, picker).collect::<Vec<_>>();
+	let guns = icons(InventorySection::Tools, true);
+	assert_eq!(guns.len(), 2);
+	assert_eq!(icons(InventorySection::Tools, false), guns[..1]);
+	assert_eq!(icons(InventorySection::Clothing, false).len(), 1);
+	assert!(icons(InventorySection::Skills, true).is_empty());
 }

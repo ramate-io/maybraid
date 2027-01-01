@@ -18,6 +18,9 @@ pub mod firearm_roll;
 pub mod grenade;
 pub mod grenade_roll;
 pub mod inventory;
+pub mod melee;
+mod tools;
+pub use tools::{Grip, ToolHand, ToolSlot};
 pub mod names;
 pub mod palette;
 pub mod skill_map;
@@ -26,7 +29,9 @@ pub mod tanz;
 
 mod menu_traits;
 
-pub use clothing::{ClothingColor, ClothingHost, ClothingKind, ClothingMesh, ClothingSlot};
+pub use clothing::{
+	ClothingColor, ClothingHost, ClothingKind, ClothingMesh, ClothingRarity, ClothingSlot,
+};
 pub use clothing_material::{ClothingMaterial, ClothingMaterialChoice};
 pub use clothing_roll::{generate_clothing_stats, ClothingBuff, ClothingPriors};
 pub use drop::{
@@ -58,6 +63,7 @@ pub use inventory::{
 	STARTER_SKILL_MAP_COUNT, STARTER_TANZ_COUNT, STARTER_WEAPON_COUNT, TANZ_QUEUE_LIMIT,
 	WEAPON_QUEUE_LIMIT, WORN_CLOTHING_LIMIT,
 };
+pub use melee::{BladeHands, MeleePair, Relic};
 pub use palette::ItemColor;
 pub use skill_map::{SkillMapCategory, SkillMapKind, SkillMapSpec};
 pub use stats::{CharacterSheet, ClothingStats, FireMode, FirearmStats, ProjectileKind};

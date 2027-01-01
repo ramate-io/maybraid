@@ -27,13 +27,19 @@ use lod::scene::LodSceneLevel;
 #[derive(Component, Clone, PartialEq)]
 pub struct Mygr {
 	pub eye: EyeMesh,
+	pub snout: MygrMouthMesh,
 	pub hair: HairMesh,
 	pub colors: MygrColors,
 }
 
 impl Mygr {
 	pub fn from_config(config: &MygrConfig) -> Self {
-		Self { eye: config.eye, hair: config.hair, colors: config.colors.clone() }
+		Self {
+			eye: config.eye,
+			snout: config.snout,
+			hair: config.hair,
+			colors: config.colors.clone(),
+		}
 	}
 }
 
@@ -103,8 +109,8 @@ impl CharacterComponents for Mygr {
 			),
 			humanoid::head_feature(
 				CharacterPartSlot::Mouth,
-				MygrMouthMesh::CanineSnout.label(),
-				MygrMouthMesh::CanineSnout.path().as_str(),
+				self.snout.label(),
+				self.snout.path().as_str(),
 				AssetNormalization::centroid(0.4),
 				"mouth_socket",
 				humanoid::mouth_socket_local(),

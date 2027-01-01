@@ -3,8 +3,8 @@
 use bevy::prelude::*;
 
 use crate::theme::{
-	hud_glass_fill, hud_glass_stroke, HUD_GLASS_BORDER, HUD_GLASS_RADIUS, OBJECTIVE_MARKER_PAD_X,
-	OBJECTIVE_MARKER_PAD_Y, TEXT_YELLOW,
+	hud_glass_fill, hud_glass_stroke, HUD_GLASS_RADIUS, HUD_INK, OBJECTIVE_MARKER_PAD_X,
+	OBJECTIVE_MARKER_PAD_Y,
 };
 use crate::HudFonts;
 
@@ -19,7 +19,7 @@ impl HudTextCard {
 	pub fn node() -> Node {
 		Node {
 			padding: UiRect::axes(Val::Px(OBJECTIVE_MARKER_PAD_X), Val::Px(OBJECTIVE_MARKER_PAD_Y)),
-			border: UiRect::all(Val::Px(HUD_GLASS_BORDER)),
+			// Only the parent panel carries a brass outline.
 			border_radius: BorderRadius::all(Val::Px(HUD_GLASS_RADIUS)),
 			justify_content: JustifyContent::Center,
 			align_items: AlignItems::Center,
@@ -58,7 +58,7 @@ pub fn spawn_hud_text_card(
 		.id()
 }
 
-/// Single yellow label inside a [`HudTextCard`].
+/// Single label inside a [`HudTextCard`].
 pub fn spawn_hud_text_card_label(
 	parent: &mut ChildSpawnerCommands,
 	fonts: &HudFonts,
@@ -70,7 +70,7 @@ pub fn spawn_hud_text_card_label(
 		card.spawn((
 			Text::new(label),
 			fonts.item(HUD_TEXT_CARD_FACE_PX),
-			TextColor(TEXT_YELLOW),
+			TextColor(HUD_INK),
 			Pickable::IGNORE,
 		));
 	})
@@ -85,6 +85,7 @@ mod tests {
 	fn card_uses_idle_glass_chrome() {
 		assert_eq!(HudTextCard::fill(), hud_glass_fill());
 		assert_eq!(HudTextCard::stroke(), hud_glass_stroke(false));
+		assert_eq!(HudTextCard::node().border, UiRect::default());
 		assert_eq!(HUD_TEXT_CARD_FACE_PX, 13.0);
 	}
 }

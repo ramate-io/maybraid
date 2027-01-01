@@ -55,8 +55,7 @@ impl From<&MygrConfig> for MygrMenu {
 				"Head & Features",
 				MygrHeadFeaturesMenu {
 					eye: AssetSingleSelect::new(config.eye).with_camera_focus(EYE_FOCUS),
-					snout: AssetSingleSelect::new(MygrMouthMesh::CanineSnout)
-						.with_camera_focus(MOUTH_FOCUS),
+					snout: AssetSingleSelect::new(config.snout).with_camera_focus(MOUTH_FOCUS),
 					eye_color: SwatchSingleSelect::new(config.colors.eyes),
 					mouth_color: SwatchSingleSelect::new(config.colors.mouth),
 				},
@@ -85,6 +84,7 @@ impl From<&MygrMenu> for MygrConfig {
 	fn from(menu: &MygrMenu) -> Self {
 		Self {
 			eye: menu.head_features.value.eye.value,
+			snout: menu.head_features.value.snout.value,
 			hair: menu.hair.value.style.value,
 			clothing: menu.clothing.value.layers.selected.clone(),
 			colors: MygrColors {

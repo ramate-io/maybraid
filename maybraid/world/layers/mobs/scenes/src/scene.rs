@@ -18,6 +18,10 @@ use crate::{MobBrain, MobKind, MobMemberRecipe, MobRosterRecipe};
 pub const DEFAULT_MOB_HIGH_RADIUS: f32 = 300.0;
 /// Experimental outer envelope for already materialized members.
 pub const DEFAULT_MOB_RETAIN_RADIUS: f32 = 400.0;
+/// Farthest acquisition band in Discovery. Keep the extra 100 m of hysteresis
+/// so circling a distant herd doesn't continually recreate the same bodies.
+const ROAMING_RADIUS: f32 = 425.0;
+pub const WORLD_MOB_RETAIN_RADIUS: f32 = ROAMING_RADIUS + 100.0;
 
 #[derive(Clone, Debug)]
 pub struct Mob<Roster = MobRosterRecipe, Intelligence = MobBrain> {
@@ -77,6 +81,23 @@ impl MobScene {
 
 	pub fn of_kind(kind: MobKind, num: f32) -> Self {
 		Mob::of_kind(kind, num).into_scene()
+	}
+
+	/// Streamed and homeostatic encounters share the same population rules.
+	/// Explicitly spawned scenes keep the full roster range and combat setup.
+	pub fn for_world(kind: MobKind, num: f32) -> Self {
+		let intelligence = MobBrain::for_world(kind, num);
+		let roster = MobRosterRecipe::for_world(kind, num, intelligence.leash);
+		// Large open-country silhouettes can be seen across a valley. Limit
+		// the extra physics and AI in settlements with their larger rosters.
+		let radius = match kind {
+			MobKind::Herd | MobKind::Pack | MobKind::Rambles | MobKind::Raider => ROAMING_RADIUS,
+			MobKind::Pleb | MobKind::Guard | MobKind::Brawler => 360.0,
+		};
+		Mob { num, kind, roster, intelligence }
+			.into_scene()
+			.with_high_radius(radius)
+			.with_retain_radius(radius + 100.0)
 	}
 
 	pub fn with_high_radius(mut self, radius: f32) -> Self {
@@ -240,6 +261,45 @@ mod tests {
 	}
 
 	#[test]
+	fn world_encounters_cover_the_terrestrial_catalog_in_small_groups() {
+		use std::collections::HashSet;
+
+		let mut seen = HashSet::new();
+		for kind in MobKind::VALUES {
+			for seed in 1..=32 {
+				let scene = MobScene::for_world(kind, seed as f32);
+				let members = &scene.mob.roster.members;
+				let (min, max) = kind.count_range();
+				assert!((min..=max.min(14)).contains(&members.len()));
+				let mut species = HashSet::new();
+				for member in members {
+					let character = &member.character;
+					species.insert(character.species);
+					if matches!(kind, MobKind::Raider | MobKind::Guard | MobKind::Brawler) {
+						assert!(character.armed());
+					}
+					if !character.species.has_grips() {
+						assert!(!character.armed());
+					}
+					if character.species == CharacterSpecies::Thumplus {
+						assert_eq!(kind, MobKind::Rambles);
+						assert!(members.len() <= 2);
+					}
+				}
+				assert!(species.len() <= 3);
+				if kind == MobKind::Pack {
+					assert_eq!(species.len(), 1);
+				}
+				if matches!(kind, MobKind::Pack | MobKind::Herd) {
+					assert!(species.iter().all(|s| s.is_quadruped()));
+				}
+				seen.extend(species);
+			}
+		}
+		assert_eq!(seen, HashSet::from(CharacterSpecies::VALUES));
+	}
+
+	#[test]
 	fn characters_exist_only_in_high_semantic_lod() {
 		let mob = MobScene::of_kind(MobKind::Pleb, 4.0);
 		with_lod(0.0, |lod_ref| {
@@ -260,6 +320,21 @@ mod tests {
 				.scene_lod_culls(lod_ref, LodSceneLevel::UltraLow)
 				.should_cull(LodSceneLevel::High));
 		});
+	}
+
+	#[test]
+	fn discovery_extends_spotting_and_keeps_the_outer_band_for_live_members() {
+		for (kind, radius) in [(MobKind::Herd, 425.0), (MobKind::Guard, 360.0)] {
+			let mut mob = MobScene::for_world(kind, 4.0);
+			assert!(mob.retain_radius <= WORLD_MOB_RETAIN_RADIUS);
+			with_lod(radius, |r| assert_eq!(mob.scene_lod_level(r), LodSceneLevel::High));
+			with_lod(radius + 1., |r| assert_eq!(mob.scene_lod_level(r), LodSceneLevel::UltraLow));
+			mob.retaining_members = true;
+			with_lod(radius + 100., |r| assert_eq!(mob.scene_lod_level(r), LodSceneLevel::High));
+			with_lod(radius + 101., |r| {
+				assert_eq!(mob.scene_lod_level(r), LodSceneLevel::UltraLow)
+			});
+		}
 	}
 
 	#[test]

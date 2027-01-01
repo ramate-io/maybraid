@@ -1,0 +1,9 @@
+{
+  "fit": "Mistler",
+  "palette": "ford",
+  "swap": {
+    "body": "Mistler.body.0",
+    "fins": "Mistler.fins.0",
+    "tail": "Mistler.tail.0"
+  }
+}

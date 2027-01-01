@@ -15,7 +15,7 @@ pub const THICKNESS_MILLI_MIN: u16 = 800;
 pub const THICKNESS_MILLI_MAX: u16 = 1200;
 pub const SCALE_MILLI_UNIT: u16 = 1000;
 
-/// Named firearm bodies currently in `items/guns/`.
+/// Stable receiver IDs for stat rolls and saved kits. Geometry comes from the finish.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize, ValueEnum)]
 #[serde(rename_all = "kebab-case")]
 pub enum FirearmMesh {
@@ -28,6 +28,14 @@ pub enum FirearmMesh {
 }
 
 impl FirearmMesh {
+	pub(crate) const fn relic(self) -> Finish {
+		match self {
+			FirearmMesh::Snailer => Finish::Tern,
+			FirearmMesh::Samsonist | FirearmMesh::Reltor => Finish::Sandpiper,
+			FirearmMesh::Silopup | FirearmMesh::Bullpup => Finish::Redstart,
+		}
+	}
+
 	pub const VALUES: &'static [Self] =
 		&[Self::Bullpup, Self::Silopup, Self::Reltor, Self::Samsonist, Self::Snailer];
 
@@ -38,41 +46,6 @@ impl FirearmMesh {
 			Self::Reltor => "reltor",
 			Self::Samsonist => "samsonist",
 			Self::Snailer => "snailer",
-		}
-	}
-
-	/// Unfitted catalog thumbnail relative to the `maybraid/assets` root.
-	pub const fn path(self) -> &'static str {
-		match self {
-			Self::Bullpup => "items/guns/concepts/bullpup_full_concept.glb",
-			Self::Silopup => "items/guns/concepts/silopup_full_concept.glb",
-			Self::Reltor => "items/guns/bodies/reltor_body.glb",
-			Self::Samsonist => "items/guns/bodies/samsonist_body.glb",
-			Self::Snailer => "items/guns/bodies/snailer_body.glb",
-		}
-	}
-
-	/// Body GLB used when assembling a kit.
-	pub const fn body_path(self) -> &'static str {
-		match self {
-			Self::Bullpup => "items/guns/bodies/bullpup_body.glb",
-			Self::Silopup => "items/guns/bodies/silopup_body.glb",
-			Self::Reltor => "items/guns/bodies/reltor_body.glb",
-			Self::Samsonist => "items/guns/bodies/samsonist_body.glb",
-			Self::Snailer => "items/guns/bodies/snailer_body.glb",
-		}
-	}
-
-	/// Nouns a rolled item of this mesh may be called.
-	pub const fn nouns(self) -> &'static [&'static str] {
-		match self {
-			Self::Bullpup => {
-				&["Bullpup", "Carbine", "Short Rifle", "Compact", "Issue Rifle", "Son of Cropper"]
-			}
-			Self::Silopup => &["Silopup", "Whisper", "Lirdis", "Complicant", "Accomplice"],
-			Self::Reltor => &["Reltor", "Service Rifle", "Latch Gun", "Harper"],
-			Self::Samsonist => &["Samsonist", "Pike", "Reach Gun", "Lance", "Pylon"],
-			Self::Snailer => &["Snailer", "Coil Gun", "Wrap", "Cril"],
 		}
 	}
 
@@ -512,20 +485,86 @@ impl Default for FirearmLooks {
 	}
 }
 
+/// Cosmetic treatment. Never changes the roll, ammo, or ballistics.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+#[serde(rename_all = "kebab-case")]
+pub enum Finish {
+	#[default]
+	// Preserve the existing discriminants used by the recoil and laser seed.
+	Sandpiper = 1,
+	Tern,
+	Redstart,
+}
+impl Finish {
+	pub const ALL: [Self; 3] = [Self::Sandpiper, Self::Tern, Self::Redstart];
+	pub const fn label(self) -> &'static str {
+		match self {
+			Self::Sandpiper => "Sandpiper",
+			Self::Tern => "Tern",
+			Self::Redstart => "Redstart",
+		}
+	}
+	pub fn cycle(self, d: i32) -> Self {
+		Self::ALL[(self as i64 - 1 + i64::from(d)).rem_euclid(Self::ALL.len() as i64) as usize]
+	}
+}
+
+/// Read-only compatibility for inventories and standalone specs. The old
+/// finish has no runtime variant, so it cannot be selected or written back.
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum SavedFinish {
+	#[default]
+	#[serde(skip_serializing)]
+	Original,
+	#[serde(untagged)]
+	Relic(Finish),
+}
+
+impl SavedFinish {
+	pub fn resolve(self, body: FirearmMesh) -> Finish {
+		match self {
+			Self::Original => body.relic(),
+			Self::Relic(finish) => finish,
+		}
+	}
+}
+
 /// Full firearm identity used to hash stats and rebuild the kit at spawn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
+#[serde(from = "SavedFirearmSpec")]
 pub struct FirearmSpec {
+	pub finish: Finish,
 	pub kit: FirearmKitSpec,
 	pub scales: FirearmScales,
 	pub looks: FirearmLooks,
 	pub bolt: BoltMaterial,
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "kebab-case")]
+struct SavedFirearmSpec {
+	#[serde(default)]
+	finish: SavedFinish,
+	kit: FirearmKitSpec,
+	scales: FirearmScales,
+	looks: FirearmLooks,
+	bolt: BoltMaterial,
+}
+
+impl From<SavedFirearmSpec> for FirearmSpec {
+	fn from(saved: SavedFirearmSpec) -> Self {
+		let SavedFirearmSpec { finish, kit, scales, looks, bolt } = saved;
+		Self { finish: finish.resolve(kit.body), kit, scales, looks, bolt }
+	}
+}
+
 impl FirearmSpec {
 	/// Concept kit, rest scale, brushed metal, natural, plain laser.
 	pub fn from_mesh(mesh: FirearmMesh) -> Self {
 		Self {
+			finish: mesh.relic(),
 			kit: mesh.concept_kit(),
 			scales: FirearmScales::UNIT,
 			looks: FirearmLooks::uniform(FirearmMaterial::BrushedMetal, ItemColor::Natural),
@@ -533,8 +572,21 @@ impl FirearmSpec {
 		}
 	}
 
+	pub const fn label(self) -> &'static str {
+		self.finish.label()
+	}
+
+	pub const fn path(self) -> &'static str {
+		match self.finish {
+			Finish::Sandpiper => "items/guns/relics/Sandpiper-body.glb",
+			Finish::Tern => "items/guns/relics/Tern-body.glb",
+			Finish::Redstart => "items/guns/relics/Redstart-body.glb",
+		}
+	}
+
 	pub fn roll(rng: &mut ItemRng, body: FirearmMesh) -> Self {
 		Self {
+			finish: body.relic(),
 			kit: FirearmKitSpec {
 				body,
 				barrel: *rng.choose(FirearmBarrel::VALUES).unwrap_or(&FirearmBarrel::None),
@@ -594,6 +646,16 @@ impl Default for FirearmSpec {
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn finishes_wrap_in_both_directions_without_selecting_a_concept() {
+		assert_eq!(Finish::Sandpiper.cycle(-1), Finish::Redstart);
+		assert_eq!(Finish::Redstart.cycle(1), Finish::Sandpiper);
+		for finish in Finish::ALL {
+			assert_eq!(finish.cycle(1).cycle(-1), finish);
+			assert_eq!(finish.cycle(3), finish);
+		}
+	}
 
 	#[test]
 	fn labels_are_kebab_case() {

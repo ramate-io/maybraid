@@ -2,13 +2,13 @@
 //!
 //! Motion matches the inventory carousel from [#1567](https://github.com/ramate-io/maybraid/pull/1567):
 //! a flattened ring with no track disc. Gallery cards reuse the same easing
-//! and caption treatment; they only swap the art slot for a standing portrait.
+//! with additional footer clearance for the standing portraits.
 
 use bevy::prelude::*;
 
 use super::hud_menu::HudMenu;
 use crate::single_select::text_menu::TextMenu;
-use crate::theme::{TEXT_DEEP_BLUE, TEXT_YELLOW, TEXT_YELLOW_FAINT};
+use crate::theme::{RIVER_INK, RIVER_MIST, RIVER_PAPER};
 
 /// Ring size and easing. Inventory and the gallery share this flattened carousel.
 #[derive(Component, Clone, Copy, Debug, PartialEq)]
@@ -34,15 +34,15 @@ impl RotaryLayout {
 		card_height: 110.0,
 	};
 
-	/// Name size on a rotary caption chip.
-	pub const LABEL_PX: f32 = 20.0;
+	/// Name size below the standing portrait.
+	pub const LABEL_PX: f32 = 28.0;
 
 	/// Species / detail size under a rotary name.
-	pub const SUBTEXT_PX: f32 = 13.0;
+	pub const SUBTEXT_PX: f32 = 17.0;
 
 	/// Same inventory motion, with a standing portrait slot instead of a 56px icon.
 	pub fn with_standing_portraits(self) -> Self {
-		Self { card_width: 220.0, card_height: 360.0, radius: 340.0, front_offset: 16.0, ..self }
+		Self { card_width: 288.0, card_height: 415.0, radius: 340.0, front_offset: -14.0, ..self }
 	}
 
 	/// Larger inventory cards for character-creation / Starter Kit, where the
@@ -261,7 +261,7 @@ pub struct RotaryPortrait {
 	pub ordinal: usize,
 }
 
-/// Caption chip whose fill follows the focused ordinal.
+/// Caption whose text follows the focused ordinal.
 #[derive(Component, Clone, Copy, Debug)]
 pub struct RotaryCaption {
 	pub menu: Entity,
@@ -294,9 +294,9 @@ impl RotaryCaption {
 
 	pub fn paint(self, selected: bool) -> (Color, Color) {
 		if selected {
-			(TEXT_YELLOW, TEXT_DEEP_BLUE)
+			(RIVER_PAPER, RIVER_INK)
 		} else {
-			(Color::NONE, TEXT_YELLOW_FAINT)
+			(Color::NONE, RIVER_MIST)
 		}
 	}
 }
@@ -336,11 +336,15 @@ pub fn animate_rotary_cards(
 		layout.apply_transform(&mut transform, &mut z_index, motion.angle, motion.scale);
 	}
 	for (entity, mut label, children, mut background) in &mut labels {
-		let Some(_) = label.bind_menu(entity, &child_of, &layouts) else {
+		let Some(menu) = label.bind_menu(entity, &child_of, &layouts) else {
 			continue;
 		};
 		let selected = label.is_selected(&hud, &text);
-		let (fill, face) = label.paint(selected);
+		let (fill, face) = if text.contains(menu) && selected {
+			(Color::NONE, RIVER_PAPER)
+		} else {
+			label.paint(selected)
+		};
 		background.0 = fill;
 		for child in children.iter() {
 			if let Ok(text_children) = caption_groups.get(child) {

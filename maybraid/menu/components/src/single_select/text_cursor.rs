@@ -1,4 +1,4 @@
-//! Text menu whose active row inverts to a navy-on-yellow tag.
+//! Text menu whose active row inverts to an ink-on-gold tag.
 
 use bevy::math::Rot2;
 use bevy::prelude::*;
@@ -20,12 +20,12 @@ use crate::controls::scroll::{entity_is_under, reveal_item_in_viewport};
 use crate::controls::section::CursorRow;
 use crate::info::description::TextMenuDescription;
 use crate::theme::{
-	BARLOW_SEMIBOLD, COLUMN_BOTTOM, COLUMN_INSET, CORNER_BOTTOM, CORNER_INSET,
+	BARLOW_REGULAR, BARLOW_SEMIBOLD, COLUMN_BOTTOM, COLUMN_INSET, CORNER_BOTTOM, CORNER_INSET,
 	DESCRIPTION_FONT_SIZE, DESCRIPTION_PANE_LEFT_PERCENT, FOCUS_TAG_GAP, FOCUS_TAG_PAD_X,
 	FOCUS_TAG_PAD_Y, FOCUS_TAG_RADIUS, ITEM_FONT_SIZE, ITEM_ROW_GAP, OBJECTIVE_MARKER_BORDER,
 	OBJECTIVE_MARKER_FONT_SIZE, OBJECTIVE_MARKER_OFFSET_Y, OBJECTIVE_MARKER_PAD_X,
-	OBJECTIVE_MARKER_PAD_Y, OBJECTIVE_MARKER_RADIUS, TEXT_DEEP_BLUE, TEXT_LIME, TEXT_PURPLE,
-	TEXT_SALMON, TEXT_YELLOW, TEXT_YELLOW_FAINT, TILE_FOCUS_PAD,
+	OBJECTIVE_MARKER_PAD_Y, OBJECTIVE_MARKER_RADIUS, RIVER_GOLD, RIVER_MIST, RIVER_PAPER,
+	RIVER_RULE, RIVER_TITLE, TEXT_DEEP_BLUE, TEXT_YELLOW, TILE_FOCUS_PAD,
 };
 
 /// Marker on a text-cursor column. Shares [`TextMenu`] selection with the plain column.
@@ -52,18 +52,17 @@ impl MenuObjectiveKind {
 	pub fn label(self) -> &'static str {
 		match self {
 			Self::ComingSoon => "Coming Soon",
-			Self::TemporarilyRemoved => "Temporarily Removed",
+			Self::TemporarilyRemoved => "Rebuilding",
 			Self::StartHere => "Start Here",
-			Self::NeedsCharacter => "Needs Character.",
+			Self::NeedsCharacter => "Create a character",
 			Self::Selected => "Selected",
 		}
 	}
 
 	pub fn color(self) -> Color {
 		match self {
-			Self::ComingSoon | Self::TemporarilyRemoved => TEXT_PURPLE,
-			Self::StartHere | Self::Selected => TEXT_LIME,
-			Self::NeedsCharacter => TEXT_SALMON,
+			Self::ComingSoon | Self::TemporarilyRemoved => RIVER_MIST,
+			Self::StartHere | Self::Selected | Self::NeedsCharacter => RIVER_GOLD,
 		}
 	}
 
@@ -351,16 +350,17 @@ impl<E: Component + Copy + Default + Unpin + Send + Sync + 'static> RotaryMenu<E
 }
 
 fn rotary_header_scene(header: String) -> impl Scene + 'static {
-	let children: Vec<Box<dyn Scene>> = vec![Box::new(TextMenuHeader::new(header).scene())];
 	bsn! {
+		~{Text::new(header)}
+		TextFont { font: FontSourceTemplate::Handle(RIVER_TITLE), font_size: px(32) }
+		TextColor(RIVER_PAPER)
 		Node {
 			position_type: PositionType::Absolute,
 			left: px(COLUMN_INSET),
-			top: px(COLUMN_INSET),
+			top: px(32),
 		}
 		ZIndex(200)
 		Pickable::IGNORE
-		Children [ {children} ]
 	}
 }
 
@@ -450,8 +450,8 @@ pub struct ScreenBackPressed;
 /// on the main list cannot fire it.
 pub fn screen_back_scene() -> impl Scene + 'static {
 	let children: Vec<Box<dyn Scene>> = vec![Box::new(focus_tag_scene(
-		cursor_label_scene(String::from("Back"), TextColumnAlign::Start, TEXT_YELLOW),
-		TEXT_YELLOW,
+		cursor_label_scene(String::from("Back"), TextColumnAlign::Start, RIVER_PAPER),
+		RIVER_PAPER,
 		false,
 		false,
 	))];
@@ -494,8 +494,8 @@ pub struct ScreenEditPressed;
 
 pub fn screen_edit_scene() -> impl Scene + 'static {
 	let children: Vec<Box<dyn Scene>> = vec![Box::new(focus_tag_scene(
-		cursor_label_scene(String::from("Edit"), TextColumnAlign::Start, TEXT_YELLOW),
-		TEXT_YELLOW,
+		cursor_label_scene(String::from("Edit"), TextColumnAlign::Start, RIVER_PAPER),
+		RIVER_PAPER,
 		false,
 		false,
 	))];
@@ -625,61 +625,86 @@ fn rotary_caption_scene(
 	objective: Option<MenuObjectiveKind>,
 	objective_visible: bool,
 ) -> impl Scene + 'static {
-	let mut texts: Vec<Box<dyn Scene>> =
-		vec![Box::new(rotary_caption_line_scene(label, RotaryLayout::LABEL_PX, TEXT_YELLOW))];
-	if let Some(subtext) = subtext {
-		texts.push(Box::new(rotary_caption_line_scene(
-			subtext,
-			RotaryLayout::SUBTEXT_PX,
-			TEXT_YELLOW_FAINT,
-		)));
+	let name_size = RotaryLayout::LABEL_PX;
+	let detail_size = RotaryLayout::SUBTEXT_PX;
+	let mut details: Vec<Box<dyn Scene>> = Vec::new();
+	if let Some(species) = subtext {
+		details.push(Box::new(bsn! {
+			~{Text::new(species)}
+			TextFont {
+				font: FontSourceTemplate::Handle(BARLOW_REGULAR),
+				font_size: px(detail_size),
+			}
+			TextColor(RIVER_MIST)
+			Pickable::IGNORE
+		}));
 	}
-	let mut children: Vec<Box<dyn Scene>> = vec![Box::new(bsn! {
-		RotaryCaptionGroup
-		Node {
-			width: percent(100),
-			flex_direction: FlexDirection::Column,
-			justify_content: JustifyContent::Center,
-			align_items: AlignItems::Center,
-			row_gap: px(2.0),
-		}
-		Pickable::IGNORE
-		Children [ {texts} ]
-	})];
 	if let Some(kind) = objective {
-		let marker_visibility =
-			if objective_visible { Visibility::Inherited } else { Visibility::Hidden };
-		children.push(Box::new(objective_marker_scene(kind, marker_visibility)));
+		let visibility = if objective_visible { Visibility::Inherited } else { Visibility::Hidden };
+		let display = if objective_visible { Display::Flex } else { Display::None };
+		let marker = kind.marker();
+		let status = marker.label.clone();
+		let color = marker.color;
+		details.push(Box::new(bsn! {
+			~{kind}
+			~{marker}
+			~{visibility}
+			Node {
+				display: display,
+				border: UiRect::left(px(1)),
+				padding: UiRect::left(px(10)),
+			}
+			BorderColor::all(RIVER_RULE)
+			Pickable::IGNORE
+			Children [
+				~{Text::new(status)}
+				TextFont {
+					font: FontSourceTemplate::Handle(BARLOW_REGULAR),
+					font_size: px(detail_size),
+				}
+				TextColor(color)
+				Pickable::IGNORE
+			]
+		}));
 	}
+	let children: Vec<Box<dyn Scene>> = vec![
+		Box::new(bsn! {
+			RotaryCaptionText
+			~{Text::new(label)}
+			TextFont {
+				font: FontSourceTemplate::Handle(RIVER_TITLE),
+				font_size: px(name_size),
+			}
+			TextColor(RIVER_PAPER)
+			TextLayout::new(Justify::Center, bevy::text::LineBreak::WordOrCharacter)
+			Pickable::IGNORE
+		}),
+		Box::new(bsn! {
+			Node { column_gap: px(10), align_items: AlignItems::Center }
+			Pickable::IGNORE
+			Children [ {details} ]
+		}),
+	];
 	bsn! {
 		~{RotaryCaption { menu: Entity::PLACEHOLDER, ordinal }}
 		Node {
 			width: percent(100),
-			padding: UiRect::axes(px(8.0), px(4.0)),
-			border_radius: BorderRadius::all(px(4.0)),
-			flex_direction: FlexDirection::Column,
 			justify_content: JustifyContent::Center,
-			align_items: AlignItems::Center,
-			row_gap: px(4.0),
 			flex_shrink: 0.0,
 		}
 		BackgroundColor(Color::NONE)
 		Pickable::IGNORE
-		Children [ {children} ]
-	}
-}
-
-fn rotary_caption_line_scene(label: String, size: f32, color: Color) -> impl Scene + 'static {
-	bsn! {
-		RotaryCaptionText
-		~{Text::new(label)}
-		TextFont {
-			font: FontSourceTemplate::Handle(BARLOW_SEMIBOLD),
-			font_size: px(size),
-		}
-		TextColor(color)
-		TextLayout::new(Justify::Center, bevy::text::LineBreak::WordOrCharacter)
-		Pickable::IGNORE
+		Children [
+			RotaryCaptionGroup
+			Node {
+				width: percent(100),
+				flex_direction: FlexDirection::Column,
+				align_items: AlignItems::Center,
+				row_gap: px(3),
+			}
+			Pickable::IGNORE
+			Children [ {children} ]
+		]
 	}
 }
 
@@ -702,7 +727,7 @@ fn subtext_caption_scene(subtext: String, align: TextColumnAlign) -> impl Scene 
 				font: FontSourceTemplate::Handle(BARLOW_SEMIBOLD),
 				font_size: px(DESCRIPTION_FONT_SIZE),
 			}
-			TextColor(TEXT_YELLOW_FAINT)
+			TextColor(RIVER_MIST)
 			TextLayout::new(justify, bevy::text::LineBreak::NoWrap)
 			Pickable::IGNORE
 		]
@@ -810,7 +835,11 @@ fn objective_marker_scene(kind: MenuObjectiveKind, visibility: Visibility) -> im
 	let marker = kind.marker();
 	let label = marker.label.clone();
 	let color = marker.color;
-	let fill = color.with_alpha(0.14);
+	let fill = if kind == MenuObjectiveKind::Selected {
+		crate::theme::RIVER_INK
+	} else {
+		color.with_alpha(0.14)
+	};
 	let children: Vec<Box<dyn Scene>> = vec![Box::new(bsn! {
 		~{Text::new(label)}
 		TextFont {
@@ -916,7 +945,7 @@ mod tests {
 	use super::{MenuObjectiveKind, RotaryMenu, TextCursorColumn, TextCursorRow};
 	use crate::controls::rotary::RotaryLayout;
 	use crate::single_select::{TextColumnAlign, TextColumnAnchor};
-	use crate::theme::{OBJECTIVE_MARKER_FONT_SIZE, TEXT_LIME, TEXT_PURPLE, TEXT_SALMON};
+	use crate::theme::{OBJECTIVE_MARKER_FONT_SIZE, RIVER_GOLD, RIVER_MIST};
 	use crate::ITEM_FONT_SIZE;
 
 	#[derive(Clone, Copy)]
@@ -927,15 +956,15 @@ mod tests {
 	#[test]
 	fn objective_kind_copy_and_color() {
 		assert_eq!(MenuObjectiveKind::ComingSoon.label(), "Coming Soon");
-		assert_eq!(MenuObjectiveKind::TemporarilyRemoved.label(), "Temporarily Removed");
+		assert_eq!(MenuObjectiveKind::TemporarilyRemoved.label(), "Rebuilding");
 		assert_eq!(MenuObjectiveKind::StartHere.label(), "Start Here");
-		assert_eq!(MenuObjectiveKind::NeedsCharacter.label(), "Needs Character.");
+		assert_eq!(MenuObjectiveKind::NeedsCharacter.label(), "Create a character");
 		assert_eq!(MenuObjectiveKind::Selected.label(), "Selected");
-		assert_eq!(MenuObjectiveKind::ComingSoon.color(), TEXT_PURPLE);
-		assert_eq!(MenuObjectiveKind::TemporarilyRemoved.color(), TEXT_PURPLE);
-		assert_eq!(MenuObjectiveKind::StartHere.color(), TEXT_LIME);
-		assert_eq!(MenuObjectiveKind::NeedsCharacter.color(), TEXT_SALMON);
-		assert_eq!(MenuObjectiveKind::Selected.color(), TEXT_LIME);
+		assert_eq!(MenuObjectiveKind::ComingSoon.color(), RIVER_MIST);
+		assert_eq!(MenuObjectiveKind::TemporarilyRemoved.color(), RIVER_MIST);
+		assert_eq!(MenuObjectiveKind::StartHere.color(), RIVER_GOLD);
+		assert_eq!(MenuObjectiveKind::NeedsCharacter.color(), RIVER_GOLD);
+		assert_eq!(MenuObjectiveKind::Selected.color(), RIVER_GOLD);
 	}
 
 	#[test]
@@ -977,10 +1006,10 @@ mod tests {
 	#[test]
 	fn live_tag_hugs_the_label_not_the_row() {
 		use crate::controls::focus::FocusTag;
-		use crate::theme::{FOCUS_TAG_PAD_X, TEXT_DEEP_BLUE, TEXT_YELLOW};
+		use crate::theme::{FOCUS_TAG_PAD_X, RIVER_INK, RIVER_PAPER};
 		assert!(FOCUS_TAG_PAD_X > 0.0);
-		assert_eq!(FocusTag::fill(true, false), TEXT_YELLOW);
-		assert_eq!(FocusTag::text(true, false, TEXT_YELLOW), TEXT_DEEP_BLUE);
+		assert_eq!(FocusTag::fill(true, false), crate::theme::RIVER_GOLD);
+		assert_eq!(FocusTag::text(true, false, RIVER_PAPER), RIVER_INK);
 	}
 
 	#[test]

@@ -3,8 +3,7 @@
 //! One host type ([`WorldStash`]) holds a bag via [`InventoryUser`]. Claim is
 //! take-all on [`CharacterIntent::StartInteraction`] (pad **X**) inside
 //! [`StashPolicy::claim_radius`]. Death samples a mob-kind fraction of the
-//! droppable bag ([`Inventory::take_droppable_fraction`]) then [`Inventory::explode`]s
-//! the kept pieces so each is claimable on its own. Raiders and Guards leave about one
+//! droppable bag ([`Inventory::take_droppable_fraction`]) into one field pack. Raiders and Guards leave about one
 //! third, Brawlers about one twelfth, and other families drop nothing.
 //! Unmarked NPCs still drop the droppable bag. Player Tab drops extract only
 //! droppable items so intrinsic Fisticuffs stay on the body. A closed loot crate swings its lid open on X and ejects one
@@ -15,11 +14,12 @@
 //! Absorb never auto-equips. Claim and drop refresh [`WorldPlayerLoadout`]
 //! so the live bag can persist.
 //!
-//! In-range claim shows three concentric ground rings (yellow 1.5 m, green
-//! 0.75 m, blue 0.25 m) and a Kenney outline interact chip on the player–item
+//! In-range claim shows a fine ground halo and a Kenney outline interact chip on the player–item
 //! line (Xbox **X** when a gamepad is connected, keyboard **E** otherwise),
 //! plus a screen-space `Pick up <name>` caption. A closed loot crate uses the
 //! same rings and an `Open` caption when no stash is already in range.
+
+mod satchel;
 
 use bevy::prelude::*;
 use bevy::scene::prelude::bsn;
@@ -57,7 +57,7 @@ use crate::weapon::{AppliedWorldPlayerLoadout, WorldPlayerLoadout};
 /// Default unclaimed-loot lifetime. Independent of the 4 s corpse clock.
 pub const DEFAULT_LOOT_SECS: f32 = 60.0;
 
-/// Default interact radius for take-all claim (XZ).
+/// Default interact radius for take-all claim (3D).
 pub const DEFAULT_CLAIM_RADIUS: f32 = 4.0;
 
 /// Ground pile, player drop, or authored chest. The bag is a related entity.
@@ -159,11 +159,10 @@ fn stash_interact_icon(pad_connected: bool) -> &'static str {
 #[derive(Component)]
 struct StashClaimHalo;
 
-/// Was 0.18 m on the single-ring halo; concentric rings stay a bit thinner.
-const HALO_RING_WIDTH: f32 = 0.12;
-const HALO_YELLOW_RADIUS: f32 = 1.5;
-const HALO_GREEN_RADIUS: f32 = 0.75;
-const HALO_BLUE_RADIUS: f32 = 0.25;
+/// Keep the claim marker smaller than one stride.
+const HALO_RING_WIDTH: f32 = 0.018;
+const HALO_YELLOW_RADIUS: f32 = 0.63;
+const HALO_JADE_RADIUS: f32 = 0.56;
 const PROMPT_SIZE: f32 = 0.42;
 const PROMPT_ABOVE: f32 = 0.62;
 const PROMPT_TOWARD_PLAYER: f32 = 0.85;
@@ -172,10 +171,8 @@ const PROMPT_YELLOW: Color = Color::srgba(0.98, 0.86, 0.32, 1.0);
 const PROMPT_EMISSIVE: LinearRgba = LinearRgba::new(1.4, 1.05, 0.28, 1.0);
 const HALO_YELLOW: Color = Color::srgba(0.98, 0.86, 0.32, 0.88);
 const HALO_YELLOW_EMISSIVE: LinearRgba = LinearRgba::new(1.4, 1.05, 0.28, 1.0);
-const HALO_GREEN: Color = Color::srgba(0.22, 0.82, 0.38, 0.88);
-const HALO_GREEN_EMISSIVE: LinearRgba = LinearRgba::new(0.22, 1.15, 0.38, 1.0);
-const HALO_BLUE: Color = Color::srgba(0.25, 0.48, 0.98, 0.88);
-const HALO_BLUE_EMISSIVE: LinearRgba = LinearRgba::new(0.28, 0.55, 1.35, 1.0);
+const HALO_JADE: Color = Color::srgba(0.14, 0.71, 0.66, 0.88);
+const HALO_JADE_EMISSIVE: LinearRgba = LinearRgba::new(0.05, 0.52, 0.42, 1.0);
 
 /// Bind-pose garment so stash clothing keeps recipe + palette.
 #[derive(Clone, PartialEq)]
@@ -205,6 +202,7 @@ pub struct WorldStashPlugin;
 
 impl Plugin for WorldStashPlugin {
 	fn build(&self, app: &mut App) {
+		satchel::configure(app);
 		add_character_components_host::<StashClothingPreview>(app);
 		app.init_resource::<WorldStashSettings>()
 			.init_resource::<crate::crate_loot::CrateLoot>()
@@ -240,7 +238,7 @@ const EXPLODE_BASE_RADIUS: f32 = 0.55;
 /// Spawn a stash at `transform` when `inventory` is non-empty.
 ///
 /// The bag is parented so [`DespawnAfter`] on the host also removes loot.
-/// Toggled clothing and queued weapons get [`StashDisplayedItem`] children.
+/// Loose loot uses one satchel. Persistent displays get [`StashDisplayedItem`] children.
 pub fn spawn_world_stash(
 	commands: &mut Commands,
 	transform: Transform,
@@ -261,12 +259,14 @@ pub fn spawn_world_stash(
 			Visibility::default(),
 		))
 		.id();
-	let bag = spawn_bag(commands, host, inventory.clone());
+	if policy.persist {
+		attach_stash_visuals(commands, host, &inventory, assets);
+	}
+	let bag = spawn_bag(commands, host, inventory);
 	commands.entity(bag).insert(ChildOf(host));
 	if !policy.persist {
 		commands.entity(host).insert(DespawnAfter::seconds(policy.loot_secs));
 	}
-	attach_stash_visuals(commands, host, &inventory, assets);
 	Some(host)
 }
 
@@ -322,7 +322,7 @@ fn attach_stash_visuals(
 	assets: Option<&AssetServer>,
 ) {
 	let displayed = inventory.clothing.len()
-		+ inventory.weapons.len()
+		+ inventory.equipped_tools().count()
 		+ inventory.skills.len()
 		+ inventory.tanzes.len();
 	let mut pile = 0usize;
@@ -340,7 +340,7 @@ fn attach_stash_visuals(
 		);
 		pile += 1;
 	}
-	for &index in &inventory.weapons {
+	for index in inventory.equipped_tools() {
 		let Some(item) = inventory.items.get(index) else {
 			continue;
 		};
@@ -462,6 +462,42 @@ fn spawn_displayed_clothing(
 	transform: Transform,
 	assets: Option<&AssetServer>,
 ) {
+	if let Some(cut) = item.mesh().filter(|mesh| mesh.is_kin()) {
+		let entity = commands
+			.spawn((
+				Name::new(format!("stash-{}", item.label())),
+				displayed,
+				StashHaloAnchor(transform.translation),
+				transform,
+				Visibility::default(),
+				ChildOf(host),
+			))
+			.id();
+		commands.queue(move |world: &mut World| {
+			use bevy::camera::primitives::MeshAabb;
+			let Some(mut meshes) = world.get_resource_mut::<Assets<Mesh>>() else { return };
+			let Some(garment) = characters::kin::Cut::garment_mesh(cut) else { return };
+			let Some(bounds) = garment.get_aabb() else { return };
+			// Center the cut on its place in the pile, above the ground instead
+			// of at the height of the wearer's shoulders or waist.
+			let center = Vec3::from(bounds.center);
+			let lift =
+				(transform.rotation.inverse() * Vec3::Y).abs().dot(bounds.half_extents.into());
+			let pose = transform.with_translation(
+				transform.translation + Vec3::Y * lift - transform.rotation * center,
+			);
+			let mesh = meshes.add(garment);
+			let Some(mut materials) = world.get_resource_mut::<Assets<StandardMaterial>>() else {
+				return;
+			};
+			let material =
+				materials.add(StandardMaterial { unlit: true, cull_mode: None, ..default() });
+			if let Ok(mut visual) = world.get_entity_mut(entity) {
+				visual.insert((Mesh3d(mesh), MeshMaterial3d(material), pose));
+			}
+		});
+		return;
+	}
 	let material = item.material().map(clothing_material_ref);
 	if let (Some(mesh), Some(params), Some(_)) = (item.mesh(), item.material(), assets) {
 		let preview = StashClothingPreview {
@@ -609,16 +645,18 @@ fn detach_downed_npc_loot(
 		}
 		let mut policy = settings.ephemeral_policy();
 		policy.loot_secs = settings.loot_secs;
-		spawn_exploded_stashes(&mut commands, downed.point, loot, policy, assets);
+		spawn_world_stash(
+			&mut commands,
+			Transform::from_translation(downed.point),
+			loot,
+			policy,
+			assets,
+		);
 	}
 }
 
 fn player_origin(transform: &Transform) -> Vec3 {
 	transform.translation
-}
-
-fn xz_distance(a: Vec3, b: Vec3) -> f32 {
-	a.xz().distance(b.xz())
 }
 
 pub(crate) fn claim_nearby_stashes(
@@ -708,7 +746,7 @@ fn nearest_stash_in_radius<'a>(
 		.into_iter()
 		.filter_map(|(entity, transform, user, policy)| {
 			let translation = transform.translation;
-			let distance = xz_distance(translation, origin);
+			let distance = translation.distance(origin);
 			(distance <= policy.claim_radius).then_some((
 				distance,
 				entity,
@@ -796,9 +834,9 @@ fn drop_player_inventory(
 			apply_dropped_loadout(loadout, &snapshot);
 		}
 	}
-	spawn_exploded_stashes(
+	spawn_world_stash(
 		&mut commands,
-		player_origin(transform),
+		Transform::from_translation(player_origin(transform)),
 		loot,
 		settings.ephemeral_policy(),
 		assets,
@@ -1121,11 +1159,10 @@ fn halo_ring_material(color: Color, emissive: LinearRgba) -> StandardMaterial {
 	}
 }
 
-fn halo_rings() -> [(f32, Color, LinearRgba); 3] {
+fn halo_rings() -> [(f32, Color, LinearRgba); 2] {
 	[
 		(HALO_YELLOW_RADIUS, HALO_YELLOW, HALO_YELLOW_EMISSIVE),
-		(HALO_GREEN_RADIUS, HALO_GREEN, HALO_GREEN_EMISSIVE),
-		(HALO_BLUE_RADIUS, HALO_BLUE, HALO_BLUE_EMISSIVE),
+		(HALO_JADE_RADIUS, HALO_JADE, HALO_JADE_EMISSIVE),
 	]
 }
 
@@ -1178,7 +1215,7 @@ mod tests {
 				),
 			],
 			clothing: vec![0],
-			weapons: vec![1],
+			weapons: vec![1.into()],
 			skills: Vec::new(),
 			tanzes: Vec::new(),
 		}
@@ -1216,7 +1253,7 @@ mod tests {
 			.run_system_once(spawn_stash_system(
 				Transform::from_translation(Vec3::ZERO),
 				mixed_bag(),
-				StashPolicy::default(),
+				StashPolicy::chest(),
 			))
 			.map_err(|error| anyhow::anyhow!("{error:?}"))?
 			.ok_or_else(|| anyhow::anyhow!("expected stash"))?;
@@ -1239,7 +1276,7 @@ mod tests {
 		let bag = world.get::<Inventory>(user.bag).ok_or_else(|| anyhow::anyhow!("inventory"))?;
 		assert_eq!(bag.items.len(), 3);
 		assert_eq!(bag.clothing, vec![0]);
-		assert_eq!(bag.weapons, vec![1]);
+		assert_eq!(bag.weapons, vec![1.into()]);
 		Ok(())
 	}
 
@@ -1273,7 +1310,7 @@ mod tests {
 			.query::<(Entity, &Transform, &StashPolicy, &DespawnAfter)>()
 			.iter(&world)
 			.collect();
-		assert_eq!(stashes.len(), 3);
+		assert_eq!(stashes.len(), 1);
 		for (stash, transform, policy, despawn) in &stashes {
 			assert!((transform.translation.xz() - point.xz()).length() < 2.0);
 			assert!(!policy.persist);
@@ -1329,7 +1366,17 @@ mod tests {
 			world
 				.run_system_once(detach_downed_npc_loot)
 				.map_err(|error| anyhow::anyhow!("{error:?}"))?;
-			assert_eq!(world.query::<&WorldStash>().iter(&world).count(), expected.items.len());
+			assert_eq!(
+				world.query::<&WorldStash>().iter(&world).count(),
+				usize::from(!expected.items.is_empty())
+			);
+			if !expected.items.is_empty() {
+				let user = world
+					.query_filtered::<&InventoryUser, With<WorldStash>>()
+					.single(&world)
+					.unwrap();
+				assert_eq!(world.get::<Inventory>(user.bag).unwrap().items, expected.items);
+			}
 			Ok(expected.items.len())
 		}
 	}
@@ -1633,7 +1680,7 @@ mod tests {
 	}
 
 	#[test]
-	fn inventory_intent_explodes_the_bag_into_claimable_items() -> anyhow::Result<()> {
+	fn inventory_intent_packs_every_item_for_a_single_claim() -> anyhow::Result<()> {
 		let mut world = World::new();
 		world.init_resource::<WorldStashSettings>();
 		world.init_resource::<Messages<DropLiveGrenade>>();
@@ -1658,7 +1705,7 @@ mod tests {
 			.iter(&world)
 			.map(|(entity, transform)| (entity, transform.translation))
 			.collect();
-		assert_eq!(stashes.len(), 3);
+		assert_eq!(stashes.len(), 1);
 		for (stash, translation) in &stashes {
 			assert!((translation.xz() - Vec2::new(2.0, 3.0)).length() < 2.0);
 			assert_ne!(*stash, player);
@@ -1667,8 +1714,8 @@ mod tests {
 		write_intent(&mut world, CharacterIntent::StartInteraction)?;
 		let claimed =
 			world.get::<Inventory>(player_bag).ok_or_else(|| anyhow::anyhow!("claimed"))?;
-		assert_eq!(claimed.items.len(), 1);
-		assert_eq!(world.query::<&WorldStash>().iter(&world).count(), 2);
+		assert_eq!(claimed.items.len(), 3);
+		assert_eq!(world.query::<&WorldStash>().iter(&world).count(), 0);
 		Ok(())
 	}
 
@@ -1688,7 +1735,7 @@ mod tests {
 			.map_err(|error| anyhow::anyhow!("{error:?}"))?;
 		assert_eq!(spawned.len(), 3);
 		assert_eq!(world.query::<&WorldStash>().iter(&world).count(), 3);
-		assert_eq!(world.query::<&StashDisplayedItem>().iter(&world).count(), 3);
+		assert_eq!(world.query::<&StashDisplayedItem>().iter(&world).count(), 0);
 
 		let origins: Vec<Vec3> = world
 			.query_filtered::<&Transform, With<WorldStash>>()
@@ -1747,7 +1794,7 @@ mod tests {
 			.get_resource::<WorldPlayerLoadout>()
 			.ok_or_else(|| anyhow::anyhow!("loadout"))?;
 		assert!(loadout.inventory.items.is_empty());
-		assert_eq!(world.query::<&WorldStash>().iter(&world).count(), 3);
+		assert_eq!(world.query::<&WorldStash>().iter(&world).count(), 1);
 		Ok(())
 	}
 
@@ -1794,7 +1841,7 @@ mod tests {
 				),
 			],
 			clothing: vec![2],
-			weapons: vec![0, 1],
+			weapons: vec![0.into(), 1.into()],
 			skills: Vec::new(),
 			tanzes: Vec::new(),
 		};
@@ -1810,13 +1857,13 @@ mod tests {
 
 		let leftover = world.get::<Inventory>(player_bag).ok_or_else(|| anyhow::anyhow!("bag"))?;
 		assert_eq!(leftover.items, vec![InventoryItem::Fisticuffs]);
-		assert_eq!(leftover.weapons, vec![0]);
+		assert_eq!(leftover.weapons, vec![0.into()]);
 		let loadout = world
 			.get_resource::<WorldPlayerLoadout>()
 			.ok_or_else(|| anyhow::anyhow!("loadout"))?;
 		assert_eq!(loadout.inventory.items, vec![InventoryItem::Fisticuffs]);
-		assert_eq!(loadout.inventory.weapons, vec![0]);
-		assert_eq!(world.query::<&WorldStash>().iter(&world).count(), 2);
+		assert_eq!(loadout.inventory.weapons, vec![0.into()]);
+		assert_eq!(world.query::<&WorldStash>().iter(&world).count(), 1);
 		Ok(())
 	}
 
@@ -1850,13 +1897,39 @@ mod tests {
 	}
 
 	#[test]
+	fn persistent_kin_garment_displays_its_packed_cut() -> anyhow::Result<()> {
+		let mut world = World::new();
+		world.init_resource::<Assets<Mesh>>();
+		world.init_resource::<Assets<StandardMaterial>>();
+		let bag = Inventory::with_all_worn(vec![InventoryItem::clothing(
+			ClothingMesh::ThornTop,
+			ClothingMaterial::Cloth,
+			ItemColor::Natural,
+		)]);
+		world
+			.run_system_once(spawn_stash_system(Transform::IDENTITY, bag, StashPolicy::chest()))
+			.map_err(|error| anyhow::anyhow!("{error:?}"))?;
+		let (mesh, paint) = world
+			.query_filtered::<(&Mesh3d, &MeshMaterial3d<StandardMaterial>), With<StashDisplayedItem>>(
+			)
+			.single(&world)?;
+		assert!(world
+			.resource::<Assets<Mesh>>()
+			.get(&mesh.0)
+			.unwrap()
+			.contains_attribute(Mesh::ATTRIBUTE_COLOR));
+		assert!(world.resource::<Assets<StandardMaterial>>().get(&paint.0).unwrap().unlit);
+		Ok(())
+	}
+
+	#[test]
 	fn clothing_keeps_recipe_and_palette() -> anyhow::Result<()> {
 		let mut world = World::new();
 		world
 			.run_system_once(spawn_stash_system(
 				Transform::IDENTITY,
 				mixed_bag(),
-				StashPolicy::default(),
+				StashPolicy::chest(),
 			))
 			.map_err(|error| anyhow::anyhow!("{error:?}"))?;
 
@@ -1880,11 +1953,11 @@ mod tests {
 				Inventory {
 					items: vec![InventoryItem::firearm(FirearmMesh::Bullpup)],
 					clothing: Vec::new(),
-					weapons: vec![0],
+					weapons: vec![0.into()],
 					skills: Vec::new(),
 					tanzes: Vec::new(),
 				},
-				StashPolicy::default(),
+				StashPolicy::chest(),
 			))
 			.map_err(|error| anyhow::anyhow!("{error:?}"))?;
 
@@ -1909,17 +1982,17 @@ mod tests {
 	}
 
 	#[test]
-	fn xz_claim_ignores_height() -> anyhow::Result<()> {
+	fn cannot_claim_through_a_floor() -> anyhow::Result<()> {
 		let (mut world, player, stash) =
 			claim_setup(Vec3::new(0.0, 8.0, 0.0), Vec3::new(2.0, 0.0, 0.0))?;
 		write_intent(&mut world, CharacterIntent::StartInteraction)?;
 
-		assert!(!world.entities().contains(stash));
+		assert!(world.entities().contains(stash));
 		let user = world
 			.get::<InventoryUser>(player)
 			.ok_or_else(|| anyhow::anyhow!("player bag"))?;
 		let bag = world.get::<Inventory>(user.bag).ok_or_else(|| anyhow::anyhow!("inventory"))?;
-		assert_eq!(bag.items.len(), 3);
+		assert!(bag.items.is_empty());
 		Ok(())
 	}
 
@@ -2032,7 +2105,7 @@ mod tests {
 			.run_system_once(spawn_stash_system(
 				Transform::from_translation(Vec3::ZERO),
 				one_garment(),
-				StashPolicy::default(),
+				StashPolicy::chest(),
 			))
 			.map_err(|error| anyhow::anyhow!("{error:?}"))?;
 		let transform = world

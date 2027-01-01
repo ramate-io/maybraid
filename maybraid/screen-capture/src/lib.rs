@@ -424,6 +424,46 @@ mod tests {
 	}
 
 	#[test]
+	fn fitted_capture_waits_for_visible_pixels() -> anyhow::Result<()> {
+		use crate::plugin::ActiveCapture;
+		use crate::session::{CapturePixels, CaptureReadback};
+		let dir = tempfile::tempdir()?;
+		let mut app = plugin_app(dir.path());
+		app.world_mut().write_message(RequestCapture(
+			CaptureRequest::from_subject(
+				&MeshCaptureSubject::cuboid([0.1, 0.8, 0.2, 1.0]),
+				CaptureMode::Shaded,
+				CaptureResolution::new(8, 8),
+				CaptureLighting::studio(),
+				CaptureRevision::CURRENT,
+			)
+			.with_framing(CaptureFraming::ICON),
+		));
+		app.update();
+		let session = app.world().resource::<ActiveCapture>().session().unwrap();
+		let readback = CaptureReadback {
+			key: session.key.clone(),
+			ticket: session.ticket.clone(),
+			width: 8,
+			height: 8,
+			render_width: 8,
+			render_height: 8,
+			crop: Some(0.05),
+			mode: CaptureMode::Shaded,
+			from_image: false,
+		};
+		let entity = app.world_mut().spawn((readback, CapturePixels(vec![0; 256]))).id();
+		app.world_mut().resource_mut::<ActiveCapture>().begin_test_readback(entity);
+		app.update();
+		assert!(drain_completed(&mut app).is_empty());
+		assert!(app.world().get::<CapturePixels>(entity).is_none());
+		app.world_mut().entity_mut(entity).insert(CapturePixels(vec![255; 256]));
+		app.update();
+		assert_eq!(drain_completed(&mut app).len(), 1);
+		Ok(())
+	}
+
+	#[test]
 	fn readback_timeout_despawns_session_entities() -> anyhow::Result<()> {
 		let dir = tempfile::tempdir()?;
 		let mut app = plugin_app(dir.path());

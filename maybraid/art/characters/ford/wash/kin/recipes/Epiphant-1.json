@@ -1,0 +1,16 @@
+{
+  "fit": "Epiphant",
+  "palette": "ford",
+  "swap": {
+    "hide": "Epiphant.hide.1",
+    "gaze": "Epiphant.gaze.1",
+    "ears": "Epiphant.ears.1",
+    "ivory": "Epiphant.ivory.1"
+  },
+  "dyes": {
+    "mist": "839b88",
+    "accent_396477": "425565",
+    "accent_cb7762": "ae7977",
+    "accent_edad85": "ecbf9e"
+  }
+}

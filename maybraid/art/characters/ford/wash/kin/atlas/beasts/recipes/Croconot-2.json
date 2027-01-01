@@ -1,0 +1,10 @@
+{
+  "fit": "Croconot",
+  "palette": "ford",
+  "swap": {
+    "body": "Croconot.body.2",
+    "head": "Croconot.head.2",
+    "crest": "Croconot.crest.2",
+    "tail": "Croconot.tail.2"
+  }
+}

@@ -263,7 +263,7 @@ fn routed_jab_hits_then_teardown_paths_do_not_queue_despawned_inserts() -> anyho
 		PendingEquipmentHold::new(character_items::Inventory {
 			items: vec![character_items::InventoryItem::Fisticuffs],
 			clothing: Vec::new(),
-			weapons: vec![0],
+			weapons: vec![0.into()],
 			skills: Vec::new(),
 			tanzes: Vec::new(),
 		}),
@@ -517,4 +517,95 @@ fn a_hitch_across_the_hit_window_still_emits_one_strike_and_deals_one_hit() -> a
 	assert_eq!(health.current, health.max - PLACEHOLDER_JAB_DAMAGE);
 	assert_no_command_errors()?;
 	Ok(())
+}
+
+#[test]
+fn held_blades_draw_safely_and_only_the_armed_hand_can_hit() -> anyhow::Result<()> {
+	let _test_guard = lock_lifetime_test();
+	use character_items::Relic::*;
+	for blades in [
+		[None, Some(Regent)],
+		[Some(Thorn), None],
+		[Some(Lantern), Some(Skate)],
+		[Some(Sickle), Some(Spire)],
+		[Some(Bellwake), Some(Skate)],
+		[Some(Kestrel), Some(Regent)],
+		[Some(Lantern), Some(Thorn)],
+	] {
+		check_thrust(blades)?;
+	}
+	Ok(())
+}
+
+fn check_thrust(blades: character_items::BladeHands) -> anyhow::Result<()> {
+	let mut app = lifetime_app_with_presentation(false);
+	let actor = spawn_attacker(&mut app);
+	let mut bag = character_items::Inventory::default();
+	let hands = blades.map(|v| {
+		v.map(|blade| {
+			let index = bag.items.len();
+			bag.items.push(character_items::InventoryItem::blade(blade));
+			index
+		})
+	});
+	assert!(bag.set_tool_slot(0, hands));
+	app.world_mut().entity_mut(actor).insert(PendingEquipmentHold::new(bag));
+	app.world_mut().spawn((
+		characters::CharacterRoot,
+		ChildOf(actor),
+		Transform::from_rotation(Quat::from_rotation_y(std::f32::consts::PI)),
+	));
+	let target = app
+		.world_mut()
+		.spawn((
+			Health::default(),
+			Transform::from_xyz(0.2, 0.11, -1.45),
+			RigidBody::Kinematic,
+			Collider::sphere(0.19),
+			PhysicsInteractionLayer::animated_layers(),
+		))
+		.id();
+	assign(&mut app, actor);
+	let hold = |app: &mut App, right| {
+		let source = app.world().resource::<PrimaryVirtualPad>().0;
+		app.world_mut().write_message(PadOverlayRequest {
+			source,
+			overlay: Some(PadOverlay {
+				trigger_focus: 1.,
+				move_stick: Vec2::NEG_X,
+				look_throw: right,
+				..default()
+			}),
+		});
+		app.update();
+	};
+	for _ in 0..4 {
+		hold(&mut app, Vec2::Y);
+	}
+	let hp = |app: &App| app.world().get::<Health>(target).map(|p| p.current).unwrap_or_default();
+	assert_eq!(hp(&app), 100.);
+	assert!(app
+		.world()
+		.get::<FisticuffsUser>(actor)
+		.is_some_and(|u| u.guard.blades == blades
+			&& u.guard.hands.is_some()
+			&& !u.state.is_busy()));
+	hold(&mut app, Vec2::ZERO);
+	let after = hp(&app);
+	if blades[1].is_some() {
+		assert!(after < 100. && after >= 72., "hp after a single thrust {after}");
+	} else {
+		assert_eq!(after, 100., "unarmed right hand scored a hit");
+	}
+	for _ in 0..18 {
+		hold(&mut app, Vec2::ZERO);
+	}
+	assert_eq!(hp(&app), after);
+	release_triggers(&mut app);
+	app.update();
+	assert!(app
+		.world()
+		.get::<FisticuffsUser>(actor)
+		.is_some_and(|u| u.guard.hands.is_none()));
+	assert_no_command_errors()
 }

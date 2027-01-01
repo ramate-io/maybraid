@@ -7,7 +7,11 @@ index on the gun. Hold / aim knobs live on [`FirearmUserSettings`](src/lib.rs)
 
 Pose and arm IK key off the user's [`CharacterRoot`](../../world/layers/mobs/characters/lib/src/member.rs)
 child, so an [`Npc`](../../player/lib/src/identity.rs) holds the same way as the
-player. Controlled fire consumes actor-addressed
+player. Packed NPCs carry [`PackedFirearmPose`](src/packed.rs) on this heading
+child. The capsule sets the anchor while the actual gun supplies the trigger
+and grip positions for the GPU pose, plus the barrel for targeting and fire.
+
+Controlled fire consumes actor-addressed
 [`EquippedItemUse`](../equipment/src/dispatch.rs) (D1) and
 cancels a held trigger from actor-addressed routing events on capture,
 disconnect, reassignment, or removal. The fire clock lives in
@@ -59,5 +63,12 @@ Lasers emit recoil `0` and do not kick. Default spawn is a
 damage. Connected pads rumble on that same fire and hit-confirm: faster
 projectiles are shorter, higher DPC (and headshots) are heavier. Lasers stay a
 low constant pulse while the beam is up. Mouse and keyboard do not rumble.
+
+At equip time, [`LiveWeapon::laser_style`](src/weapon.rs) samples the kit's existing
+identity seed in a separate `ItemRng` stream. The family, palette, windings and
+wake stay with the gun across wearers. A seeded draw gives 35% of kits a solid pigment and the rest two moving colors. Faster beams pulse faster. An explicit
+non-default `LaserSpec.color` takes precedence over generated tint. To direct
+the entire effect, insert a [`LaserStyle`](../firearms/src/laser_style.rs) on
+the held weapon before firing, e.g. `LaserStyle::preset(LaserFamily::Braid)`.
 
 Does not own the capsule, follow camera, or projectile flight.

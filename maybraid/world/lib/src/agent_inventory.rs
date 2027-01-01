@@ -45,7 +45,11 @@ pub(crate) fn publish_agent_inventory(
 	};
 	if let Some((player, user)) = players.iter().next() {
 		if let Ok(bag) = bags.get(user.bag) {
-			observation.weapons = queue_ids(bag, bag.weapons.iter().copied());
+			observation.weapons = bag
+				.weapons
+				.iter()
+				.map(|row| queue_ids(bag, row.indices()).join(" + "))
+				.collect();
 			observation.skill_maps = queue_ids(bag, bag.skills.iter().copied());
 			observation.weapon = observation.weapons.first().cloned();
 			observation.skill_map = observation.skill_maps.first().cloned();

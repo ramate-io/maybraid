@@ -4,6 +4,7 @@
 //! [`presentation`].
 
 mod material;
+mod mesh;
 mod presentation;
 mod runtime;
 mod sound;
@@ -11,8 +12,9 @@ mod sound;
 use bevy::prelude::{App, Plugin};
 
 pub use material::{grenade_material, GrenadeMaterial, GrenadeMaterialPlugin};
+pub use mesh::grenade_mesh;
 pub use presentation::{
-	grenade_mesh, register_grenade_presentation, spawn_thrown_grenade, spawn_thrown_grenades,
+	register_grenade_presentation, spawn_thrown_grenade, spawn_thrown_grenades,
 };
 pub use runtime::{
 	apply_grenade_blasts, blast_amount, grenade_layers, register_grenade_runtime,

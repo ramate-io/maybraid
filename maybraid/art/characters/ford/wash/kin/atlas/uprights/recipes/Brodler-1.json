@@ -1,0 +1,12 @@
+{
+  "fit": "Brodler",
+  "palette": "ford",
+  "swap": {
+    "body": "Brodler.body.1",
+    "coat": "Brodler.coat.1",
+    "sleeves": "Brodler.sleeves.1",
+    "mantle": "Brodler.mantle.1",
+    "head": "Brodler.head.1",
+    "horns": "Brodler.horns.1"
+  }
+}

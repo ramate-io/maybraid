@@ -81,6 +81,8 @@ impl MygrColors {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MygrConfig {
 	pub eye: EyeMesh,
+	#[serde(default)]
+	pub snout: MygrMouthMesh,
 	pub hair: HairMesh,
 	pub clothing: Vec<ClothingMesh>,
 	pub colors: MygrColors,
@@ -96,6 +98,7 @@ impl MygrConfig {
 	pub fn default_preview() -> Self {
 		Self {
 			eye: EyeMesh::Standard,
+			snout: Default::default(),
 			hair: HairMesh::None,
 			clothing: Vec::new(),
 			colors: MygrColors::default(),

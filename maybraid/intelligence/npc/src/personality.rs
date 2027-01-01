@@ -17,7 +17,7 @@ use poi_intelligence::{
 	PoiVisitState,
 };
 use spotting_intelligence::{InterestLayers, SpotDirective, SpottingSettings, SpottingUser};
-use tether_intelligence::{StalkRadii, TetherIntelligenceUser, TetherObjective, install_tether};
+use tether_intelligence::{install_tether, StalkRadii, TetherIntelligenceUser, TetherObjective};
 use threat_intelligence::{ThreatDiscoveryPolicy, ThreatIntelligenceUser, ThreatKnowledge};
 use threat_management_intelligence::{ThreatManagementElement, ThreatManagementIntelligence};
 
@@ -409,6 +409,15 @@ impl PersonalitySpec {
 		meandering.visit_policy = self.visit_policy;
 		meandering.linger_secs = self.linger_secs.max(0.0);
 		meandering.selection_salt = install.selection_salt;
+		if self.kind == Personality::Grazer && install.selection_salt != 0 {
+			if let Some(TetherObjective::Tether(anchor, radius)) = idle_tether {
+				meandering.home = Some((anchor, radius));
+				// Stagger departures even when several animals reach the same patch.
+				let phase = (poi_intelligence::mix_seed(install.selection_salt) >> 40) as f32
+					/ (1_u32 << 24) as f32;
+				meandering.linger_secs *= 1. + phase;
+			}
+		}
 
 		commands.entity(entity).insert((
 			npc,

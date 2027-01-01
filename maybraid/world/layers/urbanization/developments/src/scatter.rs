@@ -55,14 +55,17 @@ impl<K: Clone> ScatterRecipe<K> {
 	/// Plan the same deterministic jittered grid inside an arbitrary 2D region.
 	///
 	/// This is the non-cell counterpart to [`Self::plan`]. Candidate centers stay
-	/// within the recipe inset; callers can apply stricter footprint containment.
+	/// within the recipe inset. Regions too narrow for the inset yield an empty plan.
+	/// Callers can apply stricter footprint containment.
 	pub fn plan_in_bounds(&self, bounds: Aabb2d, root: SeededHash) -> ScatterPlan<K> {
 		assert!(self.grid_side > 1, "scatter grid requires at least two rows");
 		assert!(!self.choices.is_empty(), "scatter recipe requires a choice");
-		assert!(
-			(bounds.max - bounds.min).min_element() >= 2.0 * self.cell_inset.max(0.0),
-			"scatter bounds must contain the requested inset"
-		);
+		// Clipped sites can be narrower than the recipe's margins. There is
+		// no legal center in that case, but the rest of the site is valid.
+		let inset = Vec2::splat(self.cell_inset.max(0.0));
+		if (bounds.min + inset).cmpgt(bounds.max - inset).any() {
+			return ScatterPlan { target_count: 0, candidates: Vec::new() };
+		}
 
 		let count_range = self.max_count.saturating_sub(self.min_count) + 1;
 		let target_count = self.min_count + (root.unit(101) * count_range as f32).floor() as usize;
@@ -219,6 +222,35 @@ mod tests {
 			);
 		}
 		Ok(())
+	}
+
+	#[test]
+	fn narrow_site_requires_room_for_both_margins() {
+		let recipe = ScatterRecipe {
+			grid_side: 2,
+			min_count: 1,
+			max_count: 1,
+			cell_inset: 3.0,
+			jitter: 1.0,
+			clearance: 0.0,
+			choices: vec![ScatterChoice {
+				kind: Kind::Enabled,
+				weight: 1.0,
+				min_footprint: 1.0,
+				max_footprint: 1.0,
+			}],
+		};
+		let plan =
+			|max| recipe.plan_in_bounds(Aabb2d { min: Vec2::ZERO, max }, SeededHash::new(42));
+		for max in [Vec2::new(5.0, 8.0), Vec2::new(8.0, 5.0)] {
+			let empty = plan(max);
+			assert_eq!(empty.target_count, 0);
+			assert!(empty.candidates.is_empty());
+		}
+		let exact = plan(Vec2::new(6.0, 8.0));
+		assert_eq!(exact.target_count, 1);
+		assert_eq!(exact.candidates.len(), 4);
+		assert!(exact.candidates.iter().all(|candidate| candidate.center.x == 3.0));
 	}
 
 	#[test]

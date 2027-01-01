@@ -1,0 +1,18 @@
+{
+  "fit": "Wumbus",
+  "palette": "ford",
+  "swap": {
+    "clasp": "clasp.tassel",
+    "head": "Wumbus.head.2",
+    "ears": "Wumbus.ears.2"
+  },
+  "dyes": {
+    "nut": "625359",
+    "bark": "403a46",
+    "clay": "a68468",
+    "toast": "d6b68d",
+    "honey": "63787b",
+    "gold": "c5884d",
+    "rust": "655257"
+  }
+}

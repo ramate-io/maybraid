@@ -1,0 +1,12 @@
+{
+  "fit": "Chupri",
+  "palette": "ford",
+  "swap": {
+    "body": "Chupri.body.1",
+    "bill": "Chupri.bill.1",
+    "crest": "Chupri.crest.1",
+    "legs": "Chupri.legs.1",
+    "wings": "Chupri.wings.1",
+    "tail": "Chupri.tail.1"
+  }
+}

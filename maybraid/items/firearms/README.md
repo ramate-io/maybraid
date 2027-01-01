@@ -32,3 +32,24 @@ cargo run -p items-playground
 ```
 
 Blender sources: [`maybraid/art/items/guns/`](../../art/items/guns/). Runtime GLBs: `maybraid/assets/items/guns/`. Firearm SFX sources: [`maybraid/art/sound-effects/weapons/firearms/`](../../art/sound-effects/weapons/firearms/). Runtime WAVs: `maybraid/assets/sound-effects/weapons/firearms/` via [`scripts/sound-effects/sync.sh`](../../../scripts/sound-effects/sync.sh).
+
+## Laser presentation
+
+A barrel-local `LaserBeam` still owns growth, the bore result and looped audio.
+On release it disappears immediately. A separate [trail](src/laser_trail.rs)
+holds four finite-lived world-space line samples. Straight extension and
+clipping leave no wake. The tip flares only on reaching a solid or shield.
+Unresolved space clips the line without reporting contact.
+
+For an authored look, insert `LaserStyle::preset(LaserFamily::Spectral)` or
+`LaserStyle::authored(LaserFamily::Braid, color)` alongside `Weapon` before
+ignition. The default for a bare laser is Needle with its original tint.
+Generated kits [choose their own style](../firearm-user/src/weapon.rs).
+Choose `LaserPalette::Solid` or `LaserPalette::Multicolor` independently of shape.
+For example, `LaserStyle::preset(LaserFamily::Filigree).with_palette(LaserPalette::Solid)`
+makes a single gold lattice with a white-hot firing line.
+All six [brush profiles](src/laser_strokes.wesl) share the same
+[vertex and fragment stages](src/laser_trail.wesl).
+
+See the [comparison scenes](../firing-range-playground/README.md#laser-trail-studies)
+and [GPU review](../../../profiling/laser-trails/README.md).

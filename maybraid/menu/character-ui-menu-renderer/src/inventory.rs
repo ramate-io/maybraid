@@ -2,6 +2,7 @@
 //! Starter Kit continue to use the shared `MenuNode` sink.
 
 use bevy::prelude::*;
+pub mod court;
 use bevy::ui_widgets::Button;
 use character_ui_menu::{
 	EquipmentChoice, GridCatalogChoice, InventoryDrawerMode, InventoryRegion, InventorySection,
@@ -13,7 +14,7 @@ use menu_components::{
 	InputPromptDevice, InventoryHudMenu, RotaryCaption, RotaryCaptionGroup, RotaryCaptionText,
 	RotaryCard, RotaryLayout, RotaryMotion, TileWrap, MENU_CLEAR, PANEL_HEADER_FONT_SIZE,
 	PANEL_ITEM_FONT_SIZE, PROMPT_PAD_NEXT_SECTION, PROMPT_PAD_PREVIOUS_SECTION,
-	PROMPT_PAD_TOGGLE_DRAWER, TEXT_YELLOW, TEXT_YELLOW_FAINT,
+	PROMPT_PAD_TOGGLE_DRAWER, RIVER_MIST, RIVER_PAPER,
 };
 
 use crate::sink::MenuThumbnailContext;
@@ -285,6 +286,46 @@ pub const INVENTORY_GALLERY_ROW_HEIGHT: f32 = InventoryItemMetrics::PLAY.gallery
 pub const INVENTORY_GALLERY_VISIBLE_ROWS: usize = InventoryItemMetrics::PLAY.gallery_visible_rows;
 pub const INVENTORY_GALLERY_ROW_STEP: f32 = InventoryItemMetrics::PLAY.gallery_row_step();
 
+/// The visible hand pair or map destinations, including only the next free slot.
+#[derive(Component, Default)]
+pub(crate) struct PickerTargets(pub Vec<crate::InventoryPickerSource>);
+
+/// One selectable row index for an exclusive tool, two adjacent indices for
+/// blades and empty slots. Use the same plan for rendering and controller focus.
+struct EquippedLine<'a, E> {
+	ordinal: usize,
+	first: Option<&'a EquipmentChoice<E>>,
+	second: Option<&'a EquipmentChoice<E>>,
+	split: bool,
+}
+impl<E> EquippedLine<'_, E> {
+	fn occupied(&self) -> bool {
+		self.first.is_some() || self.second.is_some()
+	}
+}
+fn equipped_lines<E>(
+	section: InventorySection,
+	choices: &[EquipmentChoice<E>],
+	capacity: usize,
+	interactive: bool,
+) -> Vec<EquippedLine<'_, E>> {
+	let hands = interactive && section == InventorySection::Tools;
+	let mut remaining = choices.iter().peekable();
+	(0..capacity)
+		.map(|row| {
+			let ordinal = if hands { row * 2 } else { row };
+			let split = hands && remaining.peek().is_none_or(|choice| choice.tool_cell.is_some());
+			if split {
+				let first = remaining.next_if(|c| c.tool_cell == Some(ordinal));
+				let second = remaining.next_if(|c| c.tool_cell == Some(ordinal + 1));
+				EquippedLine { ordinal, first, second, split }
+			} else {
+				EquippedLine { ordinal, first: remaining.next(), second: None, split }
+			}
+		})
+		.collect()
+}
+
 /// Rebuild the inventory shell and return its preview slot and two focus roots.
 pub fn fill_inventory_screen<E: Copy + Send + Sync + 'static, C: MenuThumbnailContext>(
 	commands: &mut Commands,
@@ -297,18 +338,77 @@ pub fn fill_inventory_screen<E: Copy + Send + Sync + 'static, C: MenuThumbnailCo
 	session: &InventoryMenuSession,
 	thumbnails: &mut C,
 ) -> InventoryScreenSlots {
+	fill_inventory_with_details(
+		commands,
+		viewport,
+		fonts,
+		assets,
+		device,
+		node,
+		interactive,
+		session,
+		thumbnails,
+		&court::InventoryDetails::default(),
+	)
+}
+
+pub fn fill_inventory_with_details<E: Copy + Send + Sync + 'static, C: MenuThumbnailContext>(
+	commands: &mut Commands,
+	viewport: Entity,
+	fonts: &HudFonts,
+	assets: &AssetServer,
+	device: InputPromptDevice,
+	node: &MenuNode<E>,
+	interactive: bool,
+	session: &InventoryMenuSession,
+	thumbnails: &mut C,
+	details: &court::InventoryDetails,
+) -> InventoryScreenSlots {
 	let mut slots = InventoryScreenSlots {
 		preview: Entity::PLACEHOLDER,
 		menus: [Entity::PLACEHOLDER; 2],
 		item_count: [0; 2],
 		focused_index: [None; 2],
 	};
-	let (choices, equipment, capacity) = section_data(node, session.section).unwrap_or_default();
-	let folders = InventorySection::ALL.map(|section| {
+	let (mut choices, equipment, capacity) =
+		section_data(node, session.section).unwrap_or_default();
+	let styled = interactive && details.height > 0.;
+	if styled && session.section == InventorySection::Tools {
+		choices.sort_by_key(|choice| {
+			let info = choice.item_key.and_then(|i| details.items.get(i));
+			(
+				info.is_none_or(|i| i.blade.is_none()),
+				info.filter(|i| i.blade.is_some()).map(|i| &i.short),
+			)
+		});
+	}
+	let data = InventorySection::ALL.map(|section| {
 		let (_, equipment, capacity) = section_data(node, section).unwrap_or_default();
 		(section, equipment, capacity)
 	});
-	let metrics = InventoryItemMetrics::for_interactive(interactive);
+	let folders = data.each_ref().map(|(section, items, capacity)| {
+		let lines = equipped_lines(*section, items, *capacity, interactive);
+		let count = lines.iter().filter(|line| line.occupied()).count();
+		(*section, lines, count)
+	});
+	let design = court::Design {
+		assets,
+		section: session.section,
+		first: folders.each_ref().map(|(_, lines, _)| {
+			lines.first().and_then(|line| line.first).map(|c| InventoryItemKey {
+				index: c.item_key,
+				region: InventoryRegion::Equipped,
+				equipped: true,
+			})
+		}),
+		details,
+		face: &fonts.semibold,
+		serif: details.serif.as_ref().unwrap_or(&fonts.semibold),
+	};
+	let mut metrics = InventoryItemMetrics::for_interactive(interactive);
+	if interactive {
+		metrics = court::metrics(metrics, session.section, details);
+	}
 	let Ok(mut root) = commands.get_entity(viewport) else {
 		return slots;
 	};
@@ -340,6 +440,36 @@ pub fn fill_inventory_screen<E: Copy + Send + Sync + 'static, C: MenuThumbnailCo
 		.unwrap_or(equipped_memory.focused_ordinal);
 	// Dense domain orders can fill the next empty slot without creating holes.
 	let picker_open = interactive && session.picker_source.is_some();
+	let mut targets = PickerTargets::default();
+	if let Some(source) = session.picker_source.filter(|_| interactive) {
+		let (section, lines, occupied) = &folders[session.section.index()];
+		for line in lines.iter().take(occupied + 1) {
+			if *section != InventorySection::Skills
+				&& !(*section == InventorySection::Tools
+					&& line.split && line.ordinal / 2 == source.ordinal / 2)
+			{
+				continue;
+			}
+			for (side, item) in [line.first, line.second]
+				.into_iter()
+				.take(1 + usize::from(line.split))
+				.enumerate()
+			{
+				targets.0.push(crate::InventoryPickerSource {
+					ordinal: line.ordinal + side,
+					item: item.map(|c| InventoryItemKey {
+						index: c.item_key,
+						region: InventoryRegion::Equipped,
+						equipped: true,
+					}),
+					attempted_item: None,
+				});
+			}
+		}
+	}
+	let can_cycle = targets.0.len() > 1;
+	root.insert(targets);
+
 	let drawer_visible = !interactive || picker_open;
 	let aiop_focus_capacity = if interactive {
 		(equipment.len() + 1).min(capacity)
@@ -348,13 +478,14 @@ pub fn fill_inventory_screen<E: Copy + Send + Sync + 'static, C: MenuThumbnailCo
 	};
 	let mut left_rows = Vec::new();
 	if interactive {
-		for (section, equipment, capacity) in &folders {
+		for (section, lines, count) in &folders {
 			left_rows.push(InventoryLeftFocus::Header(*section));
 			if session.expanded_section == Some(*section) {
-				left_rows.extend(
-					(0..(equipment.len() + 1).min(*capacity))
-						.map(|ordinal| InventoryLeftFocus::Slot { section: *section, ordinal }),
-				);
+				for line in lines.iter().take(count + 1) {
+					for ordinal in line.ordinal..=line.ordinal + usize::from(line.split) {
+						left_rows.push(InventoryLeftFocus::Slot { section: *section, ordinal });
+					}
+				}
 			}
 		}
 	}
@@ -378,8 +509,8 @@ pub fn fill_inventory_screen<E: Copy + Send + Sync + 'static, C: MenuThumbnailCo
 				min_height: Val::Px(0.0),
 				flex_direction: FlexDirection::Column,
 				position_type: PositionType::Relative,
-				row_gap: Val::Px(8.0),
-				padding: UiRect::all(Val::Px(12.0)),
+				row_gap: Val::Px(0.),
+				padding: UiRect::all(Val::Px(if interactive { 0. } else { 12. })),
 				overflow: Overflow::clip(),
 				..default()
 			},
@@ -397,21 +528,30 @@ pub fn fill_inventory_screen<E: Copy + Send + Sync + 'static, C: MenuThumbnailCo
 			main.with_children(|main| {
 				let mut aiop = main.spawn((
 					InventoryAIOPPanel,
-					metrics.equipped_panel_node(),
+					if interactive {
+						court::rect(0., 0., 100., 100.)
+					} else {
+						metrics.equipped_panel_node()
+					},
 					Pickable::IGNORE,
 				));
 				slots.item_count[1] = left_count;
 				slots.focused_index[1] = bounded_focus(left_focus, left_count);
 				let equipped_count = format!("{}/{}", equipment.len().min(capacity), capacity);
 				aiop.with_children(|aiop| {
-					spawn_header_line(
-						aiop,
-						fonts,
-						"Equipped Items",
-						(!interactive).then_some(equipped_count.as_str()),
-						PANEL_ITEM_FONT_SIZE,
-						TEXT_YELLOW,
-					);
+					if interactive {
+						let (_, lines, count) = &folders[session.section.index()];
+						court::titles(aiop, &design, session, *count, lines.len());
+					} else {
+						spawn_header_line(
+							aiop,
+							fonts,
+							"Equipped Items",
+							(!interactive).then_some(equipped_count.as_str()),
+							PANEL_ITEM_FONT_SIZE,
+							RIVER_PAPER,
+						);
+					}
 					let mut list_root = aiop.spawn((
 						InventoryScreenArea(InventoryRegion::Equipped),
 						InventoryHudMenu,
@@ -439,14 +579,13 @@ pub fn fill_inventory_screen<E: Copy + Send + Sync + 'static, C: MenuThumbnailCo
 					slots.menus[1] = list_root.id();
 					list_root.with_children(|list| {
 						let mut menu_index = 0;
-						for (section, equipment, capacity) in &folders {
+						for (section, lines, count) in &folders {
+							let capacity = lines.len();
 							if interactive {
-								spawn_inventory_folder_header(
+								court::category(
 									list,
-									fonts,
+									&design,
 									*section,
-									equipment.len().min(*capacity),
-									*capacity,
 									session.expanded_section == Some(*section),
 									slots.menus[1],
 									menu_index,
@@ -458,81 +597,178 @@ pub fn fill_inventory_screen<E: Copy + Send + Sync + 'static, C: MenuThumbnailCo
 							} else if *section != session.section {
 								continue;
 							}
-							let focus_capacity = if interactive {
-								(equipment.len() + 1).min(*capacity)
-							} else {
-								equipment.len().min(*capacity)
+							let mut render_lines = |list: &mut ChildSpawnerCommands| {
+								let weights = |line: &EquippedLine<E>| {
+									if !line.occupied() {
+										0.68
+									} else if line.split {
+										1.88
+									} else {
+										1.
+									}
+								};
+								let budget =
+									if *section == InventorySection::Tools { 0.565 } else { 0.631 };
+								let total: f32 = lines.iter().take(count + 1).map(weights).sum();
+								let unit = details.height
+									* (budget / total.max(1.)).min(
+										if *section == InventorySection::Tools {
+											0.154
+										} else {
+											0.135
+										},
+									);
+								for (row, line) in lines.iter().enumerate() {
+									if interactive && row > *count {
+										break;
+									}
+									let active = interactive && row <= *count;
+									let mut metrics = metrics;
+									if interactive
+										&& *section == InventorySection::Tools
+										&& line.occupied() && line.split
+									{
+										metrics.equipped_row_height *= 1.28;
+									}
+									let mut draw =
+										|parent: &mut ChildSpawnerCommands,
+										 side: usize,
+										 choice: Option<&EquipmentChoice<E>>| {
+											let ordinal = line.ordinal + side;
+											if let Some(choice) = choice {
+												spawn_equipped_slot(
+													parent,
+													fonts,
+													choice,
+													*section,
+													ordinal,
+													capacity,
+													menu_index,
+													interactive,
+													metrics,
+													thumbnails,
+													slots.menus[1],
+													styled.then_some(&design),
+												);
+											} else {
+												spawn_empty_slot(
+													parent,
+													fonts,
+													*section,
+													ordinal,
+													capacity,
+													menu_index,
+													slots.menus[1],
+													active,
+													metrics,
+													line.split,
+													styled.then_some(&design),
+													!line.occupied(),
+												);
+											}
+											if active || (!interactive && choice.is_some()) {
+												menu_index += 1;
+											}
+										};
+									if styled {
+										court::row(
+											list,
+											&design,
+											row,
+											unit * weights(line),
+											|cells| {
+												draw(cells, 0, line.first);
+												if line.split {
+													draw(cells, 1, line.second);
+												}
+											},
+										);
+									} else if line.split {
+										list.spawn((
+											Node {
+												width: Val::Percent(100.),
+												column_gap: Val::Px(6.),
+												flex_shrink: 0.,
+												align_items: AlignItems::Center,
+												..default()
+											},
+											Pickable::IGNORE,
+										))
+										.with_children(|cells| {
+											spawn_inventory_rank_badge(
+												cells,
+												fonts,
+												(row + 1) as u8,
+												metrics.equipped_rank_size,
+												false,
+											);
+											draw(cells, 0, line.first);
+											draw(cells, 1, line.second);
+										});
+									} else {
+										draw(list, 0, line.first);
+									}
+								}
 							};
-							for ordinal in 0..*capacity {
-								if let Some(choice) = equipment.get(ordinal) {
-									spawn_equipped_slot(
-										list,
-										fonts,
-										choice,
-										*section,
-										ordinal,
-										*capacity,
-										menu_index,
-										interactive,
-										metrics,
-										thumbnails,
-										slots.menus[1],
-									);
-								} else {
-									// Only the next dense slot exposes an actionable plus.
-									spawn_empty_slot(
-										list,
-										fonts,
-										*section,
-										ordinal,
-										*capacity,
-										menu_index,
-										slots.menus[1],
-										interactive && ordinal < focus_capacity,
-										metrics,
-									);
-								}
-								if ordinal < focus_capacity {
-									menu_index += 1;
-								}
+							if interactive {
+								list.spawn((
+									Node {
+										flex_direction: FlexDirection::Column,
+										row_gap: Val::Vh(if styled { 0. } else { 1. }),
+										overflow: Overflow::scroll_y(),
+										..court::rect(
+											65.6,
+											24.,
+											29.9,
+											if *section == InventorySection::Tools {
+												57.
+											} else {
+												64.
+											},
+										)
+									},
+									HudScrollViewport,
+									ScrollPosition::default(),
+									Pickable::default(),
+								))
+								.with_children(&mut render_lines);
+							} else {
+								render_lines(list);
 							}
 						}
 					});
-					aiop.spawn((
-						InventoryAIOPDim,
+					if interactive && session.expanded_section == Some(InventorySection::Tools) {
+						court::readout(aiop, &design, slots.menus[1]);
+					}
+				});
+				let mut center = main.spawn((
+					Pickable::IGNORE,
+					if interactive {
+						court::rect(0., 0., 100., 100.)
+					} else {
 						Node {
-							position_type: PositionType::Absolute,
-							left: Val::Px(0.0),
-							top: Val::Px(0.0),
-							width: Val::Percent(100.0),
-							height: Val::Percent(100.0),
+							width: Val::Percent(74.0),
+							min_width: Val::Px(0.0),
+							min_height: Val::Px(0.0),
+							flex_grow: 1.0,
+							flex_direction: FlexDirection::Column,
+							row_gap: Val::Px(8.0),
 							..default()
-						},
-						BackgroundColor(Color::srgba(0.10, 0.12, 0.14, 0.25)),
-						ZIndex(1000),
-						if picker_open { Visibility::Inherited } else { Visibility::Hidden },
-						Pickable::IGNORE,
-					));
-				});
-
-				let mut center = main.spawn(Node {
-					width: Val::Percent(74.0),
-					min_width: Val::Px(0.0),
-					min_height: Val::Px(0.0),
-					flex_grow: 1.0,
-					flex_direction: FlexDirection::Column,
-					row_gap: Val::Px(8.0),
-					..default()
-				});
+						}
+					},
+				));
 				center.with_children(|right| {
-					spawn_inventory_header(
-						right,
-						fonts,
-						assets,
-						session.section,
-						session.drawer,
-						!interactive,
-					);
+					if !interactive {
+						spawn_inventory_header(
+							right,
+							fonts,
+							assets,
+							session.section,
+							session.drawer,
+							!interactive,
+							session.picker_source.map(|s| s.ordinal),
+						);
+					}
 					let preview_node = if interactive {
 						Node {
 							width: Val::Percent(100.0),
@@ -549,26 +785,71 @@ pub fn fill_inventory_screen<E: Copy + Send + Sync + 'static, C: MenuThumbnailCo
 						// item tiles.
 						Node { display: Display::None, ..default() }
 					};
-					slots.preview = right
-						.spawn((InventoryCharacterPreviewSlot, preview_node, Pickable::IGNORE))
-						.id();
+					right
+						.spawn((
+							if interactive {
+								Node {
+									flex_direction: FlexDirection::Column,
+									..court::rect(26., -4.6, 38., 100.)
+								}
+							} else {
+								Node { display: Display::None, ..default() }
+							},
+							Pickable::IGNORE,
+						))
+						.with_children(|frame| {
+							slots.preview = frame
+								.spawn((
+									InventoryCharacterPreviewSlot,
+									preview_node,
+									Pickable::IGNORE,
+								))
+								.id();
+						});
+					let tapestry = interactive && session.section == InventorySection::Skills;
+					let mut backdrop = right.spawn((
+						InventoryAIOPDim,
+						court::rect(0., 0., 100., 100.),
+						if picker_open { Visibility::Inherited } else { Visibility::Hidden },
+						Pickable::default(),
+					));
+					let mut detail = None;
+					if interactive {
+						backdrop.insert(BackgroundColor(if tapestry {
+							court::DUSK
+						} else {
+							court::INK
+						}));
+						backdrop.with_children(|panel| {
+							detail = Some(court::picker(
+								panel, fonts, session, &choices, &equipment, &design, thumbnails,
+								can_cycle, device,
+							));
+						});
+					}
 					let mut drawer = right.spawn((
 						InventoryDrawerPresentation,
 						if drawer_visible { Visibility::Inherited } else { Visibility::Hidden },
-						metrics.drawer_node(session.drawer, drawer_visible),
+						if interactive {
+							court::drawer(metrics, session.drawer, drawer_visible, tapestry)
+						} else {
+							metrics.drawer_node(session.drawer, drawer_visible)
+						},
 						Pickable::IGNORE,
 					));
 					slots.item_count[0] = choices.len();
 					slots.focused_index[0] = bounded_focus(drawer_focus, choices.len());
 					drawer.with_children(|drawer| {
-						spawn_header_line(
-							drawer,
-							fonts,
-							"Pick Items",
-							Some(&format!("{} owned", choices.len())),
-							PANEL_ITEM_FONT_SIZE,
-							TEXT_YELLOW,
-						);
+						if !interactive {
+							spawn_header_line(
+								drawer,
+								fonts,
+								"Pick Items",
+								Some(&format!("{} owned", choices.len())),
+								PANEL_ITEM_FONT_SIZE,
+								RIVER_PAPER,
+							);
+						}
 						slots.menus[0] = match session.drawer {
 							InventoryDrawerMode::Rotary => spawn_rotary_carousel(
 								drawer,
@@ -592,20 +873,30 @@ pub fn fill_inventory_screen<E: Copy + Send + Sync + 'static, C: MenuThumbnailCo
 								thumbnails,
 								session.region == InventoryRegion::Drawer,
 								drawer_memory.gallery_scroll,
+								styled.then_some(&design),
+								&equipment,
 							),
 						};
+						if let Some((entity, mut inspector)) = detail {
+							inspector.menu = slots.menus[0];
+							drawer.commands().entity(entity).insert(inspector);
+						}
 					});
 				});
 			});
 			if interactive {
-				spawn_inventory_footer_row(screen, fonts, assets, device, metrics);
+				if styled {
+					court::footer(screen, &design, session, device, can_cycle);
+				} else {
+					spawn_inventory_footer_row(screen, fonts, assets, device, metrics);
+				}
 			}
 		});
 	});
 	slots
 }
 
-/// Show the picker in place, allowing the preview to fill its space when closed.
+/// Keep the full picker and its input surface hidden while browsing the loadout.
 pub(crate) fn sync_inventory_presentation(
 	sessions: Query<(&InventoryMenuSession, Has<InventoryScreenReadOnly>)>,
 	parents: Query<&ChildOf>,
@@ -632,73 +923,6 @@ pub(crate) fn sync_inventory_presentation(
 	}
 }
 
-/// Folder rows share the equipped list so navigation and scrolling include headers.
-fn spawn_inventory_folder_header(
-	parent: &mut ChildSpawnerCommands,
-	fonts: &HudFonts,
-	section: InventorySection,
-	equipped: usize,
-	capacity: usize,
-	expanded: bool,
-	menu: Entity,
-	index: usize,
-) {
-	parent
-		.spawn((
-			Button::default(),
-			bevy::picking::hover::Hovered::default(),
-			InventoryFolderHeader(section),
-			HudMenuItem { menu, index },
-			HoverTile { equipped: false, preserve_fill: false, face: TEXT_YELLOW },
-			Node {
-				width: Val::Percent(100.0),
-				height: Val::Px(38.0),
-				min_height: Val::Px(38.0),
-				flex_shrink: 0.0,
-				padding: UiRect::axes(Val::Px(6.0), Val::Px(4.0)),
-				flex_direction: FlexDirection::Row,
-				align_items: AlignItems::Center,
-				column_gap: Val::Px(6.0),
-				border_radius: BorderRadius::all(Val::Px(8.0)),
-				..default()
-			},
-			BorderColor::all(Color::NONE),
-			BackgroundColor(Color::NONE),
-			InventoryFolderHeader::focus_outline(),
-		))
-		.with_children(|header| {
-			header.spawn((
-				TileWrap,
-				// ASCII folder indicators are supported by the shared HUD font.
-				Text::new(if expanded { "-" } else { "+" }),
-				fonts.item(18.0),
-				TextColor(TEXT_YELLOW),
-				Node { min_width: Val::Px(14.0), ..default() },
-				Pickable::IGNORE,
-			));
-			let label = match section {
-				InventorySection::Skills => "Skills",
-				InventorySection::Lubikan => "Lubikans",
-				_ => section.label(),
-			};
-			header.spawn((
-				TileWrap,
-				Text::new(label),
-				fonts.item(PANEL_ITEM_FONT_SIZE),
-				TextColor(TEXT_YELLOW),
-				Node { flex_grow: 1.0, min_width: Val::Px(0.0), ..default() },
-				Pickable::IGNORE,
-			));
-			header.spawn((
-				TileWrap,
-				Text::new(format!("{equipped}/{capacity}")),
-				fonts.item(12.0),
-				TextColor(TEXT_YELLOW_FAINT),
-				Pickable::IGNORE,
-			));
-		});
-}
-
 fn spawn_inventory_header(
 	parent: &mut ChildSpawnerCommands,
 	fonts: &HudFonts,
@@ -706,7 +930,16 @@ fn spawn_inventory_header(
 	section: InventorySection,
 	drawer: InventoryDrawerMode,
 	section_controls: bool,
+	tool_cell: Option<usize>,
 ) {
+	let title = match (section, tool_cell) {
+		(InventorySection::Tools, Some(cell)) => format!(
+			"Slot {}  ·  {} hand",
+			cell / 2 + 1,
+			if cell % 2 == 0 { "Left" } else { "Right" }
+		),
+		_ => section.label().to_owned(),
+	};
 	parent
 		.spawn((
 			Node {
@@ -750,10 +983,10 @@ fn spawn_inventory_header(
 					spawn_header_line(
 						title_row,
 						fonts,
-						section.label(),
+						&title,
 						None,
 						PANEL_HEADER_FONT_SIZE,
-						TEXT_YELLOW,
+						RIVER_PAPER,
 					);
 					if section_controls {
 						spawn_inventory_icon_button(
@@ -794,7 +1027,7 @@ fn spawn_inventory_header(
 					mode.spawn((
 						Text::new(label),
 						fonts.item(15.0),
-						TextColor(TEXT_YELLOW_FAINT),
+						TextColor(RIVER_MIST),
 						Pickable::IGNORE,
 					));
 				});
@@ -876,7 +1109,7 @@ fn spawn_rotary_carousel<E: Copy + Send + Sync + 'static, C: MenuThumbnailContex
 	active: bool,
 ) -> Entity {
 	if choices.is_empty() {
-		return spawn_empty_drawer(parent, fonts, active);
+		return spawn_empty_drawer(parent, fonts, active, false);
 	}
 	let layout = metrics.rotary_layout();
 	let mut carousel_entity = parent.spawn((
@@ -943,9 +1176,16 @@ fn spawn_gallery<E: Copy + Send + Sync + 'static, C: MenuThumbnailContext>(
 	thumbnails: &mut C,
 	active: bool,
 	saved_scroll_rows: usize,
+	design: Option<&court::Design>,
+	equipment: &[EquipmentChoice<E>],
 ) -> Entity {
 	if choices.is_empty() {
-		return spawn_empty_drawer(parent, fonts, active);
+		return spawn_empty_drawer(
+			parent,
+			fonts,
+			active,
+			interactive && section != InventorySection::Skills,
+		);
 	}
 	let mut scroll = parent.spawn((
 		InventoryScreenArea(InventoryRegion::Drawer),
@@ -988,6 +1228,12 @@ fn spawn_gallery<E: Copy + Send + Sync + 'static, C: MenuThumbnailContext>(
 						InventoryTile { section, region: InventoryRegion::Drawer, ordinal },
 						HudMenuItem { index: ordinal, menu },
 					);
+					if let Some(style) = design {
+						court::gallery_card(
+							grid, style, choice, base, key, image.0, image.2, metrics, equipment,
+						);
+						continue;
+					}
 					spawn_compact_gallery_tile(
 						grid,
 						fonts,
@@ -1077,7 +1323,7 @@ fn spawn_rotary_button<E: Copy + Send + Sync + 'static>(
 	layout: RotaryLayout,
 	extra: impl Bundle,
 ) {
-	let face = if choice.selected { TEXT_YELLOW } else { TEXT_YELLOW_FAINT };
+	let face = if choice.selected { RIVER_PAPER } else { RIVER_MIST };
 	parent
 		.spawn((
 			Button::default(),
@@ -1187,7 +1433,7 @@ fn spawn_rotary_button<E: Copy + Send + Sync + 'static>(
 								TileWrap,
 								Text::new(choice.detail.clone()),
 								fonts.item(metrics.rotary_detail_px),
-								TextColor(TEXT_YELLOW_FAINT),
+								TextColor(RIVER_MIST),
 								TextLayout::new(
 									bevy::text::Justify::Center,
 									bevy::text::LineBreak::WordOrCharacter,
@@ -1260,96 +1506,91 @@ fn spawn_compact_gallery_button<E: Copy + Send + Sync + 'static>(
 	metrics: InventoryItemMetrics,
 	extra: impl Bundle,
 ) {
-	let face = if choice.selected { TEXT_YELLOW } else { TEXT_YELLOW_FAINT };
-	parent
-		.spawn((
-			Button::default(),
-			bevy::picking::hover::Hovered::default(),
-			HoverTile { equipped: choice.selected, preserve_fill: false, face },
-			extra,
+	let light = !metrics.drawer_grows && metrics.gallery_columns == 4;
+	let face = if light {
+		court::INK
+	} else if choice.selected {
+		RIVER_PAPER
+	} else {
+		RIVER_MIST
+	};
+	let mut button = parent.spawn((
+		Button::default(),
+		bevy::picking::hover::Hovered::default(),
+		extra,
+		Node {
+			width: Val::Percent(100.0),
+			height: Val::Px(metrics.gallery_row_height),
+			min_height: Val::Px(metrics.gallery_row_height),
+			flex_shrink: 0.0,
+			min_width: Val::Px(0.0),
+			padding: UiRect::axes(Val::Px(2.0), Val::Px(1.0)),
+			flex_direction: FlexDirection::Column,
+			justify_content: JustifyContent::Center,
+			align_items: AlignItems::Center,
+			row_gap: Val::Px(1.0),
+			border: UiRect::all(Val::Px(1.0)),
+			overflow: Overflow::clip(),
+			..default()
+		},
+		BorderColor::all(if choice.selected { RIVER_PAPER } else { Color::NONE }),
+		BackgroundColor(if light { Color::srgb(0.89, 0.83, 0.715) } else { Color::NONE }),
+		Outline::new(Val::Px(2.0), Val::Px(2.0), Color::NONE),
+	));
+	button.insert(HoverTile { equipped: choice.selected, preserve_fill: false, face });
+	button.with_children(|tile| {
+		if let Some(rank) = current_equipped_rank(choice) {
+			spawn_inventory_rank_badge(tile, fonts, rank, metrics.gallery_rank_size, true);
+		}
+		let mut image_slot = tile.spawn((
+			InventoryItemArt { px: metrics.gallery_art_size },
 			Node {
-				width: Val::Percent(100.0),
-				height: Val::Px(metrics.gallery_row_height),
-				min_height: Val::Px(metrics.gallery_row_height),
+				width: Val::Px(metrics.gallery_art_size),
+				height: Val::Px(metrics.gallery_art_size),
 				flex_shrink: 0.0,
-				min_width: Val::Px(0.0),
-				padding: UiRect::axes(Val::Px(2.0), Val::Px(1.0)),
-				flex_direction: FlexDirection::Column,
 				justify_content: JustifyContent::Center,
 				align_items: AlignItems::Center,
-				row_gap: Val::Px(1.0),
-				border: UiRect::all(Val::Px(1.0)),
-				overflow: Overflow::clip(),
+				position_type: PositionType::Relative,
 				..default()
 			},
-			BorderColor::all(if choice.selected { TEXT_YELLOW } else { Color::NONE }),
-			BackgroundColor(Color::NONE),
-			Outline::new(Val::Px(2.0), Val::Px(2.0), Color::NONE),
-		))
-		.with_children(|tile| {
-			if let Some(rank) = current_equipped_rank(choice) {
-				spawn_inventory_rank_badge(tile, fonts, rank, metrics.gallery_rank_size, true);
-			}
-			let mut image_slot = tile.spawn((
-				InventoryItemArt { px: metrics.gallery_art_size },
-				Node {
-					width: Val::Px(metrics.gallery_art_size),
-					height: Val::Px(metrics.gallery_art_size),
-					flex_shrink: 0.0,
-					justify_content: JustifyContent::Center,
-					align_items: AlignItems::Center,
-					position_type: PositionType::Relative,
-					..default()
-				},
-				Pickable::IGNORE,
-			));
-			if let Some(camera) = viewport {
-				image_slot.with_children(|slot| {
-					slot.spawn((
-						bevy::ui::widget::ViewportNode::new(camera),
-						Node {
-							width: Val::Percent(100.0),
-							height: Val::Percent(100.0),
-							..default()
-						},
-						Pickable::IGNORE,
-					));
-				});
-			} else if let Some(image) = thumbnail {
-				image_slot.with_children(|slot| {
-					slot.spawn((
-						ImageNode { image, color: tint, ..default() },
-						Node {
-							width: Val::Percent(100.0),
-							height: Val::Percent(100.0),
-							..default()
-						},
-						Pickable::IGNORE,
-					));
-				});
-			} else if choice.path.is_empty() {
-				image_slot.insert(BackgroundColor(inventory_color(choice.preview)));
-			}
-			tile.spawn((
-				TileWrap,
-				Text::new(choice.label.clone()),
-				fonts.item(metrics.gallery_label_px),
-				TextColor(face),
-				TextLayout::new(
-					bevy::text::Justify::Center,
-					bevy::text::LineBreak::WordOrCharacter,
-				),
-				bevy::text::TextBounds::UNBOUNDED,
-				Node {
-					width: Val::Percent(100.0),
-					flex_grow: 1.0,
-					min_width: Val::Px(0.0),
-					min_height: Val::Px(0.0),
-					..default()
-				},
-				Pickable::IGNORE,
-			));
-		});
+			Pickable::IGNORE,
+		));
+		if let Some(camera) = viewport {
+			image_slot.with_children(|slot| {
+				slot.spawn((
+					bevy::ui::widget::ViewportNode::new(camera),
+					Node { width: Val::Percent(100.0), height: Val::Percent(100.0), ..default() },
+					Pickable::IGNORE,
+				));
+			});
+		} else if let Some(image) = thumbnail {
+			image_slot.with_children(|slot| {
+				slot.spawn((
+					ImageNode { image, color: tint, ..default() },
+					Node { width: Val::Percent(100.0), height: Val::Percent(100.0), ..default() },
+					Pickable::IGNORE,
+				));
+			});
+		} else if choice.path.is_empty() {
+			image_slot.insert(BackgroundColor(inventory_color(choice.preview)));
+		}
+		tile.spawn((
+			TileWrap,
+			Text::new(choice.label.split_once(" · ").map_or(choice.label.as_str(), |(_, n)| n)),
+			fonts.item(metrics.gallery_label_px),
+			TextColor(face),
+			TextLayout::new(bevy::text::Justify::Center, bevy::text::LineBreak::WordOrCharacter),
+			bevy::text::TextBounds::UNBOUNDED,
+			Node {
+				width: Val::Percent(100.0),
+				flex_grow: 1.0,
+				min_width: Val::Px(0.0),
+				min_height: Val::Px(0.0),
+				..default()
+			},
+			Pickable::IGNORE,
+		));
+	});
 }
 
 fn spawn_equipped_slot<E: Copy + Send + Sync + 'static, C: MenuThumbnailContext>(
@@ -1364,8 +1605,12 @@ fn spawn_equipped_slot<E: Copy + Send + Sync + 'static, C: MenuThumbnailContext>
 	metrics: InventoryItemMetrics,
 	thumbnails: &mut C,
 	menu: Entity,
+	style: Option<&court::Design>,
 ) {
 	let tile = &choice.tile;
+	let split = choice.tool_cell.is_some();
+
+	let art_size = if split { metrics.equipped_art_size * 0.90 } else { metrics.equipped_art_size };
 	let key = InventoryItemKey {
 		index: choice.item_key,
 		equipped: true,
@@ -1384,27 +1629,30 @@ fn spawn_equipped_slot<E: Copy + Send + Sync + 'static, C: MenuThumbnailContext>
 		},
 	);
 	let (thumbnail, viewport, tint) = image;
-	let face = if tile.selected { TEXT_YELLOW } else { TEXT_YELLOW_FAINT };
+	let face = if tile.selected { RIVER_PAPER } else { RIVER_MIST };
 	let mut row = parent.spawn((
 		Button::default(),
 		bevy::picking::hover::Hovered::default(),
-		HoverTile { equipped: tile.selected, preserve_fill: false, face },
+		HoverTile { equipped: tile.selected && !interactive, preserve_fill: false, face },
 		base,
 		Node {
-			width: Val::Percent(100.0),
+			width: if split { Val::Px(0.) } else { Val::Percent(100.) },
+			flex_grow: if split { 1. } else { 0. },
+			min_width: Val::Px(0.),
 			height: Val::Px(metrics.equipped_row_height),
 			min_height: Val::Px(metrics.equipped_row_height),
 			flex_shrink: 0.0,
 			padding: UiRect::axes(Val::Px(6.0), Val::Px(4.0)),
 			flex_direction: FlexDirection::Row,
+
 			align_items: AlignItems::Center,
-			column_gap: Val::Px(8.0),
+			column_gap: Val::Px(if split { 4. } else { 8. }),
 			border: UiRect::all(Val::Px(1.0)),
 			overflow: Overflow::clip(),
 			position_type: PositionType::Relative,
 			..default()
 		},
-		BorderColor::all(if tile.selected { TEXT_YELLOW } else { Color::NONE }),
+		BorderColor::all(if tile.selected { RIVER_PAPER } else { Color::NONE }),
 		BackgroundColor(Color::NONE),
 		Outline::new(Val::Px(2.0), Val::Px(2.0), Color::NONE),
 	));
@@ -1413,8 +1661,12 @@ fn spawn_equipped_slot<E: Copy + Send + Sync + 'static, C: MenuThumbnailContext>
 			row.insert(MenuButton(event));
 		}
 	}
+	if let Some(style) = style {
+		court::slot(&mut row, style, Some(choice), ordinal, split, false, thumbnail, tint);
+		return;
+	}
 	row.with_children(|row| {
-		if let Some(rank) = tile.rank {
+		if let Some(rank) = tile.rank.filter(|_| !split) {
 			spawn_inventory_rank_badge(
 				row,
 				fonts,
@@ -1424,12 +1676,12 @@ fn spawn_equipped_slot<E: Copy + Send + Sync + 'static, C: MenuThumbnailContext>
 			);
 		}
 		let mut image_slot = row.spawn((
-			InventoryItemArt { px: metrics.equipped_art_size },
+			InventoryItemArt { px: art_size },
 			Node {
-				width: Val::Px(metrics.equipped_art_size),
-				height: Val::Px(metrics.equipped_art_size),
-				min_width: Val::Px(metrics.equipped_art_size),
-				min_height: Val::Px(metrics.equipped_art_size),
+				width: Val::Px(art_size),
+				height: Val::Px(art_size),
+				min_width: Val::Px(art_size),
+				min_height: Val::Px(art_size),
 				flex_shrink: 0.0,
 				position_type: PositionType::Relative,
 				justify_content: JustifyContent::Center,
@@ -1457,7 +1709,9 @@ fn spawn_equipped_slot<E: Copy + Send + Sync + 'static, C: MenuThumbnailContext>
 		} else if tile.path.is_empty() {
 			image_slot.insert(BackgroundColor(inventory_color(tile.preview)));
 		}
-		let label = if tile.detail.is_empty() {
+		let label = if split && interactive {
+			tile.label.replacen("L  ", "Left\n", 1).replacen("R  ", "Right\n", 1)
+		} else if tile.detail.is_empty() || interactive {
 			tile.label.clone()
 		} else {
 			format!("{}  ·  {}", tile.label, tile.detail)
@@ -1465,11 +1719,15 @@ fn spawn_equipped_slot<E: Copy + Send + Sync + 'static, C: MenuThumbnailContext>
 		row.spawn((
 			TileWrap,
 			Text::new(label),
-			fonts.item(metrics.equipped_label_px),
+			fonts.item(if interactive && tile.label.chars().count() > 23 {
+				metrics.equipped_label_px * 0.87
+			} else {
+				metrics.equipped_label_px
+			}),
 			TextColor(face),
 			TextLayout::new(bevy::text::Justify::Left, bevy::text::LineBreak::WordOrCharacter),
 			bevy::text::TextBounds::UNBOUNDED,
-			Node { flex_grow: 1.0, min_width: Val::Px(0.0), ..default() },
+			Node { flex_grow: 1., min_width: Val::Px(0.0), ..default() },
 			Pickable::IGNORE,
 		));
 	});
@@ -1518,7 +1776,7 @@ fn spawn_inventory_rank_badge(
 				..default()
 			},
 			UiTransform { rotation: Rot2::radians(angle), ..default() },
-			BackgroundColor(TEXT_YELLOW),
+			BackgroundColor(RIVER_PAPER),
 			Pickable::IGNORE,
 		));
 		badge.spawn((
@@ -1541,13 +1799,22 @@ fn spawn_empty_slot(
 	menu: Entity,
 	interactive: bool,
 	metrics: InventoryItemMetrics,
+	split: bool,
+	style: Option<&court::Design>,
+	empty_pair: bool,
 ) {
 	// Match the dim idle text used by locked TemporarilyRemoved menu rows.
-	let face = if interactive { TEXT_YELLOW } else { TEXT_YELLOW_FAINT };
+	let face = if interactive { RIVER_PAPER } else { RIVER_MIST };
 	let mut slot = parent.spawn((
 		Node {
-			width: Val::Percent(100.0),
-			min_height: Val::Px(metrics.equipped_empty_min_height),
+			width: if split { Val::Px(0.) } else { Val::Percent(100.) },
+			flex_grow: if split { 1. } else { 0. },
+			min_width: Val::Px(0.),
+			min_height: Val::Px(if split {
+				metrics.equipped_row_height
+			} else {
+				metrics.equipped_empty_min_height
+			}),
 			flex_shrink: 0.0,
 			flex_direction: FlexDirection::Row,
 			justify_content: JustifyContent::Center,
@@ -1572,11 +1839,21 @@ fn spawn_empty_slot(
 			InventoryControl(character_ui_menu::InventoryControlAction::FocusDrawer),
 		));
 	}
+	if let Some(style) = style {
+		court::slot::<()>(&mut slot, style, None, ordinal, split, empty_pair, None, Color::WHITE);
+		return;
+	}
 	slot.with_children(|slot| {
 		slot.spawn((
 			TileWrap,
-			Text::new("+"),
-			fonts.item(PANEL_HEADER_FONT_SIZE),
+			Text::new(if !split {
+				"+"
+			} else if ordinal % 2 == 0 {
+				"+  Left"
+			} else {
+				"+  Right"
+			}),
+			fonts.item(if split { 14. } else { PANEL_HEADER_FONT_SIZE }),
 			TextColor(face),
 			TextLayout::new(bevy::text::Justify::Center, bevy::text::LineBreak::WordBoundary),
 			Pickable::IGNORE,
@@ -1584,7 +1861,7 @@ fn spawn_empty_slot(
 	});
 }
 
-fn spawn_empty_storage(parent: &mut ChildSpawnerCommands, fonts: &HudFonts) {
+fn spawn_empty_storage(parent: &mut ChildSpawnerCommands, fonts: &HudFonts, light: bool) {
 	parent
 		.spawn((
 			Node {
@@ -1601,13 +1878,18 @@ fn spawn_empty_storage(parent: &mut ChildSpawnerCommands, fonts: &HudFonts) {
 				empty,
 				fonts.item(PANEL_ITEM_FONT_SIZE),
 				"No owned items",
-				TEXT_YELLOW_FAINT,
+				if light { court::INK } else { RIVER_MIST },
 				bevy::text::Justify::Center,
 			);
 		});
 }
 
-fn spawn_empty_drawer(parent: &mut ChildSpawnerCommands, fonts: &HudFonts, active: bool) -> Entity {
+fn spawn_empty_drawer(
+	parent: &mut ChildSpawnerCommands,
+	fonts: &HudFonts,
+	active: bool,
+	light: bool,
+) -> Entity {
 	let mut area = parent.spawn((
 		InventoryScreenArea(InventoryRegion::Drawer),
 		InventoryHudMenu,
@@ -1626,7 +1908,7 @@ fn spawn_empty_drawer(parent: &mut ChildSpawnerCommands, fonts: &HudFonts, activ
 		area.insert(HudOverlayMenu);
 	}
 	let entity = area.id();
-	area.with_children(|empty| spawn_empty_storage(empty, fonts));
+	area.with_children(|empty| spawn_empty_storage(empty, fonts, light));
 	entity
 }
 
@@ -1659,14 +1941,14 @@ fn section_data<E: Copy>(
 								);
 							}
 							MenuNode::Fragment(nested) => {
-								walk(nested, section, choices, equipment, capacity, found)
+								walk(nested, section, choices, equipment, capacity, found);
 							}
 							_ => {}
 						}
 					}
 				}
 				MenuNode::Fragment(children) | MenuNode::Section { children, .. } => {
-					walk(children, section, choices, equipment, capacity, found)
+					walk(children, section, choices, equipment, capacity, found);
 				}
 				_ => {}
 			}
@@ -1712,7 +1994,7 @@ fn catalog_image<E, C: MenuThumbnailContext>(
 	let thumbnail = if viewport.is_some() {
 		None
 	} else {
-		choice.image_key.and_then(|key| thumbnails.image_for_key(key)).or_else(|| {
+		crate::sink::catalog_art(choice, thumbnails).or_else(|| {
 			(!choice.path.is_empty())
 				.then(|| {
 					thumbnails.image_for_asset(
@@ -1725,7 +2007,7 @@ fn catalog_image<E, C: MenuThumbnailContext>(
 				.flatten()
 		})
 	};
-	let tint = choice.image_key.map(|key| thumbnails.tint_for_key(key)).unwrap_or(Color::WHITE);
+	let tint = crate::sink::catalog_tint(choice, thumbnails);
 	(thumbnail, viewport, tint)
 }
 
@@ -1745,7 +2027,7 @@ fn current_equipped_rank<E>(choice: &GridCatalogChoice<E>) -> Option<u8> {
 mod tests {
 	use super::*;
 	use bevy::ecs::system::RunSystemOnce;
-	use menu_components::{HudFonts, TEXT_DEEP_BLUE};
+	use menu_components::{HudFonts, RIVER_INK};
 
 	fn grid_section(section: InventorySection, capacity: usize) -> MenuNode<()> {
 		MenuNode::Section {
@@ -1788,6 +2070,7 @@ mod tests {
 	fn clothing_choices(count: usize) -> Vec<GridCatalogChoice<u8>> {
 		(0..count)
 			.map(|index| GridCatalogChoice {
+				silhouette: None,
 				label: format!("item-{index}"),
 				detail: "W10".into(),
 				path: "",
@@ -1802,6 +2085,45 @@ mod tests {
 			.collect()
 	}
 
+	#[test]
+	fn inventory_uses_masks_and_menu_colors_for_tanz_and_lubikan() -> anyhow::Result<()> {
+		use character_ui_menu::{SilhouetteInk, ThumbnailCamera};
+		use menu_components::theme::{LUBIKAN_INK, TANZ_INK};
+
+		struct Masks;
+		impl MenuThumbnailContext for Masks {
+			fn image_for_asset(
+				&mut self,
+				_: &'static str,
+				_: &'static str,
+				_: Color,
+				_: ThumbnailCamera,
+			) -> Option<Handle<Image>> {
+				None
+			}
+
+			fn silhouette_for_key(&mut self, key: u64) -> Option<Handle<Image>> {
+				(key == 42).then(Handle::default)
+			}
+		}
+
+		let mut choice = clothing_choices(1).pop().ok_or_else(|| anyhow::anyhow!("no tile"))?;
+		choice.image_key = Some(42);
+		for (role, color) in
+			[(SilhouetteInk::Tanz, TANZ_INK), (SilhouetteInk::Lubikan, LUBIKAN_INK)]
+		{
+			choice.silhouette = Some(role);
+			let (image, _, tint) = catalog_image(&choice, &mut Masks);
+			assert!(image.is_some());
+			assert_eq!(tint, color);
+		}
+		choice.silhouette = None;
+		let (image, _, tint) = catalog_image(&choice, &mut Masks);
+		assert!(image.is_none());
+		assert_eq!(tint, Color::WHITE);
+		Ok(())
+	}
+
 	fn clothing_inventory_node(count: usize) -> anyhow::Result<MenuNode<u8>> {
 		let choices = clothing_choices(count);
 		let tile = choices
@@ -1809,6 +2131,7 @@ mod tests {
 			.cloned()
 			.ok_or_else(|| anyhow::anyhow!("clothing fixture needs at least one tile"))?;
 		let equipped = EquipmentChoice {
+			tool_cell: None,
 			item_key: 0,
 			tile,
 			unequip: Some(0),
@@ -2023,8 +2346,8 @@ mod tests {
 				.world_mut()
 				.query_filtered::<&Node, With<InventoryAIOPPanel>>()
 				.single(play_app.world())?;
-			assert_eq!(play_aiop.width, Val::Percent(play.equipped_panel_percent));
-			assert_eq!(play_aiop.min_width, Val::Px(play.equipped_min_width));
+			assert_eq!(play_aiop.width, Val::Percent(100.));
+			assert_eq!(play_aiop.position_type, PositionType::Absolute);
 
 			if drawer == InventoryDrawerMode::Gallery {
 				let mut grids = grant_app.world_mut().query::<&Node>();
@@ -2068,6 +2391,7 @@ mod tests {
 				.into_iter()
 				.enumerate()
 				.map(|(index, rank)| GridCatalogChoice {
+					silhouette: None,
 					label: format!("item-{index}"),
 					detail: String::new(),
 					path: "",
@@ -2169,8 +2493,10 @@ mod tests {
 	fn lubikan_ledger_keeps_every_account_tile() -> anyhow::Result<()> {
 		let choices: Vec<EquipmentChoice<()>> = (0..3)
 			.map(|item_key| EquipmentChoice {
+				tool_cell: None,
 				item_key,
 				tile: GridCatalogChoice::<()> {
+					silhouette: None,
 					label: format!("account-{item_key}"),
 					detail: "Always equipped".into(),
 					path: "",
@@ -2409,9 +2735,16 @@ mod tests {
 			assert!(app.world().get::<HudScrollViewport>(slots.menus[1]).is_some());
 			let mut tiles =
 				app.world_mut().query::<(&InventoryTile, &InventoryAIOPSlot, &HudMenuItem)>();
-			let tiles = tiles.iter(app.world()).collect::<Vec<_>>();
+			let mut tiles = tiles.iter(app.world()).collect::<Vec<_>>();
+			tiles.sort_by_key(|(_, slot, _)| slot.ordinal);
 			let has_slot = expanded.is_some_and(|section| section != InventorySection::Lubikan);
-			assert_eq!(tiles.len(), usize::from(has_slot));
+			if expanded == Some(InventorySection::Tools) {
+				assert_eq!(tiles.len(), 2);
+				assert_eq!(tiles[1].1.ordinal, 1);
+				assert_eq!(tiles[1].2.index, tiles[0].2.index + 1);
+			} else {
+				assert_eq!(tiles.len(), usize::from(has_slot));
+			}
 			assert_eq!(slots.item_count[1], 5 + tiles.len());
 			if let Some(section) = expanded.filter(|_| has_slot) {
 				let (tile, slot, row) = tiles[0];
@@ -2434,55 +2767,53 @@ mod tests {
 				.iter(app.world())
 				.find_map(|(entity, _, row)| (row.index == 0).then_some((entity, row.index)))
 				.ok_or_else(|| anyhow::anyhow!("first folder header"))?;
-			app.world_mut()
-				.get_mut::<HudMenu>(slots.menus[1])
-				.ok_or_else(|| anyhow::anyhow!("folder menu"))?
-				.selected = index;
-			app.world_mut()
-				.run_system_once(menu_components::sync_hover_tiles)
-				.map_err(|error| anyhow::anyhow!("folder focus paint: {error}"))?;
-			assert_eq!(
-				app.world().get::<BackgroundColor>(header).map(|color| color.0),
-				Some(TEXT_YELLOW),
-			);
-			let captions = app
+			let children = app
 				.world()
 				.get::<Children>(header)
-				.ok_or_else(|| anyhow::anyhow!("folder header captions"))?
+				.ok_or_else(|| anyhow::anyhow!("header children"))?;
+			let descendants = children
 				.iter()
+				.chain(
+					children
+						.iter()
+						.filter_map(|child| app.world().get::<Children>(child))
+						.flat_map(|c| c.iter()),
+				)
 				.collect::<Vec<_>>();
-			assert_eq!(captions.len(), 3);
-			let indicator = captions
-				.first()
-				.and_then(|entity| app.world().get::<Text>(*entity))
-				.ok_or_else(|| anyhow::anyhow!("folder indicator"))?;
-			assert_eq!(
-				indicator.0,
-				if expanded == Some(InventorySection::Clothing) { "-" } else { "+" },
-			);
-			for caption in &captions {
-				assert!(app.world().get::<TileWrap>(*caption).is_some());
-				assert_eq!(
-					app.world().get::<TextColor>(*caption).map(|color| color.0),
-					Some(TEXT_DEEP_BLUE),
-				);
-			}
-			app.world_mut()
-				.get_mut::<HudMenu>(slots.menus[1])
-				.ok_or_else(|| anyhow::anyhow!("folder menu"))?
-				.selected = index + 1;
-			app.world_mut()
-				.run_system_once(menu_components::sync_hover_tiles)
-				.map_err(|error| anyhow::anyhow!("folder idle paint: {error}"))?;
-			assert_eq!(
-				app.world().get::<BackgroundColor>(header).map(|color| color.0),
-				Some(Color::NONE),
-			);
-			for caption in captions {
-				assert_eq!(
-					app.world().get::<TextColor>(caption).map(|color| color.0),
-					Some(TEXT_YELLOW),
-				);
+			let caption = descendants
+				.iter()
+				.copied()
+				.find(|e| app.world().get::<Text>(*e).is_some_and(|text| text.0 == "Clothing"))
+				.ok_or_else(|| anyhow::anyhow!("Clothing caption"))?;
+			let gold = Color::srgb(1., 0.73, 0.36);
+			for (selected, expected) in [
+				(index, gold),
+				(
+					index + 1,
+					if expanded == Some(InventorySection::Clothing) {
+						gold
+					} else {
+						Color::srgb(0.78, 0.85, 0.81)
+					},
+				),
+			] {
+				app.world_mut()
+					.get_mut::<HudMenu>(slots.menus[1])
+					.ok_or_else(|| anyhow::anyhow!("folder menu"))?
+					.selected = selected;
+				app.world_mut()
+					.run_system_once(court::sync_ink)
+					.map_err(|e| anyhow::anyhow!("ink: {e}"))?;
+				assert_eq!(app.world().get::<TextColor>(caption).map(|c| c.0), Some(expected));
+				assert!(app
+					.world()
+					.get::<BackgroundColor>(caption)
+					.is_none_or(|c| c.0 == Color::NONE));
+				assert!(descendants.iter().any(|e| app
+					.world()
+					.get::<ImageNode>(*e)
+					.is_some_and(|icon| icon.color
+						== if expected == gold { gold } else { Color::srgb(0.59, 0.8, 0.77) })));
 			}
 		}
 		Ok(())
@@ -2493,6 +2824,7 @@ mod tests {
 	) -> anyhow::Result<()> {
 		let choices = (0..15)
 			.map(|index| GridCatalogChoice {
+				silhouette: None,
 				label: format!("item-{index}"),
 				detail: String::new(),
 				path: "",
@@ -2521,6 +2853,7 @@ mod tests {
 							label: "Clothing",
 							capacity: 6,
 							choices: vec![EquipmentChoice {
+								tool_cell: None,
 								item_key: 0,
 								tile: equipped_tile,
 								unequip: Some(0),
@@ -2617,20 +2950,7 @@ mod tests {
 			.filter(|(_, text, _)| text.0 == "+")
 			.map(|(entity, _, parent)| (entity, parent.parent()))
 			.collect::<Vec<_>>();
-		let folder_pluses = pluses
-			.iter()
-			.filter(|(_, row)| app.world().get::<InventoryFolderHeader>(*row).is_some())
-			.count();
-		let pluses = pluses
-			.into_iter()
-			.filter(|(_, row)| app.world().get::<InventoryFolderHeader>(*row).is_none())
-			.collect::<Vec<_>>();
-		assert_eq!(
-			folder_pluses,
-			InventorySection::ALL.len() - 1,
-			"collapsed folders keep a plus indicator"
-		);
-		assert_eq!(pluses.len(), 5, "every empty capacity slot retains its plus");
+		assert_eq!(pluses.len(), 1, "only the next empty slot should be visible");
 		let (caption, reachable) = pluses
 			.iter()
 			.copied()
@@ -2640,22 +2960,7 @@ mod tests {
 					.is_some_and(|item| item.menu == _slots.menus[1] && item.index == 2)
 			})
 			.ok_or_else(|| anyhow::anyhow!("next empty slot"))?;
-		for &(label, row) in &pluses {
-			let locked = row != reachable;
-			assert_eq!(
-				app.world().get::<TextColor>(label).map(|color| color.0),
-				Some(if locked { TEXT_YELLOW_FAINT } else { TEXT_YELLOW })
-			);
-			if locked {
-				assert!(app.world().get::<HudMenuItem>(row).is_none());
-				assert!(app.world().get::<InventoryControl>(row).is_none());
-				assert!(app.world().get::<HoverTile>(row).is_none());
-				assert_eq!(
-					app.world().get::<BorderColor>(row),
-					Some(&BorderColor::all(TEXT_YELLOW_FAINT))
-				);
-			}
-		}
+		assert!(app.world().get::<InventoryControl>(reachable).is_some());
 		app.world_mut().trigger(menu_components::MenuNavImpulse::new(
 			_slots.menus[1],
 			menu_components::MenuNav::Down,
@@ -2666,22 +2971,9 @@ mod tests {
 			.map_err(|error| anyhow::anyhow!("empty slot highlight: {error}"))?;
 		assert_eq!(
 			app.world().get::<BackgroundColor>(reachable).map(|color| color.0),
-			Some(TEXT_YELLOW)
+			Some(RIVER_PAPER)
 		);
-		assert_eq!(
-			app.world().get::<TextColor>(caption).map(|color| color.0),
-			Some(TEXT_DEEP_BLUE)
-		);
-		for &(label, row) in pluses.iter().filter(|(_, row)| *row != reachable) {
-			assert_eq!(
-				app.world().get::<TextColor>(label).map(|color| color.0),
-				Some(TEXT_YELLOW_FAINT)
-			);
-			assert_eq!(
-				app.world().get::<BackgroundColor>(row).map(|color| color.0),
-				Some(Color::NONE)
-			);
-		}
+		assert_eq!(app.world().get::<TextColor>(caption).map(|color| color.0), Some(RIVER_INK));
 		app.world_mut().trigger(menu_components::MenuNavImpulse::new(
 			_slots.menus[1],
 			menu_components::MenuNav::Up,
@@ -2694,7 +2986,7 @@ mod tests {
 			app.world().get::<BackgroundColor>(reachable).map(|color| color.0),
 			Some(Color::NONE)
 		);
-		assert_eq!(app.world().get::<TextColor>(caption).map(|color| color.0), Some(TEXT_YELLOW));
+		assert_eq!(app.world().get::<TextColor>(caption).map(|color| color.0), Some(RIVER_PAPER));
 		assert_ne!(app.world().get::<BorderColor>(reachable), Some(&BorderColor::all(Color::NONE)));
 		Ok(())
 	}
@@ -2734,7 +3026,72 @@ mod tests {
 	}
 
 	#[test]
-	fn top_folder_focus_ring_fits_inside_the_equipped_list_gutter() -> anyhow::Result<()> {
+	fn header_shortcuts_open_a_real_destination_and_return_to_the_same_slot() -> anyhow::Result<()>
+	{
+		let (mut app, _) = render_editable(
+			MenuNode::Fragment(
+				InventorySection::ALL
+					.into_iter()
+					.map(|section| grid_section(section, 2))
+					.collect(),
+			),
+			InventoryMenuSession::default(),
+		)?;
+		app.init_resource::<menu_components::MenuModalStack>();
+		app.add_observer(crate::input::inventory_shortcut);
+		let click = |app: &mut App, entity: Entity| {
+			use bevy::{
+				camera::NormalizedRenderTarget,
+				picking::{
+					backend::HitData,
+					pointer::{Location, PointerButton, PointerId},
+				},
+			};
+			app.world_mut().trigger(PointerClick {
+				entity,
+				pointer: Pointer::new(
+					PointerId::Mouse,
+					Location {
+						target: NormalizedRenderTarget::None { width: 800, height: 600 },
+						position: Vec2::ZERO,
+					},
+				),
+				button: PointerButton::Primary,
+				hit: HitData::new(Entity::PLACEHOLDER, 0.0, None, None),
+				duration: std::time::Duration::ZERO,
+				count: 1,
+			});
+			app.world_mut().flush();
+		};
+		let (open, item) = app
+			.world_mut()
+			.query::<(Entity, &court::Shortcut)>()
+			.iter(app.world())
+			.find_map(|(e, s)| match s {
+				court::Shortcut::Browse(InventorySection::Tools, item) => Some((e, *item)),
+				_ => None,
+			})
+			.ok_or_else(|| anyhow::anyhow!("tools shortcut"))?;
+		click(&mut app, open);
+		let mut sessions = app.world_mut().query::<(Entity, &InventoryMenuSession)>();
+		let (root, session) = sessions.single(app.world())?;
+		assert_eq!(session.section, InventorySection::Tools);
+		assert_eq!(session.region, InventoryRegion::Drawer);
+		assert_eq!(session.picker_source.map(|s| (s.ordinal, s.item)), Some((0, item)));
+		let back = app.world_mut().spawn((court::Shortcut::Loadout, ChildOf(root))).id();
+		click(&mut app, back);
+		let (_, session) = sessions.single(app.world())?;
+		assert_eq!(session.region, InventoryRegion::Equipped);
+		assert_eq!(
+			session.left_focus,
+			InventoryLeftFocus::Slot { section: InventorySection::Tools, ordinal: 0 }
+		);
+		assert!(session.picker_source.is_none());
+		Ok(())
+	}
+
+	#[test]
+	fn top_folder_focus_mark_stays_inside_the_button() -> anyhow::Result<()> {
 		let (mut app, slots) = render_editable(
 			MenuNode::Fragment(
 				InventorySection::ALL
@@ -2748,10 +3105,6 @@ mod tests {
 			.world()
 			.get::<Node>(slots.menus[1])
 			.ok_or_else(|| anyhow::anyhow!("equipped list"))?;
-		assert!(
-			InventoryFolderHeader::outline_fits_in(list.padding),
-			"equipped list padding must keep the folder focus ring unclipped"
-		);
 		assert_eq!(list.overflow, Overflow::scroll_y());
 		let header = app
 			.world_mut()
@@ -2761,12 +3114,12 @@ mod tests {
 				(header.0 == InventorySection::Clothing && row.index == 0).then_some(entity)
 			})
 			.ok_or_else(|| anyhow::anyhow!("top Clothing folder"))?;
-		let outline = app
-			.world()
-			.get::<Outline>(header)
-			.ok_or_else(|| anyhow::anyhow!("folder focus outline"))?;
-		assert_eq!(outline.width, Val::Px(InventoryFolderHeader::FOCUS_OUTLINE_WIDTH));
-		assert_eq!(outline.offset, Val::Px(InventoryFolderHeader::FOCUS_OUTLINE_OFFSET));
+		assert!(app.world().get::<Outline>(header).is_none());
+		assert!(app.world().get::<Children>(header).is_some_and(|children| children.iter().any(
+			|child| app.world().get::<Node>(child).is_some_and(|n| n.width == Val::VMin(0.45)
+				&& n.height == Val::Percent(100.)
+				&& n.left == Val::Percent(0.))
+		)));
 		let parent = app
 			.world()
 			.get::<ChildOf>(header)
@@ -2818,6 +3171,7 @@ mod tests {
 	fn rotary_selection_keeps_cards_and_omits_the_track_ring() -> anyhow::Result<()> {
 		let choices = (0..3)
 			.map(|index| GridCatalogChoice {
+				silhouette: None,
 				label: format!("item-{index}"),
 				detail: String::new(),
 				path: "",

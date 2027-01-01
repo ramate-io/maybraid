@@ -1,0 +1,12 @@
+{
+  "fit": "Spibmom",
+  "palette": "ford",
+  "swap": {
+    "body": "Spibmom.body.1",
+    "coat": "Spibmom.coat.1",
+    "sleeves": "Spibmom.sleeves.1",
+    "shell": "Spibmom.shell.1",
+    "head": "Spibmom.head.1",
+    "crown": "Spibmom.crown.1"
+  }
+}

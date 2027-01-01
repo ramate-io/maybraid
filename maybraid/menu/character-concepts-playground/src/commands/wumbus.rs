@@ -22,6 +22,8 @@ pub struct PreviewArgs {
 	#[arg(long, value_enum, default_value_t = WumbusHornMesh::None)]
 	pub horns: WumbusHornMesh,
 
+	#[arg(long, value_enum, default_value_t = characters::species::wumbus::WumbusMouthMesh::CanineSnout)]
+	pub snout: characters::species::wumbus::WumbusMouthMesh,
 	#[arg(long, value_enum, default_value_t = EyeMesh::Standard)]
 	pub eye: EyeMesh,
 
@@ -72,6 +74,7 @@ impl PreviewArgs {
 			WumbusConfig {
 				horns: self.horns,
 				eye: self.eye,
+				snout: self.snout,
 				hair: self.hair,
 				clothing: self.clothing,
 				colors,

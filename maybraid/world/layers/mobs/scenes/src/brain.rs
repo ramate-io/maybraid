@@ -37,6 +37,21 @@ impl Default for MobBrain {
 
 impl MobBrain {
 	pub fn for_kind(kind: MobKind) -> Self {
+		Self::new(kind, true)
+	}
+
+	pub(crate) fn for_world(kind: MobKind, num: f32) -> Self {
+		let mut brain = Self::new(kind, kind.hostile_to_player());
+		// About one herd in three migrates. The others stay near their
+		// pasture, with individual forage, flight and return on the usual leash.
+		if kind == MobKind::Herd && poi_intelligence::mix_seed(u64::from(num.to_bits())) % 3 != 0 {
+			brain.travel = None;
+			brain.journey = false;
+		}
+		brain
+	}
+
+	fn new(kind: MobKind, hostile_to_player: bool) -> Self {
 		let (leash, travel, journey) = match kind {
 			MobKind::Herd => (24.0, Some(MobTravel::new(1.7)), true),
 			MobKind::Pack => (16.0, Some(MobTravel::new(4.0)), true),
@@ -50,7 +65,7 @@ impl MobBrain {
 			kind,
 			leash,
 			interests: interests(kind),
-			affiliations: MobAffiliations::new(affiliations(kind)),
+			affiliations: MobAffiliations::new(affiliations(kind, hostile_to_player)),
 			respawn: MobRespawn::default(),
 			travel,
 			journey,
@@ -119,12 +134,13 @@ fn interests(kind: MobKind) -> PoiInterests {
 	}
 }
 
-fn affiliations(kind: MobKind) -> Affiliations {
+fn affiliations(kind: MobKind, hostile_to_player: bool) -> Affiliations {
 	let own = group(kind);
 	let mut affiliations = Affiliations::default();
 	affiliations.join(own, AffiliationStrength::permanent(1.0));
-	// Personality decides whether a known player threat is fought or evaded.
-	affiliations.antagonize(PLAYER_GROUP, AffiliationStrength::permanent(1.0));
+	if hostile_to_player {
+		affiliations.antagonize(PLAYER_GROUP, AffiliationStrength::permanent(1.0));
+	}
 	match kind {
 		MobKind::Pack => {
 			affiliations.antagonize(HERD_GROUP, AffiliationStrength::permanent(1.0));
@@ -166,6 +182,34 @@ const fn group(kind: MobKind) -> ThreatGroupId {
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn world_herds_graze_locally_while_packs_keep_traveling() {
+		let mut migrating = 0;
+		for seed in 0..96 {
+			let herd = MobBrain::for_world(MobKind::Herd, seed as f32);
+			assert_eq!(herd.journey, herd.travel.is_some());
+			assert!(herd.interests.weight(VEGETATION_POI).is_some());
+			migrating += usize::from(herd.journey);
+		}
+		assert!((16..48).contains(&migrating));
+		let pack = MobBrain::for_world(MobKind::Pack, 1.);
+		assert!(pack.travel.is_some() && pack.journey && pack.prey_targeting().is_some());
+		assert!(MobBrain::for_kind(MobKind::Herd).journey);
+	}
+
+	#[test]
+	fn world_guards_protect_passersby_from_raiders_without_targeting_them() {
+		let player = player_affiliations(ThreatId(1));
+		let raider = MobBrain::for_world(MobKind::Raider, 1.).affiliations.for_member(ThreatId(2));
+		let guard = MobBrain::for_world(MobKind::Guard, 1.).affiliations.for_member(ThreatId(3));
+		assert!(guard.threat_weight(&raider, 0.0) > 0.0);
+		for kind in MobKind::VALUES {
+			let member = MobBrain::for_world(kind, 1.).affiliations.for_member(ThreatId(4));
+			let hostile = matches!(kind, MobKind::Pack | MobKind::Raider | MobKind::Brawler);
+			assert_eq!(member.threat_weight(&player, 0.0) > 0.0, hostile, "{kind:?}");
+		}
+	}
 
 	#[test]
 	fn every_mob_family_recognizes_the_player_group_as_hostile() {

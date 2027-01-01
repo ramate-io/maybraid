@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang=en><meta charset=utf-8>
+<meta name=viewport content="width=device-width,initial-scale=1">
+<title>Thaw · Maybraid</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#313840;background:#f6efdf;font:15px/1.5 system-ui,sans-serif}
+main{width:min(1120px,94%);margin:3vh auto}
+header,.bar{display:flex;align-items:center;justify-content:space-between;gap:8px}
+header{border-bottom:1px solid #9d988c;padding:12px 0 19px;color:#674343}
+b,.kicker,label{font:600 11px/1.5 system-ui;letter-spacing:2px;text-transform:uppercase}
+b{letter-spacing:3px}header i{font:italic 23px Georgia}
+article{display:grid;grid-template-columns:1.5fr 1fr;grid-gap:5vw;padding:28px 0}
+section{min-width:0}
+figure{margin:0;text-align:center;display:flex;align-items:center;flex-direction:column;justify-content:center;position:relative}
+canvas{width:100%;height:min(70vh,730px);cursor:grab;touch-action:none;display:block;z-index:1}
+canvas:active{cursor:grabbing}figure:before{content:"";background:radial-gradient(ellipse,#dac5a6 0%,transparent 70%);width:75%;height:8%;position:absolute;top:var(--baseline,84%);transform:translateY(-50%);opacity:.7}
+h1{font:normal clamp(42px,5vw,72px)/1 Georgia;margin:8px 0 16px;color:#283549}
+small{font-size:12px;color:#74685c}button,select{font:inherit;color:inherit;cursor:pointer;background:transparent;border:1px solid #b5ab9d;padding:9px 14px;border-radius:5px}
+select{width:100%;padding:9px 6px}label{display:block;margin:10px 0 4px}
+button:hover,select:hover{border-color:#74342b}button[aria-pressed=true]{background:#fefbf3;border-color:#753e32;color:#74342b}
+#palette button{flex:1;padding:9px 5px;font:16px Georgia}
+em{height:15px;border-radius:2px;display:flex;overflow:hidden;margin:2px 3px 9px}
+em i{flex:1}
+#slots{display:grid;grid-template-columns:repeat(2,1fr);gap:0 14px}
+#dyes{display:flex;flex-wrap:wrap;gap:5px;margin:10px 0}
+input[type=color]{border:1px solid #84755244;width:29px;height:29px;padding:0;border-radius:50%;overflow:hidden;cursor:pointer;background:none}
+input::-webkit-color-swatch-wrapper{padding:0}input::-webkit-color-swatch{border:none}
+#save{background:#303f50;color:white;border:none}#exports{display:flex;gap:6px;margin:22px 0 10px}#exports button{flex:1;font-size:14px}
+.kicker{color:#8d473c}hr{height:1px;border:0;background:#c9beae;margin:18px 0}
+#warning{position:absolute;top:5%;color:#833}.controls{display:flex;gap:10px;align-items:center}
+.controls button{border:0;text-decoration:underline;font-size:12px}
+@media(max-width:750px){article{display:block}canvas{height:48vh}main{width:90%;margin:0 auto}figure{margin-bottom:24px}header i{font-size:17px}}
+</style>
+<main><header><b>Maybraid</b><i>Thaw &nbsp; / &nbsp; Character studies</i></header>
+<article><figure><canvas aria-label="Drag to rotate the model"></canvas><div id=warning></div>
+<div class=controls><small>Drag to turn · Scroll to zoom</small><button id=home>Reset view</button></div></figure>
+<section><div class=bar><div class=kicker id=count></div><div><button id=prev aria-label="Previous character">←</button> <button id=next aria-label="Next character">→</button></div></div>
+<h1></h1><label for=fit>Character</label><select id=fit></select>
+<hr><label>Palette</label><div class=bar id=palette></div>
+<div id=slots></div><hr>
+<div class=bar><label>Shared pigments</label><button id=reset>Restore colors</button></div>
+<div id=dyes></div><small>Select a swatch to change every piece using that color.</small>
+<div id=exports><button id=json>Save recipe</button><button id=save>Export GLB</button></div>
+<small>Static model · Editable colors · Blender adds the fine paper grain.</small></section></article></main>
+<script>
+"use strict";
+const lib=/*LIBRARY*/null;
+const get=id=>document.getElementById(id), fits=Object.keys(lib.fits);
+const names={ford:"Ford",dusk:"Dusk",snow:"Snow",clasp:"Clasp",coat_tails:"Coat tails",
+  "Braidman.cape":"Rain cape","Braidman.cape.wind":"Wind collar","Wumbus.apron":"Fish quilt","Wumbus.apron.wind":"Market wrap",
+  "Mygr.coat_tails":"Split coat","Mygr.coat_tails.wind":"Swallowtail","Brokker.crest":"Swept","Brokker.crest.wind":"Winter",
+  "clasp.river":"River ring","clasp.star":"Star","clasp.tassel":"Tassel"};
+const label=k=>names[k]||k[0].toUpperCase()+k.slice(1);
+const canvas=document.querySelector("canvas");
+const gl=canvas.getContext("webgl2",{alpha:true,antialias:true,preserveDrawingBuffer:true});
+if(!gl)get("warning").textContent="The interactive preview requires WebGL 2. You can still export your model.";
+const gpu=new WeakMap(),enc=new TextEncoder(), dec=new TextDecoder(), cache=new Map();
+let recipe, parts=[], yaw, zoom=1, program;
+function parse(key){
+  if(cache.has(key))return cache.get(key);
+  const bytes=Uint8Array.from(atob(lib.parts[key].bytes),s=>s.charCodeAt(0));
+  const end=new DataView(bytes.buffer).getUint32(12,true)+20;
+  const doc=JSON.parse(dec.decode(bytes.slice(20,end)));
+  const data=bytes.slice(end+8);
+  const item={doc,data}; cache.set(key,item);return item;
+}
+function assemble(){
+  const spec=lib.fits[recipe.fit];
+  return Object.entries({...spec.slots,...recipe.swap}).filter(([k,v])=>v).map(([k,key])=>{
+    const item=parse(key);
+    return {...item,socket:k==="clasp"?spec.socket:{}};
+  });
+}
+function color(token){return recipe.dyes[token]||lib.palettes[recipe.palette][token]}
+function values(hex){return hex.match(/../g).map(s=>parseInt(s,16)/255)}
+function file(blob,ext){
+  const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=recipe.fit+"-"+recipe.palette+"."+ext;a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href),2000);
+}
+function exportGlb(){
+  const doc={asset:{version:"2.0",generator:"Maybraid / Thaw"},extensionsUsed:["KHR_materials_unlit"],scene:0,scenes:[{nodes:[],extras:{recipe}}],
+    nodes:[],materials:[],meshes:[],accessors:[],bufferViews:[]};
+  const data=[],map=new Map();let len=0;
+  parts.forEach(({doc:source,data:bytes,socket})=>{
+    const src=JSON.parse(JSON.stringify(source));
+    doc.scenes[0].nodes.push(doc.nodes.length);
+    doc.nodes.push({...src.nodes[0],mesh:doc.meshes.length,...socket});
+    const ids=src.materials.map(m=>{
+      const t=m.extras.pigment;
+      if(!map.has(t)){
+        const hex=color(t);
+        m.extras.srgb=hex;m.name=t+"_"+hex;
+        m.pbrMetallicRoughness.baseColorFactor=[...values(hex).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4),1];
+        map.set(t,doc.materials.length);doc.materials.push(m);
+      }
+      return map.get(t);
+    });
+    for(const p of src.meshes[0].primitives){
+      p.material=ids[p.material];p.indices+=doc.accessors.length;
+      for(const k in p.attributes)p.attributes[k]+=doc.accessors.length;
+    }
+    for(const a of src.accessors)a.bufferView+=doc.bufferViews.length;
+    for(const v of src.bufferViews){v.byteOffset+=len;}
+    doc.meshes.push(...src.meshes);doc.accessors.push(...src.accessors);doc.bufferViews.push(...src.bufferViews);
+    len+=bytes.length;data.push(bytes);
+  });
+  doc.buffers=[{byteLength:len}];
+  const text=enc.encode(JSON.stringify(doc)), pad=new Uint8Array((4-text.length%4)%4).fill(32);
+  const n=text.length+pad.length;
+  file(new Blob([new Uint32Array([0x46546c67,2,28+len+n,n,0x4e4f534a]),text,pad,new Uint32Array([len,0x004e4942]),...data],
+      {type:"model/gltf-binary"}),"glb");
+}
+function shader(type,src){
+  const s=gl.createShader(type); gl.shaderSource(s,src);gl.compileShader(s);
+  if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(s));return s;
+}
+if(gl){
+  program=gl.createProgram();
+  gl.attachShader(program,shader(gl.VERTEX_SHADER,`#version 300 es
+  layout(location=0) in vec3 p;
+  layout(location=1) in vec3 n;
+  uniform vec3 offset;
+  uniform float unitSize,angle,mid,size,aspect;
+  out vec3 normal,local;
+  void main(){
+    float c=cos(angle),s=sin(angle);
+    mat3 rot=mat3(c,0.,-s,0.,1.,0.,s,0.,c);
+    local=p*unitSize+offset; normal=rot*n;
+    vec3 q=rot*local;
+    gl_Position=vec4(q.x*size/aspect,(q.y-mid)*size,-q.z*.23,1.);
+  }`));
+  gl.attachShader(program,shader(gl.FRAGMENT_SHADER,`#version 300 es
+  precision highp float;
+  uniform vec3 dye; in vec3 normal,local; out vec4 frag;
+  float hash(vec3 p){p=fract(p*.1031);p+=dot(p,p.yzx+33.33);return fract((p.x+p.y)*p.z);}
+  float noise(vec3 p){
+    vec3 i=floor(p),f=fract(p); f=f*f*(3.-2.*f);
+    vec3 x=vec3(1,0,0),y=x.zxy,z=x.yzx;
+    return mix(mix(mix(hash(i),hash(i+x),f.x),mix(hash(i+y),hash(i+y+x),f.x),f.y),
+        mix(mix(hash(i+z),hash(i+x+z),f.x),mix(hash(i+y+z),hash(i+y+x+z),f.x),f.y),f.z);
+  }
+  void main(){
+    vec3 n=normalize(normal);
+    float wet=noise(local*7.)*.5+noise(local*29.)*.35+noise(local*96.)*.15-.5;
+    float l=dot(n,vec3(-.66,.718,.22))+wet*.43;
+    vec3 shade=mix(dye*vec3(.7,.66,.8),vec3(.38,.21,.42),.19);
+    vec3 col=mix(shade,dye,smoothstep(-.08,.06,l));
+    col+=smoothstep(.69,.73,l)*vec3(.085,.058,.021);
+    col=mix(col,shade,.76*(1.-smoothstep(.02,.27,abs(n.z)+wet*.29)));
+    float grain=hash(vec3(gl_FragCoord.xy,1.))-.5;
+    frag=vec4(col+wet*.18+.049*grain,1.);
+  }`));
+  gl.linkProgram(program);if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program));
+  gl.useProgram(program);gl.enable(gl.DEPTH_TEST);gl.enableVertexAttribArray(0);gl.enableVertexAttribArray(1);
+}
+function render(){
+  if(!gl)return;
+  const d=Math.min(devicePixelRatio,2);
+  canvas.width=canvas.clientWidth*d;canvas.height=canvas.clientHeight*d;
+  const aspect=canvas.width/canvas.height;
+  gl.viewport(0,0,canvas.width,canvas.height);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+  const loc=k=>gl.getUniformLocation(program,k);
+  const height=[2.31,2.58,2.18,2.22,2.7,3.15][fits.indexOf(recipe.fit)];
+  const radius=[.78,1.15,1.08,1.16,2.55,2.55][fits.indexOf(recipe.fit)];
+  gl.uniform1f(loc("aspect"),aspect);gl.uniform1f(loc("angle"),yaw);gl.uniform1f(loc("mid"),height/2);
+  const size=zoom*Math.min(1.8/height,.95*aspect/radius);
+  canvas.parentElement.style.setProperty("--baseline",(canvas.clientHeight*(.5+height*size*.25))+"px");
+  gl.uniform1f(loc("size"),size);
+  for(const {doc,data,socket} of parts){
+    gl.uniform3fv(loc("offset"),socket.translation||[0,0,0]);gl.uniform1f(loc("unitSize"),socket.scale?.[0]||1);
+    for(const p of doc.meshes[0].primitives){
+      gl.uniform3fv(loc("dye"),values(color(doc.materials[p.material].extras.pigment)));
+      for(const [index,id] of [p.attributes.POSITION,p.attributes.NORMAL,p.indices].entries()){
+        const a=doc.accessors[id],v=doc.bufferViews[a.bufferView],type=index===2?gl.ELEMENT_ARRAY_BUFFER:gl.ARRAY_BUFFER;
+        if(!gpu.has(v)){
+          gpu.set(v,gl.createBuffer());gl.bindBuffer(type,gpu.get(v));
+          gl.bufferData(type,data.subarray(v.byteOffset,v.byteOffset+v.byteLength),gl.STATIC_DRAW);
+        }else gl.bindBuffer(type,gpu.get(v));
+        if(index<2)gl.vertexAttribPointer(index,3,gl.FLOAT,false,0,0);
+        else gl.drawElements(gl.TRIANGLES,a.count,gl.UNSIGNED_INT,0);
+      }
+    }
+  }
+}
+function swatches(){
+  parts=assemble();get("dyes").replaceChildren();
+  const tokens=new Set(parts.flatMap(p=>p.doc.materials.map(m=>m.extras.pigment)));
+  for(const t of tokens){
+    const el=document.createElement("input");el.type="color";el.title=t;el.setAttribute("aria-label",t);
+    el.value="#"+color(t);el.oninput=()=>{recipe.dyes[t]=el.value.slice(1);render()};get("dyes").append(el);
+  }
+  render();
+}
+function colors(key){
+  recipe.palette=key;recipe.dyes={};
+  for(const b of get("palette").children)b.setAttribute("aria-pressed",b.dataset.name===key);
+  swatches();
+}
+function home(){
+  yaw=[.36,-.72,.17,.485,-.68,-.64][fits.indexOf(recipe.fit)];zoom=1;render();
+}
+function choose(fit){
+  recipe={fit,palette:recipe?.palette||"ford",swap:{},dyes:{}};
+  get("fit").value=fit;document.querySelector("h1").textContent=fit;
+  get("count").textContent="Study 0"+(fits.indexOf(fit)+1)+" / 06";get("slots").replaceChildren();
+  const spec=lib.fits[fit];
+  for(const [slot,base] of Object.entries(spec.slots)){
+    const choices=Object.keys(lib.parts).filter(k=>lib.parts[k].slot===slot&&[fit,"clasp"].includes(lib.parts[k].fit));
+    if(spec.optional.includes(slot))choices.push("");
+    if(choices.length<2)continue;
+    const field=document.createElement("div"),l=document.createElement("label"),input=document.createElement("select");
+    l.htmlFor=input.id="s-"+slot;l.textContent=label(slot);
+    for(const k of choices)input.add(new Option(!k?"None":names[k]||"Original",k));
+    input.value=base;input.onchange=()=>{recipe.swap[slot]=input.value;swatches()};
+    field.append(l,input);get("slots").append(field);
+  }
+  colors(recipe.palette); home();
+}
+for(const [key,c] of Object.entries(lib.palettes)){
+  const b=document.createElement("button"),row=document.createElement("em");b.dataset.name=key;
+  for(const k of ["red","wine","lake","gold","cream"]){
+    const i=document.createElement("i");i.style.background="#"+c[k];row.append(i)
+  }
+  b.append(row,label(key));b.onclick=()=>colors(key);get("palette").append(b);
+}
+for(const fit of fits)get("fit").add(new Option(fit,fit));
+get("fit").onchange=e=>choose(e.target.value);
+get("prev").onclick=()=>choose(fits[(fits.indexOf(recipe.fit)+fits.length-1)%fits.length]);
+get("next").onclick=()=>choose(fits[(fits.indexOf(recipe.fit)+1)%fits.length]);
+get("json").onclick=()=>file(new Blob([JSON.stringify(recipe,null,2)],{type:"application/json"}),"json");
+get("save").onclick=exportGlb;get("home").onclick=home;get("reset").onclick=()=>colors(recipe.palette);
+let drag;
+canvas.onpointerdown=e=>{drag=e.clientX;canvas.setPointerCapture(e.pointerId)};
+canvas.onpointermove=e=>{if(drag!==undefined){yaw+=(e.clientX-drag)*.012;drag=e.clientX;render()}};
+canvas.onlostpointercapture=()=>{drag=undefined};
+canvas.onwheel=e=>{e.preventDefault();zoom=Math.min(3,Math.max(.65,zoom*Math.exp(-e.deltaY*.001)));render()};
+window.onresize=render;
+choose(fits[0]);
+</script></html>

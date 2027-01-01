@@ -197,7 +197,13 @@ fn claim_roster_slot(
 	member.respawn_at = None;
 	member.spawn_requested = false;
 	let mut install = member.npc_install(host, at, body.map(|body| body.0).unwrap_or_default());
+	// Slot zero in every nearby herd used to pick the identical point on
+	// every arrival disk. Keep a stable salt across rematerialization.
 	install.selection_salt = MeanderingIntelligenceUser::salt_for_slot(slot);
+	if member.personality == Personality::Grazer {
+		let id = bind.hosts.get(host).map_or(host.to_bits(), |(_, id)| id.0);
+		install.selection_salt = (poi_intelligence::mix_seed(id) ^ install.selection_salt).max(1);
+	}
 	let personality = member.personality;
 	let armed = install.armed;
 	let interests = member.interests.clone();

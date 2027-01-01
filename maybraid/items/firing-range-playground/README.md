@@ -91,8 +91,71 @@ no return fire — so projectile contacts can be checked in isolation.
 capsule (amber), the query-only head capsule (cyan, Y-stretched), and the
 headshot plane (blue) so a miss on the crown is visible.
 
-The standalone `firing-range` executable is retired. This crate is a library
-([`FiringRangePlugin`](src/lib.rs), [`FreeForAllPlugin`](src/lib.rs)) with no
-workspace `[[bin]]` and no current host in `maybraid` or Training Ground.
+The standalone `firing-range` executable is retired. This library provides
+[`FiringRangePlugin`](src/lib.rs) and [`FreeForAllPlugin`](src/lib.rs).
+The laser example hosts the first plugin in its live duel mode.
 
 WASD / left stick move, mouse / right stick look, Space / A jump, click / RT fire. R3 toggles first person; right mouse / LT focuses through the optic FOV; middle mouse / left bumper / C ADS with iron FOV.
+
+## Laser trail studies
+
+Run the [laser example](examples/laser_trails.rs) from the workspace root. The
+studio uses the firearm shader, shared geometry and wake history without bloom.
+Its endpoints are scripted so the camera, motion and collision distances stay
+fixed. Choose `--palette solid` for one hue with white highlights or
+`--palette multicolor` (default) for an accent traveling through the core,
+ornament and wake. Both work in the catalog, close-ups, duel and world
+command. Filigree traces gold diamonds around smaller pink lozenges.
+The contact view places one tip at a shield and the other on a floor.
+Use the duel to check gameplay collision, muzzle attachment, audio and NPC aim.
+
+```sh
+cargo build -p firing-range-playground --example laser_trails
+target/debug/examples/laser_trails catalog --capture catalog.png
+target/debug/examples/laser_trails catalog --bright --frame 28 --warmup 6 --capture bright.png
+target/debug/examples/laser_trails catalog --palette solid --capture solid.png
+target/debug/examples/laser_trails close --family filigree --palette solid --capture gold.png
+for family in needle braid flame arc spectral filigree
+do
+    target/debug/examples/laser_trails close --family "$family" --frame 25 --warmup 6 --capture "$family.png"
+done
+target/debug/examples/laser_trails contact --family flame --frame 29 --warmup 6 --capture contact.png
+target/debug/examples/laser_trails salvo --count 12 --frame 8 --warmup 6 --capture salvo.png
+target/debug/examples/laser_trails sweep --family spectral --sequence sweep
+ffmpeg -framerate 30 -i sweep/%04d.png -pix_fmt yuv420p sweep.mp4
+target/debug/examples/laser_trails duel --family flame --npc spectral --first-person --frame 20 --capture first.png
+target/debug/examples/laser_trails duel --family braid --npc arc --frame 22 --capture third.png
+```
+
+Still and sequence captures run at a fixed 30 Hz and 1280 × 720 by default.
+Use `--width` to change the resolution, `--warmup` to give assembly more frames,
+`--frame` to select a still, and `--frames` to change the sequence length.
+The studio cycle ignites at frame 0, reaches full extension at 18, releases
+at 72 and repeats at 90. The default still is frame 45. In a recorded duel,
+the example holds the player's trigger for the same interval. The opponent
+responds through combat AI. Recorded duel subjects start at 1,000 HP so both
+can finish a cycle. Omit both output flags to play an interactive duel with
+normal input and 100 HP.
+
+For sustained comparisons, `salvo` leaves the trigger held. Use identical
+window sizes, poses and profiling settings and omit capture flags while timing.
+
+```sh
+cargo run --release -p firing-range-playground --example laser_trails -- salvo --count 1
+cargo run --release -p firing-range-playground --example laser_trails -- salvo --count 16
+```
+
+### Streamed world
+
+The world playground can also fire the local player's held weapon at noon and
+dusk. The opt-in command waits for the terrain surface, player support and
+held firearm before applying a temporary laser loadout. It pauses the sky for
+each shot, advances simulation at a fixed 15 Hz, hides mob waypoints and
+widens the shoulder view. The player gets 1,000 HP for the take. It saves
+the final window as `noon.png` and `dusk.png`, then exits.
+Adjust `--settle` for machines that need more frames to stream in nearby assets.
+
+```sh
+cargo run -p maybraid-world-playground --features maybraid-world/debug-commands -- \
+    debug laser-trails world-stills --family braid --settle 30
+```

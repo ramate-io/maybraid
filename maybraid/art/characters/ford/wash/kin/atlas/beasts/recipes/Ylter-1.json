@@ -1,0 +1,10 @@
+{
+  "fit": "Ylter",
+  "palette": "ford",
+  "swap": {
+    "body": "Ylter.body.1",
+    "head": "Ylter.head.1",
+    "crest": "Ylter.crest.1",
+    "tail": "Ylter.tail.1"
+  }
+}

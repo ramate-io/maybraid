@@ -3,7 +3,7 @@
 use bevy::prelude::*;
 use bevy::text::Justify;
 
-use crate::theme::{PANEL_STEPPER_PAD_Y, PANEL_VALUE_FONT_SIZE, TEXT_YELLOW};
+use crate::theme::{PANEL_ITEM_FONT_SIZE, PANEL_STEPPER_PAD_Y, RIVER_PAPER};
 
 use super::button::spawn_text_button;
 use super::text::spawn_hud_text;
@@ -23,7 +23,8 @@ pub fn spawn_stepper(
 		.spawn((
 			Node {
 				flex_direction: FlexDirection::Row,
-				column_gap: Val::Px(8.0),
+				width: Val::Px(214.0),
+				justify_content: JustifyContent::SpaceBetween,
 				align_items: AlignItems::Center,
 				padding: UiRect::vertical(Val::Px(PANEL_STEPPER_PAD_Y)),
 				..default()
@@ -31,15 +32,20 @@ pub fn spawn_stepper(
 			Pickable::IGNORE,
 		))
 		.with_children(|row| {
-			spawn_text_button(row, fonts, minus_label, minus);
+			spawn_text_button(
+				row,
+				fonts,
+				if minus_label == "<" { "‹" } else { minus_label },
+				minus,
+			);
 			spawn_hud_text(
 				row,
-				fonts.item(PANEL_VALUE_FONT_SIZE),
+				fonts.item(PANEL_ITEM_FONT_SIZE),
 				value,
-				TEXT_YELLOW,
+				RIVER_PAPER,
 				Justify::Center,
 			);
-			spawn_text_button(row, fonts, plus_label, plus);
+			spawn_text_button(row, fonts, if plus_label == ">" { "›" } else { plus_label }, plus);
 		});
 }
 

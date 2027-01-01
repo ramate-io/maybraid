@@ -7,7 +7,7 @@ use bevy::text::{FontSourceTemplate, LineBreak};
 use crate::theme::{
 	BARLOW_REGULAR, COLUMN_INSET, DESCRIPTION_BAND_HEIGHT, DESCRIPTION_BOTTOM,
 	DESCRIPTION_FONT_SIZE, DESCRIPTION_PANE_LEFT_PERCENT, DESCRIPTION_UNDER_COLUMN_GAP,
-	DESCRIPTION_UNDER_COLUMN_MAX_WIDTH, TEXT_YELLOW_FAINT,
+	DESCRIPTION_UNDER_COLUMN_MAX_WIDTH, RIVER_MIST,
 };
 
 /// Marker on the description [`Text`]. Screens write the string.
@@ -50,7 +50,7 @@ impl TextMenuDescription {
 						font: FontSourceTemplate::Handle(BARLOW_REGULAR),
 						font_size: px(DESCRIPTION_FONT_SIZE),
 					}
-					TextColor(TEXT_YELLOW_FAINT)
+					TextColor(RIVER_MIST)
 					TextLayout::new(Justify::Center, LineBreak::WordBoundary)
 					Pickable::IGNORE
 				]
@@ -75,7 +75,7 @@ impl TextMenuDescription {
 					font: FontSourceTemplate::Handle(BARLOW_REGULAR),
 					font_size: px(DESCRIPTION_FONT_SIZE),
 				}
-				TextColor(TEXT_YELLOW_FAINT)
+				TextColor(RIVER_MIST)
 				TextLayout::new(Justify::Left, LineBreak::WordBoundary)
 				Pickable::IGNORE
 			]

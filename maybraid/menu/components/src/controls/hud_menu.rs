@@ -8,7 +8,7 @@ use bevy::prelude::*;
 use bevy::ui::UiGlobalTransform;
 
 use crate::single_select::{KeyboardMenuNav, TextMenuInputLock};
-use crate::theme::TEXT_YELLOW;
+use crate::theme::RIVER_GOLD;
 use crate::{InventoryHudMenu, MenuNav, MenuNavImpulse};
 
 /// Focus index for a HUD list (panel headers or overlay leaves).
@@ -85,6 +85,8 @@ pub struct HudMenuNavLocked;
 
 pub fn select_hud_item_on_over(
 	over: On<PointerOver>,
+	inventory: Query<(), With<InventoryHudMenu>>,
+	motion: Option<Res<bevy::input::mouse::AccumulatedMouseMotion>>,
 	stack: Res<crate::modal::MenuModalStack>,
 	roots: Query<(Entity, &crate::modal::MenuModal)>,
 	child_of: Query<&ChildOf>,
@@ -101,6 +103,15 @@ pub fn select_hud_item_on_over(
 	let Ok(item) = items.get(over.entity) else {
 		return;
 	};
+	// Rebuilding a picker (including a new thumbnail or destination) generates
+	// PointerOver for the tile under a parked mouse. Retain gamepad focus until
+	// the mouse actually moves. Direct clicks still address the clicked tile.
+	if inventory.contains(item.menu)
+		&& over.pointer.id == bevy::picking::pointer::PointerId::Mouse
+		&& motion.is_some_and(|motion| motion.delta == Vec2::ZERO)
+	{
+		return;
+	}
 	let Ok(mut menu) = menus.get_mut(item.menu) else {
 		return;
 	};
@@ -216,7 +227,7 @@ pub fn navigate_hud_menus(
 	}
 }
 
-/// Yellow outline on the focused HUD pickable (tiles, swatches, keypad).
+/// Gold outline on the focused HUD pickable (tiles, swatches, keypad).
 pub fn sync_hud_item_focus(
 	items: Query<(Entity, &HudMenuItem)>,
 	menus: Query<&HudMenu>,
@@ -229,7 +240,7 @@ pub fn sync_hud_item_focus(
 		let Ok(mut outline) = outlines.get_mut(entity) else {
 			continue;
 		};
-		outline.color = if item.index == menu.selected { TEXT_YELLOW } else { Color::NONE };
+		outline.color = if item.index == menu.selected { RIVER_GOLD } else { Color::NONE };
 	}
 }
 

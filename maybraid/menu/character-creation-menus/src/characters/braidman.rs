@@ -78,6 +78,8 @@ pub struct BraidmanHeadFeaturesMenu {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct BraidmanMenu {
+	pub kin: Option<characters::kin::KinRecipe>,
+	pub kin_editor: bool,
 	pub presets: Section<BraidmanPresetsMenu>,
 	pub body: Section<BraidmanBodyMenu>,
 	pub head_features: Section<BraidmanHeadFeaturesMenu>,
@@ -193,6 +195,8 @@ impl BraidmanHeadFeatureSliders {
 impl From<&BraidmanConfig> for BraidmanMenu {
 	fn from(config: &BraidmanConfig) -> Self {
 		Self {
+			kin: config.kin,
+			kin_editor: false,
 			presets: Section::new(
 				"Presets",
 				BraidmanPresetsMenu {
@@ -244,6 +248,7 @@ impl From<&BraidmanMenu> for BraidmanConfig {
 	fn from(menu: &BraidmanMenu) -> Self {
 		let body_color = menu.body.value.color.value;
 		Self {
+			kin: menu.kin,
 			gender: menu.presets.value.gender.value,
 			build: menu.presets.value.build.value,
 			body: menu.body.value.body.value,

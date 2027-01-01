@@ -2,7 +2,10 @@
 
 mod aim;
 mod attack;
+mod blades;
+mod contact;
 mod drive;
+mod relic_mesh;
 mod runtime;
 mod sensor;
 mod sound;
@@ -30,6 +33,7 @@ pub use sensor::{
 #[derive(Component, Clone, Debug, Default)]
 pub struct FisticuffsUser {
 	pub state: AttackState,
+	guard: blades::Guard,
 	pending_attacks: Vec<maybraid_controllers_core::Routed<AttackSpec>>,
 }
 
@@ -79,6 +83,7 @@ impl Plugin for FisticuffsUserPlugin {
 	fn build(&self, app: &mut App) {
 		register_fisticuffs_user_runtime(app);
 		sound::configure_strike_audio(app);
+		app.add_systems(Update, relic_mesh::display.after(blades::pose));
 		app.init_resource::<FisticuffsSensorDebug>()
 			.configure_sets(
 				Update,

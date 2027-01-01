@@ -68,7 +68,7 @@ impl From<&SpibmomConfig> for SpibmomMenu {
 				"Head & Features",
 				SpibmomHeadFeaturesMenu {
 					eye: AssetSingleSelect::new(config.eye).with_camera_focus(SPIBMOM_EYE_FOCUS),
-					snout: AssetSingleSelect::new(SpibmomMouthMesh::Trunkish)
+					snout: AssetSingleSelect::new(config.snout)
 						.with_camera_focus(SPIBMOM_NOSE_FOCUS),
 					eye_color: SwatchSingleSelect::new(config.colors.eyes),
 					ear_color: SwatchSingleSelect::new(config.colors.ears),
@@ -99,6 +99,7 @@ impl From<&SpibmomMenu> for SpibmomConfig {
 	fn from(menu: &SpibmomMenu) -> Self {
 		Self {
 			eye: menu.head_features.value.eye.value,
+			snout: menu.head_features.value.snout.value,
 			hair: menu.hair.value.style.value,
 			clothing: menu.clothing.value.layers.selected.clone(),
 			colors: SpibmomColors {

@@ -3,7 +3,7 @@
 use bevy::prelude::*;
 use character_items::SkillMapSpec;
 
-use crate::cursor::{CURSOR_SPEED, FLICK_REGION, WATER_LOCK_SECS};
+use crate::cursor::WATER_LOCK_SECS;
 
 /// Which map the session should present. Index 0 of the bag queue.
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -40,18 +40,12 @@ impl SkillMapUser {
 /// Per-user steer knobs. Map grammar lives on the session, not here.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SkillMapUserSettings {
-	pub cursor_speed: f32,
-	pub flick_scale: f32,
 	pub water_lock_secs: f32,
 }
 
 impl Default for SkillMapUserSettings {
 	fn default() -> Self {
-		Self {
-			cursor_speed: CURSOR_SPEED,
-			flick_scale: FLICK_REGION,
-			water_lock_secs: WATER_LOCK_SECS,
-		}
+		Self { water_lock_secs: WATER_LOCK_SECS }
 	}
 }
 
@@ -124,7 +118,6 @@ pub fn spawn_skill_maps_with(
 		SkillMapEquip::default(),
 		SkillMapSteerLock::default(),
 		SkillMapHeld(false),
-		crate::overlay::SkillMapOverlay::Collapsed,
 	));
 	maps
 }
@@ -167,6 +160,10 @@ mod tests {
 		assert_eq!(stamped.maps, maps);
 		assert!(world.get::<SkillMapSession>(maps).is_some());
 		assert_eq!(world.get::<SkillMapEquip>(user).copied(), Some(SkillMapEquip::default()));
+		assert_eq!(
+			world.get::<crate::SkillMapHeld>(user).copied(),
+			Some(crate::SkillMapHeld(false))
+		);
 	}
 
 	#[test]

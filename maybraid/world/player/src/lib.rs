@@ -55,9 +55,6 @@ pub struct VegetationHostPlugin {
 	pub register_camera: bool,
 }
 
-#[derive(Resource, Default)]
-struct DefaultPrimaryAssignment(Option<Entity>);
-
 impl Default for VegetationHostPlugin {
 	fn default() -> Self {
 		Self { register_camera: true }
@@ -78,7 +75,7 @@ impl Plugin for VegetationHostPlugin {
 		if !app.is_plugin_added::<CharacterHostsPlugin>() {
 			app.add_plugins(CharacterHostsPlugin);
 		}
-		app.init_resource::<DefaultPrimaryAssignment>();
+
 		app.configure_sets(Update, PlayerControlSystems.after(CharacterBindSystems::Produce));
 		app.add_systems(
 			Update,
@@ -115,19 +112,15 @@ fn assign_primary_world_player(
 	primary: Res<PrimaryVirtualPad>,
 	players: Query<Entity, With<Player>>,
 	mut router: ResMut<InputRouter>,
-	mut default_assignment: ResMut<DefaultPrimaryAssignment>,
 ) {
-	if default_assignment.0.is_some_and(|player| players.contains(player)) {
-		return;
-	}
-	default_assignment.0 = None;
+	// Disconnect clears the source assignment without retiring the player.
+	// Consult the router each time so reconnects and replacement pads recover.
 	let source = InputSource::virtual_pad(primary.0);
-	if router.actor(source).is_some() || !router.connected(source) {
+	if !router.awaiting_assignment(source) {
 		return;
 	}
 	if let Ok(player) = players.single() {
 		router.assign_actor(source, ActorTarget::new(player));
-		default_assignment.0 = Some(player);
 	}
 }
 
@@ -312,5 +305,35 @@ mod tests {
 			))
 			.id();
 		(world, player)
+	}
+}
+
+#[cfg(test)]
+mod primary_assignment_tests {
+	use super::*;
+	use bevy::ecs::system::RunSystemOnce;
+
+	#[test]
+	fn reconnect_restores_control_without_overriding_an_explicit_target() {
+		let mut world = World::new();
+		let pad = world.spawn_empty().id();
+		let source = InputSource::virtual_pad(pad);
+		world.insert_resource(PrimaryVirtualPad(pad));
+		let player = world.spawn(Player).id();
+		world.init_resource::<InputRouter>();
+		world.resource_mut::<InputRouter>().set_local_source(pad);
+		world.resource_mut::<InputRouter>().connect(source);
+		let tick = |world: &mut World| {
+			world.run_system_once(assign_primary_world_player).unwrap();
+			world.resource::<InputRouter>().actor(source)
+		};
+		assert_eq!(tick(&mut world), Some(ActorTarget::new(player)));
+		world.resource_mut::<InputRouter>().disconnect(source);
+		assert_eq!(tick(&mut world), None);
+		world.resource_mut::<InputRouter>().connect(source);
+		assert_eq!(tick(&mut world), Some(ActorTarget::new(player)));
+		let other = ActorTarget::new(world.spawn_empty().id());
+		world.resource_mut::<InputRouter>().assign_actor(source, other);
+		assert_eq!(tick(&mut world), Some(other));
 	}
 }

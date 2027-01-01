@@ -2,20 +2,20 @@
 
 use bevy::prelude::*;
 use bevy::transform::helper::TransformHelper;
-use character_rigs::Side;
 use character_rigs::articulation::{
-	BONE_LENGTH_AXIS, TwoBoneAim, compose_parent_rotation, rotation_along_with_roll,
+	compose_parent_rotation, rotation_along_with_roll, TwoBoneAim, BONE_LENGTH_AXIS,
 };
 use character_rigs::authoring::{humanoid_bone_axis, humanoid_write_mask};
 use character_rigs::rigs::humanoid_v0::HumanoidV0Rig;
+use character_rigs::Side;
 use characters::{
-	AnimBone, AnimMailbox, AnimateBones, BoneMap, CharacterMembers, CharacterRoot, MailboxApplySet,
-	SuspendAnimation, mailbox_apply_allows,
+	mailbox_apply_allows, AnimBone, AnimMailbox, AnimateBones, BoneMap, CharacterMembers,
+	CharacterRoot, MailboxApplySet, SuspendAnimation,
 };
 use firearms::{FirearmMembers, FirearmRoot};
 
-use crate::FirearmUser;
 use crate::pose::HeldFirearm;
+use crate::FirearmUser;
 
 /// Body-rig marker: after locomotion, apply the firearm hold.
 #[derive(Component, Clone, Copy, Default)]
@@ -45,7 +45,11 @@ impl HoldingArms {
 pub fn sync_hands_to_firearm(
 	set: Option<Res<MailboxApplySet>>,
 	users: Query<&FirearmUser>,
-	visuals: Query<(Entity, &CharacterMembers, &ChildOf), (With<CharacterRoot>, Without<AnimBone>)>,
+	visuals: Query<
+		(Entity, &CharacterMembers, &ChildOf, Option<&Children>),
+		(With<CharacterRoot>, Without<AnimBone>),
+	>,
+	mut kin: Query<&mut characters::kin::KinAnimated>,
 	guns: Query<&FirearmMembers, (With<HeldFirearm>, With<FirearmRoot>, Without<AnimBone>)>,
 	gun_maps: Query<&BoneMap, Without<HoldingArms>>,
 	mut rigs: Query<
@@ -57,7 +61,7 @@ pub fn sync_hands_to_firearm(
 		Query<(&AnimBone, &mut Transform), (Without<AnimMailbox>, Without<CharacterRoot>)>,
 	)>,
 ) {
-	for (visual, members, child_of) in &visuals {
+	for (visual, members, child_of, children) in &visuals {
 		let Ok(user) = users.get(child_of.parent()) else {
 			continue;
 		};
@@ -66,6 +70,17 @@ pub fn sync_hands_to_firearm(
 		let body_rot = current.compute_global_transform(visual).ok().map(|t| t.rotation());
 		let trigger = gun_landmark(user.held, &guns, &gun_maps, &current, "trigger_point");
 		let grip = gun_landmark(user.held, &guns, &gun_maps, &current, settings.grip_socket);
+		if let (Some(kids), Some(trigger), Some(grip)) = (children, trigger, grip) {
+			for id in kids.iter() {
+				let Ok(mut actor) = kin.get_mut(id) else { continue };
+				if !actor.has_gun_hands() {
+					continue;
+				}
+				let Ok(model) = current.compute_global_transform(id) else { continue };
+				let local = model.affine().inverse();
+				actor.aim_at(local.transform_point3(trigger), local.transform_point3(grip));
+			}
+		}
 		drop(current);
 		let Some(body_rot) = body_rot else {
 			continue;
@@ -645,11 +660,7 @@ mod tests {
 				sync_hands_to_firearm.in_set(CharacterPoseOverlay::Firearm),
 			),
 		);
-		hold_scene(
-			app.world_mut(),
-			Vec3::new(0.2, 1.45, -0.4),
-			Vec3::new(-0.15, 1.4, -0.35),
-		)?;
+		hold_scene(app.world_mut(), Vec3::new(0.2, 1.45, -0.4), Vec3::new(-0.15, 1.4, -0.35))?;
 		app.world_mut()
 			.run_system_once(crate::pose::pose_held_firearm)
 			.map_err(|err| anyhow::anyhow!("{err}"))?;

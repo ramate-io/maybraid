@@ -38,7 +38,7 @@ use maybraid_character_ui_menu_renderer::CharacterMenuEvent;
 use maybraid_character_ui_menu_renderer::InventoryCharacterPreviewSlot;
 use menu_components::{
 	MenuModalId, MenuModalStack, RotaryPortrait, TextMenuInputLock, CHARACTER_PANEL_WIDTH,
-	DESCRIPTION_PANE_LEFT_PERCENT, MENU_CLEAR,
+	DESCRIPTION_PANE_LEFT_PERCENT,
 };
 use menu_screens::{
 	GalleryScreen, HomeScreen, SpinRevealCurrent, SpinRevealScreen, SpinRevealSystems,
@@ -83,12 +83,10 @@ struct GalleryPortraitLight;
 const GALLERY_PORTRAIT_LAYER_BASE: usize = 24;
 const GALLERY_PORTRAIT_SPACING: f32 = 12.0;
 const GALLERY_PORTRAIT_ORIGIN_X: f32 = 80.0;
-/// Slightly side-on, chest-height, pulled back so the whole figure fits the slot.
-const GALLERY_PORTRAIT_EYE: Vec3 = Vec3::new(0.9, 1.1, 6.2);
-const GALLERY_PORTRAIT_LOOK: Vec3 = Vec3::new(0.0, 0.95, 0.0);
+const GALLERY_MIN_DISTANCE: f32 = 4.65;
 const GALLERY_PORTRAIT_FOV: f32 = 0.48;
-/// Standing portrait slot is taller than it is wide (`card` 220×~280 after caption).
-const GALLERY_PORTRAIT_ASPECT: f32 = 220.0 / 280.0;
+/// Approximate visible area of the standing portrait after its caption.
+const GALLERY_PORTRAIT_ASPECT: f32 = 276.0 / 335.0;
 
 fn gallery_portrait_layer(ordinal: usize) -> RenderLayers {
 	RenderLayers::layer(GALLERY_PORTRAIT_LAYER_BASE + ordinal)
@@ -102,16 +100,17 @@ fn gallery_portrait_image() -> Image {
 	Image::new_target_texture(1, 1, TextureFormat::Bgra8UnormSrgb, None)
 }
 
-/// Side-on, chest-height camera. Distance is at least [`GALLERY_PORTRAIT_EYE`].z
+/// Fit a side-on portrait at the center of the preview bounds
 /// so wide meshes (Brodler arms) stay inside the slot; taller species pull back.
 fn gallery_portrait_transform(origin: Vec3, min: Vec3, max: Vec3) -> Transform {
 	let height = (max.y - min.y).max(0.4);
 	let width = (max.x - min.x).max(max.z - min.z).max(0.4);
-	let look = GALLERY_PORTRAIT_LOOK;
+	// The root is at the capsule midpoint, not at the feet.
+	let look = (min + max) * 0.5;
 	let half_v = (GALLERY_PORTRAIT_FOV * 0.5).tan();
-	let dist_h = height * 1.2 / (2.0 * half_v);
-	let dist_w = width * 1.2 / (2.0 * half_v * GALLERY_PORTRAIT_ASPECT);
-	let dist = dist_h.max(dist_w).max(GALLERY_PORTRAIT_EYE.z);
+	let dist_h = height * 1.06 / (2.0 * half_v);
+	let dist_w = width * 1.08 / (2.0 * half_v * GALLERY_PORTRAIT_ASPECT);
+	let dist = dist_h.max(dist_w).max(GALLERY_MIN_DISTANCE);
 	let eye = look + Vec3::new(dist * 0.14, 0.0, dist);
 	Transform::from_translation(origin + eye).looking_at(origin + look, Vec3::Y)
 }
@@ -128,6 +127,7 @@ fn is_lineup_preview(
 
 #[derive(Resource, Default)]
 struct PreviewSyncState {
+	kin: Option<characters::kin::KinRecipe>,
 	key: String,
 	species: Option<ConceptSpecies>,
 	anim: Option<AnimRef>,
@@ -367,6 +367,7 @@ pub struct CharacterPreviewPlugin;
 impl Plugin for CharacterPreviewPlugin {
 	fn build(&self, app: &mut App) {
 		add_character_components_host::<ClothingPreview>(app);
+		add_character_components_host::<characters::kin::PlayerRig>(app);
 		if !app.is_plugin_added::<FirearmComponentsPlugin>() {
 			app.add_plugins(FirearmComponentsPlugin);
 		}
@@ -383,10 +384,18 @@ impl Plugin for CharacterPreviewPlugin {
 				..default()
 			})
 			.add_systems(Startup, setup_lighting)
+			.add_systems(PostUpdate, sync_sun_mural.before(TransformSystems::Propagate))
 			.add_systems(
 				Update,
 				(
 					sync_preview.after(SpinRevealSystems::Apply),
+					// A category change can remove a just-streamed firearm. Flush
+					// deferred membership and socket writes before retiring its rig.
+					(fit_editor_firearm, fit_editor_blades)
+						.chain()
+						.after(sync_preview)
+						.after(CharacterHostSystems::Fulfill)
+						.after(CharacterHostSystems::Pose),
 					realize_gallery_portraits.after(sync_preview).after(sync_gallery_lineup_roster),
 					stamp_gallery_portrait_layers
 						.after(realize_gallery_portraits)
@@ -411,6 +420,104 @@ impl Plugin for CharacterPreviewPlugin {
 					.after(bevy::ui::UiSystems::Layout),
 			);
 	}
+}
+
+// Normalized horizontal centers shared by the figure and its mosaic.
+const HOME_CENTER: f32 = (DESCRIPTION_PANE_LEFT_PERCENT + 100.) * 0.005;
+
+fn creator_center(width: f32) -> f32 {
+	(width - CHARACTER_PANEL_WIDTH).max(1.) * 0.5 / width.max(1.)
+}
+
+/// A single unlit quad on the menu camera, behind the live model.
+#[derive(Component)]
+struct SunMural;
+
+fn sync_sun_mural(
+	inventory: Query<(), With<crate::character::CharacterInventoryViewport>>,
+	mut commands: Commands,
+	home: Query<(), With<HomeScreen>>,
+	editor: Query<(), With<CharacterScreen>>,
+	figures: Query<(), With<CharacterPreviewRoot>>,
+	return_to: Option<Res<CharacterEditorReturn>>,
+	cameras: Query<
+		(Entity, &Projection, Option<&RenderLayers>),
+		(With<Camera3d>, With<CameraController>),
+	>,
+	windows: Query<&Window, With<PrimaryWindow>>,
+	mut murals: Query<(Entity, &mut Transform, &MeshMaterial3d<StandardMaterial>), With<SunMural>>,
+	server: Res<AssetServer>,
+	mut meshes: ResMut<Assets<Mesh>>,
+	mut materials: ResMut<Assets<StandardMaterial>>,
+) {
+	let title = !home.is_empty();
+	let creator = !editor.is_empty() && !return_to.is_some_and(|r| r.uses_live_world_player());
+	if !title && !creator {
+		for (entity, ..) in &murals {
+			commands.entity(entity).try_despawn();
+		}
+		return;
+	}
+	let (Ok((camera, projection, layers)), Ok(window)) = (cameras.single(), windows.single())
+	else {
+		return;
+	};
+	let Projection::Perspective(p) = projection else { return };
+	let width = window.width().max(1.);
+	let height = window.height().max(1.);
+	let court = creator && !inventory.is_empty();
+	let center = if court {
+		width * 0.45
+	} else if title {
+		width * HOME_CENTER
+	} else {
+		width * creator_center(width)
+	};
+	let depth = 50.;
+	let units = 2. * depth * (p.fov * 0.5).tan() / height;
+	let size =
+		(height * if court { 1.035 } else { 1.27 }).min(2. * center.min(width - center) * 1.2);
+	let pose = Transform::from_xyz((center - width * 0.5) * units, 0., -depth)
+		.with_scale(Vec3::splat(units * size));
+	// A full-strength sun marks an empty roster. Glaze it down once
+	// there's a character so its rays don't compete with clothing dyes.
+	let tint = Color::WHITE.with_alpha(if title && figures.is_empty() {
+		0.85
+	} else if court {
+		0.205
+	} else if creator {
+		0.10
+	} else {
+		0.14
+	});
+	if let Ok((_, mut transform, material)) = murals.single_mut() {
+		if *transform != pose {
+			*transform = pose;
+		}
+		if materials.get(&material.0).is_some_and(|m| m.base_color != tint) {
+			if let Some(mut m) = materials.get_mut(&material.0) {
+				m.base_color = tint;
+			}
+		}
+		return;
+	}
+	commands.spawn((
+		SunMural,
+		ChildOf(camera),
+		layers.cloned().unwrap_or_default(),
+		Mesh3d(meshes.add(Rectangle::new(1., 1.))),
+		MeshMaterial3d(materials.add(StandardMaterial {
+			base_color: tint,
+			base_color_texture: Some(server.load("menu/sun.png")),
+			alpha_mode: AlphaMode::Blend,
+			unlit: true,
+			fog_enabled: false,
+			..default()
+		})),
+		pose,
+		bevy::light::NotShadowCaster,
+		Pickable::IGNORE,
+	));
 }
 
 fn setup_lighting(mut commands: Commands) {
@@ -454,6 +561,35 @@ fn sync_preview(
 	}
 
 	if !screens.is_empty() {
+		let menu = &menu_state.0;
+		if menu.species.value == ConceptSpecies::Braidman && menu.braidman.kin_editor {
+			if let Some(recipe) = menu.braidman.kin {
+				let recipe = recipe.fitted(&menu.braidman_config().clothing);
+				if sync.key == "kin-editor" {
+					if let Ok(root) = roots.single() {
+						if sync.kin != Some(recipe) {
+							commands.entity(root).insert(characters::kin::Assemble {
+								recipe,
+								hull: menu.locomotion_capsule(),
+							});
+							sync.kin = Some(recipe);
+						}
+						return;
+					}
+				}
+				sync.kin = Some(recipe);
+				respawn_from_menu(
+					&mut commands,
+					&mut sync,
+					&mut pending,
+					&roots,
+					menu,
+					"kin-editor".into(),
+					true,
+				);
+				return;
+			}
+		}
 		respawn_from_menu(
 			&mut commands,
 			&mut sync,
@@ -559,6 +695,180 @@ fn menu_for_saved(root: &SaveRoot, id: character_persist::CharacterId) -> Option
 	Some(CharacterMenu::for_saved(model.name, &model.appearance, inventory))
 }
 
+#[derive(Component)]
+struct EditorWeapon(FirearmSpec);
+
+#[derive(Component)]
+struct EditorBlade(usize, character_items::Relic);
+
+/// Preview a row without changing the primary weapon in the player's bag.
+fn preview_slot(
+	bag: &character_items::Inventory,
+	session: Option<&maybraid_character_ui_menu_renderer::InventoryMenuSession>,
+) -> Option<character_items::ToolSlot> {
+	use maybraid_character_ui_menu_renderer::InventoryLeftFocus;
+	// Keep the outfit and movement preview clear of the primary firearm.
+	if session.is_some_and(|s| s.section != character_ui_menu::InventorySection::Tools) {
+		return None;
+	}
+	let position = match session.map(|s| s.left_focus) {
+		Some(InventoryLeftFocus::Slot {
+			section: character_ui_menu::InventorySection::Tools,
+			ordinal,
+		}) => ordinal / 2,
+		_ => 0,
+	};
+	bag.weapons.get(position).copied()
+}
+
+#[derive(Default)]
+struct BladePreviewCache {
+	meshes: HashMap<character_items::Relic, Handle<Mesh>>,
+	paint: Option<Handle<StandardMaterial>>,
+}
+
+fn fit_editor_blades(
+	mut commands: Commands,
+	roots: Query<(), With<CharacterPreviewRoot>>,
+	mut wearers: Query<(Entity, &ChildOf, &mut characters::kin::KinAnimated, Option<&Children>)>,
+	blades: Query<&EditorBlade>,
+	sessions: Query<
+		&maybraid_character_ui_menu_renderer::InventoryMenuSession,
+		With<crate::character::CharacterInventoryViewport>,
+	>,
+	menu: Res<CharacterMenuState>,
+	mut meshes: ResMut<Assets<Mesh>>,
+	mut materials: ResMut<Assets<StandardMaterial>>,
+	mut cache: Local<BladePreviewCache>,
+) {
+	let requested = menu
+		.0
+		.inventory
+		.as_ref()
+		.and_then(|bag| bag.blade_hands(preview_slot(bag, sessions.single().ok())?));
+	for (actor, parent, mut anim, children) in &mut wearers {
+		if !roots.contains(parent.parent()) {
+			continue;
+		}
+		let pair = requested.unwrap_or_default();
+		let mut present = [false; 2];
+		for id in children.into_iter().flat_map(|c| c.iter()) {
+			let Ok(old) = blades.get(id) else { continue };
+			if pair[old.0] == Some(old.1) {
+				present[old.0] = true;
+			} else {
+				commands.entity(id).try_despawn();
+			}
+		}
+		if requested.is_none() {
+			continue;
+		}
+		let hands = std::array::from_fn::<_, 2, _>(|side| {
+			let sign = if side == 0 { 1. } else { -1. };
+			if pair[side].is_none() {
+				return Transform::from_xyz(0.14 * sign, 0.49, 0.11);
+			}
+			Transform::from_xyz(0.16 * sign, if side == 0 { 0.47 } else { 0.59 }, 0.143)
+				.with_rotation(
+					Quat::from_rotation_z(-sign * if side == 0 { 2.50 } else { 2.71 })
+						* Quat::from_rotation_x(0.18),
+				)
+		});
+		anim.wield(hands[0], hands[1], Quat::IDENTITY);
+		for side in 0..2 {
+			let Some(blade) = pair[side].filter(|_| !present[side]) else { continue };
+			let mesh =
+				cache.meshes.entry(blade).or_insert_with(|| meshes.add(blade.mesh())).clone();
+			let paint = cache
+				.paint
+				.get_or_insert_with(|| {
+					materials.add(StandardMaterial { unlit: true, cull_mode: None, ..default() })
+				})
+				.clone();
+			commands.spawn((
+				EditorBlade(side, blade),
+				ChildOf(actor),
+				Mesh3d(mesh),
+				MeshMaterial3d(paint),
+				hands[side].with_scale(Vec3::splat(0.405)),
+			));
+		}
+	}
+}
+
+fn fit_editor_firearm(
+	sessions: Query<
+		&maybraid_character_ui_menu_renderer::InventoryMenuSession,
+		With<crate::character::CharacterInventoryViewport>,
+	>,
+	mut commands: Commands,
+	screens: Query<(), With<CharacterScreen>>,
+	roots: Query<(), With<CharacterPreviewRoot>>,
+	mut wearers: Query<(Entity, &ChildOf, &mut characters::kin::KinAnimated, Option<&Children>)>,
+	parts: Query<&firearms_components::FirearmMembers>,
+	maps: Query<&BoneMap>,
+	globals: Query<&GlobalTransform>,
+	mut held: Query<(&EditorWeapon, &mut Transform)>,
+	menu: Res<CharacterMenuState>,
+) {
+	if screens.is_empty() {
+		return;
+	}
+	let spec = menu
+		.0
+		.inventory
+		.as_ref()
+		.and_then(|bag| bag.items.get(preview_slot(bag, sessions.single().ok())?.primary()))
+		.and_then(|i| i.firearm_spec());
+	for (actor, parent, mut anim, children) in &mut wearers {
+		if !roots.contains(parent.parent()) {
+			continue;
+		}
+		let mut grip = Transform::from_translation(anim.grip())
+			.with_rotation(Quat::from_rotation_y(-1.06) * Quat::from_rotation_x(0.64))
+			.with_scale(Vec3::splat(0.132));
+		if let Some(old) = children.and_then(|c| c.iter().find(|e| held.contains(*e))) {
+			let (current, mut transform) = held.get_mut(old).unwrap();
+			if Some(current.0) == spec {
+				// Resolve the streamed bones relative to the gun root. Both hands
+				// use the same reach solve as the world, with a low inspection pose.
+				if let (Ok(members), Ok(root)) = (parts.get(old), globals.get(old)) {
+					let local = root.affine().inverse();
+					let socket = |name: &str| {
+						members.iter().find_map(|part| {
+							let bone = maps.get(part).ok()?.by_name.get(name)?;
+							Some(local.transform_point3(globals.get(*bone).ok()?.translation()))
+						})
+					};
+					if let (Some(trigger), Some(support)) =
+						(socket("trigger_point"), socket("grip"))
+					{
+						if trigger.distance_squared(support) > 1e-6 {
+							grip.rotation =
+								Quat::from_rotation_y(1.29) * Quat::from_rotation_x(0.32);
+							grip.scale = Vec3::splat(0.164);
+							grip.translation = Vec3::new(-0.012, 0.513, 0.161)
+								- grip.rotation * (trigger.lerp(support, 0.5) * grip.scale);
+							anim.aim_at(
+								grip.transform_point(trigger),
+								grip.transform_point(support),
+							);
+						}
+					}
+				}
+				transform.set_if_neq(grip);
+				continue;
+			}
+			commands.entity(old).try_despawn();
+		}
+		if let Some(spec) = spec {
+			for gun in spawn_firearm(&mut commands, spec, grip) {
+				commands.entity(gun).insert((ChildOf(actor), EditorWeapon(spec)));
+			}
+		}
+	}
+}
+
 pub(crate) fn spawn_firearm(
 	commands: &mut Commands,
 	spec: FirearmSpec,
@@ -650,9 +960,21 @@ impl CharacterComponents for ClothingPreview {
 }
 
 fn spawn_from_menu(commands: &mut Commands, menu: &CharacterMenu) -> Entity {
-	characters::with_clothed_concept_recipe!(&menu.species_config(), recipe => {
-		spawn_clothed(commands, &recipe)
-	})
+	let config = menu.species_config();
+	let player = config
+		.appearance()
+		.filter(|a| !matches!(a, characters::CharacterAppearance::Braidman(c) if c.kin.is_none()));
+	let root = characters::with_clothed_concept_recipe!(&config, recipe => {
+		if player.is_some() {
+			spawn_clothed(commands, &characters::kin::PlayerRig::new(&recipe))
+		} else {
+			spawn_clothed(commands, &recipe)
+		}
+	});
+	if let Some(appearance) = player {
+		appearance.attach_kin(commands, root, config.locomotion_capsule());
+	}
+	root
 }
 
 fn spawn_clothed<T>(commands: &mut Commands, character: &T) -> Entity
@@ -744,7 +1066,7 @@ fn realize_gallery_portraits(
 						Camera3d::default(),
 						Camera {
 							order: -40 - figure.ordinal as isize,
-							clear_color: ClearColorConfig::Custom(MENU_CLEAR),
+							clear_color: ClearColorConfig::Custom(Color::NONE),
 							..default()
 						},
 						RenderTarget::Image(image.into()),
@@ -798,16 +1120,19 @@ fn realize_gallery_portraits(
 fn stamp_gallery_portrait_layers(
 	figures: Query<(Entity, &GalleryLineupFigure)>,
 	children: Query<&Children>,
+	assigned: Query<&RenderLayers>,
 	mut commands: Commands,
 ) {
+	// LOD swaps and roster changes may retire a portrait node between
+	// traversal and deferred command application. Stamp only live nodes.
+	let mut pending = Vec::new();
 	for (entity, figure) in &figures {
 		let layer = gallery_portrait_layer(figure.ordinal);
-		commands.entity(entity).try_insert(layer.clone());
-		let mut pending: Vec<Entity> =
-			children.get(entity).map(|c| c.iter().collect()).unwrap_or_default();
+		pending.push(entity);
 		while let Some(child) = pending.pop() {
-			// A scene part can retire before the optional render layer is applied.
-			commands.entity(child).try_insert(layer.clone());
+			if assigned.get(child).ok() != Some(&layer) {
+				commands.entity(child).try_insert(layer.clone());
+			}
 			if let Ok(kids) = children.get(child) {
 				pending.extend(kids.iter());
 			}
@@ -922,16 +1247,22 @@ fn steer_preview_orbit(
 }
 
 fn steer_preview_mouse_orbit(
+	sessions: Query<&maybraid_character_ui_menu_renderer::InventoryMenuSession>,
 	buttons: Res<ButtonInput<MouseButton>>,
 	motion: Res<AccumulatedMouseMotion>,
 	windows: Query<&Window, With<PrimaryWindow>>,
 	slots: Query<(&ComputedNode, &UiGlobalTransform), With<InventoryCharacterPreviewSlot>>,
+	preview_panes: Query<
+		(&ComputedNode, &UiGlobalTransform),
+		With<crate::character::CharacterOverlaySlot>,
+	>,
 	input_lock: Res<TextMenuInputLock>,
 	modal_stack: Res<MenuModalStack>,
 	mut drag: ResMut<PreviewMouseOrbitState>,
 	mut pending: ResMut<PendingCameraFocus>,
 ) {
-	let blocked = input_lock.0
+	let blocked = sessions.iter().any(|s| s.picker_source.is_some())
+		|| input_lock.0
 		|| modal_stack.contains(MenuModalId::SHORT_TEXT)
 		|| modal_stack.contains(MenuModalId::ITEM_DROP)
 		|| modal_stack.contains(MenuModalId::CHARACTER_LEAVE)
@@ -940,7 +1271,15 @@ fn steer_preview_mouse_orbit(
 		drag.dragging = false;
 		return;
 	}
-	let (Ok(window), Ok((computed, transform))) = (windows.single(), slots.single()) else {
+	// Drag only in the unoccupied preview pane. Open catalogs own their pointer input.
+	let slot = slots.single().ok().or_else(|| {
+		if modal_stack.contains(MenuModalId::OVERLAY_SELECT) {
+			None
+		} else {
+			preview_panes.single().ok()
+		}
+	});
+	let (Ok(window), Some((computed, transform))) = (windows.single(), slot) else {
 		drag.dragging = false;
 		return;
 	};
@@ -964,6 +1303,7 @@ fn steer_preview_mouse_orbit(
 }
 
 fn apply_preview_camera_focus(
+	overlay: Option<Res<crate::character::OverlaySelectState>>,
 	return_to: Option<Res<CharacterEditorReturn>>,
 	mut pending: ResMut<PendingCameraFocus>,
 	mut cameras: Query<
@@ -1052,11 +1392,25 @@ fn apply_preview_camera_focus(
 		}
 	};
 	pending.waiting = None;
-	let Some((target, look_at)) = frame.place(&mut pending.orbit, &scene.transforms) else {
+	// Look across the inventory stage at eye level. Keep the stored frame
+	// unchanged so closing the inventory restores the regular editor orbit.
+	let mut posed = frame;
+	if inventory_frame.is_some() {
+		let radius = posed.camera_delta.length();
+		posed.camera_delta.y *= 0.25;
+		posed.camera_delta = posed.camera_delta.normalize_or_zero() * radius;
+	}
+	let Some((mut target, mut look_at)) = posed.place(&mut pending.orbit, &scene.transforms) else {
 		pending.frame = None;
 		return;
 	};
 	pending.frame = Some(frame);
+	if !character.is_empty() && overlay.is_some_and(|overlay| overlay.open == Some("Features")) {
+		let offset = target.translation - look_at;
+		// Keep the orbit and unmodified full-body frame for Done / Back.
+		look_at.y += offset.length() * (PREVIEW_FOV * 0.5).tan() * 0.36;
+		target.translation = look_at + offset * 0.39;
+	}
 	*transform = target;
 	if !home.is_empty() {
 		let aspect = windows
@@ -1089,7 +1443,7 @@ struct InventoryPreviewFrame {
 
 impl InventoryPreviewFrame {
 	fn vertical_fov(self, base_fov: f32) -> f32 {
-		let half = (base_fov * 0.5).tan() / self.vertical_fraction.max(0.01);
+		let half = (base_fov * 0.5).tan() / (self.vertical_fraction.max(0.01) * 1.09);
 		(2.0 * half.atan()).clamp(0.05, PI - 0.05)
 	}
 }
@@ -1154,14 +1508,13 @@ fn offset_camera_into_display_pane(
 	let depth = transform.translation.distance(look_at).max(0.1);
 	let half_height = (perspective.fov * 0.5).tan() * depth;
 	let half_width = half_height * aspect.max(0.1);
-	let pane_center = (DESCRIPTION_PANE_LEFT_PERCENT + 100.0) * 0.005;
-	let ndc_x = pane_center * 2.0 - 1.0;
+	let ndc_x = HOME_CENTER * 2.0 - 1.0;
 	transform.translation -= *transform.right() * ndc_x * half_width;
-	let ndc_y = 0.16;
+	let ndc_y = 0.02;
 	transform.translation -= *transform.up() * ndc_y * half_height;
 }
 
-/// Shift the framed body into the open preview left of the 480px HUD panel.
+/// Shift the framed body away from the active controls.
 fn offset_camera_for_character_panel(
 	transform: &mut Transform,
 	projection: &Projection,
@@ -1175,9 +1528,7 @@ fn offset_camera_for_character_panel(
 	let depth = transform.translation.distance(look_at).max(0.1);
 	let half_height = (perspective.fov * 0.5).tan() * depth;
 	let half_width = half_height * aspect.max(0.1);
-	let visible = (window_width - CHARACTER_PANEL_WIDTH).max(1.0);
-	let pane_center = (visible * 0.5) / window_width.max(1.0);
-	let ndc_x = pane_center * 2.0 - 1.0;
+	let ndc_x = creator_center(window_width) * 2.0 - 1.0;
 	transform.translation -= *transform.right() * ndc_x * half_width;
 }
 
@@ -1200,11 +1551,13 @@ mod tests {
 		let mut app = App::new();
 		app.set_error_handler(bevy::ecs::error::panic);
 		let world = app.world_mut();
-		let retired =
-			world.spawn(GalleryLineupFigure { id: CharacterId(1), ordinal: 0, count: 2 }).id();
+		let retired = world
+			.spawn(GalleryLineupFigure { id: CharacterId(1), ordinal: 0, count: 2 })
+			.id();
 		let retired_body = world.spawn(ChildOf(retired)).id();
-		let live =
-			world.spawn(GalleryLineupFigure { id: CharacterId(2), ordinal: 1, count: 2 }).id();
+		let live = world
+			.spawn(GalleryLineupFigure { id: CharacterId(2), ordinal: 1, count: 2 })
+			.id();
 		let retired_part = world.spawn(ChildOf(live)).id();
 		let live_part = world.spawn(ChildOf(live)).id();
 
@@ -1224,6 +1577,14 @@ mod tests {
 		assert_eq!(world.get::<RenderLayers>(live), Some(&layer));
 		assert_eq!(world.get::<RenderLayers>(live_part), Some(&layer));
 		Ok(())
+	}
+
+	#[test]
+	fn dye_and_appearance_views_share_the_space_left_of_the_controls() {
+		for width in [1280., 1440., 1920.] {
+			let center = creator_center(width) * width;
+			assert!((center * 2. + CHARACTER_PANEL_WIDTH - width).abs() < 0.001);
+		}
 	}
 
 	#[test]
@@ -1602,12 +1963,6 @@ mod tests {
 
 	#[test]
 	fn gallery_portrait_camera_is_side_on_and_shows_full_body() {
-		let forward = (GALLERY_PORTRAIT_LOOK - GALLERY_PORTRAIT_EYE).normalize();
-		assert!(GALLERY_PORTRAIT_EYE.y < 1.3, "eye stays near chest height, not a bird's-eye");
-		assert!(forward.y.abs() < 0.08, "look is closer to horizontal than a 3/4 top-down");
-		assert!(GALLERY_PORTRAIT_EYE.z > 5.0, "camera is pulled back far enough for head-to-toe");
-		assert!(GALLERY_PORTRAIT_LOOK.y > 0.7);
-		assert!(GALLERY_PORTRAIT_LOOK.y < 1.2);
 		let braidman = CharacterMenu::default();
 		let bounds = braidman.preview_aabb();
 		let pose =
@@ -1615,6 +1970,8 @@ mod tests {
 		let look = pose.forward();
 		assert!(pose.translation.y < 2.2, "fitted eye stays near chest height");
 		assert!(look.y.abs() < 0.12, "fitted look stays closer to horizontal than top-down");
-		assert!(pose.translation.z > 2.0, "fitted camera still shows head-to-toe");
+		let half_height = pose.translation.z * (GALLERY_PORTRAIT_FOV * 0.5).tan();
+		assert!(pose.translation.y - half_height < bounds.min.y, "boots must clear the caption");
+		assert!(pose.translation.y + half_height > bounds.max.y, "hair must fit in the frame");
 	}
 }

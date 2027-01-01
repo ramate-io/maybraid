@@ -1,29 +1,25 @@
-//! Create-a-character flow: read-only Starter Kit, then the body editor.
+//! Open the body editor first. The host grants gear when the new character saves.
 
 use bevy::prelude::*;
-use character_items::{InventoryItem, ItemRng};
 use character_persist::CharacterId;
 
-use crate::spin_reveal::{
-	cancel_spin_reveal, request_show_spin_reveal, SpinRevealFinished, SpinRevealScreenPlugin,
-	SpinRevealSystems,
+use crate::{
+	request_show_gallery,
+	spin_reveal::{
+		cancel_spin_reveal, SpinRevealFinished, SpinRevealScreenPlugin, SpinRevealSystems,
+	},
 };
 
-/// Queue the create-a-character flow (Starter Kit, then the body HUD).
 #[derive(Component, Debug, Clone, Copy)]
 pub struct RequestShowCreateCharacter {
 	pub id: CharacterId,
 }
 
-/// Starter inventory is ready; the host should open the create-mode character HUD.
-#[derive(Message, Clone, Debug)]
+/// Open a fresh editor without pre-rolling a species-dependent inventory.
+#[derive(Message, Clone, Copy, Debug)]
 pub struct CreateCharacterReady {
 	pub id: CharacterId,
-	pub items: Vec<InventoryItem>,
 }
-
-#[derive(Resource, Clone, Copy)]
-struct PendingCreate(CharacterId);
 
 pub fn request_show_create_character(commands: &mut Commands) {
 	request_show_create_character_id(commands, CharacterId::new());
@@ -33,10 +29,8 @@ pub fn request_show_create_character_id(commands: &mut Commands, id: CharacterId
 	commands.spawn(RequestShowCreateCharacter { id });
 }
 
-/// Drop an in-flight Starter Kit so Back from the grant screen does not create
-/// and does not respawn the spinning screen after the gallery is up.
+/// Back from the read-only grant leaves the saved character intact.
 pub fn cancel_pending_create(commands: &mut Commands) {
-	commands.remove_resource::<PendingCreate>();
 	cancel_spin_reveal(commands);
 }
 
@@ -49,10 +43,7 @@ impl Plugin for CreateCharacterPlugin {
 		}
 		app.add_message::<CreateCharacterReady>().add_systems(
 			Update,
-			(
-				start_create_character.before(SpinRevealSystems::Apply),
-				forward_create_character_ready.after(SpinRevealSystems::Apply),
-			),
+			(start_create_character, finish_create_character.after(SpinRevealSystems::Apply)),
 		);
 	}
 }
@@ -60,74 +51,58 @@ impl Plugin for CreateCharacterPlugin {
 fn start_create_character(
 	mut commands: Commands,
 	requests: Query<(Entity, &RequestShowCreateCharacter)>,
+	mut ready: MessageWriter<CreateCharacterReady>,
 ) {
-	if requests.is_empty() {
-		return;
-	}
-	let mut id = CharacterId::new();
+	let mut id = None;
 	for (entity, request) in &requests {
-		id = request.id;
+		id = Some(request.id);
 		commands.entity(entity).try_despawn();
 	}
-	commands.insert_resource(PendingCreate(id));
-	let mut rng = ItemRng::from_entropy();
-	let items = rng.random_starter_loadout();
-	request_show_spin_reveal(&mut commands, items);
+	if let Some(id) = id {
+		ready.write(CreateCharacterReady { id });
+	}
 }
 
-fn forward_create_character_ready(
+fn finish_create_character(
 	mut finished: MessageReader<SpinRevealFinished>,
-	mut ready: MessageWriter<CreateCharacterReady>,
-	pending: Option<Res<PendingCreate>>,
 	mut commands: Commands,
 ) {
-	let (Some(event), Some(pending)) = (finished.read().last(), pending) else {
-		return;
-	};
-	ready.write(CreateCharacterReady { id: pending.0, items: event.items.clone() });
-	commands.remove_resource::<PendingCreate>();
+	if finished.read().last().is_some() {
+		request_show_gallery(&mut commands);
+	}
 }
 
 #[cfg(test)]
 mod tests {
-	use super::{
-		cancel_pending_create, start_create_character, PendingCreate, RequestShowCreateCharacter,
-	};
-	use bevy::ecs::system::RunSystemOnce;
-	use bevy::prelude::*;
-	use character_persist::CharacterId;
+	use super::*;
+	use crate::{RequestShowGallery, RequestShowSpinReveal, SpinRevealItems};
 
 	#[test]
-	fn cancel_pending_create_is_idempotent() -> Result<(), Box<dyn std::error::Error>> {
-		let mut world = World::new();
-		world.insert_resource(PendingCreate(CharacterId(1)));
-		world
-			.run_system_once(|mut commands: Commands| {
-				cancel_pending_create(&mut commands);
-				cancel_pending_create(&mut commands);
-			})
-			.map_err(|error| format!("{error:?}"))?;
-		world.flush();
-		if world.get_resource::<PendingCreate>().is_some() {
-			return Err("pending create should be gone".into());
-		}
-		Ok(())
-	}
-
-	#[test]
-	fn start_create_despawns_its_request() -> Result<(), Box<dyn std::error::Error>> {
-		let mut world = World::new();
-		let request = world.spawn(RequestShowCreateCharacter { id: CharacterId(2) }).id();
-		world
-			.run_system_once(start_create_character)
-			.map_err(|error| format!("{error:?}"))?;
-		world.flush();
-		if world.get_entity(request).is_ok() {
-			return Err("create request should be gone".into());
-		}
-		if world.get_resource::<PendingCreate>().is_none() {
-			return Err("create should arm a pending id".into());
-		}
-		Ok(())
+	fn editor_precedes_grant_and_continue_returns_to_gallery() {
+		let mut app = App::new();
+		app.add_message::<CreateCharacterReady>()
+			.add_message::<SpinRevealFinished>()
+			.add_systems(Update, (start_create_character, finish_create_character));
+		let id = CharacterId(2);
+		let request = app.world_mut().spawn(RequestShowCreateCharacter { id }).id();
+		app.update();
+		let world = app.world_mut();
+		assert!(world.get_entity(request).is_err());
+		assert_eq!(
+			world
+				.resource_mut::<Messages<CreateCharacterReady>>()
+				.drain()
+				.next()
+				.unwrap()
+				.id,
+			id
+		);
+		assert!(!world.contains_resource::<SpinRevealItems>());
+		assert_eq!(world.query::<&RequestShowSpinReveal>().iter(world).count(), 0);
+		world.write_message(SpinRevealFinished { items: vec![] });
+		app.update();
+		let world = app.world_mut();
+		assert_eq!(world.query::<&RequestShowGallery>().iter(world).count(), 1);
+		assert_eq!(world.resource_mut::<Messages<CreateCharacterReady>>().drain().count(), 0);
 	}
 }

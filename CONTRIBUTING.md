@@ -352,8 +352,8 @@ consumes its frame and the next tick releases the pad so `just_pressed`
 can fire again (fat software-renderer frames used to hold the same button
 across two commands). Still settle briefly after `wait_for` before the
 first press so the menu can take input. Prefer `wait_for` / `expect` over
-long `wait`s (`focus_label` is the reliable way to land on Characters
-rather than the locked Reliquary row). Put `mash` seeds in the filename
+long `wait`s (`focus_label` stays reliable when the roster changes which Home
+rows are available). Put `mash` seeds in the filename
 (`menu-mash-home-42.jsonl`) so a failure names the reproduction seed.
 
 Check that a script parses with `cargo test -p maybraid-agent`. Run the suite

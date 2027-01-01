@@ -9,6 +9,8 @@ pub mod concepts;
 pub mod energy;
 pub mod impact;
 pub mod kit;
+pub mod laser_style;
+mod laser_trail;
 pub mod muzzle_flame;
 pub mod parts;
 pub mod plugin;
@@ -37,6 +39,8 @@ pub use firearms_components::{
 	RigPoseLayer, RigRoot, SocketRef, SocketRefApplied, SocketRefRoot, RECEIVER_LANDMARKS,
 };
 pub use kit::FirearmKit;
+pub use laser_style::{LaserFamily, LaserPalette, LaserStyle};
+pub use laser_trail::{LaserTrailPlugin, LaserTrailPreview};
 pub use muzzle_flame::{
 	init_muzzle_flame_caches, muzzle_flame_ref, MuzzleFlameMaterial, MuzzleFlameMaterialLib,
 	MuzzleFlameMaterialPlugin, MuzzleFlameMaterialRefCache, MUZZLE_FLAME_RECIPE,

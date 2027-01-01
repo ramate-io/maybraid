@@ -1,0 +1,16 @@
+{
+  "fit": "Brokker",
+  "palette": "ford",
+  "swap": {
+    "clasp": "clasp.tassel",
+    "head": "Brokker.head.1",
+    "crest": "Brokker.crest.1"
+  },
+  "dyes": {
+    "reed": "8fa2a0",
+    "larch": "ffe7c2",
+    "pine": "485c69",
+    "lake": "6c8e96",
+    "gold": "b25442"
+  }
+}

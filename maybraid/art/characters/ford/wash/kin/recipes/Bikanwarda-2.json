@@ -1,0 +1,17 @@
+{
+  "fit": "Bikanwarda",
+  "palette": "ford",
+  "swap": {
+    "hide": "Bikanwarda.hide.2",
+    "gaze": "Bikanwarda.gaze.2",
+    "ears": "Bikanwarda.ears.2",
+    "ivory": "Bikanwarda.ivory.2",
+    "crown": "Bikanwarda.crown.2"
+  },
+  "dyes": {
+    "tide": "374657",
+    "foam": "a4826a",
+    "accent_196570": "734949",
+    "gold": "dc9157"
+  }
+}

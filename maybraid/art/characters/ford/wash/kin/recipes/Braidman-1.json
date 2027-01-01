@@ -1,0 +1,18 @@
+{
+  "fit": "Braidman",
+  "palette": "ford",
+  "swap": {
+    "cape": "Braidman.cape.wind",
+    "clasp": "clasp.star",
+    "head": "Braidman.head.1",
+    "hair": "Braidman.hair.1"
+  },
+  "dyes": {
+    "skin": "aa6849",
+    "hair": "252338",
+    "lake": "396573",
+    "red": "386a73",
+    "wine": "274057",
+    "flame": "c37c52"
+  }
+}

@@ -106,7 +106,25 @@ impl Default for GrenadeStats {
 	}
 }
 
+/// Enamel on the charge casing indicates the rolled blast radius.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GrenadeFinish {
+	Indigo,
+	Jade,
+	Vermilion,
+}
+
 impl GrenadeStats {
+	pub fn finish(self) -> GrenadeFinish {
+		if self.blast_radius < 10.0 {
+			GrenadeFinish::Indigo
+		} else if self.blast_radius < 11.0 {
+			GrenadeFinish::Jade
+		} else {
+			GrenadeFinish::Vermilion
+		}
+	}
+
 	pub const fn standard() -> Self {
 		Self {
 			fuse: 2.5,

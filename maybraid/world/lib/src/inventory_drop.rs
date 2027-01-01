@@ -274,7 +274,7 @@ mod tests {
 				InventoryItem::skill_map(SkillMapSpec::new(SkillMapKind::Dumbwave, 2)),
 			],
 			clothing: vec![0],
-			weapons: vec![1, 2],
+			weapons: vec![1.into(), 2.into()],
 			skills: vec![3, 4],
 			tanzes: Vec::new(),
 		}
@@ -329,7 +329,7 @@ mod tests {
 		let leftover = world.get::<Inventory>(bag).ok_or_else(|| anyhow::anyhow!("bag"))?;
 		assert_eq!(leftover.items.len(), 4);
 		assert!(leftover.clothing.is_empty());
-		assert_eq!(leftover.weapons, vec![0, 1]);
+		assert_eq!(leftover.weapons, vec![0.into(), 1.into()]);
 		let loadout = world.resource::<WorldPlayerLoadout>();
 		assert_eq!(loadout.inventory.items.len(), 4);
 		assert_eq!(loadout.inventory.clothing, leftover.clothing);
@@ -345,7 +345,7 @@ mod tests {
 		world.insert_resource(ActiveInventoryCyclingCategory(InventoryCyclingCategory::Weapons));
 		run_drop(&mut world, owner, 1, InventoryDropPolicy::PLACEHOLDER)?;
 		let leftover = world.get::<Inventory>(bag).ok_or_else(|| anyhow::anyhow!("bag"))?;
-		assert_eq!(leftover.weapons, vec![1]);
+		assert_eq!(leftover.weapons, vec![1.into()]);
 		assert_eq!(
 			leftover.primary_weapon().and_then(InventoryItem::firearm_mesh),
 			Some(FirearmMesh::Reltor)
@@ -373,7 +373,7 @@ mod tests {
 				InventoryItem::standard_grenade(),
 			],
 			clothing: Vec::new(),
-			weapons: vec![0, 1],
+			weapons: vec![0.into(), 1.into()],
 			skills: Vec::new(),
 			tanzes: Vec::new(),
 		}
@@ -477,7 +477,7 @@ mod tests {
 		spawn_menu_drops(&mut world)?;
 		assert_eq!(world.query::<&WorldStash>().iter(&world).count(), 1);
 		let leftover = world.get::<Inventory>(bag).ok_or_else(|| anyhow::anyhow!("bag"))?;
-		assert_eq!(leftover.weapons, vec![1]);
+		assert_eq!(leftover.weapons, vec![1.into()]);
 		Ok(())
 	}
 
@@ -515,7 +515,7 @@ mod tests {
 		spawn_menu_drops(&mut world)?;
 		assert_eq!(world.query::<&WorldStash>().iter(&world).count(), 1);
 		let leftover = world.get::<Inventory>(npc_bag).ok_or_else(|| anyhow::anyhow!("npc bag"))?;
-		assert_eq!(leftover.weapons, vec![1]);
+		assert_eq!(leftover.weapons, vec![1.into()]);
 		let player_leftover = world
 			.get::<Inventory>(player_bag)
 			.ok_or_else(|| anyhow::anyhow!("player bag"))?;
@@ -761,7 +761,7 @@ mod tests {
 		run_drop(&mut world, owner, 1, no_equipped)?;
 		assert_eq!(
 			world.get::<Inventory>(bag).ok_or_else(|| anyhow::anyhow!("bag"))?.weapons,
-			vec![1, 2]
+			vec![1.into(), 2.into()]
 		);
 		let refusals = world.resource_mut::<Messages<InventoryDropRefused>>().drain().count();
 		assert_eq!(refusals, 1);

@@ -1,11 +1,6 @@
-//! Homeostatic mobs: additional density around the player's current cell.
-//!
-//! This layer adds mobs on top of (not replacing) the existing HCSG mob cells.
-//! A tunable grid of cells (~200m by default) covers the world; about 1/3 of
-//! cells (tunable) host one mob each. Only the player's **current** cell can
-//! activate its mob. An active mob persists while the player remains in the
-//! 3×3 neighborhood around the mob's home cell, and retreats when the player
-//! nears the boundary (tunable margin) before despawning outside the neighborhood.
+//! Peaceful encounters fill gaps in the streamed population. Approach a
+//! flagged cell to wake its party. Hold it through the wider 3×3 neighborhood
+//! and send it home near the outer edge before retiring it.
 
 use bevy::prelude::*;
 use lod::hcsg::RetiredHost;
@@ -21,7 +16,11 @@ use crate::index::{cell_seed, mixed};
 pub const DEFAULT_CELL_SIZE: f32 = 200.0;
 
 /// Fraction of cells that host a homeostatic mob (deterministically chosen).
-pub const DEFAULT_CELL_FRACTION: f64 = 0.33;
+pub const DEFAULT_CELL_FRACTION: f64 = 0.5;
+
+/// Count both streamed and extra parties within one cell width. Stop adding
+/// encounters in busy areas without evicting groups already in view.
+const NEARBY_PARTIES: usize = 3;
 
 /// Cells in the persistence neighborhood (always 3×3).
 const NEIGHBORHOOD_RADIUS: i32 = 1;
@@ -115,6 +114,30 @@ impl HomeostaticCellIndex {
 		Vec3::new(self.0 as f32 * cell_size, 0.0, self.1 as f32 * cell_size)
 	}
 
+	/// This population appears on entry, potentially right beside the player.
+	/// Leave ambushes to the terrain-placed groups that stream in at distance.
+	fn encounter(self, cell_size: f32, elevation: f32) -> MobGroup {
+		// Separate the roll from the larger grid. The "nearby" salt puts a
+		// mixed herd within earshot of the origin.
+		let seed = mixed(cell_seed(self.0, self.1) ^ 0x6e65_6172_6279);
+		let world = FlatWorld {
+			sample: MobEnvironmentSample {
+				elevation: Some(elevation),
+				urbanization: 0.3,
+				vegetation: 0.3,
+			},
+		};
+		MobGroup::generate_with_limits(
+			GroupKind::Peaceful,
+			seed,
+			self.center(cell_size).xz(),
+			&world,
+			// Even a diagonal offset stays well inside the activation distance.
+			cell_size * 0.66,
+			1,
+		)
+	}
+
 	/// Whether this cell should host a mob (deterministic from cell coords).
 	pub fn should_host_mob(self, fraction: f64) -> bool {
 		let seed = cell_seed(self.0, self.1);
@@ -177,82 +200,72 @@ pub struct PlayerHomeostaticCell {
 	pub generation: u64,
 }
 
-/// System to track player's current homeostatic cell and activate its mob.
-/// Generic over any player marker component P.
+/// Recheck on cell entry or after a short walk. There is no recurring
+/// population scan or recipe work for a stationary viewer.
 pub fn track_player_homeostatic_cell<P: Component>(
 	config: Res<HomeostaticMobConfig>,
 	players: Query<&Transform, With<P>>,
 	mut player_cell: ResMut<PlayerHomeostaticCell>,
-	active_mobs: Query<(&HomeostaticMob, Entity), Without<RetiredHost>>,
+	active_mobs: Query<&HomeostaticMob, Without<RetiredHost>>,
+	hosts: Query<&Transform, (With<mob_scenes::MobScene>, Without<RetiredHost>)>,
+	mut last_probe: Local<Option<Vec2>>,
 	mut commands: Commands,
 ) {
-	let Ok(player_transform) = players.single() else {
-		return;
-	};
-
-	let current_cell =
-		HomeostaticCellIndex::containing(player_transform.translation, config.cell_size);
-
-	// Check if we've moved to a new cell
-	if player_cell.current == Some(current_cell) {
-		return;
-	}
-
-	player_cell.current = Some(current_cell);
-	player_cell.generation = player_cell.generation.wrapping_add(1);
-
-	// Only activate if this cell should host a mob
-	if !current_cell.should_host_mob(config.cell_fraction) {
+	let Ok(player) = players.single() else { return };
+	let position = player.translation.xz();
+	let size = config.cell_size;
+	let current = HomeostaticCellIndex::containing(player.translation, size);
+	if player_cell.current != Some(current) {
+		player_cell.current = Some(current);
+		player_cell.generation = player_cell.generation.wrapping_add(1);
+	} else if last_probe.is_some_and(|at| at.distance_squared(position) < (size * 0.08).powi(2)) {
 		return;
 	}
+	*last_probe = Some(position);
 
-	// Check if this cell already has an active mob
-	for (mob, _) in &active_mobs {
-		if mob.home_cell == current_cell {
-			return; // Already active
+	// Test the nearest cells first. The inner disk is always contained in
+	// the retirement neighborhood, even at a corner or when backing up.
+	let mut cells = current.neighborhood_3x3();
+	let distance = |cell: &HomeostaticCellIndex| cell.center(size).xz().distance_squared(position);
+	cells.retain(|cell| {
+		distance(cell) <= (size * 0.94).powi(2)
+			&& cell.should_host_mob(config.cell_fraction)
+			&& !active_mobs.iter().any(|mob| mob.home_cell == *cell)
+	});
+	if cells.is_empty() {
+		return;
+	}
+	cells.sort_unstable_by(|a, b| {
+		distance(a).total_cmp(&distance(b)).then_with(|| (a.0, a.1).cmp(&(b.0, b.1)))
+	});
+	let mut nearby = hosts
+		.iter()
+		.filter(|host| host.translation.xz().distance_squared(position) <= size * size)
+		.take(NEARBY_PARTIES)
+		.count();
+	for cell in cells {
+		if nearby >= NEARBY_PARTIES {
+			break;
 		}
-	}
-
-	// Activate the mob for this cell
-	let center = current_cell.center(config.cell_size);
-	let seed = cell_seed(current_cell.0, current_cell.1);
-
-	// Generate one mob using existing generation machinery
-	// We use a flat world sample for homeostatic mobs (simplified generation)
-	let world = FlatWorld {
-		sample: MobEnvironmentSample {
-			elevation: Some(player_transform.translation.y),
-			urbanization: 0.3,
-			vegetation: 0.3,
-		},
-	};
-
-	let kind = GroupKind::from_num((seed as f32 / 1000.0) % 5.0);
-	let mut group =
-		MobGroup::generate_with_limits(kind, seed, center.xz(), &world, config.cell_size, 1);
-
-	if group.mobs.is_empty() {
-		return; // No mob could be generated
-	}
-
-	// Generation bounded the recipe work before construction.
-	group.kind = GroupKind::Placed;
-
-	let mob_entities = group.spawn(&mut commands);
-
-	if let Some(mob_entity) = mob_entities.first() {
-		commands.entity(*mob_entity).insert(HomeostaticMob {
-			home_cell: current_cell,
-			mob_entity: *mob_entity,
+		let group = cell.encounter(size, player.translation.y);
+		let Some(placed) = group.mobs.first() else { continue };
+		let anchor = placed.transform.translation.xz();
+		// Home anchors in adjacent cells are at least 0.34 cell widths apart.
+		// Also leave room around already traveling or terrain-planted parties.
+		if hosts
+			.iter()
+			.any(|host| host.translation.xz().distance_squared(anchor) < (size * 0.24).powi(2))
+		{
+			continue;
+		}
+		let mob_entity = placed.scene.spawn(&mut commands, placed.transform);
+		commands.entity(mob_entity).insert(HomeostaticMob {
+			home_cell: cell,
+			mob_entity,
 			generation: player_cell.generation,
 		});
-
-		info!(
-			target: "maybraid.homeostatic",
-			"activated homeostatic mob at cell ({}, {})",
-			current_cell.0,
-			current_cell.1
-		);
+		nearby += 1;
+		info!(target:"maybraid.homeostatic","activated homeostatic mob at cell ({}, {})",cell.0,cell.1);
 	}
 }
 
@@ -412,12 +425,20 @@ impl MobWorldHosts for FlatWorld {
 	}
 }
 
-// Helper for selecting mob groups (reuses generation logic)
-use mob_characters::FromMobNumber;
-
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn origin_has_a_peaceful_herd_within_earshot() -> anyhow::Result<()> {
+		let cell = HomeostaticCellIndex(0, 0);
+		assert!(cell.should_host_mob(DEFAULT_CELL_FRACTION));
+		let group = cell.encounter(DEFAULT_CELL_SIZE, 0.0);
+		let placed = group.mobs.first().ok_or_else(|| anyhow::anyhow!("missing herd"))?;
+		assert_eq!(placed.scene.mob.kind, mob_scenes::MobKind::Herd);
+		assert!(placed.transform.translation.length() < mob_scenes::HERD_NEAR);
+		Ok(())
+	}
 
 	#[test]
 	fn cell_index_contains_position() {

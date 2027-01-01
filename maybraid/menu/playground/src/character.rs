@@ -13,24 +13,23 @@ use item_icons::{
 	PoseCaptureSubjects,
 };
 use maybraid_character_ui_menu_renderer::{
-	fill_inventory_layout, fill_inventory_loading, fill_inventory_screen, find_overlay_node,
-	overlay_closes_on_pick, spawn_overlay_shell, CharacterHudSystems, CharacterMenuEvent,
-	InventoryFocusHint, InventoryInteraction, InventoryItemKey, InventoryMenuSession,
-	InventorySlotEvent, MaybraidCharacterMenuRendererPlugin, MaybraidMenuSink, MenuButton,
-	MenuJustify, MenuSink, MenuThumbnailContext, OverlayClose, OverlayOpen, OverlaySelectRoot,
-	OverlaySelectViewport, RenderContext,
+	fill_inventory_layout, fill_inventory_loading, find_overlay_node, overlay_closes_on_pick,
+	spawn_overlay_shell, CharacterHudSystems, CharacterMenuEvent, InventoryFocusHint,
+	InventoryInteraction, InventoryItemKey, InventoryMenuSession, InventorySlotEvent,
+	MaybraidCharacterMenuRendererPlugin, MaybraidMenuSink, MenuButton, MenuJustify, MenuSink,
+	MenuThumbnailContext, OverlayClose, OverlayOpen, OverlaySelectRoot, OverlaySelectViewport,
+	RenderContext,
 };
 use maybraid_menu_controller::MenuController;
 use maybraid_skill_map::{SkillMapSpinRevealHud, SkillMapTileMaterialPlugin};
 use menu_components::theme::{
 	character_screen_grid_node, menu_region_wash, CORNER_BOTTOM, CORNER_INSET, MENU_LIST_PAD,
-	MENU_LIST_RADIUS,
 };
 use menu_components::{
 	spawn_corner_action, spawn_scroll_pane, ActiveOverlayKey, HudFonts, HudMenu, HudMenuItem,
 	HudOverlayMenu, InputPromptDevice, MenuActivate, MenuFocus, MenuModalId, MenuModalLayer,
 	MenuModalStack, ScreenBack, ShortTextChange, CATALOG_THUMB_PX, PANEL_ROW_GAP,
-	PANEL_TILE_COLUMNS, TEXT_YELLOW, TEXT_YELLOW_FAINT,
+	PANEL_TILE_COLUMNS, RIVER_MIST, RIVER_PAPER,
 };
 use menu_screens::{
 	add_menu_show_systems, MenuScreen, MenuScreens, MenuShowRequest, SpinRevealItems,
@@ -55,19 +54,25 @@ pub struct CharacterMenuState(pub CharacterMenu);
 
 impl Default for CharacterMenuState {
 	fn default() -> Self {
-		Self(CharacterMenu::default())
+		Self::kin(CharacterMenu::default())
 	}
 }
 
 impl CharacterMenuState {
 	pub fn for_create(items: Vec<character_items::InventoryItem>) -> Self {
-		Self(CharacterMenu::for_create(items))
+		Self::kin(CharacterMenu::for_create(items))
+	}
+	fn kin(mut menu: CharacterMenu) -> Self {
+		menu.braidman.kin_editor = true;
+		menu.braidman.kin = Some(characters::kin::KinRecipe::dressed());
+		Self(menu)
 	}
 }
 
 /// Snapshot of a saved character when the editor opened (or last saved).
 #[derive(Resource, Clone, Debug, PartialEq)]
 pub struct CharacterEditBaseline {
+	pub kin: Option<characters::kin::KinRecipe>,
 	pub name: String,
 	pub inventory: Inventory,
 	pub lubikans: lubikans::LubikanOrder,
@@ -76,6 +81,7 @@ pub struct CharacterEditBaseline {
 impl CharacterEditBaseline {
 	pub fn capture(menu: &CharacterMenu) -> Self {
 		Self {
+			kin: menu.braidman.kin,
 			name: menu.saved_name(),
 			inventory: menu.inventory.clone().unwrap_or_default(),
 			lubikans: menu.lubikans.clone(),
@@ -83,7 +89,10 @@ impl CharacterEditBaseline {
 	}
 
 	pub fn is_dirty(&self, menu: &CharacterMenu) -> bool {
-		if menu.saved_name() != self.name || menu.lubikans != self.lubikans {
+		if self.kin != menu.braidman.kin
+			|| menu.saved_name() != self.name
+			|| menu.lubikans != self.lubikans
+		{
 			return true;
 		}
 		match menu.inventory.as_ref() {
@@ -94,6 +103,7 @@ impl CharacterEditBaseline {
 
 	/// Put the editor back to the snapshot taken when it opened or last saved.
 	pub fn restore_into(&self, menu: &mut CharacterMenu) {
+		menu.braidman.kin = self.kin;
 		menu.name.clone_from(&self.name);
 		menu.set_inventory(self.inventory.clone());
 		menu.lubikans.clone_from(&self.lubikans);
@@ -128,8 +138,8 @@ pub(crate) struct CharacterUiSyncState {
 }
 
 #[derive(Resource, Default, Debug, Clone, Copy, PartialEq, Eq)]
-struct OverlaySelectState {
-	open: Option<&'static str>,
+pub(crate) struct OverlaySelectState {
+	pub(crate) open: Option<&'static str>,
 }
 
 #[derive(Resource, Default)]
@@ -145,11 +155,31 @@ pub(crate) struct OverlayUiSyncState {
 pub(crate) struct CharacterInventorySession {
 	pub(crate) state: InventoryMenuSession,
 	rendered_section: Option<character_ui_menu::InventorySection>,
+	rendered_slot: Option<usize>,
+	icon_batch: Option<(IconCatalogProgress, u8)>,
+	rendered_height: f32,
+	rendered_device: Option<InputPromptDevice>,
 	rendered_drawer: Option<character_ui_menu::InventoryDrawerMode>,
 	rendered_expanded_section: Option<Option<character_ui_menu::InventorySection>>,
 }
 
 impl CharacterInventorySession {
+	// The input router captures a menu entity. Avoid replacing that target
+	// every frame as individual thumbnail jobs finish. A quiet interval also
+	// flushes partial results if a capture never completes.
+	fn icons_ready_to_paint(&mut self, progress: IconCatalogProgress) -> bool {
+		if progress.all_terminal() {
+			return true;
+		}
+		let (previous, quiet) = self.icon_batch.get_or_insert((progress, 0));
+		if *previous != progress {
+			*previous = progress;
+			*quiet = 0;
+		}
+		*quiet = quiet.saturating_add(1);
+		*quiet >= 8
+	}
+
 	pub(crate) fn remap_after_drop(&mut self, index: usize) {
 		self.state.remap_after_drop(index);
 	}
@@ -167,7 +197,7 @@ pub struct CharacterInventoryViewport;
 
 /// Left grid cell. Overlay pickers spawn here so they cannot cover the HUD.
 #[derive(Component)]
-struct CharacterOverlaySlot;
+pub(crate) struct CharacterOverlaySlot;
 
 #[derive(Component)]
 struct CharacterSaveCorner;
@@ -199,9 +229,13 @@ impl MenuThumbnailContext for CatalogThumbs<'_> {
 		}
 	}
 
+	fn silhouette_for_key(&mut self, key: u64) -> Option<Handle<Image>> {
+		self.icons?.silhouette_for_key(key)
+	}
+
 	fn tint_for_key(&mut self, key: u64) -> Color {
 		if catalog_key_uses_yellow_silhouette(key) {
-			TEXT_YELLOW
+			RIVER_PAPER
 		} else {
 			Color::WHITE
 		}
@@ -247,6 +281,7 @@ impl Plugin for CharacterScreenPlugin {
 			.add_systems(
 				Update,
 				(
+					drag_build_slider,
 					sync_character_ui,
 					sync_inventory_overlay,
 					sync_overlay_select,
@@ -284,7 +319,8 @@ fn apply_show_character(
 	sync_state.menu_dirty = false;
 	sync_state.save_label = save_chrome(&menu_state.0, baseline.as_deref());
 	sync_state.icon_progress = character_icon_progress(&menu_state.0, icons.as_deref());
-	let (viewport, save_corner, back_corner) = spawn_character_ui_shell(&mut commands);
+	let (viewport, save_corner, back_corner) =
+		spawn_character_ui_shell(&mut commands, asset_server.as_ref(), menu_state.0.is_create());
 	rebuild_character_ui_panel(
 		&mut commands,
 		&HudFonts::load(asset_server.as_ref()),
@@ -342,7 +378,15 @@ fn sync_character_ui(
 	);
 }
 
-fn spawn_character_ui_shell(commands: &mut Commands) -> (Entity, Entity, Entity) {
+fn spawn_character_ui_shell(
+	commands: &mut Commands,
+	assets: &AssetServer,
+	creating: bool,
+) -> (Entity, Entity, Entity) {
+	// Start belongs to the leave prompt. Selecting the highlighted row as
+	// well would change a slider or hairstyle while saving.
+	let mut controller = MenuController::default();
+	controller.start = maybraid_menu_controller::MenuStartPolicy::Shell;
 	let mut viewport = Entity::PLACEHOLDER;
 	let mut save_corner = Entity::PLACEHOLDER;
 	let mut back_corner = Entity::PLACEHOLDER;
@@ -350,8 +394,14 @@ fn spawn_character_ui_shell(commands: &mut Commands) -> (Entity, Entity, Entity)
 		.spawn((
 			CharacterScreen,
 			MenuScreen,
-			MenuController::default(),
-			Node { width: Val::Percent(100.0), height: Val::Percent(100.0), ..default() },
+			controller,
+			Node {
+				position_type: PositionType::Absolute,
+				width: percent(100),
+				height: percent(100),
+				min_height: px(0),
+				..default()
+			},
 			Pickable::IGNORE,
 		))
 		.with_children(|root| {
@@ -360,6 +410,8 @@ fn spawn_character_ui_shell(commands: &mut Commands) -> (Entity, Entity, Entity)
 					grid.spawn((
 						CharacterOverlaySlot,
 						Node {
+							grid_row: GridPlacement::start(1),
+							grid_column: GridPlacement::start(1),
 							width: Val::Percent(100.0),
 							height: Val::Percent(100.0),
 							min_width: Val::Px(0.0),
@@ -371,19 +423,33 @@ fn spawn_character_ui_shell(commands: &mut Commands) -> (Entity, Entity, Entity)
 					grid.spawn((
 						CharacterPanelBody,
 						Node {
+							grid_row: GridPlacement::start(1),
+							grid_column: GridPlacement::start(2),
 							width: Val::Percent(100.0),
 							height: Val::Percent(100.0),
 							min_width: Val::Px(0.0),
+							min_height: px(0),
 							padding: UiRect::all(Val::Px(MENU_LIST_PAD)),
 							flex_direction: FlexDirection::Column,
 							overflow: Overflow::clip(),
-							border_radius: BorderRadius::all(Val::Px(MENU_LIST_RADIUS)),
+
 							..default()
 						},
 						BackgroundColor(menu_region_wash()),
 						Pickable::IGNORE,
 					))
 					.with_children(|shell| {
+						shell.spawn((
+							Text::new(if creating { "Create character" } else { "Character" }),
+							TextFont {
+								font: assets.load(menu_components::RIVER_TITLE).into(),
+								font_size: FontSize::Px(35.),
+								..default()
+							},
+							TextColor(menu_components::RIVER_GOLD),
+							Node { margin: UiRect::new(px(8), px(0), px(0), px(12)), ..default() },
+							Pickable::IGNORE,
+						));
 						viewport = spawn_scroll_pane(
 							shell,
 							CharacterPanelViewport,
@@ -513,7 +579,7 @@ fn populate_character_ui_panel(
 		retain_key: None,
 		retained_index: None,
 	};
-	MaybraidMenuSink::new(MenuJustify::Right).render_nodes(
+	MaybraidMenuSink::new(MenuJustify::Left).render_nodes(
 		&menu_state.0.menu_nodes(),
 		panel,
 		&mut context,
@@ -525,7 +591,7 @@ fn sync_overlay_select(
 	mut commands: Commands,
 	asset_server: Res<AssetServer>,
 	time: Res<Time>,
-	slots: Query<Entity, With<CharacterOverlaySlot>>,
+	mut slots: Query<(Entity, &mut Node), With<CharacterOverlaySlot>>,
 	overlays: Query<Entity, With<OverlaySelectRoot>>,
 	viewports: Query<(Entity, Option<&HudMenu>), With<OverlaySelectViewport>>,
 	menu_state: Res<CharacterMenuState>,
@@ -538,12 +604,24 @@ fn sync_overlay_select(
 	if overlay.open == Some(INVENTORY_LABEL) {
 		return;
 	}
-	let Ok(slot) = slots.single() else {
+	let Ok((slot, mut picker)) = slots.single_mut() else {
 		for entity in &overlays {
 			commands.entity(entity).try_despawn();
 		}
 		return;
 	};
+	// Fit and palette editors replace the main controls. Keep the model in the same place
+	// and use the left column for the full catalog pickers as before.
+	let column = GridPlacement::start(
+		if matches!(overlay.open, Some("Colors" | "Features" | "Build" | "Dress" | "Armory")) {
+			2
+		} else {
+			1
+		},
+	);
+	if picker.grid_column != column {
+		picker.grid_column = column;
+	}
 	let icon_progress = overlay_icon_progress(&menu_state.0, overlay.open, icons.as_deref());
 	let menu_changed = overlay_sync.menu_dirty
 		|| menu_state.is_changed()
@@ -607,8 +685,7 @@ fn sync_overlay_select(
 			commands.entity(entity).try_despawn();
 		}
 		let mut viewport = Entity::PLACEHOLDER;
-		let title_color =
-			if menu_state.0.overlay_editable(key) { TEXT_YELLOW } else { TEXT_YELLOW_FAINT };
+		let title_color = if menu_state.0.overlay_editable(key) { RIVER_PAPER } else { RIVER_MIST };
 		let Ok(mut slot) = commands.get_entity(slot) else {
 			return;
 		};
@@ -648,11 +725,132 @@ fn sync_overlay_select(
 	}
 }
 
+fn inventory_details(
+	menu: &CharacterMenu,
+	inventory: &Inventory,
+	assets: &AssetServer,
+	height: f32,
+	live: bool,
+	section: character_ui_menu::InventorySection,
+) -> maybraid_character_ui_menu_renderer::inventory::court::InventoryDetails {
+	use character_items::{ClothingKind, InventoryItem, SkillMapKind};
+	use maybraid_character_ui_menu_renderer::inventory::court::{
+		InventoryDetails, ItemDetails, MapDetails,
+	};
+	let items = inventory
+		.items
+		.iter()
+		.map(|item| {
+			let mut stats = item.stat_rows();
+			let blade = item.relic().map(|blade| {
+				stats.truncate(2);
+				stats.push((
+					"Contact radius".into(),
+					format!("{:.1} cm", blade.profile().radius * 100.),
+				));
+				blade.label()
+			});
+			let map = item
+				.skill_map_spec()
+				.filter(|_| section == character_ui_menu::InventorySection::Skills)
+				.map(|spec| {
+					let description = match spec.kind {
+						SkillMapKind::Rockadder => {
+							"Raise a wave of stone. The tallest blocks move outward from the seal."
+						}
+						SkillMapKind::Cosimo => {
+							"Launch upward and strike nearby foes with a burst."
+						}
+						SkillMapKind::Fireball => "Cross a seal to send a fireball along your aim.",
+						SkillMapKind::Dumbwave => {
+							"Release a pulse that can make nearby enemies lose track of you."
+						}
+						SkillMapKind::RockadderFeed => {
+							"Match each directional flick to its cue to raise a wave of stone."
+						}
+					};
+					MapDetails {
+						label: spec.kind.label(),
+						title: spec.kind.display_name(),
+						projection: maybraid_skill_map::inventory_projection(spec),
+						description,
+					}
+				});
+			let kind = match item {
+				InventoryItem::Clothing { mesh, .. } => match mesh.kind() {
+					ClothingKind::Upper => "Upper body",
+					ClothingKind::Lower => "Lower body",
+					ClothingKind::Full => "Full body",
+					ClothingKind::Footwear => "Footwear",
+				},
+				InventoryItem::Firearm { .. } => "Firearm",
+				InventoryItem::Grenade { .. } => "Charge",
+				InventoryItem::Melee { .. } => "Blade",
+				InventoryItem::Fisticuffs => "Unarmed",
+				InventoryItem::Tanz { .. } => "Movement",
+				InventoryItem::SkillMap { .. } => "Skill map",
+			};
+			let measures = item.relic().map(|r| {
+				let p = r.profile();
+				[p.length, p.recovery, p.radius * 100.]
+			});
+			let name = item.name();
+			let short = match item {
+				InventoryItem::Clothing { .. } | InventoryItem::Firearm { .. } => {
+					let words = name.split_whitespace().collect::<Vec<_>>();
+					words[words.len().saturating_sub(2)..].join(" ")
+				}
+				_ => name,
+			};
+			ItemDetails { stats, blade, map, kind, short, measures }
+		})
+		.collect();
+	InventoryDetails {
+		name: if menu.name.trim().is_empty() { "Unnamed".into() } else { menu.name.clone() },
+		species: menu.species.value.label().into(),
+		serif: Some(assets.load("fonts/noto/NotoSerif-Regular.ttf")),
+		height,
+		live,
+		items,
+	}
+}
+
+// Only visible thumbnails can invalidate the controller's current menu.
+// A tanz finishing in the background must not replace a focused weapon row.
+fn visible_inventory_icons(
+	inventory: &Inventory,
+	section: character_ui_menu::InventorySection,
+	picker: bool,
+) -> impl Iterator<Item = (u64, bool)> + '_ {
+	use character_items::InventorySlot;
+	use character_ui_menu::InventorySection;
+	let slot = match section {
+		InventorySection::Clothing => Some(InventorySlot::Clothing),
+		InventorySection::Tools => Some(InventorySlot::Weapons),
+		InventorySection::Tanzes => Some(InventorySlot::Tanzes),
+		// Skill maps use static artwork. Lubikan accounts have a separate ledger.
+		InventorySection::Skills | InventorySection::Lubikan => None,
+	};
+	inventory.items.iter().enumerate().filter_map(move |(i, item)| {
+		if Some(item.slot()) != slot || (!picker && inventory.rank(i).is_none()) {
+			return None;
+		}
+		if let Some(id) = item.tanz_id() {
+			return Some((tanz_user::TanzPose(id).icon_catalog_key(), true));
+		}
+		Some((item.icon_catalog_key()?, item.catalog_thumb_is_silhouette()))
+	})
+}
+
 fn sync_inventory_overlay(
+	(windows, screens): (
+		Query<&Window, With<bevy::window::PrimaryWindow>>,
+		Query<Entity, With<CharacterScreen>>,
+	),
 	mut commands: Commands,
 	assets: Res<AssetServer>,
-	time: Res<Time>,
-	screens: Query<Entity, With<CharacterScreen>>,
+	return_to: Option<Res<crate::session::CharacterEditorReturn>>,
+
 	viewports: Query<Entity, With<CharacterInventoryViewport>>,
 	sessions: Query<Ref<InventoryMenuSession>, With<CharacterInventoryViewport>>,
 	mut panel_body: Query<
@@ -676,14 +874,18 @@ fn sync_inventory_overlay(
 	device: Res<InputPromptDevice>,
 ) {
 	let open = overlay.open == Some(INVENTORY_LABEL);
+	let beside_preview =
+		matches!(overlay.open, Some("Colors" | "Features" | "Build" | "Dress" | "Armory"));
 	if let Ok(mut body) = panel_body.single_mut() {
-		*body = if open { Visibility::Hidden } else { Visibility::Inherited };
+		*body = if open || beside_preview { Visibility::Hidden } else { Visibility::Inherited };
 	}
 	for mut visibility in &mut save_corners {
-		*visibility = if open { Visibility::Hidden } else { Visibility::Inherited };
+		*visibility =
+			if open || beside_preview { Visibility::Hidden } else { Visibility::Inherited };
 	}
 	for mut visibility in &mut back_corners {
-		*visibility = if open { Visibility::Hidden } else { Visibility::Inherited };
+		*visibility =
+			if open || beside_preview { Visibility::Hidden } else { Visibility::Inherited };
 	}
 	if !open {
 		if let Some(session) = sessions.iter().next() {
@@ -701,38 +903,57 @@ fn sync_inventory_overlay(
 		return;
 	}
 	let Some(inventory) = menu_state.0.inventory.as_ref() else { return };
-	let needs =
-		InventoryLayout::capture_needs(inventory, &menu_state.0.lubikans, catalog.as_deref());
+	let session = sessions.iter().next().map(|session| *session).unwrap_or(remembered.state);
+	let ledger = session.section == character_ui_menu::InventorySection::Lubikan;
 	let icon_progress = icons
 		.as_deref()
-		.map(|cache| cache.catalog_progress(needs.iter().map(|need| (need.key, need.silhouette))))
+		.map(|cache| {
+			if ledger {
+				let needs = InventoryLayout::capture_needs(
+					inventory,
+					&menu_state.0.lubikans,
+					catalog.as_deref(),
+				);
+				cache.catalog_progress(needs.iter().map(|need| (need.key, need.silhouette)))
+			} else {
+				cache.catalog_progress(visible_inventory_icons(
+					inventory,
+					session.section,
+					session.picker_source.is_some(),
+				))
+			}
+		})
 		.unwrap_or_default();
-	let session = sessions.iter().next().map(|session| *session).unwrap_or(remembered.state);
+	let height = windows.single().map_or(720., Window::height);
+	let slot = session.picker_source.map(|s| s.ordinal);
+	let tool_slot = session
+		.picker_source
+		.filter(|_| session.section == character_ui_menu::InventorySection::Tools)
+		.map(|source| source.ordinal);
 	let open_changed = overlay_sync.open != overlay.open;
 	let menu_changed = overlay_sync.menu_dirty
 		|| menu_state.is_changed()
-		|| catalog.as_ref().is_some_and(|catalog| catalog.is_changed())
+		|| (ledger && catalog.as_ref().is_some_and(|catalog| catalog.is_changed()))
 		|| remembered.rendered_section != Some(session.section)
+		|| remembered.rendered_slot != slot
+		|| remembered.rendered_device != Some(*device)
+		|| (remembered.rendered_height - height).abs() > 0.5
 		|| remembered.rendered_drawer != Some(session.drawer)
-		|| remembered.rendered_expanded_section != Some(session.expanded_section)
-		|| overlay_sync.icon_progress != icon_progress;
-	let inventory_ready = inventory_captures_ready(
-		&needs,
-		icons.as_deref(),
-		overlay_sync.wait_started,
-		time.elapsed(),
-	);
-	let loading_flip = overlay_sync.showing_loading && inventory_ready;
-	if !open_changed && !menu_changed && !loading_flip {
+		|| remembered.rendered_expanded_section != Some(session.expanded_section);
+	// The editor remains usable during icon capture. Progress refreshes the thumbnails.
+	if !open_changed
+		&& !menu_changed
+		&& (overlay_sync.icon_progress == icon_progress
+			|| !remembered.icons_ready_to_paint(icon_progress))
+	{
 		remembered.state = session;
 		return;
 	}
 	overlay_sync.open = overlay.open;
 	overlay_sync.menu_dirty = false;
 	overlay_sync.icon_progress = icon_progress;
-	if open_changed {
-		overlay_sync.wait_started = Some(time.elapsed());
-	}
+	remembered.icon_batch = None;
+
 	let fonts = HudFonts::load(assets.as_ref());
 	let viewport = if let Some(viewport) = viewports.iter().next() {
 		viewport
@@ -746,35 +967,42 @@ fn sync_inventory_overlay(
 		viewport
 	};
 	commands.entity(viewport).insert(CharacterInventoryViewport);
-	if inventory_ready {
-		let layout = InventoryLayout::character_menu_with_lubikan_catalog(
+	let live = return_to.is_some_and(|r| r.uses_live_world_player());
+	let layout = InventoryLayout::for_picker(
+		inventory,
+		&menu_state.0.lubikans,
+		catalog.as_deref(),
+		tool_slot,
+	);
+	let mut thumbnails = CatalogThumbs { icons: icons.as_deref() };
+	let session = sessions.get(viewport).map(|session| *session).unwrap_or(session);
+	maybraid_character_ui_menu_renderer::inventory::fill_inventory_with_details(
+		&mut commands,
+		viewport,
+		&fonts,
+		assets.as_ref(),
+		*device,
+		&layout.node,
+		menu_state.0.overlay_editable(INVENTORY_LABEL),
+		&session,
+		&mut thumbnails,
+		&inventory_details(
+			&menu_state.0,
 			inventory,
-			&menu_state.0.lubikans,
-			catalog.as_deref(),
-		);
-		let mut thumbnails = CatalogThumbs { icons: icons.as_deref() };
-		let session = sessions.get(viewport).map(|session| *session).unwrap_or(session);
-		fill_inventory_screen(
-			&mut commands,
-			viewport,
-			&fonts,
 			assets.as_ref(),
-			*device,
-			&layout.node,
-			menu_state.0.overlay_editable(INVENTORY_LABEL),
-			&session,
-			&mut thumbnails,
-		);
-		remembered.state = session;
-		remembered.rendered_section = Some(session.section);
-		remembered.rendered_drawer = Some(session.drawer);
-		remembered.rendered_expanded_section = Some(session.expanded_section);
-	} else {
-		commands.entity(viewport).despawn_related::<Children>();
-		fill_inventory_loading(&mut commands, viewport, &fonts);
-		remembered.state = session;
-	}
-	overlay_sync.showing_loading = !inventory_ready;
+			height,
+			live,
+			session.section,
+		),
+	);
+	remembered.state = session;
+	remembered.rendered_section = Some(session.section);
+	remembered.rendered_slot = slot;
+	remembered.rendered_height = height;
+	remembered.rendered_device = Some(*device);
+	remembered.rendered_drawer = Some(session.drawer);
+	remembered.rendered_expanded_section = Some(session.expanded_section);
+	overlay_sync.showing_loading = false;
 }
 
 /// Convert an owned catalog choice into assignment at the AIOP-selected position.
@@ -794,7 +1022,16 @@ fn inventory_slot_event(
 				InventorySection::Tanzes => InventorySlot::Tanzes,
 				InventorySection::Lubikan => return None,
 			};
-			Some(MenuEvent::AssignInventorySlot { slot, position, index })
+			let (position, hand) = if slot == InventorySlot::Weapons {
+				use character_items::ToolHand;
+				(
+					position / 2,
+					Some(if position % 2 == 0 { ToolHand::Left } else { ToolHand::Right }),
+				)
+			} else {
+				(position, None)
+			};
+			Some(MenuEvent::AssignInventorySlot { slot, position, hand, index })
 		}
 		MenuEvent::MoveLubikan { account, .. }
 			if section == InventorySection::Lubikan && !account.is_self() =>
@@ -823,7 +1060,7 @@ fn spawn_inventory_viewport(
 				height: Val::Percent(100.0),
 				..default()
 			},
-			BackgroundColor(Color::srgba(0.08, 0.10, 0.14, 0.38)),
+			BackgroundColor(Color::srgba(0.06, 0.13, 0.16, 0.09)),
 			Pickable::IGNORE,
 		))
 		.id()
@@ -1023,6 +1260,45 @@ fn on_overlay_close(
 	stack.close(MenuModalId::OVERLAY_SELECT);
 }
 
+// Repainting a menu recreates its entities. Retain the field, not the
+// previous track entity, until release, even outside the painted rail.
+fn drag_build_slider(
+	mouse: Option<Res<ButtonInput<MouseButton>>>,
+	mut drag: Local<Option<character_creation_menus::CharacterField>>,
+	tracks: Query<(
+		Entity,
+		&maybraid_character_ui_menu_renderer::sink::SliderTrack<MenuEvent>,
+		&bevy::ui::RelativeCursorPosition,
+	)>,
+	mut commands: Commands,
+) {
+	let Some(mouse) = mouse else {
+		return;
+	};
+	if !mouse.pressed(MouseButton::Left) {
+		*drag = None;
+		return;
+	}
+	for (entity, track, cursor) in &tracks {
+		let MenuEvent::SliderDelta(field, _) = track.0 else {
+			continue;
+		};
+		if mouse.just_pressed(MouseButton::Left) && cursor.cursor_over {
+			*drag = Some(field);
+		}
+		if *drag != Some(field) {
+			continue;
+		}
+		let Some(pos) = cursor.normalized else {
+			continue;
+		};
+		let delta = (pos.x + 0.5).clamp(0., 1.) - track.1;
+		if delta.abs() >= 0.005 {
+			commands.trigger(MenuActivate { entity, choice: MenuEvent::SliderDelta(field, delta) });
+		}
+	}
+}
+
 fn on_menu_activate(
 	mut activate: On<MenuActivate<MenuEvent>>,
 	mut menu_state: ResMut<CharacterMenuState>,
@@ -1064,6 +1340,52 @@ fn on_menu_activate(
 		return;
 	}
 	match event {
+		MenuEvent::AssignInventorySlot {
+			slot: character_items::InventorySlot::Weapons,
+			index,
+			position,
+			hand,
+			..
+		} => {
+			// A transfer can close an earlier row. A clear has no equipped candidate
+			// to acknowledge, so finish from the accepted model rather than waiting
+			// for a tile at the previous ordinal.
+			let Some(bag) = menu_state.0.inventory.as_ref() else { return };
+			let rank = bag.rank(index);
+			let row = rank.map(|r| usize::from(r - 1)).unwrap_or(position.min(bag.weapons.len()));
+			let right = bag.weapons.get(row).map_or(
+				hand == Some(character_items::ToolHand::Right),
+				|tool| {
+					let split =
+						bag.items[tool.primary()].grip() == Some(character_items::Grip::OneHand);
+					split
+						&& if rank.is_some() {
+							tool.hands()[1] == Some(index)
+						} else {
+							hand == Some(character_items::ToolHand::Right)
+						}
+				},
+			);
+			focus.0 = rank.map(|_| InventoryItemKey {
+				index,
+				equipped: true,
+				region: InventoryRegion::Equipped,
+			});
+			if let Some(viewport) = std::iter::once(activate.entity)
+				.chain(parents.iter_ancestors(activate.entity))
+				.find(|entity| inventory_sessions.contains(*entity))
+			{
+				if let Ok(mut session) = inventory_sessions.get_mut(viewport) {
+					session.picker_source = None;
+					session.region = InventoryRegion::Equipped;
+					session.focus_slot(
+						character_ui_menu::InventorySection::Tools,
+						row * 2 + usize::from(right),
+						focus.0,
+					);
+				}
+			}
+		}
 		MenuEvent::EquipInventory(index)
 		| MenuEvent::AssignInventorySlot { index, .. }
 		| MenuEvent::MoveEquippedInventory { index, .. } => {
@@ -1148,6 +1470,30 @@ mod tests {
 	use character_items::Inventory;
 
 	#[test]
+	fn discard_restores_both_the_kin_build_and_gun_design() {
+		use character_creation_menus::{CharacterField, MenuEvent};
+		use character_items::{FirearmMesh, InventoryItem};
+		let mut create =
+			CharacterMenu::for_create(vec![InventoryItem::firearm(FirearmMesh::Bullpup)]);
+		create.braidman.kin = Some(characters::kin::KinRecipe::dressed());
+		let mut edit = CharacterMenu::for_saved(
+			"Reed".into(),
+			&create.appearance(),
+			create.inventory.clone().unwrap(),
+		);
+		let baseline = CharacterEditBaseline::capture(&edit);
+		for event in [
+			MenuEvent::SliderDelta(CharacterField::KinChest, 0.23),
+			MenuEvent::Cycle(CharacterField::WeaponFinish, 1),
+		] {
+			assert!(edit.apply(event));
+			assert!(baseline.is_dirty(&edit));
+			baseline.restore_into(&mut edit);
+			assert!(!baseline.is_dirty(&edit));
+		}
+	}
+
+	#[test]
 	fn save_chrome_create_and_dirty_saved() {
 		let create = CharacterMenu::for_create(Vec::new());
 		assert_eq!(save_chrome(&create, None), Some("Save Character"));
@@ -1200,7 +1546,7 @@ mod tests {
 		use character_items::{self_lubikan_catalog_key, SELF_LUBIKAN_CAPTURE_LABEL};
 		use item_icons::{CaptureId, ItemIconCache};
 		use maybraid_character_ui_menu_renderer::MenuThumbnailContext;
-		use menu_components::theme::TEXT_YELLOW;
+		use menu_components::theme::RIVER_PAPER;
 
 		let key = self_lubikan_catalog_key();
 		let mut cache = ItemIconCache::default();
@@ -1212,7 +1558,7 @@ mod tests {
 		if ready.image_for_key(key).is_none() {
 			anyhow::bail!("Self Lubikan tile should show the silhouette");
 		}
-		if ready.tint_for_key(key) != TEXT_YELLOW {
+		if ready.tint_for_key(key) != RIVER_PAPER {
 			anyhow::bail!("Self Lubikan silhouette should tint yellow in the inventory");
 		}
 		let mut shaded_only = ItemIconCache::default();
@@ -1233,7 +1579,7 @@ mod tests {
 		use character_items::{fisticuffs_catalog_key, FISTICUFFS_CAPTURE_LABEL};
 		use item_icons::{CaptureId, ItemIconCache};
 		use maybraid_character_ui_menu_renderer::MenuThumbnailContext;
-		use menu_components::theme::TEXT_YELLOW;
+		use menu_components::theme::RIVER_PAPER;
 
 		let key = fisticuffs_catalog_key();
 		let mut cache = ItemIconCache::default();
@@ -1245,7 +1591,7 @@ mod tests {
 		if ready.image_for_key(key).is_none() {
 			anyhow::bail!("Fisticuffs tile should show the silhouette");
 		}
-		if ready.tint_for_key(key) != TEXT_YELLOW {
+		if ready.tint_for_key(key) != RIVER_PAPER {
 			anyhow::bail!("Fisticuffs silhouette should tint yellow in the inventory");
 		}
 		let mut shaded_only = ItemIconCache::default();

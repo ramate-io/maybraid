@@ -11,15 +11,17 @@ pub enum HornMesh {
 	#[default]
 	HarrowedCrown,
 	LorkenCrown,
+	TripleFin,
 }
 
 impl HornMesh {
-	pub const VALUES: &'static [Self] = &[Self::HarrowedCrown, Self::LorkenCrown];
+	pub const VALUES: &'static [Self] = &[Self::HarrowedCrown, Self::LorkenCrown, Self::TripleFin];
 
 	pub const fn label(self) -> &'static str {
 		match self {
 			Self::HarrowedCrown => "harrowed-crown",
 			Self::LorkenCrown => "lorken-crown",
+			Self::TripleFin => "triple-fin",
 		}
 	}
 
@@ -27,6 +29,9 @@ impl HornMesh {
 		match self {
 			Self::HarrowedCrown => HORNS_HARROWED_CROWN,
 			Self::LorkenCrown => HORNS_LORKEN_CROWN,
+			Self::TripleFin => {
+				crate::assets::AssetPath::new("characters/horns/triple_finbone_crown.glb")
+			}
 		}
 	}
 }

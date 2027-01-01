@@ -19,7 +19,7 @@ pub enum Show {
 	Loading,
 	/// Spawn the Maybraid character-creator panel (right-justified HUD).
 	Character,
-	/// Starter Kit, then the humanoid create-a-character HUD.
+	/// Humanoid create-a-character HUD, then the Starter Kit on save.
 	CreateCharacter,
 	/// Saved-character gallery (new or open).
 	Gallery,

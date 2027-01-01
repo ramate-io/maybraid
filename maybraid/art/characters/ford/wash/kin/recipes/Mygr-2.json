@@ -1,0 +1,16 @@
+{
+  "fit": "Mygr",
+  "palette": "ford",
+  "swap": {
+    "clasp": "clasp.tassel",
+    "head": "Mygr.head.2",
+    "ears": "Mygr.ears.2"
+  },
+  "dyes": {
+    "copper": "794132",
+    "pepper": "332332",
+    "saffron": "cd7141",
+    "plum": "443448",
+    "wine": "6a4145"
+  }
+}

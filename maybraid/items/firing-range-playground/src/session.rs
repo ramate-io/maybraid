@@ -11,7 +11,7 @@ use firearm_user::{
 	live_weapon_from_stats, spawn_held_kit, FirearmUser, FirearmUserSettings, GeneratedFirearm,
 	LiveWeapon,
 };
-use firearms::FirearmConcept;
+use firearms::{LaserStyle, Weapon, WeaponRecoil};
 use npc_intelligence::{NpcBody, NpcInstall, Personality};
 use player::{
 	spawn_npc_visual, spawn_npc_with_hidden_capsule, spawn_player_visual,
@@ -473,7 +473,15 @@ fn despawn_combatants(commands: &mut Commands, combatants: Combatants, roster_on
 	}
 }
 
+/// Optional loadout for the laser comparison example. Rolled kits keep their own stats and style.
+#[derive(Resource)]
+pub struct LaserDuel {
+	pub player: LaserStyle,
+	pub npc: LaserStyle,
+}
+
 pub(crate) fn spawn_held_system(
+	duel: Option<Res<LaserDuel>>,
 	host: Option<Res<FreeForAllHost>>,
 	mut commands: Commands,
 	bodies: UnarmedBodies,
@@ -497,7 +505,22 @@ pub(crate) fn spawn_held_system(
 				live,
 			);
 		} else {
-			spawn_held_kit(&mut commands, body, settings, FirearmConcept::Bullpup.kit(), live);
+			let style = duel.as_ref().map(|duel| if is_npc { duel.npc } else { duel.player });
+			let live = if style.is_some() {
+				LiveWeapon { weapon: Weapon::laser(), recoil: WeaponRecoil(0.), ..live }
+			} else {
+				live
+			};
+			let held = spawn_held_kit(
+				&mut commands,
+				body,
+				settings,
+				GeneratedFirearm::from_spec(FirearmSpec::default()),
+				live,
+			);
+			if let Some(style) = style {
+				commands.entity(held).insert(style);
+			}
 		}
 	}
 }

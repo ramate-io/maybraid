@@ -8,8 +8,7 @@ use lubikans::{
 	LubikanOwner, LubikanReadiness, LubikanSelfHeal, LubikanSelfHealChannel,
 };
 use menu_components::{
-	gameplay_hud_visibility, hud_glass_stroke, spawn_hud_text_card, HudFonts,
-	HUD_TEXT_CARD_FACE_PX, TEXT_YELLOW,
+	gameplay_hud_visibility, hud_glass_stroke, theme::HUD_INK, HudFonts, HUD_TEXT_CARD_FACE_PX,
 };
 use player::Player;
 
@@ -20,17 +19,17 @@ use crate::vitals::VITALS_WIDTH;
 use crate::CombatHudVisible;
 
 /// Vertical space reserved for the vitals plate so charge sits above it.
-pub(crate) const VITALS_STACK_OFFSET: f32 = 108.0;
+pub(crate) const VITALS_STACK_OFFSET: f32 = 50.0;
 
 const CHARGE_WIDTH: f32 = VITALS_WIDTH;
-const CHARGE_ROW_GAP: f32 = 6.0;
-const CROSS_PX: f32 = 22.0;
-const CROSS_ARM: f32 = 6.0;
-const CATEGORY_CUE: Color = Color::srgb(0.55, 0.82, 1.0);
-const BAR_READY: Color = Color::srgb(0.35, 0.92, 0.62);
+const CHARGE_ROW_GAP: f32 = 1.0;
+const CROSS_PX: f32 = 13.0;
+const CROSS_ARM: f32 = 3.0;
+const CATEGORY_CUE: Color = menu_components::theme::RIVER_GOLD;
+const BAR_READY: Color = menu_components::theme::LUBIKAN_INK;
 const BAR_LOW: Color = Color::srgb(0.86, 0.28, 0.22);
 const BAR_MID: Color = Color::srgb(0.95, 0.72, 0.22);
-const BAR_FULL: Color = TEXT_YELLOW;
+const BAR_FULL: Color = HUD_INK;
 const MUTED: Color = Color::srgb(0.72, 0.74, 0.78);
 const ACTIVATION_FINISHED_PULSE_SECS: f32 = 1.25;
 
@@ -153,11 +152,28 @@ impl LubikanHudRow {
 
 pub(crate) fn spawn_lubikan_charge(
 	parent: &mut ChildSpawnerCommands,
+	assets: Option<&AssetServer>,
 	fonts: &HudFonts,
 	config: &ContinuousHealthConfig,
 ) {
+	// The points fly above the complete left stack, including Laufer.
+	// Both plates share this HUD root's logical coordinates.
+	use menu_components::theme::{MODE_PLATE_BOTTOM, MODE_PLATE_HEIGHT};
+	parent.spawn((
+		LubikanPointFeedDock,
+		Node {
+			position_type: PositionType::Absolute,
+			left: px(crate::plate::HUD_CORNER_INSET),
+			bottom: px(MODE_PLATE_BOTTOM + MODE_PLATE_HEIGHT + 8.),
+			width: px(1.),
+			height: px(1.),
+			..default()
+		},
+		Pickable::IGNORE,
+	));
 	spawn_hud_plate(
 		parent,
+		assets,
 		"lubikan-charge",
 		(
 			LubikanChargeRoot,
@@ -172,20 +188,6 @@ pub(crate) fn spawn_lubikan_charge(
 		},
 		|plate| {
 			plate.spawn((
-				LubikanPointFeedDock,
-				Node {
-					position_type: PositionType::Absolute,
-					left: Val::Px(0.0),
-					top: Val::Px(-8.0),
-					width: Val::Px(1.0),
-					height: Val::Px(1.0),
-					..default()
-				},
-				Pickable::IGNORE,
-			));
-			spawn_charge_icon(plate);
-			spawn_ui_meter_row(plate, config, LubikanChargeFill, LubikanChargeAmount);
-			plate.spawn((
 				LubikanChargeFlyTarget,
 				Node {
 					position_type: PositionType::Absolute,
@@ -197,17 +199,25 @@ pub(crate) fn spawn_lubikan_charge(
 				},
 				Pickable::IGNORE,
 			));
-			spawn_hud_text_card(plate, (), |card| {
-				card.spawn((
-					LubikanChargeName,
-					Text::new("Self"),
-					fonts.item(HUD_TEXT_CARD_FACE_PX),
-					TextColor(TEXT_YELLOW),
+			plate
+				.spawn((
+					Node { align_items: AlignItems::Center, column_gap: px(5), ..default() },
 					Pickable::IGNORE,
-				));
-			});
+				))
+				.with_children(|card| {
+					spawn_charge_icon(card);
+					card.spawn((
+						LubikanChargeName,
+						Text::new("Self"),
+						fonts.item(HUD_TEXT_CARD_FACE_PX + 2.),
+						TextColor(menu_components::theme::HUD_INK),
+						Pickable::IGNORE,
+					));
+				});
+			spawn_ui_meter_row(plate, config, LubikanChargeFill, LubikanChargeAmount);
 			plate.spawn((
 				LubikanChargeStatus,
+				Node { position_type: PositionType::Absolute, bottom: percent(100.), ..default() },
 				Text::new(""),
 				fonts.body(12.0),
 				TextColor(MUTED),
@@ -248,7 +258,7 @@ fn spawn_charge_icon(parent: &mut ChildSpawnerCommands) {
 		.with_children(|icon| {
 			icon.spawn((
 				LubikanChargeIcon,
-				ImageNode::new(Handle::default()),
+				ImageNode { color: menu_components::theme::LUBIKAN_INK, ..default() },
 				Node { width: Val::Percent(100.0), height: Val::Percent(100.0), ..default() },
 				Visibility::Hidden,
 				Pickable::IGNORE,
@@ -264,7 +274,7 @@ fn spawn_charge_icon(parent: &mut ChildSpawnerCommands) {
 					border_radius: BorderRadius::all(Val::Px(1.0)),
 					..default()
 				},
-				BackgroundColor(TEXT_YELLOW),
+				BackgroundColor(menu_components::theme::LUBIKAN_INK),
 				Pickable::IGNORE,
 			));
 			icon.spawn((
@@ -278,7 +288,7 @@ fn spawn_charge_icon(parent: &mut ChildSpawnerCommands) {
 					border_radius: BorderRadius::all(Val::Px(1.0)),
 					..default()
 				},
-				BackgroundColor(TEXT_YELLOW),
+				BackgroundColor(menu_components::theme::LUBIKAN_INK),
 				Pickable::IGNORE,
 			));
 		});

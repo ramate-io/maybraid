@@ -1,0 +1,17 @@
+{
+  "fit": "Wumbus",
+  "palette": "ford",
+  "swap": {
+    "apron": "Wumbus.apron.wind",
+    "clasp": "clasp.star",
+    "head": "Wumbus.head.1",
+    "ears": "Wumbus.ears.1"
+  },
+  "dyes": {
+    "nut": "8b4634",
+    "toast": "de9765",
+    "bark": "503234",
+    "clay": "be7046",
+    "blue": "24495a"
+  }
+}
