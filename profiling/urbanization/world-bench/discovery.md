@@ -16,7 +16,7 @@ bash profiling/tracy-flight.sh discovery-districts townships 1
 
 The script raises player health once to survive combat and pauses diagnostic events before timing. Score consecutive Tracy update starts inside the scenario marks. Verify that every waypoint reports arrival. Use `DISTRICT` lines to check the actual live layouts, seeds and GPU status. Revisiting a retired district can produce another admission for the same site.
 
-### Results on Apple M4 Pro
+### Results on Apple M4 Pro at [3b8eafe4e](https://github.com/ramate-io/maybraid/commit/3b8eafe4e)
 
 One native Metal walk with a 15 s warmup reached 17/17 waypoints. Sampled horizontal travel was 2,236 m. All 843 foreground samples during measurement were fullscreen. Screenshots were outside the timing marks. The seven distinct GPU sites were three Raincourts, two Dusk Chimes, Saffron Exchange and Iron Hall. One site loaded twice. Live physics bodies ranged from 51 to 104. Peak physical footprint including startup was 3,879 MiB.
 
@@ -30,6 +30,17 @@ At 47.96 s near (8948, −6473), Bevy spent 387.23 ms in `process_pipeline_queue
 
 A separate survey using the default terrain and watershed settings found 1,306 district sites across 625 cells (indices −12 through 12 on each axis). A fullscreen camera pass checked one real site per design against its coordinates, seed and GPU admission. Only four designs were on the timed route. To visit the multi-site modern neighborhood, start at (1794, −6078) for Loom Gate, then head toward (1722, −5411) for Palm Court. The internal names `OldCity` and `Sanctuary` refer to Dusk Chime and Court of the Two Suns.
 
+## Natural stair and street checks
+
+Use the settings above and a fresh save for each route. The scripts raise health, keep combat active and use the player motor. Optional screenshots taken in validation runs are omitted from the scripts.
+
+| Script | Expected travel |
+|---|---|
+| [discovery-palm-stairs](../../../maybraid/agent/scripts/discovery-palm-stairs.jsonl) | Enter from the gallery on level 2. Climb two flights through eight waypoints. Player Y rises from 403.28 to 410.88 m. |
+| [discovery-iron-stairs](../../../maybraid/agent/scripts/discovery-iron-stairs.jsonl) | Climb from 471.64 to 475.42 m, cross the bridge, then descend to 471.64 m in three waypoints. |
+
+Check every waypoint and the player samples for height, grounding and pending support. XZ arrival alone can also succeed on the floor below. For street residents, group `STREET` log lines by district root and lane. Each reports grounded arrival within 46 cm horizontally and 50 cm vertically of a registered place. Verify successive distinct destinations, excluding the initial spawn stop. Wide routes loop down both sides of the street. Single lanes reverse at either end. Combat, evasion and downed states interrupt the walk.
+
 ## Four controlled sites
 
 From the repository root in the Nix shell, run `bash profiling/urbanization/world-bench/discovery.sh /tmp/quarters-1` with a fresh output path on a 1920×1080 display. Keep the game in the foreground. The script runs four separate stationary processes and four controller processes. For an individual capture, set `MAYBRAID_HCSG_QUARTER` to `suns`, `iron`, `exchange` or `palm` in the quarters example. Without it the original previews remain available.
@@ -38,7 +49,7 @@ Each process reserves a single seed-73 authored site in Richmond at (21642, 2078
 
 The four stationary passes are exterior, street, interior and exterior again. Each discards 90 frames and retains 180. The controller uses the existing motor probe, with a 240-frame settle and a return leg. The simulation clock advances 1/60 s per update. CSV intervals use wall time. Report the two modes separately because the controller tends to pace near 60 Hz. Screenshots use separate processes.
 
-Street collision covers structural blocks, batters and cylindrical supports close to grade. Selected upper rooms now stream supporting decks and stairs. This suite does not certify upper-floor traversal, city density, offscreen actor support, or performance while crossing multiple districts. One pass per case gives directional evidence only.
+Structural collision follows the page that supplies the geometry, including upper plates, beams and columns. A streamed stair flight can retire independently of the exterior deck. This suite does not certify upper-floor traversal, city density, offscreen actor support, or performance while crossing multiple districts. One pass per case gives directional evidence only.
 
 ## Street residents
 

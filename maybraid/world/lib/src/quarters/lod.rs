@@ -85,7 +85,7 @@ impl Plugin for DistrictPlugin {
 		app.add_systems(PostUpdate, super::stream.after(TransformSystems::Propagate));
 		app.add_systems(
 			Update,
-			super::stairs::drive
+			(super::stairs::drive, super::residents::amble)
 				.in_set(player::MotorRequestStage::Standard)
 				.after(movement_realization::MovementRealizationSystems::Unstick)
 				.before(player::PlayerSystems::Body),

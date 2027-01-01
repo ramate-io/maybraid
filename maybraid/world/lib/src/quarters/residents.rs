@@ -20,39 +20,162 @@ pub(super) struct ResidentOf(pub(super) Entity);
 #[relationship_target(relationship=ResidentOf, linked_spawn)]
 pub(super) struct Residents(Vec<Entity>);
 
-/// Leave the through lane clear. Search nearby along the same street when a
-/// doorway, support or stall has claimed the preferred stop on this seed.
+// Plan once when the page arrives. A clear spawn point alone does not
+// guarantee the next shop is reachable past the intervening stalls.
 fn stops(quarter: Quarter) -> Vec<Vec3> {
-	let Some([a, b]) = quarter.public_walk else {
-		return Vec::new();
-	};
-	let heading = (b - a).normalize_or_zero();
-	let side = heading.cross(Vec3::Y);
+	let Some([a, b]) = quarter.public_walk else { return Vec::new() };
+	let side = (b - a).normalize_or_zero().cross(Vec3::Y);
 	let survey = Survey::new(quarter.parts);
-	let mut accepted = Vec::with_capacity(5);
-	for fraction in [0.08, 0.30, 0.52, 0.73, 0.93] {
-		let base = a.lerp(b, fraction);
-		let candidate = [0., 1., -1., 2., -2.]
-			.into_iter()
-			.flat_map(|dz| {
-				[0.8, -0.8, 0., 1.25, -1.25]
-					.into_iter()
-					.map(move |dx| base + heading * dz + side * dx)
-			})
-			.filter_map(|at| survey.step(at))
-			.find(|at| {
-				accepted.iter().all(|p: &Vec3| p.xz().distance(at.xz()) > AGENT_SEPARATION)
-					&& [-0.5, 0.5]
-						.into_iter()
-						.all(|step| survey.step(*at + heading * step).is_some())
-			});
-		if let Some(point) = candidate {
-			accepted.push(point);
+	let clear = |start: Vec3, end: Vec3| {
+		let n = (start.distance(end) / 0.45).ceil().max(1.) as usize;
+		(0..=n).all(|i| survey.step(start.lerp(end, i as f32 / n as f32)).is_some())
+	};
+	let lane = |offset: f32| {
+		let x = side * offset;
+		let points = [0.08, 0.30, 0.52, 0.73, 0.93].map(|u| a.lerp(b, u) + x);
+		if !clear(points[0], points[4]) {
+			return None;
 		}
+		points.into_iter().map(|p| survey.step(p)).collect::<Option<Vec<_>>>()
+	};
+	let offsets = [1.15, -1.15, 0.8, -0.8, 0.45, -0.45, 0., 1.55, -1.55];
+	// The bell court can fill the entire inner lane in Dusk Chime.
+	for dx in offsets.into_iter().chain([5., -5.]) {
+		let Some(mut points) = lane(dx) else { continue };
+		// Return on the other side of the street. On a narrow walk, reverse
+		// at the ends instead of sending a body through a wall.
+		for other in offsets {
+			if (dx - other).abs() <= AGENT_SEPARATION {
+				continue;
+			}
+			let Some(mut back) = lane(other) else { continue };
+			if clear(points[4], back[4]) && clear(back[0], points[0]) {
+				back.reverse();
+				points.extend(back);
+				break;
+			}
+		}
+		return points;
 	}
-	accepted
+	Vec::new()
 }
 
+#[derive(Component)]
+pub(super) struct Street {
+	points: Vec<Vec3>,
+}
+
+impl Street {
+	fn start(&self, lane: usize) -> usize {
+		// Spread the four roster slots around the loop.
+		if self.points.len() == 10 {
+			[0, 2, 5, 7][lane]
+		} else {
+			lane
+		}
+	}
+}
+
+#[derive(Component)]
+pub(super) struct Amble {
+	target: usize,
+	direction: isize,
+	wait: f32,
+	best: f32,
+	stalled: f32,
+}
+
+impl Amble {
+	fn new(at: usize, lane: usize) -> Self {
+		Self {
+			target: at,
+			direction: 1,
+			wait: lane as f32 * 0.22,
+			best: f32::INFINITY,
+			stalled: 0.,
+		}
+	}
+	fn advance(&mut self, len: usize) {
+		if len == 5 {
+			if self.target == 0 {
+				self.direction = 1;
+			}
+			if self.target + 1 == len {
+				self.direction = -1;
+			}
+		}
+		self.target = (self.target as isize + self.direction).rem_euclid(len as isize) as usize;
+		self.best = f32::INFINITY;
+		self.stalled = 0.;
+	}
+}
+
+pub(super) fn amble(
+	time: Res<Time>,
+	hosts: Query<(&ResidentOf, &CrowdPatch)>,
+	streets: Query<&Street>,
+	mut bodies: Query<
+		(
+			&MemberOf,
+			&Transform,
+			&mut Amble,
+			&mut player::MotorIntent,
+			Option<&threat_management_intelligence::ThreatManagementIntelligence>,
+			&player::LocomotionCapsule,
+			Has<player::Grounded>,
+		),
+		(Without<damage::Downed>, Without<maybraid_spawns_support::PendingActorSupport>),
+	>,
+	mut log: Local<Option<bool>>,
+) {
+	use threat_management_intelligence::ThreatTactic;
+	let trace = *log.get_or_insert_with(|| std::env::var_os("MAYBRAID_DISTRICT_LOG").is_some());
+	let dt = time.delta_secs();
+	for (member, t, mut state, mut motor, threat, hull, grounded) in &mut bodies {
+		let Ok((owner, patch)) = hosts.get(member.mob) else { continue };
+		let Ok(street) = streets.get(owner.0) else { continue };
+		if threat.is_some_and(|v| v.tactic != ThreatTactic::Ignore) {
+			state.best = f32::INFINITY;
+			state.stalled = 0.;
+			state.wait = 0.;
+			continue;
+		}
+		let lane = patch.lane(member.slot);
+		let feet = t.translation - Vec3::Y * hull.half_height();
+		let delta = street.points[state.target] - feet;
+		let distance = delta.xz().length();
+		let mut wish = Vec3::ZERO;
+		if state.wait > 0. {
+			state.wait -= dt;
+		} else if grounded && distance < 0.46 && delta.y.abs() < 0.5 {
+			if trace {
+				eprintln!(
+					"STREET root={:?} lane={lane} poi={} feet={feet:?}",
+					owner.0, state.target
+				);
+			}
+			// Stagger the stops and speeds so households don't move in lockstep.
+			state.wait = 0.35 + ((state.target * 7 + lane * 3) % 6) as f32 * 0.17;
+			state.advance(street.points.len());
+		} else {
+			if distance + 0.16 < state.best {
+				state.best = distance;
+				state.stalled = 0.;
+			} else {
+				state.stalled += dt;
+			}
+			if state.stalled > 2.5 {
+				// Retrace the last segment if a live obstruction blocks the lane.
+				state.direction *= -1;
+				state.advance(street.points.len());
+				continue;
+			}
+			wish = delta.with_y(0.).normalize_or_zero() * (0.45 + lane as f32 * 0.045);
+		}
+		motor.set_recovery(player::MotorRecovery::default());
+		motor.set_npc_if_neq(player::MotorSample::translation(wish));
+	}
+}
 pub(super) fn group(kind: MobKind, seed: u32, positions: &[Vec3]) -> Option<Mob> {
 	let first = *positions.first()?;
 	let role = match kind {
@@ -127,6 +250,9 @@ pub(super) fn populate(
 	{
 		return;
 	}
+	let street = Street { points: positions };
+	let positions: [Vec3; 4] = std::array::from_fn(|i| street.points[street.start(i)]);
+	commands.entity(root).insert(street);
 	// Most districts are peaceful. Occasional raiders approach from the entry.
 	let visitor = if seed % 4 == 1 && matches!(kind, QuarterKind::IronHall | QuarterKind::Exchange)
 	{
@@ -167,13 +293,19 @@ pub(super) struct StreetSlots(Box<[Vec3]>);
 pub(super) fn street_support(
 	mut commands: Commands,
 	bindings: Query<&RosterBinding, Added<RosterBinding>>,
-	hosts: Query<&StreetSlots>,
+	hosts: Query<(&StreetSlots, Option<(&ResidentOf, &CrowdPatch)>)>,
+	streets: Query<&Street>,
 	bodies: Query<&Transform, Without<MobRespawnSupport>>,
 ) {
 	for binding in &bindings {
-		let (Ok(slots), Ok(body)) = (hosts.get(binding.host), bodies.get(binding.body)) else {
-			continue;
-		};
+		let Ok((slots, owner)) = hosts.get(binding.host) else { continue };
+		if let Some((root, patch)) = owner {
+			if let Ok(street) = streets.get(root.0) {
+				let lane = patch.lane(binding.slot);
+				commands.entity(binding.body).insert(Amble::new(street.start(lane), lane));
+			}
+		}
+		let Ok(body) = bodies.get(binding.body) else { continue };
 		let Some(at) = slots.0.get(usize::from(binding.slot)) else { continue };
 		if at.xz().distance(body.translation.xz()) < 0.25 {
 			commands
@@ -283,7 +415,7 @@ mod tests {
 	#[test]
 	fn every_quarter_has_separated_walkable_stops() -> anyhow::Result<()> {
 		for kind in QuarterKind::ALL {
-			for seed in [0, 1, 7, 17, 73, 114, u32::MAX] {
+			for seed in [0, 1, 7, 17, 73, 114, 4272506420, 4216246086, u32::MAX] {
 				let quarter = Quarter::generate(kind, seed);
 				let [start, end] = quarter.public_walk.ok_or_else(|| {
 					anyhow::anyhow!("missing public walk for {kind:?} seed {seed}")
@@ -327,6 +459,68 @@ mod tests {
 				});
 				anyhow::ensure!(supported, "{kind:?} missing physical floor at {foot:?}");
 			}
+		}
+		Ok(())
+	}
+
+	#[test]
+	fn every_slot_visits_the_whole_route_and_returns() {
+		for n in [5, 10] {
+			let street = Street { points: vec![Vec3::ZERO; n] };
+			for i in 0..4 {
+				let start = street.start(i);
+				let mut walk = Amble::new(start, i);
+				let mut seen = vec![false; n];
+				for _ in 0..if n == 5 { 8 } else { 10 } {
+					seen[walk.target] = true;
+					walk.advance(n);
+				}
+				assert!(seen.iter().all(|v| *v));
+				assert_eq!(walk.target, start);
+			}
+		}
+	}
+
+	#[test]
+	fn street_motor_yields_to_combat_and_evasion() -> anyhow::Result<()> {
+		use threat_management_intelligence::{ThreatManagementIntelligence, ThreatTactic};
+		let mut app = App::new();
+		app.insert_resource(Time::<()>::default()).add_systems(Update, amble);
+		let w = app.world_mut();
+		let root = w
+			.spawn(Street { points: (0..5).map(|i| Vec3::X * i as f32 * 3.).collect() })
+			.id();
+		let host = w.spawn((ResidentOf(root), CrowdPatch::new(root, 0))).id();
+		let body = w
+			.spawn((
+				MemberOf { mob: host, slot: 0 },
+				Transform::from_xyz(0., 0.9, 0.),
+				Amble::new(1, 0),
+				player::MotorIntent::default(),
+				player::LocomotionCapsule::HUMANOID,
+				player::Grounded,
+				ThreatManagementIntelligence::default(),
+			))
+			.id();
+		for tactic in [ThreatTactic::Combat, ThreatTactic::Evade, ThreatTactic::Ignore] {
+			let w = app.world_mut();
+			w.get_mut::<ThreatManagementIntelligence>(body)
+				.ok_or_else(|| anyhow::anyhow!("missing tactics"))?
+				.tactic = tactic;
+			w.get_mut::<player::MotorIntent>(body)
+				.ok_or_else(|| anyhow::anyhow!("missing motor"))?
+				.set_npc_if_neq(player::MotorSample::translation(Vec3::Z));
+			app.update();
+			let wish = app
+				.world()
+				.get::<player::MotorIntent>(body)
+				.and_then(|m| m.npc())
+				.ok_or_else(|| anyhow::anyhow!("missing sample"))?
+				.translation;
+			assert_eq!(
+				wish.normalize(),
+				if tactic == ThreatTactic::Ignore { Vec3::X } else { Vec3::Z }
+			);
 		}
 		Ok(())
 	}
