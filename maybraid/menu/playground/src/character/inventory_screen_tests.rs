@@ -1034,12 +1034,12 @@ fn tools_picker_can_mix_independent_blades_and_return_to_one_hand() -> Result<()
 	let (mut app, viewport) = fixture_with_items(items)?;
 	open_section(&mut app, viewport, character_ui_menu::InventorySection::Tools)?;
 	render(&mut app, viewport, true)?;
-	for (item, expected) in [
-		(first + 1, [Some(Lantern), Some(Regent)]),
-		(first + 1, [Some(Lantern), None]),
-		(first + 1, [None, Some(Lantern)]),
+	for (cell, item, expected) in [
+		(4, first + 1, [Some(Lantern), Some(Regent)]),
+		(5, first, [Some(Lantern), None]),
+		(5, first + 1, [None, Some(Lantern)]),
 	] {
-		let drawer = start_picker(&mut app, viewport, 2)?;
+		let drawer = start_picker(&mut app, viewport, cell)?;
 		choose_item(&mut app, drawer, item)?;
 		app.update();
 		render(&mut app, viewport, true)?;
@@ -1054,5 +1054,55 @@ fn tools_picker_can_mix_independent_blades_and_return_to_one_hand() -> Result<()
 			.picker_source
 			.is_none());
 	}
+	Ok(())
+}
+
+#[test]
+fn tool_cells_navigate_by_hand_and_move_equipped_copies_between_rows() -> Result<()> {
+	use character_items::{Relic::*, ToolSlot};
+	use character_ui_menu::InventorySection::Tools;
+	let mut items = granted_items();
+	items.extend([Regent, Lantern, Skate, Kestrel].map(InventoryItem::blade));
+	let (mut app, viewport) = fixture_with_items(items)?;
+	app.world_mut()
+		.resource_mut::<CharacterMenuState>()
+		.0
+		.inventory
+		.as_mut()
+		.unwrap()
+		.weapons = vec![ToolSlot::Single(7), ToolSlot::Pair { left: 8, right: 9 }, ToolSlot::Single(10)];
+	open_section(&mut app, viewport, Tools)?;
+	render(&mut app, viewport, true)?;
+	app.update();
+	let [_, menu] = screen_slots(app.world_mut())?;
+	let first = aiop_slot(app.world_mut(), menu, Tools, 0)?.0;
+	app.world_mut().get_mut::<HudMenu>(menu).unwrap().selected = first;
+	for (dir, ordinal) in
+		[(MenuNav::Right, 1), (MenuNav::Down, 3), (MenuNav::Left, 2), (MenuNav::Down, 4)]
+	{
+		nav(&mut app, menu, dir);
+		let expected = aiop_slot(app.world_mut(), menu, Tools, ordinal)?.0;
+		assert_eq!(app.world().get::<HudMenu>(menu).unwrap().selected, expected);
+	}
+	// Borrow the blade already equipped solo in the first row. Its old row closes.
+	let drawer = start_picker(&mut app, viewport, 4)?;
+	choose_item(&mut app, drawer, 7)?;
+	app.update();
+	render(&mut app, viewport, true)?;
+	app.update();
+	let session = app.world().get::<InventoryMenuSession>(viewport).unwrap();
+	assert!(session.picker_source.is_none());
+	assert_eq!(session.left_focus, InventoryLeftFocus::Slot { section: Tools, ordinal: 2 });
+	let bag = app.world().resource::<CharacterMenuState>().0.inventory.as_ref().unwrap();
+	assert_eq!(
+		bag.weapons,
+		[ToolSlot::Pair { left: 8, right: 9 }, ToolSlot::Pair { left: 7, right: 10 }]
+	);
+	// Replace only the right hand with a copy from the other pair.
+	let drawer = start_picker(&mut app, viewport, 3)?;
+	choose_item(&mut app, drawer, 8)?;
+	app.update();
+	let bag = app.world().resource::<CharacterMenuState>().0.inventory.as_ref().unwrap();
+	assert_eq!(bag.weapons, [ToolSlot::Single(9), ToolSlot::Pair { left: 7, right: 8 }]);
 	Ok(())
 }

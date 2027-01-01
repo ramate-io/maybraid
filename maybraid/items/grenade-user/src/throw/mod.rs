@@ -191,7 +191,7 @@ mod tests {
 					recharge: GrenadeRecharge { remaining: 0.0 },
 				}],
 				clothing: Vec::new(),
-				weapons: vec![0],
+				weapons: vec![0.into()],
 				skills: Vec::new(),
 				tanzes: Vec::new(),
 			})
@@ -336,7 +336,7 @@ mod tests {
 					recharge: GrenadeRecharge { remaining: 2.0 },
 				}],
 				clothing: Vec::new(),
-				weapons: vec![0],
+				weapons: vec![0.into()],
 				skills: Vec::new(),
 				tanzes: Vec::new(),
 			})

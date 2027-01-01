@@ -1,7 +1,7 @@
-# Equip blades
+# Earlier design study for equipping blades
 
 [Download the interactive design](pairing.html) and open the file locally in a browser.
-This is an inventory prototype with a sample bag. The [current game picker](../README.md#equipping-a-blade) still uses the earlier controls.
+This prototype uses a sample bag and a separate confirmation screen. The [in-game version](../README.md#equipping-tools) puts the two hands directly in the Tools list and confirms each choice in the existing drawer.
 
 ![Editing slot 2 and moving Kestrel from slot 1](pairing.png)
 

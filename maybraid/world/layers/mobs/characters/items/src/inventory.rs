@@ -6,7 +6,7 @@
 //! Tanz matching priority).
 
 use crate::clothing::{ClothingRarity, Wardrobe};
-use crate::{BladeHand, BladeHands, Relic};
+use crate::{Relic, ToolSlot};
 use bevy::prelude::*;
 use procedural_common::Fnv1a64;
 
@@ -148,9 +148,6 @@ pub enum InventoryItem {
 	},
 	Melee {
 		blade: Relic,
-		hand: BladeHand,
-		/// Only a queued blade can reference a second, separately owned bag item.
-		partner: Option<usize>,
 	},
 	/// Intrinsic bare-handed tool. Every playable character owns exactly one.
 	Fisticuffs,
@@ -198,19 +195,13 @@ impl InventoryItem {
 	}
 
 	pub const fn blade(blade: Relic) -> Self {
-		Self::Melee { blade, hand: BladeHand::Right, partner: None }
+		Self::Melee { blade }
 	}
 
 	pub fn relic(&self) -> Option<Relic> {
 		match self {
 			Self::Melee { blade, .. } => Some(*blade),
 			_ => None,
-		}
-	}
-
-	fn unlink(&mut self) {
-		if let Self::Melee { partner, .. } = self {
-			*partner = None;
 		}
 	}
 
@@ -505,7 +496,7 @@ impl InventoryItem {
 pub struct Inventory {
 	pub items: Vec<InventoryItem>,
 	pub clothing: Vec<usize>,
-	pub weapons: Vec<usize>,
+	pub weapons: Vec<ToolSlot>,
 	pub skills: Vec<usize>,
 	pub tanzes: Vec<usize>,
 }
@@ -553,11 +544,11 @@ impl Inventory {
 		{
 			clothing.push(index);
 		}
-		let weapons: Vec<usize> = items
+		let weapons: Vec<ToolSlot> = items
 			.iter()
 			.enumerate()
 			.filter(|(_, item)| item.slot() == InventorySlot::Weapons)
-			.map(|(index, _)| index)
+			.map(|(index, _)| ToolSlot::Single(index))
 			.take(InventorySlot::Weapons.capacity())
 			.collect();
 		let skills: Vec<usize> = items
@@ -575,21 +566,27 @@ impl Inventory {
 		Self { items, clothing, weapons, skills, tanzes }
 	}
 
-	pub fn selected(&self, slot: InventorySlot) -> &[usize] {
-		match slot {
-			InventorySlot::Clothing => &self.clothing,
-			InventorySlot::Weapons => &self.weapons,
-			InventorySlot::Skills => &self.skills,
-			InventorySlot::Tanzes => &self.tanzes,
-		}
+	/// One primary item per row in queue order. Use equipped_tools for both hands.
+	pub fn selected(&self, slot: InventorySlot) -> impl ExactSizeIterator<Item = usize> + '_ {
+		let list = match slot {
+			InventorySlot::Weapons => None,
+			InventorySlot::Clothing => Some(&self.clothing),
+			InventorySlot::Skills => Some(&self.skills),
+			InventorySlot::Tanzes => Some(&self.tanzes),
+		};
+		let len = list.map_or(self.weapons.len(), Vec::len);
+		(0..len).map(move |i| match list {
+			Some(ids) => ids[i],
+			None => self.weapons[i].primary(),
+		})
 	}
 
-	fn selected_mut(&mut self, slot: InventorySlot) -> &mut Vec<usize> {
+	fn simple_selection(&mut self, slot: InventorySlot) -> &mut Vec<usize> {
 		match slot {
 			InventorySlot::Clothing => &mut self.clothing,
-			InventorySlot::Weapons => &mut self.weapons,
 			InventorySlot::Skills => &mut self.skills,
 			InventorySlot::Tanzes => &mut self.tanzes,
+			InventorySlot::Weapons => unreachable!("tool rows are handled separately"),
 		}
 	}
 
@@ -619,100 +616,23 @@ impl Inventory {
 		self.clothing.contains(&index)
 	}
 
-	/// The same picker decision drives both the action label and its commit.
-	/// Selecting a solo blade again switches hands. Selecting either half
-	/// of a dual slot keeps just that half. A fresh choice fills the other hand.
-	pub fn blade_choice(
-		&self,
-		position: usize,
-		index: usize,
-	) -> Option<(BladeHand, Option<usize>)> {
-		self.items.get(index)?.relic()?;
-		let lead = *self.weapons.get(position)?;
-		let InventoryItem::Melee { hand, partner, .. } = *self.items.get(lead)? else {
-			return None;
-		};
-		if index == lead {
-			return Some((if partner.is_some() { hand } else { hand.opposite() }, None));
-		}
-		if partner == Some(index) {
-			return Some((hand.opposite(), None));
-		}
-		if self.rank(index).is_some() {
-			return None;
-		}
-		Some((hand.opposite(), Some(lead)))
-	}
-
-	pub fn choose_weapon(&mut self, position: usize, index: usize) -> bool {
-		let Some((hand, partner)) = self.blade_choice(position, index) else {
-			return self.assign_to_slot(InventorySlot::Weapons, position, index);
-		};
-		let lead = self.weapons[position];
-		self.items[lead].unlink();
-		self.weapons[position] = index;
-		if let InventoryItem::Melee { hand: side, partner: other, .. } = &mut self.items[index] {
-			*side = hand;
-			*other = partner;
-		}
-		true
-	}
-
-	pub fn blade_hands(&self, index: usize) -> Option<BladeHands> {
-		let InventoryItem::Melee { blade, hand, partner } = *self.items.get(index)? else {
-			return None;
-		};
-		let other = partner
-			.filter(|&p| p != index && !self.weapons.contains(&p))
-			.and_then(|p| self.items.get(p)?.relic());
-		Some(match hand {
-			BladeHand::Left => [Some(blade), other],
-			BladeHand::Right => [other, Some(blade)],
-		})
-	}
-
-	pub fn primary_blades(&self) -> Option<BladeHands> {
-		self.blade_hands(*self.weapons.first()?)
-	}
-
-	fn partner_of(&self, lead: usize) -> Option<usize> {
-		match self.items.get(lead)? {
-			InventoryItem::Melee { partner, .. } => *partner,
-			_ => None,
-		}
-	}
-
-	/// Enforce one owned copy per hand after importing untrusted indices.
-	pub fn validate_blade_links(&mut self) {
-		let mut used = self.weapons.clone();
-		for index in 0..self.items.len() {
-			let Some(other) = self.partner_of(index) else { continue };
-			if !self.weapons.contains(&index)
-				|| used.contains(&other)
-				|| self.items.get(other).and_then(InventoryItem::relic).is_none()
-			{
-				self.items[index].unlink();
-			} else {
-				used.push(other);
-			}
-		}
-	}
-
 	/// 1-based rank in the item's slot, if selected.
 	pub fn rank(&self, index: usize) -> Option<u8> {
 		let item = self.items.get(index)?;
-		self.selected(item.slot())
-			.iter()
-			.position(|&selected| selected == index || self.partner_of(selected) == Some(index))
-			.map(|position| (position + 1) as u8)
+		let pos = if item.slot() == InventorySlot::Weapons {
+			self.weapons.iter().position(|row| row.hands().contains(&Some(index)))
+		} else {
+			self.selected(item.slot()).position(|selected| selected == index)
+		};
+		pos.map(|position| (position + 1) as u8)
 	}
 
 	pub fn primary_weapon(&self) -> Option<&InventoryItem> {
-		self.weapons.first().and_then(|&index| self.items.get(index))
+		self.items.get(self.weapons.first()?.primary())
 	}
 
 	pub fn primary_weapon_mut(&mut self) -> Option<&mut InventoryItem> {
-		let index = *self.weapons.first()?;
+		let index = self.weapons.first()?.primary();
 		self.items.get_mut(index)
 	}
 
@@ -775,7 +695,11 @@ impl Inventory {
 				return false;
 			}
 		}
-		self.selected_mut(slot).push(index);
+		if slot == InventorySlot::Weapons {
+			self.weapons.push(index.into());
+		} else {
+			self.simple_selection(slot).push(index);
+		}
 		true
 	}
 
@@ -806,7 +730,11 @@ impl Inventory {
 			return false;
 		}
 		let slot = self.items[index].slot();
-		self.selected_mut(slot).insert(0, index);
+		if slot == InventorySlot::Weapons {
+			self.weapons.insert(0, index.into());
+		} else {
+			self.simple_selection(slot).insert(0, index);
+		}
 		true
 	}
 
@@ -821,16 +749,26 @@ impl Inventory {
 		let Some(item) = self.items.get(index) else {
 			return false;
 		};
-		let selected = self.selected(slot);
-		if item.slot() != slot || position >= slot.capacity() || position > selected.len() {
+		let count = self.selected(slot).len();
+		if item.slot() != slot || position >= slot.capacity() || position > count {
 			return false;
 		}
-		let from = selected.iter().position(|&selected| selected == index);
-		if position == selected.len() && from.is_some() {
+		if slot == InventorySlot::Weapons {
+			if let Some(rank) = self.rank(index) {
+				if position == self.weapons.len() {
+					return false;
+				}
+				self.weapons.swap(rank as usize - 1, position);
+				return true;
+			}
+			return self.set_tool_slot(position, [None, Some(index)]);
+		}
+		let from = self.selected(slot).position(|selected| selected == index);
+		if position == count && from.is_some() {
 			return false;
 		}
 		if let Some(id) = item.tanz_id() {
-			if selected.iter().enumerate().any(|(other_position, &other)| {
+			if self.selected(slot).enumerate().any(|(other_position, other)| {
 				(other_position != position || from.is_some())
 					&& other != index
 					&& self.items.get(other).and_then(InventoryItem::tanz_id) == Some(id)
@@ -838,17 +776,7 @@ impl Inventory {
 				return false;
 			}
 		}
-		if slot == InventorySlot::Weapons && from.is_none() {
-			if let Some(&old) = self.weapons.get(position) {
-				self.items[old].unlink();
-			}
-			if let Some(&owner) =
-				self.weapons.iter().find(|&&lead| self.partner_of(lead) == Some(index))
-			{
-				self.items[owner].unlink();
-			}
-		}
-		let selected = self.selected_mut(slot);
+		let selected = self.simple_selection(slot);
 		if let Some(from) = from {
 			selected.swap(from, position);
 		} else if position == selected.len() {
@@ -866,11 +794,11 @@ impl Inventory {
 		};
 		let slot = item.slot();
 		let Some(position) = self.rank(index).map(|r| usize::from(r - 1)) else { return false };
-		let lead = self.selected(slot)[position];
-		self.items[lead].unlink();
-		if lead == index {
-			self.selected_mut(slot).remove(position);
+		if slot == InventorySlot::Weapons {
+			let hands = self.weapons[position].hands().map(|id| id.filter(|&i| i != index));
+			return self.set_tool_slot(position, hands);
 		}
+		self.simple_selection(slot).remove(position);
 		true
 	}
 
@@ -884,20 +812,21 @@ impl Inventory {
 			return false;
 		};
 		let slot = item.slot();
-		let selected = self.selected_mut(slot);
-		let Some(from) = selected.iter().position(|&selected| selected == index) else {
-			return false;
-		};
+		let Some(rank) = self.rank(index) else { return false };
+		let from = rank as usize - 1;
 		let to = if delta < 0 {
 			from.saturating_sub(1)
 		} else {
-			(from + 1).min(selected.len().saturating_sub(1))
+			(from + 1).min(self.selected(slot).len() - 1)
 		};
-		if to == from {
+		if from == to {
 			return false;
 		}
-		selected.remove(from);
-		selected.insert(to, index);
+		if slot == InventorySlot::Weapons {
+			self.weapons.swap(from, to);
+		} else {
+			self.simple_selection(slot).swap(from, to);
+		}
 		true
 	}
 
@@ -945,11 +874,6 @@ impl Inventory {
 		let weapons = std::mem::take(&mut self.weapons);
 		let skills = std::mem::take(&mut self.skills);
 		let tanzes = std::mem::take(&mut self.tanzes);
-		// Dropping either half leaves the other in its original hand and queue slot.
-		let remaining_weapons: Vec<_> = weapons
-			.iter()
-			.map(|&lead| if is_kept(lead) { self.partner_of(lead).unwrap_or(lead) } else { lead })
-			.collect();
 		let mut taken_items = Vec::with_capacity(keep.len());
 		let mut remain_items = Vec::with_capacity(len.saturating_sub(keep.len()));
 		let mut taken_remap = vec![None; len];
@@ -963,24 +887,17 @@ impl Inventory {
 				remain_items.push(item);
 			}
 		}
-		// Links are bag-local. A split releases the missing partner.
-		for (items, remap) in [(&mut remain_items, &remain_remap), (&mut taken_items, &taken_remap)]
-		{
-			for item in items {
-				if let InventoryItem::Melee { partner, .. } = item {
-					*partner = partner.and_then(|p| remap.get(p).copied().flatten());
-				}
-			}
-		}
+		let remap_weapons =
+			|map: &[Option<usize>]| weapons.iter().filter_map(|row| row.remap(map)).collect();
 		self.items = remain_items;
 		self.clothing = remap_selected(&clothing, &remain_remap);
-		self.weapons = remap_selected(&remaining_weapons, &remain_remap);
+		self.weapons = remap_weapons(&remain_remap);
 		self.skills = remap_selected(&skills, &remain_remap);
 		self.tanzes = remap_selected(&tanzes, &remain_remap);
 		Self {
 			items: taken_items,
 			clothing: remap_selected(&clothing, &taken_remap),
-			weapons: remap_selected(&weapons, &taken_remap),
+			weapons: remap_weapons(&taken_remap),
 			skills: remap_selected(&skills, &taken_remap),
 			tanzes: remap_selected(&tanzes, &taken_remap),
 		}
@@ -992,8 +909,7 @@ impl Inventory {
 	/// are skipped so each owner keeps one copy. Existing selections on `self`
 	/// stay valid because new items are only appended.
 	pub fn absorb(&mut self, other: Self) {
-		for mut item in other.items {
-			item.unlink();
+		for item in other.items {
 			if let Some(id) = item.tanz_id() {
 				if self.owns_tanz(id) {
 					continue;
@@ -1034,8 +950,7 @@ impl Inventory {
 		self.items
 			.into_iter()
 			.filter(InventoryItem::is_droppable)
-			.map(|mut item| {
-				item.unlink();
+			.map(|item| {
 				let mut bag = Self {
 					items: vec![item],
 					clothing: Vec::new(),
@@ -1486,7 +1401,7 @@ mod tests {
 		];
 		let inventory = Inventory::with_starter_outfit(items);
 		assert_eq!(inventory.clothing, vec![0, 1]);
-		assert_eq!(inventory.weapons, vec![3, 4]);
+		assert_eq!(inventory.weapons, vec![3.into(), 4.into()]);
 		assert!(!inventory.is_worn(2));
 		assert_eq!(inventory.rank(3), Some(1));
 		assert_eq!(inventory.rank(4), Some(2));
@@ -1521,19 +1436,19 @@ mod tests {
 		let mut inventory = Inventory {
 			items,
 			clothing: Vec::new(),
-			weapons: vec![0, 1, 2],
+			weapons: vec![0.into(), 1.into(), 2.into()],
 			skills: Vec::new(),
 			tanzes: Vec::new(),
 		};
 		assert!(inventory.swap_active());
-		assert_eq!(inventory.weapons, vec![1, 2, 0]);
+		assert_eq!(inventory.weapons, vec![1.into(), 2.into(), 0.into()]);
 		assert_eq!(
 			inventory.primary_weapon().and_then(InventoryItem::firearm_mesh),
 			Some(FirearmMesh::Reltor)
 		);
 		assert!(inventory.swap_active());
-		assert_eq!(inventory.weapons, vec![2, 0, 1]);
-		let mut one = Inventory { weapons: vec![0], ..inventory.clone() };
+		assert_eq!(inventory.weapons, vec![2.into(), 0.into(), 1.into()]);
+		let mut one = Inventory { weapons: vec![0.into()], ..inventory.clone() };
 		assert!(!one.swap_active());
 		assert!(!Inventory::default().swap_active());
 	}
@@ -1545,17 +1460,17 @@ mod tests {
 		let mut inventory = Inventory {
 			items,
 			clothing: Vec::new(),
-			weapons: vec![0, 1, 2],
+			weapons: vec![0.into(), 1.into(), 2.into()],
 			skills: Vec::new(),
 			tanzes: Vec::new(),
 		};
 		assert!(!inventory.toggle(3));
 		assert!(inventory.toggle(1));
-		assert_eq!(inventory.weapons, vec![0, 2]);
+		assert_eq!(inventory.weapons, vec![0.into(), 2.into()]);
 		assert_eq!(inventory.rank(0), Some(1));
 		assert_eq!(inventory.rank(2), Some(2));
 		assert!(inventory.toggle(3));
-		assert_eq!(inventory.weapons, vec![0, 2, 3]);
+		assert_eq!(inventory.weapons, vec![0.into(), 2.into(), 3.into()]);
 	}
 
 	#[test]
@@ -1606,11 +1521,11 @@ mod tests {
 			InventoryItem::blade(Thorn),
 			InventoryItem::Fisticuffs,
 		]);
-		assert!(bag.choose_weapon(0, 0));
+		assert!(bag.choose_tool(0, crate::ToolHand::Right, 0));
 		assert_eq!(bag.primary_blades(), Some([None, Some(Skate)]));
-		assert!(bag.choose_weapon(0, 0));
+		assert!(bag.choose_tool(0, crate::ToolHand::Left, 0));
 		assert_eq!(bag.primary_blades(), Some([Some(Skate), None]));
-		assert!(bag.choose_weapon(0, 1));
+		assert!(bag.choose_tool(0, crate::ToolHand::Right, 1));
 		assert_eq!(bag.primary_blades(), Some([Some(Skate), Some(Thorn)]));
 		assert_eq!(bag.rank(0), Some(1));
 		assert_eq!(bag.rank(1), Some(1));
@@ -1623,7 +1538,7 @@ mod tests {
 		assert_eq!(bag.primary_blades(), Some([Some(Skate), Some(Thorn)]));
 		for (index, hands) in [(0, [Some(Skate), None]), (1, [None, Some(Thorn)])] {
 			let mut solo = bag.clone();
-			assert!(solo.choose_weapon(0, index));
+			assert!(solo.unequip(1 - index));
 			assert_eq!(solo.primary_blades(), Some(hands));
 			assert_eq!(solo.rank(1 - index), None);
 		}
@@ -1637,8 +1552,8 @@ mod tests {
 			InventoryItem::blade(Thorn),
 			InventoryItem::blade(Thorn),
 		]);
-		bag.choose_weapon(0, 1);
-		bag.choose_weapon(0, 2);
+		bag.choose_tool(0, crate::ToolHand::Right, 1);
+		bag.choose_tool(0, crate::ToolHand::Left, 2);
 		bag.take_indices(&[0]);
 		assert_eq!(bag.primary_blades(), Some([Some(Thorn), Some(Thorn)]));
 		let mut drop_lead = bag.clone();
@@ -1653,28 +1568,41 @@ mod tests {
 	}
 
 	#[test]
-	fn invalid_partners_do_not_create_extra_blades() {
-		let mut bag = Inventory::with_starter_outfit(vec![
-			InventoryItem::blade(Relic::Kestrel),
-			InventoryItem::blade(Relic::Regent),
-			InventoryItem::Fisticuffs,
-			InventoryItem::blade(Relic::Lantern),
-		]);
-		for invalid in [0, 1, 2, usize::MAX] {
-			if let InventoryItem::Melee { partner, .. } = &mut bag.items[0] {
-				*partner = Some(invalid);
+	fn any_two_copies_can_move_between_rows_without_unequipping() {
+		let mut bag = Inventory::with_all_worn(Relic::ALL.map(InventoryItem::blade).to_vec());
+		assert!(bag.set_tool_slot(0, [Some(0), Some(1)]));
+		assert!(bag.set_tool_slot(1, [Some(2), Some(3)]));
+		assert!(bag.set_tool_slot(2, [None, Some(4)]));
+		let original = bag.clone();
+		for pos in 0..3 {
+			for l in 0..8 {
+				for r in 0..8 {
+					let mut b = original.clone();
+					let hands = [Some(l), Some(r)];
+					assert_eq!(b.set_tool_slot(pos, hands), l != r);
+					if l == r {
+						assert_eq!(b, original);
+						continue;
+					}
+					assert!(b.weapons.iter().any(|row| row.hands() == hands));
+					let mut ids = b.equipped_tools().collect::<Vec<_>>();
+					let count = ids.len();
+					ids.sort();
+					ids.dedup();
+					assert_eq!(ids.len(), count);
+				}
 			}
-			bag.validate_blade_links();
-			assert_eq!(bag.partner_of(0), None);
 		}
-		for item in &mut bag.items[..2] {
-			if let InventoryItem::Melee { partner, .. } = item {
-				*partner = Some(3);
-			}
-		}
-		bag.validate_blade_links();
-		assert_eq!(bag.partner_of(0), Some(3));
-		assert_eq!(bag.partner_of(1), None);
+		assert!(!bag.set_tool_slot(0, [Some(0), Some(10)]));
+		assert_eq!(bag, original);
+		assert!(bag.choose_tool(2, crate::ToolHand::Left, 1));
+		assert_eq!(bag.weapons[0], ToolSlot::Left(0));
+		assert!(bag.choose_tool(2, crate::ToolHand::Right, 0));
+		assert_eq!(bag.weapons[1].hands(), [Some(1), Some(0)]);
+		assert!(bag.move_equipped(1, -1));
+		assert_eq!(bag.weapons[0].hands(), [Some(1), Some(0)]);
+		assert!(bag.choose_tool(0, crate::ToolHand::Right, 1));
+		assert_eq!(bag.weapons[0].hands(), [Some(0), Some(1)]);
 	}
 
 	#[test]
@@ -1687,8 +1615,8 @@ mod tests {
 			assert!(bag.primary_skill_map().is_some());
 			assert_eq!(bag.weapons.len(), 3);
 			assert_eq!(bag.items.iter().filter(|i| i.is_fisticuffs()).count(), 1);
-			if let InventoryItem::Melee { blade, .. } = bag.items[bag.weapons[2]] {
-				assert!(bag.items[bag.weapons[2]].is_droppable());
+			if let InventoryItem::Melee { blade, .. } = bag.items[bag.weapons[2].primary()] {
+				assert!(bag.items[bag.weapons[2].primary()].is_droppable());
 				assert!(bag.items.iter().any(|i| i.grenade_spec().is_some()));
 				blades.insert(blade);
 				rolls += 1;
@@ -1825,7 +1753,7 @@ mod tests {
 				),
 			],
 			clothing: vec![0],
-			weapons: vec![1],
+			weapons: vec![1.into()],
 			skills: Vec::new(),
 			tanzes: Vec::new(),
 		};
@@ -1838,7 +1766,7 @@ mod tests {
 		assert!(bag.skills.is_empty());
 		assert_eq!(taken.items.len(), 3);
 		assert_eq!(taken.clothing, vec![0]);
-		assert_eq!(taken.weapons, vec![1]);
+		assert_eq!(taken.weapons, vec![1.into()]);
 		assert_eq!(
 			taken.primary_weapon().and_then(InventoryItem::firearm_mesh),
 			Some(FirearmMesh::Bullpup)
@@ -1868,7 +1796,7 @@ mod tests {
 				),
 			],
 			clothing: vec![1],
-			weapons: vec![0],
+			weapons: vec![0.into()],
 			skills: Vec::new(),
 			tanzes: Vec::new(),
 		};
@@ -1902,7 +1830,7 @@ mod tests {
 				),
 			],
 			clothing: vec![0],
-			weapons: vec![1],
+			weapons: vec![1.into()],
 			skills: Vec::new(),
 			tanzes: Vec::new(),
 		};
@@ -1913,7 +1841,7 @@ mod tests {
 		assert!(exploded.iter().all(|piece| piece.items.len() == 1));
 		assert_eq!(exploded[0].clothing, vec![0]);
 		assert!(exploded[0].weapons.is_empty());
-		assert_eq!(exploded[1].weapons, vec![0]);
+		assert_eq!(exploded[1].weapons, vec![0.into()]);
 		assert!(exploded[1].clothing.is_empty());
 		assert_eq!(exploded[2].clothing, vec![0]);
 		assert_eq!(exploded[0].items[0].mesh(), Some(ClothingMesh::Pants));
@@ -1942,7 +1870,7 @@ mod tests {
 				),
 			],
 			clothing: vec![0],
-			weapons: vec![1],
+			weapons: vec![1.into()],
 			skills: Vec::new(),
 			tanzes: Vec::new(),
 		}
@@ -1980,7 +1908,7 @@ mod tests {
 
 	#[test]
 	fn take_fraction_is_seeded_and_remaps_selections() {
-		let selected = Inventory { clothing: vec![0, 2], weapons: vec![1], ..mixed_three() };
+		let selected = Inventory { clothing: vec![0, 2], weapons: vec![1.into()], ..mixed_three() };
 		let mut first = selected.clone();
 		let mut second = selected;
 		let taken_a = first.take_fraction(&mut ItemRng::from_seed(99), LootFraction::ONE_THIRD);
@@ -1991,7 +1919,7 @@ mod tests {
 		let kept = &taken_a.items[0];
 		match kept.slot() {
 			InventorySlot::Clothing => assert_eq!(taken_a.clothing, vec![0]),
-			InventorySlot::Weapons => assert_eq!(taken_a.weapons, vec![0]),
+			InventorySlot::Weapons => assert_eq!(taken_a.weapons, vec![0.into()]),
 			InventorySlot::Skills => assert_eq!(taken_a.skills, vec![0]),
 			InventorySlot::Tanzes => assert_eq!(taken_a.tanzes, vec![0]),
 		}
@@ -2160,16 +2088,16 @@ mod tests {
 				InventoryItem::firearm(FirearmMesh::Snailer),
 			],
 			clothing: Vec::new(),
-			weapons: vec![0, 1],
+			weapons: vec![0.into(), 1.into()],
 			skills: Vec::new(),
 			tanzes: Vec::new(),
 		};
 		assert!(weapons.equip_front(2));
-		assert_eq!(weapons.weapons, vec![2, 0, 1]);
+		assert_eq!(weapons.weapons, vec![2.into(), 0.into(), 1.into()]);
 		assert!(weapons.move_equipped(2, 1));
-		assert_eq!(weapons.weapons, vec![0, 2, 1]);
+		assert_eq!(weapons.weapons, vec![0.into(), 2.into(), 1.into()]);
 		assert!(weapons.unequip(2));
-		assert_eq!(weapons.weapons, vec![0, 1]);
+		assert_eq!(weapons.weapons, vec![0.into(), 1.into()]);
 	}
 
 	fn slot_assignment_bag() -> Inventory {
@@ -2181,7 +2109,7 @@ mod tests {
 				InventoryItem::Fisticuffs,
 				InventoryItem::skill_map(SkillMapSpec::new(SkillMapKind::Fireball, 1)),
 			],
-			weapons: vec![0, 1, 2],
+			weapons: vec![0.into(), 1.into(), 2.into()],
 			..Inventory::default()
 		}
 	}
@@ -2191,7 +2119,7 @@ mod tests {
 		let mut bag = slot_assignment_bag();
 		let owned = bag.items.clone();
 		assert!(bag.assign_to_slot(InventorySlot::Weapons, 1, 3));
-		assert_eq!(bag.weapons, vec![0, 3, 2]);
+		assert_eq!(bag.weapons, vec![0.into(), 3.into(), 2.into()]);
 		assert_eq!(bag.items, owned);
 		assert_eq!(bag.rank(1), None);
 		assert_eq!(bag.rank(3), Some(2));
@@ -2201,26 +2129,26 @@ mod tests {
 	fn assign_to_slot_swaps_equipped_items_and_accepts_the_same_item() {
 		let mut bag = slot_assignment_bag();
 		assert!(bag.assign_to_slot(InventorySlot::Weapons, 1, 2));
-		assert_eq!(bag.weapons, vec![0, 2, 1]);
+		assert_eq!(bag.weapons, vec![0.into(), 2.into(), 1.into()]);
 		let before = bag.clone();
 		assert!(bag.assign_to_slot(InventorySlot::Weapons, 1, 2));
 		assert_eq!(bag, before);
 		assert!(bag.assign_to_slot(InventorySlot::Weapons, 0, 1));
-		assert_eq!(bag.weapons, vec![1, 2, 0]);
+		assert_eq!(bag.weapons, vec![1.into(), 2.into(), 0.into()]);
 	}
 
 	#[test]
 	fn assign_to_slot_fills_only_the_next_empty_position_with_an_unequipped_item() {
 		let mut bag = slot_assignment_bag();
-		bag.weapons = vec![0];
+		bag.weapons = vec![0.into()];
 		let before = bag.clone();
 		assert!(!bag.assign_to_slot(InventorySlot::Weapons, 2, 3));
 		assert!(!bag.assign_to_slot(InventorySlot::Weapons, 1, 0));
 		assert_eq!(bag, before);
 		assert!(bag.assign_to_slot(InventorySlot::Weapons, 1, 3));
-		assert_eq!(bag.weapons, vec![0, 3]);
+		assert_eq!(bag.weapons, vec![0.into(), 3.into()]);
 		assert!(bag.assign_to_slot(InventorySlot::Weapons, 2, 1));
-		assert_eq!(bag.weapons, vec![0, 3, 1]);
+		assert_eq!(bag.weapons, vec![0.into(), 3.into(), 1.into()]);
 	}
 
 	#[test]
@@ -2270,21 +2198,21 @@ mod tests {
 		let mut bag = Inventory {
 			items: vec![InventoryItem::firearm(FirearmMesh::Bullpup)],
 			clothing: Vec::new(),
-			weapons: vec![0],
+			weapons: vec![0.into()],
 			skills: Vec::new(),
 			tanzes: Vec::new(),
 		};
 		bag.ensure_fisticuffs();
 		assert_eq!(bag.items.len(), 2);
 		assert!(bag.items[1].is_fisticuffs());
-		assert_eq!(bag.weapons, vec![0]);
+		assert_eq!(bag.weapons, vec![0.into()]);
 		assert_eq!(
 			bag.primary_weapon().and_then(InventoryItem::firearm_mesh),
 			Some(FirearmMesh::Bullpup)
 		);
 		bag.ensure_fisticuffs();
 		assert_eq!(bag.items.iter().filter(|item| item.is_fisticuffs()).count(), 1);
-		assert_eq!(bag.weapons, vec![0]);
+		assert_eq!(bag.weapons, vec![0.into()]);
 	}
 
 	#[test]
@@ -2296,7 +2224,7 @@ mod tests {
 				InventoryItem::Fisticuffs,
 			],
 			clothing: Vec::new(),
-			weapons: vec![0, 1, 2],
+			weapons: vec![0.into(), 1.into(), 2.into()],
 			skills: Vec::new(),
 			tanzes: Vec::new(),
 		};
@@ -2305,7 +2233,7 @@ mod tests {
 			bag.items,
 			vec![InventoryItem::Fisticuffs, InventoryItem::firearm(FirearmMesh::Bullpup)]
 		);
-		assert_eq!(bag.weapons, vec![0, 1]);
+		assert_eq!(bag.weapons, vec![0.into(), 1.into()]);
 		assert!(bag.primary_weapon().is_some_and(InventoryItem::is_fisticuffs));
 	}
 
@@ -2318,7 +2246,7 @@ mod tests {
 				InventoryItem::firearm(FirearmMesh::Reltor),
 			],
 			clothing: Vec::new(),
-			weapons: vec![0, 1, 2],
+			weapons: vec![0.into(), 1.into(), 2.into()],
 			skills: Vec::new(),
 			tanzes: Vec::new(),
 		};
@@ -2326,7 +2254,7 @@ mod tests {
 		assert_eq!(loot.items.len(), 2);
 		assert!(loot.items.iter().all(|item| !item.is_fisticuffs()));
 		assert_eq!(bag.items, vec![InventoryItem::Fisticuffs]);
-		assert_eq!(bag.weapons, vec![0]);
+		assert_eq!(bag.weapons, vec![0.into()]);
 		assert!(bag.primary_weapon().is_some_and(InventoryItem::is_fisticuffs));
 	}
 
@@ -2335,7 +2263,7 @@ mod tests {
 		let bag = Inventory {
 			items: vec![InventoryItem::Fisticuffs, InventoryItem::firearm(FirearmMesh::Bullpup)],
 			clothing: Vec::new(),
-			weapons: vec![0, 1],
+			weapons: vec![0.into(), 1.into()],
 			skills: Vec::new(),
 			tanzes: Vec::new(),
 		};

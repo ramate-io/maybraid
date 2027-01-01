@@ -4,25 +4,32 @@
 
 [Discovery captures](gallery/discovery.jpg) · [Single and dual wielding in motion](gallery/hands.mp4)
 
-[Proposed hand picker and interactive mockup](gallery/pairing.md) · The controls below describe the current game.
+## Equipping tools
 
-## Equipping a blade
+[Move Lantern from slot 3](gallery/tool-picker.png) · [See the pair in slot 2](gallery/tool-slots.png)
 
-In Inventory → Tools, choose a weapon slot and select an owned blade.
-A new blade starts in the right hand. Reopen that slot to change the setup.
+Open **Inventory → Tools**. Each numbered row is one stop in the weapon
+cycle. Use up and down to move between rows and left and right to choose
+a hand. Confirm a cell to open the normal item picker. Pick an owned blade
+to equip it immediately, or go back to cancel that choice.
 
-| Picker action | Result |
+| Selection | Result |
 | --- | --- |
-| Switch | Move the solo blade to the other hand. |
-| Pair | Add the selected unequipped blade to the empty hand. |
-| Solo | Keep the selected member of a pair in its current hand. Return the other to the bag. |
-| Replace | Change the indicated hand of a dual setup. |
+| Empty hand and an owned blade | Wield it alone or fill the second hand. |
+| Blade held in another row | Move just that copy here. Its former partner stays in place. |
+| Blade already in the selected hand | Clear that hand. |
+| Blade in the opposite hand | Exchange the hands, including when one is empty. |
+| Firearm, charge or Fisticuffs | Use the entire row. An equipped tool exchanges rows with the destination. |
 
-One slot holds either a single blade or two. To pair blades already in separate
-slots, unequip one first. Each hand needs its own copy. Switching weapons cycles
-the whole slot. Earlier saves split each fixed set into two owned items and keep
-equipped sets together. Fisticuffs is unarmed. Ochre Moon and Tideglass can now
-be collected independently.
+Choose a blade for a row occupied by a whole-slot tool to replace it.
+Displaced items stay in the bag. Empty rows close up. The next free row
+accepts a new loadout. Two matching blades require two copies.
+
+In play, use **Y** with Tools active to cycle whole rows. Reordering moves
+both hands together. Dropping a blade leaves its partner in the same hand.
+Version 8 saves store the assignments in the weapon queue. Loading a
+version 7 save migrates the hand and partner links. Older fixed sets become
+two individual blades with equipped pairs preserved.
 
 Hold LT in Standard mode to draw. The left stick steers the left blade and the
 right stick steers the right blade. An empty hand stays tucked and cannot land

@@ -225,7 +225,7 @@ mod tests {
 				InventoryItem::firearm(FirearmMesh::Reltor),
 			],
 			clothing: Vec::new(),
-			weapons: vec![0, 1],
+			weapons: vec![0.into(), 1.into()],
 			skills: Vec::new(),
 			tanzes: Vec::new(),
 		}
@@ -458,7 +458,7 @@ mod tests {
 				InventoryItem::standard_grenade(),
 			],
 			clothing: Vec::new(),
-			weapons: vec![0, 1],
+			weapons: vec![0.into(), 1.into()],
 			skills: Vec::new(),
 			tanzes: Vec::new(),
 		};
@@ -482,7 +482,7 @@ mod tests {
 				InventoryItem::standard_grenade(),
 			],
 			clothing: Vec::new(),
-			weapons: vec![0, 1],
+			weapons: vec![0.into(), 1.into()],
 			skills: Vec::new(),
 			tanzes: Vec::new(),
 		};
@@ -506,7 +506,7 @@ mod tests {
 				InventoryItem::standard_grenade(),
 			],
 			clothing: Vec::new(),
-			weapons: vec![0, 1],
+			weapons: vec![0.into(), 1.into()],
 			skills: Vec::new(),
 			tanzes: Vec::new(),
 		};

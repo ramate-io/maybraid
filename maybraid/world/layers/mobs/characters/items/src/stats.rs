@@ -293,7 +293,7 @@ impl CharacterSheet {
 				sheet.add_clothing(stats);
 			}
 		}
-		for &index in &inventory.weapons {
+		for index in inventory.equipped_tools() {
 			let Some(item) = inventory.items.get(index) else {
 				continue;
 			};
@@ -511,7 +511,7 @@ mod tests {
 		let inventory = Inventory {
 			items: vec![clothing, gun],
 			clothing: vec![0],
-			weapons: vec![1],
+			weapons: vec![1.into()],
 			skills: Vec::new(),
 			tanzes: Vec::new(),
 		};

@@ -263,7 +263,7 @@ fn routed_jab_hits_then_teardown_paths_do_not_queue_despawned_inserts() -> anyho
 		PendingEquipmentHold::new(character_items::Inventory {
 			items: vec![character_items::InventoryItem::Fisticuffs],
 			clothing: Vec::new(),
-			weapons: vec![0],
+			weapons: vec![0.into()],
 			skills: Vec::new(),
 			tanzes: Vec::new(),
 		}),
@@ -541,14 +541,14 @@ fn check_thrust(blades: character_items::BladeHands) -> anyhow::Result<()> {
 	let mut app = lifetime_app_with_presentation(false);
 	let actor = spawn_attacker(&mut app);
 	let mut bag = character_items::Inventory::default();
-	for blade in [blades[1], blades[0]].into_iter().flatten() {
-		let index = bag.items.len();
-		bag.items.push(character_items::InventoryItem::blade(blade));
-		assert!(bag.choose_weapon(0, index));
-	}
-	if blades[1].is_none() {
-		assert!(bag.choose_weapon(0, 0));
-	}
+	let hands = blades.map(|v| {
+		v.map(|blade| {
+			let index = bag.items.len();
+			bag.items.push(character_items::InventoryItem::blade(blade));
+			index
+		})
+	});
+	assert!(bag.set_tool_slot(0, hands));
 	app.world_mut().entity_mut(actor).insert(PendingEquipmentHold::new(bag));
 	app.world_mut().spawn((
 		characters::CharacterRoot,

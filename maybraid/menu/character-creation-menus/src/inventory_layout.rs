@@ -262,30 +262,7 @@ fn inventory_node(
 			),
 			typed_section(
 				TOOLS_LABEL,
-				equipped_row(
-					TOOLS_LABEL,
-					InventorySlot::Weapons.capacity(),
-					inventory,
-					mode,
-					|index, item| {
-						let mut tile = tools_tile(inventory, index, item, mode)?;
-						if let Some([left, right]) = inventory.blade_hands(index) {
-							tile.label = match (left, right) {
-								(Some(l), Some(r)) => format!("L {} · R {}", l.name(), r.name()),
-								(Some(l), None) => format!("Left · {}", l.name()),
-								(None, Some(r)) => format!("Right · {}", r.name()),
-								_ => tile.label,
-							};
-							tile.detail = if left.is_some() && right.is_some() {
-								"Pick either to wield solo"
-							} else {
-								"Pick again to switch hands"
-							}
-							.into();
-						}
-						Some(tile)
-					},
-				),
+				tool_rows(inventory, mode),
 				tools_catalog(inventory, mode, tool_slot),
 			),
 			typed_section(
@@ -440,6 +417,7 @@ fn equipment_choice(
 	mode: InventoryLayoutMode,
 ) -> EquipmentChoice<MenuEvent> {
 	EquipmentChoice {
+		tool_cell: None,
 		item_key: index,
 		tile,
 		unequip: interactive_event(mode, MenuEvent::UnequipInventory(index)),
@@ -459,16 +437,12 @@ where
 	F: FnMut(usize, &InventoryItem) -> Option<GridCatalogChoice<MenuEvent>>,
 {
 	let slot = match label {
-		"Clothing" => InventorySlot::Clothing,
-		"Tools" => InventorySlot::Weapons,
 		"Skill Maps" => InventorySlot::Skills,
 		"Tanzes" => InventorySlot::Tanzes,
 		_ => InventorySlot::Clothing,
 	};
 	let choices = inventory
 		.selected(slot)
-		.iter()
-		.copied()
 		.filter_map(|index| {
 			let item = inventory.items.get(index)?;
 			tile(index, item).map(|choice| equipment_choice(index, choice, mode))
@@ -489,6 +463,26 @@ fn clothing_catalog(inventory: &Inventory, mode: InventoryLayoutMode) -> MenuNod
 	)
 }
 
+fn tool_rows(inventory: &Inventory, mode: InventoryLayoutMode) -> OrderedEquipmentRow<MenuEvent> {
+	let mut choices = Vec::new();
+	for (pos, row) in inventory.weapons.iter().enumerate() {
+		for (side, index) in row.hands().into_iter().enumerate() {
+			let Some(index) = index else { continue };
+			let Some(item) = inventory.items.get(index) else { continue };
+			let Some(mut tile) = tools_tile(inventory, index, item, mode) else { continue };
+			let split = mode.allows_equip() && item.grip() == Some(character_items::Grip::OneHand);
+			if split {
+				tile.detail.clear();
+				tile.label = format!("{}  {}", if side == 0 { "L" } else { "R" }, item.name());
+			}
+			let mut choice = equipment_choice(index, tile, mode);
+			choice.tool_cell = split.then_some(pos * 2 + side);
+			choices.push(choice);
+		}
+	}
+	OrderedEquipmentRow { label: TOOLS_LABEL, capacity: InventorySlot::Weapons.capacity(), choices }
+}
+
 fn tools_catalog(
 	inventory: &Inventory,
 	mode: InventoryLayoutMode,
@@ -499,20 +493,37 @@ fn tools_catalog(
 		InventorySlot::Weapons.capacity(),
 		inventory.items.iter().enumerate().filter_map(|(index, item)| {
 			let mut tile = tools_tile(inventory, index, item, mode)?;
-			if let Some(pos) = tool_slot {
-				if let Some((hand, partner)) = inventory.blade_choice(pos, index) {
-					let dual = inventory
-						.blade_hands(inventory.weapons[pos])
-						.is_some_and(|h| h.iter().all(Option::is_some));
-					let action = match (dual, partner.is_some()) {
-						(false, false) => "Switch",
-						(false, true) => "Pair",
-						(true, false) => "Solo",
-						(true, true) => "Replace",
-					};
-					tile.label = format!("{} · {}", action, item.name());
-					tile.detail = format!("{} hand", hand.name());
+			if let Some(cell) = tool_slot {
+				let position = cell / 2;
+				let side = cell % 2;
+				let hands = inventory.weapons.get(position).map(|r| r.hands()).unwrap_or_default();
+				let target = if side == 0 { "Left" } else { "Right" };
+				let action = if item.grip() == Some(character_items::Grip::Exclusive) {
+					if hands.contains(&Some(index)) {
+						"Clear slot"
+					} else if tile.rank.is_some() && position == inventory.weapons.len() {
+						"Move slot"
+					} else if tile.rank.is_some() {
+						"Swap slots"
+					} else {
+						"Whole slot"
+					}
+				} else if hands[side] == Some(index) {
+					"Clear hand"
+				} else if hands[1 - side] == Some(index) {
+					"Swap hands"
+				} else {
+					target
+				};
+				if action != target {
+					tile.label = format!("{action} · {}", tile.label);
 				}
+				tile.detail =
+					if let Some(rank) = tile.rank.filter(|&rank| rank as usize != position + 1) {
+						format!("From slot {rank}")
+					} else {
+						format!("Slot {} · {target}", position + 1)
+					};
 			}
 			Some(tile)
 		}),
@@ -568,6 +579,7 @@ fn lubikan_section(
 				lubikan_icon_key(account, catalog)
 			};
 			Some(EquipmentChoice {
+				tool_cell: None,
 				item_key,
 				tile: GridCatalogChoice {
 					silhouette: Some(character_ui_menu::SilhouetteInk::Lubikan),
@@ -725,6 +737,7 @@ mod tests {
 		assert!(!layout.allows(MenuEvent::ToggleInventory(0)));
 		assert!(!layout.allows(MenuEvent::EquipInventory(0)));
 		assert!(!layout.allows(MenuEvent::AssignInventorySlot {
+			hand: Some(character_items::ToolHand::Right),
 			slot: character_items::InventorySlot::Weapons,
 			position: 0,
 			index: 0,
@@ -748,6 +761,7 @@ mod tests {
 		assert!(layout.allows(MenuEvent::ToggleInventory(0)));
 		assert!(layout.allows(MenuEvent::EquipInventory(0)));
 		assert!(layout.allows(MenuEvent::AssignInventorySlot {
+			hand: Some(character_items::ToolHand::Right),
 			slot: character_items::InventorySlot::Weapons,
 			position: 0,
 			index: 0,
@@ -895,28 +909,28 @@ mod tests {
 	}
 
 	#[test]
-	fn blade_picker_announces_each_action_and_leaves_catalog_names_alone() {
-		use character_items::Relic::*;
+	fn tool_picker_names_target_hand_and_source_slot() {
+		use character_items::{Relic::*, ToolSlot};
+		use character_ui_menu::MenuNode;
 		let mut bag = Inventory::with_all_worn(vec![
 			InventoryItem::blade(Regent),
 			InventoryItem::blade(Lantern),
 			InventoryItem::blade(Skate),
 		]);
-		let labels = |bag: &Inventory| {
-			tools_tile_labels(&InventoryLayout::for_picker(
-				bag,
-				&lubikans::LubikanOrder::default(),
-				None,
-				Some(0),
-			))
+		bag.weapons = vec![ToolSlot::Pair { left: 1, right: 0 }, ToolSlot::Single(2)];
+		let layout =
+			InventoryLayout::for_picker(&bag, &lubikans::LubikanOrder::default(), None, Some(0));
+		let MenuNode::GridCatalog { choices, .. } =
+			super::tools_catalog(&bag, super::InventoryLayoutMode::Interactive, Some(0))
+		else {
+			panic!("tools")
 		};
-		bag.choose_weapon(0, 0);
-		assert_eq!(labels(&bag), ["Switch · Regent", "Pair · Lantern", "Pair · Skate"]);
-		bag.choose_weapon(0, 1);
-		assert_eq!(labels(&bag), ["Solo · Regent", "Solo · Lantern", "Replace · Skate"]);
+		assert_eq!(choices[0].label, "Swap hands · Regent");
+		assert_eq!(choices[1].label, "Clear hand · Lantern");
+		assert_eq!(choices[2].detail, "From slot 2");
 		assert_eq!(
-			tools_tile_labels(&InventoryLayout::character_menu(&bag)),
-			["Regent", "Lantern", "Skate"]
+			tools_tile_labels(&layout),
+			["Swap hands · Regent", "Clear hand · Lantern", "Skate"]
 		);
 	}
 

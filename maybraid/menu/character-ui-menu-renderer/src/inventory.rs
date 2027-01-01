@@ -285,6 +285,42 @@ pub const INVENTORY_GALLERY_ROW_HEIGHT: f32 = InventoryItemMetrics::PLAY.gallery
 pub const INVENTORY_GALLERY_VISIBLE_ROWS: usize = InventoryItemMetrics::PLAY.gallery_visible_rows;
 pub const INVENTORY_GALLERY_ROW_STEP: f32 = InventoryItemMetrics::PLAY.gallery_row_step();
 
+/// One selectable row index for an exclusive tool, two adjacent indices for
+/// blades and empty slots. Use the same plan for rendering and controller focus.
+struct EquippedLine<'a, E> {
+	ordinal: usize,
+	first: Option<&'a EquipmentChoice<E>>,
+	second: Option<&'a EquipmentChoice<E>>,
+	split: bool,
+}
+impl<E> EquippedLine<'_, E> {
+	fn occupied(&self) -> bool {
+		self.first.is_some() || self.second.is_some()
+	}
+}
+fn equipped_lines<E>(
+	section: InventorySection,
+	choices: &[EquipmentChoice<E>],
+	capacity: usize,
+	interactive: bool,
+) -> Vec<EquippedLine<'_, E>> {
+	let hands = interactive && section == InventorySection::Tools;
+	let mut remaining = choices.iter().peekable();
+	(0..capacity)
+		.map(|row| {
+			let ordinal = if hands { row * 2 } else { row };
+			let split = hands && remaining.peek().is_none_or(|choice| choice.tool_cell.is_some());
+			if split {
+				let first = remaining.next_if(|c| c.tool_cell == Some(ordinal));
+				let second = remaining.next_if(|c| c.tool_cell == Some(ordinal + 1));
+				EquippedLine { ordinal, first, second, split }
+			} else {
+				EquippedLine { ordinal, first: remaining.next(), second: None, split }
+			}
+		})
+		.collect()
+}
+
 /// Rebuild the inventory shell and return its preview slot and two focus roots.
 pub fn fill_inventory_screen<E: Copy + Send + Sync + 'static, C: MenuThumbnailContext>(
 	commands: &mut Commands,
@@ -304,9 +340,14 @@ pub fn fill_inventory_screen<E: Copy + Send + Sync + 'static, C: MenuThumbnailCo
 		focused_index: [None; 2],
 	};
 	let (choices, equipment, capacity) = section_data(node, session.section).unwrap_or_default();
-	let folders = InventorySection::ALL.map(|section| {
+	let data = InventorySection::ALL.map(|section| {
 		let (_, equipment, capacity) = section_data(node, section).unwrap_or_default();
 		(section, equipment, capacity)
+	});
+	let folders = data.each_ref().map(|(section, items, capacity)| {
+		let lines = equipped_lines(*section, items, *capacity, interactive);
+		let count = lines.iter().filter(|line| line.occupied()).count();
+		(*section, lines, count)
 	});
 	let metrics = InventoryItemMetrics::for_interactive(interactive);
 	let Ok(mut root) = commands.get_entity(viewport) else {
@@ -348,13 +389,14 @@ pub fn fill_inventory_screen<E: Copy + Send + Sync + 'static, C: MenuThumbnailCo
 	};
 	let mut left_rows = Vec::new();
 	if interactive {
-		for (section, equipment, capacity) in &folders {
+		for (section, lines, count) in &folders {
 			left_rows.push(InventoryLeftFocus::Header(*section));
 			if session.expanded_section == Some(*section) {
-				left_rows.extend(
-					(0..(equipment.len() + 1).min(*capacity))
-						.map(|ordinal| InventoryLeftFocus::Slot { section: *section, ordinal }),
-				);
+				for line in lines.iter().take(count + 1) {
+					for ordinal in line.ordinal..=line.ordinal + usize::from(line.split) {
+						left_rows.push(InventoryLeftFocus::Slot { section: *section, ordinal });
+					}
+				}
 			}
 		}
 	}
@@ -439,14 +481,15 @@ pub fn fill_inventory_screen<E: Copy + Send + Sync + 'static, C: MenuThumbnailCo
 					slots.menus[1] = list_root.id();
 					list_root.with_children(|list| {
 						let mut menu_index = 0;
-						for (section, equipment, capacity) in &folders {
+						for (section, lines, count) in &folders {
+							let capacity = lines.len();
 							if interactive {
 								spawn_inventory_folder_header(
 									list,
 									fonts,
 									*section,
-									equipment.len().min(*capacity),
-									*capacity,
+									*count,
+									capacity,
 									session.expanded_section == Some(*section),
 									slots.menus[1],
 									menu_index,
@@ -458,42 +501,69 @@ pub fn fill_inventory_screen<E: Copy + Send + Sync + 'static, C: MenuThumbnailCo
 							} else if *section != session.section {
 								continue;
 							}
-							let focus_capacity = if interactive {
-								(equipment.len() + 1).min(*capacity)
-							} else {
-								equipment.len().min(*capacity)
-							};
-							for ordinal in 0..*capacity {
-								if let Some(choice) = equipment.get(ordinal) {
-									spawn_equipped_slot(
-										list,
-										fonts,
-										choice,
-										*section,
-										ordinal,
-										*capacity,
-										menu_index,
-										interactive,
-										metrics,
-										thumbnails,
-										slots.menus[1],
-									);
+							for (row, line) in lines.iter().enumerate() {
+								let active = interactive && row <= *count;
+								let mut draw =
+									|parent: &mut ChildSpawnerCommands,
+									 side: usize,
+									 choice: Option<&EquipmentChoice<E>>| {
+										let ordinal = line.ordinal + side;
+										if let Some(choice) = choice {
+											spawn_equipped_slot(
+												parent,
+												fonts,
+												choice,
+												*section,
+												ordinal,
+												capacity,
+												menu_index,
+												interactive,
+												metrics,
+												thumbnails,
+												slots.menus[1],
+											);
+										} else {
+											spawn_empty_slot(
+												parent,
+												fonts,
+												*section,
+												ordinal,
+												capacity,
+												menu_index,
+												slots.menus[1],
+												active,
+												metrics,
+												line.split,
+											);
+										}
+										if active || (!interactive && choice.is_some()) {
+											menu_index += 1;
+										}
+									};
+								if line.split {
+									list.spawn((
+										Node {
+											width: Val::Percent(100.),
+											column_gap: Val::Px(6.),
+											flex_shrink: 0.,
+											align_items: AlignItems::Center,
+											..default()
+										},
+										Pickable::IGNORE,
+									))
+									.with_children(|cells| {
+										spawn_inventory_rank_badge(
+											cells,
+											fonts,
+											(row + 1) as u8,
+											metrics.equipped_rank_size,
+											false,
+										);
+										draw(cells, 0, line.first);
+										draw(cells, 1, line.second);
+									});
 								} else {
-									// Only the next dense slot exposes an actionable plus.
-									spawn_empty_slot(
-										list,
-										fonts,
-										*section,
-										ordinal,
-										*capacity,
-										menu_index,
-										slots.menus[1],
-										interactive && ordinal < focus_capacity,
-										metrics,
-									);
-								}
-								if ordinal < focus_capacity {
-									menu_index += 1;
+									draw(list, 0, line.first);
 								}
 							}
 						}
@@ -532,6 +602,7 @@ pub fn fill_inventory_screen<E: Copy + Send + Sync + 'static, C: MenuThumbnailCo
 						session.section,
 						session.drawer,
 						!interactive,
+						session.picker_source.map(|s| s.ordinal),
 					);
 					let preview_node = if interactive {
 						Node {
@@ -706,7 +777,16 @@ fn spawn_inventory_header(
 	section: InventorySection,
 	drawer: InventoryDrawerMode,
 	section_controls: bool,
+	tool_cell: Option<usize>,
 ) {
+	let title = match (section, tool_cell) {
+		(InventorySection::Tools, Some(cell)) => format!(
+			"Slot {}  ·  {} hand",
+			cell / 2 + 1,
+			if cell % 2 == 0 { "Left" } else { "Right" }
+		),
+		_ => section.label().to_owned(),
+	};
 	parent
 		.spawn((
 			Node {
@@ -750,7 +830,7 @@ fn spawn_inventory_header(
 					spawn_header_line(
 						title_row,
 						fonts,
-						section.label(),
+						&title,
 						None,
 						PANEL_HEADER_FONT_SIZE,
 						RIVER_PAPER,
@@ -1366,6 +1446,8 @@ fn spawn_equipped_slot<E: Copy + Send + Sync + 'static, C: MenuThumbnailContext>
 	menu: Entity,
 ) {
 	let tile = &choice.tile;
+	let split = choice.tool_cell.is_some();
+	let art_size = if split { 26. } else { metrics.equipped_art_size };
 	let key = InventoryItemKey {
 		index: choice.item_key,
 		equipped: true,
@@ -1391,14 +1473,16 @@ fn spawn_equipped_slot<E: Copy + Send + Sync + 'static, C: MenuThumbnailContext>
 		HoverTile { equipped: tile.selected, preserve_fill: false, face },
 		base,
 		Node {
-			width: Val::Percent(100.0),
+			width: if split { Val::Px(0.) } else { Val::Percent(100.) },
+			flex_grow: if split { 1. } else { 0. },
+			min_width: Val::Px(0.),
 			height: Val::Px(metrics.equipped_row_height),
 			min_height: Val::Px(metrics.equipped_row_height),
 			flex_shrink: 0.0,
 			padding: UiRect::axes(Val::Px(6.0), Val::Px(4.0)),
 			flex_direction: FlexDirection::Row,
 			align_items: AlignItems::Center,
-			column_gap: Val::Px(8.0),
+			column_gap: Val::Px(if split { 4. } else { 8. }),
 			border: UiRect::all(Val::Px(1.0)),
 			overflow: Overflow::clip(),
 			position_type: PositionType::Relative,
@@ -1414,7 +1498,7 @@ fn spawn_equipped_slot<E: Copy + Send + Sync + 'static, C: MenuThumbnailContext>
 		}
 	}
 	row.with_children(|row| {
-		if let Some(rank) = tile.rank {
+		if let Some(rank) = tile.rank.filter(|_| !split) {
 			spawn_inventory_rank_badge(
 				row,
 				fonts,
@@ -1424,12 +1508,12 @@ fn spawn_equipped_slot<E: Copy + Send + Sync + 'static, C: MenuThumbnailContext>
 			);
 		}
 		let mut image_slot = row.spawn((
-			InventoryItemArt { px: metrics.equipped_art_size },
+			InventoryItemArt { px: art_size },
 			Node {
-				width: Val::Px(metrics.equipped_art_size),
-				height: Val::Px(metrics.equipped_art_size),
-				min_width: Val::Px(metrics.equipped_art_size),
-				min_height: Val::Px(metrics.equipped_art_size),
+				width: Val::Px(art_size),
+				height: Val::Px(art_size),
+				min_width: Val::Px(art_size),
+				min_height: Val::Px(art_size),
 				flex_shrink: 0.0,
 				position_type: PositionType::Relative,
 				justify_content: JustifyContent::Center,
@@ -1541,13 +1625,20 @@ fn spawn_empty_slot(
 	menu: Entity,
 	interactive: bool,
 	metrics: InventoryItemMetrics,
+	split: bool,
 ) {
 	// Match the dim idle text used by locked TemporarilyRemoved menu rows.
 	let face = if interactive { RIVER_PAPER } else { RIVER_MIST };
 	let mut slot = parent.spawn((
 		Node {
-			width: Val::Percent(100.0),
-			min_height: Val::Px(metrics.equipped_empty_min_height),
+			width: if split { Val::Px(0.) } else { Val::Percent(100.) },
+			flex_grow: if split { 1. } else { 0. },
+			min_width: Val::Px(0.),
+			min_height: Val::Px(if split {
+				metrics.equipped_row_height
+			} else {
+				metrics.equipped_empty_min_height
+			}),
 			flex_shrink: 0.0,
 			flex_direction: FlexDirection::Row,
 			justify_content: JustifyContent::Center,
@@ -1575,8 +1666,14 @@ fn spawn_empty_slot(
 	slot.with_children(|slot| {
 		slot.spawn((
 			TileWrap,
-			Text::new("+"),
-			fonts.item(PANEL_HEADER_FONT_SIZE),
+			Text::new(if !split {
+				"+"
+			} else if ordinal % 2 == 0 {
+				"+  Left"
+			} else {
+				"+  Right"
+			}),
+			fonts.item(if split { 14. } else { PANEL_HEADER_FONT_SIZE }),
 			TextColor(face),
 			TextLayout::new(bevy::text::Justify::Center, bevy::text::LineBreak::WordBoundary),
 			Pickable::IGNORE,
@@ -1659,14 +1756,14 @@ fn section_data<E: Copy>(
 								);
 							}
 							MenuNode::Fragment(nested) => {
-								walk(nested, section, choices, equipment, capacity, found)
+								walk(nested, section, choices, equipment, capacity, found);
 							}
 							_ => {}
 						}
 					}
 				}
 				MenuNode::Fragment(children) | MenuNode::Section { children, .. } => {
-					walk(children, section, choices, equipment, capacity, found)
+					walk(children, section, choices, equipment, capacity, found);
 				}
 				_ => {}
 			}
@@ -1827,10 +1924,9 @@ mod tests {
 
 		let mut choice = clothing_choices(1).pop().ok_or_else(|| anyhow::anyhow!("no tile"))?;
 		choice.image_key = Some(42);
-		for (role, color) in [
-			(SilhouetteInk::Tanz, TANZ_INK),
-			(SilhouetteInk::Lubikan, LUBIKAN_INK),
-		] {
+		for (role, color) in
+			[(SilhouetteInk::Tanz, TANZ_INK), (SilhouetteInk::Lubikan, LUBIKAN_INK)]
+		{
 			choice.silhouette = Some(role);
 			let (image, _, tint) = catalog_image(&choice, &mut Masks);
 			assert!(image.is_some());
@@ -1850,6 +1946,7 @@ mod tests {
 			.cloned()
 			.ok_or_else(|| anyhow::anyhow!("clothing fixture needs at least one tile"))?;
 		let equipped = EquipmentChoice {
+			tool_cell: None,
 			item_key: 0,
 			tile,
 			unequip: Some(0),
@@ -2211,6 +2308,7 @@ mod tests {
 	fn lubikan_ledger_keeps_every_account_tile() -> anyhow::Result<()> {
 		let choices: Vec<EquipmentChoice<()>> = (0..3)
 			.map(|item_key| EquipmentChoice {
+				tool_cell: None,
 				item_key,
 				tile: GridCatalogChoice::<()> {
 					silhouette: None,
@@ -2452,9 +2550,16 @@ mod tests {
 			assert!(app.world().get::<HudScrollViewport>(slots.menus[1]).is_some());
 			let mut tiles =
 				app.world_mut().query::<(&InventoryTile, &InventoryAIOPSlot, &HudMenuItem)>();
-			let tiles = tiles.iter(app.world()).collect::<Vec<_>>();
+			let mut tiles = tiles.iter(app.world()).collect::<Vec<_>>();
+			tiles.sort_by_key(|(_, slot, _)| slot.ordinal);
 			let has_slot = expanded.is_some_and(|section| section != InventorySection::Lubikan);
-			assert_eq!(tiles.len(), usize::from(has_slot));
+			if expanded == Some(InventorySection::Tools) {
+				assert_eq!(tiles.len(), 2);
+				assert_eq!(tiles[1].1.ordinal, 1);
+				assert_eq!(tiles[1].2.index, tiles[0].2.index + 1);
+			} else {
+				assert_eq!(tiles.len(), usize::from(has_slot));
+			}
 			assert_eq!(slots.item_count[1], 5 + tiles.len());
 			if let Some(section) = expanded.filter(|_| has_slot) {
 				let (tile, slot, row) = tiles[0];
@@ -2565,6 +2670,7 @@ mod tests {
 							label: "Clothing",
 							capacity: 6,
 							choices: vec![EquipmentChoice {
+								tool_cell: None,
 								item_key: 0,
 								tile: equipped_tile,
 								unequip: Some(0),

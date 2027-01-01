@@ -40,29 +40,6 @@ impl MeleePair {
 	}
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum BladeHand {
-	Left,
-	#[default]
-	Right,
-}
-
-impl BladeHand {
-	pub const fn opposite(self) -> Self {
-		match self {
-			Self::Left => Self::Right,
-			Self::Right => Self::Left,
-		}
-	}
-	pub const fn name(self) -> &'static str {
-		match self {
-			Self::Left => "Left",
-			Self::Right => "Right",
-		}
-	}
-}
-
 /// Resolved at equipment boundaries. The left stick always owns index zero.
 pub type BladeHands = [Option<Relic>; 2];
 

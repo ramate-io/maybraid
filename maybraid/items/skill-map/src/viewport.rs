@@ -1163,7 +1163,7 @@ mod tests {
 
 		let mut bag = Inventory::default();
 		bag.items.push(InventoryItem::firearm(FirearmMesh::Bullpup));
-		bag.weapons.push(0);
+		bag.weapons.push(0.into());
 		assert_eq!(bag.primary_weapon().map(InventoryItem::name), Some(bag.items[0].name()));
 		assert!(bag.primary_weapon().is_some());
 	}

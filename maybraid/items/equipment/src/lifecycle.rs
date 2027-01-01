@@ -156,7 +156,7 @@ mod tests {
 		Inventory {
 			items: vec![item],
 			clothing: Vec::new(),
-			weapons: vec![0],
+			weapons: vec![0.into()],
 			skills: Vec::new(),
 			tanzes: Vec::new(),
 		}

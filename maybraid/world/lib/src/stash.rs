@@ -322,7 +322,7 @@ fn attach_stash_visuals(
 	assets: Option<&AssetServer>,
 ) {
 	let displayed = inventory.clothing.len()
-		+ inventory.weapons.len()
+		+ inventory.equipped_tools().count()
 		+ inventory.skills.len()
 		+ inventory.tanzes.len();
 	let mut pile = 0usize;
@@ -340,7 +340,7 @@ fn attach_stash_visuals(
 		);
 		pile += 1;
 	}
-	for &index in &inventory.weapons {
+	for index in inventory.equipped_tools() {
 		let Some(item) = inventory.items.get(index) else {
 			continue;
 		};
@@ -1215,7 +1215,7 @@ mod tests {
 				),
 			],
 			clothing: vec![0],
-			weapons: vec![1],
+			weapons: vec![1.into()],
 			skills: Vec::new(),
 			tanzes: Vec::new(),
 		}
@@ -1276,7 +1276,7 @@ mod tests {
 		let bag = world.get::<Inventory>(user.bag).ok_or_else(|| anyhow::anyhow!("inventory"))?;
 		assert_eq!(bag.items.len(), 3);
 		assert_eq!(bag.clothing, vec![0]);
-		assert_eq!(bag.weapons, vec![1]);
+		assert_eq!(bag.weapons, vec![1.into()]);
 		Ok(())
 	}
 
@@ -1841,7 +1841,7 @@ mod tests {
 				),
 			],
 			clothing: vec![2],
-			weapons: vec![0, 1],
+			weapons: vec![0.into(), 1.into()],
 			skills: Vec::new(),
 			tanzes: Vec::new(),
 		};
@@ -1857,12 +1857,12 @@ mod tests {
 
 		let leftover = world.get::<Inventory>(player_bag).ok_or_else(|| anyhow::anyhow!("bag"))?;
 		assert_eq!(leftover.items, vec![InventoryItem::Fisticuffs]);
-		assert_eq!(leftover.weapons, vec![0]);
+		assert_eq!(leftover.weapons, vec![0.into()]);
 		let loadout = world
 			.get_resource::<WorldPlayerLoadout>()
 			.ok_or_else(|| anyhow::anyhow!("loadout"))?;
 		assert_eq!(loadout.inventory.items, vec![InventoryItem::Fisticuffs]);
-		assert_eq!(loadout.inventory.weapons, vec![0]);
+		assert_eq!(loadout.inventory.weapons, vec![0.into()]);
 		assert_eq!(world.query::<&WorldStash>().iter(&world).count(), 1);
 		Ok(())
 	}
@@ -1953,7 +1953,7 @@ mod tests {
 				Inventory {
 					items: vec![InventoryItem::firearm(FirearmMesh::Bullpup)],
 					clothing: Vec::new(),
-					weapons: vec![0],
+					weapons: vec![0.into()],
 					skills: Vec::new(),
 					tanzes: Vec::new(),
 				},

@@ -863,7 +863,16 @@ fn inventory_slot_event(
 				InventorySection::Tanzes => InventorySlot::Tanzes,
 				InventorySection::Lubikan => return None,
 			};
-			Some(MenuEvent::AssignInventorySlot { slot, position, index })
+			let (position, hand) = if slot == InventorySlot::Weapons {
+				use character_items::ToolHand;
+				(
+					position / 2,
+					Some(if position % 2 == 0 { ToolHand::Left } else { ToolHand::Right }),
+				)
+			} else {
+				(position, None)
+			};
+			Some(MenuEvent::AssignInventorySlot { slot, position, hand, index })
 		}
 		MenuEvent::MoveLubikan { account, .. }
 			if section == InventorySection::Lubikan && !account.is_self() =>
@@ -1172,6 +1181,52 @@ fn on_menu_activate(
 		return;
 	}
 	match event {
+		MenuEvent::AssignInventorySlot {
+			slot: character_items::InventorySlot::Weapons,
+			index,
+			position,
+			hand,
+			..
+		} => {
+			// A transfer can close an earlier row. A clear has no equipped candidate
+			// to acknowledge, so finish from the accepted model rather than waiting
+			// for a tile at the previous ordinal.
+			let Some(bag) = menu_state.0.inventory.as_ref() else { return };
+			let rank = bag.rank(index);
+			let row = rank.map(|r| usize::from(r - 1)).unwrap_or(position.min(bag.weapons.len()));
+			let right = bag.weapons.get(row).map_or(
+				hand == Some(character_items::ToolHand::Right),
+				|tool| {
+					let split =
+						bag.items[tool.primary()].grip() == Some(character_items::Grip::OneHand);
+					split
+						&& if rank.is_some() {
+							tool.hands()[1] == Some(index)
+						} else {
+							hand == Some(character_items::ToolHand::Right)
+						}
+				},
+			);
+			focus.0 = rank.map(|_| InventoryItemKey {
+				index,
+				equipped: true,
+				region: InventoryRegion::Equipped,
+			});
+			if let Some(viewport) = std::iter::once(activate.entity)
+				.chain(parents.iter_ancestors(activate.entity))
+				.find(|entity| inventory_sessions.contains(*entity))
+			{
+				if let Ok(mut session) = inventory_sessions.get_mut(viewport) {
+					session.picker_source = None;
+					session.region = InventoryRegion::Equipped;
+					session.focus_slot(
+						character_ui_menu::InventorySection::Tools,
+						row * 2 + usize::from(right),
+						focus.0,
+					);
+				}
+			}
+		}
 		MenuEvent::EquipInventory(index)
 		| MenuEvent::AssignInventorySlot { index, .. }
 		| MenuEvent::MoveEquippedInventory { index, .. } => {

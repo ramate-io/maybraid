@@ -408,6 +408,7 @@ pub enum MenuEvent {
 	EquipInventory(usize),
 	/// Assign an owned item to an exact typed slot position; accepted no-ops complete selection.
 	AssignInventorySlot {
+		hand: Option<character_items::ToolHand>,
 		slot: character_items::InventorySlot,
 		position: usize,
 		index: usize,

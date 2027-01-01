@@ -806,12 +806,12 @@ impl CharacterMenu {
 				self.sync_inventory_clothing();
 				return true;
 			}
-			MenuEvent::AssignInventorySlot { slot, position, index } => {
+			MenuEvent::AssignInventorySlot { slot, position, index, hand } => {
 				let Some(inventory) = self.inventory.as_mut() else {
 					return false;
 				};
 				let accepted = if slot == character_items::InventorySlot::Weapons {
-					inventory.choose_weapon(position, index)
+					inventory.choose_tool(position, hand.unwrap_or_default(), index)
 				} else {
 					inventory.assign_to_slot(slot, position, index)
 				};

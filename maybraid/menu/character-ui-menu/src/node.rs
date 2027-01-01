@@ -271,6 +271,8 @@ pub struct GridCatalogChoice<E> {
 /// One equipped item in an [`OrderedEquipmentRow`], already in slot order.
 #[derive(Clone, Debug, PartialEq)]
 pub struct EquipmentChoice<E> {
+	/// Zero-based cell in the Tools grid. Even cells are left hands.
+	pub tool_cell: Option<usize>,
 	/// Bag index; valid while this bag layout is unchanged.
 	pub item_key: usize,
 	pub tile: GridCatalogChoice<E>,

@@ -204,9 +204,9 @@ impl Inventory {
 	) -> Result<InventoryDrop, InventoryDropError> {
 		self.can_drop(index, policy)?;
 		let slot = self.items[index].slot();
-		let selected = self.selected(slot);
+
 		let was_selected = self.rank(index).is_some();
-		let was_primary = selected.first() == Some(&index);
+		let was_primary = self.rank(index) == Some(1);
 		let taken = self.take_indices(&[index]);
 		let item = taken.items.into_iter().next().ok_or(InventoryDropError::MissingIndex)?;
 		Ok(InventoryDrop {
@@ -243,7 +243,7 @@ mod tests {
 				InventoryItem::skill_map(SkillMapSpec::new(SkillMapKind::Dumbwave, 2)),
 			],
 			clothing: vec![0],
-			weapons: vec![1, 2, 3],
+			weapons: vec![1.into(), 2.into(), 3.into()],
 			skills: vec![4, 5],
 			tanzes: Vec::new(),
 		}
@@ -260,7 +260,7 @@ mod tests {
 		assert!(!outcome.was_selected);
 		assert_eq!(bag.items.len(), 6);
 		assert_eq!(bag.clothing, vec![0]);
-		assert_eq!(bag.weapons, vec![1, 2, 3]);
+		assert_eq!(bag.weapons, vec![1.into(), 2.into(), 3.into()]);
 		assert_eq!(bag.skills, vec![4, 5]);
 		Ok(())
 	}
@@ -276,7 +276,7 @@ mod tests {
 		assert!(outcome.was_primary);
 		assert_eq!(outcome.slot, InventorySlot::Clothing);
 		assert!(bag.clothing.is_empty());
-		assert_eq!(bag.weapons, vec![0, 1, 2]);
+		assert_eq!(bag.weapons, vec![0.into(), 1.into(), 2.into()]);
 		assert_eq!(bag.skills, vec![3, 4]);
 		assert_eq!(
 			bag.primary_weapon().and_then(InventoryItem::firearm_mesh),
@@ -292,7 +292,7 @@ mod tests {
 		assert!(outcome.was_selected);
 		assert!(outcome.was_primary);
 		assert_eq!(outcome.slot, InventorySlot::Weapons);
-		assert_eq!(bag.weapons, vec![1, 2]);
+		assert_eq!(bag.weapons, vec![1.into(), 2.into()]);
 		assert_eq!(
 			bag.primary_weapon().and_then(InventoryItem::firearm_mesh),
 			Some(FirearmMesh::Reltor)
@@ -308,7 +308,7 @@ mod tests {
 		let outcome = bag.try_drop(2, InventoryDropPolicy::PLACEHOLDER)?;
 		assert!(outcome.was_selected);
 		assert!(!outcome.was_primary);
-		assert_eq!(bag.weapons, vec![1, 2]);
+		assert_eq!(bag.weapons, vec![1.into(), 2.into()]);
 		assert_eq!(
 			bag.primary_weapon().and_then(InventoryItem::firearm_mesh),
 			Some(FirearmMesh::Bullpup)
@@ -338,7 +338,7 @@ mod tests {
 			Some(InventoryDropError::MissingIndex)
 		);
 		assert_eq!(bag.items.len(), 6);
-		assert_eq!(bag.weapons, vec![1, 2, 3]);
+		assert_eq!(bag.weapons, vec![1.into(), 2.into(), 3.into()]);
 	}
 
 	#[test]
@@ -350,13 +350,13 @@ mod tests {
 			bag.try_drop(1, no_equipped).err(),
 			Some(InventoryDropError::PolicyForbidsEquipped)
 		);
-		assert_eq!(bag.weapons, vec![1, 2, 3]);
+		assert_eq!(bag.weapons, vec![1.into(), 2.into(), 3.into()]);
 		assert!(bag.try_drop(1, InventoryDropPolicy::PLACEHOLDER).is_ok());
 
 		let mut last = Inventory {
 			items: vec![InventoryItem::firearm(FirearmMesh::Bullpup)],
 			clothing: Vec::new(),
-			weapons: vec![0],
+			weapons: vec![0.into()],
 			skills: Vec::new(),
 			tanzes: Vec::new(),
 		};
@@ -386,7 +386,7 @@ mod tests {
 		let mut bag = Inventory {
 			items: vec![InventoryItem::Fisticuffs, InventoryItem::firearm(FirearmMesh::Bullpup)],
 			clothing: Vec::new(),
-			weapons: vec![0, 1],
+			weapons: vec![0.into(), 1.into()],
 			skills: Vec::new(),
 			tanzes: Vec::new(),
 		};
@@ -399,9 +399,9 @@ mod tests {
 			Some(InventoryDropError::ItemNotDroppable)
 		);
 		assert_eq!(bag.items.len(), 2);
-		assert_eq!(bag.weapons, vec![0, 1]);
+		assert_eq!(bag.weapons, vec![0.into(), 1.into()]);
 		assert!(bag.try_drop(1, InventoryDropPolicy::PLACEHOLDER).is_ok());
 		assert_eq!(bag.items, vec![InventoryItem::Fisticuffs]);
-		assert_eq!(bag.weapons, vec![0]);
+		assert_eq!(bag.weapons, vec![0.into()]);
 	}
 }

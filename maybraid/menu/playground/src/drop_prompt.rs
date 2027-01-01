@@ -926,7 +926,7 @@ mod tests {
 		let inventory = Inventory {
 			items: vec![InventoryItem::Fisticuffs, InventoryItem::firearm(FirearmMesh::Bullpup)],
 			clothing: Vec::new(),
-			weapons: vec![0, 1],
+			weapons: vec![0.into(), 1.into()],
 			skills: Vec::new(),
 			tanzes: Vec::new(),
 		};
@@ -989,7 +989,7 @@ mod tests {
 		let menu = &world.resource::<CharacterMenuState>().0;
 		let inventory = menu.inventory.as_ref().ok_or_else(|| anyhow::anyhow!("inventory"))?;
 		assert_eq!(inventory.items.len(), 2);
-		assert_eq!(inventory.weapons, vec![1]);
+		assert_eq!(inventory.weapons, vec![1.into()]);
 		assert_eq!(
 			inventory.primary_weapon().and_then(InventoryItem::firearm_mesh),
 			Some(FirearmMesh::Reltor)
