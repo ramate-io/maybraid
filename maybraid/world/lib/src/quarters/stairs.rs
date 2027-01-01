@@ -44,8 +44,8 @@ pub(super) fn tread(q: &Quarter, part: &Instance) -> bool {
 	}
 }
 
-// Use continuous walkable slopes over the authored treads. Retain the
-// opening above each flight instead of laying a solid slab over the room.
+// Own just the slopes and intermediate switchback. The rendered plates
+// already have colliders on the exterior page, including the stair cutouts.
 fn shapes(l: Landing) -> Vec<Shape> {
 	let mut parts = Vec::new();
 	let up = l.level + 1 < l.levels;
@@ -53,11 +53,6 @@ fn shapes(l: Landing) -> Vec<Shape> {
 	let v = Vec3::new;
 	match l.stairs {
 		Stairs::Court { deck, x } => {
-			if l.level > 0 {
-				for [a, b, c, d] in deck.panels() {
-					slab(&mut parts, v((a + b) * 0.5, 0., (c + d) * 0.5), b - a, d - c);
-				}
-			}
 			if up && deck == CourtDeck::Return {
 				ramp(&mut parts, v(-3.4, 0., -2.4), v(-0.1, h * 0.5, -2.4), 2.2);
 				if l.level > 0 {
@@ -70,18 +65,11 @@ fn shapes(l: Landing) -> Vec<Shape> {
 		}
 		Stairs::Shop { width } => {
 			let x = 1.075 - width * 0.5;
-			if l.level > 0 {
-				slab(&mut parts, v(0.94, 0., 0.22), width - 1.88, 8.1);
-				for (z, d) in [(-3.18, 1.3), (3.385, 1.77)] {
-					slab(&mut parts, v(0.94 - width * 0.5, 0., z), 1.88, d);
-				}
-			}
 			if up {
 				ramp(&mut parts, v(x, 0., 2.50), v(x, h, -2.53), 1.45);
 			}
 		}
 		Stairs::Crossing => {
-			slab(&mut parts, v(0., h, 0.), 27., 4.04);
 			for sign in [-1., 1.] {
 				ramp(
 					&mut parts,
@@ -91,10 +79,7 @@ fn shapes(l: Landing) -> Vec<Shape> {
 				);
 			}
 		}
-		Stairs::Drum => {
-			// Central disk, sixty-degree landing and twenty radial treads.
-			parts.push((Vec3::NEG_Y * 0.13, Quat::IDENTITY, Collider::cylinder(1.94, 0.26)));
-		}
+		Stairs::Drum => {}
 	}
 	parts
 }
@@ -396,6 +381,67 @@ mod tests {
 	}
 
 	#[test]
+	fn upper_plates_beams_and_pillars_collide_without_interior_pages() {
+		use urbanization_developments::quarters::PalmSkin;
+		let mut q = Quarter::default();
+		let at = Vec3::Y * 7.64;
+		let turn = Quat::from_rotation_y(1.3);
+		let beam = Vec3::new(24., 6., 0.);
+		let post = Vec3::new(31., 6., 0.);
+		let pot = Vec3::new(0.46, 0.49, 17.8);
+		q.parts.extend([
+			Instance {
+				form: Form::Palm(PalmSkin::Deck(CourtDeck::Gallery)),
+				center: at,
+				scale: Vec3::ONE,
+				rotation: turn,
+				finish: 0,
+			},
+			Instance {
+				form: Form::Block,
+				center: beam,
+				scale: Vec3::new(0.2, 8., 0.2),
+				rotation: Quat::from_rotation_z(1.1),
+				finish: 0,
+			},
+			Instance {
+				form: Form::Frustum(1247),
+				center: pot,
+				scale: Vec3::new(0.73, 0.51, 0.73),
+				rotation: Quat::IDENTITY,
+				finish: 0,
+			},
+			Instance {
+				form: Form::Frustum(500),
+				center: post,
+				scale: Vec3::new(0.5, 4., 0.5),
+				rotation: Quat::IDENTITY,
+				finish: 0,
+			},
+		]);
+		let mut w = World::new();
+		let owner = w.spawn(Transform::IDENTITY).id();
+		super::super::collision(&mut w.commands(), &q, owner);
+		w.flush();
+		let mut shapes = w.query::<(&Transform, &Collider)>();
+		let mut hit = |p: Vec3, dir: Vec3| {
+			shapes.iter(&w).any(|(t, c)| {
+				c.cast_ray(t.translation, t.rotation, p - dir * 0.5, dir, 1., true).is_some()
+			})
+		};
+		for [a, b, c, d] in CourtDeck::Gallery.panels() {
+			assert!(hit(at + turn * Vec3::new((a + b) * 0.5, 0., (c + d) * 0.5), Vec3::NEG_Y));
+		}
+		assert!(!hit(at + turn * Vec3::new(-8., 0., 0.), Vec3::NEG_Y));
+		assert!(hit(beam + Quat::from_rotation_z(1.1) * Vec3::Y * 2., Vec3::Z));
+		assert!(hit(post, Vec3::Z));
+		assert!(!hit(pot, Vec3::Y));
+		assert!(!hit(post + Vec3::new(0.43, 1.8, 0.), Vec3::Z));
+		w.despawn(owner);
+		assert_eq!(shapes.iter(&w).count(), 0);
+	}
+
+	#[test]
 	fn rotated_flights_have_continuous_physical_support() {
 		for (kind, rise) in [
 			(Stairs::Court { deck: CourtDeck::Gallery, x: -8. }, 3.8),
@@ -427,7 +473,46 @@ mod tests {
 				q.landings.push(upper);
 			}
 			let root = world.spawn(Transform::IDENTITY).id();
-			collision(&mut world.commands(), &q, root);
+			// Reproduce the exterior geometry that owns both decks.
+			for l in [lower, upper] {
+				let mut add = |form, center, scale| {
+					q.parts.push(Instance {
+						form,
+						center: l.at + l.rotation * center,
+						scale,
+						rotation: l.rotation,
+						finish: 0,
+					})
+				};
+				match kind {
+					Stairs::Court { deck, .. } => add(
+						Form::Palm(urbanization_developments::quarters::PalmSkin::Deck(deck)),
+						Vec3::ZERO,
+						Vec3::ONE,
+					),
+					Stairs::Shop { width } => {
+						add(
+							Form::Block,
+							Vec3::new(0.94, -0.12, 0.22),
+							Vec3::new(width - 1.88, 0.24, 8.1),
+						);
+						for (z, d) in [(-3.18, 1.3), (3.385, 1.77)] {
+							add(
+								Form::Block,
+								Vec3::new(0.94 - width * 0.5, -0.12, z),
+								Vec3::new(1.88, 0.24, d),
+							);
+						}
+					}
+					Stairs::Crossing => {
+						add(Form::Block, Vec3::Y * (rise - 0.14), Vec3::new(27., 0.28, 4.04))
+					}
+					Stairs::Drum => {
+						add(Form::Frustum(1000), Vec3::NEG_Y * 0.13, Vec3::new(1.94, 0.26, 1.94))
+					}
+				}
+			}
+			super::super::collision(&mut world.commands(), &q, root);
 			world.flush();
 			app.update();
 			app.update();

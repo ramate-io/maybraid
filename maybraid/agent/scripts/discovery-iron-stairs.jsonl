@@ -1,0 +1,15 @@
+# Iron Hall, seed 2184371444. Climb the east stairs, cross the gallery and descend the west stairs.
+# Requires MAYBRAID_AGENT_DIAGNOSTICS=1. Use MAYBRAID_DISTRICT_LOG=1 to log grounded street arrivals.
+{"cmd":"start","xz":[1278.16,-6483.6]}
+{"cmd":"console","line":"diagnostics health 1000000"}
+{"cmd":"console","line":"sky noon"}
+{"cmd":"wait","secs":6}
+{"cmd":"scenario","name":"discovery-iron-stairs","mark":"start"}
+{"cmd":"goto","xz":[1278.16,-6495.3],"radius":0.5,"timeout":10,"sprint":false}
+{"cmd":"wait","secs":1}
+{"cmd":"goto","xz":[1267.16,-6495.3],"radius":0.5,"timeout":10,"sprint":false}
+{"cmd":"wait","secs":1}
+{"cmd":"goto","xz":[1267.16,-6506.8],"radius":0.5,"timeout":10,"sprint":false}
+{"cmd":"wait","secs":10}
+{"cmd":"scenario","name":"discovery-iron-stairs","mark":"end"}
+{"cmd":"quit"}

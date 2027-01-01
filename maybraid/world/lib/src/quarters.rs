@@ -638,16 +638,46 @@ fn arc_deck(
 	}
 }
 
-// Street, raised public decks and their approaches live on the page that
-// supplies the geometry. Upper-storey flights have their own landing shapes.
+// The exterior owns load-bearing plates even while furnishings and stair
+// flights stream independently. Keep openings in curved balconies and bridges.
+fn curved_structure(
+	part: &Instance,
+	mesh: Mesh,
+	vertices: &mut Vec<Vec3>,
+	faces: &mut Vec<[u32; 3]>,
+) {
+	let Some(bevy::mesh::VertexAttributeValues::Float32x3(points)) =
+		mesh.attribute(Mesh::ATTRIBUTE_POSITION)
+	else {
+		return;
+	};
+	let Some(indices) = mesh.indices() else { return };
+	let base = vertices.len() as u32;
+	vertices.extend(
+		points
+			.iter()
+			.map(|&p| part.center + part.rotation * (part.scale * Vec3::from(p))),
+	);
+	let mut indices = indices.iter();
+	while let (Some(a), Some(b), Some(c)) = (indices.next(), indices.next(), indices.next()) {
+		faces.push([a, b, c].map(|i| base + i as u32));
+	}
+}
+
 fn collision(commands: &mut Commands, q: &Quarter, owner: Entity) {
 	use avian3d::prelude::{Collider, RigidBody};
 	use lod_avian::PhysicsInteractionLayer;
-	let mut cells = std::collections::BTreeMap::<(i32, i32), Vec<_>>::new();
+	use urbanization_developments::quarters::{FoldSkin, PalmSkin};
+	let mut cells = std::collections::BTreeMap::<(i32, i32, i32), Vec<_>>::new();
+	let mut add = |p: Vec3, r, shape| {
+		// Avoid giant broadphase bounds spanning every storey of a tower.
+		let key = (p / 8.).floor().as_ivec3();
+		cells.entry((key.x, key.y, key.z)).or_default().push((p, r, shape));
+	};
 	stairs::collision(commands, q, owner);
 	let mut vertices = Vec::new();
 	let mut indices = Vec::new();
-	let street = q.public_walk.map_or(0., |[a, b]| a.y.max(b.y));
+
 	for part in &q.parts {
 		let p = part.center;
 		let s = part.scale;
@@ -656,17 +686,35 @@ fn collision(commands: &mut Commands, q: &Quarter, owner: Entity) {
 			arc_deck(part, degrees, inner, &mut vertices, &mut indices);
 			continue;
 		}
+		if stairs::tread(q, part) || s.min_element() <= 0. {
+			continue;
+		}
+		match part.form {
+			Form::Palm(PalmSkin::Deck(deck)) => {
+				for [a, b, c, d] in deck.panels() {
+					let at = Vec3::new((a + b) * 0.5, -0.12, (c + d) * 0.5);
+					add(
+						p + r * (s * at),
+						r,
+						Collider::cuboid((b - a) * s.x, 0.24 * s.y, (d - c) * s.z),
+					);
+				}
+				continue;
+			}
+			Form::Palm(PalmSkin::Landing)
+			| Form::Fold(FoldSkin::Deck | FoldSkin::Bridge | FoldSkin::Brace | FoldSkin::Fork) => {
+				curved_structure(part, shape(part.form), &mut vertices, &mut indices);
+				continue;
+			}
+			_ => {}
+		}
 		let half_y = (r.inverse() * Vec3::Y).abs().dot(s) * 0.5;
-		let raised = street > 3.
-			&& p.y - half_y <= street + 0.25
-			&& s.x.max(s.z) >= 1.
-			&& s.x.min(s.z) >= 0.24;
-		// Circulation pages supply their own sloped stair colliders.
-		if stairs::tread(q, part)
-			|| (p.y - half_y > 3. && !raised)
-			|| p.y + half_y < -0.2
-			|| s.min_element() <= 0.
-		{
+		if p.y + half_y < -0.2 {
+			continue;
+		}
+		// Ignore tiny trim and loose furnishings upstairs. Preserve long beams
+		// regardless of their local axis and wide, thin floor panels.
+		if p.y - half_y > 3. && s.max_element() < 0.8 && s.min_element() < 0.18 {
 			continue;
 		}
 		let shape = match part.form {
@@ -674,10 +722,21 @@ fn collision(commands: &mut Commands, q: &Quarter, owner: Entity) {
 				Collider::cuboid(s.x, s.y, s.z)
 			}
 			Form::Frustum(1000) if s.x >= 0.08 && s.y >= 0.08 => Collider::cylinder(s.x, s.y),
+			// Short flared pots are decorations. Their overhanging rims can
+			// invalidate a standing capsule beside the planter at street level.
+			Form::Frustum(top) if s.y >= 0.8 && s.x.max(s.x * top as f32 / 1000.) >= 0.10 => {
+				// Keep the narrow end of tapered pillars clear of adjacent passages.
+				let points = std::array::from_fn::<_, 24, _>(|i| {
+					let (sin, cos) = (i as f32 * std::f32::consts::TAU / 12.).sin_cos();
+					let (y, radius) = if i < 12 { (-0.5, 1.) } else { (0.5, top as f32 / 1000.) };
+					s * Vec3::new(radius * sin, y, radius * cos)
+				});
+				let Some(hull) = Collider::convex_hull(&points) else { continue };
+				hull
+			}
 			_ => continue,
 		};
-		let key = ((p.x / 8.).floor() as i32, (p.z / 8.).floor() as i32);
-		cells.entry(key).or_default().push((p, r, shape));
+		add(p, r, shape);
 	}
 	if !indices.is_empty() {
 		commands.spawn((

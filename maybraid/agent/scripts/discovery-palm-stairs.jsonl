@@ -1,0 +1,25 @@
+# Palm Court gallery, seed 3082914357. Start on level 2, cross level 3 and stop on level 4.
+# Requires MAYBRAID_AGENT_DIAGNOSTICS=1. Use MAYBRAID_DISTRICT_LOG=1 to log grounded street arrivals.
+{"cmd":"start","xz":[1696.4187,-5398.7526]}
+{"cmd":"console","line":"diagnostics health 1000000"}
+{"cmd":"console","line":"sky noon"}
+{"cmd":"wait","secs":6}
+{"cmd":"scenario","name":"discovery-palm-stairs","mark":"start"}
+{"cmd":"goto","xz":[1696.4187,-5403.2126],"radius":0.5,"timeout":10,"sprint":false}
+{"cmd":"wait","secs":1}
+{"cmd":"goto","xz":[1688.4187,-5403.2426],"radius":0.5,"timeout":10,"sprint":false}
+{"cmd":"wait","secs":1}
+{"cmd":"goto","xz":[1688.4187,-5411.5526],"radius":0.5,"timeout":10,"sprint":false}
+{"cmd":"wait","secs":1}
+{"cmd":"goto","xz":[1690.2787,-5411.5526],"radius":0.5,"timeout":10,"sprint":false}
+{"cmd":"wait","secs":1}
+{"cmd":"goto","xz":[1690.2787,-5403.2426],"radius":0.5,"timeout":10,"sprint":false}
+{"cmd":"wait","secs":1}
+{"cmd":"goto","xz":[1688.4187,-5403.2426],"radius":0.5,"timeout":10,"sprint":false}
+{"cmd":"wait","secs":1}
+{"cmd":"goto","xz":[1688.4187,-5411.5526],"radius":0.5,"timeout":10,"sprint":false}
+{"cmd":"wait","secs":1}
+{"cmd":"goto","xz":[1690.2787,-5411.5526],"radius":0.5,"timeout":10,"sprint":false}
+{"cmd":"wait","secs":10}
+{"cmd":"scenario","name":"discovery-palm-stairs","mark":"end"}
+{"cmd":"quit"}
