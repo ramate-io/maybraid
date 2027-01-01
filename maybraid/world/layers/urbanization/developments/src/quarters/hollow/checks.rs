@@ -11,11 +11,25 @@ impl SiteGround for Slope {
 }
 
 fn routes(seed: u32, tradition: MarketTradition) -> Option<[usize; 9]> {
-	let (mut q, market) = Quarter::hillside_with(&mut Slope, seed, tradition)?;
+	routes_on(&mut Slope, seed, tradition, false)
+}
+
+fn routes_on(
+	ground: &mut impl SiteGround,
+	seed: u32,
+	tradition: MarketTradition,
+	wet: bool,
+) -> Option<[usize; 9]> {
+	let (mut q, market) = Quarter::hillside_with(ground, seed, tradition)?;
+	if tradition == MarketTradition::Hollow {
+		assert_eq!(q.waterfront.map(|w| w.wet), Some(wet), "seed {seed}");
+	} else {
+		assert!(q.waterfront.is_none());
+	}
 	let plan = q.hollow.take().unwrap();
 	let mut stats =
 		[market.edges.len() + 1 - market.nodes.len(), plan.homes.len(), 0, 0, 0, 0, 0, 0, 0];
-	assert_eq!(market.stall_count(), plan.homes.len());
+	assert_eq!(market.stall_count() + 2 * usize::from(q.waterfront.is_some()), plan.homes.len());
 	let mut nearby = Vec::new();
 	for id in plan.rooms() {
 		let h = plan.home(id);
@@ -51,6 +65,9 @@ fn routes(seed: u32, tradition: MarketTradition) -> Option<[usize; 9]> {
 		line(a, b);
 		line(b, a)
 	};
+	if let Some(w) = q.waterfront {
+		w.check(&both);
+	}
 	for road in market.corridors() {
 		let a = road.path[0];
 		let b = road.path[5];
@@ -74,7 +91,11 @@ fn routes(seed: u32, tradition: MarketTradition) -> Option<[usize; 9]> {
 			})
 			.unwrap();
 		let mid = road.path[2].midpoint(road.path[3]);
-		let outside = v(mid.x, road.levels[2], mid.y);
+		let outside = if usize::from(id.0) >= market.stall_count() {
+			h.at - h.axis() * (h.b + 2.12)
+		} else {
+			v(mid.x, road.levels[2], mid.y)
+		};
 		both(outside, foot);
 		let work = h.world(-0.67, ground, start);
 		let first = if h.style.is_some() { houses::EAVES } else { FLOOR };
@@ -263,4 +284,46 @@ fn ridge_keeps_legacy_lots_and_varies_the_upper_routes() {
 		}
 	}
 	assert!(cases.into_iter().all(|found| found), "{cases:?}");
+}
+
+struct Bank;
+impl SiteGround for Bank {
+	fn height_at(&mut self, x: f32, z: f32) -> Option<f32> {
+		if x > 50. {
+			Some(72. - (x - 50.) * 0.08)
+		} else {
+			Slope.height_at(x, z)
+		}
+	}
+	fn hydro_overlaps(&mut self, _: &crate::PadPlan) -> bool {
+		false
+	}
+	fn water_surface_at(&mut self, x: f32, _: f32) -> Option<f32> {
+		(x > 50.).then_some(74.)
+	}
+}
+#[test]
+fn hollow_uses_measured_water_and_preserves_the_old_market() {
+	for seed in [0, 1, 73, 389] {
+		routes_on(&mut Bank, seed, MarketTradition::Hollow, true).unwrap();
+		let old = Quarter::hillside_with(&mut Bank, seed, MarketTradition::Bridges).unwrap().0;
+		let new = Quarter::hillside_with(&mut Bank, seed, MarketTradition::Hollow).unwrap().0;
+		assert!(old.waterfront.is_none());
+		assert!(new.parts.starts_with(&old.parts));
+		assert!(new.hollow.unwrap().homes.starts_with(&old.hollow.unwrap().homes));
+	}
+}
+
+#[test]
+#[ignore = "Walk both streets and each occupied room on a simulated riverbank"]
+fn hollow_bank_corpus() {
+	std::thread::scope(|scope| {
+		for first in 0..4 {
+			scope.spawn(move || {
+				for seed in (first..512).step_by(4) {
+					routes_on(&mut Bank, seed, MarketTradition::Hollow, true).expect("test bank");
+				}
+			});
+		}
+	});
 }

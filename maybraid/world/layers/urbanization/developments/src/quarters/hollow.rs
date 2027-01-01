@@ -12,6 +12,8 @@ mod house;
 pub(super) mod lanes;
 mod ridge;
 mod rooms;
+pub(super) mod water;
+pub use water::Waterfront;
 const FLOOR: f32 = 2.88;
 const INK: u32 = alloy(0x1f3039);
 const JADE: u32 = glaze(0x226264);

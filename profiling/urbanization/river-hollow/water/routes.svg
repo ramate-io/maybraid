@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1160" height="530" viewBox="0 0 1160 530" role="img" aria-labelledby="title desc">
+<title id="title">The two streets of River Hollow</title>
+<desc id="desc">From the market either stair runs down the side of the building. At the bottom a crosswalk and a passage behind the intake link the kitchens and the stores. The dashed line connects the two lofts above the shops.</desc>
+<defs>
+<pattern id="stair" width="50" height="7" patternUnits="userSpaceOnUse"><rect width="50" height="7" fill="#455859"/><path d="M0 0 H50" stroke="#839491" stroke-width="2"/></pattern>
+<style>
+text{font:17px sans-serif;fill:#f8ead2;text-anchor:middle}
+.key{font:bold 14px monospace;letter-spacing:1.7px;fill:#efd091}
+.title{font:30px Georgia,serif}
+.route{stroke:#f9c266;fill:none;stroke-width:5;stroke-linejoin:round;stroke-linecap:round}
+.minor{fill:#c4d7cd;font:15px sans-serif}
+</style>
+</defs>
+<rect width="1160" height="530" fill="#102628" rx="14"/>
+<path d="M580 30V444M54 454H1106" stroke="#425657"/>
+<g transform="translate(290,133)">
+<text class="title" y="-78">Upper street</text><text class="key" y="-49">3.6 M ABOVE THE QUAY</text>
+<g transform="scale(-1,1)"><rect x="156" y="50" width="51" height="140" fill="url(#stair)"/><path d="M156 50V190M207 50V190" stroke="#b3b4a6"/></g>
+<g transform="scale(1,1)"><rect x="156" y="50" width="51" height="140" fill="url(#stair)"/><path d="M156 50V190M207 50V190" stroke="#b3b4a6"/></g>
+<path d="M-207 0H-25V-28H25V0H207V50H156V207H-156V50H-207Z" fill="#375355"/>
+<path d="M0 -22V183M-181 175V25H181V175" class="route"/>
+<path d="M-192 164L-181 178L-170 164M170 164L181 178L192 164" class="route"/>
+<path d="M-89 114H89" stroke="#91e2da" stroke-width="9" stroke-dasharray="9 6"/>
+<text x="83" y="-10" class="minor">Market</text>
+<text y="236" class="minor">Viewing terrace</text>
+<g transform="translate(-91,116)"><rect x="-47" y="-50" width="94" height="100" rx="3" fill="#784f3d" stroke="#d29f74"/><text y="-4">Shop</text><text y="20" class="minor">+ loft</text></g>
+<g transform="translate(91,116)"><rect x="-47" y="-50" width="94" height="100" rx="3" fill="#784f3d" stroke="#d29f74"/><text y="-4">Shop</text><text y="20" class="minor">+ loft</text></g>
+<text transform="translate(-228,120) rotate(-90)" class="minor">Stair A</text><text transform="translate(228,120) rotate(90)" class="minor">Stair B</text></g>
+<g transform="translate(870,133)">
+<text class="title" y="-78">Lower street</text><text class="key" y="-49">WATER LEVEL BELOW THE WALK</text>
+<g transform="scale(-1,1)"><rect x="156" y="50" width="51" height="140" fill="url(#stair)"/><path d="M156 50V190M207 50V190" stroke="#b3b4a6"/></g>
+<g transform="scale(1,1)"><rect x="156" y="50" width="51" height="140" fill="url(#stair)"/><path d="M156 50V190M207 50V190" stroke="#b3b4a6"/></g>
+<path d="M-156 0H156V190H207V240H-207V190H-156Z" fill="#375355"/>
+<rect x="-52" y="70" width="104" height="130" fill="#1c7977"/>
+<rect x="-52" y="65" width="104" height="12" fill="#152a31"/>
+<path d="M-181 176V220H181V176M-103 220V40H103V220" class="route"/>
+<text y="23" class="minor">Back passage</text>
+<text y="132">Inlet</text><text y="154">or well</text>
+<text y="268" class="minor">Front crossing</text>
+<text transform="translate(-127,135) rotate(-90)">Kitchen</text>
+<text transform="translate(140,135) rotate(-90)">Stores</text>
+<text transform="translate(-228,120) rotate(-90)" class="minor">Stair A</text><text transform="translate(228,120) rotate(90)" class="minor">Stair B</text></g>
+<path d="M70 491H125" class="route"/><text x="205" y="497">Walking route</text>
+<path d="M357 491H415" stroke="#91e2da" stroke-width="8" stroke-dasharray="9 6"/>
+<text x="502" y="497">Loft bridge</text>
+<text x="855" y="497" class="minor">Seed 73 · Schematic · Piers beyond the front crossing omitted</text>
+</svg>

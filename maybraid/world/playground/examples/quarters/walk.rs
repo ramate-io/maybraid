@@ -83,6 +83,18 @@ impl Walk {
 				}
 			}
 		}
+		if q.waterfront.is_some() {
+			for (key, name) in [
+				(KeyCode::KeyB, "causeway"),
+				(KeyCode::KeyG, "landing"),
+				(KeyCode::KeyK, "quay-kitchen"),
+				(KeyCode::KeyM, "water-gate"),
+			] {
+				if let Some(view) = q.views.iter().find(|v| v.name == name) {
+					landmarks.push((key, *view));
+				}
+			}
+		}
 		let mut parts = q.parts.clone();
 		if let Some(plan) = &q.hollow {
 			for id in plan.rooms() {
@@ -601,5 +613,63 @@ fn chime_walk_visits_the_new_landings_and_crosses_the_merchant_house() {
 				check_round_trip(&mut walk, route, seed);
 			}
 		}
+	}
+}
+
+#[test]
+fn hollow_walk_returns_through_the_lower_galleries() {
+	use urbanization_developments::{PadPlan, SiteGround};
+	struct Site(bool);
+	impl SiteGround for Site {
+		fn height_at(&mut self, x: f32, z: f32) -> Option<f32> {
+			Some(if self.0 && x > 50. {
+				72. - (x - 50.) * 0.08
+			} else {
+				80. - 0.115 * x + 0.07 * z
+			})
+		}
+		fn hydro_overlaps(&mut self, _: &PadPlan) -> bool {
+			false
+		}
+		fn water_surface_at(&mut self, x: f32, _: f32) -> Option<f32> {
+			(self.0 && x > 50.).then_some(74.)
+		}
+	}
+	for wet in [true, false] {
+		let (q, _) = Quarter::hillside_with(&mut Site(wet), 73, MarketTradition::Hollow).unwrap();
+		let w = q.waterfront.unwrap();
+		assert_eq!(w.wet, wet);
+		let mut walk = Walk::new(&q);
+		for (key, name) in [
+			(KeyCode::KeyB, "causeway"),
+			(KeyCode::KeyG, "landing"),
+			(KeyCode::KeyK, "quay-kitchen"),
+			(KeyCode::KeyM, "water-gate"),
+		] {
+			let mut keys = ButtonInput::default();
+			keys.press(key);
+			let target = q.views.iter().find(|v| v.name == name).unwrap().eye;
+			assert!(walk.view(&keys, 0.).eye.distance(target) < 0.01);
+			assert!(walk.survey.step(walk.foot).is_some());
+		}
+		let pos = |x, z| (w.origin + Quat::from_rotation_y(w.yaw) * vec3(x, 0., z)).xz();
+		walk.start = w.start;
+		walk.foot = walk.start;
+		walk.hall = w.start;
+		let route = vec![
+			w.start.xz(),
+			pos(0., 1.25),
+			pos(9.08, 1.25),
+			pos(9.08, 11.),
+			pos(5.15, 11.),
+			pos(5.15, 2.),
+			pos(-5.15, 2.),
+			pos(-5.15, 11.),
+			pos(-9.08, 11.),
+			pos(-9.08, 1.25),
+			pos(0., 1.25),
+			w.start.xz(),
+		];
+		check_round_trip(&mut walk, route, 73);
 	}
 }

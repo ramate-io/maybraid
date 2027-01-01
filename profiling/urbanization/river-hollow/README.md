@@ -1,5 +1,7 @@
 # River Hollow
 
+[See the new river quay and inland spring house](water/README.md)
+
 [Confluence](../confluence/README.md) is the default hillside. This study covers the bridge variant.
 
 [Compare the bend](#at-the-bend) · [Walk through a house](#through-the-shop) · [Compare plans](#where-the-back-door-leads) · [Run the study](#run-the-study)
@@ -71,7 +73,7 @@ Use WASD to move and the arrow keys to look. R returns to the entrance, T faces 
 
 ```sh
 cargo run -p maybraid-world-playground --example quarters -- OUT 73 --walk-hollow
-cargo run -p maybraid-world-playground --example quarters -- OUT 73 hollow
+cargo run -p maybraid-world-playground --example quarters -- OUT 73 hollow-bridges
 cargo run -p maybraid-world-playground --example quarters -- PRIOR 73 legacy crook row hillside
 cargo test --locked -p urbanization-developments --lib hollow_corpus -- --ignored --nocapture
 cargo test --locked -p maybraid-world-playground --example quarters hollow_walk

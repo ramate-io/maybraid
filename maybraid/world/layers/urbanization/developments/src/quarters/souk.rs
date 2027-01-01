@@ -16,6 +16,7 @@ fn yaw(p: Vec2) -> f32 {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MarketTradition {
 	Hollow,
+	Bridges,
 	Legacy,
 	Ridge,
 	LegacyRidge,
@@ -34,6 +35,9 @@ impl Quarter {
 		seed: u32,
 		tradition: MarketTradition,
 	) -> Option<(Self, crate::OldCityMarket)> {
+		let with_waterfront = tradition == MarketTradition::Hollow;
+		let tradition =
+			if tradition == MarketTradition::Bridges { MarketTradition::Hollow } else { tradition };
 		let mixed = tradition == MarketTradition::Confluence;
 		let ridge = tradition == MarketTradition::Ridge;
 		let inhabited = mixed || ridge || tradition == MarketTradition::Hollow;
@@ -206,6 +210,14 @@ impl Quarter {
 				high = high.max(y + 0.09);
 				low = low.min(y);
 			}
+			// Preserve the full circular junction on the inhabited bridge
+			// market. Between the 1.55 m radius and the shrine foundation
+			// there is room for six full treads.
+			if tradition == MarketTradition::Hollow
+				&& high - n.elevation - MARKET_PLATFORM_HEIGHT > 6. * 0.18
+			{
+				continue;
+			}
 			if high - n.elevation < 2.75 {
 				seats.push((high, low, n, pos, dir));
 			}
@@ -217,11 +229,16 @@ impl Quarter {
 			q.section(xyz(pos, high), yaw(dir), |q| {
 				let deep = high - low + 1.2;
 				q.block(-Vec3::Y * deep * 0.5, vec3(14., deep, 11.4), stone(0x847568));
-				for j in 0..13 {
-					let height = deep - rise * (12 - j) as f32 / 13.;
+				let (steps, begin, tread) = if tradition == MarketTradition::Hollow {
+					(6, -8.04, 0.39)
+				} else {
+					(13, -9.5, 0.30)
+				};
+				for j in 0..steps {
+					let height = deep - rise * (steps - 1 - j) as f32 / steps as f32;
 					q.block(
-						vec3(0., height * 0.5 - deep, -9.5 + (j as f32 + 0.5) * 0.30),
-						vec3(3.6, height, 0.31),
+						vec3(0., height * 0.5 - deep, begin + (j as f32 + 0.5) * tread),
+						vec3(3.6, height, tread + 0.01),
 						stone(0xb5a48d),
 					);
 				}
@@ -295,6 +312,9 @@ impl Quarter {
 		q.view("hillside", vec3(24., 23., -54.), vec3(-6., 3., 4.), 1.02);
 		q.view("survey", vec3(0., 97., -0.2), Vec3::ZERO, 1.00);
 		q.view("river", vec3(-48., 33., 55.), vec3(0., 1., -7.), 1.0);
+		if with_waterfront {
+			hollow::water::attach(&mut q, &plan, ground, seed, seat.map(|s| s.3));
+		}
 		Some((q, plan))
 	}
 }

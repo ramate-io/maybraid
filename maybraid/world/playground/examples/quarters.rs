@@ -1,8 +1,10 @@
+//! OUT 73 hollow probes a dry hillside, hollow-bank probes the Discovery river.
+//! --walk-hollow and --walk-bank inspect these sites. hollow-bridges keeps the first market.
 //! OUT 73 --walk-chime starts inside Dusk Chime. --legacy-chime keeps the earlier shops.
 //! OUT 73 --chime-seeds=73,0,2,1 eaves captures several Dusk Chime layouts.
 //! OUT 17 ridge, --walk-ridge or legacy-ridge selects East Ridge.
 //! OUT 73 souk or confluence captures the mixed hillside. --walk-confluence walks it.
-//! OUT 73 legacy keeps the earlier static shops. hollow and --walk-hollow select the bridge variant.
+//! OUT 73 legacy keeps the earlier static shops.
 //! Photograph generated districts on a streamed Discovery site.
 //! cargo run -p maybraid-world-playground --example quarters -- OUT [seed] [--disk-gate|--gallery-gate] [--inlaid] [--ochre-vault|--marble-vault] [view ...]
 //! OUT 73 --walk-overhang visits the cantilever district. Use --overhang-seeds=73,1,2
@@ -172,10 +174,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 		}
 		false
 	});
-	let walk_hollow = selected.first().is_some_and(|arg| arg == "--walk-hollow");
+	let bank = selected
+		.first()
+		.is_some_and(|arg| matches!(arg.as_str(), "hollow-bank" | "--walk-bank"));
+	let earlier = selected.first().is_some_and(|arg| arg == "hollow-bridges");
+	let walk_hollow = selected
+		.first()
+		.is_some_and(|arg| matches!(arg.as_str(), "--walk-hollow" | "--walk-bank"));
 	let walk_mixed = selected.first().is_some_and(|arg| arg == "--walk-confluence");
 	let legacy = selected.first().is_some_and(|arg| arg == "legacy");
-	let bridges = walk_hollow || selected.first().is_some_and(|arg| arg == "hollow");
+	let bridges =
+		bank || earlier || walk_hollow || selected.first().is_some_and(|arg| arg == "hollow");
 	let walk_ridge = selected.first().is_some_and(|arg| arg == "--walk-ridge");
 	let old_ridge = selected.first().is_some_and(|arg| arg == "legacy-ridge");
 	let ridge = walk_ridge || old_ridge || selected.first().is_some_and(|arg| arg == "ridge");
@@ -293,7 +302,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 	if queue.is_empty() && !hillside {
 		return Err("no matching views".into());
 	}
-	let (x, z) = if ridge {
+	let (x, z) = if bank {
+		(21706.086, 20760.62)
+	} else if ridge {
 		(21714., 20780.)
 	} else if hillside {
 		(21678., 20780.)
@@ -310,7 +321,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 		.insert_resource(Study {
 			walk,
 			walk_market: walk_hollow || walk_mixed || walk_ridge,
-			site: Transform::from_xyz(x, 0., z),
+			site: Transform::from_xyz(x, 0., z).with_rotation(Quat::from_rotation_y(if bank {
+				2.7488935
+			} else {
+				0.
+			})),
 			output,
 			series: !series.is_empty(),
 			queue,
@@ -324,6 +339,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 					MarketTradition::Ridge
 				} else if legacy {
 					MarketTradition::Legacy
+				} else if earlier {
+					MarketTradition::Bridges
 				} else if bridges {
 					MarketTradition::Hollow
 				} else {
@@ -332,7 +349,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 			)),
 		})
 		.insert_resource(chico::hcsg::ForestClearings(vec![if hillside {
-			Rect::from_center_size(Vec2::new(x, z), Vec2::splat(100.))
+			Rect::from_center_size(
+				Vec2::new(x, z),
+				Vec2::splat(if bridges && !earlier { 156. } else { 100. }),
+			)
 		} else {
 			Rect::new(21522., 20676., 21768., 20902.)
 		}]))
@@ -952,8 +972,9 @@ fn compose(
 		}
 	}
 	if let Some((seed, selected, tradition)) = &study.hillside {
-		let site = Transform::from_translation(study.site.translation - Vec3::Y);
-		let mut survey = survey::Survey { surface: &ground, origin: site.translation };
+		let site = Transform { translation: study.site.translation - Vec3::Y, ..study.site };
+		let mut survey =
+			survey::Survey { surface: &ground, origin: site.translation, rotation: site.rotation };
 		let Some(dry) = survey.dry() else {
 			return;
 		};
@@ -964,6 +985,9 @@ fn compose(
 			exit.write(AppExit::error());
 			return;
 		};
+		if let Some(w) = &q.waterfront {
+			eprintln!("River Hollow {w:?}");
+		}
 		if !study.walk_market {
 			q.views.retain(|v| selected.is_empty() || selected.iter().any(|n| n == v.name));
 		}

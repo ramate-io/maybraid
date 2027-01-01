@@ -254,7 +254,14 @@ fn pave(
 	let mut path = vec![p];
 	let mut heights = vec![y];
 	let apron = 1.55;
-	let half = 1.28;
+	// On a steep occupied street the walker can hit two risers at once.
+	// Borrow space from the landing, keeping its centre at the shop door.
+	// Leave the original 18 cm risers and full landing on ordinary grades.
+	let rise = (landing - y).abs().max((landing - z).abs());
+	let run = len * 0.5 - apron;
+	let steep = hollow && run - 1.28 < (rise / 0.18).ceil() * 0.35;
+	let riser = if steep { 0.197 } else { 0.18 };
+	let half = if steep { (run - (rise / riser).ceil() * 0.35).clamp(0.52, 1.28) } else { 1.28 };
 	let bottom = y.min(z) - 2.;
 
 	let mut span = |l: f32, r: f32, top: f32| {
@@ -281,7 +288,7 @@ fn pave(
 	for (l, r, from, to) in
 		[(apron, len * 0.5 - half, y, landing), (len * 0.5 + half, len - apron, landing, z)]
 	{
-		let n = ((to - from).abs() / 0.18).ceil().max(1.);
+		let n = ((to - from).abs() / riser).ceil().max(1.);
 		if (r - l) / n < 0.225 {
 			return None;
 		}

@@ -230,7 +230,7 @@ pub(super) fn build(q: &mut Quarter, plan: &HollowPlan) {
 	}
 }
 
-fn span(q: &mut Quarter, a: Vec3, b: Vec3, apron: f32, exit: f32, upper: bool, u: f32) {
+pub(super) fn span(q: &mut Quarter, a: Vec3, b: Vec3, apron: f32, exit: f32, upper: bool, u: f32) {
 	let delta = b - a;
 	let len = delta.xz().length();
 	q.section(a, delta.x.atan2(delta.z), |q| {
