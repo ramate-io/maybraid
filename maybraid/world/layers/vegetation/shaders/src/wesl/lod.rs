@@ -84,7 +84,7 @@ impl LodThresholds {
 		Self {
 			near_m: 24.0,
 			mid_m: 52.0,
-			card_m: 90.0,
+			card_m: 134.0,
 			near_density: 1.0,
 			mid_density: 0.72,
 			card_density: 0.56,

@@ -4,27 +4,27 @@ These comparisons use [7d3cfe0](https://github.com/ramate-io/maybraid/commit/7d3
 
 ## Junction on seed 71
 
-![Plan of both approaches](plan.png)
+[Plan of both approaches](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/cliff-shores/river-scale/plan.png)
 
 The last kilometre of the highlighted tributary previously stayed within 1 cm of a straight chord. The revised centreline departs from its chord by up to 57 m. Both still end at the same junction. A short sequence of collinear vertices can now take a bend while retaining its original elevation stations. Steep gradients, rock walls, lake margins and other rivers can still constrain the route.
 
-![Confluence before and after](junction.jpg)
+[Confluence before and after](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/cliff-shores/river-scale/junction.jpg)
 
-![The original river bar camera before and after](bar.jpg)
+[The original river bar camera before and after](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/cliff-shores/river-scale/bar.jpg)
 
 ## Tributary on seed 42
 
-![Headwater before and after](tributary.jpg)
+[Headwater before and after](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/cliff-shores/river-scale/tributary.jpg)
 
-[A closer look at the revised creek](creek.jpg) shows how the small channel fits the valley floor. Some banks remain angular and the water highlights still repeat in a grid.
+[A closer look at the revised creek](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/cliff-shores/river-scale/creek.jpg) shows how the small channel fits the valley floor. Some banks remain angular and the water highlights still repeat in a grid.
 
 ## Backfill at fixed channel width and path
 
-![Deposits on the larger river](deposits.png)
+[Deposits on the larger river](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/cliff-shores/river-scale/deposits.png)
 
-The two maps use the same revised regional terrain, channel geometry, levels and bank treatments. The left panel sets river sediment supply to zero. The right uses the solved supply. On a 2 m grid in the 900 × 520 m window starting at (44650, 64800), bars expose about 14,200 m² and create another 15,800 m² of raised shallows. In the [600 × 900 m window around the low camera](tributary-plan.png), starting at (45280, 63680), those figures are 4,850 m² and 8,970 m². These figures describe two selected sites. Raised shallows require over 10 cm of fill and less than 1 m of remaining water.
+The two maps use the same revised regional terrain, channel geometry, levels and bank treatments. The left panel sets river sediment supply to zero. The right uses the solved supply. On a 2 m grid in the 900 × 520 m window starting at (44650, 64800), bars expose about 14,200 m² and create another 15,800 m² of raised shallows. In the [600 × 900 m window around the low camera](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/cliff-shores/river-scale/tributary-plan.png), starting at (45280, 63680), those figures are 4,850 m² and 8,970 m². These figures describe two selected sites. Raised shallows require over 10 cm of fill and less than 1 m of remaining water.
 
-The [revised 3D view](shoal.jpg) shows the shallows. Small areas of exposed gravel are easier to distinguish in the regional map. The dry strip on the main river leaves a wet channel along the bank. Those secondary channels are gaps in sediment within a single hydraulic reach. They share its surface and flow model.
+The [revised 3D view](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/cliff-shores/river-scale/shoal.jpg) shows the shallows. Small areas of exposed gravel are easier to distinguish in the regional map. The dry strip on the main river leaves a wet channel along the bank. Those secondary channels are gaps in sediment within a single hydraulic reach. They share its surface and flow model.
 
 ## Scale survey
 

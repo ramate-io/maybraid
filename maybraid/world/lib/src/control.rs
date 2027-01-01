@@ -1,10 +1,7 @@
 //! World gameplay filter and scenery. Motor requests are declared, not applied here.
 
 use bevy::prelude::*;
-use durham::{
-	terrain_collider_covers_xz, CascadeChunk, DurhamSurface, TerrainCellLayout,
-	TerrainTrimeshCollider,
-};
+use durham::{CascadeChunk, DurhamSurface, TerrainTrimeshCollider};
 use game_commands::command::{CommandConsoleOutput, TextEntryFocus};
 use grenade_user::CookFuseHud;
 use maybraid_character_controller::{ActorControlStatus, ActorIntentEvent, CharacterIntent};
@@ -12,6 +9,7 @@ use maybraid_controllers_core::{CaptureKind, InputRouting, InputSource, ScopeOwn
 use maybraid_session::{SessionCapabilities, WorldGameplayEnabled, WorldPlaySessionEnded};
 use maybraid_skill_map::{SkillMapEnabled, SkillMapTunnelVision};
 use maybraid_sky::{SkyDome, SKY_HORIZON};
+use maybraid_spawns_support::actor::terrain_covers_capsule;
 use maybraid_virtual_pad_controller::PrimaryVirtualPad;
 use menu_components::{GameplayHud, GameplayHudVisible};
 use player::{
@@ -55,7 +53,7 @@ pub(crate) fn update_world_surface_ready(
 	streaming: Res<terrain_layer_model::TerrainStreaming<durham::Durham>>,
 	surface: DurhamSurface,
 	spawn: Res<PlayerSpawnXz>,
-	players: Query<&Transform, With<Player>>,
+	players: Query<(&Transform, Option<&LocomotionCapsule>), With<Player>>,
 	colliders: Query<&CascadeChunk, With<TerrainTrimeshCollider>>,
 	mut ready: ResMut<WorldSurfaceReady>,
 ) {
@@ -63,24 +61,20 @@ pub(crate) fn update_world_surface_ready(
 	if !streaming.enabled {
 		return;
 	}
-	let xz = discovery_xz(&spawn, &players, surface.layout());
-	let at = Vec3::new(xz.x, 0.0, xz.y);
-	let height_ready = matches!(surface.height_at(xz), Ok(Some(_)));
-	ready.0 = terrain_collider_covers_xz(at, colliders.iter()) && height_ready;
-}
-
-fn discovery_xz(
-	spawn: &PlayerSpawnXz,
-	players: &Query<&Transform, With<Player>>,
-	layout: &TerrainCellLayout,
-) -> Vec2 {
-	if let Some(xz) = spawn.0 {
-		return xz;
-	}
-	if let Ok(player) = players.single() {
-		return player.translation.xz();
-	}
-	layout.region_center_xz().xz()
+	let player = players.single().ok();
+	let xz = spawn
+		.0
+		.or_else(|| player.map(|(transform, _)| transform.translation.xz()))
+		.unwrap_or_else(|| surface.layout().region_center_xz().xz());
+	let radius = player
+		.and_then(|(_, hull)| hull)
+		.copied()
+		.unwrap_or(LocomotionCapsule::HUMANOID)
+		.radius;
+	// A single column touches the origin, but support needs all four adjoining
+	// columns. Keep loading until the same footprint used by physics is covered.
+	ready.0 = matches!(surface.height_at(xz), Ok(Some(_)))
+		&& terrain_covers_capsule(Vec3::new(xz.x, 0.0, xz.y), radius, colliders.iter());
 }
 
 type WorldOnlyPlayerQuery<'w, 's> =
@@ -383,16 +377,15 @@ mod tests {
 	use maybraid_controllers_core::InputRouter;
 
 	#[test]
-	fn surface_ready_requires_local_column() {
-		let spawn = Vec3::ZERO;
-		let local = CascadeChunk::unit_chunk();
-		let distant = CascadeChunk {
-			origin: Vec3::new(1_000.0, -2_000.0, 1_000.0),
-			size: 160.0,
-			..CascadeChunk::unit_chunk()
-		};
-		assert!(!terrain_collider_covers_xz(spawn, [&distant]));
-		assert!(terrain_collider_covers_xz(spawn, [&local]));
+	fn surface_ready_requires_the_whole_spawn_footprint() {
+		let tiles = [(0., 0.), (-160., 0.), (0., -160.), (-160., -160.)].map(|(x, z)| {
+			CascadeChunk { origin: Vec3::new(x, -2_000., z), size: 160., ..CascadeChunk::default() }
+		});
+		let radius = LocomotionCapsule::HUMANOID.radius;
+		assert!(terrain_collider_covers_xz(Vec3::ZERO, &tiles[..1]));
+		assert!(!terrain_covers_capsule(Vec3::ZERO, radius, &tiles[..3]));
+		assert!(terrain_covers_capsule(Vec3::ZERO, radius, &tiles));
+		assert!(terrain_covers_capsule(Vec3::new(12., 0., 12.), radius, &tiles[..1]));
 	}
 
 	#[test]

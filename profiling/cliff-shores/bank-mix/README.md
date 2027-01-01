@@ -6,7 +6,7 @@ The field varies from 0.15× to 1.85×. Control points are three planned channel
 
 ## Reading the result
 
-![Bank gains along a seed 71 river and relief at one bend](variation.png)
+[Bank gains along a seed 71 river and relief at one bend](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/cliff-shores/bank-mix/variation.png)
 
 The plot shows the requested detail at each outer bank. The two maps below it show the measured ground relative to resting water. Sediment supply, depth and clearance limit how much of the input signal appears at the surface. For example, the rougher side of the wide bend changes less than its multiplier suggests.
 
@@ -27,22 +27,22 @@ Durham rendered the same views at 960 × 540, res2 5, radius 3 and shader time 2
 
 | View | Seed | Cell size | Camera | Target | Vertices, before → after |
 |---|---:|---:|---|---|---:|
-| [Wide bend](trunk.jpg) | 71 | 290 | 44950, 530, 65250 | 44960, -378, 65025 | 242,311 → 235,492 |
-| [Overhead](plan.jpg) | 71 | 300 | 45520, 560, 64010 | 45580, -378, 64025 | 112,236 → 110,671 |
-| [Cliff bank](bar.jpg) | 71 | 195 | 45600, -276, 63881 | 45721, -374, 64148 | 72,519 → 72,804 |
-| [Waterline](shoal.jpg) | 71 | 185 | 44861, -262, 64985 | 45065, -387, 65136 | 127,659 → 126,864 |
-| [Rough banks](rough.jpg) | 42 | 180 | 30040, 205, 29296 | 29854, 25, 29417 | 56,269 → 56,727 |
-| [Lake beach](lake.jpg) | 71 | 180 | 100247, -492, 85837 | 100108, -556, 85628 | 57,999 → 57,999 |
-| [Inlet](cove.jpg) | 1 | 180 | 33923, 295, 4215 | 34154, 194, 4373 | 129,001 → 129,001 |
+| [Wide bend](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/cliff-shores/bank-mix/trunk.jpg) | 71 | 290 | 44950, 530, 65250 | 44960, -378, 65025 | 242,311 → 235,492 |
+| [Overhead](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/cliff-shores/bank-mix/plan.jpg) | 71 | 300 | 45520, 560, 64010 | 45580, -378, 64025 | 112,236 → 110,671 |
+| [Cliff bank](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/cliff-shores/bank-mix/bar.jpg) | 71 | 195 | 45600, -276, 63881 | 45721, -374, 64148 | 72,519 → 72,804 |
+| [Waterline](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/cliff-shores/bank-mix/shoal.jpg) | 71 | 185 | 44861, -262, 64985 | 45065, -387, 65136 | 127,659 → 126,864 |
+| [Rough banks](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/cliff-shores/bank-mix/rough.jpg) | 42 | 180 | 30040, 205, 29296 | 29854, 25, 29417 | 56,269 → 56,727 |
+| [Lake beach](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/cliff-shores/bank-mix/lake.jpg) | 71 | 180 | 100247, -492, 85837 | 100108, -556, 85628 | 57,999 → 57,999 |
+| [Inlet](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/cliff-shores/bank-mix/cove.jpg) | 1 | 180 | 33923, 295, 4215 | 34154, 194, 4373 | 129,001 → 129,001 |
 
 ### River with two rough banks
 
-![Seed 42 comparison](rough.jpg)
+[Seed 42 comparison](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/cliff-shores/bank-mix/rough.jpg)
 
 ### River with quieter margins
 
-![Seed 71 comparison](plan.jpg)
+[Seed 71 comparison](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/cliff-shores/bank-mix/plan.jpg)
 
 ### Lake beach
 
-![Seed 71 lake control](lake.jpg)
+[Seed 71 lake control](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/cliff-shores/bank-mix/lake.jpg)

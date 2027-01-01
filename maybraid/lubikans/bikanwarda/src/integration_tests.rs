@@ -68,16 +68,28 @@ fn publish_lush_origin_forest() -> anyhow::Result<HcsgStorage> {
 	let selection =
 		ForestSelection { layering: Some(LayeringKind::LushJungle), ..ForestSelection::default() };
 	storage.seed(selection, universal_bounds());
+	// The reward requires a banyan even when Lush Jungle favors another canopy.
+	let extent = ForestExtent::default_cell();
+	let mut banyan = ChicoForest::select_layering(extent, LayeringKind::LushJungle);
+	banyan.layers.upper_canopy = Some(ForestGroveKind::TradeWinds);
+	storage.publish(extent.id(), std::sync::Arc::new(banyan), extent.aabb());
 	let mut cx = GenerationContext::new(&storage);
 	let forest = cx
-		.get_or_generate::<ChicoForest>(ForestExtent::default_cell().id())
+		.get_or_generate::<ChicoForest>(extent.id())
 		.ok_or_else(|| anyhow::anyhow!("forest"))?;
 	anyhow::ensure!(forest.layers.upper_canopy == Some(ForestGroveKind::TradeWinds));
 	let region = bevy::shape::Aabb3d::from_min_max(
 		Vec3::new(1.0, 0.0, 1.0),
 		Vec3::new(99.0, 4.0, 99.0),
 	);
-	anyhow::ensure!(!cx.get_or_generate_in::<ChicoGrove>(region).is_empty());
+	let groves = cx.get_or_generate_in::<ChicoGrove>(region);
+	anyhow::ensure!(
+		groves
+			.iter()
+			.flat_map(|grove| &grove.recipes)
+			.any(|recipe| recipe.kind == ForestGroveKind::TradeWinds),
+		"the actor's grove should include a banyan recipe"
+	);
 	Ok(storage)
 }
 

@@ -13,7 +13,7 @@ use lod::hcsg::universal_bounds;
 use lod::hcsg::{self, register_session_seed, HcsgClass, PresentationPlugin, ViewerHcsgBounds};
 use urbanization_cells::{UrbanizationExtent, UrbanizationSelection};
 
-use crate::built::Built;
+use crate::built::PreparedBuilt;
 use crate::config::DevelopmentConfig;
 use crate::developments::site::AuthoredDevelopments;
 use crate::ground::RichmondGround;
@@ -53,7 +53,7 @@ impl<C: Send + Sync + 'static, G: RichmondGround> Plugin for BuiltPresentationPl
 	fn build(&self, app: &mut App) {
 		register_richmond_plugin(app);
 		register_session_seed(app, seed_richmond_hcsg_roots::<G>);
-		app.add_plugins(PresentationPlugin::<C, Built<G>>::default());
+		app.add_plugins(PresentationPlugin::<C, PreparedBuilt<G>>::default());
 	}
 }
 
@@ -262,8 +262,10 @@ mod tests {
 		let id = authored(12.0).id();
 		wait_built_development(&mut app, id)?;
 
-		let built: Vec<Id> =
-			hcsg_hosts::<Built<Ground>>(&mut app).into_iter().map(|(id, _)| id).collect();
+		let built: Vec<Id> = hcsg_hosts::<PreparedBuilt<Ground>>(&mut app)
+			.into_iter()
+			.map(|(id, _)| id)
+			.collect();
 		assert_eq!(built, vec![id]);
 		let settings: Vec<UrbanSetting> = app
 			.world_mut()
@@ -281,7 +283,9 @@ mod tests {
 	/// Presentation can defer a busy read, and the host's LOD scene spawns the setting later.
 	fn wait_built_development(app: &mut App, id: Id) -> anyhow::Result<()> {
 		SettlePresentation::layer_integration(IDLE).wait_until(app, 64, |app| {
-			hcsg_hosts::<Built<Ground>>(app).iter().any(|(host_id, _)| *host_id == id)
+			hcsg_hosts::<PreparedBuilt<Ground>>(app)
+				.iter()
+				.any(|(host_id, _)| *host_id == id)
 				&& count::<UrbanSetting>(app) > 0
 		})?;
 		Ok(())
@@ -300,12 +304,13 @@ mod tests {
 				return Err(SettleTimedOut { timeout: IDLE }.into());
 			}
 		}
-		let built = hcsg_hosts::<Built<Ground>>(app);
+		let built = hcsg_hosts::<PreparedBuilt<Ground>>(app);
 		let mut states = Vec::new();
 		for (id, _) in &built {
 			let Some(host) = app
 				.world_mut()
-				.query_filtered::<(Entity, &lod::hcsg::HcsgNode<Built<Ground>>), Allow<Disabled>>()
+				.query_filtered::<(Entity, &lod::hcsg::HcsgNode<PreparedBuilt<Ground>>), Allow<Disabled>>(
+				)
 				.iter(app.world())
 				.find_map(|(entity, node)| (node.id == *id).then_some(entity))
 			else {
@@ -341,13 +346,13 @@ mod tests {
 		settle(&mut app)?;
 		wait_built_development(&mut app, authored(12.0).id())?;
 		let padded = hcsg_hosts::<PaddedTerrain<Ground>>(&mut app);
-		let built = hcsg_hosts::<Built<Ground>>(&mut app);
+		let built = hcsg_hosts::<PreparedBuilt<Ground>>(&mut app);
 
 		seed_resources(&mut app, 20.0);
 		settle(&mut app)?;
 		let padded_after =
 			wait_replaced_hosts::<PaddedTerrain<Ground>>(&mut app, &padded, IDLE, 64)?;
-		let built_after = wait_replaced_hosts::<Built<Ground>>(&mut app, &built, IDLE, 64)?;
+		let built_after = wait_replaced_hosts::<PreparedBuilt<Ground>>(&mut app, &built, IDLE, 64)?;
 
 		for (before, after) in [(padded, padded_after), (built, built_after)] {
 			assert_eq!(after.len(), before.len());

@@ -57,7 +57,10 @@ fn mirror(
 		else {
 			continue;
 		};
-		if work.pass != TreePass::Camera || work.core || work.selection.pending {
+		if work.pass != TreePass::Camera
+			|| work.partition == Partition::Crowns
+			|| work.selection.pending
+		{
 			continue;
 		}
 		for ((key, bin), items) in &source.non_mesh_items {

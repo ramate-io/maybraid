@@ -6,29 +6,29 @@ These free-camera views use the playable world. The wide shots are from `6974a91
 
 The camera is roughly 258 m above the river. Look for the individual trunks against the upper right hillside, the transition to smaller trees near the water and gaps between the deposits on the banks. A small blue patch on the far slope only appears in the revised view. Its cause is unconfirmed.
 
-| [First look](first-look.png) | [Revised stand](delta.png) |
+| [First look](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/woodland-sightlines/overlooks/first-look.png) | [Revised stand](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/woodland-sightlines/overlooks/delta.png) |
 | --- | --- |
-| ![Crowns form a continuous edge](first-look.png) | ![Open woodland, river corridor and a grove of giants](delta.png) |
+| [Crowns form a continuous edge](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/woodland-sightlines/overlooks/first-look.png) | [Open woodland, river corridor and a grove of giants](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/woodland-sightlines/overlooks/delta.png) |
 
-| [Evening overlook](bluff.png) | [Shallows](reach.png) |
+| [Evening overlook](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/woodland-sightlines/overlooks/bluff.png) | [Shallows](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/woodland-sightlines/overlooks/reach.png) |
 | --- | --- |
-| ![Looking along the valley in late light](bluff.png) | ![Water, grass and shore stones](reach.png) |
+| [Looking along the valley in late light](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/woodland-sightlines/overlooks/bluff.png) | [Water, grass and shore stones](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/woodland-sightlines/overlooks/reach.png) |
 
-The shallows revisit the [original river camera](../river/reach.png) with a small change in aim. The shader filters narrow foam strokes before blending successive flow samples. Shore rocks use a continuous deposit field that leaves open stretches of bank. Surviving blocks still need dry ground and channel clearance.
+The shallows revisit the [original river camera](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/woodland-sightlines/river/reach.png) with a small change in aim. The shader filters narrow foam strokes before blending successive flow samples. Shore rocks use a continuous deposit field that leaves open stretches of bank. Surviving blocks still need dry ground and channel clearance.
 
-The [upland view](ridge.png) turns away from the river to check overlapping tree heights and the glades between boulder formations.
+The [upland view](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/woodland-sightlines/overlooks/ridge.png) turns away from the river to check overlapping tree heights and the glades between boulder formations.
 
-![Tree heights against the ridge](ridge.png)
+[Tree heights against the ridge](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/woodland-sightlines/overlooks/ridge.png)
 
 ## Forested valley
 
-| [First look](first-highbank.png) | [Revised skyline](highbank.png) |
+| [First look](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/woodland-sightlines/overlooks/first-highbank.png) | [Revised skyline](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/woodland-sightlines/overlooks/highbank.png) |
 | --- | --- |
-| ![The first line of massive crowns](first-highbank.png) | ![Light breaks between massive trees beyond the river](highbank.png) |
+| [The first line of massive crowns](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/woodland-sightlines/overlooks/first-highbank.png) | [Light breaks between massive trees beyond the river](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/woodland-sightlines/overlooks/highbank.png) |
 
-[The higher camera](crossing.png) shows a long, straight-sided embankment. The river remains elevated over the surrounding low ground with all 604 ground meshes present. This pass leaves the drainage graph, water levels and floodplain geometry unchanged. From this height the transition from individual crowns to the distant stand is still distinct.
+[The higher camera](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/woodland-sightlines/overlooks/crossing.png) shows a long, straight-sided embankment. The river remains elevated over the surrounding low ground with all 604 ground meshes present. This pass leaves the drainage graph, water levels and floodplain geometry unchanged. From this height the transition from individual crowns to the distant stand is still distinct.
 
-![Raised river crossing the valley](crossing.png)
+[Raised river crossing the valley](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/woodland-sightlines/overlooks/crossing.png)
 
 ## Camera poses
 

@@ -60,6 +60,30 @@ mod tests {
 	}
 
 	#[test]
+	fn indexed_full_size_crowns_preserve_the_original_surface_and_fit_the_template() {
+		use crate::layout::WoodLod;
+		use crate::template::{LeafTemplate, WoodTemplate};
+		use vegetation_shaders::wesl::tuft::tuft_vertex;
+
+		for lod in 0..3 {
+			let template = LeafTemplate::for_lod(WoodLod::from_bucket(lod).unwrap());
+			let base = template.index_count() + 12;
+			let slots = template.draw_vertices(true).len() / WoodTemplate::VERTEX_STRIDE as usize;
+			for (i, index) in indices(lod).into_iter().enumerate() {
+				assert!(((base + index) as usize) < slots);
+				for seed in [0, 71, u32::MAX] {
+					for flat in [false, true] {
+						assert_eq!(
+							tuft_vertex(seed, flat, lod, i as u32),
+							tuft_vertex(seed, flat, lod, index)
+						);
+					}
+				}
+			}
+		}
+	}
+
+	#[test]
 	fn visible_matches_depth_ranges() {
 		for (body, fringe, expected) in [
 			(false, false, Some(FULL)),

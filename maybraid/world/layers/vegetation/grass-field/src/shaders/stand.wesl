@@ -10,6 +10,16 @@ const GROUND_STROKE: u32 = 0x40000000u;
 
 const FADE_START: f32 = 0.80;
 
+// (ground wash, first upright card). Only the spear and reed forms of
+// generated beds trade some of the wash for one longer-lived silhouette.
+// Stable per-site ranks spread the final fade across the outer ring.
+fn bed_ranges(form: f32, rank: f32, drop: f32, limit: f32) -> vec2<f32> {
+    if (form >= 4.0 && form < 12.0 && limit > drop) {
+        return vec2<f32>(drop * 0.68, mix(limit, drop, rank));
+    }
+    return vec2<f32>(drop);
+}
+
 fn stroke_radius(spread: f32, distance_m: f32, drop_m: f32) -> f32 {
     let far = 1.0 - smoothstep(drop_m * FADE_START, drop_m, distance_m);
     return clamp(spread * 1.32, 1.5, 3.1) * smoothstep(12.0, 34.0, distance_m) * far;

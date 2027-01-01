@@ -248,6 +248,48 @@ mod tests {
 	}
 
 	#[test]
+	fn palm_tips_rise_at_the_top_and_hang_below_without_extra_fronds() {
+		use crate::{DatePalmParams, WaialeaPalmParams};
+		use vegetation_components::VegetationComponents;
+
+		for seed in 0..16 {
+			let mut waialea = WaialeaPalmParams::unit_from_num(seed);
+			let mut date = DatePalmParams::unit_from_num(seed);
+			waialea.geometry.crown.ring_count = 2 + seed % 3;
+			date.geometry.crown.ring_count = 3 + seed % 4;
+			for (tree, rings, per_ring, pairs) in [
+				(
+					waialea.build().analytic_fronds(),
+					waialea.geometry.crown.ring_count,
+					waialea.geometry.crown.fronds_per_ring,
+					14,
+				),
+				(
+					date.build().analytic_fronds(),
+					date.geometry.crown.ring_count,
+					date.geometry.crown.fronds_per_ring,
+					16,
+				),
+			] {
+				let curves = tree.expect("analytic palm");
+				assert_eq!(curves.len(), (rings * per_ring) as usize);
+				let top = curves.iter().map(|f| f.origin.y).fold(f32::NEG_INFINITY, f32::max);
+				let bottom = curves.iter().map(|f| f.origin.y).fold(f32::INFINITY, f32::min);
+				assert!(top > bottom);
+				for f in curves {
+					assert_eq!(f.leaflet_count, pairs);
+					let rise = f.forward.y * f.length - f.up.y * f.droop;
+					if f.origin.y == top {
+						assert!(rise > 0.2 * f.length);
+					} else if f.origin.y == bottom {
+						assert!(rise < -0.2 * f.length);
+					}
+				}
+			}
+		}
+	}
+
+	#[test]
 	fn high_waialea_rachis_tips_hang() -> Result<()> {
 		use crate::waialea_palm::WaialeaPalmParams;
 		use lod::scene::LodSceneLevel;

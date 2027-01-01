@@ -702,7 +702,7 @@ mod tests {
 			water_level: Some(-400.),
 			support: -412.,
 		};
-		let data = encode(&Patch { owner: b.id.owner, blocks: vec![b], overflow: 0 });
+		let data = encode(&Patch { owner: b.id.owner, blocks: vec![b], dunes: None, overflow: 0 });
 		assert_eq!(&data[12..16], &2f32.to_le_bytes());
 		assert_eq!(&data[52..56], &(-400f32).to_le_bytes());
 		assert_eq!(&data[60..64], &(-412f32).to_le_bytes());

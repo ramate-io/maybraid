@@ -165,9 +165,30 @@ Choose one camera path at launch with `MAYBRAID_FOLIAGE_PATH`.
 | --- | --- |
 | `reference` | Original procedural hash and cutouts in one draw per LOD |
 | `single` | Filtered paint and cutouts in one draw per LOD |
-| `depth` (default for one sample) | Write cutout depth for all LODs, then shade at equal depth |
+| `fronds` | Shade foliage in one pass and submit straight fronds with four triangles per instance |
+| `depth` | Write cutout depth for all LODs, then shade at equal depth |
 
-The split path adds three indirect draws within the same opaque item. It
+Single-sample GPU cameras on Apple silicon Macs default to `fronds`.
+Other single-sample cameras default to `depth`. Set the value explicitly
+when reproducing older profiles. With `fronds`, wood still participates
+in the shared depth prepass. Foliage writes depth during its color pass.
+
+The straight frond kits use only the first 12 indices of the general
+432, 228 or 120 index template. Selection packs these records from the
+back of the input-sized range of each LOD list. Analytic palms and other
+ordinary kits grow from the front. The camera reserves up to 65,536 extra
+slots per list for broadleaf crowns. These draws reuse the crown index
+buffer at full size, so coincident poles, rings and spray corners share
+vertices. Any crown beyond the available space uses the ordinary draw.
+Every input can contribute to at most one range.
+
+Three indirect draws per specialized range use base vertex offsets to
+address the same template. Wind, surface size and cutouts are unchanged.
+With `MAYBRAID_TREE_AUDIT=1`, add `foliage`, `fronds` and `indexed` per
+band to compare with `depth`. The separate `core` experiment reserves
+the back range for broadleaf crowns instead.
+
+The `depth` path adds three indirect draws within the same opaque item. It
 reuses the selected lists, argument buffers and invariant vertex shader.
 The first pass masks all color writes. The second uses read-only depth and
 has no discard. Both pipelines must be ready before either draw runs.

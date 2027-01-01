@@ -180,6 +180,8 @@ pub struct GrassPatchHeader {
 
 impl GrassPatchHeader {
 	pub const FLAG_ACTIVE: u32 = 1 << 0;
+	/// Population can emit reeds or elephant grass, including at a wet margin.
+	pub const FLAG_TALL_BEDS: u32 = 1 << 1;
 
 	pub fn is_active(self) -> bool {
 		self.flags & Self::FLAG_ACTIVE != 0

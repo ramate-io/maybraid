@@ -72,7 +72,7 @@ Each seed starts a new HCSG session, then shares that session across its four do
 
 | PR #1698 baseline, 1.8 m above ground | Refinement, 1.8 m above ground |
 | --- | --- |
-| ![Baseline crest pinnacles](evidence/before-crest-player-frame-00000.png) | ![Refined crest slopes](evidence/after-crest-player-frame-00000.png) |
+| [Baseline crest pinnacles](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/world-refinement/evidence/before-crest-player-frame-00000.png) | [Refined crest slopes](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/world-refinement/evidence/after-crest-player-frame-00000.png) |
 
 The baseline crest scout and true player-height captures show tall narrow pinnacles and wall-like slopes. The refined scene instead shows continuous sloping ground and rounded ridges without those extreme needles. This agrees with the reduced Jersey displacement and sampled slope distributions. Local relief remains; the change is not a flat replacement surface.
 

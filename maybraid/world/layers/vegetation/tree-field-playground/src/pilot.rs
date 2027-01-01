@@ -1448,7 +1448,8 @@ mod tests {
 	fn gpu_capture_inventory_and_colliders_do_not_sample_palm_fronds() -> anyhow::Result<()> {
 		let tile = grown_tile(ForestGroveKind::PalmShade, Vec3::ZERO);
 		let plants = capture_plants(&tile, true);
-		assert_eq!(plants.len(), 4);
+		assert!(!plants.is_empty(), "the palm fixture must exercise analytic fronds");
+		assert_eq!(plants.len(), tile.plant_sites().len());
 		for plant in &plants {
 			assert!(plant.foliage.is_empty(), "GPU capture generated sampled palm foliage");
 			assert!(plant.fronds.as_ref().is_some_and(|curves| !curves.is_empty()));

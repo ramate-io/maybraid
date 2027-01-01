@@ -2,7 +2,7 @@
 
 The [previous audit](../river-widths/README.md#where-water-rises) found 250 rises over 2 cm in 10,093 exposed pairs. Every reversal involved overlapping reaches. The new planner settles river connections before it assigns the final elevations and catchment areas. At the old seed 42 crossing, water now drops 2.7 mm between the two historical coordinates. The old rise was 48.49 m. The tributary now joins the receiving river upstream of those coordinates.
 
-![The former crossing on seed 42 becomes a confluence](seed42-24482.png)
+[The former crossing on seed 42 becomes a confluence](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/hydrology-contract/seed42-24482.png)
 
 ## What the planner enforces
 
@@ -32,23 +32,23 @@ Each pair uses the same center, extent and 512 × 512 sampling on both builds. L
 
 | View | XZ center and width in metres | What changed |
 | --- | --- | --- |
-| [Seed 42](seed42-24482.png) | (24482, 3264), 1300 | The tributary ends at the receiver. The junction is still quite angular. |
-| [Seed 256](seed256-26000.png) | (26000, 14000), 3300 | The larger river now joins a different receiver outside this frame. The winding stream remains. |
-| [Seed 127](seed127-16780.png) | (16780, 6630), 1730 | The former oxbow is absent here. |
-| [Seed 256](seed256-34800.png) | (34800, 12400), 2050 | This former branch is gone. Other bends retain connected side channels. |
-| [Seed 314](seed314-27150.png) | (27150, 6070), 1570 | A new branch splits off and rejoins the parent river. |
+| [Seed 42](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/hydrology-contract/seed42-24482.png) | (24482, 3264), 1300 | The tributary ends at the receiver. The junction is still quite angular. |
+| [Seed 256](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/hydrology-contract/seed256-26000.png) | (26000, 14000), 3300 | The larger river now joins a different receiver outside this frame. The winding stream remains. |
+| [Seed 127](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/hydrology-contract/seed127-16780.png) | (16780, 6630), 1730 | The former oxbow is absent here. |
+| [Seed 256](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/hydrology-contract/seed256-34800.png) | (34800, 12400), 2050 | This former branch is gone. Other bends retain connected side channels. |
+| [Seed 314](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/hydrology-contract/seed314-27150.png) | (27150, 6070), 1570 | A new branch splits off and rejoins the parent river. |
 
-The white box marks the [seed 256 close-up](seed256-26000.png). Orange traces the same upstream reach key in each export. Dots mark downstream endpoints. The new route joins another receiver near the upper right. Lake interiors contain several flat links that share one level. The diagram shows the graph centerlines, with stroke widths exaggerated for visibility.
+The white box marks the [seed 256 close-up](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/hydrology-contract/seed256-26000.png). Orange traces the same upstream reach key in each export. Dots mark downstream endpoints. The new route joins another receiver near the upper right. Lake interiors contain several flat links that share one level. The diagram shows the graph centerlines, with stroke widths exaggerated for visibility.
 
-![The rerouted river and winding stream across seed 256](seed256-network.png)
+[The rerouted river and winding stream across seed 256](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/hydrology-contract/seed256-network.png)
 
-![A new side channel on seed 314](seed314-27150.png)
+[A new side channel on seed 314](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/hydrology-contract/seed314-27150.png)
 
 ## Cascade review
 
 Two sites passed the grade, terrain support and spacing checks. Seed 127 drops 147 m over about 162 m. Seed 4096 drops 345 m over about 628 m. Both remain sloping cascades. The comparison below shows the modest change in bank shape and turbulence at the foot of the longer descent. The flow still looks quite straight. The renderer does not generate a detached falling sheet or airborne spray.
 
-![Matched Durham render of the seed 4096 cascade](seed4096-cascade.png)
+[Matched Durham render of the seed 4096 cascade](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/hydrology-contract/seed4096-cascade.png)
 
 The renderer used software Vulkan. Both captures used the same camera and shader time. The cascade and the first four map pairs were captured before the final smoothing pass on side-channel interiors. That pass affects other locations. The seed 314 map includes the smoothing pass.
 

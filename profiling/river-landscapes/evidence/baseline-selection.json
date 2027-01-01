@@ -271,9 +271,9 @@
     }
   ],
   "existing_baseline_maps": {
-    "42": "../../world-refinement/evidence/meanders-after-seed42-drainage-wet.png",
-    "71": "../../world-refinement/evidence/meanders-after-seed71-drainage-wet.png",
-    "127": "../../world-refinement/evidence/meanders-after-seed127-drainage-wet.png",
-    "256": "../../world-refinement/evidence/meanders-after-seed256-drainage-wet.png"
+    "42": "https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/world-refinement/evidence/meanders-after-seed42-drainage-wet.png",
+    "71": "https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/world-refinement/evidence/meanders-after-seed71-drainage-wet.png",
+    "127": "https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/world-refinement/evidence/meanders-after-seed127-drainage-wet.png",
+    "256": "https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/world-refinement/evidence/meanders-after-seed256-drainage-wet.png"
   }
 }

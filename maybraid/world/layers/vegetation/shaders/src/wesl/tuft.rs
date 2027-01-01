@@ -159,8 +159,9 @@ pub fn conifer_tuft_vertex(seed: u32, lod: u32, index: u32) -> TuftVertex {
 		+ hash_u32_to_unit(seed) * std::f32::consts::TAU;
 	let radial = Vec3::new(angle.cos(), 0.0, angle.sin());
 	let side = Vec3::new(-angle.sin(), 0.0, angle.cos());
-	let reach = 0.66 - tier as f32 * 0.15;
-	let lift = 0.20 + tier as f32 * 0.04;
+	let vigor = hash_u32_to_unit(seed ^ (spoke * 7919));
+	let reach = 0.60 + 0.14 * vigor - tier as f32 * 0.14;
+	let lift = 0.25 - 0.18 * vigor + tier as f32 * 0.06;
 	let along = (radial * reach + Vec3::Y * lift).normalize();
 	let facing = side.cross(along).normalize();
 	let roll: f32 = if spoke % 2 == 0 { 0.52 } else { -0.52 };
@@ -170,7 +171,7 @@ pub fn conifer_tuft_vertex(seed: u32, lod: u32, index: u32) -> TuftVertex {
 	let t = uv.y;
 	let arch = (t * std::f32::consts::PI).sin();
 	let root = Vec3::Y * (-0.50 + tier as f32 * 0.38) + radial * 0.035;
-	let width = (0.20 - tier as f32 * 0.03) * (1.0 - 0.45 * t);
+	let width = (0.31 - tier as f32 * 0.047) * (1.0 - 0.39 * t);
 	let position = root
 		+ radial * (reach * t)
 		+ Vec3::Y * (lift * t)

@@ -83,7 +83,11 @@ pub fn grass_patch_visible(
 		return None;
 	}
 	let camera = view.world_position.truncate();
-	grove_lod_band(aabb_nearest_distance(aabb_min, aabb_max, camera), thresholds, previous)
+	let mut bands = thresholds;
+	if header.flags & GrassPatchHeader::FLAG_TALL_BEDS != 0 {
+		bands.card_m = bands.card_m.max(view.counts.w);
+	}
+	grove_lod_band(aabb_nearest_distance(aabb_min, aabb_max, camera), bands, previous)
 }
 
 /// Map a flat work index into a catalog item index within visible grove spans.
@@ -284,6 +288,47 @@ mod tests {
 			cull_woody_groves(&toward, thresholds, [(GroveId(1), grove)], &|_| None, 0.5).len(),
 			1
 		);
+	}
+
+	#[test]
+	fn only_tall_populations_keep_the_outer_card_band() {
+		use crate::{
+			GrassCatalogOp, GrassField, GrassFieldSettings, GrassGroveCatalog, GrassHabitat,
+			GrassPatch,
+		};
+		use std::sync::Arc;
+		let thresholds = LodThresholds::grove_grass();
+		let mut view = look(Vec3::ZERO, Vec3::Z, thresholds);
+		view.counts.w = 200.0;
+		let settings = GrassFieldSettings::default();
+		let mut catalog = GrassGroveCatalog::render();
+		use GrassHabitat::*;
+		for (habitat, wet, extends) in [
+			(Meadow, false, false),
+			(Tropical, false, false),
+			(Tall, false, true),
+			(Monster, false, true),
+			(Dry, true, true),
+		] {
+			let patch = GrassPatch::population_with_water(
+				bevy::math::Vec2::new(-16.0, 180.0),
+				32.,
+				9,
+				[habitat; 9],
+				|p| Some((0., wet && p.x > 0.)),
+			);
+			let field = Arc::new(GrassField::rebuild([&patch], &settings));
+			catalog
+				.apply([GrassCatalogOp::Admit { id: GroveId(1), field, truncated_plants: 0 }], 1);
+			let (_, header) = catalog.live_patches().next().expect("admitted grass patch");
+			assert_eq!(grass_patch_visible(&view, thresholds, &header, None), extends.then_some(2));
+			let mut ordinary = view;
+			ordinary.counts.w = 0.;
+			assert_eq!(grass_patch_visible(&ordinary, thresholds, &header, None), None);
+			let mut distant = view;
+			distant.world_position.z = -65.;
+			assert_eq!(grass_patch_visible(&distant, thresholds, &header, Some(2)), None);
+		}
 	}
 
 	#[test]

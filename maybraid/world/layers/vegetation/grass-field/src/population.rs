@@ -130,6 +130,15 @@ impl GrassPatch {
 }
 
 impl Population {
+	pub(crate) fn has_tall_beds(&self) -> bool {
+		!self.debug
+			&& (self
+				.habitats
+				.iter()
+				.any(|h| matches!(h, GrassHabitat::Tall | GrassHabitat::Monster))
+				|| self.wet.iter().any(|word| *word != 0))
+	}
+
 	pub(crate) fn bounds(&self, settings: &GrassFieldSettings) -> GrassBounds {
 		// The tallest colony (monster) is bounded by 6 m, with a 2.5 m
 		// footprint plus a margin for width, wind and player displacement.

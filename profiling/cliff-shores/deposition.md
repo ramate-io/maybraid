@@ -35,9 +35,9 @@ Each pair uses the same camera, terrain grid, cell size, shader time and capture
 
 | Site | Seed | Cell size | Camera | Target |
 |---|---:|---:|---|---|
-| [River bar](deposit-bar.jpg) | 71 | 195 | 45600, −276, 63881 | 45721, −374, 64148 |
-| [Inlet](deposit-cove.jpg) | 1 | 180 | 33923, 295, 4215 | 34154, 194, 4373 |
-| [Lake beach](deposit-lake.jpg) | 71 | 180 | 100247, −492, 85837 | 100108, −556, 85628 |
-| [Cliff](deposit-close.jpg) | 71 | 160 | 23955, 121, 139241 | 23915, 24, 139042 |
+| [River bar](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/cliff-shores/deposit-bar.jpg) | 71 | 195 | 45600, −276, 63881 | 45721, −374, 64148 |
+| [Inlet](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/cliff-shores/deposit-cove.jpg) | 1 | 180 | 33923, 295, 4215 | 34154, 194, 4373 |
+| [Lake beach](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/cliff-shores/deposit-lake.jpg) | 71 | 180 | 100247, −492, 85837 | 100108, −556, 85628 |
+| [Cliff](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/cliff-shores/deposit-close.jpg) | 71 | 160 | 23955, 121, 139241 | 23915, 24, 139042 |
 
 Use the Durham playground capture command with the values above and `--width 960 --height 540 --res2 5 --radius 3 --time 2 --warmup-seconds 6`.

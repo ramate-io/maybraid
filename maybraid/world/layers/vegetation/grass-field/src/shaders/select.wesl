@@ -1,6 +1,6 @@
 //! Per-blade visibility, nested density, and LOD. Compacts survivors into per-LOD lists.
 
-import vegetation_grass_field::shaders::stand::{POPULATION_BIAS, HABITAT_MARK, GROUND_STROKE, bed_lanes};
+import vegetation_grass_field::shaders::stand::{POPULATION_BIAS, HABITAT_MARK, GROUND_STROKE, bed_lanes, bed_ranges};
 import vegetation_shaders::wesl::lod::{catalog_select_index, lod_bucket, nested_keep, outside_view, LodThresholds};
 import vegetation_shaders::wesl::layout::{BladeDescriptor, GrassViewUniform};
 import vegetation_shaders::wesl::wind::max_wind_displacement_m;
@@ -148,13 +148,21 @@ fn select(
     // The distant wash uses one two-triangle card per colony. Reserve a
     // card-list slot independently of blade thinning. The address has < 25
     // bits even at maximum arena size. Bit 30 tags this unexpanded card.
+    let ranges = bed_ranges(blade.shape.y,blade.shape.w,breaks.z,view.counts.w);
     if (bed && blade.palette.w < -0.4) {
-        if (distance_m > 12.0 && distance_m < view.lod_distances.w && quota > 1u) {
+        if (distance_m > 12.0 && distance_m < ranges.x && quota > 1u) {
             append_lanes(2u, GROUND_STROKE | blade_index, 1u, capacity);
             if (bucket == 2u) { quota -= 1u; }
         }
     }
-    if (bucket > 2u) { return; }
+    // Continue lane zero alone past the regular cutoff. It still consumes
+    // one site quota and uses the existing two-triangle card draw.
+    let keep_tip = bed && ranges.y > breaks.z && distance_m < ranges.y
+        && blade.shape.w < 4.0 * view.lod_density.z;
+    if (bucket > 2u) {
+        if (keep_tip) { append_lanes(2u, 0x80000000u | (blade_index << 6u), 1u, capacity); }
+        return;
+    }
     let density = saturate(view.lod_density[bucket]);
     if (!bed && !nested_keep(blade.shape.w, density)) { return; }
     if (blade.palette.w < 0.0) {
@@ -166,6 +174,7 @@ fn select(
             // rounding preserves the expected budget for fractional counts.
             let exact = min(f32(lanes), bed_lanes(bucket,distance_m,breaks,view.lod_density.xyz));
             lanes = u32(exact) + u32(blade.shape.w < fract(exact));
+            if (bucket == 2u && keep_tip) { lanes = max(1u, lanes); }
         }
         append_lanes(bucket, 0x80000000u | (blade_index << 6u), lanes, capacity);
     } else {

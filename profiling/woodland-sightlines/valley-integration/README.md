@@ -8,16 +8,16 @@ The long raised embankment disappears in the first view. The channel now follows
 
 | Woodland baseline | Integrated valleys |
 | --- | --- |
-| [![Raised crossing](../overlooks/crossing.png)](../overlooks/crossing.png) | [![River below the forest](crossing.png)](crossing.png) |
-| [![Old golden-hour view](../overlooks/highbank.png)](../overlooks/highbank.png) | [![Exposed right wall](highbank.png)](highbank.png) |
+| [Raised crossing](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/woodland-sightlines/overlooks/crossing.png) | [River below the forest](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/woodland-sightlines/valley-integration/crossing.png) |
+| [Old golden-hour view](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/woodland-sightlines/overlooks/highbank.png) | [Exposed right wall](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/woodland-sightlines/valley-integration/highbank.png) |
 
-[![Looking upstream at golden hour](upstream.png)](upstream.png)
+[Looking upstream at golden hour](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/woodland-sightlines/valley-integration/upstream.png)
 
-| [Terrace](terrace.png) | [Downstream meadow](meadow.png) |
+| [Terrace](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/woodland-sightlines/valley-integration/terrace.png) | [Downstream meadow](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/woodland-sightlines/valley-integration/meadow.png) |
 | --- | --- |
-| ![High terrace above the water](terrace.png) | ![Open bend below the cliffs](meadow.png) |
+| [High terrace above the water](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/woodland-sightlines/valley-integration/terrace.png) | [Open bend below the cliffs](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/woodland-sightlines/valley-integration/meadow.png) |
 
-[Water level view](bend.png) shows the abrupt left bank and the transition to a shallower right bank. Some trees appear perched on steep rock.
+[Water level view](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/woodland-sightlines/valley-integration/bend.png) shows the abrupt left bank and the transition to a shallower right bank. Some trees appear perched on steep rock.
 
 ## Second inlet
 
@@ -25,13 +25,13 @@ The original shallows camera now looks down on the inlet from far above it. A na
 
 | Woodland baseline | Integrated valleys |
 | --- | --- |
-| [![Original open woodland](../overlooks/delta.png)](../overlooks/delta.png) | [![Lower inlet at noon](delta.png)](delta.png) |
-| [![Original shallows](../overlooks/reach.png)](../overlooks/reach.png) | [![Looking down on the inlet and ridge](reach.png)](reach.png) |
-| [![Original evening overlook](../overlooks/bluff.png)](../overlooks/bluff.png) | [![Inlet in evening light](bluff.png)](bluff.png) |
+| [Original open woodland](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/woodland-sightlines/overlooks/delta.png) | [Lower inlet at noon](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/woodland-sightlines/valley-integration/delta.png) |
+| [Original shallows](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/woodland-sightlines/overlooks/reach.png) | [Looking down on the inlet and ridge](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/woodland-sightlines/valley-integration/reach.png) |
+| [Original evening overlook](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/woodland-sightlines/overlooks/bluff.png) | [Inlet in evening light](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/woodland-sightlines/valley-integration/bluff.png) |
 
-| [Inlet near water level](shallows.png) | [Looking up the falls](falls.png) |
+| [Inlet near water level](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/woodland-sightlines/valley-integration/shallows.png) | [Looking up the falls](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/woodland-sightlines/valley-integration/falls.png) |
 | --- | --- |
-| ![Shallows and deposited stones](shallows.png) | ![Drop between the cliff and the thin wall](falls.png) |
+| [Shallows and deposited stones](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/woodland-sightlines/valley-integration/shallows.png) | [Drop between the cliff and the thin wall](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/woodland-sightlines/valley-integration/falls.png) |
 
 The sharp wall on the right is visible both from above and from the foot of the falls. The crest and white streaks across the falling water still look abrupt.
 
@@ -54,14 +54,14 @@ Use fresh saves and start the game with `--agent-diagnostics --agent-exclusive -
 
 | View | Start | Sky | X Y Z yaw pitch |
 | --- | --- | --- | --- |
-| [crossing](crossing.png) | valley | Noon | `21512 109 20613 -2.064254 -0.422747` |
-| [highbank](highbank.png) | valley | Golden | `21681 33 20768 1.052792 -0.194466` |
-| [upstream](upstream.png) | valley | Golden | `21681 -210 20768 1.205 -0.36` |
-| [terrace](terrace.png) | valley | Noon | `21464 -361 20748 -1.596813 -0.247551` |
-| [bend](bend.png) | valley | Noon | `21638 -425 20657 -1.89 -0.112` |
-| [meadow](meadow.png) | valley | Noon | `21852 -375 20810 -2.28287 -0.139858` |
-| [delta](delta.png) | woodland | Noon | `37519 156 25271 -1.237552 -0.470694` |
-| [reach](reach.png) | woodland | Noon | `37685 -66 25185 2.201876 -0.401361` |
-| [bluff](bluff.png) | woodland | Golden | `37652 -8 25148 2.344470 -0.180407` |
-| [shallows](shallows.png) | woodland | Noon | `37685 -442 25189 -1.14 -0.11` |
-| [falls](falls.png) | cascade | Noon | `37415 -420 25398 2.15 0.19` |
+| [crossing](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/woodland-sightlines/valley-integration/crossing.png) | valley | Noon | `21512 109 20613 -2.064254 -0.422747` |
+| [highbank](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/woodland-sightlines/valley-integration/highbank.png) | valley | Golden | `21681 33 20768 1.052792 -0.194466` |
+| [upstream](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/woodland-sightlines/valley-integration/upstream.png) | valley | Golden | `21681 -210 20768 1.205 -0.36` |
+| [terrace](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/woodland-sightlines/valley-integration/terrace.png) | valley | Noon | `21464 -361 20748 -1.596813 -0.247551` |
+| [bend](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/woodland-sightlines/valley-integration/bend.png) | valley | Noon | `21638 -425 20657 -1.89 -0.112` |
+| [meadow](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/woodland-sightlines/valley-integration/meadow.png) | valley | Noon | `21852 -375 20810 -2.28287 -0.139858` |
+| [delta](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/woodland-sightlines/valley-integration/delta.png) | woodland | Noon | `37519 156 25271 -1.237552 -0.470694` |
+| [reach](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/woodland-sightlines/valley-integration/reach.png) | woodland | Noon | `37685 -66 25185 2.201876 -0.401361` |
+| [bluff](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/woodland-sightlines/valley-integration/bluff.png) | woodland | Golden | `37652 -8 25148 2.344470 -0.180407` |
+| [shallows](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/woodland-sightlines/valley-integration/shallows.png) | woodland | Noon | `37685 -442 25189 -1.14 -0.11` |
+| [falls](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/woodland-sightlines/valley-integration/falls.png) | cascade | Noon | `37415 -420 25398 2.15 0.19` |

@@ -361,7 +361,8 @@ mod tests {
 	#[test]
 	fn typical_lush_jungle_keeps_canopy() -> Result<()> {
 		let layers = LayeringKind::LushJungle.layering().typical_layers();
-		assert_eq!(layers.upper_canopy, Some(ForestGroveKind::TradeWinds));
+		assert_eq!(layers.upper_canopy, Some(ForestGroveKind::PalmShade));
+		assert_eq!(layers.lower_canopy, Some(ForestGroveKind::UnendingJungle));
 		assert!(layers.tufts.is_some());
 		Ok(())
 	}

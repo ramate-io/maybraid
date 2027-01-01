@@ -3,18 +3,29 @@
 use bevy::prelude::*;
 use chunk::cascade::CascadeChunk;
 
+/// Check the full XZ footprint against cooked terrain, including seams and LOD cutouts.
+/// Callers select the eligible colliders. This does not validate the standing pose.
+pub fn terrain_covers_capsule<'a>(
+	position: Vec3,
+	radius: f32,
+	chunks: impl IntoIterator<Item = &'a CascadeChunk>,
+) -> bool {
+	Footprint::capsule(position, radius)
+		.covered_by(chunks.into_iter().flat_map(Footprint::chunk).flatten())
+}
+
 #[derive(Clone, Copy)]
-pub(super) struct Footprint {
+struct Footprint {
 	min: Vec2,
 	max: Vec2,
 }
 
 impl Footprint {
-	pub(super) fn capsule(position: Vec3, radius: f32) -> Self {
+	fn capsule(position: Vec3, radius: f32) -> Self {
 		Self { min: position.xz() - Vec2::splat(radius), max: position.xz() + Vec2::splat(radius) }
 	}
 
-	pub(super) fn chunk(chunk: &CascadeChunk) -> [Option<Self>; 4] {
+	fn chunk(chunk: &CascadeChunk) -> [Option<Self>; 4] {
 		let min = chunk.origin.xz();
 		let max = min + chunk.extent_vec().xz();
 		if !min.is_finite() || !max.is_finite() || !min.cmplt(max).all() {
@@ -44,7 +55,7 @@ impl Footprint {
 		.map(|(min, max)| min.cmplt(max).all().then_some(Self { min, max }))
 	}
 
-	pub(super) fn covered_by(self, chunks: impl IntoIterator<Item = Self>) -> bool {
+	fn covered_by(self, chunks: impl IntoIterator<Item = Self>) -> bool {
 		let mut uncovered = vec![self];
 		let mut remaining = Vec::new();
 		for chunk in chunks {

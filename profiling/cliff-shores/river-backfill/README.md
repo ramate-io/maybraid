@@ -8,18 +8,18 @@ In a 2 m grid survey of two seed 71 patches, compare against this branch with or
 
 | View | Base | Backfill |
 |---|---:|---:|
-| [Creek · seed 42](tributary.jpg) | 330,908 | 330,908 |
-| [Junction · seed 71](junction.jpg) | 402,002 | 401,942 |
-| [Wide river · seed 71](bar.jpg) | 346,180 | 346,212 |
+| [Creek · seed 42](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/cliff-shores/river-backfill/tributary.jpg) | 330,908 | 330,908 |
+| [Junction · seed 71](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/cliff-shores/river-backfill/junction.jpg) | 402,002 | 401,942 |
+| [Wide river · seed 71](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/cliff-shores/river-backfill/bar.jpg) | 346,180 | 346,212 |
 
 ## Creek · seed 42
 
-![Creek · seed 42 with #1709 above River backfill](tributary.jpg)
+[Creek · seed 42 with #1709 above River backfill](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/cliff-shores/river-backfill/tributary.jpg)
 
 ## Junction · seed 71
 
-![Junction · seed 71 with #1709 above River backfill](junction.jpg)
+[Junction · seed 71 with #1709 above River backfill](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/cliff-shores/river-backfill/junction.jpg)
 
 ## Wide river · seed 71
 
-![Wide river · seed 71 with #1709 above River backfill](bar.jpg)
+[Wide river · seed 71 with #1709 above River backfill](https://github.com/ramate-io/maybraid/blob/ae70cf28c5962cace65a1f9ac65e1d3d35854c82/profiling/cliff-shores/river-backfill/bar.jpg)

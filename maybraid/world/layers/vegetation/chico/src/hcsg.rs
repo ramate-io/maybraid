@@ -820,7 +820,7 @@ mod tests {
 			let region = Aabb3d::from_min_max(tile.min(), tile.max());
 			let surface = GroundSurface::<Urban>::generate(&mut cx, region);
 			for grown in &node.value.tiles {
-				let ForestGroveTile::TradeWinds(grove) = grown else {
+				let ForestGroveTile::PalmShade(grove) = grown else {
 					continue;
 				};
 				for plant in grove.plants.iter() {
@@ -833,7 +833,7 @@ mod tests {
 				}
 			}
 		}
-		assert!(checked > 0, "the upper canopy grows trade winds");
+		assert!(checked > 0, "the jungle upper canopy grows palms");
 		Ok(())
 	}
 

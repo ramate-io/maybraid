@@ -31,4 +31,3 @@ region=shoulder seed=256 center=Vec2(9109.102, 20237.787) domain=2000m occupied_
 test terrain::regional::tests::regional_diagnostic ... ok
 
 test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 104 filtered out; finished in 10.76s
-

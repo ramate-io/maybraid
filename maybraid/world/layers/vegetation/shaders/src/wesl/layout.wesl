@@ -48,7 +48,7 @@ struct GrassViewUniform {
     lod_distances: vec4<f32>,
     /// x = near density, y = mid, z = card, w = min height px.
     lod_density: vec4<f32>,
-    /// x = blade count, y = capacity per LOD list, z = light x, w = light y (z in extras).
+    /// x = blade count, y = capacity per LOD list, z = parting strength, w = tall bed range (grass).
     counts: vec4<f32>,
     light_direction: vec4<f32>,
 }
