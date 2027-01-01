@@ -403,7 +403,7 @@ mod tests {
 		Inventory {
 			items: vec![item],
 			clothing: Vec::new(),
-			weapons: vec![0],
+			weapons: vec![0.into()],
 			skills: Vec::new(),
 			tanzes: Vec::new(),
 		}
@@ -515,7 +515,7 @@ mod tests {
 		let inventory = Inventory {
 			items: vec![InventoryItem::Fisticuffs, InventoryItem::firearm(FirearmMesh::Bullpup)],
 			clothing: Vec::new(),
-			weapons: vec![0, 1],
+			weapons: vec![0.into(), 1.into()],
 			skills: Vec::new(),
 			tanzes: Vec::new(),
 		};
@@ -647,7 +647,7 @@ mod tests {
 				),
 			],
 			clothing: vec![1],
-			weapons: vec![0],
+			weapons: vec![0.into()],
 			skills: Vec::new(),
 			tanzes: Vec::new(),
 		};
@@ -894,7 +894,7 @@ mod tests {
 		let inventory = Inventory {
 			items: vec![InventoryItem::Fisticuffs],
 			clothing: Vec::new(),
-			weapons: vec![0],
+			weapons: vec![0.into()],
 			skills: Vec::new(),
 			tanzes: Vec::new(),
 		};

@@ -1,11 +1,14 @@
 //! Deterministic orientation study using the routed controller and Kin renderer.
 //! cargo run -p fisticuffs-user --example paired -- /path/to/frames
+//! Append --pair tidebreakers, --pair red-court or --pair night-orchard.
+//! Use --rack to capture all six new blades at the same scale.
 //! Append --steps for the footwork study on a marked practice floor.
 use avian3d::prelude::LinearVelocity;
 use bevy::{
 	prelude::*,
 	render::view::screenshot::{save_to_disk, Screenshot, ScreenshotCaptured},
 };
+use character_items::{MeleePair, Relic};
 use characters::{
 	kin::{Assemble, Cut, KinAnimated, KinPreviewPlugin, KinRecipe},
 	spawn_fixed_character_assembly, with_clothed_concept_recipe, CharacterHostsPlugin,
@@ -37,6 +40,23 @@ struct Study {
 }
 
 fn main() -> AppExit {
+	if std::env::args().any(|arg| arg == "--profiles") {
+		// Output projected triangle lists for the shared HUD mask baker.
+		for blade in Relic::ALL {
+			let mesh = blade.mesh();
+			let vertices = mesh.attribute(Mesh::ATTRIBUTE_POSITION).unwrap().as_float3().unwrap();
+			let turn = Quat::from_rotation_z(-1.19);
+			let points: Vec<_> = vertices
+				.iter()
+				.map(|&xyz| {
+					let p = turn * Vec3::from(xyz);
+					[p.x, -p.y]
+				})
+				.collect();
+			println!("{} {points:?}", blade.label());
+		}
+		return AppExit::Success;
+	}
 	let mut app = App::new();
 	app.add_plugins(
 		DefaultPlugins
@@ -62,6 +82,9 @@ fn main() -> AppExit {
 	))
 	.insert_resource(characters::DrawTerrainPitchProbes(false))
 	.insert_resource(ClearColor(Color::srgb(0.095, 0.156, 0.184)));
+	if std::env::args().any(|arg| arg == "--rack") {
+		return app.add_systems(Startup, rack).add_systems(Update, capture_rack).run();
+	}
 	register_character_controller(&mut app);
 	if std::env::args().any(|arg| arg == "--steps") {
 		app.add_observer(move_on_floor).add_systems(
@@ -72,6 +95,46 @@ fn main() -> AppExit {
 		);
 	}
 	app.add_systems(Startup, setup).add_systems(PreUpdate, animate).run()
+}
+
+fn rack(
+	mut commands: Commands,
+	mut meshes: ResMut<Assets<Mesh>>,
+	mut paints: ResMut<Assets<StandardMaterial>>,
+) {
+	let paint = paints.add(StandardMaterial { unlit: true, cull_mode: None, ..default() });
+	for (i, pair) in MeleePair::ALL.into_iter().enumerate() {
+		for (relic, side) in pair.blades().into_iter().zip([-1., 1.]) {
+			commands.spawn((
+				Mesh3d(meshes.add(relic.mesh())),
+				MeshMaterial3d(paint.clone()),
+				Transform::from_xyz((i as f32 - 1.) * 1.08 + side * 0.236, 0., 0.),
+			));
+		}
+	}
+	commands.spawn((
+		Camera3d::default(),
+		bevy::core_pipeline::tonemapping::Tonemapping::Linear,
+		Projection::Orthographic(OrthographicProjection {
+			scaling_mode: bevy::camera::ScalingMode::FixedHorizontal { viewport_width: 3.22 },
+			..OrthographicProjection::default_3d()
+		}),
+		Transform::from_xyz(0., 0.44, 5.),
+	));
+}
+
+fn capture_rack(mut frame: Local<u8>, mut commands: Commands) {
+	*frame += 1;
+	if *frame == 10 {
+		let folder = PathBuf::from(std::env::args_os().nth(1).expect("output directory"));
+		std::fs::create_dir_all(&folder).unwrap();
+		commands
+			.spawn(Screenshot::primary_window())
+			.observe(save_to_disk(folder.join("rack.png")))
+			.observe(|_: On<ScreenshotCaptured>, mut exit: MessageWriter<AppExit>| {
+				exit.write(AppExit::Success);
+			});
+	}
 }
 
 // This flat stage takes the controller's resolved move intents, without
@@ -107,6 +170,20 @@ fn setup(
 ) {
 	let folder = PathBuf::from(std::env::args_os().nth(1).expect("output directory"));
 	std::fs::create_dir_all(&folder).expect("create output directory");
+	let handler = if let Some(i) = std::env::args().position(|arg| arg == "--pair") {
+		let label = std::env::args().nth(i + 1).expect("pair name");
+		let pair = MeleePair::ALL.into_iter().find(|p| p.label() == label).expect("unknown pair");
+		EquippedItemHandler::Melee(pair.blades().map(Some))
+	} else if let Some(i) = std::env::args().position(|arg| arg == "--hands") {
+		let blades = std::array::from_fn(|j| {
+			let name = std::env::args().nth(i + 1 + j).expect("left and right blade, or -");
+			(name != "-")
+				.then(|| Relic::ALL.into_iter().find(|b| b.label() == name).expect("unknown blade"))
+		});
+		EquippedItemHandler::Melee(blades)
+	} else {
+		EquippedItemHandler::Melee(Relic::ORIGINAL.map(Some))
+	};
 	let actor = commands
 		.spawn((
 			Player,
@@ -114,7 +191,7 @@ fn setup(
 			Visibility::Inherited,
 			PairedSticks::default(),
 			FisticuffsUser::default(),
-			EquippedItemHandler::Fisticuffs,
+			handler,
 		))
 		.id();
 	let source = commands.spawn(VirtualPadController::new(PadDevices::default())).id();

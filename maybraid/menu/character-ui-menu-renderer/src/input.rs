@@ -499,31 +499,10 @@ pub fn navigate_inventory_menu(
 	}
 	let current = menu.selected.min(count - 1);
 	let next = match (area.0, session.drawer, nav) {
-		(
-			character_ui_menu::InventoryRegion::Drawer,
-			character_ui_menu::InventoryDrawerMode::Rotary,
-			MenuNav::Left,
-		) => (current + count - 1) % count,
-		(
-			character_ui_menu::InventoryRegion::Drawer,
-			character_ui_menu::InventoryDrawerMode::Rotary,
-			MenuNav::Right,
-		) => (current + 1) % count,
-		(
-			character_ui_menu::InventoryRegion::Drawer,
-			character_ui_menu::InventoryDrawerMode::Rotary,
-			_,
-		) => return,
-		(
-			character_ui_menu::InventoryRegion::Drawer,
-			character_ui_menu::InventoryDrawerMode::Gallery,
-			MenuNav::Left,
-		) => (current + count - 1) % count,
-		(
-			character_ui_menu::InventoryRegion::Drawer,
-			character_ui_menu::InventoryDrawerMode::Gallery,
-			MenuNav::Right,
-		) => (current + 1) % count,
+		(character_ui_menu::InventoryRegion::Drawer, _, MenuNav::Left) => {
+			(current + count - 1) % count
+		}
+		(character_ui_menu::InventoryRegion::Drawer, _, MenuNav::Right) => (current + 1) % count,
 		(
 			character_ui_menu::InventoryRegion::Drawer,
 			character_ui_menu::InventoryDrawerMode::Gallery,
@@ -548,10 +527,54 @@ pub fn navigate_inventory_menu(
 			let next_row = (row + 1) % rows;
 			(next_row * columns + column).min(count - 1)
 		}
-		(character_ui_menu::InventoryRegion::Equipped, _, MenuNav::Up) => {
-			(current + count - 1) % count
+		(character_ui_menu::InventoryRegion::Equipped, _, direction) => {
+			// Hand cells occupy two consecutive focus indices on the same line.
+			// Keep vertical navigation on the chosen side whenever the next line splits.
+			let tool_at = |idx| {
+				items.iter().find_map(|(item, _, slot, _, _)| {
+					let slot = slot?;
+					(item.menu == impulse.entity
+						&& item.index == idx
+						&& slot.section == character_ui_menu::InventorySection::Tools)
+						.then_some(slot.ordinal)
+				})
+			};
+			let here = tool_at(current);
+			let adjacent = match direction {
+				MenuNav::Left | MenuNav::Up => (current + count - 1) % count,
+				MenuNav::Right | MenuNav::Down => (current + 1) % count,
+				_ => return,
+			};
+			let same_line = here.zip(tool_at(adjacent)).is_some_and(|(a, b)| a / 2 == b / 2);
+			if matches!(direction, MenuNav::Left | MenuNav::Right) {
+				if !same_line {
+					return;
+				}
+				adjacent
+			} else {
+				let next = if !same_line {
+					adjacent
+				} else if direction == MenuNav::Up {
+					(adjacent + count - 1) % count
+				} else {
+					(adjacent + 1) % count
+				};
+				let side = here.unwrap_or(0) % 2;
+				if let Some(cell) = tool_at(next) {
+					if cell % 2 == side {
+						next
+					} else if cell % 2 == 1 {
+						next - 1
+					} else if tool_at(next + 1) == Some(cell + 1) {
+						next + 1
+					} else {
+						next
+					}
+				} else {
+					next
+				}
+			}
 		}
-		(character_ui_menu::InventoryRegion::Equipped, _, MenuNav::Down) => (current + 1) % count,
 		_ => return,
 	};
 	menu.selected = next;
@@ -1001,7 +1024,9 @@ fn activate_inventory_item<E: Copy + Send + Sync + 'static>(
 		let Some(source) = session.picker_source else { return true };
 		if session.region != character_ui_menu::InventoryRegion::Drawer
 			|| source.attempted_item.is_some()
-			|| (source.item.is_none() && key.equipped)
+			|| (source.item.is_none()
+				&& key.equipped
+				&& session.section != character_ui_menu::InventorySection::Tools)
 		{
 			return true;
 		}

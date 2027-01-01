@@ -599,6 +599,7 @@ mod tests {
 				label,
 				capacity: 4,
 				choices: vec![EquipmentChoice {
+					tool_cell: None,
 					item_key: 0,
 					tile: {
 						let mut tile = choice(tile);

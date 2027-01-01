@@ -165,6 +165,12 @@ impl InventoryItemSubject {
 				view: CaptureView::unused(),
 			}),
 			InventoryItem::Tanz { .. } => None,
+			InventoryItem::Melee { .. } => Some(Self {
+				id: id.clone(),
+				scene: CaptureScene::host("blade", id.as_str()),
+				view: CaptureView::look_at(Vec3::new(0., 0.40, 2.6), Vec3::Y * 0.40)
+					.perspective(CaptureView::DEFAULT_FOV),
+			}),
 			InventoryItem::Fisticuffs => Some(Self {
 				id: id.clone(),
 				scene: CaptureScene::host(HOST_FISTICUFFS_ARMS, id.as_str()),
@@ -250,7 +256,7 @@ pub fn request_inventory_icons(
 		// silhouettes. Keep the shaded request for inventory previews.
 		if request.mode == CaptureMode::Silhouette {
 			if let Some(profile) =
-				subjects.get(&request.id).and_then(|item| cache.firearm_profile(item))
+				subjects.get(&request.id).and_then(|item| cache.weapon_profile(item))
 			{
 				cache.insert_silhouette(request.id, profile);
 				continue;

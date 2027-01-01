@@ -295,7 +295,7 @@ pub(crate) fn loadout_section(inventory: &Inventory) -> MenuNode<MenuEvent> {
 				.collect(),
 		},
 	];
-	for &index in &inventory.weapons {
+	for index in inventory.equipped_tools() {
 		let Some(item) = inventory.items.get(index) else {
 			continue;
 		};

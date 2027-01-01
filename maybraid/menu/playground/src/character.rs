@@ -155,6 +155,7 @@ pub(crate) struct OverlayUiSyncState {
 pub(crate) struct CharacterInventorySession {
 	pub(crate) state: InventoryMenuSession,
 	rendered_section: Option<character_ui_menu::InventorySection>,
+	rendered_tool_slot: Option<usize>,
 	rendered_drawer: Option<character_ui_menu::InventoryDrawerMode>,
 	rendered_expanded_section: Option<Option<character_ui_menu::InventorySection>>,
 }
@@ -769,11 +770,16 @@ fn sync_inventory_overlay(
 		.map(|cache| cache.catalog_progress(needs.iter().map(|need| (need.key, need.silhouette))))
 		.unwrap_or_default();
 	let session = sessions.iter().next().map(|session| *session).unwrap_or(remembered.state);
+	let tool_slot = session
+		.picker_source
+		.filter(|_| session.section == character_ui_menu::InventorySection::Tools)
+		.map(|source| source.ordinal);
 	let open_changed = overlay_sync.open != overlay.open;
 	let menu_changed = overlay_sync.menu_dirty
 		|| menu_state.is_changed()
 		|| catalog.as_ref().is_some_and(|catalog| catalog.is_changed())
 		|| remembered.rendered_section != Some(session.section)
+		|| remembered.rendered_tool_slot != tool_slot
 		|| remembered.rendered_drawer != Some(session.drawer)
 		|| remembered.rendered_expanded_section != Some(session.expanded_section)
 		|| overlay_sync.icon_progress != icon_progress;
@@ -808,10 +814,11 @@ fn sync_inventory_overlay(
 	};
 	commands.entity(viewport).insert(CharacterInventoryViewport);
 	if inventory_ready {
-		let layout = InventoryLayout::character_menu_with_lubikan_catalog(
+		let layout = InventoryLayout::for_picker(
 			inventory,
 			&menu_state.0.lubikans,
 			catalog.as_deref(),
+			tool_slot,
 		);
 		let mut thumbnails = CatalogThumbs { icons: icons.as_deref() };
 		let session = sessions.get(viewport).map(|session| *session).unwrap_or(session);
@@ -828,6 +835,7 @@ fn sync_inventory_overlay(
 		);
 		remembered.state = session;
 		remembered.rendered_section = Some(session.section);
+		remembered.rendered_tool_slot = tool_slot;
 		remembered.rendered_drawer = Some(session.drawer);
 		remembered.rendered_expanded_section = Some(session.expanded_section);
 	} else {
@@ -855,7 +863,16 @@ fn inventory_slot_event(
 				InventorySection::Tanzes => InventorySlot::Tanzes,
 				InventorySection::Lubikan => return None,
 			};
-			Some(MenuEvent::AssignInventorySlot { slot, position, index })
+			let (position, hand) = if slot == InventorySlot::Weapons {
+				use character_items::ToolHand;
+				(
+					position / 2,
+					Some(if position % 2 == 0 { ToolHand::Left } else { ToolHand::Right }),
+				)
+			} else {
+				(position, None)
+			};
+			Some(MenuEvent::AssignInventorySlot { slot, position, hand, index })
 		}
 		MenuEvent::MoveLubikan { account, .. }
 			if section == InventorySection::Lubikan && !account.is_self() =>
@@ -1164,6 +1181,52 @@ fn on_menu_activate(
 		return;
 	}
 	match event {
+		MenuEvent::AssignInventorySlot {
+			slot: character_items::InventorySlot::Weapons,
+			index,
+			position,
+			hand,
+			..
+		} => {
+			// A transfer can close an earlier row. A clear has no equipped candidate
+			// to acknowledge, so finish from the accepted model rather than waiting
+			// for a tile at the previous ordinal.
+			let Some(bag) = menu_state.0.inventory.as_ref() else { return };
+			let rank = bag.rank(index);
+			let row = rank.map(|r| usize::from(r - 1)).unwrap_or(position.min(bag.weapons.len()));
+			let right = bag.weapons.get(row).map_or(
+				hand == Some(character_items::ToolHand::Right),
+				|tool| {
+					let split =
+						bag.items[tool.primary()].grip() == Some(character_items::Grip::OneHand);
+					split
+						&& if rank.is_some() {
+							tool.hands()[1] == Some(index)
+						} else {
+							hand == Some(character_items::ToolHand::Right)
+						}
+				},
+			);
+			focus.0 = rank.map(|_| InventoryItemKey {
+				index,
+				equipped: true,
+				region: InventoryRegion::Equipped,
+			});
+			if let Some(viewport) = std::iter::once(activate.entity)
+				.chain(parents.iter_ancestors(activate.entity))
+				.find(|entity| inventory_sessions.contains(*entity))
+			{
+				if let Ok(mut session) = inventory_sessions.get_mut(viewport) {
+					session.picker_source = None;
+					session.region = InventoryRegion::Equipped;
+					session.focus_slot(
+						character_ui_menu::InventorySection::Tools,
+						row * 2 + usize::from(right),
+						focus.0,
+					);
+				}
+			}
+		}
 		MenuEvent::EquipInventory(index)
 		| MenuEvent::AssignInventorySlot { index, .. }
 		| MenuEvent::MoveEquippedInventory { index, .. } => {

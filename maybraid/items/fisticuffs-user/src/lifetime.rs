@@ -263,7 +263,7 @@ fn routed_jab_hits_then_teardown_paths_do_not_queue_despawned_inserts() -> anyho
 		PendingEquipmentHold::new(character_items::Inventory {
 			items: vec![character_items::InventoryItem::Fisticuffs],
 			clothing: Vec::new(),
-			weapons: vec![0],
+			weapons: vec![0.into()],
 			skills: Vec::new(),
 			tanzes: Vec::new(),
 		}),
@@ -520,13 +520,36 @@ fn a_hitch_across_the_hit_window_still_emits_one_strike_and_deals_one_hit() -> a
 }
 
 #[test]
-fn held_pair_is_safe_to_draw_and_thrust_hits_once_through_the_routed_stack() -> anyhow::Result<()> {
+fn held_blades_draw_safely_and_only_the_armed_hand_can_hit() -> anyhow::Result<()> {
 	let _test_guard = lock_lifetime_test();
+	use character_items::Relic::*;
+	for blades in [
+		[None, Some(Regent)],
+		[Some(Thorn), None],
+		[Some(Lantern), Some(Skate)],
+		[Some(Sickle), Some(Spire)],
+		[Some(Bellwake), Some(Skate)],
+		[Some(Kestrel), Some(Regent)],
+		[Some(Lantern), Some(Thorn)],
+	] {
+		check_thrust(blades)?;
+	}
+	Ok(())
+}
+
+fn check_thrust(blades: character_items::BladeHands) -> anyhow::Result<()> {
 	let mut app = lifetime_app_with_presentation(false);
 	let actor = spawn_attacker(&mut app);
-	app.world_mut()
-		.entity_mut(actor)
-		.insert(maybraid_character_controller::PairedSticks::default());
+	let mut bag = character_items::Inventory::default();
+	let hands = blades.map(|v| {
+		v.map(|blade| {
+			let index = bag.items.len();
+			bag.items.push(character_items::InventoryItem::blade(blade));
+			index
+		})
+	});
+	assert!(bag.set_tool_slot(0, hands));
+	app.world_mut().entity_mut(actor).insert(PendingEquipmentHold::new(bag));
 	app.world_mut().spawn((
 		characters::CharacterRoot,
 		ChildOf(actor),
@@ -564,10 +587,16 @@ fn held_pair_is_safe_to_draw_and_thrust_hits_once_through_the_routed_stack() -> 
 	assert!(app
 		.world()
 		.get::<FisticuffsUser>(actor)
-		.is_some_and(|u| u.guard.hands.is_some() && !u.state.is_busy()));
+		.is_some_and(|u| u.guard.blades == blades
+			&& u.guard.hands.is_some()
+			&& !u.state.is_busy()));
 	hold(&mut app, Vec2::ZERO);
 	let after = hp(&app);
-	assert!(after < 100. && after >= 72., "hp after a single thrust {after}");
+	if blades[1].is_some() {
+		assert!(after < 100. && after >= 72., "hp after a single thrust {after}");
+	} else {
+		assert_eq!(after, 100., "unarmed right hand scored a hit");
+	}
 	for _ in 0..18 {
 		hold(&mut app, Vec2::ZERO);
 	}

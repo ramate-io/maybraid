@@ -98,7 +98,7 @@ fn spawn_grenade_bag(app: &mut App) -> Entity {
 		.spawn(Inventory {
 			items: vec![InventoryItem::standard_grenade()],
 			clothing: Vec::new(),
-			weapons: vec![0],
+			weapons: vec![0.into()],
 			skills: Vec::new(),
 			tanzes: Vec::new(),
 		})
@@ -950,7 +950,7 @@ fn mixed_weapon_bag() -> Inventory {
 			InventoryItem::standard_grenade(),
 		],
 		clothing: Vec::new(),
-		weapons: vec![0, 1],
+		weapons: vec![0.into(), 1.into()],
 		skills: Vec::new(),
 		tanzes: Vec::new(),
 	}
@@ -977,7 +977,7 @@ fn spawn_mixed_weapon_actor(
 		EquippedItemHandler::Grenade => {
 			entity.insert((GrenadeUser::holding(held), GrenadeThrow::default()));
 		}
-		EquippedItemHandler::Fisticuffs => {
+		EquippedItemHandler::Fisticuffs | EquippedItemHandler::Melee(_) => {
 			entity.remove::<PlayerUse>();
 		}
 		EquippedItemHandler::None => {}
@@ -989,7 +989,11 @@ fn fisticuffs_pair_inventory(other: InventoryItem, starts_with_fisticuffs: bool)
 	Inventory {
 		items: vec![InventoryItem::Fisticuffs, other],
 		clothing: Vec::new(),
-		weapons: if starts_with_fisticuffs { vec![0, 1] } else { vec![1, 0] },
+		weapons: if starts_with_fisticuffs {
+			vec![0.into(), 1.into()]
+		} else {
+			vec![1.into(), 0.into()]
+		},
 		skills: Vec::new(),
 		tanzes: Vec::new(),
 	}

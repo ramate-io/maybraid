@@ -482,7 +482,7 @@ mod tests {
 		let bag = world
 			.spawn(Inventory {
 				items: vec![InventoryItem::grenade(Default::default(), stats)],
-				weapons: vec![0],
+				weapons: vec![0.into()],
 				..default()
 			})
 			.id();

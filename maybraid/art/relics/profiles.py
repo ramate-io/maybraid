@@ -1,6 +1,7 @@
 """Bake the held GLBs into tintable HUD profiles. Requires Pillow."""
 import json
 import struct
+import sys
 from pathlib import Path
 
 from PIL import Image, ImageDraw
@@ -48,6 +49,10 @@ def bake(name, sight):
     points = [(y + .36*x, z) for x, y, z in part("body")]
     points += [(1 + y + .36*x, z) for x, y, z in part("barrel")]
     points += [(.25 + .1*(z + .36*x), -.5 - .1*y) for x, y, z in part(sight)]
+    mask(points, OUTPUT / f"{name}-{sight}.png")
+
+
+def mask(points, path):
     xs, ys = zip(*points)
     width, height = SIZE
     scale = min((width - 12)/(max(xs)-min(xs)), (height - 8)/(max(ys)-min(ys)))
@@ -60,10 +65,19 @@ def bake(name, sight):
         draw.polygon(pixels[i:i+3], fill=255)
     image = Image.new("RGBA", SIZE, "white")
     image.putalpha(alpha.resize(SIZE, Image.Resampling.BOX))
-    image.save(OUTPUT / f"{name}-{sight}.png")
+    image.save(path)
 
 
 if __name__ == "__main__":
+    if sys.argv[1:] == ["--melee"]:
+        folder = ROOT / "hud/melee"
+        folder.mkdir(parents=True, exist_ok=True)
+        for line in sys.stdin:
+            label, points = line.split(" ", 1)
+            if not label.replace("-", "").isalpha():
+                raise ValueError(label)
+            mask(json.loads(points), folder / f"{label}.png")
+        sys.exit(0)
     OUTPUT.mkdir(parents=True, exist_ok=True)
     for recipe in json.loads(Path(__file__).with_name("fittings.json").read_text())["weapons"]:
         for sight in ("open", "scope"):

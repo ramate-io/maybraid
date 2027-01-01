@@ -881,7 +881,7 @@ fn create_menu_weapons_is_ranked_grid_catalog() -> anyhow::Result<()> {
 	assert!(menu.overlay_editable("Equipped"));
 	assert!(menu.apply(MenuEvent::UnequipInventory(3)));
 	let inventory = menu.inventory.as_ref().expect("create inventory");
-	assert_eq!(inventory.weapons, vec![4]);
+	assert_eq!(inventory.weapons, vec![4.into()]);
 	assert_eq!(inventory.clothing, vec![0, 1]);
 	assert_eq!(inventory.rank(4), Some(1));
 	Ok(())
@@ -1228,7 +1228,7 @@ fn drop_inventory_removes_an_item_and_unequips_it() -> anyhow::Result<()> {
 	assert!(menu.apply(MenuEvent::DropInventory(2)));
 	let inventory = menu.inventory.as_ref().ok_or_else(|| anyhow::anyhow!("create inventory"))?;
 	assert_eq!(inventory.items.len(), 3);
-	assert_eq!(inventory.weapons, vec![2]);
+	assert_eq!(inventory.weapons, vec![2.into()]);
 	assert_eq!(
 		inventory.primary_weapon().and_then(InventoryItem::firearm_mesh),
 		Some(FirearmMesh::Reltor)
@@ -1259,8 +1259,12 @@ fn slot_assignment_is_allowed_after_appearance_lock_and_updates_clothing() -> an
 		InventoryItem::clothing(ClothingMesh::Robe, ClothingMaterial::Cloth, ItemColor::Cool),
 	]);
 	menu.appearance_locked = true;
-	let event =
-		MenuEvent::AssignInventorySlot { slot: InventorySlot::Clothing, position: 1, index: 2 };
+	let event = MenuEvent::AssignInventorySlot {
+		hand: None,
+		slot: InventorySlot::Clothing,
+		position: 1,
+		index: 2,
+	};
 	assert!(event.edits_inventory());
 	assert_eq!(menu.camera_focus_for_event(event), Some(menu.body_preview_focus()));
 	assert!(menu.apply(event));
@@ -1274,6 +1278,7 @@ fn slot_assignment_is_allowed_after_appearance_lock_and_updates_clothing() -> an
 	assert!(menu.apply(event), "same-item selection completes without mutation");
 	assert_eq!(menu, before);
 	assert!(!menu.apply(MenuEvent::AssignInventorySlot {
+		hand: None,
 		slot: InventorySlot::Weapons,
 		position: 0,
 		index: 2,

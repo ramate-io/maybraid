@@ -1,7 +1,6 @@
 //! Equipment realize: hold / teardown the fisticuffs driver.
 
 use bevy::prelude::*;
-use character_items::InventoryItem;
 use maybraid_equipment::{
 	EquipmentSystems, EquippedItemHandler, PendingEquipmentHold, PendingEquipmentTeardown,
 };
@@ -78,17 +77,20 @@ fn realize_equipment_teardown(
 
 fn realize_equipment_hold(mut commands: Commands, pending: Query<(Entity, &PendingEquipmentHold)>) {
 	for (entity, hold) in &pending {
-		if !hold.inventory().is_some_and(|inventory| {
-			matches!(inventory.primary_weapon(), Some(InventoryItem::Fisticuffs))
-		}) {
+		let Some(handler) = hold.inventory().map(EquippedItemHandler::from_inventory) else {
+			continue;
+		};
+		if !handler.is_fisticuffs() {
 			continue;
 		}
 		if let Ok(mut entity) = commands.get_entity(entity) {
-			entity.try_insert((
-				FisticuffsUser::default(),
-				maybraid_character_controller::PairedSticks::default(),
-			));
-			EquippedItemHandler::Fisticuffs.install(&mut entity);
+			entity.try_insert(FisticuffsUser::default());
+			if matches!(handler, EquippedItemHandler::Melee(_)) {
+				entity.try_insert(maybraid_character_controller::PairedSticks::default());
+			} else {
+				entity.remove::<maybraid_character_controller::PairedSticks>();
+			}
+			handler.install(&mut entity);
 		}
 	}
 }

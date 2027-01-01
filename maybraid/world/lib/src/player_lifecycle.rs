@@ -1037,7 +1037,7 @@ mod tests {
 		let held = world.spawn(WeaponTrigger(true)).id();
 		let live_inventory = character_items::Inventory {
 			items: vec![character_items::InventoryItem::Fisticuffs],
-			weapons: vec![0],
+			weapons: vec![0.into()],
 			..default()
 		};
 		let bag = world.spawn(live_inventory.clone()).id();
