@@ -1,10 +1,9 @@
-//! Focused-row tag: yellow fill, deep-blue text.
+//! Invert label colors on the focused row.
 
 use bevy::prelude::*;
 
 use crate::theme::{
-	FOCUS_TAG_PAD_X, FOCUS_TAG_PAD_Y, FOCUS_TAG_RADIUS, TEXT_DEEP_BLUE, TEXT_YELLOW,
-	TEXT_YELLOW_FAINT,
+	FOCUS_TAG_PAD_X, FOCUS_TAG_PAD_Y, FOCUS_TAG_RADIUS, RIVER_INK, RIVER_MIST, RIVER_PAPER,
 };
 
 /// Shrink-wrapped label chip. Focus systems invert it while the row is live.
@@ -15,7 +14,7 @@ pub struct FocusTag {
 
 impl Default for FocusTag {
 	fn default() -> Self {
-		Self { idle: TEXT_YELLOW }
+		Self { idle: RIVER_PAPER }
 	}
 }
 
@@ -39,9 +38,9 @@ impl FocusTag {
 		if !focused {
 			Color::NONE
 		} else if locked {
-			TEXT_YELLOW.with_alpha(0.45)
+			RIVER_PAPER.with_alpha(0.75)
 		} else {
-			TEXT_YELLOW
+			crate::theme::RIVER_GOLD
 		}
 	}
 
@@ -49,9 +48,9 @@ impl FocusTag {
 		if !focused {
 			idle
 		} else if locked {
-			TEXT_DEEP_BLUE.with_alpha(0.72)
+			RIVER_INK.with_alpha(0.72)
 		} else {
-			TEXT_DEEP_BLUE
+			RIVER_INK
 		}
 	}
 }
@@ -105,7 +104,7 @@ pub fn paint_focus_tag(
 		};
 		for span in nested {
 			if let Ok(mut color) = colors.get_mut(*span) {
-				color.0 = TEXT_YELLOW_FAINT;
+				color.0 = RIVER_MIST;
 			}
 		}
 	}
@@ -138,20 +137,20 @@ pub fn first_focus_tag(
 #[cfg(test)]
 mod tests {
 	use super::FocusTag;
-	use crate::theme::{TEXT_DEEP_BLUE, TEXT_YELLOW, TEXT_YELLOW_FAINT};
+	use crate::theme::{RIVER_INK, RIVER_MIST, RIVER_PAPER};
 	use bevy::prelude::*;
 
 	#[test]
 	fn idle_tag_has_no_fill() {
 		assert_eq!(FocusTag::fill(false, false), Color::NONE);
 		assert_eq!(FocusTag::fill(false, true), Color::NONE);
-		assert_eq!(FocusTag::text(false, false, TEXT_YELLOW_FAINT), TEXT_YELLOW_FAINT);
+		assert_eq!(FocusTag::text(false, false, RIVER_MIST), RIVER_MIST);
 	}
 
 	#[test]
-	fn live_tag_is_navy_on_yellow() {
-		assert_eq!(FocusTag::fill(true, false), TEXT_YELLOW);
-		assert_eq!(FocusTag::text(true, false, TEXT_YELLOW), TEXT_DEEP_BLUE);
+	fn live_tag_is_ink_on_gold() {
+		assert_eq!(FocusTag::fill(true, false), crate::theme::RIVER_GOLD);
+		assert_eq!(FocusTag::text(true, false, RIVER_PAPER), RIVER_INK);
 	}
 
 	#[test]
@@ -159,6 +158,6 @@ mod tests {
 		let fill = FocusTag::fill(true, true).to_srgba();
 		assert!((fill.red - 1.0).abs() < f32::EPSILON);
 		assert!(fill.alpha < 1.0);
-		assert_ne!(FocusTag::text(true, true, TEXT_YELLOW_FAINT), TEXT_YELLOW_FAINT);
+		assert_ne!(FocusTag::text(true, true, RIVER_MIST), RIVER_MIST);
 	}
 }

@@ -542,7 +542,7 @@ mod tests {
 	fn rolled_firearm_is_queued_for_display() {
 		let bag = roll_crate_bag(1);
 		assert_eq!(bag.items.len(), 1);
-		assert_eq!(bag.weapons, vec![0]);
+		assert_eq!(bag.weapons, vec![0.into()]);
 		let empty = roll_crate_bag(0);
 		assert!(empty.items.is_empty());
 		assert!(empty.weapons.is_empty());
@@ -573,7 +573,7 @@ mod tests {
 			.map_err(|error| anyhow::anyhow!("{error:?}"))?;
 		assert!(world.get::<LidSwing>(lid).is_none());
 		assert_eq!(world.query::<&WorldStash>().iter(&world).count(), 1);
-		assert_eq!(world.query::<&crate::stash::StashDisplayedItem>().iter(&world).count(), 1);
+		assert_eq!(world.query::<&crate::stash::StashDisplayedItem>().iter(&world).count(), 0);
 		let open = world.get::<Transform>(lid).ok_or_else(|| anyhow::anyhow!("lid"))?;
 		assert!(open.rotation.angle_between(Quat::IDENTITY) > 1.0);
 

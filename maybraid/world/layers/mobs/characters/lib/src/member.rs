@@ -23,6 +23,13 @@ pub use rigs::{stamp_assembly_members as stamp_character_members, MemberOf};
 #[derive(Component, Clone, Copy, Default)]
 pub struct CharacterRoot;
 
+/// A ready crowd visual drawn in a shared mesh, without an individual rig.
+/// A retiring body is washed away from the ground up (0 intact, 1 gone).
+#[derive(Component, Default)]
+pub struct PackedBody {
+	pub dissolve: f32,
+}
+
 /// All nested hosts that belong to a character [`AssemblyRoot`].
 pub type CharacterMembers = AssemblyMembers;
 

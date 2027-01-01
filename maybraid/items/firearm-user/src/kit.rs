@@ -1,21 +1,17 @@
-//! Catalog [`FirearmSpec`] → assembled [`FirearmKit`], with slot looks painted on.
+//! Catalog [`FirearmSpec`] → assembled [`FirearmKit`], with authored relic surfaces.
 
 use character_items::{
 	FirearmBarrel, FirearmGrip, FirearmKitSpec, FirearmMesh, FirearmSight, FirearmSpec,
-	FirearmStock, FirearmTriggerBox, SlotLook,
+	FirearmStock, FirearmTriggerBox,
 };
 use firearms::{
 	BarrelMesh, BodyMesh, FirearmComponents, FirearmKit, GripMesh, Layers, PartNode, RigNode,
 	SightMesh, StockMesh, TriggerBoxMesh,
 };
 use lod::scene::LodSceneLevel;
-use material_ref::MaterialRef;
 
-/// Painted inventory kit used by the world, range, mobs, and character-menu inspect.
-///
-/// Socket rest scales (including the 1 m sight cube) come from [`FirearmKit`]; this
-/// wrapper only stamps catalog materials. Pose stays bind, matching held kits — the
-/// world then applies a uniform [`crate::HeldFirearm`] root scale.
+/// Inventory kit shared by held weapons, menu previews and HUD captures.
+/// Keep the receiver and accessory IDs for the rig and gameplay stats only.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct GeneratedFirearm {
 	pub spec: FirearmSpec,
@@ -27,26 +23,11 @@ impl GeneratedFirearm {
 		Self { spec, kit: kit_from_spec(spec) }
 	}
 
-	/// Capture / inspect pose: unused stock and barrel bones scale to zero.
+	/// Every relic has a visible barrel, even for a receiver rolled without one.
 	pub fn icon_pose(self) -> firearms::FirearmPose {
-		self.kit.icon_pose()
-	}
-
-	fn look_material(look: SlotLook) -> MaterialRef {
-		MaterialRef::named(look.material.recipe_id()).with_palette([look.color.color()])
-	}
-
-	fn paint(layers: Layers<PartNode>, look: SlotLook) -> Layers<PartNode> {
-		let material = Self::look_material(look);
-		let mut out = Layers::new();
-		out.extend_free(layers.free.into_iter().map(|node| node.with_material(material.clone())));
-		for (layer, nodes) in layers.labeled {
-			out.extend_labeled(
-				layer,
-				nodes.into_iter().map(|node| node.with_material(material.clone())),
-			);
-		}
-		out
+		let mut pose = self.kit.icon_pose();
+		pose.barrel = firearms::pose::BoneFit::BIND;
+		pose
 	}
 }
 
@@ -95,35 +76,50 @@ impl FirearmComponents for GeneratedFirearm {
 		self.kit.rig_nodes_for_level(level)
 	}
 
-	fn body_nodes_for_level(&self, level: LodSceneLevel) -> Layers<PartNode> {
-		Self::paint(self.kit.body_nodes_for_level(level), self.spec.looks.body)
+	fn body_nodes_for_level(&self, _: LodSceneLevel) -> Layers<PartNode> {
+		Layers::from_labeled(
+			"body",
+			vec![PartNode::body(self.spec.label(), self.spec.path()).with_asset_material()],
+		)
 	}
 
-	fn barrel_nodes_for_level(&self, level: LodSceneLevel) -> Layers<PartNode> {
-		Self::paint(self.kit.barrel_nodes_for_level(level), self.spec.looks.barrel)
+	fn barrel_nodes_for_level(&self, _: LodSceneLevel) -> Layers<PartNode> {
+		let house = self.spec.label();
+		Layers::from_labeled(
+			"barrel",
+			vec![PartNode::barrel(house, format!("items/guns/relics/{house}-barrel.glb"))
+				.with_asset_material()],
+		)
 	}
 
-	fn trigger_box_nodes_for_level(&self, level: LodSceneLevel) -> Layers<PartNode> {
-		Self::paint(self.kit.trigger_box_nodes_for_level(level), self.spec.looks.trigger_box)
+	// The grip and trigger are modeled into the receiver.
+	fn trigger_box_nodes_for_level(&self, _: LodSceneLevel) -> Layers<PartNode> {
+		Layers::new()
 	}
 
-	fn grip_nodes_for_level(&self, level: LodSceneLevel) -> Layers<PartNode> {
-		Self::paint(self.kit.grip_nodes_for_level(level), self.spec.looks.grip)
+	fn grip_nodes_for_level(&self, _: LodSceneLevel) -> Layers<PartNode> {
+		Layers::new()
 	}
 
-	fn stock_nodes_for_level(&self, level: LodSceneLevel) -> Layers<PartNode> {
-		Self::paint(self.kit.stock_nodes_for_level(level), self.spec.looks.stock)
+	fn stock_nodes_for_level(&self, _: LodSceneLevel) -> Layers<PartNode> {
+		Layers::new()
 	}
 
-	fn sight_nodes_for_level(&self, level: LodSceneLevel) -> Layers<PartNode> {
-		Self::paint(self.kit.sight_nodes_for_level(level), self.spec.looks.sight)
+	fn sight_nodes_for_level(&self, _: LodSceneLevel) -> Layers<PartNode> {
+		let house = self.spec.label();
+		let cut = if self.kit.sight == SightMesh::Leskop { "scope" } else { "open" };
+		Layers::from_labeled(
+			"sight",
+			vec![PartNode::sight(house, format!("items/guns/relics/{house}-{cut}.glb"), 0.10)
+				.with_asset_material()],
+		)
 	}
 }
 
 #[cfg(test)]
 mod tests {
 	use super::*;
-	use character_items::{FirearmMaterial, FirearmMesh, ItemColor};
+	use character_items::firearm::Finish;
 	use firearms::{SocketRef, StockMesh};
 
 	#[test]
@@ -150,13 +146,14 @@ mod tests {
 	}
 
 	#[test]
-	fn paints_the_body_look_onto_the_kit_node() {
-		let mut spec = FirearmSpec::from_mesh(FirearmMesh::Bullpup);
-		spec.looks.body = SlotLook::new(FirearmMaterial::LavaVeins, ItemColor::Red);
-		let rolled = GeneratedFirearm::from_spec(spec);
-		let nodes = rolled.body_nodes_for_level(LodSceneLevel::High).flatten();
-		assert_eq!(nodes.len(), 1);
-		assert_eq!(nodes[0].material, GeneratedFirearm::look_material(spec.looks.body));
+	fn mesh_only_kits_use_complete_relics_even_without_rolled_barrels() {
+		for &body in FirearmMesh::VALUES {
+			let gun = GeneratedFirearm::from_spec(FirearmSpec::from_mesh(body));
+			assert!(gun.spec.path().starts_with("items/guns/relics/"));
+			assert_eq!(gun.icon_pose().barrel.length, firearms::pose::BoneFit::BIND.length);
+			assert!(gun.grip_nodes_for_level(LodSceneLevel::High).flatten().is_empty());
+			assert!(gun.trigger_box_nodes_for_level(LodSceneLevel::High).flatten().is_empty());
+		}
 	}
 
 	#[test]
@@ -164,6 +161,36 @@ mod tests {
 		let rolled = GeneratedFirearm::from_spec(FirearmSpec::from_mesh(FirearmMesh::Snailer));
 		assert_eq!(rolled.kit.stock, StockMesh::None);
 		assert_eq!(rolled.icon_pose().stock.length, 0.0);
+	}
+
+	#[test]
+	fn all_finishes_mount_an_open_frame_or_the_rolled_scope() {
+		for finish in Finish::ALL {
+			for roll in [FirearmSight::None, FirearmSight::Holorand, FirearmSight::Leskop] {
+				let mut spec = FirearmSpec::from_mesh(FirearmMesh::Bullpup);
+				spec.finish = finish;
+				spec.kit.sight = roll;
+				let rolled = GeneratedFirearm::from_spec(spec);
+				let level = LodSceneLevel::High;
+				let cut = if roll == FirearmSight::Leskop { "scope" } else { "open" };
+				for (part, parts) in [
+					("body", rolled.body_nodes_for_level(level)),
+					("barrel", rolled.barrel_nodes_for_level(level)),
+					(cut, rolled.sight_nodes_for_level(level)),
+				] {
+					let path = format!("items/guns/relics/{}-{part}.glb", finish.label());
+					let nodes = parts.flatten();
+					assert_eq!(nodes.len(), 1);
+					assert_eq!(nodes[0].scene.path, path);
+					assert!(nodes[0].material.is_none());
+					assert!(std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+						.join("../../assets")
+						.join(path)
+						.is_file());
+				}
+				assert_eq!(rolled.spec.kit.sight, roll);
+			}
+		}
 	}
 
 	#[test]

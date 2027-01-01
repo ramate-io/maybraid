@@ -378,6 +378,7 @@ pub struct WaypointSettings {
 #[derive(Resource, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct InGameSettings {
 	pub waypoints: WaypointSettings,
+	// Preserve legacy preference keys when round-tripping old saves.
 	pub map_overlay: bool,
 	pub map_focus: bool,
 	pub shadows: InGameShadowQuality,
@@ -403,8 +404,6 @@ impl InGameSettings {
 		match choice {
 			InGameSettingsChoice::Shadows => self.shadows.label().to_string(),
 			InGameSettingsChoice::VisualStyle => self.visual_style.subtext(),
-			InGameSettingsChoice::MapOverlay => Self::on_off_label(self.map_overlay).to_string(),
-			InGameSettingsChoice::MapFocus => Self::on_off_label(self.map_focus).to_string(),
 			_ => String::new(),
 		}
 	}
@@ -437,8 +436,6 @@ pub enum InGameSettingsChoice {
 	#[default]
 	Shadows,
 	VisualStyle,
-	MapOverlay,
-	MapFocus,
 	Waypoints,
 	MobWaypoints,
 	ActiveQuests,
@@ -446,8 +443,7 @@ pub enum InGameSettingsChoice {
 }
 
 impl InGameSettingsChoice {
-	pub const ALL: [Self; 5] =
-		[Self::Shadows, Self::VisualStyle, Self::MapOverlay, Self::MapFocus, Self::Waypoints];
+	pub const ALL: [Self; 3] = [Self::Shadows, Self::VisualStyle, Self::Waypoints];
 	const WAYPOINTS: [Self; 2] = [Self::MobWaypoints, Self::ActiveQuests];
 
 	fn screen(self) -> InGameSettingsScreen {
@@ -472,8 +468,6 @@ impl InGameSettingsChoice {
 		match self {
 			Self::Shadows => "Shadows",
 			Self::VisualStyle => "Visual Style",
-			Self::MapOverlay => "Map Overlay",
-			Self::MapFocus => "Map Focus",
 			Self::Waypoints => "Waypoints",
 			Self::MobWaypoints => "Mobs",
 			Self::ActiveQuests => "Active Quests",
@@ -489,10 +483,6 @@ impl InGameSettingsChoice {
 			Self::VisualStyle => {
 				"Presentation mode: native (window) or sharp (1080p offscreen, height-fit). First run auto-picks Sharp on weaker machines. Stylized modes are opt-in: impressionist / watercolor (painterly), retro / antediluvian (nearest-neighbor), or pre-post-modern (color-print)."
 			}
-			Self::MapOverlay => {
-				"Full-screen stained-glass skill map while holding RB. Off keeps the map in the corner."
-			}
-			Self::MapFocus => "Tunnel-vision blur and HUD hide while the map overlay is up.",
 			Self::Waypoints => "Choose which waypoints appear on the HUD.",
 			Self::MobWaypoints => "Show waypoints for nearby mob groups.",
 			Self::ActiveQuests => "Choose which active quests to track on the HUD.",
@@ -691,24 +681,6 @@ fn apply_in_game_settings_choice(
 				Some(&mut machine),
 				&mut provenance,
 				settings.visual_style,
-				save_root.as_deref(),
-			);
-		}
-		InGameSettingsChoice::MapOverlay => {
-			settings.map_overlay = !settings.map_overlay;
-			persist::write_machine_preference::<catalog::MapOverlay>(
-				Some(&mut machine),
-				&mut provenance,
-				settings.map_overlay,
-				save_root.as_deref(),
-			);
-		}
-		InGameSettingsChoice::MapFocus => {
-			settings.map_focus = !settings.map_focus;
-			persist::write_machine_preference::<catalog::MapFocus>(
-				Some(&mut machine),
-				&mut provenance,
-				settings.map_focus,
 				save_root.as_deref(),
 			);
 		}

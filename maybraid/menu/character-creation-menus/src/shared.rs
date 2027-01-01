@@ -189,6 +189,7 @@ fn inventory_catalog(menu: &ClothingMenu, owned: &[InventoryItem]) -> MenuNode<M
 			let mesh = item.mesh()?;
 			let asset = mesh.asset();
 			Some(GridCatalogChoice {
+				silhouette: None,
 				label: item.name(),
 				detail: item.catalog_detail(),
 				path: asset.path,
@@ -294,7 +295,7 @@ pub(crate) fn loadout_section(inventory: &Inventory) -> MenuNode<MenuEvent> {
 				.collect(),
 		},
 	];
-	for &index in &inventory.weapons {
+	for index in inventory.equipped_tools() {
 		let Some(item) = inventory.items.get(index) else {
 			continue;
 		};

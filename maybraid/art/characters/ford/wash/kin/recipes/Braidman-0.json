@@ -1,0 +1,12 @@
+{
+  "fit": "Braidman",
+  "palette": "ford",
+  "swap": {
+    "head": "Braidman.head.0",
+    "hair": "Braidman.hair.0"
+  },
+  "dyes": {
+    "skin": "c8754c",
+    "hair": "35273c"
+  }
+}

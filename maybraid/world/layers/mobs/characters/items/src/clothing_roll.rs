@@ -188,6 +188,7 @@ impl ClothingBuff for ClothingMesh {
 				priors.jump.add_mean(1.5);
 				priors.running.add_mean(1.0);
 			}
+			kin => kin.classic_fit().contribute(priors),
 		}
 	}
 }
@@ -391,6 +392,7 @@ fn clothing_weight_range(mesh: ClothingMesh) -> (u32, u32) {
 		| ClothingMesh::ShortDress => (6, 14),
 		ClothingMesh::FittedCoat | ClothingMesh::KneeHighBoots => (10, 18),
 		ClothingMesh::LongDress | ClothingMesh::Robe | ClothingMesh::RobeCoat => (14, 24),
+		kin => clothing_weight_range(kin.classic_fit()),
 	}
 }
 

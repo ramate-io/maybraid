@@ -1,0 +1,15 @@
+{
+  "fit": "Braidman",
+  "palette": "snow",
+  "swap": {
+    "cape": "Braidman.cape.wind",
+    "clasp": "clasp.star"
+  },
+  "local": {
+    "cape": {
+      "red": "d56352",
+      "wine": "993849",
+      "flame": "ef9265"
+    }
+  }
+}

@@ -12,6 +12,7 @@ use maybraid_virtual_pad_controller::{PadButton, VirtualPad, VirtualPadEvent};
 /// One frame of analog sticks and physical face / bumper state for one actor.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct ActorControlSample {
+	pub(crate) paired: Option<[Vec2; 2]>,
 	move_stick: Vec2,
 	look_throw: Vec2,
 	look_stick: Vec2,
@@ -88,6 +89,7 @@ impl FaceButtonSample {
 impl ActorControlSample {
 	pub fn from_pad(pad: &VirtualPad) -> Self {
 		Self {
+			paired: None,
 			move_stick: pad.move_stick,
 			look_throw: pad.look_throw,
 			look_stick: pad.look_stick,
@@ -171,6 +173,11 @@ impl ActorControlSample {
 		self.trigger_fire = squeeze;
 		self.fire_squeeze = if held { squeeze } else { 0.0 };
 		self
+	}
+
+	/// Left and right directions in the upright plane, only on claimed frames.
+	pub const fn paired_sticks(self) -> Option<[Vec2; 2]> {
+		self.paired
 	}
 
 	pub const fn move_stick(self) -> Vec2 {

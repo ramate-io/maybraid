@@ -29,7 +29,12 @@ impl SpawnProjectile {
 		);
 		commands.entity(projectile).insert((
 			self.projectile_source(),
-			crate::request::ProjectileVisual::new(length, radius, color),
+			ProjectileVisual {
+				length,
+				radius,
+				color,
+				bolt_speed: matches!(self.spec, crate::ProjectileSpec::Bolt(_)).then_some(speed),
+			},
 		));
 		if let Some(payload) = self.payload {
 			commands.entity(projectile).insert(payload);

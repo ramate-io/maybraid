@@ -551,7 +551,7 @@ fn spawn_modal_scene(
 			for index in drop {
 				let _ = inventory.unequip(index);
 			}
-			if let Some(index) = inventory.weapons.last().copied() {
+			if let Some(index) = inventory.weapons.last().map(|row| row.primary()) {
 				let _ = inventory.unequip(index);
 			}
 		}

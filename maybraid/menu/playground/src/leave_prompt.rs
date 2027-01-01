@@ -17,8 +17,7 @@ use menu_components::{MenuNav, MenuNavImpulse, MenuNavPad};
 
 use crate::character::{save_chrome, CharacterEditBaseline, CharacterMenuState, CharacterScreen};
 use crate::session::{
-	leave_character_editor, save_editing_character, set_active_character, CharacterEditorReturn,
-	EditingCharacter,
+	leave_character_editor, save_and_activate_character, CharacterEditorReturn, EditingCharacter,
 };
 
 /// Save-and-exit or discard-and-exit while the editor HUD is up.
@@ -229,12 +228,27 @@ fn close_leave_on_modal_dismiss(
 }
 
 fn sync_character_leave_prompt(
+	keyboard: Res<menu_components::ShortTextModal>,
+	mut controllers: Query<&mut maybraid_menu_controller::MenuController, With<CharacterScreen>>,
 	prompt: Res<CharacterLeavePrompt>,
 	asset_server: Res<AssetServer>,
 	screens: Query<Entity, With<CharacterScreen>>,
 	roots: Query<(Entity, &CharacterLeavePromptKind), With<CharacterLeavePromptRoot>>,
 	mut commands: Commands,
 ) {
+	// The keyboard and confirmation prompt consume Start as Select. In
+	// the editor itself Start must leave the highlighted value untouched.
+	if let Ok(mut controller) = controllers.single_mut() {
+		use maybraid_menu_controller::MenuStartPolicy;
+		let policy = if prompt.kind.is_some() || keyboard.is_open() {
+			MenuStartPolicy::Select
+		} else {
+			MenuStartPolicy::Shell
+		};
+		if controller.start != policy {
+			controller.start = policy;
+		}
+	}
 	let have = roots.iter().next().map(|(_, kind)| kind.0);
 	if prompt.kind == have {
 		return;
@@ -495,7 +509,9 @@ fn apply_leave_prompt(
 			prompt.kind = Some(CharacterLeaveKind::SaveFailed);
 			return;
 		};
-		if let Err(error) = save_editing_character(save_root, editing.id, &menu_state.0) {
+		if let Err(error) =
+			save_and_activate_character(commands, save_root, editing.id, &menu_state.0)
+		{
 			warn!(
 				"failed to save character {} under {}: {error}",
 				editing.id.to_hex(),
@@ -504,7 +520,10 @@ fn apply_leave_prompt(
 			prompt.kind = Some(CharacterLeaveKind::SaveFailed);
 			return;
 		}
-		set_active_character(commands, save_root, editing.id);
+		if menu_state.0.is_create() {
+			close_leave_prompt(prompt, stack, roots, commands);
+			return;
+		}
 	} else if let Some(baseline) = baseline {
 		baseline.restore_into(&mut menu_state.0);
 	}
@@ -755,6 +774,7 @@ mod tests {
 		let mut menu = CharacterMenuState::default();
 		menu.0.name = String::from(dirty_name);
 		let baseline = CharacterEditBaseline {
+			kin: None,
 			name: String::from("Roamer"),
 			inventory: Inventory::default(),
 			lubikans: lubikans::LubikanOrder::default(),

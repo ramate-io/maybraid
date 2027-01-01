@@ -541,6 +541,7 @@ fn mygr_config_round_trip() {
 	use crate::characters::mygr::MygrMenu;
 
 	let mut config = MygrConfig::default_preview();
+	config.snout = characters::species::mygr::MygrMouthMesh::Igny;
 	config.eye = EyeMesh::Falcon;
 	config.hair = HairMesh::ThickBraids;
 	config.colors.skin = MygrSkinColor::Charcoal;
@@ -560,6 +561,7 @@ fn wumbus_config_round_trip() {
 	use crate::characters::wumbus::WumbusMenu;
 
 	let mut config = WumbusConfig::default_preview();
+	config.snout = characters::species::wumbus::WumbusMouthMesh::Bovine;
 	config.horns = WumbusHornMesh::HarrowedCrown;
 	config.eye = EyeMesh::Falcon;
 	config.hair = HairMesh::ThickBraids;
@@ -604,6 +606,7 @@ fn spibmom_config_round_trip() {
 	use crate::characters::spibmom::SpibmomMenu;
 
 	let mut config = SpibmomConfig::default_preview();
+	config.snout = characters::species::spibmom::SpibmomMouthMesh::Mumbus;
 	config.eye = EyeMesh::Falcon;
 	config.hair = HairMesh::ThickBraids;
 	config.colors.skin = SpibmomSkinColor::MistBlue;
@@ -771,6 +774,20 @@ fn body_color_syncs_skin() -> anyhow::Result<()> {
 }
 
 #[test]
+fn fresh_editor_has_no_gear_to_select() -> anyhow::Result<()> {
+	let menu = CharacterMenu::for_create(Vec::new());
+	let nodes = menu.menu_nodes();
+	let (_, species) = nodes.species_select()?;
+	assert!(menu.is_create());
+	assert!(nodes.labeled("Inventory").is_err());
+	assert!(nodes.labeled("Loadout").is_err());
+	assert!(!section_labels(species)
+		.iter()
+		.any(|label| matches!(*label, "Clothing" | "Armory" | "Dress")));
+	Ok(())
+}
+
+#[test]
 fn create_menu_restricts_species_to_humanoids() -> anyhow::Result<()> {
 	use character_items::{ClothingMaterial, ClothingMesh, InventoryItem, ItemColor};
 
@@ -864,7 +881,7 @@ fn create_menu_weapons_is_ranked_grid_catalog() -> anyhow::Result<()> {
 	assert!(menu.overlay_editable("Equipped"));
 	assert!(menu.apply(MenuEvent::UnequipInventory(3)));
 	let inventory = menu.inventory.as_ref().expect("create inventory");
-	assert_eq!(inventory.weapons, vec![4]);
+	assert_eq!(inventory.weapons, vec![4.into()]);
 	assert_eq!(inventory.clothing, vec![0, 1]);
 	assert_eq!(inventory.rank(4), Some(1));
 	Ok(())
@@ -1211,7 +1228,7 @@ fn drop_inventory_removes_an_item_and_unequips_it() -> anyhow::Result<()> {
 	assert!(menu.apply(MenuEvent::DropInventory(2)));
 	let inventory = menu.inventory.as_ref().ok_or_else(|| anyhow::anyhow!("create inventory"))?;
 	assert_eq!(inventory.items.len(), 3);
-	assert_eq!(inventory.weapons, vec![2]);
+	assert_eq!(inventory.weapons, vec![2.into()]);
 	assert_eq!(
 		inventory.primary_weapon().and_then(InventoryItem::firearm_mesh),
 		Some(FirearmMesh::Reltor)
@@ -1242,8 +1259,12 @@ fn slot_assignment_is_allowed_after_appearance_lock_and_updates_clothing() -> an
 		InventoryItem::clothing(ClothingMesh::Robe, ClothingMaterial::Cloth, ItemColor::Cool),
 	]);
 	menu.appearance_locked = true;
-	let event =
-		MenuEvent::AssignInventorySlot { slot: InventorySlot::Clothing, position: 1, index: 2 };
+	let event = MenuEvent::AssignInventorySlot {
+		hand: None,
+		slot: InventorySlot::Clothing,
+		position: 1,
+		index: 2,
+	};
 	assert!(event.edits_inventory());
 	assert_eq!(menu.camera_focus_for_event(event), Some(menu.body_preview_focus()));
 	assert!(menu.apply(event));
@@ -1257,6 +1278,7 @@ fn slot_assignment_is_allowed_after_appearance_lock_and_updates_clothing() -> an
 	assert!(menu.apply(event), "same-item selection completes without mutation");
 	assert_eq!(menu, before);
 	assert!(!menu.apply(MenuEvent::AssignInventorySlot {
+		hand: None,
 		slot: InventorySlot::Weapons,
 		position: 0,
 		index: 2,

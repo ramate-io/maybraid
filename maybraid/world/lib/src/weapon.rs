@@ -249,12 +249,9 @@ fn sync_skill_map_equip(
 	}
 }
 
-fn spawn_world_reticle(
-	mut commands: Commands,
-	mut meshes: ResMut<Assets<Mesh>>,
-	mut materials: ResMut<Assets<StandardMaterial>>,
-) {
-	spawn_reticle(&mut commands, &mut meshes, &mut materials);
+fn spawn_world_reticle(mut commands: Commands, assets: Res<AssetServer>) {
+	let id = spawn_reticle(&mut commands, &assets);
+	commands.entity(id).insert(menu_components::GameplayHud);
 }
 
 fn spawn_detonation_vfx(
@@ -406,7 +403,7 @@ mod tests {
 		Inventory {
 			items: vec![item],
 			clothing: Vec::new(),
-			weapons: vec![0],
+			weapons: vec![0.into()],
 			skills: Vec::new(),
 			tanzes: Vec::new(),
 		}
@@ -518,7 +515,7 @@ mod tests {
 		let inventory = Inventory {
 			items: vec![InventoryItem::Fisticuffs, InventoryItem::firearm(FirearmMesh::Bullpup)],
 			clothing: Vec::new(),
-			weapons: vec![0, 1],
+			weapons: vec![0.into(), 1.into()],
 			skills: Vec::new(),
 			tanzes: Vec::new(),
 		};
@@ -650,7 +647,7 @@ mod tests {
 				),
 			],
 			clothing: vec![1],
-			weapons: vec![0],
+			weapons: vec![0.into()],
 			skills: Vec::new(),
 			tanzes: Vec::new(),
 		};
@@ -897,7 +894,7 @@ mod tests {
 		let inventory = Inventory {
 			items: vec![InventoryItem::Fisticuffs],
 			clothing: Vec::new(),
-			weapons: vec![0],
+			weapons: vec![0.into()],
 			skills: Vec::new(),
 			tanzes: Vec::new(),
 		};

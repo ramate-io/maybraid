@@ -1,0 +1,11 @@
+{
+  "fit": "Epiphant",
+  "palette": "ford",
+  "swap": {
+    "hide": "Epiphant.hide.0",
+    "gaze": "Epiphant.gaze.0",
+    "ears": "Epiphant.ears.0",
+    "ivory": "Epiphant.ivory.0"
+  },
+  "dyes": {}
+}

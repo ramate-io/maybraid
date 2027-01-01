@@ -8,8 +8,7 @@ use bevy::ui_widgets::Button;
 use crate::theme::{
 	CATALOG_THUMB_PX, MENU_CLEAR, OBJECTIVE_MARKER_BORDER, OBJECTIVE_MARKER_RADIUS, PANEL_CHIP_GAP,
 	PANEL_GROUP_FONT_SIZE, PANEL_ITEM_FONT_SIZE, PANEL_TILE_COLUMNS, PANEL_TILE_MIN_HEIGHT,
-	TEXT_DEEP_BLUE, TEXT_LIME, TEXT_SALMON, TEXT_YELLOW, TEXT_YELLOW_FAINT, TEXT_YELLOW_HOVER,
-	TILE_FOCUS_PAD,
+	RIVER_GOLD, RIVER_INK, RIVER_MIST, RIVER_PAPER, TEXT_LIME, TEXT_SALMON, TILE_FOCUS_PAD,
 };
 
 use super::display::menu_display_name;
@@ -128,7 +127,7 @@ pub fn spawn_grid_catalog_tile(
 	extra: impl Bundle,
 ) {
 	let face = tile_face(selected, muted);
-	let mark = if muted { TEXT_YELLOW_FAINT } else { TEXT_YELLOW };
+	let mark = if muted { RIVER_MIST } else { RIVER_PAPER };
 	let pictured = thumbnail.is_some() || viewport.is_some();
 	let thumb_px = if thumb_px > 0.0 { thumb_px } else { CATALOG_THUMB_PX };
 	let mut tile = parent.spawn((
@@ -281,7 +280,7 @@ fn spawn_detail_line(parent: &mut ChildSpawnerCommands, fonts: &HudFonts, detail
 				text.spawn((
 					TextSpan::new(" · "),
 					fonts.item(PANEL_GROUP_FONT_SIZE),
-					TextColor(TEXT_YELLOW_FAINT),
+					TextColor(RIVER_MIST),
 					LineHeight::RelativeToFont(1.0),
 				));
 				text.spawn((
@@ -301,7 +300,7 @@ fn detail_chip_color(part: &str) -> Color {
 	} else if trimmed.starts_with('-') {
 		TEXT_SALMON
 	} else {
-		TEXT_YELLOW_FAINT
+		RIVER_MIST
 	}
 }
 
@@ -358,40 +357,43 @@ pub fn sync_hover_tiles(
 		let live = focused || hovered;
 		if reorder.is_some() {
 			node.border = UiRect::all(Val::Px(TILE_BORDER));
-			*border = BorderColor::all(TEXT_YELLOW);
+			*border = BorderColor::all(RIVER_PAPER);
 			if !tile.preserve_fill {
-				background.0 = TEXT_YELLOW;
+				background.0 = RIVER_PAPER;
 			}
-			recolor_tile_captions(entity, TEXT_DEEP_BLUE, &children, &mut captions);
+			recolor_tile_captions(entity, RIVER_INK, &children, &mut captions);
 			if let Some(outline) = outline.as_mut() {
 				outline.color = if live { Color::WHITE } else { Color::NONE };
 			}
 			continue;
 		}
 		if let Some(outline) = outline.as_mut() {
-			outline.color = Color::NONE;
+			outline.color = if tile.preserve_fill && live { RIVER_GOLD } else { Color::NONE };
 		}
 		if live {
 			node.border = UiRect::all(Val::Px(TILE_BORDER));
-			*border = BorderColor::all(if tile.preserve_fill { TEXT_YELLOW } else { Color::NONE });
+			*border = BorderColor::all(if tile.preserve_fill { RIVER_PAPER } else { Color::NONE });
 			if !tile.preserve_fill {
-				background.0 = TEXT_YELLOW;
+				background.0 = RIVER_PAPER;
 			}
-			recolor_tile_captions(entity, TEXT_DEEP_BLUE, &children, &mut captions);
+			recolor_tile_captions(entity, RIVER_INK, &children, &mut captions);
 			continue;
 		}
 		recolor_tile_captions(entity, tile.face, &children, &mut captions);
 		if tile.equipped {
 			node.border = UiRect::all(Val::Px(TILE_BORDER));
-			*border = BorderColor::all(TEXT_YELLOW_HOVER);
+			*border = BorderColor::all(if tile.preserve_fill { RIVER_PAPER } else { RIVER_GOLD });
 			if !tile.preserve_fill {
 				background.0 = Color::NONE;
 			}
 			continue;
 		}
 		node.border = UiRect::all(Val::Px(if tile.preserve_fill { 1.0 } else { TILE_BORDER }));
-		*border =
-			BorderColor::all(if tile.preserve_fill { TEXT_YELLOW_FAINT } else { Color::NONE });
+		*border = BorderColor::all(if tile.preserve_fill {
+			RIVER_MIST.with_alpha(0.32)
+		} else {
+			Color::NONE
+		});
 		if !tile.preserve_fill {
 			background.0 = Color::NONE;
 		}
@@ -416,11 +418,11 @@ fn recolor_tile_captions(
 
 fn tile_face(selected: bool, muted: bool) -> Color {
 	if muted {
-		TEXT_YELLOW_FAINT
+		RIVER_MIST
 	} else if selected {
-		TEXT_YELLOW_HOVER
+		RIVER_GOLD
 	} else {
-		TEXT_YELLOW
+		RIVER_PAPER
 	}
 }
 
@@ -464,7 +466,7 @@ mod tests {
 
 	use super::{sync_hover_tiles, tile_caption, tile_grid_columns, tile_node, HoverTile};
 	use crate::controls::hud_menu::{HudMenu, HudMenuItem};
-	use crate::theme::{PANEL_TILE_COLUMNS, TEXT_DEEP_BLUE, TEXT_YELLOW};
+	use crate::theme::{PANEL_TILE_COLUMNS, RIVER_INK, RIVER_PAPER};
 
 	#[test]
 	fn short_caption_unchanged() {
@@ -489,7 +491,7 @@ mod tests {
 		let mut world = World::new();
 		let tile = world
 			.spawn((
-				HoverTile { equipped: false, preserve_fill: false, face: TEXT_YELLOW },
+				HoverTile { equipped: false, preserve_fill: false, face: RIVER_PAPER },
 				Node::default(),
 				BorderColor::all(Color::NONE),
 				BackgroundColor(Color::NONE),
@@ -497,12 +499,12 @@ mod tests {
 			))
 			.id();
 		world.run_system_once(sync_hover_tiles)?;
-		assert_eq!(world.get::<BackgroundColor>(tile).map(|color| color.0), Some(TEXT_YELLOW));
+		assert_eq!(world.get::<BackgroundColor>(tile).map(|color| color.0), Some(RIVER_PAPER));
 
 		world.entity_mut(tile).insert(bevy::ui::Pressed);
 		world.entity_mut(tile).insert(bevy::picking::hover::Hovered(false));
 		world.run_system_once(sync_hover_tiles)?;
-		assert_eq!(world.get::<BackgroundColor>(tile).map(|color| color.0), Some(TEXT_YELLOW));
+		assert_eq!(world.get::<BackgroundColor>(tile).map(|color| color.0), Some(RIVER_PAPER));
 
 		world.entity_mut(tile).remove::<bevy::ui::Pressed>();
 		world.run_system_once(sync_hover_tiles)?;
@@ -511,12 +513,12 @@ mod tests {
 	}
 
 	#[test]
-	fn focused_tile_inverts_to_navy_on_yellow() {
+	fn focused_tile_has_high_contrast_ink_on_paper() {
 		let mut world = World::new();
 		let menu = world.spawn(HudMenu { selected: 1, item_count: 2 }).id();
 		let idle = world
 			.spawn((
-				HoverTile { equipped: false, preserve_fill: false, face: TEXT_YELLOW },
+				HoverTile { equipped: false, preserve_fill: false, face: RIVER_PAPER },
 				HudMenuItem { index: 0, menu },
 				Node::default(),
 				BorderColor::all(Color::NONE),
@@ -525,7 +527,7 @@ mod tests {
 			.id();
 		let focused = world
 			.spawn((
-				HoverTile { equipped: false, preserve_fill: false, face: TEXT_YELLOW },
+				HoverTile { equipped: false, preserve_fill: false, face: RIVER_PAPER },
 				HudMenuItem { index: 1, menu },
 				Node::default(),
 				BorderColor::all(Color::NONE),
@@ -534,8 +536,12 @@ mod tests {
 			.id();
 		world.run_system_once(sync_hover_tiles).expect("hover");
 		assert_eq!(world.get::<BackgroundColor>(idle).expect("idle").0, Color::NONE);
-		assert_eq!(world.get::<BackgroundColor>(focused).expect("focused").0, TEXT_YELLOW);
+		assert_eq!(world.get::<BackgroundColor>(focused).expect("focused").0, RIVER_PAPER);
 		assert_eq!(world.get::<BorderColor>(idle).expect("idle border").top, Color::NONE);
-		assert!(TEXT_DEEP_BLUE.to_srgba().blue > TEXT_YELLOW.to_srgba().blue);
+		let luminance = |c: Color| {
+			let rgb = c.to_linear();
+			0.2126 * rgb.red + 0.7152 * rgb.green + 0.0722 * rgb.blue
+		};
+		assert!((luminance(RIVER_PAPER) + 0.05) / (luminance(RIVER_INK) + 0.05) >= 7.0);
 	}
 }

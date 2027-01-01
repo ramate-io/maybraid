@@ -5,7 +5,7 @@ use bevy::text::{Justify, LineBreak, LineHeight, TextSpan};
 
 use crate::theme::{
 	PANEL_BLOCK_FONT_SIZE, PANEL_GROUP_FONT_SIZE, PANEL_HEADER_FONT_SIZE, PANEL_ITEM_FONT_SIZE,
-	TEXT_YELLOW, TEXT_YELLOW_FAINT,
+	RIVER_MIST, RIVER_PAPER,
 };
 
 use super::display::menu_display_name;
@@ -13,7 +13,7 @@ use super::HudFonts;
 
 /// Largest panel title: section chrome and overlay picker headers.
 pub fn spawn_panel_title(parent: &mut ChildSpawnerCommands, fonts: &HudFonts, label: &str) {
-	spawn_header_line(parent, fonts, label, None, PANEL_HEADER_FONT_SIZE, TEXT_YELLOW);
+	spawn_header_line(parent, fonts, label, None, PANEL_HEADER_FONT_SIZE, RIVER_PAPER);
 }
 
 /// Header title plus an optional trailing value in one text run.
@@ -32,7 +32,7 @@ pub fn spawn_header_line(
 	parent
 		.spawn((
 			Text::new(menu_display_name(title)),
-			fonts.header(title_size),
+			fonts.body(title_size),
 			TextColor(title_color),
 			TextLayout::new(Justify::Left, LineBreak::NoWrap),
 			LineHeight::RelativeToFont(1.0),
@@ -43,7 +43,7 @@ pub fn spawn_header_line(
 				text.spawn((
 					TextSpan::new(format!("  {}", menu_display_name(value))),
 					fonts.body(title_size),
-					TextColor(TEXT_YELLOW_FAINT),
+					TextColor(RIVER_MIST),
 					LineHeight::RelativeToFont(1.0),
 				));
 			}
@@ -52,18 +52,12 @@ pub fn spawn_header_line(
 
 /// Block title above a field group (`Eyes`, `Hair`).
 pub fn spawn_block_label(parent: &mut ChildSpawnerCommands, fonts: &HudFonts, label: &str) {
-	spawn_hud_text(parent, fonts.header(PANEL_BLOCK_FONT_SIZE), label, TEXT_YELLOW, Justify::Left);
+	spawn_hud_text(parent, fonts.header(PANEL_BLOCK_FONT_SIZE), label, RIVER_PAPER, Justify::Left);
 }
 
 /// Muted subheading above a grouped select list.
 pub fn spawn_group_label(parent: &mut ChildSpawnerCommands, fonts: &HudFonts, label: &str) {
-	spawn_hud_text(
-		parent,
-		fonts.body(PANEL_GROUP_FONT_SIZE),
-		label,
-		TEXT_YELLOW_FAINT,
-		Justify::Left,
-	);
+	spawn_hud_text(parent, fonts.body(PANEL_GROUP_FONT_SIZE), label, RIVER_MIST, Justify::Left);
 }
 
 pub fn spawn_hud_text(

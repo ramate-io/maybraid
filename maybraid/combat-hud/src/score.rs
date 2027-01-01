@@ -4,7 +4,7 @@
 use bevy::prelude::*;
 use damage::DamageApplied;
 use menu_components::{
-	gameplay_hud_visibility, spawn_hud_text_card, HudFonts, HUD_TEXT_CARD_FACE_PX, TEXT_YELLOW,
+	gameplay_hud_visibility, spawn_hud_text_card, HudFonts, HUD_TEXT_CARD_FACE_PX,
 };
 use player::Player;
 
@@ -13,7 +13,7 @@ use crate::CombatHudVisible;
 
 const SCORE_WIDTH: f32 = 168.0;
 const SCORE_LINE_PX: f32 = 13.0;
-const SCORE_LINE: Color = Color::srgb(0.95, 0.96, 0.98);
+const SCORE_LINE: Color = menu_components::theme::HUD_INK;
 
 /// Training tally. Charge lives on the equipped Lubikan; this resource only
 /// keeps downs, deaths, and streak. A mode inserts it; a fresh insert resets
@@ -89,6 +89,7 @@ impl CombatScoreLine {
 pub(crate) fn spawn_combat_score(parent: &mut ChildSpawnerCommands, fonts: &HudFonts) {
 	spawn_hud_plate(
 		parent,
+		None,
 		"combat-score",
 		CombatScoreRoot,
 		HudPlateLayout {
@@ -104,7 +105,7 @@ pub(crate) fn spawn_combat_score(parent: &mut ChildSpawnerCommands, fonts: &HudF
 					CombatScoreLine::Headline,
 					Text::new(score.headline()),
 					fonts.item(HUD_TEXT_CARD_FACE_PX),
-					TextColor(TEXT_YELLOW),
+					TextColor(menu_components::theme::HUD_INK),
 					Pickable::IGNORE,
 				));
 			});

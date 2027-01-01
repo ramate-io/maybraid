@@ -10,10 +10,12 @@ publish = { workspace = true }
 rust-version = { workspace = true }
 
 [dependencies]
+avian3d = { workspace = true }
 bevy = { workspace = true }
 character-items = { workspace = true }
 characters = { workspace = true }
 character-inventory-user = { workspace = true }
+combat-targeting = { workspace = true }
 damage = { workspace = true }
 firearm-user = { workspace = true }
 firearms = { workspace = true }
@@ -21,6 +23,7 @@ intelligence-lod = { workspace = true }
 lod = { workspace = true }
 maybraid-audio = { workspace = true }
 mob-intelligence = { workspace = true }
+movement-intelligence = { workspace = true }
 npc-intelligence = { workspace = true }
 player = { workspace = true }
 poi-intelligence = { workspace = true }

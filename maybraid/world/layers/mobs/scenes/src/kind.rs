@@ -25,6 +25,11 @@ impl MobKind {
 		Self::Brawler,
 	];
 
+	/// Which encounters actively threaten passersby before any provocation.
+	pub const fn hostile_to_player(self) -> bool {
+		matches!(self, Self::Pack | Self::Raider | Self::Brawler)
+	}
+
 	pub const fn count_range(self) -> (usize, usize) {
 		match self {
 			Self::Herd => (1, 24),

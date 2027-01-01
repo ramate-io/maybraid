@@ -11,12 +11,13 @@ use bevy_hanabi::Gradient;
 
 use crate::fireball_material::{fireball_visual_mesh, FireballMaterial};
 
-/// Shared mesh + material for the head and every leave-behind bead.
+/// One mesh, two cached materials, one emitter definition.
 #[derive(Resource, Clone)]
 pub struct FireballEffects {
 	pub mesh: Handle<Mesh>,
 	pub material: Handle<FireballMaterial>,
-	#[allow(dead_code)]
+	pub wake: Handle<FireballMaterial>,
+
 	pub embers: Handle<EffectAsset>,
 }
 
@@ -28,8 +29,10 @@ pub fn setup_fireball_effects(
 ) {
 	let mesh = meshes.add(fireball_visual_mesh());
 	let material = materials.add(FireballMaterial::new(1.0));
+	let wake = materials
+		.add(FireballMaterial { wake: true, base_color: Vec4::new(0.91, 0.12, 0.01, 0.6) });
 	let embers = effects.add(ember_effect());
-	commands.insert_resource(FireballEffects { mesh, material, embers });
+	commands.insert_resource(FireballEffects { mesh, material, wake, embers });
 }
 
 fn ember_effect() -> EffectAsset {
@@ -48,22 +51,23 @@ fn ember_effect() -> EffectAsset {
 	let init_age = SetAttributeModifier::new(Attribute::AGE, writer.lit(0.).expr());
 	let init_lifetime = SetAttributeModifier::new(
 		Attribute::LIFETIME,
-		writer.lit(0.18).uniform(writer.lit(0.4)).expr(),
+		writer.lit(0.38).uniform(writer.lit(0.92)).expr(),
 	);
 	let update_accel = AccelModifier::new(writer.lit(Vec3::new(0.0, -3.5, 0.0)).expr());
 	let update_drag = LinearDragModifier::new(writer.lit(1.6).expr());
 
 	let mut color = Gradient::new();
 	color.add_key(0.0, Vec4::new(2.4, 1.6, 0.35, 1.0));
-	color.add_key(0.4, Vec4::new(1.6, 0.35, 0.04, 0.85));
+	color.add_key(0.21, Vec4::new(2.0, 0.86, 0.12, 0.96));
+	color.add_key(0.55, Vec4::new(1.6, 0.35, 0.04, 0.85));
 	color.add_key(1.0, Vec4::new(0.25, 0.03, 0.01, 0.0));
 	let mut size = Gradient::new();
 	size.add_key(0.0, Vec3::splat(0.11));
 	size.add_key(1.0, Vec3::splat(0.02));
 
-	EffectAsset::new(192, SpawnerSettings::rate(56.0.into()), writer.finish())
+	EffectAsset::new(64, SpawnerSettings::rate(56.0.into()), writer.finish())
 		.with_name("fireball-embers")
-		.with_simulation_space(SimulationSpace::Local)
+		.with_simulation_space(SimulationSpace::Global)
 		.init(init_pos)
 		.init(init_vel)
 		.init(init_age)

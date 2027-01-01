@@ -1,0 +1,9 @@
+/models/
+/plates/*.blend
+/plates/*.blend1
+/library/
+__pycache__/
+/atlas/*/models/
+/atlas/*/library/
+/atlas/*/*.blend
+/atlas/*/*.blend1

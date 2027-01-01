@@ -1,5 +1,7 @@
 //! Rich addressed pad frames → actor-owned physical state and semantic controls.
 
+mod paired;
+pub use paired::PairedSticks;
 pub mod intent;
 pub mod produce;
 pub mod sample;

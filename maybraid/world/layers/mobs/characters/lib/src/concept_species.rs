@@ -374,6 +374,12 @@ mod tests {
 		for &species in ConceptSpecies::ALL {
 			let config = ConceptSpeciesConfig::default_for(species);
 			let capsule = with_clothed_concept_recipe!(&config, recipe => {
+				if species.is_humanoid() {
+					let rig = crate::kin::PlayerRig::new(&recipe);
+					let level = lod::scene::LodSceneLevel::High;
+					assert!(!rig.rig_nodes_for_level(level).is_empty());
+					assert!(rig.part_nodes_for_level(level).is_empty());
+				}
 				recipe.locomotion_capsule()
 			});
 			assert_eq!(capsule, config.locomotion_capsule());

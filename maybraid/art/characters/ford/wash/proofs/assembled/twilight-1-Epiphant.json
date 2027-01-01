@@ -1,0 +1,17 @@
+{
+  "fit": "Epiphant",
+  "palette": "dusk",
+  "swap": {},
+  "local": {
+    "body": {
+      "mist": "736782",
+      "accent_396477": "564a74"
+    },
+    "ears": {
+      "mist": "816581"
+    },
+    "trunk": {
+      "mist": "776786"
+    }
+  }
+}

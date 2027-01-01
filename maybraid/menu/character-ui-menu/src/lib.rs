@@ -14,7 +14,7 @@ pub mod traits;
 
 pub use camera_focus::{CameraFocus, FocusRig};
 pub use node::{
-	normalize, AssetChoice, EquipmentChoice, GridCatalogChoice, InventoryControlAction,
+	normalize, AssetChoice, EquipmentChoice, GridCatalogChoice, SilhouetteInk, InventoryControlAction,
 	InventoryDrawerMode, InventoryRegion, InventorySection, ItemRow, MenuComponent, MenuNode,
 	OrderedEquipmentRow, PreviewColor, SelectChoice, SelectGroup, StatCard, StatLine, StatTone,
 	SwatchChoice,

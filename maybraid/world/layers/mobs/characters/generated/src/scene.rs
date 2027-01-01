@@ -146,7 +146,25 @@ pub fn materialize_mob_body(
 	npc_body
 }
 
+/// Mesh-only reviews can use the complete atlas without crowd buffers.
+#[derive(Resource, Default)]
+pub(crate) struct PreviewGeneratedMobs {
+	pub all_studies: bool,
+}
+
+fn concept_for(species: CharacterSpecies) -> Option<characters::ConceptSpecies> {
+	let id = format!("{species:?}");
+	characters::ConceptSpecies::ALL
+		.iter()
+		.copied()
+		.find(|concept| concept.label().eq_ignore_ascii_case(&id))
+}
+
 pub(crate) fn materialize_character_scenes(
+	preview: Option<Res<PreviewGeneratedMobs>>,
+	clock: Option<Res<crate::brenal::PatchClock>>,
+	keys: Query<(&mob_intelligence::MobId, &MobSlot)>,
+	assets: Option<Res<AssetServer>>,
 	mut commands: Commands,
 	scenes: Query<
 		(Entity, &CharacterSceneRecipe, &Transform, Has<MobSlot>),
@@ -179,9 +197,66 @@ pub(crate) fn materialize_character_scenes(
 			health,
 			recipe.species.flinch_profile(),
 		));
+		crate::attack::install(&mut commands, body, recipe, hull);
 		spawn_bag(&mut commands, body, recipe.inventory.clone());
-		model.spawn_visual(&mut commands, body, Quat::from_rotation_y(FRAC_PI_2));
-
+		if let Some(clock) = &clock {
+			let roster = keys.get(body).ok().map(|(&id, &slot)| (id, slot));
+			crate::brenal::spawn(
+				&mut commands,
+				body,
+				recipe,
+				roster,
+				transform.translation,
+				clock.0,
+				hull,
+			);
+		} else {
+			let visual = model.spawn_visual(&mut commands, body, Quat::from_rotation_y(FRAC_PI_2));
+			if let (Some(looks), Some(assets)) = (&preview, &assets) {
+				if let Some(species) = concept_for(recipe.species) {
+					let member = crate::number::index(recipe.num, 0x4b49_4e00, 3) as u8;
+					if species == characters::ConceptSpecies::Braidman {
+						commands.entity(visual).insert(characters::kin::Assemble {
+							recipe: {
+								use characters::kin::{Cut, KinRecipe};
+								let mut look = KinRecipe::example(member);
+								look.shape.upper = Cut::Worn;
+								look.shape.lower = Cut::Worn;
+								let worn: Vec<_> = recipe
+									.inventory
+									.worn_items()
+									.filter_map(InventoryItem::mesh)
+									.collect();
+								look = look.fitted(&worn);
+								look.shape.chest.adjust(
+									crate::number::index(recipe.num, 0x4241_5303, 80) as f32 / 100.
+										- 0.19,
+								);
+								look.shape.belly.adjust(
+									crate::number::index(recipe.num, 0x4241_5304, 80) as f32 / 100.
+										- 0.19,
+								);
+								look
+							},
+							hull,
+						});
+					} else if matches!(
+						species,
+						characters::ConceptSpecies::Chupri | characters::ConceptSpecies::Hars
+					) || looks.all_studies
+					{
+						characters::kin::KinPreview::spawn(
+							&mut commands,
+							assets,
+							visual,
+							species,
+							member,
+							hull,
+						);
+					}
+				}
+			}
+		}
 		if let Some(InventoryItem::Firearm { spec, stats }) = recipe.inventory.primary_weapon() {
 			let live = live_weapon_from_stats(*stats, sheet.damage).with_weapon_identity(spec);
 			spawn_held_kit(
@@ -219,7 +294,10 @@ pub(crate) fn materialize_character_scenes(
 	}
 }
 
-pub(crate) fn configure_character_scene_systems(app: &mut App) {
+/// Register just the recipe materializer for a controlled physics or rendering fixture.
+/// Games install this via MobCharacterScenesPlugin.
+pub fn configure_character_scene_systems(app: &mut App) {
+	crate::attack::configure(app);
 	app.configure_sets(Update, CharacterSceneSystems::Materialize.before(MobSystems::Bind))
 		.add_systems(
 			Update,
@@ -280,5 +358,58 @@ mod tests {
 				capsule.radius
 			);
 		}
+	}
+
+	#[test]
+	fn generated_previews_use_catalog_labels_and_preserve_the_motor_origin() {
+		use characters::kin::KinPreview;
+		let mut app = App::new();
+		app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+			.init_asset::<Mesh>()
+			.add_systems(Update, materialize_character_scenes);
+		let spawn = |app: &mut App, species| {
+			let recipe = MobCharacter {
+				num: 3.0,
+				build: CharacterBuild::Base,
+				species,
+				inventory: CharacterInventory::Empty,
+				brains: CharacterBrains::Guard,
+			}
+			.scene_recipe();
+			app.world_mut().spawn((recipe, Transform::default())).id()
+		};
+		let stock = spawn(&mut app, CharacterSpecies::Braidman);
+		app.update();
+		assert_eq!(app.world_mut().query::<&KinPreview>().iter(app.world()).count(), 0);
+		app.insert_resource(PreviewGeneratedMobs { all_studies: true });
+		for species in CharacterSpecies::VALUES {
+			spawn(&mut app, species);
+		}
+		app.update();
+		let world = app.world_mut();
+		let mut query = world.query_filtered::<(&ChildOf, &Transform, &Name), With<KinPreview>>();
+		let mut labels = std::collections::HashSet::new();
+		for (parent, transform, name) in query.iter(world) {
+			let visual = parent.parent();
+			assert!(world.get::<characters::CharacterRoot>(visual).is_some());
+			let body = world.get::<ChildOf>(visual).unwrap().parent();
+			assert_ne!(stock, body);
+			let recipe = world.get::<CharacterSceneRecipe>(body).unwrap();
+			let hull = recipe.locomotion_capsule();
+			assert_eq!(transform.translation.y, -hull.half_height());
+			assert_eq!(world.get::<CharacterStats>(body).unwrap().0, recipe.sheet());
+			let species = concept_for(recipe.species).unwrap();
+			assert!(name.as_str().starts_with(&format!("characters/kin/{}-", species.label())));
+			labels.insert(species);
+		}
+		let mut modular = world.query::<(&characters::kin::Assemble, &ChildOf)>();
+		for (request, parent) in modular.iter(world) {
+			assert_ne!(parent.parent(), stock);
+			let recipe = world.get::<CharacterSceneRecipe>(parent.parent()).unwrap();
+			assert_eq!(recipe.species, CharacterSpecies::Braidman);
+			assert_eq!(request.hull.half_height(), recipe.locomotion_capsule().half_height());
+			labels.insert(characters::ConceptSpecies::Braidman);
+		}
+		assert_eq!(labels.len(), CharacterSpecies::VALUES.len());
 	}
 }

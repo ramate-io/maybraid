@@ -98,6 +98,9 @@ pub enum Mobs {
 		spacing: f32,
 		#[arg(long, default_value_t = 1)]
 		seed: u32,
+		/// Use the Discovery encounter roster. The Brenal benchmark always stays pure.
+		#[arg(long)]
+		world: bool,
 	},
 	/// Inspect mob materialization state: host count, pending groups, body/NPC counts.
 	Inspect,
@@ -119,6 +122,8 @@ pub enum Boss {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
 pub enum MobKindArg {
+	/// Pack with a Brenal-only roster for repeatable crowd runs.
+	Brenal,
 	Herd,
 	Pack,
 	Raider,
@@ -132,7 +137,7 @@ impl From<MobKindArg> for MobKind {
 	fn from(kind: MobKindArg) -> Self {
 		match kind {
 			MobKindArg::Herd => Self::Herd,
-			MobKindArg::Pack => Self::Pack,
+			MobKindArg::Pack | MobKindArg::Brenal => Self::Pack,
 			MobKindArg::Raider => Self::Raider,
 			MobKindArg::Guard => Self::Guard,
 			MobKindArg::Pleb => Self::Pleb,
@@ -152,9 +157,11 @@ fn parse_xz(raw: &str) -> Result<Vec2, String> {
 impl Mobs {
 	fn react(self, commands: &mut Commands, console: &mut String) {
 		match self {
-			Mobs::Spawn { kind, count, at, spacing, seed } => {
+			Mobs::Spawn { kind, count, at, spacing, seed, world } => {
 				commands.spawn(RequestSpawnMobs {
 					kind: kind.into(),
+					brenals: kind == MobKindArg::Brenal,
+					world,
 					count,
 					at,
 					spacing: spacing.max(1.0),
@@ -279,6 +286,17 @@ pub enum DebugCommand {
 	},
 	/// Teleport the player to the specified XYZ world position.
 	Teleport { x: f32, y: f32, z: f32 },
+	/// In the world playground, fire a laser, save noon and dusk views and exit.
+	LaserTrails {
+		dir: PathBuf,
+		#[arg(long, value_enum, default_value = "braid")]
+		family: firearms::LaserFamily,
+		#[arg(long, value_enum, default_value = "multicolor")]
+		palette: firearms::LaserPalette,
+		/// Rendered frames to allow for streaming after the beam reaches full length.
+		#[arg(long, default_value_t = 30)]
+		settle: u32,
+	},
 	/// Capture a timed sequence of screenshots.
 	Capture {
 		/// Output directory for frames
@@ -557,6 +575,14 @@ impl DebugCommand {
 				commands.spawn(RequestTeleport { position: Vec3::new(x, y, z) });
 				*console = format!("debug teleport ({}, {}, {}): pending", x, y, z);
 			}
+			DebugCommand::LaserTrails { dir, family, palette, settle } => {
+				*console = format!("laser trails {family:?} → {}", dir.display());
+				commands.insert_resource(crate::laser_capture::LaserCapture::new(
+					dir,
+					firearms::LaserStyle::preset(family).with_palette(palette),
+					settle,
+				));
+			}
 			DebugCommand::Capture { dir, every, count } => {
 				commands.spawn(RequestCapture { dir, interval_secs: every, count });
 				*console = format!("debug capture: {} frames every {:.1}s", count, every);
@@ -630,6 +656,21 @@ mod tests {
 
 	#[cfg(feature = "debug-commands")]
 	#[test]
+	fn parse_laser_capture() -> Result<(), String> {
+		let command = PlaygroundCommand::parse_line("debug laser-trails stills --family spectral")?;
+		assert!(matches!(
+			command,
+			PlaygroundCommand::Debug(DebugCommand::LaserTrails {
+				family: firearms::LaserFamily::Spectral,
+				settle: 30,
+				..
+			})
+		));
+		Ok(())
+	}
+
+	#[cfg(feature = "debug-commands")]
+	#[test]
 	fn parse_final_window_screenshot() -> Result<(), String> {
 		let command = PlaygroundCommand::parse_line("screenshot-window /tmp/final-window.png")?;
 		let PlaygroundCommand::ScreenshotWindow { path } = command else {
@@ -691,11 +732,22 @@ mod tests {
 
 	#[test]
 	fn parse_mobs_spawn() {
-		let cmd =
-			PlaygroundCommand::parse_line("mobs spawn pleb 6 --at 40,-12.5 --seed 3").unwrap();
-		let PlaygroundCommand::Mobs(Mobs::Spawn { kind, count, at, spacing, seed }) = cmd else {
+		assert!(matches!(
+			PlaygroundCommand::parse_line("mobs spawn brenal 4 --seed 7").unwrap(),
+			PlaygroundCommand::Mobs(Mobs::Spawn {
+				kind: MobKindArg::Brenal,
+				count: 4,
+				seed: 7,
+				..
+			})
+		));
+		let cmd = PlaygroundCommand::parse_line("mobs spawn pleb 6 --at 40,-12.5 --seed 3 --world")
+			.unwrap();
+		let PlaygroundCommand::Mobs(Mobs::Spawn { kind, count, at, spacing, seed, world }) = cmd
+		else {
 			panic!("expected mobs spawn");
 		};
+		assert!(world);
 		assert_eq!(kind, MobKindArg::Pleb);
 		assert_eq!(count, 6);
 		assert_eq!(at, Some(Vec2::new(40.0, -12.5)));

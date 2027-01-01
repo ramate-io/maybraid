@@ -141,15 +141,17 @@ pub enum EyeMesh {
 	#[default]
 	Standard,
 	Falcon,
+	Ovanid,
 }
 
 impl EyeMesh {
-	pub const VALUES: &'static [Self] = &[Self::Standard, Self::Falcon];
+	pub const VALUES: &'static [Self] = &[Self::Standard, Self::Falcon, Self::Ovanid];
 
 	pub const fn label(self) -> &'static str {
 		match self {
 			Self::Standard => "standard",
 			Self::Falcon => "falcon",
+			Self::Ovanid => "ovanid",
 		}
 	}
 
@@ -157,6 +159,7 @@ impl EyeMesh {
 		match self {
 			Self::Standard => EYE_STANDARD,
 			Self::Falcon => EYE_FALCON,
+			Self::Ovanid => crate::assets::AssetPath::new("characters/eyes/ovanid_eye_left.glb"),
 		}
 	}
 }

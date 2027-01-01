@@ -7,7 +7,7 @@ use bevy::text::{FontSourceTemplate, LineBreak};
 use crate::icons::maybraid::SpinningIcon;
 use crate::theme::{
 	BARLOW_SEMIBOLD, LOADING_ICON_SIZE, LOADING_STACK_GAP, PANEL_BLOCK_FONT_SIZE,
-	PANEL_ITEM_FONT_SIZE, TEXT_YELLOW, TEXT_YELLOW_FAINT,
+	PANEL_ITEM_FONT_SIZE, RIVER_MIST, RIVER_PAPER,
 };
 
 /// Seconds the son spins before the slot reveals its payload.
@@ -93,8 +93,8 @@ impl SpinRevealSlot {
 		let children: Vec<Box<dyn Scene>> = vec![
 			Box::new(cover_scene(cover_vis)),
 			payload,
-			Box::new(caption_line(title, PANEL_BLOCK_FONT_SIZE, TEXT_YELLOW)),
-			Box::new(caption_line(subtitle, PANEL_ITEM_FONT_SIZE, TEXT_YELLOW_FAINT)),
+			Box::new(caption_line(title, PANEL_BLOCK_FONT_SIZE, RIVER_PAPER)),
+			Box::new(caption_line(subtitle, PANEL_ITEM_FONT_SIZE, RIVER_MIST)),
 		];
 		bsn! {
 			Node {
@@ -110,7 +110,7 @@ impl SpinRevealSlot {
 
 fn cover_scene(visibility: Visibility) -> impl Scene + 'static {
 	let mark: Vec<Box<dyn Scene>> =
-		vec![Box::new(SpinningIcon::maybraid_scene(LOADING_ICON_SIZE, TEXT_YELLOW))];
+		vec![Box::new(SpinningIcon::maybraid_scene(LOADING_ICON_SIZE, RIVER_PAPER))];
 	bsn! {
 		SpinRevealCover
 		~{visibility}
@@ -152,7 +152,7 @@ fn camera_scene(path: String, visibility: Visibility) -> impl Scene + 'static {
 			justify_content: JustifyContent::Center,
 			align_items: AlignItems::Center,
 		}
-		BorderColor::all(TEXT_YELLOW_FAINT)
+		BorderColor::all(RIVER_MIST)
 		BackgroundColor(Color::srgba(0.05, 0.06, 0.08, 0.85))
 		Pickable::IGNORE
 	}

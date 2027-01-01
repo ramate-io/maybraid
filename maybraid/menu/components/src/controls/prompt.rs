@@ -8,10 +8,10 @@ use bevy::text::{FontSourceTemplate, Justify};
 use bevy::ui_widgets::Button;
 
 use crate::theme::{
-	BARLOW_SEMIBOLD, CORNER_BOTTOM, PANEL_BLOCK_FONT_SIZE, PANEL_GROUP_FONT_SIZE, PROMPT_KEY_BACK,
+	BARLOW_REGULAR, CORNER_BOTTOM, PANEL_GROUP_FONT_SIZE, PANEL_ITEM_FONT_SIZE, PROMPT_KEY_BACK,
 	PROMPT_KEY_CREATE, PROMPT_KEY_DELETE, PROMPT_KEY_DROP, PROMPT_KEY_EDIT, PROMPT_KEY_SELECT,
 	PROMPT_KEY_UNEQUIP, PROMPT_PAD_BACK, PROMPT_PAD_CREATE, PROMPT_PAD_DELETE, PROMPT_PAD_DROP,
-	PROMPT_PAD_EDIT, PROMPT_PAD_SELECT, PROMPT_PAD_UNEQUIP, TEXT_YELLOW,
+	PROMPT_PAD_EDIT, PROMPT_PAD_SELECT, PROMPT_PAD_UNEQUIP, RIVER_GOLD, RIVER_MIST, RIVER_PAPER,
 };
 use crate::HudFonts;
 
@@ -142,7 +142,7 @@ impl GalleryPromptKind {
 	}
 
 	pub fn needs_character(self) -> bool {
-		matches!(self, Self::Edit | Self::Delete)
+		matches!(self, Self::Select | Self::Edit | Self::Delete)
 	}
 }
 
@@ -220,7 +220,7 @@ fn spawn_prompt_chip(
 		chip.spawn((
 			Text::new(kind.label()),
 			fonts.item(PANEL_GROUP_FONT_SIZE),
-			TextColor(TEXT_YELLOW),
+			TextColor(RIVER_PAPER),
 			Pickable::IGNORE,
 		));
 	});
@@ -274,7 +274,7 @@ fn set_prompt_icon(assets: &AssetServer, image: &mut ImageNode, path: &'static s
 	}
 }
 
-const GALLERY_PROMPT_ICON_PX: f32 = 36.0;
+const GALLERY_PROMPT_ICON_PX: f32 = 30.0;
 
 /// Bottom-center gallery keybind row. Pointer clicks the chips; pad / keyboard
 /// follow the same bindings.
@@ -294,7 +294,8 @@ pub fn gallery_action_prompts_scene(device: InputPromptDevice) -> impl Scene + '
 			flex_direction: FlexDirection::Row,
 			justify_content: JustifyContent::Center,
 			align_items: AlignItems::Center,
-			column_gap: px(28.0),
+			column_gap: px(18.0),
+			flex_wrap: FlexWrap::Wrap,
 		}
 		Pickable::IGNORE
 		Children [ {children} ]
@@ -307,13 +308,16 @@ fn gallery_prompt_chip_scene(
 ) -> impl Scene + 'static {
 	let label = String::from(kind.label());
 	let icon = kind.icon(device);
-	let visibility = Visibility::Inherited;
+	let tint = match kind {
+		GalleryPromptKind::Select | GalleryPromptKind::Create => RIVER_GOLD,
+		_ => RIVER_MIST,
+	};
 	let children: Vec<Box<dyn Scene>> = vec![
 		Box::new(bsn! {
 			~{GalleryPromptGlyph(kind)}
 			ImageNode {
 				image: icon,
-				color: TEXT_YELLOW,
+				color: tint,
 			}
 			Node {
 				width: px(GALLERY_PROMPT_ICON_PX),
@@ -325,10 +329,10 @@ fn gallery_prompt_chip_scene(
 		Box::new(bsn! {
 			~{Text::new(label)}
 			TextFont {
-				font: FontSourceTemplate::Handle(BARLOW_SEMIBOLD),
-				font_size: px(PANEL_BLOCK_FONT_SIZE),
+				font: FontSourceTemplate::Handle(BARLOW_REGULAR),
+				font_size: px(PANEL_ITEM_FONT_SIZE),
 			}
-			TextColor(TEXT_YELLOW)
+			TextColor(RIVER_PAPER)
 			TextLayout::new(Justify::Left, bevy::text::LineBreak::NoWrap)
 			Pickable::IGNORE
 		}),
@@ -337,12 +341,11 @@ fn gallery_prompt_chip_scene(
 		Button
 		~{bevy::picking::hover::Hovered::default()}
 		~{kind}
-		~{visibility}
 		Node {
 			flex_direction: FlexDirection::Row,
 			align_items: AlignItems::Center,
-			column_gap: px(8.0),
-			padding: UiRect::axes(px(4.0), px(2.0)),
+			column_gap: px(5.0),
+			padding: UiRect::axes(px(8.0), px(5.0)),
 		}
 		BackgroundColor(Color::NONE)
 		Children [ {children} ]
@@ -439,7 +442,7 @@ mod tests {
 		assert_eq!(GalleryPromptKind::Create.label(), "Create");
 		assert!(GalleryPromptKind::Edit.needs_character());
 		assert!(GalleryPromptKind::Delete.needs_character());
-		assert!(!GalleryPromptKind::Select.needs_character());
+		assert!(GalleryPromptKind::Select.needs_character());
 		assert!(!GalleryPromptKind::Back.needs_character());
 		assert!(!GalleryPromptKind::Create.needs_character());
 	}

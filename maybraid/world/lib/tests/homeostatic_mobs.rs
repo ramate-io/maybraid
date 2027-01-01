@@ -26,6 +26,8 @@ fn test_app() -> App {
 		bevy::window::WindowPlugin { primary_window: None, ..default() },
 	))
 	.init_asset::<StandardMaterial>()
+	// Kin initializes its shared skinning buffers on startup even in a headless scene.
+	.init_asset::<bevy::render::storage::ShaderBuffer>()
 	// The water material imports a WESL module even in headless fixtures.
 	.init_asset::<bevy::shader::Shader>()
 	.init_asset_loader::<bevy::shader::ShaderLoader>()
@@ -57,7 +59,7 @@ fn entering_flagged_cell_activates_one_mob() -> anyhow::Result<()> {
 
 	// Find a flagged cell by checking the deterministic flag function
 	let cell_size = 200.0;
-	let cell_fraction = 0.33;
+	let cell_fraction = barking::homeostatic::DEFAULT_CELL_FRACTION;
 	let mut flagged_cell = None;
 
 	for ix in 0..20 {
@@ -97,11 +99,11 @@ fn entering_flagged_cell_activates_one_mob() -> anyhow::Result<()> {
 }
 
 #[test]
-fn standing_in_neighbor_cell_does_not_activate() -> anyhow::Result<()> {
+fn standing_at_unflagged_cell_center_does_not_activate() -> anyhow::Result<()> {
 	let mut app = test_app();
 
 	let cell_size = 200.0;
-	let cell_fraction = 0.33;
+	let cell_fraction = barking::homeostatic::DEFAULT_CELL_FRACTION;
 
 	// Find a flagged cell with an unflagged neighbor
 	let mut test_cells = None;
@@ -152,7 +154,7 @@ fn reentering_cell_reactivates_mob_without_duplicates() -> anyhow::Result<()> {
 	let mut app = test_app();
 
 	let cell_size = 200.0;
-	let cell_fraction = 0.33;
+	let cell_fraction = barking::homeostatic::DEFAULT_CELL_FRACTION;
 
 	// Find a flagged cell
 	let mut flagged_cell = None;
@@ -290,7 +292,7 @@ fn retreat_replaces_journey_with_a_held_homeward_goal() -> anyhow::Result<()> {
 	for ix in 0..20 {
 		for iz in 0..20 {
 			let cell = barking::HomeostaticCellIndex(ix, iz);
-			if cell.should_host_mob(0.33) {
+			if cell.should_host_mob(barking::homeostatic::DEFAULT_CELL_FRACTION) {
 				flagged_cell = Some(cell);
 				break;
 			}
@@ -420,7 +422,7 @@ fn home_session_teardown_cleans_hosts_and_members_without_destroying_the_player(
 	app.insert_resource(session);
 	let cell = (0..20)
 		.flat_map(|x| (0..20).map(move |z| barking::HomeostaticCellIndex(x, z)))
-		.find(|cell| cell.should_host_mob(0.33))
+		.find(|cell| cell.should_host_mob(barking::homeostatic::DEFAULT_CELL_FRACTION))
 		.ok_or_else(|| anyhow::anyhow!("missing flagged test cell"))?;
 	let player = app
 		.world_mut()

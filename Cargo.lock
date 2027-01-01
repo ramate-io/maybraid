@@ -4925,7 +4925,6 @@ dependencies = [
  "firearms",
  "lod",
  "lod-avian",
- "material-ref",
  "maybraid-audio",
  "maybraid-character-controller",
  "maybraid-controllers-core",
@@ -8495,10 +8494,12 @@ name = "mob-characters"
 version = "0.1.5"
 dependencies = [
  "anyhow",
+ "avian3d",
  "bevy",
  "character-inventory-user",
  "character-items",
  "characters",
+ "combat-targeting",
  "damage",
  "firearm-user",
  "firearms",
@@ -8506,6 +8507,7 @@ dependencies = [
  "lod",
  "maybraid-audio",
  "mob-intelligence",
+ "movement-intelligence",
  "npc-intelligence",
  "player",
  "poi-intelligence",

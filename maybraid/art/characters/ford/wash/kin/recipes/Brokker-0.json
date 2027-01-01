@@ -1,0 +1,9 @@
+{
+  "fit": "Brokker",
+  "palette": "ford",
+  "swap": {
+    "head": "Brokker.head.0",
+    "crest": "Brokker.crest.0"
+  },
+  "dyes": {}
+}

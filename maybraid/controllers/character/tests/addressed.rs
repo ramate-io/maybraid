@@ -375,3 +375,50 @@ fn shell_pause_retires_same_frame_fire_before_control_delivery() -> Result<()> {
 		.is_some_and(|status| status.is_frozen()));
 	Ok(())
 }
+
+#[test]
+fn paired_claim_is_local_preserves_rb_and_releases_on_the_same_frame() {
+	let mut app = app();
+	let a = app
+		.world_mut()
+		.spawn(maybraid_character_controller::PairedSticks::default())
+		.id();
+	let b = app.world_mut().spawn_empty().id();
+	let sa = source(&mut app, a);
+	let sb = source(&mut app, b);
+	for n in 1..=5 {
+		let mut p = pad(Vec2::Y, &[PadButton::BumperFire, PadButton::StickClickMove]);
+		p.add_look(Vec2::NEG_Y * 5.);
+		p.add_look_throw(Vec2::Y);
+		p.max_triggers(1., 1.);
+		p.apply_trigger_digital(0.5);
+		p.finish_digital();
+		frame(&mut app, sa, n, p.clone());
+		frame(&mut app, sb, n, p);
+		app.update();
+	}
+	let delivered = app.world().resource::<Delivered>();
+	let actions = |entity| {
+		delivered
+			.intents
+			.iter()
+			.filter_map(move |(e, _, i)| (*e == entity).then_some(*i))
+			.collect::<Vec<_>>()
+	};
+	assert!(actions(b).contains(&CharacterIntent::AttackLeft));
+	assert!(actions(b).contains(&CharacterIntent::Look(Vec2::NEG_Y * 5.)));
+	let mut expected = vec![CharacterIntent::StopSprint; 5];
+	expected.push(CharacterIntent::Move(Vec2::Y * 0.55));
+	assert_eq!(actions(a), expected);
+	let sample = app.world().get::<RoutedActorControl>(a).unwrap().payload().unwrap();
+	assert_eq!(sample.paired_sticks(), Some([Vec2::Y; 2]));
+	assert!(sample.skill_map_steer_held());
+	frame(&mut app, sa, 6, pad(Vec2::X, &[]));
+	app.update();
+	assert!(app
+		.world()
+		.resource::<Delivered>()
+		.intents
+		.iter()
+		.any(|(e, _, i)| *e == a && *i == CharacterIntent::Move(Vec2::X)));
+}

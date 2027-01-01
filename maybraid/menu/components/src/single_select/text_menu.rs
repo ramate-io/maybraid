@@ -12,10 +12,9 @@ use bevy::ui_widgets::Button;
 
 use crate::controls::focus::{first_focus_tag, paint_focus_tag, FocusTag};
 use crate::theme::{
-	BARLOW_BLACK, BARLOW_SEMIBOLD, COLUMN_BOTTOM, COLUMN_INSET, CORNER_BOTTOM, CORNER_INSET,
-	FOCUS_TAG_PAD_X, FOCUS_TAG_PAD_Y, FOCUS_TAG_RADIUS, HEADER_FONT_SIZE, HEADER_MARGIN_BOTTOM,
-	ITEM_FONT_SIZE, ITEM_ROW_GAP, TEXT_YELLOW, TEXT_YELLOW_FAINT, TEXT_YELLOW_FAINT_FOCUS,
-	TEXT_YELLOW_HOVER,
+	BARLOW_SEMIBOLD, COLUMN_BOTTOM, COLUMN_INSET, CORNER_BOTTOM, CORNER_INSET, FOCUS_TAG_PAD_X,
+	FOCUS_TAG_PAD_Y, FOCUS_TAG_RADIUS, HEADER_FONT_SIZE, HEADER_MARGIN_BOTTOM, ITEM_FONT_SIZE,
+	ITEM_ROW_GAP, RIVER_GOLD, RIVER_MIST, RIVER_PAPER, RIVER_TITLE,
 };
 use crate::{MenuNav, MenuNavImpulse};
 
@@ -103,12 +102,12 @@ pub struct MenuStepper;
 
 impl TextMenuItem {
 	pub fn yellow(index: usize) -> Self {
-		Self { index, idle: TEXT_YELLOW, active: TEXT_YELLOW_HOVER }
+		Self { index, idle: RIVER_PAPER, active: RIVER_GOLD }
 	}
 
 	/// Dampened chrome for a locked row (idle and focused).
 	pub fn faint_yellow(index: usize) -> Self {
-		Self { index, idle: TEXT_YELLOW_FAINT, active: TEXT_YELLOW_FAINT_FOCUS }
+		Self { index, idle: RIVER_MIST, active: RIVER_PAPER }
 	}
 
 	/// Pickable row that stamps `action` for [`MenuFocus`] / [`MenuActivate`].
@@ -131,7 +130,7 @@ impl TextMenuItem {
 				font: FontSourceTemplate::Handle(BARLOW_SEMIBOLD),
 				font_size: px(ITEM_FONT_SIZE),
 			}
-			TextColor(TEXT_YELLOW)
+			TextColor(RIVER_PAPER)
 			TextLayout::new(text_justify, bevy::text::LineBreak::NoWrap)
 			TextMenuItemLabel
 			Pickable::IGNORE
@@ -216,10 +215,10 @@ impl TextMenuHeader {
 		bsn! {
 			~{Text::new(label)}
 			TextFont {
-				font: FontSourceTemplate::Handle(BARLOW_BLACK),
+				font: FontSourceTemplate::Handle(RIVER_TITLE),
 				font_size: px(HEADER_FONT_SIZE),
 			}
-			TextColor(TEXT_YELLOW)
+			TextColor(RIVER_PAPER)
 			Node {
 				margin: UiRect::new(px(margin_left), px(0.0), px(0.0), px(HEADER_MARGIN_BOTTOM)),
 			}

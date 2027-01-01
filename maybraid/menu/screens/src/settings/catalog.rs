@@ -104,7 +104,7 @@ impl Preference for Shadows {
 	}
 }
 
-/// Full-screen stained-glass skill map. Machine-scoped.
+/// Legacy key retained for existing machine profiles.
 pub struct MapOverlay;
 
 impl Preference for MapOverlay {
@@ -125,7 +125,7 @@ impl Preference for MapOverlay {
 	}
 }
 
-/// Tunnel vision while the map overlay is up. Machine-scoped.
+/// Legacy focus key retained for existing machine profiles.
 pub struct MapFocus;
 
 impl Preference for MapFocus {

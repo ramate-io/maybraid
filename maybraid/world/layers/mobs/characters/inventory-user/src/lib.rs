@@ -12,7 +12,14 @@ use character_persist::{CharacterId, PersistError, SaveRoot};
 use serde::{Deserialize, Serialize};
 use std::fs;
 
-const VERSION: u32 = 6;
+use character_items::{Grip, ToolHand, ToolSlot};
+const VERSION: u32 = 8;
+#[derive(Serialize, Deserialize)]
+#[serde(untagged)]
+enum SavedTool {
+	Row(ToolSlot),
+	Legacy(usize),
+}
 
 /// Capsule/session using an inventory bag.
 ///
@@ -62,7 +69,7 @@ struct InventoryFile {
 	#[serde(default)]
 	clothing: Vec<usize>,
 	#[serde(default)]
-	weapons: Vec<usize>,
+	weapons: Vec<SavedTool>,
 	#[serde(default)]
 	skills: Vec<usize>,
 	#[serde(default)]
@@ -102,6 +109,8 @@ enum InventoryItemFile {
 		#[serde(default)]
 		bolt: Option<BoltMaterial>,
 		#[serde(default)]
+		finish: character_items::firearm::SavedFinish,
+		#[serde(default)]
 		stats: Option<FirearmStats>,
 	},
 	SkillMap {
@@ -118,6 +127,17 @@ enum InventoryItemFile {
 	},
 	Tanz {
 		id: TanzId,
+	},
+	Blade {
+		blade: character_items::Relic,
+		#[serde(default, skip_serializing_if = "Option::is_none")]
+		hand: Option<ToolHand>,
+		#[serde(default, skip_serializing_if = "Option::is_none")]
+		partner: Option<usize>,
+	},
+	// Read-only migration for the three fixed sets.
+	Melee {
+		pair: character_items::MeleePair,
 	},
 	Fisticuffs,
 }
@@ -180,6 +200,7 @@ impl InventoryItemFile {
 				material: Some(spec.looks.body.material),
 				color: Some(spec.looks.body.color),
 				bolt: Some(spec.bolt),
+				finish: character_items::firearm::SavedFinish::Relic(spec.finish),
 				stats: Some(*stats),
 			},
 			InventoryItem::SkillMap { spec } => {
@@ -189,19 +210,23 @@ impl InventoryItemFile {
 				Self::Grenade { mesh: spec.mesh, stats: Some(*stats), recharge: recharge.remaining }
 			}
 			InventoryItem::Tanz { id } => Self::Tanz { id: *id },
+			InventoryItem::Melee { blade } => {
+				Self::Blade { blade: *blade, hand: None, partner: None }
+			}
 			InventoryItem::Fisticuffs => Self::Fisticuffs,
 		}
 	}
 
-	fn into_item(self) -> InventoryItem {
+	fn into_item(self, extra: &mut Vec<InventoryItem>) -> InventoryItem {
 		match self {
 			Self::Clothing { mesh, material, color, stats } => InventoryItem::Clothing {
 				mesh,
 				material: character_items::MaterialRefParams::new(material, color),
 				stats: stats.unwrap_or_else(|| ClothingStats::generate(mesh, material, color)),
 			},
-			Self::Firearm { mesh, kit, scales, looks, material, color, bolt, stats } => {
+			Self::Firearm { mesh, kit, scales, looks, material, color, bolt, finish, stats } => {
 				let spec = FirearmSpec {
+					finish: finish.resolve(mesh),
 					kit: kit.map(|kit| kit.into_spec(mesh)).unwrap_or_else(|| mesh.concept_kit()),
 					scales: scales.unwrap_or(FirearmScales::UNIT),
 					looks: looks.unwrap_or_else(|| {
@@ -226,6 +251,12 @@ impl InventoryItemFile {
 				recharge: GrenadeRecharge { remaining: recharge },
 			},
 			Self::Tanz { id } => InventoryItem::Tanz { id },
+			Self::Blade { blade, .. } => InventoryItem::blade(blade),
+			Self::Melee { pair } => {
+				let [left, right] = pair.blades();
+				extra.push(InventoryItem::blade(left));
+				InventoryItem::blade(right)
+			}
 			Self::Fisticuffs => InventoryItem::Fisticuffs,
 		}
 	}
@@ -271,6 +302,38 @@ fn sanitize_selection(
 	selected
 }
 
+/// Keep the first valid use of each bag copy and recover a surviving hand
+/// if a save contains a missing item, duplicate or incompatible pair.
+fn validated_rows(
+	items: &[InventoryItem],
+	rows: impl IntoIterator<Item = ToolSlot>,
+) -> Vec<ToolSlot> {
+	let mut used = Vec::new();
+	let mut out = Vec::new();
+	for row in rows {
+		let mut hands = row.hands();
+		for side in [1, 0] {
+			let Some(id) = hands[side] else { continue };
+			match items.get(id).and_then(InventoryItem::grip) {
+				_ if used.contains(&id) => hands[side] = None,
+				Some(Grip::OneHand) if side == 1 || hands[1] != Some(id) => {}
+				Some(Grip::Exclusive) if side == 1 => {
+					hands[0] = None;
+				}
+				_ => hands[side] = None,
+			}
+		}
+		if let Some(row) = ToolSlot::from_hands(hands) {
+			used.extend(row.indices());
+			out.push(row);
+			if out.len() == InventorySlot::Weapons.capacity() {
+				break;
+			}
+		}
+	}
+	out
+}
+
 /// Write `inventories/{id}.json`. Missing parent dirs are created.
 pub fn save(root: &SaveRoot, id: CharacterId, inventory: &Inventory) -> Result<(), PersistError> {
 	root.ensure_dirs()?;
@@ -283,11 +346,10 @@ pub fn save(root: &SaveRoot, id: CharacterId, inventory: &Inventory) -> Result<(
 			inventory.clothing.iter().copied(),
 			InventorySlot::Clothing,
 		),
-		weapons: sanitize_selection(
-			&inventory.items,
-			inventory.weapons.iter().copied(),
-			InventorySlot::Weapons,
-		),
+		weapons: validated_rows(&inventory.items, inventory.weapons.iter().copied())
+			.into_iter()
+			.map(SavedTool::Row)
+			.collect(),
 		skills: sanitize_selection(
 			&inventory.items,
 			inventory.skills.iter().copied(),
@@ -320,13 +382,46 @@ pub fn load(root: &SaveRoot, id: CharacterId) -> Result<Inventory, PersistError>
 	let version = value.get("version").and_then(|version| version.as_u64()).unwrap_or(1);
 	if version >= 2 {
 		let file: InventoryFile = serde_json::from_value(value)?;
-		let items: Vec<InventoryItem> =
-			file.items.into_iter().map(InventoryItemFile::into_item).collect();
+		let original_len = file.items.len();
+		let mut extra = Vec::new();
+		// Old saves put the side and partner on the selected item. Assign all
+		// original indices before appending companions from the pre-v7 sets.
+		let mut legacy = Vec::with_capacity(original_len);
+		let mut items: Vec<_> = file
+			.items
+			.into_iter()
+			.enumerate()
+			.map(|(index, item)| {
+				let row = match &item {
+					InventoryItemFile::Blade { hand, partner, .. } => {
+						let other = partner.filter(|&p| p < original_len && p != index);
+						let mut hands = [other; 2];
+						hands[hand.unwrap_or_default().index()] = Some(index);
+						ToolSlot::from_hands(hands).unwrap_or(index.into())
+					}
+					InventoryItemFile::Melee { .. } => {
+						ToolSlot::Pair { left: original_len + extra.len(), right: index }
+					}
+					_ => index.into(),
+				};
+				legacy.push(row);
+				item.into_item(&mut extra)
+			})
+			.collect();
+		items.append(&mut extra);
+		let weapons = validated_rows(
+			&items,
+			file.weapons.into_iter().filter_map(|saved| match saved {
+				SavedTool::Row(row) => Some(row),
+				SavedTool::Legacy(i) => legacy.get(i).copied(),
+			}),
+		);
 		let clothing = sanitize_selection(&items, file.clothing, InventorySlot::Clothing);
-		let weapons = sanitize_selection(&items, file.weapons, InventorySlot::Weapons);
+
 		let skills = sanitize_selection(&items, file.skills, InventorySlot::Skills);
 		let tanzes = sanitize_selection(&items, file.tanzes, InventorySlot::Tanzes);
 		let mut inventory = Inventory { items, clothing, weapons, skills, tanzes };
+
 		inventory.dedup_tanz_kinds();
 		inventory.ensure_fisticuffs();
 		return Ok(inventory);
@@ -335,13 +430,8 @@ pub fn load(root: &SaveRoot, id: CharacterId) -> Result<Inventory, PersistError>
 	let items: Vec<InventoryItem> =
 		file.items.into_iter().map(ClothingItemFile::into_item).collect();
 	let clothing = sanitize_selection(&items, file.worn, InventorySlot::Clothing);
-	let mut inventory = Inventory {
-		items,
-		clothing,
-		weapons: Vec::new(),
-		skills: Vec::new(),
-		tanzes: Vec::new(),
-	};
+	let mut inventory =
+		Inventory { items, clothing, weapons: Vec::new(), skills: Vec::new(), tanzes: Vec::new() };
 	inventory.ensure_fisticuffs();
 	Ok(inventory)
 }
@@ -356,6 +446,58 @@ pub fn spawn_bag(commands: &mut Commands, host: Entity, inventory: Inventory) ->
 mod tests {
 	use super::*;
 	use character_items::{ClothingMesh, ItemRng};
+
+	#[test]
+	fn legacy_pair_split_preserves_slot_and_mixed_hands_round_trip() {
+		use character_items::Relic::*;
+		let dir = tempfile::tempdir().unwrap();
+		let root = SaveRoot::at(dir.path());
+		let id = CharacterId(19);
+		root.ensure_dirs().unwrap();
+		let old = serde_json::json!({
+			"version": 6,
+			"id": id,
+			"items": [
+				{"kind":"melee","pair":"red-court"},
+				{"kind":"fisticuffs"},
+				{"kind":"melee","pair":"night-orchard"}
+			],
+			"weapons": [0,1]
+		});
+		fs::write(root.inventory_path(id), old.to_string()).unwrap();
+		let mut bag = load(&root, id).unwrap();
+		assert_eq!(bag.weapons, [ToolSlot::Pair { left: 3, right: 0 }, ToolSlot::Single(1)]);
+		assert_eq!(bag.items.len(), 5);
+		assert_eq!(bag.primary_blades(), Some([Some(Kestrel), Some(Regent)]));
+		assert_eq!(bag.rank(4), None);
+		assert!(bag.choose_tool(0, ToolHand::Left, 4));
+		assert_eq!(bag.primary_blades(), Some([Some(Lantern), Some(Regent)]));
+		save(&root, id, &bag).unwrap();
+		assert_eq!(load(&root, id).unwrap(), bag);
+	}
+
+	#[test]
+	fn version_seven_preserves_a_left_lead_and_migrates_into_rows() {
+		let dir = tempfile::tempdir().unwrap();
+		let root = SaveRoot::at(dir.path());
+		root.ensure_dirs().unwrap();
+		let id = CharacterId(24);
+		let old = serde_json::json!({"version":7,"id":id,
+    "items":[{"kind":"blade","blade":"regent","hand":"left","partner":2},
+       {"kind":"blade","blade":"thorn","hand":"left"},
+       {"kind":"blade","blade":"skate","hand":"right"},{"kind":"fisticuffs"}],
+    "weapons":[0,1,3]});
+		fs::write(root.inventory_path(id), old.to_string()).unwrap();
+		let bag = load(&root, id).unwrap();
+		assert_eq!(
+			bag.weapons,
+			[ToolSlot::Pair { left: 0, right: 2 }, ToolSlot::Left(1), ToolSlot::Single(3)]
+		);
+		save(&root, id, &bag).unwrap();
+		assert_eq!(load(&root, id).unwrap(), bag);
+		let json = fs::read_to_string(root.inventory_path(id)).unwrap();
+		assert!(!json.contains("partner"));
+	}
 
 	#[test]
 	fn starter_outfit_round_trips() {
@@ -412,7 +554,7 @@ mod tests {
 		let inventory = Inventory {
 			items,
 			clothing: vec![0],
-			weapons: vec![1, 2],
+			weapons: vec![1.into(), 2.into()],
 			skills: Vec::new(),
 			tanzes: Vec::new(),
 		};
@@ -420,7 +562,7 @@ mod tests {
 		let json = fs::read_to_string(root.inventory_path(id)).expect("read");
 		assert!(json.contains("\"kind\": \"firearm\""));
 		let loaded = load(&root, id).expect("load");
-		assert_eq!(loaded.weapons, vec![1, 2]);
+		assert_eq!(loaded.weapons, vec![1.into(), 2.into()]);
 		assert_eq!(loaded.items.iter().filter(|item| item.is_fisticuffs()).count(), 1);
 		assert!(json.contains("\"stats\""));
 	}
@@ -455,7 +597,7 @@ mod tests {
 		assert_eq!(loaded.items[1], InventoryItem::firearm(FirearmMesh::Bullpup));
 		assert!(loaded.items[2].is_fisticuffs());
 		assert_eq!(loaded.clothing, vec![0]);
-		assert_eq!(loaded.weapons, vec![1]);
+		assert_eq!(loaded.weapons, vec![1.into()]);
 	}
 
 	#[test]
@@ -527,7 +669,7 @@ mod tests {
 		let inventory = Inventory {
 			items,
 			clothing: Vec::new(),
-			weapons: vec![0],
+			weapons: vec![0.into()],
 			skills: Vec::new(),
 			tanzes: Vec::new(),
 		};
@@ -536,7 +678,7 @@ mod tests {
 		assert!(json.contains("\"kind\": \"grenade\""));
 		assert!(json.contains("2.5"));
 		let loaded = load(&root, id).expect("load");
-		assert_eq!(loaded.weapons, vec![0]);
+		assert_eq!(loaded.weapons, vec![0.into()]);
 		assert_eq!(loaded.items.iter().filter_map(InventoryItem::grenade_spec).count(), 1);
 		assert!(loaded.items.iter().any(InventoryItem::is_fisticuffs));
 	}
@@ -573,7 +715,7 @@ mod tests {
 		let inventory = Inventory {
 			items: vec![InventoryItem::firearm(FirearmMesh::Bullpup), InventoryItem::Fisticuffs],
 			clothing: Vec::new(),
-			weapons: vec![1, 0],
+			weapons: vec![1.into(), 0.into()],
 			skills: Vec::new(),
 			tanzes: Vec::new(),
 		};
@@ -601,7 +743,7 @@ mod tests {
 		)
 		.expect("write");
 		let loaded = load(&root, older).expect("load");
-		assert_eq!(loaded.weapons, vec![0, 1, 2]);
+		assert_eq!(loaded.weapons, vec![0.into(), 1.into(), 2.into()]);
 		assert_eq!(
 			loaded.primary_weapon().and_then(InventoryItem::firearm_mesh),
 			Some(FirearmMesh::Bullpup)
@@ -691,5 +833,71 @@ mod tests {
 		assert_eq!(loaded.tanzes, vec![1, 2]);
 		assert_eq!(loaded.equipped_tanzes(), vec![TanzId::LeftStrafe, TanzId::RightStrafe]);
 		assert!(loaded.items[3].is_fisticuffs());
+	}
+
+	#[test]
+	fn standalone_specs_read_old_finishes_and_preserve_explicit_restyles() {
+		use character_items::firearm::Finish;
+		for &body in FirearmMesh::VALUES {
+			let spec = FirearmSpec::from_mesh(body);
+			let mut json = serde_json::to_value(spec).unwrap();
+			json["finish"] = "original".into();
+			assert_eq!(serde_json::from_value::<FirearmSpec>(json.clone()).unwrap(), spec);
+			json.as_object_mut().unwrap().remove("finish");
+			assert_eq!(serde_json::from_value::<FirearmSpec>(json).unwrap(), spec);
+			for finish in Finish::ALL {
+				let styled = FirearmSpec { finish, ..spec };
+				let encoded = serde_json::to_value(styled).unwrap();
+				assert_eq!(serde_json::from_value::<FirearmSpec>(encoded).unwrap(), styled);
+			}
+		}
+	}
+
+	#[test]
+	fn legacy_firearms_upgrade_without_rerolling_or_reordering_the_bag() {
+		use character_items::firearm::Finish;
+		let dir = tempfile::tempdir().unwrap();
+		let root = SaveRoot::at(dir.path());
+		let id = CharacterId(72);
+		let mut spec = FirearmSpec::from_mesh(FirearmMesh::Snailer);
+		spec.kit.sight = FirearmSight::Leskop;
+		let mut gun = InventoryItem::from_firearm_spec(spec);
+		if let InventoryItem::Firearm { stats, .. } = &mut gun {
+			stats.damage = 101;
+		}
+		let mut bag =
+			Inventory::with_starter_outfit(vec![gun, InventoryItem::firearm(FirearmMesh::Reltor)]);
+		bag.ensure_fisticuffs();
+		save(&root, id, &bag).unwrap();
+		let file = root.inventory_path(id);
+		let mut json: serde_json::Value =
+			serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+		json["items"][0]["finish"] = "original".into();
+		json["items"][1].as_object_mut().unwrap().remove("finish");
+		fs::write(&file, serde_json::to_vec(&json).unwrap()).unwrap();
+		let loaded = load(&root, id).unwrap();
+		assert_eq!(loaded, bag);
+		let first = loaded.primary_weapon().unwrap();
+		assert_eq!(first.firearm_spec().unwrap().finish, Finish::Tern);
+		assert!(first.name().ends_with("Tern"));
+		save(&root, id, &loaded).unwrap();
+		let upgraded: serde_json::Value =
+			serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+		assert_eq!(upgraded["items"][0]["finish"], "tern");
+		assert_eq!(upgraded["items"][1]["finish"], "sandpiper");
+		assert_eq!(load(&root, id).unwrap(), bag);
+	}
+
+	#[test]
+	fn finish_persists_in_inventory_file() {
+		let dir = tempfile::tempdir().unwrap();
+		let root = SaveRoot::at(dir.path());
+		let id = CharacterId(73);
+		let mut spec = FirearmSpec::from_mesh(FirearmMesh::Bullpup);
+		spec.finish = character_items::firearm::Finish::Sandpiper;
+		let mut bag = Inventory::with_starter_outfit(vec![InventoryItem::from_firearm_spec(spec)]);
+		bag.ensure_fisticuffs();
+		save(&root, id, &bag).unwrap();
+		assert_eq!(load(&root, id).unwrap(), bag);
 	}
 }

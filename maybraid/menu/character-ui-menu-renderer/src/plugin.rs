@@ -57,6 +57,7 @@ where
 		.add_observer(crate::input::consume_scoped_inventory_reorder_back)
 		.add_observer(emit_inventory_unequip_on_action::<E>)
 		.add_observer(crate::input::emit_inventory_control_on_click::<E>)
+		.add_observer(crate::input::inventory_shortcut)
 		.add_observer(crate::input::apply_inventory_navigation_impulse)
 		.add_observer(crate::input::navigate_inventory_menu)
 		.add_observer(crate::input::emit_inventory_control_on_nav::<E>)
@@ -94,6 +95,9 @@ where
 				crate::input::sync_inventory_region_focus,
 				crate::input::resolve_pending_inventory_choice,
 				crate::inventory::sync_inventory_presentation,
+				crate::inventory::court::sync_inspector,
+				crate::inventory::court::sync_ink,
+				crate::inventory::court::sync_readout,
 			)
 				.chain()
 				.after(CharacterHudSystems::Sync),

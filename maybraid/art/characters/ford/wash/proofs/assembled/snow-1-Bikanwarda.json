@@ -1,0 +1,19 @@
+{
+  "fit": "Bikanwarda",
+  "palette": "snow",
+  "swap": {},
+  "local": {
+    "body": {
+      "tide": "476683",
+      "dusk": "3a536d"
+    },
+    "ears": {
+      "tide": "54748b",
+      "foam": "7fb4bc"
+    },
+    "trunk": {
+      "tide": "486584",
+      "foam": "a1cec2"
+    }
+  }
+}

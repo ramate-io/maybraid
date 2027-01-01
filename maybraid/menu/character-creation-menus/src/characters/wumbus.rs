@@ -66,8 +66,7 @@ impl From<&WumbusConfig> for WumbusMenu {
 				"Head & Features",
 				WumbusHeadFeaturesMenu {
 					eye: AssetSingleSelect::new(config.eye).with_camera_focus(EYE_FOCUS),
-					snout: AssetSingleSelect::new(WumbusMouthMesh::CanineSnout)
-						.with_camera_focus(MOUTH_FOCUS),
+					snout: AssetSingleSelect::new(config.snout).with_camera_focus(MOUTH_FOCUS),
 					eye_color: SwatchSingleSelect::new(config.colors.eyes),
 					ear_color: SwatchSingleSelect::new(config.colors.ears),
 					mouth_color: SwatchSingleSelect::new(config.colors.mouth),
@@ -98,6 +97,7 @@ impl From<&WumbusMenu> for WumbusConfig {
 		Self {
 			horns: menu.head.value.horns.value,
 			eye: menu.head_features.value.eye.value,
+			snout: menu.head_features.value.snout.value,
 			hair: menu.hair.value.style.value,
 			clothing: menu.clothing.value.layers.selected.clone(),
 			colors: WumbusColors {

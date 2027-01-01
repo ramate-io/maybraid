@@ -1,0 +1,9 @@
+{
+  "fit": "Wumbus",
+  "palette": "ford",
+  "swap": {
+    "head": "Wumbus.head.0",
+    "ears": "Wumbus.ears.0"
+  },
+  "dyes": {}
+}

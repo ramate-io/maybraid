@@ -24,11 +24,13 @@ pub enum CharacterPartSlot {
 }
 
 impl CharacterPartSlot {
-	/// Face, hair, and horns clip a first-person camera; body / neck / clothing do not.
+	/// Keep the arms visible while clearing the face, collar and neck from the sight line.
 	pub fn hides_in_first_person(self) -> bool {
 		matches!(
 			self,
 			Self::HeadMesh
+				| Self::NeckMesh
+				| Self::Clothing
 				| Self::Nose | Self::Mouth
 				| Self::EyeLeft
 				| Self::EyeRight

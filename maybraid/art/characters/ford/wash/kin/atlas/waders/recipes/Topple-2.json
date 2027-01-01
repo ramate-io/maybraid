@@ -1,0 +1,12 @@
+{
+  "fit": "Topple",
+  "palette": "ford",
+  "swap": {
+    "body": "Topple.body.2",
+    "bill": "Topple.bill.2",
+    "crest": "Topple.crest.2",
+    "legs": "Topple.legs.2",
+    "wings": "Topple.wings.2",
+    "tail": "Topple.tail.2"
+  }
+}

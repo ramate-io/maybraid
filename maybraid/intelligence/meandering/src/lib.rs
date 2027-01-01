@@ -18,6 +18,9 @@ pub struct MeanderingIntelligenceUser {
 	pub enabled: bool,
 	/// Slot-derived tilt so pack-mates with the same table do not share a max.
 	pub selection_salt: u64,
+	/// Keep the actual walk destination inside this anchor's leash. A nearby
+	/// pin can have a large arrival disk, with some slots outside the leash.
+	pub home: Option<(Entity, f32)>,
 	pub(crate) next_selection_at: f32,
 }
 
@@ -30,6 +33,7 @@ impl Default for MeanderingIntelligenceUser {
 			linger_secs: 4.0,
 			enabled: true,
 			selection_salt: 0,
+			home: None,
 			next_selection_at: 0.0,
 		}
 	}
@@ -97,6 +101,7 @@ pub fn record_meandering_failures(
 
 pub fn select_meandering_goals(
 	time: Res<Time>,
+	anchors: Query<&GlobalTransform>,
 	mut users: Query<MeanderingSelection<'_>, Without<PoiGoal>>,
 	mut commands: Commands,
 ) {
@@ -132,7 +137,14 @@ pub fn select_meandering_goals(
 				})
 				.collect()
 		};
-		let candidates = not_already_there(at, candidates);
+		let mut candidates = not_already_there(at, candidates);
+		if let Some((anchor, leash)) = meandering.home {
+			let Ok(home) = anchors.get(anchor) else { continue };
+			candidates.retain(|known| {
+				let goal = known.arrival_disk().slotted(meandering.selection_salt);
+				goal.xz_distance(home.translation()) <= leash && goal.xz_distance(at) <= radius
+			});
+		}
 		if candidates.is_empty() {
 			continue;
 		}
@@ -292,6 +304,39 @@ mod tests {
 			});
 		assert_ne!(first, second);
 		Ok(())
+	}
+
+	#[test]
+	fn meander_checks_the_offset_destination_against_the_home_range() {
+		let mut world = World::new();
+		world.init_resource::<Time>();
+		let kind = PoiKind::new("test/grass");
+		let anchor = world.spawn(GlobalTransform::IDENTITY).id();
+		let mut knowledge = PoiKnowledge::default();
+		let salt = MeanderingIntelligenceUser::salt_for_slot(1);
+		let offset = poi_intelligence::ArrivalDisk::new(Vec3::ZERO, 1.).offset(salt);
+		let outward = offset.normalize() * 11.;
+		for (id, position) in [(1, outward), (2, -outward)] {
+			knowledge.observe(
+				PoiObservation::external(Entity::PLACEHOLDER, PoiId(id), kind, position),
+				0.,
+			);
+		}
+		let animal = world
+			.spawn((
+				GlobalTransform::IDENTITY,
+				MeanderingIntelligenceUser {
+					selection_salt: salt,
+					home: Some((anchor, 12.)),
+					..MeanderingIntelligenceUser::new(36.)
+				},
+				PoiIntelligenceUser::new(PoiInterests::one(kind)),
+				knowledge,
+				PoiVisitState::default(),
+			))
+			.id();
+		assert!(world.run_system_once(select_meandering_goals).is_ok());
+		assert_eq!(world.get::<PoiGoal>(animal).map(|goal| goal.target), Some(PoiId(2)));
 	}
 
 	#[test]

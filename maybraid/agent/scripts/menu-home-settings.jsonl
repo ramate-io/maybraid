@@ -3,13 +3,7 @@
 
 {"cmd":"wait_for","screen":"home","timeout":15}
 {"cmd":"wait","secs":0.4}
-{"cmd":"press","button":"dpad_down"}
-{"cmd":"wait","secs":0.2}
-{"cmd":"press","button":"dpad_down"}
-{"cmd":"wait","secs":0.2}
-{"cmd":"press","button":"dpad_down"}
-{"cmd":"wait","secs":0.2}
-{"cmd":"press","button":"dpad_down"}
+{"cmd":"press","button":"dpad_up"}
 {"cmd":"wait_for","screen":"home","focus_label":"Settings","timeout":3}
 {"cmd":"press","button":"confirm"}
 {"cmd":"wait_for","screen":"settings","timeout":10}

@@ -8,8 +8,8 @@ use bevy::prelude::*;
 use bevy_hanabi::prelude::{
 	AccelModifier, Attribute, ColorBlendMask, ColorBlendMode, ColorOverLifetimeModifier,
 	EffectAsset, ExprWriter, ImageSampleMapping, LinearDragModifier, OrientMode, OrientModifier,
-	ParticleTextureModifier, SetAttributeModifier, SetPositionSphereModifier, ShapeDimension,
-	SimulationSpace, SpawnerSettings,
+	ParticleTextureModifier, SetAttributeModifier, SetPositionCircleModifier,
+	SetPositionSphereModifier, ShapeDimension, SimulationSpace, SpawnerSettings,
 };
 
 use crate::composition::{LightPulse, ParticlePart, ParticleShade};
@@ -192,10 +192,19 @@ pub fn compile_crackle(
 ) -> ParticlePart {
 	let writer = ExprWriter::new();
 	let props = add_instance_properties(&writer);
+	// Arrival sparks trace a waist-high orbit. Dissolves keep their spherical spray.
+	let circle = part_name == crate::names::SPIRIT_SPAWN;
 	let radius = if inward { 1.05 } else { 0.58 };
 	let init_pos = SetPositionSphereModifier {
 		center: writer.lit(Vec3::new(0.0, 0.16, 0.0)).expr(),
 		radius: (writer.lit(radius) * props.scale.clone()).expr(),
+		dimension: ShapeDimension::Surface,
+	};
+	let ring = SetPositionCircleModifier {
+		center: (writer.lit(Vec3::Y * if inward { -0.34 } else { 0.15 }) * props.scale.clone())
+			.expr(),
+		axis: writer.lit(Vec3::Y).expr(),
+		radius: (writer.lit(if inward { 1.25_f32 } else { 0.38 }) * props.scale.clone()).expr(),
 		dimension: ShapeDimension::Surface,
 	};
 	let (speed_min, speed_max) = if inward { (0.7, 1.4) } else { (0.35, 0.95) };
@@ -223,13 +232,14 @@ pub fn compile_crackle(
 	let mut module = writer.finish();
 	module.add_texture_slot("spark", bevy_hanabi::SlotDimension::D2);
 
-	let effect = effects.add(
+	let base =
 		EffectAsset::new(CRACKLE_CAPACITY, SpawnerSettings::once(CRACKLE_COUNT.into()), module)
 			.with_name(if inward { "vfx-spirit-crackle-in" } else { "vfx-spirit-crackle-out" })
 			.with_simulation_space(SimulationSpace::Global)
-			.with_alpha_mode(bevy_hanabi::AlphaMode::Add)
-			.init(init_pos)
-			.init(init_vel)
+			.with_alpha_mode(bevy_hanabi::AlphaMode::Add);
+	let base = if circle { base.init(ring) } else { base.init(init_pos) };
+	let effect = effects.add(
+		base.init(init_vel)
 			.init(init_age)
 			.init(init_lifetime)
 			.init(init_color)

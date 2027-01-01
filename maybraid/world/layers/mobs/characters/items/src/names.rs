@@ -55,6 +55,18 @@ impl ClothingMesh {
 			Self::HaremPants => &["Harems", "Pants", "Sarouel", "Wardshale"],
 			Self::HaremPantsUpper => &["Harems", "Pants", "Sarouel", "Wardshale"],
 			Self::HaremPantsLowerWrap => &["Wrap", "Bindings", "Cuffs"],
+			Self::VesperTop => &["Vesper Top"],
+			Self::ThornTop => &["Thorn Top"],
+			Self::BarleyTop => &["Barley Top"],
+			Self::KestrelTop => &["Kestrel Top"],
+			Self::VesperBottom => &["Vesper Bottom"],
+			Self::ThornBottom => &["Thorn Bottom"],
+			Self::BarleyBottom => &["Barley Bottom"],
+			Self::KestrelBottom => &["Kestrel Bottom"],
+			Self::ReedTank => &["Reed Tank"],
+			Self::ReedShorts => &["Reed Shorts"],
+			Self::CicadaWrap => &["Cicada Wrap"],
+			Self::CicadaPants => &["Cicada Pants"],
 		}
 	}
 }
@@ -88,7 +100,7 @@ impl FirearmSpec {
 			"{} {} {}",
 			pick(self.looks.body.material.adjectives(), hash),
 			pick(self.looks.body.color.adjectives(), hash >> 17),
-			pick(self.kit.body.nouns(), hash >> 33),
+			self.finish.label(),
 		)
 	}
 }
@@ -167,7 +179,6 @@ mod tests {
 			assert!(!color.adjectives().is_empty(), "{}", color.label());
 		}
 		for mesh in FirearmMesh::VALUES {
-			assert!(!mesh.nouns().is_empty(), "{}", mesh.label());
 			let name = FirearmSpec::from_mesh(*mesh).hashed_name();
 			assert!(name.contains(' '), "{name}");
 		}

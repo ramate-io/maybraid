@@ -19,12 +19,14 @@ use characters_playground::{
 	camera::orient_camera, AnimationMode, CameraController, CharacterConfig, CharacterSpecies,
 	CharactersPlaygroundPlugin, PlaygroundCharacter,
 };
-use combat_vfx::{SpiritTint, DEFAULT_OOZE_TINT, DEFAULT_SPIRIT_TINT};
+use combat_vfx::{
+	Passage, SpiritTint, SpiritVeil, SpiritVeilPlugin, DEFAULT_OOZE_TINT, DEFAULT_SPIRIT_TINT,
+};
 use damage::{DamagePlugin, Health};
 use game_commands::ui::GameCommandDrawerVisible;
 use maybraid_vfx::{
 	EffectRecipe, ExplosionPalette, SpawnVfxExt, VfxInstance, VfxLibrary, VfxPlugin, VfxSpawn,
-	OOZE_BURST, SPIRIT_DISSOLVE, SPIRIT_SPAWN,
+	OOZE_BURST,
 };
 use player::Npc;
 
@@ -60,7 +62,7 @@ fn main() {
 					..default()
 				}),
 		)
-		.add_plugins((DamagePlugin, VfxPlugin, CharactersPlaygroundPlugin))
+		.add_plugins((DamagePlugin, VfxPlugin, SpiritVeilPlugin, CharactersPlaygroundPlugin))
 		.insert_resource(ClearColor(Color::srgb(0.07, 0.08, 0.11)))
 		.insert_resource(CaptureDir(dir))
 		.init_resource::<CapturePlan>()
@@ -210,7 +212,14 @@ fn age_reached(age: Option<f32>, at: f32) -> bool {
 	age.is_some_and(|age| age >= at)
 }
 
-fn despawn_vfx(commands: &mut Commands, instances: &Query<(Entity, &VfxInstance)>) {
+fn despawn_vfx(
+	commands: &mut Commands,
+	instances: &Query<(Entity, &VfxInstance)>,
+	veils: &Query<(Entity, &SpiritVeil)>,
+) {
+	for (entity, _) in veils {
+		commands.entity(entity).try_despawn();
+	}
 	for (entity, _) in instances {
 		commands.entity(entity).try_despawn();
 	}
@@ -241,6 +250,7 @@ fn advance_capture(
 	subject: Query<(Entity, &GlobalTransform), With<CombatSubject>>,
 	roots: Query<Entity, With<PlaygroundCharacter>>,
 	instances: Query<(Entity, &VfxInstance)>,
+	veils: Query<(Entity, &SpiritVeil)>,
 	names: Query<&Name>,
 	capturing: Query<(), With<Capturing>>,
 	mut exit: MessageWriter<AppExit>,
@@ -279,7 +289,7 @@ fn advance_capture(
 		let next = plan.shots[plan.index].kind;
 		let switching_kind = std::mem::discriminant(&prev) != std::mem::discriminant(&next);
 		if switching_kind || matches!(next, ShotKind::SpiritSpawn { at: 0.5 }) {
-			despawn_vfx(&mut commands, &instances);
+			despawn_vfx(&mut commands, &instances, &veils);
 			plan.spawn_fired = false;
 			plan.dissolve_fired = false;
 			plan.ooze_fired = false;
@@ -315,50 +325,46 @@ fn advance_capture(
 			if !plan.spawn_fired {
 				commands.entity(body).insert(SpiritTint(shot.tint));
 				set_character_visible(&mut commands, &roots, true);
-				commands.spawn_vfx(
-					&library.spirit_spawn.effect_definition(),
-					VfxSpawn {
-						transform: Transform::from_translation(origin),
-						scale: 1.0,
-						intensity: combat_vfx::spirit_intensity(),
-						palette: Some(ExplosionPalette::spirit_burst(shot.tint)),
-						..default()
-					},
+				SpiritVeil::spawn(
+					&mut commands,
+					Passage::Arrival,
+					transform.translation(),
+					characters::LocomotionCapsule::HUMANOID,
+					SpiritTint(shot.tint),
+					combat_vfx::spirit_intensity(),
 				);
 				plan.spawn_fired = true;
 				plan.phase_started = time.elapsed();
 				return;
 			}
-			age_reached(named_age(&instances, SPIRIT_SPAWN), at)
+			age_reached(veils.iter().next().map(|(_, veil)| veil.age()), at)
 				|| time.elapsed().saturating_sub(plan.phase_started)
 					>= Duration::from_secs_f32(at + AGE_SLACK)
 		}
 		ShotKind::SpiritDissolve { at } => {
 			if !plan.dissolve_fired {
-				despawn_vfx(&mut commands, &instances);
+				despawn_vfx(&mut commands, &instances, &veils);
 				commands.entity(body).insert(SpiritTint(shot.tint));
 				set_character_visible(&mut commands, &roots, false);
-				commands.spawn_vfx(
-					&library.spirit_dissolve.effect_definition(),
-					VfxSpawn {
-						transform: Transform::from_translation(origin),
-						scale: 1.0,
-						intensity: combat_vfx::spirit_intensity(),
-						palette: Some(ExplosionPalette::spirit_burst(shot.tint)),
-						..default()
-					},
+				SpiritVeil::spawn(
+					&mut commands,
+					Passage::Departure,
+					transform.translation(),
+					characters::LocomotionCapsule::HUMANOID,
+					SpiritTint(shot.tint),
+					combat_vfx::spirit_intensity(),
 				);
 				plan.dissolve_fired = true;
 				plan.phase_started = time.elapsed();
 				return;
 			}
-			age_reached(named_age(&instances, SPIRIT_DISSOLVE), at)
+			age_reached(veils.iter().next().map(|(_, veil)| veil.age()), at)
 				|| time.elapsed().saturating_sub(plan.phase_started)
 					>= Duration::from_secs_f32(at + AGE_SLACK)
 		}
 		ShotKind::Ooze { at } => {
 			if !plan.ooze_fired {
-				despawn_vfx(&mut commands, &instances);
+				despawn_vfx(&mut commands, &instances, &veils);
 				set_character_visible(&mut commands, &roots, true);
 				let hit = origin + Vec3::new(0.10, 0.06, 0.08);
 				commands.spawn_vfx(
