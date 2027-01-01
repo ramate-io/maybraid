@@ -21,7 +21,12 @@ maybraid-gameplay = { workspace = true }
 maybraid-world = { workspace = true }
 
 [dev-dependencies]
+maybraid-session = { workspace = true }
+avian3d = { workspace = true }
+lod-avian = { workspace = true }
+player = { workspace = true }
 building-shaders = { workspace = true }
+character-shaders = { workspace = true }
 chico = { workspace = true }
 vegetation-groves = { workspace = true, features = ["render"] }
 vegetation-tree-field = { workspace = true }
