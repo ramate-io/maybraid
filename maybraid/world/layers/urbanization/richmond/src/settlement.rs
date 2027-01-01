@@ -376,6 +376,7 @@ fn grade(ground: &mut impl SiteGround, a: Vec3, b: Vec3) -> Option<DevelopmentPa
 mod centers;
 mod courts;
 mod footpaths;
+mod lanes;
 mod outskirts;
 mod perimeter;
 

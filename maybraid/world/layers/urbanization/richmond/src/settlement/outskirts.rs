@@ -12,10 +12,13 @@ pub(crate) struct Site {
 }
 
 impl<G: RichmondGround> Settlement<G> {
-	pub(super) fn fit_outskirts(&self, ground: &mut impl SiteGround) -> Vec<Site> {
+	pub(super) fn fit_outskirts(
+		&self,
+		pads: &PadComplex,
+		ground: &mut impl SiteGround,
+	) -> Vec<Site> {
 		let open = self.market_enclosure() == Some(MarketEnclosure::Open);
 		let owner = self.anchor.cell();
-		let pads = Self::merge_pads(owner, [self]);
 		let mut sites: Vec<Site> = Vec::new();
 		for (member, dev) in self.members().enumerate() {
 			let RichmondDevelopment::Quarter { plan, .. } = dev else { continue };
@@ -63,8 +66,7 @@ impl<G: RichmondGround> Settlement<G> {
 						}) {
 						return false;
 					}
-					let Some((floor, yaw)) =
-						fit_lot(ground, axis, &pads, clearing, kind, yaw, open)
+					let Some((floor, yaw)) = fit_lot(ground, axis, pads, clearing, kind, yaw, open)
 					else {
 						return false;
 					};

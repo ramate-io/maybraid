@@ -86,8 +86,10 @@ impl<G: RichmondGround> hcsg::GenerationScheme for Settlement<G> {
 			let mut ground = GroundCells::<G>::generate(cx, bounds);
 			result.courts = result.fit_courts(&mut ground);
 			result.perimeter = result.fit_perimeter(&mut ground);
-			result.outskirts = result.fit_outskirts(&mut ground);
-			result.connect_yards(&mut ground);
+			// Houses and paths both follow the same finished terrain.
+			let pads = Self::merge_pads(result.anchor.cell(), [&result]);
+			result.outskirts = result.fit_outskirts(&pads, &mut ground);
+			result.connect_yards(&pads, &mut ground);
 		}
 		Some((result, bounds))
 	}

@@ -419,7 +419,7 @@ fn outlying_yards_preserve_the_hillside_and_skip_water() {
 	block.courts = block.fit_courts(&mut land);
 	block.perimeter = block.fit_perimeter(&mut land);
 	let original = Row::merge_pads(site.cell, [&block]);
-	block.outskirts = block.fit_outskirts(&mut land);
+	block.outskirts = block.fit_outskirts(&original, &mut land);
 	assert!(block.outskirts.iter().any(|s| s.plot.kind == Outbuilding::Tree));
 	assert!(block.outskirts.iter().any(|s| s.plot.kind != Outbuilding::Tree));
 	let after = Row::merge_pads(site.cell, [&block]);
@@ -444,7 +444,7 @@ fn outlying_yards_preserve_the_hillside_and_skip_water() {
 			true
 		}
 	}
-	assert!(block.fit_outskirts(&mut Lake).is_empty());
+	assert!(block.fit_outskirts(&after, &mut Lake).is_empty());
 }
 
 #[test]
@@ -461,8 +461,8 @@ fn market_seeds_choose_both_enclosures_and_repeat_the_same_yards() {
 		block.perimeter = block.fit_perimeter(&mut land);
 		assert_eq!(block.market_enclosure(), Some(MarketEnclosure::preferred(seed)));
 		let before = Row::merge_pads(site.cell, [&block]);
-		block.outskirts = block.fit_outskirts(&mut land);
-		let repeat = block.fit_outskirts(&mut land);
+		block.outskirts = block.fit_outskirts(&before, &mut land);
+		let repeat = block.fit_outskirts(&before, &mut land);
 		assert!(block.outskirts.iter().map(|s| s.plot).eq(repeat.iter().map(|s| s.plot)));
 		assert_eq!(Row::merge_pads(site.cell, [&block]).pads.len(), before.pads.len());
 		let open = block.market_enclosure() == Some(MarketEnclosure::Open);
@@ -489,8 +489,8 @@ fn an_open_market_can_place_houses_across_steeper_ground() {
 	land.slope = 0.20;
 	block.perimeter = block.fit_perimeter(&mut land);
 	assert_eq!(block.market_enclosure(), Some(MarketEnclosure::Open));
-	let lots = block.fit_outskirts(&mut land);
 	let pads = Row::merge_pads(site.cell, [&block]);
+	let lots = block.fit_outskirts(&pads, &mut land);
 	let mut trees = 0;
 	for lot in &lots {
 		let at = lot.clearing.center();
@@ -523,10 +523,10 @@ fn winding_paths_connect_porch_steps_and_share_walkable_segments() -> anyhow::Re
 	let mut land = Ground::default();
 	let mut block = Row::fit(&site, &config, &mut land);
 	block.courts = block.fit_courts(&mut land);
-	block.outskirts = block.fit_outskirts(&mut land);
-	let pads = Row::merge_pads(site.cell, [&block]).pads.len();
-	block.connect_yards(&mut land);
-	assert_eq!(Row::merge_pads(site.cell, [&block]).pads.len(), pads);
+	let pads = Row::merge_pads(site.cell, [&block]);
+	block.outskirts = block.fit_outskirts(&pads, &mut land);
+	block.connect_yards(&pads, &mut land);
+	assert_eq!(Row::merge_pads(site.cell, [&block]).pads.len(), pads.pads.len());
 	let cell = block
 		.cells()
 		.into_iter()
