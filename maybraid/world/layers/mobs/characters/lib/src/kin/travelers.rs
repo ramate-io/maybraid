@@ -1,8 +1,8 @@
 //! Player variants of the painted Kin atlas. Keep the GLB as the source of
-//! geometry and pigment. Only the binding and tailoring regions live alongside it.
+//! geometry and pigment. The binding, regions and fitted trims live alongside it.
 use super::{
 	gpu::{Binding, JOINTS},
-	parts::Paint,
+	parts::{Paint, Part},
 	runtime::Request,
 	Assemble, Cut, KinPreview, KinRecipe,
 };
@@ -10,13 +10,13 @@ use crate::{
 	CharacterAppearance, CharacterComponents, ConceptSpecies, Layers, LocomotionCapsule, RigNode,
 };
 use bevy::{
-	asset::{io::Reader, AssetLoader, LoadContext, LoadState},
-	mesh::{Indices, VertexAttributeValues},
+	asset::{io::Reader, AssetLoader, LoadContext, LoadState, RenderAssetUsages},
+	mesh::{Indices, PrimitiveTopology, VertexAttributeValues},
 	prelude::*,
 };
 use character_items::{ClothingKind, ItemColor};
 use lod::scene::LodSceneLevel;
-use std::io::{Error, ErrorKind};
+use std::io::{Cursor, Error, ErrorKind};
 
 /// The playable mesh supplies all visible parts. Retain only the armatures
 /// that animate the character and provide its socket transforms.
@@ -58,20 +58,46 @@ use region::*;
 
 #[derive(Asset, TypePath)]
 pub(super) struct Fit {
-	regions: Vec<u8>,
+	tailoring: Tailoring,
 	skin: Handle<Binding>,
 }
 
-fn decode(mut data: Vec<u8>) -> Result<(Binding, Vec<u8>), Error> {
-	const HEADER: usize = JOINTS * 12;
-	if data.len() <= HEADER || !(data.len() - HEADER).is_multiple_of(9) {
-		return Err(Error::new(ErrorKind::InvalidData, "bad Kin traveler binding"));
+struct Tailoring {
+	regions: Vec<u8>,
+	reed: Part,
+	cicada: Part,
+	sash: Part,
+	leaves: Part,
+}
+
+fn decode(data: &[u8]) -> Result<(Binding, Tailoring), Error> {
+	let invalid = || Error::new(ErrorKind::InvalidData, "bad Kin traveler fit");
+	let (header, data) = data.split_first_chunk::<8>().ok_or_else(invalid)?;
+	if &header[..4] != b"FIT2" {
+		return Err(invalid());
 	}
-	let regions = data.split_off(HEADER + (data.len() - HEADER) / 9 * 8);
+	let n = u32::from_le_bytes(header[4..].try_into().unwrap()) as usize;
+	let end = n
+		.checked_mul(8)
+		.and_then(|bytes| bytes.checked_add(JOINTS * 12))
+		.ok_or_else(invalid)?;
+	let (skin, rest) = data.split_at_checked(end).ok_or_else(invalid)?;
+	let (regions, parts) = rest.split_at_checked(n).ok_or_else(invalid)?;
 	if regions.iter().any(|&id| id > LEG) {
 		return Err(Error::new(ErrorKind::InvalidData, "unknown tailoring region"));
 	}
-	Ok((Binding::decode(data)?, regions))
+	let mut cursor = Cursor::new(parts);
+	let tailoring = Tailoring {
+		regions: regions.to_vec(),
+		reed: Part::read(&mut cursor)?,
+		cicada: Part::read(&mut cursor)?,
+		sash: Part::read(&mut cursor)?,
+		leaves: Part::read(&mut cursor)?,
+	};
+	if cursor.position() != parts.len() as u64 {
+		return Err(invalid());
+	}
+	Ok((Binding::decode(skin.to_vec())?, tailoring))
 }
 
 #[derive(Default, TypePath)]
@@ -88,8 +114,8 @@ impl AssetLoader for Loader {
 	) -> Result<Fit, Error> {
 		let mut bytes = Vec::new();
 		reader.read_to_end(&mut bytes).await?;
-		let (binding, regions) = decode(bytes)?;
-		Ok(Fit { regions, skin: ctx.add_labeled_asset("Skin", binding) })
+		let (binding, tailoring) = decode(&bytes)?;
+		Ok(Fit { tailoring, skin: ctx.add_labeled_asset("Skin", binding) })
 	}
 	fn extensions(&self) -> &[&str] {
 		&["traveler"]
@@ -165,11 +191,12 @@ impl Traveler {
 		}
 	}
 
-	fn mesh(&self, source: &Mesh, regions: &[u8], binding: &Binding) -> Option<(Mesh, Paint)> {
+	fn mesh(&self, source: &Mesh, fit: &Tailoring, binding: &Binding) -> Option<(Mesh, Paint)> {
+		let regions = &fit.regions;
 		if source.count_vertices() != regions.len() {
 			return None;
 		}
-		let mut mesh = source.clone();
+
 		let basic = matches!(self.upper, Cut::Reed | Cut::Cicada);
 		let mut indices = Vec::new();
 		let original: Vec<_> = source.indices()?.iter().collect();
@@ -180,12 +207,13 @@ impl Traveler {
 			}
 			indices.extend(tri.iter().map(|&i| i as u32));
 		}
-		mesh.insert_indices(Indices::U32(indices));
+
 		let VertexAttributeValues::Float32x3(points) =
-			mesh.attribute_mut(Mesh::ATTRIBUTE_POSITION)?
+			source.attribute(Mesh::ATTRIBUTE_POSITION)?
 		else {
 			return None;
 		};
+		let mut points = points.clone();
 		let head = binding.pivots[2];
 		let hips = binding.pivots[0].y;
 		let shoulder = binding.pivots[18].y;
@@ -203,7 +231,17 @@ impl Traveler {
 		}
 		let linear = |c: Color| c.to_linear().to_vec4().truncate();
 		let skin = self.skin.map(linear).unwrap_or(hide / n.max(1) as f32);
-		let [top, bottom] = self.dyes.map(|c| linear(c.color()));
+		// Vegetable dyes share a little indigo in the shadows.
+		let [top, bottom] = self.dyes.map(|c| {
+			let [r, g, b] = match c {
+				ItemColor::Green => [40, 133, 125],
+				ItemColor::Blue => [60, 91, 147],
+				ItemColor::Dark => [65, 51, 75],
+				ItemColor::Red => [193, 67, 50],
+				_ => return linear(c.color()),
+			};
+			linear(Color::srgb_u8(r, g, b))
+		});
 		for (i, ([x, y, z], color)) in points.iter_mut().zip(&mut colors).enumerate() {
 			let zone = regions[i];
 			let joint = binding.records[i * 8];
@@ -218,7 +256,7 @@ impl Traveler {
 			let hem = match zone {
 				VEST if basic => {
 					let line = if self.upper == Cut::Cicada {
-						hips + (shoulder - hips) * 0.39 + *x * 0.18
+						hips + (shoulder - hips) * 0.41 + *x * 0.17
 					} else {
 						hips - *x * 0.06
 					};
@@ -250,7 +288,28 @@ impl Traveler {
 					.to_array();
 			}
 		}
+		// Sew only the equipped cuts onto the same GPU skin. No additional
+		// entities, pose palettes or draw calls for trim.
+		let mut records = binding.records.clone();
+		let collar = match self.upper {
+			Cut::Reed => Some(&fit.reed),
+			Cut::Cicada => Some(&fit.cicada),
+			_ => None,
+		};
+		let belt = matches!(self.lower, Cut::Reed | Cut::Cicada).then_some(&fit.sash);
+		let leaves = (self.lower == Cut::Cicada).then_some(&fit.leaves);
+		for part in [collar, belt, leaves].into_iter().flatten() {
+			let base = points.len() as u32;
+			points.extend_from_slice(&part.positions);
+			colors.extend_from_slice(&part.colors);
+			records.extend_from_slice(&part.records);
+			indices.extend(part.indices.iter().map(|i| base + i));
+		}
+		let binding = Binding { pivots: binding.pivots, records };
+		let mut mesh = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default());
+		mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, points);
 		mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, colors);
+		mesh.insert_indices(Indices::U32(indices));
 		let mut paint = Paint([Mat4::IDENTITY; 2]);
 		// The under-vest runs past the pelvis on these meshes. Below the
 		// waist it belongs to the trousers, independent of the top's hem.
@@ -294,7 +353,7 @@ pub(super) fn assemble(
 		}
 		let (Some(source), Some(fit)) = (meshes.get(&*source), fits.get(&*fit)) else { continue };
 		let Some(binding) = skins.get(&fit.skin) else { continue };
-		let Some((mesh, paint)) = look.mesh(source, &fit.regions, binding) else {
+		let Some((mesh, paint)) = look.mesh(source, &fit.tailoring, binding) else {
 			warn!("Incompatible Kin mesh and binding for {name}");
 			commands.entity(root).remove::<(Traveler, Pending)>();
 			continue;
@@ -349,8 +408,13 @@ mod tests {
 					.iter()
 					.find(|row| row["file"] == path.file_name().unwrap().to_str().unwrap())
 					.unwrap();
-				let (binding, zones) =
-					decode(std::fs::read(path.with_extension("traveler")).unwrap()).unwrap();
+				let data = std::fs::read(path.with_extension("traveler")).unwrap();
+				let (binding, fit) = decode(&data).unwrap();
+				let zones = &fit.regions;
+				for trim in [&fit.reed, &fit.cicada, &fit.sash, &fit.leaves] {
+					assert!(trim.positions.len() < 1000);
+					assert!(trim.positions.iter().flatten().all(|v| v.is_finite()));
+				}
 				assert_eq!(entry["vertices"].as_u64().unwrap() as usize, zones.len());
 				assert_eq!(binding.records.len(), zones.len() * 8);
 				assert!(zones.contains(&VEST) && zones.contains(&LEG));
@@ -361,5 +425,37 @@ mod tests {
 			}
 		}
 		assert_eq!(total, 21);
+	}
+
+	#[test]
+	fn collars_and_sashes_follow_the_equipped_slot() {
+		let config = ConceptSpeciesConfig::default_for(ConceptSpecies::Dui);
+		let mut look = Traveler::from_appearance(&config.appearance().unwrap());
+		let data = include_bytes!("../../../../../../../assets/characters/kin/dui-0.traveler");
+		assert!(decode(&data[..data.len() - 1]).is_err());
+		let (binding, fit) = decode(data).unwrap();
+		let n = fit.regions.len();
+		let source = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())
+			.with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, vec![[0_f32; 3]; n])
+			.with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, vec![[1_f32; 4]; n])
+			.with_inserted_indices(Indices::U32(vec![0, 1, 2]));
+		for (upper, collar) in [
+			(Cut::Base, 0),
+			(Cut::Reed, fit.reed.positions.len()),
+			(Cut::Cicada, fit.cicada.positions.len()),
+		] {
+			for (lower, waist) in [
+				(Cut::Base, 0),
+				(Cut::Reed, fit.sash.positions.len()),
+				(Cut::Cicada, fit.sash.positions.len() + fit.leaves.positions.len()),
+			] {
+				look.upper = upper;
+				look.lower = lower;
+				let (mesh, _) = look.mesh(&source, &fit, &binding).unwrap();
+				assert!(Binding::attached(&mesh));
+				assert_eq!(mesh.count_vertices(), n + collar + waist);
+				assert!(mesh.indices().unwrap().iter().all(|i| i < mesh.count_vertices()));
+			}
+		}
 	}
 }

@@ -21,6 +21,8 @@ The Blender pages frame each figure independently. The first look appears on the
 
 [Equal-height comparison](engine/kin-cast.png) · [Birds](engine/kin-brood.png) · [Quadrupeds](engine/kin-low.png) · [Water forms](engine/kin-river.png)
 
+[All 26 terrestrial species as standalone actors](engine/kin-solo.png) · Captured in the crowd example with `CROWD_SOLO=1`. Each portrait uses a camera fitted to its subject.
+
 These captures use the Bevy character playground. The camera looks along the characters' forward axis with a small turn for each figure. The scale comparison fits the new mesh between the feet and the top of each default recipe's preview hull. Silhouette widths, tail reach and collision extents need review before rigging.
 
 Run from the Maybraid repository root.
@@ -29,22 +31,24 @@ Run from the Maybraid repository root.
 cargo run --locked -p character-concepts-playground --example kin -- --verify --fit
 cargo run --locked -p character-concepts-playground --example kin -- --species brenal,sonyak,ylter --member 2
 cargo run --locked -p character-concepts-playground --example kin -- --species lero --stock
-MAYBRAID_KIN_PREVIEW=1 cargo run --locked -p maybraid
+cargo run --locked -p maybraid --bin maybraid
 ```
 
 The first command loads all 84 runtime GLBs and shows five species. Use `--member 0`, `1` or `2` to select a look. Omit `--fit` to compare default hull heights. Add `--output /tmp/kin.png` to capture and exit. Use the picker label `ylter` for the Rust variant `Yilter`.
 
-The last command enables Kin character creation and generated NPCs in Discovery. See [the game guide](../../../../../../game/README.md) for the route from Home. The Bikanwarda encounter and aquatic spawning retain their existing behavior. The original assembly stays visible if a mesh or kit fails to load.
+Discovery uses all 26 land species in the [Kin crowd renderer](../../../../../../world/layers/mobs/characters/generated/README.md). See [the game guide](../../../../../../game/README.md) for the route from Home. The Bikanwarda encounter and aquatic spawning retain their existing behavior.
 
 ## Playable Kin
 
 ![Five playable Kin in the character gallery](engine/kin-players.png)
 
-[**Brodler in Discovery**](engine/kin-brodler-world.png) · [**Everyday outfits**](engine/kin-everyday.png)
+[**Brodler in Discovery**](engine/kin-brodler-world.png) · [**Everyday outfits**](engine/kin-everyday.png) · [**More fits**](engine/kin-textiles.png)
 
 The creator, saved portraits and world player share the same appearance path. The seven travelers use the original painted GLBs. Each has three variants. Brodler horns, Dui nose, Lero snout and the other species’ face selectors choose a variant. The accompanying choices adjust muzzle length, pigment and iris color where supported. The controls expose a subset of the older construction tools. Each variant still has its own sculpted head and adornments.
 
-The player host supplies just the armatures. The existing motion mailbox drives the Kin GPU skin. Each traveler file stores twenty bind pivots, eight bytes of joint indices and weights per vertex, then one region byte per vertex. The GLB vertex order must match. The assembly step removes props, picks layers, applies dyes and marks the hem distances once per look. A short fragment shader step adds piping in bind space.
+The player host supplies just the armatures. The existing motion mailbox drives the Kin GPU skin. Each traveler file begins with `FIT2` and a little-endian u32 vertex count. Twenty bind pivots precede eight bytes of joint indices and weights per vertex, then one region byte per vertex. The GLB vertex order must match. Four indexed parts follow in order — Reed collar, Cicada shoulder wrap, shared sash and Cicada hip panel. Regenerate the files with the code when changing this layout.
+
+Reed has a flax V collar, a small enamel pin and banded shorts. Cicada has an angled wrap, a higher hem and a pleated side panel over trousers. The fitter samples each torso and the tops of the thighs. Braidman uses the same cuts on the modular body. The equipped pieces share one skinned mesh. Bind-space hem details stay anchored as the wearer moves.
 
 Rebuild after editing the source GLBs. Run from the repository root with NumPy installed.
 

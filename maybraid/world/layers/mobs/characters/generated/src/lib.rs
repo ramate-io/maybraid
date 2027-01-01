@@ -50,7 +50,8 @@ impl Plugin for MobCharacterScenesPlugin {
 		if !app.is_plugin_added::<NpcIntelligencePlugin>() {
 			app.add_plugins(NpcIntelligencePlugin);
 		}
-		if let Some(mode) = brenal::BrenalMode::configured() {
+		let crowd = brenal::BrenalMode::configured();
+		if let Some(mode) = crowd {
 			if app.world().contains_resource::<Assets<bevy::render::storage::ShaderBuffer>>()
 				&& !app.is_plugin_added::<brenal::BrenalPlugin>()
 			{
@@ -58,13 +59,14 @@ impl Plugin for MobCharacterScenesPlugin {
 			}
 		}
 		let preview = std::env::var("MAYBRAID_KIN_PREVIEW");
-		if preview.as_deref() != Ok("0")
-			&& app.world().contains_resource::<Assets<Mesh>>()
-			&& !app.is_plugin_added::<characters::kin::KinPreviewPlugin>()
-		{
-			app.add_plugins(characters::kin::KinPreviewPlugin);
+		if preview.as_deref() != Ok("0") && app.world().contains_resource::<Assets<Mesh>>() {
+			if !app.is_plugin_added::<characters::kin::KinPreviewPlugin>() {
+				app.add_plugins(characters::kin::KinPreviewPlugin);
+			}
+			// Mesh-only review apps may have installed Kin themselves. Let
+			// them use the entire catalog even without the crowd buffers.
 			app.insert_resource(scene::PreviewGeneratedMobs {
-				all_studies: preview.as_deref() == Ok("1"),
+				all_studies: preview.as_deref() == Ok("1") || crowd.is_some(),
 			});
 		}
 		add_firearm_components_host::<GeneratedFirearm>(app);

@@ -1,8 +1,10 @@
 # Kin crowds in Discovery
 
-All 26 non-fish species use adaptive crowd rendering when a numbered mob
-member is materialized in a rendered world. Players and unnumbered scenes
-retain their own presentation. This extends the Brenal experiment for
+All 26 non-fish species use adaptive Kin rendering in Discovery. Members
+with a mob ID and slot share pages. Standalone characters use their own
+entity key and the same meshes, skinning, grips and distance thresholds.
+Players and the Bikanwarda encounter keep their own renderers.
+This extends the Brenal experiment for
 [#1660](https://github.com/ramate-io/maybraid/issues/1660).
 
 ## Run in Discovery
@@ -99,12 +101,14 @@ for the spirit effect. The standalone example stops at the resting pose.
 ## Repeatable visual check
 
 ```sh
-mkdir -p /tmp/brenal /tmp/kin
+mkdir -p /tmp/brenal /tmp/kin /tmp/kin-solo
 CROWD_DIR=/tmp/kin cargo run --locked -p mob-characters --example crowd
+CROWD_SOLO=1 CROWD_DIR=/tmp/kin-solo cargo run --locked -p mob-characters --example crowd
 BRENAL_DIR=/tmp/brenal BRENAL_FILM=1 cargo run --locked -p mob-characters --example brenal
 ```
 
 The crowd example renders a portrait for every species across three mixed pages.
+The solo run omits both roster components and checks that all 26 still draw independently.
 The Brenal example uses the gameplay character materializer, Avian and three scripted
 velocities on a ramp. It supplies the ramp normal directly and leaves AI out.
 Frames 025 and 026 show a frozen pose straddling a switch from individual to

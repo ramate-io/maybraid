@@ -47,7 +47,7 @@ fn member_of(app: &mut App, slot: u16, x: f32, species: CharacterSpecies) -> Ent
 }
 
 fn page(app: &App) -> &Page {
-	&app.world().resource::<Pages>().active[&(MobId(17), 0)]
+	&app.world().resource::<Pages>().active[&PageKey::Roster(MobId(17), 0)]
 }
 
 #[test]
@@ -304,7 +304,8 @@ fn mixed_rosters_span_pages_and_replace_only_changed_geometry() {
 		assert_eq!(app.world().get::<characters::HeadCapsule>(id).copied(), hull.head_capsule());
 	}
 	let first_draw = page(&app).draws[0];
-	let second_draw = app.world().resource::<Pages>().active[&(MobId(17), 1)].draws[0];
+	let second_draw =
+		app.world().resource::<Pages>().active[&PageKey::Roster(MobId(17), 1)].draws[0];
 	app.world_mut().despawn(bodies[1]);
 	app.update();
 	assert_eq!(page(&app).draws, [first_draw]);
@@ -314,7 +315,10 @@ fn mixed_rosters_span_pages_and_replace_only_changed_geometry() {
 	app.update();
 	assert_ne!(page(&app).draws, [first_draw]);
 	assert_eq!(page(&app).layout[1].unwrap().0, changed);
-	assert_eq!(app.world().resource::<Pages>().active[&(MobId(17), 1)].draws, [second_draw]);
+	assert_eq!(
+		app.world().resource::<Pages>().active[&PageKey::Roster(MobId(17), 1)].draws,
+		[second_draw]
+	);
 	app.insert_resource(BrenalMode::Individual);
 	app.update();
 	assert_eq!(app.world().resource::<PatchStats>().draws, bodies.len());
@@ -452,4 +456,39 @@ fn downed_pack_member_falls_then_yields_to_the_spirit_effect() {
 	app.world_mut().entity_mut(visual).insert(Visibility::Hidden);
 	app.update();
 	assert_eq!(page(&app).mask, 2);
+}
+
+#[test]
+fn independent_actors_share_the_kin_cast_without_claiming_roster_slots() {
+	let mut app = fixture();
+	member(&mut app, 0, 0.);
+	let mut actors = Vec::new();
+	for (i, species) in CharacterSpecies::VALUES.into_iter().enumerate() {
+		let actor = member_of(&mut app, 0, i as f32 + 1., species);
+		// Exercise both an absent key and partially populated scene metadata.
+		app.world_mut().entity_mut(actor).remove::<MobSlot>();
+		if i % 2 == 0 {
+			app.world_mut().entity_mut(actor).remove::<MobId>();
+		}
+		actors.push((actor, species));
+	}
+	for mode in [BrenalMode::Packed, BrenalMode::Individual, BrenalMode::Adaptive] {
+		app.insert_resource(mode);
+		app.update();
+		let pages = &app.world().resource::<Pages>().active;
+		assert_eq!(pages.len(), actors.len() + 1);
+		for &(actor, species) in &actors {
+			let page = &pages[&PageKey::Independent(actor)];
+			assert_eq!(page.mask, 1);
+			assert_eq!(page.layout[0].unwrap().0, species);
+			assert_eq!(page.draws.len(), 1);
+			assert!(app.world().get::<Mesh3d>(page.draws[0]).is_some());
+		}
+	}
+	for (actor, _) in actors {
+		app.world_mut().despawn(actor);
+	}
+	app.update();
+	assert_eq!(app.world().resource::<Pages>().active.len(), 1);
+	assert_eq!(page(&app).mask, 1);
 }

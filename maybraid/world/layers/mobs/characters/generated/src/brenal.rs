@@ -88,11 +88,19 @@ impl PackImpulse {
 	}
 }
 
+// Independent actors have no roster slot. Using the full entity key also
+// keeps a replacement from inheriting the previous actor's draw state.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum PageKey {
+	Roster(MobId, u16),
+	Independent(Entity),
+}
+
 /// Heading is a direct child. The parent entity generation is the incarnation.
 /// Slot, tick and animation memory all die with that incarnation.
 #[derive(Component)]
 struct CrowdMember {
-	page: (MobId, u16),
+	page: PageKey,
 	slot: usize,
 	look: Look,
 	born: u64,
@@ -128,7 +136,7 @@ pub(crate) fn spawn(
 	commands: &mut Commands,
 	body: Entity,
 	recipe: &CharacterSceneRecipe,
-	(id, MobSlot(slot)): (MobId, MobSlot),
+	roster: Option<(MobId, MobSlot)>,
 	origin: Vec3,
 	tick: u64,
 	hull: LocomotionCapsule,
@@ -136,8 +144,13 @@ pub(crate) fn spawn(
 	commands.entity(body).insert(ground::CrowdCast::default());
 	let facing = Quat::from_rotation_y(std::f32::consts::FRAC_PI_2);
 	let half = hull.half_height();
-	let slot = usize::from(slot);
-	let variant = if recipe.species == CharacterSpecies::Brenal {
+	let (page, slot) = match roster {
+		Some((id, MobSlot(slot))) => {
+			(PageKey::Roster(id, slot / CAP as u16), usize::from(slot) % CAP)
+		}
+		None => (PageKey::Independent(body), 0),
+	};
+	let variant = if recipe.species == CharacterSpecies::Brenal && roster.is_some() {
 		slot % 3
 	} else {
 		crate::number::index(recipe.num, 0x4b49_4e00, 3)
@@ -151,8 +164,8 @@ pub(crate) fn spawn(
 		Transform::from_rotation(facing),
 		PlayerYawOwner::Wish,
 		CrowdMember {
-			page: (id, (slot / CAP) as u16),
-			slot: slot % CAP,
+			page,
+			slot,
 			look: Look(recipe.species, variant),
 			born: tick,
 			tick,
@@ -351,7 +364,7 @@ impl Page {
 #[derive(Resource, Default)]
 struct Pages {
 	geometry: Option<Templates>,
-	active: HashMap<(MobId, u16), Page>,
+	active: HashMap<PageKey, Page>,
 }
 
 fn publish(
