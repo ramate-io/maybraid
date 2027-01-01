@@ -22,6 +22,8 @@
 //! F visits the upper hall, R returns to the crossing and Escape exits.
 #[path = "quarters/arcade.rs"]
 mod arcade;
+#[path = "quarters/benchmark.rs"]
+mod benchmark;
 #[path = "quarters/district.rs"]
 mod district;
 #[path = "quarters/earth.rs"]
@@ -75,6 +77,7 @@ use world_player::PlaygroundMode;
 
 #[derive(Resource)]
 struct Study {
+	bench: Option<benchmark::Run>,
 	walk: Option<walk::Walk>,
 	walk_market: bool,
 	site: Transform,
@@ -91,6 +94,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 	std::fs::create_dir_all(&output)?;
 	let seed = args.next().map(|v| v.parse()).transpose()?.unwrap_or(73);
 	let mut selected: Vec<_> = args.collect();
+	let bench = benchmark::Run::parse(&selected, seed)?;
+	if bench.is_some() {
+		selected.clear();
+	}
 	let mut hall = None;
 	use urbanization_developments::quarters::SunCrown;
 	let mut crown = None;
@@ -288,7 +295,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 		if hillside || !series.is_empty() {
 			break;
 		}
-		if (crown.is_some() && kind != QuarterKind::Sanctuary)
+		if (bench.is_some() && !benchmark::Run::includes(kind))
+			|| (crown.is_some() && kind != QuarterKind::Sanctuary)
 			|| (old_chime && kind != QuarterKind::OldCity)
 			|| (iron && kind != QuarterKind::IronHall)
 			|| (hall.is_some() && kind != QuarterKind::Eclipse)
@@ -313,6 +321,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 		} else {
 			Quarter::generate(kind, seed)
 		};
+		if bench.is_some() {
+			benchmark::Run::prepare(kind, &mut q)?;
+		}
 		if walking == Some(kind) {
 			walk = Some(walk::Walk::new(&q));
 		}
@@ -344,6 +355,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 	let assets = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets");
 	App::new()
 		.insert_resource(Study {
+			bench,
 			walk,
 			walk_market: walk_hollow || walk_mixed || walk_ridge,
 			site: Transform::from_xyz(x, 0., z).with_rotation(Quat::from_rotation_y(if bank {
@@ -990,7 +1002,10 @@ fn compose(
 		exit.write(AppExit::Success);
 		return;
 	}
-	if capture.frame > 1000 && (capture.root.is_none() || study.walk.is_none()) {
+	if capture.frame > 1000
+		&& (capture.root.is_none()
+			|| (study.walk.is_none() && (study.bench.is_none() || capture.views.is_empty())))
+	{
 		exit.write(AppExit::error());
 		return;
 	}
@@ -1069,6 +1084,13 @@ fn compose(
 		capture.views = q.views.into();
 	} else if capture.views.is_empty() {
 		let Some((kind, mut q)) = study.queue.pop_front() else {
+			if let Some(run) = &study.bench {
+				if let Err(e) = run.finish(&study.output) {
+					eprintln!("{e}");
+					exit.write(AppExit::error());
+					return;
+				}
+			}
 			exit.write(AppExit::Success);
 			return;
 		};
@@ -1232,6 +1254,24 @@ fn compose(
 	}
 	camera.is_active = true;
 	if study.walk.is_some() {
+		return;
+	}
+	if let Some(run) = &mut study.bench {
+		if !capture.palette.catalog.enabled || kit.scene.pages.is_empty() {
+			eprintln!("Benchmark requires the GPU district catalog");
+			exit.write(AppExit::error());
+			return;
+		}
+		if run.tick(
+			view,
+			camera.physical_viewport_size().unwrap_or_default(),
+			ready,
+			&kit.scene,
+			capture.floors.len(),
+		) {
+			capture.views.pop_front();
+			capture.frame = 0;
+		}
 		return;
 	}
 	capture.drawn += 1;

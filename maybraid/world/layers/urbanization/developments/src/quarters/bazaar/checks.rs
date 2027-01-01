@@ -13,10 +13,20 @@ fn check(seed: u32, report: bool) -> Result<(usize, usize), &'static str> {
 	let bytes = size_of::<ExchangePlan>() + plan.houses.capacity() * size_of::<House>();
 	assert!(bytes <= 1024);
 	assert_eq!(plan.houses.iter().filter(|h| h.front == Front::Yard).count(), 2);
-	assert_eq!(plan.houses.iter().filter(|h| h.front == Front::Passage).count(), 4);
+	let passages = plan.houses.iter().filter(|h| h.front == Front::Passage).count();
+	assert!((6..=8).contains(&passages));
+	assert_eq!(
+		plan.houses
+			.iter()
+			.filter(|h| h.front == Front::Passage && h.at.x.abs() > 30.)
+			.count(),
+		2
+	);
 	// The yards swap ends across seeds. Follow the pavement markers
 	// from the vault and check the actual merchant at the far end.
-	for h in plan.houses.iter().filter(|h| h.front != Front::Shop && h.at.x.abs() > 19.) {
+	for h in plan.houses.iter().filter(|h| {
+		h.front != Front::Shop && (19.0..27.0).contains(&h.at.x.abs()) && h.at.z.abs() > 5.
+	}) {
 		let dye = match (h.front, h.trade) {
 			(Front::Yard, 1) => INDIGO,
 			(Front::Yard, 2) => MADDER,
@@ -71,7 +81,7 @@ fn check(seed: u32, report: bool) -> Result<(usize, usize), &'static str> {
 		}
 		for level in 0..h.levels {
 			let id = ShopFloor { lot: lot as u8, level };
-			programs.insert(if level == 0 { h.trade % 5 } else { 5 + (h.trade + level) % 4 });
+			programs.insert(if level == 0 { h.trade % 5 } else { 5 + h.layout(level) });
 			let detail = plan.detail(id);
 			assert_eq!(detail.lamps.len(), 1);
 			costs.push(detail.parts.len());
@@ -106,6 +116,16 @@ fn check(seed: u32, report: bool) -> Result<(usize, usize), &'static str> {
 				walk(&parts, &[p(lane, 2.95), p(0., 2.95), p(-0.44, 2.95), p(-0.44, -4.52)]);
 			} else {
 				walk(&parts, &[p(lane, 2.95), p(0., 2.95), p(1., 2.95), p(1., 1.84)]);
+				if level > 0 && h.layout(level) >= 4 {
+					walk(
+						&parts,
+						&[
+							p(1., 1.84),
+							p(0.72, 1.52),
+							p(0.72, if h.layout(level) == 4 { 1.44 } else { -1.42 }),
+						],
+					);
+				}
 			}
 			if level + 1 == h.levels && !h.bridge {
 				continue;

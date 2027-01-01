@@ -70,7 +70,17 @@ fn build(q: &mut Quarter, seed: u32, paving: ExchangePaving, gate: ExchangeGate)
 	// Outer rows follow a broken building line, leaving shortcuts to both
 	// cross streets. Orient their open fronts towards the exchange.
 	for (side, s) in [-1., 1.].into_iter().enumerate() {
-		let court = if side == court_side { 2 } else { 4 };
+		// A court can sit midway between the two vault exits. Both
+		// exits then lead through a shop to the rear lane.
+		let court = if hash.unit(985 + side as u32) < 0.36 {
+			3
+		} else if side == court_side {
+			2
+		} else {
+			4
+		};
+		let rear = if hash.unit(987 + side as u32) < 0.5 { side } else { 4 + side };
+		let drift = hash.unit(989 + side as u32) * 1.5 - 0.75;
 		let shortcut = if hash.unit(982 + side as u32) < 0.5 { 2 } else { 5 };
 		for (row, (x, count)) in [(11.65, 8), (22.82, 7), (34.15, 6)].into_iter().enumerate() {
 			for i in 0..count {
@@ -87,6 +97,7 @@ fn build(q: &mut Quarter, seed: u32, paving: ExchangePaving, gate: ExchangeGate)
 					(1, j) if j == court => Front::Yard,
 					(1, 2 | 4) => Front::Passage,
 					(0, j) if j == shortcut => Front::Passage,
+					(2, j) if j == rear => Front::Passage,
 					_ => Front::Shop,
 				};
 				// Follow a bend in the trade road. Fix the landings on
@@ -97,7 +108,7 @@ fn build(q: &mut Quarter, seed: u32, paving: ExchangePaving, gate: ExchangeGate)
 					0 if bridge || i == 0 => (0., 0., z),
 					0 => (0.09 + h.unit(17) * 0.19, 0.05 * (h.unit(12) - 0.5), z),
 					1 => (0.27 * bend.sin(), s * 0.085 * bend.cos(), z + 0.17 * bend.sin()),
-					_ => (0.41 * bend.sin(), s * 0.12 * bend.cos(), z),
+					_ => (0.29 * bend.sin() + drift, s * 0.09 * bend.cos(), z),
 				};
 				if matches!((side, row, i), (0, 1, 1) | (1, 2, 4) | (0, 2, 5)) {
 					tower(q, vec3(s * (x + setback), 0., z), 3.18, 16. + h.unit(8) * 4.);
@@ -169,7 +180,10 @@ fn build(q: &mut Quarter, seed: u32, paving: ExchangePaving, gate: ExchangeGate)
 						}
 					} else {
 						merchant_house(q, h, house);
-						if row == 1 && front == Front::Passage && side == 0 {
+						if row == 1
+							&& front == Front::Passage
+							&& side == 0 && !q.views.iter().any(|v| v.name == "through-shop")
+						{
 							q.view(
 								"through-shop",
 								vec3(-0.93, 1.63, 3.28),
@@ -194,7 +208,7 @@ fn build(q: &mut Quarter, seed: u32, paving: ExchangePaving, gate: ExchangeGate)
 						);
 					}
 					if house.levels > 1
-						&& (house.trade + 1) % 4 == 3
+						&& house.layout(1) == 3
 						&& !q.views.iter().any(|v| v.name == "saffron-tea")
 					{
 						q.view(
@@ -202,6 +216,17 @@ fn build(q: &mut Quarter, seed: u32, paving: ExchangePaving, gate: ExchangeGate)
 							vec3(-0.98, RISE + 1.49, 2.18),
 							vec3(1., RISE + 1.01, -1.59),
 							1.26,
+						);
+					}
+					if house.levels > 1
+						&& house.layout(1) >= 4
+						&& !q.views.iter().any(|v| v.name == "saffron-loft")
+					{
+						q.view(
+							"saffron-loft",
+							vec3(-1.03, RISE + 1.62, 2.95),
+							vec3(1.3, RISE + 1.46, -0.82),
+							1.4,
 						);
 					}
 					plan.houses.push(house);
@@ -217,7 +242,8 @@ fn build(q: &mut Quarter, seed: u32, paving: ExchangePaving, gate: ExchangeGate)
 			// The two gaps lead to the courts. Repeat the color of the
 			// awning in the pavement and over the mouth of each lane.
 			if i == 0 || i == 4 {
-				let to_yard = (i == 4) == (side == court_side);
+				let to_yard =
+					hash.unit(985 + side as u32) >= 0.36 && (i == 4) == (side == court_side);
 				let dye = if to_yard { [INDIGO, MADDER][side] } else { JADE };
 				let lane = z.signum() * 9.;
 				for edge in [-1., 1.] {
@@ -307,6 +333,7 @@ fn build(q: &mut Quarter, seed: u32, paving: ExchangePaving, gate: ExchangeGate)
 			q.beam(lip - Vec3::Z * 1.08, lip + Vec3::Z * 1.08, 0.065, DARK);
 		}
 	}
+	q.view("saffron-plan", vec3(0., 141., 0.1), Vec3::ZERO, 0.82);
 	q.exchange = Some(Box::new(plan));
 	q.view("saffron-gate", vec3(0.17, 2.11, 22.2), vec3(0., 6.7, 12.4), 1.22);
 	q.view("saffron-wares", vec3(0.47, 1.54, 27.8), vec3(-3.7, 1.51, 26.5), 1.09);
@@ -715,11 +742,6 @@ fn vault(q: &mut Quarter, z: f32, bay: u32) {
 		}
 	}
 	q.light(vec3(0., 3.8, z), 0xffc47f, 8200., 8.);
-}
-
-pub(super) fn booth(q: &mut Quarter, h: SeededHash, index: usize) {
-	booth_front(q, h, index);
-	booth_shelves(q, h, index);
 }
 
 pub(super) fn booth_shelves(q: &mut Quarter, h: SeededHash, index: usize) {

@@ -1,5 +1,5 @@
 //! Palm Court. The tramway forks around a settling pool below a woven
-//! rain collector. The two houses by the junction have fitted suites.
+//! rain collector. Twenty addresses share a bounded floor catalog with Loom Gate.
 mod collection;
 mod housing;
 pub(super) mod loom;
@@ -34,37 +34,9 @@ pub(super) fn build(q: &mut Quarter, seed: u32) {
 	let h = SeededHash::new(seed);
 	q.block(vec3(0., -3., 0.), vec3(166., 6., 166.), flagstone(0xd6bb91));
 	collection::boulevard(q);
-	for (i, (x, z, floors, hue)) in [
-		(-26., 4., 7, 0x215361),
-		(26., 4., 5, 0x953848),
-		(-29., 39., 5, 0x345563),
-		(32., 52., 7, 0xa8523b),
-	]
-	.into_iter()
-	.enumerate()
-	{
-		let office = (i < 2).then_some(x < 0.);
-		let phase = TAU * h.unit(136 + i as u32);
-		q.section(vec3(x, 0., z), 0., |q| {
-			housing::CourtHouse { floors, accent: hue, office, phase }.build(q);
-		});
-	}
-	for side in [-1., 1.] {
-		q.section(vec3(side * 35., 0., -39.), 0., |q| {
-			housing::fan(q, side, if side < 0. { 11 } else { 8 })
-		});
-		for (i, z) in [-58., -34., -1., 26., 56.].into_iter().enumerate() {
-			let floors =
-				6 + (h.unit(802 + i as u32 + if side < 0. { 10 } else { 0 }) * 7.) as usize;
-			q.section(vec3(side * 64., 0., z), -side * FRAC_PI_2, |q| {
-				housing::tenement(q, floors, if i % 2 == 0 { 0x958578 } else { 0xc4b6a1 });
-			});
-		}
-	}
-	for (x, floors) in [(-45., 7), (-16., 9), (14., 6), (44., 8)] {
-		q.section(vec3(x, 0., -73.), 0., |q| housing::tenement(q, floors, 0xd4c1a8));
-	}
-
+	loom::boulevard(q, h);
+	q.view("palm-plan", vec3(0., 246., 4.), vec3(0., 0., 0.), 0.76);
+	q.view("palm-stop", vec3(-4.4, 1.65, 32.), vec3(0., 7., -24.), 1.22);
 	q.view("avenue", vec3(-4.3, 2.2, 20.5), vec3(0., 21.5, -41.), 1.115);
 	q.view("fan", vec3(-9., 6., -5.), vec3(-31., 21., -38.), 1.21);
 	q.view("boulevard", vec3(3.4, 3., 23.), vec3(1., 22., -43.), 1.095);
@@ -480,10 +452,7 @@ mod tests {
 				let mut count = 0;
 				for deck in q.parts.iter().filter(|p| p.form == Form::Palm(PalmSkin::Landing)) {
 					count += 1;
-					assert_eq!(
-						deck.center.y,
-						STOREY + if kind == QuarterKind::LoomGate { 0.02 } else { 0. }
-					);
+					assert_eq!(deck.center.y, STOREY + 0.02);
 					assert_eq!(deck.scale, Vec3::ONE);
 					for skin in [PalmSkin::Parapet, PalmSkin::Rail, PalmSkin::Shutter] {
 						assert!(q.parts.iter().any(|p| p.form == Form::Palm(skin)

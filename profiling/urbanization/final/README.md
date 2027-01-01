@@ -1,6 +1,6 @@
 # Maybraid · Urbanization captures
 
-[Before and after](comparisons.md) · [Previous review](previous/README.md) · [Capture notes](#capture-notes)
+[Before and after](comparisons.md) · [Previous review](previous/README.md) · [Capture notes](#capture-notes) · [Four developments on world terrain](../world-bench/README.md)
 
 Fourteen architectural studies on the Discovery landscape. The 47 views include 45 new captures and the two retained Dye Mill views. Select an image to see it at full size.
 

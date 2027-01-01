@@ -1,8 +1,12 @@
 use super::*;
 use crate::quarters::walk::{check_hall, spans, walk};
 
-fn inspect(seed: u32, verbose: bool) -> Result<(usize, usize), &'static str> {
-	let q = Quarter::loom_shell(seed);
+fn inspect(seed: u32, verbose: bool, palm: bool) -> Result<(usize, usize), &'static str> {
+	let q = if palm {
+		Quarter::generate(QuarterKind::PalmCourt, seed)
+	} else {
+		Quarter::loom_shell(seed)
+	};
 	let c = q.court.as_deref().ok_or("no floor catalog")?;
 	let floors = c.floors().count();
 	assert_eq!(size_of::<CourtRoom>(), 2);
@@ -10,7 +14,11 @@ fn inspect(seed: u32, verbose: bool) -> Result<(usize, usize), &'static str> {
 	assert!(bytes <= 768);
 	assert_eq!(
 		c.towers.len(),
-		22 - usize::from(plan::Plan::new(&SeededHash::new(seed)).yard.is_some())
+		if palm {
+			20
+		} else {
+			22 - usize::from(plan::Plan::new(&SeededHash::new(seed)).yard.is_some())
+		}
 	);
 	assert_eq!(
 		q.parts
@@ -127,6 +135,8 @@ fn inspect(seed: u32, verbose: bool) -> Result<(usize, usize), &'static str> {
 			walk(&parts, &[p(x, -4.03), p(lane, -4.03), p(lane, 4.21), p(x, 4.21)]);
 			if pylon {
 				walk(&parts, &[p(lane, -5.), p(lane, 5.)]);
+			} else if deck == CourtDeck::Fan {
+				walk(&parts, &[p(lane, 4.21), p(2., 4.21), p(2., 2.25)]);
 			} else {
 				walk(&parts, &[p(lane, 4.21), p(0., 4.21), p(6.2, 4.21), p(6.2, 2.41)]);
 			}
@@ -153,7 +163,7 @@ fn inspect(seed: u32, verbose: bool) -> Result<(usize, usize), &'static str> {
 #[test]
 fn all_tower_routes() -> Result<(), &'static str> {
 	for seed in [73, 114, 0, 17, u32::MAX] {
-		inspect(seed, true)?;
+		inspect(seed, true, false)?;
 	}
 	Ok(())
 }
@@ -163,12 +173,35 @@ fn walk_court_corpus() -> Result<(), &'static str> {
 	let mut range = usize::MAX..0;
 	let mut peak = 0;
 	for seed in 0..512 {
-		let (n, b) = inspect(seed, false)?;
+		let (n, b) = inspect(seed, false, false)?;
 		range.start = range.start.min(n);
 		range.end = range.end.max(n);
 		peak = peak.max(b);
 	}
 	eprintln!("512 courts {} through {} floors, {peak} bytes", range.start, range.end);
+	assert!(peak <= 256 * 1024);
+	Ok(())
+}
+
+#[test]
+fn boulevard_routes() -> Result<(), &'static str> {
+	for seed in [73, 17, 7, 0, u32::MAX] {
+		inspect(seed, true, true)?;
+	}
+	Ok(())
+}
+#[test]
+#[ignore = "all Palm Court addresses"]
+fn boulevard_corpus() -> Result<(), &'static str> {
+	let (mut low, mut high, mut peak, mut total) = (usize::MAX, 0, 0, 0);
+	for seed in 0..512 {
+		let (n, b) = inspect(seed, false, true)?;
+		low = low.min(n);
+		high = high.max(n);
+		peak = peak.max(b);
+		total += n;
+	}
+	eprintln!("Palm Court {total} floors, {low}–{high}, peak {peak} bytes");
 	assert!(peak <= 256 * 1024);
 	Ok(())
 }

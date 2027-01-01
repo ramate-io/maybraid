@@ -372,3 +372,81 @@ fn runner(q: &mut Quarter, origin: Vec3, size: Vec3, dye: u32) {
 		q.instance(Form::Palm(piece), origin, size, Quat::IDENTITY, Finish::Sailcloth.tint(tint));
 	}
 }
+
+// The boulevard keeps its two sail anchors and the fan towers. A change
+// of seed moves the outer arcade and opens a lane beside either end of
+// the tram stop. Its four rear houses face the collector.
+pub(super) fn boulevard(q: &mut Quarter, h: SeededHash) {
+	let mut catalog = CourtPlan::default();
+	catalog.boulevard = true;
+	let mut add = |at: Vec3, yaw, levels, kind, dye, key| {
+		catalog.add(
+			q,
+			Tower {
+				at: at + Vec3::Y * 0.02,
+				yaw,
+				levels,
+				kind,
+				dye,
+				phase: h.unit(key + 40),
+				trade: (h.unit(key + 80) * 251.) as u8,
+			},
+		);
+	};
+	for (i, side) in [-1., 1.].into_iter().enumerate() {
+		let key = 780 + i as u32 * 10;
+		let office = side < 0.;
+		let role = if office { Kind::Studio } else { Kind::Home };
+		add(
+			vec3(side * 26., 0., 4.),
+			0.,
+			if office { 7 } else { 5 },
+			role,
+			if office { 0x215361 } else { 0x953848 },
+			key,
+		);
+		let z = 34. + 20. * h.unit(key);
+		add(
+			vec3(side * (27. + 5. * h.unit(key + 1)), 0., z),
+			if h.unit(key + 2) < 0.5 { 0. } else { -side * FRAC_PI_2 },
+			5 + (h.unit(key + 3) * 4.) as u8,
+			Kind::House,
+			if office { 0x345563 } else { 0xa8523b },
+			key + 1,
+		);
+		add(
+			vec3(side * 35., 0., -39.),
+			0.,
+			8 + (h.unit(key + 4) * 5.) as u8,
+			Kind::Fan,
+			if office { JADE } else { MADDER },
+			key + 2,
+		);
+		let setback = 63.8 + 5.2 * h.unit(key + 5);
+		let cut = 1 + (h.unit(key + 6) * 3.99) as usize;
+		for j in 0..5 {
+			let z = -56. + 26.5 * j as f32 + if j >= cut { 10. } else { 0. };
+			let k = key + 3 + j as u32;
+			add(
+				vec3(side * setback, 0., z),
+				-side * FRAC_PI_2,
+				6 + (h.unit(k + 20) * 7.) as u8,
+				Kind::Fold,
+				if j % 2 == 0 { 0x958578 } else { 0xc4b6a1 },
+				k,
+			);
+		}
+	}
+	for (i, x) in [-43., -14., 14., 43.].into_iter().enumerate() {
+		let key = 802 + i as u32;
+		add(
+			vec3(x, 0., -72. + h.unit(key) * 4.),
+			0.,
+			5 + (h.unit(key + 20) * 6.) as u8,
+			Kind::Fold,
+			0xd4c1a8,
+			key,
+		);
+	}
+	q.court = Some(Box::new(catalog));
+}

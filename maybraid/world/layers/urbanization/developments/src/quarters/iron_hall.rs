@@ -7,8 +7,10 @@ const COPPER: u32 = alloy(0x587968);
 const RUST: u32 = brass(0xab6a31);
 const BONE: u32 = 0xe0c8a3;
 
+mod crossing;
 pub(super) fn build(q: &mut Quarter, seed: u32) {
-	let bays = 7 + 2 * (seed % 2);
+	let plan = crossing::Plan::new(seed);
+	let bays = plan.bays;
 	let len = bays as f32 * 5.;
 	q.block(v(0., -2.53, 0.), v(61., 5., 74.), flagstone(0x98745b));
 	q.block(v(0., -0.26, 0.), v(40., 0.52, len + 2.), flagstone(0xd5b585));
@@ -18,6 +20,9 @@ pub(super) fn build(q: &mut Quarter, seed: u32) {
 		}
 		for j in 0..7 {
 			let z = (j as f32 - 3.) * 9.;
+			if side == plan.side && (z - plan.z()).abs() < 10. {
+				continue;
+			}
 			let p = v(side * 24., 0., z);
 			q.batter(p, v(3., 0.97, 4.88), 0.92, flagstone(0x907054));
 			q.trees.push(p + Vec3::Y * 0.44);
@@ -57,13 +62,20 @@ pub(super) fn build(q: &mut Quarter, seed: u32) {
 				for k in 0..5 {
 					q.cylinder(v(s * 3.6, 14.11, k as f32 + 0.5), 0.043, 1.76, IRON);
 				}
-				if bay == bays / 2 {
+				if bay == plan.cross || (bay == plan.freight && s == plan.side) {
 					continue;
 				}
 				for (row, x) in [5.9, 14.44].into_iter().enumerate() {
+					// Clear the two diagonal approaches up to the bridge.
+					if row == 0 && (1..=2).contains(&((bay as i32 - plan.cross as i32) * s as i32))
+					{
+						continue;
+					}
 					let id = bay as usize * 4 + row * 2 + usize::from(s > 0.);
 					q.section(v(x * s, 0., 2.5), -s * FRAC_PI_2, |q| {
-						bazaar::booth(q, SeededHash::new(seed.wrapping_add(id as u32 * 521)), id)
+						let h = SeededHash::new(seed.wrapping_add(id as u32 * 521));
+						bazaar::booth_front(q, h, id);
+						q.group(Detail::Fittings, |q| bazaar::booth_shelves(q, h, id));
 					});
 				}
 			}
@@ -114,10 +126,11 @@ pub(super) fn build(q: &mut Quarter, seed: u32) {
 			}
 		});
 	}
+	plan.build(q);
 	q.view("iron-hall", v(29., 22., 52.), v(0., 6., 2.), 0.93);
 	q.view("iron-nave", v(1.14, 1.68, 21.), v(0., 5.62, 3.), 1.19);
 	q.view("iron-fanlight", v(2., 2., 36.), v(0., 7., 18.), 1.18);
-	q.view("iron-sheds", v(-9.71, 1.7, -6.), v(-7.6, 2.9, 2.), 1.15);
+	q.view("iron-sheds", v(-10.68, 1.7, plan.z() - 6.), v(-8., 2.9, plan.z() + 2.), 1.15);
 }
 fn truss(q: &mut Quarter, end: bool) {
 	let hub = v(0., 6., 0.);

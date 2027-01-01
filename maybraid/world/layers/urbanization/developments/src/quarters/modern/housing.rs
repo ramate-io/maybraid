@@ -5,7 +5,7 @@ use super::*;
 pub(super) struct CourtHouse {
 	pub floors: usize,
 	pub accent: u32,
-	pub office: Option<bool>,
+
 	pub phase: f32,
 }
 
@@ -17,13 +17,8 @@ pub(super) fn shell(q: &mut Quarter, part: PalmSkin, p: Vec3, size: Vec3, yaw: f
 impl CourtHouse {
 	pub fn build(&self, q: &mut Quarter) {
 		let h = self.floors as f32 * STOREY;
-		let base = self.podium(q, collection::tower);
+		let base = 2. * STOREY;
 		let height = h - base;
-		q.block(
-			Vec3::Y * (base + height * 0.5),
-			vec3(20., height, 12.4),
-			Finish::Window.tint(0x183141),
-		);
 		// Short ends and long sides use a different cadence. Grouping
 		// storeys inside a single reveal breaks up the horizontal bands.
 		for wall in 0..4 {
@@ -48,8 +43,8 @@ impl CourtHouse {
 					// Accordion-folded underside to each heavy bay.
 					let angle = if i % 2 == 0 { 0.26 } else { -0.26 };
 					q.rot(
-						vec3(x, base - 0.23, depth - 0.28),
-						vec3(pitch * 1.02, 0.38, reach * 2. + 0.62),
+						vec3(x, base - 0.23, depth + reach * 0.5),
+						vec3(pitch * 1.02, 0.38, reach + 0.24),
 						Quat::from_rotation_z(angle),
 						cast(colour),
 					);
@@ -86,31 +81,6 @@ impl CourtHouse {
 		}
 	}
 
-	pub(super) fn podium(&self, q: &mut Quarter, model: fn(&mut Quarter, f32)) -> f32 {
-		let base = if self.office.is_some() { 2. * STOREY } else { STOREY };
-		if let Some(office) = self.office {
-			self.first_floor(q, office, model);
-			self.garden(q);
-		}
-		// Fold the wall back under the upper rooms. The supports fork
-		// above the footpath, clear of the stairs on the west side.
-		q.block(vec3(1.03, 1.82, 0.), vec3(13.45, 3.64, 8.12), Finish::Window.tint(0x214146));
-		for side in [-1., 1.] {
-			for x in [-8.7, 0., 8.7] {
-				let a = vec3(x, 0., side * 5.3);
-				for dir in [-1., 1.] {
-					let b = vec3(x + dir * 1.62, 3.72, side * 6.33);
-					q.beam(a, b, 0.53, cast(LIME));
-				}
-				q.batter(a + Vec3::Y * 0.45, vec3(1.26, 0.9, 1.37), 0.75, basalt(INK));
-			}
-		}
-		if self.office.is_none() {
-			q.batter(Vec3::Y * (base - 0.24), vec3(21.3, 0.66, 13.7), 0.92, cast(CHALK));
-		}
-		base
-	}
-
 	pub(super) fn garden(&self, q: &mut Quarter) {
 		let y = Vec3::Y * STOREY;
 		for (part, tint) in [
@@ -144,63 +114,8 @@ impl CourtHouse {
 			}
 		}
 	}
-
-	fn first_floor(&self, q: &mut Quarter, office: bool, model: fn(&mut Quarter, f32)) {
-		for k in 0..21 {
-			let y = STOREY * (k + 1) as f32 / 21.;
-			q.block(vec3(-8., y * 0.5, 3. - k as f32 * 0.3), vec3(1.95, y, 0.301), cast(LIME));
-		}
-		// Follow the stair pitch with a slim handrail and a low stringer.
-		let step = |k: f32| vec3(-8.94, STOREY * (k + 1.) / 21., 3. - k * 0.3);
-		for k in [0., 5., 10., 15., 20.] {
-			let p = step(k);
-			q.beam(p - Vec3::Y * 0.10, p + Vec3::Y * 0.91, 0.064, alloy(INK));
-		}
-		for (rise, width, finish) in [(0.91, 0.094, brass(BRASS)), (-0.1, 0.22, cast(SHADE))] {
-			q.beam(step(0.) + Vec3::Y * rise, step(20.) + Vec3::Y * rise, width, finish);
-		}
-		for (x, z, dx, dz) in [
-			(-9.48, 0., 0.96, 12.42),
-			(1.61, 0., 17.22, 12.42),
-			(-8., -4.68, 2., 3.06),
-			(-8., 4.68, 2., 3.06),
-		] {
-			q.block(vec3(x, STOREY - 0.19, z), vec3(dx, 0.36, dz), cast(LIME));
-		}
-		q.block(vec3(0., STOREY * 1.5, -5.57), vec3(18.5, STOREY, 0.32), cast(self.accent));
-		q.block(vec3(0., STOREY * 2. - 0.4, 0.), vec3(18.9, 0.08, 11.11), wood(0x905b40));
-		for side in [-1., 1.] {
-			for i in 0..15 {
-				let z = -5.24 + 0.39 * i as f32;
-				q.rot(
-					vec3(side * 10., 1.5 * STOREY, z),
-					vec3(0.38, STOREY, 0.08),
-					Quat::from_rotation_y(0.52 * side),
-					wood(0x684332),
-				);
-			}
-		}
-		for i in -5..=5 {
-			q.block(
-				vec3(i as f32 * 1.73, STOREY * 1.5, 5.67),
-				vec3(0.105, STOREY, 0.18),
-				brass(BRASS),
-			);
-		}
-		q.section(Vec3::Y * STOREY, 0., |q| {
-			suite(q, office, model);
-		});
-	}
 }
-
-/// A broad, folded windbreak at the outside of the court. One tall
-/// opening spans the stair core, with smaller paired windows alongside.
-pub(super) fn tenement(q: &mut Quarter, floors: usize, hue: u32) {
-	let h = floors as f32 * STOREY;
-	q.block(Vec3::Y * (h * 0.5), vec3(23.85, h, 11.72), Finish::Window.tint(0x1c3645));
-	folded_facade(q, floors, hue);
-}
-
+/// Folded windbreaks shelter the outside lanes.
 pub(super) fn folded_facade(q: &mut Quarter, floors: usize, hue: u32) {
 	let h = floors as f32 * STOREY;
 	let foot = STOREY;
@@ -261,7 +176,7 @@ pub(super) fn folded_facade(q: &mut Quarter, floors: usize, hue: u32) {
 pub(super) fn fan(q: &mut Quarter, side: f32, n: usize) {
 	let h = n as f32 * STOREY;
 	let accent = if side < 0. { 0x27606a } else { 0x79404a };
-	q.cone(Vec3::Y * (h * 0.5), 8.3, 8.3, h, Finish::Window.tint(0x123242));
+
 	q.cone(Vec3::Y * (h + 0.6), 8.54, 6.15, 1.46, alloy(SHADE));
 	for i in 0..14 {
 		let a = i as f32 * TAU / 14.;

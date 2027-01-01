@@ -553,7 +553,7 @@ mod tests {
 	#[test]
 	fn deck_mesh_has_a_walkable_face_above_each_probe_panel() -> Result<(), &'static str> {
 		use urbanization_developments::quarters::CourtDeck::*;
-		for deck in [Return, Gallery, Fold, Pylon] {
+		for deck in [Return, Gallery, Fold, Pylon, Fan] {
 			let mesh = skin(PalmSkin::Deck(deck));
 			let Some(VertexAttributeValues::Float32x3(positions)) =
 				mesh.attribute(Mesh::ATTRIBUTE_POSITION)

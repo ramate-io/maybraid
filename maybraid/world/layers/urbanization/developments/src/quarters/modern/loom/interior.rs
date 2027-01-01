@@ -8,11 +8,13 @@ pub enum CourtDeck {
 	Gallery,
 	Fold,
 	Pylon,
+	Fan,
 }
 
 impl CourtDeck {
 	pub(super) fn half(self) -> (f32, f32) {
 		match self {
+			Self::Fan => (5.5, 5.79),
 			Self::Pylon => (3.21, 8.28),
 			Self::Fold => (11.91, 5.79),
 			_ => (10., 6.21),
@@ -20,6 +22,7 @@ impl CourtDeck {
 	}
 	pub(super) fn stair(self) -> f32 {
 		match self {
+			Self::Fan => -3.9,
 			Self::Pylon => -1.77,
 			Self::Fold => -9.,
 			_ => -8.,
@@ -46,6 +49,7 @@ pub(super) enum Kind {
 	Home,
 	Fold,
 	Pylon,
+	Fan,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -68,11 +72,12 @@ pub struct CourtRoom {
 #[derive(Debug, PartialEq)]
 pub struct CourtPlan {
 	towers: Vec<Tower>,
+	pub(super) boulevard: bool,
 }
 
 impl Default for CourtPlan {
 	fn default() -> Self {
-		Self { towers: Vec::with_capacity(22) }
+		Self { towers: Vec::with_capacity(22), boulevard: false }
 	}
 }
 impl Quarter {
@@ -111,8 +116,19 @@ impl CourtPlan {
 		let saved = (q.origin, q.rotation);
 		q.origin = t.at;
 		q.rotation = Quat::from_rotation_y(t.yaw);
-		t.shell(q);
-		rooms::views(q, t);
+		t.shell(q, self.boulevard);
+		if !self.boulevard {
+			rooms::views(q, t);
+		} else if t.kind == Kind::Fan && t.at.x < 0. {
+			let top = (t.levels - 1) as f32 * STOREY;
+			q.view(
+				"palm-observatory",
+				vec3(-0.8, top + 1.62, 3.68),
+				vec3(2., top + 1.2, -0.65),
+				1.28,
+			);
+			q.view("palm-fan-door", vec3(0., 1.6, 7.1), vec3(0., 1.6, 0.), 1.36);
+		}
 		(q.origin, q.rotation) = saved;
 		self.towers.push(t);
 	}
@@ -133,7 +149,7 @@ impl CourtPlan {
 			..Quarter::default()
 		};
 		q.group(Detail::Circulation, |q| t.circulation(q, id.level));
-		q.group(Detail::Workroom, |q| rooms::fit(q, t, id.level));
+		q.group(Detail::Workroom, |q| rooms::fit(q, t, id.level, self.boulevard));
 		q
 	}
 	/// Distances to oriented floor volumes. Evaluate the inverse pose once
@@ -172,10 +188,11 @@ impl Tower {
 			Kind::House | Kind::Weaver => CourtDeck::Return,
 			Kind::Fold => CourtDeck::Fold,
 			Kind::Pylon => CourtDeck::Pylon,
+			Kind::Fan => CourtDeck::Fan,
 		}
 	}
 
-	fn shell(self, q: &mut Quarter) {
+	fn shell(self, q: &mut Quarter, boulevard: bool) {
 		let h = self.levels as f32 * STOREY;
 		let deck = self.deck();
 		let (w, d) = deck.half();
@@ -262,13 +279,22 @@ impl Tower {
 		if balcony {
 			housing::CourtHouse {
 				floors: self.levels as usize,
-				office: Some(self.kind == Kind::Studio),
+
 				accent: self.dye,
 				phase: self.phase * TAU,
 			}
 			.garden(q);
 		}
-		if deck == CourtDeck::Fold {
+		if deck == CourtDeck::Fan {
+			housing::fan(q, self.at.x.signum(), self.levels as usize);
+		} else if balcony && boulevard {
+			housing::CourtHouse {
+				floors: self.levels as usize,
+				accent: self.dye,
+				phase: self.phase * TAU,
+			}
+			.build(q);
+		} else if deck == CourtDeck::Fold {
 			housing::folded_facade(q, self.levels as usize, self.dye);
 		} else {
 			let base = if balcony || self.kind == Kind::Weaver { 2. * STOREY } else { STOREY };

@@ -72,6 +72,75 @@ impl ExchangePlan {
 	}
 }
 impl House {
+	pub(super) fn layout(self, level: u8) -> u8 {
+		// Independent rotations through the households break up repeated
+		// stacks of the same trade. No per-floor records are needed.
+		let phase = if self.at.x < 0. { 3 } else { 5 };
+		(self.trade + phase * level) % 7
+	}
+	fn alcove(self, q: &mut Quarter, layout: u8, dye: u32) {
+		// The stair return on the west stays open. Light filters through
+		// a cedar screen into a narrow workroom along the outside wall.
+		let split = if layout == 5 { -0.29 } else { 0.11 };
+		q.group(Detail::Workroom, |q| {
+			for z in [-2.58, 0.92] {
+				q.block(vec3(split, 1.83, z), vec3(0.14, 3.66, 0.17), CEDAR);
+			}
+			q.block(vec3(split, 0.45, -0.83), vec3(0.14, 0.9, 3.5), wood(0x764131));
+			q.block(vec3(split, 2.96, -0.83), vec3(0.18, 0.12, 3.62), GOLD);
+			for i in 0..7 {
+				q.rot(
+					vec3(split, 1.93, -2.33 + i as f32 * 0.5),
+					vec3(0.07, 2.03, 0.37),
+					Quat::from_rotation_y(0.56),
+					CEDAR,
+				);
+			}
+			q.block(vec3(2.99, 1.8, -0.81), vec3(0.07, 2.65, 3.83), cloth(dye));
+		});
+		q.group(Detail::Fittings, |q| {
+			match layout {
+				4 => {
+					// A pair of day beds faces a narrow shared aisle.
+					for z in [-2.48, 0.47] {
+						q.block(vec3(1.56, 0.27, z), vec3(2.29, 0.54, 1.08), CEDAR);
+						q.instance(
+							Form::Palm(PalmSkin::Cushion),
+							vec3(1.56, 0.64, z),
+							vec3(2.33, 0.22, 1.08),
+							Quat::IDENTITY,
+							linen(LIME),
+						);
+						q.block(vec3(1.93, 0.77, z), vec3(1.34, 0.07, 1.1), cloth(dye));
+					}
+				}
+				5 => {
+					// Long cutting table and a rack of bolts.
+					q.section(vec3(2., 0., -0.85), FRAC_PI_2, |q| {
+						furniture::table(q);
+						for i in 0..3 {
+							textiles(q, vec3(i as f32 - 1., 0.93, 0.), i, 3);
+						}
+					});
+				}
+				_ => {
+					q.block(vec3(2.39, 0.52, -0.74), vec3(0.96, 1.04, 3.46), CEDAR);
+					q.block(vec3(2.39, 1.07, -0.74), vec3(1.12, 0.08, 3.52), marble(LIME));
+					for i in 0..4 {
+						ware(
+							q,
+							Ware::Flask,
+							vec3(2.34, 1.11, i as f32 * 0.74 - 1.82),
+							0.24,
+							0.62,
+							glaze(if i % 2 == 0 { JADE } else { MADDER }),
+						);
+					}
+				}
+			}
+		});
+	}
+
 	pub(super) fn deck(self, q: &mut Quarter, j: u8) {
 		let y = j as f32 * RISE - 0.12;
 		let w = self.width;
@@ -154,6 +223,10 @@ impl House {
 				q.block(bay + vec3(x, 0.036, 0.), vec3(0.045, 0.015, 4.35), linen(0xe9b462));
 			}
 		});
+		if level > 0 && self.layout(level) >= 4 {
+			self.alcove(q, self.layout(level), dye);
+			return;
+		}
 		q.group(Detail::Fittings, |q| {
 			q.section(bay, if through { -FRAC_PI_2 } else { 0. }, |q| {
 				if level == 0 {
@@ -194,7 +267,7 @@ impl House {
 						goods(q, (kind + 1) % 3, vec3(0., 1.15, -2.51), 1 + self.trade as u32);
 					}
 				} else {
-					match (level + self.trade) % 4 {
+					match self.layout(level) {
 						0 => {
 							furniture::table(q);
 							furniture::benches(q);

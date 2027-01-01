@@ -180,11 +180,23 @@ fn village_walk(seed: u32, crown: SunCrown, s: &Survey) -> usize {
 			both(s, vec![start, at(x, 3.)], 0.1);
 		} else {
 			homes += 1;
-			both(
-				s,
-				vec![start, at(0., 1.42), at(lot.side * 0.85, 1.), at(lot.side * 0.85, -2.2)],
-				0.12,
-			);
+			let side = lot.side;
+			let mut route = vec![start, at(0., 1.42), at(side * 0.85, 1.)];
+			match lot.layout {
+				village::Layout::Wing => route.extend([
+					at(side * 0.85, -1.76),
+					at(side * (lot.half - 1.49), -1.76),
+					at(side * (lot.half - 1.49), -0.66),
+				]),
+				village::Layout::Rear => route.push(at(side * 0.85, -2.2)),
+				village::Layout::Screen => route.extend([
+					at(side * 0.85, -2.2),
+					at(side * 2.51, -2.2),
+					at(side * 2.51, 0.77),
+					at(side * 0.85, 0.77),
+				]),
+			}
+			both(s, route, 0.12);
 		}
 	}
 	homes

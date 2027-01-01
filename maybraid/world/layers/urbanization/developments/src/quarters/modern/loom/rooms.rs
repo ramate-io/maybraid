@@ -28,6 +28,9 @@ pub(super) fn purpose(t: Tower, level: u8) -> Use {
 	let top = level + 1 == t.levels;
 	let i = t.trade as usize;
 	match (t.kind, level) {
+		(Kind::Fan, _) if top => Observatory,
+		(Kind::Fan, 0) => [Tea, Chart, Kitchen][i % 3],
+		(Kind::Fan, _) => [Chart, Guest, Tea, Kitchen, Nursery][(i + level as usize) % 5],
 		(Kind::Pylon, 0) => Dispatch,
 		(Kind::Pylon, _) if top => Observatory,
 		(Kind::Pylon, _) => [Winch, Bells, Dispatch, Chart][(i + level as usize) % 4],
@@ -109,12 +112,30 @@ pub(super) fn views(q: &mut Quarter, t: Tower) {
 	}
 }
 
-pub(super) fn fit(q: &mut Quarter, t: Tower, level: u8) {
+pub(super) fn fit(q: &mut Quarter, t: Tower, level: u8, boulevard: bool) {
 	let role = purpose(t, level);
 	let dye = [INDIGO, JADE, MADDER, t.dye][(t.trade as usize + level as usize) % 4];
 	if matches!(role, Studio | Apartment) {
 		// The balcony suites keep their original fittings and open return.
-		suite(q, role == Studio, gate);
+		suite(q, role == Studio, if boulevard { collection::tower } else { gate });
+		return;
+	}
+	if t.kind == Kind::Fan {
+		// A narrow stair gallery opens into a single room in each wind tower.
+		q.section(vec3(2.26, 0., -0.3), 0., |q| {
+			q.light(vec3(0., 2.72, 0.), 0xffd897, 5700., 6.);
+			q.block(vec3(-3., 1.71, -1.05), vec3(0.19, 3.42, 3.46), cast(dye));
+			q.block(vec3(-2.89, 1.73, 0.63), vec3(0.04, 3.43, 0.06), brass(GILT));
+			q.group(Detail::Fittings, |q| {
+				pendant(q, vec3(0., 2.76, 1.6), dye);
+				hanging(q, vec3(0., 1.9, -4.85), 0., dye);
+				match role {
+					Guest => beds(q, dye, false),
+					Nursery => q.section(Vec3::Z * 0.45, 0., garden),
+					_ => worktable(q, role, dye),
+				}
+			});
+		});
 		return;
 	}
 	if t.kind == Kind::Pylon {

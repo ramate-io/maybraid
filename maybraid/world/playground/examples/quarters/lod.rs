@@ -113,6 +113,7 @@ impl Catalog {
 		self.enabled = matches!(
 			kind,
 			QuarterKind::BlackWeir
+				| QuarterKind::PalmCourt
 				| QuarterKind::LoomGate
 				| QuarterKind::Exchange
 				| QuarterKind::Fold
