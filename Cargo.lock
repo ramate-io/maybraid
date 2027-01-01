@@ -4925,7 +4925,6 @@ dependencies = [
  "firearms",
  "lod",
  "lod-avian",
- "material-ref",
  "maybraid-audio",
  "maybraid-character-controller",
  "maybraid-controllers-core",

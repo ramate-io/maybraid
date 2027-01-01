@@ -390,11 +390,7 @@ impl InventoryItem {
 	pub fn capture_id_label(&self) -> Option<String> {
 		match self {
 			Self::Firearm { spec, .. } => {
-				Some(if spec.finish == crate::firearm::Finish::Original {
-					format!("firearm:{}", spec.identity_label())
-				} else {
-					format!("firearm:{}:{}", spec.identity_label(), spec.finish.label())
-				})
+				Some(format!("firearm:{}:{}", spec.identity_label(), spec.finish.label()))
 			}
 			Self::Clothing { mesh, material, .. } => Some(format!(
 				"clothing:{}:{}:{}",
@@ -1223,7 +1219,6 @@ mod tests {
 
 	#[test]
 	fn generated_gear_uses_modular_cuts_and_distinct_relics() {
-		use crate::firearm::Finish;
 		for seed in 1..=64 {
 			let mut rng = ItemRng::from_seed(seed);
 			let kit = rng.random_starter_loadout();
@@ -1235,19 +1230,17 @@ mod tests {
 			assert_eq!(guns.len(), STARTER_WEAPON_COUNT);
 			assert_ne!(guns[0].finish, guns[1].finish);
 			for spec in guns {
-				assert_ne!(spec.finish, Finish::Original);
+				assert_eq!(spec.finish, spec.kit.body.relic());
 				assert!(spec.path().starts_with("items/guns/relics/"));
 				assert!(spec.hashed_name().ends_with(spec.finish.label()));
 			}
 		}
 		for &body in FirearmMesh::VALUES {
-			let old = FirearmSpec::from_mesh(body);
-			assert_eq!(old.finish, Finish::Original);
-			assert_eq!(old.path(), body.path());
-			assert_ne!(
-				FirearmSpec::roll(&mut ItemRng::from_seed(1), body).finish,
-				Finish::Original
-			);
+			let item = InventoryItem::firearm(body);
+			let rolled = FirearmSpec::roll(&mut ItemRng::from_seed(1), body);
+			assert_eq!(item.firearm_spec().unwrap().finish, rolled.finish);
+			assert!(item.capture_id_label().unwrap().ends_with(rolled.finish.label()));
+			assert!(item.name().ends_with(rolled.finish.label()));
 		}
 	}
 

@@ -8,8 +8,7 @@ use characters::{
 	RigSkeletonKind,
 };
 use firearms::{
-	firearm_bounds, FireOnTrigger, FirearmConcept, FirearmMembers, FirearmRoot, ProjectileSource,
-	WeaponTrigger,
+	firearm_bounds, FireOnTrigger, FirearmMembers, FirearmRoot, ProjectileSource, WeaponTrigger,
 };
 use lod::{LodRef, LodScene, LodSceneLevel};
 use maybraid_equipment::EquippedItemHandler;
@@ -48,8 +47,7 @@ pub fn spawn_held_firearm_with(
 	user: Entity,
 	settings: FirearmUserSettings,
 ) -> Entity {
-	let mut kit = FirearmConcept::Bullpup.kit();
-	kit.sight = firearms::SightMesh::Holorand;
+	let kit = crate::GeneratedFirearm::from_spec(character_items::FirearmSpec::default());
 	spawn_held_kit(commands, user, settings, kit, LiveWeapon::default())
 }
 
@@ -457,6 +455,35 @@ mod tests {
 		let bore = q * Vec3::Z;
 		assert!(bore.y < -0.2, "{bore}");
 		assert!(bore.z < -0.9, "{bore}");
+	}
+
+	#[test]
+	fn default_hold_without_an_inventory_uses_a_complete_relic() {
+		let mut app = App::new();
+		app.add_plugins((
+			MinimalPlugins,
+			AssetPlugin::default(),
+			bevy::scene::ScenePlugin,
+			characters::RigPlugin,
+		));
+		let world = app.world_mut();
+		let user = world.spawn_empty().id();
+		spawn_held_firearm(&mut world.commands(), user);
+		world.flush();
+		let mut paths = world
+			.query::<&firearms::PartNode>()
+			.iter(world)
+			.map(|part| part.scene.path.to_string())
+			.collect::<Vec<_>>();
+		paths.sort();
+		assert_eq!(
+			paths,
+			[
+				"items/guns/relics/Redstart-barrel.glb",
+				"items/guns/relics/Redstart-body.glb",
+				"items/guns/relics/Redstart-open.glb",
+			]
+		);
 	}
 
 	#[test]

@@ -96,6 +96,7 @@ impl Plugin for ItemIconPlugin {
 			install_capture_hosts(app);
 		}
 		app.init_resource::<ItemIconCache>()
+			.add_systems(Startup, ItemIconCache::load_profiles)
 			.init_resource::<ItemIconDiscovery>()
 			.init_resource::<ItemCaptureSubjects>()
 			.init_resource::<PoseCaptureSubjects>()
@@ -245,6 +246,16 @@ pub fn request_inventory_icons(
 	for request in
 		pending_inventory_icons(inventory, discovery, subjects, CaptureLighting::studio(), revision)
 	{
+		// Precomputed side profiles bypass both the render queue and stale disk
+		// silhouettes. Keep the shaded request for inventory previews.
+		if request.mode == CaptureMode::Silhouette {
+			if let Some(profile) =
+				subjects.get(&request.id).and_then(|item| cache.firearm_profile(item))
+			{
+				cache.insert_silhouette(request.id, profile);
+				continue;
+			}
+		}
 		cache.remember_ticket(&client.request(request));
 	}
 }

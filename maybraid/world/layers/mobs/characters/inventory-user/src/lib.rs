@@ -102,7 +102,7 @@ enum InventoryItemFile {
 		#[serde(default)]
 		bolt: Option<BoltMaterial>,
 		#[serde(default)]
-		finish: character_items::firearm::Finish,
+		finish: character_items::firearm::SavedFinish,
 		#[serde(default)]
 		stats: Option<FirearmStats>,
 	},
@@ -182,7 +182,7 @@ impl InventoryItemFile {
 				material: Some(spec.looks.body.material),
 				color: Some(spec.looks.body.color),
 				bolt: Some(spec.bolt),
-				finish: spec.finish,
+				finish: character_items::firearm::SavedFinish::Relic(spec.finish),
 				stats: Some(*stats),
 			},
 			InventoryItem::SkillMap { spec } => {
@@ -205,7 +205,7 @@ impl InventoryItemFile {
 			},
 			Self::Firearm { mesh, kit, scales, looks, material, color, bolt, finish, stats } => {
 				let spec = FirearmSpec {
-					finish,
+					finish: finish.resolve(mesh),
 					kit: kit.map(|kit| kit.into_spec(mesh)).unwrap_or_else(|| mesh.concept_kit()),
 					scales: scales.unwrap_or(FirearmScales::UNIT),
 					looks: looks.unwrap_or_else(|| {
@@ -690,6 +690,59 @@ mod tests {
 		assert_eq!(loaded.tanzes, vec![1, 2]);
 		assert_eq!(loaded.equipped_tanzes(), vec![TanzId::LeftStrafe, TanzId::RightStrafe]);
 		assert!(loaded.items[3].is_fisticuffs());
+	}
+
+	#[test]
+	fn standalone_specs_read_old_finishes_and_preserve_explicit_restyles() {
+		use character_items::firearm::Finish;
+		for &body in FirearmMesh::VALUES {
+			let spec = FirearmSpec::from_mesh(body);
+			let mut json = serde_json::to_value(spec).unwrap();
+			json["finish"] = "original".into();
+			assert_eq!(serde_json::from_value::<FirearmSpec>(json.clone()).unwrap(), spec);
+			json.as_object_mut().unwrap().remove("finish");
+			assert_eq!(serde_json::from_value::<FirearmSpec>(json).unwrap(), spec);
+			for finish in Finish::ALL {
+				let styled = FirearmSpec { finish, ..spec };
+				let encoded = serde_json::to_value(styled).unwrap();
+				assert_eq!(serde_json::from_value::<FirearmSpec>(encoded).unwrap(), styled);
+			}
+		}
+	}
+
+	#[test]
+	fn legacy_firearms_upgrade_without_rerolling_or_reordering_the_bag() {
+		use character_items::firearm::Finish;
+		let dir = tempfile::tempdir().unwrap();
+		let root = SaveRoot::at(dir.path());
+		let id = CharacterId(72);
+		let mut spec = FirearmSpec::from_mesh(FirearmMesh::Snailer);
+		spec.kit.sight = FirearmSight::Leskop;
+		let mut gun = InventoryItem::from_firearm_spec(spec);
+		if let InventoryItem::Firearm { stats, .. } = &mut gun {
+			stats.damage = 101;
+		}
+		let mut bag =
+			Inventory::with_starter_outfit(vec![gun, InventoryItem::firearm(FirearmMesh::Reltor)]);
+		bag.ensure_fisticuffs();
+		save(&root, id, &bag).unwrap();
+		let file = root.inventory_path(id);
+		let mut json: serde_json::Value =
+			serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+		json["items"][0]["finish"] = "original".into();
+		json["items"][1].as_object_mut().unwrap().remove("finish");
+		fs::write(&file, serde_json::to_vec(&json).unwrap()).unwrap();
+		let loaded = load(&root, id).unwrap();
+		assert_eq!(loaded, bag);
+		let first = loaded.primary_weapon().unwrap();
+		assert_eq!(first.firearm_spec().unwrap().finish, Finish::Tern);
+		assert!(first.name().ends_with("Tern"));
+		save(&root, id, &loaded).unwrap();
+		let upgraded: serde_json::Value =
+			serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+		assert_eq!(upgraded["items"][0]["finish"], "tern");
+		assert_eq!(upgraded["items"][1]["finish"], "sandpiper");
+		assert_eq!(load(&root, id).unwrap(), bag);
 	}
 
 	#[test]

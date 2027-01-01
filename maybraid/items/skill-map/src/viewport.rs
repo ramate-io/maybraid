@@ -59,8 +59,7 @@ fn weapon_slot_display(show: bool) -> Display {
 		Display::None
 	}
 }
-// Multiplying RGB by zero leaves only the alpha of the real capture,
-// including baked vertex colors and cut-outs in the stock.
+// White profile masks take the same ink as the weapon caption.
 const FIREARM_SILHOUETTE: Color = HUD_INK;
 
 /// Kenney outline Xbox **RB** (hold to steer the map).
@@ -96,7 +95,7 @@ pub struct SkillMapFirearmName;
 pub(crate) struct SkillMapFirearmSilhouette;
 
 #[derive(Component)]
-pub(crate) struct SkillMapFirearmSilhouettePlaceholder;
+pub(crate) struct SkillMapMeleePrompt;
 
 #[derive(Component)]
 pub(crate) struct SkillMapFirearmSilhouetteImage;
@@ -299,15 +298,7 @@ fn spawn_one_map(
 		))
 		.with_children(|hud| {
 			spawn_firearm_hud(hud, fonts, asset_server, member);
-			node = spawn_map_frame(
-				hud,
-				fonts,
-				asset_server,
-				camera,
-				spec,
-				member,
-				caption,
-			);
+			node = spawn_map_frame(hud, fonts, asset_server, camera, spec, member, caption);
 		});
 
 	if spec.category == SkillMapCategory::Map {
@@ -426,10 +417,21 @@ fn spawn_map_frame(
 				))
 				.with_children(|slot| {
 					if spec.category == SkillMapCategory::Feed {
-						spawn_prompt_chip(slot, fonts, asset_server, SKILL_MAP_RB_ICON, "Hold to play", ());
+						spawn_prompt_chip(
+							slot,
+							fonts,
+							asset_server,
+							SKILL_MAP_RB_ICON,
+							"Hold to play",
+							(),
+						);
 					} else {
 						spawn_prompt_chip(
-							slot, fonts, asset_server, SKILL_MAP_RB_ICON, "Hold to project",
+							slot,
+							fonts,
+							asset_server,
+							SKILL_MAP_RB_ICON,
+							"Hold to project",
 							(crate::cloud::ProjectionPrompt::default(), member),
 						);
 					}
@@ -468,7 +470,7 @@ fn spawn_firearm_hud(
 				Node { max_width: px(169), overflow: Overflow::clip(), ..default() },
 				Pickable::IGNORE,
 			));
-			spawn_firearm_silhouette(stack, asset_server, fonts);
+			spawn_firearm_silhouette(stack, fonts);
 			spawn_grenade_silhouette(stack);
 			stack
 				.spawn((
@@ -535,11 +537,7 @@ fn spawn_prompt_chip(
 	}
 }
 
-fn spawn_firearm_silhouette(
-	parent: &mut ChildSpawnerCommands,
-	asset_server: &AssetServer,
-	fonts: &HudFonts,
-) {
+fn spawn_firearm_silhouette(parent: &mut ChildSpawnerCommands, fonts: &HudFonts) {
 	parent
 		.spawn((
 			SkillMapFirearmSilhouette,
@@ -548,20 +546,8 @@ fn spawn_firearm_silhouette(
 			Pickable::IGNORE,
 		))
 		.with_children(|gun| {
-			// Layer both images in the same slot. A hidden camera capture
-			// still occupies space in a flex row and clips the fallback.
 			gun.spawn((
-				SkillMapFirearmSilhouettePlaceholder,
-				ImageNode {
-					image: asset_server.load("skill-map/firearm.png"),
-					color: FIREARM_SILHOUETTE,
-					..default()
-				},
-				Node { width: percent(80.), aspect_ratio: Some(480. / 168.), ..default() },
-				Pickable::IGNORE,
-			));
-			gun.spawn((
-				SkillMapFirearmSilhouettePlaceholder,
+				SkillMapMeleePrompt,
 				Text::new("Hold LT · Blades"),
 				fonts.item(HUD_TEXT_CARD_FACE_PX),
 				TextColor(HUD_INK),
@@ -748,13 +734,13 @@ pub fn sync_firearm_chrome(
 			Without<SkillMapGrenadeSilhouette>,
 			Without<SkillMapGrenadeSilhouetteImage>,
 			Without<SkillMapGrenadeChargeImage>,
-			Without<SkillMapFirearmSilhouettePlaceholder>,
+			Without<SkillMapMeleePrompt>,
 		),
 	>,
-	mut placeholders: Query<
-		(&mut Node, Has<Text>),
+	mut melee_prompts: Query<
+		&mut Node,
 		(
-			With<SkillMapFirearmSilhouettePlaceholder>,
+			With<SkillMapMeleePrompt>,
 			Without<SkillMapFirearmSilhouette>,
 			Without<SkillMapGrenadePlaceholder>,
 			Without<SkillMapGrenadeChargeFill>,
@@ -797,9 +783,8 @@ pub fn sync_firearm_chrome(
 		node.display = weapon_slot_display(!show_orb);
 		*visibility = if show_orb { Visibility::Hidden } else { Visibility::Inherited };
 	}
-	for (mut node, is_blade_prompt) in &mut placeholders {
-		node.display =
-			weapon_slot_display(!show_orb && gun_icon.is_none() && is_blade_prompt == melee);
+	for mut node in &mut melee_prompts {
+		node.display = weapon_slot_display(melee);
 	}
 	for (mut image, mut visibility) in &mut silhouettes {
 		if let Some(handle) = gun_icon.as_ref() {
@@ -848,7 +833,7 @@ pub fn sync_grenade_chrome(
 		(
 			With<SkillMapGrenadePlaceholder>,
 			Without<SkillMapGrenadeSilhouette>,
-			Without<SkillMapFirearmSilhouettePlaceholder>,
+			Without<SkillMapMeleePrompt>,
 			Without<SkillMapGrenadeChargeFill>,
 			Without<SkillMapGrenadeChargeImage>,
 		),
@@ -878,7 +863,7 @@ pub fn sync_grenade_chrome(
 			Without<SkillMapGrenadePlaceholder>,
 			Without<SkillMapGrenadeChargeFill>,
 			Without<SkillMapGrenadeSilhouette>,
-			Without<SkillMapFirearmSilhouettePlaceholder>,
+			Without<SkillMapMeleePrompt>,
 		),
 	>,
 	mut charge_glyphs: Query<
@@ -897,7 +882,7 @@ pub fn sync_grenade_chrome(
 			Without<SkillMapGrenadeSilhouette>,
 			Without<SkillMapGrenadePlaceholder>,
 			Without<SkillMapGrenadeChargeImage>,
-			Without<SkillMapFirearmSilhouettePlaceholder>,
+			Without<SkillMapMeleePrompt>,
 		),
 	>,
 ) {
@@ -1118,18 +1103,16 @@ mod tests {
 	#[test]
 	fn chrome_and_track_queries_are_disjoint() {
 		let mut app = App::new();
-		app.add_plugins(MinimalPlugins)
-			.init_resource::<SkillMapEnabled>()
-			.add_systems(
-				Update,
-				(
-					sync_viewport_chrome,
-					sync_firearm_chrome,
-					sync_grenade_chrome,
-					track_cursors,
-					tick_debraid,
-				),
-			);
+		app.add_plugins(MinimalPlugins).init_resource::<SkillMapEnabled>().add_systems(
+			Update,
+			(
+				sync_viewport_chrome,
+				sync_firearm_chrome,
+				sync_grenade_chrome,
+				track_cursors,
+				tick_debraid,
+			),
+		);
 		app.update();
 	}
 
@@ -1153,7 +1136,7 @@ mod tests {
 	}
 
 	#[test]
-	fn firearm_hud_keeps_placeholder_until_silhouette_is_ready() {
+	fn empty_icon_cache_never_substitutes_a_generic_gun() {
 		use character_items::{FirearmMesh, InventoryItem};
 
 		let item = InventoryItem::firearm(FirearmMesh::Bullpup);

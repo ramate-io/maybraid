@@ -10,7 +10,7 @@ blender -b --factory-startup --python-exit-code 1 -P maybraid/art/relics/atelier
 node maybraid/art/relics/seals.mjs
 ```
 
-The last command uses Inkscape to regenerate the five transparent skill marks and the firearm fallback. It writes PNGs to `maybraid/assets/skill-map` and updates the rune functions in `maybraid/items/skill-map/src/runes.wesl` from the same strokes. The tile and world cloud materials both import these functions.
+The last command uses Inkscape to regenerate the five transparent skill marks. It writes PNGs to `maybraid/assets/skill-map` and updates the rune functions in `maybraid/items/skill-map/src/runes.wesl` from the same strokes. The tile and world cloud materials both import these functions.
 
 ## Recombining the studies
 
@@ -57,6 +57,12 @@ the open and scoped sight meshes for each finish. They attach independently
 at `sight_socket`. Leskop rolls use the scope. Holorand and bare rolls use
 the open sight. Both leave the middle clear for the gameplay reticle. All
 three parts retain their GLB materials in Discovery.
+
+After changing a receiver, barrel or sight, run
+`python3 maybraid/art/relics/profiles.py` with Pillow installed. The script
+projects the same three GLBs in their bind pose into six white HUD masks
+in `assets/hud/firearms`. The HUD tints the selected profile at runtime.
+Shaded inventory previews still use scene capture.
 
 The design travels with the saved firearm spec and uses the
 same component loader as the original kit. It leaves gameplay stats with

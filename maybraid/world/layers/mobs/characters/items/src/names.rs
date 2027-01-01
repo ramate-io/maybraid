@@ -96,10 +96,7 @@ impl FirearmSpec {
 			"{} {} {}",
 			pick(self.looks.body.material.adjectives(), hash),
 			pick(self.looks.body.color.adjectives(), hash >> 17),
-			match self.finish {
-				crate::firearm::Finish::Original => pick(self.kit.body.nouns(), hash >> 33),
-				finish => finish.label(),
-			},
+			self.finish.label(),
 		)
 	}
 }
@@ -178,7 +175,6 @@ mod tests {
 			assert!(!color.adjectives().is_empty(), "{}", color.label());
 		}
 		for mesh in FirearmMesh::VALUES {
-			assert!(!mesh.nouns().is_empty(), "{}", mesh.label());
 			let name = FirearmSpec::from_mesh(*mesh).hashed_name();
 			assert!(name.contains(' '), "{name}");
 		}
