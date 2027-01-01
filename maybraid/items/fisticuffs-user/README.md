@@ -2,7 +2,7 @@
 
 ![The six collectible blades at game scale](gallery/paired-relics.png)
 
-[Discovery captures](gallery/discovery.jpg) · [Guard poses](gallery/guard.png) · [Routed controller study](gallery/paired-relics.mp4)
+[Compare with the first pass](gallery/comparison.png) · [Discovery captures](gallery/discovery.jpg) · [Guard poses](gallery/guard.png) · [Routed controller study](gallery/paired-relics.mp4)
 
 Select a pair in the weapons queue in Standard mode. Hold LT to draw.
 Fisticuffs retains Ochre Moon (left) and Tideglass (right). Each stick points
@@ -29,6 +29,10 @@ Their AI keeps using the primary firearm.
 | Tidebreakers | Bellwake · 0.95 m | Skate · 1.14 m | Broad sweeps, longest recovery |
 | Red Court | Kestrel · 0.84 m | Regent · 1.19 m | Short hooks and long thrusts |
 | Night Orchard | Lantern · 1.03 m | Thorn · 0.92 m | Wide guard, quick follow-up |
+
+The bronze tide gauges, solar dials and seed cages are part of each
+blade’s mesh. Suspended pieces stay fixed relative to the grip. The bright
+cores use vertex colors and share the unlit material with the metalwork.
 
 [Blade profiles](../../world/layers/mobs/characters/items/src/melee.rs)
 set reach, sweep radius and recovery for each hand. Contact uses a swept

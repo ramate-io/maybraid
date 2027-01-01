@@ -2,6 +2,9 @@
 //! between users. Each section is (offset, height, half-width, half-depth).
 use super::Relic;
 use bevy::{prelude::*, render::render_resource::PrimitiveTopology};
+const BASALT: Pigment = [0.014, 0.036, 0.065];
+const VERMILION: Pigment = [1.32, 0.081, 0.012];
+const OPAL: Pigment = [0.65, 2.4, 1.14];
 const SLATE: Pigment = [0.12, 0.24, 0.34];
 const SILVER: Pigment = [0.64, 0.85, 0.90];
 const FLAX: Pigment = [1., 0.88, 0.59];
@@ -16,6 +19,11 @@ const BRASS: Pigment = [0.47, 0.183, 0.062];
 const ICE: Pigment = [0.39, 1.45, 1.36];
 const SEA: Pigment = [0.061, 0.315, 0.362];
 const SUN: Pigment = [2.9, 1.22, 0.4];
+
+enum Dial {
+	Tide,
+	Sun,
+}
 
 #[derive(Default)]
 struct Smith {
@@ -112,6 +120,61 @@ impl Smith {
 				}
 			}
 			last = Some(row);
+		}
+	}
+
+	// Cut a tapered line on each face. Keep the raised ridge readable
+	// as the player rolls a blade from its front to its back.
+	fn inlay(&mut self, path: &[(f32, f32)], z: f32, width: f32, color: Pigment) {
+		for face in [-z, z] {
+			let start = self.points.len();
+			self.rail(path, width, color);
+			for p in &mut self.points[start..] {
+				p[2] += face;
+			}
+		}
+	}
+
+	// Four groups of enamel graduations. Both faces share a solid rim.
+	fn dial(&mut self, center: Vec2, r: f32, dial: Dial) {
+		let (segments, core, enamel) = match dial {
+			Dial::Tide => (8, OPAL, SEA),
+			Dial::Sun => (16, SUN, VERMILION),
+		};
+		let point = |i: usize, radius: f32, z: f32| {
+			let angle = std::f32::consts::TAU * i as f32 / segments as f32;
+			let mut offset = Vec2::from_angle(angle);
+			if matches!(dial, Dial::Tide) {
+				// Stretch the tide gauge into a narrow vertical slit at its center.
+				offset *=
+					if radius <= 0.43 { Vec2::new(0.42, 1.42) } else { Vec2::new(0.85, 1.16) };
+			}
+			(center + offset * (radius * r)).extend(z)
+		};
+		for i in 0..segments {
+			let j = (i + 1) % segments;
+			let rim = if (i + 1) % (segments / 4) == 0 {
+				enamel
+			} else if i % 2 == 0 {
+				GOLD
+			} else {
+				BRASS
+			};
+			for side in [-1., 1.] {
+				let mut row = [point(i, 1., 0.), point(j, 1., 0.)];
+				for (radius, depth, tone) in [
+					(0.95, 0.056, BRASS),
+					(0.77, 0.071, rim),
+					(0.43, 0.066, BASALT),
+					(0.33, 0.074, enamel),
+					(0., 0.089, core),
+				] {
+					let next = [point(i, radius, side * depth), point(j, radius, side * depth)];
+					self.facet(row[0], row[1], next[0], tone, 1.);
+					self.facet(next[0], row[1], next[1], tone, 0.87);
+					row = next;
+				}
+			}
 		}
 	}
 
@@ -289,7 +352,40 @@ impl Smith {
 					SEA,
 					ICE,
 				);
-				self.stone(0., 0.75, 0.053, GOLD, SEA);
+				// Bronze sounder with two horns following the bell.
+				self.dial(Vec2::new(0., 0.769), 0.088, Dial::Tide);
+				for side in [-1., 1.] {
+					self.inlay(
+						&[(side * 0.021, 0.85), (side * 0.055, 0.881), (side * 0.107, 0.895)],
+						0.032,
+						0.009,
+						GOLD,
+					);
+					self.rail(
+						&[
+							(side * 0.042, 0.56),
+							(side * 0.085, 0.489),
+							(side * 0.096, 0.258),
+							(side * 0.061, 0.19),
+						],
+						0.012,
+						BRASS,
+					);
+					self.inlay(
+						&[(side * 0.025, 0.30), (side * 0.052, 0.335), (side * 0.065, 0.467)],
+						0.037,
+						0.009,
+						ICE,
+					);
+				}
+				for y in [0.152, 0.19, 0.228] {
+					self.inlay(
+						&[(-0.063, y + 0.025), (0., y), (0.063, y + 0.025)],
+						0.036,
+						0.012,
+						GOLD,
+					);
+				}
 			}
 			Relic::Skate => {
 				self.grip(INK, ICE);
@@ -321,20 +417,44 @@ impl Smith {
 						SILVER,
 					);
 				}
-				for y in [0.25, 0.48, 0.70] {
+				// A suspended tuning vane and a stepped bank of ceramic fins.
+				self.forge(
+					&[[0., 0.942, 0., 0.], [0., 0.987, 0.021, 0.014], [0., 1.076, 0., 0.]],
+					GOLD,
+					OPAL,
+				);
+				self.inlay(&[(0., 0.126), (0., 0.235), (0., 0.78), (0., 0.87)], 0.035, 0.012, ICE);
+				for i in 0..3 {
+					let y = 0.25 + i as f32 * 0.204;
 					self.forge(
 						&[
 							[-0.04, y - 0.061, 0., 0.],
 							[-0.092, y, 0.045, 0.018],
-							[-0.059, y + 0.029, 0.018, 0.014],
-							[-0.04, y + 0.16, 0., 0.],
+							[-0.072, y + 0.024, 0.021, 0.014],
+							[-0.06, y + 0.133, 0., 0.],
 						],
 						SILVER,
 						SEA,
 					);
-					self.stone(0., y, 0.029, GOLD, INK);
+					self.inlay(
+						&[
+							(-0.105, y),
+							(-0.047, y + 0.003),
+							(-0.023, y + 0.033),
+							(-0.023, y + 0.106),
+						],
+						0.031,
+						0.012,
+						GOLD,
+					);
+					self.inlay(
+						&[(0.014, y + 0.017), (0.037, y + 0.042), (0.037, y + 0.163)],
+						0.026,
+						0.012,
+						BASALT,
+					);
 				}
-				self.stone(0., 0.86, 0.042, BRASS, ICE);
+				self.dial(Vec2::new(0., 0.852), 0.063, Dial::Tide);
 			}
 			Relic::Kestrel => {
 				self.grip(WINE, SUN);
@@ -387,9 +507,44 @@ impl Smith {
 						BRASS,
 					);
 				}
-				for i in 0..4 {
-					self.stone(0.01, 0.38 + i as f32 * 0.105, 0.021 + 0.004 * i as f32, GOLD, WINE);
+				// Carved solar track bending back into the beak.
+				let track = [
+					(0., 0.123),
+					(0., 0.225),
+					(0.037, 0.53),
+					(0.034, 0.668),
+					(-0.014, 0.752),
+					(-0.151, 0.824),
+				];
+				self.inlay(&track, 0.032, 0.027, BASALT);
+				self.inlay(&track, 0.056, 0.009, SUN);
+				for i in 0..3 {
+					let y = 0.296 + i as f32 * 0.068;
+					self.inlay(
+						&[(-0.049, y - 0.03), (-0.025, y), (-0.024, y + 0.036)],
+						0.037,
+						0.01,
+						VERMILION,
+					);
 				}
+				self.dial(Vec2::new(0.024, 0.642), 0.089, Dial::Sun);
+				// Sun rays around the hook, interrupted at the gold cutting edge.
+				for i in [1, 2, 6, 7, 8, 9, 10, 11, 13, 14, 15] {
+					let ray = Vec2::from_angle(i as f32 * std::f32::consts::TAU / 16.);
+					let mark = |r: f32| (Vec2::new(0.024, 0.642) + ray * r).into();
+					self.inlay(
+						&[mark(0.081), mark(0.092), mark(if i % 2 == 0 { 0.112 } else { 0.102 })],
+						0.031,
+						0.007,
+						GOLD,
+					);
+				}
+				self.rail(
+					&[(-0.017, 0.11), (-0.103, 0.138), (-0.125, 0.19), (-0.117, 0.265)],
+					0.014,
+					GOLD,
+				);
+				self.rail(&[(0.022, 0.11), (0.091, 0.14), (0.11, 0.195)], 0.015, GOLD);
 			}
 			Relic::Regent => {
 				self.grip(WINE, GOLD);
@@ -439,8 +594,34 @@ impl Smith {
 					);
 					self.stone(s * 0.092, 0.146, 0.039, GOLD, WINE);
 				}
-				self.stone(0., 0.147, 0.065, GOLD, ICE);
-				self.stone(0., 0.265, 0.025, BRASS, SUN);
+				self.dial(Vec2::new(0., 0.151), 0.079, Dial::Sun);
+				// Twin detached blades form a slotted outer sleeve.
+				for s in [-1., 1.] {
+					self.forge(
+						&[
+							[s * 0.077, 0.219, 0., 0.],
+							[s * 0.09, 0.318, 0.014, 0.011],
+							[s * 0.084, 0.43, 0.013, 0.01],
+							[s * 0.05, 0.59, 0., 0.],
+						],
+						BRASS,
+						FLAX,
+					);
+					self.inlay(
+						&[(s * 0.034, 0.222), (s * 0.04, 0.28), (s * 0.032, 0.344)],
+						0.021,
+						0.008,
+						VERMILION,
+					);
+				}
+				self.inlay(
+					&[(0., 0.203), (0., 0.318), (0., 0.845), (0., 1.04)],
+					0.042,
+					0.013,
+					VERMILION,
+				);
+				self.inlay(&[(0., 0.256), (0., 0.379), (0., 0.82)], 0.056, 0.005, SUN);
+				self.stone(0., 0.89, 0.021, BRASS, SUN);
 			}
 			Relic::Lantern => {
 				self.grip(INK, JADE);
@@ -457,8 +638,43 @@ impl Smith {
 					[0., 0.948, 0.036, 0.019],
 					[0., l, 0., 0.],
 				];
-				self.forge(&leaf, INK, PLUM);
+				// Split the leaf around a seed held in the open center.
+				self.forge(&leaf[..4], INK, PLUM);
+				self.forge(&leaf[6..], INK, PLUM);
+				self.forge(
+					&[
+						[0., 0.55, 0., 0.],
+						[0., 0.647, 0.039, 0.029],
+						[0., 0.694, 0.031, 0.03],
+						[0., 0.79, 0., 0.],
+					],
+					SEA,
+					OPAL,
+				);
 				for s in [-1., 1.] {
+					self.forge(
+						&[
+							[s * 0.04, 0.505, 0.041, 0.024],
+							[s * 0.10, 0.63, 0.032, 0.034],
+							[s * 0.105, 0.73, 0.035, 0.031],
+							[s * 0.048, 0.835, 0.048, 0.024],
+						],
+						INK,
+						PLUM,
+					);
+					self.inlay(
+						&[
+							(0., 0.439),
+							(s * 0.035, 0.52),
+							(s * 0.08, 0.635),
+							(s * 0.081, 0.728),
+							(s * 0.031, 0.819),
+							(0., 0.89),
+						],
+						0.034,
+						0.011,
+						GOLD,
+					);
 					let mut rim = Vec::new();
 					let mut ribs = Vec::new();
 					for &[_, y, w, _] in &leaf[1..] {
@@ -479,16 +695,16 @@ impl Smith {
 					self.rail(&ribs, 0.009, GOLD);
 				}
 				self.forge(
-					&[
-						[0., 0.13, 0., 0.],
-						[0., 0.58, 0.019, 0.056],
-						[0., 0.78, 0.013, 0.047],
-						[0., l, 0., 0.],
-					],
+					&[[0., 0.13, 0., 0.], [0., 0.35, 0.015, 0.044], [0., 0.525, 0., 0.]],
 					SEA,
 					JADE,
 				);
-				self.stone(0., 0.666, 0.052, GOLD, JADE);
+				self.stone(0., 0.404, 0.036, GOLD, OPAL);
+				self.forge(
+					&[[0., -0.272, 0., 0.], [0., -0.218, 0.019, 0.011], [0., -0.186, 0., 0.]],
+					JADE,
+					OPAL,
+				);
 				self.rail(
 					&[
 						(-0.01, -0.15),
@@ -526,7 +742,39 @@ impl Smith {
 					0.017,
 					GOLD,
 				);
-				self.stone(0., 0.134, 0.062, GOLD, JADE);
+				// Split calyx encircling the twist, shedding two bright seeds.
+				for side in [-1., 1.] {
+					self.rail(
+						&[
+							(side * 0.031, 0.115),
+							(side * 0.092, 0.215),
+							(side * 0.11, 0.278),
+							(side * 0.079, 0.367),
+							(side * 0.076, 0.45),
+						],
+						0.013,
+						JADE,
+					);
+					self.forge(
+						&[
+							[side * 0.084, 0.316, 0., 0.],
+							[side * 0.093, 0.402, 0.022, 0.016],
+							[side * 0.065, 0.54, 0., 0.],
+						],
+						PLUM,
+						GOLD,
+					);
+					self.forge(
+						&[
+							[side * 0.062, 0.58, 0., 0.],
+							[side * 0.068, 0.62, 0.014, 0.011],
+							[side * 0.048, 0.693, 0., 0.],
+						],
+						GOLD,
+						OPAL,
+					);
+				}
+				self.stone(0., 0.134, 0.061, GOLD, OPAL);
 			}
 		}
 	}

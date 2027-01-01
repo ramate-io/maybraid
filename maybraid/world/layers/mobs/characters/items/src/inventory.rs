@@ -447,7 +447,7 @@ impl InventoryItem {
 				Some(format!("skill-map:{}:{}:script3", spec.kind.label(), spec.seed))
 			}
 			Self::Tanz { id } => Some(String::from(id.capture_id_label())),
-			Self::Melee { pair } => Some(format!("melee:{}", pair.label())),
+			Self::Melee { pair } => Some(format!("melee:{}:v2", pair.label())),
 			Self::Fisticuffs => Some(String::from(FISTICUFFS_CAPTURE_LABEL)),
 		}
 	}
