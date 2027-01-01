@@ -40,7 +40,9 @@ impl Walk {
 		};
 		let landmarks = if q.hollow.is_some() {
 			Some([
-				if q.views.iter().any(|v| v.name == "hollow-crossing") {
+				if q.views.iter().any(|v| v.name == "garden") {
+					"garden"
+				} else if q.views.iter().any(|v| v.name == "hollow-crossing") {
 					"hollow-crossing"
 				} else {
 					"work-aisle"
@@ -443,6 +445,11 @@ fn hollow_walk_round_trip_via_both_flights_and_the_span() {
 }
 
 #[test]
+fn ridge_walk_climbs_to_the_residence_and_returns() {
+	market_walk(MarketTradition::Ridge);
+}
+
+#[test]
 fn confluence_walk_climbs_to_the_highest_loft_and_returns() {
 	market_walk(MarketTradition::Confluence);
 }
@@ -459,7 +466,9 @@ fn market_walk(tradition: MarketTradition) {
 			false
 		}
 	}
-	for seed in [0, 51, 73, 389] {
+	let seeds =
+		if tradition == MarketTradition::Ridge { [17, 28, 102, 375] } else { [0, 51, 73, 389] };
+	for seed in seeds {
 		let (q, _) = Quarter::hillside_with(&mut Slope, seed, tradition).unwrap();
 		let mut walk = Walk::new(&q);
 		let view = |name| q.views.iter().find(|v| v.name == name).unwrap();
@@ -478,6 +487,15 @@ fn market_walk(tradition: MarketTradition) {
 			let door = view("hollow-crossing").eye.xz();
 			let span = view("hollow-span").eye.xz();
 			route.extend([door, span, door, hall]);
+		} else if tradition == MarketTradition::Ridge {
+			let garden = view("return").eye.xz();
+			route.push(garden);
+			if let Some(lane) = q.views.iter().find(|v| v.name == "garden-lane") {
+				route.extend([lane.eye.xz(), lane.target.xz(), lane.eye.xz(), garden]);
+			} else {
+				assert_eq!(seed, 17);
+			}
+			route.push(hall);
 		} else if walk.hall.y - walk.start.y > 4. {
 			route.extend(flight);
 		}

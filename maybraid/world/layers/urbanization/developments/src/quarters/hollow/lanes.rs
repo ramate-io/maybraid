@@ -31,6 +31,7 @@ pub(super) fn connect(
 	market: &OldCityMarket,
 	ground: &mut impl SiteGround,
 	shrine: Option<Vec2>,
+	tradition: MarketTradition,
 ) -> Option<()> {
 	let mut closed: Vec<_> = plan
 		.homes
@@ -41,18 +42,21 @@ pub(super) fn connect(
 			half: vec2(h.b, h.a) + Vec2::splat(0.22),
 		})
 		.collect();
-	let paired = plan.homes.first().is_some_and(|h| h.style.is_none());
+	let east = tradition == MarketTradition::Ridge;
 	for road in market.corridors() {
 		let (a, b) = (road.path[0], road.path[5]);
 		let mid = a.midpoint(b);
 		closed.push(Strip::between(a, b, road.half_width + 0.36));
 		// The original Confluence leaves the lamp strings open to the sky.
-		if !paired {
+		if tradition == MarketTradition::Confluence {
 			continue;
 		}
 		let mut pair = [None; 2];
 		for id in plan.rooms() {
 			let h = plan.home(id);
+			if east && !h.raised {
+				continue;
+			}
 			let d = h.at.xz() - mid;
 			// Match the original landing, including the small shop skew.
 			if (d.length() - h.b - road.half_width - 0.51).abs() < 0.15
@@ -88,8 +92,9 @@ pub(super) fn connect(
 			for t in [0.25, 0.5, 0.75, 1.] {
 				for u in [-1.22, 0., 1.22] {
 					let p = a.lerp(b, t) + dir.perp() * u;
-					let delta = h.at.y - ground.height_at(p.x, p.y)?;
-					dry &= (0.035..3.7).contains(&delta);
+					let delta = h.back().y - ground.height_at(p.x, p.y)?;
+					let max_height = if h.raised { 5.6 } else { 3.7 };
+					dry &= (0.035..max_height).contains(&delta);
 				}
 			}
 			if dry {
@@ -159,7 +164,8 @@ pub(super) fn connect(
 			let b = v(n.position.x, n.elevation + crate::MARKET_PLATFORM_HEIGHT, n.position.y);
 			let delta = b - a;
 			let len = delta.xz().length();
-			if !(3.7..10.).contains(&len) || delta.y.abs() > (len - 2.1) * 0.28 {
+			let grade = if h.raised { 0.42 } else { 0.28 };
+			if !(3.7..10.).contains(&len) || delta.y.abs() > (len - 2.1) * grade {
 				continue;
 			}
 			let dir = delta.xz() / len;
@@ -205,7 +211,11 @@ pub(super) fn build(q: &mut Quarter, plan: &HollowPlan) {
 		let h = plan.home(id);
 		if let Some(to) = h.bridge.filter(|k| k.0 > id.0) {
 			let other = plan.home(to);
-			span(q, h.front(), other.front(), 0., 0., true, plan.hash(id).unit(311));
+			if h.raised {
+				ridge::crossing(q, h.front(), other.front(), plan.hash(id));
+			} else {
+				span(q, h.front(), other.front(), 0., 0., true, plan.hash(id).unit(311));
+			}
 		}
 		if let Some(Exit::Street(b)) = h.alley {
 			span(q, h.outlet(), b, 0.47, 1.6, false, 0.);

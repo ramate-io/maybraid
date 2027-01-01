@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Room plans with the street at bottom" viewBox="-7 -4.25 14 8.05">
+<rect x="-7" y="-4.25" width="14" height="8.05" fill="#0e1925"/>
+<text x="-3.44" y="-3.59" font-family="sans-serif" font-size=".47" text-anchor="middle" fill="#f7e6ca">Shop</text>
+<g transform="translate(-3.44 0) scale(-1 1)">
+<rect x="-2.787" y="-2.085" width="5.574" height="4.17" fill="#e4c7a0"/>
+<rect x="-2.647" y="-1.945" width="5.294" height="3.89" fill="#503934"/>
+<rect x="0.742" y="-1.965" width="1.95" height="3.21" fill="#29313b"/>
+<rect x="0.682" y="-2.085" width="0.09" height="3.32" fill="#e4c7a0"/>
+<rect x="1.737" y="0.9146" width="0.91" height="0.2879" fill="#eeb66c"/>
+<rect x="0.772" y="0.9146" width="0.91" height="0.2879" fill="#83715d"/>
+<rect x="1.737" y="0.5618" width="0.91" height="0.2879" fill="#eeb66c"/>
+<rect x="0.772" y="0.5618" width="0.91" height="0.2879" fill="#83715d"/>
+<rect x="1.737" y="0.2089" width="0.91" height="0.2879" fill="#eeb66c"/>
+<rect x="0.772" y="0.2089" width="0.91" height="0.2879" fill="#83715d"/>
+<rect x="1.737" y="-0.1439" width="0.91" height="0.2879" fill="#eeb66c"/>
+<rect x="0.772" y="-0.1439" width="0.91" height="0.2879" fill="#83715d"/>
+<rect x="1.737" y="-0.4968" width="0.91" height="0.2879" fill="#eeb66c"/>
+<rect x="0.772" y="-0.4968" width="0.91" height="0.2879" fill="#83715d"/>
+<rect x="1.737" y="-0.8496" width="0.91" height="0.2879" fill="#eeb66c"/>
+<rect x="0.772" y="-0.8496" width="0.91" height="0.2879" fill="#83715d"/>
+<rect x="1.737" y="-1.2025" width="0.91" height="0.2879" fill="#eeb66c"/>
+<rect x="0.772" y="-1.2025" width="0.91" height="0.2879" fill="#83715d"/>
+<rect x="0.762" y="-1.98" width="1.91" height="0.67" fill="#927052"/>
+<rect x="-1.21" y="-0.9" width="1.08" height="1.8" fill="#985e43"/>
+<rect x="-1.275" y="1.945" width="2.55" height="0.28" fill="#f7e6ca"/>
+<rect x="-1.275" y="1.845" width="2.55" height="0.14" fill="#503934"/>
+<rect x="-2.612" y="-1.465" width="0.75" height="2.93" fill="#eeb66c"/>
+</g>
+<text x="3.44" y="-3.59" font-family="sans-serif" font-size=".47" text-anchor="middle" fill="#f7e6ca">Home · +2.82 m</text>
+<g transform="translate(3.44 0) scale(-1 1)">
+<rect x="-2.787" y="-2.085" width="5.574" height="4.17" fill="#e4c7a0"/>
+<rect x="-2.647" y="-1.945" width="5.294" height="3.89" fill="#503934"/>
+<rect x="0.742" y="-1.965" width="1.95" height="3.21" fill="#29313b"/>
+<rect x="0.682" y="-2.085" width="0.09" height="3.32" fill="#e4c7a0"/>
+<rect x="1.737" y="0.9146" width="0.91" height="0.2879" fill="#83715d"/>
+<rect x="0.772" y="0.9146" width="0.91" height="0.2879" fill="#eeb66c"/>
+<rect x="1.737" y="0.5618" width="0.91" height="0.2879" fill="#83715d"/>
+<rect x="0.772" y="0.5618" width="0.91" height="0.2879" fill="#eeb66c"/>
+<rect x="1.737" y="0.2089" width="0.91" height="0.2879" fill="#83715d"/>
+<rect x="0.772" y="0.2089" width="0.91" height="0.2879" fill="#eeb66c"/>
+<rect x="1.737" y="-0.1439" width="0.91" height="0.2879" fill="#83715d"/>
+<rect x="0.772" y="-0.1439" width="0.91" height="0.2879" fill="#eeb66c"/>
+<rect x="1.737" y="-0.4968" width="0.91" height="0.2879" fill="#83715d"/>
+<rect x="0.772" y="-0.4968" width="0.91" height="0.2879" fill="#eeb66c"/>
+<rect x="1.737" y="-0.8496" width="0.91" height="0.2879" fill="#83715d"/>
+<rect x="0.772" y="-0.8496" width="0.91" height="0.2879" fill="#eeb66c"/>
+<rect x="1.737" y="-1.2025" width="0.91" height="0.2879" fill="#83715d"/>
+<rect x="0.772" y="-1.2025" width="0.91" height="0.2879" fill="#eeb66c"/>
+<rect x="0.762" y="-1.98" width="1.91" height="0.67" fill="#927052"/>
+<rect x="-1.305" y="-2.275" width="1.27" height="0.38" fill="#82dfcc"/>
+<rect x="-1.91" y="-2.59" width="2.48" height="0.39" fill="#46917d"/>
+<rect x="-1.21" y="-0.9" width="1.08" height="1.8" fill="#985e43"/>
+<rect x="-2.627" y="-0.865" width="0.84" height="1.97" fill="#f7e6ca"/>
+<rect x="-2.632" y="-0.845" width="0.85" height="1.21" fill="#ac664e"/>
+</g>
+</svg>

@@ -118,7 +118,7 @@ pub(super) fn build(q: &mut Quarter, h: Home, style: Style, k: SeededHash, trade
 // equipment lives on this bench, turned to face the aisle.
 pub(super) fn fit(q: &mut Quarter, h: Home, style: Style, k: SeededHash, trade: u32) {
 	let (a, b, s) = (h.a, h.b, h.side);
-	let (n, rise) = style.lofts(k);
+	let (n, rise) = h.lofts(k);
 	let dye = [0x366053, 0xa4492d, 0x384967, 0x743e43][trade as usize];
 	let length = (b * 2. - 1.24).min(3.6);
 	let edge = -s * (a - 0.51);
@@ -211,7 +211,7 @@ pub(super) fn fit(q: &mut Quarter, h: Home, style: Style, k: SeededHash, trade: 
 			q.block(p + Vec3::Y * 0.534, v(0.84, 0.08, 0.65), WOOD);
 			shop::stock(q, p + Vec3::Y * 0.574, 0, k);
 		}
-		if h.court >= 3. {
+		if h.court >= 3. && !h.raised {
 			let p = v(-0.67 * s + 0.77, 0., b + 1.);
 			q.block(p + Vec3::Y * 0.37, v(0.53, 0.74, 1.74), PINE);
 			for i in -1..=1 {
@@ -258,7 +258,8 @@ fn loft(
 	let x = -s * (a - 0.58);
 	let end = -s * a * 0.47;
 	let z = b - 0.398;
-	let across = top && k.unit(820) > 0.48;
+	let through = h.raised && h.court > 0.;
+	let across = top && !through && k.unit(820) > 0.48;
 	mat(q, v(-0.691 * s, 0.01, -0.21), if top { dye } else { 0x735046 });
 	if top {
 		let bed = if across { v(-1.03 * s, 0., b - 0.58) } else { v(x, 0., -0.12) };
@@ -281,7 +282,7 @@ fn loft(
 			}
 		});
 	}
-	if !across {
+	if !across && !through {
 		q.block(v(end, 0.297, z), v(1.65, 0.594, 0.48), PINE);
 		q.block(v(end, 0.63, z), v(1.72, 0.07, 0.55), WOOD);
 		shop::stock(q, v(end, 0.666, z), if top { 0 } else { trade }, k);
@@ -337,20 +338,22 @@ fn loft(
 			q.torus(p + Vec3::Y * (y + 0.095), 0.057, 0.013, Quat::IDENTITY, COPPER);
 		}
 	});
-	// Roll the household shade to a different height on each rear window.
-	let width = (a * 0.61).min(1.67);
-	let head = (rise - 0.44).min(2.03);
-	let drop = 0.18 + k.unit(119) * 0.27;
-	let roll = v(end, head - drop, b - 0.185);
-	q.block(roll + Vec3::Y * drop * 0.5, v(width + 0.07, drop, 0.062), cloth(STRAW));
-	q.rot(roll, v(width + 0.14, 0.119, 0.122), Quat::IDENTITY, cloth(0xd49e5d));
-	for hand in [-1., 1.] {
-		let p = roll + Vec3::X * hand * (width * 0.38);
-		q.torus(p, 0.074, 0.016, Quat::from_rotation_z(FRAC_PI_2), DARK);
-		q.beam(p - Vec3::Z * 0.069, p + v(0., drop + 0.04, -0.069), 0.023, DARK);
-		if hand > 0. {
-			q.beam(p, p - Vec3::Y * 0.19, 0.015, COPPER);
-			q.ball(p - Vec3::Y * 0.20, Vec3::splat(0.04), POT);
+	if !through {
+		// Roll the household shade to a different height on each rear window.
+		let width = (a * 0.61).min(1.67);
+		let head = (rise - 0.44).min(2.03);
+		let drop = 0.18 + k.unit(119) * 0.27;
+		let roll = v(end, head - drop, b - 0.185);
+		q.block(roll + Vec3::Y * drop * 0.5, v(width + 0.07, drop, 0.062), cloth(STRAW));
+		q.rot(roll, v(width + 0.14, 0.119, 0.122), Quat::IDENTITY, cloth(0xd49e5d));
+		for hand in [-1., 1.] {
+			let p = roll + Vec3::X * hand * (width * 0.38);
+			q.torus(p, 0.074, 0.016, Quat::from_rotation_z(FRAC_PI_2), DARK);
+			q.beam(p - Vec3::Z * 0.069, p + v(0., drop + 0.04, -0.069), 0.023, DARK);
+			if hand > 0. {
+				q.beam(p, p - Vec3::Y * 0.19, 0.015, COPPER);
+				q.ball(p - Vec3::Y * 0.20, Vec3::splat(0.04), POT);
+			}
 		}
 	}
 	// Exposed floor joists run short of the stairwell.

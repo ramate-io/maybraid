@@ -1,0 +1,333 @@
+<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Street plan for test hillside 102" viewBox="-49 -47 98 94">
+<rect x="-49" y="-47" width="98" height="94" fill="#0e1925"/>
+<path d="M4.46 9.80 L0.00 0.00" fill="none" stroke="#718298" stroke-linecap="round" pointer-events="none" stroke-width="2.19"/>
+<path d="M11.60 2.25 L4.46 9.80" fill="none" stroke="#718298" stroke-linecap="round" pointer-events="none" stroke-width="2.19"/>
+<path d="M-9.85 -5.35 L0.00 0.00" fill="none" stroke="#718298" stroke-linecap="round" pointer-events="none" stroke-width="2.19"/>
+<path d="M-9.85 -5.35 L-10.28 4.08" fill="none" stroke="#718298" stroke-linecap="round" pointer-events="none" stroke-width="2.19"/>
+<path d="M-16.46 11.13 L-10.28 4.08" fill="none" stroke="#718298" stroke-linecap="round" pointer-events="none" stroke-width="2.19"/>
+<path d="M-16.46 11.13 L-8.38 18.67" fill="none" stroke="#718298" stroke-linecap="round" pointer-events="none" stroke-width="2.19"/>
+<path d="M-16.46 11.13 L-24.91 5.85" fill="none" stroke="#718298" stroke-linecap="round" pointer-events="none" stroke-width="2.19"/>
+<path d="M4.46 9.80 L15.28 12.76" fill="none" stroke="#718298" stroke-linecap="round" pointer-events="none" stroke-width="2.19"/>
+<path d="M15.28 12.76 L21.48 20.69" fill="none" stroke="#718298" stroke-linecap="round" pointer-events="none" stroke-width="2.19"/>
+<path d="M18.06 29.70 L21.48 20.69" fill="none" stroke="#718298" stroke-linecap="round" pointer-events="none" stroke-width="2.19"/>
+<path d="M9.70 20.85 L18.06 29.70" fill="none" stroke="#718298" stroke-linecap="round" pointer-events="none" stroke-width="2.19"/>
+<path d="M9.70 20.85 L3.97 28.25" fill="none" stroke="#718298" stroke-linecap="round" pointer-events="none" stroke-width="2.19"/>
+<path d="M-9.85 -5.35 L-19.54 -1.87" fill="none" stroke="#718298" stroke-linecap="round" pointer-events="none" stroke-width="2.19"/>
+<path d="M5.91 -8.23 L11.60 2.25" fill="none" stroke="#718298" stroke-linecap="round" pointer-events="none" stroke-width="2.19"/>
+<path d="M5.91 -8.23 L-0.35 -15.78" fill="none" stroke="#718298" stroke-linecap="round" pointer-events="none" stroke-width="2.19"/>
+<path d="M-0.35 -15.78 L-10.52 -16.58" fill="none" stroke="#718298" stroke-linecap="round" pointer-events="none" stroke-width="2.19"/>
+<path d="M-10.46 -27.04 L-10.52 -16.58" fill="none" stroke="#718298" stroke-linecap="round" pointer-events="none" stroke-width="2.19"/>
+<path d="M-10.46 -27.04 L-1.21 -32.81" fill="none" stroke="#718298" stroke-linecap="round" pointer-events="none" stroke-width="2.19"/>
+<path d="M-24.91 5.85 L-36.20 2.52" fill="none" stroke="#718298" stroke-linecap="round" pointer-events="none" stroke-width="2.19"/>
+<path d="M-10.46 -27.04 L-20.59 -28.86" fill="none" stroke="#718298" stroke-linecap="round" pointer-events="none" stroke-width="2.19"/>
+<path d="M-24.62 -20.39 L-20.59 -28.86" fill="none" stroke="#718298" stroke-linecap="round" pointer-events="none" stroke-width="2.19"/>
+<path d="M15.28 12.76 L25.28 8.72" fill="none" stroke="#718298" stroke-linecap="round" pointer-events="none" stroke-width="2.19"/>
+<path d="M21.37 -1.67 L25.28 8.72" fill="none" stroke="#718298" stroke-linecap="round" pointer-events="none" stroke-width="2.19"/>
+<path d="M16.42 -10.97 L21.37 -1.67" fill="none" stroke="#718298" stroke-linecap="round" pointer-events="none" stroke-width="2.19"/>
+<path d="M16.42 -10.97 L11.41 -19.06" fill="none" stroke="#718298" stroke-linecap="round" pointer-events="none" stroke-width="2.19"/>
+<path d="M35.80 8.80 L25.28 8.72" fill="none" stroke="#718298" stroke-linecap="round" pointer-events="none" stroke-width="2.19"/>
+<path d="M35.80 8.80 L37.97 -0.99" fill="none" stroke="#718298" stroke-linecap="round" pointer-events="none" stroke-width="2.19"/>
+<path d="M-16.46 11.13 L-24.12 19.41" fill="none" stroke="#718298" stroke-linecap="round" pointer-events="none" stroke-width="2.19"/>
+<path d="M-33.63 15.09 L-24.12 19.41" fill="none" stroke="#718298" stroke-linecap="round" pointer-events="none" stroke-width="2.19"/>
+<path d="M-24.12 19.41 L-14.45 28.80" fill="none" stroke="#718298" stroke-linecap="round" pointer-events="none" stroke-width="2.19"/>
+<path d="M-6.37 34.37 L-14.45 28.80" fill="none" stroke="#718298" stroke-linecap="round" pointer-events="none" stroke-width="2.19"/>
+<path d="M13.11 -31.46 L11.41 -19.06" fill="none" stroke="#718298" stroke-linecap="round" pointer-events="none" stroke-width="2.19"/>
+<path d="M24.52 -26.95 L13.11 -31.46" fill="none" stroke="#718298" stroke-linecap="round" pointer-events="none" stroke-width="2.19"/>
+<path d="M24.52 -26.95 L30.80 -16.40" fill="none" stroke="#718298" stroke-linecap="round" pointer-events="none" stroke-width="2.19"/>
+<path d="M-31.63 -9.16 L-19.54 -1.87" fill="none" stroke="#718298" stroke-linecap="round" pointer-events="none" stroke-width="2.19"/>
+<path d="M-24.91 5.85 L-19.54 -1.87" fill="none" stroke="#718298" stroke-linecap="round" pointer-events="none" stroke-width="2.19"/>
+<path d="M5.91 -8.23 L0.00 0.00" fill="none" stroke="#718298" stroke-linecap="round" pointer-events="none" stroke-width="2.19"/>
+<path d="M11.60 2.25 L21.37 -1.67" fill="none" stroke="#718298" stroke-linecap="round" pointer-events="none" stroke-width="2.19"/>
+<path d="M-8.38 18.67 L-14.45 28.80" fill="none" stroke="#718298" stroke-linecap="round" pointer-events="none" stroke-width="2.19"/>
+<path d="M-0.35 -15.78 L11.41 -19.06" fill="none" stroke="#718298" stroke-linecap="round" pointer-events="none" stroke-width="2.19"/>
+<path d="M-33.63 15.09 L-36.20 2.52" fill="none" stroke="#718298" stroke-linecap="round" pointer-events="none" stroke-width="2.19"/>
+<path d="M-24.62 -20.39 L-31.63 -9.16" fill="none" stroke="#718298" stroke-linecap="round" pointer-events="none" stroke-width="2.19"/>
+<path d="M4.46 9.80 L0.00 0.00" fill="none" stroke="#a9b8ca" stroke-linecap="round" pointer-events="none" stroke-width="0.14"/>
+<path d="M11.60 2.25 L4.46 9.80" fill="none" stroke="#a9b8ca" stroke-linecap="round" pointer-events="none" stroke-width="0.14"/>
+<path d="M-9.85 -5.35 L0.00 0.00" fill="none" stroke="#a9b8ca" stroke-linecap="round" pointer-events="none" stroke-width="0.14"/>
+<path d="M-9.85 -5.35 L-10.28 4.08" fill="none" stroke="#a9b8ca" stroke-linecap="round" pointer-events="none" stroke-width="0.14"/>
+<path d="M-16.46 11.13 L-10.28 4.08" fill="none" stroke="#a9b8ca" stroke-linecap="round" pointer-events="none" stroke-width="0.14"/>
+<path d="M-16.46 11.13 L-8.38 18.67" fill="none" stroke="#a9b8ca" stroke-linecap="round" pointer-events="none" stroke-width="0.14"/>
+<path d="M-16.46 11.13 L-24.91 5.85" fill="none" stroke="#a9b8ca" stroke-linecap="round" pointer-events="none" stroke-width="0.14"/>
+<path d="M4.46 9.80 L15.28 12.76" fill="none" stroke="#a9b8ca" stroke-linecap="round" pointer-events="none" stroke-width="0.14"/>
+<path d="M15.28 12.76 L21.48 20.69" fill="none" stroke="#a9b8ca" stroke-linecap="round" pointer-events="none" stroke-width="0.14"/>
+<path d="M18.06 29.70 L21.48 20.69" fill="none" stroke="#a9b8ca" stroke-linecap="round" pointer-events="none" stroke-width="0.14"/>
+<path d="M9.70 20.85 L18.06 29.70" fill="none" stroke="#a9b8ca" stroke-linecap="round" pointer-events="none" stroke-width="0.14"/>
+<path d="M9.70 20.85 L3.97 28.25" fill="none" stroke="#a9b8ca" stroke-linecap="round" pointer-events="none" stroke-width="0.14"/>
+<path d="M-9.85 -5.35 L-19.54 -1.87" fill="none" stroke="#a9b8ca" stroke-linecap="round" pointer-events="none" stroke-width="0.14"/>
+<path d="M5.91 -8.23 L11.60 2.25" fill="none" stroke="#a9b8ca" stroke-linecap="round" pointer-events="none" stroke-width="0.14"/>
+<path d="M5.91 -8.23 L-0.35 -15.78" fill="none" stroke="#a9b8ca" stroke-linecap="round" pointer-events="none" stroke-width="0.14"/>
+<path d="M-0.35 -15.78 L-10.52 -16.58" fill="none" stroke="#a9b8ca" stroke-linecap="round" pointer-events="none" stroke-width="0.14"/>
+<path d="M-10.46 -27.04 L-10.52 -16.58" fill="none" stroke="#a9b8ca" stroke-linecap="round" pointer-events="none" stroke-width="0.14"/>
+<path d="M-10.46 -27.04 L-1.21 -32.81" fill="none" stroke="#a9b8ca" stroke-linecap="round" pointer-events="none" stroke-width="0.14"/>
+<path d="M-24.91 5.85 L-36.20 2.52" fill="none" stroke="#a9b8ca" stroke-linecap="round" pointer-events="none" stroke-width="0.14"/>
+<path d="M-10.46 -27.04 L-20.59 -28.86" fill="none" stroke="#a9b8ca" stroke-linecap="round" pointer-events="none" stroke-width="0.14"/>
+<path d="M-24.62 -20.39 L-20.59 -28.86" fill="none" stroke="#a9b8ca" stroke-linecap="round" pointer-events="none" stroke-width="0.14"/>
+<path d="M15.28 12.76 L25.28 8.72" fill="none" stroke="#a9b8ca" stroke-linecap="round" pointer-events="none" stroke-width="0.14"/>
+<path d="M21.37 -1.67 L25.28 8.72" fill="none" stroke="#a9b8ca" stroke-linecap="round" pointer-events="none" stroke-width="0.14"/>
+<path d="M16.42 -10.97 L21.37 -1.67" fill="none" stroke="#a9b8ca" stroke-linecap="round" pointer-events="none" stroke-width="0.14"/>
+<path d="M16.42 -10.97 L11.41 -19.06" fill="none" stroke="#a9b8ca" stroke-linecap="round" pointer-events="none" stroke-width="0.14"/>
+<path d="M35.80 8.80 L25.28 8.72" fill="none" stroke="#a9b8ca" stroke-linecap="round" pointer-events="none" stroke-width="0.14"/>
+<path d="M35.80 8.80 L37.97 -0.99" fill="none" stroke="#a9b8ca" stroke-linecap="round" pointer-events="none" stroke-width="0.14"/>
+<path d="M-16.46 11.13 L-24.12 19.41" fill="none" stroke="#a9b8ca" stroke-linecap="round" pointer-events="none" stroke-width="0.14"/>
+<path d="M-33.63 15.09 L-24.12 19.41" fill="none" stroke="#a9b8ca" stroke-linecap="round" pointer-events="none" stroke-width="0.14"/>
+<path d="M-24.12 19.41 L-14.45 28.80" fill="none" stroke="#a9b8ca" stroke-linecap="round" pointer-events="none" stroke-width="0.14"/>
+<path d="M-6.37 34.37 L-14.45 28.80" fill="none" stroke="#a9b8ca" stroke-linecap="round" pointer-events="none" stroke-width="0.14"/>
+<path d="M13.11 -31.46 L11.41 -19.06" fill="none" stroke="#a9b8ca" stroke-linecap="round" pointer-events="none" stroke-width="0.14"/>
+<path d="M24.52 -26.95 L13.11 -31.46" fill="none" stroke="#a9b8ca" stroke-linecap="round" pointer-events="none" stroke-width="0.14"/>
+<path d="M24.52 -26.95 L30.80 -16.40" fill="none" stroke="#a9b8ca" stroke-linecap="round" pointer-events="none" stroke-width="0.14"/>
+<path d="M-31.63 -9.16 L-19.54 -1.87" fill="none" stroke="#a9b8ca" stroke-linecap="round" pointer-events="none" stroke-width="0.14"/>
+<path d="M-24.91 5.85 L-19.54 -1.87" fill="none" stroke="#a9b8ca" stroke-linecap="round" pointer-events="none" stroke-width="0.14"/>
+<path d="M5.91 -8.23 L0.00 0.00" fill="none" stroke="#a9b8ca" stroke-linecap="round" pointer-events="none" stroke-width="0.14"/>
+<path d="M11.60 2.25 L21.37 -1.67" fill="none" stroke="#a9b8ca" stroke-linecap="round" pointer-events="none" stroke-width="0.14"/>
+<path d="M-8.38 18.67 L-14.45 28.80" fill="none" stroke="#a9b8ca" stroke-linecap="round" pointer-events="none" stroke-width="0.14"/>
+<path d="M-0.35 -15.78 L11.41 -19.06" fill="none" stroke="#a9b8ca" stroke-linecap="round" pointer-events="none" stroke-width="0.14"/>
+<path d="M-33.63 15.09 L-36.20 2.52" fill="none" stroke="#a9b8ca" stroke-linecap="round" pointer-events="none" stroke-width="0.14"/>
+<path d="M-24.62 -20.39 L-31.63 -9.16" fill="none" stroke="#a9b8ca" stroke-linecap="round" pointer-events="none" stroke-width="0.14"/>
+<g data-lot="0" transform="translate(27.73 1.87) rotate(-112.93)" opacity="1">
+<title>House 1</title>
+<rect x="-0.57" y="2.445" width="2.48" height="4.2" fill="#47a698"/>
+<rect x="-2.716" y="-2.445" width="5.432" height="4.89" fill="#a3664f" stroke="#ebbb8b" stroke-width=".19"/>
+<path d="M-1.00 -2.44 L1.00 -2.44" fill="none" stroke="#fff4cb" stroke-linecap="round" pointer-events="none" stroke-width="0.4"/>
+<path d="M-2.07 1.64 L-2.07 -1.44" fill="none" stroke="#573d35" stroke-linecap="round" pointer-events="none" stroke-width="0.62"/>
+</g>
+<g data-lot="1" transform="translate(22.99 -8.5) rotate(-117.01)" opacity="1">
+<title>House 2</title>
+<rect x="-1.91" y="2.612" width="2.48" height="4.2" fill="#47a698"/>
+<rect x="-3.093" y="-2.612" width="6.186" height="5.224" fill="#a3664f" stroke="#ebbb8b" stroke-width=".19"/>
+<path d="M-1.00 -2.61 L1.00 -2.61" fill="none" stroke="#fff4cb" stroke-linecap="round" pointer-events="none" stroke-width="0.4"/>
+<path d="M2.44 1.81 L2.44 -1.61" fill="none" stroke="#573d35" stroke-linecap="round" pointer-events="none" stroke-width="0.62"/>
+</g>
+<g data-lot="2" transform="translate(9.98 -12.58) rotate(54.83)" opacity="1">
+<title>House 3</title>
+<rect x="-2.466" y="-2.633" width="4.932" height="5.266" fill="#745459" stroke="#ebbb8b" stroke-width=".19"/>
+<path d="M-1.00 -2.63 L1.00 -2.63" fill="none" stroke="#fff4cb" stroke-linecap="round" pointer-events="none" stroke-width="0.4"/>
+</g>
+<g data-lot="3" transform="translate(17.82 -17.42) rotate(-121.83)" opacity="1">
+<title>House 4</title>
+<rect x="-2.279" y="-2.559" width="4.558" height="5.118" fill="#a3664f" stroke="#ebbb8b" stroke-width=".19"/>
+<path d="M-1.00 -2.56 L1.00 -2.56" fill="none" stroke="#fff4cb" stroke-linecap="round" pointer-events="none" stroke-width="0.4"/>
+<path d="M-1.63 1.76 L-1.63 -1.56" fill="none" stroke="#573d35" stroke-linecap="round" pointer-events="none" stroke-width="0.62"/>
+</g>
+<g data-lot="4" transform="translate(18.6 6.58) rotate(156.04)" opacity="1">
+<title>House 5</title>
+<rect x="-1.91" y="2.317" width="2.48" height="2.1" fill="#617e59"/>
+<rect x="-2.522" y="-2.317" width="5.044" height="4.634" fill="#745459" stroke="#ebbb8b" stroke-width=".19"/>
+<path d="M-1.00 -2.32 L1.00 -2.32" fill="none" stroke="#fff4cb" stroke-linecap="round" pointer-events="none" stroke-width="0.4"/>
+</g>
+<g data-lot="5" transform="translate(24.42 26.96) rotate(-68.52)" opacity="1">
+<title>House 6</title>
+<rect x="-0.57" y="2.619" width="2.48" height="4.2" fill="#47a698"/>
+<rect x="-2.681" y="-2.619" width="5.362" height="5.238" fill="#a3664f" stroke="#ebbb8b" stroke-width=".19"/>
+<path d="M-1.00 -2.62 L1.00 -2.62" fill="none" stroke="#fff4cb" stroke-linecap="round" pointer-events="none" stroke-width="0.4"/>
+<path d="M-2.03 1.82 L-2.03 -1.62" fill="none" stroke="#573d35" stroke-linecap="round" pointer-events="none" stroke-width="0.62"/>
+</g>
+<g data-lot="6" transform="translate(-27.02 -26.72) rotate(114.62)" opacity="1">
+<title>House 7</title>
+<rect x="-1.91" y="2.561" width="2.48" height="4.2" fill="#47a698"/>
+<rect x="-3.107" y="-2.561" width="6.214" height="5.122" fill="#a3664f" stroke="#ebbb8b" stroke-width=".19"/>
+<path d="M-1.00 -2.56 L1.00 -2.56" fill="none" stroke="#fff4cb" stroke-linecap="round" pointer-events="none" stroke-width="0.4"/>
+<path d="M2.46 1.76 L2.46 -1.56" fill="none" stroke="#573d35" stroke-linecap="round" pointer-events="none" stroke-width="0.62"/>
+</g>
+<g data-lot="7" transform="translate(-24.29 -12.38) rotate(-55.66)" opacity="1">
+<title>House 8</title>
+<rect x="-1.91" y="2.41" width="2.48" height="2.1" fill="#47a698"/>
+<rect x="-3.041" y="-2.41" width="6.082" height="4.82" fill="#a3664f" stroke="#ebbb8b" stroke-width=".19"/>
+<path d="M-1.00 -2.41 L1.00 -2.41" fill="none" stroke="#fff4cb" stroke-linecap="round" pointer-events="none" stroke-width="0.4"/>
+<path d="M2.39 1.61 L2.39 -1.41" fill="none" stroke="#573d35" stroke-linecap="round" pointer-events="none" stroke-width="0.62"/>
+</g>
+<g data-lot="8" transform="translate(-32.12 -17.27) rotate(124.23)" opacity="1">
+<title>House 9</title>
+<rect x="-0.57" y="2.513" width="2.48" height="3.1" fill="#617e59"/>
+<rect x="-2.735" y="-2.513" width="5.47" height="5.026" fill="#745459" stroke="#ebbb8b" stroke-width=".19"/>
+<path d="M-1.00 -2.51 L1.00 -2.51" fill="none" stroke="#fff4cb" stroke-linecap="round" pointer-events="none" stroke-width="0.4"/>
+</g>
+<g data-lot="9" transform="translate(-5.05 -21.07) rotate(-176.48)" opacity="1">
+<title>House 10</title>
+<rect x="-1.91" y="2.564" width="2.48" height="4.2" fill="#47a698"/>
+<rect x="-2.3" y="-2.564" width="4.6" height="5.128" fill="#a3664f" stroke="#ebbb8b" stroke-width=".19"/>
+<path d="M-1.00 -2.56 L1.00 -2.56" fill="none" stroke="#fff4cb" stroke-linecap="round" pointer-events="none" stroke-width="0.4"/>
+<path d="M1.65 1.76 L1.65 -1.56" fill="none" stroke="#573d35" stroke-linecap="round" pointer-events="none" stroke-width="0.62"/>
+</g>
+<g data-lot="10" transform="translate(-2.01 6.82) rotate(62.32)" opacity="1">
+<title>House 11</title>
+<rect x="-0.57" y="2.329" width="2.48" height="2.1" fill="#47a698"/>
+<rect x="-2.597" y="-2.329" width="5.194" height="4.658" fill="#a3664f" stroke="#ebbb8b" stroke-width=".19"/>
+<path d="M-1.00 -2.33 L1.00 -2.33" fill="none" stroke="#fff4cb" stroke-linecap="round" pointer-events="none" stroke-width="0.4"/>
+<path d="M-1.95 1.53 L-1.95 -1.33" fill="none" stroke="#573d35" stroke-linecap="round" pointer-events="none" stroke-width="0.62"/>
+</g>
+<g data-lot="11" transform="translate(8.63 15.8) rotate(17.11)" opacity="1">
+<title>House 12</title>
+<rect x="-2.813" y="-2.383" width="5.626" height="4.766" fill="#745459" stroke="#ebbb8b" stroke-width=".19"/>
+<path d="M-1.00 -2.38 L1.00 -2.38" fill="none" stroke="#fff4cb" stroke-linecap="round" pointer-events="none" stroke-width="0.4"/>
+</g>
+<g data-lot="12" transform="translate(-22.44 27.36) rotate(47.04)" opacity="1">
+<title>House 13</title>
+<rect x="-1.91" y="2.583" width="2.48" height="4.2" fill="#47a698"/>
+<rect x="-2.289" y="-2.583" width="4.578" height="5.166" fill="#a3664f" stroke="#ebbb8b" stroke-width=".19"/>
+<path d="M-1.00 -2.58 L1.00 -2.58" fill="none" stroke="#fff4cb" stroke-linecap="round" pointer-events="none" stroke-width="0.4"/>
+<path d="M1.64 1.78 L1.64 -1.58" fill="none" stroke="#573d35" stroke-linecap="round" pointer-events="none" stroke-width="0.62"/>
+</g>
+<g data-lot="13" transform="translate(30.51 13.13) rotate(0.72)" opacity="1">
+<title>House 14</title>
+<rect x="-1.91" y="2.255" width="2.48" height="1.65" fill="#617e59"/>
+<rect x="-2.429" y="-2.255" width="4.858" height="4.51" fill="#745459" stroke="#ebbb8b" stroke-width=".19"/>
+<path d="M-1.00 -2.25 L1.00 -2.25" fill="none" stroke="#fff4cb" stroke-linecap="round" pointer-events="none" stroke-width="0.4"/>
+</g>
+<g data-lot="14" transform="translate(41.12 4.84) rotate(-80.07)" opacity="1">
+<title>House 15</title>
+<rect x="-1.91" y="2.312" width="2.48" height="4.2" fill="#617e59"/>
+<rect x="-3.02" y="-2.312" width="6.04" height="4.624" fill="#745459" stroke="#ebbb8b" stroke-width=".19"/>
+<path d="M-1.00 -2.31 L1.00 -2.31" fill="none" stroke="#fff4cb" stroke-linecap="round" pointer-events="none" stroke-width="0.4"/>
+</g>
+<g data-lot="15" transform="translate(16.82 -24.64) rotate(-79.16)" opacity="1">
+<title>House 16</title>
+<rect x="-1.91" y="2.367" width="2.48" height="3.1" fill="#47a698"/>
+<rect x="-2.211" y="-2.367" width="4.422" height="4.734" fill="#a3664f" stroke="#ebbb8b" stroke-width=".19"/>
+<path d="M-1.00 -2.37 L1.00 -2.37" fill="none" stroke="#fff4cb" stroke-linecap="round" pointer-events="none" stroke-width="0.4"/>
+<path d="M1.56 1.57 L1.56 -1.37" fill="none" stroke="#573d35" stroke-linecap="round" pointer-events="none" stroke-width="0.62"/>
+</g>
+<g data-lot="16" transform="translate(7.69 -25.89) rotate(101.38)" opacity="1">
+<title>House 17</title>
+<rect x="-2.639" y="-2.545" width="5.278" height="5.09" fill="#745459" stroke="#ebbb8b" stroke-width=".19"/>
+<path d="M-1.00 -2.54 L1.00 -2.54" fill="none" stroke="#fff4cb" stroke-linecap="round" pointer-events="none" stroke-width="0.4"/>
+</g>
+<g data-lot="17" transform="translate(20.4 -33.22) rotate(-157.37)" opacity="1">
+<title>House 18</title>
+<rect x="-0.57" y="2.281" width="2.48" height="4.2" fill="#47a698"/>
+<rect x="-2.786" y="-2.281" width="5.572" height="4.562" fill="#a3664f" stroke="#ebbb8b" stroke-width=".19"/>
+<path d="M-1.00 -2.28 L1.00 -2.28" fill="none" stroke="#fff4cb" stroke-linecap="round" pointer-events="none" stroke-width="0.4"/>
+<path d="M-2.14 1.48 L-2.14 -1.28" fill="none" stroke="#573d35" stroke-linecap="round" pointer-events="none" stroke-width="0.62"/>
+</g>
+<g data-lot="18" transform="translate(31.7 -24.08) rotate(-122.93)" opacity="1">
+<title>House 19</title>
+<rect x="-1.91" y="2.422" width="2.48" height="4.2" fill="#47a698"/>
+<rect x="-3.04" y="-2.422" width="6.08" height="4.844" fill="#a3664f" stroke="#ebbb8b" stroke-width=".19"/>
+<path d="M-1.00 -2.42 L1.00 -2.42" fill="none" stroke="#fff4cb" stroke-linecap="round" pointer-events="none" stroke-width="0.4"/>
+<path d="M2.39 1.62 L2.39 -1.42" fill="none" stroke="#573d35" stroke-linecap="round" pointer-events="none" stroke-width="0.62"/>
+</g>
+<g data-lot="19" transform="translate(23.7 -19.32) rotate(61.52)" opacity="1">
+<title>House 20</title>
+<rect x="-2.242" y="-2.529" width="4.484" height="5.058" fill="#a3664f" stroke="#ebbb8b" stroke-width=".19"/>
+<path d="M-1.00 -2.53 L1.00 -2.53" fill="none" stroke="#fff4cb" stroke-linecap="round" pointer-events="none" stroke-width="0.4"/>
+<path d="M-1.59 1.73 L-1.59 -1.53" fill="none" stroke="#573d35" stroke-linecap="round" pointer-events="none" stroke-width="0.62"/>
+</g>
+<g data-lot="20" transform="translate(-29.32 0.01) rotate(-163.34)" opacity="1">
+<title>House 21</title>
+<rect x="-1.91" y="2.298" width="2.48" height="2.1" fill="#47a698"/>
+<rect x="-2.459" y="-2.298" width="4.918" height="4.596" fill="#a3664f" stroke="#ebbb8b" stroke-width=".19"/>
+<path d="M-1.00 -2.30 L1.00 -2.30" fill="none" stroke="#fff4cb" stroke-linecap="round" pointer-events="none" stroke-width="0.4"/>
+<path d="M1.81 1.50 L1.81 -1.30" fill="none" stroke="#573d35" stroke-linecap="round" pointer-events="none" stroke-width="0.62"/>
+</g>
+<g data-lot="21" transform="translate(-15.15 -21.84) rotate(87.47)" opacity="1">
+<title>House 22</title>
+<rect x="-1.91" y="2.294" width="2.48" height="3.1" fill="#47a698"/>
+<rect x="-2.751" y="-2.294" width="5.502" height="4.588" fill="#a3664f" stroke="#ebbb8b" stroke-width=".19"/>
+<path d="M-1.00 -2.29 L1.00 -2.29" fill="none" stroke="#fff4cb" stroke-linecap="round" pointer-events="none" stroke-width="0.4"/>
+<path d="M2.10 1.49 L2.10 -1.29" fill="none" stroke="#573d35" stroke-linecap="round" pointer-events="none" stroke-width="0.62"/>
+</g>
+<g data-lot="22" transform="translate(-8 -33.39) rotate(145.85)" opacity="1">
+<title>House 23</title>
+<rect x="-0.57" y="2.193" width="2.48" height="4.2" fill="#47a698"/>
+<rect x="-2.744" y="-2.193" width="5.488" height="4.386" fill="#a3664f" stroke="#ebbb8b" stroke-width=".19"/>
+<path d="M-1.00 -2.19 L1.00 -2.19" fill="none" stroke="#fff4cb" stroke-linecap="round" pointer-events="none" stroke-width="0.4"/>
+<path d="M-2.09 1.39 L-2.09 -1.19" fill="none" stroke="#573d35" stroke-linecap="round" pointer-events="none" stroke-width="0.62"/>
+</g>
+<g data-lot="23" transform="translate(-16.58 4.78) rotate(128.70)" opacity="1">
+<title>House 24</title>
+<rect x="-1.91" y="2.342" width="2.48" height="1.65" fill="#47a698"/>
+<rect x="-2.4" y="-2.342" width="4.8" height="4.684" fill="#e79757" stroke="#ebbb8b" stroke-width=".19"/>
+<path d="M-1.00 -2.34 L1.00 -2.34" fill="none" stroke="#fff4cb" stroke-linecap="round" pointer-events="none" stroke-width="0.4"/>
+<path d="M1.75 1.54 L1.75 -1.34" fill="none" stroke="#573d35" stroke-linecap="round" pointer-events="none" stroke-width="0.62"/>
+</g>
+<g data-lot="24" transform="translate(-10.24 10.35) rotate(-49.45)" opacity="1">
+<title>House 25</title>
+<rect x="-1.91" y="2.233" width="2.48" height="4.2" fill="#47a698"/>
+<rect x="-2.575" y="-2.233" width="5.15" height="4.466" fill="#ffe2a6" stroke="#ebbb8b" stroke-width=".19"/>
+<path d="M-1.00 -2.23 L1.00 -2.23" fill="none" stroke="#fff4cb" stroke-linecap="round" pointer-events="none" stroke-width="0.4"/>
+<path d="M1.93 1.43 L1.93 -1.23" fill="none" stroke="#573d35" stroke-linecap="round" pointer-events="none" stroke-width="0.62"/>
+</g>
+<g data-lot="25" transform="translate(-15.68 18.38) rotate(45.46)" opacity="1">
+<title>House 26</title>
+<rect x="-0.57" y="2.362" width="2.48" height="2.1" fill="#47a698"/>
+<rect x="-2.349" y="-2.362" width="4.698" height="4.724" fill="#a3664f" stroke="#ebbb8b" stroke-width=".19"/>
+<path d="M-1.00 -2.36 L1.00 -2.36" fill="none" stroke="#fff4cb" stroke-linecap="round" pointer-events="none" stroke-width="0.4"/>
+<path d="M-1.70 1.56 L-1.70 -1.36" fill="none" stroke="#573d35" stroke-linecap="round" pointer-events="none" stroke-width="0.62"/>
+</g>
+<g data-lot="26" transform="translate(-23.72 12.11) rotate(136.54)" opacity="1">
+<title>House 27</title>
+<rect x="-2.205" y="-2.296" width="4.41" height="4.592" fill="#a3664f" stroke="#ebbb8b" stroke-width=".19"/>
+<path d="M-1.00 -2.30 L1.00 -2.30" fill="none" stroke="#fff4cb" stroke-linecap="round" pointer-events="none" stroke-width="0.4"/>
+<path d="M1.56 1.50 L1.56 -1.30" fill="none" stroke="#573d35" stroke-linecap="round" pointer-events="none" stroke-width="0.62"/>
+</g>
+<g data-lot="27" transform="translate(-2.95 -6.31) rotate(-153.19)" opacity="1">
+<title>House 28</title>
+<rect x="-1.91" y="2.088" width="2.48" height="3.1" fill="#47a698"/>
+<rect x="-2.227" y="-2.088" width="4.454" height="4.176" fill="#a3664f" stroke="#ebbb8b" stroke-width=".19"/>
+<path d="M-1.00 -2.09 L1.00 -2.09" fill="none" stroke="#fff4cb" stroke-linecap="round" pointer-events="none" stroke-width="0.4"/>
+<path d="M1.58 1.29 L1.58 -1.09" fill="none" stroke="#573d35" stroke-linecap="round" pointer-events="none" stroke-width="0.62"/>
+</g>
+<g data-lot="28" transform="translate(-16.28 -8.01) rotate(160.64)" opacity="1">
+<title>House 29</title>
+<rect x="-1.91" y="2.527" width="2.48" height="4.2" fill="#47a698"/>
+<rect x="-2.526" y="-2.527" width="5.052" height="5.054" fill="#a3664f" stroke="#ebbb8b" stroke-width=".19"/>
+<path d="M-1.00 -2.53 L1.00 -2.53" fill="none" stroke="#fff4cb" stroke-linecap="round" pointer-events="none" stroke-width="0.4"/>
+<path d="M1.88 1.73 L1.88 -1.53" fill="none" stroke="#573d35" stroke-linecap="round" pointer-events="none" stroke-width="0.62"/>
+</g>
+<g data-lot="29" transform="translate(10.58 28.39) rotate(47.75)" opacity="1">
+<title>House 30</title>
+<rect x="-1.91" y="2.324" width="2.48" height="4.2" fill="#47a698"/>
+<rect x="-2.765" y="-2.324" width="5.53" height="4.648" fill="#a3664f" stroke="#ebbb8b" stroke-width=".19"/>
+<path d="M-1.00 -2.32 L1.00 -2.32" fill="none" stroke="#fff4cb" stroke-linecap="round" pointer-events="none" stroke-width="0.4"/>
+<path d="M2.12 1.52 L2.12 -1.32" fill="none" stroke="#573d35" stroke-linecap="round" pointer-events="none" stroke-width="0.62"/>
+</g>
+<g data-lot="30" transform="translate(3.3 21.81) rotate(128.60)" opacity="1">
+<title>House 31</title>
+<rect x="-0.57" y="2.29" width="2.48" height="4.2" fill="#47a698"/>
+<rect x="-3.066" y="-2.29" width="6.132" height="4.58" fill="#e79757" stroke="#ebbb8b" stroke-width=".19"/>
+<path d="M-1.00 -2.29 L1.00 -2.29" fill="none" stroke="#fff4cb" stroke-linecap="round" pointer-events="none" stroke-width="0.4"/>
+<path d="M-2.42 1.49 L-2.42 -1.29" fill="none" stroke="#573d35" stroke-linecap="round" pointer-events="none" stroke-width="0.62"/>
+</g>
+<g data-lot="31" transform="translate(-12.97 35.3) rotate(36.16)" opacity="1">
+<title>House 32</title>
+<rect x="-0.57" y="2.495" width="2.48" height="4.2" fill="#47a698"/>
+<rect x="-2.546" y="-2.495" width="5.092" height="4.99" fill="#a3664f" stroke="#ebbb8b" stroke-width=".19"/>
+<path d="M-1.00 -2.50 L1.00 -2.50" fill="none" stroke="#fff4cb" stroke-linecap="round" pointer-events="none" stroke-width="0.4"/>
+<path d="M-1.90 1.70 L-1.90 -1.50" fill="none" stroke="#573d35" stroke-linecap="round" pointer-events="none" stroke-width="0.62"/>
+</g>
+<g data-lot="32" transform="translate(-8.05 28.15) rotate(-148.79)" opacity="1">
+<title>House 33</title>
+<rect x="-1.91" y="2.05" width="2.48" height="4.2" fill="#47a698"/>
+<rect x="-2.596" y="-2.05" width="5.192" height="4.1" fill="#a3664f" stroke="#ebbb8b" stroke-width=".19"/>
+<path d="M-1.00 -2.05 L1.00 -2.05" fill="none" stroke="#fff4cb" stroke-linecap="round" pointer-events="none" stroke-width="0.4"/>
+<path d="M1.95 1.25 L1.95 -1.05" fill="none" stroke="#573d35" stroke-linecap="round" pointer-events="none" stroke-width="0.62"/>
+</g>
+<g data-lot="33" transform="translate(-30.88 21.66) rotate(25.26)" opacity="1">
+<title>House 34</title>
+<rect x="-1.91" y="2.5" width="2.48" height="4.2" fill="#47a698"/>
+<rect x="-2.429" y="-2.5" width="4.858" height="5" fill="#a3664f" stroke="#ebbb8b" stroke-width=".19"/>
+<path d="M-1.00 -2.50 L1.00 -2.50" fill="none" stroke="#fff4cb" stroke-linecap="round" pointer-events="none" stroke-width="0.4"/>
+<path d="M1.78 1.70 L1.78 -1.50" fill="none" stroke="#573d35" stroke-linecap="round" pointer-events="none" stroke-width="0.62"/>
+</g>
+<g data-lot="34" transform="translate(-39.11 9.67) rotate(79.06)" opacity="1">
+<title>House 35</title>
+<rect x="-0.57" y="2.166" width="2.48" height="4.2" fill="#47a698"/>
+<rect x="-2.624" y="-2.166" width="5.248" height="4.332" fill="#a3664f" stroke="#ebbb8b" stroke-width=".19"/>
+<path d="M-1.00 -2.17 L1.00 -2.17" fill="none" stroke="#fff4cb" stroke-linecap="round" pointer-events="none" stroke-width="0.4"/>
+<path d="M-1.97 1.37 L-1.97 -1.17" fill="none" stroke="#573d35" stroke-linecap="round" pointer-events="none" stroke-width="0.62"/>
+</g>
+<g data-lot="35" transform="translate(12.94 -5.25) rotate(-120.77)" opacity="1">
+<title>House 36</title>
+<rect x="-3.021" y="-2.503" width="6.042" height="5.006" fill="#a3664f" stroke="#ebbb8b" stroke-width=".19"/>
+<path d="M-1.00 -2.50 L1.00 -2.50" fill="none" stroke="#fff4cb" stroke-linecap="round" pointer-events="none" stroke-width="0.4"/>
+<path d="M-2.37 1.70 L-2.37 -1.50" fill="none" stroke="#573d35" stroke-linecap="round" pointer-events="none" stroke-width="0.62"/>
+</g>
+<path d="M29.67 -22.76 L25.92 -20.53" fill="none" stroke="#ffca64" stroke-linecap="round" pointer-events="none" stroke-width="1.18"/>
+<path d="M-14.75 6.24 L-11.94 8.90" fill="none" stroke="#ffca64" stroke-linecap="round" pointer-events="none" stroke-width="1.18"/>
+<path d="M-6.14 14.74 L-1.82 18.58" fill="none" stroke="#82ffda" stroke-linecap="round" pointer-events="none" stroke-width="1.1"/>
+<path d="M-17.72 -14.14 L-24.62 -20.39" fill="none" stroke="#82ffda" stroke-linecap="round" pointer-events="none" stroke-width="1.1"/>
+<path d="M-11.50 33.29 L-9.11 29.90" fill="none" stroke="#ffca64" stroke-linecap="round" pointer-events="none" stroke-width="1.18"/>
+<circle r="4.24" cx="-10.24" cy="10.35" stroke="#fff8bd" stroke-width=".29" fill="none" pointer-events="none"/>
+<path d="M-43.00 42.00 L-33.00 42.00" fill="none" stroke="#eee0cf" stroke-linecap="round" pointer-events="none" stroke-width="0.34"/>
+<text x="-31" y="42.7" font-size="2" fill="#eee0cf" font-family="sans-serif">10 m</text>
+</svg>

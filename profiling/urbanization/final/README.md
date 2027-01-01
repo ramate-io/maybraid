@@ -84,6 +84,8 @@ Look under the shop sill on the inside of the bend. The flanking stones now reac
 
 ## East Ridge
 
+[Explore the inhabited hillside, garden exits and covered crossings](../east-ridge/README.md). The original views follow.
+
 Raked upper wings interrupt a family of timber roofs. Thick leaves gather at the planters and spill over the sill. Compare the height of each doorway with the slope.
 
 [Compare East Ridge with the previous pass](comparisons.md#east-ridge)

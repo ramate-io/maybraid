@@ -9,6 +9,7 @@ mod checks;
 mod confluence;
 mod house;
 pub(super) mod lanes;
+mod ridge;
 mod rooms;
 const FLOOR: f32 = 2.88;
 const INK: u32 = alloy(0x1f3039);
@@ -36,6 +37,8 @@ struct Home {
 	b: f32,
 	side: f32,
 	court: f32,
+	/// East Ridge puts the garden and its outlet on the residential floor.
+	raised: bool,
 	bridge: Option<HollowRoom>,
 	alley: Option<Exit>,
 }
@@ -46,14 +49,18 @@ enum Exit {
 	Street(Vec3),
 }
 impl Home {
+	fn lofts(self, hash: SeededHash) -> (u8, f32) {
+		let (n, rise) = self.style.map_or((1, FLOOR), |style| style.lofts(hash));
+		(if self.raised { 1 } else { n }, rise)
+	}
 	fn world(self, x: f32, y: f32, z: f32) -> Vec3 {
 		self.at + Quat::from_rotation_y(self.yaw) * v(x * self.side, y, z)
 	}
 	fn front(self) -> Vec3 {
-		self.world(0., FLOOR, -self.b)
+		self.world(0., if self.raised { houses::EAVES } else { FLOOR }, -self.b)
 	}
 	fn back(self) -> Vec3 {
-		self.world(-0.67, 0., self.b)
+		self.world(-0.67, if self.raised { houses::EAVES } else { 0. }, self.b)
 	}
 	fn outlet(self) -> Vec3 {
 		self.back() + self.axis() * (self.court - 0.47)
@@ -72,12 +79,19 @@ impl Home {
 }
 
 impl HollowPlan {
+	pub(super) fn crosses(&self, mid: Vec2) -> bool {
+		self.homes.iter().any(|h| {
+			h.bridge.is_some_and(|id| {
+				h.front().midpoint(self.home(id).front()).xz().distance(mid) < 0.4
+			})
+		})
+	}
 	pub const LIMIT: usize = 6;
 	/// Single-storey shops, shops with one loft, shops with two lofts.
 	pub fn storeys(&self) -> [usize; 3] {
 		let mut counts = [0; 3];
 		for id in self.rooms() {
-			let n = self.home(id).style.map_or(1, |style| style.lofts(self.hash(id)).0);
+			let n = self.home(id).lofts(self.hash(id)).0;
 			counts[n as usize] += 1;
 		}
 		counts
@@ -114,8 +128,8 @@ impl HollowPlan {
 		for id in self.rooms() {
 			let h = self.home(id);
 			let d = (h.local(eye.xz()).abs() - vec2(h.a, h.b)).max(Vec2::ZERO);
-			let top = h.style.map_or(FLOOR * 2., |style| {
-				let (n, rise) = style.lofts(self.hash(id));
+			let top = h.style.map_or(FLOOR * 2., |_| {
+				let (n, rise) = h.lofts(self.hash(id));
 				houses::EAVES + n as f32 * rise
 			});
 			let vertical = (eye.y - h.at.y - (eye.y - h.at.y).clamp(0., top)).abs();
@@ -162,15 +176,22 @@ pub(super) fn build(
 	seed: u32,
 	ground: &mut impl SiteGround,
 	shrine: Option<Vec2>,
-	mixed: bool,
+	tradition: MarketTradition,
 ) -> Option<()> {
+	let mixed = tradition == MarketTradition::Confluence;
+	let east = tradition == MarketTradition::Ridge;
 	let homes = market
 		.buildings()
 		.enumerate()
 		.map(|(i, b)| {
 			let h = SeededHash::new(seed.wrapping_add(3571 * i as u32));
 			Home {
-				style: mixed.then(|| houses::Style::at(h, i, b.center_xz.x, b.center_xz.y)),
+				style: if east {
+					Some(houses::Style::Ridge)
+				} else {
+					mixed.then(|| houses::Style::at(h, i, b.center_xz.x, b.center_xz.y))
+				},
+				raised: east && h.unit(30) < 0.73,
 				at: v(b.center_xz.x, b.ground_height, b.center_xz.y),
 				yaw: b.yaw,
 				a: b.footprint.x * 0.5,
@@ -183,17 +204,22 @@ pub(super) fn build(
 		})
 		.collect();
 	let mut plan = HollowPlan { seed, homes };
-	lanes::connect(&mut plan, market, ground, shrine)?;
+	lanes::connect(&mut plan, market, ground, shrine, tradition)?;
 	for id in plan.rooms() {
 		let h = plan.home(id);
 		q.section(h.at, h.yaw, |q| match h.style {
+			_ if east => ridge::build(q, h, plan.hash(id), plan.trade(id)),
 			Some(style) => confluence::build(q, h, style, plan.hash(id), plan.trade(id)),
 			None => house::build(q, h, plan.hash(id), plan.trade(id), market),
 		});
 	}
 	lanes::build(q, &plan);
-	if mixed {
-		confluence::views(q, &plan)?;
+	if mixed || east {
+		if east {
+			ridge::views(q, &plan)?;
+		} else {
+			confluence::views(q, &plan)?;
+		}
 		q.hollow = Some(plan);
 		return Some(());
 	}

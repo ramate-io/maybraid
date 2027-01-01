@@ -171,11 +171,82 @@ pub(super) fn shop_house(
 	central: bool,
 	occupied: bool,
 ) {
-	let (x, z) = (w * 0.5, d * 0.5);
 	let lime = [0xd9c298, 0xd6c8a8, 0xc49469, 0xe6d3b2][trade as usize];
 	let trim = [PINE, lacquer(0x8e3026), lacquer(0x304557), lacquer(0x77384a)][trade as usize];
 	let roof = [0x29404c, 0x25474a, 0x303440, 0x3e4759][(h.unit(11) * 3.99) as usize];
 	let upstairs = h.unit(30) < if central { 0.32 } else { 0.58 };
+	timber_front(q, h, w, d, trade, occupied, lime);
+	let terrace = h.unit(112) < 0.34;
+	if !terrace && !upstairs && h.unit(788) < 0.46 {
+		wing(q, w, d, 2.82, roof, occupied);
+	} else if !terrace && !(occupied && upstairs) {
+		q.giwa(Vec3::Y * 2.73, w + 1.49, d + 1.66, 1.48, roof);
+	} else if !upstairs {
+		roof_deck(q, h, w, d, 2.82, lime);
+	}
+	if upstairs {
+		let high = 5.24 + h.unit(59) * 0.97;
+		let w = if occupied { w } else { w - 0.42 };
+		let d = if occupied { d } else { d - 0.58 };
+		if !occupied {
+			q.block(v(0., (high + 2.81) * 0.5, 0.), v(w, high - 2.81, d), lime);
+		}
+		for side in [-1., 1.] {
+			let face = side * (d * 0.5 + if occupied { 0.12 } else { 0. });
+			let p = v(w * 0.5 * side, high - 0.83, 0.);
+			q.block(p, v(0.11, 1.24, d - 0.09), trim);
+			for j in -3..=3 {
+				q.block(
+					p + v(0., 0., j as f32 * 0.37),
+					v(0.14, 1.05, 0.286),
+					if j % 2 == 0 { glaze(0x28565a) } else { matte(0xf3c194) },
+				);
+			}
+			for y in [-0.58, 0.22, 0.58] {
+				q.block(p + Vec3::Y * y, v(0.22, 0.075, d), FRAME);
+			}
+			let center = v(0., high - 0.89, face);
+			q.block(
+				center,
+				v(w - 0.24, 1.19, 0.1),
+				if h.unit(76) < 0.5 { glaze(0x294849) } else { 0xf2ac62 },
+			);
+			for j in -5..=5 {
+				q.block(
+					center + Vec3::X * (j as f32 * (w - 0.3) / 10.),
+					v(0.079, 1.36, 0.17),
+					FRAME,
+				);
+			}
+			for y in [-0.64, 0.24, 0.64] {
+				q.block(center + Vec3::Y * y, v(w, 0.083, 0.18), FRAME);
+			}
+			q.block(v(0., high - 1.59, face), v(w, 0.15, 0.42), trim);
+			for end in [-1., 1.] {
+				q.block(v(w * 0.5 * end, (high + 3.) * 0.5, face), v(0.16, high - 3., 0.16), FRAME);
+			}
+		}
+		if terrace {
+			roof_deck(q, h, w, d, high, lime);
+		} else if h.unit(788) < 0.46 {
+			wing(q, w, d, high, roof, occupied);
+		} else {
+			q.giwa(Vec3::Y * high, w + 1.67, d + 1.59, 1.55, roof);
+		}
+	}
+}
+
+pub(super) fn timber_front(
+	q: &mut Quarter,
+	h: SeededHash,
+	w: f32,
+	d: f32,
+	trade: u32,
+	occupied: bool,
+	lime: u32,
+) {
+	let (x, z) = (w * 0.5, d * 0.5);
+	let trim = [PINE, lacquer(0x8e3026), lacquer(0x304557), lacquer(0x77384a)][trade as usize];
 	let floor = if occupied { 0.034 } else { 0.084 };
 	q.block(v(0., floor * 0.5, 0.), v(w, floor, d), wood(0xba7c4c));
 	if !occupied {
@@ -300,64 +371,6 @@ pub(super) fn shop_house(
 	q.block(v(0., 2.53, -z), v(w, 0.37, 0.34), trim);
 	q.block(v(0., 2.41, -z - 0.18), v(w, 0.041, 0.052), CAP);
 	q.block(v(0., 2.76, -z - if occupied { 0.15 } else { 0. }), v(w + 0.66, 0.22, 0.47), FRAME);
-	let terrace = h.unit(112) < 0.34;
-	if !terrace && !upstairs && h.unit(788) < 0.46 {
-		wing(q, w, d, 2.82, roof, occupied);
-	} else if !terrace && !(occupied && upstairs) {
-		q.giwa(Vec3::Y * 2.73, w + 1.49, d + 1.66, 1.48, roof);
-	} else if !upstairs {
-		roof_deck(q, h, w, d, 2.82, lime);
-	}
-	if upstairs {
-		let high = 5.24 + h.unit(59) * 0.97;
-		let w = if occupied { w } else { w - 0.42 };
-		let d = if occupied { d } else { d - 0.58 };
-		if !occupied {
-			q.block(v(0., (high + 2.81) * 0.5, 0.), v(w, high - 2.81, d), lime);
-		}
-		for side in [-1., 1.] {
-			let face = side * (d * 0.5 + if occupied { 0.12 } else { 0. });
-			let p = v(w * 0.5 * side, high - 0.83, 0.);
-			q.block(p, v(0.11, 1.24, d - 0.09), trim);
-			for j in -3..=3 {
-				q.block(
-					p + v(0., 0., j as f32 * 0.37),
-					v(0.14, 1.05, 0.286),
-					if j % 2 == 0 { glaze(0x28565a) } else { matte(0xf3c194) },
-				);
-			}
-			for y in [-0.58, 0.22, 0.58] {
-				q.block(p + Vec3::Y * y, v(0.22, 0.075, d), FRAME);
-			}
-			let center = v(0., high - 0.89, face);
-			q.block(
-				center,
-				v(w - 0.24, 1.19, 0.1),
-				if h.unit(76) < 0.5 { glaze(0x294849) } else { 0xf2ac62 },
-			);
-			for j in -5..=5 {
-				q.block(
-					center + Vec3::X * (j as f32 * (w - 0.3) / 10.),
-					v(0.079, 1.36, 0.17),
-					FRAME,
-				);
-			}
-			for y in [-0.64, 0.24, 0.64] {
-				q.block(center + Vec3::Y * y, v(w, 0.083, 0.18), FRAME);
-			}
-			q.block(v(0., high - 1.59, face), v(w, 0.15, 0.42), trim);
-			for end in [-1., 1.] {
-				q.block(v(w * 0.5 * end, (high + 3.) * 0.5, face), v(0.16, high - 3., 0.16), FRAME);
-			}
-		}
-		if terrace {
-			roof_deck(q, h, w, d, high, lime);
-		} else if h.unit(788) < 0.46 {
-			wing(q, w, d, high, roof, occupied);
-		} else {
-			q.giwa(Vec3::Y * high, w + 1.67, d + 1.59, 1.55, roof);
-		}
-	}
 }
 
 pub(super) fn garland(q: &mut Quarter, row: usize, reach: f32) {

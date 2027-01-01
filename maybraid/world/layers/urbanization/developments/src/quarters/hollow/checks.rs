@@ -19,8 +19,8 @@ fn routes(seed: u32, tradition: MarketTradition) -> Option<[usize; 6]> {
 	for id in plan.rooms() {
 		let h = plan.home(id);
 		q.parts.extend(plan.detail(id).parts);
-		let top = h.style.map_or(FLOOR, |style| {
-			let (n, rise) = style.lofts(plan.hash(id));
+		let top = h.style.map_or(FLOOR, |_| {
+			let (n, rise) = h.lofts(plan.hash(id));
 			match n {
 				0 => 0.,
 				1 => houses::EAVES,
@@ -57,7 +57,7 @@ fn routes(seed: u32, tradition: MarketTradition) -> Option<[usize; 6]> {
 	}
 	for id in plan.rooms() {
 		let h = plan.home(id);
-		let (n, rise) = h.style.map_or((1, FLOOR), |style| style.lofts(plan.hash(id)));
+		let (n, rise) = h.lofts(plan.hash(id));
 		stats[5] += usize::from(n);
 		let ground = 0.034;
 		let start = -h.b + if h.style.is_some() { 0.495 } else { 0.48 };
@@ -98,13 +98,13 @@ fn routes(seed: u32, tradition: MarketTradition) -> Option<[usize; 6]> {
 		both(foot, work);
 		both(work, h.world(-0.67, ground, h.b - 0.58));
 		if h.court > 0. {
-			both(work, h.yard());
+			both(if h.raised { home } else { work }, h.yard());
 			stats[2] += 1;
 		}
 		if let Some(id) = h.bridge {
 			let other = plan.home(id);
-			line(home, h.world(0., FLOOR, start));
-			line(h.world(0., FLOOR, start), other.world(0., FLOOR, -other.b + 0.48));
+			both(home, h.world(0., first, start));
+			line(h.world(0., first, start), other.world(0., first, -other.b + 0.48));
 			stats[3] += 1;
 		}
 		if let Some(Exit::Street(b)) = h.alley {
@@ -200,5 +200,50 @@ fn corpus(tradition: MarketTradition) {
 	});
 	eprintln!("512 hillsides. Circuits, homes, courts, bridges, alleys, lofts: {totals:?}");
 	assert!(totals[2] > 0 && totals[4] > 0);
-	assert_eq!(totals[3] > 0, tradition == MarketTradition::Hollow);
+	assert_eq!(totals[3] > 0, tradition != MarketTradition::Confluence);
+}
+
+#[test]
+fn ridge_shops_reach_their_gardens() {
+	// The oblique garden exits on 361 and 375 pass a bench and planter.
+	for seed in [0, 1, 2, 17, 73, 361, 375, 389] {
+		routes(seed, MarketTradition::Ridge).unwrap();
+	}
+}
+
+#[test]
+#[ignore = "Walk every occupied East Ridge floor, garden and crossing"]
+fn ridge_corpus() {
+	corpus(MarketTradition::Ridge);
+}
+
+#[test]
+fn ridge_keeps_legacy_lots_and_varies_the_upper_routes() {
+	let mut cases = [false; 4];
+	for seed in [0, 1, 2, 17, 73, 389] {
+		let (old, before) =
+			Quarter::hillside_with(&mut Slope, seed, MarketTradition::LegacyRidge).unwrap();
+		let (new, after) =
+			Quarter::hillside_with(&mut Slope, seed, MarketTradition::Ridge).unwrap();
+		let poses = |p: &OldCityMarket| {
+			p.buildings()
+				.map(|b| (b.center_xz, b.ground_height, b.footprint, b.yaw))
+				.collect::<Vec<_>>()
+		};
+		assert_eq!(poses(&before), poses(&after));
+		assert!(old.hollow.is_none());
+		assert!(new.parts.iter().any(|p| p.finish_kind() == Finish::Porcelain));
+		assert!(new.parts.iter().any(|p| p.form == Form::Giwa(0)));
+		let plan = new.hollow.unwrap();
+		for h in &plan.homes {
+			cases[0] |= !h.raised;
+			cases[1] |= h.raised && h.court > 0. && h.alley.is_none();
+			cases[2] |= h.raised && h.alley.is_some();
+			cases[3] |= h.bridge.is_some();
+			if let Some(to) = h.bridge {
+				assert!(h.raised && plan.home(to).raised);
+			}
+		}
+	}
+	assert!(cases.into_iter().all(|found| found), "{cases:?}");
 }

@@ -1,3 +1,4 @@
+//! OUT 17 ridge, --walk-ridge or legacy-ridge selects East Ridge.
 //! OUT 73 souk or confluence captures the mixed hillside. --walk-confluence walks it.
 //! OUT 73 legacy keeps the earlier static shops. hollow and --walk-hollow select the bridge variant.
 //! Photograph generated districts on a streamed Discovery site.
@@ -164,7 +165,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 	let walk_mixed = selected.first().is_some_and(|arg| arg == "--walk-confluence");
 	let legacy = selected.first().is_some_and(|arg| arg == "legacy");
 	let bridges = walk_hollow || selected.first().is_some_and(|arg| arg == "hollow");
-	let ridge = selected.first().is_some_and(|arg| arg == "ridge");
+	let walk_ridge = selected.first().is_some_and(|arg| arg == "--walk-ridge");
+	let old_ridge = selected.first().is_some_and(|arg| arg == "legacy-ridge");
+	let ridge = walk_ridge || old_ridge || selected.first().is_some_and(|arg| arg == "ridge");
 	let hillside = ridge
 		|| bridges
 		|| legacy
@@ -282,7 +285,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 	App::new()
 		.insert_resource(Study {
 			walk,
-			walk_market: walk_hollow || walk_mixed,
+			walk_market: walk_hollow || walk_mixed || walk_ridge,
 			site: Transform::from_xyz(x, 0., z),
 			output,
 			series: !series.is_empty(),
@@ -291,7 +294,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 			hillside: hillside.then_some((
 				seed,
 				selected,
-				if ridge {
+				if old_ridge {
+					MarketTradition::LegacyRidge
+				} else if ridge {
 					MarketTradition::Ridge
 				} else if legacy {
 					MarketTradition::Legacy
@@ -348,6 +353,7 @@ fn smooth_finish(kind: Finish) -> Option<(f32, f32, f32)> {
 		Finish::Matte => Some((0., 0.81, 0.)),
 		Finish::Glow => Some((0., 0.5, 0.)),
 		Finish::Glaze => Some((0.04, 0.37, 0.28)),
+		Finish::Porcelain => Some((0.02, 0.27, 0.31)),
 		_ => None,
 	}
 }
@@ -461,6 +467,10 @@ fn smooth_material(p: &Instance, (metal, rough, coat): (f32, f32, f32)) -> Stand
 	// Smooth finishes use the hardware PBR path. There is no
 	// height intersection or relief normal on the glazed ceramic.
 	let mut mat = StandardMaterial { base_color: base, ..default() };
+	if kind == Finish::Porcelain {
+		// Light passes through the fired insert. Keep its depth in the opaque patch pass.
+		mat.diffuse_transmission = 0.37;
+	}
 	if kind == Finish::Glow {
 		mat.emissive = base.to_linear() * 5.;
 	}
