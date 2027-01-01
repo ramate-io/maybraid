@@ -155,6 +155,7 @@ pub(crate) struct OverlayUiSyncState {
 pub(crate) struct CharacterInventorySession {
 	pub(crate) state: InventoryMenuSession,
 	rendered_section: Option<character_ui_menu::InventorySection>,
+	rendered_tool_slot: Option<usize>,
 	rendered_drawer: Option<character_ui_menu::InventoryDrawerMode>,
 	rendered_expanded_section: Option<Option<character_ui_menu::InventorySection>>,
 }
@@ -769,11 +770,16 @@ fn sync_inventory_overlay(
 		.map(|cache| cache.catalog_progress(needs.iter().map(|need| (need.key, need.silhouette))))
 		.unwrap_or_default();
 	let session = sessions.iter().next().map(|session| *session).unwrap_or(remembered.state);
+	let tool_slot = session
+		.picker_source
+		.filter(|_| session.section == character_ui_menu::InventorySection::Tools)
+		.map(|source| source.ordinal);
 	let open_changed = overlay_sync.open != overlay.open;
 	let menu_changed = overlay_sync.menu_dirty
 		|| menu_state.is_changed()
 		|| catalog.as_ref().is_some_and(|catalog| catalog.is_changed())
 		|| remembered.rendered_section != Some(session.section)
+		|| remembered.rendered_tool_slot != tool_slot
 		|| remembered.rendered_drawer != Some(session.drawer)
 		|| remembered.rendered_expanded_section != Some(session.expanded_section)
 		|| overlay_sync.icon_progress != icon_progress;
@@ -808,10 +814,11 @@ fn sync_inventory_overlay(
 	};
 	commands.entity(viewport).insert(CharacterInventoryViewport);
 	if inventory_ready {
-		let layout = InventoryLayout::character_menu_with_lubikan_catalog(
+		let layout = InventoryLayout::for_picker(
 			inventory,
 			&menu_state.0.lubikans,
 			catalog.as_deref(),
+			tool_slot,
 		);
 		let mut thumbnails = CatalogThumbs { icons: icons.as_deref() };
 		let session = sessions.get(viewport).map(|session| *session).unwrap_or(session);
@@ -828,6 +835,7 @@ fn sync_inventory_overlay(
 		);
 		remembered.state = session;
 		remembered.rendered_section = Some(session.section);
+		remembered.rendered_tool_slot = tool_slot;
 		remembered.rendered_drawer = Some(session.drawer);
 		remembered.rendered_expanded_section = Some(session.expanded_section);
 	} else {

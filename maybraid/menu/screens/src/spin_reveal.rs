@@ -289,8 +289,8 @@ fn reveal_starter_kit_icons(
 fn grant_label(item: &InventoryItem) -> &'static str {
 	match item {
 		InventoryItem::Tanz { id } => id.display_name(),
-		InventoryItem::Melee { pair } => pair.name(),
-		InventoryItem::Fisticuffs => "Paired blades",
+		InventoryItem::Melee { blade, .. } => blade.name(),
+		InventoryItem::Fisticuffs => "Fisticuffs",
 		_ => item.label(),
 	}
 }

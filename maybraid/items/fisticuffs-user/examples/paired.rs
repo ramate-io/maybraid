@@ -8,7 +8,7 @@ use bevy::{
 	prelude::*,
 	render::view::screenshot::{save_to_disk, Screenshot, ScreenshotCaptured},
 };
-use character_items::MeleePair;
+use character_items::{MeleePair, Relic};
 use characters::{
 	kin::{Assemble, Cut, KinAnimated, KinPreviewPlugin, KinRecipe},
 	spawn_fixed_character_assembly, with_clothed_concept_recipe, CharacterHostsPlugin,
@@ -42,19 +42,18 @@ struct Study {
 fn main() -> AppExit {
 	if std::env::args().any(|arg| arg == "--profiles") {
 		// Output projected triangle lists for the shared HUD mask baker.
-		for pair in MeleePair::ALL {
-			let mut points = Vec::new();
-			for (blade, side) in pair.blades().into_iter().zip([-1., 1.]) {
-				let mesh = blade.mesh();
-				let vertices =
-					mesh.attribute(Mesh::ATTRIBUTE_POSITION).unwrap().as_float3().unwrap();
-				let turn = Quat::from_rotation_z(side * 1.19);
-				for &xyz in vertices {
-					let p = turn * (Vec3::from(xyz) - Vec3::Y * 0.35);
-					points.push([p.x, -p.y]);
-				}
-			}
-			println!("{} {points:?}", pair.label());
+		for blade in Relic::ALL {
+			let mesh = blade.mesh();
+			let vertices = mesh.attribute(Mesh::ATTRIBUTE_POSITION).unwrap().as_float3().unwrap();
+			let turn = Quat::from_rotation_z(-1.19);
+			let points: Vec<_> = vertices
+				.iter()
+				.map(|&xyz| {
+					let p = turn * Vec3::from(xyz);
+					[p.x, -p.y]
+				})
+				.collect();
+			println!("{} {points:?}", blade.label());
 		}
 		return AppExit::Success;
 	}
@@ -174,9 +173,16 @@ fn setup(
 	let handler = if let Some(i) = std::env::args().position(|arg| arg == "--pair") {
 		let label = std::env::args().nth(i + 1).expect("pair name");
 		let pair = MeleePair::ALL.into_iter().find(|p| p.label() == label).expect("unknown pair");
-		EquippedItemHandler::Melee(pair)
+		EquippedItemHandler::Melee(pair.blades().map(Some))
+	} else if let Some(i) = std::env::args().position(|arg| arg == "--hands") {
+		let blades = std::array::from_fn(|j| {
+			let name = std::env::args().nth(i + 1 + j).expect("left and right blade, or -");
+			(name != "-")
+				.then(|| Relic::ALL.into_iter().find(|b| b.label() == name).expect("unknown blade"))
+		});
+		EquippedItemHandler::Melee(blades)
 	} else {
-		EquippedItemHandler::Fisticuffs
+		EquippedItemHandler::Melee(Relic::ORIGINAL.map(Some))
 	};
 	let actor = commands
 		.spawn((

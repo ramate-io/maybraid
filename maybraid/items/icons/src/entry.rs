@@ -3,7 +3,7 @@
 //! dedup; this store only mirrors tickets and completion notifications.
 
 use bevy::prelude::*;
-use character_items::{firearm::Finish, icon_catalog_key_for_label, FirearmSight, MeleePair};
+use character_items::{firearm::Finish, icon_catalog_key_for_label, FirearmSight, Relic};
 use screen_capture::{
 	CaptureCacheKey, CaptureCompleted, CaptureFailed, CaptureId, CaptureMode, CaptureRevision,
 	CaptureTicket,
@@ -114,7 +114,7 @@ pub struct ItemIconCache {
 	entries: HashMap<CaptureCacheKey, IconEntry>,
 	// One white mask per visible assembly. Different stat rolls share the handle.
 	profiles: HashMap<(Finish, bool), Handle<Image>>,
-	melee_profiles: HashMap<MeleePair, Handle<Image>>,
+	melee_profiles: HashMap<Relic, Handle<Image>>,
 }
 
 fn profile_path(finish: Finish, scoped: bool) -> String {
@@ -122,15 +122,15 @@ fn profile_path(finish: Finish, scoped: bool) -> String {
 	format!("hud/firearms/{}-{cut}.png", finish.label())
 }
 
-fn melee_path(pair: MeleePair) -> String {
-	format!("hud/melee/{}.png", pair.label())
+fn melee_path(blade: Relic) -> String {
+	format!("hud/melee/{}.png", blade.label())
 }
 
 impl ItemIconCache {
 	pub(crate) fn load_profiles(mut cache: ResMut<Self>, assets: Option<Res<AssetServer>>) {
 		let Some(assets) = assets else { return };
-		for pair in MeleePair::ALL {
-			cache.melee_profiles.insert(pair, assets.load(melee_path(pair)));
+		for blade in Relic::ALL {
+			cache.melee_profiles.insert(blade, assets.load(melee_path(blade)));
 		}
 		for finish in Finish::ALL {
 			for scoped in [false, true] {
@@ -145,8 +145,8 @@ impl ItemIconCache {
 		&self,
 		item: &character_items::InventoryItem,
 	) -> Option<Handle<Image>> {
-		if let character_items::InventoryItem::Melee { pair } = item {
-			return self.melee_profiles.get(pair).cloned();
+		if let character_items::InventoryItem::Melee { blade, .. } = item {
+			return self.melee_profiles.get(blade).cloned();
 		}
 		let spec = item.firearm_spec()?;
 		self.profiles
@@ -444,17 +444,17 @@ mod tests {
 	}
 
 	#[test]
-	fn paired_profiles_are_available_before_scene_capture() {
+	fn individual_profiles_are_available_before_scene_capture() {
 		let mut images = Assets::<Image>::default();
 		let mut cache = ItemIconCache::default();
-		for pair in MeleePair::ALL {
+		for blade in Relic::ALL {
 			let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
 				.join("../../assets")
-				.join(melee_path(pair));
+				.join(melee_path(blade));
 			assert!(path.is_file(), "{}", path.display());
 			let handle = images.add(Image::default());
-			cache.melee_profiles.insert(pair, handle.clone());
-			let item = InventoryItem::Melee { pair };
+			cache.melee_profiles.insert(blade, handle.clone());
+			let item = InventoryItem::blade(blade);
 			assert_eq!(cache.silhouette_for_item(&item), Some(handle));
 			assert!(cache.shaded_for_item(&item).is_none());
 		}

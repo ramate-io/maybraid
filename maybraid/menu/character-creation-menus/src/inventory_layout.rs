@@ -129,7 +129,7 @@ impl InventoryLayout {
 		mode: InventoryLayoutMode,
 		inventory: &Inventory,
 	) -> Self {
-		Self::with_lubikans(title, mode, inventory, &LubikanOrder::default(), None)
+		Self::with_lubikans(title, mode, inventory, &LubikanOrder::default(), None, None)
 	}
 
 	pub fn character_menu_with_lubikans(inventory: &Inventory, lubikans: &LubikanOrder) -> Self {
@@ -141,13 +141,7 @@ impl InventoryLayout {
 		lubikans: &LubikanOrder,
 		catalog: Option<&LubikanCatalog>,
 	) -> Self {
-		Self::with_lubikans(
-			INVENTORY_LABEL,
-			InventoryLayoutMode::Interactive,
-			inventory,
-			lubikans,
-			catalog,
-		)
+		Self::for_picker(inventory, lubikans, catalog, None)
 	}
 
 	fn with_lubikans(
@@ -156,13 +150,32 @@ impl InventoryLayout {
 		inventory: &Inventory,
 		lubikans: &LubikanOrder,
 		catalog: Option<&LubikanCatalog>,
+		tool_slot: Option<usize>,
 	) -> Self {
 		Self {
 			title,
 			mode,
-			node: inventory_node(title, inventory, lubikans, catalog, mode),
+			node: inventory_node(title, inventory, lubikans, catalog, mode, tool_slot),
 			captures: Self::capture_needs(inventory, lubikans, catalog),
 		}
+	}
+
+	/// Only the interactive picker offers hand changes. Starter and inspection
+	/// screens keep the item's own name and stats.
+	pub fn for_picker(
+		inventory: &Inventory,
+		lubikans: &LubikanOrder,
+		catalog: Option<&LubikanCatalog>,
+		tool_slot: Option<usize>,
+	) -> Self {
+		Self::with_lubikans(
+			INVENTORY_LABEL,
+			InventoryLayoutMode::Interactive,
+			inventory,
+			lubikans,
+			catalog,
+			tool_slot,
+		)
 	}
 
 	/// Captures tracked while the menu waits to paint its item art.
@@ -235,6 +248,7 @@ fn inventory_node(
 	lubikans: &LubikanOrder,
 	catalog: Option<&LubikanCatalog>,
 	mode: InventoryLayoutMode,
+	tool_slot: Option<usize>,
 ) -> MenuNode<MenuEvent> {
 	MenuNode::section(
 		title,
@@ -253,9 +267,26 @@ fn inventory_node(
 					InventorySlot::Weapons.capacity(),
 					inventory,
 					mode,
-					|index, item| tools_tile(inventory, index, item, mode),
+					|index, item| {
+						let mut tile = tools_tile(inventory, index, item, mode)?;
+						if let Some([left, right]) = inventory.blade_hands(index) {
+							tile.label = match (left, right) {
+								(Some(l), Some(r)) => format!("L {} · R {}", l.name(), r.name()),
+								(Some(l), None) => format!("Left · {}", l.name()),
+								(None, Some(r)) => format!("Right · {}", r.name()),
+								_ => tile.label,
+							};
+							tile.detail = if left.is_some() && right.is_some() {
+								"Pick either to wield solo"
+							} else {
+								"Pick again to switch hands"
+							}
+							.into();
+						}
+						Some(tile)
+					},
 				),
-				tools_catalog(inventory, mode),
+				tools_catalog(inventory, mode, tool_slot),
 			),
 			typed_section(
 				InventorySlot::Skills.label(),
@@ -458,15 +489,33 @@ fn clothing_catalog(inventory: &Inventory, mode: InventoryLayoutMode) -> MenuNod
 	)
 }
 
-fn tools_catalog(inventory: &Inventory, mode: InventoryLayoutMode) -> MenuNode<MenuEvent> {
+fn tools_catalog(
+	inventory: &Inventory,
+	mode: InventoryLayoutMode,
+	tool_slot: Option<usize>,
+) -> MenuNode<MenuEvent> {
 	MenuNode::grid_catalog(
 		TOOLS_LABEL,
 		InventorySlot::Weapons.capacity(),
-		inventory
-			.items
-			.iter()
-			.enumerate()
-			.filter_map(|(index, item)| tools_tile(inventory, index, item, mode)),
+		inventory.items.iter().enumerate().filter_map(|(index, item)| {
+			let mut tile = tools_tile(inventory, index, item, mode)?;
+			if let Some(pos) = tool_slot {
+				if let Some((hand, partner)) = inventory.blade_choice(pos, index) {
+					let dual = inventory
+						.blade_hands(inventory.weapons[pos])
+						.is_some_and(|h| h.iter().all(Option::is_some));
+					let action = match (dual, partner.is_some()) {
+						(false, false) => "Switch",
+						(false, true) => "Pair",
+						(true, false) => "Solo",
+						(true, true) => "Replace",
+					};
+					tile.label = format!("{} · {}", action, item.name());
+					tile.detail = format!("{} hand", hand.name());
+				}
+			}
+			Some(tile)
+		}),
 	)
 }
 
@@ -843,6 +892,32 @@ mod tests {
 		assert_eq!(clothing_tile_count(&layout), STARTER_CLOTHING_COUNT);
 		assert_eq!(STARTER_CLOTHING_COUNT, 3);
 		assert!(tools_tile_labels(&layout).iter().any(|label| label == "Fisticuffs"));
+	}
+
+	#[test]
+	fn blade_picker_announces_each_action_and_leaves_catalog_names_alone() {
+		use character_items::Relic::*;
+		let mut bag = Inventory::with_all_worn(vec![
+			InventoryItem::blade(Regent),
+			InventoryItem::blade(Lantern),
+			InventoryItem::blade(Skate),
+		]);
+		let labels = |bag: &Inventory| {
+			tools_tile_labels(&InventoryLayout::for_picker(
+				bag,
+				&lubikans::LubikanOrder::default(),
+				None,
+				Some(0),
+			))
+		};
+		bag.choose_weapon(0, 0);
+		assert_eq!(labels(&bag), ["Switch · Regent", "Pair · Lantern", "Pair · Skate"]);
+		bag.choose_weapon(0, 1);
+		assert_eq!(labels(&bag), ["Solo · Regent", "Solo · Lantern", "Replace · Skate"]);
+		assert_eq!(
+			tools_tile_labels(&InventoryLayout::character_menu(&bag)),
+			["Regent", "Lantern", "Skate"]
+		);
 	}
 
 	fn tools_tile_labels(layout: &InventoryLayout) -> Vec<String> {

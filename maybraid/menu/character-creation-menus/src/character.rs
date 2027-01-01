@@ -540,8 +540,8 @@ impl CharacterMenu {
 			let primary = bag.primary_weapon().and_then(InventoryItem::firearm_spec);
 			if bag.weapons.len() > 1 {
 				let label = primary.map(|s| s.label()).unwrap_or(
-					if let Some(InventoryItem::Melee { pair }) = bag.primary_weapon() {
-						pair.name()
+					if let Some(InventoryItem::Melee { blade, .. }) = bag.primary_weapon() {
+						blade.name()
 					} else if bag.primary_weapon().is_some_and(InventoryItem::is_fisticuffs) {
 						"Fists"
 					} else {
@@ -810,7 +810,12 @@ impl CharacterMenu {
 				let Some(inventory) = self.inventory.as_mut() else {
 					return false;
 				};
-				if !inventory.assign_to_slot(slot, position, index) {
+				let accepted = if slot == character_items::InventorySlot::Weapons {
+					inventory.choose_weapon(position, index)
+				} else {
+					inventory.assign_to_slot(slot, position, index)
+				};
+				if !accepted {
 					return false;
 				}
 				self.sync_inventory_clothing();

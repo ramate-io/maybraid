@@ -2,7 +2,7 @@
 //! The same grip transforms drive both the hand overlay and physical reach.
 use crate::FisticuffsUser;
 use bevy::prelude::*;
-use character_items::Relic;
+use character_items::BladeHands;
 use characters::{kin::KinAnimated, CharacterRoot};
 use damage::{Downed, Health};
 use maybraid_character_controller::{ActorControlStatus, RoutedActorControl};
@@ -43,18 +43,12 @@ fn chest_target(hands: [Transform; 2]) -> Quat {
 
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Guard {
-	pub pair: Option<character_items::MeleePair>,
+	pub blades: BladeHands,
 	pub history: crate::contact::History,
 	roll: [f32; 2],
 	chest: Quat,
 	/// Character root space, left first. None immediately retires both weapons.
 	pub hands: Option<[Transform; 2]>,
-}
-
-impl Guard {
-	pub fn blades(&self) -> [Relic; 2] {
-		self.pair.map_or(Relic::ORIGINAL, |pair| pair.blades())
-	}
 }
 
 pub(crate) fn pose(
@@ -72,7 +66,7 @@ pub(crate) fn pose(
 	mut models: Query<(&Transform, &mut KinAnimated)>,
 ) {
 	for (mut user, control, status, handler, busy, down, hp, children) in &mut users {
-		let active = handler.is_some_and(|h| h.is_fisticuffs())
+		let active = matches!(handler, Some(EquippedItemHandler::Melee(_)))
 			&& !busy && !down
 			&& !hp.is_some_and(|h| h.is_dead());
 		let sample = control
@@ -85,13 +79,10 @@ pub(crate) fn pose(
 			}
 			continue;
 		}
-		let pair = match handler {
-			Some(EquippedItemHandler::Melee(pair)) => Some(*pair),
-			_ => None,
-		};
-		if guard.pair != pair {
-			// A longer replacement must never inherit a partly wound swing.
-			*guard = Guard { pair, ..default() };
+		let Some(EquippedItemHandler::Melee(blades)) = handler else { continue };
+		if guard.blades != *blades {
+			// A replacement must never inherit a partly wound swing.
+			*guard = Guard { blades: *blades, ..default() };
 		}
 		let mut model = children
 			.and_then(|kids| kids.iter().find_map(|id| visuals.get(id).ok()))
@@ -104,8 +95,15 @@ pub(crate) fn pose(
 			.map(|(tf, _)| **tf)
 			.unwrap_or_else(|| Transform::from_xyz(0., -0.95, 0.).with_scale(Vec3::splat(1.9)));
 		if let Some(([left, right], dt)) = sample {
-			let sockets =
-				[grip(left, 1., &mut guard.roll[0]), grip(right, -1., &mut guard.roll[1])];
+			let sockets = std::array::from_fn(|i| {
+				let side = [1., -1.][i];
+				if blades[i].is_some() {
+					grip([left, right][i], side, &mut guard.roll[i])
+				} else {
+					// Keep the empty hand close to the ribs, independent of stick travel.
+					Transform::from_xyz(side * 0.135, 0.49, 0.117)
+				}
+			});
 			// Hands track the sticks immediately. Give the heavier trunk a
 			// short, frame-rate independent follow-through, even after a stop.
 			let target = chest_target(sockets);

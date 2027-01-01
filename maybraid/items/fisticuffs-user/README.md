@@ -1,12 +1,30 @@
-# Fisticuffs and paired relics
+# Fisticuffs and individual blades
 
-![The six collectible blades at game scale](gallery/paired-relics.png)
+![Right hand, left hand and a mixed loadout](gallery/hands.png)
 
-[Compare with the first pass](gallery/comparison.png) · [Discovery captures](gallery/discovery.jpg) · [Guard poses](gallery/guard.png) · [Routed controller study](gallery/paired-relics.mp4)
+[Discovery captures](gallery/discovery.jpg) · [Single and dual wielding in motion](gallery/hands.mp4)
 
-Select a pair in the weapons queue in Standard mode. Hold LT to draw.
-Fisticuffs retains Ochre Moon (left) and Tideglass (right). Each stick points
-one blade in the screen plane. The rim is vertical or sideways, half throw
+## Equipping a blade
+
+In Inventory → Tools, choose a weapon slot and select an owned blade.
+A new blade starts in the right hand. Reopen that slot to change the setup.
+
+| Picker action | Result |
+| --- | --- |
+| Switch | Move the solo blade to the other hand. |
+| Pair | Add the selected unequipped blade to the empty hand. |
+| Solo | Keep the selected member of a pair in its current hand. Return the other to the bag. |
+| Replace | Change the indicated hand of a dual setup. |
+
+One slot holds either a single blade or two. To pair blades already in separate
+slots, unequip one first. Each hand needs its own copy. Switching weapons cycles
+the whole slot. Earlier saves split each fixed set into two owned items and keep
+equipped sets together. Fisticuffs is unarmed. Ochre Moon and Tideglass can now
+be collected independently.
+
+Hold LT in Standard mode to draw. The left stick steers the left blade and the
+right stick steers the right blade. An empty hand stays tucked and cannot land
+a blade strike or parry. The rim is vertical or sideways, half throw
 gives 45 degrees of depth, and the center points straight ahead. Bringing a
 stick home from the rim is a thrust. With LT up, RT still throws a jab.
 Keyboard uses F, WASD for left, IJKL for right, and G to jab.
@@ -16,13 +34,16 @@ facing forward. Releasing LT restores ordinary movement and camera control.
 The [character controller](../../controllers/character/README.md#paired-sticks)
 resolves ownership before action dispatch.
 
-## Collectible pairs
+## Collectible blades
 
-A pair occupies one weapon slot. One in three generated starter bags equips
-one of the three new pairs in slot three. Both firearms stay equipped, and the
-charge stays in the bag. Mercenary, Specialist and Mist inventories have a
-one-in-four chance to carry a spare pair eligible for normal loot drops.
+One in three starter bags equips one blade in slot three. Both firearms stay
+equipped and the charge stays in the bag. Armed Mercenaries, Specialists and
+Mist have a one-in-four chance to carry one spare blade eligible for loot.
 Their AI keeps using the primary firearm.
+
+The original sets below are examples. Any two owned blades can be combined.
+
+[Six new designs](gallery/paired-relics.png) · [Art comparison](gallery/comparison.png) · [Matching guards](gallery/guard.png) · [Matching sets in motion](gallery/paired-relics.mp4)
 
 | Pair | Left | Right | Play |
 | --- | --- | --- | --- |
@@ -50,6 +71,9 @@ Capture the full rack or run the controller study with one pair.
 ```sh
 cargo run -p fisticuffs-user --example paired -- /tmp/kin --rack
 cargo run -p fisticuffs-user --example paired -- /tmp/kin --pair red-court
+cargo run -p fisticuffs-user --example paired -- /tmp/right --hands - regent
+cargo run -p fisticuffs-user --example paired -- /tmp/left --hands lantern -
+cargo run -p fisticuffs-user --example paired -- /tmp/mixed --hands lantern skate
 ```
 
 The other pair IDs are `night-orchard` and `tidebreakers`. Omit `--pair`
@@ -80,7 +104,7 @@ trigger axes but **do not** emit `AttackLeft` / `AttackRight` — starting to ai
 must not throw a jab. Non-mouse trigger edges remain independent while a mouse
 button is held, including after a capture ends.
 
-Jabs require Fisticuffs or a collected pair in the primary slot. A host opts
+Jabs require Fisticuffs or a blade loadout in the primary slot. A host opts
 its bag-backed actor into `items/equipment` inventory reconciliation; equipment
 queues the shared teardown/hold request, and this crate installs or immediately
 cancels/removes [`FisticuffsUser`](src/lib.rs). An empty weapon queue does not

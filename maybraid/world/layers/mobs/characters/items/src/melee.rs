@@ -2,8 +2,7 @@
 mod forge;
 use serde::{Deserialize, Serialize};
 
-/// A single collectible item with a fixed left and right grip. The original
-/// two blades remain available through the intrinsic Fisticuffs tool.
+/// Historical set names for the art gallery and pre-v7 saves.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum MeleePair {
@@ -41,7 +40,34 @@ impl MeleePair {
 	}
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum BladeHand {
+	Left,
+	#[default]
+	Right,
+}
+
+impl BladeHand {
+	pub const fn opposite(self) -> Self {
+		match self {
+			Self::Left => Self::Right,
+			Self::Right => Self::Left,
+		}
+	}
+	pub const fn name(self) -> &'static str {
+		match self {
+			Self::Left => "Left",
+			Self::Right => "Right",
+		}
+	}
+}
+
+/// Resolved at equipment boundaries. The left stick always owns index zero.
+pub type BladeHands = [Option<Relic>; 2];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum Relic {
 	Sickle,
 	Spire,
@@ -62,6 +88,28 @@ pub struct BladeProfile {
 }
 
 impl Relic {
+	pub const ALL: [Self; 8] = [
+		Self::Bellwake,
+		Self::Skate,
+		Self::Kestrel,
+		Self::Regent,
+		Self::Lantern,
+		Self::Thorn,
+		Self::Sickle,
+		Self::Spire,
+	];
+	pub const fn label(self) -> &'static str {
+		match self {
+			Self::Sickle => "sickle",
+			Self::Spire => "spire",
+			Self::Bellwake => "bellwake",
+			Self::Skate => "skate",
+			Self::Kestrel => "kestrel",
+			Self::Regent => "regent",
+			Self::Lantern => "lantern",
+			Self::Thorn => "thorn",
+		}
+	}
 	pub const ORIGINAL: [Self; 2] = [Self::Sickle, Self::Spire];
 	pub const fn name(self) -> &'static str {
 		match self {

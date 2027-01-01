@@ -167,7 +167,7 @@ impl InventoryItemSubject {
 			InventoryItem::Tanz { .. } => None,
 			InventoryItem::Melee { .. } => Some(Self {
 				id: id.clone(),
-				scene: CaptureScene::host("paired-relics", id.as_str()),
+				scene: CaptureScene::host("blade", id.as_str()),
 				view: CaptureView::look_at(Vec3::new(0., 0.40, 2.6), Vec3::Y * 0.40)
 					.perspective(CaptureView::DEFAULT_FOV),
 			}),

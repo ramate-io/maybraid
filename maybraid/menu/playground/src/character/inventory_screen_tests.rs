@@ -1024,3 +1024,35 @@ fn host_inventory_keeps_folder_rings_unclipped_and_drops_aiop_sd_panels_and_rota
 		}));
 	Ok(())
 }
+
+#[test]
+fn tools_picker_can_mix_independent_blades_and_return_to_one_hand() -> Result<()> {
+	use character_items::Relic::{Lantern, Regent};
+	let mut items = granted_items();
+	let first = items.len();
+	items.extend([InventoryItem::blade(Regent), InventoryItem::blade(Lantern)]);
+	let (mut app, viewport) = fixture_with_items(items)?;
+	open_section(&mut app, viewport, character_ui_menu::InventorySection::Tools)?;
+	render(&mut app, viewport, true)?;
+	for (item, expected) in [
+		(first + 1, [Some(Lantern), Some(Regent)]),
+		(first + 1, [Some(Lantern), None]),
+		(first + 1, [None, Some(Lantern)]),
+	] {
+		let drawer = start_picker(&mut app, viewport, 2)?;
+		choose_item(&mut app, drawer, item)?;
+		app.update();
+		render(&mut app, viewport, true)?;
+		app.update();
+		let menu = &app.world().resource::<CharacterMenuState>().0;
+		let bag = menu.inventory.as_ref().context("bag")?;
+		assert_eq!(bag.blade_hands(bag.weapons[2]), Some(expected));
+		assert!(app
+			.world()
+			.get::<InventoryMenuSession>(viewport)
+			.unwrap()
+			.picker_source
+			.is_none());
+	}
+	Ok(())
+}

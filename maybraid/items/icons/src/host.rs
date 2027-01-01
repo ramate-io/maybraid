@@ -191,13 +191,13 @@ pub fn realize_capture_hosts(
 			continue;
 		}
 		if let Some(item) = subjects.get(&host.id) {
-			if let InventoryItem::Melee { pair } = item {
+			if let InventoryItem::Melee { blade, .. } = item {
 				let Some(materials) = standard_materials.as_mut() else { continue };
 				let paint =
 					materials.add(StandardMaterial { unlit: true, cull_mode: None, ..default() });
-				for (blade, side) in pair.blades().into_iter().zip([-1., 1.]) {
-					let rotation = Quat::from_rotation_z(side * 0.78);
-					let center = Vec3::new(0., 0.40, side * 0.10);
+				{
+					let rotation = Quat::from_rotation_z(-0.78);
+					let center = Vec3::new(0., 0.40, 0.);
 					commands.spawn((
 						Name::new(blade.name()),
 						ChildOf(root),
@@ -555,7 +555,7 @@ mod tests {
 	}
 
 	#[test]
-	fn each_melee_icon_hosts_both_equipped_meshes() {
+	fn each_melee_icon_hosts_one_blade() {
 		let mut app = App::new();
 		app.add_plugins((MinimalPlugins, AssetPlugin::default()))
 			.init_asset::<Mesh>()
@@ -563,13 +563,13 @@ mod tests {
 			.init_resource::<ItemCaptureSubjects>()
 			.init_resource::<PoseCaptureSubjects>()
 			.add_systems(Update, realize_capture_hosts);
-		for pair in character_items::MeleePair::ALL {
-			let item = InventoryItem::Melee { pair };
+		for blade in character_items::Relic::ALL {
+			let item = InventoryItem::blade(blade);
 			remember_item(&mut app.world_mut().resource_mut::<ItemCaptureSubjects>(), &item);
 			let root = app
 				.world_mut()
 				.spawn(CaptureHostRoot {
-					kind: "paired-relics".into(),
+					kind: "blade".into(),
 					id: CaptureId::new(item.capture_id_label().unwrap()),
 				})
 				.id();
@@ -577,8 +577,9 @@ mod tests {
 			let world = app.world();
 			assert!(world.get::<CaptureHostRealized>(root).is_some());
 			let kids = world.get::<Children>(root).unwrap();
-			assert_eq!(kids.len(), 2);
-			for (id, blade) in kids.iter().zip(pair.blades()) {
+			assert_eq!(kids.len(), 1);
+			{
+				let id = kids[0];
 				let handle = world.get::<Mesh3d>(id).unwrap();
 				let mesh = world.resource::<Assets<Mesh>>().get(&handle.0).unwrap();
 				assert_eq!(mesh.count_vertices(), blade.mesh().count_vertices());

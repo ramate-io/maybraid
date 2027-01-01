@@ -6,7 +6,7 @@
 //! Tanz matching priority).
 
 use crate::clothing::{ClothingRarity, Wardrobe};
-use crate::MeleePair;
+use crate::{BladeHand, BladeHands, Relic};
 use bevy::prelude::*;
 use procedural_common::Fnv1a64;
 
@@ -147,7 +147,10 @@ pub enum InventoryItem {
 		id: TanzId,
 	},
 	Melee {
-		pair: MeleePair,
+		blade: Relic,
+		hand: BladeHand,
+		/// Only a queued blade can reference a second, separately owned bag item.
+		partner: Option<usize>,
 	},
 	/// Intrinsic bare-handed tool. Every playable character owns exactly one.
 	Fisticuffs,
@@ -191,7 +194,24 @@ impl InventoryItem {
 	}
 
 	pub fn rolled_melee(rng: &mut ItemRng) -> Self {
-		Self::Melee { pair: MeleePair::ALL[rng.gen_index(MeleePair::ALL.len())] }
+		Self::blade(Relic::ALL[rng.gen_index(Relic::ALL.len())])
+	}
+
+	pub const fn blade(blade: Relic) -> Self {
+		Self::Melee { blade, hand: BladeHand::Right, partner: None }
+	}
+
+	pub fn relic(&self) -> Option<Relic> {
+		match self {
+			Self::Melee { blade, .. } => Some(*blade),
+			_ => None,
+		}
+	}
+
+	fn unlink(&mut self) {
+		if let Self::Melee { partner, .. } = self {
+			*partner = None;
+		}
 	}
 
 	pub const fn is_melee(&self) -> bool {
@@ -352,11 +372,10 @@ impl InventoryItem {
 				format!("{} · {:04X}", spec.kind.display_name(), spec.seed as u16)
 			}
 			Self::Tanz { id } => String::from(id.input_summary()),
-			Self::Melee { pair } => {
-				let [l, r] = pair.blades();
-				format!("{} · {}", l.name(), r.name())
+			Self::Melee { blade, .. } => {
+				format!("{:.2} m · {:.2} s", blade.profile().length, blade.profile().recovery)
 			}
-			Self::Fisticuffs => String::from("LT · paired blades   RT · jab"),
+			Self::Fisticuffs => String::from("RT · jab"),
 		}
 	}
 
@@ -373,21 +392,14 @@ impl InventoryItem {
 				(String::from("Tanz"), String::from(id.display_name())),
 				(String::from("Input"), String::from(id.input_summary())),
 			],
-			Self::Melee { pair } => {
-				let [left, right] = pair.blades();
-				let describe = |blade: crate::Relic| {
-					let p = blade.profile();
-					format!("{} · {:.2} m · {:.2} s", blade.name(), p.length, p.recovery)
-				};
-				vec![
-					("Left".into(), describe(left)),
-					("Right".into(), describe(right)),
-					("Use".into(), "LT blades / RT jab".into()),
-				]
-			}
+			Self::Melee { blade, .. } => vec![
+				("Reach".into(), format!("{:.2} m", blade.profile().length)),
+				("Recovery".into(), format!("{:.2} s", blade.profile().recovery)),
+				("Use".into(), "LT blade / RT jab".into()),
+			],
 			Self::Fisticuffs => vec![
 				(String::from("Kind"), String::from("Tool")),
-				(String::from("Use"), String::from("LT blades / RT jab")),
+				(String::from("Use"), String::from("RT jab")),
 			],
 		}
 	}
@@ -399,7 +411,7 @@ impl InventoryItem {
 			Self::Grenade { spec, .. } => spec.mesh.label(),
 			Self::SkillMap { spec } => spec.kind.label(),
 			Self::Tanz { id } => id.script_id(),
-			Self::Melee { pair } => pair.label(),
+			Self::Melee { blade, .. } => blade.label(),
 			Self::Fisticuffs => "Fisticuffs",
 		}
 	}
@@ -411,7 +423,7 @@ impl InventoryItem {
 			Self::Grenade { spec, .. } => spec.hashed_name(),
 			Self::SkillMap { spec } => spec.hashed_name(),
 			Self::Tanz { id } => String::from(id.display_name()),
-			Self::Melee { pair } => pair.name().into(),
+			Self::Melee { blade, .. } => blade.name().into(),
 			Self::Fisticuffs => String::from("Fisticuffs"),
 		}
 	}
@@ -447,7 +459,7 @@ impl InventoryItem {
 				Some(format!("skill-map:{}:{}:script3", spec.kind.label(), spec.seed))
 			}
 			Self::Tanz { id } => Some(String::from(id.capture_id_label())),
-			Self::Melee { pair } => Some(format!("melee:{}:v2", pair.label())),
+			Self::Melee { blade, .. } => Some(format!("blade:{}", blade.label())),
 			Self::Fisticuffs => Some(String::from(FISTICUFFS_CAPTURE_LABEL)),
 		}
 	}
@@ -474,7 +486,7 @@ impl InventoryItem {
 			) => spec == other_spec && stats == other_stats,
 			(Self::SkillMap { spec }, Self::SkillMap { spec: other_spec }) => spec == other_spec,
 			(Self::Tanz { id }, Self::Tanz { id: other_id }) => id == other_id,
-			(Self::Melee { pair: a }, Self::Melee { pair: b }) => a == b,
+			(Self::Melee { .. }, Self::Melee { .. }) => self == other,
 			(Self::Fisticuffs, Self::Fisticuffs) => true,
 			_ => false,
 		}
@@ -607,12 +619,91 @@ impl Inventory {
 		self.clothing.contains(&index)
 	}
 
+	/// The same picker decision drives both the action label and its commit.
+	/// Selecting a solo blade again switches hands. Selecting either half
+	/// of a dual slot keeps just that half. A fresh choice fills the other hand.
+	pub fn blade_choice(
+		&self,
+		position: usize,
+		index: usize,
+	) -> Option<(BladeHand, Option<usize>)> {
+		self.items.get(index)?.relic()?;
+		let lead = *self.weapons.get(position)?;
+		let InventoryItem::Melee { hand, partner, .. } = *self.items.get(lead)? else {
+			return None;
+		};
+		if index == lead {
+			return Some((if partner.is_some() { hand } else { hand.opposite() }, None));
+		}
+		if partner == Some(index) {
+			return Some((hand.opposite(), None));
+		}
+		if self.rank(index).is_some() {
+			return None;
+		}
+		Some((hand.opposite(), Some(lead)))
+	}
+
+	pub fn choose_weapon(&mut self, position: usize, index: usize) -> bool {
+		let Some((hand, partner)) = self.blade_choice(position, index) else {
+			return self.assign_to_slot(InventorySlot::Weapons, position, index);
+		};
+		let lead = self.weapons[position];
+		self.items[lead].unlink();
+		self.weapons[position] = index;
+		if let InventoryItem::Melee { hand: side, partner: other, .. } = &mut self.items[index] {
+			*side = hand;
+			*other = partner;
+		}
+		true
+	}
+
+	pub fn blade_hands(&self, index: usize) -> Option<BladeHands> {
+		let InventoryItem::Melee { blade, hand, partner } = *self.items.get(index)? else {
+			return None;
+		};
+		let other = partner
+			.filter(|&p| p != index && !self.weapons.contains(&p))
+			.and_then(|p| self.items.get(p)?.relic());
+		Some(match hand {
+			BladeHand::Left => [Some(blade), other],
+			BladeHand::Right => [other, Some(blade)],
+		})
+	}
+
+	pub fn primary_blades(&self) -> Option<BladeHands> {
+		self.blade_hands(*self.weapons.first()?)
+	}
+
+	fn partner_of(&self, lead: usize) -> Option<usize> {
+		match self.items.get(lead)? {
+			InventoryItem::Melee { partner, .. } => *partner,
+			_ => None,
+		}
+	}
+
+	/// Enforce one owned copy per hand after importing untrusted indices.
+	pub fn validate_blade_links(&mut self) {
+		let mut used = self.weapons.clone();
+		for index in 0..self.items.len() {
+			let Some(other) = self.partner_of(index) else { continue };
+			if !self.weapons.contains(&index)
+				|| used.contains(&other)
+				|| self.items.get(other).and_then(InventoryItem::relic).is_none()
+			{
+				self.items[index].unlink();
+			} else {
+				used.push(other);
+			}
+		}
+	}
+
 	/// 1-based rank in the item's slot, if selected.
 	pub fn rank(&self, index: usize) -> Option<u8> {
 		let item = self.items.get(index)?;
 		self.selected(item.slot())
 			.iter()
-			.position(|&selected| selected == index)
+			.position(|&selected| selected == index || self.partner_of(selected) == Some(index))
 			.map(|position| (position + 1) as u8)
 	}
 
@@ -673,9 +764,8 @@ impl Inventory {
 		};
 		let slot = item.slot();
 		let tanz_id = item.tanz_id();
-		if let Some(position) = self.selected(slot).iter().position(|&selected| selected == index) {
-			self.selected_mut(slot).remove(position);
-			return true;
+		if self.rank(index).is_some() {
+			return self.unequip(index);
 		}
 		if self.selected(slot).len() >= slot.capacity() {
 			return false;
@@ -694,7 +784,7 @@ impl Inventory {
 			return false;
 		};
 		let slot = item.slot();
-		if self.selected(slot).contains(&index) {
+		if self.rank(index).is_some() {
 			return false;
 		}
 		if self.selected(slot).len() >= slot.capacity() {
@@ -748,6 +838,16 @@ impl Inventory {
 				return false;
 			}
 		}
+		if slot == InventorySlot::Weapons && from.is_none() {
+			if let Some(&old) = self.weapons.get(position) {
+				self.items[old].unlink();
+			}
+			if let Some(&owner) =
+				self.weapons.iter().find(|&&lead| self.partner_of(lead) == Some(index))
+			{
+				self.items[owner].unlink();
+			}
+		}
 		let selected = self.selected_mut(slot);
 		if let Some(from) = from {
 			selected.swap(from, position);
@@ -765,11 +865,12 @@ impl Inventory {
 			return false;
 		};
 		let slot = item.slot();
-		let Some(position) = self.selected(slot).iter().position(|&selected| selected == index)
-		else {
-			return false;
-		};
-		self.selected_mut(slot).remove(position);
+		let Some(position) = self.rank(index).map(|r| usize::from(r - 1)) else { return false };
+		let lead = self.selected(slot)[position];
+		self.items[lead].unlink();
+		if lead == index {
+			self.selected_mut(slot).remove(position);
+		}
 		true
 	}
 
@@ -844,6 +945,11 @@ impl Inventory {
 		let weapons = std::mem::take(&mut self.weapons);
 		let skills = std::mem::take(&mut self.skills);
 		let tanzes = std::mem::take(&mut self.tanzes);
+		// Dropping either half leaves the other in its original hand and queue slot.
+		let remaining_weapons: Vec<_> = weapons
+			.iter()
+			.map(|&lead| if is_kept(lead) { self.partner_of(lead).unwrap_or(lead) } else { lead })
+			.collect();
 		let mut taken_items = Vec::with_capacity(keep.len());
 		let mut remain_items = Vec::with_capacity(len.saturating_sub(keep.len()));
 		let mut taken_remap = vec![None; len];
@@ -857,9 +963,18 @@ impl Inventory {
 				remain_items.push(item);
 			}
 		}
+		// Links are bag-local. A split releases the missing partner.
+		for (items, remap) in [(&mut remain_items, &remain_remap), (&mut taken_items, &taken_remap)]
+		{
+			for item in items {
+				if let InventoryItem::Melee { partner, .. } = item {
+					*partner = partner.and_then(|p| remap.get(p).copied().flatten());
+				}
+			}
+		}
 		self.items = remain_items;
 		self.clothing = remap_selected(&clothing, &remain_remap);
-		self.weapons = remap_selected(&weapons, &remain_remap);
+		self.weapons = remap_selected(&remaining_weapons, &remain_remap);
 		self.skills = remap_selected(&skills, &remain_remap);
 		self.tanzes = remap_selected(&tanzes, &remain_remap);
 		Self {
@@ -877,7 +992,8 @@ impl Inventory {
 	/// are skipped so each owner keeps one copy. Existing selections on `self`
 	/// stay valid because new items are only appended.
 	pub fn absorb(&mut self, other: Self) {
-		for item in other.items {
+		for mut item in other.items {
+			item.unlink();
 			if let Some(id) = item.tanz_id() {
 				if self.owns_tanz(id) {
 					continue;
@@ -918,7 +1034,8 @@ impl Inventory {
 		self.items
 			.into_iter()
 			.filter(InventoryItem::is_droppable)
-			.map(|item| {
+			.map(|mut item| {
+				item.unlink();
 				let mut bag = Self {
 					items: vec![item],
 					clothing: Vec::new(),
@@ -1221,7 +1338,7 @@ impl ItemRng {
 	}
 
 	/// Keep both guns and the charge in the bag. One in three rolls readies
-	/// paired blades in the third slot in place of the charge.
+	/// a single blade in the third slot in place of the charge.
 	pub fn starter_inventory(&mut self, wardrobe: Wardrobe) -> Inventory {
 		let mut bag = Inventory::with_starter_outfit(self.starter_loadout_for(wardrobe));
 		if self.gen_index(3) == 0 {
@@ -1482,24 +1599,103 @@ mod tests {
 	}
 
 	#[test]
+	fn individual_blades_share_one_slot_only_by_choice() {
+		use Relic::*;
+		let mut bag = Inventory::with_all_worn(vec![
+			InventoryItem::blade(Skate),
+			InventoryItem::blade(Thorn),
+			InventoryItem::Fisticuffs,
+		]);
+		assert!(bag.choose_weapon(0, 0));
+		assert_eq!(bag.primary_blades(), Some([None, Some(Skate)]));
+		assert!(bag.choose_weapon(0, 0));
+		assert_eq!(bag.primary_blades(), Some([Some(Skate), None]));
+		assert!(bag.choose_weapon(0, 1));
+		assert_eq!(bag.primary_blades(), Some([Some(Skate), Some(Thorn)]));
+		assert_eq!(bag.rank(0), Some(1));
+		assert_eq!(bag.rank(1), Some(1));
+		assert!(!bag.equip_front(0));
+		assert!(bag.toggle(2));
+		assert_eq!(bag.weapons.len(), 2);
+		bag.cycle_weapons(1);
+		assert!(bag.primary_blades().is_none());
+		bag.cycle_weapons(1);
+		assert_eq!(bag.primary_blades(), Some([Some(Skate), Some(Thorn)]));
+		for (index, hands) in [(0, [Some(Skate), None]), (1, [None, Some(Thorn)])] {
+			let mut solo = bag.clone();
+			assert!(solo.choose_weapon(0, index));
+			assert_eq!(solo.primary_blades(), Some(hands));
+			assert_eq!(solo.rank(1 - index), None);
+		}
+	}
+
+	#[test]
+	fn blade_links_remap_and_split_without_duplicating_drops() {
+		use Relic::*;
+		let mut bag = Inventory::with_all_worn(vec![
+			InventoryItem::Fisticuffs,
+			InventoryItem::blade(Thorn),
+			InventoryItem::blade(Thorn),
+		]);
+		bag.choose_weapon(0, 1);
+		bag.choose_weapon(0, 2);
+		bag.take_indices(&[0]);
+		assert_eq!(bag.primary_blades(), Some([Some(Thorn), Some(Thorn)]));
+		let mut drop_lead = bag.clone();
+		drop_lead.take_indices(&[1]);
+		assert_eq!(drop_lead.primary_blades(), Some([None, Some(Thorn)]));
+		let taken = bag.take_indices(&[0]);
+		assert_eq!(bag.primary_blades(), Some([Some(Thorn), None]));
+		bag.absorb(taken);
+		assert_eq!(bag.items.len(), 2);
+		assert_eq!(bag.rank(1), None);
+		assert_eq!(bag.primary_blades(), Some([Some(Thorn), None]));
+	}
+
+	#[test]
+	fn invalid_partners_do_not_create_extra_blades() {
+		let mut bag = Inventory::with_starter_outfit(vec![
+			InventoryItem::blade(Relic::Kestrel),
+			InventoryItem::blade(Relic::Regent),
+			InventoryItem::Fisticuffs,
+			InventoryItem::blade(Relic::Lantern),
+		]);
+		for invalid in [0, 1, 2, usize::MAX] {
+			if let InventoryItem::Melee { partner, .. } = &mut bag.items[0] {
+				*partner = Some(invalid);
+			}
+			bag.validate_blade_links();
+			assert_eq!(bag.partner_of(0), None);
+		}
+		for item in &mut bag.items[..2] {
+			if let InventoryItem::Melee { partner, .. } = item {
+				*partner = Some(3);
+			}
+		}
+		bag.validate_blade_links();
+		assert_eq!(bag.partner_of(0), Some(3));
+		assert_eq!(bag.partner_of(1), None);
+	}
+
+	#[test]
 	fn starter_melee_is_optional_and_never_displaces_a_gun_or_skill() {
-		let mut pairs = std::collections::HashSet::new();
+		let mut blades = std::collections::HashSet::new();
 		let mut rolls = 0;
-		for seed in 0..64 {
+		for seed in 0..256 {
 			let bag = ItemRng::from_seed(seed).starter_inventory(Wardrobe::Kin);
 			assert!(bag.primary_weapon().unwrap().firearm_mesh().is_some());
 			assert!(bag.primary_skill_map().is_some());
 			assert_eq!(bag.weapons.len(), 3);
 			assert_eq!(bag.items.iter().filter(|i| i.is_fisticuffs()).count(), 1);
-			if let InventoryItem::Melee { pair } = bag.items[bag.weapons[2]] {
+			if let InventoryItem::Melee { blade, .. } = bag.items[bag.weapons[2]] {
 				assert!(bag.items[bag.weapons[2]].is_droppable());
 				assert!(bag.items.iter().any(|i| i.grenade_spec().is_some()));
-				pairs.insert(pair);
+				blades.insert(blade);
 				rolls += 1;
 			}
 		}
-		assert_eq!(pairs.len(), MeleePair::ALL.len());
-		assert!((1..64).contains(&rolls));
+		assert_eq!(blades.len(), Relic::ALL.len());
+		assert!((1..256).contains(&rolls));
 	}
 
 	#[test]

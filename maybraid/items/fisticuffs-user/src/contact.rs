@@ -185,7 +185,8 @@ pub(crate) fn resolve(
 		};
 		let sample = input.payload();
 		for (i, h) in hands.into_iter().enumerate() {
-			let blade = user.guard.blades()[i].profile();
+			let Some(relic) = user.guard.blades[i] else { continue };
+			let blade = relic.profile();
 			let l = blade.length;
 			let moving = user.guard.history.last
 				== Some((input.binding(), sample.sequence().wrapping_sub(1)))
@@ -213,7 +214,7 @@ pub(crate) fn resolve(
 			continue;
 		};
 		let sample = input.payload();
-		let blades = user.guard.blades();
+		let blades = user.guard.blades;
 		let history = &mut user.guard.history;
 		if history.last != Some((input.binding(), sample.sequence().wrapping_sub(1))) {
 			*history = default();
@@ -221,7 +222,8 @@ pub(crate) fn resolve(
 		history.last = Some((input.binding(), sample.sequence()));
 		for (i, hand) in hands.into_iter().enumerate() {
 			let stroke = &mut history.strokes[i];
-			let blade = blades[i].profile();
+			let Some(relic) = blades[i] else { continue };
+			let blade = relic.profile();
 			let length = blade.length;
 			let Some((prev, speed)) = stroke.advance(hand, length, sample.delta().as_secs_f32())
 			else {

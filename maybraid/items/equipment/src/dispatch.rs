@@ -18,7 +18,7 @@ pub enum EquippedItemHandler {
 	Firearm,
 	Grenade,
 	Fisticuffs,
-	Melee(character_items::MeleePair),
+	Melee(character_items::BladeHands),
 }
 
 impl EquippedItemHandler {
@@ -53,7 +53,9 @@ impl EquippedItemHandler {
 		match inventory.primary_weapon() {
 			Some(InventoryItem::Firearm { .. }) => Self::Firearm,
 			Some(InventoryItem::Grenade { .. }) => Self::Grenade,
-			Some(InventoryItem::Melee { pair }) => Self::Melee(*pair),
+			Some(InventoryItem::Melee { .. }) => {
+				inventory.primary_blades().map_or(Self::None, Self::Melee)
+			}
 			Some(InventoryItem::Fisticuffs) => Self::Fisticuffs,
 			_ => Self::None,
 		}

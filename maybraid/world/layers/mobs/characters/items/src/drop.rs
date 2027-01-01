@@ -183,8 +183,7 @@ impl Inventory {
 		if !item.is_droppable() {
 			return Err(InventoryDropError::ItemNotDroppable);
 		}
-		let selected = self.selected(item.slot());
-		if selected.contains(&index) && !policy.allow_equipped {
+		if self.rank(index).is_some() && !policy.allow_equipped {
 			return Err(InventoryDropError::PolicyForbidsEquipped);
 		}
 		if self.items.len() == 1 && !policy.allow_empty_bag {
@@ -206,7 +205,7 @@ impl Inventory {
 		self.can_drop(index, policy)?;
 		let slot = self.items[index].slot();
 		let selected = self.selected(slot);
-		let was_selected = selected.contains(&index);
+		let was_selected = self.rank(index).is_some();
 		let was_primary = selected.first() == Some(&index);
 		let taken = self.take_indices(&[index]);
 		let item = taken.items.into_iter().next().ok_or(InventoryDropError::MissingIndex)?;

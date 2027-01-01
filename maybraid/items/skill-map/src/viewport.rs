@@ -98,7 +98,9 @@ pub(crate) struct SkillMapFirearmSilhouette;
 pub(crate) struct SkillMapMeleePrompt;
 
 #[derive(Component)]
-pub(crate) struct SkillMapFirearmSilhouetteImage;
+pub(crate) struct SkillMapFirearmSilhouetteImage {
+	left: bool,
+}
 
 #[derive(Component)]
 pub(crate) struct SkillMapGrenadeSilhouette;
@@ -554,18 +556,20 @@ fn spawn_firearm_silhouette(parent: &mut ChildSpawnerCommands, fonts: &HudFonts)
 				Node { display: Display::None, ..default() },
 				Pickable::IGNORE,
 			));
-			gun.spawn((
-				SkillMapFirearmSilhouetteImage,
-				ImageNode { color: FIREARM_SILHOUETTE, ..default() },
-				Node {
-					position_type: PositionType::Absolute,
-					width: percent(100.),
-					height: percent(100.),
-					..default()
-				},
-				Visibility::Hidden,
-				Pickable::IGNORE,
-			));
+			for left in [false, true] {
+				gun.spawn((
+					SkillMapFirearmSilhouetteImage { left },
+					ImageNode { flip_x: left, color: FIREARM_SILHOUETTE, ..default() },
+					Node {
+						position_type: PositionType::Absolute,
+						width: percent(100.),
+						height: percent(100.),
+						..default()
+					},
+					Visibility::Hidden,
+					Pickable::IGNORE,
+				));
+			}
 		});
 }
 
@@ -748,7 +752,7 @@ pub fn sync_firearm_chrome(
 		),
 	>,
 	mut silhouettes: Query<
-		(&mut ImageNode, &mut Visibility),
+		(&SkillMapFirearmSilhouetteImage, &mut ImageNode, &mut Visibility),
 		(
 			With<SkillMapFirearmSilhouetteImage>,
 			Without<SkillMapHud>,
@@ -775,23 +779,30 @@ pub fn sync_firearm_chrome(
 	let weapon = primary_weapon(member.user, &users, &bags);
 	let grenade = weapon.and_then(grenade_charge);
 	let show_orb = grenade.is_some();
-	let silhouette =
-		weapon.and_then(|item| icons.as_ref().and_then(|cache| cache.silhouette_for_item(item)));
+	let hands = primary_bag(member.user, &users, &bags).and_then(Inventory::primary_blades);
 	let melee = weapon.is_some_and(InventoryItem::is_melee);
-	let gun_icon = if show_orb || weapon.is_some_and(InventoryItem::is_fisticuffs) {
-		None
+	let blade_icon = |blade| icons.as_ref()?.silhouette_for_item(&InventoryItem::blade(blade));
+	let [left_icon, gun_icon] = if let Some(hands) = hands {
+		hands.map(|blade| blade.and_then(blade_icon))
 	} else {
-		silhouette
+		[
+			None,
+			weapon
+				.filter(|_| !show_orb)
+				.and_then(|item| icons.as_ref()?.silhouette_for_item(item)),
+		]
 	};
 	for (mut node, mut visibility) in &mut guns {
 		node.display = weapon_slot_display(!show_orb);
 		*visibility = if show_orb { Visibility::Hidden } else { Visibility::Inherited };
 	}
 	for mut node in &mut melee_prompts {
-		node.display = weapon_slot_display(melee && gun_icon.is_none());
+		node.display =
+			weapon_slot_display(hands.is_some() && gun_icon.is_none() && left_icon.is_none());
 	}
-	for (mut image, mut visibility) in &mut silhouettes {
-		if let Some(handle) = gun_icon.as_ref() {
+	for (layer, mut image, mut visibility) in &mut silhouettes {
+		let icon = if layer.left { &left_icon } else { &gun_icon };
+		if let Some(handle) = icon.as_ref() {
 			image.image = handle.clone();
 			image.color = FIREARM_SILHOUETTE;
 			*visibility = Visibility::Inherited;
@@ -799,8 +810,12 @@ pub fn sync_firearm_chrome(
 			*visibility = Visibility::Hidden;
 		}
 	}
-	let verb = if melee && gun_icon.is_some() {
-		"Jab · LT Blades"
+	let verb = if let Some(hands) = hands {
+		if hands.iter().all(Option::is_some) {
+			"Jab · LT Blades"
+		} else {
+			"Jab · LT Blade"
+		}
 	} else if melee {
 		"Jab"
 	} else if show_orb {
@@ -949,13 +964,21 @@ pub fn sync_grenade_chrome(
 	}
 }
 
+fn primary_bag<'a>(
+	user: Entity,
+	users: &'a Query<(Entity, Option<&InventoryUser>), With<SkillMapUser>>,
+	bags: &'a Query<&Inventory>,
+) -> Option<&'a Inventory> {
+	let (_, inventory) = users.iter().find(|(entity, _)| *entity == user)?;
+	bags.get(inventory?.bag).ok()
+}
+
 fn primary_weapon<'a>(
 	user: Entity,
 	users: &'a Query<(Entity, Option<&InventoryUser>), With<SkillMapUser>>,
 	bags: &'a Query<&Inventory>,
 ) -> Option<&'a InventoryItem> {
-	let (_, inventory) = users.iter().find(|(entity, _)| *entity == user)?;
-	bags.get(inventory?.bag).ok()?.primary_weapon()
+	primary_bag(user, users, bags)?.primary_weapon()
 }
 
 fn primary_weapon_name(
@@ -963,7 +986,11 @@ fn primary_weapon_name(
 	users: &Query<(Entity, Option<&InventoryUser>), With<SkillMapUser>>,
 	bags: &Query<&Inventory>,
 ) -> Option<String> {
-	Some(primary_weapon(user, users, bags)?.name())
+	let bag = primary_bag(user, users, bags)?;
+	if let Some([Some(left), Some(right)]) = bag.primary_blades() {
+		return Some(format!("{} + {}", left.name(), right.name()));
+	}
+	Some(bag.primary_weapon()?.name())
 }
 
 fn grenade_charge(item: &InventoryItem) -> Option<f32> {

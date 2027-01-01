@@ -61,7 +61,7 @@ pub use inventory::{
 	STARTER_SKILL_MAP_COUNT, STARTER_TANZ_COUNT, STARTER_WEAPON_COUNT, TANZ_QUEUE_LIMIT,
 	WEAPON_QUEUE_LIMIT, WORN_CLOTHING_LIMIT,
 };
-pub use melee::{MeleePair, Relic};
+pub use melee::{BladeHand, BladeHands, MeleePair, Relic};
 pub use palette::ItemColor;
 pub use skill_map::{SkillMapCategory, SkillMapKind, SkillMapSpec};
 pub use stats::{CharacterSheet, ClothingStats, FireMode, FirearmStats, ProjectileKind};

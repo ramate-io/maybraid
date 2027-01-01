@@ -84,10 +84,12 @@ fn realize_equipment_hold(mut commands: Commands, pending: Query<(Entity, &Pendi
 			continue;
 		}
 		if let Ok(mut entity) = commands.get_entity(entity) {
-			entity.try_insert((
-				FisticuffsUser::default(),
-				maybraid_character_controller::PairedSticks::default(),
-			));
+			entity.try_insert(FisticuffsUser::default());
+			if matches!(handler, EquippedItemHandler::Melee(_)) {
+				entity.try_insert(maybraid_character_controller::PairedSticks::default());
+			} else {
+				entity.remove::<maybraid_character_controller::PairedSticks>();
+			}
 			handler.install(&mut entity);
 		}
 	}

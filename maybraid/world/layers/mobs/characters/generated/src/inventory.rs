@@ -134,18 +134,18 @@ mod tests {
 
 	#[test]
 	fn mercenary_sidearms_are_loot_and_leave_the_gun_selected() {
-		let mut pairs = std::collections::HashSet::new();
-		for n in 1..128 {
+		let mut blades = std::collections::HashSet::new();
+		for n in 1..512 {
 			let bag = CharacterInventory::Mercenary.generate(n as f32);
 			assert!(bag.primary_weapon().unwrap().firearm_spec().is_some());
 			for item in &bag.items {
-				if let InventoryItem::Melee { pair } = item {
+				if let InventoryItem::Melee { blade, .. } = item {
 					assert!(item.is_droppable());
-					pairs.insert(*pair);
+					blades.insert(*blade);
 				}
 			}
 		}
-		assert_eq!(pairs.len(), character_items::MeleePair::ALL.len());
+		assert_eq!(blades.len(), character_items::Relic::ALL.len());
 	}
 
 	#[test]
