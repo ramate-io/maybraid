@@ -2,6 +2,8 @@
 
 The [Richmond hierarchy](README.md#hierarchy) describes transport networks, settlements, neighborhoods and individual developments. [RFC 154 §4.7–4.9](../../../../rfc/rfc-000-000-154-generalized-lod/README.md#47-integration-urbanization-loading) asks for stable placement at chunk boundaries and for teardown and re-entry checks across vegetation, buildings and NPCs. The current implementation starts with a smaller unit that already has an owner, the selected guillotine leaf.
 
+See the [proposed settlement catalog](settlement-catalog.md) for standalone sites, eight moderate families and four large cities, starting with the Crossmarket performance study.
+
 ## Two scales of placement
 
 Like [Chico’s forest recipes](../vegetation/chico/src/recipe.rs), Richmond selects a composition before generating detailed geometry. [Settlement](richmond/src/settlement.rs) owns a primary [Richmond development](richmond/src/developments.rs), zero or more neighbors and a path to each neighbor. Bourse and Iron Hall expose compatible street entrances at both ends. The Saffron Exchange has two raised causeways. Ring Hall has a single entrance facing local +Z. The other ten quarter types currently stand alone.
