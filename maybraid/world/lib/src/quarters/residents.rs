@@ -14,7 +14,7 @@ use urbanization_developments::quarters::{survey::Survey, Quarter, QuarterKind};
 // inheriting its pose. The mob presentation plugin retires unparented members.
 #[derive(Component)]
 #[relationship(relationship_target=Residents)]
-pub(super) struct ResidentOf(Entity);
+pub(super) struct ResidentOf(pub(super) Entity);
 
 #[derive(Component)]
 #[relationship_target(relationship=ResidentOf, linked_spawn)]
@@ -53,7 +53,7 @@ fn stops(quarter: Quarter) -> Vec<Vec3> {
 	accepted
 }
 
-fn group(kind: MobKind, seed: u32, positions: &[Vec3]) -> Option<Mob> {
+pub(super) fn group(kind: MobKind, seed: u32, positions: &[Vec3]) -> Option<Mob> {
 	let first = *positions.first()?;
 	let role = match kind {
 		MobKind::Pleb => CharacterBrains::Civilian,
@@ -255,8 +255,11 @@ pub(super) fn audit(
 			}
 			duplicates += usize::from(headings > 1);
 			eprintln!(
-				"RESIDENT frame={} kind={kind:?} slot={} at={:?}",
-				*tick, member.slot, t.translation
+				"RESIDENT frame={} kind={kind:?} slot={} lane={} at={:?}",
+				*tick,
+				member.slot,
+				patch.lane(member.slot),
+				t.translation
 			);
 		}
 		count += 1;

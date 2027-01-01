@@ -10,6 +10,7 @@ pub mod planting;
 pub mod port;
 mod residents;
 mod shells;
+mod stairs;
 mod vane;
 use bevy::prelude::*;
 use building_shaders::{
@@ -417,6 +418,7 @@ pub struct District {
 	pub overhang: Option<OverhangPlan>,
 	pub hollow: Option<HollowPlan>,
 	pub floors: HashMap<Address, Entity>,
+	pub storeys: stairs::Storeys,
 }
 
 impl District {
@@ -519,6 +521,7 @@ impl District {
 			if selected.contains(id) {
 				return true;
 			}
+			self.storeys.remove(*entity);
 			kit.scene.remove(*entity);
 			commands.entity(*entity).despawn();
 			false
@@ -577,6 +580,7 @@ impl District {
 				.spawn((ChildOf(root), Transform::default(), Visibility::default()))
 				.id();
 			kit.populate(commands, site, &detail, floor, &mut self.palette);
+			self.storeys.add(floor, &detail);
 			slot.insert(floor);
 		}
 	}
@@ -588,12 +592,18 @@ fn collision(commands: &mut Commands, q: &Quarter, owner: Entity) {
 	use avian3d::prelude::{Collider, RigidBody};
 	use lod_avian::PhysicsInteractionLayer;
 	let mut cells = std::collections::BTreeMap::<(i32, i32), Vec<_>>::new();
+	stairs::collision(commands, q, owner);
 	for part in &q.parts {
 		let p = part.center;
 		let s = part.scale;
 		let r = part.rotation;
 		let half_y = (r.inverse() * Vec3::Y).abs().dot(s) * 0.5;
-		if p.y - half_y > 3. || p.y + half_y < -0.2 || s.min_element() <= 0. {
+		// Circulation pages supply their own sloped stair colliders.
+		if stairs::tread(q, part)
+			|| p.y - half_y > 3.
+			|| p.y + half_y < -0.2
+			|| s.min_element() <= 0.
+		{
 			continue;
 		}
 		let shape = match part.form {
@@ -676,6 +686,11 @@ fn stream(
 			} else if district.court.is_some() || district.exchange.is_some() {
 				district.select_interiors(&mut commands, &mut kit, at, local);
 			}
+			if distance <= 800. {
+				if let Some(root) = district.root {
+					district.storeys.update(&mut commands, root, at, local, plan.seed);
+				}
+			}
 		} else if distance < best {
 			best = distance;
 			nearest = Some((owner, plan.clone(), at, local));
@@ -689,8 +704,10 @@ fn stream(
 	let root = kit.place(&mut commands, at, &q, plan.kind, &mut district.palette);
 	commands.entity(root).insert(ChildOf(owner));
 	planting::place(&mut commands, root, at, plan.kind, &q);
+	district.storeys.add(root, &q);
 	residents::populate(&mut commands, root, at, plan.kind, plan.seed, q);
 	district.root = Some(root);
 	district.select_interiors(&mut commands, &mut kit, at, local);
+	district.storeys.update(&mut commands, root, at, local, plan.seed);
 	commands.entity(owner).insert(district);
 }

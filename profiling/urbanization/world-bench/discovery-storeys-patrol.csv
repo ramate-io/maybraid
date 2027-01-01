@@ -1,0 +1,14 @@
+run,site,host,stairs,lower_level,arrivals,grounded,round_trips,rise_m
+scored-upper,exchange-walk,9375v0,Shop,0,UDUDU,5,2,4.1
+scored-upper,exchange-walk,9376v0,Shop,0,UDUDU,5,2,4.1
+scored-upper,exchange-walk,9377v0,Shop,0,UDUDU,5,2,4.1
+scored-upper,iron-walk,5651v0,Crossing,0,U,1,0,0.0
+scored-upper,palm-walk,2814v0,Court,5,U,1,0,0.0
+scored-upper,palm-walk,2815v0,Court,3,U,1,0,0.0
+scored-upper,palm-walk,4725v0,Court,6,UDUDUD,6,2,3.95
+scored-upper,palm-walk,4726v0,Court,4,UDUDUD,6,2,3.95
+scored-upper,palm-walk,4727v0,Court,2,UDUDUD,6,2,3.95
+scored-upper,suns-walk,10358v0,Drum,0,UDUD,4,1,3.75
+scored-upper,suns-walk,10359v0,Drum,2,UDUD,4,1,3.75
+scored-upper,suns-walk,10360v0,Drum,0,UDUD,4,1,3.75
+lv-quiet72,iron-walk,9723v0,Crossing,0,UDUDU,5,2,3.93

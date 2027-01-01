@@ -85,7 +85,14 @@ impl Plugin for DistrictPlugin {
 		app.add_systems(PostUpdate, super::stream.after(TransformSystems::Propagate));
 		app.add_systems(
 			Update,
-			super::residents::street_support
+			super::stairs::drive
+				.in_set(player::MotorRequestStage::Standard)
+				.after(movement_realization::MovementRealizationSystems::Unstick)
+				.before(player::PlayerSystems::Body),
+		);
+		app.add_systems(
+			Update,
+			(super::residents::street_support, super::stairs::bind)
 				.after(mob_scenes::MobSceneSystems::Fulfill)
 				.before(mob_scenes::MobSceneSystems::Surface),
 		);

@@ -6,7 +6,7 @@ Each process reserves a single seed-73 authored site in Richmond at (21642, 2078
 
 The four stationary passes are exterior, street, interior and exterior again. Each discards 90 frames and retains 180. The controller uses the existing motor probe, with a 240-frame settle and a return leg. The simulation clock advances 1/60 s per update. CSV intervals use wall time. Report the two modes separately because the controller tends to pace near 60 Hz. Screenshots use separate processes.
 
-Street collision covers structural blocks, batters and cylindrical supports close to grade. Upper rooms still stream as visual detail. This suite does not certify upper-floor traversal, city density, offscreen actor support, or performance while crossing multiple districts. One pass per case gives directional evidence only.
+Street collision covers structural blocks, batters and cylindrical supports close to grade. Selected upper rooms now stream supporting decks and stairs. This suite does not certify upper-floor traversal, city density, offscreen actor support, or performance while crossing multiple districts. One pass per case gives directional evidence only.
 
 ## Street residents
 
@@ -23,9 +23,52 @@ MAYBRAID_QUARTER_RESIDENTS=off bash profiling/urbanization/world-bench/discovery
 MAYBRAID_QUARTER_RESIDENTS=on bash profiling/urbanization/world-bench/discovery.sh /tmp/quarters-kin
 ```
 
-The control keeps the Kin renderer, local destinations, HCSG scene and background population enabled. Only the fixed benchmark site honors the resident switch. Both passes use adaptive Kin. The district's four slots share one render page with a dedicated lane for the visitor, two for civilians and one for the guard. The three AI groups keep their own identities, threat responses and LOD. Close views keep the district packed. Far views can use the reduced Kin geometry. The generated mob path no longer builds a second character assembly or accepts a legacy render mode.
+The control keeps the Kin renderer, local destinations, HCSG scene and background population enabled. Only the fixed benchmark site honors the resident switch. Both passes use adaptive Kin. The district's four street slots and up to three patrol slots share one render page with a dedicated lane for the visitor, two for civilians and one for the guard. The three street AI groups keep their own identities, threat responses and LOD. Close views keep the district packed. Far views can use the reduced Kin geometry. The generated mob path no longer builds a second character assembly or accepts a legacy render mode.
 
-Every 120 updates the audit compares bound residents with Kin roots, their slot mask and the page mesh entities. Hidden slots must be downed and absent from the published mask. The checker requires a sample of all four visible slots together for each resident case. These are ECS observations before view culling and hardware batching. Neither these counters nor the wall-clock frame timings establish a Metal draw count or the time spent in a GPU pass.
+Every 120 updates the audit compares bound residents with Kin roots, their slot mask and the page mesh entities. Hidden slots must be downed and absent from the published mask. The checker requires a sample of all four visible street slots together for each resident case. These are ECS observations before view culling and hardware batching. Neither these counters nor the wall-clock frame timings establish a Metal draw count or the time spent in a GPU pass.
+
+## Multi-level resident patrols
+
+The [street build](https://github.com/ramate-io/maybraid/commit/68bc7107dd2e2eab236d6d330f8f316da607ce61) is the control for the [paired M4 Pro runs](discovery-storeys-m4-pro.csv). The candidate adds staircase and deck collision, bounded patrols and vertical filtering for NPC separation. Seed 73, native fullscreen 1920×1080, Native styling, Low shadows, proxy canopy, VSync off. Build order alternated by development. Each site ran one four-view still sequence and one out-and-back street walk per build. Paired results exclude warmup, observer runs and screenshots.
+
+| Build | Case | Frames | FPS | p50 ms | p95 ms | p99 ms | Worst ms | >33 ms | Peak MiB |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Street | Stills | 2880 | 123.82 | 7.88 | 11.14 | 14.85 | 23.73 | 0 | 2831 |
+| Multi-level | Stills | 2880 | 126.23 | 7.58 | 11.16 | 14.67 | 27.84 | 0 | 2821 |
+| Street | Walks | 4520 | 119.27 | 8.29 | 10.66 | 12.15 | 19.14 | 0 | 2805 |
+| Multi-level | Walks | 4515 | 123.47 | 7.88 | 10.60 | 12.64 | 24.65 | 0 | 2782 |
+
+All walks completed with every scored controller sample grounded. The multi-level build had 87 ownership observations, 82 populated. Each populated sample had one shared mesh, with zero legacy or duplicate residents. No scored population sample had a pending support hold. The CSV uses `scored-hitch4` for the street build and `scored-levels3` for the candidate.
+
+Treat this as directional. Iron Hall accounts for the average FPS gain. All three other walks were within 1% of the control. The p99 rose by 0.49 ms and the worst interval rose by 5.51 ms. Saffron Exchange reached seven residents with frequent changes of shop pages. The Two Suns street walk remained outside the drum activation radius. The separate `scored-upper` camera pass covered all four sites with active upper patrols. Across 4524 frames it measured 136.49 FPS, 9.31 ms p95 and 12.11 ms p99. Two Suns sample 289 took 84.80 ms, the sole interval above 33 ms. The queue diagnostic repeat peaked at 14.83 ms with no logged queue activity during scoring. A normal repeat peaked at 14.37 ms. The original hitch remains unexplained.
+
+### What the routes cover
+
+Up to three additional residents use lanes 4–6 of the existing district Kin page. One patrol travels between two adjacent floors. The admission radius is 26 m from the upper floor origin, with retention to 34 m. The two room pages must both be present for a streamed route. Retiring either page removes that patrol. Iron Hall and the Two Suns drums have fixed structure in the district shell. Palm Court and Exchange load floor detail on demand. The stairs use continuous physical slopes. Tactical responses can interrupt a patrol.
+
+This is local circulation. A resident does not plan arbitrary trips across an entire tower. The upper collision covers stair flights, landings and supporting decks. The fixture does not certify every wall, furnishing, balcony or a player climb to the roof.
+
+### Reproduce the separate route checks
+
+Run the same optimized example with a fixed upper camera and the normal controller below. These are functional probes. Keep them out of the matched timing set. Use the environment from `discovery.sh` with residents enabled.
+
+```bash
+export MAYBRAID_CROWD=adaptive MAYBRAID_QUARTER_RESIDENTS=on
+export MAYBRAID_FULLSCREEN=1 MAYBRAID_RESOLUTION=1920x1080 MAYBRAID_VISUAL_STYLE=native
+export MAYBRAID_SHADOWS=low MAYBRAID_CANOPY_SHADOWS=proxy MAYBRAID_VSYNC=off MAYBRAID_SKY_PHASE=0.56
+out=$(mktemp -d)
+bin=${CARGO_TARGET_DIR:-target}/perf/examples/quarters
+for spec in 'palm palm-stop palm-observatory' 'exchange lane saffron-home' 'suns sun-cross sun-bridge' 'iron iron-nave iron-bridge'; do
+  read -r kind walk eye <<< "$spec"
+  MAYBRAID_HCSG_QUARTER="$kind" MAYBRAID_QUARTER_ROUTE="$walk" MAYBRAID_QUARTER_OBSERVE="$eye" \
+    "$bin" "$out/$kind-walk" 73 "$walk" > "$out/$kind-walk.log" 2>&1
+done
+MAYBRAID_HCSG_QUARTER=iron MAYBRAID_QUARTER_ROUTE=iron-nave MAYBRAID_QUARTER_OBSERVE=iron-bridge \
+  "$bin" "$out/quiet-walk" 72 iron-nave > "$out/quiet-walk.log" 2>&1
+python3 profiling/urbanization/world-bench/discovery-patrol.py "$out"
+```
+
+[Arrival records](discovery-storeys-patrol.csv) count grounded upper → lower → upper sequences per host. A lone U means the host reached its spawn landing only. The level index is zero-based and names the lower endpoint. The measured rise includes initial spawn clearance of up to 15 cm. In the fixed observer runs, three residents each completed two round trips at Palm Court and Exchange. Three completed one each in the Two Suns drums. The Iron Hall guard spawned above the street but did not complete a patrol during the seed 73 encounter. The same bridge check on seed 72 completed two round trips. Startup camera changes can retire a host before it walks.
 
 ## Native M4 Pro results with the Kin stack
 

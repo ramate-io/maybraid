@@ -25,6 +25,14 @@ impl Plan {
 	pub fn build(&self, q: &mut Quarter) {
 		q.section(Vec3::Z * self.z(), 0., |q| {
 			let y = RISE;
+			q.landings.push(Landing {
+				at: q.origin,
+				rotation: q.rotation,
+				level: 0,
+				levels: 2,
+				rise: RISE,
+				stairs: Stairs::Crossing,
+			});
 			q.block(v(0., y - 0.14, 0.), v(27., 0.28, 4.04), wood(0x995536));
 			for s in [-1., 1.] {
 				q.section(Vec3::ZERO, if s < 0. { PI } else { 0. }, |q| {

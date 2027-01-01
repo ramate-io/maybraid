@@ -199,8 +199,29 @@ pub struct DetailRange {
 	pub parts: std::ops::Range<usize>,
 	pub layer: Detail,
 }
+/// Circulation metadata in the same district-local frame as the finished mesh.
+/// A streamed storey owns the flight above it and its own landing.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Landing {
+	pub at: Vec3,
+	pub rotation: Quat,
+	pub level: u8,
+	pub levels: u8,
+	pub rise: f32,
+	pub stairs: Stairs,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Stairs {
+	Court { deck: CourtDeck, x: f32 },
+	Shop { width: f32 },
+	Crossing,
+	Drum,
+}
+
 #[derive(Debug, Default, PartialEq)]
 pub struct Quarter {
+	pub landings: Vec<Landing>,
 	/// One unobstructed public route in local metres, from entrance to interior.
 	/// Consumers still check each stop against this seed's finished geometry.
 	pub public_walk: Option<[Vec3; 2]>,
