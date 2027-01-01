@@ -94,6 +94,8 @@ impl WumbusColors {
 pub struct WumbusConfig {
 	pub horns: WumbusHornMesh,
 	pub eye: EyeMesh,
+	#[serde(default)]
+	pub snout: WumbusMouthMesh,
 	pub hair: HairMesh,
 	pub clothing: Vec<ClothingMesh>,
 	pub colors: WumbusColors,
@@ -110,6 +112,7 @@ impl WumbusConfig {
 		Self {
 			horns: WumbusHornMesh::None,
 			eye: EyeMesh::Standard,
+			snout: Default::default(),
 			hair: HairMesh::None,
 			clothing: Vec::new(),
 			colors: WumbusColors::default(),

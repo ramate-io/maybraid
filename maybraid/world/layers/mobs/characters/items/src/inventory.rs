@@ -5,7 +5,7 @@
 //! indices (clothing wear order, weapons switch queue, skill-map queue,
 //! Tanz matching priority).
 
-use crate::clothing::Wardrobe;
+use crate::clothing::{ClothingRarity, Wardrobe};
 use bevy::prelude::*;
 use procedural_common::Fnv1a64;
 
@@ -1059,14 +1059,34 @@ impl ItemRng {
 		indices
 	}
 
+	fn cut_index(&mut self, cuts: &[ClothingMesh]) -> usize {
+		let mut draw = self.gen_index(cuts.iter().map(|cut| cut.rarity().roll_weight()).sum());
+		cuts.iter()
+			.position(|cut| {
+				let weight = cut.rarity().roll_weight();
+				if draw < weight {
+					return true;
+				}
+				draw -= weight;
+				false
+			})
+			.expect("nonempty clothing pool")
+	}
+
 	/// One random clothing item (mesh, look, color). Stats roll from identity.
 	pub fn random_clothing_item(&mut self) -> InventoryItem {
-		let mesh = ClothingMesh::KIN[self.gen_index(ClothingMesh::KIN.len())];
+		let mesh = ClothingMesh::KIN[self.cut_index(ClothingMesh::KIN)];
 		self.random_item_for_mesh(mesh)
 	}
 
 	fn random_item_for_mesh(&mut self, mesh: ClothingMesh) -> InventoryItem {
 		let material = *self.choose(ClothingMaterial::VALUES).unwrap_or(&ClothingMaterial::Cloth);
+		// Keep the draw count stable so cut rarity does not reroll the rest of the kit.
+		let material = if mesh.rarity() == ClothingRarity::Common {
+			ClothingMaterial::Cloth
+		} else {
+			material
+		};
 		let color = *self.choose(ItemColor::VALUES).unwrap_or(&ItemColor::Natural);
 		InventoryItem::clothing(mesh, material, color)
 	}
@@ -1077,18 +1097,16 @@ impl ItemRng {
 	}
 
 	fn starter_clothing_for(&mut self, wardrobe: Wardrobe, count: usize) -> Vec<InventoryItem> {
-		let (lowers, uppers, catalog) = match wardrobe {
-			Wardrobe::Kin => {
-				(ClothingKind::STARTER_LOWERS, ClothingKind::STARTER_UPPERS, ClothingMesh::KIN)
-			}
-			Wardrobe::Classic => (
-				&ClothingMesh::FITTED_STARTERS[..2],
-				&ClothingMesh::FITTED_STARTERS[2..],
-				ClothingMesh::FITTED_STARTERS,
-			),
+		let catalog = match wardrobe {
+			Wardrobe::Kin => ClothingMesh::KIN,
+			Wardrobe::Classic => ClothingMesh::FITTED_STARTERS,
 		};
-		let lower = lowers[self.gen_index(lowers.len())];
-		let upper = uppers[self.gen_index(uppers.len())];
+		let mut pick = |pool: &[ClothingMesh]| {
+			let fits: Vec<_> = pool.iter().copied().filter(|m| catalog.contains(m)).collect();
+			fits[self.cut_index(&fits)]
+		};
+		let lower = pick(ClothingKind::STARTER_LOWERS);
+		let upper = pick(ClothingKind::STARTER_UPPERS);
 		let mut items = vec![self.random_item_for_mesh(lower), self.random_item_for_mesh(upper)];
 		let mut remaining: Vec<ClothingMesh> = catalog
 			.iter()
@@ -1097,7 +1115,7 @@ impl ItemRng {
 			.collect();
 		let extra = count.saturating_sub(items.len()).min(remaining.len());
 		for _ in 0..extra {
-			let index = self.gen_index(remaining.len());
+			let index = self.cut_index(&remaining);
 			let mesh = remaining.swap_remove(index);
 			items.push(self.random_item_for_mesh(mesh));
 		}
@@ -1241,6 +1259,36 @@ mod tests {
 			assert_eq!(item.firearm_spec().unwrap().finish, rolled.finish);
 			assert!(item.capture_id_label().unwrap().ends_with(rolled.finish.label()));
 			assert!(item.name().ends_with(rolled.finish.label()));
+		}
+	}
+
+	#[test]
+	fn common_cuts_are_more_frequent_in_starter_kits_and_loot() {
+		for starter in [true, false] {
+			let mut rng = ItemRng::from_seed(99);
+			let mut seen = std::collections::HashMap::new();
+			for _ in 0..1024 {
+				if !starter {
+					*seen.entry(rng.random_clothing_item().mesh().unwrap()).or_insert(0) += 1;
+					continue;
+				}
+				let kit = rng.random_starter_clothing(3);
+				let cuts: Vec<_> = kit.iter().map(|i| i.mesh().unwrap()).collect();
+				assert_eq!(cuts[0].kind(), ClothingKind::Lower);
+				assert_eq!(cuts[1].kind(), ClothingKind::Upper);
+				assert!(!cuts[..2].contains(&cuts[2]));
+				for cut in cuts {
+					*seen.entry(cut).or_insert(0) += 1;
+				}
+			}
+			for cut in [
+				ClothingMesh::ReedTank,
+				ClothingMesh::ReedShorts,
+				ClothingMesh::CicadaWrap,
+				ClothingMesh::CicadaPants,
+			] {
+				assert!(seen[&cut] > seen[&ClothingMesh::ThornTop]);
+			}
 		}
 	}
 

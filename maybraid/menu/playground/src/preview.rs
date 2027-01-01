@@ -367,6 +367,7 @@ pub struct CharacterPreviewPlugin;
 impl Plugin for CharacterPreviewPlugin {
 	fn build(&self, app: &mut App) {
 		add_character_components_host::<ClothingPreview>(app);
+		add_character_components_host::<characters::kin::PlayerRig>(app);
 		if !app.is_plugin_added::<FirearmComponentsPlugin>() {
 			app.add_plugins(FirearmComponentsPlugin);
 		}
@@ -841,16 +842,18 @@ impl CharacterComponents for ClothingPreview {
 
 fn spawn_from_menu(commands: &mut Commands, menu: &CharacterMenu) -> Entity {
 	let config = menu.species_config();
+	let player = config
+		.appearance()
+		.filter(|a| !matches!(a, characters::CharacterAppearance::Braidman(c) if c.kin.is_none()));
 	let root = characters::with_clothed_concept_recipe!(&config, recipe => {
-		spawn_clothed(commands, &recipe)
-	});
-	if let characters::ConceptSpeciesConfig::Braidman(braidman) = &config {
-		if let Some(recipe) = braidman.kin {
-			commands.entity(root).insert(characters::kin::Assemble {
-				recipe: recipe.fitted(&braidman.clothing),
-				hull: config.locomotion_capsule(),
-			});
+		if player.is_some() {
+			spawn_clothed(commands, &characters::kin::PlayerRig::new(&recipe))
+		} else {
+			spawn_clothed(commands, &recipe)
 		}
+	});
+	if let Some(appearance) = player {
+		appearance.attach_kin(commands, root, config.locomotion_capsule());
 	}
 	root
 }

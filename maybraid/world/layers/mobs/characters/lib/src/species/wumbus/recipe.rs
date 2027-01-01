@@ -28,6 +28,7 @@ use lod::scene::LodSceneLevel;
 pub struct Wumbus {
 	pub horns: WumbusHornMesh,
 	pub eye: EyeMesh,
+	pub snout: WumbusMouthMesh,
 	pub hair: HairMesh,
 	pub colors: WumbusColors,
 }
@@ -37,6 +38,7 @@ impl Wumbus {
 		Self {
 			horns: config.horns,
 			eye: config.eye,
+			snout: config.snout,
 			hair: config.hair,
 			colors: config.colors.clone(),
 		}
@@ -116,8 +118,8 @@ impl CharacterComponents for Wumbus {
 			),
 			humanoid::head_feature(
 				CharacterPartSlot::Mouth,
-				WumbusMouthMesh::CanineSnout.label(),
-				WumbusMouthMesh::CanineSnout.path().as_str(),
+				self.snout.label(),
+				self.snout.path().as_str(),
 				AssetNormalization::centroid(0.4),
 				"mouth_socket",
 				humanoid::mouth_socket_local(),

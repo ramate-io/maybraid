@@ -63,6 +63,10 @@ impl ClothingMesh {
 			Self::ThornBottom => &["Thorn Bottom"],
 			Self::BarleyBottom => &["Barley Bottom"],
 			Self::KestrelBottom => &["Kestrel Bottom"],
+			Self::ReedTank => &["Reed Tank"],
+			Self::ReedShorts => &["Reed Shorts"],
+			Self::CicadaWrap => &["Cicada Wrap"],
+			Self::CicadaPants => &["Cicada Pants"],
 		}
 	}
 }

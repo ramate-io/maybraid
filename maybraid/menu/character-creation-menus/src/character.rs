@@ -528,7 +528,8 @@ impl CharacterMenu {
 			ConceptSpecies::Tuberwaber => self.tuberwaber.menu_node(),
 		};
 		if self.inventory.is_some() {
-			let node = omit_clothing_section(node);
+			let node =
+				crate::travelers::controls(self).unwrap_or_else(|| omit_clothing_section(node));
 			let Some(bag) = self.inventory.as_ref() else {
 				return node;
 			};

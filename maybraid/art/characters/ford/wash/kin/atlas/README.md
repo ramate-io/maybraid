@@ -36,11 +36,31 @@ The first command loads all 84 runtime GLBs and shows five species. Use `--membe
 
 The last command enables Kin character creation and generated NPCs in Discovery. See [the game guide](../../../../../../game/README.md) for the route from Home. The Bikanwarda encounter and aquatic spawning retain their existing behavior. The original assembly stays visible if a mesh or kit fails to load.
 
+## Playable Kin
+
+![Five playable Kin in the character gallery](engine/kin-players.png)
+
+[**Brodler in Discovery**](engine/kin-brodler-world.png) · [**Everyday outfits**](engine/kin-everyday.png)
+
+The creator, saved portraits and world player share the same appearance path. The seven travelers use the original painted GLBs. Each has three variants. Brodler horns, Dui nose, Lero snout and the other species’ face selectors choose a variant. The accompanying choices adjust muzzle length, pigment and iris color where supported. The controls expose a subset of the older construction tools. Each variant still has its own sculpted head and adornments.
+
+The player host supplies just the armatures. The existing motion mailbox drives the Kin GPU skin. Each traveler file stores twenty bind pivots, eight bytes of joint indices and weights per vertex, then one region byte per vertex. The GLB vertex order must match. The assembly step removes props, picks layers, applies dyes and marks the hem distances once per look. A short fragment shader step adds piping in bind space.
+
+Rebuild after editing the source GLBs. Run from the repository root with NumPy installed.
+
+```sh
+python3 maybraid/art/characters/ford/wash/kin/travelers.py
+python3 maybraid/art/characters/ford/wash/kin/travelers.py --check
+python3 maybraid/art/relics/everyday.py
+```
+
+Reed pairs a tank with shorts. Cicada pairs a cropped wrap with trousers. Both are common cloth and each piece can be equipped independently. Braidman uses dedicated mesh parts. The other species reuse the painted underlayers, with species-specific fits and dyed hems. Their more elaborate outfits retain each sculpt’s signature outerwear. Starter and loot rolls use weights of 4 for common cuts, 2 for uncommon cuts and 1 for rare cuts. The starter first draws one lower and one upper, then picks a different extra piece. Rarity adds no stat multiplier.
+
 ## Modular Braidman
 
 [parts.py](../parts.py) packs 16 weighted parts into a common bind space. It checks the source GLBs and weights, uses one fixed height across the hair variants and records three wash coefficients for each dyeable vertex. Run `python3 maybraid/art/characters/ford/wash/kin/parts.py --check` after rebuilding. The game needs only the packed data, with no runtime Python dependencies.
 
-The [recipe](../../../../../../world/layers/mobs/characters/lib/src/kin/recipe.rs) persists the face, hair, cape, optional clasp and eight sRGB triples on the Braidman appearance. An absent recipe preserves the classic editor. The 72 combinations share one underlying body and outfit. Eyes, nose and mouth belong to each face. The wardrobe is cosmetic and independent of the bag.
+The [recipe](../../../../../../world/layers/mobs/characters/lib/src/kin/recipe.rs) persists the face, hair, cape, optional clasp and eight sRGB triples on the Braidman appearance. An absent recipe preserves the classic editor. The editor can vary face features, hair and build separately. By default the bag supplies the worn upper and lower cuts. Explicit styling overrides take precedence per layer.
 
 [Assembly](../../../../../../world/layers/mobs/characters/lib/src/kin/parts.rs) uses one indexed mesh per shape. The cache retains up to twelve recently built shapes plus any still in use. Color edits leave the mesh and working pose intact. The shared storage buffer holds twenty transforms and eight linear RGB colors per modular actor. The editor, gallery, Home and player read the same recipe. Generated Braidman NPCs select repeatable example recipes and use the same assembly path.
 

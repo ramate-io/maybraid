@@ -32,17 +32,24 @@ impl SpibmomHeadMesh {
 pub enum SpibmomMouthMesh {
 	#[default]
 	Trunkish,
+	Mumbus,
 }
 
 impl SpibmomMouthMesh {
-	pub const VALUES: &'static [Self] = &[Self::Trunkish];
+	pub const VALUES: &'static [Self] = &[Self::Trunkish, Self::Mumbus];
 
 	pub const fn label(self) -> &'static str {
-		"trunkish"
+		match self {
+			Self::Trunkish => "trunkish",
+			Self::Mumbus => "mumbus",
+		}
 	}
 
 	pub const fn path(self) -> AssetPath {
-		NOSE_TRUNKISH
+		match self {
+			Self::Trunkish => NOSE_TRUNKISH,
+			Self::Mumbus => crate::assets::AssetPath::new("characters/noses/mumbus_nose.glb"),
+		}
 	}
 }
 

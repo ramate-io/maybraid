@@ -16,6 +16,8 @@ struct Painted {
     @builtin(position) clip: vec4<f32>,
     @location(0) color: vec4<f32>,
     @location(1) coverage: f32,
+    @location(2) @interpolate(flat) skin: vec3<f32>,
+    @location(3) waist: vec4<f32>,
 }
 
 @vertex
@@ -33,6 +35,13 @@ fn vertex(v: SkinVertex) -> Painted {
     out.clip = position_world_to_clip(world.xyz);
     out.color = v.color;
     out.coverage = 1.0;
+    out.skin = vec3(0.0);
+    out.waist = vec4(0.0);
+    if v.color.a < 0.0 {
+        let cloth = palettes[offset + 20u];
+        out.skin = cloth[0].xyz;
+        out.waist = vec4(cloth[1].xyz, v.position.y - cloth[0].w);
+    }
     if (tag & 0x80000000u) != 0u {
         // The two arm chains occupy joints 9 through 14. Interpolate
         // coverage across the shoulder seam rather than moving vertices.
@@ -59,5 +68,19 @@ fn vertex(v: SkinVertex) -> Painted {
 @fragment
 fn fragment(v: Painted) -> @location(0) vec4<f32> {
     if v.coverage < 0.5 { discard; }
+    if v.color.a < 0.0 {
+        // Negative alpha carries the signed hem distance. Legs are
+        // centered at -5, torso at -2, outside the pigment channel range.
+        let vest = v.color.a > -3.5;
+        let d = v.color.a + select(5.0, 2.0, vest);
+        if vest && v.waist.w < 0.0 {
+            if v.waist.w > -0.008 { return vec4(0.68, 0.34, 0.11, 1.0); }
+            return vec4(v.waist.rgb, 1.0);
+        }
+        if d < 0.0 { return vec4(v.skin, 1.0); }
+        if d < 0.006 { return vec4(0.92, 0.67, 0.32, 1.0); }
+        if d < 0.011 { return vec4(0.092, 0.045, 0.078, 1.0); }
+        return vec4(v.color.rgb, 1.0);
+    }
     return v.color;
 }

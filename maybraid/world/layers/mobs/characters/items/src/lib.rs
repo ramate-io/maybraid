@@ -26,7 +26,9 @@ pub mod tanz;
 
 mod menu_traits;
 
-pub use clothing::{ClothingColor, ClothingHost, ClothingKind, ClothingMesh, ClothingSlot};
+pub use clothing::{
+	ClothingColor, ClothingHost, ClothingKind, ClothingMesh, ClothingRarity, ClothingSlot,
+};
 pub use clothing_material::{ClothingMaterial, ClothingMaterialChoice};
 pub use clothing_roll::{generate_clothing_stats, ClothingBuff, ClothingPriors};
 pub use drop::{

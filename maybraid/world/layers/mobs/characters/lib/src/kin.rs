@@ -13,7 +13,9 @@ mod recipe;
 pub use parts::{pose_mesh, Assemble};
 pub use recipe::*;
 mod runtime;
+mod travelers;
 pub use runtime::{FirstPersonArms, KinAnimated};
+pub use travelers::PlayerRig;
 
 use crate::{ConceptSpecies, LocomotionCapsule};
 
@@ -66,6 +68,9 @@ impl Plugin for KinPreviewPlugin {
 		bevy::asset::embedded_asset!(app, "kin/skin.wesl");
 		app.init_asset::<gpu::Binding>()
 			.init_asset_loader::<gpu::Loader>()
+			.init_asset::<travelers::Fit>()
+			.init_asset_loader::<travelers::Loader>()
+			.add_systems(Update, travelers::assemble.before(runtime::bind))
 			.init_asset::<parts::Kit>()
 			.init_asset_loader::<parts::KitLoader>()
 			.add_systems(Update, parts::assemble.before(runtime::bind))

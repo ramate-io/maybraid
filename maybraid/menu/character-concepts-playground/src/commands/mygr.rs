@@ -19,6 +19,8 @@ pub enum Mygr {
 #[derive(Clone, Args)]
 #[command(rename_all = "kebab-case")]
 pub struct PreviewArgs {
+	#[arg(long, value_enum, default_value_t = characters::species::mygr::MygrMouthMesh::CanineSnout)]
+	pub snout: characters::species::mygr::MygrMouthMesh,
 	#[arg(long, value_enum, default_value_t = EyeMesh::Standard)]
 	pub eye: EyeMesh,
 
@@ -62,7 +64,13 @@ impl PreviewArgs {
 		colors.skin = self.skin;
 		colors.eyes = self.eyes;
 		ConceptPreviewConfig::mygr_with_animation(
-			MygrConfig { eye: self.eye, hair: self.hair, clothing: self.clothing, colors },
+			MygrConfig {
+				eye: self.eye,
+				snout: self.snout,
+				hair: self.hair,
+				clothing: self.clothing,
+				colors,
+			},
 			self.animation,
 		)
 	}

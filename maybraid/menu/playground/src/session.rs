@@ -165,10 +165,10 @@ fn persist_character(
 	let appearance = menu.appearance();
 	let inventory = if menu.is_create() {
 		let wardrobe = match &appearance {
-			characters::CharacterAppearance::Braidman(config) if config.kin.is_some() => {
-				Wardrobe::Kin
+			characters::CharacterAppearance::Braidman(config) if config.kin.is_none() => {
+				Wardrobe::Classic
 			}
-			_ => Wardrobe::Classic,
+			_ => Wardrobe::Kin,
 		};
 		// Retry a failed save with exactly the same grant for this character.
 		let mut rng = ItemRng::from_seed(id.0 as u64 ^ (id.0 >> 64) as u64);
@@ -601,7 +601,7 @@ mod tests {
 		menu.braidman.kin = Some(characters::kin::KinRecipe::dressed());
 		menu.name = "Fern".into();
 		assert!(menu.inventory.as_ref().unwrap().items.is_empty());
-		for (species, kin) in [(ConceptSpecies::Brodler, false), (ConceptSpecies::Braidman, true)] {
+		for species in [ConceptSpecies::Brodler, ConceptSpecies::Braidman] {
 			assert!(menu.apply(MenuEvent::SetSpecies(species)));
 			let id = CharacterId::new();
 			let mut world = World::new();
@@ -614,8 +614,7 @@ mod tests {
 			let grant = world.remove_resource::<SpinRevealItems>().ok_or("missing grant")?;
 			assert_eq!(grant.0, bag.items);
 			assert_eq!(bag.worn_items().count(), 2);
-			assert!(bag.items.iter().filter_map(InventoryItem::mesh).all(|mesh| mesh.is_kin()
-				&& (kin || character_items::ClothingMesh::FITTED_STARTERS.contains(&mesh))));
+			assert!(bag.items.iter().filter_map(InventoryItem::mesh).all(|mesh| mesh.is_kin()));
 			assert_eq!(world.resource::<super::ActiveCharacter>().id, id);
 
 			assert!(bag.unequip(0));

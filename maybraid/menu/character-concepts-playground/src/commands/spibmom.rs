@@ -22,6 +22,8 @@ pub enum Spibmom {
 #[derive(Clone, Args)]
 #[command(rename_all = "kebab-case")]
 pub struct PreviewArgs {
+	#[arg(long, value_enum, default_value_t = characters::species::spibmom::SpibmomMouthMesh::Trunkish)]
+	pub snout: characters::species::spibmom::SpibmomMouthMesh,
 	#[arg(long, value_enum, default_value_t = EyeMesh::Standard)]
 	pub eye: EyeMesh,
 
@@ -81,7 +83,13 @@ impl PreviewArgs {
 		colors.crown = self.crown;
 		colors.spine = self.spine;
 		ConceptPreviewConfig::spibmom_with_animation(
-			SpibmomConfig { eye: self.eye, hair: self.hair, clothing: self.clothing, colors },
+			SpibmomConfig {
+				eye: self.eye,
+				snout: self.snout,
+				hair: self.hair,
+				clothing: self.clothing,
+				colors,
+			},
 			self.animation,
 		)
 	}

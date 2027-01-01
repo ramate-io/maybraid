@@ -37,6 +37,7 @@ const ARMS_ONLY: u32 = 1 << 31;
 #[derive(Component)]
 pub struct KinAnimated {
 	modular: bool,
+	grip: Vec3,
 	// Consumed once per render, so holstering never freezes the last grip.
 	hands: Option<HandPose>,
 	footwork: Option<Box<Footwork>>,
@@ -66,9 +67,9 @@ impl KinAnimated {
 		}
 	}
 
-	/// Right hand in the normalized bind space of the Braidman model.
+	/// Right hand in the normalized bind space of this model.
 	pub fn grip(&self) -> Vec3 {
-		self.matrices[11].transform_point3(Vec3::new(-0.203, 0.56, 0.09))
+		self.matrices[11].transform_point3(self.grip)
 	}
 }
 
@@ -125,7 +126,8 @@ pub(super) fn bind(
 		};
 		commands.entity(entity).insert((
 			KinAnimated {
-				modular: req.species == ConceptSpecies::Braidman,
+				modular: req.species.family() == crate::ConceptSpeciesFamily::Humanoid,
+				grip: binding.pivots[11],
 				hands: None,
 				footwork: None,
 				body,
@@ -254,6 +256,7 @@ mod tests {
 					Request { species: ConceptSpecies::Braidman, member: 0, binding: None },
 					KinAnimated {
 						modular: false,
+						grip: Vec3::ZERO,
 						hands: None,
 						footwork: None,
 						body: Entity::PLACEHOLDER,

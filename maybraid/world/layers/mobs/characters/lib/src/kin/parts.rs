@@ -133,6 +133,19 @@ fn fit_face([x, y, z]: [f32; 3], shape: Shape) -> [f32; 3] {
 }
 
 const STYLES: &[u8] = include_bytes!("../../../../../../../assets/characters/kin/braidman.styles");
+const EVERYDAY: &[u8] =
+	include_bytes!("../../../../../../../assets/characters/kin/braidman.everyday");
+// The first eight garments precede the hair and beard pack. Everyday
+// garments follow it, then the exposed torso and legs.
+const TORSO: usize = 34;
+const LEGS: usize = 35;
+fn garment_slot(index: usize) -> usize {
+	if index < 8 {
+		16 + index
+	} else {
+		30 + index - 8
+	}
+}
 const WEAR: &[u8] = include_bytes!("../../../../../../../assets/characters/kin/braidman.wear");
 
 impl Part {
@@ -174,7 +187,7 @@ impl Part {
 }
 
 impl Cut {
-	/// Bind-pose garment for inventory capture and ground piles. The eight
+	/// Bind-pose garment for inventory capture and ground piles. The
 	/// wear parts contain baked colors, independent of the actor’s dye channels.
 	pub fn garment_mesh(garment: character_items::ClothingMesh) -> Option<Mesh> {
 		use character_items::ClothingKind;
@@ -183,7 +196,11 @@ impl Cut {
 		static PARTS: std::sync::OnceLock<Result<Vec<Part>, Error>> = std::sync::OnceLock::new();
 		let parts = PARTS.get_or_init(|| {
 			let mut r = Cursor::new(WEAR);
-			(0..8).map(|_| Part::read(&mut r)).collect()
+			let mut daily = Cursor::new(EVERYDAY);
+			(0..8)
+				.map(|_| Part::read(&mut r))
+				.chain((0..4).map(|_| Part::read(&mut daily)))
+				.collect()
 		});
 		let part = parts.as_ref().ok()?.get(index)?;
 		let mut mesh = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default());
@@ -295,6 +312,13 @@ impl Kit {
 		if styles.position() != STYLES.len() as u64 {
 			return Err(invalid());
 		}
+		let mut daily = Cursor::new(EVERYDAY);
+		for _ in 0..6 {
+			parts.push(Part::read(&mut daily)?);
+		}
+		if daily.position() != EVERYDAY.len() as u64 {
+			return Err(invalid());
+		}
 		Ok(Self { pivots, parts })
 	}
 
@@ -317,8 +341,8 @@ impl Kit {
 		for slot in [
 			0,
 			1,
-			2,
-			3,
+			if lower >= Cut::Reed as usize { LEGS } else { 2 },
+			if upper >= Cut::Reed as usize { TORSO } else { 3 },
 			5 + shape.face as usize,
 			match shape.hair {
 				_ if hood => usize::MAX,
@@ -336,13 +360,13 @@ impl Kit {
 				Beard::Pointed => 28,
 				Beard::Full => 29,
 			},
-			if upper == 0 { 11 + shape.cape as usize } else { 14 + 2 * upper },
+			if upper == 0 { 11 + shape.cape as usize } else { garment_slot(2 * (upper - 1)) },
 			if upper == 0 && shape.clasp != Clasp::None {
 				13 + shape.clasp as usize
 			} else {
 				usize::MAX
 			},
-			if lower == 0 { usize::MAX } else { 15 + 2 * lower },
+			if lower == 0 { usize::MAX } else { garment_slot(2 * (lower - 1) + 1) },
 		] {
 			if slot == usize::MAX {
 				continue;
@@ -350,7 +374,7 @@ impl Kit {
 			let part = &self.parts[slot];
 			let base = points.len() as u32;
 			if (5..=7).contains(&slot)
-				|| slot >= 27
+				|| (27..=29).contains(&slot)
 				|| (matches!(slot, 8..=10 | 16 | 24..=26) && shape.head_size != Volume::default())
 			{
 				let anchor = self.pivots[2];
@@ -365,7 +389,7 @@ impl Kit {
 					let t = ((p.y - anchor.y + 0.04) / 0.12).clamp(0., 1.);
 					(p + (p - anchor) * (0.24 * t * shape.head_size.amount())).to_array()
 				}));
-			} else if matches!(slot, 0 | 2 | 3 | 11..=23)
+			} else if matches!(slot, 0 | 2 | 3 | 11..=23 | 30..=35)
 				&& [shape.belly, shape.chest, shape.hips, shape.butt, shape.back]
 					.iter()
 					.any(|v| *v != Volume::default())
@@ -374,7 +398,17 @@ impl Kit {
 			} else {
 				points.extend_from_slice(&part.positions);
 			}
-			colors.extend_from_slice(&part.colors);
+			if slot == 0 && upper >= Cut::Reed as usize {
+				// The arms share the coat's sleeve dye channel on covered cuts.
+				colors.extend(part.colors.iter().copied().map(|mut col| {
+					if col[3] == 4.0 {
+						col[3] = 2.0;
+					}
+					col
+				}));
+			} else {
+				colors.extend_from_slice(&part.colors);
+			}
 			records.extend_from_slice(&part.records);
 			indices.extend(part.indices.iter().map(|i| base + i));
 		}
@@ -503,7 +537,7 @@ mod tests {
 		.unwrap();
 		for (slot, &item) in ClothingMesh::KIN.iter().enumerate() {
 			let icon = Cut::garment_mesh(item).unwrap();
-			let part = &kit.parts[16 + slot];
+			let part = &kit.parts[garment_slot(slot)];
 			assert_eq!(icon.count_vertices(), part.positions.len());
 			assert_eq!(icon.indices().unwrap().len(), part.indices.len());
 			assert!(part.colors.iter().all(|rgba| rgba[3] == 1.));

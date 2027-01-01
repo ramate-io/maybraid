@@ -29,13 +29,19 @@ const HEAD_RIG_SOCKET_SCALE: f32 = 2.0;
 #[derive(Component, Clone, PartialEq)]
 pub struct Spibmom {
 	pub eye: EyeMesh,
+	pub snout: SpibmomMouthMesh,
 	pub hair: HairMesh,
 	pub colors: SpibmomColors,
 }
 
 impl Spibmom {
 	pub fn from_config(config: &SpibmomConfig) -> Self {
-		Self { eye: config.eye, hair: config.hair, colors: config.colors.clone() }
+		Self {
+			eye: config.eye,
+			snout: config.snout,
+			hair: config.hair,
+			colors: config.colors.clone(),
+		}
 	}
 }
 
@@ -113,8 +119,8 @@ impl CharacterComponents for Spibmom {
 			),
 			humanoid::head_feature(
 				CharacterPartSlot::Nose,
-				SpibmomMouthMesh::Trunkish.label(),
-				SpibmomMouthMesh::Trunkish.path().as_str(),
+				self.snout.label(),
+				self.snout.path().as_str(),
 				AssetNormalization::centroid(0.2),
 				"nose_socket",
 				Transform::from_translation(Vec3::new(0.0, -0.1, 0.1)),

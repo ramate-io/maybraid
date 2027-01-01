@@ -32,17 +32,24 @@ impl WumbusHeadMesh {
 pub enum WumbusMouthMesh {
 	#[default]
 	CanineSnout,
+	Bovine,
 }
 
 impl WumbusMouthMesh {
-	pub const VALUES: &'static [Self] = &[Self::CanineSnout];
+	pub const VALUES: &'static [Self] = &[Self::CanineSnout, Self::Bovine];
 
 	pub const fn label(self) -> &'static str {
-		"canine-snout"
+		match self {
+			Self::CanineSnout => "canine-snout",
+			Self::Bovine => "bovine",
+		}
 	}
 
 	pub const fn path(self) -> AssetPath {
-		MOUTH_CANINE_SNOUT
+		match self {
+			Self::CanineSnout => MOUTH_CANINE_SNOUT,
+			Self::Bovine => crate::assets::AssetPath::new("characters/snouts/cow.glb"),
+		}
 	}
 }
 

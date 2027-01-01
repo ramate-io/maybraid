@@ -34,15 +34,17 @@ pub enum LeroMouthMesh {
 	#[default]
 	Lerodon,
 	Robrek,
+	Hook,
 }
 
 impl LeroMouthMesh {
-	pub const VALUES: &'static [Self] = &[Self::Lerodon, Self::Robrek];
+	pub const VALUES: &'static [Self] = &[Self::Lerodon, Self::Robrek, Self::Hook];
 
 	pub const fn label(self) -> &'static str {
 		match self {
 			Self::Lerodon => "lerodon",
 			Self::Robrek => "robrek",
+			Self::Hook => "hook",
 		}
 	}
 
@@ -50,6 +52,7 @@ impl LeroMouthMesh {
 		match self {
 			Self::Lerodon => SNOUT_LERODON,
 			Self::Robrek => SNOUT_ROBREK,
+			Self::Hook => crate::assets::AssetPath::new("characters/snouts/hook_beak.glb"),
 		}
 	}
 }
