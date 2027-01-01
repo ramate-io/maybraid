@@ -8,6 +8,7 @@ mod palm;
 mod pebble;
 pub mod planting;
 pub mod port;
+mod residents;
 mod shells;
 mod vane;
 use bevy::prelude::*;
@@ -688,6 +689,7 @@ fn stream(
 	let root = kit.place(&mut commands, at, &q, plan.kind, &mut district.palette);
 	commands.entity(root).insert(ChildOf(owner));
 	planting::place(&mut commands, root, at, plan.kind, &q);
+	residents::populate(&mut commands, root, at, plan.kind, plan.seed, q);
 	district.root = Some(root);
 	district.select_interiors(&mut commands, &mut kit, at, local);
 	commands.entity(owner).insert(district);

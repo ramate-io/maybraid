@@ -83,6 +83,15 @@ impl Plugin for DistrictPlugin {
 			ExtractResourcePlugin::<Scene>::default(),
 		));
 		app.add_systems(PostUpdate, super::stream.after(TransformSystems::Propagate));
+		app.add_systems(
+			Update,
+			super::residents::street_support
+				.after(mob_scenes::MobSceneSystems::Fulfill)
+				.before(mob_scenes::MobSceneSystems::Surface),
+		);
+		if std::env::var_os("MAYBRAID_HCSG_QUARTER").is_some() {
+			app.add_systems(Last, super::residents::audit);
+		}
 		let prime = cfg!(target_os = "macos")
 			&& std::env::var_os("MAYBRAID_QUARTER_ROUTE").is_some()
 			&& std::env::var_os("MAYBRAID_QUARTER_NO_PRIME").is_none();

@@ -201,6 +201,9 @@ pub struct DetailRange {
 }
 #[derive(Debug, Default, PartialEq)]
 pub struct Quarter {
+	/// One unobstructed public route in local metres, from entrance to interior.
+	/// Consumers still check each stop against this seed's finished geometry.
+	pub public_walk: Option<[Vec3; 2]>,
 	pub trees: Vec<Vec3>,
 	pub saplings: Vec<Vec3>,
 	pub parts: Vec<Instance>,

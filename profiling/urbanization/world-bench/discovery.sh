@@ -28,3 +28,4 @@ for site in suns iron exchange palm; do
     done
 done
 python3 "$(dirname "$0")/discovery.py" "$out" | tee "$out/summary.csv"
+python3 "$(dirname "$0")/discovery-residents.py" "$out" | tee "$out/residents.csv"

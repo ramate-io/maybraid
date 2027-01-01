@@ -12,6 +12,7 @@ pub(super) fn build(q: &mut Quarter, seed: u32) {
 	let plan = crossing::Plan::new(seed);
 	let bays = plan.bays;
 	let len = bays as f32 * 5.;
+	q.public_walk = Some([v(-1.4, 0., len * 0.46), v(-1.4, 0., -len * 0.46)]);
 	q.block(v(0., -2.53, 0.), v(61., 5., 74.), flagstone(0x98745b));
 	q.block(v(0., -0.26, 0.), v(40., 0.52, len + 2.), flagstone(0xd5b585));
 	for side in [-1., 1.] {

@@ -33,6 +33,7 @@ fn linen(tint: u32) -> u32 {
 pub(super) fn build(q: &mut Quarter, seed: u32) {
 	let h = SeededHash::new(seed);
 	q.block(vec3(0., -3., 0.), vec3(166., 6., 166.), flagstone(0xd6bb91));
+	q.public_walk = Some([vec3(4.4, 0., 32.), vec3(4.4, 0., -20.)]);
 	collection::boulevard(q);
 	loom::boulevard(q, h);
 	q.view("palm-plan", vec3(0., 246., 4.), vec3(0., 0., 0.), 0.76);
