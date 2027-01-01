@@ -118,10 +118,17 @@ impl BuildingComponents for DyeHouse {
 			vermilion: paint(RECIPE_WOOD, 0xb73217, 0xf88231),
 			cloth: dyes.map(|dye| paint(RECIPE_FABRIC, dye, 0xffdc88)),
 		};
+		// Move the wind tower and the solid gallery bay beneath it together.
+		// The offset tower opposite the wheel remains the most common roofline.
+		let tower = match hash.unit(404) {
+			n if n < 0.5 => -1.,
+			n if n < 0.75 => 0.,
+			_ => 1.,
+		};
 		let mut frame = Frame::default();
 		frame.workshop(&colors, hash);
-		frame.gallery(&colors, SeededHash::new(self.seed));
-		frame.wind_tower(&colors);
+		frame.gallery(&colors, hash, tower);
+		frame.wind_tower(&colors, tower);
 		frame.wheel(&colors);
 		frame.layers(level)
 	}
@@ -131,6 +138,40 @@ impl BuildingComponents for DyeHouse {
 mod tests {
 	use super::*;
 	use crate::{ground::tests::FlatGround, PadForm};
+
+	#[test]
+	fn pier_and_tower_variants_fit_the_same_bank() {
+		let mut pairs = std::collections::BTreeSet::new();
+		for seed in 0..128 {
+			let mill = DyeHouse::build(&Bank { at: Vec3::ZERO, seed }).unwrap();
+			let layers = mill.panel_nodes_for_level(LodSceneLevel::Medium);
+			let structure = &layers.labeled[&"structure".into()];
+			// Rectangle kit origins sit on the left, river-facing corner.
+			let member = |width: f32, depth: f32| {
+				let p = structure
+					.iter()
+					.map(|n| n.placement)
+					.find(|p| p.scale.x == width && p.scale.z == depth)
+					.unwrap();
+				p.translation.x + p.scale.x * 0.5
+			};
+			let tower = member(3.9, 3.9);
+			let support = member(4.26, 4.32);
+			assert!((tower - support).abs() + 1.95 <= 2.13);
+			let pier = structure.iter().map(|n| n.placement).find(|p| p.scale.z == 2.38).unwrap();
+			let left = pier.translation.x;
+			let right = left + pier.scale.x;
+			// Two clear metres in front of the second arch, with the far
+			// end short of the wheel paddles.
+			assert!(left <= -2.8 && right >= -0.8 && right < 5.16 - 2.7);
+			let short = left > -6.;
+			pairs.insert((tower.round() as i32, short));
+			if seed == 73 {
+				assert!((tower + 4.65).abs() < 0.001 && !short);
+			}
+		}
+		assert_eq!(pairs.len(), 6);
+	}
 
 	#[test]
 	fn mill_race_stays_beyond_the_dry_pad() -> anyhow::Result<()> {

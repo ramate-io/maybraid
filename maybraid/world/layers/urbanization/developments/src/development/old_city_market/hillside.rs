@@ -122,6 +122,17 @@ pub(crate) fn plan(
 	center: Vec2,
 	seed: u32,
 ) -> Option<(OldCityMarket, Vec<PadPlan>)> {
+	layout(ground, center, seed, false)
+}
+
+pub(crate) const FLIGHT_HALF_WIDTH: f32 = 1.04;
+
+pub(crate) fn layout(
+	ground: &mut impl SiteGround,
+	center: Vec2,
+	seed: u32,
+	hollow: bool,
+) -> Option<(OldCityMarket, Vec<PadPlan>)> {
 	let across = height(ground, center + Vec2::X * 32.)? - height(ground, center - Vec2::X * 32.)?;
 	let along = height(ground, center + Vec2::Y * 32.)? - height(ground, center - Vec2::Y * 32.)?;
 	// Keep the existing stair streets on a simple, north-rising grade.
@@ -204,7 +215,7 @@ pub(crate) fn plan(
 		let (y, z) = (levels[a], levels[b]);
 		let landing = ((y + z) * 0.5).max(height(ground, mid)? + 0.32);
 		let floor = &mut nodes[index[a]?].terrace.building.paving;
-		let route = pave(floor, p, q, [y, landing, z], width)?;
+		let route = pave(floor, p, q, [y, landing, z], width, hollow)?;
 		pads.push(PadPlan::graded_polyline(
 			&[p, mid, q],
 			&[y - 0.7, landing - 0.7, z - 0.7],
@@ -214,7 +225,7 @@ pub(crate) fn plan(
 		occupied.push(Lot { p: mid, front: dir, half: vec2(len * 0.5 + 0.6, width * 0.82) });
 		routes.push(DevelopmentEdge::new(index[a]?, index[b]?, route));
 	}
-	fit_shops(ground, seed, &routes, &mut nodes, &mut occupied, &mut pads)?;
+	fit_shops(ground, seed, &routes, &mut nodes, &mut occupied, &mut pads, hollow)?;
 	let extent = vec2(49., 45.);
 	let bounds = Aabb3d::from_min_max(
 		vec3(center.x - extent.x, low - 3., center.y - extent.y),
@@ -235,6 +246,7 @@ fn pave(
 	q: Vec2,
 	[y, landing, z]: [f32; 3],
 	width: f32,
+	hollow: bool,
 ) -> Option<OldCityMarketCorridor> {
 	let len = p.distance(q);
 	let dir = (q - p) / len;
@@ -242,7 +254,14 @@ fn pave(
 	let mut path = vec![p];
 	let mut heights = vec![y];
 	let apron = 1.55;
-	let half = 1.28;
+	// On a steep occupied street the walker can hit two risers at once.
+	// Borrow space from the landing, keeping its centre at the shop door.
+	// Leave the original 18 cm risers and full landing on ordinary grades.
+	let rise = (landing - y).abs().max((landing - z).abs());
+	let run = len * 0.5 - apron;
+	let steep = hollow && run - 1.28 < (rise / 0.18).ceil() * 0.35;
+	let riser = if steep { 0.197 } else { 0.18 };
+	let half = if steep { (run - (rise / riser).ceil() * 0.35).clamp(0.52, 1.28) } else { 1.28 };
 	let bottom = y.min(z) - 2.;
 
 	let mut span = |l: f32, r: f32, top: f32| {
@@ -250,7 +269,16 @@ fn pave(
 			p + dir * ((l + r) * 0.5),
 			top,
 			bottom,
-			vec2(width * 2., r - l + 0.012),
+			// At a fork the inside corner of a full-width tread can
+			// cover the opposite flight. Keep the central shop landing wide.
+			vec2(
+				if hollow && (l >= len * 0.5 + half - 0.01 || r <= len * 0.5 - half + 0.01) {
+					FLIGHT_HALF_WIDTH * 2.
+				} else {
+					width * 2.
+				},
+				r - l + 0.012,
+			),
 			yaw,
 		))
 	};
@@ -260,7 +288,7 @@ fn pave(
 	for (l, r, from, to) in
 		[(apron, len * 0.5 - half, y, landing), (len * 0.5 + half, len - apron, landing, z)]
 	{
-		let n = ((to - from).abs() / 0.18).ceil().max(1.);
+		let n = ((to - from).abs() / riser).ceil().max(1.);
 		if (r - l) / n < 0.225 {
 			return None;
 		}
@@ -289,6 +317,7 @@ fn fit_shops(
 	nodes: &mut [OldCityMarketSite],
 	occupied: &mut Vec<Lot>,
 	pads: &mut Vec<PadPlan>,
+	hollow: bool,
 ) -> Option<()> {
 	// A door opens onto a level landing. Test both sides against every
 	// route and the actual rotated envelopes of previously accepted shops.
@@ -349,9 +378,11 @@ fn fit_shops(
 			let n = ((highest - y) / 0.18).ceil().max(1.);
 			for j in 0..n as usize {
 				let u = (j + 1) as f32 / n;
-				let depth = 0.84 / n;
+				// Preserve the top landing. Give a rising street at least a full
+				// stride per step so two risers cannot block the same footfall.
+				let depth = (0.84_f32 / n).max(if hollow { 0.365 } else { 0. });
 				let step =
-					at - front.perp() * (footprint.y * 0.5 + 0.84 - (j as f32 + 0.5) * depth);
+					at - front.perp() * (footprint.y * 0.5 + n * depth - (j as f32 + 0.5) * depth);
 				floor.push(slab(
 					step,
 					y + (highest - y) * u + 0.012,

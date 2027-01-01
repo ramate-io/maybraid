@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-13 -12 26 26" width="650" height="650" role="img">
+<title>Reliquary • Seed 6 • Hall</title>
+<rect x="-60" y="-50" width="120" height="130" fill="#0e1925"/>
+<circle cx="0" cy="0" r="14.5" fill="#2c3d49"/>
+<circle r="14.5" fill="none" stroke="#f3dfb8" stroke-width="0.26"/>
+<rect x="-7.1" y="-7.699999999999999" width="1.5" height="2.2" fill="#142434"/>
+<rect x="-7.1" y="-1.1" width="1.5" height="2.2" fill="#142434"/>
+<rect x="-7.1" y="5.5" width="1.5" height="2.2" fill="#142434"/>
+<path d="M-5.62 11.1 A12.5 12.5 0 0 1 -8.85 -8.84" fill="none" stroke="#926536" stroke-width="2.95" stroke-linecap="round" stroke-linejoin="round" />
+<path d="M-5.62 11.1 A12.5 12.5 0 0 1 -8.85 -8.84" fill="none" stroke="#f1b05d" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray=".38 .35"/>
+<rect x="5.6" y="-7.699999999999999" width="1.5" height="2.2" fill="#142434"/>
+<rect x="5.6" y="-1.1" width="1.5" height="2.2" fill="#142434"/>
+<rect x="5.6" y="5.5" width="1.5" height="2.2" fill="#142434"/>
+<path d="M5.62 11.1 A12.5 12.5 0 0 0 8.85 -8.84" fill="none" stroke="#926536" stroke-width="2.95" stroke-linecap="round" stroke-linejoin="round" />
+<path d="M5.62 11.1 A12.5 12.5 0 0 0 8.85 -8.84" fill="none" stroke="#f1b05d" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray=".38 .35"/>
+<circle cx="0" cy="-6" r="4.18" fill="#f3dfb8"/>
+<circle cx="0" cy="-6" r="3.81" fill="#266c7d"/>
+<text x="0" y="-5.728" text-anchor="middle" font-family="system-ui,sans-serif" font-size="0.85" font-weight="600" fill="#fff2d7">Basin</text>
+<rect x="-6" y="8.63" width="7.11" height="0.74" fill="#0e1925"/>
+<rect x="3.6299999999999994" y="8.63" width="2.37" height="0.74" fill="#0e1925"/>
+<rect x="1.02" y="8.525" width="0.18" height="0.95" fill="#f1b05d"/>
+<rect x="3.54" y="8.525" width="0.18" height="0.95" fill="#f1b05d"/>
+<circle cx="-2.445" cy="9.87" r="0.44" fill="#f1b05d"/>
+<rect x="-6" y="4.6" width="2.2300000000000004" height="0.74" fill="#0e1925"/>
+<rect x="-1.25" y="4.6" width="7.25" height="0.74" fill="#0e1925"/>
+<rect x="-3.8599999999999994" y="4.495" width="0.18" height="0.95" fill="#f1b05d"/>
+<rect x="-1.3399999999999999" y="4.495" width="0.18" height="0.95" fill="#f1b05d"/>
+<circle cx="2.375" cy="5.84" r="0.44" fill="#f1b05d"/>
+<rect x="-6" y="-1.4" width="7.05" height="0.74" fill="#0e1925"/>
+<rect x="3.5700000000000003" y="-1.4" width="2.4299999999999997" height="0.74" fill="#0e1925"/>
+<rect x="0.9600000000000001" y="-1.505" width="0.18" height="0.95" fill="#f1b05d"/>
+<rect x="3.4800000000000004" y="-1.505" width="0.18" height="0.95" fill="#f1b05d"/>
+<circle cx="-2.4749999999999996" cy="-0.16000000000000003" r="0.44" fill="#f1b05d"/>
+<path d="M0 12V11.6H2.37V8.14V7.45H-2.51V4.109999999999999V3.1H2.31V-1.8900000000000001" fill="none" stroke="#76e5da" stroke-width="0.14" stroke-linecap="round" stroke-linejoin="round" />
+<path d="M-12 0H-9V3.1H9V0H12" fill="none" stroke="#76e5da" stroke-width="0.1" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray=".38 .35"/>
+<text x="0" y="13.374" text-anchor="middle" font-family="system-ui,sans-serif" font-size="0.7" font-weight="600" fill="#fff2d7">From the bridge</text>
+</svg>

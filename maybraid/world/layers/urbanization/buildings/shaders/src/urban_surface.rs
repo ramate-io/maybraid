@@ -103,6 +103,8 @@ pub struct UrbanSurfaceUniform {
 	pub rasters: [[Vec4; MATERIAL_RASTER_WIDTH]; MATERIAL_RASTER_CHANNELS],
 	pub kind: u32,
 	pub _pad: UVec3,
+	/// XYZ site datum and reciprocal width. Zero disables the district map.
+	pub site: Vec4,
 }
 
 impl UrbanSurfaceUniform {
@@ -158,6 +160,7 @@ impl UrbanSurfaceUniform {
 			rasters,
 			kind: kind.as_u32(),
 			_pad: UVec3::ZERO,
+			site: Vec4::ZERO,
 		}
 	}
 }
@@ -166,11 +169,15 @@ impl UrbanSurfaceUniform {
 pub struct UrbanSurfaceMaterial {
 	#[uniform(0)]
 	pub params: UrbanSurfaceUniform,
+	/// One static two-channel map shared by all surfaces in a district.
+	#[texture(1)]
+	#[sampler(2)]
+	pub district: Option<Handle<Image>>,
 }
 
 impl UrbanSurfaceMaterial {
 	pub fn from_material_ref(material_ref: &MaterialRef) -> Self {
-		Self { params: UrbanSurfaceUniform::from_material_ref(material_ref) }
+		Self { params: UrbanSurfaceUniform::from_material_ref(material_ref), district: None }
 	}
 }
 

@@ -10,11 +10,95 @@ const SUN: u32 = 0xffbb48;
 const BUFF: u32 = 0xe8cc99;
 
 pub(super) fn build(q: &mut Quarter, seed: u32) {
+	tower(q, seed, false)
+}
+
+pub(super) fn walkable(q: &mut Quarter, seed: u32) {
+	let hand = if SeededHash::new(seed).unit(819) < 0.5 { -1. } else { 1. };
+	tower(q, seed, true);
+	let h = 8.345;
+	let timber = wood(0x623a29);
+	let cut = stone(0x998878);
+	q.block(vec3(0., 7.255, 0.), vec3(10.62, 1.57, 6.7), stone(0x9b8d78));
+	q.block(vec3(0., 8.006, 0.), vec3(12.04, 0.28, 10.08), timber);
+	// Four strips around the original tile dais, flush with its surface.
+	for s in [-1., 1.] {
+		q.block(vec3(0., h - 0.1, s * 4.115), vec3(11.9, 0.20, 1.85), wood(0xa57351));
+		q.block(vec3(s * 5.145, h - 0.1, 0.), vec3(1.61, 0.2, 6.38), wood(0xa57351));
+		for x in [-4.67, -2.34, 0., 2.34, 4.67] {
+			q.beam(vec3(x, 6.53, s * 3.35), vec3(x, 7.91, s * 4.88), 0.24, timber);
+		}
+	}
+	let rail = |q: &mut Quarter, a: Vec3, b: Vec3| {
+		let n = (a.distance(b) / 1.23).ceil() as usize;
+		for i in 0..=n {
+			let p = a.lerp(b, i as f32 / n as f32);
+			q.block(p + Vec3::Y * 0.49, vec3(0.103, 1., 0.103), timber);
+		}
+		for y in [0.35, 0.88, 1.] {
+			q.beam(
+				a + Vec3::Y * y,
+				b + Vec3::Y * y,
+				if y == 1. { 0.116 } else { 0.065 },
+				if y == 1. { lacquer(0x863d2b) } else { timber },
+			);
+		}
+	};
+	let pt = |x: f32, y: f32, z: f32| vec3(hand * x, y, z);
+	for (x, z, x1, z1) in [
+		(-5.91, -4.97, 7.61, -4.97),
+		(-5.91, 4.97, 5.91, 4.97),
+		(-5.91, -4.97, -5.91, 4.97),
+		(5.91, -3.32, 5.91, 4.97),
+		(7.61, -4.97, 7.61, -3.36),
+	] {
+		rail(q, pt(x, h, z), pt(x1, h, z1));
+	}
+	// Two solid flights alongside a single pier. The far landing
+	// turns the climb back to the open side of the bell gallery.
+	for i in 0..22 {
+		let z = -3.36 + (i as f32 + 0.5) * 0.36;
+		for (x, j) in [(8.53, i + 1), (6.81, 44 - i)] {
+			let height = h * j as f32 / 44.;
+			q.block(
+				pt(x, height / 2., z),
+				vec3(1.72, height, 0.36),
+				if j % 5 == 0 { stone(0xa99985) } else { cut },
+			);
+		}
+	}
+	q.block(pt(7.67, h * 0.25, 5.4), vec3(3.44, h / 2., 1.68), cut);
+	q.block(pt(6.81, h * 0.5, -4.20), vec3(1.72, h, 1.68), stone(0x968575));
+	rail(q, pt(9.32, 0., -3.36), pt(9.32, h * 0.5, 4.56));
+	rail(q, pt(7.67, h, -3.36), pt(7.67, h * 0.5, 4.56));
+	rail(q, pt(9.32, h * 0.5, 4.56), pt(9.32, h * 0.5, 6.17));
+	rail(q, pt(9.32, h * 0.5, 6.17), pt(6.02, h * 0.5, 6.17));
+	rail(q, pt(6.02, h * 0.5, 6.17), pt(6.02, h * 0.5, 4.56));
+	rail(q, pt(6.02, h * 0.5, 4.56), pt(6.02, h, -3.36));
+	for i in 0..6 {
+		let z = -2.70 + i as f32 * 1.32;
+		q.block(
+			pt(9.43, (z + 3.36) * 0.251, z),
+			vec3(0.19, (z + 3.36) * 0.502, 0.17),
+			stone(0x786b5e),
+		);
+	}
+	q.view("bell-foot", pt(8.53, 1.62, -4.2), pt(8.53, 4.82, 3.36), 1.24);
+	q.view("bell-turn", pt(8.53, h * 0.5 + 1.62, 5.4), pt(6.81, h + 0.7, -4.), 1.42);
+	q.view("bell-landing", pt(6.81, h + 1.62, -4.2), pt(0., h + 2., -0.61), 1.28);
+	q.view("bell-walk", pt(0., h + 1.62, -4.2), pt(0., 12.1, 0.), 1.48);
+	q.view("bell-market", pt(-2.1, h + 1.62, -4.2), pt(1.2, 3.5, -26.), 1.21);
+	q.view("bell-side", pt(16., 10., -17.), pt(3.3, 7.4, 0.), 1.29);
+}
+
+fn tower(q: &mut Quarter, seed: u32, walkable: bool) {
 	let hash = SeededHash::new(seed);
 	gate(q);
 	// A broad eave skirts the raised terrace. The lower frame remains
 	// clear through the arch. Only the corner posts carry the belfry.
-	q.giwa(vec3(0., 6.46, 0.), 13.8, 10.1, 1.72, 0x214443);
+	if !walkable {
+		q.giwa(vec3(0., 6.46, 0.), 13.8, 10.1, 1.72, 0x214443);
+	}
 	q.block(vec3(0., 7.99, 0.), vec3(8.36, 0.46, 6.1), lacquer(OXBLOOD));
 	q.block(vec3(0., 8.25, 0.), vec3(8.68, 0.19, 6.38), glaze(JADE));
 	pavilion(q, 3.48, 2.51, 8.34, 15.52);
@@ -38,6 +122,81 @@ pub(super) fn build(q: &mut Quarter, seed: u32) {
 	q.cone(Vec3::Y * 22.86, 0.19, 0.012, 2.54, brass(SUN));
 	garden(q, hash, -1., 1.);
 	garden(q, hash, 1., 0.68);
+}
+
+// East Ridge keeps the masonry and casting. A high, open gable vents
+// the bell chamber between two lower folds that turn up over the lane.
+pub(super) fn ridge(q: &mut Quarter, seed: u32) {
+	let frame = alloy(0x3c515d);
+	let edge = brass(0xbc8250);
+	gate(q);
+	q.block(Vec3::Y * 7.21, vec3(9.64, 1.47, 6.54), stone(0x978679));
+	q.block(Vec3::Y * 8.10, vec3(10.44, 0.49, 7.04), frame);
+	q.block(Vec3::Y * 8.31, vec3(10.57, 0.092, 7.13), edge);
+	for hand in [-1., 1.] {
+		for end in [-1., 1.] {
+			let p = vec3(3.48 * hand, 8.34, 2.51 * end);
+			q.cylinder(p + Vec3::Y * 0.15, 0.51, 0.31, stone(BUFF));
+			let fork = p + Vec3::Y * 5.31;
+			q.beam(p, fork, 0.55, lacquer(0x69352e));
+			for dx in [-0.54, 0.98] {
+				q.beam(fork, vec3((3.48 + dx) * hand, 17.33, 2.51 * end), 0.32, frame);
+			}
+			q.beam(fork, vec3(6.55 * hand, 15.69, 4.17 * end), 0.207, edge);
+			q.block(fork, vec3(0.72, 0.41, 0.72), frame);
+			q.block(fork + Vec3::Y * 0.22, vec3(0.74, 0.083, 0.74), edge);
+			q.beam(
+				vec3(hand * 4.7, 6.52, end * 2.89),
+				vec3(hand * 6.5, 7.85, end * 3.28),
+				0.23,
+				frame,
+			);
+		}
+		// A shallow returning lip above each shoulder of the stone arch.
+		fold(q, vec3(hand * 4.68, 7.86, 0.), vec3(hand * 6.92, 8.16, 0.), 7.49, 0.37, 0x305358);
+		q.block(vec3(0., 15.29, hand * 2.51), vec3(8.64, 0.44, 0.53), frame);
+		q.block(vec3(0., 15.48, hand * 2.51), vec3(8.81, 0.084, 0.61), edge);
+		let peak = vec3(0., 21.46, 0.);
+		let spring = vec3(hand * 3.26, 17.05, 0.);
+		let ridge = vec3(hand * 4.41, 17.83, 0.);
+		let tip = vec3(hand * 8.29, 16.88, 0.);
+		fold(q, peak, spring, 8.05, 0.68, 0x21515a);
+		fold(q, spring, ridge, 10.21, 0.14, 0x588181);
+		fold(q, ridge, tip, 10.21, 1.17, 0x264349);
+		q.block(spring - Vec3::Y * 0.13, vec3(0.38, 0.23, 10.28), frame);
+		q.block(ridge, vec3(0.23, 0.26, 10.58), edge);
+		q.block(vec3(hand * 3.48, 15.36, 0.), vec3(0.34, 0.32, 6.74), frame);
+		// Open round lights share their reveal with the residential ports.
+		let eye = vec3(0., 17.39, hand * 2.51);
+		q.arc(eye, vec3(1.66, 1.66, 0.45), Quat::IDENTITY, 360, 81, frame);
+		q.torus(eye + Vec3::Z * hand * 0.22, 1.41, 0.075, Quat::from_rotation_x(FRAC_PI_2), edge);
+		q.beam(eye + Vec3::Y * 1.58, peak + Vec3::Z * hand * 2.51, 0.25, frame);
+		q.beam(eye - Vec3::Y * 1.58, eye - Vec3::Y * 2.03, 0.39, frame);
+	}
+	q.block(Vec3::Y * 21.46, vec3(0.29, 0.28, 8.64), edge);
+	bell(q);
+	let hash = SeededHash::new(seed);
+	garden(q, hash, -1., 1.);
+	garden(q, hash, 1., 0.68);
+}
+
+// Trace the narrowing edge of the ceramic skin with a timber beam
+// under a narrow strip of metal. The two roof faces share a ridge.
+fn fold(q: &mut Quarter, a: Vec3, b: Vec3, width: f32, sag: f32, tint: u32) {
+	q.arc_sail(a, b, width, sag, glaze(tint));
+	for side in [-1., 1.] {
+		let point = |i: usize| {
+			let t = i as f32 / 8.;
+			let curve = (PI * t).sin();
+			a.lerp(b, t) + vec3(0., -sag * curve, side * width * 0.5 * (1. - 0.13 * curve))
+		};
+		for i in 0..8 {
+			let (p, r) = (point(i), point(i + 1));
+			q.beam(p - Vec3::Y * 0.11, r - Vec3::Y * 0.11, 0.218, wood(0x4a2926));
+			q.beam(p, r, 0.086, brass(0xc89351));
+		}
+	}
+	q.block(b, vec3(0.16, 0.19, width + 0.13), alloy(0x729490));
 }
 
 fn gate(q: &mut Quarter) {

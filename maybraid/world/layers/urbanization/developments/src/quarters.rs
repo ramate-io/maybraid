@@ -10,22 +10,46 @@ mod bell_gate;
 mod bourse;
 mod choir;
 mod cistern;
+mod eclipse;
 mod fold;
+mod furniture;
+mod hall;
+mod hollow;
 mod houses;
+mod iron_hall;
 mod meridian;
 mod modern;
 mod old_city;
 mod rain;
+mod ring;
 mod sanctuary;
+pub use sanctuary::{SunCrown, VaneSkin};
 mod shop;
 mod site;
 mod souk;
-pub use choir::HornSkin;
+pub mod survey;
+mod textiles;
+#[cfg(test)]
+mod walk;
+mod weir;
+pub use bazaar::{ExchangeGate, ExchangePaving, ExchangePlan, ShopFloor};
+pub use bourse::{OverhangPlan, Wing};
+pub use choir::{HornSkin, PodSkin, VesperPlan, VesperRoom};
+pub use eclipse::{sky_profile, EclipseHall, EclipsePlan, EclipseRoom};
+pub use fold::{FoldPlan, FoldRoom, FoldSkin};
+pub use hollow::{HollowPlan, HollowRoom, RiverHouse, Waterfront};
+pub use meridian::{port_veil, Hull, MeridianPlan, MeridianVault, PortRoom, PORT_EAVE};
+pub use modern::loom::{CourtDeck, CourtPlan, CourtRoom};
+pub use modern::profile::{collector, terrace, Drape, PalmSkin};
+pub use rain::{OrraPlan, OrraRoom, RainSkin};
+pub use ring::{RingPlan, RingRoom, RingStyle};
 pub use site::QuarterSite;
 pub use souk::MarketTradition;
+pub use weir::{WeirFloor, WeirPlan};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum QuarterKind {
+	/// Overhang, the multilevel freight district.
 	Bourse,
 	Halles,
 	Fold,
@@ -35,8 +59,32 @@ pub enum QuarterKind {
 	Exchange,
 	Sanctuary,
 	PalmCourt,
+	LoomGate,
+	BlackWeir,
 	Meridian,
 	Eclipse,
+	/// The low market beneath a lantern roof.
+	IronHall,
+}
+
+impl QuarterKind {
+	/// Independently selectable developments in preview order.
+	pub const ALL: [Self; 14] = [
+		Self::Bourse,
+		Self::IronHall,
+		Self::Halles,
+		Self::Fold,
+		Self::Choir,
+		Self::Raincourt,
+		Self::OldCity,
+		Self::Meridian,
+		Self::Eclipse,
+		Self::Exchange,
+		Self::Sanctuary,
+		Self::PalmCourt,
+		Self::LoomGate,
+		Self::BlackWeir,
+	];
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -47,6 +95,15 @@ pub enum Form {
 		inner: u8,
 	},
 	Horn(HornSkin),
+	Pod(PodSkin),
+	Hull(Hull),
+	/// Hollow spherical lining between the drum and the open crown.
+	Firmament,
+	Fold(FoldSkin),
+	Rain(RainSkin),
+	Palm(PalmSkin),
+	/// Cut stone with an oblique crown, centred in a unit box.
+	Shard,
 	/// Rounded rammed-earth profile with top width in percent of the base.
 	Batter(u8),
 	/// Half-ellipse, with its spring line at local Y = 0 and crest at Y = 1.
@@ -56,14 +113,47 @@ pub enum Form {
 	Block,
 	Ellipsoid,
 	Boulder,
+	/// Fractured bed of rock inside a unit half-extent box.
+	Ledge,
+	RiverHouse,
+	SunVane(VaneSkin),
 	Crown,
 	Blade,
 	/// Relative minor radius, thousandths of the major radius.
 	Ring(u16),
 	/// End-to-end rise in hundredths of a sag depth.
 	Sail(i16),
+	Awning,
+	/// A woven length with embroidery on both selvedges.
+	Runner,
+	Ware(Ware),
+	Arcade(Arcade),
 	/// Top radius relative to the bottom radius, in thousandths.
 	Frustum(u16),
+}
+
+/// Unit-width assemblies spanning a row of three windows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Arcade {
+	Wall,
+	Shutters,
+	Frame,
+	Rail,
+	Rear,
+	Mark,
+	Ribs,
+	Merlons(u8),
+	Cage,
+}
+
+/// Wheel-thrown profiles. XZ scale is radius, Y is height above the foot.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Ware {
+	Flask,
+	Storage,
+	Dish,
+	Spice,
+	Lamp,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -91,13 +181,46 @@ pub struct View {
 	pub fov: f32,
 }
 
+/// Nested visual ranges. A narrower range overrides the surrounding one.
+/// They never remove geometry from the source used for walkability tests.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Detail {
+	Structure,
+	/// Keep fine components of a silhouette or ornament together across the street.
+	Facade,
+	Circulation,
+	Hall,
+	Workroom,
+	Fittings,
+	Tools,
+}
+#[derive(Debug, PartialEq)]
+pub struct DetailRange {
+	pub parts: std::ops::Range<usize>,
+	pub layer: Detail,
+}
 #[derive(Debug, Default, PartialEq)]
 pub struct Quarter {
 	pub trees: Vec<Vec3>,
 	pub saplings: Vec<Vec3>,
 	pub parts: Vec<Instance>,
+	pub details: Vec<DetailRange>,
 	pub lamps: Vec<Lamp>,
 	pub views: Vec<View>,
+	/// The base district owns the catalog. Floor addresses are local to this plan.
+	pub weir: Option<Box<WeirPlan>>,
+	pub court: Option<Box<CourtPlan>>,
+	pub exchange: Option<Box<ExchangePlan>>,
+	pub fold: Option<Box<FoldPlan>>,
+	pub orra: Option<Box<OrraPlan>>,
+	pub vesper: Option<Box<VesperPlan>>,
+	pub ports: Option<Box<MeridianPlan>>,
+	pub eclipse: Option<EclipsePlan>,
+	pub ring: Option<RingPlan>,
+	pub overhang: Option<OverhangPlan>,
+	pub hollow: Option<HollowPlan>,
+	pub waterfront: Option<Waterfront>,
+	pub river_house: Option<RiverHouse>,
 	origin: Vec3,
 	rotation: Quat,
 }
@@ -123,6 +246,35 @@ pub enum Finish {
 	Basalt,
 	Tessera,
 	Flagstone,
+	Cast,
+	Frit,
+	Linen,
+	Window,
+	CollectorPane,
+	Pool,
+	Sailcloth,
+	Slate,
+	Spill,
+	Brocade,
+	Pavers,
+	Enamel,
+	MarketFlags,
+	Nacre,
+	HullPaint,
+	/// Rolled metal with recessed joints in the near-field height map.
+	BandedAlloy,
+	/// Limewash weathered through to its warm scratch coat.
+	WornLime,
+	/// Worn street flags, including below the local ground datum.
+	StreetFlags,
+	/// Thin kiln-fired inserts under roof lips and above screens.
+	Porcelain,
+	/// Rounded fieldstone in lime mortar, at two physical pitches.
+	RiverRock,
+	RiverGravel,
+	/// Uncut rock faces have continuous bedding, without masonry joints.
+	Outcrop,
+	RiverBoulder,
 }
 impl Finish {
 	const fn tint(self, rgb: u32) -> u32 {
@@ -148,6 +300,29 @@ impl Instance {
 			value if value == Finish::Basalt as u32 => Finish::Basalt,
 			value if value == Finish::Tessera as u32 => Finish::Tessera,
 			value if value == Finish::Flagstone as u32 => Finish::Flagstone,
+			value if value == Finish::Cast as u32 => Finish::Cast,
+			value if value == Finish::Frit as u32 => Finish::Frit,
+			value if value == Finish::Linen as u32 => Finish::Linen,
+			value if value == Finish::Window as u32 => Finish::Window,
+			value if value == Finish::CollectorPane as u32 => Finish::CollectorPane,
+			value if value == Finish::Pool as u32 => Finish::Pool,
+			value if value == Finish::Sailcloth as u32 => Finish::Sailcloth,
+			value if value == Finish::Slate as u32 => Finish::Slate,
+			value if value == Finish::Brocade as u32 => Finish::Brocade,
+			value if value == Finish::Enamel as u32 => Finish::Enamel,
+			value if value == Finish::MarketFlags as u32 => Finish::MarketFlags,
+			value if value == Finish::HullPaint as u32 => Finish::HullPaint,
+			value if value == Finish::Nacre as u32 => Finish::Nacre,
+			value if value == Finish::Pavers as u32 => Finish::Pavers,
+			value if value == Finish::Spill as u32 => Finish::Spill,
+			value if value == Finish::BandedAlloy as u32 => Finish::BandedAlloy,
+			value if value == Finish::WornLime as u32 => Finish::WornLime,
+			value if value == Finish::StreetFlags as u32 => Finish::StreetFlags,
+			value if value == Finish::RiverRock as u32 => Finish::RiverRock,
+			value if value == Finish::RiverGravel as u32 => Finish::RiverGravel,
+			value if value == Finish::RiverBoulder as u32 => Finish::RiverBoulder,
+			value if value == Finish::Outcrop as u32 => Finish::Outcrop,
+			value if value == Finish::Porcelain as u32 => Finish::Porcelain,
 			_ => Finish::Stucco,
 		}
 	}
@@ -225,22 +400,32 @@ impl Quarter {
 		let mut q = Self::default();
 		match kind {
 			QuarterKind::Fold => fold::build(&mut q, seed),
-			QuarterKind::Halles => bourse::galleries(&mut q, seed),
+			QuarterKind::Halles => return Self::ring(RingPlan::new(seed)),
 			QuarterKind::Bourse => bourse::build(&mut q, seed),
+			QuarterKind::IronHall => iron_hall::build(&mut q, seed),
 			QuarterKind::Choir => choir::build(&mut q, seed),
 			QuarterKind::Raincourt => rain::build(&mut q, seed),
 			QuarterKind::OldCity => old_city::build(&mut q, seed),
-			QuarterKind::Exchange => bazaar::build(&mut q, seed),
+			QuarterKind::Exchange => return Self::exchange(seed, ExchangePaving::Flagstone),
 			QuarterKind::Sanctuary => sanctuary::build(&mut q, seed),
 			QuarterKind::PalmCourt => modern::build(&mut q, seed),
-			QuarterKind::Meridian => meridian::build(&mut q, seed, false),
-			QuarterKind::Eclipse => meridian::build(&mut q, seed, true),
+			QuarterKind::LoomGate => modern::loom::build(&mut q, seed),
+			QuarterKind::BlackWeir => weir::build(&mut q, seed),
+			QuarterKind::Meridian => return Self::meridian(seed, MeridianVault::Long),
+			QuarterKind::Eclipse => eclipse::build(&mut q, seed),
 		}
 		q
 	}
 
 	fn point(&self, local: Vec3) -> Vec3 {
 		self.origin + self.rotation * local
+	}
+	fn group(&mut self, layer: Detail, build: impl FnOnce(&mut Self)) {
+		let start = self.parts.len();
+		let index = self.details.len();
+		self.details.push(DetailRange { parts: start..start, layer });
+		build(self);
+		self.details[index].parts.end = self.parts.len();
 	}
 	fn section(&mut self, origin: Vec3, yaw: f32, build: impl FnOnce(&mut Self)) {
 		let parent = (self.origin, self.rotation);
@@ -353,20 +538,27 @@ mod tests {
 	}
 
 	#[test]
+	fn iron_hall_and_overhang_have_independent_views() {
+		for kind in [QuarterKind::IronHall, QuarterKind::Bourse] {
+			assert_eq!(QuarterKind::ALL.iter().filter(|&&k| k == kind).count(), 1);
+		}
+		let market = Quarter::generate(QuarterKind::IronHall, 73);
+		let district = Quarter::generate(QuarterKind::Bourse, 73);
+		assert!(market.overhang.is_none() && district.overhang.is_some());
+		assert!(market.views.iter().any(|v| v.name == "iron-hall"));
+		assert!(district.views.iter().any(|v| v.name == "hall"));
+		let legacy = Quarter::iron_hall(73);
+		assert_eq!(market.parts, legacy.parts);
+		assert_eq!(market.views.len(), legacy.views.len());
+		for (view, old) in market.views.iter().zip(&legacy.views) {
+			assert_eq!(view.name.strip_prefix("iron-"), Some(old.name));
+			assert!(!district.views.iter().any(|v| v.name == view.name));
+		}
+	}
+
+	#[test]
 	fn repeatable_assemblies() {
-		for kind in [
-			QuarterKind::Bourse,
-			QuarterKind::Halles,
-			QuarterKind::Fold,
-			QuarterKind::Choir,
-			QuarterKind::Raincourt,
-			QuarterKind::OldCity,
-			QuarterKind::Exchange,
-			QuarterKind::Sanctuary,
-			QuarterKind::PalmCourt,
-			QuarterKind::Meridian,
-			QuarterKind::Eclipse,
-		] {
+		for kind in QuarterKind::ALL {
 			let baseline = Quarter::generate(kind, 73);
 			assert_eq!(baseline, Quarter::generate(kind, 73));
 			assert_ne!(baseline.parts, Quarter::generate(kind, 74).parts);

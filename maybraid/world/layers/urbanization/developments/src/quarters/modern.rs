@@ -1,179 +1,63 @@
-//! Palm Court. Deep reveals, slanting shade screens and a civic cleft
-//! looking down a narrow tree-lined court. The two inhabited buildings
-//! keep their first-floor apartment and design studio.
-const LIME: u32 = 0xd4c6ad;
-const CHALK: u32 = 0xe2d8bd;
-const OCEAN: u32 = 0x376268;
+//! Palm Court. The tramway forks around a settling pool below a woven
+//! rain collector. Twenty addresses share a bounded floor catalog with Loom Gate.
+mod collection;
+mod housing;
+pub(super) mod loom;
+pub mod profile;
+
+const LIME: u32 = 0xd5bf9d;
+const CHALK: u32 = 0xffedcb;
+const OCEAN: u32 = 0x357373;
 const SHADE: u32 = 0x214353;
 const TEAK: u32 = 0x99532e;
-const BRASS: u32 = 0xb0884f;
-const GUAVA: u32 = 0xa24a30;
+const BRASS: u32 = 0xd8a654;
+const GUAVA: u32 = 0x983c42;
 const LAGOON: u32 = 0x577778;
-const INK: u32 = 0x232b34;
+const INK: u32 = 0x27263f;
 const PAPAYA: u32 = 0xc99558;
 const FERN: u32 = 0x24744b;
 const STOREY: f32 = 3.8;
 
 use super::*;
 
-pub(super) fn build(q: &mut Quarter, seed: u32) {
-	let h = SeededHash::new(seed);
-	q.block(vec3(0., -3., 0.), vec3(166., 6., 166.), flagstone(0xa88c71));
-	for side in [-1., 1.] {
-		let office = side < 0.;
-		let hue = if office { OCEAN } else { GUAVA };
-		q.section(vec3(side * 22., 0., 1.), 0., |q| {
-			screen_house(q, if office { 8 } else { 6 }, hue, true);
-			q.section(Vec3::Y * STOREY, 0., |q| suite(q, office));
-		});
-		for (i, (x, z)) in [
-			(22., -27.),
-			(26., -58.),
-			(24., 31.),
-			(22., 62.),
-			(56., -56.),
-			(56., -23.),
-			(57., 8.),
-			(56., 38.),
-			(54., 66.),
-		]
-		.into_iter()
-		.enumerate()
-		{
-			let key = i as u32 + if office { 87 } else { 120 };
-			let floors = 5 + (h.unit(key) * 8.) as usize;
-			let hue = [0x51504b, 0x805341, 0x747663, 0xb48f6e][(h.unit(key + 28) * 3.99) as usize];
-			q.section(vec3(side * x, 0., z), side * (h.unit(key + 15) - 0.5) * 0.66, |q| {
-				screen_house(q, floors, hue, false)
-			});
-		}
-		// Pools in the pedestrian canyon reflect the folded cloth.
-		for i in -2..=6 {
-			let z = 9.8 * i as f32;
-			let foot = vec3(side * 6.5, 0., z);
-			q.batter(foot, vec3(4.2, 0.72, 8.4), 0.9, basalt(0x756350));
-			q.batter(foot + Vec3::Y * 0.39, vec3(3.47, 0.12, 7.3), 0.93, glaze(0x214648));
-			q.cone(foot + Vec3::Y * 0.49, 1.29, 1.1, 1.04, marble(0xc9b393));
-			q.trees.push(foot + Vec3::Y * 1.01);
-			q.block(
-				foot + vec3(-side * 2.44, 0.04, 0.),
-				vec3(0.58, 0.092, 9.81),
-				tessera(0x244749),
-			);
-		}
-		for j in 0..4 {
-			let z = 6.4 + j as f32 * 0.75;
-			let y = 14. + 4. * side + j as f32 * 0.72;
-			q.arc_sail(
-				vec3(-13., y, z),
-				vec3(13., y + side * 2., z + 5.),
-				0.72,
-				4.32,
-				cloth(if j == 0 { BRASS } else { 0xad623a }),
-			);
-		}
-		let y = if office { 56. } else { 68. };
-		q.section(vec3(side * 5.7, 0., -46.), -side * 0.18, |q| {
-			q.batter(Vec3::Y * (y * 0.5), vec3(9., y, 27.), 0.56, basalt(0x473e38));
-			for i in 0..7 {
-				let a = vec3(side * (i as f32 - 3.) * 1.34, 0., 12. - i as f32 * 0.53);
-				let b = vec3(side * (i as f32 - 1.) * 0.96, y - i as f32 * 3., 7.);
-				q.beam(a, b, 0.82, if i % 3 == 0 { brass(0xa57041) } else { marble(0xe1bc90) });
-				q.beam(a + Vec3::Z * 0.54, b + Vec3::Z * 0.54, 0.085, glow(0xf2ae59));
-			}
-		});
-	}
-	for i in 0..4 {
-		q.arc(
-			vec3(0., 22. + i as f32 * 4., -37. - i as f32 * 3.),
-			vec3(6., 6., 1.6),
-			Quat::IDENTITY,
-			180,
-			68,
-			alloy(0x8b6041),
-		);
-	}
-	q.view("skyline", vec3(42., 93., 135.), vec3(0., 23., -9.), 0.91);
-	q.view("pool", vec3(-0.9, 3., -2.), vec3(0., 23., -47.), 1.22);
-	q.view("city", vec3(36., 45., 68.), vec3(-3., 21., -14.), 1.04);
-	q.view("avenue", vec3(1.2, 2.15, 19.), vec3(-1., 15., -24.), 1.24);
-	q.view("fins", vec3(-1., 8., -17.), vec3(22., 14., -1.), 1.21);
-	for (name, x) in [("office", -22.), ("apartment", 22.)] {
-		q.view(name, vec3(x + 3.9, STOREY + 1.58, 5.2), vec3(x - 0.65, STOREY + 1.28, 0.), 1.03);
-	}
+fn cast(tint: u32) -> u32 {
+	Finish::Cast.tint(tint)
+}
+fn glass(tint: u32) -> u32 {
+	Finish::Frit.tint(tint)
+}
+fn linen(tint: u32) -> u32 {
+	Finish::Linen.tint(tint)
 }
 
-fn screen_house(q: &mut Quarter, floors: usize, hue: u32, occupied: bool) {
-	let h = floors as f32 * STOREY;
-	let stonework = ashlar(hue);
-	let frame = alloy(0x392e28);
-	// A covered stair beside the shopfront, open through the first slab.
-	if occupied {
-		for k in 0..21 {
-			let y = STOREY * (k + 1) as f32 / 21.;
-			q.block(vec3(-8., y * 0.5, 3. - k as f32 * 0.3), vec3(1.95, y, 0.301), flagstone(LIME));
-		}
-		for (x, z, dx, dz) in [
-			(-10.25, 0., 2.5, 13.8),
-			(2.25, 0., 18.5, 13.8),
-			(-8., -5.025, 2., 3.75),
-			(-8., 5.025, 2., 3.75),
-		] {
-			q.block(vec3(x, STOREY - 0.15, z), vec3(dx, 0.3, dz), flagstone(LIME));
-		}
-		q.batter(vec3(1.9, 1.9, -1.), vec3(16., 3.8, 10.), 0.94, stonework);
-		q.block(vec3(0., STOREY * 1.5, -6.), vec3(21., STOREY, 0.38), stonework);
+pub(super) fn build(q: &mut Quarter, seed: u32) {
+	let h = SeededHash::new(seed);
+	q.block(vec3(0., -3., 0.), vec3(166., 6., 166.), flagstone(0xd6bb91));
+	collection::boulevard(q);
+	loom::boulevard(q, h);
+	q.view("palm-plan", vec3(0., 246., 4.), vec3(0., 0., 0.), 0.76);
+	q.view("palm-stop", vec3(-4.4, 1.65, 32.), vec3(0., 7., -24.), 1.22);
+	q.view("avenue", vec3(-4.3, 2.2, 20.5), vec3(0., 21.5, -41.), 1.115);
+	q.view("fan", vec3(-9., 6., -5.), vec3(-31., 21., -38.), 1.21);
+	q.view("boulevard", vec3(3.4, 3., 23.), vec3(1., 22., -43.), 1.095);
+	q.view("skyline", vec3(41., 86., 115.), vec3(0., 21., -11.), 0.90);
+	q.view("city", vec3(14., 39., 39.), vec3(0., 24., -25.), 1.025);
+	q.view("rill", vec3(5.95, 1.64, -12.1), vec3(-2., 3.25, -22.), 1.01);
+	q.view("porch", vec3(8.1, 1.64, 14.6), vec3(19., 6.3, 0.), 1.12);
+	q.view("pool", vec3(0.3, 2.23, -9.), vec3(0., 7., -38.), 1.09);
+	q.view("fins", vec3(1.6, 9., -14.), vec3(25., 12., 4.), 1.03);
+	q.view("loom", vec3(20., 52., -6.), vec3(0., 43., -44.), 0.94);
+	q.view("turnout", vec3(14., 4., -22.9), vec3(-22., 6., -6.), 1.08);
+	q.view("arcade", vec3(-7.6, 1.65, -31.), vec3(5., 3.8, -39.), 1.12);
+	q.view("veranda", vec3(11.45, 6.3, 5.), vec3(14., 5.1, 0.), 1.13);
+	for (name, x) in [("office", -26.), ("apartment", 26.)] {
+		q.view(name, vec3(x + 3.9, STOREY + 1.58, 8.2), vec3(x - 0.65, STOREY + 1.28, 3.), 1.03);
 	}
-	let start = if occupied { STOREY * 2. } else { 0. };
-	q.block(
-		vec3(0., (h + start) * 0.5 - 0.16, 0.),
-		vec3(20., h - start + 0.32, 11.9),
-		glaze(0x192b2d),
-	);
-	for s in [-1., 1.] {
-		for i in 0..8 {
-			let x = i as f32 * 2.94 - 10.28;
-			let reach = h + (i as f32 * 0.72 + s).sin() * 2.2 + 2.4;
-			let base = vec3(x, 0., s * 7.3);
-			q.batter(base + Vec3::Y * reach * 0.5, vec3(1.46, reach, 3.14), 0.58, stonework);
-			let tip = vec3(x + 0.7, reach, s * 7.76);
-			q.beam(base + Vec3::Z * s * 1.55, tip, 0.26, brass(0xb08957));
-			for j in 2..floors {
-				q.block(vec3(x, j as f32 * STOREY, 6.3 * s), vec3(3.01, 0.56, 0.96), stonework);
-			}
-		}
-		// Each wind screen forks from a deep buttress, making a
-		// shaded slit with no continuous horizontal balcony band.
-		for j in 0..5 {
-			let z = j as f32 * 3.12 - 6.24;
-			let reach = h + 3. + 5.9 * (j as f32 * 0.82).sin();
-			let p = vec3(s * 11.42, 0., z);
-			q.batter(p + Vec3::Y * reach * 0.5, vec3(3., reach, 1.4), 0.57, stonework);
-			q.beam(p + Vec3::X * s * 1.37, vec3(s * 11.6, reach, z), 0.35, marble(0xe4be89));
-			q.blade(
-				vec3(s * 11.41, reach, z),
-				vec3(0.77, 3., 0.44),
-				Quat::from_rotation_z(s * 0.16),
-				frame,
-			);
-			if j < 4 {
-				for k in 0..3 {
-					let a = p + vec3(0., 3., k as f32 * 0.45 + 0.88);
-					q.beam(a, a + vec3(0., h - 3., 0.9), 0.127, brass(0xc18b55));
-				}
-			}
-		}
-		for i in 0..floors {
-			let y = i as f32 * STOREY;
-			q.block(vec3(s * 10.1, y + 0.38, 0.), vec3(0.7, 0.76, 12.3), tessera(0x284649));
-		}
-	}
-	q.batter(Vec3::Y * h, vec3(20.9, 1., 12.8), 0.96, basalt(0x655144));
+	q.view("atelier", vec3(-26.7, 5.24, 8.), vec3(-26., 5., 4.), 1.03);
 }
 
 // A 2 m gallery left of the bookcase connects the stair to either suite.
-fn suite(q: &mut Quarter, office: bool) {
-	let accent = if office { OCEAN } else { GUAVA };
+fn suite(q: &mut Quarter, office: bool, model: fn(&mut Quarter, f32)) {
 	for k in 0..28 {
 		q.block(
 			vec3(1.69, 0.012, k as f32 * 0.406 - 5.48),
@@ -181,53 +65,55 @@ fn suite(q: &mut Quarter, office: bool) {
 			wood([0xb47446, 0xbc8250, 0xcf915a][k % 3]),
 		);
 	}
-	q.block(vec3(1.12, 1.75, -3.65), vec3(11.9, 3.5, 0.2), if office { OCEAN } else { 0xffdda5 });
+	q.block(vec3(1.12, 1.75, -3.65), vec3(11.9, 3.5, 0.2), if office { OCEAN } else { 0xe1c990 });
 	q.block(vec3(1.12, 0.1, -3.52), vec3(11.9, 0.2, 0.09), wood(TEAK));
 	q.block(vec3(1.12, 3.32, -3.5), vec3(11.9, 0.24, 0.12), wood(TEAK));
-	// A shelving wall with alternating books, art vessels and paper files.
-	q.section(vec3(-3.12, 0., -3.23), 0., |q| {
-		q.block(vec3(0., 1.63, -0.24), vec3(3.35, 3.26, 0.1), wood(0x5b3323));
-		for x in [-1.64, 0., 1.64] {
-			q.block(vec3(x, 1.63, 0.), vec3(0.09, 3.26, 0.56), wood(TEAK));
-		}
-		for k in 0..=5 {
-			let y = 0.27 + k as f32 * 0.57;
-			q.block(vec3(0., y, 0.), vec3(3.34, 0.075, 0.6), wood(0xd49457));
-			if k == 5 {
-				continue;
+	q.group(Detail::Fittings, |q| {
+		// A shelving wall with alternating books, art vessels and paper files.
+		q.section(vec3(-3.12, 0., -3.23), 0., |q| {
+			q.block(vec3(0., 1.63, -0.24), vec3(3.35, 3.26, 0.1), wood(0x5b3323));
+			for x in [-1.64, 0., 1.64] {
+				q.block(vec3(x, 1.63, 0.), vec3(0.09, 3.26, 0.56), wood(TEAK));
 			}
-			for side in [-1., 1.] {
-				if (k % 2 == 0) == (side < 0.) {
-					for j in 0..8 {
-						let h = 0.26 + 0.047 * ((j + k) % 4) as f32;
-						let x = side * (0.16 + j as f32 * 0.136);
-						let tint = [BRASS, GUAVA, LIME, OCEAN, INK][(j + k) % 5];
-						q.block(vec3(x, y + 0.04 + h * 0.5, 0.05), vec3(0.128, h, 0.38), tint);
-						q.block(vec3(x, y + 0.15, 0.247), vec3(0.094, 0.028, 0.018), LIME);
-					}
-				} else if office {
-					for j in 0..2 {
-						q.block(
-							vec3(side * 0.79, y + 0.13 + j as f32 * 0.18, 0.),
-							vec3(1.05, 0.17, 0.41),
-							if j == 0 { LIME } else { 0xbe8753 },
-						);
-						q.block(
-							vec3(side * 0.79, y + 0.13 + j as f32 * 0.18, 0.22),
-							vec3(0.25, 0.055, 0.025),
-							INK,
-						);
-					}
-				} else {
-					for j in 0..2 {
-						let p = vec3(side * (0.56 + 0.51 * j as f32), y + 0.04, 0.02);
-						let hue = if j == 0 { OCEAN } else { GUAVA };
-						q.ball(p + Vec3::Y * 0.16, vec3(0.21, 0.18, 0.21), hue);
-						q.cylinder(p + Vec3::Y * 0.33, 0.088, 0.16, hue);
+			for k in 0..=5 {
+				let y = 0.27 + k as f32 * 0.57;
+				q.block(vec3(0., y, 0.), vec3(3.34, 0.075, 0.6), wood(0xd49457));
+				if k == 5 {
+					continue;
+				}
+				for side in [-1., 1.] {
+					if (k % 2 == 0) == (side < 0.) {
+						for j in 0..8 {
+							let h = 0.26 + 0.047 * ((j + k) % 4) as f32;
+							let x = side * (0.16 + j as f32 * 0.136);
+							let tint = [BRASS, GUAVA, LIME, OCEAN, INK][(j + k) % 5];
+							q.block(vec3(x, y + 0.04 + h * 0.5, 0.05), vec3(0.128, h, 0.38), tint);
+							q.block(vec3(x, y + 0.15, 0.247), vec3(0.094, 0.028, 0.018), LIME);
+						}
+					} else if office {
+						for j in 0..2 {
+							q.block(
+								vec3(side * 0.79, y + 0.13 + j as f32 * 0.18, 0.),
+								vec3(1.05, 0.17, 0.41),
+								if j == 0 { LIME } else { 0xbe8753 },
+							);
+							q.block(
+								vec3(side * 0.79, y + 0.13 + j as f32 * 0.18, 0.22),
+								vec3(0.25, 0.055, 0.025),
+								INK,
+							);
+						}
+					} else {
+						for j in 0..2 {
+							let p = vec3(side * (0.56 + 0.51 * j as f32), y + 0.04, 0.02);
+							let hue = if j == 0 { OCEAN } else { GUAVA };
+							q.ball(p + Vec3::Y * 0.16, vec3(0.21, 0.18, 0.21), hue);
+							q.cylinder(p + Vec3::Y * 0.33, 0.088, 0.16, hue);
+						}
 					}
 				}
 			}
-		}
+		});
 	});
 	// Slatted privacy screen, open return beside it.
 	for k in 0..12 {
@@ -241,70 +127,106 @@ fn suite(q: &mut Quarter, office: bool) {
 	for (x, z, s) in [(-4.9, 0.45, 1.1), (3.91, -2.77, 1.18), (5., 3.1, 0.85)] {
 		fern(q, vec3(x, 0.03, z), s);
 	}
-	for x in [-2.8, 0.7, 3.65] {
-		let drop = if x == 0.7 { 0.97 } else { 0.69 };
-		let y = 3.5 - drop;
-		q.cylinder(vec3(x, y + drop * 0.5, -0.6), 0.018, drop, INK);
-		q.cone(vec3(x, y, -0.6), 0.38, 0.13, 0.25, if x == 0.7 { accent } else { BRASS });
-		q.ball(vec3(x, y - 0.12, -0.6), vec3(0.22, 0.13, 0.22), glow(0xffedb9));
-		q.light(vec3(x, y - 0.32, -0.6), 0xffd5a0, 4200., 6.5);
+	// Suspended rings share a brass spine and a concealed light source.
+	for (x, drop, r) in [(-2.61, 0.86, 0.32), (0.63, 1.18, 0.61), (3.47, 0.77, 0.29)] {
+		let p = vec3(x, 3.35 - drop, -0.6);
+		q.cylinder(p + Vec3::Y * (0.5 * drop), 0.013, drop, alloy(INK));
+		q.cone(p + Vec3::Y * 0.095, 0.085, 0.042, 0.31, brass(BRASS));
+		q.torus(p, r, 0.048, Quat::IDENTITY, brass(BRASS));
+		q.torus(p - Vec3::Y * 0.037, r - 0.019, 0.026, Quat::IDENTITY, glow(0xffdc98));
+		for i in 0..6 {
+			let a = TAU * i as f32 / 6.;
+			q.beam(p + Vec3::Y * 0.16, p + vec3(r * a.sin(), 0., r * a.cos()), 0.017, brass(BRASS));
+		}
+		q.light(p - Vec3::Y * 0.29, 0xffd5a0, 4800., 6.5);
 	}
-	if office {
-		studio(q)
-	} else {
-		living(q)
+	for i in 0..15 {
+		q.block(vec3(-5.4 + 0.76 * i as f32, 3.30, -0.4), vec3(0.084, 0.13, 6.5), wood(0x533323));
 	}
+	q.block(vec3(0., 3.29, -3.34), vec3(10., 0.042, 0.05), glow(0xffd192));
+	q.group(Detail::Fittings, |q| if office { studio(q, model) } else { living(q) });
 }
 
 fn fern(q: &mut Quarter, p: Vec3, s: f32) {
 	q.cone(p + Vec3::Y * (0.27 * s), 0.24 * s, 0.36 * s, 0.54 * s, tile(0xe77c43));
 	q.cylinder(p + Vec3::Y * (0.55 * s), 0.38 * s, 0.08 * s, LIME);
-	let root = p + Vec3::Y * (0.55 * s);
+	fronds(q, p + Vec3::Y * (0.55 * s), s);
+}
+
+fn fronds(q: &mut Quarter, root: Vec3, s: f32) {
 	for i in 0..12 {
 		let a = i as f32 * 2.4;
 		let tip = root + vec3(a.cos() * 0.62, 0.55 + 0.27 * (i % 5) as f32, a.sin() * 0.62) * s;
 		q.beam(root, tip, 0.038 * s, FERN);
-		q.rot(
-			root.lerp(tip, 0.76),
-			vec3(0.145, 0.46, 0.095) * s,
+		q.foliage(
+			root.lerp(tip, 0.77),
+			vec3(0.105, 0.38, 0.057) * s,
 			Quat::from_rotation_arc(Vec3::Y, (tip - root).normalize()),
-			[0x398d54, 0x8da831, 0x126746][i % 3],
+			[0x428451, 0x71803b, 0x206243][i % 3],
 		);
 	}
 }
 
+fn pad(q: &mut Quarter, p: Vec3, size: Vec3, turn: Quat, finish: u32) {
+	q.instance(Form::Palm(PalmSkin::Cushion), p, size, turn, finish);
+}
+
 fn low_seat(q: &mut Quarter, x: f32, z: f32, yaw: f32, n: usize, accent: u32) {
 	q.section(vec3(x, 0.03, z), yaw, |q| {
-		let w = n as f32 + 0.28;
-		q.ball(Vec3::Y * 0.18, vec3(w * 0.52, 0.16, 0.65), wood(TEAK));
-		q.arc(
-			Vec3::Y * 0.54,
-			vec3(w * 0.55, 0.81, 0.79),
-			Quat::from_rotation_x(-FRAC_PI_2),
-			201,
-			88,
-			wood(0x673024),
-		);
-		for y in [0.24, 0.85] {
+		let w = n as f32 + 0.17;
+		for x in [-1., 1.] {
+			let p = vec3(x * w * 0.35, 0.136, 0.);
 			q.arc(
-				Vec3::Y * y,
-				vec3(w * 0.555, 0.816, 0.041),
-				Quat::from_rotation_x(-FRAC_PI_2),
-				200,
-				96,
+				p,
+				vec3(0.3, 0.093, 0.06),
+				Quat::from_rotation_y(FRAC_PI_2),
+				180,
+				68,
 				brass(BRASS),
 			);
 		}
+		pad(q, Vec3::Y * 0.235, vec3(w, 0.105, 1.14), Quat::IDENTITY, wood(0x502c24));
+		q.arc(
+			Vec3::Y * 0.54,
+			vec3(w * 0.53, 0.71, 0.57),
+			Quat::from_rotation_x(-FRAC_PI_2),
+			198,
+			95,
+			wood(0x6a3524),
+		);
+		q.arc(
+			Vec3::Y * 0.825,
+			vec3(w * 0.532, 0.716, 0.025),
+			Quat::from_rotation_x(-FRAC_PI_2),
+			198,
+			94,
+			brass(BRASS),
+		);
 		for i in 0..n {
 			let x = i as f32 - (n - 1) as f32 * 0.5;
-			q.ball(vec3(x, 0.357, 0.06), vec3(0.59, 0.175, 0.61), cloth(accent));
-			q.ball(vec3(x, 0.64, -0.48 + 0.087 * x * x), vec3(0.53, 0.29, 0.19), cloth(accent));
+			let turn = Quat::from_rotation_y(-0.18 * x);
+			let extension = if i == 0 && n > 1 { 0.52 } else { 0. };
+			pad(
+				q,
+				vec3(x, 0.396, 0.053 + extension * 0.5),
+				vec3(1.03, 0.245, 1.01 + extension),
+				Quat::IDENTITY,
+				linen(accent),
+			);
+			pad(
+				q,
+				vec3(x, 0.685, -0.435 + 0.106 * x * x),
+				vec3(1.02, 0.63, 0.317),
+				turn * Quat::from_rotation_x(-0.18),
+				linen(accent),
+			);
 			if i % 2 == 0 {
-				q.rot(
-					vec3(x + 0.09, 0.684, -0.17),
-					vec3(0.56, 0.56, 0.18),
-					Quat::from_rotation_x(-0.22)
-						* Quat::from_rotation_z(if i == 0 { 0.15 } else { -0.27 }),
+				pad(
+					q,
+					vec3(x + 0.09, 0.696, -0.112),
+					vec3(0.52, 0.45, 0.21),
+					turn * Quat::from_rotation_x(-0.28)
+						* Quat::from_rotation_z(if i == 0 { 0.17 } else { -0.23 }),
 					cloth(if i == 0 { PAPAYA } else { GUAVA }),
 				);
 			}
@@ -313,7 +235,7 @@ fn low_seat(q: &mut Quarter, x: f32, z: f32, yaw: f32, n: usize, accent: u32) {
 }
 
 fn living(q: &mut Quarter) {
-	q.block(vec3(0., 0.05, 0.2), vec3(5.6, 0.046, 4.4), cloth(0xc74f32));
+	q.block(vec3(0., 0.05, 0.2), vec3(5.6, 0.046, 4.4), linen(0xa34a36));
 	for side in [-1., 1.] {
 		for j in 0..=1 {
 			q.block(
@@ -333,9 +255,10 @@ fn living(q: &mut Quarter) {
 	}
 	low_seat(q, 0., -1.26, 0., 3, OCEAN);
 	low_seat(q, -2.17, 0.72, 1.97, 1, BRASS);
-	let center = vec3(0.26, 0.08, 0.43);
+	let center = vec3(0.46, 0.08, 0.58);
 	q.cone(center + Vec3::Y * 0.2, 0.49, 0.23, 0.41, wood(TEAK));
-	q.cylinder(center + Vec3::Y * 0.425, 0.92, 0.1, wood(0xcf8b51));
+	q.cylinder(center + Vec3::Y * 0.385, 0.804, 0.048, brass(BRASS));
+	q.cylinder(center + Vec3::Y * 0.441, 0.84, 0.067, marble(0xefd7b1));
 	q.block(center + vec3(0.33, 0.51, 0.2), vec3(0.43, 0.065, 0.52), CHALK);
 	q.block(center + vec3(0.33, 0.55, 0.2), vec3(0.45, 0.018, 0.54), OCEAN);
 	q.cone(center + vec3(-0.32, 0.54, -0.04), 0.15, 0.3, 0.13, LIME);
@@ -376,7 +299,7 @@ fn living(q: &mut Quarter) {
 	}
 }
 
-fn studio(q: &mut Quarter) {
+fn studio(q: &mut Quarter, model: fn(&mut Quarter, f32)) {
 	// Architect's pin board. The plan and a stepped elevation show two
 	// scales of the same project as the model on the work table.
 	q.block(vec3(1., 1.96, -3.43), vec3(4.28, 2.31, 0.15), wood(TEAK));
@@ -456,17 +379,17 @@ fn studio(q: &mut Quarter) {
 	q.section(vec3(-0.34, 0.024, 1.48), 0., |q| {
 		desk(q, 3.39, 1.36);
 		q.block(vec3(0., 0.845, 0.), vec3(1.93, 0.08, 1.03), OCEAN);
-		for (x, z, h) in [
-			(-0.68, -0.21, 0.34),
-			(-0.42, 0.18, 0.25),
-			(-0.08, -0.12, 0.6),
-			(0.26, -0.22, 0.36),
-			(0.65, 0.14, 0.19),
-		] {
-			q.block(vec3(x, 0.885 + h * 0.5, z), vec3(0.24, h, 0.29), LIME);
-			q.block(vec3(x, 0.945 + h, z), vec3(0.16, 0.12, 0.19), BRASS);
-			for i in 1..4 {
-				q.block(vec3(x, 0.885 + h * i as f32 * 0.24, z), vec3(0.251, 0.025, 0.31), SHADE);
+		q.section(vec3(0., 0.886, -0.03), 0., |q| model(q, 0.016));
+		for (x, z, h) in
+			[(-0.68, -0.14, 0.42), (-0.48, 0.19, 0.27), (0.5, -0.18, 0.36), (0.65, 0.16, 0.24)]
+		{
+			q.block(vec3(x, 0.885 + h * 0.5, z), vec3(0.26, h, 0.19), cast(LIME));
+			for i in 1..5 {
+				q.block(
+					vec3(x, 0.885 + h * i as f32 * 0.2, z),
+					vec3(0.287, 0.012, 0.21),
+					brass(BRASS),
+				);
 			}
 		}
 		for x in [-1.29, 1.31] {
@@ -479,14 +402,15 @@ fn studio(q: &mut Quarter) {
 }
 
 fn desk(q: &mut Quarter, w: f32, d: f32) {
-	q.batter(vec3(0., 0.76, 0.), vec3(w, 0.11, d), 0.97, wood(0xa96438));
+	pad(q, vec3(0., 0.768, 0.), vec3(w, 0.073, d), Quat::IDENTITY, wood(0xa96438));
+	pad(q, vec3(0., 0.722, 0.), vec3(w - 0.025, 0.023, d - 0.025), Quat::IDENTITY, brass(BRASS));
 	for side in [-1., 1.] {
 		q.arc(
 			vec3(side * (w * 0.5 - 0.38), 0., 0.),
-			vec3(0.36, 0.73, d * 0.68),
+			vec3(0.36, 0.73, d * 0.32),
 			Quat::IDENTITY,
 			180,
-			78,
+			89,
 			brass(0x8a6039),
 		);
 	}
@@ -494,24 +418,77 @@ fn desk(q: &mut Quarter, w: f32, d: f32) {
 
 fn swivel(q: &mut Quarter, p: Vec3, yaw: f32) {
 	q.section(p, yaw, |q| {
-		q.cone(Vec3::Y * 0.23, 0.239, 0.061, 0.46, alloy(INK));
-		q.cylinder(Vec3::Y * 0.047, 0.32, 0.094, brass(BRASS));
-		q.ball(Vec3::Y * 0.48, vec3(0.36, 0.119, 0.34), cloth(0xae5431));
+		q.cone(Vec3::Y * 0.235, 0.102, 0.057, 0.41, alloy(INK));
+		q.cylinder(Vec3::Y * 0.415, 0.224, 0.054, brass(BRASS));
+		q.cylinder(Vec3::Y * 0.029, 0.294, 0.058, brass(BRASS));
+		pad(q, Vec3::Y * 0.49, vec3(0.657, 0.157, 0.593), Quat::IDENTITY, linen(0xb56543));
 		q.arc(
 			Vec3::Y * 0.74,
-			vec3(0.409, 0.373, 0.71),
+			vec3(0.372, 0.342, 0.5),
 			Quat::from_rotation_x(-FRAC_PI_2),
 			164,
-			83,
+			91,
 			wood(0x723829),
 		);
 		q.arc(
 			Vec3::Y * 0.82,
-			vec3(0.324, 0.291, 0.41),
+			vec3(0.329, 0.304, 0.376),
 			Quat::from_rotation_x(-FRAC_PI_2),
 			125,
 			77,
-			cloth(GUAVA),
+			linen(GUAVA),
 		);
 	});
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+	#[test]
+	fn fitted_suites_open_onto_complete_balconies() {
+		for seed in [17, 73, u32::MAX] {
+			for kind in [QuarterKind::PalmCourt, QuarterKind::LoomGate] {
+				let q = Quarter::generate(kind, seed);
+				let mut count = 0;
+				for deck in q.parts.iter().filter(|p| p.form == Form::Palm(PalmSkin::Landing)) {
+					count += 1;
+					assert_eq!(deck.center.y, STOREY + 0.02);
+					assert_eq!(deck.scale, Vec3::ONE);
+					for skin in [PalmSkin::Parapet, PalmSkin::Rail, PalmSkin::Shutter] {
+						assert!(q.parts.iter().any(|p| p.form == Form::Palm(skin)
+							&& p.center == deck.center
+							&& p.rotation == deck.rotation
+							&& p.scale == deck.scale));
+					}
+				}
+				assert_eq!(count, 2);
+			}
+		}
+	}
+
+	#[test]
+	fn both_walks_clear_the_cloth_and_keep_their_own_views() {
+		let mut names = std::collections::HashSet::new();
+		for kind in [QuarterKind::PalmCourt, QuarterKind::LoomGate] {
+			let q = Quarter::generate(kind, 73);
+			assert!(q.views.iter().all(|v| names.insert(v.name)));
+			let mut panels = 0;
+			for part in &q.parts {
+				let Form::Palm(PalmSkin::Mantle(drape)) = part.form else { continue };
+				panels += 1;
+				assert!(q.parts.iter().any(|p| p.form == Form::Palm(PalmSkin::Border(drape))
+					&& p.center == part.center
+					&& p.scale == part.scale
+					&& p.rotation == part.rotation));
+				for i in 0..=24 {
+					for j in 0..=32 {
+						let pos = drape.point(i as f32 / 24., j as f32 / 32.);
+						let p = part.center + part.rotation * (part.scale * pos);
+						assert!(p.y > 7., "{kind:?}: {p}");
+					}
+				}
+			}
+			assert_eq!(panels, 4);
+		}
+	}
 }

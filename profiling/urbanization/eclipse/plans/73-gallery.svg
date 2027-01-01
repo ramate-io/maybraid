@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-43 -35 86 72" width="860" height="720" role="img">
+<title>Sanctum • Seed 73 • Gallery</title>
+<rect x="-60" y="-50" width="120" height="130" fill="#0e1925"/>
+<rect x="-40" y="-32" width="80" height="58" fill="#2c3d49"/>
+<circle cx="0" cy="0" r="16.9" fill="#0e1925"/>
+<circle r="15.77" fill="none" stroke="#f3dfb8" stroke-width="2.25"/>
+<rect x="-5.4" y="26" width="10.8" height="11" fill="#2c3d49"/>
+<circle cx="-37.9" cy="21" r="1.35" fill="#947552"/>
+<circle cx="-37.9" cy="12" r="1.35" fill="#947552"/>
+<circle cx="-37.9" cy="3" r="1.35" fill="#947552"/>
+<circle cx="-37.9" cy="-6" r="1.35" fill="#947552"/>
+<circle cx="-37.9" cy="-15" r="1.35" fill="#947552"/>
+<circle cx="-37.9" cy="-24" r="1.35" fill="#947552"/>
+<rect x="-33.95" y="3.8200000000000003" width="11.32" height="10.64" fill="#914c45"/>
+<text x="-28.29" y="9.812000000000001" text-anchor="middle" font-family="system-ui,sans-serif" font-size="2.1" font-weight="600" fill="#fff2d7">Archive</text>
+<rect x="-33.95" y="-19.259999999999998" width="11.32" height="10.64" fill="#266c7d"/>
+<text x="-28.29" y="-13.267999999999999" text-anchor="middle" font-family="system-ui,sans-serif" font-size="2.1" font-weight="600" fill="#fff2d7">Meals</text>
+<rect x="-33.29" y="-30.05" width="10" height="4.5" fill="#266c7d"/>
+<text x="-28.29" y="-27.128" text-anchor="middle" font-family="system-ui,sans-serif" font-size="2.1" font-weight="600" fill="#fff2d7">Pool</text>
+<path d="M-5.67 11.14 A12.5 12.5 0 0 1 -8.84 -8.84" fill="none" stroke="#f1b05d" stroke-width="2.75" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray=".38 .35"/>
+<g transform="rotate(155)">
+<rect x="-2.82" y="19" width="5.64" height="14" fill="#926536"/>
+</g>
+<path d="M-3.92 -8.43L-12.8 -27.46" fill="none" stroke="#f1b05d" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" />
+<text x="-11.48" y="-24.016000000000002" text-anchor="middle" font-family="system-ui,sans-serif" font-size="1.95" font-weight="600" fill="#fff2d7">Spire</text>
+<circle cx="37.9" cy="21" r="1.35" fill="#947552"/>
+<circle cx="37.9" cy="12" r="1.35" fill="#947552"/>
+<circle cx="37.9" cy="3" r="1.35" fill="#947552"/>
+<circle cx="37.9" cy="-6" r="1.35" fill="#947552"/>
+<circle cx="37.9" cy="-15" r="1.35" fill="#947552"/>
+<circle cx="37.9" cy="-24" r="1.35" fill="#947552"/>
+<rect x="23.12" y="4.08" width="11.32" height="10.64" fill="#266c7d"/>
+<text x="28.78" y="10.072000000000001" text-anchor="middle" font-family="system-ui,sans-serif" font-size="2.1" font-weight="600" fill="#fff2d7">Meals</text>
+<rect x="23.12" y="-19.65" width="11.32" height="10.64" fill="#914c45"/>
+<text x="28.78" y="-13.658" text-anchor="middle" font-family="system-ui,sans-serif" font-size="2.1" font-weight="600" fill="#fff2d7">Archive</text>
+<rect x="23.78" y="-30.05" width="10" height="4.5" fill="#266c7d"/>
+<text x="28.78" y="-27.128" text-anchor="middle" font-family="system-ui,sans-serif" font-size="2.1" font-weight="600" fill="#fff2d7">Pool</text>
+<path d="M5.67 11.14 A12.5 12.5 0 0 0 8.84 -8.84" fill="none" stroke="#f1b05d" stroke-width="2.75" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray=".38 .35"/>
+<g transform="rotate(-155)">
+<rect x="-2.82" y="19" width="5.64" height="14" fill="#926536"/>
+</g>
+<path d="M3.92 -8.43L12.8 -27.46" fill="none" stroke="#f1b05d" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" />
+<text x="11.48" y="-24.016000000000002" text-anchor="middle" font-family="system-ui,sans-serif" font-size="1.95" font-weight="600" fill="#fff2d7">Spire</text>
+<circle r="9.3" fill="none" stroke="#f1b05d" stroke-width="2.8"/>
+<text x="0" y="0.736" text-anchor="middle" font-family="system-ui,sans-serif" font-size="2.3" font-weight="600" fill="#fff2d7">Gallery</text>
+<text x="0" y="31.616799999999998" text-anchor="middle" font-family="system-ui,sans-serif" font-size="2.24" font-weight="600" fill="#fff2d7">Bridge</text>
+</svg>

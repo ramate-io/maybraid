@@ -1,12 +1,14 @@
 # Maybraid · Urbanization captures
 
-[Before and after](comparisons.md) · [Previous review](previous/README.md) · [Capture notes](#capture-notes)
+[Before and after](comparisons.md) · [Previous review](previous/README.md) · [Capture notes](#capture-notes) · [Four developments on world terrain](../world-bench/README.md)
 
 Fourteen architectural studies on the Discovery landscape. The 47 views include 45 new captures and the two retained Dye Mill views. Select an image to see it at full size.
 
-[The Ring Hall](#the-ring-hall) · [The Spindle](#the-spindle) · [The Fold](#the-fold) · [Orra](#orra) · [River Hollow](#river-hollow) · [East Ridge](#east-ridge) · [Dusk Chime](#dusk-chime) · [Saffron Exchange](#saffron-exchange) · [Vesper](#vesper) · [Court of the Two Suns](#court-of-the-two-suns) · [Palm Court](#palm-court) · [Meridian](#meridian) · [Eclipse](#eclipse) · [The Dye Mill](#the-dye-mill)
+[The Ring Hall](#the-ring-hall) · [Iron Hall](#iron-hall) · [The Fold](#the-fold) · [Orra](#orra) · [River Hollow](#river-hollow) · [East Ridge](#east-ridge) · [Dusk Chime](#dusk-chime) · [Saffron Exchange](#saffron-exchange) · [Vesper](#vesper) · [Court of the Two Suns](#court-of-the-two-suns) · [Palm Court](#palm-court) · [Meridian](#meridian) · [Eclipse](#eclipse) · [The Dye Mill](#the-dye-mill)
 
 ## The Ring Hall
+
+[Ring Hall · Choose Arcade or Suspended and compare their galleries](../ring-hall/README.md)
 
 An open well brings daylight down through three trading floors. Two flights climb the rim past the fabric stalls. The gaps in the stalls line up vertically so the street stays visible from the top.
 
@@ -16,19 +18,27 @@ An open well brings daylight down through three trading floors. Two flights clim
 |---|---|
 | [![The Ring Hall · From the well](frames/trading.webp)](frames/trading.webp) | [![The Ring Hall · Canopy](frames/ring.webp)](frames/ring.webp) |
 
-## The Spindle
+<a id="the-spindle"></a>
+
+## Iron Hall
+
+**[Compare Iron Hall and Overhang](../overhang/README.md#iron-hall-and-overhang)**
+
+The original Spindle market is now its own development, Iron Hall. Select `iron-hall` and `iron-nave` to capture the two views below.
 
 The long hall keeps its translucent canopy. Four rows of traders leave a cross aisle between them. Compare the scale of the new paving with the stalls and the narrow iron feet.
 
-[Compare The Spindle with the previous pass](comparisons.md#the-spindle)
+[Compare the earlier Spindle studies](comparisons.md#the-spindle)
 
 | Trade aisle | Roof lantern |
 |---|---|
-| [![The Spindle · Trade aisle](frames/nave.webp)](frames/nave.webp) | [![The Spindle · Roof lantern](frames/hall.webp)](frames/hall.webp) |
+| [![Iron Hall · Trade aisle](frames/nave.webp)](frames/nave.webp) | [![Iron Hall · Roof lantern](frames/hall.webp)](frames/hall.webp) |
 
 ## The Fold
 
-Ten residential towers face a launch trench. Each floor has a continuous half-circle opening with thin mullions. Seed 73 has 27 studios and 51 two-bed layouts. The dark freight towers behind them are still solid.
+**[Split field · latest structural comparison](../fold/Split.md)** · [Freight halls and route plans](../fold/README.md)
+
+The images below record the earlier pass. Ten residential towers face a launch trench. Each floor has a continuous half-circle opening with thin mullions. Seed 73 has 27 studios and 51 two-bed layouts. The dark freight towers behind them were solid in this version.
 
 [Compare The Fold with the previous pass](comparisons.md#the-fold)
 
@@ -42,7 +52,9 @@ Ten residential towers face a launch trench. Each floor has a continuous half-ci
 
 ## Orra
 
-A pale marble rib carries the hanging weights. Blue-green tesserae follow its curve. The clockmakers use a brass index and counterweight against a recessed sector of tile.
+**[Rain Court · compare the restored crowns, explore the workshops and see the route survey](../orra/README.md)**
+
+The images below record the earlier town. Three forked crowns rise above a marble arch lined with blue-green tesserae.
 
 [Compare Orra with the previous pass](comparisons.md#orra)
 
@@ -55,6 +67,14 @@ A pale marble rib carries the hanging weights. Blue-green tesserae follow its cu
 | [![Orra · Sector clock](frames/dial.webp)](frames/dial.webp) | [![Orra · Aqueducts](frames/orra.webp)](frames/orra.webp) |
 
 ## River Hollow
+
+[Step inside a single river boulder](../river-hollow/stone/README.md)
+
+[Compare the shepherds’ lodges and river-rock walls](../river-hollow/lodges/README.md)
+
+[Follow the water from the shops to the quay or the inland spring house](../river-hollow/water/README.md)
+
+[Compare the pillar finishes](../confluence/weathering/README.md) · [Walk Confluence and compare the earlier shopfronts](../confluence/README.md) · [River Hollow bridge variant](../river-hollow/README.md)
 
 Look under the shop sill on the inside of the bend. The flanking stones now reach into the bank and leave a clear passage in front of the door. The clock connects this street to Orra.
 
@@ -70,6 +90,8 @@ Look under the shop sill on the inside of the bend. The flanking stones now reac
 
 ## East Ridge
 
+[Explore the inhabited hillside, garden exits and covered crossings](../east-ridge/README.md). The original views follow.
+
 Raked upper wings interrupt a family of timber roofs. Thick leaves gather at the planters and spill over the sill. Compare the height of each doorway with the slope.
 
 [Compare East Ridge with the previous pass](comparisons.md#east-ridge)
@@ -81,6 +103,8 @@ Raked upper wings interrupt a family of timber roofs. Thick leaves gather at the
 | [![East Ridge · The bend](frames/ridge-crook.webp)](frames/ridge-crook.webp) | [![East Ridge · Landing](frames/ridge-incline.webp)](frames/ridge-incline.webp) |
 
 ## Dusk Chime
+
+[Compare four street plans and the merchant households](../dusk-chime/streets/README.md) · [Explore the first inhabited market](../dusk-chime/README.md). The original views follow.
 
 The climb stays close to the shopfronts. Folded roof tips and trailing planters change the light along the stair.
 
@@ -94,6 +118,8 @@ The climb stays close to the shopfronts. Folded roof tips and trailing planters 
 
 ## Saffron Exchange
 
+[Courts and street access](../saffron-exchange/Streets.md) · [Gate variants](../saffron-exchange/Roofs.md) · [Paving](../saffron-exchange/Gate.md) · [Merchant houses](../saffron-exchange/README.md) · The images below record the earlier pass.
+
 Bands of small blue tile separate the ribs of the vault. Curved counters soften the stall edges. The cloth and wares still need the irregularity of daily use.
 
 [Compare Saffron Exchange with the previous pass](comparisons.md#saffron-exchange)
@@ -103,6 +129,8 @@ Bands of small blue tile separate the ribs of the vault. Curved counters soften 
 | [![Saffron Exchange · Trade floor](frames/bazaar.webp)](frames/bazaar.webp) | [![Saffron Exchange · Trade gate](frames/lane.webp)](frames/lane.webp) |
 
 ## Vesper
+
+[Hanging galleries · compare the revised orchard, walk the pods and inspect the seed survey](../vesper/README.md)
 
 The flared bell mouths and hanging galleries keep their silhouette. Heavier joints at the base help separate the ground from the thin upper shells.
 
@@ -114,7 +142,9 @@ The flared bell mouths and hanging galleries keep their silhouette. Heavier join
 
 ## Court of the Two Suns
 
-Fifteen drums rise above the crossing galleries. The shorter shoulders step down to the stairs. Small runs of tile break up the large stones.
+[Compare the street plans](../two-suns/streets/README.md) · [Walk through the mountain and compare the two skylines](../two-suns/README.md)
+
+In the earlier study below, drums rise above the crossing galleries. The shorter shoulders step down to the stairs. Small runs of tile break up the large stones.
 
 [Compare Court of the Two Suns with the previous pass](comparisons.md#court-of-the-two-suns)
 
@@ -146,6 +176,14 @@ A shaded street cuts between split towers. Deep earthen fins, woven shades and p
 
 ## Meridian
 
+[Current Meridian · Explore the high wings, waiting garden and working floor](../meridian/Works.md)
+
+[Long arch · walk the garden and enter the wings](../meridian/Long.md)
+
+[White marble vault and garden · compare both vaults](../meridian/Marble.md)
+
+[Launch vault · compare the ships, walk the galleries and inspect the port survey](../meridian/README.md)
+
 Eleven basalt ribs carry the arch back into the port. Ships dock on long rail cradles. Follow the ribs from the approach and use the hulls to judge the size of the opening.
 
 [Compare Meridian with the previous pass](comparisons.md#meridian)
@@ -159,6 +197,8 @@ Eleven basalt ribs carry the arch back into the port. Ships dock on long rail cr
 | [![Meridian · Cradles](frames/slip.webp)](frames/slip.webp) | [![Meridian · Hull](frames/flight.webp)](frames/flight.webp) |
 
 ## Eclipse
+
+[Newer study · enter the open crown, climb the gallery and explore the two courts](../eclipse/README.md)
 
 A pair of folded bronze leaves marks the cut through the base of the mosaic sphere. A central nave and side aisles lead to an altar. The bridge now leads straight to the entrance, with planted courts on the sides.
 
@@ -174,7 +214,7 @@ A pair of folded bronze leaves marks the cut through the base of the mosaic sphe
 
 ## The Dye Mill
 
-The river workshop is unchanged this round. Three vat arrangements keep the second arch clear from the pier. The bank still needs attention along the rear floor.
+The original workshop is shown below. [Compare the new wind tower positions, pier lengths and work floors](../dye-mill/README.md). The second arch stays clear in all ten vat layouts. The bank still needs attention along the rear floor.
 
 | Riverbank | Work floor |
 |---|---|
@@ -184,6 +224,6 @@ The river workshop is unchanged this round. Three vat arrangements keep the seco
 
 The playground placed each study in the streamed [Discovery landscape](https://github.com/ramate-io/maybraid/pull/1742). The captures use the native visual style, low shadows and proxy canopy shadows on software Vulkan. East Ridge uses seed 17. The other studies use seed 73. The Dye Mill frames are 1152 × 720. All other views are 1280 × 800.
 
-These views show generated architecture. The Fold has furnished layouts in all ten residential towers, with 78 floors in this seed. The 18 freight towers remain solid. Eclipse has an open entrance and modeled aisles. The lifts and door leaves are static. Game collision, routing and streaming still need integration checks.
+These views show generated architecture. The Fold has furnished layouts in all ten residential towers, with 78 floors in this seed. The [newer Fold study](../fold/README.md) also opens both working levels of all 18 freight towers. Eclipse has an open entrance and modeled aisles. The lifts and door leaves are static. Game collision, routing and streaming still need integration checks.
 
 For the interactive comparison slider, open [index.html](index.html) locally from a checkout with the frames and previous directories beside it. The Markdown galleries work directly on GitHub.

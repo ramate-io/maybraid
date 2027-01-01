@@ -7,11 +7,15 @@ use std::f32::consts::{PI, TAU};
 // Set the hoops outside a two-metre cross aisle, with the wheel shaft
 // occupying the last bay on the riverside.
 fn vats(hash: SeededHash) -> [(f32, f32); 3] {
-	match (hash.unit(402) * 3.) as usize {
-		0 => [(-5.4, -2.), (1.8, -2.), (5.4, -2.)],
-		1 => [(-5.4, 2.), (-5.4, -2.), (1.8, -2.)],
-		_ => [(-5.4, 2.), (1.8, 2.), (5.4, -2.)],
+	// Draw three of the five usable stations without replacement. The
+	// order also determines which dye is in each vat.
+	let mut sites = [(-5.4, 2.), (-5.4, -2.), (1.8, -2.), (1.8, 2.), (5.4, -2.)];
+	for i in 0..3 {
+		let remaining = sites.len() - i;
+		let pick = (hash.unit(405 + i as u32) * remaining as f32) as usize;
+		sites.swap(i, i + pick.min(remaining - 1));
 	}
+	[sites[0], sites[1], sites[2]]
 }
 
 impl Frame {
@@ -84,11 +88,16 @@ impl Frame {
 			self.beam(vec3(x, 0.68, z), vec3(x + 0.6, 2.07, z + 0.26), 0.075, &c.cedar);
 		}
 		// Washing pier along the working bays. Leave the wheel race clear.
-		self.block(vec3(-2.7, -0.16, 5.15), vec3(9.75, 0.26, 2.38), &c.oak);
-		for i in 0..30 {
+		// Short piers stop at the second piling, still spanning the entry arch.
+		let short = hash.unit(402) < 0.35;
+		let first = if short { 9 } else { 0 };
+		let cut = first as f32 * 0.324;
+		self.block(vec3(-2.7 + cut * 0.5, -0.16, 5.15), vec3(9.75 - cut, 0.26, 2.38), &c.oak);
+		for i in first..30 {
 			self.band(vec3(-7.4 + i as f32 * 0.324, 0., 5.15), vec3(0.31, 0.1, 2.41), &c.cedar);
 		}
-		for x in [-7.4, -4.4, -1.4, 1.85] {
+		let posts = [-7.4, -4.4, -1.4, 1.85];
+		for &x in &posts[usize::from(short)..] {
 			self.block(vec3(x, -0.69, 6.18), vec3(0.31, 2.63, 0.31), &c.oak);
 			self.band(vec3(x, 0.44, 6.18), vec3(0.35, 0.14, 0.35), &c.cedar);
 		}
@@ -114,9 +123,9 @@ impl Frame {
 		}
 	}
 
-	pub fn gallery(&mut self, c: &Palette, hash: SeededHash) {
+	pub fn gallery(&mut self, c: &Palette, hash: SeededHash, tower: f32) {
 		self.block(vec3(0., 5.22, -3.61), vec3(14.54, 3.24, 0.27), &c.lime);
-		self.block(vec3(-4.6, 5.22, -0.54), vec3(4.26, 3.24, 4.32), &c.lime);
+		self.block(vec3(tower * 4.6, 5.22, -0.54), vec3(4.26, 3.24, 4.32), &c.lime);
 		for side in [-1., 1.] {
 			let z = 3.75 * side;
 			for y in [3.76, 4.58, 6.82] {
@@ -176,11 +185,14 @@ mod tests {
 	use super::*;
 	#[test]
 	fn workshop_keeps_pier_and_cross_aisle_open() {
+		assert_eq!(vats(SeededHash::new(73)), [(-5.4, 2.), (-5.4, -2.), (1.8, -2.)]);
 		let mut seen = Vec::new();
 		for seed in 0..128 {
 			let plan = vats(SeededHash::new(seed));
-			if !seen.contains(&plan) {
-				seen.push(plan);
+			let mut footprint = plan;
+			footprint.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
+			if !seen.contains(&footprint) {
+				seen.push(footprint);
 			}
 			for (i, &(x, z)) in plan.iter().enumerate() {
 				// Allow 0.95 m for the staves, hoops and stirring paddle.
@@ -192,6 +204,6 @@ mod tests {
 				}
 			}
 		}
-		assert_eq!(seen.len(), 3);
+		assert_eq!(seen.len(), 10);
 	}
 }

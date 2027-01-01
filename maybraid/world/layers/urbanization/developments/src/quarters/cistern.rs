@@ -3,9 +3,9 @@
 
 use super::*;
 
-const CLAY: u32 = 0xb65434;
-const OXIDE: u32 = 0x8e3929;
-const SUN: u32 = 0xd77949;
+const CLAY: u32 = Finish::Cast.tint(0xb65434);
+const OXIDE: u32 = Finish::Cast.tint(0x8e3929);
+const SUN: u32 = Finish::Cast.tint(0xd77949);
 const PEARL: u32 = marble(0xffefd0);
 const TEAL: u32 = glaze(0x137475);
 const BRONZE: u32 = brass(0xd3994b);
@@ -18,7 +18,16 @@ pub(super) fn build(q: &mut Quarter, seed: u32) {
 	// The flanking reservoirs double as buttresses for the vaulted entrance.
 	for (i, s) in [-1., 1.].into_iter().enumerate() {
 		let wing = 10.65 + 1.15 * h.unit(81 + i as u32);
-		q.batter(vec3(s * 13.96, wing * 0.5, 0.9), vec3(11.50, wing, 16.), 0.92, CLAY);
+		// Hollow side reservoirs. Leave the centre of each wing open
+		// from the pool to the service stair up to the aqueduct.
+		for (x, z, w, d) in
+			[(14., -6.85, 11.52, 0.5), (19.41, 0.9, 0.54, 16.), (8.52, 2.87, 0.6, 2.26)]
+		{
+			q.block(vec3(s * x, wing * 0.5, z), vec3(w, wing, d), CLAY);
+		}
+		for (x, w) in [(11.09, 5.32), (18.29, 3.12)] {
+			q.block(vec3(s * x, wing, 0.95), vec3(w, 0.57, 14.86), PEARL);
+		}
 		q.batter(vec3(s * 8.75, 9.18, -4.25), vec3(7.7, 18.36, 8.), 0.76, OXIDE);
 		q.batter(vec3(s * 8.8, 19.42, -4.18), vec3(5.82, 3.35, 5.73), 0.84, CLAY);
 		q.batter(vec3(s * 8.8, 20.92, -4.18), vec3(5.44, 0.48, 5.38), 0.97, PEARL);
@@ -45,7 +54,7 @@ pub(super) fn build(q: &mut Quarter, seed: u32) {
 			});
 		}
 		// A continuous raised lip guides runoff along the roof.
-		q.batter(vec3(s * 15.29, wing, 0.95), vec3(9.87, 0.56, 14.86), 0.98, PEARL);
+		q.block(vec3(s * 15.25, wing, -4.65), vec3(2.84, 0.57, 3.7), PEARL);
 		for x in [7.4, 9.75] {
 			slit(q, vec3(s * x, 14.85, -7.65), 3.35);
 		}
@@ -72,21 +81,23 @@ fn slit(q: &mut Quarter, p: Vec3, height: f32) {
 }
 
 fn rib(q: &mut Quarter, p: Vec3, h: f32, w: f32, age: f32) {
-	let clay = if age > 0.6 { 0xc9673a } else { SUN };
+	let clay = if age > 0.6 { Finish::Cast.tint(0xc9673a) } else { SUN };
 	q.batter(p + Vec3::Y * h * 0.5, vec3(w * 1.51, h, w * 1.96), 0.49, clay);
 	q.cone(p + Vec3::Y * (h - 0.37), w * 0.46, w * 0.24, 1.58, clay);
 	q.cone(p + Vec3::Y * (h + 0.50), w * 0.26, w * 0.11, 0.68, PEARL);
 	q.ball(p + Vec3::Y * (h + 0.84), Vec3::splat(0.16), glaze(PEARL));
 	// The pegs diminish with the lean of the pier.
-	for level in 1..=(h / 2.16) as u32 {
-		let y = level as f32 * 2.03 + age * 0.28;
-		let nose = w * (0.96 - 0.47 * y / h);
-		let pin = p + vec3(0., y, -nose);
-		q.block(pin, vec3(0.23, 0.22, 1.44), BEAM);
-		if level % 3 == 1 {
-			q.block(pin - Vec3::Z * 0.67, vec3(0.24, 0.23, 0.075), BRONZE);
+	q.group(Detail::Facade, |q| {
+		for level in 1..=(h / 2.16) as u32 {
+			let y = level as f32 * 2.03 + age * 0.28;
+			let nose = w * (0.96 - 0.47 * y / h);
+			let pin = p + vec3(0., y, -nose);
+			q.block(pin, vec3(0.23, 0.22, 1.44), BEAM);
+			if level % 3 == 1 {
+				q.block(pin - Vec3::Z * 0.67, vec3(0.24, 0.23, 0.075), BRONZE);
+			}
 		}
-	}
+	});
 }
 
 // Consecutive chords follow a tall half ellipse. The vault is hollow
@@ -115,12 +126,14 @@ fn gate(q: &mut Quarter) {
 				paint,
 			);
 		}
-		q.rot(
-			p + out * 0.08 - Vec3::Z * 3.54,
-			vec3(0.27, 0.27, 0.12),
-			turn * Quat::from_rotation_z(PI * 0.25),
-			BRONZE,
-		);
+		q.group(Detail::Facade, |q| {
+			q.rot(
+				p + out * 0.08 - Vec3::Z * 3.54,
+				vec3(0.27, 0.27, 0.12),
+				turn * Quat::from_rotation_z(PI * 0.25),
+				BRONZE,
+			);
+		});
 		q.rot(p + out * (-0.57), vec3(0.17, 0.27, 6.18), turn, BEAM);
 	}
 	for s in [-1., 1.] {
@@ -146,18 +159,20 @@ fn gate(q: &mut Quarter) {
 		}
 	}
 	// A plumb line above the hanging measures.
-	let needle = vec3(0., 10.47, -8.49);
-	q.beam(needle, vec3(0., 12.84, -8.49), 0.12, BRONZE);
-	q.cone(needle - Vec3::Y * 0.62, 0.038, 0.3, 1.33, BRONZE);
-	for s in [-1., 1.] {
-		q.beam(needle, needle + vec3(1.13 * s, 0., 0.), 0.085, BRONZE);
-		for j in 0..3 {
-			let x = (j as f32 + 1.) * 0.31;
-			let p = needle + vec3(s * x, -1.42 + x * 0.65, 0.);
-			q.beam(p, p + Vec3::Y * 0.5, 0.036, BRONZE);
-			q.cone(p, 0.123, 0.058, 0.23, BRONZE);
+	q.group(Detail::Facade, |q| {
+		let needle = vec3(0., 10.47, -8.49);
+		q.beam(needle, vec3(0., 12.84, -8.49), 0.12, BRONZE);
+		q.cone(needle - Vec3::Y * 0.62, 0.038, 0.3, 1.33, BRONZE);
+		for s in [-1., 1.] {
+			q.beam(needle, needle + vec3(1.13 * s, 0., 0.), 0.085, BRONZE);
+			for j in 0..3 {
+				let x = (j as f32 + 1.) * 0.31;
+				let p = needle + vec3(s * x, -1.42 + x * 0.65, 0.);
+				q.beam(p, p + Vec3::Y * 0.5, 0.036, BRONZE);
+				q.cone(p, 0.123, 0.058, 0.23, BRONZE);
+			}
 		}
-	}
+	});
 	// The two curb lights tell arriving carriers where to set down jars.
 	for s in [-1., 1.] {
 		let lamp = vec3(s * 4.24, 2.69, -7.8);
@@ -263,21 +278,23 @@ fn court(q: &mut Quarter) {
 	// A chain brings the overflow into the centre without splashing
 	// the measured steps. The pool and the gate share the same gauge.
 	q.beam(pool + Vec3::Y * 10.49, vec3(0., 10.49, 4.61), 0.58, BEAM);
-	q.cone(pool + Vec3::Y * 10., 0.31, 0.68, 0.81, BRONZE);
-	for i in 0..23 {
-		let p = pool + Vec3::Y * (9.51 - i as f32 * 0.39);
-		q.torus(
-			p,
-			0.241,
-			0.056,
-			Quat::from_rotation_y(i as f32 * FRAC_PI_2) * Quat::from_rotation_x(FRAC_PI_2),
-			BRONZE,
-		);
-		if i % 5 == 4 {
-			q.cone(p, 0.15, 0.56, 0.48, TEAL);
-			q.torus(p + Vec3::Y * 0.23, 0.55, 0.054, Quat::IDENTITY, BRONZE);
+	q.group(Detail::Facade, |q| {
+		q.cone(pool + Vec3::Y * 10., 0.31, 0.68, 0.81, BRONZE);
+		for i in 0..23 {
+			let p = pool + Vec3::Y * (9.51 - i as f32 * 0.39);
+			q.torus(
+				p,
+				0.241,
+				0.056,
+				Quat::from_rotation_y(i as f32 * FRAC_PI_2) * Quat::from_rotation_x(FRAC_PI_2),
+				BRONZE,
+			);
+			if i % 5 == 4 {
+				q.cone(p, 0.15, 0.56, 0.48, TEAL);
+				q.torus(p + Vec3::Y * 0.23, 0.55, 0.054, Quat::IDENTITY, BRONZE);
+			}
 		}
-	}
+	});
 	for r in [0.32, 0.68, 1.12, 1.75] {
 		q.torus(pool + Vec3::Y * 0.615, r, 0.021, Quat::IDENTITY, glaze(0x82dace));
 	}
@@ -286,22 +303,24 @@ fn court(q: &mut Quarter) {
 		// washers count a ration, turquoise discs mark a full cistern.
 		let foot = vec3(s * 2.35, 0., 3.22);
 		q.block(foot + vec3(0., 4.81, 0.36), vec3(0.98, 9.62, 1.26), OXIDE);
-		q.block(foot + vec3(0., 4.61, -0.29), vec3(0.23, 9.22, 0.15), BRONZE);
-		for j in 1..21 {
-			let at = foot + vec3(0., j as f32 * 0.43, -0.37);
-			if j % 5 == 0 {
-				q.torus(at, 0.34, 0.064, Quat::from_rotation_x(FRAC_PI_2), BRONZE);
-				q.ball(at, vec3(0.26, 0.26, 0.13), TEAL);
-			} else {
-				q.block(at, vec3(0.37 + 0.11 * (j % 2) as f32, 0.09, 0.076), PEARL);
+		q.group(Detail::Facade, |q| {
+			q.block(foot + vec3(0., 4.61, -0.29), vec3(0.23, 9.22, 0.15), BRONZE);
+			for j in 1..21 {
+				let at = foot + vec3(0., j as f32 * 0.43, -0.37);
+				if j % 5 == 0 {
+					q.torus(at, 0.34, 0.064, Quat::from_rotation_x(FRAC_PI_2), BRONZE);
+					q.ball(at, vec3(0.26, 0.26, 0.13), TEAL);
+				} else {
+					q.block(at, vec3(0.37 + 0.11 * (j % 2) as f32, 0.09, 0.076), PEARL);
+				}
 			}
-		}
-		for z in [-1.81, 0.44, 2.69] {
+		});
+		for z in [-1.81, 2.69] {
 			let p = vec3(s * 5.67, 0., z);
 			q.cone(p + Vec3::Y * 3.65, 0.63, 0.36, 7.3, PEARL);
 			q.cone(p + Vec3::Y * 7.44, 0.36, 0.92, 0.77, OXIDE);
 			q.block(p + Vec3::Y * 7.89, vec3(5.42, 0.36, 0.35), BEAM);
-			let urn = p - Vec3::X * s * 1.04;
+			let urn = p + Vec3::X * s * 1.01;
 			q.torus(urn + Vec3::Y * 0.63, 0.395, 0.04, Quat::IDENTITY, TEAL);
 			q.torus(urn + Vec3::Y * 1.21, 0.27, 0.035, Quat::IDENTITY, PEARL);
 			q.ball(urn + Vec3::Y * 0.58, vec3(0.39, 0.57, 0.39), SUN);

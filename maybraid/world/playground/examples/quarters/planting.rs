@@ -56,12 +56,15 @@ fn grow(
 		.collect();
 	let extent = GroveExtent::new(min, max + Vec3::ONE);
 	let mut plants = match kind {
-		QuarterKind::Raincourt | QuarterKind::Exchange | QuarterKind::PalmCourt => {
-			palms(kind, &roots, trees.len(), &extent)
-		}
+		QuarterKind::Raincourt
+		| QuarterKind::Exchange
+		| QuarterKind::PalmCourt
+		| QuarterKind::LoomGate
+		| QuarterKind::BlackWeir => palms(kind, &roots, trees.len(), &extent),
 		QuarterKind::Fold
 		| QuarterKind::Halles
 		| QuarterKind::Bourse
+		| QuarterKind::IronHall
 		| QuarterKind::Choir
 		| QuarterKind::Sanctuary
 		| QuarterKind::Meridian
@@ -78,7 +81,15 @@ fn grow(
 					GroveCellVariant::new(
 						variant,
 						p,
-						if kind == QuarterKind::Choir { 2.45 } else { 0.82 },
+						if kind == QuarterKind::Choir {
+							if (p - site.translation).xz().length() > 32. {
+								4.6 + 0.68 * (i % 3) as f32
+							} else {
+								2.05
+							}
+						} else {
+							0.82
+						},
 					)
 				})
 				.collect();
@@ -92,9 +103,26 @@ fn grow(
 		}
 		QuarterKind::OldCity => street_trees(&roots, trees.len(), &extent),
 	};
-	// Keep the original port and relic palettes on the native crowns.
-	if matches!(kind, QuarterKind::Meridian | QuarterKind::Eclipse) {
-		let palette = if kind == QuarterKind::Eclipse {
+	// Tint the native crowns with the district palette.
+	if matches!(
+		kind,
+		QuarterKind::Choir
+			| QuarterKind::Raincourt
+			| QuarterKind::Meridian
+			| QuarterKind::Eclipse
+			| QuarterKind::PalmCourt
+			| QuarterKind::LoomGate
+			| QuarterKind::BlackWeir
+	) {
+		let palette = if kind == QuarterKind::Choir {
+			[0x487870, 0x819358, 0x9e6659]
+		} else if kind == QuarterKind::Raincourt {
+			[0x62814f, 0x296558, 0x77914b]
+		} else if kind == QuarterKind::BlackWeir {
+			[0x24433f, 0x536244, 0x275456]
+		} else if matches!(kind, QuarterKind::PalmCourt | QuarterKind::LoomGate) {
+			[0x337563, 0x6b965f, 0x296261]
+		} else if kind == QuarterKind::Eclipse {
 			[0xc54a2b, 0xec802a, 0xc22d27]
 		} else {
 			[0x439682, 0x317867, 0x4c9859]
@@ -130,7 +158,7 @@ fn palms(
 		palm.placement.scale = Vec3::splat(if exchange {
 			3. + h * 0.44
 		} else if i < count {
-			3. + h * 0.20
+			2.48 + h * 0.20 + ((i * 7) % 5) as f32 * 0.32
 		} else {
 			2.8 + h * 0.14
 		});
@@ -211,8 +239,11 @@ mod tests {
 			(QuarterKind::Raincourt, DatePalm, NorthernConifer),
 			(QuarterKind::Exchange, DatePalm, NorthernConifer),
 			(QuarterKind::PalmCourt, WaialeaPalm, WaialeaPalm),
+			(QuarterKind::LoomGate, WaialeaPalm, WaialeaPalm),
+			(QuarterKind::BlackWeir, WaialeaPalm, WaialeaPalm),
 			(QuarterKind::Halles, Storybook, Storybook),
 			(QuarterKind::Bourse, Storybook, Storybook),
+			(QuarterKind::IronHall, Storybook, Storybook),
 			(QuarterKind::Fold, Storybook, Storybook),
 			(QuarterKind::Choir, Storybook, Storybook),
 			(QuarterKind::Sanctuary, Storybook, Storybook),

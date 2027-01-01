@@ -15,6 +15,12 @@ pub trait SiteGround {
 	/// Whether water meets the ground `pad` would reshape.
 	fn hydro_overlaps(&mut self, pad: &PadPlan) -> bool;
 
+	/// Existing open water in the same datum as height_at. Dry-site planners
+	/// need only implement the pad veto above. A quay needs a measured level.
+	fn water_surface_at(&mut self, _x: f32, _z: f32) -> Option<f32> {
+		None
+	}
+
 	/// Robust high elevation over a yawed rectangular support.
 	///
 	/// A dense grid over the complete pad influence catches uphill terrain outside

@@ -1,0 +1,207 @@
+//! A quarter owns one static page plus the current storey working set.
+//! Only material owners and point lights live in the scene hierarchy.
+use super::*;
+use bevy::{
+	asset::embedded_asset,
+	camera::visibility::NoFrustumCulling,
+	mesh::{MeshVertexBufferLayoutRef, VertexAttributeValues, VertexBufferLayout},
+	pbr::{ExtendedMaterial, MaterialExtension, MaterialExtensionKey, MaterialExtensionPipeline},
+	render::{
+		batching::NoAutomaticBatching,
+		extract_resource::{ExtractResource, ExtractResourcePlugin},
+		render_resource::*,
+		renderer::{RenderAdapter, RenderDevice},
+		RenderApp,
+	},
+	shader::ShaderRef,
+};
+use std::sync::Arc;
+use urbanization_developments::quarters::{Detail, Instance};
+#[path = "lod/catalog.rs"]
+mod catalog;
+#[path = "lod/gpu.rs"]
+mod gpu;
+use catalog::{Page, Templates};
+
+#[derive(Asset, AsBindGroup, TypePath, Clone, Default)]
+pub(super) struct Patch {}
+pub(super) type Surface = ExtendedMaterial<UrbanSurfaceMaterial, Patch>;
+pub(super) type Smooth = ExtendedMaterial<StandardMaterial, Patch>;
+
+impl MaterialExtension for Patch {
+	fn vertex_shader() -> ShaderRef {
+		concat!("embedded://", env!("CARGO_CRATE_NAME"), "/quarters/lod/vertex.wesl").into()
+	}
+	fn prepass_vertex_shader() -> ShaderRef {
+		Self::vertex_shader()
+	}
+	fn specialize(
+		_: &MaterialExtensionPipeline,
+		desc: &mut RenderPipelineDescriptor,
+		_: &MeshVertexBufferLayoutRef,
+		_: MaterialExtensionKey<Self>,
+	) -> Result<(), SpecializedMeshPipelineError> {
+		let attribute =
+			|shader_location, offset, format| VertexAttribute { shader_location, offset, format };
+		let three = VertexFormat::Float32x3;
+		let four = VertexFormat::Float32x4;
+		desc.vertex.buffers = vec![
+			VertexBufferLayout {
+				array_stride: 40,
+				step_mode: VertexStepMode::Vertex,
+				attributes: vec![
+					attribute(0, 0, three),
+					attribute(1, 12, three),
+					attribute(2, 24, four),
+				],
+			},
+			VertexBufferLayout {
+				array_stride: 48,
+				step_mode: VertexStepMode::Instance,
+				attributes: vec![
+					attribute(3, 0, three),
+					attribute(4, 16, three),
+					attribute(5, 32, four),
+				],
+			},
+		];
+		if let Some(fragment) = &mut desc.fragment {
+			fragment.shader_defs.push("QUARTER_PATCH".into());
+		}
+		Ok(())
+	}
+}
+
+pub(super) struct DistrictPlugin;
+impl Plugin for DistrictPlugin {
+	fn build(&self, app: &mut App) {
+		embedded_asset!(app, "examples", "lod/vertex.wesl");
+		embedded_asset!(app, "examples", "lod/select.wesl");
+		app.init_resource::<Scene>().add_plugins((
+			MaterialPlugin::<Surface>::default(),
+			MaterialPlugin::<Smooth>::default(),
+			ExtractResourcePlugin::<Scene>::default(),
+		));
+		if let Some(render) = app.get_sub_app_mut(RenderApp) {
+			gpu::install(render);
+		}
+	}
+}
+
+#[derive(Resource, Default, Clone, ExtractResource)]
+#[extract_app(RenderApp)]
+pub(super) struct Scene {
+	pub root: Option<Entity>,
+	pub(super) pages: HashMap<Entity, Arc<Page>>,
+	pub camera: [Vec4; 4],
+	pub sample: bool,
+	pub shot: &'static str,
+}
+#[derive(Default)]
+pub(super) struct Catalog {
+	templates: Templates,
+	finishes: HashMap<(u32, bool), Entity>,
+	proxy: Option<Handle<Mesh>>,
+	pub enabled: bool,
+}
+impl Catalog {
+	pub fn owners(&self) -> usize {
+		self.finishes.len()
+	}
+
+	pub fn enable(&mut self, adapter: &RenderAdapter, device: &RenderDevice, kind: QuarterKind) {
+		self.enabled = matches!(
+			kind,
+			QuarterKind::BlackWeir
+				| QuarterKind::PalmCourt
+				| QuarterKind::LoomGate
+				| QuarterKind::Exchange
+				| QuarterKind::Fold
+				| QuarterKind::Raincourt
+				| QuarterKind::Choir
+				| QuarterKind::Meridian
+				| QuarterKind::Eclipse
+				| QuarterKind::Sanctuary
+				| QuarterKind::Halles
+				| QuarterKind::Bourse
+				| QuarterKind::IronHall
+				| QuarterKind::OldCity
+		) && std::env::var_os("MAYBRAID_QUARTER_REFERENCE").is_none()
+			&& adapter
+				.get_downlevel_capabilities()
+				.flags
+				.contains(DownlevelFlags::INDIRECT_EXECUTION | DownlevelFlags::COMPUTE_SHADERS)
+			&& device.limits().max_storage_buffers_per_shader_stage >= 6;
+	}
+}
+impl Scene {
+	pub fn view(&mut self, view: View, size: UVec2) {
+		let focal = size.y as f32 * 0.5 / (view.fov * 0.5).tan();
+		let tangent = size.as_vec2() / (2. * focal);
+		let forward = (view.target - view.eye).normalize();
+		let right = forward.cross(Vec3::Y).normalize();
+		let up = right.cross(forward);
+		self.camera = [
+			view.eye.extend(focal),
+			right.extend(tangent.x),
+			up.extend(tangent.y),
+			forward.extend(0.),
+		];
+		self.shot = view.name;
+	}
+
+	pub fn remove(&mut self, entity: Entity) {
+		self.pages.remove(&entity);
+	}
+}
+impl Kit<'_> {
+	pub(super) fn add_page(
+		&mut self,
+		commands: &mut Commands,
+		site: Transform,
+		q: &Quarter,
+		owner: Entity,
+		palette: &mut Palette,
+	) {
+		// A room containing only lights has no storage bindings.
+		if q.parts.is_empty() {
+			return;
+		}
+		let Some(root) = self.scene.root else { return };
+		let catalog = &mut palette.catalog;
+		let proxy = catalog.proxy.get_or_insert_with(|| {
+			let mut m = Mesh::from(Cuboid::default());
+			m.remove_attribute(Mesh::ATTRIBUTE_UV_0);
+			m.insert_attribute(Mesh::ATTRIBUTE_COLOR, vec![[1.; 4]; m.count_vertices()]);
+			self.meshes.add(m)
+		});
+		let page = Page::new(q, &mut catalog.templates, site, |part| {
+			let upright = super::upright(part);
+			*catalog.finishes.entry((part.finish, upright)).or_insert_with(|| {
+				let mut entity = commands.spawn((
+					ChildOf(root),
+					Mesh3d(proxy.clone()),
+					NoAutomaticBatching,
+					NoFrustumCulling,
+				));
+				if let Some(props) = smooth_finish(part.finish_kind()) {
+					let base = super::smooth_material(part, props);
+					entity.insert(MeshMaterial3d(
+						self.patch_smooth.add(Smooth { base, ..default() }),
+					));
+				} else {
+					let base = super::surface_material(part, upright, site, &palette.field);
+					entity.insert(MeshMaterial3d(
+						self.patch_surfaces.add(Surface { base, ..default() }),
+					));
+				}
+				entity.id()
+			})
+		});
+		self.scene.pages.insert(owner, Arc::new(page));
+	}
+}
+
+#[cfg(test)]
+#[path = "lod/tests.rs"]
+mod tests;
