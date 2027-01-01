@@ -1,0 +1,9 @@
+run,route,first_drop_s_from_start,max_queue_ms,max_queue_render_frame,new_pipelines_in_max,painted_uv_opaque,painted_uv_depth,painted_uv_shadow
+kin-queue,exchange-walk,,5.646,611,2,0,0,0
+kin-queue,iron-walk,,22.992,961,2,1,1,1
+hitch-baseline-probe,exchange-walk,,26.01,654,3,1,1,1
+hitch-baseline-probe,iron-walk,,4.765,378,2,0,0,1
+hitch-final-probe,exchange-walk,,5.209,383,2,0,0,0
+hitch-final-probe,iron-walk,2.793,,,,0,0,0
+hitch-repeat-probe,exchange-walk,,2.816,1414,2,0,0,0
+hitch-repeat-probe,iron-walk,6.348,2.656,822,2,0,0,0

@@ -42,7 +42,25 @@ All eight walks completed both legs and every scored controller sample was groun
 
 Terrain residency varied during early exterior views. Restricting the still comparison to street and interior passes gave 143.72 versus 140.51 FPS and 8.68 versus 8.84 ms p95. Return legs alone gave 121.95 versus 119.34 FPS and 10.23 versus 10.59 ms p95. The earlier build clustered near 60 Hz, so comparing FPS across revisions would confound pacing and content changes.
 
-The largest walking p95 increase was at Iron Hall, from 9.23 to 16.61 ms. All three frames above 33 ms clustered at the reversal, at samples 594 and 597 in Iron Hall and 681 in Exchange. A separate diagnostic pass with `MAYBRAID_QUARTER_PIPELINES=1` reproduced Iron Hall sample 597 at 40.16 ms. The synchronous queue took 22.99 ms within that frame to process two standard PBR variants, one prepass and one opaque, with UVs and vertex colors. Those descriptors use Bevy's shaders. The queue evidence explains part of the spike but does not establish the cause of the wider p95 increase. Exchange peaked at 19.21 ms on the diagnostic pass. Identify the mesh requesting these variants and test targeted warmup before increasing density.
+The largest walking p95 increase was at Iron Hall, from 9.23 to 16.61 ms. All three frames above 33 ms clustered at the reversal, at samples 594 and 597 in Iron Hall and 681 in Exchange. A separate diagnostic pass with `MAYBRAID_QUARTER_PIPELINES=1` reproduced Iron Hall sample 597 at 40.16 ms. The synchronous queue took 22.99 ms within that frame to process two standard PBR variants, one prepass and one opaque, with UVs and vertex colors. Those descriptors use Bevy's shaders. The queue evidence explains part of the spike but does not establish the cause of the wider p95 increase. Exchange peaked at 19.21 ms on the diagnostic pass. The follow-up below tests a shared mesh layout.
+
+## Loot and turn hitches on macOS
+
+The [original Kin build](https://github.com/ramate-io/maybraid/commit/61ce2aeccb8ccf854758283ffac46be1db576721) queued a painted PBR mesh with both vertex colors and UVs during encounters. A second diagnostic at Saffron Exchange caught a 34.37 ms frame, including 26.01 ms of synchronous work for opaque, depth and directional shadow pipelines. A dropped satchel inherits UVs from its component primitives but uses vertex paint alone. Removing that unused attribute lets it use the common painted layout. This saves eight bytes per vertex and avoids adding a startup warmup. Geometry, character count, AI and shadow settings are unchanged.
+
+[Per-walk measurements](discovery-loot-m4-pro.csv) use the same M4 Pro fixture and settings above. Iron Hall and Exchange ran twice per build in before/after then after/before order, using separate processes with pipeline logging off. The turn window spans ten samples either side of the first return sample. Encounters vary, even at seed 73. Durations are pooled by frame.
+
+| Walks | Frames | FPS | p50 ms | p95 ms | p99 ms | Worst ms | >33 ms |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Iron Hall + Exchange, original | 4887 | 117.84 | 8.42 | 10.57 | 12.83 | 40.64 | 2 |
+| Iron Hall + Exchange, shared layout | 4946 | 125.78 | 7.71 | 10.33 | 12.49 | 44.79 | 1 |
+| Four sites, shared layout | 4514 | 123.31 | 8.02 | 10.44 | 12.24 | 19.56 | 0 |
+
+The four-site row includes the first optimized pair and one walk each at Two Suns and Palm Court. All 120 sampled Kin masks across the ten walks matched the bound and visible residents, with zero legacy or duplicate ownership. All walks completed fully grounded with no fullscreen gaps.
+
+The worst turn window fell from 40.64 to 19.56 ms. The second optimized Iron Hall walk had a separate 44.79 ms interval at sample 482, before the return leg at 596. It remains unattributed. In [separate queue diagnostics](discovery-loot-queues.csv), neither Iron Hall repeat reached 30 ms. Both reported a visible drop. Neither Exchange repeat reported one. None of the four optimized probes queued a painted UV variant during the walk. Set `MAYBRAID_QUARTER_PIPELINES=1` on the example directly to reproduce. The first two run names in the queue CSV are original builds without the drop marker. Empty queue times mean no new pipelines or drains over 1 ms were logged. The marker includes shadow visibility.
+
+This measures the hitches in the fixture. Encounter timing, presentation pacing and other first-use effects still vary. The results do not establish a sustained throughput improvement or cover a full combat session across districts.
 
 ## Historical M4 Pro comparison before Kin integration
 

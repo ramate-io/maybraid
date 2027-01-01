@@ -92,9 +92,13 @@ impl Plugin for DistrictPlugin {
 		if std::env::var_os("MAYBRAID_HCSG_QUARTER").is_some() {
 			app.add_systems(Last, super::residents::audit);
 		}
+		let trace_pipelines = std::env::var_os("MAYBRAID_QUARTER_PIPELINES").is_some();
+		if trace_pipelines {
+			app.add_systems(Last, trace_first_drop);
+		}
 		if let Some(render) = app.get_sub_app_mut(RenderApp) {
 			gpu::install(render);
-			if std::env::var_os("MAYBRAID_QUARTER_PIPELINES").is_some() {
+			if trace_pipelines {
 				use bevy::render::{Render, RenderSystems};
 				render.add_systems(
 					Render,
@@ -223,6 +227,25 @@ impl Kit<'_> {
 #[cfg(test)]
 #[path = "lod/tests.rs"]
 mod tests;
+
+// Correlate the first visible loot mesh with queue events in a diagnostic walk.
+// ViewVisibility includes shadow views, which may precede the camera draw.
+fn trace_first_drop(
+	drops: Query<
+		(&ViewVisibility, &crate::stash::StashPolicy),
+		(With<crate::stash::WorldStash>, With<Mesh3d>),
+	>,
+	mut seen: Local<bool>,
+) {
+	if !*seen && drops.iter().any(|(visible, policy)| !policy.persist && visible.get()) {
+		*seen = true;
+		let now = std::time::SystemTime::now()
+			.duration_since(std::time::UNIX_EPOCH)
+			.unwrap()
+			.as_secs_f64();
+		eprintln!("FIRST_DROP {now:.6}");
+	}
+}
 
 // Diagnostic only. Drain the normal synchronous queue immediately before
 // Bevy does so we can distinguish compilation from a page update or GPU wait.

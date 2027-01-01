@@ -1268,7 +1268,7 @@ mod tests {
 			item.slot == InventorySlot::Clothing && name.contains("pants")
 		}));
 		assert!(displayed.iter().any(|(item, name)| {
-			item.slot == InventorySlot::Weapons && name.contains("bullpup")
+			item.slot == InventorySlot::Weapons && name == "stash-Redstart"
 		}));
 		assert!(!displayed.iter().any(|(_, name)| name.contains("robe")));
 
