@@ -2,8 +2,10 @@
 //! a cross street at its entrance and, on deeper plots, a residential mews.
 use super::*;
 mod green;
+mod street;
 use bevy_math::{vec3 as v, Rect, Vec2};
 pub use green::Promenade;
+pub use street::{Frontage, MarketSquare};
 
 const CEDAR: u32 = wood(0x754233);
 const BRONZE: u32 = brass(0xc59053);
@@ -18,6 +20,8 @@ pub use outlying::{Outbuilding, Outlying};
 /// Step a roadside porch to the height of its own turnoff on the ramp.
 #[derive(Debug, Clone, Copy)]
 pub enum MarketPlot {
+	Square(MarketSquare),
+	Front(Frontage),
 	Court(MarketCourt),
 	Green(MarketCourt),
 	Outlying(Outlying),
@@ -27,6 +31,8 @@ pub enum MarketPlot {
 impl MarketPlot {
 	pub fn build(self, q: &mut Quarter, iron: bool) {
 		match self {
+			Self::Square(square) => square.build(q),
+			Self::Front(front) => front.build(q),
 			Self::Court(plot) => plot.frontage(q, iron),
 			Self::Green(plot) => plot.green(q),
 			Self::Outlying(plot) => plot.build(q),

@@ -218,6 +218,17 @@ impl DevelopmentSite {
 	}
 }
 
+/// One reserved study site. Authored content always takes precedence.
+pub(crate) fn city_site(
+	config: &DevelopmentConfig,
+	authored: &AuthoredDevelopments,
+) -> Option<(Aabb3d, u32)> {
+	let seed = config.three_markets?;
+	let cell = crate::settlement::three_markets::reservation();
+	(config.sites == DevelopmentSites::Urbanization && authored.overlapping(cell).next().is_none())
+		.then_some((cell, seed))
+}
+
 impl hcsg::GenerationScheme for DevelopmentSite {
 	lod::hcsg_index_scale!(crate::storage::COLUMN_INDEX_SCALE);
 
@@ -234,6 +245,11 @@ impl hcsg::GenerationScheme for DevelopmentSite {
 				ids.extend(DevelopmentExtent::original_ids_overlapping(region));
 			}
 			DevelopmentSites::Urbanization => {
+				if let Some((city, _)) = city_site(&config, &authored) {
+					if overlaps_xz(city, region) {
+						ids.push(OriginalId(Id::from_cell(city)));
+					}
+				}
 				ids.extend(SelectedUrbanization::original_leaf_ids_for(cx, region));
 			}
 		}
@@ -252,6 +268,17 @@ impl hcsg::GenerationScheme for DevelopmentSite {
 				Self { cell: entry.cell, kind, neighborhood: None, authored: Some(entry.clone()) };
 			return Some((site, column_bounds(entry.cell)));
 		}
+		if let Some((city, _)) = city_site(&config, &authored) {
+			if id == Id::from_cell(city) {
+				let site = Self {
+					cell: city,
+					kind: DevelopmentKind::Quarter(QuarterKind::Bourse),
+					neighborhood: None,
+					authored: None,
+				};
+				return Some((site, column_bounds(city)));
+			}
+		}
 		let cell = id.origin_cell_bounds()?;
 		let (kind, neighborhood) = match config.sites {
 			DevelopmentSites::Authored => return None,
@@ -265,8 +292,13 @@ impl hcsg::GenerationScheme for DevelopmentSite {
 				(DevelopmentKind::from(selected.leaf(id)?.kind), Some(selected.kind))
 			}
 		};
-		let kind =
-			if authored.overlapping(cell).next().is_some() { DevelopmentKind::Empty } else { kind };
+		let kind = if authored.overlapping(cell).next().is_some()
+			|| city_site(&config, &authored).is_some_and(|(city, _)| overlaps_xz(city, cell))
+		{
+			DevelopmentKind::Empty
+		} else {
+			kind
+		};
 		Some((Self { cell, kind, neighborhood, authored: None }, column_bounds(cell)))
 	}
 }

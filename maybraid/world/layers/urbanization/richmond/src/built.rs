@@ -74,6 +74,7 @@ pub enum SettlementCell {
 }
 #[derive(Clone, Debug)]
 pub enum Connectivity {
+	Avenue { path: std::sync::Arc<[Vec3]>, half_width: f32 },
 	Footpaths(std::sync::Arc<[Vec<Vec3>]>),
 	Street { path: [Vec3; 4] },
 	Perimeter(urbanization_developments::quarters::Promenade),
@@ -86,6 +87,9 @@ impl<G> Settlement<G> {
 	/// Resolve sibling cells from the settlement plan without expanding geometry.
 	pub fn cells(&self) -> Vec<DistrictSite> {
 		let mut sites = Vec::new();
+		if let Some(city) = &self.city {
+			sites.extend(city.streets.iter().cloned());
+		}
 		for (index, member) in self.members().enumerate() {
 			let RichmondDevelopment::Quarter { plan, .. } = member else { continue };
 			sites.push(DistrictSite((**plan).clone(), SettlementCell::Development));
@@ -144,6 +148,11 @@ impl DistrictSite {
 		use urbanization_developments::quarters::{Quarter, QuarterKind};
 		let mut q = Quarter::default();
 		match &self.1 {
+			SettlementCell::Connectivity(Connectivity::Avenue { path, half_width }) => {
+				let origin = self.transform().translation - Vec3::Y * 0.12;
+				let local: Vec<_> = path.iter().map(|p| *p - origin).collect();
+				q.pave_avenue(&local, *half_width);
+			}
 			SettlementCell::Connectivity(Connectivity::Perimeter(walk)) => walk.build(&mut q),
 			SettlementCell::Connectivity(Connectivity::Footpaths(trails)) => {
 				let origin = Vec3::new(self.0.center.x, self.0.pad.height, self.0.center.y);
@@ -176,6 +185,17 @@ impl DistrictSite {
 	pub fn demand(&self, eye: Vec3) -> (f32, f32) {
 		let p = eye.xz();
 		match &self.1 {
+			SettlementCell::Connectivity(Connectivity::Avenue { path, .. }) => {
+				let distance = path
+					.array_windows()
+					.map(|[a, b]| {
+						let d = b.xz() - a.xz();
+						let t = ((p - a.xz()).dot(d) / d.length_squared().max(0.001)).clamp(0., 1.);
+						p.distance_squared(a.xz() + d * t)
+					})
+					.fold(f32::INFINITY, f32::min);
+				(distance.sqrt(), 700.)
+			}
 			SettlementCell::Connectivity(
 				Connectivity::Perimeter(_) | Connectivity::Footpaths(_),
 			) => (p.distance(self.0.center), 700.),

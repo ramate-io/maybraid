@@ -11,7 +11,9 @@ mod bourse;
 mod choir;
 mod cistern;
 mod courts;
-pub use courts::{MarketCourt, MarketPlot, Outbuilding, Outlying, Promenade};
+pub use courts::{
+	Frontage, MarketCourt, MarketPlot, MarketSquare, Outbuilding, Outlying, Promenade,
+};
 mod eclipse;
 mod fold;
 mod furniture;

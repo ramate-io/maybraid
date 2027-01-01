@@ -269,7 +269,14 @@ impl<G: RichmondGround> hcsg::GenerationScheme for PaddedTerrain<G> {
 		let settlements = Settlement::<G>::filled_in(cx, bounds);
 		let pads = Settlement::merge_pads(bounds, settlements.iter().map(Arc::as_ref));
 		let mut padded = Self::new(cell.as_ref().compose_pads(&pads));
-		padded.district_clearings = settlements.iter().flat_map(|s| s.clearings()).collect();
+		// A large settlement can span many terrain cells. Keep only the local
+		// vegetation exclusions, including streets crossing this cell's edge.
+		let region = Rect::from_corners(Vec3::from(bounds.min).xz(), Vec3::from(bounds.max).xz());
+		padded.district_clearings = settlements
+			.iter()
+			.flat_map(|s| s.clearings())
+			.filter(|r| r.min.cmple(region.max).all() && r.max.cmpge(region.min).all())
+			.collect();
 		Some((padded, bounds))
 	}
 }
