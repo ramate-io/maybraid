@@ -2,7 +2,7 @@
 
 The [Richmond hierarchy](README.md#hierarchy) describes transport networks, settlements, neighborhoods and individual developments. [RFC 154 §4.7–4.9](../../../../rfc/rfc-000-000-154-generalized-lod/README.md#47-integration-urbanization-loading) asks for stable placement at chunk boundaries and for teardown and re-entry checks across vegetation, buildings and NPCs. The current implementation starts with a smaller unit that already has an owner, the selected guillotine leaf.
 
-See the [proposed settlement catalog](settlement-catalog.md) for standalone sites, eight moderate families and four large cities, starting with the Crossmarket performance study.
+See the [proposed settlement catalog](settlement-catalog.md) for standalone sites, eight moderate families and four large cities, using Crossmarket as the moderate reference and Three Markets as the first large performance study.
 
 ## Two scales of placement
 

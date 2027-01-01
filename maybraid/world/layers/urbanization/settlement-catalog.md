@@ -2,83 +2,98 @@
 
 [Current implementation](settlements.md) · [Lessons from the market walks](https://github.com/ramate-io/maybraid/issues/1786) · [Development studies](../../../../profiling/urbanization)
 
-**Start with Crossmarket.** Keep the best-tested market street and make a second street cross it at a busy public square. Walk diagonally in from a hillside house, through a quiet street of small shops, into the crowd under Overhang. Leave through the tradesmen’s yards on the other side. The change in scale and use along that walk is the first proof of a large settlement.
+**Crossmarket sets the moderate scale.** The linked Market Block and Market Row currently in Discovery can supply streets within it. **Three Markets** is the proposed first large city. It uses four times Crossmarket’s land area to organize several different kinds of work, put housing within walking distance of them and leave room for the city to thin out.
 
-These are proposed recipes. The current linked recipes are Market Block and Market Row. Scale describes how much ground a settlement organizes. A single shipyard can be taller than the center of a large city.
+## How much ground to reserve
 
-## Small • one development
-
-Reuse the development footprint and required terrain support. Retain internal courts, alleys and bridges inside that Development cell. Keep the location of an outward entrance for a future regional connection. Avoid a second pad or compulsory ring of infill.
-
-| Family | Candidates | Why stop at one cell? |
+| Scale | Reference for a test site | What must fit |
 |---|---|---|
-| Villages | Shepherd’s Village, Shepherd’s Commune | Individual pads or graded lanes already organize a cluster of homes. |
-| Hillside settlements | River Hollow, East Ridge, Confluence | The shopfronts, upper doors, rear gardens and crossings make a complete neighborhood on uneven ground. Treat these as variants of one family. |
-| Market destinations | Saffron Exchange, Dusk Chime, Ring Hall | A traveler can arrive for trade or a gathering. Use Ring Hall sparingly as a fairground with one public approach. |
-| Working settlements | Dye Mill, Orra, Black Weir, The Fold | A workshop on a river, streets of canal houses, a millrace or a launch trench organizes the whole place. Keep the Dye Mill a small worksite. |
-| Sacred and civic landmarks | Court of the Two Suns, Eclipse, Vesper, Temple Complex | A clear arrival, ascent or procession leads to the landmark. Preserve open views of the crown or bell. |
-| Remote strongholds and industry | Ring Fort, Wizard’s Tower, Meridian | Reserve rare sites for a defensive approach, isolated tower or shipyard with a clear launch axis. |
+| Small | One development and its supports | A complete destination with a convincing approach and outer edge. |
+| Moderate | Crossmarket, roughly 0.96 km² (980 m square equivalent) | A substantial center with surrounding neighborhoods, or several tight pockets of habitation across a comparable extent. |
+| Large | Four Crossmarkets by area, roughly 3.84 km² (1,960 m square equivalent) | One city with a dominant center, distinct secondary districts, ordinary streets between them and a gradual transition to countryside. |
 
-**Availability.** [Discovery’s selector](richmond/src/developments/site.rs) already knows the [quarter forms](developments/src/quarters.rs) of Saffron Exchange, Dusk Chime, Ring Hall, Orra, Black Weir, The Fold, Two Suns, Eclipse, Vesper and Meridian. Some currently try a neighbor first. The shepherds, fort, tower and temple exist in the older site catalog. [Hillside markets](developments/src/quarters/souk.rs) and the [Dye Mill](developments/src/development/dye_house.rs) need placement and presentation integration before they can be selected this way. A standalone does not imply that every landmark simulates a household.
+The dimensions are provisional fixture sizes. The 490 m market test parcel is a useful building block. None of these dimensions specifies a square pad or requires filling every parcel.
 
-Prefer Bourse, Iron Hall, Palm Court and Loom Gate as urban ingredients. A lone high-rise or suburban tract usually needs a street beyond its boundary to explain why it is there.
+**Reserve the transition before accepting the center.** For an urban recipe, begin with the full area budget. Map the usable slopes, water, access and likely hard edges. Reserve the core, housing, services and outward routes together. On each open approach, leave room for a change in building height, a change in frontage and a final stretch of detached plots or open ground. Check the depth of each approach. A long narrow site can have the right area but nowhere for houses behind the market.
 
-**Missing small type — Wayside Court.** An inn, a repair shed, a few beds over a kitchen, a water trough and an open yard. A ferry landing can replace the shed at a river. This gives a remote stretch of landscape an ordinary destination without a specialized industry or monument.
+A quay, wall, ravine or corniche can end one side sharply. Protect the remaining approaches from competing centers. Move or turn the center if an approach fails. If the settlement still cannot fit, select a smaller compatible recipe before committing any pads. Never fit the towers first and discard the outskirts to make the parcel work.
 
-## Moderate • eight families
+## Small settlements
 
-Use the current market parcel as the reference. Each family has a distinct circulation pattern. Vary which branches survive, where people work and how the outer edge meets the terrain. The open or walled choice belongs to the fitted site. A closed edge can enclose just a precinct.
+The test for a standalone is what the player sees on the way in, around the back and on the way out. A complete interior can still have an implausible outside edge.
 
-| Family | Plan and everyday walk | Seed and terrain variation |
+| Eligible family | Development | Site condition |
 |---|---|---|
-| 1. Market Quarter | Bourse and Iron Hall share a through street. Side courts lead to shop houses and wells. | Compact Market Block or graded Market Row. Try a planted wall walk on a common terrace. Otherwise wind lanes through detached yards. |
-| 2. Saffron Medina | Enter the Exchange through a low, crooked bazaar. Climb past hillside shops to a Palm Court skyline on one shoulder. | Fork the souk around a garden, move the towers to the other side or omit them on narrow sites. Preserve long views down the steps. |
-| 3. Dyers’ Reach | A Dye Mill works the bank. Orra or Black Weir faces drying yards and workers’ courts across a channel. | One busy bank with a ferry yard, or two banks with a footbridge and a heavier service crossing. Keep flood ground open. |
-| 4. Orchard Villages | Two to four tight shepherd and hillside clusters share one green, a well and a small market shelter. | A crescent around pasture, a fork in a valley or pockets separated by orchards. Walk through open ground between inhabited knots. |
-| 5. Bell Steps | Dusk Chime marks a turn on a climbing commercial street. East Ridge houses have a second address on the street above. | Switchbacks or branching stairs, one or two small plazas, terraced gardens on the steepest flank. |
-| 6. Loom Courts | Loom Gate textile yards sit behind a shaded pedestrian avenue lined with repeated workshop housing. | Keep a single craft and vary courtyard depth, passages between them and whether the avenue ends at a garden or turns toward a second loom yard. |
-| 7. Pilgrim Close | A sanctuary or Vesper crowns a procession from guest houses, a food court and a rest garden. A side lane serves the kitchens. | A straight stair for a short climb or a spiraling ascent. Wall the sacred precinct and let lodging taper into trees. |
-| 8. Launch Ward | The Fold or a freight Bourse fronts a service road with repair sheds, an Iron Hall and compact rented rooms. | Split freight and pedestrian streets across a trench or stack them on a slope. Use a retaining wall and open work yards along the rough edge. |
+| Hillside village | River Hollow, East Ridge or Confluence | Follow the bank or hillside through individual landings, lofts and rear gardens. Keep the gaps between houses. |
+| River workshop | Dye Mill | The wheel meets the water and the pier has a useful approach from dry land. |
+| Enclosed market | Saffron Exchange | The built perimeter reads as a medina. Both causeways need convincing landings. |
+| Orchard sanctuary | Vesper | Preserve the open ground between the raised galleries and the trees around the bell. |
+| Monumental precinct | Court of the Two Suns or Eclipse | Use a rise or a deliberate bridge approach. Check the exposed foundation from the reverse side. |
 
-## Large • four cities
+**Small with a limited exception.** Try Orra with one Liminal cell to carry the canal into a reed bed, a washing green and a few waterside homes. The aqueduct explains one straight edge. If the other faces still need streets of housing, use Orra within a larger settlement. Dusk Chime can also test a garden or orchard edge. Keep both out of the strict one-cell pool pending visual review.
 
-Use roughly **four times the land area** of the moderate reference. Doubling each dimension gives a 980 m square test envelope from the 490 m wide flat-market fixture. This is a test size. The occupied shape follows terrain and access. The city owns one street hierarchy and several functions. Leave some flanks abrupt where the geography or industry warrants it.
+**Reserve for larger compositions.** Black Weir needs a working riverfront and occupied banks. The Fold needs a freight approach, repair yards and worker housing. Use Bourse, Iron Hall, Ring Hall, Palm Court, Loom Gate and Meridian as parts of an urban street or industrial precinct.
 
-| City | Center | Middle and edge | Variation |
-|---|---|---|---|
-| **Crossmarket** | Bourse and Iron Hall front a crossing with a public well, weighing court and civic steps. | A freight street leads to workshops and rental courts. A quieter transverse street leads through shop houses and townhouses to gardens and detached homes. | A second square or a bent cross street. Shift the dense center toward the easier approach. Keep the service side denser farther out. |
-| **Nine Locks** | Black Weir controls a crossing between Orra and the wholesale market. | Staggered quays, dye works and housing courts follow the banks. Mill hamlets and reed beds trail off upstream. | Vary channel bends, bridge locations and the balance of the banks. Reserve a dry return route if a crossing fails. |
-| **Crown of the Ridge** | A civic summit above a saddle of Palm Court towers and a Saffron Exchange. | A contour boulevard serves tower groups. Stairs descend through Bell Steps, terraced rows and scattered hillside houses. | Trade the dominant ridge between temple and towers. Split one slope into two ridges, leaving the ravine unbuilt. |
-| **Meridian Works** | The launching vault and freight interchange face a dense administrative and commercial quarter. | Parallel service streets feed warehouses, workshops and inexpensive housing. A park and garden suburbs face the quiet side. | Preserve the launch corridor. Change the angle of the workers’ street, add a second shift market or terminate a branch in a repair basin. |
+**What exists.** [#1752](https://github.com/ramate-io/maybraid/pull/1752) includes the [hillside variants](developments/src/quarters/souk.rs) and [Dye Mill](developments/src/development/dye_house.rs). They need integration into [Discovery’s current quarter selection](richmond/src/developments/site.rs). Saffron Exchange, Vesper, Two Suns, Eclipse and Orra already have [quarter types](developments/src/quarters.rs). This proposal changes no runtime selection. Shepherd’s Village, Shepherd’s Commune, Temple Complex, Ring Fort and Wizard’s Tower belong to the older catalog. There is no planned revival of those implementations here.
+
+**Missing type.** A Wayside Court would give ordinary countryside a small destination. Fit an inn, a repair shed, a kitchen with rooms above and a shared trough around a bend. Substitute a ferry landing for the shed on a river.
+
+## Moderate settlements • eight families
+
+Use Crossmarket’s land budget across these families. A village family spends more of it on pasture between inhabited pockets. A dense family spends more on the streets between the core and the last houses.
+
+| Family | Center and circulation | How it thins out and varies |
+|---|---|---|
+| **1. Crossmarket** | A Bourse and Iron Halls frame a weighing square. A freight street crosses a shopping street. Connect the back streets so people can bypass the square. | Workshops give way to rental courts on one arm. Shop lanes give way to stepped townhouses and garden paths on another. Bend the crossing or split the square around a well. |
+| **2. Saffron Medinas** | Link two compact medinas within one settlement. Give the wholesale Exchange a cart entrance and the smaller daily market a shaded pedestrian approach. Join them by a crooked souk with a second route through courtyards. | Fit both to a saddle or stagger them up a slope. A garden or service yard breaks the continuous frontage. Set Palm Court towers on one shoulder and scatter hillside homes beyond. A single larger medina can take the trade of both. |
+| **3. Weir Borough** | Black Weir commands a millrace crossing. Orra, a dye works and drying yards occupy the banks. A service crossing keeps deliveries out of the market. | Step down through workers’ courts, wash houses and small quays to wet gardens. Favor one bank or divide the town between two. |
+| **4. Orchard Villages** | Three to five compact clusters of hillside homes share a small trading green. Join the clusters along a ridge, around pasture or across a shallow valley. | Keep substantial stretches of open land between clusters. Vary which has the workshops, which has the well and which has the crowded market day. |
+| **5. Bell Steps** | Dusk Chime marks a turn in a climbing shopping street. East Ridge houses open to a second street above. | Trade long switchbacks for flights of steps and little squares. Split terrace rows into pairs of homes with upper gardens, then orchards. |
+| **6. Loom Gardens** | The densest moderate skyline. A close group of Loom Gate and Palm Court towers overlooks a shaded avenue, textile courts and a public pool. | Drop to mid-rise workshops, narrow rented courts, townhouse rows and garden houses. Shift the towers to one end or divide them across the avenue. Require room for every step down. |
+| **7. Pilgrim Ascent** | A procession climbs from guest houses and a food market to Two Suns or Vesper. A separate route serves kitchens, hostels and gardens. | Wall only the sacred precinct. Vary the upper approach between a direct stair and a winding ascent. Let lodging taper to rest houses and groves. |
+| **8. Launch Cut** | The Fold spans a trench between repair halls and a freight street. A parallel street links rented rooms, an Iron Hall and a shift square. | A retaining wall ends the industrial side. On the other side, cross smaller workshops, terraced homes and allotments. Vary the number and height of pedestrian crossings. |
+
+## Large settlements • four cities
+
+Each city has one plan. Its main streets pass through districts with different jobs and different peak densities. Major buildings may cluster tightly, while the housing and service streets extend well past the skyline.
+
+| City | What holds the city together | Journey from center to countryside |
+|---|---|---|
+| **Three Markets** | A tall civic and wholesale center, a textile market beside the freight yards and a daily food market among homes. A public avenue and a separate delivery route serve all three. | Walk from the weighing steps through offices and shop lanes, turn through a busy neighborhood market, then pass schools, rental courts, terraced rows, detached yards and orchards. Move the secondary markets to fit grade and access. |
+| **Nine Locks** | A river city with Black Weir at the principal crossing, Orra on the civic bank and a succession of working basins upstream. | Follow quays past warehouses and dye works to canal housing, mill settlements and reed beds. Vary bridge spacing and the length of the built frontage on each bank. |
+| **Crown of the Ridge** | A civic summit overlooks several groups of towers along a contour boulevard. A lower Saffron district trades across the saddle. | Descend through a dense stair district, long townhouse terraces and hillside villages. Shift the skyline between ridges and preserve a ravine as open ground inside the city. |
+| **Meridian Works** | The launching vault and freight interchange face a dense commercial and administrative center. Independent workers’ streets cross the service roads. | Leave the works through warehouses, shift markets, inexpensive housing, parks and garden suburbs. Keep the launch corridor clear and let the quiet side extend farther into the landscape. |
 
 ## Reusable development work
 
-Start with **stepped townhouse rows**. A short frontage takes a polyline, a series of independently fitted thresholds and a rear access side. Vary building width and floor count. Split at a bend or an excessive rise. A run can end in a stair or garden without imposing a rectangular pad on the entire street.
+1. **Stepped townhouse rows.** Fit short runs to a bending street. Give each entrance its own elevation and a rear access side. Split a run at a steep rise and end it in a stair or garden.
+2. **Rental courts.** Turn those frontages around a shared wash yard with compact units, a narrow service passage and a second way out.
+3. **Shop lanes.** Put a workshop below living quarters. Widen a bend for stalls and fit small plazas where two streets meet.
+4. **Tower hills.** Give each tower a compact plinth on a contour. Join lobbies at different levels and preserve sightlines through the gaps.
 
-Reuse those frontages in **rental courts** (small units, shared wash yard, narrow service passage) and **shop lanes** (workshop below, rooms above, a widened corner for stalls). Add **tower hills** for Crown of the Ridge. Give each tower a compact plinth on a contour, join lobbies at different levels and preserve sightlines through the gaps. Use a Development cell when the row owns its circulation, or a Liminal cell for a short piece of frontage attached to an existing street.
+A row that owns its circulation can be a Development cell. A short piece of frontage attached to an existing street can be Liminal. A route shared by several plots belongs to Connectivity.
 
-## Crossmarket proof
+## First large proof • Three Markets
 
-Use one large reservation on known dry terrain in a development fixture first. Measure the same chunk of ground with a moderate market, then a dense crossing, then the full fringe. Keep the central street and the camera route fixed. Include a clear, reproducible high point looking back over the entire city.
+Reuse Crossmarket’s tested ingredients on a dry site. This isolates the cost of a continuous city before introducing river crossings or complex tower foundations. The moderate comparison should have a complete fringe of its own.
 
-| Part of test plan | Build first | What to verify |
-|---|---|---|
-| Crossing | Keep a clear junction between two short market streets. Place three or four major buildings around the square with entrances facing actual walking space. | Sightlines into all four arms. A cart route avoids the public well. No approach runs into the side of a hall. |
-| Middle | Give the freight arm a loading court and compact housing. Give the quieter arm shopfronts, stepped rows and a small garden. Add a second route between them. | A resident can reach work without backtracking through the main square. A player can take the longer route home. |
-| Fringe | Leave one grassy wedge open almost to the center. Follow a contour with a partial loop, detached yards and a few well paths. | From the country, roof height and street enclosure increase in stages. From above, no rectangular clearing surrounds the city. |
+1. **Establish the control.** Fit a full Crossmarket in a roughly 980 m envelope. Keep a fixed route through the square and a high viewpoint for a skyline turn. Record the core, transition and outer approach separately.
+2. **Build one larger city.** Reserve roughly 1,960 m across before placing the core. Retain the central route. Put the cloth market near the freight yards to one side and the food market in a residential district on the other. Add the ordinary streets between them and reserve an independent return route. No wilderness gaps between the three markets.
+3. **Test the full gradient.** On one illustrative 980 m walk outward, leave the tallest center by 180 m, cross mixed shopping and work streets to 420 m, then lower housing to 720 m and gardens and detached plots to the edge. Vary the distances by street. Use a longer service flank and a grassy wedge on the quiet side. These are checkpoints on a walk, not concentric zoning boundaries.
+4. **Reject a hollow success.** A sparse outer apron, four disconnected towns, an uncovered rectangular foundation or a skyline that ends in one abrupt step all fail the visual test. Walk both ways from a fringe home to work and to the daily market. Inspect the back of each district from the countryside.
 
 ### One plan, three streamed cell roles
 
-Keep Development, Liminal and Connectivity. Add a **coarse neighborhood plan** inside Settlement only if it helps partition the work. It can be a list of areas with a use, a density range, a local seed and shared street junctions. It needs no scene root, independent simulation or fourth kind of streamed cell.
+Keep Development, Liminal and Connectivity. Use neighborhood plans inside Settlement to record land use, density, local seeds and junctions. They need no scene root, separate simulation or fourth streamed cell role.
 
-1. **Reserve ground once.** Today [center selection](richmond/src/settlement/centers.rs) compares candidates 900 m apart and the settlement fits inside one selected leaf. The proof can use a dedicated parcel. For procedural deployment, reserve enough space before allocating smaller leaves, or claim overlapping leaves with a deterministic owner. Resolve conflicts using actual occupied bounds. The present 900 m rule alone cannot ensure space for a large footprint or deliberately adjoining cities.
-2. **Plan junctions before lots.** The current links run from one anchor to its neighbors. Represent the large layout as junctions and street segments with stable IDs, elevations, widths and directions. Give every shared segment one owner. Support loops and links between non-anchor blocks. Reserve frontage only after checking the grade. Only four [quarter types](developments/src/quarters/site.rs) expose street entrances today. Add and walk-test other entrances as each recipe needs them.
-3. **Bound local work.** Use the [lane planner](richmond/src/settlement/lanes.rs) per group of yards with fixed exits. It allocates a grid over its input bounds. Keep the search within a neighborhood. Split a long road at stable junctions. Preserve collision and actor support while adjacent buildings unload. Use the same plan for terrain, vegetation, navigation and visual detail.
-4. **Measure what is resident.** [Streaming](../../lib/src/quarters.rs) admits one nearest eligible cell per frame. [Demand](richmond/src/built.rs) is 700 m for major cells and streets, 530 m for liminal cells, with 100 m retention. The center of a 980 m square is only 693 m from a corner. The whole city could qualify for major-cell admission from the square. Counting children alone cannot bound that workload. First measure current behavior. If necessary keep far silhouettes and street alignments, then admit detailed geometry by distance to the actual cell bounds and measured build cost. Keep interiors, collision detail and active people near the walk.
+- **Reservation.** [Center selection](richmond/src/settlement/centers.rs) currently compares candidates within 900 m and fits a settlement inside one selected leaf. That fixed distance cannot protect even the proposed moderate envelope. Use a dedicated parcel for the proof. For procedural placement, reserve the settlement before subdivision or claim the intersecting leaves under one deterministic owner. Include the transition in the claim. Allow deliberate shared edges later.
+- **Circulation.** Current links run from one anchor to its neighbors. Plan junctions and segments with stable IDs, elevations, widths and directions so streets can loop and connect secondary centers. Give each shared stretch one owner. Only four [quarter types](developments/src/quarters/site.rs) advertise entrances. Add and walk-test entrances as each recipe needs them. All routes here stay inside the settlement.
+- **Local work.** Run the [lane planner](richmond/src/settlement/lanes.rs) per group of yards between fixed exits. Its grid allocation grows with the area searched. Split long roads at junctions and keep their support while adjoining buildings unload. Use the same plan for terrain, vegetation, navigation and visual detail.
+- **Residency.** [Streaming](../../lib/src/quarters.rs) admits one nearest eligible cell per frame. [Demand](richmond/src/built.rs) reaches 700 m for major cells and streets, 530 m for liminal cells, with 100 m retention. A moderate square’s center is 693 m from a corner, so nearly everything may qualify. A large square’s corner is 1,386 m away. The large proof also tests skyline continuity, streaming churn and re-entry. Measure the active cost at the densest crossing before changing radii. Preserve distant silhouettes and limit detailed admission by measured cost if necessary.
 
 ### Performance decision
 
-- Run native fullscreen 1080p, Low shadows, fixed seed and time of day, with production collision, Kin and resident movement. Use separate first-visit and warmed return runs. Capture stills outside the timing marks.
-- Walk from countryside through the square, rotate toward the full skyline, enter a shop or home, move along the service street and return by the outer loop. Leave the streaming radius and revisit. Repeat from the opposite side. Validate each waypoint, grounding and pending support. Check for duplicated residents or missing routes on return.
-- Compare per-leg and rolling frame times, p95/p99, every frame over 33 ms, cell counts by role, admission times and queue depth, actor and physics counts, memory, drawable waits and GPU time. Compare worst turns and entrances with Tracy and Metal. Report first-use pipelines separately.
-- Aim for sustained 60 FPS on every section. Flag any full second below 60 FPS and investigate hitches separately. Require repeatable performance with stable memory on re-entry before scaling out the other three families. The [moderate hillside timing](https://github.com/ramate-io/maybraid/issues/1786) is a reference for that walk only.
+- Run native fullscreen 1080p, Low shadows, fixed seed and time of day, with production collision, Kin and resident movement. Separate first visits and warm returns. Capture stills outside timing marks.
+- Compare the matched central route and skyline turn across both sizes. Separately walk the full large city from outer homes through all three markets, enter a shop, leave the streaming radius and return. Verify waypoints, grounding, support, collision and resident counts after re-entry.
+- Compare rolling and per-leg FPS, frame p95/p99, hitches over 33 ms, resident cells by role, admission time and backlog, actors, physics, peak memory, drawable waits and GPU time. Use Tracy and Metal on the worst entrances and turns.
+- Aim for sustained 60 FPS across the route. Investigate full seconds below 60 FPS and first-use pipeline hitches separately. Require stable memory on repeat visits before expanding to the other large cities. The [earlier hillside walk](https://github.com/ramate-io/maybraid/issues/1786) measured one lane in a smaller settlement.
