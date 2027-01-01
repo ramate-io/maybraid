@@ -22,6 +22,7 @@ use crate::{
 /// A standalone development is a settlement with no links.
 pub struct Settlement<G> {
 	pub anchor: Arc<RichmondDevelopment<G>>,
+	pub(crate) courts: Vec<courts::FittedCourt>,
 	pub links: Arc<[SettlementLink<G>]>,
 }
 
@@ -113,7 +114,7 @@ const TRANSITION: f32 = 7.;
 
 impl<G> Settlement<G> {
 	fn single(anchor: RichmondDevelopment<G>) -> Self {
-		Self { anchor: Arc::new(anchor), links: Arc::from([]) }
+		Self { anchor: Arc::new(anchor), links: Arc::from([]), courts: Vec::new() }
 	}
 
 	/// Favor larger groups and, for equal membership, shorter walks.
@@ -135,6 +136,7 @@ impl<G> Settlement<G> {
 	pub fn pad_complexes(&self) -> impl Iterator<Item = &PadComplex> {
 		self.members()
 			.flat_map(RichmondDevelopment::pad_complexes)
+			.chain(self.courts.iter().map(|c| &c.pad.complex))
 			.chain(self.links.iter().filter_map(|link| link.grade.as_ref().map(|pad| &pad.complex)))
 	}
 
@@ -146,10 +148,12 @@ impl<G> Settlement<G> {
 				.extent(PadParams::market().flatten_half(plan.kind.reservation()));
 			Some(Rect::from_center_size(plan.center, half * 2.))
 		});
-		sites.chain(self.links.iter().map(|link| {
-			let [a, _, _, b] = link.path;
-			Rect::from_corners(a.xz(), b.xz()).inflate(HALF_WIDTH + PadParams::path().berm)
-		}))
+		sites
+			.chain(self.courts.iter().map(|c| c.clearing))
+			.chain(self.links.iter().map(|link| {
+				let [a, _, _, b] = link.path;
+				Rect::from_corners(a.xz(), b.xz()).inflate(HALF_WIDTH + PadParams::path().berm)
+			}))
 	}
 }
 
@@ -325,6 +329,7 @@ fn grade(ground: &mut impl SiteGround, a: Vec3, b: Vec3) -> Option<DevelopmentPa
 }
 
 mod centers;
+mod courts;
 
 impl<G: RichmondGround> Settlement<G> {
 	/// Filled settlement `id`, or `None` when the site is empty or nothing fits.

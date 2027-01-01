@@ -842,7 +842,7 @@ fn stream(
 	district.take_plans(&mut q);
 	if std::env::var_os("MAYBRAID_DISTRICT_LOG").is_some() {
 		eprintln!(
-			"DISTRICT {:?} seed={} x={} y={} z={} parts={} gpu={} street={:?}",
+			"DISTRICT {:?} seed={} x={} y={} z={} parts={} gpu={} street={:?} courts={}",
 			plan.kind,
 			plan.seed,
 			at.translation.x,
@@ -850,7 +850,8 @@ fn stream(
 			at.translation.z,
 			q.parts.len(),
 			district.palette.catalog.enabled,
-			q.public_walk
+			q.public_walk,
+			q.court_walks.len()
 		);
 	}
 	if let Some(plan) = district.ports.as_deref() {

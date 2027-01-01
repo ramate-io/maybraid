@@ -211,3 +211,76 @@ fn prefer_more_members_then_shorter_connections() {
 	assert!(gates.compactness() > row.compactness());
 	assert!(row.compactness() > pair.compactness());
 }
+
+#[test]
+fn court_depth_responds_to_terrain_and_respects_the_original_owner() {
+	struct Hillside(f32);
+	impl SiteGround for Hillside {
+		fn height_at(&mut self, x: f32, _: f32) -> Option<f32> {
+			Some(if x > self.0 { 60. } else { 42. })
+		}
+		fn hydro_overlaps(&mut self, pad: &PadPlan) -> bool {
+			matches!(&pad.forms[..], [PadForm::Flatten{center,..}] if center.x<0.)
+		}
+	}
+	let (mut site, config) = fixture(QuarterKind::Bourse, 155., 0);
+	site.neighborhood = Some(UrbanizationKind::MixedAgeCity);
+	let mut block = Row::fit(&site, &config, &mut Ground::default());
+	block.courts = block.fit_courts(&mut Ground::default());
+	assert_eq!(block.courts.len(), 12);
+	assert_eq!(block.pad_complexes().count(), 15);
+	assert!(block.clearings().any(|r| r.contains(Vec2::new(-60., 18.))));
+	let merged = Row::merge_pads(site.cell, [&block]);
+	assert_eq!(merged.modify_elevation(30., -60., 18.), 42.);
+	// The Iron Hall center is displaced by 1.4 m to align its aisle.
+	// At 50 m only the Bourse corners fit. Moving the ridge one meter
+	// farther out also admits the two shallow courts on each hall.
+	let narrow = block.fit_courts(&mut Hillside(50.));
+	assert_eq!(narrow.len(), 2);
+	assert!(narrow.iter().all(|plot| plot.member == 0));
+	let partial = block.fit_courts(&mut Hillside(51.));
+	assert_eq!(partial.len(), 6);
+	for plot in partial {
+		assert!(plot.clearing.min.x > 0.);
+		assert!(plot.clearing.max.x < 55.);
+	}
+}
+
+#[test]
+fn staggered_storefronts_leave_the_center_grade_clear() {
+	use urbanization_developments::quarters::MarketPlot;
+	let (site, config) = fixture(QuarterKind::Bourse, 200., 0);
+	let mut terrain = Ground { slope: 0.01, wet_south: false };
+	let mut row = Row::fit(&site, &config, &mut terrain);
+	let original = Row::merge_pads(site.cell, [&row]);
+	row.courts = row.fit_courts(&mut terrain);
+	let pads = Row::merge_pads(site.cell, [&row]);
+	let mut count = 0;
+	for plot in &row.courts {
+		if let MarketPlot::Landing { porch, side, .. } = plot.plot {
+			count += 1;
+			assert!(porch.y >= 0.);
+			assert!(porch.x * side > 10.);
+			assert!(!plot.clearing.contains(plot.clearing.center().with_x(0.)));
+			let center = plot.clearing.center();
+			assert!(
+				(pads.modify_elevation(40., center.x, center.y) - plot.pad.height).abs() < 0.01
+			);
+		}
+	}
+	assert_eq!(count, 12);
+	for link in row.links.iter() {
+		let [_, a, b, _] = link.path;
+		for i in 0..=36 {
+			let p = a.lerp(b, i as f32 / 36.);
+			// Compare the original eased grade, including both terrace transitions.
+			for offset in [-HALF_WIDTH, 0., HALF_WIDTH] {
+				let x = p.x + offset;
+				let base = 42. + terrain.slope * p.z;
+				let before = original.modify_elevation(base, x, p.z);
+				let after = pads.modify_elevation(base, x, p.z);
+				assert!((after - before).abs() < 0.001, "grade changed at {x}, {}", p.z);
+			}
+		}
+	}
+}

@@ -11,6 +11,7 @@ use lod::gen::{Id, OriginalId};
 use lod::hcsg::{self, GenerationContext};
 use lod::lod_ref::LodRef;
 use lod::scene::{LodScene, LodSceneLevel, LodSceneStatus};
+use urbanization_developments::quarters::MarketPlot;
 use urbanization_layer_model::UrbanSetting;
 
 use crate::artifact::BuiltDevelopment;
@@ -23,6 +24,7 @@ pub struct Built<G> {
 	pub development: BuiltDevelopment,
 	/// Paths use world coordinates, from primary to companion street.
 	connections: Vec<(BuiltDevelopment, [Vec3; 4])>,
+	courts: Vec<(usize, MarketPlot)>,
 	/// Where people arrive: over the cell center, at the first pad's height.
 	pub setting: UrbanSetting,
 	pub setting_at: Vec3,
@@ -31,7 +33,14 @@ pub struct Built<G> {
 
 impl<G> Built<G> {
 	pub fn new(development: BuiltDevelopment, setting: UrbanSetting, setting_at: Vec3) -> Self {
-		Self { development, connections: Vec::new(), setting, setting_at, _ground: PhantomData }
+		Self {
+			development,
+			connections: Vec::new(),
+			courts: Vec::new(),
+			setting,
+			setting_at,
+			_ground: PhantomData,
+		}
 	}
 
 	/// The buildings fitted to development `id`; `None` for an empty one.
@@ -61,18 +70,26 @@ impl<G: RichmondGround> hcsg::GenerationScheme for Built<G> {
 		for link in settlement.links.iter() {
 			built.connections.push((link.development.built()?, link.path));
 		}
+		built.courts = settlement.courts.iter().map(|c| (c.member, c.plot)).collect();
 		Some((built, bounds))
 	}
 }
 
 /// A lightweight district plan owned by Richmond's HCSG scene.
 #[derive(bevy::prelude::Component, Clone, Debug)]
-pub struct DistrictSite(pub urbanization_developments::quarters::QuarterSite, Vec<[Vec3; 4]>);
+pub struct DistrictSite(
+	pub urbanization_developments::quarters::QuarterSite,
+	Vec<[Vec3; 4]>,
+	Vec<MarketPlot>,
+);
 
 impl DistrictSite {
 	pub fn generate(&self) -> urbanization_developments::quarters::Quarter {
 		let mut q =
 			urbanization_developments::quarters::Quarter::generate(self.0.kind, self.0.seed);
+		for court in &self.2 {
+			court.build(&mut q);
+		}
 		let origin = Vec3::new(self.0.center.x, self.0.pad.height, self.0.center.y);
 		let inverse = self.transform().rotation.inverse();
 		for path in &self.1 {
@@ -113,10 +130,10 @@ impl<G> PreparedBuilt<G> {
 			.collect();
 		let mut districts = Vec::new();
 		if let BuiltDevelopment::Quarter(site) = &built.development {
-			let mut primary = DistrictSite((**site).clone(), Vec::new());
+			let mut primary = DistrictSite((**site).clone(), Vec::new(), Vec::new());
 			for (development, path) in &built.connections {
 				let BuiltDevelopment::Quarter(site) = development else { continue };
-				let mut neighbor = DistrictSite((**site).clone(), Vec::new());
+				let mut neighbor = DistrictSite((**site).clone(), Vec::new(), Vec::new());
 				// Own the path exactly once, on the lower side. Collision
 				// skips buried blocks below each quarter's street datum.
 				if path[0].y <= path[3].y {
@@ -127,6 +144,9 @@ impl<G> PreparedBuilt<G> {
 				districts.push(neighbor);
 			}
 			districts.insert(0, primary);
+			for &(member, court) in &built.courts {
+				districts[member].2.push(court);
+			}
 		}
 		Self {
 			districts,

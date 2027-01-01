@@ -22,18 +22,23 @@ pub(super) struct Residents(Vec<Entity>);
 
 // Plan once when the page arrives. A clear spawn point alone does not
 // guarantee the next shop is reachable past the intervening stalls.
+#[cfg(test)]
 fn stops(quarter: Quarter) -> Vec<Vec3> {
-	let Some([a, b]) = quarter.public_walk else { return Vec::new() };
+	let Some(walk) = quarter.public_walk else { return Vec::new() };
+	main_stops(walk, &Survey::new(quarter.parts))
+}
+
+fn clear(survey: &Survey, start: Vec3, end: Vec3) -> bool {
+	let n = (start.distance(end) / 0.45).ceil().max(1.) as usize;
+	(0..=n).all(|i| survey.step(start.lerp(end, i as f32 / n as f32)).is_some())
+}
+
+fn main_stops([a, b]: [Vec3; 2], survey: &Survey) -> Vec<Vec3> {
 	let side = (b - a).normalize_or_zero().cross(Vec3::Y);
-	let survey = Survey::new(quarter.parts);
-	let clear = |start: Vec3, end: Vec3| {
-		let n = (start.distance(end) / 0.45).ceil().max(1.) as usize;
-		(0..=n).all(|i| survey.step(start.lerp(end, i as f32 / n as f32)).is_some())
-	};
 	let lane = |offset: f32| {
 		let x = side * offset;
 		let points = [0.08, 0.30, 0.52, 0.73, 0.93].map(|u| a.lerp(b, u) + x);
-		if !clear(points[0], points[4]) {
+		if !clear(survey, points[0], points[4]) {
 			return None;
 		}
 		points.into_iter().map(|p| survey.step(p)).collect::<Option<Vec<_>>>()
@@ -49,7 +54,7 @@ fn stops(quarter: Quarter) -> Vec<Vec3> {
 				continue;
 			}
 			let Some(mut back) = lane(other) else { continue };
-			if clear(points[4], back[4]) && clear(back[0], points[0]) {
+			if clear(survey, points[4], back[4]) && clear(survey, back[0], points[0]) {
 				back.reverse();
 				points.extend(back);
 				break;
@@ -227,7 +232,9 @@ pub(super) fn populate(
 	seed: u32,
 	q: Quarter,
 ) {
-	let points = stops(q);
+	let Some(walk) = q.public_walk else { return };
+	let survey = Survey::new(q.parts);
+	let points = main_stops(walk, &survey);
 	let mut positions = Vec::new();
 	for (i, at) in points.into_iter().enumerate() {
 		let label = match (kind, i) {
@@ -250,6 +257,39 @@ pub(super) fn populate(
 	{
 		return;
 	}
+	// Keep each household on its own short, surveyed circuit. A new
+	// obstacle only suppresses that household, never the central street.
+	for (index, path) in q.court_walks.into_iter().enumerate() {
+		if !(0..path.len()).all(|i| clear(&survey, path[i], path[(i + 1) % path.len()])) {
+			continue;
+		}
+		let Some(local) = path.into_iter().map(|at| survey.step(at)).collect::<Option<Vec<_>>>()
+		else {
+			continue;
+		};
+		let street = Street { points: local.iter().map(|p| site.transform_point(*p)).collect() };
+		let slots = [street.points[street.start(1)], street.points[street.start(2)]];
+		let owner = commands.spawn((ChildOf(root), Transform::IDENTITY, street)).id();
+		for (i, label) in [
+			(1, DiscoverablePlaceLabel::Stall),
+			(4, DiscoverablePlaceLabel::House),
+			(6, DiscoverablePlaceLabel::Lounge),
+		] {
+			commands.spawn((
+				ChildOf(owner),
+				Transform::from_translation(local[i]),
+				DiscoverablePlace::host(label, 1.5, 1.25).with_arrival_local(Some(Vec3::ZERO)),
+			));
+		}
+		spawn_family(
+			commands,
+			owner,
+			MobKind::Pleb,
+			seed.wrapping_add(5381 * (index as u32 + 1)),
+			1,
+			&slots,
+		);
+	}
 	let street = Street { points: positions };
 	let positions: [Vec3; 4] = std::array::from_fn(|i| street.points[street.start(i)]);
 	commands.entity(root).insert(street);
@@ -265,23 +305,34 @@ pub(super) fn populate(
 		(MobKind::Pleb, 1, &positions[1..3]),
 		(MobKind::Guard, 3, &positions[3..4]),
 	] {
-		let Some(mob) = group(family, seed, slots) else {
-			continue;
-		};
-		let host = mob
-			.into_scene()
-			.with_high_radius(150.)
-			.with_retain_radius(190.)
-			.spawn(commands, Transform::from_translation(slots[0]));
-		// Admission runs after transform propagation. Roster fulfillment can
-		// read the host next Update, before Bevy computes its first world pose.
-		commands.entity(host).insert((
-			ResidentOf(root),
-			CrowdPatch::new(root, first),
-			StreetSlots(slots.into()),
-			GlobalTransform::from_translation(slots[0]),
-		));
+		spawn_family(commands, root, family, seed, first, slots);
 	}
+}
+
+fn spawn_family(
+	commands: &mut Commands,
+	root: Entity,
+	family: MobKind,
+	seed: u32,
+	first: usize,
+	slots: &[Vec3],
+) {
+	let Some(mob) = group(family, seed, slots) else {
+		return;
+	};
+	let host = mob
+		.into_scene()
+		.with_high_radius(150.)
+		.with_retain_radius(190.)
+		.spawn(commands, Transform::from_translation(slots[0]));
+	// Admission runs after transform propagation. Roster fulfillment can
+	// read the host next Update, before Bevy computes its first world pose.
+	commands.entity(host).insert((
+		ResidentOf(root),
+		CrowdPatch::new(root, first),
+		StreetSlots(slots.into()),
+		GlobalTransform::from_translation(slots[0]),
+	));
 }
 
 #[derive(Component)]
@@ -412,6 +463,42 @@ pub(super) fn audit(
 #[cfg(test)]
 mod tests {
 	use super::*;
+	#[test]
+	fn both_court_depths_keep_the_walk_to_the_market_open() -> anyhow::Result<()> {
+		use urbanization_developments::quarters::MarketCourt;
+		for kind in [QuarterKind::Bourse, QuarterKind::IronHall] {
+			for deep in [false, true] {
+				for seed in [0, 73, 3530093340] {
+					let mut q = Quarter::generate(kind, seed);
+					let bare = q.parts.len();
+					for x in [-1., 1.] {
+						for z in [-1., 1.] {
+							MarketCourt::new(Vec2::new(x, z), deep, seed).build(&mut q);
+						}
+					}
+					assert_eq!(q.court_walks.len(), 4);
+					assert!(q.parts.len() - bare < 6000, "{} added parts", q.parts.len() - bare);
+					let survey = Survey::new(q.parts);
+					for path in q.court_walks {
+						for i in 0..path.len() {
+							let a = path[i];
+							let b = path[(i + 1) % path.len()];
+							anyhow::ensure!(
+								clear(&survey, a, b),
+								"{kind:?} deep {deep} seed {seed} blocked {a} to {b}"
+							);
+						}
+						let entry = path[0].with_x(0.);
+						anyhow::ensure!(
+							clear(&survey, entry, path[0]),
+							"missing crossing to {entry}"
+						);
+					}
+				}
+			}
+		}
+		Ok(())
+	}
 	#[test]
 	fn every_quarter_has_separated_walkable_stops() -> anyhow::Result<()> {
 		for kind in QuarterKind::ALL {
@@ -604,10 +691,14 @@ mod tests {
 		let other = world.spawn_empty().id();
 		let guard = world.spawn(ResidentOf(owner)).id();
 		let visitor = world.spawn(ResidentOf(owner)).id();
+		let court = world.spawn(ChildOf(owner)).id();
+		let household = world.spawn(ResidentOf(court)).id();
 		let neighbor = world.spawn(ResidentOf(other)).id();
 		world.despawn(owner);
 		assert!(!world.entities().contains(guard));
 		assert!(!world.entities().contains(visitor));
+		assert!(!world.entities().contains(court));
+		assert!(!world.entities().contains(household));
 		assert!(world.entities().contains(neighbor));
 	}
 }

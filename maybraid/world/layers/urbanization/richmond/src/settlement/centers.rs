@@ -73,9 +73,16 @@ impl<G: RichmondGround> hcsg::GenerationScheme for Settlement<G> {
 				}
 			}
 		}
-		Some((
-			Self { anchor: candidate.0.anchor.clone(), links: candidate.0.links.clone() },
-			bounds,
-		))
+		// Only the winning settlement needs detailed ground samples for housing.
+		let mut result = Self {
+			anchor: candidate.0.anchor.clone(),
+			links: candidate.0.links.clone(),
+			courts: Vec::new(),
+		};
+		if !result.links.is_empty() {
+			let mut ground = GroundCells::<G>::generate(cx, bounds);
+			result.courts = result.fit_courts(&mut ground);
+		}
+		Some((result, bounds))
 	}
 }

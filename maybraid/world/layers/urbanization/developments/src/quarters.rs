@@ -10,6 +10,8 @@ mod bell_gate;
 mod bourse;
 mod choir;
 mod cistern;
+mod courts;
+pub use courts::{MarketCourt, MarketPlot};
 mod eclipse;
 mod fold;
 mod furniture;
@@ -225,6 +227,8 @@ pub struct Quarter {
 	/// One unobstructed public route in local metres, from entrance to interior.
 	/// Consumers still check each stop against this seed's finished geometry.
 	pub public_walk: Option<[Vec3; 2]>,
+	/// Household circuits on the cross streets between shops and housing.
+	pub court_walks: Vec<[Vec3; 10]>,
 	pub trees: Vec<Vec3>,
 	pub saplings: Vec<Vec3>,
 	pub parts: Vec<Instance>,

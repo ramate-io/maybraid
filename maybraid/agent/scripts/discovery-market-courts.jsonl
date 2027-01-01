@@ -1,0 +1,64 @@
+# Seed 42. Walk through Iron Hall and enter a dwelling off the Bourse.
+# Cross the garden and return through the other housing court before sprinting home.
+{"cmd":"start","xz":[-9485.659,18728.035]}
+{"cmd":"console","line":"diagnostics health 1000000"}
+{"cmd":"console","line":"sky noon"}
+{"cmd":"console","line":"diagnostics view 0 -0.08"}
+{"cmd":"wait","secs":9}
+{"cmd":"scenario","name":"discovery-market-courts","mark":"start"}
+{"cmd":"console","line":"diagnostics view 0.00000 -0.08"}
+{"cmd":"goto","xz":[-9485.659,18644.635],"radius":0.36,"timeout":23,"sprint":false}
+{"cmd":"wait","secs":1.2}
+{"cmd":"console","line":"diagnostics view -1.57080 -0.08"}
+{"cmd":"goto","xz":[-9452.159,18644.635],"radius":0.36,"timeout":23,"sprint":false}
+{"cmd":"wait","secs":1.2}
+{"cmd":"console","line":"diagnostics view 0.00000 -0.08"}
+{"cmd":"goto","xz":[-9452.159,18619.635],"radius":0.36,"timeout":23,"sprint":false}
+{"cmd":"wait","secs":1.2}
+{"cmd":"console","line":"diagnostics view -1.57080 -0.08"}
+{"cmd":"goto","xz":[-9444.209,18619.635],"radius":0.36,"timeout":23,"sprint":false}
+{"cmd":"wait","secs":1.2}
+{"cmd":"console","line":"diagnostics view 1.57080 -0.08"}
+{"cmd":"goto","xz":[-9452.159,18619.635],"radius":0.36,"timeout":23,"sprint":false}
+{"cmd":"wait","secs":1.2}
+{"cmd":"console","line":"diagnostics view 3.14159 -0.08"}
+{"cmd":"goto","xz":[-9452.159,18626.835],"radius":0.36,"timeout":23,"sprint":false}
+{"cmd":"wait","secs":1.2}
+{"cmd":"console","line":"diagnostics view -1.57080 -0.08"}
+{"cmd":"goto","xz":[-9431.659,18626.835],"radius":0.36,"timeout":23,"sprint":false}
+{"cmd":"wait","secs":1.2}
+{"cmd":"console","line":"diagnostics view 0.00000 -0.08"}
+{"cmd":"goto","xz":[-9431.659,18614.035],"radius":0.36,"timeout":23,"sprint":false}
+{"cmd":"wait","secs":1.2}
+{"cmd":"console","line":"diagnostics view 3.14159 -0.08"}
+{"cmd":"goto","xz":[-9431.659,18643.535],"radius":0.36,"timeout":23,"sprint":false}
+{"cmd":"wait","secs":1.2}
+{"cmd":"console","line":"diagnostics view 1.57080 -0.08"}
+{"cmd":"goto","xz":[-9485.659,18643.535],"radius":0.36,"timeout":23,"sprint":false}
+{"cmd":"wait","secs":1.2}
+{"cmd":"console","line":"diagnostics view 0.00000 -0.08"}
+{"cmd":"goto","xz":[-9485.659,18563.435],"radius":0.36,"timeout":23,"sprint":false}
+{"cmd":"wait","secs":1.2}
+{"cmd":"console","line":"diagnostics view 1.57080 -0.08"}
+{"cmd":"goto","xz":[-9519.159,18563.435],"radius":0.36,"timeout":23,"sprint":false}
+{"cmd":"wait","secs":1.2}
+{"cmd":"console","line":"diagnostics view 3.14159 -0.08"}
+{"cmd":"goto","xz":[-9519.159,18581.235],"radius":0.36,"timeout":23,"sprint":false}
+{"cmd":"wait","secs":1.2}
+{"cmd":"console","line":"diagnostics view 1.57080 -0.08"}
+{"cmd":"goto","xz":[-9539.659,18581.235],"radius":0.36,"timeout":23,"sprint":false}
+{"cmd":"wait","secs":1.2}
+{"cmd":"console","line":"diagnostics view 0.00000 -0.08"}
+{"cmd":"goto","xz":[-9539.659,18564.535],"radius":0.36,"timeout":23,"sprint":false}
+{"cmd":"wait","secs":1.2}
+{"cmd":"console","line":"diagnostics view -1.57080 -0.08"}
+{"cmd":"goto","xz":[-9485.659,18564.535],"radius":0.36,"timeout":23,"sprint":false}
+{"cmd":"wait","secs":1.2}
+{"cmd":"console","line":"diagnostics view 0.00000 -0.08"}
+{"cmd":"goto","xz":[-9485.659,18480.035],"radius":0.7,"timeout":23,"sprint":true}
+{"cmd":"wait","secs":1.2}
+{"cmd":"console","line":"diagnostics view 3.14159 -0.08"}
+{"cmd":"goto","xz":[-9485.659,18728.035],"radius":0.7,"timeout":40,"sprint":true}
+{"cmd":"wait","secs":1.2}
+{"cmd":"scenario","name":"discovery-market-courts","mark":"end"}
+{"cmd":"quit"}
