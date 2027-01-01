@@ -47,7 +47,7 @@ fn membrane() -> Mesh {
 	mesh.compute_smooth_normals();
 	mesh
 }
-pub(super) fn cover(commands: &mut Commands, kit: &mut Kit<'_>, root: Entity, plan: MeridianPlan) {
+pub fn cover(commands: &mut Commands, kit: &mut Kit<'_>, root: Entity, plan: MeridianPlan) {
 	let mesh = kit.meshes.add(membrane());
 	let skin = kit.smooth.add(StandardMaterial {
 		alpha_mode: AlphaMode::Blend,

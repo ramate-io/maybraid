@@ -21,6 +21,7 @@ maybraid-gameplay = { workspace = true }
 maybraid-world = { workspace = true }
 
 [dev-dependencies]
+richmond = { workspace = true }
 maybraid-session = { workspace = true }
 avian3d = { workspace = true }
 lod-avian = { workspace = true }

@@ -70,7 +70,7 @@ fn route(
 	depth: Res<DrawFunctions<Opaque3dPrepass>>,
 	shadow: Res<DrawFunctions<Shadow>>,
 ) {
-	if scene.is_none_or(|s| s.root.is_none()) {
+	if scene.is_none_or(|s| s.pages.is_empty()) {
 		return;
 	}
 	let ids = [
@@ -167,7 +167,6 @@ struct Resident {
 }
 #[derive(Resource, Default)]
 struct State {
-	root: Option<Entity>,
 	camera: Option<[Vec4; 4]>,
 	submitted: [AtomicUsize; 3],
 	audit: bool,
@@ -236,10 +235,10 @@ fn select(
 	mut state: ResMut<State>,
 ) {
 	let (Some(scene), Some(pipeline)) = (scene, pipeline) else { return };
-	if scene.root != state.root {
-		*state = State { root: scene.root, ..default() };
-	}
-	if scene.root.is_none() {
+	if scene.pages.is_empty() {
+		if !state.pages.is_empty() {
+			*state = State::default();
+		}
 		return;
 	}
 	let Some(compute) = cache.get_compute_pipeline(pipeline.id) else { return };

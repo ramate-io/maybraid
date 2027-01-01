@@ -255,6 +255,42 @@ mod tests {
 	}
 
 	#[test]
+	fn quarter_reservation_and_presented_site_share_the_pad() -> anyhow::Result<()> {
+		use urbanization_developments::quarters::QuarterKind;
+		let mut app = app(12.);
+		let mut site = authored(12.);
+		site.kinds = vec![DevelopmentKind::Quarter(QuarterKind::IronHall)];
+		let id = site.id();
+		app.insert_resource(AuthoredDevelopments(vec![site]));
+		settle(&mut app)?;
+		wait_built_development(&mut app, id)?;
+		assert_eq!(count::<crate::DistrictSite>(&mut app), 1);
+		assert_eq!(count::<BuildingWalkCollider>(&mut app), 0);
+		assert!((pad_height(&app)? - 12.).abs() < 1e-3);
+		let storage = app.world().resource::<hcsg::HcsgStorage>();
+		let at = Vec2::splat(80.);
+		let region = Aabb3d::new(Vec3::new(at.x, 0., at.y), Vec3::splat(0.5));
+		let mut clear = false;
+		for key in storage
+			.try_overlapping::<PaddedTerrain<Ground>>(region)
+			.map_err(|e| anyhow::anyhow!("{e:?}"))?
+		{
+			if let Some(entry) = storage
+				.try_entry::<PaddedTerrain<Ground>>(key)
+				.map_err(|e| anyhow::anyhow!("{e:?}"))?
+			{
+				clear |= entry
+					.value
+					.district_clearings
+					.iter()
+					.any(|rect| rect.contains(at) && !rect.contains(Vec2::ZERO));
+			}
+		}
+		assert!(clear);
+		Ok(())
+	}
+
+	#[test]
 	fn a_built_development_presents_its_setting_and_buildings() -> anyhow::Result<()> {
 		let mut app = app(12.0);
 		settle(&mut app)?;

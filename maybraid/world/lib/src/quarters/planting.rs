@@ -11,7 +11,7 @@ use vegetation_groves::{
 };
 use vegetation_tree_field::TreeGrove;
 
-pub(super) fn place(
+pub fn place(
 	commands: &mut Commands,
 	root: Entity,
 	site: Transform,

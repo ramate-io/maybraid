@@ -492,6 +492,8 @@ pub trait DevelopmentHosts {
 impl DevelopmentHosts for BuiltDevelopment {
 	fn hosts(&self) -> Vec<DevelopmentHost> {
 		match self {
+			// Quarters carry a single retained district instead of kit buildings.
+			Self::Quarter(_) => Vec::new(),
 			Self::LesHalles(development) => development.hosts(),
 			Self::ShepherdsVillage(development) => development.hosts(),
 			Self::ShepherdsCommune(development) => development.hosts(),

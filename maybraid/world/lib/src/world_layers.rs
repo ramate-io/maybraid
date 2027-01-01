@@ -168,6 +168,11 @@ impl Plugin for WorldLayersPlugin {
 			OnEnter(ActiveGenerationMode::of::<Discovery>()),
 			request_hcsg_session_restart,
 		);
+		// Richmond registers the embedded urban surface shader before the
+		// district material extension requests it from the asset server.
+		if app.get_sub_app(bevy::render::RenderApp).is_some() {
+			app.add_plugins(crate::quarters::lod::DistrictPlugin);
+		}
 		if app.is_plugin_added::<vegetation_grass_field::GrassFieldPlugin>() {
 			app.add_systems(Update, part_grass_around_player);
 		}

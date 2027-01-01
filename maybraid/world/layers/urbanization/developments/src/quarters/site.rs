@@ -31,7 +31,7 @@ impl QuarterKind {
 	}
 	/// Earthwork also reserves the planted banks, gate stairs and landings
 	/// that descend beyond the edge of the main foundation.
-	fn reservation(self) -> Vec2 {
+	pub fn reservation(self) -> Vec2 {
 		match self {
 			Self::Exchange => Vec2::splat(52.),
 			Self::Sanctuary => Vec2::splat(70.),

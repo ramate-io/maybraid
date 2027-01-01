@@ -175,6 +175,8 @@ impl LodScene for TerrainWithPads {
 
 /// A cell of ground `G` with the pads of the developments over it composed in.
 pub struct PaddedTerrain<G> {
+	/// Street reservations shared by wild vegetation and its collision source.
+	pub district_clearings: Box<[Rect]>,
 	pub surface: TerrainWithPads,
 	_ground: PhantomData<fn() -> G>,
 }
@@ -195,7 +197,7 @@ impl<G: RichmondGround> LodScene for PaddedTerrain<G> {
 
 impl<G> PaddedTerrain<G> {
 	pub fn new(surface: TerrainWithPads) -> Self {
-		Self { surface, _ground: PhantomData }
+		Self { surface, district_clearings: Box::default(), _ground: PhantomData }
 	}
 }
 
@@ -265,7 +267,21 @@ impl<G: RichmondGround> hcsg::GenerationScheme for PaddedTerrain<G> {
 		let (cell, bounds) = cx.get_or_generate_stored::<G::Cell>(id)?;
 		let developments = RichmondDevelopment::<G>::filled_in(cx, bounds);
 		let pads = RichmondDevelopment::merge_pads(bounds, developments.iter().map(Arc::as_ref));
-		Some((Self::new(cell.as_ref().compose_pads(&pads)), bounds))
+		let mut padded = Self::new(cell.as_ref().compose_pads(&pads));
+		padded.district_clearings = developments
+			.iter()
+			.filter_map(|d| {
+				let RichmondDevelopment::Quarter { plan, .. } = d.as_ref() else {
+					return None;
+				};
+				// Production plans are axis aligned. Reserve the level berm, leaving
+				// the eased transition outside the site open to natural vegetation.
+				let half = urbanization_developments::PadParams::market()
+					.flatten_half(plan.kind.reservation());
+				Some(Rect::from_center_size(plan.center, half * 2.))
+			})
+			.collect();
+		Some((padded, bounds))
 	}
 }
 

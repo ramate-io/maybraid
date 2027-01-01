@@ -12,6 +12,7 @@ use urbanization_developments::{
 /// One fitted development generated for an occupied cell.
 #[derive(Debug, Clone)]
 pub enum BuiltDevelopment {
+	Quarter(Box<urbanization_developments::quarters::QuarterSite>),
 	LesHalles(Box<LesHalles>),
 	ShepherdsVillage(Box<ShepherdsVillage>),
 	ShepherdsCommune(Box<ShepherdsCommune>),

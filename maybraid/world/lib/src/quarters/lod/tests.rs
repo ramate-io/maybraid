@@ -1,5 +1,6 @@
 use super::*;
 use urbanization_developments::quarters::PalmSkin;
+use urbanization_developments::quarters::RingStyle;
 
 fn check_page(q: &Quarter, templates: &mut Templates) {
 	let mut owners = HashMap::new();
@@ -623,4 +624,34 @@ fn weathered_finishes_keep_legacy_relief_on_mapped_pages() {
 		assert!(standard.params.site.w > 0.);
 		assert!(standard.district.is_some());
 	}
+}
+
+#[test]
+fn independent_district_pages_share_one_world_camera() {
+	let mut scene = Scene::default();
+	let mut world = World::new();
+	let mut templates = Templates::default();
+	let a = world.spawn_empty().id();
+	let b = world.spawn_empty().id();
+	for (entity, x) in [(a, 100.), (b, -200.)] {
+		let q = Quarter::generate(QuarterKind::IronHall, 73);
+		let site = Transform::from_xyz(x, 12., 25.).with_rotation(Quat::from_rotation_y(0.85));
+		let mut page = Page::new(&q, &mut templates, site, |_| entity);
+		let local = page.bounds.clone();
+		page.to_world_bounds(site);
+		for (old, new) in local.iter().zip(&page.bounds) {
+			let center = Vec3::from_slice(&old[..3]);
+			let half = Vec3::from_slice(&old[4..7]);
+			let expected = Vec3::from_slice(&new[..3]);
+			let extent = Vec3::from_slice(&new[4..7]);
+			for sign in [Vec3::ONE, Vec3::new(-1., 1., 1.)] {
+				let corner = site.transform_point(center + half * sign);
+				assert!((corner - expected).abs().cmple(extent + Vec3::splat(0.001)).all());
+			}
+		}
+		scene.pages.insert(entity, Arc::new(page));
+	}
+	scene.remove(a);
+	assert_eq!(scene.pages.len(), 1);
+	assert!(scene.pages.contains_key(&b));
 }

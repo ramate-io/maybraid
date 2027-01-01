@@ -114,8 +114,8 @@ impl Run {
 		true
 	}
 
-	pub fn finish(&self, out: &Path) -> io::Result<()> {
-		if self.pass != ROUTES.len() * 4 {
+	pub fn finish(&self, out: &Path, single: bool) -> io::Result<()> {
+		if self.pass != if single { 4 } else { ROUTES.len() * 4 } {
 			return Err(io::Error::other("incomplete benchmark"));
 		}
 		std::fs::write(out.join(format!("quarters-{}.csv", self.seed)), &self.csv)

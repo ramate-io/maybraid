@@ -57,6 +57,10 @@ pub trait ForestGround: Send + Sync + 'static {
 	/// Surface height at `(x, z)` within the cell.
 	fn height_at(surface: &Self::Surface, x: f32, z: f32) -> f32;
 
+	fn reserved_for_development(_surface: &Self::Surface, _point: Vec2) -> bool {
+		false
+	}
+
 	/// Query at the already-composed height so raised pads and exposed bars stay dry.
 	fn submerged(_surface: &Self::Surface, _x: f32, _z: f32, _bed: f32) -> bool {
 		false
@@ -120,6 +124,10 @@ impl<T: RichmondGround> ForestGround for Urbanization<Richmond<T>> {
 
 	fn height_at(surface: &Self::Surface, x: f32, z: f32) -> f32 {
 		surface.surface.sdf.terrain().height_at_with_all_modulations(x, z)
+	}
+
+	fn reserved_for_development(surface: &Self::Surface, point: Vec2) -> bool {
+		surface.district_clearings.iter().any(|area| area.contains(point))
 	}
 
 	fn submerged(surface: &Self::Surface, x: f32, z: f32, bed: f32) -> bool {
@@ -350,6 +358,9 @@ impl<G: ForestGround> GroundSurface<G> {
 			return None;
 		}
 		let cell = self.cell_at(x, z)?;
+		if G::reserved_for_development(cell, Vec2::new(x, z)) {
+			return None;
+		}
 		let bed = G::height_at(cell, x, z);
 		Some((bed, G::submerged(cell, x, z, bed)))
 	}
@@ -383,8 +394,10 @@ impl<G: ForestGround> GroveWorldSample for GroundSurface<G> {
 			return false;
 		}
 		// Placement has just evaluated height_at on this same surface.
-		self.cell_at(position.x, position.z)
-			.is_some_and(|cell| !G::submerged(cell, position.x, position.z, position.y))
+		self.cell_at(position.x, position.z).is_some_and(|cell| {
+			!G::reserved_for_development(cell, position.xz())
+				&& !G::submerged(cell, position.x, position.z, position.y)
+		})
 	}
 }
 
