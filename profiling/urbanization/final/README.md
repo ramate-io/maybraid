@@ -202,7 +202,7 @@ A pair of folded bronze leaves marks the cut through the base of the mosaic sphe
 
 ## The Dye Mill
 
-The river workshop is unchanged this round. Three vat arrangements keep the second arch clear from the pier. The bank still needs attention along the rear floor.
+The original workshop is shown below. [Compare the new wind tower positions, pier lengths and work floors](../dye-mill/README.md). The second arch stays clear in all ten vat layouts. The bank still needs attention along the rear floor.
 
 | Riverbank | Work floor |
 |---|---|

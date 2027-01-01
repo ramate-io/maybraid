@@ -62,8 +62,8 @@ impl Frame {
 		self.band(crown + Vec3::Y * 0.18, vec3(2. * ridge.x + 0.37, 0.07, 0.37), &c.gilt);
 	}
 
-	pub fn wind_tower(&mut self, c: &Palette) {
-		let x = -4.65;
+	pub fn wind_tower(&mut self, c: &Palette, tower: f32) {
+		let x = tower * 4.65;
 		self.block(vec3(x, 8.5, 0.), vec3(3.9, 3.6, 3.9), &c.lime);
 		for y in [9.5, 10.35, 12.38] {
 			self.block(vec3(x, y, 0.), vec3(4.38, 0.23, 4.38), &c.oak);

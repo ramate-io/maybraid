@@ -4,7 +4,7 @@
 use bevy::{
 	math::vec3,
 	prelude::*,
-	render::view::screenshot::{save_to_disk, Screenshot},
+	render::view::screenshot::{save_to_disk, Screenshot, ScreenshotCaptured},
 	shape::Aabb3d,
 };
 use building_components::{flattened_component_scene, posed_scene};
@@ -185,7 +185,9 @@ fn compose(
 	if let Projection::Perspective(p) = proj.as_mut() {
 		p.fov = study.fov;
 	}
-	if capture.drawn == 0 && ready < total && capture.frame < 300 {
+	// Use the same camera warmup as quarters. Waiting for distant tiles
+	// can leave the particle renderer without an active view for too long.
+	if capture.drawn == 0 && ready < total && capture.frame < 126 {
 		return;
 	}
 	camera.is_active = true;
@@ -199,9 +201,14 @@ fn compose(
 	if capture.drawn == 13 {
 		commands
 			.spawn(Screenshot::primary_window())
-			.observe(save_to_disk(study.output.clone()));
+			.observe(save_to_disk(study.output.clone()))
+			.observe(|_: On<ScreenshotCaptured>, mut exit: MessageWriter<AppExit>| {
+				exit.write(AppExit::Success);
+			});
 	}
-	if capture.drawn > 16 {
-		exit.write(AppExit::Success);
+	// Readback can take more than three frames on software renderers.
+	if capture.drawn > 120 {
+		eprintln!("Timed out waiting for the riverbank screenshot");
+		exit.write(AppExit::error());
 	}
 }
