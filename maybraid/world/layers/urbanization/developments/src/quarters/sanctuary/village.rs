@@ -1,5 +1,4 @@
-//! Independently subdivide each frontage, leaving a shaded outdoor
-//! room in the row. A clear strip runs the length of each frontage.
+//! Workshops and shaded courts placed along the street plan.
 use super::*;
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Lot {
@@ -13,48 +12,53 @@ pub(super) struct Lot {
 	trade: u32,
 }
 
-pub(super) fn lots(hash: SeededHash) -> Vec<Lot> {
-	let mut out = Vec::new();
-	for (row, (center, yaw, length, min)) in [
-		(v(-57., 0., -1.), FRAC_PI_2, 115., 8),
-		(v(-38.5, 0., 34.), -FRAC_PI_2, 50., 3),
-		(v(57., 0., -1.), -FRAC_PI_2, 115., 8),
-		(v(26., 0., 55.), PI, 46., 3),
-	]
-	.into_iter()
-	.enumerate()
-	{
-		let base = 3401 + row as u32 * 200;
-		let n = min + (hash.unit(base) * 2.99) as u32;
-		let gap = 1 + (hash.unit(base + 1) * (n - 2) as f32) as u32;
-		let mut left = -length * 0.5;
-		for j in 0..n {
-			let id = base + j * 11;
-			let roll = |i| hash.unit(id + i);
-			let right = if j + 1 == n {
-				length * 0.5
-			} else {
-				length * ((j + 1) as f32 / n as f32 - 0.5) + 1.6 * (roll(2) - 0.5)
-			};
-			let shift = (roll(3) - 0.5) * 1.35;
-			let at = center + Quat::from_rotation_y(yaw) * v(0.5 * (left + right), 0., shift);
-			out.push(Lot {
-				at,
-				yaw,
-				id,
-				half: ((right - left) * 0.5 - 0.87).min(5.12),
-				side: if roll(4) < 0.5 { -1. } else { 1. },
-				garden: j == gap,
-				round: roll(5) < 0.4,
-				trade: (roll(6) * 3.) as u32,
-			});
-			left = right;
-		}
+// Split one street edge into whole shops. Keep a minimum width for the
+// workbench, the off-centre doorway and the path to the bed.
+pub(super) fn frontage(
+	out: &mut Vec<Lot>,
+	hash: SeededHash,
+	id: u32,
+	from: Vec3,
+	to: Vec3,
+	face: Vec3,
+	garden: bool,
+) {
+	let base = 3401 + id * 120;
+	let length = from.distance(to);
+	let n = (length / (9.6 + hash.unit(base) * 3.5))
+		.round()
+		.max(2.)
+		.min((length / 8.4).floor()) as u32;
+	let gap = (hash.unit(base + 1) * n as f32).floor().min((n - 1) as f32) as u32;
+	let yaw = face.x.atan2(face.z);
+	let mut left = 0.;
+	let jitter = ((length / n as f32 - 8.25) * 0.5).clamp(0., 0.85);
+	for j in 0..n {
+		let id = base + j * 11;
+		let roll = |i| hash.unit(id + i);
+		let right = if j + 1 == n {
+			length
+		} else {
+			length * (j + 1) as f32 / n as f32 + jitter * (2. * roll(2) - 1.)
+		};
+		let at = from.lerp(to, 0.5 * (left + right) / length) + face * ((roll(3) - 0.5) * 0.78);
+		out.push(Lot {
+			at,
+			yaw,
+			id,
+			half: ((right - left) * 0.5 - 0.8).min(5.6),
+			side: if roll(4) < 0.5 { -1. } else { 1. },
+			garden: garden && j == gap,
+			round: roll(5) < 0.4,
+			trade: (roll(6) * 2.999) as u32,
+		});
+		left = right;
 	}
-	out
 }
-pub(super) fn build(q: &mut Quarter, hash: SeededHash) {
-	let plots = lots(hash);
+pub(super) fn build(q: &mut Quarter, hash: SeededHash, site: Site) {
+	let plan = streets::Plan::new(site, hash);
+	plan.pave(q);
+	let plots = plan.lots;
 	let first = plots.iter().find(|p| !p.garden).unwrap().id;
 	let green = plots.iter().find(|p| p.garden).unwrap().id;
 	for p in plots {
@@ -74,7 +78,6 @@ pub(super) fn build(q: &mut Quarter, hash: SeededHash) {
 		});
 	}
 	q.view("sun-plan", v(0., 213., 0.1), v(0., 0., -13.), 0.79);
-	q.view("sun-lane", v(-48.5, 1.62, 44.), v(-53., 2.76, 20.), 1.25);
 }
 impl Lot {
 	fn court(self, q: &mut Quarter) {
@@ -230,4 +233,43 @@ impl Lot {
 		});
 		q.light(v(0., h - 1., 1.8), 0xffaf67, 2050., 5.2);
 	}
+}
+
+#[test]
+fn street_plans_keep_four_gardens_and_separate_roofs() {
+	let mut layouts = std::collections::HashSet::new();
+	for seed in 0..512 {
+		let hash = SeededHash::new(seed);
+		let site = Site::new(hash);
+		let plan = streets::Plan::new(site, hash);
+		assert_eq!(plan.lots.iter().filter(|p| p.garden).count(), 4);
+		// The pole of a crosswise market can be on either side of the
+		// cross street. Count the orientations independently of setbacks.
+		let mut turn = 0;
+		let mut boxes = Vec::new();
+		for lot in plan.lots {
+			let w = lot.half;
+			let (width, depth) = if lot.garden { (w, 5.) } else { (w + 0.26, 4.265) };
+			let (dx, dz) = if lot.yaw.sin().abs() > 0.5 {
+				(depth, width)
+			} else {
+				if lot.at.x * site.hand < 0. {
+					turn = if lot.at.z < 28.5 { 1 } else { 2 };
+				}
+				(width, depth)
+			};
+			let lo = lot.at - v(dx, 0., dz);
+			let hi = lot.at + v(dx, 0., dz);
+			for &(a, b) in &boxes {
+				assert!(
+					!lo.cmple(b).all() || !hi.cmpge(a).all(),
+					"overlap on seed {seed} at {:?}",
+					lot.at
+				);
+			}
+			boxes.push((lo, hi));
+		}
+		layouts.insert((site.hand > 0., site.elbow, turn));
+	}
+	assert_eq!(layouts.len(), 2 * 2 * 3);
 }

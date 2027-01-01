@@ -1,5 +1,9 @@
 # Court of the Two Suns
 
+**[Compare the new street plans and walk the markets](streets/README.md)**
+
+This page documents the [earlier interior study](https://github.com/ramate-io/maybraid/tree/0b6965acebdccda8a6ccfa33196ca89b4bd60458). The street study above supersedes the fixed rows and settlement counts shown here.
+
 [The two approaches](#the-two-approaches) · [Under the mountain](#under-the-mountain) · [The towers](#the-towers) · [Two settlements](#two-settlements) · [Walk the court](#walk-the-court)
 
 [![The copper crowns and the last flights up to the high court](vane-stairs.webp)](vane-stairs.webp)

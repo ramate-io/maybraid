@@ -15,6 +15,7 @@ mod ascent;
 #[cfg(test)]
 mod checks;
 mod drums;
+mod streets;
 mod village;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum VaneSkin {
@@ -47,7 +48,35 @@ const COURT: f32 = 24.;
 const fn vein(c: u32) -> u32 {
 	marble(c)
 }
-const MOUNT: Vec3 = v(-13., 0., -30.);
+// Lay out the two foundations in plan space with the mountain on the
+// left. Change banks by moving the anchors, never by reflecting meshes.
+#[derive(Clone, Copy)]
+struct Site {
+	hand: f32,
+	axis: f32,
+	recess: f32,
+	shrine: f32,
+	elbow: bool,
+}
+impl Site {
+	fn new(hash: SeededHash) -> Self {
+		let elbow = hash.unit(5106) > 0.5;
+		Self {
+			hand: if hash.unit(5107) < 0.5 { 1. } else { -1. },
+			axis: -11.75 - 2.25 * hash.unit(5101),
+			recess: 4.8 * hash.unit(5102),
+			// Leave space between the round foundation and the return row.
+			shrine: 29.5 + hash.unit(5103) * if elbow { 1. } else { 6. },
+			elbow,
+		}
+	}
+	fn at(self, x: f32, z: f32) -> Vec3 {
+		v(self.hand * x, 0., z)
+	}
+	fn mount(self) -> Vec3 {
+		self.at(self.axis, -30.)
+	}
+}
 impl SunCrown {
 	fn precinct(self, q: &mut Quarter, seed: u32) {
 		let hash = SeededHash::new(seed);
@@ -64,17 +93,35 @@ impl SunCrown {
 			);
 		}
 
-		q.section(MOUNT, 0., |q| mountain(q, hash, self));
-		q.section(v(33., 0., 4.), 0., hall);
+		let site = Site::new(hash);
+		q.section(site.mount(), 0., |q| mountain(q, hash, self));
+		q.section(site.at(33., 4. - site.recess), 0., |q| {
+			hall(q);
+			q.view("temple", v(1.1, 3.1, 10.5), v(-0.2, 5.25, -6.), 0.99);
+		});
+		q.section(site.at(site.shrine, -47.), 0., north_court);
+		q.section(site.at(0., -site.recess), 0., |q| paving(q, site.hand));
+		precinct(q, self, site);
+		village::build(q, hash, site);
+		q.section(site.at(site.axis, 0.), 0., |q| {
+			self.avenue(q, hash);
+			q.view("sun-gate", v(0., 1.69, 61.5), v(0., 18., -12.), 1.22);
+			q.view("stairs", v(0., 21., -7.), v(0., 35., -32.), 1.24);
+			q.view("approach", v(-4., 1.83, 52.), v(6., 25., -10.), 1.19);
+		});
+		q.view("summit", v(site.hand * 57., 45., 128.), v(-site.hand * 3., 43., -6.), 0.99);
+		q.view("district", v(site.hand * 67., 58., 123.), v(-site.hand * 3., 24., -6.), 0.89);
+	}
+	fn avenue(self, q: &mut Quarter, hash: SeededHash) {
 		match self {
 			Self::Domes => {
 				// A long ceremonial avenue runs past the younger foundation.
-				q.block(v(-13., 0.035, 43.), v(25., 0.07, 48.), stone(0xe4c69c));
+				q.block(v(0., 0.035, 43.), v(25., 0.07, 48.), stone(0xe4c69c));
 				for s in [-1., 1.] {
-					q.block(v(-13. + s * 6., 0.08, 43.), v(0.38, 0.03, 48.), stone(COBALT));
+					q.block(v(s * 6., 0.08, 43.), v(0.38, 0.03, 48.), stone(COBALT));
 					for i in 0..24 {
 						q.rot(
-							v(-13. + s * 5.24, 0.083, 20. + 2. * i as f32),
+							v(s * 5.24, 0.083, 20. + 2. * i as f32),
 							v(0.7, 0.03, 0.7),
 							Quat::from_rotation_y(PI / 4.),
 							stone(RED),
@@ -83,7 +130,7 @@ impl SunCrown {
 				}
 				// Pilgrim shades sail between standing stones, skipping the broken ones.
 				for side in [-1., 1.] {
-					let x = -13. + side * 14.;
+					let x = side * 14.;
 					for i in 0..6 {
 						let z = 15. + 9. * i as f32;
 						let broken =
@@ -140,16 +187,16 @@ impl SunCrown {
 			}
 			Self::Vanes => {
 				// A long ceremonial avenue runs past the younger foundation.
-				q.block(v(-13., 0.035, 43.), v(25., 0.07, 48.), flagstone(0xe4c69c));
+				q.block(v(0., 0.035, 43.), v(25., 0.07, 48.), flagstone(0xe4c69c));
 				for s in [-1., 1.] {
-					q.block(v(-13. + s * 6., 0.08, 43.), v(0.38, 0.03, 48.), tessera(COBALT));
-					q.block(v(-13. + s * 5.69, 0.079, 43.), v(0.21, 0.026, 48.), tessera(JADE));
-					q.block(v(-13. + s * 0.44, 0.079, 46.3), v(0.065, 0.027, 41.4), brass(GOLD));
+					q.block(v(s * 6., 0.08, 43.), v(0.38, 0.03, 48.), tessera(COBALT));
+					q.block(v(s * 5.69, 0.079, 43.), v(0.21, 0.026, 48.), tessera(JADE));
+					q.block(v(s * 0.44, 0.079, 46.3), v(0.065, 0.027, 41.4), brass(GOLD));
 				}
 				// Cut standing stones serve as shade anchors. The copper saddle
 				// protects the fabric from the rough edge of the quarried basalt.
 				for side in [-1., 1.] {
-					let x = -13. + side * 14.;
+					let x = side * 14.;
 					for bay in 0..3 {
 						let z = 14. + bay as f32 * 17.;
 						let high = 8.2 + hash.unit(200 + bay) * 2.4;
@@ -183,16 +230,6 @@ impl SunCrown {
 				}
 			}
 		}
-		village::build(q, hash);
-		q.view("sun-gate", v(-13., 1.69, 61.5), v(-13., 18., -12.), 1.22);
-		q.section(v(31., 0., -47.), 0., north_court);
-		paving(q);
-		precinct(q, self);
-		q.view("stairs", v(-13., 21., -7.), v(-13., 35., -32.), 1.24);
-		q.view("summit", v(57., 45., 128.), v(-3., 43., -6.), 0.99);
-		q.view("district", v(67., 58., 123.), v(-3., 24., -6.), 0.89);
-		q.view("approach", v(-17., 1.83, 52.), v(-7., 25., -10.), 1.19);
-		q.view("temple", v(34.1, 3.1, 14.5), v(32.8, 5.25, -2.), 0.99);
 	}
 }
 fn mountain(q: &mut Quarter, hash: SeededHash, crown: SunCrown) {
@@ -610,13 +647,13 @@ fn north_court(q: &mut Quarter) {
 }
 
 // The rosette in the flagstones sets out the path to the later sanctuary.
-fn paving(q: &mut Quarter) {
-	q.block(v(25., 0.038, 32.5), v(46., 0.076, 22.), stone(0xdab189));
-	q.block(v(10., 0.04, 13.), v(11., 0.08, 18.), stone(0xe5bf88));
+fn paving(q: &mut Quarter, hand: f32) {
+	q.block(v(hand * 25., 0.038, 32.5), v(46., 0.076, 22.), stone(0xdab189));
+	q.block(v(hand * 10., 0.04, 13.), v(11., 0.08, 18.), stone(0xe5bf88));
 	for i in 0..5 {
 		let r = [9., 8.56, 8.14, 7.88, 5.82][i];
 		q.cylinder(
-			v(33., 0.08 + i as f32 * 0.01, 34.),
+			v(hand * 33., 0.08 + i as f32 * 0.01, 34.),
 			r,
 			0.02,
 			stone([COBALT, IVORY, RED, IVORY, 0xe0b37e][i]),
@@ -625,7 +662,7 @@ fn paving(q: &mut Quarter) {
 	for i in 0..24 {
 		let a = TAU * i as f32 / 24.;
 		let dir = v(a.cos(), 0., -a.sin());
-		let center = v(33., 0.126, 34.);
+		let center = v(hand * 33., 0.126, 34.);
 		q.rot(
 			center + dir * 6.92,
 			v(1.2, 0.02, 1.2),
@@ -647,10 +684,10 @@ fn paving(q: &mut Quarter) {
 			);
 		}
 	}
-	q.cylinder(v(33., 0.143, 34.), 2.3, 0.018, stone(COBALT));
-	q.cylinder(v(33., 0.157, 34.), 1.83, 0.019, stone(GOLD));
+	q.cylinder(v(hand * 33., 0.143, 34.), 2.3, 0.018, stone(COBALT));
+	q.cylinder(v(hand * 33., 0.157, 34.), 1.83, 0.019, stone(GOLD));
 	for s in [-1., 1.] {
-		let x = 33. + s * 12.;
+		let x = hand * 33. + s * 12.;
 		for z in [25., 41.] {
 			q.cylinder(v(x, 0.38, z), 1.32, 0.6, stone(COBALT));
 			q.cone(v(x, 1.87, z), 0.84, 0.52, 2.38, stone(IVORY));
@@ -662,10 +699,11 @@ fn paving(q: &mut Quarter) {
 
 // The circuit follows the rock ledge. The gate opening shares the centre
 // line of the processional pavement all the way to the stair.
-fn precinct(q: &mut Quarter, crown: SunCrown) {
+fn precinct(q: &mut Quarter, crown: SunCrown, site: Site) {
+	let gate = site.mount().x;
 	for (z, yaw, x, len) in [
-		(65., 0., -42.5, 45.),
-		(65., 0., 29.5, 71.),
+		(65., 0., (gate - 72.) * 0.5, gate + 58.),
+		(65., 0., (gate + 72.) * 0.5, 58. - gate),
 		(-65., PI, 0., 130.),
 		(0., FRAC_PI_2, 65., 130.),
 		(0., -FRAC_PI_2, -65., 130.),
@@ -691,7 +729,7 @@ fn precinct(q: &mut Quarter, crown: SunCrown) {
 				q.section(v(0., 5.08, 0.), 0., |q| crown.cap(q, 2.55));
 			});
 		}
-		q.section(v(-13. + s * 7., 0., 64.9), 0., |q| {
+		q.section(v(gate + s * 7., 0., 64.9), 0., |q| {
 			q.cone(v(0., 3.68, 0.), 2.55, 2.12, 7.36, stone(0xc98753));
 			for y in [1.07, 5.83, 7.15] {
 				q.torus(v(0., y, 0.), 2.54 - y * 0.05, 0.17, Quat::IDENTITY, JADE);
@@ -700,11 +738,11 @@ fn precinct(q: &mut Quarter, crown: SunCrown) {
 		});
 		// These trees root in raised cisterns beyond the mosaic border.
 		for i in 0..5 {
-			let p = v(-13. + s * 10.31, 0.07, 19.5 + 9. * i as f32);
+			let p = v(gate + s * 10.31, 0.07, 19.5 + 9. * i as f32);
 			q.section(p, 0., orchard_tree);
 		}
 		for i in 0..3 {
-			let p = v(33. + s * 15., 0., 27. + 7. * i as f32);
+			let p = site.at(33. + s * 15., 27. + 7. * i as f32 - site.recess);
 			q.section(p, 0., orchard_tree);
 		}
 	}
@@ -712,7 +750,7 @@ fn precinct(q: &mut Quarter, crown: SunCrown) {
 	for i in 0..23 {
 		let a = (i as f32 + 0.5) * PI / 23.;
 		let r = v(a.cos(), a.sin(), 0.);
-		let p = v(-13., 5.86, 64.9);
+		let p = v(gate, 5.86, 64.9);
 		q.rot(
 			p + r * 5.9,
 			v(1.37, 0.92, 2.12),
@@ -721,8 +759,8 @@ fn precinct(q: &mut Quarter, crown: SunCrown) {
 		);
 		q.rot(p + r * 5.16, v(0.19, 0.74, 2.24), Quat::from_rotation_z(a), GOLD);
 	}
-	q.torus(v(-13., 12.35, 64.9), 1.44, 0.17, Quat::from_rotation_x(FRAC_PI_2), GOLD);
-	q.ball(v(-13., 12.35, 64.9), Vec3::splat(0.72), glow(0x50ecc9));
+	q.torus(v(gate, 12.35, 64.9), 1.44, 0.17, Quat::from_rotation_x(FRAC_PI_2), GOLD);
+	q.ball(v(gate, 12.35, 64.9), Vec3::splat(0.72), glow(0x50ecc9));
 }
 
 fn orchard_tree(q: &mut Quarter) {

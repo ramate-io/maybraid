@@ -81,6 +81,8 @@ impl Walk {
 				(KeyCode::KeyG, "sun-garden"),
 				(KeyCode::KeyB, "sun-bridge"),
 				(KeyCode::KeyK, "sun-library"),
+				(KeyCode::KeyM, "sun-lane"),
+				(KeyCode::KeyP, "sun-cross"),
 			] {
 				landmarks.push((key, *q.views.iter().find(|v| v.name == name).unwrap()));
 			}
@@ -737,6 +739,8 @@ fn two_suns_returns_to_the_gate_and_reaches_each_landmark() {
 			(KeyCode::KeyG, "sun-garden"),
 			(KeyCode::KeyB, "sun-bridge"),
 			(KeyCode::KeyK, "sun-library"),
+			(KeyCode::KeyM, "sun-lane"),
+			(KeyCode::KeyP, "sun-cross"),
 			(KeyCode::KeyT, "sun-crown"),
 		] {
 			let mut keys = ButtonInput::default();

@@ -142,7 +142,7 @@ The flared bell mouths and hanging galleries keep their silhouette. Heavier join
 
 ## Court of the Two Suns
 
-[Walk through the mountain and compare the two new skylines](../two-suns/README.md)
+[Compare the street plans](../two-suns/streets/README.md) · [Walk through the mountain and compare the two skylines](../two-suns/README.md)
 
 In the earlier study below, drums rise above the crossing galleries. The shorter shoulders step down to the stairs. Small runs of tile break up the large stones.
 
