@@ -198,7 +198,7 @@ impl Default for InventoryMenuSession {
 			folder_navigation: true,
 			expanded_section: Some(InventorySection::Clothing),
 			left_focus: InventoryLeftFocus::default(),
-			drawer: InventoryDrawerMode::default(),
+			drawer: InventoryDrawerMode::Gallery,
 			region: InventoryRegion::Equipped,
 			picker_source: None,
 			section_memory: [[InventorySectionMemory::default(); 2]; 5],

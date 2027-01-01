@@ -62,16 +62,39 @@ impl CloudProfile {
 #[derive(Resource)]
 struct RadiusOverride(Option<f32>);
 
+/// The projected seals in normalized screen coordinates (centre at zero, +Y down)
+/// and the radius in metres. Timed feeds do not have spatial contacts.
+pub fn inventory_projection(spec: character_items::SkillMapSpec) -> Option<(f32, Vec<Vec2>)> {
+	let map = crate::authored_map_from_spec(spec);
+	if map.category == SkillMapCategory::Feed {
+		return None;
+	}
+	let grid = crate::map::MapExtents::default();
+	let seals = crate::tiles::layout(map, grid)
+		.into_iter()
+		.filter_map(|((x, y), tile)| {
+			matches!(tile, TileKind::Power(_)).then(|| project(grid.tile_center(x, y), 1.0))
+		})
+		.collect();
+	let radius =
+		configured_radius().unwrap_or_else(|| CloudProfile::generated(map.seed, map.kind).radius);
+	Some((radius, seals))
+}
+
+fn configured_radius() -> Option<f32> {
+	std::env::var("MAYBRAID_SKILL_CLOUD")
+		.ok()?
+		.parse::<f32>()
+		.ok()
+		.filter(|r| r.is_finite() && *r > 0.)
+		.map(|r| r.clamp(MIN_RADIUS, MAX_RADIUS))
+}
+
 /// Hold-to-show world projection for the spatial maps owned by the skill map plugin.
 pub fn install_cloud<G: CloudSurface>(app: &mut App) {
-	let setting = std::env::var("MAYBRAID_SKILL_CLOUD").ok();
-	let requested = setting
-		.as_deref()
-		.and_then(|value| value.parse::<f32>().ok())
-		.filter(|r| r.is_finite() && *r > 0.);
 	embedded_asset!(app, "cloud.wesl");
 	app.add_plugins(MaterialPlugin::<CloudInk>::default())
-		.insert_resource(RadiusOverride(requested.map(|r| r.clamp(MIN_RADIUS, MAX_RADIUS))))
+		.insert_resource(RadiusOverride(configured_radius()))
 		.add_systems(Update, update_prompt.after(SkillMapSystems::Collide))
 		.add_systems(
 			Update,
@@ -456,6 +479,42 @@ mod tests {
 		tiles::{self, TileBounds},
 		SkillMapEvent,
 	};
+
+	#[test]
+	fn inventory_seals_round_trip_to_the_power_cells_of_each_owned_map() -> Result<(), &'static str>
+	{
+		use character_items::{SkillMapKind, SkillMapSpec};
+		let grid = MapExtents::default();
+		for &kind in SkillMapKind::VALUES {
+			let spec = SkillMapSpec::new(kind, 42);
+			if kind.category() == SkillMapCategory::Feed {
+				assert!(inventory_projection(spec).is_none());
+				continue;
+			}
+			let map = crate::authored_map_from_spec(spec);
+			let (radius, marks) = inventory_projection(spec).ok_or("expected a spatial map")?;
+			let profile = CloudProfile::generated(map.seed, map.kind);
+			assert_eq!(radius, configured_radius().unwrap_or(profile.radius));
+			assert_eq!(marks.len(), profile.powers);
+			let mut powers: Vec<_> = tiles::layout(map, grid)
+				.into_iter()
+				.filter_map(|((x, y), tile)| {
+					matches!(tile, TileKind::Power(_)).then(|| grid.tile_center(x, y))
+				})
+				.collect();
+			for mark in marks {
+				assert!(mark.length() <= 1.001);
+				let center = unproject(mark * radius, radius);
+				let index = powers
+					.iter()
+					.position(|cell| cell.distance(center) < 0.001)
+					.ok_or("each seal must match a distinct power")?;
+				powers.swap_remove(index);
+			}
+			assert!(powers.is_empty());
+		}
+		Ok(())
+	}
 
 	#[test]
 	fn profiles_follow_the_item_and_bound_gpu_work() {

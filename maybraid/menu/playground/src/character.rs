@@ -13,12 +13,12 @@ use item_icons::{
 	PoseCaptureSubjects,
 };
 use maybraid_character_ui_menu_renderer::{
-	fill_inventory_layout, fill_inventory_loading, fill_inventory_screen, find_overlay_node,
-	overlay_closes_on_pick, spawn_overlay_shell, CharacterHudSystems, CharacterMenuEvent,
-	InventoryFocusHint, InventoryInteraction, InventoryItemKey, InventoryMenuSession,
-	InventorySlotEvent, MaybraidCharacterMenuRendererPlugin, MaybraidMenuSink, MenuButton,
-	MenuJustify, MenuSink, MenuThumbnailContext, OverlayClose, OverlayOpen, OverlaySelectRoot,
-	OverlaySelectViewport, RenderContext,
+	fill_inventory_layout, fill_inventory_loading, find_overlay_node, overlay_closes_on_pick,
+	spawn_overlay_shell, CharacterHudSystems, CharacterMenuEvent, InventoryFocusHint,
+	InventoryInteraction, InventoryItemKey, InventoryMenuSession, InventorySlotEvent,
+	MaybraidCharacterMenuRendererPlugin, MaybraidMenuSink, MenuButton, MenuJustify, MenuSink,
+	MenuThumbnailContext, OverlayClose, OverlayOpen, OverlaySelectRoot, OverlaySelectViewport,
+	RenderContext,
 };
 use maybraid_menu_controller::MenuController;
 use maybraid_skill_map::{SkillMapSpinRevealHud, SkillMapTileMaterialPlugin};
@@ -155,12 +155,31 @@ pub(crate) struct OverlayUiSyncState {
 pub(crate) struct CharacterInventorySession {
 	pub(crate) state: InventoryMenuSession,
 	rendered_section: Option<character_ui_menu::InventorySection>,
-	rendered_tool_slot: Option<usize>,
+	rendered_slot: Option<usize>,
+	icon_batch: Option<(IconCatalogProgress, u8)>,
+	rendered_height: f32,
+	rendered_device: Option<InputPromptDevice>,
 	rendered_drawer: Option<character_ui_menu::InventoryDrawerMode>,
 	rendered_expanded_section: Option<Option<character_ui_menu::InventorySection>>,
 }
 
 impl CharacterInventorySession {
+	// The input router captures a menu entity. Avoid replacing that target
+	// every frame as individual thumbnail jobs finish. A quiet interval also
+	// flushes partial results if a capture never completes.
+	fn icons_ready_to_paint(&mut self, progress: IconCatalogProgress) -> bool {
+		if progress.all_terminal() {
+			return true;
+		}
+		let (previous, quiet) = self.icon_batch.get_or_insert((progress, 0));
+		if *previous != progress {
+			*previous = progress;
+			*quiet = 0;
+		}
+		*quiet = quiet.saturating_add(1);
+		*quiet >= 8
+	}
+
 	pub(crate) fn remap_after_drop(&mut self, index: usize) {
 		self.state.remap_after_drop(index);
 	}
@@ -706,11 +725,132 @@ fn sync_overlay_select(
 	}
 }
 
+fn inventory_details(
+	menu: &CharacterMenu,
+	inventory: &Inventory,
+	assets: &AssetServer,
+	height: f32,
+	live: bool,
+	section: character_ui_menu::InventorySection,
+) -> maybraid_character_ui_menu_renderer::inventory::court::InventoryDetails {
+	use character_items::{ClothingKind, InventoryItem, SkillMapKind};
+	use maybraid_character_ui_menu_renderer::inventory::court::{
+		InventoryDetails, ItemDetails, MapDetails,
+	};
+	let items = inventory
+		.items
+		.iter()
+		.map(|item| {
+			let mut stats = item.stat_rows();
+			let blade = item.relic().map(|blade| {
+				stats.truncate(2);
+				stats.push((
+					"Contact radius".into(),
+					format!("{:.1} cm", blade.profile().radius * 100.),
+				));
+				blade.label()
+			});
+			let map = item
+				.skill_map_spec()
+				.filter(|_| section == character_ui_menu::InventorySection::Skills)
+				.map(|spec| {
+					let description = match spec.kind {
+						SkillMapKind::Rockadder => {
+							"Raise a wave of stone. The tallest blocks move outward from the seal."
+						}
+						SkillMapKind::Cosimo => {
+							"Launch upward and strike nearby foes with a burst."
+						}
+						SkillMapKind::Fireball => "Cross a seal to send a fireball along your aim.",
+						SkillMapKind::Dumbwave => {
+							"Release a pulse that can make nearby enemies lose track of you."
+						}
+						SkillMapKind::RockadderFeed => {
+							"Match each directional flick to its cue to raise a wave of stone."
+						}
+					};
+					MapDetails {
+						label: spec.kind.label(),
+						title: spec.kind.display_name(),
+						projection: maybraid_skill_map::inventory_projection(spec),
+						description,
+					}
+				});
+			let kind = match item {
+				InventoryItem::Clothing { mesh, .. } => match mesh.kind() {
+					ClothingKind::Upper => "Upper body",
+					ClothingKind::Lower => "Lower body",
+					ClothingKind::Full => "Full body",
+					ClothingKind::Footwear => "Footwear",
+				},
+				InventoryItem::Firearm { .. } => "Firearm",
+				InventoryItem::Grenade { .. } => "Charge",
+				InventoryItem::Melee { .. } => "Blade",
+				InventoryItem::Fisticuffs => "Unarmed",
+				InventoryItem::Tanz { .. } => "Movement",
+				InventoryItem::SkillMap { .. } => "Skill map",
+			};
+			let measures = item.relic().map(|r| {
+				let p = r.profile();
+				[p.length, p.recovery, p.radius * 100.]
+			});
+			let name = item.name();
+			let short = match item {
+				InventoryItem::Clothing { .. } | InventoryItem::Firearm { .. } => {
+					let words = name.split_whitespace().collect::<Vec<_>>();
+					words[words.len().saturating_sub(2)..].join(" ")
+				}
+				_ => name,
+			};
+			ItemDetails { stats, blade, map, kind, short, measures }
+		})
+		.collect();
+	InventoryDetails {
+		name: if menu.name.trim().is_empty() { "Unnamed".into() } else { menu.name.clone() },
+		species: menu.species.value.label().into(),
+		serif: Some(assets.load("fonts/noto/NotoSerif-Regular.ttf")),
+		height,
+		live,
+		items,
+	}
+}
+
+// Only visible thumbnails can invalidate the controller's current menu.
+// A tanz finishing in the background must not replace a focused weapon row.
+fn visible_inventory_icons(
+	inventory: &Inventory,
+	section: character_ui_menu::InventorySection,
+	picker: bool,
+) -> impl Iterator<Item = (u64, bool)> + '_ {
+	use character_items::InventorySlot;
+	use character_ui_menu::InventorySection;
+	let slot = match section {
+		InventorySection::Clothing => Some(InventorySlot::Clothing),
+		InventorySection::Tools => Some(InventorySlot::Weapons),
+		InventorySection::Tanzes => Some(InventorySlot::Tanzes),
+		// Skill maps use static artwork. Lubikan accounts have a separate ledger.
+		InventorySection::Skills | InventorySection::Lubikan => None,
+	};
+	inventory.items.iter().enumerate().filter_map(move |(i, item)| {
+		if Some(item.slot()) != slot || (!picker && inventory.rank(i).is_none()) {
+			return None;
+		}
+		if let Some(id) = item.tanz_id() {
+			return Some((tanz_user::TanzPose(id).icon_catalog_key(), true));
+		}
+		Some((item.icon_catalog_key()?, item.catalog_thumb_is_silhouette()))
+	})
+}
+
 fn sync_inventory_overlay(
+	(windows, screens): (
+		Query<&Window, With<bevy::window::PrimaryWindow>>,
+		Query<Entity, With<CharacterScreen>>,
+	),
 	mut commands: Commands,
 	assets: Res<AssetServer>,
-	time: Res<Time>,
-	screens: Query<Entity, With<CharacterScreen>>,
+	return_to: Option<Res<crate::session::CharacterEditorReturn>>,
+
 	viewports: Query<Entity, With<CharacterInventoryViewport>>,
 	sessions: Query<Ref<InventoryMenuSession>, With<CharacterInventoryViewport>>,
 	mut panel_body: Query<
@@ -763,13 +903,29 @@ fn sync_inventory_overlay(
 		return;
 	}
 	let Some(inventory) = menu_state.0.inventory.as_ref() else { return };
-	let needs =
-		InventoryLayout::capture_needs(inventory, &menu_state.0.lubikans, catalog.as_deref());
+	let session = sessions.iter().next().map(|session| *session).unwrap_or(remembered.state);
+	let ledger = session.section == character_ui_menu::InventorySection::Lubikan;
 	let icon_progress = icons
 		.as_deref()
-		.map(|cache| cache.catalog_progress(needs.iter().map(|need| (need.key, need.silhouette))))
+		.map(|cache| {
+			if ledger {
+				let needs = InventoryLayout::capture_needs(
+					inventory,
+					&menu_state.0.lubikans,
+					catalog.as_deref(),
+				);
+				cache.catalog_progress(needs.iter().map(|need| (need.key, need.silhouette)))
+			} else {
+				cache.catalog_progress(visible_inventory_icons(
+					inventory,
+					session.section,
+					session.picker_source.is_some(),
+				))
+			}
+		})
 		.unwrap_or_default();
-	let session = sessions.iter().next().map(|session| *session).unwrap_or(remembered.state);
+	let height = windows.single().map_or(720., Window::height);
+	let slot = session.picker_source.map(|s| s.ordinal);
 	let tool_slot = session
 		.picker_source
 		.filter(|_| session.section == character_ui_menu::InventorySection::Tools)
@@ -777,29 +933,27 @@ fn sync_inventory_overlay(
 	let open_changed = overlay_sync.open != overlay.open;
 	let menu_changed = overlay_sync.menu_dirty
 		|| menu_state.is_changed()
-		|| catalog.as_ref().is_some_and(|catalog| catalog.is_changed())
+		|| (ledger && catalog.as_ref().is_some_and(|catalog| catalog.is_changed()))
 		|| remembered.rendered_section != Some(session.section)
-		|| remembered.rendered_tool_slot != tool_slot
+		|| remembered.rendered_slot != slot
+		|| remembered.rendered_device != Some(*device)
+		|| (remembered.rendered_height - height).abs() > 0.5
 		|| remembered.rendered_drawer != Some(session.drawer)
-		|| remembered.rendered_expanded_section != Some(session.expanded_section)
-		|| overlay_sync.icon_progress != icon_progress;
-	let inventory_ready = inventory_captures_ready(
-		&needs,
-		icons.as_deref(),
-		overlay_sync.wait_started,
-		time.elapsed(),
-	);
-	let loading_flip = overlay_sync.showing_loading && inventory_ready;
-	if !open_changed && !menu_changed && !loading_flip {
+		|| remembered.rendered_expanded_section != Some(session.expanded_section);
+	// The editor remains usable during icon capture. Progress refreshes the thumbnails.
+	if !open_changed
+		&& !menu_changed
+		&& (overlay_sync.icon_progress == icon_progress
+			|| !remembered.icons_ready_to_paint(icon_progress))
+	{
 		remembered.state = session;
 		return;
 	}
 	overlay_sync.open = overlay.open;
 	overlay_sync.menu_dirty = false;
 	overlay_sync.icon_progress = icon_progress;
-	if open_changed {
-		overlay_sync.wait_started = Some(time.elapsed());
-	}
+	remembered.icon_batch = None;
+
 	let fonts = HudFonts::load(assets.as_ref());
 	let viewport = if let Some(viewport) = viewports.iter().next() {
 		viewport
@@ -813,37 +967,42 @@ fn sync_inventory_overlay(
 		viewport
 	};
 	commands.entity(viewport).insert(CharacterInventoryViewport);
-	if inventory_ready {
-		let layout = InventoryLayout::for_picker(
+	let live = return_to.is_some_and(|r| r.uses_live_world_player());
+	let layout = InventoryLayout::for_picker(
+		inventory,
+		&menu_state.0.lubikans,
+		catalog.as_deref(),
+		tool_slot,
+	);
+	let mut thumbnails = CatalogThumbs { icons: icons.as_deref() };
+	let session = sessions.get(viewport).map(|session| *session).unwrap_or(session);
+	maybraid_character_ui_menu_renderer::inventory::fill_inventory_with_details(
+		&mut commands,
+		viewport,
+		&fonts,
+		assets.as_ref(),
+		*device,
+		&layout.node,
+		menu_state.0.overlay_editable(INVENTORY_LABEL),
+		&session,
+		&mut thumbnails,
+		&inventory_details(
+			&menu_state.0,
 			inventory,
-			&menu_state.0.lubikans,
-			catalog.as_deref(),
-			tool_slot,
-		);
-		let mut thumbnails = CatalogThumbs { icons: icons.as_deref() };
-		let session = sessions.get(viewport).map(|session| *session).unwrap_or(session);
-		fill_inventory_screen(
-			&mut commands,
-			viewport,
-			&fonts,
 			assets.as_ref(),
-			*device,
-			&layout.node,
-			menu_state.0.overlay_editable(INVENTORY_LABEL),
-			&session,
-			&mut thumbnails,
-		);
-		remembered.state = session;
-		remembered.rendered_section = Some(session.section);
-		remembered.rendered_tool_slot = tool_slot;
-		remembered.rendered_drawer = Some(session.drawer);
-		remembered.rendered_expanded_section = Some(session.expanded_section);
-	} else {
-		commands.entity(viewport).despawn_related::<Children>();
-		fill_inventory_loading(&mut commands, viewport, &fonts);
-		remembered.state = session;
-	}
-	overlay_sync.showing_loading = !inventory_ready;
+			height,
+			live,
+			session.section,
+		),
+	);
+	remembered.state = session;
+	remembered.rendered_section = Some(session.section);
+	remembered.rendered_slot = slot;
+	remembered.rendered_height = height;
+	remembered.rendered_device = Some(*device);
+	remembered.rendered_drawer = Some(session.drawer);
+	remembered.rendered_expanded_section = Some(session.expanded_section);
+	overlay_sync.showing_loading = false;
 }
 
 /// Convert an owned catalog choice into assignment at the AIOP-selected position.
@@ -901,7 +1060,7 @@ fn spawn_inventory_viewport(
 				height: Val::Percent(100.0),
 				..default()
 			},
-			BackgroundColor(Color::srgba(0.08, 0.10, 0.14, 0.38)),
+			BackgroundColor(Color::srgba(0.06, 0.13, 0.16, 0.09)),
 			Pickable::IGNORE,
 		))
 		.id()

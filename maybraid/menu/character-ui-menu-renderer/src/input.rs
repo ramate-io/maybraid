@@ -80,14 +80,14 @@ fn apply_inventory_navigation(
 		return;
 	}
 	match action {
-		menu_components::InventoryNavigation::PreviousSection if !session.folder_navigation => {
+		menu_components::InventoryNavigation::PreviousSection => {
 			let index = session.section.index();
 			session.section = character_ui_menu::InventorySection::ALL[(index
 				+ character_ui_menu::InventorySection::ALL.len()
 				- 1)
 				% character_ui_menu::InventorySection::ALL.len()];
 		}
-		menu_components::InventoryNavigation::NextSection if !session.folder_navigation => {
+		menu_components::InventoryNavigation::NextSection => {
 			let index = session.section.index();
 			session.section = character_ui_menu::InventorySection::ALL
 				[(index + 1) % character_ui_menu::InventorySection::ALL.len()];
@@ -102,14 +102,59 @@ fn apply_inventory_navigation(
 				}
 			};
 		}
-		// Editable categories are navigable folders; bumpers never change them.
-		menu_components::InventoryNavigation::PreviousSection
-		| menu_components::InventoryNavigation::NextSection
+
 		// AIOP activation is the sole entry to the selection drawer.
-		| menu_components::InventoryNavigation::ToggleRegion
+		menu_components::InventoryNavigation::ToggleRegion
 		| menu_components::InventoryNavigation::FocusDrawer => return,
 	}
+	if session.folder_navigation
+		&& matches!(
+			action,
+			menu_components::InventoryNavigation::PreviousSection
+				| menu_components::InventoryNavigation::NextSection
+		) {
+		let section = session.section;
+		session.expanded_section = Some(section);
+		session.focus_header(section);
+		return;
+	}
 	session.focus.0 = session.active_memory().focused_item;
+}
+
+pub(crate) fn inventory_shortcut(
+	click: On<PointerClick>,
+	shortcuts: Query<&crate::inventory::court::Shortcut>,
+	parents: Query<&ChildOf>,
+	mut sessions: Query<&mut InventoryMenuSession>,
+	stack: Res<menu_components::MenuModalStack>,
+	mut commands: Commands,
+) {
+	use crate::inventory::court::Shortcut;
+	let Ok(shortcut) = shortcuts.get(click.entity) else { return };
+	if inventory_modal_blocks_shell(&stack) {
+		return;
+	}
+	let Some(entity) = parents.iter_ancestors(click.entity).find(|e| sessions.contains(*e)) else {
+		return;
+	};
+	let Ok(mut session) = sessions.get_mut(entity) else { return };
+	if session.interaction.reordering().is_some()
+		|| session.picker_source.is_some_and(|s| s.attempted_item.is_some())
+	{
+		return;
+	}
+	match *shortcut {
+		Shortcut::OtherHand => commands.trigger(menu_components::InventoryNavigationImpulse::new(
+			click.entity,
+			menu_components::InventoryNavigation::NextSection,
+		)),
+		Shortcut::Loadout => finish_inventory_picker(&mut session),
+		Shortcut::Browse(section, item) => {
+			finish_inventory_picker(&mut session);
+			session.section = section;
+			begin_inventory_picker(&mut session, 0, item);
+		}
+	}
 }
 
 /// Clickable shell controls share the same state transitions as routed pad input.
@@ -341,9 +386,28 @@ pub fn apply_inventory_navigation_impulse(
 	};
 	let action = impulse.action;
 	impulse.queue(&mut commands, move |world| {
-		if let Some(mut session) = world.get_mut::<InventoryMenuSession>(session_entity) {
-			apply_inventory_navigation(&mut session, action);
+		let mut query =
+			world.query::<(&mut InventoryMenuSession, Option<&crate::inventory::PickerTargets>)>();
+		let Ok((mut session, targets)) = query.get_mut(world, session_entity) else { return };
+		use menu_components::InventoryNavigation::{NextSection, PreviousSection};
+		if let (Some(source), Some(targets), PreviousSection | NextSection) =
+			(session.picker_source, targets, action)
+		{
+			if source.attempted_item.is_some() || targets.0.len() < 2 {
+				return;
+			}
+			let Some(index) = targets.0.iter().position(|s| s.ordinal == source.ordinal) else {
+				return;
+			};
+			let step = if action == NextSection { 1 } else { targets.0.len() - 1 };
+			let next = targets.0[(index + step) % targets.0.len()];
+			let section = session.section;
+			session.focus_slot(section, next.ordinal, next.item);
+			session.picker_source = Some(next);
+			session.focus.0 = session.active_memory().focused_item;
+			return;
 		}
+		apply_inventory_navigation(&mut session, action);
 	});
 }
 
@@ -392,9 +456,7 @@ pub fn emit_inventory_keyboard_navigation(
 			if !visited.insert(session_entity) {
 				continue;
 			}
-			if let Ok(mut session) = sessions.get_mut(session_entity) {
-				apply_inventory_navigation(&mut session, action);
-			}
+			commands.trigger(menu_components::InventoryNavigationImpulse::new(menu, action));
 		}
 		return;
 	}
@@ -717,7 +779,9 @@ pub(crate) fn sync_inventory_focus_from_menu(
 						.copied()
 						.unwrap_or(crate::inventory::InventoryItemMetrics::PLAY)
 						.gallery_row_step();
-					let row = (scroll.y / step).floor().max(0.0) as usize;
+					// Bevy snaps content height to physical pixels. At the lower edge
+					// the clamped offset can fall just short of a full row.
+					let row = ((scroll.y + 1.) / step).floor().max(0.0) as usize;
 					if session.active_memory().gallery_scroll != row {
 						session.active_memory_mut().gallery_scroll = row;
 					}
@@ -2172,7 +2236,7 @@ mod scoped_tests {
 			&mut session,
 			menu_components::InventoryNavigation::ToggleDrawer,
 		);
-		assert_eq!(session.drawer, character_ui_menu::InventoryDrawerMode::Gallery);
+		assert_eq!(session.drawer, character_ui_menu::InventoryDrawerMode::Rotary);
 		super::apply_inventory_navigation(
 			&mut session,
 			menu_components::InventoryNavigation::ToggleRegion,
@@ -2200,17 +2264,21 @@ mod scoped_tests {
 	}
 
 	#[test]
-	fn editable_bumpers_do_not_change_folder_or_focus() {
+	fn bumpers_switch_sections_and_preserve_the_slot_memory() {
+		use character_ui_menu::InventorySection;
 		let mut session = InventoryMenuSession::default();
-		session.focus_slot(character_ui_menu::InventorySection::Clothing, 2, None);
-		let before = session;
-		for action in [
+		session.focus_slot(InventorySection::Clothing, 2, None);
+		super::apply_inventory_navigation(
+			&mut session,
 			menu_components::InventoryNavigation::PreviousSection,
+		);
+		assert_eq!(session.expanded_section, Some(InventorySection::Lubikan));
+		super::apply_inventory_navigation(
+			&mut session,
 			menu_components::InventoryNavigation::NextSection,
-		] {
-			super::apply_inventory_navigation(&mut session, action);
-			assert_eq!(session, before);
-		}
+		);
+		assert_eq!(session.section, InventorySection::Clothing);
+		assert_eq!(session.active_memory().focused_ordinal, 2);
 	}
 
 	#[test]
@@ -2505,6 +2573,42 @@ mod scoped_tests {
 		}
 		app.update();
 		Ok((app, viewport, menu, tiles))
+	}
+
+	#[test]
+	fn single_rune_row_keeps_focus_when_layout_rounds_down() -> anyhow::Result<()> {
+		use crate::inventory::InventoryItemMetrics;
+		let (mut app, viewport, menu, _) = gallery_scroll_fixture()?;
+		let metrics = InventoryItemMetrics {
+			gallery_columns: 4,
+			gallery_row_height: 127.44,
+			gallery_row_gap: 11.52,
+			gallery_visible_rows: 1,
+			..InventoryItemMetrics::PLAY
+		};
+		app.world_mut().entity_mut(viewport).insert(metrics);
+		app.world_mut().entity_mut(menu).insert((
+			HudMenu { selected: 3, item_count: 5 },
+			ComputedNode {
+				size: Vec2::new(400., 128.),
+				content_size: Vec2::new(400., 266.),
+				..default()
+			},
+		));
+		app.world_mut().trigger(MenuNavImpulse::new(menu, MenuNav::Right));
+		app.world_mut().flush();
+		for _ in 0..3 {
+			app.update();
+		}
+		assert_eq!(app.world().get::<HudMenu>(menu).map(|m| m.selected), Some(4));
+		assert_eq!(app.world().get::<ScrollPosition>(menu).map(|s| s.y), Some(138.));
+		assert_eq!(
+			app.world()
+				.get::<InventoryMenuSession>(viewport)
+				.map(|s| s.active_memory().gallery_scroll),
+			Some(1)
+		);
+		Ok(())
 	}
 
 	#[test]

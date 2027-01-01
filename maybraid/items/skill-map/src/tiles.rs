@@ -109,7 +109,7 @@ fn island_field(noise: &Fbm<OpenSimplex>, point: Vec2, half_span: f32) -> f32 {
 
 /// Rank the same folded islands used to paint the map. Leave one tile
 /// between powers and keep water out of their immediate approaches.
-fn layout(spec: AuthoredMap, grid: MapExtents) -> Vec<((u32, u32), TileKind)> {
+pub(crate) fn layout(spec: AuthoredMap, grid: MapExtents) -> Vec<((u32, u32), TileKind)> {
 	let noise = Fbm::<OpenSimplex>::new(spec.seed).set_frequency(spec.frequency);
 	let mut powers = pinned_power_cells(grid.steps).to_vec();
 	let target = crate::cloud::CloudProfile::generated(spec.seed, spec.kind).powers;
