@@ -48,7 +48,11 @@ impl Walk {
 					"work-aisle"
 				},
 				"hollow-stair",
-				"hollow-shop",
+				if q.views.iter().any(|v| v.name == "roof-stair") {
+					"roof-stair"
+				} else {
+					"hollow-shop"
+				},
 			])
 		} else if q.overhang.is_some() {
 			Some(["overhang-walk", "overhang-stair", "overhang-office"])
@@ -500,5 +504,25 @@ fn market_walk(tradition: MarketTradition) {
 			route.extend(flight);
 		}
 		check_round_trip(&mut walk, route, seed);
+		if tradition == MarketTradition::Ridge {
+			// N starts at a second stair, often in a different house.
+			let mut keys = ButtonInput::default();
+			keys.press(KeyCode::KeyN);
+			walk.view(&keys, 0.);
+			let stair = view("roof-stair");
+			assert!(walk.foot.distance(stair.eye - Vec3::Y * EYE) < 0.05);
+			walk.start = walk.foot;
+			walk.hall = view("roof-seat").eye - Vec3::Y * EYE;
+			let front = walk.start.xz();
+			let back = stair.target.xz();
+			let axis = (back - front).normalize();
+			let turn = back - axis * 0.48;
+			let across = (walk.hall.xz() - front).normalize() * 0.965;
+			check_round_trip(
+				&mut walk,
+				vec![front, turn, turn + across, front + across, view("roof-seat").eye.xz()],
+				seed,
+			);
+		}
 	}
 }

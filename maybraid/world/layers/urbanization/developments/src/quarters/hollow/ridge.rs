@@ -7,16 +7,37 @@ const COPPER: u32 = brass(0xb8804b);
 const MILK: u32 = Finish::Porcelain.tint(0xb3dfc9);
 const BLUE: u32 = glaze(0x244f57);
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Roof {
+	Flat,
+	Tile,
+	Terrace,
+}
+
+pub(super) fn roof(h: Home, k: SeededHash) -> Roof {
+	// Keep the original flat-roof draw. Sixteen risers must stay below 20 cm.
+	if k.unit(112) < 0.38 {
+		Roof::Flat
+	} else if h.raised && h.lofts(k).1 < 3.18 && k.unit(788) < 0.69 {
+		Roof::Terrace
+	} else {
+		Roof::Tile
+	}
+}
+
 pub(super) fn build(q: &mut Quarter, h: Home, k: SeededHash, trade: u32) {
 	let (a, b) = (h.a, h.b);
 	let lime = Finish::WornLime.tint(Style::Ridge.wall(k, trade));
 	let (_, rise) = h.lofts(k);
 	let top = if h.raised { EAVES + rise } else { EAVES };
-	old_city::timber_front(q, k, a * 2., b * 2., trade, true, lime);
+	old_city::timber_front(q, k, a * 2., b * 2., trade, true, lime, k.unit(844) < 0.57);
 	q.group(Detail::Facade, |q| {
 		shop::frontage(q, k, b * 2., trade);
 	});
-	q.block(v(0., top - 0.086, 0.), v(2. * a, 0.172, 2. * b), wood(0x8b5a3b));
+	let roof = roof(h, k);
+	if roof == Roof::Tile {
+		q.block(v(0., top - 0.086, 0.), v(2. * a, 0.172, 2. * b), wood(0x8b5a3b));
+	}
 	let back = -0.67 * h.side;
 	let yard = h.court > 0.;
 	if yard && !h.raised {
@@ -25,7 +46,10 @@ pub(super) fn build(q: &mut Quarter, h: Home, k: SeededHash, trade: u32) {
 		q.block(v(0., EAVES * 0.5, b - 0.05), v(2. * a, EAVES, 0.1), lime);
 	}
 	if h.raised {
-		house::stair(q, h, EAVES, true);
+		house::stair(q, h, EAVES, roof != Roof::Terrace);
+		if roof == Roof::Terrace {
+			q.section(Vec3::Y * EAVES, 0., |q| house::stair(q, h, rise, true));
+		}
 		q.section(Vec3::Y * EAVES, 0., |q| {
 			for side in [-1., 1.] {
 				let x = side * (a - 0.057);
@@ -37,6 +61,13 @@ pub(super) fn build(q: &mut Quarter, h: Home, k: SeededHash, trade: u32) {
 				q.block(v(side * a, 0.12, 0.), v(0.23, 0.18, 2. * b), wood(0x77452e));
 				q.section(v(side * a, 0., 0.), -side * FRAC_PI_2, |q| {
 					for bay in [-1., 1.] {
+						if bay * side == h.side && k.unit(846) < 0.68 {
+							let r = (b * 0.25).min(0.69);
+							let c = v(bay * b * 0.5, 1.34, -0.036);
+							q.ball(c, v(r, r, 0.057), glaze(0x1f4d53));
+							old_city::port(q, c, r);
+							continue;
+						}
 						let height = if bay * side == h.side { 0.65 } else { 1.09 };
 						let x = bay * b * 0.5;
 						let w = b - 0.54;
@@ -72,7 +103,31 @@ pub(super) fn build(q: &mut Quarter, h: Home, k: SeededHash, trade: u32) {
 					}
 				}
 			} else {
-				window(q, a, -b, rise, 0., 2. * a - 0.86, lime);
+				if k.unit(847) < 0.55 {
+					// The annular reveal overlaps the wall inside its thickness.
+					// Leave the middle open for a view out from the landing.
+					let center = v(-0.53 * h.side, 1.34, -b + 0.05);
+					for s in [-1., 1.] {
+						let x = center.x + 0.76 * s;
+						q.block(
+							v((x + a * s) * 0.5, rise * 0.5, center.z),
+							v(a - s * x, rise, 0.1),
+							lime,
+						);
+						let y = center.y + 0.76 * s;
+						let edge = if s > 0. { rise } else { 0. };
+						q.block(
+							center.with_y((edge + y) * 0.5),
+							v(1.52, (edge - y).abs(), 0.1),
+							lime,
+						);
+					}
+					q.arc(center, v(1.08, 1.08, 0.085), Quat::IDENTITY, 360, 60, alloy(0x425763));
+					old_city::port(q, center - Vec3::Z * 0.08, 0.81);
+					q.block(v(0., 0.51, -b - 0.03), v(a * 2., 0.104, 0.15), BEAM);
+				} else {
+					window(q, a, -b, rise, 0., 2. * a - 0.86, lime);
+				}
 			}
 		});
 	}
@@ -98,11 +153,40 @@ pub(super) fn build(q: &mut Quarter, h: Home, k: SeededHash, trade: u32) {
 		garden(q, h, k);
 	}
 	let tile = [0x273346, 0x305558, 0x414654, 0x614444][(k.unit(11) * 3.99) as usize];
-	if k.unit(788) < 0.52 {
-		wings(q, h, top, tile, k);
-	} else {
-		q.giwa(Vec3::Y * top, 2. * a + 0.57, 2. * b + 0.57, 1.49, tile);
+	match roof {
+		Roof::Flat => old_city::roof_deck(q, k, 2. * a, 2. * b, top, lime),
+		Roof::Tile => q.giwa(Vec3::Y * top, 2. * a + 0.57, 2. * b + 0.57, 1.49, tile),
+		Roof::Terrace => {
+			q.section(Vec3::Y * top, 0., |q| terrace(q, h));
+			wings(q, h, top + 2.06, tile, k);
+		}
 	}
+}
+
+fn terrace(q: &mut Quarter, h: Home) {
+	for side in [-1., 1.] {
+		for z in [-h.b, h.b] {
+			let p = v(side * h.a, 1.03, z);
+			q.block(p, v(0.137, 2.06, 0.137), BEAM);
+			q.block(p + Vec3::Y * 0.79, v(0.165, 0.12, 0.165), COPPER);
+		}
+		// Outboard rails leave the full stair landing clear.
+		for (w, d, angle) in [(h.a, h.b, 0.), (h.b, h.a, FRAC_PI_2)] {
+			q.section(Vec3::ZERO, angle, |q| {
+				let z = side * (d + 0.04);
+				q.block(v(0., -0.074, z), v(w * 2. + 0.31, 0.22, 0.18), BEAM);
+				q.block(v(0., 0.28, z), v(2. * w, 0.55, 0.10), BLUE);
+				q.block(v(0., 0.58, z), v(2. * w, 0.047, 0.103), COPPER);
+				q.block(v(0., 0.96, z), v(2. * w + 0.25, 0.093, 0.16), alloy(0x82979c));
+				for x in [-0.5, 0., 0.5] {
+					q.block(v(w * x, 0.46, z), v(0.064, 0.92, 0.11), BEAM);
+				}
+			});
+		}
+	}
+	let seat = v(-h.side * (h.a - 0.39), 0.193, 0.);
+	q.block(seat, v(0.52, 0.386, 2.34), BEAM);
+	q.block(seat + Vec3::Y * 0.23, v(0.57, 0.085, 2.42), wood(0xb37648));
 }
 
 fn door(q: &mut Quarter, a: f32, z: f32, rise: f32, x: f32, lime: u32) {
@@ -146,7 +230,7 @@ fn wings(q: &mut Quarter, h: Home, top: f32, tile: u32, k: SeededHash) {
 	q.beam(foot - Vec3::Z * width * 0.5, foot + Vec3::Z * width * 0.5, 0.19, BEAM);
 	for long in [false, true] {
 		let sign = if long { hand } else { -hand };
-		let rise = if long { 1.86 + 0.36 * (k.unit(830) * 3.).floor() } else { 0.91 };
+		let rise = if long { 1.38 + 0.29 * (k.unit(830) * 3.).floor() } else { 0.91 };
 		let sag = if long { 0.48 } else { 0.23 };
 		let tip = v((h.a + 0.27) * sign, foot.y + rise, 0.);
 		q.arc_sail(foot, tip, width, sag, if long { glaze(tile) } else { glaze(0x477878) });
@@ -328,6 +412,36 @@ pub(super) fn views(q: &mut Quarter, plan: &HollowPlan) -> Option<()> {
 	if let Some(id) = plan.rooms().find(|&id| plan.trade(id) == 2) {
 		let g = plan.home(id);
 		q.view("potter", g.world(0., 1.62, -g.b - 0.87), g.world(-0.56, 1.25, 0.), 1.25);
+	}
+	if let Some(id) = plan.rooms().find(|&id| roof(plan.home(id), plan.hash(id)) == Roof::Terrace) {
+		let g = plan.home(id);
+		let top = EAVES + g.lofts(plan.hash(id)).1;
+		q.view(
+			"roof-stair",
+			g.world(g.a - 0.595, EAVES + 1.62, -g.b + 0.495),
+			g.world(g.a - 0.595, EAVES + 2.45, g.b),
+			1.39,
+		);
+		q.view(
+			"roof-seat",
+			g.world(-0.67, top + 1.62, -g.b + 0.495),
+			g.world(-g.a + 0.77, top + 0.97, g.b),
+			1.44,
+		);
+		q.view("roof-line", g.world(-6., top + 2.75, -8.), g.world(0., top - 0.42, 0.), 1.21);
+	}
+	if let Some(id) = plan.rooms().find(|&id| {
+		let h = plan.home(id);
+		h.raised && h.bridge.is_none() && plan.hash(id).unit(847) < 0.55
+	}) {
+		let g = plan.home(id);
+		q.view("port", g.world(-0.78, 1.74, -g.b - 3.38), g.world(0., 3.77, -g.b), 1.31);
+		q.view(
+			"port-in",
+			g.world(-0.74, EAVES + 1.62, 0.56),
+			g.world(-0.53, EAVES + 1.19, -g.b),
+			1.16,
+		);
 	}
 	q.view("east", v(-25., 16., -31.), v(0., 3., 3.), 1.05);
 	Some(())

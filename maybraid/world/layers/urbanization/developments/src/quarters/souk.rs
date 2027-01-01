@@ -225,7 +225,16 @@ impl Quarter {
 						stone(0xb5a48d),
 					);
 				}
-				bell_gate::build(q, seed);
+				if ridge {
+					bell_gate::ridge(q, seed);
+				} else {
+					bell_gate::build(q, seed);
+				}
+				if ridge || tradition == MarketTradition::LegacyRidge {
+					q.view("bell", vec3(7., 8.6, -25.5), vec3(0., 10.94, 0.), 1.02);
+					q.view("bell-high", vec3(-16., 17., -20.), vec3(0., 12.7, 0.), 1.01);
+					q.view("bell-street", vec3(1., 1.92, -13.), vec3(0., 9.2, 0.), 1.43);
+				}
 			});
 		}
 		if inhabited {

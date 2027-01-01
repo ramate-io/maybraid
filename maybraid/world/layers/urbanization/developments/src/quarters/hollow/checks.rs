@@ -10,10 +10,11 @@ impl SiteGround for Slope {
 	}
 }
 
-fn routes(seed: u32, tradition: MarketTradition) -> Option<[usize; 6]> {
+fn routes(seed: u32, tradition: MarketTradition) -> Option<[usize; 9]> {
 	let (mut q, market) = Quarter::hillside_with(&mut Slope, seed, tradition)?;
 	let plan = q.hollow.take().unwrap();
-	let mut stats = [market.edges.len() + 1 - market.nodes.len(), plan.homes.len(), 0, 0, 0, 0];
+	let mut stats =
+		[market.edges.len() + 1 - market.nodes.len(), plan.homes.len(), 0, 0, 0, 0, 0, 0, 0];
 	assert_eq!(market.stall_count(), plan.homes.len());
 	let mut nearby = Vec::new();
 	for id in plan.rooms() {
@@ -78,7 +79,18 @@ fn routes(seed: u32, tradition: MarketTradition) -> Option<[usize; 6]> {
 		let work = h.world(-0.67, ground, start);
 		let first = if h.style.is_some() { houses::EAVES } else { FLOOR };
 		let home = h.world(-0.67, first, start);
-		for floor in 0..n {
+		let deck = if tradition == MarketTradition::Ridge {
+			let roof = ridge::roof(h, plan.hash(id));
+			stats[match roof {
+				ridge::Roof::Flat => 6,
+				ridge::Roof::Tile => 7,
+				ridge::Roof::Terrace => 8,
+			}] += 1;
+			roof == ridge::Roof::Terrace
+		} else {
+			false
+		};
+		for floor in 0..n + u8::from(deck) {
 			let y = first + floor as f32 * rise;
 			let low = if floor == 0 { 0. } else { y - rise };
 			let mid = (low + y) * 0.5;
@@ -178,11 +190,11 @@ fn confluence_corpus() {
 }
 
 fn corpus(tradition: MarketTradition) {
-	let mut totals = [0usize; 6];
+	let mut totals = [0usize; 9];
 	std::thread::scope(|scope| {
 		let workers = [0, 1, 2, 3].map(|first| {
 			scope.spawn(move || {
-				let mut tally = [0usize; 6];
+				let mut tally = [0usize; 9];
 				for seed in (first..512).step_by(4) {
 					let stats = routes(seed, tradition).expect("dry test slope");
 					for (t, s) in tally.iter_mut().zip(stats) {
@@ -198,7 +210,12 @@ fn corpus(tradition: MarketTradition) {
 			}
 		}
 	});
-	eprintln!("512 hillsides. Circuits, homes, courts, bridges, alleys, lofts: {totals:?}");
+	eprintln!("512 hillsides. Circuits, homes, courts, bridges, alleys, lofts: {:?}", &totals[..6]);
+	if tradition == MarketTradition::Ridge {
+		eprintln!("Flat, tiled and accessible wing roofs: {:?}", &totals[6..]);
+		assert_eq!(totals[6..].iter().sum::<usize>(), totals[1]);
+		assert!(totals[6..].iter().all(|&n| n > 0));
+	}
 	assert!(totals[2] > 0 && totals[4] > 0);
 	assert_eq!(totals[3] > 0, tradition != MarketTradition::Confluence);
 }

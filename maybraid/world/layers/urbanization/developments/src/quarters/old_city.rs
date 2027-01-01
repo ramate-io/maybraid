@@ -175,7 +175,7 @@ pub(super) fn shop_house(
 	let trim = [PINE, lacquer(0x8e3026), lacquer(0x304557), lacquer(0x77384a)][trade as usize];
 	let roof = [0x29404c, 0x25474a, 0x303440, 0x3e4759][(h.unit(11) * 3.99) as usize];
 	let upstairs = h.unit(30) < if central { 0.32 } else { 0.58 };
-	timber_front(q, h, w, d, trade, occupied, lime);
+	timber_front(q, h, w, d, trade, occupied, lime, false);
 	let terrace = h.unit(112) < 0.34;
 	if !terrace && !upstairs && h.unit(788) < 0.46 {
 		wing(q, w, d, 2.82, roof, occupied);
@@ -244,6 +244,7 @@ pub(super) fn timber_front(
 	trade: u32,
 	occupied: bool,
 	lime: u32,
+	ports: bool,
 ) {
 	let (x, z) = (w * 0.5, d * 0.5);
 	let trim = [PINE, lacquer(0x8e3026), lacquer(0x304557), lacquer(0x77384a)][trade as usize];
@@ -339,20 +340,34 @@ pub(super) fn timber_front(
 			q.block(v(x * s, 2.62, offset), v(0.36, 0.17, 0.72), trim);
 		}
 		q.block(v(1.35 * s, 1.31, -z - 0.04), v(0.13, 2.62, 0.17), FRAME);
-		q.block(
-			v((x - 0.5 * panel) * s, 1.46, -z - 0.025),
-			v(panel * 0.79, 1.43, 0.06),
-			if trade == 0 { glaze(0x334544) } else { 0xffc87c },
-		);
-		for j in -2..=2 {
+		if ports {
+			let r = (panel * 0.41).min(0.53);
+			let c = v(s * (x - panel * 0.5), 1.47, -z - 0.034);
+			q.ball(c, v(r, r, 0.054), glaze(0x1a4650));
+			port(q, c, r);
+			for y in [0.78, 2.16] {
+				q.block(c.with_y(y), v(panel, 0.061, 0.138), alloy(0x6d7981));
+			}
+		} else {
 			q.block(
-				v((x - 0.5 * panel + j as f32 * 0.17 * panel) * s, 1.46, -z - 0.073),
-				v(0.043, 1.51, 0.06),
-				FRAME,
+				v((x - 0.5 * panel) * s, 1.46, -z - 0.025),
+				v(panel * 0.79, 1.43, 0.06),
+				if trade == 0 { glaze(0x334544) } else { 0xffc87c },
 			);
-		}
-		for y in [0.72, 1.12, 1.85, 2.19] {
-			q.block(v((x - 0.5 * panel) * s, y, -z - 0.08), v(panel * 0.79, 0.053, 0.055), FRAME);
+			for j in -2..=2 {
+				q.block(
+					v((x - 0.5 * panel + j as f32 * 0.17 * panel) * s, 1.46, -z - 0.073),
+					v(0.043, 1.51, 0.06),
+					FRAME,
+				);
+			}
+			for y in [0.72, 1.12, 1.85, 2.19] {
+				q.block(
+					v((x - 0.5 * panel) * s, y, -z - 0.08),
+					v(panel * 0.79, 0.053, 0.055),
+					FRAME,
+				);
+			}
 		}
 		for y in [0.34, 2.45] {
 			q.block(v(s * x, y, 0.), v(0.12, 0.12, d), FRAME);
@@ -371,6 +386,24 @@ pub(super) fn timber_front(
 	q.block(v(0., 2.53, -z), v(w, 0.37, 0.34), trim);
 	q.block(v(0., 2.41, -z - 0.18), v(w, 0.041, 0.052), CAP);
 	q.block(v(0., 2.76, -z - if occupied { 0.15 } else { 0. }), v(w + 0.66, 0.22, 0.47), FRAME);
+}
+
+// A deep rolled lip with an interrupted enamel sun shield. All faces
+// point along local -Z so the same collar fits the shop and the loft.
+pub(super) fn port(q: &mut Quarter, c: Vec3, r: f32) {
+	let face = Quat::from_rotation_x(FRAC_PI_2);
+	q.arc(c, v(r, r, 0.154), Quat::IDENTITY, 360, 80, alloy(0x47515b));
+	q.torus(c - Vec3::Z * 0.079, 0.94 * r, r * 0.061, face, alloy(0xb2c7cc));
+	q.torus(c - Vec3::Z * 0.084, 0.8 * r, r * 0.022, face, brass(0xe7ae6c));
+	q.arc(
+		c - Vec3::Z * 0.119,
+		v(r * 1.048, r * 1.048, 0.116),
+		Quat::from_rotation_z(0.44),
+		133,
+		89,
+		glaze(0x347c82),
+	);
+	q.block(c - v(0., 0.28 * r, 0.062), v(1.65 * r, 0.043, 0.064), alloy(0x8c9b9e));
 }
 
 pub(super) fn garland(q: &mut Quarter, row: usize, reach: f32) {
@@ -453,7 +486,7 @@ fn feeds(q: &mut Quarter, a: Vec3, b: Vec3, row: usize) {
 
 // Walled drying terraces with a red clay frieze, projecting joists
 // and a small wind scoop. Leave the corner of each parapet open.
-fn roof_deck(q: &mut Quarter, h: SeededHash, w: f32, d: f32, y: f32, lime: u32) {
+pub(super) fn roof_deck(q: &mut Quarter, h: SeededHash, w: f32, d: f32, y: f32, lime: u32) {
 	let rim = tile(0x863928);
 	q.block(v(0., y, 0.), v(w + 0.51, 0.32, d + 0.51), rim);
 	q.block(v(0., y + 0.18, 0.), v(w + 0.64, 0.13, d + 0.64), stone(0xab9277));

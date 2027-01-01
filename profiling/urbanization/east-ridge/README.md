@@ -1,5 +1,7 @@
 # East Ridge
 
+[See the revised roofs, circular ports and bell tower](roofs/README.md). This page records the first inhabited pass.
+
 [Compare the street](#on-the-same-bend) · [Enter a shop](#from-the-counter-to-the-garden) · [Change the seed](#a-second-layout) · [Read the plans](#three-hillsides) · [Walk the site](#walk-the-site)
 
 Enter from the lower stair, turn at the back of the workshop and climb into the room above. An upstairs door can open onto a planted terrace. Across the lane, two households can share a covered walk over the public stair.
