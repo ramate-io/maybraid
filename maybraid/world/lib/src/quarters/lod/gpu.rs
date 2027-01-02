@@ -387,6 +387,9 @@ impl<P: PhaseItem> RenderCommand<P> for Indirect {
 		for &(id, i) in draws {
 			let page = &state.pages[&id];
 			let batch = &page.page.batches[i];
+			if state.camera.is_some_and(|camera| !batch.in_range(camera[0].truncate())) {
+				continue;
+			}
 			if let Some(view) = frustum {
 				// Keep off-camera casters on the light's near side.
 				if !view.intersects_obb(

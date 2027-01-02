@@ -91,6 +91,23 @@ pub struct Batch {
 	pub first: u32,
 	pub capacity: u32,
 	pub coarse: u32,
+	// Union of eye positions from which any member can survive select.wesl.
+	eye_min: Vec3,
+	eye_max: Vec3,
+}
+impl Batch {
+	pub fn in_range(&self, eye: Vec3) -> bool {
+		eye.cmpge(self.eye_min).all() && eye.cmple(self.eye_max).all()
+	}
+	fn include(&mut self, bounds: [f32; 8]) {
+		let center = Vec3::from_slice(&bounds[..3]);
+		// Zero means structural. For finite reaches include the entire
+		// detail group and the GPU's 25% hysteresis, even for shadow views.
+		let reach = if bounds[3] > 0. { bounds[3] * 1.25 + 0.06 } else { f32::INFINITY };
+		let r = Vec3::from_slice(&bounds[4..7]) + Vec3::splat(reach);
+		self.eye_min = self.eye_min.min(center - r);
+		self.eye_max = self.eye_max.max(center + r);
+	}
 }
 #[derive(Default)]
 pub struct Page {
@@ -152,6 +169,15 @@ impl Page {
 			bounds[..3].copy_from_slice(&center.to_array());
 			bounds[4..7].copy_from_slice(&extent.to_array());
 		}
+		for part in &self.parts {
+			let batch = &mut self.batches[part[3] as usize];
+			let bounds = self.bounds[part[7] as usize];
+			batch.include(bounds);
+			let coarse = batch.coarse;
+			if coarse != part[3] {
+				self.batches[coarse as usize].include(bounds);
+			}
+		}
 	}
 
 	pub fn new(
@@ -202,6 +228,8 @@ impl Page {
 						first: 0,
 						capacity: 0,
 						coarse: first + u32::from(simplify),
+						eye_min: Vec3::splat(f32::INFINITY),
+						eye_max: Vec3::splat(f32::NEG_INFINITY),
 					});
 				}
 				first
