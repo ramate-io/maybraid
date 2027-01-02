@@ -1,5 +1,6 @@
 //! GPU district pages shared by Discovery and the architectural playground.
 mod arcade;
+mod crown;
 mod district;
 mod earth;
 mod giwa;
@@ -689,6 +690,7 @@ fn collision(commands: &mut Commands, q: &Quarter, owner: Entity) {
 		cells.entry((key.x, key.y, key.z)).or_default().push((p, r, shape));
 	};
 	stairs::collision(commands, q, owner);
+	crown::collision(commands, q, owner);
 	let mut vertices = Vec::new();
 	let mut indices = Vec::new();
 
@@ -700,7 +702,7 @@ fn collision(commands: &mut Commands, q: &Quarter, owner: Entity) {
 			arc_deck(part, degrees, inner, &mut vertices, &mut indices);
 			continue;
 		}
-		if stairs::tread(q, part) || s.min_element() <= 0. {
+		if stairs::tread(q, part) || crown::tread(q, part) || s.min_element() <= 0. {
 			continue;
 		}
 		match part.form {
@@ -820,6 +822,7 @@ fn stream(
 		let local = at.rotation.inverse() * (eye - at.translation);
 		let (distance, radius) = site.demand(eye);
 		let housing = matches!(plan.kind, QuarterKind::Housing(_));
+		let (admit, keep) = crown::reach(plan.kind);
 		let mut replace = None;
 		if let Some(mut district) = existing {
 			if distance > radius + 100. {
@@ -834,8 +837,8 @@ fn stream(
 				}
 			}
 			if !housing
-				|| (district.skyline && distance >= 79.)
-				|| (!district.skyline && distance <= 105.)
+				|| (district.skyline && distance >= admit)
+				|| (!district.skyline && distance <= keep)
 			{
 				continue;
 			}
@@ -857,7 +860,7 @@ fn stream(
 	let _admit = bevy::log::tracing::info_span!("district_admit").entered();
 	let plan = &site.0;
 	if let QuarterKind::Housing(block) = plan.kind {
-		if best >= 79. {
+		if best >= crown::reach(plan.kind).0 {
 			let material = skyline_material.get_or_insert_with(|| {
 				kit.smooth.add(StandardMaterial { perceptual_roughness: 0.96, ..default() })
 			});

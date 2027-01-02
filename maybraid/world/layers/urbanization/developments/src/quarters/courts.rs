@@ -2,6 +2,7 @@
 //! a cross street at its entrance and, on deeper plots, a residential mews.
 use super::*;
 mod commons;
+pub(super) mod crown;
 pub use commons::{Commons, Verge};
 mod green;
 mod street;
@@ -31,6 +32,7 @@ pub enum MarketPlot {
 	Green(MarketCourt),
 	Outlying(Outlying),
 	Landing { porch: Vec3, side: f32, seed: u32 },
+	Crown(CrownInfill),
 }
 
 impl MarketPlot {
@@ -44,6 +46,7 @@ impl MarketPlot {
 			Self::Court(plot) => plot.frontage(q, iron),
 			Self::Green(plot) => plot.green(q),
 			Self::Outlying(plot) => plot.build(q),
+			Self::Crown(plot) => plot.build(q),
 			Self::Landing { porch, side, seed } => {
 				let h = SeededHash::new(seed);
 				q.section(porch, side * FRAC_PI_2, |q| {

@@ -2,6 +2,7 @@
 //! cross streets the roof breaks for daylight and a view of the cupolas.
 
 use super::*;
+pub(super) mod crown;
 mod houses;
 mod trade;
 pub use houses::{ExchangePlan, ShopFloor};

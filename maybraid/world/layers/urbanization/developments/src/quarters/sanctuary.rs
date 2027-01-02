@@ -14,6 +14,7 @@ const ASH: [u32; 5] = [0x736257, 0x9c7963, 0xb8916b, 0x826c63, 0xa88c72];
 mod ascent;
 #[cfg(test)]
 mod checks;
+pub(super) mod crown;
 mod drums;
 mod streets;
 mod village;

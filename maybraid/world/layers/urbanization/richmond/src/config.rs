@@ -33,6 +33,8 @@ pub struct DevelopmentConfig {
 	pub sites: DevelopmentSites,
 	/// Explicit Discovery study. Uses a separate layout seed on the same terrain.
 	pub three_markets: Option<u32>,
+	/// Layout seed of the opt-in Crown of the Ridge study.
+	pub crown_of_the_ridge: Option<u32>,
 	/// Relative kind weight after a cell passes occupancy.
 	pub les_halles_weight: f32,
 	/// Relative kind weight after a cell passes occupancy.
@@ -64,6 +66,7 @@ impl Default for DevelopmentConfig {
 			cell_size: DEVELOPMENT_CELL_SIZE,
 			sites: DevelopmentSites::default(),
 			three_markets: None,
+			crown_of_the_ridge: None,
 			les_halles_weight: 1.0,
 			shepherds_village_weight: 1.0,
 			shepherds_commune_weight: 1.0,

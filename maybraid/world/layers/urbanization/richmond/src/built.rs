@@ -78,6 +78,8 @@ pub enum Connectivity {
 	Footpaths(std::sync::Arc<[Vec<Vec3>]>),
 	Street { path: [Vec3; 4] },
 	Perimeter(urbanization_developments::quarters::Promenade),
+	/// Hillside streets, stairs and crossings in the cell's own frame.
+	Crown(std::sync::Arc<urbanization_developments::quarters::CrownWorks>),
 }
 
 #[derive(bevy::prelude::Component, Clone, Debug)]
@@ -154,6 +156,7 @@ impl DistrictSite {
 				q.pave_avenue(&local, *half_width);
 			}
 			SettlementCell::Connectivity(Connectivity::Perimeter(walk)) => walk.build(&mut q),
+			SettlementCell::Connectivity(Connectivity::Crown(works)) => works.build(&mut q),
 			SettlementCell::Connectivity(Connectivity::Footpaths(trails)) => {
 				let origin = Vec3::new(self.0.center.x, self.0.pad.height, self.0.center.y);
 				let inverse = self.transform().rotation.inverse();
@@ -184,6 +187,9 @@ impl DistrictSite {
 	/// the viewing radius. Smaller housing groups fade before major landmarks.
 	pub fn demand(&self, eye: Vec3) -> (f32, f32) {
 		let p = eye.xz();
+		if let Some(demand) = crate::settlement::crown_ridge::demand(self, eye) {
+			return demand;
+		}
 		match &self.1 {
 			SettlementCell::Connectivity(Connectivity::Avenue { path, .. }) => {
 				let distance = path
@@ -199,6 +205,7 @@ impl DistrictSite {
 			SettlementCell::Connectivity(
 				Connectivity::Perimeter(_) | Connectivity::Footpaths(_),
 			) => (p.distance(self.0.center), 700.),
+			SettlementCell::Connectivity(Connectivity::Crown(_)) => (p.distance(self.0.center), 700.),
 			SettlementCell::Development => (p.distance(self.0.center), 700.),
 			SettlementCell::Liminal(_) => (p.distance(self.0.center), 530.),
 			SettlementCell::Connectivity(Connectivity::Street { path }) => {

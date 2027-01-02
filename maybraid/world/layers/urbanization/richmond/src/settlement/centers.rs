@@ -59,6 +59,17 @@ impl<G: RichmondGround> hcsg::GenerationScheme for Settlement<G> {
 				return three_markets::fit(seed, &mut ground).map(|city| (city, bounds));
 			}
 		}
+		if id == Id::from_cell(crown_ridge::reservation()) {
+			let config = cx.get::<DevelopmentConfig>(Id::Universal)?;
+			let authored = cx.get::<crate::AuthoredDevelopments>(Id::Universal).unwrap_or_default();
+			if let Some((cell, seed)) = crate::developments::site::city_site(&config, &authored) {
+				if cell == crown_ridge::reservation() {
+					let bounds = crate::column_bounds(cell);
+					let mut ground = GroundCells::<G>::generate(cx, bounds);
+					return crown_ridge::fit(seed, &mut ground).map(|city| (city, bounds));
+				}
+			}
+		}
 		let (candidate, bounds) = cx.get_or_generate_stored::<Candidate<G>>(id)?;
 		let site = cx.get_or_generate::<DevelopmentSite>(id)?;
 		if site.neighborhood.is_some() && candidate.0.anchor.is_filled() {
