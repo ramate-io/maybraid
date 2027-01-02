@@ -74,20 +74,27 @@ pub(in crate::quarters) fn climbs(plan: &HollowPlan) -> Vec<Vec<Vec3>> {
 		.map(|id| {
 			let h = plan.home(id);
 			let (n, rise) = h.lofts(plan.hash(id));
-			let start = -h.b + 0.75;
-			let turn = h.b - 0.75;
+			let start = -h.b + 0.86;
+			let turn = h.b - 0.86;
+			let corner = stairs::Plan::for_home(h, plan.hash(id)) == stairs::Plan::Corner;
+			let lower = h.a - if corner { 0.82 } else { 0.76 };
 			let mut path = vec![h.world(0., 0., -h.b - 1.0), h.world(0., 0.034, start)];
 			for floor in 0..n {
 				let y = EAVES + f32::from(floor) * rise;
 				let low = if floor == 0 { 0. } else { y - rise };
 				let mid = (low + y) * 0.5;
-				path.extend([
-					h.world(h.a - 0.595, low.max(0.034), start),
-					h.world(h.a - 0.595, mid, turn),
-					h.world(h.a - 1.56, mid, turn),
-					h.world(h.a - 1.56, y, start),
-					h.world(-0.67, y, start),
-				]);
+				path.extend([h.world(lower, low.max(0.034), start), h.world(lower, mid, turn)]);
+				if corner {
+					let (exit, aisle) = (-h.a + 1.0, h.b - 2.35);
+					path.extend([
+						h.world(exit, y, turn),
+						h.world(exit, y, aisle),
+						h.world(-0.67, y, aisle),
+					]);
+				} else {
+					path.extend([h.world(h.a - 2.03, mid, turn), h.world(h.a - 2.03, y, start)]);
+				}
+				path.push(h.world(-0.67, y, start));
 			}
 			path
 		})

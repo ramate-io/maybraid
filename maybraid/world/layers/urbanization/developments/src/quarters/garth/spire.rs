@@ -576,8 +576,6 @@ impl Plan {
 			}
 			SpirePlot::Wedge => {
 				// A diagonal arcade follows the cut.
-				let a = v(HX - 0.8, 0., 15.2);
-				let b = v(11.2, 0., HZ - 0.8);
 				for i in 0..4 {
 					let r = self.rebates()[i];
 					m.wall(
@@ -597,12 +595,13 @@ impl Plan {
 						era.base,
 					);
 				}
-				let inset = v(-3.2, 0., -3.2);
-				m.arcade(a + inset + v(-1., 0., 1.), b + inset + v(1., 0., -1.), 5., era);
-				let mid = a.midpoint(b) + inset * 1.5;
-				m.within(mid, yaw_of(b - a), |m| {
-					m.slab([-2.6, 2.6], [5., 5.5], [-8., 8.], era.wall);
-					m.slab([-2.8, 2.8], [5.5, 5.8], [-8.2, 8.2], era.glaze);
+				// Stop short of the shop rows at either end.
+				let (from, to) = (v(21.5, 0., 17.5), v(13., 0., 26.));
+				m.arcade(from, to, 5., era);
+				let mid = from.midpoint(to) - v(1.4, 0., 1.4);
+				m.within(mid, yaw_of(to - from), |m| {
+					m.slab([-2.2, 2.2], [5., 5.5], [-4.5, 4.5], era.wall);
+					m.slab([-2.4, 2.4], [5.5, 5.8], [-4.7, 4.7], era.glaze);
 				});
 				m.kiosk(mid + Vec3::Y * 5.8, 2.0, era);
 			}
