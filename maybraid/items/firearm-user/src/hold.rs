@@ -78,17 +78,11 @@ pub fn sync_hands_to_firearm(
 				}
 				let Ok(model) = current.compute_global_transform(id) else { continue };
 				let local = model.affine().inverse();
-				// A socket marks the grasp, while the palm pivots sit below
-				// the curled fingers. Keep broad knuckles under the rail,
-				// including when the bore tilts up toward the horizon.
-				let up = current
-					.compute_global_transform(user.held)
-					.map(|gun| gun.rotation() * Vec3::Y)
-					.unwrap_or(Vec3::Y);
-				let offset = up * ((actor.firearm_scale() - 1.) * 0.12).min(0.055);
+				let Ok(gun) = current.compute_global_transform(user.held) else { continue };
 				actor.aim_at(
-					local.transform_point3(trigger - offset * 0.5),
-					local.transform_point3(grip - offset),
+					local.transform_point3(trigger),
+					local.transform_point3(grip),
+					model.rotation().inverse() * gun.rotation(),
 				);
 			}
 		}

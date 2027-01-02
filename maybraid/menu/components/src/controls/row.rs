@@ -23,10 +23,12 @@ pub fn spawn_labeled_row(
 				} else {
 					justify
 				},
-				padding: UiRect::horizontal(Val::Px(10.0)),
+				border: UiRect::bottom(px(1)),
+				padding: UiRect::horizontal(px(14)),
 				flex_wrap: FlexWrap::Wrap,
 				..default()
 			},
+			BorderColor::all(crate::theme::RIVER_MIST.with_alpha(0.18)),
 			Pickable::IGNORE,
 		))
 		.with_children(controls);

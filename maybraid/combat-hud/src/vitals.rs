@@ -26,12 +26,7 @@ pub struct PlayerVitalsHealthBar;
 pub(crate) fn vitals_fonts(asset_server: Option<&AssetServer>) -> HudFonts {
 	match asset_server {
 		Some(server) => HudFonts::load(server),
-		None => HudFonts {
-			black: Handle::default(),
-			semibold: Handle::default(),
-			regular: Handle::default(),
-			logo: Handle::default(),
-		},
+		None => HudFonts::default(),
 	}
 }
 

@@ -38,6 +38,8 @@ const ARMS_ONLY: u32 = 1 << 31;
 #[derive(Default)]
 struct Reach {
 	center: Vec3,
+	palms: [Vec3; 2],
+	support_roll: f32,
 	spread: f32,
 	eye: Vec3,
 	portrait: (Vec3, Vec3),
@@ -49,6 +51,11 @@ impl Reach {
 		use bevy::mesh::VertexAttributeValues::{Float32x3, Uint8x4};
 		let shoulder = (binding.pivots[9] + binding.pivots[12]) * 0.5;
 		let head = binding.pivots[2];
+		let spread =
+			((binding.pivots[9].x - binding.pivots[12].x).abs() * 0.5 - 0.09).clamp(0., 0.17);
+		// The bind joints are wrist pivots. Measure the solid part of each
+		// hand separately, excluding the blended cuff and hidden props.
+		let mut hands = [(Vec3::MAX, Vec3::MIN); 2];
 		let mut front = 0.0_f32;
 		let mut nose = head.z;
 		let mut min = head;
@@ -67,6 +74,15 @@ impl Reach {
 					0 | 1 | 18 if (shoulder.y - 0.21..=shoulder.y + 0.035).contains(&y) => {
 						front = front.max(z)
 					}
+					joint @ (11 | 14)
+						if ids[i][1] == 0
+							&& p.distance_squared(binding.pivots[joint as usize])
+								< (0.076 + spread * 0.44).powi(2) =>
+					{
+						let (lo, hi) = &mut hands[usize::from(joint == 14)];
+						*lo = lo.min(p);
+						*hi = hi.max(p);
+					}
 					2 | 17 => {
 						min = min.min(p);
 						max = max.max(p);
@@ -83,8 +99,6 @@ impl Reach {
 				}
 			}
 		}
-		let spread =
-			((binding.pivots[9].x - binding.pivots[12].x).abs() * 0.5 - 0.09).clamp(0., 0.17);
 		// A projecting muzzle and a barrel cannot share the centre line.
 		// Bias the grip toward the trigger shoulder and clear the lower jaw.
 		let center = Vec3::new(
@@ -93,7 +107,31 @@ impl Reach {
 			(front + 0.076 + spread * 0.40).max(0.149),
 		);
 		let eye = Vec3::new(0., head.y + 0.096, (nose + 0.015).max(center.z - 0.06));
-		Self { center, spread, eye, portrait: (min, max), body_bounds: (low, high) }
+		let palms = std::array::from_fn(|i| {
+			let (lo, hi) = hands[i];
+			if lo.cmple(hi).all() {
+				((lo + hi) * 0.5 - binding.pivots[11 + i * 3]).clamp_length_max(0.036)
+			} else {
+				Vec3::ZERO
+			}
+		});
+		// On folded arms the fingers already point inward. Roll that palm
+		// up around the barrel instead of turning the fingertips down.
+		let folded = ((binding.pivots[13].x - binding.pivots[14].x - 0.065) / 0.06).clamp(0., 1.);
+		let support_roll = 0.98 - 1.89 * folded;
+		Self {
+			center,
+			palms,
+			support_roll,
+			spread,
+			eye,
+			portrait: (min, max),
+			body_bounds: (low, high),
+		}
+	}
+	fn wrist(&self, hand: usize, mut grasp: Transform) -> Transform {
+		grasp.translation -= grasp.rotation * self.palms[hand];
+		grasp
 	}
 	fn blade(&self, mut grip: Transform) -> Transform {
 		grip.translation.y += self.center.y - 0.557;
@@ -159,20 +197,35 @@ impl KinAnimated {
 		self.modular
 	}
 
-	/// Both sockets are supplied together in this mesh's local space.
-	pub fn aim_at(&mut self, trigger: Vec3, support: Vec3) {
-		if self.modular && trigger.is_finite() && support.is_finite() {
-			let bore = Quat::from_rotation_arc(Vec3::Z, (support - trigger).normalize_or(Vec3::Z));
-			self.hands = Some(HandPose::Gun(
-				[trigger, support].map(|p| Transform::from_translation(p).with_rotation(bore)),
-			));
+	/// All three inputs are in mesh space. The forward rest sits higher
+	/// than the trigger, so the line between them is not the barrel axis.
+	pub fn aim_at(&mut self, trigger: Vec3, support: Vec3, bore: Quat) {
+		if self.modular && trigger.is_finite() && support.is_finite() && bore.is_finite() {
+			let up = bore * Vec3::Y;
+			let breadth = self.reach.spread;
+			let rear = Transform::from_translation(trigger - up * (0.004 + breadth * 0.09))
+				.with_rotation(bore * Quat::from_rotation_x(-0.13));
+			// Cup the fore-end from below, with the wrist on the support side.
+			// Some hands hang open in bind pose. Turn the longer fingers
+			// along the barrel rather than leaving them hanging off the rail.
+			let curl = (-self.reach.palms[1].y * 60.).clamp(0., 1.);
+			let front = Transform::from_translation(support - up * (0.014 + breadth * 0.19))
+				.with_rotation(
+					bore * Quat::from_rotation_z(self.reach.support_roll)
+						* Quat::from_rotation_x(-1.22 * curl),
+				);
+			self.hands =
+				Some(HandPose::Gun([self.reach.wrist(0, rear), self.reach.wrist(1, front)]));
 		}
 	}
 
 	/// Per-wrist sockets in normalized Kin space. Rig joints run right first.
 	pub fn wield(&mut self, left: Transform, right: Transform, chest: Quat) {
 		if self.modular {
-			self.hands = Some(HandPose::Melee { targets: [right, left], chest });
+			self.hands = Some(HandPose::Melee {
+				targets: [self.reach.wrist(0, right), self.reach.wrist(1, left)],
+				chest,
+			});
 		}
 	}
 
@@ -400,6 +453,24 @@ mod tests {
 		assert!(fit.eye.z > 0.46);
 		let wrist = fit.blade(Transform::from_xyz(-0.16, 0.5, 0.14)).translation;
 		assert!(wrist.z > 0.3 && wrist.x < -0.25);
+	}
+
+	#[test]
+	fn wrist_offsets_keep_rotated_palms_on_the_grasp() {
+		let fit = Reach {
+			palms: [Vec3::new(-0.014, 0.008, 0.), Vec3::new(0., -0.022, 0.01)],
+			..default()
+		};
+		let socket = Transform::from_xyz(0.1, 0.48, 0.23).with_rotation(Quat::from_euler(
+			EulerRot::YXZ,
+			0.35,
+			-0.58,
+			1.2,
+		));
+		for (hand, palm) in fit.palms.iter().enumerate() {
+			let wrist = fit.wrist(hand, socket);
+			assert!(wrist.transform_point(*palm).distance(socket.translation) < 1e-6);
+		}
 	}
 
 	#[test]

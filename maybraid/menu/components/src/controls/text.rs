@@ -18,9 +18,8 @@ pub fn spawn_panel_title(parent: &mut ChildSpawnerCommands, fonts: &HudFonts, la
 
 /// Header title plus an optional trailing value in one text run.
 ///
-/// Sibling `Text` nodes do not share a glyph baseline in Bevy UI; mixed
-/// sizes have to live in one text block via `TextSpan`. The value uses the
-/// same size as the title so the line reads as one face.
+/// A single block keeps the serif label and Barlow value on one baseline.
+/// The serif face has a taller cap height at the same point size.
 pub fn spawn_header_line(
 	parent: &mut ChildSpawnerCommands,
 	fonts: &HudFonts,
@@ -32,7 +31,7 @@ pub fn spawn_header_line(
 	parent
 		.spawn((
 			Text::new(menu_display_name(title)),
-			fonts.body(title_size),
+			fonts.title((title_size - 2.).max(1.)),
 			TextColor(title_color),
 			TextLayout::new(Justify::Left, LineBreak::NoWrap),
 			LineHeight::RelativeToFont(1.0),

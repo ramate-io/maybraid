@@ -9,7 +9,7 @@ use character_persist::SaveRoot;
 use item_icons::RequestPruneItemIconCache;
 use maybraid_menu_controller::MenuController;
 use menu_components::single_select::{republish_menu_activate, MenuFocus};
-use menu_components::theme::{BARLOW_SEMIBOLD, RIVER_GOLD, RIVER_PAPER, RIVER_RULE, RIVER_TITLE};
+use menu_components::theme::{RIVER_GOLD, RIVER_PAPER, RIVER_RULE, RIVER_TITLE};
 use menu_components::{TextMenu, TextMenuItem, TextMenuItemLabel, TextMenuPlugin};
 
 use crate::input::add_menu_input;
@@ -79,7 +79,7 @@ impl HomeMenuChoice {
 			Box::new(bsn! {
 				~{Text::new(label)}
 				TextMenuItemLabel
-				TextFont { font: FontSourceTemplate::Handle(BARLOW_SEMIBOLD), font_size: FontSize::Vw(2.45) }
+				TextFont { font: FontSourceTemplate::Handle(RIVER_TITLE), font_size: FontSize::Vw(2.12) }
 				TextColor(RIVER_PAPER)
 				Pickable::IGNORE
 			}),
@@ -89,7 +89,11 @@ impl HomeMenuChoice {
 			~{bevy::picking::hover::Hovered::default()}
 			~{TextMenuItem::yellow(index)}
 			~{self}
-			Node { align_items: AlignItems::Center, padding: UiRect::vertical(px(7)) }
+			Node {
+				align_items: AlignItems::Center, padding: UiRect::vertical(vw(0.9)),
+				width: percent(100), border: UiRect::bottom(px(1)),
+			}
+			~{BorderColor::all(RIVER_RULE.with_alpha(0.22))}
 			Children [ {children} ]
 		}
 	}
@@ -124,7 +128,7 @@ impl HomeScreen {
 			1,
 			Box::new(bsn! {
 				BackgroundColor(RIVER_RULE)
-				Node { width: percent(100), height: px(1), margin: UiRect::bottom(px(22)) }
+				Node { width: percent(100), height: px(1), margin: UiRect::bottom(px(8)) }
 				Pickable::IGNORE
 			}),
 		);

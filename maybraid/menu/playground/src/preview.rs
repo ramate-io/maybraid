@@ -890,7 +890,7 @@ fn fit_editor_firearm(
 					{
 						if trigger.distance_squared(support) > 1e-6 {
 							grip.rotation =
-								Quat::from_rotation_y(1.29) * Quat::from_rotation_x(0.32);
+								Quat::from_rotation_y(1.13) * Quat::from_rotation_x(0.21);
 							grip.scale = Vec3::splat(0.164 * anim.firearm_scale());
 							grip.translation = anim.weapon_anchor()
 								+ Vec3::new(0.002, -0.044, 0.012)
@@ -898,6 +898,7 @@ fn fit_editor_firearm(
 							anim.aim_at(
 								grip.transform_point(trigger),
 								grip.transform_point(support),
+								grip.rotation,
 							);
 						}
 					}

@@ -25,7 +25,7 @@ use maybraid_virtual_pad_controller::{PadButton, VirtualPad};
 
 use super::button::spawn_text_button;
 use super::display::menu_display_name;
-use super::focus::{first_focus_tag, paint_focus_tag, spawn_focus_tag, FocusTag};
+use super::focus::{first_focus_tag, paint_focus_tag, FocusTag};
 use super::hud_menu::{HudMenu, HudMenuIgnoresLock, HudMenuItem, HudOverlayMenu};
 use super::text::spawn_hud_text;
 use super::HudFonts;
@@ -149,16 +149,24 @@ pub fn spawn_short_text_button(
 			extra,
 			Node {
 				width: Val::Percent(100.0),
-				padding: UiRect::axes(Val::Px(0.0), Val::Px(4.0)),
+				border: UiRect::bottom(px(1)),
 				flex_direction: FlexDirection::Row,
 				justify_content: justify,
 				align_items: AlignItems::Center,
 				..default()
 			},
+			BorderColor::all(RIVER_MIST.with_alpha(0.18)),
 			BackgroundColor(Color::NONE),
 		))
 		.with_children(|row| {
-			spawn_focus_tag(row, RIVER_PAPER, editing, |tag| {
+			row.spawn((
+				FocusTag::new(RIVER_PAPER),
+				FocusTag::row(),
+				FocusTag::rule(editing, false),
+				BackgroundColor(FocusTag::fill(editing, false)),
+				Pickable::IGNORE,
+			))
+			.with_children(|tag| {
 				spawn_short_text_line(tag, fonts, label, value, editing);
 			});
 		});
@@ -176,7 +184,7 @@ fn spawn_short_text_line(
 	parent
 		.spawn((
 			Text::new(menu_display_name(label)),
-			fonts.item(PANEL_VALUE_FONT_SIZE),
+			fonts.title(21.),
 			TextColor(face),
 			TextLayout::new(Justify::Left, LineBreak::NoWrap),
 			LineHeight::RelativeToFont(1.0),
@@ -1274,12 +1282,7 @@ mod tests {
 		let mut world = World::new();
 		world
 			.run_system_once(|mut commands: Commands| {
-				let fonts = crate::HudFonts {
-					black: default(),
-					semibold: default(),
-					regular: default(),
-					logo: default(),
-				};
+				let fonts = crate::HudFonts::default();
 				commands.spawn_empty().with_children(|parent| {
 					super::spawn_short_text_button(
 						parent,

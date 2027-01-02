@@ -326,6 +326,7 @@ pub fn sync_hover_tiles(
 	mut tiles: Query<(
 		Entity,
 		&HoverTile,
+		Has<super::button::TextControl>,
 		Option<&HudMenuItem>,
 		Option<&bevy::picking::hover::Hovered>,
 		Has<bevy::ui::Pressed>,
@@ -341,6 +342,7 @@ pub fn sync_hover_tiles(
 	for (
 		entity,
 		tile,
+		text_control,
 		item,
 		hovered,
 		pressed,
@@ -355,6 +357,18 @@ pub fn sync_hover_tiles(
 			.is_some_and(|item| menus.get(item.menu).is_ok_and(|menu| menu.selected == item.index));
 		let hovered = hovered.is_some_and(|hovered| hovered.get()) || pressed;
 		let live = focused || hovered;
+		if text_control {
+			node.border = UiRect::bottom(px(2));
+			*border = BorderColor::all(if live { RIVER_GOLD } else { Color::NONE });
+			background.0 = if live { crate::theme::RIVER_FOCUS } else { Color::NONE };
+			recolor_tile_captions(
+				entity,
+				if live { RIVER_GOLD } else { RIVER_MIST },
+				&children,
+				&mut captions,
+			);
+			continue;
+		}
 		if reorder.is_some() {
 			node.border = UiRect::all(Val::Px(TILE_BORDER));
 			*border = BorderColor::all(RIVER_PAPER);

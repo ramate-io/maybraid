@@ -287,16 +287,18 @@ pub fn gallery_action_prompts_scene(device: InputPromptDevice) -> impl Scene + '
 		GalleryActionPrompts
 		Node {
 			position_type: PositionType::Absolute,
-			left: px(0.0),
-			right: px(0.0),
+			left: percent(4),
+			right: percent(4),
 			bottom: px(CORNER_BOTTOM),
-			width: percent(100),
+			border: UiRect::top(px(1)),
+			padding: UiRect::top(px(12)),
 			flex_direction: FlexDirection::Row,
 			justify_content: JustifyContent::Center,
 			align_items: AlignItems::Center,
 			column_gap: px(18.0),
 			flex_wrap: FlexWrap::Wrap,
 		}
+		~{BorderColor::all(crate::theme::RIVER_RULE)}
 		Pickable::IGNORE
 		Children [ {children} ]
 	}

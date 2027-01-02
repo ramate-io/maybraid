@@ -439,22 +439,18 @@ fn spawn_character_ui_shell(
 						Pickable::IGNORE,
 					))
 					.with_children(|shell| {
-						shell.spawn((
-							Text::new(if creating { "Create character" } else { "Character" }),
-							TextFont {
-								font: assets.load(menu_components::RIVER_TITLE).into(),
-								font_size: FontSize::Px(35.),
-								..default()
-							},
-							TextColor(menu_components::RIVER_GOLD),
-							Node { margin: UiRect::new(px(8), px(0), px(0), px(12)), ..default() },
-							Pickable::IGNORE,
-						));
+						menu_components::theme::spawn_court_title(
+							shell,
+							&HudFonts::load(assets),
+							if creating { "Create character" } else { "Character" },
+							RIVER_PAPER,
+						);
 						shell.spawn((
 							Node {
 								width: percent(100),
 								height: px(1),
-								margin: UiRect::bottom(px(10)),
+								flex_shrink: 0.,
+								margin: UiRect::vertical(px(12)),
 								..default()
 							},
 							BackgroundColor(menu_components::theme::RIVER_RULE),
@@ -464,7 +460,7 @@ fn spawn_character_ui_shell(
 							shell,
 							CharacterPanelViewport,
 							AlignItems::FlexEnd,
-							PANEL_ROW_GAP,
+							PANEL_ROW_GAP * 0.5,
 						);
 					});
 				});

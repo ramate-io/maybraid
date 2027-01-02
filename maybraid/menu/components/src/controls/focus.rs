@@ -41,6 +41,18 @@ impl FocusTag {
 		}
 	}
 
+	/// Broad inventory row. The leading rule stays in place when the
+	/// selection moves and the trailing control stays on the right.
+	pub fn row() -> Node {
+		Node {
+			width: percent(100),
+			padding: UiRect::axes(px(12), px(6)),
+			border_radius: BorderRadius::ZERO,
+			justify_content: JustifyContent::SpaceBetween,
+			..Self::node()
+		}
+	}
+
 	pub fn rule(focused: bool, locked: bool) -> BorderColor {
 		BorderColor::all(if !focused {
 			Color::NONE
