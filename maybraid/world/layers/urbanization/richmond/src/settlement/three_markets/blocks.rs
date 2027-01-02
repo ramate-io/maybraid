@@ -112,10 +112,15 @@ pub(super) fn fit<G: RichmondGround>(
 						along += 52.;
 						continue;
 					}
+					// On the wholesale avenue keep more of the wider trading courts.
+					let alley_share = if trade == MarketSquare::Wholesale { 0.36 } else { 0.54 };
 					let form = if shallow {
 						Housing::Arcade
 					} else if density > 0.52 && h.unit(2) < (density - 0.40) * 1.25 {
 						Housing::PalmRow
+					} else if density > 0.19 && h.unit(5) < alley_share {
+						// Sample the second landing after the lot clears the other claims.
+						Housing::Alley(0)
 					} else if trade == MarketSquare::Food || h.unit(4) < 0.37 {
 						Housing::RentalCourt
 					} else {
@@ -164,13 +169,29 @@ fn claim<G: RichmondGround>(
 	if corners.iter().any(|y| (y - level).abs() > limit) {
 		return false;
 	}
-	let pad = PadPlan::building_skirt(
-		center,
-		half,
-		yaw,
-		level,
-		PadParams { berm: 0., ease: 5., round: 1. },
-	);
+	let params = PadParams { berm: 0., ease: 5., round: 1. };
+	let (kind, pad) = if let QuarterKind::Housing(Housing::Alley(_)) = kind {
+		let out = Vec2::new(yaw.sin(), yaw.cos());
+		let rear = center + out * Housing::LANDING;
+		let Some(y) = height(ground, rear) else { return false };
+		let alley = Housing::alley(y + 1.6 - level);
+		let back = level + alley.rear_rise();
+		let size = Vec2::new(half.x, half.y - Housing::LANDING);
+		let mut pad =
+			PadPlan::building_skirt(center - out * Housing::LANDING, size, yaw, level, params);
+		pad.forms.extend(PadPlan::building_skirt(rear, size, yaw, back, params).forms);
+		// Parallel strips grade the whole cut, including both rims.
+		for x in [-18., -6., 6., 18.] {
+			let p = center + dir * x;
+			let span = out * Housing::RAMP;
+			pad.forms.extend(
+				PadPlan::graded_polyline(&[p - span, p + span], &[level, back], 6.1, params).forms,
+			);
+		}
+		(QuarterKind::Housing(alley), pad)
+	} else {
+		(kind, PadPlan::building_skirt(center, half, yaw, level, params))
+	};
 	if ground.hydro_overlaps(&pad) {
 		return false;
 	}

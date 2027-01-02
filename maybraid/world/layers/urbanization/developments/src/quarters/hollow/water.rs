@@ -106,6 +106,7 @@ pub(in crate::quarters) fn attach(
 			side: s * w.hand,
 			court: 0.,
 			raised: false,
+			loft_count: None,
 			bridge: Some(HollowRoom((first + 1 - i) as u8)),
 			alley: None,
 		});

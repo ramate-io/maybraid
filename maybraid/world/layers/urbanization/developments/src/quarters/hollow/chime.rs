@@ -76,6 +76,7 @@ pub(in crate::quarters) fn build(
 				side: if k.unit(37) < 0.5 { -1. } else { 1. },
 				style: Some(Style::Ridge),
 				raised: false,
+				loft_count: None,
 				bridge: None,
 				court: 0.,
 				alley: None,

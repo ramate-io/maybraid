@@ -97,8 +97,14 @@ impl Plan {
 				let back = plan.branch(fork, at + outward * 143. + drift * 164., Street);
 				let key = (arm * 12 + i * 4) as u32;
 				let knee = at + drift * (215. + 45. * h.unit(key + 41));
-				let inner =
-					plan.branch(spine, midway + drift * (194. + 46. * h.unit(key + 42)), Street);
+				// Let the north collector skirt the Palm Court boulevard. Keep
+				// the seed's oblique avenue and the other three bends intact.
+				let bend = if i == 0 && side == skew {
+					center + outward * 252. + drift * (264. + h.unit(key + 42) * 8.)
+				} else {
+					midway + drift * (194. + 46. * h.unit(key + 42))
+				};
+				let inner = plan.branch(spine, bend, Street);
 				inner_nodes[arm][i] = inner;
 				let junction = plan.branch(inner, knee, Street);
 				plan.join(junction, back, Street);
@@ -128,14 +134,14 @@ impl Plan {
 				kind: if i == 0 { QuarterKind::Raincourt } else { QuarterKind::Halles },
 			});
 			// Allow the full canal frontage and clearance at the oblique junction.
-			let reach = if i == 0 { 224. } else { 212. };
+			let reach = if i == 0 { 260. } else { 212. };
 			let cross = plan.branch(north, center + dir * reach, Avenue);
 			let west_inner = inner_nodes[0][i];
 			let east_inner = inner_nodes[1][i];
 			plan.precincts.push(Precinct {
 				edge: plan.edges.len() + usize::from(s != skew),
 				side: -s,
-				kind: if i == 0 { QuarterKind::Choir } else { QuarterKind::Sanctuary },
+				kind: if i == 0 { QuarterKind::PalmCourt } else { QuarterKind::Sanctuary },
 			});
 			plan.join(west_inner, cross, Street);
 			plan.join(cross, east_inner, Street);

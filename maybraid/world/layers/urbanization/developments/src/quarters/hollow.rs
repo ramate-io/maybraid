@@ -47,6 +47,7 @@ struct Home {
 	court: f32,
 	/// East Ridge puts the garden and its outlet on the residential floor.
 	raised: bool,
+	loft_count: Option<u8>,
 	bridge: Option<HollowRoom>,
 	alley: Option<Exit>,
 }
@@ -59,7 +60,7 @@ enum Exit {
 impl Home {
 	fn lofts(self, hash: SeededHash) -> (u8, f32) {
 		let (n, rise) = self.style.map_or((1, FLOOR), |style| style.lofts(hash));
-		(if self.raised { 1 } else { n }, rise)
+		(if self.raised { 1 } else { self.loft_count.unwrap_or(n) }, rise)
 	}
 	fn world(self, x: f32, y: f32, z: f32) -> Vec3 {
 		self.at + Quat::from_rotation_y(self.yaw) * v(x * self.side, y, z)
@@ -98,9 +99,9 @@ impl HollowPlan {
 	pub fn seed(&self) -> u32 {
 		self.seed
 	}
-	/// Single-storey shops, shops with one loft, shops with two lofts.
-	pub fn storeys(&self) -> [usize; 3] {
-		let mut counts = [0; 3];
+	/// Number of addresses with zero through four lofts.
+	pub fn storeys(&self) -> [usize; 5] {
+		let mut counts = [0; 5];
 		for id in self.rooms() {
 			let n = self.home(id).lofts(self.hash(id)).0;
 			counts[n as usize] += 1;
@@ -224,6 +225,7 @@ pub(super) fn build(
 				} else {
 					mixed.then(|| houses::Style::at(h, i, b.center_xz.x, b.center_xz.y))
 				},
+				loft_count: None,
 				raised: east && h.unit(30) < 0.73,
 				at: v(b.center_xz.x, b.ground_height, b.center_xz.y),
 				yaw: b.yaw,

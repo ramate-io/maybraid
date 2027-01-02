@@ -9,9 +9,23 @@ pub enum Housing {
 	Arcade,
 	RentalCourt,
 	PalmRow,
+	/// Signed rise to the rear lane in decimeters.
+	Alley(i8),
 }
 
 impl Housing {
+	pub const RAMP: f32 = 5.;
+	pub const LANDING: f32 = (32. + Self::RAMP) * 0.5;
+	pub fn alley(rise: f32) -> Self {
+		Self::Alley((rise * 10.).round().clamp(-13., 13.) as i8)
+	}
+	pub fn rear_rise(self) -> f32 {
+		match self {
+			Self::Alley(dm) => f32::from(dm.clamp(-13, 13)) * 0.1,
+			_ => 0.,
+		}
+	}
+
 	pub fn half_depth(self) -> f32 {
 		if self == Self::Arcade {
 			16.
@@ -26,6 +40,9 @@ impl Housing {
 	}
 
 	pub(super) fn build(self, seed: u32, distant: bool) -> Quarter {
+		if let Self::Alley(_) = self {
+			return hollow::block::alley(seed, self.rear_rise(), distant);
+		}
 		let mut q = Quarter::default();
 		let depth = self.half_depth();
 		let doors = depth - 3.;
@@ -77,7 +94,7 @@ impl Housing {
 				Self::ShopLane | Self::Arcade => {
 					bazaar::booth_front(q, SeededHash::new(seed), (seed % 4) as usize)
 				}
-				Self::RentalCourt => textiles::rack(q, 0x2b7991),
+				Self::RentalCourt | Self::Alley(_) => textiles::rack(q, 0x2b7991),
 				Self::PalmRow => {
 					q.cylinder(Vec3::Y * 0.25, 1.92, 0.5, flagstone(0xb68161));
 					q.cylinder(Vec3::Y * 0.5, 1.68, 0.06, Finish::Pool.tint(0x216353));

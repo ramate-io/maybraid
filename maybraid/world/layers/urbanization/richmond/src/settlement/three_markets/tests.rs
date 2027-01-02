@@ -22,7 +22,7 @@ fn seeded_blocks_have_clear_street_access() -> anyhow::Result<()> {
 		let cells = city.cells();
 		assert_eq!(city.members().count(), repeat.members().count());
 		let mut bounds: Vec<Strip> = vec![];
-		let mut seen = [0; 4];
+		let mut seen = [0; 5];
 		for (site, again) in cells.iter().zip(repeat.cells()) {
 			assert_eq!(site.0, again.0);
 			let QuarterKind::Housing(kind) = site.0.kind else { continue };
@@ -32,6 +32,7 @@ fn seeded_blocks_have_clear_street_access() -> anyhow::Result<()> {
 				Housing::ShopLane => 1,
 				Housing::RentalCourt => 2,
 				Housing::Arcade => 3,
+				Housing::Alley(_) => 4,
 			}] += 1;
 			let (sin, cos) = site.0.yaw.sin_cos();
 			let axis = Vec2::new(sin, cos);
@@ -100,8 +101,14 @@ fn downtown_lands_at_seeded_gates_without_displacing_the_markets() -> anyhow::Re
 			);
 		}
 		assert_eq!(markets, 6);
+		assert!(!destinations.contains(&QuarterKind::Choir));
+
 		assert!(destinations.len() >= 3, "seed {seed}: {destinations:?}");
 		if seed == 42 {
+			assert!(
+				destinations.contains(&QuarterKind::PalmCourt),
+				"seed {seed}: {destinations:?}"
+			);
 			assert_eq!(destinations.len(), 4);
 		}
 	}
@@ -162,7 +169,7 @@ fn commons_link_distinct_rear_doors_at_walkable_grades() -> anyhow::Result<()> {
 					let out = Vec2::new(block.yaw.sin(), block.yaw.cos());
 					let rear = block.center + out * (kind.half_depth() + 3.);
 					matches!(c, SettlementCell::Development)
-						&& a.distance(point(rear, block.pad.height)) < 0.01
+						&& a.distance(point(rear, block.pad.height + kind.rear_rise())) < 0.01
 				}));
 			}
 			count += 1;

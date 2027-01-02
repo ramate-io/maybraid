@@ -94,7 +94,11 @@ pub(super) fn fit<G: RichmondGround>(
 			let QuarterKind::Housing(kind) = site.kind else { return None };
 			let out = Vec2::new(site.yaw.sin(), site.yaw.cos());
 			let mouth = site.center + out * (kind.half_depth() + 3.);
-			Some(Door { at: point(mouth, site.pad.height), out, seed: site.seed })
+			Some(Door {
+				at: point(mouth, site.pad.height + kind.rear_rise()),
+				out,
+				seed: site.seed,
+			})
 		})
 		.collect();
 	let hall = developments.iter().find_map(|dev| match dev {

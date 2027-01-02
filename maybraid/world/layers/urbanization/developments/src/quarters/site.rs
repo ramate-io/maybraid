@@ -17,6 +17,7 @@ impl QuarterKind {
 	/// Local landing for a precinct with a single public approach.
 	pub fn precinct_entrance(self, seed: u32) -> Option<Vec2> {
 		match self {
+			Self::PalmCourt => Some(Vec2::new(4.4, 82.5)),
 			Self::Choir => Some(super::choir::entrance(seed)),
 			Self::Sanctuary => Some(super::sanctuary::entrance(seed)),
 			Self::Raincourt => Some(Vec2::new(0., -46.)),

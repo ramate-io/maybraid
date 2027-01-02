@@ -12,10 +12,10 @@ const COPPER: u32 = brass(0xad6c38);
 
 pub(super) fn build(q: &mut Quarter, h: Home, style: Style, k: SeededHash, trade: u32) {
 	let (a, b, s) = (h.a, h.b, h.side);
-	let (n, rise) = style.lofts(k);
+	let (n, rise) = h.lofts(k);
 	let wall = style.wall(k, trade);
 	let facing = Finish::WornLime.tint(wall);
-	houses::build(q, k, a * 2., b * 2., trade, style, true);
+	houses::build_lofts(q, k, a * 2., b * 2., trade, style, true, (n, rise));
 	q.group(Detail::Facade, |q| {
 		shop::frontage(q, k, b * 2., trade);
 	});
@@ -390,7 +390,7 @@ fn loft(
 pub(super) fn views(q: &mut Quarter, plan: &HollowPlan) -> Option<()> {
 	let pick = |id: HollowRoom| {
 		let h = plan.home(id);
-		let (n, _) = h.style.unwrap().lofts(plan.hash(id));
+		let (n, _) = h.lofts(plan.hash(id));
 		(
 			n > 0,
 			h.style == Some(Style::Rain),
@@ -402,7 +402,7 @@ pub(super) fn views(q: &mut Quarter, plan: &HollowPlan) -> Option<()> {
 	};
 	let hero = plan.rooms().max_by_key(|&id| pick(id))?;
 	let h = plan.home(hero);
-	let (n, rise) = h.style?.lofts(plan.hash(hero));
+	let (n, rise) = h.lofts(plan.hash(hero));
 	let shop = |g: Home| g.world(0., 1.654, -g.b + 0.5);
 	let aim = |g: Home| g.world(-g.a + 0.35, 1.32, 0.4);
 	q.view("hollow-shop", shop(h), aim(h), 1.41);

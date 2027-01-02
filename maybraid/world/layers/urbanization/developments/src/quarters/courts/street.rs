@@ -26,6 +26,7 @@ impl MarketSquare {
 					q.section(v(x, 0.05, end * 10.), yaw, |q| match self {
 						Self::Cloth => textiles::rack(q, [0x9b3855, 0x197d79, 0xe4ae51][i]),
 						Self::Food => bazaar::booth_front(q, SeededHash::new(31 + i as u32), i),
+						Self::Wholesale if i == 1 && side < 0. && end > 0. => commons::armillary(q),
 						Self::Wholesale if i == 1 => fountain(q),
 						Self::Wholesale => bench(q),
 					});

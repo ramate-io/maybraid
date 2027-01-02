@@ -96,6 +96,20 @@ pub(super) fn build(
 	style: Style,
 	occupied: bool,
 ) {
+	build_lofts(q, h, w, d, trade, style, occupied, style.lofts(h));
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn build_lofts(
+	q: &mut Quarter,
+	h: SeededHash,
+	w: f32,
+	d: f32,
+	trade: u32,
+	style: Style,
+	occupied: bool,
+	lofts: (u8, f32),
+) {
 	if style == Style::Ridge {
 		old_city::shop_house(q, h, w, d, trade, h.unit(28) < 0.4, occupied);
 		return;
@@ -133,8 +147,8 @@ pub(super) fn build(
 	match style {
 		Style::Ridge => unreachable!(),
 		Style::Rain => cistern(q, h, w, d, facing, dye, occupied),
-		Style::Clock => clockhouse(q, h, w, d, wall, dye, occupied),
-		Style::Canal => canal(q, h, w, d, wall, dye, occupied),
+		Style::Clock => clockhouse(q, h, w, d, wall, dye, occupied, lofts),
+		Style::Canal => canal(q, h, w, d, wall, dye, occupied, lofts),
 	}
 }
 
@@ -266,12 +280,22 @@ fn cistern(q: &mut Quarter, h: SeededHash, w: f32, d: f32, wall: u32, dye: u32, 
 
 // Clockwrights keep north light in the loft. Copper seams follow the curve
 // of the zinc roof and a dogleg flue bends clear of the ridge.
-fn clockhouse(q: &mut Quarter, h: SeededHash, w: f32, d: f32, wall: u32, dye: u32, occupied: bool) {
+#[allow(clippy::too_many_arguments)]
+fn clockhouse(
+	q: &mut Quarter,
+	h: SeededHash,
+	w: f32,
+	d: f32,
+	wall: u32,
+	dye: u32,
+	occupied: bool,
+	(count, story): (u8, f32),
+) {
 	let rust = alloy(0x915039);
 	let slate = alloy(if h.unit(434) > 0.5 { 0x414652 } else { 0x365055 });
 	let iron = alloy(0x38363a);
 	let front = -0.5 * d;
-	let (count, story) = Style::Clock.lofts(h);
+
 	let floors = u32::from(count);
 	let roof = EAVES + floors as f32 * story;
 	let lift = 1.41 + h.unit(486) * 0.445;
@@ -376,8 +400,17 @@ fn port(q: &mut Quarter, r: f32, glass: u32, metal: u32) {
 	}
 }
 
-fn canal(q: &mut Quarter, h: SeededHash, w: f32, d: f32, wall: u32, dye: u32, occupied: bool) {
-	let (count, step) = Style::Canal.lofts(h);
+#[allow(clippy::too_many_arguments)]
+fn canal(
+	q: &mut Quarter,
+	h: SeededHash,
+	w: f32,
+	d: f32,
+	wall: u32,
+	dye: u32,
+	occupied: bool,
+	(count, step): (u8, f32),
+) {
 	let stories = u32::from(count);
 	let roof = EAVES + stories as f32 * step;
 	let front = -d * 0.5;

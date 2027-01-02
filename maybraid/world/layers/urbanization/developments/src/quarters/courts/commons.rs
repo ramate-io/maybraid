@@ -35,6 +35,7 @@ impl Commons {
 			q.cylinder(Vec3::Y * (0.019 + i as f32 * 0.009), r, 0.016, finish);
 		}
 		let style = (h.unit(78) * 3.) as u32;
+		let landmark = h.unit(106);
 		q.section(Vec3::Y * 0.065, 0., |q| match style {
 			0 => {
 				fountain(q);
@@ -48,6 +49,8 @@ impl Commons {
 				q.giwa(v(0., 4.31, 0.), 7.9, 7.9, 2.25, tile_color);
 				q.cylinder(v(0., 6.8, 0.), 0.13, 1.2, BRONZE);
 			}
+			1 if landmark > 0.88 => armillary(q),
+			1 if landmark > 0.76 => waystone(q, tile_color),
 			1 => {
 				q.cylinder(Vec3::Y * 0.25, 3.7, 0.5, ashlar(0xb38b69));
 				q.cylinder(Vec3::Y * 0.5, 3.4, 0.05, Finish::Pool.tint(0x358486));
@@ -95,6 +98,61 @@ impl Commons {
 			radial(start + i as f32 * TAU / 10., 6.2) + Vec3::Y * 0.05
 		}));
 	}
+}
+
+/// Keep both landmarks inside the central medallion of a commons.
+/// The globe also fits between the two benches of a market bay.
+pub(super) fn armillary(q: &mut Quarter) {
+	let gold = brass(0xdca74c);
+	for (y, r, h, c) in [
+		(0.19, 2.34, 0.38, CURB),
+		(0.51, 1.93, 0.26, FLAGS),
+		(0.73, 1.68, 0.18, BRONZE),
+		(1.75, 0.94, 1.9, glaze(0x215c5c)),
+		(2.76, 1.36, 0.22, BRONZE),
+	] {
+		q.cylinder(Vec3::Y * y, r, h, c);
+	}
+	let hub = Vec3::Y * 5.;
+	for (r, angle, tilt, color) in [
+		(2.22, 0., FRAC_PI_2, BRONZE),
+		(2.06, 1.2, FRAC_PI_2, gold),
+		(1.86, 0., 0.49, glaze(0x3b8a87)),
+		(1.49, 0., -0.66, gold),
+	] {
+		q.torus(hub, r, 0.099, Quat::from_rotation_y(angle) * Quat::from_rotation_x(tilt), color);
+	}
+	q.beam(hub - Vec3::Y * 2.3, hub + Vec3::Y * 2.6, 0.14, gold);
+	q.ball(hub, Vec3::splat(0.78), gold);
+	q.ball(hub + Vec3::Y * 2.64, Vec3::splat(0.23), gold);
+}
+
+fn waystone(q: &mut Quarter, color: u32) {
+	for i in 0..3 {
+		q.cylinder(
+			Vec3::Y * (0.22 + 0.44 * i as f32),
+			3.5 - 0.58 * i as f32,
+			0.44,
+			if i == 1 { CURB } else { FLAGS },
+		);
+	}
+	q.batter(Vec3::Y * 5.32, v(3.1, 8., 3.1), 0.62, ashlar(0xe6c292));
+	for i in 0..4 {
+		q.section(Vec3::ZERO, i as f32 * FRAC_PI_2, |q| {
+			for (w, offset, c) in [(0.93, 0., glaze(color)), (0.16, 0.05, BRONZE)] {
+				q.rot(
+					v(0., 5.32, 1.26 + offset),
+					v(w, 7.96, 0.1),
+					Quat::from_rotation_x(-0.074),
+					c,
+				);
+			}
+			q.torus(v(0., 7.74, 1.19), 0.59, 0.096, Quat::from_rotation_x(FRAC_PI_2), BRONZE);
+		});
+	}
+	q.block(Vec3::Y * 9.42, v(2.8, 0.32, 2.8), CEDAR);
+	q.giwa(Vec3::Y * 9.58, 4.6, 4.6, 1.56, color);
+	q.ball(Vec3::Y * 11.28, Vec3::splat(0.4), BRONZE);
 }
 
 /// A small landing. Local -Z faces the path. Leave its front edge open
