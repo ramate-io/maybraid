@@ -32,7 +32,13 @@ fn physics() -> App {
 }
 
 /// Walk each route over the real colliders, following the floor.
-fn trace(app: &mut App, route: Vec<Vec3>) -> anyhow::Result<Option<String>> {
+fn trace(app: &mut App, mut route: Vec<Vec3>) -> anyhow::Result<Option<String>> {
+	// Thresholds lie on the edge of their deck. Probe just inside it.
+	let n = route.len();
+	if n > 1 {
+		route[0] = route[0].move_towards(route[1], 0.05);
+		route[n - 1] = route[n - 1].move_towards(route[n - 2], 0.05);
+	}
 	app.world_mut()
 		.run_system_once(move |rays: SpatialQuery| {
 			let filter = SpatialQueryFilter::default();
