@@ -1,4 +1,4 @@
-//! A through passage and a cross court divide each block into four plots.
+//! Housing uses either a straight court or a pair of terraced lanes.
 //! The same addresses drive distant outlines and inhabited interiors.
 use super::*;
 use bevy_math::vec3 as v;
@@ -11,17 +11,24 @@ pub enum Housing {
 	PalmRow,
 	/// Signed rise to the rear lane in decimeters.
 	Alley(i8),
+	/// Attached rows with offset passages. Same signed terrace datum as Alley.
+	Medina(i8),
 }
 
 impl Housing {
 	pub const RAMP: f32 = 5.;
 	pub const LANDING: f32 = (32. + Self::RAMP) * 0.5;
-	pub fn alley(rise: f32) -> Self {
-		Self::Alley((rise * 10.).round().clamp(-13., 13.) as i8)
+	pub fn terraced(self, rise: f32) -> Self {
+		let dm = (rise * 10.).round().clamp(-13., 13.) as i8;
+		match self {
+			Self::Medina(_) => Self::Medina(dm),
+			Self::Alley(_) => Self::Alley(dm),
+			_ => self,
+		}
 	}
 	pub fn rear_rise(self) -> f32 {
 		match self {
-			Self::Alley(dm) => f32::from(dm.clamp(-13, 13)) * 0.1,
+			Self::Alley(dm) | Self::Medina(dm) => f32::from(dm.clamp(-13, 13)) * 0.1,
 			_ => 0.,
 		}
 	}
@@ -40,6 +47,9 @@ impl Housing {
 	}
 
 	pub(super) fn build(self, seed: u32, distant: bool) -> Quarter {
+		if let Self::Medina(_) = self {
+			return hollow::medina::build(seed, self.rear_rise(), distant);
+		}
 		if let Self::Alley(_) = self {
 			return hollow::block::alley(seed, self.rear_rise(), distant);
 		}
@@ -94,7 +104,7 @@ impl Housing {
 				Self::ShopLane | Self::Arcade => {
 					bazaar::booth_front(q, SeededHash::new(seed), (seed % 4) as usize)
 				}
-				Self::RentalCourt | Self::Alley(_) => textiles::rack(q, 0x2b7991),
+				Self::RentalCourt | Self::Alley(_) | Self::Medina(_) => textiles::rack(q, 0x2b7991),
 				Self::PalmRow => {
 					q.cylinder(Vec3::Y * 0.25, 1.92, 0.5, flagstone(0xb68161));
 					q.cylinder(Vec3::Y * 0.5, 1.68, 0.06, Finish::Pool.tint(0x216353));

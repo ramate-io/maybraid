@@ -11,15 +11,20 @@ const IVORY: u32 = glaze(0xe9dbbe);
 const COPPER: u32 = brass(0xad6c38);
 
 pub(super) fn build(q: &mut Quarter, h: Home, style: Style, k: SeededHash, trade: u32) {
+	let wall = style.wall(k, trade);
+	houses::build_lofts(q, k, h.a * 2., h.b * 2., trade, style, true, h.lofts(k));
+	finish(q, h, style, k, trade, wall);
+}
+
+/// Party-wall rows share stair flights, rear openings and interior floors
+/// with the detached houses. The street facade is supplied by the caller.
+pub(super) fn finish(q: &mut Quarter, h: Home, style: Style, k: SeededHash, trade: u32, wall: u32) {
 	let (a, b, s) = (h.a, h.b, h.side);
 	let (n, rise) = h.lofts(k);
-	let wall = style.wall(k, trade);
 	let facing = Finish::WornLime.tint(wall);
-	houses::build_lofts(q, k, a * 2., b * 2., trade, style, true, (n, rise));
 	q.group(Detail::Facade, |q| {
 		shop::frontage(q, k, b * 2., trade);
 	});
-
 	// A low threshold keeps the original work aisle open to a yard.
 	let gap = if h.court > 0. { 0.63 } else { 0. };
 	for end in [-1., 1.] {

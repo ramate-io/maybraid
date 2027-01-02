@@ -365,64 +365,84 @@ fn lodges_keep_the_shop_catalog_and_exclude_bridge_doors() {
 
 #[test]
 fn alley_shopfronts_and_stairs_reach_every_loft() -> anyhow::Result<()> {
-	let mut counts = [0; 5];
-	for (seed, dm) in [(0, -13), (42, 0), (73, 13), (u32::MAX, 7)] {
-		let kind = Housing::Alley(dm);
-		let mut q = Quarter::generate(QuarterKind::Housing(kind), seed);
-		let distant = kind.skyline(seed);
-		assert!(distant.parts.len() < q.parts.len() && distant.hollow.is_none());
-		let plan = q.hollow.take().ok_or_else(|| anyhow::anyhow!("missing alley homes"))?;
-		assert_eq!(plan.rooms().count(), 18);
-		for (sum, n) in counts.iter_mut().zip(plan.storeys()) {
-			*sum += n;
-		}
-		for id in plan.rooms() {
-			q.parts.extend(plan.detail(id).parts);
-		}
-		let map = Survey::new(q.parts);
-		let line = |a: Vec3, b: Vec3| -> anyhow::Result<()> {
-			let steps = (a.distance(b) / 0.06).ceil().max(1.) as usize;
-			let mut at = a;
-			for i in 0..=steps {
-				let p = a.lerp(b, i as f32 / steps as f32).with_y(at.y);
-				at =
-					map.step(p).ok_or_else(|| anyhow::anyhow!("{seed} {a:?} to {b:?} at {p:?}"))?;
+	for attached in [false, true] {
+		let mut counts = [0; 5];
+		for (seed, dm) in [(0, -13), (42, 0), (73, 13), (u32::MAX, 7), (1211263422, -13)] {
+			let kind = if attached { Housing::Medina(dm) } else { Housing::Alley(dm) };
+			let mut q = Quarter::generate(QuarterKind::Housing(kind), seed);
+			let distant = kind.skyline(seed);
+			assert!(distant.parts.len() < q.parts.len() && distant.hollow.is_none());
+			let plan = q.hollow.take().ok_or_else(|| anyhow::anyhow!("missing alley homes"))?;
+			assert_eq!(plan.rooms().count(), if attached { 24 } else { 18 });
+			for (sum, n) in counts.iter_mut().zip(plan.storeys()) {
+				*sum += n;
 			}
-			assert!((at.y - b.y).abs() < 0.08, "{seed} {at:?} to {b:?}");
-			Ok(())
-		};
-		for id in plan.rooms() {
-			let h = plan.home(id);
-			let (n, rise) = h.lofts(plan.hash(id));
-			let start = -h.b + 0.495;
-			let turn = h.b - 0.48;
-			let mut at = h.at.with_z(Housing::LANDING * h.at.z.signum());
-			let mut path = vec![at, h.world(0., 0.034, start)];
-			for floor in 0..n {
-				let y = houses::EAVES + f32::from(floor) * rise;
-				let low = if floor == 0 { 0. } else { y - rise };
-				let mid = (low + y) * 0.5;
-				path.extend([
-					h.world(h.a - 0.595, low.max(0.034), start),
-					h.world(h.a - 0.595, mid, turn),
-					h.world(h.a - 1.56, mid, turn),
-					h.world(h.a - 1.56, y, start),
-					h.world(-0.67, y, start),
-				]);
+			for id in plan.rooms() {
+				q.parts.extend(plan.detail(id).parts);
 			}
-			for &p in &path[1..] {
-				line(at, p)?;
-				line(p, at)?;
-				at = p;
+			let map = Survey::new(q.parts);
+			let line = |a: Vec3, b: Vec3| -> anyhow::Result<()> {
+				let steps = (a.distance(b) / 0.06).ceil().max(1.) as usize;
+				let mut at = a;
+				for i in 0..=steps {
+					let p = a.lerp(b, i as f32 / steps as f32).with_y(at.y);
+					at = map
+						.step(p)
+						.ok_or_else(|| anyhow::anyhow!("{seed} {a:?} to {b:?} at {p:?}"))?;
+				}
+				assert!((at.y - b.y).abs() < 0.08, "{seed} {at:?} to {b:?}");
+				Ok(())
+			};
+			for id in plan.rooms() {
+				let h = plan.home(id);
+				let (n, rise) = h.lofts(plan.hash(id));
+				let start = -h.b + 0.495;
+				let turn = h.b - 0.48;
+				let end = h.at.z.signum();
+				let mut at = h.at.with_z(if attached {
+					medina::lane(seed, end, h.at.x)
+				} else {
+					Housing::LANDING * end
+				});
+				let mut path = vec![at, h.world(0., 0.034, start)];
+				for floor in 0..n {
+					let y = houses::EAVES + f32::from(floor) * rise;
+					let low = if floor == 0 { 0. } else { y - rise };
+					let mid = (low + y) * 0.5;
+					path.extend([
+						h.world(h.a - 0.595, low.max(0.034), start),
+						h.world(h.a - 0.595, mid, turn),
+						h.world(h.a - 1.56, mid, turn),
+						h.world(h.a - 1.56, y, start),
+						h.world(-0.67, y, start),
+					]);
+				}
+				for &p in &path[1..] {
+					line(at, p)?;
+					line(p, at)?;
+					at = p;
+				}
+			}
+			if attached {
+				for end in [-1., 1.] {
+					let y = if end < 0. { 0. } else { kind.rear_rise() };
+					let turn = medina::turn(seed, end);
+					let at = |x| v(x, y, medina::lane(seed, end, x));
+					line(v(0., y, 35. * end), at(0.))?;
+					line(at(turn), v(turn, y, Housing::RAMP * end))?;
+					for i in -22..22 {
+						line(at(i as f32), at((i + 1) as f32))?;
+					}
+				}
+			}
+			for walk in q.court_walks {
+				for i in 0..walk.len() {
+					line(walk[i], walk[(i + 1) % walk.len()])?;
+				}
 			}
 		}
-		for walk in q.court_walks {
-			for i in 0..walk.len() {
-				line(walk[i], walk[(i + 1) % walk.len()])?;
-			}
-		}
+		assert_eq!(counts[0], 0);
+		assert!(counts[1..].iter().all(|&n| n > 0));
 	}
-	assert_eq!(counts[0], 0);
-	assert!(counts[1..].iter().all(|&n| n > 0));
 	Ok(())
 }

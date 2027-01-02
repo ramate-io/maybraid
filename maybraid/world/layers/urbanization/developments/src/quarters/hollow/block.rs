@@ -51,17 +51,14 @@ pub(in crate::quarters) fn build(q: &mut Quarter, kind: Housing, seed: u32, dist
 /// Two market lanes on separate landings. The middle files of shops
 /// break on opposite sides so the descent turns twice between doors.
 pub(in crate::quarters) fn alley(seed: u32, rise: f32, distant: bool) -> Quarter {
-	let mut q = Quarter::default();
-	q.lowest_floor = rise.min(0.);
+	let mut q = terraces(rise);
 	let hash = SeededHash::new(seed);
 	let hand = if hash.unit(170) < 0.5 { 1. } else { -1. };
-	let flags = Finish::StreetFlags.tint(0xc8976a);
+
 	let mut homes = Vec::with_capacity(18);
 	for end in [-1., 1.] {
 		let y = if end < 0. { 0. } else { rise };
 		let z = Housing::LANDING * end;
-		q.block(v(0., y - 1.6, z), v(48., 3.2, 32. - Housing::RAMP), flags);
-		q.block(v(0., y - 0.56, end * 33.5), v(4.6, 1.12, 3.4), flagstone(0xc6946b));
 		let first = homes.len();
 		for inner in [false, true] {
 			let xs: &[f32] =
@@ -129,14 +126,6 @@ pub(in crate::quarters) fn alley(seed: u32, rise: f32, distant: bool) -> Quarter
 		let base = v(side * 15.7, rise * 0.5 + rise.abs() * 0.5, 0.);
 		q.section(base, 0., |q| yard(q, side, side == hand, distant));
 	}
-	let run = 2. * Housing::RAMP;
-	let pitch = Quat::from_rotation_x(-rise.atan2(run));
-	q.rot(
-		v(0., rise * 0.5, 0.) - pitch * Vec3::Y * 0.72,
-		v(48., 1.44, run.hypot(rise) + 0.03),
-		pitch,
-		flags,
-	);
 	render(&mut q, seed, distant, homes);
 	q
 }
@@ -242,4 +231,25 @@ fn render(q: &mut Quarter, seed: u32, distant: bool, homes: Vec<Home>) {
 	if !distant {
 		q.hollow = Some(plan);
 	}
+}
+
+pub(super) fn terraces(rise: f32) -> Quarter {
+	let mut q = Quarter { lowest_floor: rise.min(0.), ..Quarter::default() };
+	let flags = Finish::StreetFlags.tint(0xc8976a);
+	for end in [-1., 1.] {
+		let y = if end < 0. { 0. } else { rise };
+		let z = Housing::LANDING * end;
+		q.block(v(0., y - 1.6, z), v(48., 3.2, 32. - Housing::RAMP), flags);
+		q.block(v(0., y - 0.56, end * 33.5), v(4.6, 1.12, 3.4), flagstone(0xc6946b));
+	}
+	let run = 2. * Housing::RAMP;
+	let pitch = Quat::from_rotation_x(-rise.atan2(run));
+	q.rot(
+		v(0., rise * 0.5, 0.) - pitch * Vec3::Y * 0.72,
+		v(48., 1.44, run.hypot(rise) + 0.03),
+		pitch,
+		flags,
+	);
+
+	q
 }

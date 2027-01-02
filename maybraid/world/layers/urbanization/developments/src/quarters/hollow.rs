@@ -12,6 +12,7 @@ mod confluence;
 mod house;
 pub(super) mod lanes;
 mod lodge;
+pub(super) mod medina;
 pub(super) mod pebble;
 pub use pebble::RiverHouse;
 mod ridge;
@@ -60,7 +61,12 @@ enum Exit {
 impl Home {
 	fn lofts(self, hash: SeededHash) -> (u8, f32) {
 		let (n, rise) = self.style.map_or((1, FLOOR), |style| style.lofts(hash));
-		(if self.raised { 1 } else { self.loft_count.unwrap_or(n) }, rise)
+		// Each inhabited flight has sixteen steps. A tall single-storey
+		// ridge roof can exceed their rise budget when repeated vertically.
+		if let Some(count) = self.loft_count {
+			return (count, rise.min(3.04));
+		}
+		(if self.raised { 1 } else { n }, rise)
 	}
 	fn world(self, x: f32, y: f32, z: f32) -> Vec3 {
 		self.at + Quat::from_rotation_y(self.yaw) * v(x * self.side, y, z)

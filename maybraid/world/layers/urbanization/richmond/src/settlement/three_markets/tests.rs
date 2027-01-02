@@ -22,7 +22,7 @@ fn seeded_blocks_have_clear_street_access() -> anyhow::Result<()> {
 		let cells = city.cells();
 		assert_eq!(city.members().count(), repeat.members().count());
 		let mut bounds: Vec<Strip> = vec![];
-		let mut seen = [0; 5];
+		let mut seen = [0; 6];
 		for (site, again) in cells.iter().zip(repeat.cells()) {
 			assert_eq!(site.0, again.0);
 			let QuarterKind::Housing(kind) = site.0.kind else { continue };
@@ -33,6 +33,7 @@ fn seeded_blocks_have_clear_street_access() -> anyhow::Result<()> {
 				Housing::RentalCourt => 2,
 				Housing::Arcade => 3,
 				Housing::Alley(_) => 4,
+				Housing::Medina(_) => 5,
 			}] += 1;
 			let (sin, cos) = site.0.yaw.sin_cos();
 			let axis = Vec2::new(sin, cos);

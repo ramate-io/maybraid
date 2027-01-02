@@ -118,6 +118,8 @@ pub(super) fn fit<G: RichmondGround>(
 						Housing::Arcade
 					} else if density > 0.52 && h.unit(2) < (density - 0.40) * 1.25 {
 						Housing::PalmRow
+					} else if route != Route::Lane && density > 0.17 && h.unit(6) < 0.65 {
+						Housing::Medina(0)
 					} else if density > 0.19 && h.unit(5) < alley_share {
 						// Sample the second landing after the lot clears the other claims.
 						Housing::Alley(0)
@@ -170,11 +172,13 @@ fn claim<G: RichmondGround>(
 		return false;
 	}
 	let params = PadParams { berm: 0., ease: 5., round: 1. };
-	let (kind, pad) = if let QuarterKind::Housing(Housing::Alley(_)) = kind {
+	let (kind, pad) = if let QuarterKind::Housing(form @ (Housing::Alley(_) | Housing::Medina(_))) =
+		kind
+	{
 		let out = Vec2::new(yaw.sin(), yaw.cos());
 		let rear = center + out * Housing::LANDING;
 		let Some(y) = height(ground, rear) else { return false };
-		let alley = Housing::alley(y + 1.6 - level);
+		let alley = form.terraced(y + 1.6 - level);
 		let back = level + alley.rear_rise();
 		let size = Vec2::new(half.x, half.y - Housing::LANDING);
 		let mut pad =
