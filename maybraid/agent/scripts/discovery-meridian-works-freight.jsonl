@@ -1,0 +1,31 @@
+# Meridian Works, MAYBRAID_MERIDIAN_WORKS=42. Requires MAYBRAID_AGENT_DIAGNOSTICS=1.
+# Follow the freight line from The Fold down into the cutting, beneath both footbridges,
+# up the incline and through the freight gate into the launch vault.
+{"cmd":"start","xz":[-10044.52,18556.73]}
+{"cmd":"console","line":"diagnostics health 1000000"}
+{"cmd":"console","line":"sky noon"}
+{"cmd":"wait","secs":15}
+{"cmd":"scenario","name":"discovery-meridian-works-freight","mark":"start"}
+{"cmd":"goto","xz":[-10008.72,18556.73],"radius":3.0,"timeout":46,"sprint":true}
+{"cmd":"goto","xz":[-9994.72,18556.73],"radius":1.5,"timeout":24,"sprint":false}
+{"cmd":"goto","xz":[-9987.52,18556.73],"radius":1.5,"timeout":17,"sprint":false}
+{"cmd":"goto","xz":[-9987.52,18510.73],"radius":3.0,"timeout":56,"sprint":true}
+{"cmd":"goto","xz":[-9983.52,18508.73],"radius":1.5,"timeout":15,"sprint":false}
+{"cmd":"goto","xz":[-9979.52,18508.73],"radius":1.5,"timeout":15,"sprint":false}
+{"cmd":"goto","xz":[-9937.52,18508.73],"radius":3.0,"timeout":52,"sprint":true}
+{"cmd":"goto","xz":[-9921.52,18508.73],"radius":1.5,"timeout":26,"sprint":false}
+{"cmd":"goto","xz":[-9841.52,18508.73],"radius":3.0,"timeout":90,"sprint":true}
+{"cmd":"goto","xz":[-9761.52,18508.73],"radius":3.0,"timeout":90,"sprint":true}
+{"cmd":"goto","xz":[-9696.52,18508.73],"radius":3.0,"timeout":75,"sprint":true}
+{"cmd":"goto","xz":[-9631.52,18508.73],"radius":3.0,"timeout":75,"sprint":true}
+{"cmd":"goto","xz":[-9589.52,18508.73],"radius":3.0,"timeout":52,"sprint":true}
+{"cmd":"goto","xz":[-9581.52,18510.73],"radius":1.5,"timeout":18,"sprint":false}
+{"cmd":"goto","xz":[-9559.52,18484.73],"radius":3.0,"timeout":44,"sprint":true}
+{"cmd":"goto","xz":[-9511.52,18484.73],"radius":3.0,"timeout":58,"sprint":true}
+{"cmd":"goto","xz":[-9481.52,18484.73],"radius":1.5,"timeout":40,"sprint":false}
+{"cmd":"goto","xz":[-9477.52,18484.73],"radius":1.5,"timeout":15,"sprint":false}
+{"cmd":"goto","xz":[-9477.52,18510.73],"radius":1.5,"timeout":36,"sprint":false}
+{"cmd":"goto","xz":[-9409.52,18510.73],"radius":3.0,"timeout":78,"sprint":true}
+{"cmd":"wait","secs":1}
+{"cmd":"scenario","name":"discovery-meridian-works-freight","mark":"end"}
+{"cmd":"quit"}

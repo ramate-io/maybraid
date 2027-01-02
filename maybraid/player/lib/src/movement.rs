@@ -21,7 +21,8 @@ pub(crate) fn ensure_movement_states(
 	>,
 ) {
 	for entity in &bodies {
-		commands.entity(entity).insert(MovementState::seeded(entity.to_bits()));
+		// A resident can stream out in the same frame it first appears.
+		commands.entity(entity).try_insert(MovementState::seeded(entity.to_bits()));
 	}
 }
 

@@ -20,6 +20,7 @@ mod rooms;
 mod stairs;
 pub(super) mod water;
 pub use water::Waterfront;
+pub(super) mod works;
 const FLOOR: f32 = 2.88;
 const INK: u32 = alloy(0x1f3039);
 const JADE: u32 = glaze(0x226264);

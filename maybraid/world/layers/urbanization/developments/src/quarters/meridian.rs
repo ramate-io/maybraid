@@ -41,12 +41,22 @@ pub enum MeridianVault {
 impl Quarter {
 	pub fn meridian(seed: u32, vault: MeridianVault) -> Self {
 		let mut q = Self::default();
-		build(&mut q, seed, vault);
+		build(&mut q, seed, vault, false);
 		q
 	}
 }
 
-fn build(q: &mut Quarter, seed: u32, vault: MeridianVault) {
+/// Local X of the freight gate opened for Meridian Works.
+pub(super) const FREIGHT_GATE: f32 = -26.;
+
+/// The long vault with a freight gate in the front parapet.
+pub(super) fn gated(seed: u32) -> Quarter {
+	let mut q = Quarter::default();
+	build(&mut q, seed, MeridianVault::Long, true);
+	q
+}
+
+fn build(q: &mut Quarter, seed: u32, vault: MeridianVault, gate: bool) {
 	let plan = MeridianPlan::new(seed, vault);
 	q.public_walk = Some([v(0., DECK, 56.), v(0., DECK, -44.)]);
 	let dx = plan.offset();
@@ -54,7 +64,7 @@ fn build(q: &mut Quarter, seed: u32, vault: MeridianVault) {
 	let bays = plan.bays();
 	q.section(Vec3::Y * DECK, 0., |q| {
 		q.block(v(0., -7., -11. - dz * 0.5), v(96. + 2. * dx, 14., 86. + dz), basalt(0x75635c));
-		vault::build(q, plan, vault);
+		vault::build(q, plan, vault, gate);
 		for side in [-1., 1.] {
 			q.section(Vec3::X * (side * dx), 0., |q| gallery::customs(q, side));
 		}
@@ -133,6 +143,13 @@ fn build(q: &mut Quarter, seed: u32, vault: MeridianVault) {
 		});
 	}
 	q.ports = Some(Box::new(plan));
+}
+
+/// A docked hull for the assembly cradles of Meridian Works.
+pub(super) fn cradle_ship(q: &mut Quarter, class: u8, dye: usize) {
+	let class =
+		[vessel::Class::Courier, vessel::Class::Ferry, vessel::Class::Hauler][class as usize % 3];
+	vessel::build(q, class, dye % 4);
 }
 
 // Docked and airborne craft share a long spine, recessed cabin,

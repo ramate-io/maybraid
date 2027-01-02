@@ -819,7 +819,7 @@ fn stream(
 		let at = site.transform();
 		let local = at.rotation.inverse() * (eye - at.translation);
 		let (distance, radius) = site.demand(eye);
-		let housing = matches!(plan.kind, QuarterKind::Housing(_));
+		let housing = matches!(plan.kind, QuarterKind::Housing(h) if h.presented() == plan.kind);
 		let mut replace = None;
 		if let Some(mut district) = existing {
 			if distance > radius + 100. {
@@ -857,7 +857,7 @@ fn stream(
 	let _admit = bevy::log::tracing::info_span!("district_admit").entered();
 	let plan = &site.0;
 	if let QuarterKind::Housing(block) = plan.kind {
-		if best >= 79. {
+		if best >= 79. && block.presented() == plan.kind {
 			let material = skyline_material.get_or_insert_with(|| {
 				kit.smooth.add(StandardMaterial { perceptual_roughness: 0.96, ..default() })
 			});
@@ -880,7 +880,11 @@ fn stream(
 	}
 	let mut q = site.generate();
 	let mut district = District::default();
-	let root = kit.place(&mut commands, at, &q, plan.kind, &mut district.palette);
+	let kind = match plan.kind {
+		QuarterKind::Housing(h) => h.presented(),
+		kind => kind,
+	};
+	let root = kit.place(&mut commands, at, &q, kind, &mut district.palette);
 	commands.entity(root).insert(ChildOf(owner));
 	// The exterior bake inspects Hollow. Move the plans only after placing it.
 	district.take_plans(&mut q);
@@ -932,9 +936,9 @@ fn stream(
 	if let Some(plan) = district.ports.as_deref() {
 		port::cover(&mut commands, &mut kit, root, *plan);
 	}
-	planting::place(&mut commands, root, at, plan.kind, &q);
+	planting::place(&mut commands, root, at, kind, &q);
 	district.storeys.add(root, &q);
-	residents::populate(&mut commands, root, at, plan.kind, plan.seed, q);
+	residents::populate(&mut commands, root, at, kind, plan.seed, q);
 	district.root = Some(root);
 	district.select_interiors(&mut commands, &mut kit, at, local);
 	district.storeys.update(&mut commands, root, at, local, plan.seed);

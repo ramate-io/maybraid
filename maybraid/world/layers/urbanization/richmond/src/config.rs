@@ -53,6 +53,8 @@ pub struct DevelopmentConfig {
 	pub skybridge_bazaar_weight: f32,
 	/// Relative kind weight after a cell passes occupancy.
 	pub old_city_market_weight: f32,
+	/// Opt-in Meridian Works study on the same reserved site.
+	pub meridian_works: Option<u32>,
 }
 
 impl Default for DevelopmentConfig {
@@ -74,6 +76,7 @@ impl Default for DevelopmentConfig {
 			wizards_tower_weight: 1.0,
 			skybridge_bazaar_weight: 1.0,
 			old_city_market_weight: 1.0,
+			meridian_works: None,
 		}
 	}
 }
