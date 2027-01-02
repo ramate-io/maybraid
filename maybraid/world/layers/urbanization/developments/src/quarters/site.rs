@@ -22,6 +22,9 @@ impl QuarterKind {
 			Self::Sanctuary => Some(super::sanctuary::entrance(seed)),
 			Self::Raincourt => Some(Vec2::new(0., -46.)),
 			Self::Halles => self.street_entrance(true),
+			Self::SpireCourt(_) | Self::HangingCloisters(_) | Self::Garth(_) => {
+				super::garth::entrance(self, seed)
+			}
 			_ => None,
 		}
 	}
@@ -54,6 +57,9 @@ impl QuarterKind {
 			Self::Eclipse => Vec2::splat(66.),
 			Self::PalmCourt | Self::LoomGate | Self::BlackWeir => Vec2::splat(84.),
 			Self::OldCity => Vec2::new(29., 51.),
+			Self::SpireCourt(_) | Self::HangingCloisters(_) | Self::Garth(_) => {
+				super::garth::reservation(self)
+			}
 		}
 	}
 	/// Earthwork also reserves the planted banks, gate stairs and landings
@@ -75,6 +81,9 @@ impl QuarterKind {
 			| Self::LoomGate
 			| Self::BlackWeir
 			| Self::Housing(_)
+			| Self::SpireCourt(_)
+			| Self::HangingCloisters(_)
+			| Self::Garth(_)
 			| Self::OldCity => self.foundation(),
 		}
 	}

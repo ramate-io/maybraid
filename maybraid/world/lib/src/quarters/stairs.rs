@@ -41,6 +41,7 @@ pub(super) fn tread(q: &Quarter, part: &Instance) -> bool {
 		Stairs::Court { .. } => s == Vec3::new(1.98, 0.192, 0.30),
 		Stairs::Shop { .. } => s == Vec3::new(1.45, 0.21, 5.03 / 21.),
 		Stairs::Drum => false,
+		Stairs::Flight(..) => part.form == Form::Block && s.y == Stairs::FLIGHT_TREAD,
 	}
 }
 
@@ -80,6 +81,9 @@ fn shapes(l: Landing) -> Vec<Shape> {
 			}
 		}
 		Stairs::Drum => {}
+		Stairs::Flight(run, width, _) => {
+			ramp(&mut parts, Vec3::ZERO, v(0., h, run), width);
+		}
 	}
 	parts
 }
@@ -154,6 +158,7 @@ fn path(l: Landing) -> Vec<Vec3> {
 			]
 		}
 		Stairs::Crossing => vec![v(1.5, h, 0.), v(5.5, h, 0.), v(5.5, 0., 11.1), v(3., 0., 11.1)],
+		Stairs::Flight(run, ..) => vec![v(0., h, run + 1.), v(0., 0., -1.)],
 		Stairs::Drum => {
 			let mut p = vec![v(0., h, 0.84)];
 			for j in (0..=24).rev() {
@@ -188,6 +193,9 @@ impl Storeys {
 		self.last = None;
 	}
 	fn connected(&self, l: Landing) -> bool {
+		if let Stairs::Flight(.., patrol) = l.stairs {
+			return patrol;
+		}
 		l.stairs == Stairs::Crossing
 			|| (l.level + 1 < l.levels
 				&& self.pages.iter().any(|(_, upper)| {
@@ -511,6 +519,7 @@ mod tests {
 					Stairs::Crossing => {
 						add(Form::Block, Vec3::Y * (rise - 0.14), Vec3::new(27., 0.28, 4.04))
 					}
+					Stairs::Flight(..) => {}
 					Stairs::Drum => {
 						add(Form::Frustum(1000), Vec3::NEG_Y * 0.13, Vec3::new(1.94, 0.26, 1.94))
 					}

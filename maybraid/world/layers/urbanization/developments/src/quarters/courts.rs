@@ -23,6 +23,7 @@ pub use outlying::{Outbuilding, Outlying};
 #[derive(Debug, Clone, Copy)]
 pub enum MarketPlot {
 	Commons(Commons),
+	Garth(super::GarthPlot),
 	HallApron { yaw: f32 },
 	Verge(Verge),
 	Square(MarketSquare),
@@ -37,6 +38,7 @@ impl MarketPlot {
 	pub fn build(self, q: &mut Quarter, iron: bool) {
 		match self {
 			Self::Square(square) => square.build(q),
+			Self::Garth(plot) => plot.build(q),
 			Self::Commons(plot) => plot.build(q),
 			Self::HallApron { yaw } => q.section(Vec3::ZERO, yaw, commons::hall_apron),
 			Self::Verge(plot) => plot.build(q),

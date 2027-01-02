@@ -241,7 +241,9 @@ pub(super) fn populate(
 	for (i, at) in points.into_iter().enumerate() {
 		let label = match (kind, i) {
 			(QuarterKind::Exchange | QuarterKind::IronHall, 2) => DiscoverablePlaceLabel::Stall,
-			(QuarterKind::Sanctuary, 4) => DiscoverablePlaceLabel::Sanctum,
+			(QuarterKind::Sanctuary | QuarterKind::SpireCourt(_), 4) => {
+				DiscoverablePlaceLabel::Sanctum
+			}
 			(QuarterKind::PalmCourt, 4) => DiscoverablePlaceLabel::Highrise,
 			_ => DiscoverablePlaceLabel::Storey,
 		};

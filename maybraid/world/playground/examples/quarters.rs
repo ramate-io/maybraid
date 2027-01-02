@@ -695,6 +695,9 @@ fn compose(
 			QuarterKind::Bourse
 			| QuarterKind::IronHall
 			| QuarterKind::Housing(_)
+			| QuarterKind::SpireCourt(_)
+			| QuarterKind::HangingCloisters(_)
+			| QuarterKind::Garth(_)
 			| QuarterKind::Halles
 			| QuarterKind::Fold
 			| QuarterKind::Raincourt => (21636., 20792., -std::f32::consts::FRAC_PI_2),

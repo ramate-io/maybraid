@@ -75,6 +75,7 @@ pub enum SettlementCell {
 #[derive(Clone, Debug)]
 pub enum Connectivity {
 	Avenue { path: std::sync::Arc<[Vec3]>, half_width: f32 },
+	Garth(urbanization_developments::quarters::GarthWorks),
 	Footpaths(std::sync::Arc<[Vec<Vec3>]>),
 	Street { path: [Vec3; 4] },
 	Perimeter(urbanization_developments::quarters::Promenade),
@@ -154,6 +155,7 @@ impl DistrictSite {
 				q.pave_avenue(&local, *half_width);
 			}
 			SettlementCell::Connectivity(Connectivity::Perimeter(walk)) => walk.build(&mut q),
+			SettlementCell::Connectivity(Connectivity::Garth(works)) => works.build(&mut q),
 			SettlementCell::Connectivity(Connectivity::Footpaths(trails)) => {
 				let origin = Vec3::new(self.0.center.x, self.0.pad.height, self.0.center.y);
 				let inverse = self.transform().rotation.inverse();
@@ -180,6 +182,14 @@ impl DistrictSite {
 		q
 	}
 
+	/// Only developments swap to a distant silhouette.
+	pub fn skyline_reach(&self) -> Option<f32> {
+		match self.1 {
+			SettlementCell::Development => self.0.kind.skyline_reach(),
+			_ => None,
+		}
+	}
+
 	/// Distance to the circulation corridor, even if its origin lies outside
 	/// the viewing radius. Smaller housing groups fade before major landmarks.
 	pub fn demand(&self, eye: Vec3) -> (f32, f32) {
@@ -199,7 +209,20 @@ impl DistrictSite {
 			SettlementCell::Connectivity(
 				Connectivity::Perimeter(_) | Connectivity::Footpaths(_),
 			) => (p.distance(self.0.center), 700.),
-			SettlementCell::Development => (p.distance(self.0.center), 700.),
+			SettlementCell::Connectivity(Connectivity::Garth(works)) => {
+				let path = works.path();
+				let local = p - self.0.center;
+				let mut distance = path.first().map_or(f32::INFINITY, |a| a.xz().distance(local));
+				for [a, b] in path.array_windows() {
+					let d = b.xz() - a.xz();
+					let t = ((local - a.xz()).dot(d) / d.length_squared().max(0.001)).clamp(0., 1.);
+					distance = distance.min(local.distance(a.xz() + d * t));
+				}
+				(distance, works.horizon())
+			}
+			SettlementCell::Development => {
+				(p.distance(self.0.center), self.0.kind.skyline_horizon())
+			}
 			SettlementCell::Liminal(_) => (p.distance(self.0.center), 530.),
 			SettlementCell::Connectivity(Connectivity::Street { path }) => {
 				let a = path[0].xz();

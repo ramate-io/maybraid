@@ -56,6 +56,9 @@ impl<G: RichmondGround> hcsg::GenerationScheme for Settlement<G> {
 			if let Some((cell, seed)) = crate::developments::site::city_site(&config, &authored) {
 				let bounds = crate::column_bounds(cell);
 				let mut ground = GroundCells::<G>::generate(cx, bounds);
+				if let (None, Some(study)) = (config.three_markets, config.garden_of_spires) {
+					return garden_of_spires::fit(study, &mut ground).map(|city| (city, bounds));
+				}
 				return three_markets::fit(seed, &mut ground).map(|city| (city, bounds));
 			}
 		}

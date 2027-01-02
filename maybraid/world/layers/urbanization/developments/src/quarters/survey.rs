@@ -216,6 +216,10 @@ impl Survey {
 		}
 		supported.then_some(()).ok_or(None)
 	}
+	/// Why a walker cannot stand at `at`, for diagnostics.
+	pub fn obstruction(&self, at: Vec3) -> Option<Instance> {
+		self.check(at).err().flatten().copied()
+	}
 	#[cfg(test)]
 	pub(super) fn probe(&self, at: Vec3) {
 		match self.check(at) {

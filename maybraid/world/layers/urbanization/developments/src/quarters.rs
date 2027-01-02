@@ -18,6 +18,12 @@ pub use courts::{
 mod eclipse;
 mod fold;
 mod furniture;
+mod garth;
+pub use garth::{
+	CloisterForm, CloisterSite, Envelope, GarthContract, GarthPlot, GarthPlotKind, GarthRoom,
+	GarthRooms, GarthRoute, GarthWorks, Gate, GateRole, Precinct, PrecinctUse, SpireForm,
+	SpirePlot, SpireRank, SpireSite, StreetStyle, WorksEnd,
+};
 mod hall;
 mod hollow;
 mod housing;
@@ -76,6 +82,12 @@ pub enum QuarterKind {
 	IronHall,
 	/// Infill developments selected by the containing settlement.
 	Housing(Housing),
+	/// Inhabited temple landmark with a climbable crown gallery.
+	SpireCourt(SpireSite),
+	/// Terraced gardens and galleries over a lower street.
+	HangingCloisters(CloisterSite),
+	/// Ordinary precincts of a temple city.
+	Garth(Precinct),
 }
 
 impl QuarterKind {
@@ -228,6 +240,13 @@ pub enum Stairs {
 	Shop { width: f32 },
 	Crossing,
 	Drum,
+	Flight(f32, f32, bool),
+}
+
+impl Stairs {
+	// `Flight(run, width, patrol)` climbs from the landing toward local +Z.
+	/// Thickness marking the visual treads of a [`Stairs::Flight`].
+	pub const FLIGHT_TREAD: f32 = 0.2371;
 }
 
 #[derive(Debug, Default, PartialEq)]
@@ -258,6 +277,7 @@ pub struct Quarter {
 	pub ring: Option<RingPlan>,
 	pub overhang: Option<OverhangPlan>,
 	pub hollow: Option<HollowPlan>,
+	pub garth: Option<Box<GarthRooms>>,
 	pub waterfront: Option<Waterfront>,
 	pub river_house: Option<RiverHouse>,
 	origin: Vec3,
@@ -439,6 +459,9 @@ impl Quarter {
 		let mut q = Self::default();
 		match kind {
 			QuarterKind::Housing(block) => return block.build(seed, false),
+			QuarterKind::SpireCourt(_)
+			| QuarterKind::HangingCloisters(_)
+			| QuarterKind::Garth(_) => return garth::build(kind, seed),
 			QuarterKind::Fold => fold::build(&mut q, seed),
 			QuarterKind::Halles => return Self::ring(RingPlan::new(seed)),
 			QuarterKind::Bourse => bourse::build(&mut q, seed),

@@ -2,6 +2,7 @@
 mod arcade;
 mod district;
 mod earth;
+mod garth;
 mod giwa;
 pub mod lod;
 mod palm;
@@ -315,6 +316,9 @@ impl Kit<'_> {
 					| QuarterKind::Eclipse
 					| QuarterKind::Sanctuary
 					| QuarterKind::Housing(_)
+					| QuarterKind::SpireCourt(_)
+					| QuarterKind::HangingCloisters(_)
+					| QuarterKind::Garth(_)
 					| QuarterKind::Halles
 					| QuarterKind::Bourse
 					| QuarterKind::IronHall
@@ -404,6 +408,7 @@ pub enum Address {
 	Ring(RingRoom),
 	Overhang(Wing),
 	Hollow(HollowRoom),
+	Garth(urbanization_developments::quarters::GarthRoom),
 }
 
 #[derive(Default, Component)]
@@ -422,6 +427,7 @@ pub struct District {
 	pub ring: Option<RingPlan>,
 	pub overhang: Option<OverhangPlan>,
 	pub hollow: Option<HollowPlan>,
+	pub garth: Option<Box<urbanization_developments::quarters::GarthRooms>>,
 	pub floors: HashMap<Address, Entity>,
 	pub storeys: stairs::Storeys,
 }
@@ -448,6 +454,7 @@ impl District {
 		self.ring = q.ring.take();
 		self.overhang = q.overhang.take();
 		self.hollow = q.hollow.take();
+		self.garth = q.garth.take();
 	}
 
 	pub fn select_interiors(
@@ -460,7 +467,7 @@ impl District {
 		let Some(root) = self.root else {
 			return;
 		};
-		let selected: Vec<Address> = if let Some(plan) = self.weir.as_ref() {
+		let mut selected: Vec<Address> = if let Some(plan) = self.weir.as_ref() {
 			let previous: Vec<_> = self
 				.floors
 				.keys()
@@ -545,6 +552,14 @@ impl District {
 		} else {
 			Vec::new()
 		};
+		if let Some(plan) = &self.garth {
+			let previous: Vec<_> = self
+				.floors
+				.keys()
+				.filter_map(|id| if let Address::Garth(k) = id { Some(*k) } else { None })
+				.collect();
+			selected.extend(plan.select(eye, &previous).into_iter().map(Address::Garth));
+		}
 		self.floors.retain(|id, entity| {
 			if selected.contains(id) {
 				return true;
@@ -569,6 +584,10 @@ impl District {
 				}
 				Address::Fold(key) => {
 					let Some(plan) = &self.fold else { continue };
+					plan.detail(key)
+				}
+				Address::Garth(key) => {
+					let Some(plan) = &self.garth else { continue };
 					plan.detail(key)
 				}
 				Address::Hollow(key) => {
@@ -819,7 +838,7 @@ fn stream(
 		let at = site.transform();
 		let local = at.rotation.inverse() * (eye - at.translation);
 		let (distance, radius) = site.demand(eye);
-		let housing = matches!(plan.kind, QuarterKind::Housing(_));
+		let reach = site.skyline_reach();
 		let mut replace = None;
 		if let Some(mut district) = existing {
 			if distance > radius + 100. {
@@ -833,9 +852,9 @@ fn stream(
 					district.storeys.update(&mut commands, root, at, local, plan.seed);
 				}
 			}
-			if !housing
-				|| (district.skyline && distance >= 79.)
-				|| (!district.skyline && distance <= 105.)
+			let Some(reach) = reach else { continue };
+			if (district.skyline && distance >= reach)
+				|| (!district.skyline && distance <= reach + 26.)
 			{
 				continue;
 			}
@@ -856,12 +875,12 @@ fn stream(
 	}
 	let _admit = bevy::log::tracing::info_span!("district_admit").entered();
 	let plan = &site.0;
-	if let QuarterKind::Housing(block) = plan.kind {
-		if best >= 79. {
+	if let Some(reach) = site.skyline_reach() {
+		if best >= reach {
 			let material = skyline_material.get_or_insert_with(|| {
 				kit.smooth.add(StandardMaterial { perceptual_roughness: 0.96, ..default() })
 			});
-			let mesh = skyline::mesh(block.skyline(plan.seed));
+			let mesh = skyline::mesh(plan.kind.skyline(plan.seed).unwrap_or_default());
 			let root = commands
 				.spawn((
 					ChildOf(owner),

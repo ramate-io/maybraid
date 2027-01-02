@@ -223,8 +223,11 @@ pub(crate) fn city_site(
 	config: &DevelopmentConfig,
 	authored: &AuthoredDevelopments,
 ) -> Option<(Aabb3d, u32)> {
-	let seed = config.three_markets?;
-	let cell = crate::settlement::three_markets::reservation();
+	let (cell, seed) = match (config.three_markets, config.garden_of_spires) {
+		(Some(seed), _) => (crate::settlement::three_markets::reservation(), seed),
+		(None, Some(_)) => (crate::settlement::garden_of_spires::reservation(), 0),
+		(None, None) => return None,
+	};
 	(config.sites == DevelopmentSites::Urbanization && authored.overlapping(cell).next().is_none())
 		.then_some((cell, seed))
 }
