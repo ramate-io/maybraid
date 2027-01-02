@@ -4,6 +4,7 @@
 use super::*;
 use crate::{OldCityMarket, SiteGround};
 use bevy_math::{vec2, vec3 as v, Vec2, Vec3Swizzles};
+pub(super) mod block;
 #[cfg(test)]
 mod checks;
 pub(super) mod chime;
@@ -11,10 +12,12 @@ mod confluence;
 mod house;
 pub(super) mod lanes;
 mod lodge;
+pub(super) mod medina;
 pub(super) mod pebble;
 pub use pebble::RiverHouse;
 mod ridge;
 mod rooms;
+mod stairs;
 pub(super) mod water;
 pub use water::Waterfront;
 const FLOOR: f32 = 2.88;
@@ -46,6 +49,7 @@ struct Home {
 	court: f32,
 	/// East Ridge puts the garden and its outlet on the residential floor.
 	raised: bool,
+	loft_count: Option<u8>,
 	bridge: Option<HollowRoom>,
 	alley: Option<Exit>,
 }
@@ -58,6 +62,11 @@ enum Exit {
 impl Home {
 	fn lofts(self, hash: SeededHash) -> (u8, f32) {
 		let (n, rise) = self.style.map_or((1, FLOOR), |style| style.lofts(hash));
+		// Each inhabited flight has sixteen steps. A tall single-storey
+		// ridge roof can exceed their rise budget when repeated vertically.
+		if let Some(count) = self.loft_count {
+			return (count, rise.clamp(2.72, 3.04));
+		}
 		(if self.raised { 1 } else { n }, rise)
 	}
 	fn world(self, x: f32, y: f32, z: f32) -> Vec3 {
@@ -97,9 +106,9 @@ impl HollowPlan {
 	pub fn seed(&self) -> u32 {
 		self.seed
 	}
-	/// Single-storey shops, shops with one loft, shops with two lofts.
-	pub fn storeys(&self) -> [usize; 3] {
-		let mut counts = [0; 3];
+	/// Number of addresses with zero through four lofts.
+	pub fn storeys(&self) -> [usize; 5] {
+		let mut counts = [0; 5];
 		for id in self.rooms() {
 			let n = self.home(id).lofts(self.hash(id)).0;
 			counts[n as usize] += 1;
@@ -223,6 +232,7 @@ pub(super) fn build(
 				} else {
 					mixed.then(|| houses::Style::at(h, i, b.center_xz.x, b.center_xz.y))
 				},
+				loft_count: None,
 				raised: east && h.unit(30) < 0.73,
 				at: v(b.center_xz.x, b.ground_height, b.center_xz.y),
 				yaw: b.yaw,

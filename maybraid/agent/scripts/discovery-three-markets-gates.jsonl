@@ -1,0 +1,166 @@
+{"cmd":"start","xz":[-9909.0,18415.16]}
+{"cmd":"console","line":"diagnostics health 1000000"}
+{"cmd":"console","line":"sky noon"}
+{"cmd":"wait","secs":15}
+{"cmd":"scenario","name":"discovery-three-markets-gates","mark":"start"}
+{"cmd":"console","line":"diagnostics view -1.596378 -0.14"}
+{"cmd":"goto","xz":[-9893.25,18415.563],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.596441 -0.14"}
+{"cmd":"goto","xz":[-9877.5,18415.967],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.596468 -0.14"}
+{"cmd":"goto","xz":[-9858.3,18416.46],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view 3.081579 -0.14"}
+{"cmd":"goto","xz":[-9858.468,18419.256],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view 3.116098 -0.14"}
+{"cmd":"goto","xz":[-9858.584,18423.805],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view 3.116098 -0.14"}
+{"cmd":"goto","xz":[-9859.145,18445.798],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -0.025495 -0.14"}
+{"cmd":"goto","xz":[-9858.584,18423.805],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -0.025495 -0.14"}
+{"cmd":"goto","xz":[-9858.468,18419.256],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -0.060014 -0.14"}
+{"cmd":"goto","xz":[-9858.3,18416.46],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.596238 -0.14"}
+{"cmd":"goto","xz":[-9846.0,18416.773],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.596378 -0.14"}
+{"cmd":"goto","xz":[-9830.25,18417.176],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.596441 -0.14"}
+{"cmd":"goto","xz":[-9814.5,18417.58],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.596441 -0.14"}
+{"cmd":"goto","xz":[-9798.75,18417.984],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.596378 -0.14"}
+{"cmd":"goto","xz":[-9783.0,18418.387],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.596378 -0.14"}
+{"cmd":"goto","xz":[-9767.25,18418.79],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.596378 -0.14"}
+{"cmd":"goto","xz":[-9751.5,18419.193],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.596505 -0.14"}
+{"cmd":"goto","xz":[-9735.75,18419.598],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.596315 -0.14"}
+{"cmd":"goto","xz":[-9720.0,18420.0],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view 3.141593 -0.14"}
+{"cmd":"goto","xz":[-9720.0,18435.273],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view 3.141593 -0.14"}
+{"cmd":"goto","xz":[-9720.0,18450.545],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view 3.141593 -0.14"}
+{"cmd":"goto","xz":[-9720.0,18465.818],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view 3.141593 -0.14"}
+{"cmd":"goto","xz":[-9720.0,18481.092],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view 3.141593 -0.14"}
+{"cmd":"goto","xz":[-9720.0,18496.363],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view 3.141593 -0.14"}
+{"cmd":"goto","xz":[-9720,18508],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.570796 -0.14"}
+{"cmd":"goto","xz":[-9715.8,18508.0],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.570796 -0.14"}
+{"cmd":"goto","xz":[-9707.75,18508.0],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.570796 -0.14"}
+{"cmd":"goto","xz":[-9702.75,18508.0],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view 1.570796 -0.14"}
+{"cmd":"goto","xz":[-9707.75,18508.0],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view 1.570796 -0.14"}
+{"cmd":"goto","xz":[-9715.8,18508.0],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view 1.570796 -0.14"}
+{"cmd":"goto","xz":[-9720,18508],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view 3.141593 -0.14"}
+{"cmd":"goto","xz":[-9720.0,18526.91],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view 3.141593 -0.14"}
+{"cmd":"goto","xz":[-9720.0,18542.184],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view 3.141593 -0.14"}
+{"cmd":"goto","xz":[-9720.0,18557.455],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view 3.141593 -0.14"}
+{"cmd":"goto","xz":[-9720.0,18572.727],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view 3.141593 -0.14"}
+{"cmd":"goto","xz":[-9720.0,18588.0],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view 3.141593 -0.14"}
+{"cmd":"goto","xz":[-9720,18600],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view 3.141593 -0.14"}
+{"cmd":"goto","xz":[-9720,18610],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view 3.141593 -0.14"}
+{"cmd":"goto","xz":[-9720,18620],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view 3.141593 -0.14"}
+{"cmd":"goto","xz":[-9720,18630],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view 3.141593 -0.14"}
+{"cmd":"goto","xz":[-9720,18640],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view 3.141593 -0.14"}
+{"cmd":"goto","xz":[-9720,18650],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view 3.141593 -0.14"}
+{"cmd":"goto","xz":[-9720,18660],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view 3.141593 -0.14"}
+{"cmd":"goto","xz":[-9720,18670],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view 3.141593 -0.14"}
+{"cmd":"goto","xz":[-9720,18680],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view 3.141593 -0.14"}
+{"cmd":"goto","xz":[-9720,18690],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view 3.141593 -0.14"}
+{"cmd":"goto","xz":[-9720,18700],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view 3.141593 -0.14"}
+{"cmd":"goto","xz":[-9720,18710],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view 3.141593 -0.14"}
+{"cmd":"goto","xz":[-9720,18720],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view 3.141593 -0.14"}
+{"cmd":"goto","xz":[-9720,18730],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view 3.141593 -0.14"}
+{"cmd":"goto","xz":[-9720,18740],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view 3.141593 -0.14"}
+{"cmd":"goto","xz":[-9720,18750],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view 3.141593 -0.14"}
+{"cmd":"goto","xz":[-9720,18760],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view 3.141593 -0.14"}
+{"cmd":"goto","xz":[-9720.0,18772.0],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view 3.141593 -0.14"}
+{"cmd":"goto","xz":[-9720.0,18787.0],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view 3.141593 -0.14"}
+{"cmd":"goto","xz":[-9720.0,18802.0],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view 3.141593 -0.14"}
+{"cmd":"goto","xz":[-9720.0,18817.0],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view 3.141593 -0.14"}
+{"cmd":"goto","xz":[-9720.0,18832.0],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view 1.570796 -0.14"}
+{"cmd":"goto","xz":[-9724.2,18832.0],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view 1.570796 -0.14"}
+{"cmd":"goto","xz":[-9734.25,18832.0],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view 1.570796 -0.14"}
+{"cmd":"goto","xz":[-9739.25,18832.0],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.570796 -0.14"}
+{"cmd":"goto","xz":[-9734.25,18832.0],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.570796 -0.14"}
+{"cmd":"goto","xz":[-9724.2,18832.0],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.570796 -0.14"}
+{"cmd":"goto","xz":[-9720.0,18832.0],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view 3.141593 -0.14"}
+{"cmd":"goto","xz":[-9720.0,18847.0],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view 3.141593 -0.14"}
+{"cmd":"goto","xz":[-9720.0,18862.0],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view 3.141593 -0.14"}
+{"cmd":"goto","xz":[-9720.0,18877.0],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view 3.141593 -0.14"}
+{"cmd":"goto","xz":[-9720.0,18892.0],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.629053 -0.14"}
+{"cmd":"goto","xz":[-9704.86,18892.883],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.629056 -0.14"}
+{"cmd":"goto","xz":[-9689.721,18893.766],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.628987 -0.14"}
+{"cmd":"goto","xz":[-9674.581,18894.648],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.629053 -0.14"}
+{"cmd":"goto","xz":[-9659.441,18895.531],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.628925 -0.14"}
+{"cmd":"goto","xz":[-9644.302,18896.412],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.629053 -0.14"}
+{"cmd":"goto","xz":[-9629.162,18897.295],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.628921 -0.14"}
+{"cmd":"goto","xz":[-9614.022,18898.176],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.629056 -0.14"}
+{"cmd":"goto","xz":[-9598.883,18899.059],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.625482 -0.14"}
+{"cmd":"goto","xz":[-9589,18899.6],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -0.053172 -0.14"}
+{"cmd":"goto","xz":[-9588.853,18896.838],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -0.058222 -0.14"}
+{"cmd":"goto","xz":[-9588.501,18890.799],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -0.058222 -0.14"}
+{"cmd":"goto","xz":[-9588.21,18885.807],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"wait","secs":0.8}
+{"cmd":"scenario","name":"discovery-three-markets-gates","mark":"end"}
+{"cmd":"quit"}

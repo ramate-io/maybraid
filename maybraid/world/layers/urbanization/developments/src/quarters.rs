@@ -11,12 +11,17 @@ mod bourse;
 mod choir;
 mod cistern;
 mod courts;
-pub use courts::{MarketCourt, MarketPlot, Outbuilding, Outlying, Promenade};
+pub use courts::{
+	Commons, Frontage, MarketCourt, MarketPlot, MarketSquare, Outbuilding, Outlying, Promenade,
+	Verge,
+};
 mod eclipse;
 mod fold;
 mod furniture;
 mod hall;
 mod hollow;
+mod housing;
+pub use housing::Housing;
 mod houses;
 mod iron_hall;
 mod meridian;
@@ -27,6 +32,8 @@ mod ring;
 mod sanctuary;
 pub use sanctuary::{SunCrown, VaneSkin};
 mod shop;
+mod strip;
+pub use strip::Strip;
 mod site;
 mod souk;
 pub mod survey;
@@ -67,6 +74,8 @@ pub enum QuarterKind {
 	Eclipse,
 	/// The low market beneath a lantern roof.
 	IronHall,
+	/// Infill developments selected by the containing settlement.
+	Housing(Housing),
 }
 
 impl QuarterKind {
@@ -429,6 +438,7 @@ impl Quarter {
 	pub fn generate(kind: QuarterKind, seed: u32) -> Self {
 		let mut q = Self::default();
 		match kind {
+			QuarterKind::Housing(block) => return block.build(seed, false),
 			QuarterKind::Fold => fold::build(&mut q, seed),
 			QuarterKind::Halles => return Self::ring(RingPlan::new(seed)),
 			QuarterKind::Bourse => bourse::build(&mut q, seed),

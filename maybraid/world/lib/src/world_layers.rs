@@ -103,6 +103,10 @@ pub struct WorldLayersPlugin;
 impl Plugin for WorldLayersPlugin {
 	fn build(&self, app: &mut App) {
 		let richmond = RichmondConfig::world_defaults();
+		let mut developments = richmond.development_config();
+		// Hold Discovery terrain fixed while varying the city plan.
+		developments.three_markets =
+			std::env::var("MAYBRAID_THREE_MARKETS").ok().and_then(|s| s.parse().ok());
 		app.add_plugins((GenerationModePlugin::<Discovery>::initial(), DurhamWorldPlugin {
 			seed: WORLD_SEED,
 		}))
@@ -116,7 +120,7 @@ impl Plugin for WorldLayersPlugin {
 			Ok(((cover - 0.82) / 0.18).clamp(0.0, 1.0))
 		}))
 		.add_systems(Update, update_durham_terrain_provider)
-		.insert_resource(richmond.development_config())
+		.insert_resource(developments)
 		.insert_resource(richmond.urbanization_selection())
 		.init_resource::<AuthoredDevelopments>()
 		.add_plugins((

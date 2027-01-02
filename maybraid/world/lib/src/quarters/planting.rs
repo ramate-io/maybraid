@@ -62,6 +62,7 @@ fn grow(
 		| QuarterKind::LoomGate
 		| QuarterKind::BlackWeir => palms(kind, &roots, trees.len(), &extent),
 		QuarterKind::Fold
+		| QuarterKind::Housing(_)
 		| QuarterKind::Halles
 		| QuarterKind::Bourse
 		| QuarterKind::IronHall

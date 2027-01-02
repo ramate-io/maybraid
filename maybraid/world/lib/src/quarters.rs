@@ -10,6 +10,7 @@ pub mod planting;
 pub mod port;
 mod residents;
 mod shells;
+mod skyline;
 mod stairs;
 mod vane;
 use bevy::prelude::*;
@@ -313,6 +314,7 @@ impl Kit<'_> {
 					| QuarterKind::Meridian
 					| QuarterKind::Eclipse
 					| QuarterKind::Sanctuary
+					| QuarterKind::Housing(_)
 					| QuarterKind::Halles
 					| QuarterKind::Bourse
 					| QuarterKind::IronHall
@@ -406,6 +408,7 @@ pub enum Address {
 
 #[derive(Default, Component)]
 pub struct District {
+	skyline: bool,
 	pub root: Option<Entity>,
 	pub palette: Palette,
 	pub weir: Option<Box<WeirPlan>>,
@@ -424,6 +427,15 @@ pub struct District {
 }
 
 impl District {
+	fn retire(&self, commands: &mut Commands, kit: &mut Kit) {
+		if let Some(root) = self.root {
+			commands.entity(root).despawn();
+			kit.scene.remove(root);
+		}
+		for page in self.floors.values() {
+			kit.scene.remove(*page);
+		}
+	}
 	fn take_plans(&mut self, q: &mut Quarter) {
 		self.court = q.court.take();
 		self.exchange = q.exchange.take();
@@ -775,6 +787,7 @@ fn stream(
 	mut sites: Query<(Entity, &richmond::DistrictSite, Option<&mut District>)>,
 	entities: Query<()>,
 	mut kit: Kit,
+	mut skyline_material: Local<Option<Handle<StandardMaterial>>>,
 ) {
 	kit.scene.pages.retain(|id, _| entities.contains(*id));
 	if kit.scene.preview {
@@ -800,40 +813,71 @@ fn stream(
 		transform.forward().extend(0.),
 	];
 	let mut nearest = None;
-	let mut best = 700.;
+	let mut best = f32::INFINITY;
 	for (owner, site, existing) in &mut sites {
 		let plan = &site.0;
 		let at = site.transform();
 		let local = at.rotation.inverse() * (eye - at.translation);
 		let (distance, radius) = site.demand(eye);
+		let housing = matches!(plan.kind, QuarterKind::Housing(_));
+		let mut replace = None;
 		if let Some(mut district) = existing {
 			if distance > radius + 100. {
-				if let Some(root) = district.root {
-					commands.entity(root).despawn();
-					kit.scene.remove(root);
-				}
-				for page in district.floors.values() {
-					kit.scene.remove(*page);
-				}
+				district.retire(&mut commands, &mut kit);
 				commands.entity(owner).remove::<District>();
-			} else {
-				district.select_interiors(&mut commands, &mut kit, at, local);
+				continue;
 			}
-			if distance <= radius + 100. {
+			if !district.skyline {
+				district.select_interiors(&mut commands, &mut kit, at, local);
 				if let Some(root) = district.root {
 					district.storeys.update(&mut commands, root, at, local, plan.seed);
 				}
 			}
-		} else if distance < radius && distance < best {
+			if !housing
+				|| (district.skyline && distance >= 79.)
+				|| (!district.skyline && distance <= 105.)
+			{
+				continue;
+			}
+			// A block stays visible until its replacement wins admission.
+			replace = district.root;
+		} else if distance >= radius {
+			continue;
+		}
+		if distance < best {
 			best = distance;
-			nearest = Some((owner, site.clone(), at, local));
+			nearest = Some((owner, site.clone(), at, local, replace));
 		}
 	}
-	let Some((owner, site, at, local)) = nearest else {
-		return;
-	};
+	let Some((owner, site, at, local, replace)) = nearest else { return };
+	if let Some(old) = replace {
+		commands.entity(old).despawn();
+		kit.scene.remove(old);
+	}
 	let _admit = bevy::log::tracing::info_span!("district_admit").entered();
 	let plan = &site.0;
+	if let QuarterKind::Housing(block) = plan.kind {
+		if best >= 79. {
+			let material = skyline_material.get_or_insert_with(|| {
+				kit.smooth.add(StandardMaterial { perceptual_roughness: 0.96, ..default() })
+			});
+			let mesh = skyline::mesh(block.skyline(plan.seed));
+			let root = commands
+				.spawn((
+					ChildOf(owner),
+					at,
+					Mesh3d(kit.meshes.add(mesh)),
+					MeshMaterial3d(material.clone()),
+				))
+				.id();
+			commands.entity(owner).insert(District {
+				root: Some(root),
+				skyline: true,
+				..default()
+			});
+			return;
+		}
+	}
 	let mut q = site.generate();
 	let mut district = District::default();
 	let root = kit.place(&mut commands, at, &q, plan.kind, &mut district.palette);

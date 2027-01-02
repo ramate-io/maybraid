@@ -1,0 +1,228 @@
+{"cmd":"start","xz":[-10611.0,18492.607]}
+{"cmd":"console","line":"diagnostics health 1000000"}
+{"cmd":"console","line":"sky noon"}
+{"cmd":"wait","secs":15}
+{"cmd":"scenario","name":"discovery-three-markets","mark":"start"}
+{"cmd":"console","line":"diagnostics view -1.835462 -0.14"}
+{"cmd":"goto","xz":[-10596.909,18496.426],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.835396 -0.14"}
+{"cmd":"goto","xz":[-10582.818,18500.244],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.835480 -0.14"}
+{"cmd":"goto","xz":[-10568.728,18504.063],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.835264 -0.14"}
+{"cmd":"goto","xz":[-10554.637,18507.879],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.835577 -0.14"}
+{"cmd":"goto","xz":[-10540.545,18511.7],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.835282 -0.14"}
+{"cmd":"goto","xz":[-10526.455,18515.516],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.835511 -0.14"}
+{"cmd":"goto","xz":[-10512.363,18519.336],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.835282 -0.14"}
+{"cmd":"goto","xz":[-10498.273,18523.152],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.835396 -0.14"}
+{"cmd":"goto","xz":[-10484.182,18526.97],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.835529 -0.14"}
+{"cmd":"goto","xz":[-10470.091,18530.79],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.835330 -0.14"}
+{"cmd":"goto","xz":[-10456.0,18534.607],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.997687 -0.14"}
+{"cmd":"goto","xz":[-10441.71,18541.107],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.997687 -0.14"}
+{"cmd":"goto","xz":[-10427.42,18547.607],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.997714 -0.14"}
+{"cmd":"goto","xz":[-10413.131,18554.107],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.997661 -0.14"}
+{"cmd":"goto","xz":[-10398.84,18560.607],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.997714 -0.14"}
+{"cmd":"goto","xz":[-10384.551,18567.107],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.997687 -0.14"}
+{"cmd":"goto","xz":[-10370.261,18573.607],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.997687 -0.14"}
+{"cmd":"goto","xz":[-10355.971,18580.107],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.997687 -0.14"}
+{"cmd":"goto","xz":[-10341.681,18586.607],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.570796 -0.14"}
+{"cmd":"goto","xz":[-10327.015,18586.607],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.570796 -0.14"}
+{"cmd":"goto","xz":[-10312.348,18586.607],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.570796 -0.14"}
+{"cmd":"goto","xz":[-10297.681,18586.607],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.570796 -0.14"}
+{"cmd":"goto","xz":[-10283.014,18586.607],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.570796 -0.14"}
+{"cmd":"goto","xz":[-10268.347,18586.607],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.570796 -0.14"}
+{"cmd":"goto","xz":[-10253.681,18586.607],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.570796 -0.14"}
+{"cmd":"goto","xz":[-10207.681,18586.607],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.570796 -0.14"}
+{"cmd":"goto","xz":[-10161.681,18586.607],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.570796 -0.14"}
+{"cmd":"goto","xz":[-10147.181,18586.607],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.570796 -0.14"}
+{"cmd":"goto","xz":[-10132.681,18586.607],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.570796 -0.14"}
+{"cmd":"goto","xz":[-10118.181,18586.607],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.570796 -0.14"}
+{"cmd":"goto","xz":[-10103.681,18586.607],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.892954 -0.14"}
+{"cmd":"goto","xz":[-10089.696,18591.275],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.893255 -0.14"}
+{"cmd":"goto","xz":[-10075.713,18595.947],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.893105 -0.14"}
+{"cmd":"goto","xz":[-10061.729,18600.617],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.892954 -0.14"}
+{"cmd":"goto","xz":[-10047.744,18605.285],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.893233 -0.14"}
+{"cmd":"goto","xz":[-10033.76,18609.957],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.893105 -0.14"}
+{"cmd":"goto","xz":[-10019.776,18614.627],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.893105 -0.14"}
+{"cmd":"goto","xz":[-10005.792,18619.297],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.892976 -0.14"}
+{"cmd":"goto","xz":[-9991.808,18623.965],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.893105 -0.14"}
+{"cmd":"goto","xz":[-9977.824,18628.635],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.893105 -0.14"}
+{"cmd":"goto","xz":[-9963.84,18633.305],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.893105 -0.14"}
+{"cmd":"goto","xz":[-9949.856,18637.975],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.892976 -0.14"}
+{"cmd":"goto","xz":[-9935.872,18642.643],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.893126 -0.14"}
+{"cmd":"goto","xz":[-9921.889,18647.313],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.893019 -0.14"}
+{"cmd":"goto","xz":[-9907.904,18651.982],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.893105 -0.14"}
+{"cmd":"goto","xz":[-9893.92,18656.652],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.893126 -0.14"}
+{"cmd":"goto","xz":[-9879.937,18661.322],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.893083 -0.14"}
+{"cmd":"goto","xz":[-9865.952,18665.992],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.892976 -0.14"}
+{"cmd":"goto","xz":[-9851.968,18670.66],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.893083 -0.14"}
+{"cmd":"goto","xz":[-9837.983,18675.33],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.893126 -0.14"}
+{"cmd":"goto","xz":[-9824.0,18680.0],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.570796 -0.14"}
+{"cmd":"goto","xz":[-9809.5,18680.0],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.570796 -0.14"}
+{"cmd":"goto","xz":[-9795.0,18680.0],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.570796 -0.14"}
+{"cmd":"goto","xz":[-9780.5,18680.0],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.570796 -0.14"}
+{"cmd":"goto","xz":[-9766.0,18680.0],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.570796 -0.14"}
+{"cmd":"goto","xz":[-9720.0,18680.0],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.570796 -0.14"}
+{"cmd":"goto","xz":[-9674.0,18680.0],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.570796 -0.14"}
+{"cmd":"goto","xz":[-9659.5,18680.0],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.570796 -0.14"}
+{"cmd":"goto","xz":[-9645.0,18680.0],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.570796 -0.14"}
+{"cmd":"goto","xz":[-9630.5,18680.0],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.570796 -0.14"}
+{"cmd":"goto","xz":[-9616.0,18680.0],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.772725 -0.14"}
+{"cmd":"goto","xz":[-9600.613,18683.15],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.772737 -0.14"}
+{"cmd":"goto","xz":[-9585.227,18686.3],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.772725 -0.14"}
+{"cmd":"goto","xz":[-9569.84,18689.45],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.772725 -0.14"}
+{"cmd":"goto","xz":[-9554.453,18692.6],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.772725 -0.14"}
+{"cmd":"goto","xz":[-9539.066,18695.75],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.772613 -0.14"}
+{"cmd":"goto","xz":[-9523.68,18698.898],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.772787 -0.14"}
+{"cmd":"goto","xz":[-9508.293,18702.049],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.772787 -0.14"}
+{"cmd":"goto","xz":[-9492.906,18705.2],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.772613 -0.14"}
+{"cmd":"goto","xz":[-9477.52,18708.348],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.772725 -0.14"}
+{"cmd":"goto","xz":[-9462.133,18711.498],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.772725 -0.14"}
+{"cmd":"goto","xz":[-9446.746,18714.648],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.772662 -0.14"}
+{"cmd":"goto","xz":[-9431.359,18717.797],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.772737 -0.14"}
+{"cmd":"goto","xz":[-9415.973,18720.947],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.772774 -0.14"}
+{"cmd":"goto","xz":[-9400.585,18724.098],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.772725 -0.14"}
+{"cmd":"goto","xz":[-9385.198,18727.248],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.772613 -0.14"}
+{"cmd":"goto","xz":[-9369.812,18730.396],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.570796 -0.14"}
+{"cmd":"goto","xz":[-9355.312,18730.396],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.570796 -0.14"}
+{"cmd":"goto","xz":[-9340.812,18730.396],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.570796 -0.14"}
+{"cmd":"goto","xz":[-9326.312,18730.396],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.570796 -0.14"}
+{"cmd":"goto","xz":[-9311.812,18730.396],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.570796 -0.14"}
+{"cmd":"goto","xz":[-9265.812,18730.396],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.570796 -0.14"}
+{"cmd":"goto","xz":[-9219.812,18730.396],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.570796 -0.14"}
+{"cmd":"goto","xz":[-9205.145,18730.396],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.570796 -0.14"}
+{"cmd":"goto","xz":[-9190.478,18730.396],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.570796 -0.14"}
+{"cmd":"goto","xz":[-9175.812,18730.396],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.570796 -0.14"}
+{"cmd":"goto","xz":[-9161.145,18730.396],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.570796 -0.14"}
+{"cmd":"goto","xz":[-9146.479,18730.396],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.570796 -0.14"}
+{"cmd":"goto","xz":[-9131.812,18730.396],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.909055 -0.14"}
+{"cmd":"goto","xz":[-9117.03,18735.596],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.909137 -0.14"}
+{"cmd":"goto","xz":[-9102.249,18740.797],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.909037 -0.14"}
+{"cmd":"goto","xz":[-9087.469,18745.996],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.909126 -0.14"}
+{"cmd":"goto","xz":[-9072.688,18751.197],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.909006 -0.14"}
+{"cmd":"goto","xz":[-9057.906,18756.396],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.909197 -0.14"}
+{"cmd":"goto","xz":[-9043.125,18761.598],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.909016 -0.14"}
+{"cmd":"goto","xz":[-9028.344,18766.797],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.909006 -0.14"}
+{"cmd":"goto","xz":[-9013.562,18771.996],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.909006 -0.14"}
+{"cmd":"goto","xz":[-8998.781,18777.195],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.909137 -0.14"}
+{"cmd":"goto","xz":[-8984.0,18782.396],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.835462 -0.14"}
+{"cmd":"goto","xz":[-8969.909,18786.215],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.835396 -0.14"}
+{"cmd":"goto","xz":[-8955.818,18790.033],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.835480 -0.14"}
+{"cmd":"goto","xz":[-8941.728,18793.852],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.835264 -0.14"}
+{"cmd":"goto","xz":[-8927.637,18797.668],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.835378 -0.14"}
+{"cmd":"goto","xz":[-8913.545,18801.486],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.835480 -0.14"}
+{"cmd":"goto","xz":[-8899.455,18805.305],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.835378 -0.14"}
+{"cmd":"goto","xz":[-8885.363,18809.123],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.835414 -0.14"}
+{"cmd":"goto","xz":[-8871.273,18812.941],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.835462 -0.14"}
+{"cmd":"goto","xz":[-8857.182,18816.76],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.835396 -0.14"}
+{"cmd":"goto","xz":[-8843.091,18820.578],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"console","line":"diagnostics view -1.835396 -0.14"}
+{"cmd":"goto","xz":[-8829.0,18824.396],"radius":1.1,"timeout":12,"sprint":true}
+{"cmd":"wait","secs":0.8}
+{"cmd":"scenario","name":"discovery-three-markets","mark":"end"}
+{"cmd":"quit"}

@@ -1,7 +1,7 @@
 //! Court of the Two Suns. A stair cut into a volcanic plug ends in
 //! a high court between drums of unequal age and height.
 use super::*;
-use bevy_math::vec3 as v;
+use bevy_math::{vec3 as v, Vec2};
 
 const IVORY: u32 = 0xead2ad;
 const COBALT: u32 = 0x33346b;
@@ -76,6 +76,9 @@ impl Site {
 	fn mount(self) -> Vec3 {
 		self.at(self.axis, -30.)
 	}
+}
+pub(super) fn entrance(seed: u32) -> Vec2 {
+	Vec2::new(Site::new(SeededHash::new(seed)).mount().x, 67.)
 }
 impl SunCrown {
 	fn precinct(self, q: &mut Quarter, seed: u32) {

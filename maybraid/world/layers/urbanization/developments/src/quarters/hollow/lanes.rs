@@ -5,27 +5,6 @@ pub(in crate::quarters) fn distance(p: Vec2, a: Vec2, b: Vec2) -> f32 {
 	p.distance(a + d * ((p - a).dot(d) / d.length_squared()).clamp(0., 1.))
 }
 
-// Project lots and lanes onto both pairs of axes. A setback from the
-// corners alone would miss long stairs crossing a narrow service court.
-#[derive(Clone, Copy)]
-struct Strip {
-	p: Vec2,
-	dir: Vec2,
-	half: Vec2,
-}
-impl Strip {
-	fn between(a: Vec2, b: Vec2, width: f32) -> Self {
-		Self { p: a.midpoint(b), dir: (b - a).normalize(), half: vec2(a.distance(b) * 0.5, width) }
-	}
-	fn hits(self, b: Self) -> bool {
-		let reach =
-			|a: Self, d: Vec2| a.dir.dot(d).abs() * a.half.x + a.dir.perp_dot(d).abs() * a.half.y;
-		[self.dir, self.dir.perp(), b.dir, b.dir.perp()]
-			.into_iter()
-			.all(|d| (self.p - b.p).dot(d).abs() < reach(self, d) + reach(b, d))
-	}
-}
-
 pub(super) fn connect(
 	plan: &mut HollowPlan,
 	market: &OldCityMarket,

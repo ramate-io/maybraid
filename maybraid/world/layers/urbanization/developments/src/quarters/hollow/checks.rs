@@ -197,7 +197,7 @@ fn confluence_keeps_the_shop_mix_and_open_lantern_streets() {
 	assert_eq!(poses(&market), poses(&reference));
 	let plan = new.hollow.as_ref().unwrap();
 	assert_eq!(plan.connections().1, 0);
-	assert!(plan.storeys().iter().all(|&n| n > 0));
+	assert!(plan.storeys()[..3].iter().all(|&n| n > 0));
 	for style in
 		[houses::Style::Rain, houses::Style::Clock, houses::Style::Canal, houses::Style::Ridge]
 	{
@@ -361,4 +361,151 @@ fn lodges_keep_the_shop_catalog_and_exclude_bridge_doors() {
 			assert!(new.parts.iter().any(|p| p.finish_kind() == finish));
 		}
 	}
+}
+
+#[test]
+fn alley_shopfronts_and_stairs_reach_every_loft() -> anyhow::Result<()> {
+	for attached in [false, true] {
+		let mut counts = [0; 5];
+		let mut shapes = [0usize; 2];
+		for (seed, dm) in [(0, -13), (42, 0), (73, 13), (u32::MAX, 7), (1211263422, -13)] {
+			let kind = if attached { Housing::Medina(dm) } else { Housing::Alley(dm) };
+			let mut q = Quarter::generate(QuarterKind::Housing(kind), seed);
+			let distant = kind.skyline(seed);
+			assert!(distant.parts.len() < q.parts.len() && distant.hollow.is_none());
+			let plan = q.hollow.take().ok_or_else(|| anyhow::anyhow!("missing alley homes"))?;
+			assert_eq!(plan.rooms().count(), if attached { 24 } else { 18 });
+			for (sum, n) in counts.iter_mut().zip(plan.storeys()) {
+				*sum += n;
+			}
+			for id in plan.rooms() {
+				q.parts.extend(plan.detail(id).parts);
+			}
+			// Upper bound of CharacterSpecies::PLAYER_SCALE_BIPEDS.
+			let map = Survey::for_body(q.parts, 0.50, 2.10);
+			let line = |a: Vec3, b: Vec3| -> anyhow::Result<()> {
+				let steps = (a.distance(b) / 0.06).ceil().max(1.) as usize;
+				let mut at = a;
+				for i in 0..=steps {
+					let p = a.lerp(b, i as f32 / steps as f32).with_y(at.y);
+					at = map
+						.step(p)
+						.ok_or_else(|| anyhow::anyhow!("{seed} {a:?} to {b:?} at {p:?}"))?;
+				}
+				assert!((at.y - b.y).abs() < 0.08, "{seed} {at:?} to {b:?}");
+				Ok(())
+			};
+			for id in plan.rooms() {
+				let h = plan.home(id);
+				let (n, rise) = h.lofts(plan.hash(id));
+				let start = -h.b + 0.86;
+				let turn = h.b - 0.86;
+				let corner = stairs::Plan::for_home(h, plan.hash(id)) == stairs::Plan::Corner;
+				shapes[usize::from(corner)] += 1;
+				let end = h.at.z.signum();
+				let mut at = h.at.with_z(if attached {
+					medina::lane(seed, end, h.at.x)
+				} else {
+					Housing::LANDING * end
+				});
+				let mut path = vec![at];
+				if !attached || (medina::fork(seed, end) && h.axis().z * end > 0.) {
+					path.push(h.world(0., 0., -h.b - 1.2));
+				}
+				path.push(h.world(0., 0.034, start));
+				for floor in 0..n {
+					let y = houses::EAVES + f32::from(floor) * rise;
+					let low = if floor == 0 { 0. } else { y - rise };
+					let mid = (low + y) * 0.5;
+					let lower = h.a - if corner { 0.82 } else { 0.76 };
+					path.extend([h.world(lower, low.max(0.034), start), h.world(lower, mid, turn)]);
+					if corner {
+						let exit = -h.a + 1.0;
+						let aisle = h.b - 2.35;
+						path.extend([
+							h.world(exit, y, turn),
+							h.world(exit, y, aisle),
+							h.world(-0.67, y, aisle),
+						]);
+					} else {
+						path.extend([
+							h.world(h.a - 2.03, mid, turn),
+							h.world(h.a - 2.03, y, start),
+						]);
+					}
+					path.push(h.world(-0.67, y, start));
+				}
+				for &p in &path[1..] {
+					line(at, p)?;
+					line(p, at)?;
+					at = p;
+				}
+			}
+			if attached {
+				for end in [-1., 1.] {
+					let y = if end < 0. { 0. } else { kind.rear_rise() };
+					let turn = medina::turn(seed, end);
+					let at = |x| v(x, y, medina::lane(seed, end, x));
+					let entry = v(0., y, 35. * end);
+					if medina::fork(seed, end) {
+						let split = v(0., y, 23.05 * end);
+						line(entry, split)?;
+						for s in [-1., 1.] {
+							let join = v(s * 3.6, y, 20.8 * end);
+							line(split, join)?;
+							line(join, at(s * 8.))?;
+						}
+					} else {
+						line(entry, at(0.))?;
+					}
+					line(at(turn), v(turn, y, Housing::RAMP * end))?;
+					for i in -22..22 {
+						line(at(i as f32), at((i + 1) as f32))?;
+					}
+				}
+			}
+			for walk in q.court_walks {
+				for i in 0..walk.len() {
+					line(walk[i], walk[(i + 1) % walk.len()])?;
+				}
+			}
+		}
+		assert!(shapes.iter().all(|&n| n > 0));
+		assert_eq!(counts[0], 0);
+		assert!(counts[1..].iter().all(|&n| n > 0));
+	}
+	Ok(())
+}
+
+#[test]
+fn alley_handrails_follow_both_flights_through_the_turn() -> anyhow::Result<()> {
+	let q = Quarter::generate(QuarterKind::Housing(Housing::Medina(0)), 1211263422);
+	let plan = q.hollow.ok_or_else(|| anyhow::anyhow!("missing medina homes"))?;
+	for id in plan.rooms() {
+		let h = plan.home(id);
+		let shape = stairs::Plan::for_home(h, plan.hash(id));
+		let mut flight = Quarter::default();
+		shape.build(&mut flight, h, houses::EAVES, true, false);
+		// Follow the endpoints of the sloping handrails, independently of
+		// the waypoints. A walk can succeed with a completely missing rail.
+		let mut rails = Vec::new();
+		for p in flight.parts {
+			let span = p.rotation * Vec3::Y * p.scale.y;
+			if span.xz().length() > 1. && (span.y - houses::EAVES * 0.5).abs() < 0.001 {
+				let start = p.center - span * 0.5;
+				let above_step = start.y.rem_euclid(houses::EAVES * 0.5);
+				if (0.9..=1.1).contains(&above_step) {
+					rails.push((start, start + span));
+				}
+			}
+		}
+		rails.sort_by(|a, b| a.0.y.total_cmp(&b.0.y));
+		assert_eq!(rails.len(), 2);
+		let [(foot, turn), (joint, exit)] = [rails[0], rails[1]];
+		assert!(turn.distance(joint) < 0.001);
+		let direction = (turn - foot).xz().normalize().dot((exit - joint).xz().normalize());
+		let expected = if shape == stairs::Plan::Corner { 0. } else { -1. };
+		assert!((direction - expected).abs() < 0.001);
+	}
+	Ok(())
 }

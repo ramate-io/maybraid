@@ -21,6 +21,7 @@ use crate::{
 /// The primary member retains the parcel's setting ID and arrival point.
 /// A standalone development is a settlement with no links.
 pub struct Settlement<G> {
+	pub(crate) city: Option<Box<three_markets::City<G>>>,
 	pub anchor: Arc<RichmondDevelopment<G>>,
 	pub(crate) courts: Vec<courts::FittedCourt>,
 	pub(crate) perimeter: Option<perimeter::Perimeter>,
@@ -136,6 +137,7 @@ const TRANSITION: f32 = 7.;
 impl<G> Settlement<G> {
 	fn single(anchor: RichmondDevelopment<G>) -> Self {
 		Self {
+			city: None,
 			anchor: Arc::new(anchor),
 			links: Arc::from([]),
 			courts: Vec::new(),
@@ -169,26 +171,31 @@ impl<G> Settlement<G> {
 	}
 
 	pub fn members(&self) -> impl Iterator<Item = &RichmondDevelopment<G>> {
-		std::iter::once(self.anchor.as_ref()).chain(self.links.iter().map(|link| &link.development))
+		std::iter::once(self.anchor.as_ref())
+			.chain(self.links.iter().map(|link| &link.development))
+			.chain(self.city.iter().flat_map(|city| city.markets.iter()))
 	}
 
 	pub fn pad_complexes(&self) -> impl Iterator<Item = &PadComplex> {
 		self.members()
 			.flat_map(RichmondDevelopment::pad_complexes)
+			.chain(self.city.iter().map(|city| &city.support))
 			.chain(self.courts.iter().map(|c| &c.pad.complex))
 			.chain(self.perimeter.iter().map(|p| &p.pad.complex))
 			.chain(self.links.iter().filter_map(|link| link.grade.as_ref().map(|pad| &pad.complex)))
 	}
 
-	/// Production quarters are axis aligned. Leave the ease open to planting.
+	/// Enclose oblique foundations while leaving the ease open to planting.
 	pub fn clearings(&self) -> impl Iterator<Item = Rect> + '_ {
 		let sites = self.members().filter_map(|member| {
 			let RichmondDevelopment::Quarter { plan, .. } = member else { return None };
-			let half = StreetAxis::from_yaw(plan.yaw)
-				.extent(PadParams::market().flatten_half(plan.kind.reservation()));
+			let half = PadParams::market().flatten_half(plan.kind.reservation());
+			let (sin, cos) = plan.yaw.sin_cos();
+			let half = half * cos.abs() + Vec2::new(half.y, half.x) * sin.abs();
 			Some(Rect::from_center_size(plan.center, half * 2.))
 		});
 		sites
+			.chain(self.city.iter().flat_map(|city| city.clearings.iter().copied()))
 			.chain(self.courts.iter().map(|c| c.clearing))
 			.chain(self.outskirts.iter().map(|p| p.clearing))
 			.chain(self.perimeter.iter().flat_map(|p| p.clearings.iter().copied()))
@@ -379,6 +386,7 @@ mod footpaths;
 mod lanes;
 mod outskirts;
 mod perimeter;
+pub(crate) mod three_markets;
 
 impl<G: RichmondGround> Settlement<G> {
 	/// Filled settlement `id`, or `None` when the site is empty or nothing fits.

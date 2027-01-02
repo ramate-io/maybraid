@@ -1,7 +1,7 @@
 //! Vesper's raised orchard. The pod shell, well stair and street stay
 //! together. Each furnished level can be generated from its own address.
 use super::*;
-use bevy_math::vec3 as v;
+use bevy_math::{vec3 as v, Vec2};
 
 mod bridge;
 #[cfg(test)]
@@ -25,6 +25,12 @@ const PEARL: u32 = glow(0xffca82);
 const WOOD: u32 = wood(0x744a38);
 const RISE: f32 = 3.96;
 const DYES: [u32; 5] = [0x863d3a, 0x36546a, 0x3c706b, 0x543e54, 0xb96132];
+
+pub(super) fn entrance(seed: u32) -> Vec2 {
+	let pod = VesperPlan::new(seed).layout().pods[0];
+	// The bank continues below grade. Meet the tread at street height.
+	Vec2::new(pod.at.x, pod.at.z - (pod.r - 0.54) - pod.at.y * 2.)
+}
 
 fn ray(angle: f32) -> Vec3 {
 	v(angle.sin(), 0., angle.cos())

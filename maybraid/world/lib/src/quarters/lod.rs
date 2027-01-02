@@ -3,7 +3,7 @@
 use super::*;
 use bevy::{
 	asset::embedded_asset,
-	camera::visibility::NoFrustumCulling,
+	camera::{primitives::Aabb, visibility::NoAutoAabb},
 	mesh::{MeshVertexBufferLayoutRef, VertexAttributeValues, VertexBufferLayout},
 	pbr::{ExtendedMaterial, MaterialExtension, MaterialExtensionKey, MaterialExtensionPipeline},
 	render::{
@@ -140,6 +140,7 @@ pub struct Scene {
 pub struct Catalog {
 	templates: Templates,
 	finishes: HashMap<(u32, bool), Entity>,
+	envelopes: HashMap<Entity, Aabb>,
 	proxy: Option<Handle<Mesh>>,
 	pub enabled: bool,
 }
@@ -161,6 +162,7 @@ impl Catalog {
 				| QuarterKind::Meridian
 				| QuarterKind::Eclipse
 				| QuarterKind::Sanctuary
+				| QuarterKind::Housing(_)
 				| QuarterKind::Halles
 				| QuarterKind::Bourse
 				| QuarterKind::IronHall
@@ -193,6 +195,29 @@ impl Scene {
 		self.pages.remove(&entity);
 	}
 }
+fn local_envelope(world: Aabb, site: Transform) -> Aabb {
+	let inverse = site.compute_affine().inverse();
+	Aabb {
+		center: inverse.transform_point3a(world.center),
+		half_extents: inverse.matrix3.abs() * world.half_extents + bevy::math::Vec3A::splat(0.04),
+	}
+}
+
+fn extend_owner(bounds: &mut HashMap<Entity, Aabb>, owner: Entity, next: Aabb) -> bool {
+	let Some(current) = bounds.get_mut(&owner) else {
+		bounds.insert(owner, next);
+		return true;
+	};
+	let lo = current.center - current.half_extents;
+	let hi = current.center + current.half_extents;
+	let min = lo.min(next.center - next.half_extents);
+	let max = hi.max(next.center + next.half_extents);
+	if min == lo && max == hi {
+		return false;
+	}
+	*current = Aabb::from_min_max(min.into(), max.into());
+	true
+}
 impl Kit<'_> {
 	pub(super) fn add_page(
 		&mut self,
@@ -221,7 +246,7 @@ impl Kit<'_> {
 					ChildOf(root),
 					Mesh3d(proxy.clone()),
 					NoAutomaticBatching,
-					NoFrustumCulling,
+					NoAutoAabb,
 				));
 				if let Some(props) = smooth_finish(part.finish_kind()) {
 					let base = super::smooth_material(part.finish_kind(), rgb(part.finish), props);
@@ -237,6 +262,19 @@ impl Kit<'_> {
 				entity.id()
 			})
 		});
+		// Bevy sees a unit proxy, but its material can draw many batches and
+		// floors. Cull the union before queueing a shadow or prepass draw.
+		// Grow it monotonically across room swaps to keep shared owners valid.
+		let mut changed = std::collections::HashSet::new();
+		for batch in &page.batches {
+			let next = local_envelope(batch.envelope, site);
+			if extend_owner(&mut catalog.envelopes, batch.owner, next) {
+				changed.insert(batch.owner);
+			}
+		}
+		for entity in changed {
+			commands.entity(entity).insert(catalog.envelopes[&entity]);
+		}
 		page.to_world_bounds(site);
 		self.scene.pages.insert(owner, Arc::new(page));
 	}

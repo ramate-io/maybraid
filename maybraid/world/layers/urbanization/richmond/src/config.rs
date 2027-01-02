@@ -31,6 +31,8 @@ pub struct DevelopmentConfig {
 	pub spatial_correlation: f32,
 	pub cell_size: f32,
 	pub sites: DevelopmentSites,
+	/// Explicit Discovery study. Uses a separate layout seed on the same terrain.
+	pub three_markets: Option<u32>,
 	/// Relative kind weight after a cell passes occupancy.
 	pub les_halles_weight: f32,
 	/// Relative kind weight after a cell passes occupancy.
@@ -61,6 +63,7 @@ impl Default for DevelopmentConfig {
 			spatial_correlation: DEFAULT_SPATIAL_CORRELATION,
 			cell_size: DEVELOPMENT_CELL_SIZE,
 			sites: DevelopmentSites::default(),
+			three_markets: None,
 			les_halles_weight: 1.0,
 			shepherds_village_weight: 1.0,
 			shepherds_commune_weight: 1.0,

@@ -4,6 +4,62 @@ The [Richmond hierarchy](README.md#hierarchy) describes transport networks, sett
 
 See the [proposed settlement catalog](settlement-catalog.md) for standalone sites, eight moderate families and four large cities, using Crossmarket as the moderate reference and Three Markets as the first large performance study.
 
+## Three Markets
+
+[Three Markets](richmond/src/settlement/three_markets.rs) is an opt-in Discovery study on a hillside centered at X −9,720 and Z 18,680. The 1,960 m square reservation protects room for a transition back to countryside. An overlapping authored site takes priority. Leave `MAYBRAID_THREE_MARKETS` unset for ordinary Discovery selection.
+
+On the standard Discovery terrain, run the [west-to-east walk](../../../agent/scripts/discovery-three-markets.jsonl) with a fresh save. The walk starts outside the cloth market and crosses the weighing square and food market before leaving by the eastern road.
+
+```sh
+export MAYBRAID_SAVES="$(mktemp -d)" MAYBRAID_AGENT_EXCLUSIVE=1
+export MAYBRAID_ASSETS="$PWD/maybraid/assets" MAYBRAID_SKY_PHASE=0.56 MAYBRAID_CANOPY_SHADOWS=proxy
+export MAYBRAID_THREE_MARKETS=42 MAYBRAID_FULLSCREEN=1 MAYBRAID_SHADOWS=low
+export MAYBRAID_AGENT_DIAGNOSTICS=1 MAYBRAID_DISTRICT_LOG=1
+export MAYBRAID_VISUAL_STYLE=sharp MAYBRAID_VSYNC=off
+cargo run --locked --release -p maybraid --bin maybraid -- \
+  --start-at=-10611,18492.607 \
+  --agent-script maybraid/agent/scripts/discovery-three-markets.jsonl \
+  --agent-events "$MAYBRAID_SAVES/events.jsonl" --agent-quit
+```
+
+On a 3840 × 2160 display, Sharp draws 3D at 1920 × 1080 and presents it with a full-resolution UI. Native draws directly to the fullscreen window. Borderless fullscreen follows the display even when `MAYBRAID_RESOLUTION` requests a smaller window. Check the active target in the log before comparing runs.
+
+For a north-to-south check, use the [79-waypoint gate walk](../../../agent/scripts/discovery-three-markets-gates.jsonl) with `--start-at=-9909,18415.16` in a separate fresh save. It turns onto Palm Court’s tram boulevard and the Orra entrance, passes through both central Bourses, visits Ring Hall and ends inside the Court of the Two Suns. This checks street access. Interior stairs and upper storeys need separate tests.
+
+For a shorter test, use the [58-waypoint commons walk](../../../agent/scripts/discovery-three-markets-commons.jsonl) with `--start-at=-9798.5,18682.25` and the same seed. Pass through the Palm Row, take the path around the flower pool to Ring Hall’s entrance, return along the paved edge and leave by the Rental Court.
+
+The [alley replay](../../../agent/scripts/discovery-three-markets-alley.jsonl) starts at `--start-at=-9184.058,18730.146` on seed 42. It leaves the food market approach, turns through the two lanes, descends 1.3 m to the rear door and retraces the 12 waypoints uphill.
+
+For the [attached medina replay](../../../agent/scripts/discovery-three-markets-medina.jsonl), start at `--start-at=-9860.658,18417.55` on seed 42 opposite Palm Court. Take one branch around the covered well, cross the service lane and return on the other side of the well. The 44-waypoint round trip is about 271 m, including the approaches.
+
+At the same start on seed 42, run the [five-storey shop replay](../../../agent/scripts/discovery-three-markets-lofts.jsonl) to walk into the middle shop of the angled wing, climb the four switchback stairs, turn in the furnished bedroom and return to the street. Check player height as well as all 53 waypoints. Each storey repeats the same horizontal coordinates. Player Y should rise from about 1138.05 to 1149.61 m and return through 1146.69, 1143.78 and 1140.87 m to the starting height.
+
+The [four-storey corner stair replay](../../../agent/scripts/discovery-three-markets-corner.jsonl) uses that same start. Take the opposite branch to the shop facing the well. The second flight turns along the rear wall and exits into the room. Walk back across each floor to pick up the next stair. Verify 48 waypoints and a climb from Y 1138.05 to about 1146.78 m, then a return to street height.
+
+### How the city grows
+
+- The [street plan](richmond/src/settlement/three_markets/plan.rs) varies market positions, turns and relative demand. Try layout seeds 42, 43 and 44 to favor wholesale, cloth and food respectively. The terrain stays fixed. The recorded waypoints apply only to layout 42.
+- Six market developments share three squares. The [block fitter](richmond/src/settlement/three_markets/blocks.rs) reserves downtown precincts first, then fits full blocks along avenues, side streets and lanes in that order. Only after that can a shallow commercial arcade claim leftover frontage on a busy street. A block meets its street at the height of the entrance. Projecting its footprint onto both sets of axes keeps angled blocks clear of one another and the street network. Water and excess relief at the corners veto a site.
+- On seed 42, the two Bourses face the central wholesale square. Facing north (negative Z), Palm Court lies to the northwest, Orra to the northeast, Ring Hall to the southwest and Court of the Two Suns to the southeast. The long approach to each larger precinct follows the bend of the main road. A short path joins the actual entrance to its street. An oblique intersection can rule out a site on other seeds.
+- The cloth square to the west pairs Saffron Exchange with an Iron Hall. Two Iron Halls flank the eastern food square. These trades describe the plan. The simulation does not yet assign distinct economies to them.
+- Seed 42 has 49 medina blocks, 22 shop lanes, 22 rental courts, 9 open alley blocks, 11 Palm rows and 16 shallow arcades. [Shop lanes and courts](developments/src/quarters/hollow/block.rs) share River Hollow’s stairs and room selection, Dusk Chime timber houses and regional shop styles. Market booths and textile racks occupy the cross courts. [Palm rows](developments/src/quarters/modern/loom.rs) group four towers of four to eight floors around a common walk. Liminal cells fill remaining gaps with small shops, benches, stalls, fountains and planting.
+- Each alley block fits 18 two- to five-storey shop houses on two terraces. The first lane meets its street. The second samples the hillside, with a maximum rise or fall of 1.3 m across a 10 m ramp. Opposite gaps in the inner rows force a turn past a work shelter and a kitchen garden. A rear footpath takes its elevation from the second lane. The floors, stairs and distant facades all use the same storey count.
+- The [attached medina](developments/src/quarters/hollow/medina.rs) is a Development cell with its own floor plan. It takes a share of the deeper interior plots along avenues and streets, leaving outlying lanes to looser housing. Each terrace has twelve attached homes. A seed selects either a curving lane with a straight party line or two wings turning independently by 18–26 degrees at the entry. The wings split the approach around a covered well. Both branches rejoin a cross street. The inner passages sit on opposite sides of the block, so a crossing takes two turns through shops and a third lane lined with workshops. Lime plaster, timber, tile and shuttered bays carry the market materials up the frontages. River Hollow stairs and room selection serve all 24 homes, each with two to five playable storeys. The rooms above the gates and closed workshop fronts on the service ramp are scenery.
+- Both alley types use [two-flight timber stairs](developments/src/quarters/hollow/stairs.rs) with 1.64 m landings. Houses at least 6.96 m wide can turn the second flight along the rear wall. The others use switchbacks. A single layout per address determines the floor opening, joists, rails and furniture on every storey. The clearance test walks the furnished routes with a 0.50 m radius and 2.10 m height, the upper limits of the player-scale biped group. It does not establish clearance for larger creatures.
+- [Streaming](../../lib/src/quarters.rs) uses one mesh per distant housing block. At 79 m from its center the block becomes eligible for the full structure, collision, planting and residents. On departure it keeps that detail through 105 m. Floor demand follows the existing River Hollow and Palm Court plans. The nearest pending cell wins each frame. Material owners accumulate the bounds of all their batches, including newly admitted rooms, so camera and shadow passes can skip whole groups safely. Before submitting individual draws, the renderer also checks whether any part of a batch could still be in range. This includes the full bounds of grouped parts and the extra 25% retention distance used by the GPU.
+
+### Between the blocks
+
+After all developments have claimed their land, the [commons fitter](richmond/src/settlement/three_markets/commons.rs) looks for facing rear exits within each market neighborhood. A candidate needs at least two independent approaches, clear of streets and other plots. The fitter checks water, terrain relief and a maximum path grade of 13.5%. A spare entrance can link to the paved edge of Ring Hall. The settlement owns those paths as Connectivity cells.
+
+The [public-space generator](developments/src/quarters/courts/commons.rs) leaves a walk around a shaded well, flower pool, market fountain, roofed waystone or bronze armillary sphere. It reserves the path mouths before placing stalls, seats, lighting and planting around the rim. The connected paths share their elevations with the ornamental landings beside them. Services and planting share a Liminal cell with their courtyard, so each bench or flower bed can appear without a separate streaming owner. The generator leaves a site alone when no two exits can share it.
+
+On seed 42, six shared courtyards have 16 connecting footpaths. The paths and Ring Hall have 43 small landings between them. These are grouped into seven additional Liminal cells and six Connectivity cells. The full layout contains 139 developments, 68 Liminal cells and 72 Connectivity cells.
+
+The 48 × 32 m arcade keeps two facing rows of four homes, their rooms, a market passage and the shop booths. Full blocks occupy 48 × 64 m. The common footprint still repeats from above, especially at the transition to distant detail.
+
+In the central 500 m square on seed 42, the development reservations cover 57.7% of the land. To reproduce this measure, clip each rotated development rectangle to the square and sum its area. Use the quarter reservation, including its yards, and exclude street and liminal cells. The first development’s larger HCSG search bounds would count the entire settlement. The study tests circulation inside one settlement. Regional roads and general placement of large cities remain separate work.
+
 ## Two scales of placement
 
 Like [Chico’s forest recipes](../vegetation/chico/src/recipe.rs), Richmond selects a composition before generating detailed geometry. [Settlement](richmond/src/settlement.rs) owns a primary [Richmond development](richmond/src/developments.rs), zero or more neighbors and a path to each neighbor. Bourse and Iron Hall expose compatible street entrances at both ends. The Saffron Exchange has two raised causeways. Ring Hall has a single entrance facing local +Z. The other ten quarter types currently stand alone.

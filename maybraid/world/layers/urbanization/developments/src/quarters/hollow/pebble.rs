@@ -169,6 +169,7 @@ pub(in crate::quarters) fn attach(
 		side: 1.,
 		court: 0.,
 		raised: false,
+		loft_count: None,
 		bridge: None,
 		alley: None,
 		style: None,

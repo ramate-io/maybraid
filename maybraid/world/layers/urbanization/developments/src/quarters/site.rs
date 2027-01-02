@@ -14,11 +14,24 @@ pub struct QuarterSite {
 }
 
 impl QuarterKind {
+	/// Local landing for a precinct with a single public approach.
+	pub fn precinct_entrance(self, seed: u32) -> Option<Vec2> {
+		match self {
+			Self::PalmCourt => Some(Vec2::new(4.4, 82.5)),
+			Self::Choir => Some(super::choir::entrance(seed)),
+			Self::Sanctuary => Some(super::sanctuary::entrance(seed)),
+			Self::Raincourt => Some(Vec2::new(0., -46.)),
+			Self::Halles => self.street_entrance(true),
+			_ => None,
+		}
+	}
+
 	/// Local street endpoint on the requested side. Overlap the floor
 	/// slightly to avoid a seam. Ring Hall has only a +Z entrance.
 	pub fn street_entrance(self, positive_z: bool) -> Option<Vec2> {
 		let sign = if positive_z { 1. } else { -1. };
 		match self {
+			Self::Housing(h) => Some(Vec2::new(0., sign * (h.half_depth() - 0.2))),
 			Self::Bourse => Some(Vec2::new(0., sign * 36.5)),
 			Self::IronHall => Some(Vec2::new(-1.4, sign * 36.5)),
 			Self::Halles if positive_z => Some(Vec2::new(0., 32.)),
@@ -30,6 +43,7 @@ impl QuarterKind {
 	/// Half extents of the main structure used to set the street datum.
 	pub fn foundation(self) -> Vec2 {
 		match self {
+			Self::Housing(h) => Vec2::new(24., h.half_depth()),
 			Self::Halles | Self::Bourse | Self::IronHall => Vec2::new(32., 39.),
 			Self::Fold => Vec2::splat(71.),
 			Self::Choir => Vec2::splat(64.),
@@ -60,6 +74,7 @@ impl QuarterKind {
 			| Self::PalmCourt
 			| Self::LoomGate
 			| Self::BlackWeir
+			| Self::Housing(_)
 			| Self::OldCity => self.foundation(),
 		}
 	}

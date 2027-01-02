@@ -655,3 +655,56 @@ fn independent_district_pages_share_one_world_camera() {
 	assert_eq!(scene.pages.len(), 1);
 	assert!(scene.pages.contains_key(&b));
 }
+
+#[test]
+fn material_bounds_cover_rotated_blocks_and_later_rooms() {
+	let mut world = World::new();
+	let owner = world.spawn_empty().id();
+	let mut bounds = HashMap::new();
+	let site =
+		Transform::from_xyz(-9720., 1138., 18680.).with_rotation(Quat::from_rotation_y(0.65));
+	let points = [Vec3::new(-9721., 1140., 18684.), Vec3::new(-9750., 1164., 18680.)];
+	for point in points {
+		let next = local_envelope(Aabb::from_min_max(point - Vec3::ONE, point + Vec3::ONE), site);
+		assert!(extend_owner(&mut bounds, owner, next));
+	}
+	let envelope = bounds[&owner];
+	for point in points {
+		for axis in [Vec3::X, Vec3::Y, Vec3::Z] {
+			for sign in [-1., 1.] {
+				let local = site.compute_affine().inverse().transform_point3(point + axis * sign);
+				assert!((local - Vec3::from(envelope.center))
+					.abs()
+					.cmple(envelope.half_extents.into())
+					.all());
+			}
+		}
+	}
+}
+
+#[test]
+fn draw_ranges_cover_group_bounds_and_retained_shadow_casters() {
+	let q = Quarter::generate(QuarterKind::Bourse, 42);
+	let site =
+		Transform::from_xyz(-9750., 1100., 18400.).with_rotation(Quat::from_rotation_y(0.73));
+	let mut page = Page::new(&q, &mut Templates::default(), site, |_| Entity::PLACEHOLDER);
+	page.to_world_bounds(site);
+	let far = site.translation + Vec3::X * 2000.;
+	let mut culled = 0;
+	for part in &page.parts {
+		let b = page.bounds[part[7] as usize];
+		let center = Vec3::from_slice(&b[..3]);
+		let extent = Vec3::from_slice(&b[4..7]);
+		let batch = &page.batches[part[3] as usize];
+		for draw in [batch, &page.batches[batch.coarse as usize]] {
+			if b[3] == 0. {
+				assert!(draw.in_range(far));
+			} else {
+				let radius = extent + Vec3::splat(1.25 * b[3]);
+				assert!(draw.in_range(center - radius) && draw.in_range(center + radius));
+				culled += usize::from(!draw.in_range(far));
+			}
+		}
+	}
+	assert!(culled > 0);
+}
