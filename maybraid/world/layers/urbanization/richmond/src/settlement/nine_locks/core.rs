@@ -83,22 +83,51 @@ pub(super) fn build<S: SiteGround>(
 		w.clear(grow(s, 4.));
 		let fr = c.frame();
 		// Cut the bed under the quays so the terrain mesh stays buried.
+		let (e0, e1) = (c.caps[0].min(3.), c.caps[1].min(3.));
 		w.pad(
-			fr.strip(0., c.len() * 0.5, vec2(c.half + 3.5, c.len() * 0.5)),
+			fr.strip(0., (c.len() + e1 - e0) * 0.5, vec2(c.half + 3.5, (c.len() + e0 + e1) * 0.5)),
 			c.level - 3.2,
 			PadParams { berm: 0., ease: 2., round: 0. },
 		);
-		// Carry the bank up to the quay where the pound stands above ground.
-		let bank = c.half + c.quay[0].max(c.quay[1]) + 6.;
-		w.forms.extend(
-			PadPlan::graded_polyline(
-				&[c.a, c.b],
-				&[c.deck() - 0.7; 2],
-				bank,
-				PadParams { berm: 2., ease: 18., round: 0. },
-			)
-			.forms,
-		);
+		// Level a terrace behind each bank in tiles that stay clear of
+		// every other bed.
+		let clear = |tile: Strip| {
+			!f.strip(0., 0., Vec2::splat(84.)).hits(tile)
+				&& !plan.cuts.iter().any(|o| !std::ptr::eq(o, c) && grow(o.strip(), 3.5).hits(tile))
+		};
+		for i in 0..2 {
+			let depth = c.terrace[i].clamp(10., 24.);
+			let (t0, t1) = (-c.caps[i] - 6., c.len() + c.caps[i] + 6.);
+			let n = ((t1 - t0) / 30.).ceil() as usize;
+			let l = (t1 - t0) / n as f32;
+			for k in 0..n {
+				let t = t0 + l * (k as f32 + 0.5);
+				let y = if c.fall > 0. && t > c.len() - 20. { c.deck() - c.fall } else { c.deck() };
+				for depth in [depth, depth * 0.5, 6.] {
+					let tile = fr.strip(
+						side(i) * (c.half + 3.5 + depth * 0.5),
+						t,
+						vec2(depth * 0.5, l * 0.5),
+					);
+					if clear(tile) {
+						w.pad(tile, y - 0.7, PadParams { berm: 0., ease: 14., round: 0. });
+						break;
+					}
+				}
+			}
+			if c.caps[i] > 1.5 {
+				let z = if i == 0 { -c.caps[0] - 3. } else { c.len() + c.caps[1] + 3. };
+				let n = (c.half / 15.).ceil().max(1.) as usize * 2;
+				let l = 2. * c.half / n as f32;
+				for k in 0..n {
+					let tile = fr.strip(-c.half + l * (k as f32 + 0.5), z, vec2(l * 0.5, 6.));
+					if !clear(tile) {
+						continue;
+					}
+					w.pad(tile, c.deck() - 0.7, PadParams { berm: 0., ease: 14., round: 0. });
+				}
+			}
+		}
 		for i in 0..2 {
 			let q = c.quay[i].max(1.);
 			let qs =
