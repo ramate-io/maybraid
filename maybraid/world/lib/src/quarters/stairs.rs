@@ -459,6 +459,10 @@ mod tests {
 				bevy::asset::AssetPlugin::default(),
 				bevy::mesh::MeshPlugin,
 			));
+			// Avian registers collider diagnostics in Plugin::finish. A slow
+			// first frame can advance the fixed schedule during update.
+			app.finish();
+			app.cleanup();
 			let world = app.world_mut();
 			let [lower, upper] = pair(kind, rise);
 			let mut q = Quarter::default();

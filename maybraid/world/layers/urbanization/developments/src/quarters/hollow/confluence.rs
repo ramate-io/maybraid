@@ -35,7 +35,9 @@ pub(super) fn finish(q: &mut Quarter, h: Home, style: Style, k: SeededHash, trad
 			wall,
 		);
 	}
-	q.block(v(0., 2.52, b - 0.05), v(2. * a, 0.40, 0.1), wall);
+	// Meet the loft even where the stair opening exposes the rear wall.
+	let lintel = EAVES - 2.32;
+	q.block(v(0., EAVES - lintel * 0.5, b - 0.05), v(2. * a, lintel, 0.1), wall);
 	if h.court > 0. {
 		house::court(q, h, PINE);
 		q.block(v(-0.67 * s, 2.3, b - 0.08), v(1.57, 0.14, 0.23), DARK);
@@ -45,7 +47,13 @@ pub(super) fn finish(q: &mut Quarter, h: Home, style: Style, k: SeededHash, trad
 	for j in 0..n {
 		let y = EAVES + j as f32 * rise;
 		let base = if j == 0 { 0. } else { y - rise };
-		q.section(Vec3::Y * base, 0., |q| house::stair(q, h, y - base, j + 1 == n));
+		q.section(Vec3::Y * base, 0., |q| {
+			if h.loft_count.is_some() {
+				stairs::Plan::for_home(h, k).build(q, h, y - base, j == 0, j + 1 == n);
+			} else {
+				house::stair(q, h, y - base, j + 1 == n);
+			}
+		});
 		// The original shutters face the street. A real opening onto the
 		// back court brings light to the desk or sleeping platform.
 		let x = -s * a * 0.47;
@@ -186,8 +194,9 @@ pub(super) fn shop_floor(q: &mut Quarter, h: Home, k: SeededHash, trade: u32) {
 			});
 		});
 		// The reverse side of the stair partition is the shop's sample rail.
-		if n > 0 {
-			let rail = (a - 2.06 - 0.065) * s;
+		if n > 0 && stairs::Plan::for_home(h, k) != stairs::Plan::Corner {
+			let opening = if h.loft_count.is_some() { stairs::WIDTH } else { 2.06 };
+			let rail = (a - opening - 0.065) * s;
 			q.section(v(rail, 1.97, 0.24), s * FRAC_PI_2, |q| {
 				q.block(Vec3::ZERO, v(2.17, 0.068, 0.077), PINE);
 				for i in -1..=1 {
@@ -280,10 +289,14 @@ fn loft(
 ) {
 	let (a, b, s) = (h.a, h.b, h.side);
 	let x = -s * (a - 0.58);
-	let end = -s * a * 0.47;
-	let z = b - 0.398;
+	let plan = stairs::Plan::for_home(h, k);
+	let corner = plan == stairs::Plan::Corner;
+	// A corner stair owns the rear wall. Keep the exit and the route
+	// past the packing shelf clear, and move the desk against the rail.
+	let end = if corner { s * (a - stairs::EDGE - 1.1) } else { -s * a * 0.47 };
+	let z = b - 0.398 - if corner { stairs::LANDING } else { 0. };
 	let through = h.raised && h.court > 0.;
-	let across = top && !through && k.unit(820) > 0.48;
+	let across = !corner && top && !through && k.unit(820) > 0.48;
 	mat(q, v(-0.691 * s, 0.01, -0.21), if top { dye } else { 0x735046 });
 	if top {
 		let bed = if across { v(-1.03 * s, 0., b - 0.58) } else { v(x, 0., -0.12) };
@@ -367,7 +380,7 @@ fn loft(
 		let width = (a * 0.61).min(1.67);
 		let head = (rise - 0.44).min(2.03);
 		let drop = 0.18 + k.unit(119) * 0.27;
-		let roll = v(end, head - drop, b - 0.185);
+		let roll = v(-s * a * 0.47, head - drop, b - 0.185);
 		q.block(roll + Vec3::Y * drop * 0.5, v(width + 0.07, drop, 0.062), cloth(STRAW));
 		q.rot(roll, v(width + 0.14, 0.119, 0.122), Quat::IDENTITY, cloth(0xd49e5d));
 		for hand in [-1., 1.] {
@@ -381,8 +394,13 @@ fn loft(
 		}
 	}
 	// Exposed floor joists run short of the stairwell.
+	let opening = if h.loft_count.is_some() { plan.width() } else { 2.06 };
 	for j in -1..=1 {
-		q.block(v(-s * 1.03, rise - 0.223, j as f32 * 1.32), v(2. * a - 2.09, 0.154, 0.162), PINE);
+		q.block(
+			v(-s * opening * 0.5, rise - 0.223, j as f32 * 1.32),
+			v(2. * a - opening - 0.03, 0.154, 0.162),
+			PINE,
+		);
 	}
 	let lamp = v(-s * (a - 0.59), rise.min(2.42) - 0.59, 0.97);
 	q.beam(lamp, lamp.with_y(rise), 0.019, PINE);

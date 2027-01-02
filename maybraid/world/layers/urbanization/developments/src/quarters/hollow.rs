@@ -18,6 +18,7 @@ pub(super) mod pebble;
 pub use pebble::RiverHouse;
 mod ridge;
 mod rooms;
+mod stairs;
 pub(super) mod water;
 pub use water::Waterfront;
 const FLOOR: f32 = 2.88;
@@ -65,7 +66,7 @@ impl Home {
 		// Each inhabited flight has sixteen steps. A tall single-storey
 		// ridge roof can exceed their rise budget when repeated vertically.
 		if let Some(count) = self.loft_count {
-			return (count, rise.min(3.04));
+			return (count, rise.clamp(2.72, 3.04));
 		}
 		(if self.raised { 1 } else { n }, rise)
 	}

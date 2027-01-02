@@ -9,6 +9,8 @@ use bevy_math::vec3 as v;
 pub struct Survey {
 	parts: Vec<Instance>,
 	bins: Vec<Vec<usize>>,
+	radius: f32,
+	height: f32,
 }
 pub(super) const R: f32 = 0.34;
 // The taper scales the top radius only. Extending the height as well
@@ -23,6 +25,9 @@ impl Survey {
 		((d + 100.) / 4.).clamp(0., 49.) as usize
 	}
 	pub fn new(parts: Vec<Instance>) -> Self {
+		Self::for_body(parts, R, 1.81)
+	}
+	pub(super) fn for_body(parts: Vec<Instance>, radius: f32, height: f32) -> Self {
 		let mut bins = vec![Vec::new(); 2500];
 		for (i, p) in parts.iter().enumerate() {
 			let s = p.scale;
@@ -51,7 +56,7 @@ impl Survey {
 			let extent = (p.rotation * Vec3::X).abs() * half.x
 				+ (p.rotation * Vec3::Y).abs() * half.y
 				+ (p.rotation * Vec3::Z).abs() * half.z
-				+ Vec3::splat(R);
+				+ Vec3::splat(radius);
 			let (lo, hi) = (center - extent, center + extent);
 			for ix in Self::cell(lo.x)..=Self::cell(hi.x) {
 				for iz in Self::cell(lo.z)..=Self::cell(hi.z) {
@@ -59,7 +64,7 @@ impl Survey {
 				}
 			}
 		}
-		Self { parts, bins }
+		Self { parts, bins, radius, height }
 	}
 	fn nearby(&self, at: Vec3) -> impl Iterator<Item = &Instance> {
 		self.bins[Self::cell(at.x) + 50 * Self::cell(at.z)]
@@ -116,11 +121,11 @@ impl Survey {
 				Form::RiverHouse => {
 					// Check the shell itself, including the carved jambs.
 					let feet = d + RiverHouse::OFFSET;
-					if feet.x.abs() <= s.x + R && feet.z.abs() <= s.z + R {
-						for y in [0.21, 0.59, 1., 1.44, 1.81] {
+					if feet.x.abs() <= s.x + self.radius && feet.z.abs() <= s.z + self.radius {
+						for y in [0.21, 0.59, 1., 1.44, self.height] {
 							let center = feet + Vec3::Y * y;
 							for offset in [Vec3::X, -Vec3::X, Vec3::Z, -Vec3::Z, Vec3::ZERO] {
-								if RiverHouse::field(center + R * offset) < 0.035 {
+								if RiverHouse::field(center + self.radius * offset) < 0.035 {
 									return Err(Some(p));
 								}
 							}
@@ -138,11 +143,11 @@ impl Survey {
 							&& radius >= s.x * inner as f32 * 0.01
 							&& radius <= s.x && d.x.atan2(d.y).abs()
 							<= (degrees as f32 * 0.5).to_radians() + 0.00001;
-						if floor + s.z * 0.5 >= 0.201 && floor - s.z * 0.5 <= 1.81 {
+						if floor + s.z * 0.5 >= 0.201 && floor - s.z * 0.5 <= self.height {
 							let r = d.truncate().length();
-							if !(r < s.x * inner as f32 * 0.01 - R
-								|| r > s.x + R || d.x.atan2(d.y).abs()
-								> (degrees as f32 * 0.5).to_radians() + (R / r).asin())
+							if !(r < s.x * inner as f32 * 0.01 - self.radius
+								|| r > s.x + self.radius || d.x.atan2(d.y).abs()
+								> (degrees as f32 * 0.5).to_radians() + (self.radius / r).asin())
 							{
 								return Err(Some(p));
 							}
@@ -151,16 +156,16 @@ impl Survey {
 					}
 					// Test vertical arch sectors in their own plane. A box
 					// around the vault would falsely block the whole nave.
-					if d.z.abs() > s.z * 0.5 + R {
+					if d.z.abs() > s.z * 0.5 + self.radius {
 						continue;
 					}
-					for rise in [0.24, 0.72, 1.2, 1.81] {
+					for rise in [0.24, 0.72, 1.2, self.height] {
 						let h = (d + up * rise) / s;
 						let r = h.truncate().length();
 						let angle = h.x.atan2(h.y).abs();
-						if !(r < inner as f32 * 0.01 - R / s.x
-							|| r > 1. + R / s.x || angle
-							> (degrees as f32 * 0.5).to_radians() + R / s.y)
+						if !(r < inner as f32 * 0.01 - self.radius / s.x
+							|| r > 1. + self.radius / s.x
+							|| angle > (degrees as f32 * 0.5).to_radians() + self.radius / s.y)
 						{
 							return Err(Some(p));
 						}
@@ -179,7 +184,7 @@ impl Survey {
 				}
 				Form::Frustum(1000) if up.y > 0.99999 => {
 					let r = d.x.hypot(d.z);
-					if r > s.x + R {
+					if r > s.x + self.radius {
 						continue;
 					}
 					supported |= r <= s.x && (d.y - s.y * 0.5).abs() < 0.004;
@@ -190,9 +195,9 @@ impl Survey {
 				Form::Ellipsoid | Form::Ware(_) => s,
 				_ => s * 0.5,
 			};
-			let (mut lo, mut hi) = (0.201_f32, 1.81_f32);
+			let (mut lo, mut hi) = (0.201_f32, self.height);
 			for k in 0..3 {
-				let r = half[k] + R * (1. - up[k] * up[k]).max(0.).sqrt();
+				let r = half[k] + self.radius * (1. - up[k] * up[k]).max(0.).sqrt();
 				if up[k].abs() < 0.00001 {
 					if d[k].abs() > r {
 						hi = 0.;

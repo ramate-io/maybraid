@@ -17,6 +17,12 @@ pub(super) fn mesh(q: Quarter) -> Mesh {
 		let color = rgb(part.finish).to_linear().to_f32_array();
 		let template = templates.entry(part.form).or_insert_with(|| match part.form {
 			Form::Palm(skin) => palm::profile(skin, true),
+			Form::Frustum(top) => {
+				ConicalFrustum { radius_top: top as f32 / 1000., radius_bottom: 1., height: 1. }
+					.mesh()
+					.resolution(8)
+					.build()
+			}
 			Form::Ellipsoid => Sphere::new(1.).mesh().uv(7, 4),
 			Form::Batter(top) => {
 				earth::batter_profile(top as f32 / 100., 6, &[(0., 1.), (1., 0.96)])
@@ -37,9 +43,13 @@ pub(super) fn mesh(q: Quarter) -> Mesh {
 		for (p, n) in points.iter().zip(directions) {
 			positions
 				.push((part.center + part.rotation * (Vec3::from(*p) * part.scale)).to_array());
-			normals.push(
-				(part.rotation * (Vec3::from(*n) / part.scale).normalize_or_zero()).to_array(),
-			);
+			// Axis-aligned unit normals survive positive box scaling.
+			let normal = if part.form == Form::Block {
+				Vec3::from(*n)
+			} else {
+				(Vec3::from(*n) / part.scale).normalize_or_zero()
+			};
+			normals.push((part.rotation * normal).to_array());
 			colors.push(color);
 		}
 		if let Some(order) = template.indices() {

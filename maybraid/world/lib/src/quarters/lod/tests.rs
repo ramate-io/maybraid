@@ -681,3 +681,30 @@ fn material_bounds_cover_rotated_blocks_and_later_rooms() {
 		}
 	}
 }
+
+#[test]
+fn draw_ranges_cover_group_bounds_and_retained_shadow_casters() {
+	let q = Quarter::generate(QuarterKind::Bourse, 42);
+	let site =
+		Transform::from_xyz(-9750., 1100., 18400.).with_rotation(Quat::from_rotation_y(0.73));
+	let mut page = Page::new(&q, &mut Templates::default(), site, |_| Entity::PLACEHOLDER);
+	page.to_world_bounds(site);
+	let far = site.translation + Vec3::X * 2000.;
+	let mut culled = 0;
+	for part in &page.parts {
+		let b = page.bounds[part[7] as usize];
+		let center = Vec3::from_slice(&b[..3]);
+		let extent = Vec3::from_slice(&b[4..7]);
+		let batch = &page.batches[part[3] as usize];
+		for draw in [batch, &page.batches[batch.coarse as usize]] {
+			if b[3] == 0. {
+				assert!(draw.in_range(far));
+			} else {
+				let radius = extent + Vec3::splat(1.25 * b[3]);
+				assert!(draw.in_range(center - radius) && draw.in_range(center + radius));
+				culled += usize::from(!draw.in_range(far));
+			}
+		}
+	}
+	assert!(culled > 0);
+}

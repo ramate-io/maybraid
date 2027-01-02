@@ -1,6 +1,5 @@
-//! Four runs of adjoining houses cut by dogleg passages.
-//! The rear party lines remain straight. Each shop takes its depth from
-//! the bend in the public lane, leaving small widenings at the doors.
+//! Four attached runs on two terraces. Some entries split around a public
+//! well, with the party walls of each wing turning toward the cross lane.
 use super::*;
 use houses::{Style, EAVES};
 
@@ -12,7 +11,16 @@ const HALF_GATE: f32 = 1.84;
 const HALF_LANE: f32 = 2.52;
 const TURN: f32 = 14.65;
 
+// The two terraces can have different street plans. Keep the inner
+// gates fixed so the ramp and its service frontage work with either plan.
+pub(super) fn fork(seed: u32, end: f32) -> bool {
+	SeededHash::new(seed).unit(if end < 0. { 171 } else { 172 }) < 0.62
+}
+
 pub(super) fn lane(seed: u32, end: f32, x: f32) -> f32 {
+	if fork(seed, end) {
+		return end * (15.95 - 1.34 * (x.abs() / 18.).min(1.));
+	}
 	let phase = SeededHash::new(seed).unit(if end < 0. { 81 } else { 82 }) * TAU;
 	end * (Housing::LANDING + 1.57 * (phase + x * 0.137).sin())
 }
@@ -31,53 +39,52 @@ pub(in crate::quarters) fn build(seed: u32, rise: f32, distant: bool) -> Quarter
 	let h = SeededHash::new(seed);
 	for end in [-1., 1.] {
 		let y = if end < 0. { 0. } else { rise };
-		for inner in [false, true] {
-			let door = if inner { turn(seed, end) } else { 0. };
-			let rear = if inner { Housing::RAMP } else { 32. };
-			let face = if inner { -end } else { end };
-			for s in [-1., 1.] {
-				let start = door + s * HALF_GATE;
-				let length = 24. - start * s;
-				let count = (length / 7.4).round() as usize;
-				// Use the exact boundary of the last plot as the start of
-				// the next one, including the two returns against the gate.
-				let mut edge = start;
-				for j in 1..=count {
-					let i = homes.len() as u32;
-					let shift = if j == count { 0. } else { (h.unit(240 + i) - 0.5) * 0.58 };
-					let next = start + s * (length * j as f32 / count as f32 + shift);
-					let x = (edge + next) * 0.5;
-					let front = lane(seed, end, x) + face * (HALF_LANE + h.unit(30 + i) * 0.34);
-					let back = end * rear;
-					let n = 1 + (h.unit(140 + i) * 2.95 + h.unit(390 + i) * 0.97) as u8;
-					homes.push(Home {
-						at: v(x, y, (front + back) * 0.5),
-						yaw: if face > 0. { 0. } else { PI },
-						a: (next - edge).abs() * 0.5,
-						b: (back - front).abs() * 0.5,
-						style: Some(Style::Ridge),
-						loft_count: Some(n),
-						raised: false,
-						side: if h.unit(190 + i) < 0.5 { -1. } else { 1. },
-						court: 0.,
-						bridge: None,
-						alley: None,
-					});
-					edge = next;
-				}
-			}
-			let at = v(door, y, end * (rear + if inner { 2.4 } else { -2.4 }));
-			q.section(at, if face < 0. { PI } else { 0. }, |q| passage(q, distant));
+		let split = fork(seed, end);
+		if split {
+			q.section(v(0., y, end * 19.9), if end > 0. { 0.27 } else { -0.27 }, |q| {
+				well(q, distant)
+			});
 		}
+		rows(&mut q, &mut homes, seed, end, y, distant);
 		if !distant {
-			q.court_walks.push(std::array::from_fn(|i| {
-				let x = (if i < 5 { i } else { 9 - i }) as f32 * 10. - 20.;
-				v(x, y, lane(seed, end, x) + if i < 5 { -0.36 } else { 0.36 })
-			}));
+			if split {
+				// Residents enter by one branch of the well and leave by
+				// the other. The cross lane remains a direct through route.
+				q.court_walks.push(
+					[
+						(-0.5, 29.),
+						(-0.5, 22.95),
+						(-3.2, 20.8),
+						(-6., 18.),
+						(-6., 15.6),
+						(6., 15.6),
+						(6., 18.),
+						(3.2, 20.8),
+						(0.5, 22.95),
+						(0.5, 29.),
+					]
+					.map(|(x, z)| v(x, y, end * z)),
+				);
+			} else {
+				q.court_walks.push(std::array::from_fn(|i| {
+					let x = (if i < 5 { i } else { 9 - i }) as f32 * 10. - 20.;
+					v(x, y, lane(seed, end, x) + if i < 5 { -0.36 } else { 0.36 })
+				}));
+			}
 			// A dark gutter holds the curve together at the little squares.
 			for i in -12..12 {
-				let at = |x: f32| v(x, y - 0.07, lane(seed, end, x));
-				q.beam(at(2. * i as f32), at(2. * (i + 1) as f32), 0.16, flagstone(0x927158));
+				// Lay the inset strip flat. A rolled square beam exposes a
+				// corner above the paving on the sharper bends.
+				let at = |x: f32| v(x, y - 0.02, lane(seed, end, x));
+				let a = at(2. * i as f32);
+				let b = at(2. * (i + 1) as f32);
+				let d = b - a;
+				q.rot(
+					a.midpoint(b),
+					v(d.length(), 0.052, 0.16),
+					Quat::from_rotation_y(-d.z.atan2(d.x)),
+					flagstone(0x927158),
+				);
 			}
 		}
 	}
@@ -91,6 +98,109 @@ pub(in crate::quarters) fn build(seed: u32, rise: f32, distant: bool) -> Quarter
 		q.hollow = Some(plan);
 	}
 	q
+}
+
+fn rows(q: &mut Quarter, homes: &mut Vec<Home>, seed: u32, end: f32, y: f32, distant: bool) {
+	let h = SeededHash::new(seed);
+	let split = fork(seed, end);
+	for inner in [false, true] {
+		let door = if inner { turn(seed, end) } else { 0. };
+		let rear = if inner { Housing::RAMP } else { 32. };
+		let face = if inner { -end } else { end };
+		for s in [-1., 1.] {
+			let start = door + s * HALF_GATE;
+			// Swing a whole run about the jamb. The deepest corner
+			// touches the rear boundary. At maximum sweep the last
+			// shop still clears the opposite row and cross lane.
+			let wing = split && !inner;
+			let angle =
+				if wing { (18. + 8. * h.unit(180 + homes.len() as u32)).to_radians() } else { 0. };
+			let (sin, cos) = angle.sin_cos();
+			let length = if wing { 19.5 } else { 24. - start * s };
+			let depth = 8.2;
+			if wing {
+				// Close the wedge between gate and sloping party wall.
+				let w = depth * sin;
+				let x = s * (HALF_GATE + w * 0.5);
+				q.block(
+					v(x, y + 1.7, end * 31.87),
+					v(w, 3.4, 0.26),
+					Finish::WornLime.tint(0xd6ae7f),
+				);
+				q.block(v(x, y + 3.44, end * 31.83), v(w, 0.18, 0.4), CAP);
+			}
+			let count = if wing { 3 } else { (length / 7.4).round() as usize };
+			// Use the exact boundary of the last plot as the start of
+			// the next one, including the two returns against the gate.
+			let mut edge = start;
+			for j in 1..=count {
+				let i = homes.len() as u32;
+				let shift = if j == count { 0. } else { (h.unit(240 + i) - 0.5) * 0.58 };
+				let next = start + s * (length * j as f32 / count as f32 + shift);
+				let x = (edge + next) * 0.5;
+				let front = if split {
+					end * (13. + 0.58 * (1. - x.abs() / 24.) + h.unit(30 + i) * 0.24)
+				} else {
+					lane(seed, end, x) + face * (HALF_LANE + h.unit(30 + i) * 0.34)
+				};
+				let back = end * rear;
+				let n = 1 + (h.unit(140 + i) * 2.95 + h.unit(390 + i) * 0.97) as u8;
+				let (at, b) = if wing {
+					let u = (x - start).abs();
+					let b = depth * 0.5;
+					(v(s * (HALF_GATE + u * cos + b * sin), y, end * (rear - b * cos - u * sin)), b)
+				} else {
+					(v(x, y, (front + back) * 0.5), (back - front).abs() * 0.5)
+				};
+				homes.push(Home {
+					at,
+					b,
+					yaw: (if face > 0. { 0. } else { PI }) + s * end * angle,
+					a: (next - edge).abs() * 0.5,
+					style: Some(Style::Ridge),
+					loft_count: Some(n),
+					raised: false,
+					side: if h.unit(190 + i) < 0.5 { -1. } else { 1. },
+					court: 0.,
+					bridge: None,
+					alley: None,
+				});
+				edge = next;
+			}
+		}
+		let at = v(door, y, end * (rear + if inner { 2.4 } else { -2.4 }));
+		q.section(at, if face < 0. { PI } else { 0. }, |q| passage(q, distant));
+	}
+}
+
+// A covered well divides the approach into two oblique streets.
+fn well(q: &mut Quarter, distant: bool) {
+	let blue = glaze(0x247579);
+	q.block(v(0., 0.32, 0.), v(2.54, 0.64, 2.54), ashlar(0xc3946a));
+	q.block(v(0., 3.24, 0.), v(3.74, 0.22, 3.74), blue);
+	// A drum hides the lower half of the cap from the street.
+	q.cylinder(v(0., 3.59, 0.), 1.56, 0.49, blue);
+	q.ball(v(0., 3.8, 0.), v(1.55, 0.76, 1.55), blue);
+	for x in [-1., 1.] {
+		for z in [-1., 1.] {
+			q.block(v(x, 1.86, z), v(0.2, 2.64, 0.2), POST);
+		}
+	}
+	if distant {
+		return;
+	}
+	q.cylinder(v(0., 3.68, 0.), 1.60, 0.10, COPPER);
+	q.block(v(0., 3.10, 0.), v(3.82, 0.09, 3.82), CAP);
+	q.block(v(0., 0.66, 0.), v(1.86, 0.08, 1.86), Finish::Pool.tint(0x2c6666));
+	for s in [-1., 1.] {
+		let rim = ashlar(0xe6c897);
+		q.block(v(0., 0.71, s * 1.16), v(2.74, 0.21, 0.46), rim);
+		q.block(v(s * 1.16, 0.71, 0.), v(0.46, 0.21, 1.86), rim);
+		q.block(v(0., 2.99, s), v(3.56, 0.24, 0.23), CAP);
+		q.block(v(s, 2.99, 0.), v(0.23, 0.24, 3.56), CAP);
+	}
+	q.cylinder(v(0., 4.66, 0.), 0.11, 0.45, COPPER);
+	q.ball(v(0., 4.85, 0.), Vec3::splat(0.22), COPPER);
 }
 
 // Corbelled rooms straddle the passage, without filling its walking volume.
@@ -299,11 +409,13 @@ fn house(q: &mut Quarter, h: Home, k: SeededHash, trade: u32, distant: bool) {
 		q.block(v(0., roof + 0.42, z), v(2. * a, 0.48, 0.18), if distant { tone } else { lime });
 	}
 	if k.unit(279) < 0.16 {
+		// Seat the cap in a drum above the roof. A full ellipsoid
+		// centered on the parapet cuts into the upper stairwell.
 		let p = v(0., roof + 0.56, 0.);
-		q.cylinder(p, 2.36, 0.61, lime);
+		q.cylinder(p + Vec3::Y * 0.20, 2.36, 1.02, lime);
 		q.ball(
-			p + Vec3::Y * 0.19,
-			v(2.14, 1.61, 2.14),
+			p + Vec3::Y * 0.69,
+			v(2.14, 1.11, 2.14),
 			glaze(if k.unit(121) < 0.5 { 0x306762 } else { 0x9e6344 }),
 		);
 		q.cylinder(p + Vec3::Y * 1.91, 0.071, 0.74, COPPER);
@@ -336,6 +448,27 @@ mod tests {
 				let end = if i < 2 { -1. } else { 1. };
 				let inner = i % 2 == 1;
 				let gate = if inner { turn(seed, end) } else { 0. };
+				if !inner && fork(seed, end) {
+					for wing in row.chunks_exact(3) {
+						for pair in wing.windows(2) {
+							let (a, b) = (pair[0], pair[1]);
+							assert_eq!(a.yaw, b.yaw);
+							let delta = a.local(b.at.xz());
+							assert!(
+								delta.y.abs() < 0.001 && (delta.x.abs() - a.a - b.a).abs() < 0.001
+							);
+						}
+						for h in wing {
+							assert!(h.axis().x.abs() > 0.3);
+							for side in [-h.a, h.a] {
+								let back = h.world(side, 0., h.b);
+								assert!(back.x.abs() <= 24. && back.z.abs() <= 32.001);
+								assert!(h.world(side, 0., -h.b).z.abs() > 16.);
+							}
+						}
+					}
+					continue;
+				}
 				let mut edge = -24.;
 				let mut lots = row.to_vec();
 				lots.sort_by(|a, b| a.at.x.total_cmp(&b.at.x));
