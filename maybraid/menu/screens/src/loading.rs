@@ -36,6 +36,7 @@ impl LoadingScreen {
 			LoadingScreen
 			MenuScreen
 			MenuController::default()
+			BackgroundColor(menu_components::theme::RIVER_INK)
 			Node {
 				width: percent(100),
 				height: percent(100),

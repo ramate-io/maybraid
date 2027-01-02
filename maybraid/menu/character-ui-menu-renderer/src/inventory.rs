@@ -2027,7 +2027,7 @@ fn current_equipped_rank<E>(choice: &GridCatalogChoice<E>) -> Option<u8> {
 mod tests {
 	use super::*;
 	use bevy::ecs::system::RunSystemOnce;
-	use menu_components::{HudFonts, RIVER_INK};
+	use menu_components::{theme::RIVER_FOCUS, HudFonts};
 
 	fn grid_section(section: InventorySection, capacity: usize) -> MenuNode<()> {
 		MenuNode::Section {
@@ -2169,12 +2169,7 @@ mod tests {
 		let slots = app
 			.world_mut()
 			.run_system_once(move |mut commands: Commands, assets: Res<AssetServer>| {
-				let fonts = HudFonts {
-					black: Handle::default(),
-					semibold: Handle::default(),
-					regular: Handle::default(),
-					logo: Handle::default(),
-				};
+				let fonts = HudFonts::default();
 				fill_inventory_screen(
 					&mut commands,
 					viewport,
@@ -2420,12 +2415,7 @@ mod tests {
 			app.add_plugins(AssetPlugin::default());
 			app.init_asset::<Image>();
 			let viewport = app.world_mut().spawn(crate::widgets::OverlaySelectViewport).id();
-			let fonts = HudFonts {
-				black: Handle::default(),
-				semibold: Handle::default(),
-				regular: Handle::default(),
-				logo: Handle::default(),
-			};
+			let fonts = HudFonts::default();
 			let session = InventoryMenuSession { drawer, ..default() };
 			app.world_mut()
 				.run_system_once(move |mut commands: Commands, assets: Res<AssetServer>| {
@@ -2554,12 +2544,7 @@ mod tests {
 							.get(viewport)
 							.copied()
 							.map_err(|error| anyhow::anyhow!("session: {error}"))?;
-						let fonts = HudFonts {
-							black: Handle::default(),
-							semibold: Handle::default(),
-							regular: Handle::default(),
-							logo: Handle::default(),
-						};
+						let fonts = HudFonts::default();
 						Ok(fill_inventory_screen(
 							&mut commands,
 							viewport,
@@ -2700,12 +2685,7 @@ mod tests {
 			let slots = app
 				.world_mut()
 				.run_system_once(move |mut commands: Commands, assets: Res<AssetServer>| {
-					let fonts = HudFonts {
-						black: Handle::default(),
-						semibold: Handle::default(),
-						regular: Handle::default(),
-						logo: Handle::default(),
-					};
+					let fonts = HudFonts::default();
 					fill_inventory_screen(
 						&mut commands,
 						viewport,
@@ -2872,12 +2852,7 @@ mod tests {
 		app.init_resource::<menu_components::MenuModalStack>();
 		app.add_observer(crate::input::navigate_inventory_menu);
 		let viewport = app.world_mut().spawn(crate::widgets::OverlaySelectViewport).id();
-		let fonts = HudFonts {
-			black: Handle::default(),
-			semibold: Handle::default(),
-			regular: Handle::default(),
-			logo: Handle::default(),
-		};
+		let fonts = HudFonts::default();
 		let mut session = InventoryMenuSession {
 			drawer: InventoryDrawerMode::Gallery,
 			left_focus: InventoryLeftFocus::Slot {
@@ -2971,9 +2946,12 @@ mod tests {
 			.map_err(|error| anyhow::anyhow!("empty slot highlight: {error}"))?;
 		assert_eq!(
 			app.world().get::<BackgroundColor>(reachable).map(|color| color.0),
-			Some(RIVER_PAPER)
+			Some(RIVER_FOCUS)
 		);
-		assert_eq!(app.world().get::<TextColor>(caption).map(|color| color.0), Some(RIVER_INK));
+		assert_eq!(
+			app.world().get::<TextColor>(caption).map(|color| color.0),
+			Some(menu_components::RIVER_GOLD)
+		);
 		app.world_mut().trigger(menu_components::MenuNavImpulse::new(
 			_slots.menus[1],
 			menu_components::MenuNav::Up,
@@ -3002,12 +2980,7 @@ mod tests {
 		let slots = app
 			.world_mut()
 			.run_system_once(move |mut commands: Commands, assets: Res<AssetServer>| {
-				let fonts = HudFonts {
-					black: Handle::default(),
-					semibold: Handle::default(),
-					regular: Handle::default(),
-					logo: Handle::default(),
-				};
+				let fonts = HudFonts::default();
 				fill_inventory_screen(
 					&mut commands,
 					viewport,

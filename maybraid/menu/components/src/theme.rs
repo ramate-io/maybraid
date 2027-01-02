@@ -7,8 +7,33 @@ pub const RIVER_INK: Color = Color::srgb(0.062, 0.155, 0.183);
 pub const RIVER_PAPER: Color = Color::srgb(1., 0.941, 0.792);
 pub const RIVER_MIST: Color = Color::srgb(0.696, 0.808, 0.789);
 pub const RIVER_GOLD: Color = Color::srgb(1., 0.739, 0.405);
+/// Shared selection wash under gold text and the leading rule.
+pub const RIVER_FOCUS: Color = Color::srgb(0.097, 0.231, 0.256);
 pub const RIVER_RULE: Color = Color::srgba(0.968, 0.806, 0.555, 0.39);
 pub const RIVER_TITLE: &str = "fonts/noto/NotoSerif-Regular.ttf";
+
+/// Inventory masthead shared by the roster and its nested editing pages.
+pub const COURT_MARK: &str = "menu/inventory/sunmark.png";
+pub fn spawn_court_title(
+	parent: &mut ChildSpawnerCommands,
+	fonts: &crate::HudFonts,
+	title: &str,
+	color: Color,
+) {
+	parent
+		.spawn((
+			Node { align_items: AlignItems::Center, column_gap: px(12), ..default() },
+			Pickable::IGNORE,
+		))
+		.with_children(|row| {
+			row.spawn((
+				ImageNode { color: RIVER_GOLD, ..ImageNode::new(fonts.crest.clone()) },
+				Node { width: px(42), height: px(42), ..default() },
+				Pickable::IGNORE,
+			));
+			row.spawn((Text::new(title), fonts.title(27.), TextColor(color), Pickable::IGNORE));
+		});
+}
 
 /// Barlow Semi Condensed Black, under `maybraid/assets`.
 pub const BARLOW_BLACK: &str = "fonts/barlow/BarlowSemiCondensed-Black.ttf";
@@ -188,7 +213,7 @@ pub const FOCUS_TAG_PAD_X: f32 = 10.0;
 pub const FOCUS_TAG_PAD_Y: f32 = 2.0;
 
 /// Corner radius on a focused-row tag.
-pub const FOCUS_TAG_RADIUS: f32 = 4.0;
+pub const FOCUS_TAG_RADIUS: f32 = 11.0;
 
 /// Gap between a focused-row tag and a sibling objective chip.
 pub const FOCUS_TAG_GAP: f32 = 10.0;

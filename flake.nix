@@ -81,6 +81,23 @@
       in {
         devShells = rec {
           default = docker-build;
+
+          # Keep the compiler and native libraries used by CI, without the
+          # editor, asset pipeline and cross-compilation tools in docker-build.
+          ci = pkgs.mkShell {
+            hardeningDisable = [ "fortify" ];
+            OPENSSL_DEV = pkgs.openssl.dev;
+            LD_LIBRARY_PATH = "${pkgs.stdenv.cc.cc.lib}/lib/";
+            buildInputs = with pkgs; [
+              (rust-bin.fromRustupToolchainFile ./rust-toolchain.toml)
+              pkg-config clang libclang.lib llvmPackages.bintools lld
+              rustPlatform.bindgenHook gcc openssl openssl.dev libiconv libz
+              protobuf python311 perl
+            ] ++ lib.optionals stdenv.isLinux [
+              udev systemd bzip2 elfutils jemalloc alsa-lib wayland
+            ];
+          };
+
           docker-build = pkgs.mkShell {
             ROCKSDB = pkgs.rocksdb;
             OPENSSL_DEV = pkgs.openssl.dev;

@@ -516,12 +516,7 @@ mod tests {
 		let mut world = World::new();
 		world
 			.run_system_once(|mut commands: Commands| {
-				let fonts = super::HudFonts {
-					black: Handle::default(),
-					semibold: Handle::default(),
-					regular: Handle::default(),
-					logo: Handle::default(),
-				};
+				let fonts = super::HudFonts::default();
 				super::spawn_starter_kit(&mut commands, &SpinRevealItems(vec![pants()]), &fonts);
 			})
 			.map_err(|error| anyhow::anyhow!("{error}"))?;

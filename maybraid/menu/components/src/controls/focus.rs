@@ -1,12 +1,13 @@
-//! Invert label colors on the focused row.
+//! Shared focus treatment for menus and in-game controls.
 
 use bevy::prelude::*;
 
 use crate::theme::{
-	FOCUS_TAG_PAD_X, FOCUS_TAG_PAD_Y, FOCUS_TAG_RADIUS, RIVER_INK, RIVER_MIST, RIVER_PAPER,
+	FOCUS_TAG_PAD_X, FOCUS_TAG_PAD_Y, FOCUS_TAG_RADIUS, RIVER_FOCUS, RIVER_GOLD, RIVER_MIST,
+	RIVER_PAPER,
 };
 
-/// Shrink-wrapped label chip. Focus systems invert it while the row is live.
+/// Shrink-wrapped label chip. Reserve the rule width even at rest.
 #[derive(Component, Debug, Clone, Copy)]
 pub struct FocusTag {
 	pub idle: Color,
@@ -26,7 +27,13 @@ impl FocusTag {
 	pub fn node() -> Node {
 		Node {
 			padding: UiRect::axes(Val::Px(FOCUS_TAG_PAD_X), Val::Px(FOCUS_TAG_PAD_Y)),
-			border_radius: BorderRadius::all(Val::Px(FOCUS_TAG_RADIUS)),
+			border: UiRect::left(px(3)),
+			border_radius: BorderRadius::new(
+				px(0),
+				px(FOCUS_TAG_RADIUS),
+				px(0),
+				px(FOCUS_TAG_RADIUS),
+			),
 			justify_content: JustifyContent::Center,
 			align_items: AlignItems::Center,
 			flex_shrink: 0.0,
@@ -34,13 +41,35 @@ impl FocusTag {
 		}
 	}
 
+	/// Broad inventory row. The leading rule stays in place when the
+	/// selection moves and the trailing control stays on the right.
+	pub fn row() -> Node {
+		Node {
+			width: percent(100),
+			padding: UiRect::axes(px(12), px(6)),
+			border_radius: BorderRadius::ZERO,
+			justify_content: JustifyContent::SpaceBetween,
+			..Self::node()
+		}
+	}
+
+	pub fn rule(focused: bool, locked: bool) -> BorderColor {
+		BorderColor::all(if !focused {
+			Color::NONE
+		} else if locked {
+			RIVER_MIST
+		} else {
+			RIVER_GOLD
+		})
+	}
+
 	pub fn fill(focused: bool, locked: bool) -> Color {
 		if !focused {
 			Color::NONE
 		} else if locked {
-			RIVER_PAPER.with_alpha(0.75)
+			RIVER_FOCUS.with_alpha(0.65)
 		} else {
-			crate::theme::RIVER_GOLD
+			RIVER_FOCUS
 		}
 	}
 
@@ -48,9 +77,9 @@ impl FocusTag {
 		if !focused {
 			idle
 		} else if locked {
-			RIVER_INK.with_alpha(0.72)
+			RIVER_PAPER.with_alpha(0.72)
 		} else {
-			RIVER_INK
+			RIVER_GOLD
 		}
 	}
 }
@@ -66,6 +95,7 @@ pub fn spawn_focus_tag(
 		.spawn((
 			FocusTag::new(idle),
 			FocusTag::node(),
+			FocusTag::rule(focused, false),
 			BackgroundColor(FocusTag::fill(focused, false)),
 			Pickable::IGNORE,
 		))
@@ -79,10 +109,11 @@ pub fn paint_focus_tag(
 	locked: bool,
 	idle: Color,
 	children: &Query<&Children>,
-	backgrounds: &mut Query<&mut BackgroundColor, With<FocusTag>>,
+	backgrounds: &mut Query<(&mut BackgroundColor, &mut BorderColor), With<FocusTag>>,
 	colors: &mut Query<&mut TextColor>,
 ) {
-	if let Ok(mut background) = backgrounds.get_mut(tag) {
+	if let Ok((mut background, mut rule)) = backgrounds.get_mut(tag) {
+		*rule = FocusTag::rule(focused, locked);
 		background.0 = FocusTag::fill(focused, locked);
 	}
 	let Ok(kids) = children.get(tag) else {
@@ -137,7 +168,7 @@ pub fn first_focus_tag(
 #[cfg(test)]
 mod tests {
 	use super::FocusTag;
-	use crate::theme::{RIVER_INK, RIVER_MIST, RIVER_PAPER};
+	use crate::theme::{RIVER_FOCUS, RIVER_GOLD, RIVER_MIST, RIVER_PAPER};
 	use bevy::prelude::*;
 
 	#[test]
@@ -148,15 +179,16 @@ mod tests {
 	}
 
 	#[test]
-	fn live_tag_is_ink_on_gold() {
-		assert_eq!(FocusTag::fill(true, false), crate::theme::RIVER_GOLD);
-		assert_eq!(FocusTag::text(true, false, RIVER_PAPER), RIVER_INK);
+	fn live_tag_has_a_gold_rule_and_label() {
+		assert_eq!(FocusTag::fill(true, false), RIVER_FOCUS);
+		assert_eq!(FocusTag::rule(true, false).left, RIVER_GOLD);
+		assert_eq!(FocusTag::text(true, false, RIVER_PAPER), RIVER_GOLD);
 	}
 
 	#[test]
 	fn locked_live_tag_keeps_a_dampened_fill() {
 		let fill = FocusTag::fill(true, true).to_srgba();
-		assert!((fill.red - 1.0).abs() < f32::EPSILON);
+		assert!(fill.alpha > 0.);
 		assert!(fill.alpha < 1.0);
 		assert_ne!(FocusTag::text(true, true, RIVER_MIST), RIVER_MIST);
 	}

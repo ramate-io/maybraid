@@ -51,6 +51,7 @@ const INNER_ROW: [f32; 8] = [-30.8, -22.5, -13.9, -3.99, 3.99, 13.9, 22.5, 30.8]
 
 fn build(q: &mut Quarter, seed: u32, paving: ExchangePaving, gate: ExchangeGate) {
 	let hash = SeededHash::new(seed);
+	q.public_walk = Some([vec3(1.45, 0., 30.), vec3(1.45, 0., -26.)]);
 	let mut plan = ExchangePlan { houses: Vec::with_capacity(39) };
 	let paving = match paving {
 		ExchangePaving::Flagstone => Finish::MarketFlags.tint(0xcfac80),

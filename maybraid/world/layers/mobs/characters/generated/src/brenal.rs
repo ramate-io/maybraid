@@ -17,7 +17,7 @@ use characters::{member::PackedBody, CharacterHeading, CharacterRoot, Locomotion
 use damage::{Downed, Health};
 use firearm_user::PackedFirearmPose;
 use mesh::{Coat, Layout, Look, Templates};
-use mob_intelligence::{MobId, MobSlot};
+use mob_intelligence::{MemberOf, MobId, MobSlot};
 use player::{Grounded, PlayerYawOwner, WalkableGround};
 
 const CAP: usize = 12;
@@ -33,15 +33,14 @@ pub enum BrenalMode {
 }
 
 impl BrenalMode {
-	pub(crate) fn configured() -> Option<Self> {
+	pub(crate) fn configured() -> Self {
 		match std::env::var("MAYBRAID_CROWD")
 			.or_else(|_| std::env::var("MAYBRAID_BRENAL"))
 			.as_deref()
 		{
-			Ok("individual") => Some(Self::Individual),
-			Ok("packed") => Some(Self::Packed),
-			Ok("legacy" | "0" | "off") => None,
-			_ => Some(Self::Adaptive),
+			Ok("individual") => Self::Individual,
+			Ok("packed") => Self::Packed,
+			_ => Self::Adaptive,
 		}
 	}
 }
@@ -88,18 +87,40 @@ impl PackImpulse {
 	}
 }
 
+/// An optional visual allocation for a roster sharing a page with other
+/// hosts. It never changes MobId, MobSlot, allegiance or AI ownership.
+#[derive(Component, Clone, Copy)]
+pub struct CrowdPatch {
+	owner: Entity,
+	first: usize,
+}
+
+impl CrowdPatch {
+	pub fn new(owner: Entity, first: usize) -> Self {
+		assert!(first < CAP);
+		Self { owner, first }
+	}
+
+	pub fn lane(&self, slot: u16) -> usize {
+		let lane = self.first + usize::from(slot);
+		assert!(lane < CAP, "crowd roster exceeded its page");
+		lane
+	}
+}
+
 // Independent actors have no roster slot. Using the full entity key also
 // keeps a replacement from inheriting the previous actor's draw state.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum PageKey {
 	Roster(MobId, u16),
+	Shared(Entity),
 	Independent(Entity),
 }
 
 /// Heading is a direct child. The parent entity generation is the incarnation.
 /// Slot, tick and animation memory all die with that incarnation.
 #[derive(Component)]
-struct CrowdMember {
+pub struct CrowdMember {
 	page: PageKey,
 	slot: usize,
 	look: Look,
@@ -132,6 +153,23 @@ fn firearm_anchor(species: CharacterSpecies, hull: LocomotionCapsule) -> PackedF
 	PackedFirearmPose::at(hull, Vec3::new(-0.014, height, reach))
 }
 
+pub(crate) fn fit_hits(
+	commands: &mut Commands,
+	body: Entity,
+	species: CharacterSpecies,
+	variant: usize,
+	hull: LocomotionCapsule,
+) {
+	if species.is_quadruped() && hull.hit_capsule().is_some() {
+		let half = hull.half_height();
+		commands.entity(body).insert(mesh::hit_shape(
+			Look(species, variant),
+			half + hull.preview_aabb().max.y,
+			half,
+		));
+	}
+}
+
 pub(crate) fn spawn(
 	commands: &mut Commands,
 	body: Entity,
@@ -155,6 +193,7 @@ pub(crate) fn spawn(
 	} else {
 		crate::number::index(recipe.num, 0x4b49_4e00, 3)
 	};
+	fit_hits(commands, body, recipe.species, variant, hull);
 	let mut heading = commands.spawn((
 		Name::new("Kin crowd heading"),
 		ChildOf(body),
@@ -362,9 +401,17 @@ impl Page {
 }
 
 #[derive(Resource, Default)]
-struct Pages {
+pub struct Pages {
 	geometry: Option<Templates>,
 	active: HashMap<PageKey, Page>,
+}
+
+impl Pages {
+	/// Published slots and render entities before view culling or batching.
+	pub fn patch(&self, owner: Entity) -> Option<(u16, &[Entity])> {
+		let page = self.active.get(&PageKey::Shared(owner))?;
+		Some((page.mask, &page.draws))
+	}
 }
 
 fn publish(
@@ -395,8 +442,10 @@ fn publish(
 		Option<&Visibility>,
 		Option<&PackAttack>,
 		Option<&Downed>,
+		Option<&MemberOf>,
 	)>,
 	mut impulses: MessageReader<PackImpulse>,
+	patches: Query<&CrowdPatch>,
 ) {
 	let Pages { geometry, active } = &mut *pages;
 	*stats = PatchStats::default();
@@ -406,7 +455,7 @@ fn publish(
 		page.armed = false;
 	}
 	for (parent, heading, mut h, appearance, weapon, visual) in &mut members {
-		let Ok((root, ground, grounded, hp, visibility, attack, downed)) =
+		let Ok((root, ground, grounded, hp, visibility, attack, downed, member)) =
 			bodies.get(parent.parent())
 		else {
 			continue;
@@ -424,15 +473,23 @@ fn publish(
 		for event in &events {
 			h.hit = h.hit.max(event.response(clock.0, h.born, root.translation));
 		}
-		let page = active.entry(h.page).or_insert_with(|| Page::new(&mut buffers, &mut coats));
+		let (key, lane) = member
+			.and_then(|member| {
+				patches
+					.get(member.mob)
+					.ok()
+					.map(|patch| (PageKey::Shared(patch.owner), patch.lane(member.slot)))
+			})
+			.unwrap_or((h.page, h.slot));
+		let page = active.entry(key).or_insert_with(|| Page::new(&mut buffers, &mut coats));
 		// Keep empty lanes after a death. Their records are zeroed below.
 		// Only a different look or a newly occupied lane changes geometry.
-		if page.layout[h.slot] != Some(h.look) {
-			page.layout[h.slot] = Some(h.look);
+		if page.layout[lane] != Some(h.look) {
+			page.layout[lane] = Some(h.look);
 			page.packed = default();
 			page.tier = None;
 		}
-		page.mask |= 1 << h.slot;
+		page.mask |= 1 << lane;
 		stats.species[h.look.0 as usize] += 1;
 		let (normal, contact) = h.support.follow(ground.normal, grounded, frame.delta_secs());
 		// Contact on the lower hemisphere, including on ramps and on bridges.
@@ -445,7 +502,7 @@ fn publish(
 		{
 			let right = normal.cross(heading.0).normalize_or_zero();
 			let forward = right.cross(normal);
-			page.grips[h.slot] = hands.map(|hand| {
+			page.grips[lane] = hands.map(|hand| {
 				let d = (hand - feet) / h.height;
 				Vec4::new(d.dot(right), d.dot(normal), d.dot(forward), 0.)
 			});
@@ -453,7 +510,7 @@ fn publish(
 			page.armed = true;
 			stats.armed += 1;
 		} else {
-			page.grips[h.slot] = [Vec4::ZERO; 2];
+			page.grips[lane] = [Vec4::ZERO; 2];
 		}
 		// Reuse the strike channel. A downed body has no strike left and
 		// its visual is owned by the existing corpse/dissolve lifetime.
@@ -464,7 +521,7 @@ fn publish(
 		// A dissolving lane no longer needs HP. Keep the five-word stride.
 		let paint =
 			if appearance.dissolve > 0. { -appearance.dissolve } else { hp.current / hp.max };
-		page.records[h.slot] = [
+		page.records[lane] = [
 			feet.extend(h.height),
 			heading.0.extend(h.travel),
 			Vec4::new(h.gait_velocity.x, phase, h.gait_velocity.y, h.seed),
@@ -473,7 +530,7 @@ fn publish(
 		];
 		stats.members += 1;
 	}
-	active.retain(|_, page| {
+	active.retain(|key, page| {
 		if page.mask == 0 {
 			page.retire(&mut commands);
 			return false;
@@ -496,7 +553,12 @@ fn publish(
 				}
 			}
 		}
-		let next = tier(*mode, page.tier, distance);
+		// Shared street patches stay packed at close range. Retain the
+		// adaptive far mesh and the explicit individual comparison mode.
+		let next = match (key, *mode, tier(*mode, page.tier, distance)) {
+			(PageKey::Shared(_), BrenalMode::Adaptive, Tier::Single) => Tier::Near,
+			(_, _, tier) => tier,
+		};
 		page.submit(&mut commands, templates, &mut meshes, next, &mut stats);
 		let rows = page.records.as_flattened();
 		let grips = if page.armed { page.grips.as_flattened() } else { &[] };

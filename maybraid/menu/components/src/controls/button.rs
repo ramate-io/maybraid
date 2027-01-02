@@ -12,6 +12,9 @@ use super::text::{spawn_header_line, spawn_hud_text};
 use super::tile::HoverTile;
 use super::HudFonts;
 
+#[derive(Component)]
+pub struct TextControl;
+
 /// Pickable label with no chip background. `extra` is typically `MenuButton<E>`.
 pub fn spawn_text_button(
 	parent: &mut ChildSpawnerCommands,
@@ -23,12 +26,13 @@ pub fn spawn_text_button(
 		.spawn((
 			Button,
 			bevy::picking::hover::Hovered::default(),
+			TextControl,
 			HoverTile { equipped: false, preserve_fill: false, face: RIVER_PAPER },
 			extra,
 			Node {
 				min_width: Val::Px(36.0),
 				min_height: Val::Px(34.0),
-				border_radius: BorderRadius::all(Val::Px(4.0)),
+				border_radius: BorderRadius::ZERO,
 				padding: UiRect::axes(Val::Px(4.0), Val::Px(2.0)),
 				justify_content: JustifyContent::Center,
 				align_items: AlignItems::Center,
@@ -37,13 +41,12 @@ pub fn spawn_text_button(
 			},
 			BorderColor::all(Color::NONE),
 			BackgroundColor(Color::NONE),
-			Outline::new(Val::Px(2.0), Val::Px(2.0), Color::NONE),
 		))
 		.with_children(|button| {
 			button.spawn((
 				super::tile::TileWrap,
 				Text::new(label),
-				fonts.body(PANEL_VALUE_FONT_SIZE),
+				fonts.item(PANEL_VALUE_FONT_SIZE),
 				TextColor(RIVER_PAPER),
 				TextLayout::new(Justify::Center, bevy::text::LineBreak::NoWrap),
 				Pickable::IGNORE,

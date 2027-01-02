@@ -72,7 +72,7 @@ impl CharacterMenuState {
 /// Snapshot of a saved character when the editor opened (or last saved).
 #[derive(Resource, Clone, Debug, PartialEq)]
 pub struct CharacterEditBaseline {
-	pub kin: Option<characters::kin::KinRecipe>,
+	pub appearance: characters::CharacterAppearance,
 	pub name: String,
 	pub inventory: Inventory,
 	pub lubikans: lubikans::LubikanOrder,
@@ -81,7 +81,7 @@ pub struct CharacterEditBaseline {
 impl CharacterEditBaseline {
 	pub fn capture(menu: &CharacterMenu) -> Self {
 		Self {
-			kin: menu.braidman.kin,
+			appearance: menu.appearance(),
 			name: menu.saved_name(),
 			inventory: menu.inventory.clone().unwrap_or_default(),
 			lubikans: menu.lubikans.clone(),
@@ -89,7 +89,7 @@ impl CharacterEditBaseline {
 	}
 
 	pub fn is_dirty(&self, menu: &CharacterMenu) -> bool {
-		if self.kin != menu.braidman.kin
+		if self.appearance != menu.appearance()
 			|| menu.saved_name() != self.name
 			|| menu.lubikans != self.lubikans
 		{
@@ -103,9 +103,8 @@ impl CharacterEditBaseline {
 
 	/// Put the editor back to the snapshot taken when it opened or last saved.
 	pub fn restore_into(&self, menu: &mut CharacterMenu) {
-		menu.braidman.kin = self.kin;
-		menu.name.clone_from(&self.name);
-		menu.set_inventory(self.inventory.clone());
+		*menu =
+			CharacterMenu::for_saved(self.name.clone(), &self.appearance, self.inventory.clone());
 		menu.lubikans.clone_from(&self.lubikans);
 	}
 
@@ -277,6 +276,7 @@ impl Plugin for CharacterScreenPlugin {
 			.add_observer(on_menu_activate)
 			.add_observer(on_menu_focus)
 			.add_observer(on_short_text_change)
+			.add_systems(Update, release_face_focus.in_set(CharacterHudSystems::Input))
 			.add_systems(Update, discover_menu_item_icons.in_set(ItemIconSystems::Discover))
 			.add_systems(
 				Update,
@@ -439,22 +439,28 @@ fn spawn_character_ui_shell(
 						Pickable::IGNORE,
 					))
 					.with_children(|shell| {
+						menu_components::theme::spawn_court_title(
+							shell,
+							&HudFonts::load(assets),
+							if creating { "Create character" } else { "Character" },
+							RIVER_PAPER,
+						);
 						shell.spawn((
-							Text::new(if creating { "Create character" } else { "Character" }),
-							TextFont {
-								font: assets.load(menu_components::RIVER_TITLE).into(),
-								font_size: FontSize::Px(35.),
+							Node {
+								width: percent(100),
+								height: px(1),
+								flex_shrink: 0.,
+								margin: UiRect::vertical(px(12)),
 								..default()
 							},
-							TextColor(menu_components::RIVER_GOLD),
-							Node { margin: UiRect::new(px(8), px(0), px(0), px(12)), ..default() },
+							BackgroundColor(menu_components::theme::RIVER_RULE),
 							Pickable::IGNORE,
 						));
 						viewport = spawn_scroll_pane(
 							shell,
 							CharacterPanelViewport,
 							AlignItems::FlexEnd,
-							PANEL_ROW_GAP,
+							PANEL_ROW_GAP * 0.5,
 						);
 					});
 				});
@@ -1429,6 +1435,47 @@ fn on_menu_activate(
 	}
 }
 
+/// Name fields and overlay launchers have no MenuButton payload, so
+/// emit_hud_focus cannot send a MenuFocus for them. A close-up must
+/// still end when the selected row becomes one of these.
+fn release_face_focus(
+	panels: Query<(Entity, &HudMenu), (With<CharacterPanelViewport>, Changed<HudMenu>)>,
+	buttons: Query<&HudMenuItem, With<MenuButton<MenuEvent>>>,
+	menu_state: Res<CharacterMenuState>,
+	mut events: MessageWriter<CharacterMenuEvent<MenuEvent>>,
+) {
+	for (entity, panel) in &panels {
+		if !buttons.iter().any(|item| item.menu == entity && item.index == panel.selected) {
+			events.write(CharacterMenuEvent::CameraFocus(menu_state.0.body_preview_focus()));
+		}
+	}
+}
+
+#[test]
+fn returning_to_the_name_field_releases_the_face_camera() {
+	let mut app = App::new();
+	app.init_resource::<CharacterMenuState>()
+		.add_message::<CharacterMenuEvent<MenuEvent>>()
+		.add_systems(Update, release_face_focus);
+	let menu = app
+		.world_mut()
+		.spawn((CharacterPanelViewport, HudMenu { selected: 1, item_count: 2 }))
+		.id();
+	app.world_mut().spawn((
+		HudMenuItem { index: 1, menu },
+		MenuButton(MenuEvent::Cycle(character_creation_menus::CharacterField::Nose, 1)),
+	));
+	app.update();
+	assert!(app.world().resource::<Messages<CharacterMenuEvent<MenuEvent>>>().is_empty());
+	app.world_mut().get_mut::<HudMenu>(menu).unwrap().selected = 0;
+	app.update();
+	let body = app.world().resource::<CharacterMenuState>().0.body_preview_focus();
+	let mut events = app.world_mut().resource_mut::<Messages<CharacterMenuEvent<MenuEvent>>>();
+	assert!(
+		matches!(events.drain().next(),Some(CharacterMenuEvent::CameraFocus(focus)) if focus==body)
+	);
+}
+
 fn on_menu_focus(
 	focus: On<MenuFocus<MenuEvent>>,
 	menu_state: Res<CharacterMenuState>,
@@ -1438,9 +1485,13 @@ fn on_menu_focus(
 	if screens.is_empty() {
 		return;
 	}
-	if let Some(camera) = menu_state.0.camera_focus_for_event(focus.event().choice) {
-		menu_events.write(CharacterMenuEvent::CameraFocus(camera));
-	}
+	// Rows without a socket (name, swatches, body sliders) must release
+	// the previous face close-up as soon as focus leaves that control.
+	let camera = menu_state
+		.0
+		.camera_focus_for_event(focus.event().choice)
+		.unwrap_or_else(|| menu_state.0.body_preview_focus());
+	menu_events.write(CharacterMenuEvent::CameraFocus(camera));
 }
 
 fn on_short_text_change(
@@ -1491,6 +1542,31 @@ mod tests {
 			baseline.restore_into(&mut edit);
 			assert!(!baseline.is_dirty(&edit));
 		}
+	}
+
+	#[test]
+	fn a_saved_traveler_snout_can_be_saved_or_discarded() {
+		use character_creation_menus::{AssetValue, CharacterField, MenuEvent};
+		use characters::{
+			species::wumbus::{WumbusConfig, WumbusMouthMesh},
+			CharacterAppearance,
+		};
+		let mut config = WumbusConfig::default_preview();
+		config.snout = WumbusMouthMesh::CanineSnout;
+		let mut edit = CharacterMenu::for_saved(
+			"Aster".into(),
+			&CharacterAppearance::Wumbus(config),
+			Inventory::default(),
+		);
+		let original = CharacterEditBaseline::capture(&edit);
+		assert!(edit.apply(MenuEvent::SetAsset(
+			CharacterField::WumbusMouth,
+			AssetValue::WumbusMouth(WumbusMouthMesh::Bovine)
+		)));
+		assert_eq!(save_chrome(&edit, Some(&original)), Some("Save Changes"));
+		original.restore_into(&mut edit);
+		assert_eq!(edit.appearance(), original.appearance);
+		assert_eq!(save_chrome(&edit, Some(&original)), None);
 	}
 
 	#[test]

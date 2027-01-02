@@ -78,7 +78,12 @@ pub fn sync_hands_to_firearm(
 				}
 				let Ok(model) = current.compute_global_transform(id) else { continue };
 				let local = model.affine().inverse();
-				actor.aim_at(local.transform_point3(trigger), local.transform_point3(grip));
+				let Ok(gun) = current.compute_global_transform(user.held) else { continue };
+				actor.aim_at(
+					local.transform_point3(trigger),
+					local.transform_point3(grip),
+					model.rotation().inverse() * gun.rotation(),
+				);
 			}
 		}
 		drop(current);

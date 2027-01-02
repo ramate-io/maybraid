@@ -852,6 +852,36 @@ impl CharacterMenu {
 			}
 			MenuEvent::ToggleClothing(_) if self.inventory.is_some() => return false,
 			MenuEvent::ToggleSection(_) => return false,
+			// Saved travelers use their own painted controls, not Braidman parts.
+			// Species changes and legacy body/rig changes remain locked.
+			MenuEvent::SetAsset(
+				CharacterField::Eye
+				| CharacterField::Horns
+				| CharacterField::Nose
+				| CharacterField::WumbusMouth
+				| CharacterField::LeroMouth
+				| CharacterField::SpibmomMouth
+				| CharacterField::MygrMouth,
+				_,
+			)
+			| MenuEvent::Cycle(CharacterField::DuiNose | CharacterField::WumbusHorns, _)
+			| MenuEvent::SetSwatch(
+				CharacterField::SkinColor
+				| CharacterField::BrodlerEyeColor
+				| CharacterField::MygrSkinColor
+				| CharacterField::MygrEyeColor
+				| CharacterField::LeroSkinColor
+				| CharacterField::LeroEyeColor
+				| CharacterField::SpibmomSkinColor
+				| CharacterField::SpibmomEyeColor
+				| CharacterField::WumbusSkinColor
+				| CharacterField::WumbusEyeColor
+				| CharacterField::BodyColor
+				| CharacterField::EyeColor
+				| CharacterField::DuiSkinColor,
+				_,
+			) if self.species.value.is_humanoid()
+				&& self.species.value != ConceptSpecies::Braidman => {}
 			_ if self.appearance_locked() && !event.edits_inventory() => {
 				// Saved Kin may be restyled without changing species or rig.
 				if self.species.value != ConceptSpecies::Braidman

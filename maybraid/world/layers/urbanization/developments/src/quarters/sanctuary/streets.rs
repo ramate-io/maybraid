@@ -107,6 +107,7 @@ impl Plan {
 	}
 
 	pub fn pave(&self, q: &mut Quarter) {
+		q.public_walk = Some([self.turn.0, self.turn.1.with_y(0.)]);
 		for &(a, b) in &self.streets {
 			let d = b - a;
 			let centre = (a + b) * 0.5;

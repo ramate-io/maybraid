@@ -6,7 +6,7 @@ use bevy::ui_widgets::Button;
 use character_persist::SaveRoot;
 use maybraid_virtual_pad_controller::PadButton;
 use menu_components::theme::{
-	menu_list_panel_node, menu_region_wash, HEADER_FONT_SIZE, PANEL_ROW_GAP, TEXT_YELLOW,
+	menu_list_panel_node, HEADER_FONT_SIZE, PANEL_ROW_GAP, RIVER_INK, RIVER_PAPER, RIVER_RULE,
 };
 use menu_components::{
 	emit_short_text_submit_on_confirm, spawn_hud_action, spawn_hud_text, HudFonts, HudMenu,
@@ -132,12 +132,13 @@ pub fn character_leave_edge(
 	None
 }
 
-/// Confirm only when the Save chrome is up (create, or a dirty saved edit).
+/// Save directly, confirm discard when there is work to lose.
 /// A clean saved character — including one just written by Save Changes —
 /// leaves immediately.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CharacterLeaveDecision {
 	Prompt(CharacterLeaveKind),
+	SaveAndLeave,
 	Leave,
 }
 
@@ -145,7 +146,9 @@ pub fn character_leave_decision(
 	kind: CharacterLeaveKind,
 	needs_save: bool,
 ) -> CharacterLeaveDecision {
-	if needs_save {
+	if needs_save && kind == CharacterLeaveKind::Save {
+		CharacterLeaveDecision::SaveAndLeave
+	} else if needs_save {
 		CharacterLeaveDecision::Prompt(kind)
 	} else {
 		CharacterLeaveDecision::Leave
@@ -159,6 +162,8 @@ fn intercept_character_leave_edges(
 	primary: Query<&menu_components::PrimaryMenuInput>,
 	parents: Query<&ChildOf>,
 	menu_state: Option<Res<CharacterMenuState>>,
+	save_root: Option<Res<SaveRoot>>,
+	editing: Option<Res<EditingCharacter>>,
 	baseline: Option<Res<CharacterEditBaseline>>,
 	return_to: Option<Res<CharacterEditorReturn>>,
 	screens: Query<Entity, With<CharacterScreen>>,
@@ -192,6 +197,23 @@ fn intercept_character_leave_edges(
 		.is_none_or(|menu| save_chrome(&menu.0, baseline.as_deref()).is_some());
 	match character_leave_decision(kind, needs_save) {
 		CharacterLeaveDecision::Prompt(kind) => prompt.open(kind, &mut stack),
+		CharacterLeaveDecision::SaveAndLeave => {
+			// Start is already an explicit Save. Only destructive exits and
+			// failed writes need a second decision.
+			stack.mark_consumed();
+			if let (Some(menu), Some(root), Some(edit)) = (menu_state, save_root, editing) {
+				match save_and_activate_character(&mut commands, &root, edit.id, &menu.0) {
+					Ok(()) => {
+						if !menu.0.is_create() {
+							leave_character_editor(&mut commands, return_to.as_deref().copied());
+						}
+						return;
+					}
+					Err(error) => warn!("save character: {error}"),
+				}
+			}
+			prompt.open(CharacterLeaveKind::SaveFailed, &mut stack);
+		}
 		CharacterLeaveDecision::Leave => {
 			stack.mark_consumed();
 			leave_character_editor(&mut commands, return_to.as_deref().copied());
@@ -289,7 +311,7 @@ fn spawn_leave_prompt(
 				height: Val::Percent(100.0),
 				justify_content: JustifyContent::Center,
 				align_items: AlignItems::Center,
-				padding: UiRect::bottom(Val::Percent(22.0)),
+
 				..default()
 			},
 			GlobalZIndex(100),
@@ -308,52 +330,59 @@ fn spawn_leave_prompt(
 					height: Val::Percent(100.0),
 					..default()
 				},
-				BackgroundColor(menu_region_wash()),
+				BackgroundColor(Color::srgba(0.01, 0.046, 0.058, 0.71)),
 			));
 			let mut card = menu_list_panel_node(AlignItems::FlexStart);
-			card.width = Val::Px(720.0);
+			card.width = px(480);
+			card.padding = UiRect::all(px(30));
+			card.border = UiRect::vertical(px(2));
 			card.max_width = Val::Percent(92.0);
 			card.row_gap = Val::Px(PANEL_ROW_GAP);
-			root.spawn((card, BackgroundColor(menu_region_wash()), Pickable::default()))
-				.with_children(|card| {
-					spawn_hud_text(
-						card,
-						fonts.header(HEADER_FONT_SIZE * 0.42),
-						title,
-						TEXT_YELLOW,
-						Justify::Left,
+			root.spawn((
+				card,
+				BackgroundColor(RIVER_INK),
+				BorderColor::all(RIVER_RULE),
+				Pickable::default(),
+			))
+			.with_children(|card| {
+				spawn_hud_text(
+					card,
+					fonts.header(HEADER_FONT_SIZE * 0.42),
+					title,
+					RIVER_PAPER,
+					Justify::Left,
+				);
+				let mut list = card.spawn((
+					CharacterLeavePromptMenu,
+					HudOverlayMenu,
+					HudMenu::new(2),
+					Node {
+						width: Val::Percent(100.0),
+						flex_direction: FlexDirection::Column,
+						align_items: AlignItems::FlexStart,
+						row_gap: Val::Px(PANEL_ROW_GAP),
+						..default()
+					},
+					Pickable::IGNORE,
+				));
+				let menu = list.id();
+				list.with_children(|list| {
+					spawn_hud_action(
+						list,
+						fonts,
+						confirm,
+						JustifyContent::FlexStart,
+						(LeavePromptConfirm, HudMenuItem { index: 0, menu }),
 					);
-					let mut list = card.spawn((
-						CharacterLeavePromptMenu,
-						HudOverlayMenu,
-						HudMenu::new(2),
-						Node {
-							width: Val::Percent(100.0),
-							flex_direction: FlexDirection::Column,
-							align_items: AlignItems::FlexStart,
-							row_gap: Val::Px(PANEL_ROW_GAP),
-							..default()
-						},
-						Pickable::IGNORE,
-					));
-					let menu = list.id();
-					list.with_children(|list| {
-						spawn_hud_action(
-							list,
-							fonts,
-							confirm,
-							JustifyContent::FlexStart,
-							(LeavePromptConfirm, HudMenuItem { index: 0, menu }),
-						);
-						spawn_hud_action(
-							list,
-							fonts,
-							"Cancel",
-							JustifyContent::FlexStart,
-							(LeavePromptCancel, HudMenuItem { index: 1, menu }),
-						);
-					});
+					spawn_hud_action(
+						list,
+						fonts,
+						"Keep editing",
+						JustifyContent::FlexStart,
+						(LeavePromptCancel, HudMenuItem { index: 1, menu }),
+					);
 				});
+			});
 		});
 }
 
@@ -361,7 +390,7 @@ fn prompt_copy(kind: CharacterLeaveKind) -> (&'static str, &'static str) {
 	match kind {
 		CharacterLeaveKind::Save => ("Save and exit?", "Save"),
 		CharacterLeaveKind::SaveFailed => ("Couldn't save. Try again?", "Retry"),
-		CharacterLeaveKind::Discard => ("Exit without saving?", "Exit"),
+		CharacterLeaveKind::Discard => ("Discard changes?", "Discard"),
 	}
 }
 
@@ -620,14 +649,14 @@ mod tests {
 	}
 
 	#[test]
-	fn dirty_or_create_editor_still_confirms_leave() {
+	fn dirty_editor_only_confirms_discard() {
 		assert_eq!(
 			character_leave_decision(CharacterLeaveKind::Discard, true),
 			CharacterLeaveDecision::Prompt(CharacterLeaveKind::Discard)
 		);
 		assert_eq!(
 			character_leave_decision(CharacterLeaveKind::Save, true),
-			CharacterLeaveDecision::Prompt(CharacterLeaveKind::Save)
+			CharacterLeaveDecision::SaveAndLeave
 		);
 	}
 
@@ -774,7 +803,7 @@ mod tests {
 		let mut menu = CharacterMenuState::default();
 		menu.0.name = String::from(dirty_name);
 		let baseline = CharacterEditBaseline {
-			kin: None,
+			appearance: Default::default(),
 			name: String::from("Roamer"),
 			inventory: Inventory::default(),
 			lubikans: lubikans::LubikanOrder::default(),

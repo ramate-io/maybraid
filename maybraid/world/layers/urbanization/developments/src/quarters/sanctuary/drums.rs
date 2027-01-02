@@ -89,6 +89,14 @@ impl Tower {
 		let phase = (hash.unit(406 + self.levels) * 6.) as u32;
 		for i in 0..self.levels {
 			let y = i as f32 * STOREY;
+			q.landings.push(Landing {
+				at: q.origin + Vec3::Y * y,
+				rotation: q.rotation,
+				level: i as u8,
+				levels: self.levels as u8,
+				rise: STOREY,
+				stairs: Stairs::Drum,
+			});
 			let last = i + 1 == self.levels;
 			let gallery = i == 0 || (!self.main && i == if self.levels < 6 { 1 } else { 3 });
 			let radius = 4.56 - 0.34 * y / high;

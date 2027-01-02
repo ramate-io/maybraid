@@ -274,12 +274,10 @@ pub fn spawn_overlay_shell(
 						Pickable::IGNORE,
 					))
 					.with_children(|header| {
-						spawn_header_line(
+						menu_components::theme::spawn_court_title(
 							header,
 							fonts,
 							title,
-							None,
-							PANEL_HEADER_FONT_SIZE,
 							title_color,
 						);
 						spawn_text_button(

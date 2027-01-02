@@ -358,35 +358,29 @@ fn urbanization_vocab(kind: UrbanizationKind) -> KindVocab {
 fn development_vocab(kind: UrbanDevelopmentKind) -> KindVocab {
 	match kind {
 		UrbanDevelopmentKind::Empty => KindVocab::heads_only(&[]),
-		UrbanDevelopmentKind::IronHall
-		| UrbanDevelopmentKind::SaffronExchange
-		| UrbanDevelopmentKind::LesHalles
-		| UrbanDevelopmentKind::OldCityMarket => {
+		UrbanDevelopmentKind::OldCity => {
+			KindVocab::new(&["old", "terraced"], &["market", "ward", "quarter"])
+		}
+		UrbanDevelopmentKind::Raincourt | UrbanDevelopmentKind::BlackWeir => {
+			KindVocab::new(&["stepped", "lower"], &["banks", "weir", "canal"])
+		}
+		UrbanDevelopmentKind::Meridian | UrbanDevelopmentKind::Fold => {
+			KindVocab::new(&["busy", "deep"], &["yard", "works", "docks"])
+		}
+		UrbanDevelopmentKind::Choir => {
+			KindVocab::new(&["raised", "high"], &["orchard", "grove", "gardens"])
+		}
+		UrbanDevelopmentKind::Bourse
+		| UrbanDevelopmentKind::Halles
+		| UrbanDevelopmentKind::IronHall
+		| UrbanDevelopmentKind::SaffronExchange => {
 			KindVocab::new(&["busy", "open"], &["market", "bazaar", "exchange", "halls"])
 		}
-		UrbanDevelopmentKind::ShepherdsVillage => {
-			KindVocab::new(&["shepherd", "pastoral"], &["village", "hamlet", "thorpe", "croft"])
-		}
-		UrbanDevelopmentKind::ShepherdsCommune => {
-			KindVocab::new(&["shared", "pastoral"], &["commune", "holding", "stead", "croft"])
-		}
-		UrbanDevelopmentKind::RingFort => {
-			KindVocab::new(&["ringed", "walled"], &["fort", "keep", "hold", "redoubt"])
-		}
-		UrbanDevelopmentKind::TwoSuns | UrbanDevelopmentKind::TempleComplex => {
+		UrbanDevelopmentKind::Eclipse | UrbanDevelopmentKind::TwoSuns => {
 			KindVocab::new(&["hallowed", "walled"], &["temple", "shrine", "sanctuary", "fane"])
 		}
-		UrbanDevelopmentKind::PalmCourt | UrbanDevelopmentKind::SingleHighrise => {
-			KindVocab::new(&["tall", "single"], &["highrise", "tower", "block", "spire"])
-		}
-		UrbanDevelopmentKind::SuburbanHomes => {
-			KindVocab::new(&["quiet", "low"], &["suburb", "homes", "row", "terrace"])
-		}
-		UrbanDevelopmentKind::WizardsTower => {
-			KindVocab::new(&["wizard", "lone"], &["tower", "spire", "keep", "turret"])
-		}
-		UrbanDevelopmentKind::SkybridgeBazaar => {
-			KindVocab::new(&["high", "spanning"], &["bazaar", "bridge", "market", "crossing"])
+		UrbanDevelopmentKind::LoomGate | UrbanDevelopmentKind::PalmCourt => {
+			KindVocab::new(&["tall", "terraced"], &["court", "towers", "block", "spire"])
 		}
 	}
 }

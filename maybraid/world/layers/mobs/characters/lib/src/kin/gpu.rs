@@ -15,7 +15,7 @@ use bevy::{
 };
 use std::io::{Error, ErrorKind};
 pub(super) const JOINTS: usize = 20;
-const IDS: MeshVertexAttribute =
+pub(super) const IDS: MeshVertexAttribute =
 	MeshVertexAttribute::new("KinJoints", 0x4b494e01, VertexFormat::Uint8x4);
 const WEIGHTS: MeshVertexAttribute =
 	MeshVertexAttribute::new("KinWeights", 0x4b494e02, VertexFormat::Unorm8x4);

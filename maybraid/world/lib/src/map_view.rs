@@ -16,9 +16,9 @@ use maybraid_controllers_core::{
 use maybraid_session::{SessionCapabilitySystems, WorldGameplayEnabled};
 use maybraid_virtual_pad_controller::{PadButton, PrimaryVirtualPad};
 use menu_components::{
-	BARLOW_BLACK, BONES_ICON, ITEM_FONT_SIZE, MAP_ARROW_ICON, MAP_GROVE_ICON, MAP_HOUSE_ICON,
-	MAP_MOUNTAIN_ICON, MAP_TOWN_ICON, MAP_TREE_ICON, MAP_WATER_ICON, NOTO_SANS_REGULAR,
-	TEXT_SALMON, TEXT_YELLOW, TEXT_YELLOW_FAINT,
+	BONES_ICON, ITEM_FONT_SIZE, MAP_ARROW_ICON, MAP_GROVE_ICON, MAP_HOUSE_ICON, MAP_MOUNTAIN_ICON,
+	MAP_TOWN_ICON, MAP_TREE_ICON, MAP_WATER_ICON, NOTO_SANS_REGULAR, RIVER_TITLE, TEXT_SALMON,
+	TEXT_YELLOW, TEXT_YELLOW_FAINT,
 };
 use mob_characters::{LOCAL_POI, SALOON_POI, URBAN_POI, VEGETATION_POI};
 use player_camera::{CameraController, FollowCamera, PlayerCameraSystems};
@@ -56,7 +56,7 @@ const SPAWN_KNOB_PX: f32 = 12.0;
 const SPAWN_KNOB_ACTIVE_PX: f32 = 16.0;
 const GIZMO_LIFT: f32 = 16.0;
 const POI_NAME_RADIUS: f32 = 160.0;
-const PICKER_TITLE: &str = "Pick Respawn Point";
+const PICKER_TITLE: &str = "Choose where to return";
 const PICKER_TITLE_GUTTER: f32 = 48.0;
 const SPAWN_KNOB_GRAY: Color = Color::srgb(0.58, 0.56, 0.52);
 
@@ -367,25 +367,24 @@ fn spawn_map_name_hud(mut commands: Commands, assets: Res<AssetServer>) {
 		RespawnPickerTitle,
 		Node {
 			position_type: PositionType::Absolute,
-			width: Val::Percent(100.0),
-			padding: UiRect::new(
-				Val::Px(PICKER_TITLE_GUTTER),
-				Val::Px(PICKER_TITLE_GUTTER),
-				Val::Px(PICKER_TITLE_GUTTER),
-				Val::Px(0.0),
-			),
-			justify_content: JustifyContent::Center,
+			top: px(24),
+			left: px(24),
+			max_width: vw(92),
+			padding: UiRect::axes(px(22), px(11)),
+			border: UiRect::left(px(3)),
 			..default()
 		},
+		BackgroundColor(menu_components::theme::RIVER_INK.with_alpha(0.94)),
+		BorderColor::all(menu_components::theme::RIVER_GOLD),
 		Text::new(PICKER_TITLE),
 		TextFont {
-			font: assets.load(BARLOW_BLACK).into(),
-			font_size: FontSize::Px(ITEM_FONT_SIZE),
+			font: assets.load(RIVER_TITLE).into(),
+			font_size: FontSize::Px(27.),
 			..default()
 		},
-		TextColor(TEXT_YELLOW),
+		TextColor(menu_components::theme::RIVER_PAPER),
 		TextShadow { offset: Vec2::new(1.5, 1.5), color: Color::srgba(0.06, 0.05, 0.04, 0.72) },
-		TextLayout::new(Justify::Center, bevy::text::LineBreak::NoWrap),
+		TextLayout::new(Justify::Left, bevy::text::LineBreak::WordBoundary),
 		Pickable::IGNORE,
 		Visibility::Hidden,
 		GlobalZIndex(i32::MAX - 2),
@@ -627,33 +626,61 @@ fn prepare_map_presentation(
 	let named = place_name_keys(&places);
 	let wanted =
 		map_pin_targets(&map, &overlay, registry.as_deref(), pending.as_deref(), Some(&named));
-	let projected = if let Ok((camera, camera_transform)) = camera.single() {
-		let viewport = camera.logical_viewport_rect();
-		wanted
-			.into_iter()
-			.map(|wanted| {
-				let projected = pin_world(&surface, wanted.xz)
-					.ok()
-					.and_then(|world| project_map_pin(camera, camera_transform, world));
-				let label = projected.and_then(|(screen, on_screen)| {
-					pin_label_screen(
-						screen,
-						on_screen,
-						viewport,
-						&wanted,
-						picker,
-						pin_is_kept(&wanted, highlighted),
-					)
-				});
-				PresentedMapPin { wanted, label }
-			})
-			.collect()
-	} else {
-		wanted
-			.into_iter()
-			.map(|wanted| PresentedMapPin { wanted, label: None })
-			.collect()
-	};
+	let mut projected: Vec<PresentedMapPin> =
+		if let Ok((camera, camera_transform)) = camera.single() {
+			let viewport = camera.logical_viewport_rect();
+			wanted
+				.into_iter()
+				.map(|wanted| {
+					let projected = pin_world(&surface, wanted.xz)
+						.ok()
+						.and_then(|world| project_map_pin(camera, camera_transform, world));
+					let label = projected.and_then(|(screen, on_screen)| {
+						pin_label_screen(
+							screen,
+							on_screen,
+							viewport,
+							&wanted,
+							picker,
+							pin_is_kept(&wanted, highlighted),
+						)
+					});
+					PresentedMapPin { wanted, label }
+				})
+				.collect()
+		} else {
+			wanted
+				.into_iter()
+				.map(|wanted| PresentedMapPin { wanted, label: None })
+				.collect()
+		};
+	// Clamping several off-screen names to the same edge can stack them.
+	// Reserve the chosen destination first. The separate navigation knobs
+	// remain selectable even when their caption does not fit.
+	if picker {
+		let mut occupied = Vec::<Rect>::new();
+		for selected in [true, false] {
+			for pin in &mut projected {
+				let Some((screen, _)) = pin.label else {
+					continue;
+				};
+				if pin_is_kept(&pin.wanted, highlighted) != selected {
+					continue;
+				}
+				let half = pin_label_half(&pin.wanted);
+				let top = pin_label_top(screen.y, &pin.wanted, highlighted);
+				let rect = Rect::from_center_size(
+					Vec2::new(screen.x, top + half.y),
+					half * 2. + Vec2::splat(6.),
+				);
+				if occupied.iter().any(|other| !other.intersect(rect).is_empty()) {
+					pin.label = None;
+				} else {
+					occupied.push(rect);
+				}
+			}
+		}
+	}
 	*presentation = MapPresentation { open: true, highlighted, pins: projected };
 }
 
@@ -1655,7 +1682,7 @@ fn sync_respawn_picker_title(
 	let title = match pending {
 		Some(pending) if pending.placement_failed() => "No safe foothold. Choose another point.",
 		Some(pending) if pending.phase.awaiting_support() => "Finding a safe foothold…",
-		Some(pending) if pending.first_life => "Pick First Spawn Point",
+		Some(pending) if pending.first_life => "Choose your arrival",
 		_ => PICKER_TITLE,
 	};
 	for (mut text, mut visibility) in &mut titles {

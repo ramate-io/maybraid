@@ -172,8 +172,7 @@ pub(crate) fn materialize_character_scenes(
 	>,
 ) {
 	for (body, recipe, transform, belongs_to_mob) in &scenes {
-		let model = recipe.species.model(recipe.build, &recipe.inventory);
-		let hull = model.hull();
+		let hull = recipe.locomotion_capsule();
 		let sheet = recipe.sheet();
 		let health = Health::from_max(f32::from(sheet.health));
 		let npc_body = materialize_mob_body(
@@ -211,10 +210,29 @@ pub(crate) fn materialize_character_scenes(
 				hull,
 			);
 		} else {
-			let visual = model.spawn_visual(&mut commands, body, Quat::from_rotation_y(FRAC_PI_2));
+			// Mesh-only previews and headless tests have no ShaderBuffer assets.
+			// Give Kin its heading without queuing a second character assembly.
+			let facing = Quat::from_rotation_y(FRAC_PI_2);
+			let visual = commands
+				.spawn((
+					ChildOf(body),
+					characters::CharacterRoot,
+					characters::CharacterHeading::from_rotation(facing),
+					PlayerYawOwner::Wish,
+					Transform::from_rotation(facing),
+					Visibility::Inherited,
+				))
+				.id();
 			if let (Some(looks), Some(assets)) = (&preview, &assets) {
 				if let Some(species) = concept_for(recipe.species) {
 					let member = crate::number::index(recipe.num, 0x4b49_4e00, 3) as u8;
+					crate::brenal::fit_hits(
+						&mut commands,
+						body,
+						recipe.species,
+						member as usize,
+						hull,
+					);
 					if species == characters::ConceptSpecies::Braidman {
 						commands.entity(visual).insert(characters::kin::Assemble {
 							recipe: {

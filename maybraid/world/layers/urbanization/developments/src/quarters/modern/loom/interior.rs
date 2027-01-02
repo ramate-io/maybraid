@@ -148,6 +148,14 @@ impl CourtPlan {
 			rotation: Quat::from_rotation_y(t.yaw),
 			..Quarter::default()
 		};
+		q.landings.push(Landing {
+			at: q.origin,
+			rotation: q.rotation,
+			level: id.level,
+			levels: t.levels,
+			rise: STOREY,
+			stairs: Stairs::Court { deck: t.deck(), x: t.deck().stair() },
+		});
 		q.group(Detail::Circulation, |q| t.circulation(q, id.level));
 		q.group(Detail::Workroom, |q| rooms::fit(q, t, id.level, self.boulevard));
 		q

@@ -17,6 +17,8 @@ const GILT: u32 = 0xe0a454;
 pub(in crate::quarters) fn build(q: &mut Quarter, seed: u32) {
 	let h = SeededHash::new(seed);
 	let plan = plan::Plan::new(&h);
+	// All three dye baths leave the central avenue open between these plots.
+	q.public_walk = Some([vec3(0., 0., 21.), vec3(0., 0., -12.)]);
 	let mut catalog = CourtPlan::default();
 	q.block(vec3(0., -3., 0.), vec3(166., 6., 166.), flagstone(0xc2aa86));
 	for side in [-1., 1.] {

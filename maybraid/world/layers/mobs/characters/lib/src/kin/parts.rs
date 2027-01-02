@@ -289,6 +289,38 @@ impl Kit {
 		if r.position() != WEAR.len() as u64 {
 			return Err(invalid());
 		}
+		// In the folded bind pose the fists sit beside the upper arms. The
+		// proximity bake mixed the wrist into a handful of shoulder vertices.
+		// Resolve ambiguous weights on the nearer segment once at load time.
+		let skin = &mut parts[0];
+		for (point, record) in skin.positions.iter().zip(skin.records.chunks_exact_mut(8)) {
+			for i in [9, 12] {
+				if !record[..4].contains(&(i as u8)) || !record[..4].contains(&(i as u8 + 2)) {
+					continue;
+				}
+				let pos = Vec3::from_array(*point);
+				let elbow = pivots[i + 1];
+				let distance = |end: Vec3| {
+					let arm = end - elbow;
+					let t = ((pos - elbow).dot(arm) / arm.length_squared()).clamp(0., 1.);
+					pos.distance_squared(elbow + t * arm)
+				};
+				let upper = distance(pivots[i]) < distance(pivots[i + 2]);
+				let joint = if upper { i } else { i + 2 };
+				let hinge = (0.035 - pos.distance(elbow)).max(0.) / 0.035;
+				let weight = (hinge * 127.) as u8;
+				record.copy_from_slice(&[
+					joint as u8,
+					(i + 1) as u8,
+					0,
+					0,
+					255 - weight,
+					weight,
+					0,
+					0,
+				]);
+			}
+		}
 		// The original Orr head includes two chin tufts. Drop their triangles
 		// before adding independent facial hair, keeping the original brow.
 		let orr = &mut parts[7];
@@ -528,6 +560,21 @@ pub(super) fn assemble(
 mod tests {
 	use super::*;
 	use crate::species::braidman::BraidmanConfig;
+	#[test]
+	fn folded_arms_do_not_bind_the_shoulder_to_the_fist() {
+		let kit = Kit::decode(include_bytes!(
+			"../../../../../../../assets/characters/kin/braidman.kinparts"
+		))
+		.unwrap();
+		let skin = &kit.parts[0];
+		assert!(Binding::valid_records(&skin.records));
+		for bones in skin.records.chunks_exact(8).map(|v| &v[..4]) {
+			for arm in [9, 12] {
+				assert!(!bones.contains(&arm) || !bones.contains(&(arm + 2)));
+			}
+		}
+	}
+
 	#[test]
 	fn inventory_cuts_match_the_worn_meshes() {
 		use character_items::{ClothingKind, ClothingMesh};

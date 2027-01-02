@@ -6,7 +6,7 @@ name: Pre-commit Formatting
 
 on:
   push:
-    branches:
+    branches: ["**"]
 
 jobs:
   pre-commit-formatting:

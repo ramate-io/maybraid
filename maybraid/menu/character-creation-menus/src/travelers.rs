@@ -54,6 +54,7 @@ pub(super) fn controls(menu: &CharacterMenu) -> Option<Node> {
 			BrodlerSkin,
 			BrodlerEyeColor,
 			BrodlerEye,
+			choice("Eye shape", menu.brodler.head_features.value.eye.value, Field::Eye, Asset::Eye),
 			choice("Horns", menu.brodler.head.value.horns.value, Field::Horns, Asset::Horns),
 			choice("Nose", menu.brodler.head_features.value.nose.value, Field::Nose, Asset::Nose)
 		),
@@ -94,6 +95,10 @@ pub(super) fn controls(menu: &CharacterMenu) -> Option<Node> {
 			WumbusEyeColor,
 			WumbusEye,
 			face!(wumbus),
+			Node::cycle("Horns", &menu.wumbus.head.value.horns, |d| MenuEvent::Cycle(
+				Field::WumbusHorns,
+				d
+			)),
 			snout!(wumbus, WumbusMouth)
 		),
 		ConceptSpecies::Tuberwaber => add!(
@@ -114,7 +119,7 @@ pub(super) fn controls(menu: &CharacterMenu) -> Option<Node> {
 		ConceptSpecies::Dui => {
 			let m = &menu.dui;
 			Node::fragment([
-				Node::cycle("Face", &m.head_features.value.nose, |d| {
+				Node::cycle("Nose", &m.head_features.value.nose, |d| {
 					MenuEvent::Cycle(Field::DuiNose, d)
 				}),
 				Node::swatch("Skin", &m.head.value.skin, |c| {
@@ -125,4 +130,20 @@ pub(super) fn controls(menu: &CharacterMenu) -> Option<Node> {
 		}
 		_ => return None,
 	})
+}
+
+#[test]
+fn saved_wumbus_can_change_snout_without_changing_species() {
+	use characters::{
+		species::wumbus::{WumbusConfig, WumbusMouthMesh},
+		CharacterAppearance,
+	};
+	let original = CharacterAppearance::Wumbus(WumbusConfig::default());
+	let mut menu = CharacterMenu::for_saved("Aster".into(), &original, Default::default());
+	for snout in [WumbusMouthMesh::Bovine, WumbusMouthMesh::CanineSnout] {
+		assert!(menu.apply(MenuEvent::SetAsset(Field::WumbusMouth, Asset::WumbusMouth(snout))));
+		let CharacterAppearance::Wumbus(look) = menu.appearance() else { panic!() };
+		assert_eq!(look.snout, snout);
+		assert!(!menu.apply(MenuEvent::SetSpecies(ConceptSpecies::Braidman)));
+	}
 }

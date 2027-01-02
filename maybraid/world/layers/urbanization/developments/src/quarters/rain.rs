@@ -125,6 +125,7 @@ pub(super) fn build(q: &mut Quarter, seed: u32) {
 	q.view("orra-map", v(0., 110., -0.1), v(0., 0., 0.), 0.87);
 	q.block(v(0., -2.5, 0.), v(96., 5., 94.), flagstone(0xb69878));
 	district::procession(q);
+	q.public_walk = Some([v(0., 0., -40.), v(0., 0., 8.)]);
 	q.section(v(0., 2.35, 29.), 0., |q| cistern::build(q, seed));
 	works::build(q);
 	for i in 0..2 {

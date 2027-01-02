@@ -40,6 +40,8 @@ pub(super) fn build(q: &mut Quarter, seed: u32) {
 
 impl WeirPlan {
 	fn place(&self, q: &mut Quarter, seed: u32) {
+		let x = self.streets[0];
+		q.public_walk = Some([vec3(x, QUAY, 54.), vec3(x, QUAY, -46.)]);
 		let hash = SeededHash::new(seed);
 		q.block(vec3(0., -3., 0.), vec3(166., 6., 166.), basalt(0x433f48));
 		for (i, &plot) in self.plots.iter().enumerate() {

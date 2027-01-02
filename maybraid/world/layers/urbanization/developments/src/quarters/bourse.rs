@@ -42,6 +42,7 @@ fn rail(q: &mut Quarter, a: Vec3, b: Vec3) {
 pub(super) fn build(q: &mut Quarter, seed: u32) {
 	let plan = OverhangPlan(seed);
 	q.overhang = Some(plan);
+	q.public_walk = Some([v(0., 0., 32.), v(0., 0., -32.)]);
 	streets::build(q, plan);
 	for w in plan.rooms() {
 		q.section(w.origin(), w.yaw(), |q| wings::build(q, plan, w));

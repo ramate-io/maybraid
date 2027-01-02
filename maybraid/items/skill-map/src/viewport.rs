@@ -19,7 +19,6 @@ use crate::overlay::{SkillMapBackdrop, SkillMapLiveMap, SkillMapOverlay};
 use crate::tile_material::SkillMapTileAssets;
 use crate::tiles::spawn_map_tiles;
 use crate::user::{SkillMapEquip, SkillMapHeld, SkillMapMember, SkillMapSession, SkillMapUser};
-use crate::SkillMapEnabled;
 
 pub(crate) const VIEWPORT_PX: f32 = 184.0;
 /// `WindowSize` area is viewport pixels times this. 1.0 showed almost the whole 256 map.
@@ -147,6 +146,10 @@ impl Debraid {
 #[derive(Component)]
 pub(crate) struct DebraidOverlay;
 
+/// Weapon chrome belongs to the player session, independent of the map texture.
+#[derive(Component)]
+pub struct WeaponChrome;
+
 /// Present the equipped map. Rebuild when [`SkillMapEquip`] changes.
 pub fn present_skill_maps(
 	mut commands: Commands,
@@ -155,12 +158,30 @@ pub fn present_skill_maps(
 	tiles: Res<SkillMapTileAssets>,
 	users: Query<(Entity, &SkillMapUser, &SkillMapEquip)>,
 	mut sessions: Query<&mut SkillMapSession>,
-	members: Query<(Entity, &SkillMapMember)>,
+	members: Query<(Entity, &SkillMapMember), Without<WeaponChrome>>,
+	anchors: Query<&SkillMapMember, (With<WeaponChrome>, With<SkillMapHud>)>,
 ) {
 	for (user, mapping, equip) in &users {
 		let Ok(mut session) = sessions.get_mut(mapping.maps) else {
 			continue;
 		};
+		if !anchors.iter().any(|m| m.session == mapping.maps && m.user == user) {
+			let member = SkillMapMember { user, session: mapping.maps };
+			commands
+				.spawn((
+					Name::new("weapon-hud"),
+					WeaponChrome,
+					SkillMapHud,
+					GameplayHud,
+					member,
+					SkillMapOverlay::Collapsed.hud_node(),
+					Visibility::Inherited,
+					Pickable::IGNORE,
+				))
+				.with_children(|hud| {
+					spawn_firearm_hud(hud, &HudFonts::load(&asset_server), &asset_server, member)
+				});
+		}
 		if session.presented == equip.spec && (equip.spec.is_none() || !session.cameras.is_empty())
 		{
 			continue;
@@ -192,7 +213,7 @@ fn clear_presented(
 	commands: &mut Commands,
 	session: Entity,
 	viewports: &mut SkillMapSession,
-	members: &Query<(Entity, &SkillMapMember)>,
+	members: &Query<(Entity, &SkillMapMember), Without<WeaponChrome>>,
 ) {
 	for (entity, member) in members {
 		if member.session == session {
@@ -295,11 +316,10 @@ fn spawn_one_map(
 			spec.id,
 			member,
 			SkillMapOverlay::Collapsed.hud_node(),
-			Visibility::Hidden,
+			Visibility::Inherited,
 			Pickable::IGNORE,
 		))
 		.with_children(|hud| {
-			spawn_firearm_hud(hud, fonts, asset_server, member);
 			node = spawn_map_frame(hud, fonts, asset_server, camera, spec, member, caption);
 		});
 
@@ -452,7 +472,7 @@ fn spawn_firearm_hud(
 		.spawn((
 			Name::new("skill-map-firearm-hud"),
 			SkillMapFirearmHud,
-			GameplayHud,
+			WeaponChrome,
 			member,
 			SkillMapOverlay::Collapsed.firearm_node(),
 			SkillMapOverlay::Collapsed.firearm_z(),
@@ -464,6 +484,7 @@ fn spawn_firearm_hud(
 		.with_children(|stack| {
 			stack.spawn((
 				SkillMapFirearmName,
+				WeaponChrome,
 				member,
 				Text::new(""),
 				fonts.item(HUD_TEXT_CARD_FACE_PX),
@@ -672,32 +693,15 @@ fn spawn_grenade_silhouette(parent: &mut ChildSpawnerCommands) {
 		});
 }
 
+// Both roots inherit the gameplay HUD layer. A missed control frame can
+// disable projection, but must never flash the HUD off.
 pub fn sync_viewport_chrome(
-	enabled: Res<SkillMapEnabled>,
 	users: Query<(&SkillMapUser, &SkillMapHeld)>,
-	mut huds: Query<
-		(&SkillMapMember, &mut Visibility),
-		(
-			With<SkillMapHud>,
-			Without<SkillMapFirearmHud>,
-			Without<SkillMapFirearmSilhouette>,
-			Without<SkillMapFirearmSilhouetteImage>,
-			Without<SkillMapGrenadeSilhouette>,
-			Without<SkillMapGrenadeSilhouetteImage>,
-			Without<SkillMapGrenadeChargeImage>,
-		),
-	>,
 	mut nodes: Query<
 		(&SkillMapMember, &mut BorderColor, &mut BackgroundColor),
 		(With<SkillMapViewport>, Without<SkillMapHud>, Without<SkillMapGrenadeChargeFill>),
 	>,
 ) {
-	for (_, mut visibility) in &mut huds {
-		*visibility = gameplay_hud_visibility(enabled.0);
-	}
-	if !enabled.0 {
-		return;
-	}
 	for (member, mut border, mut background) in &mut nodes {
 		let held = users.iter().any(|(user, held)| user.maps == member.session && held.0);
 		if held {
@@ -714,10 +718,11 @@ pub fn sync_firearm_chrome(
 	users: Query<(Entity, Option<&InventoryUser>), With<SkillMapUser>>,
 	bags: Query<&Inventory>,
 	icons: Option<Res<ItemIconCache>>,
-	members: Query<&SkillMapMember, With<SkillMapFirearmHud>>,
+	equips: Query<&SkillMapEquip>,
 	mut blocks: Query<
-		(&SkillMapMember, &mut Visibility),
+		(&SkillMapMember, &mut Visibility, &mut Node),
 		(
+			Without<SkillMapMeleePrompt>,
 			With<SkillMapFirearmHud>,
 			Without<SkillMapHud>,
 			Without<SkillMapFirearmSilhouette>,
@@ -766,14 +771,24 @@ pub fn sync_firearm_chrome(
 	>,
 	mut actions: Query<&mut Text, (With<SkillMapWeaponAction>, Without<SkillMapFirearmName>)>,
 ) {
-	for (member, mut visibility) in &mut blocks {
+	for (member, mut visibility, mut node) in &mut blocks {
+		let bottom = if equips.get(member.user).is_ok_and(|equip| equip.spec.is_some()) {
+			SkillMapOverlay::Collapsed.firearm_node().bottom
+		} else {
+			px(0.)
+		};
+		if node.bottom != bottom {
+			node.bottom = bottom;
+		}
 		let name = primary_weapon_name(member.user, &users, &bags);
 		*visibility = gameplay_hud_visibility(name.is_some());
 	}
 	for (member, mut text) in &mut names {
 		text.0 = primary_weapon_name(member.user, &users, &bags).unwrap_or_default();
 	}
-	let Some(member) = members.iter().next() else {
+	let Some((member, _, _)) =
+		blocks.iter().find(|(m, _, _)| primary_weapon(m.user, &users, &bags).is_some())
+	else {
 		return;
 	};
 	let weapon = primary_weapon(member.user, &users, &bags);
@@ -907,7 +922,8 @@ pub fn sync_grenade_chrome(
 		),
 	>,
 ) {
-	let Some(member) = members.iter().next() else {
+	let Some(member) = members.iter().find(|m| primary_weapon(m.user, &users, &bags).is_some())
+	else {
 		return;
 	};
 	let weapon = primary_weapon(member.user, &users, &bags);
@@ -1104,7 +1120,6 @@ pub fn tick_debraid(
 #[cfg(test)]
 mod tests {
 	use super::*;
-	use crate::SkillMapEnabled;
 
 	#[test]
 	fn debraid_fades_in_from_black() {
@@ -1134,9 +1149,41 @@ mod tests {
 	}
 
 	#[test]
+	fn weapon_card_survives_map_removal_and_a_gap_in_input_delivery() {
+		use character_items::{Inventory, InventoryItem, Relic};
+		let mut app = App::new();
+		app.add_plugins(MinimalPlugins)
+			.insert_resource(crate::SkillMapEnabled(false))
+			.add_systems(Update, (sync_viewport_chrome, sync_firearm_chrome));
+		let world = app.world_mut();
+		let bag = world
+			.spawn(Inventory::with_starter_outfit(vec![InventoryItem::blade(Relic::Skate)]))
+			.id();
+		let user = world.spawn(InventoryUser { bag, settings: default() }).id();
+		let session = crate::user::spawn_skill_maps(&mut world.commands(), user);
+		world.flush();
+		let member = SkillMapMember { user, session };
+		let root = world.spawn((WeaponChrome, SkillMapHud, member, Visibility::Inherited)).id();
+		let card = world
+			.spawn((
+				WeaponChrome,
+				SkillMapFirearmHud,
+				member,
+				Node::default(),
+				Visibility::Hidden,
+				ChildOf(root),
+			))
+			.id();
+		app.update();
+		assert_eq!(app.world().get::<Visibility>(root), Some(&Visibility::Inherited));
+		assert_eq!(app.world().get::<Visibility>(card), Some(&Visibility::Inherited));
+		assert_eq!(app.world().get::<Node>(card).unwrap().bottom, px(0.));
+	}
+
+	#[test]
 	fn chrome_and_track_queries_are_disjoint() {
 		let mut app = App::new();
-		app.add_plugins(MinimalPlugins).init_resource::<SkillMapEnabled>().add_systems(
+		app.add_plugins(MinimalPlugins).add_systems(
 			Update,
 			(
 				sync_viewport_chrome,

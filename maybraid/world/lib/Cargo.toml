@@ -22,7 +22,6 @@ memory-census = ["dep:maybraid-memory-census", "dep:render-item"]
 vegetation-groves = { workspace = true, features=["render"] }
 vegetation-tree-field = { workspace = true }
 building-shaders = { workspace = true }
-character-shaders = { workspace = true }
 urbanization-developments = { workspace = true }
 maybraid-memory-census = { path = "../../diagnostics/memory-census", optional = true }
 render-item = { workspace = true, optional = true }

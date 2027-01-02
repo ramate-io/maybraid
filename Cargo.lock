@@ -7852,7 +7852,6 @@ dependencies = [
  "character-motion",
  "character-persist",
  "character-ragdoll",
- "character-shaders",
  "characters",
  "chico",
  "clap",

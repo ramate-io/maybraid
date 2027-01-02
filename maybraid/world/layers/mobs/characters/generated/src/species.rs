@@ -15,7 +15,6 @@ use characters::{
 	CharacterRecipe, LocomotionCapsule,
 };
 use maybraid_audio::{FlinchProfile, GruntStyle};
-use player::spawn_npc_visual;
 
 use crate::number::{index, FromMobNumber};
 use crate::CharacterBuild;
@@ -265,18 +264,6 @@ macro_rules! character_models {
 				}
 			}
 
-			pub(crate) fn spawn_visual(
-				self,
-				commands: &mut Commands,
-				body: Entity,
-				facing: Quat,
-			) -> Entity {
-				match self {
-					$(Self::$variant(config) => {
-						spawn_npc_visual(commands, body, config.clothed(), facing)
-					}),+
-				}
-			}
 		}
 	};
 }

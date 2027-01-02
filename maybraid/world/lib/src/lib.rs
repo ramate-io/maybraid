@@ -99,7 +99,7 @@ pub use map_view::{WorldMapView, WorldMapViewPlugin};
 pub use maybraid_spawns_player::PlayerArrivalIntent;
 pub use occupancy::{WorldOccupancyPlugin, WorldOccupancySystems};
 pub use player_lifecycle::{
-	reset_first_spawn_offer, WorldPlayerLifecyclePlugin, WorldPlayerRespawnConfig,
+	reset_first_spawn_offer, WorldPlayerLifecyclePlugin, WorldPlayerRespawnConfig, death_picker_pending,
 };
 pub use player_position::{
 	resume_discovery_from_saved_waypoints, PlayerPositionPlugin, PlayerPositionWaypoints,

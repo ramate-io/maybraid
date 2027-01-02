@@ -111,12 +111,7 @@ fn render(app: &mut App, viewport: Entity, interactive: bool) -> Result<()> {
 					maybraid_character_ui_menu_renderer::find_overlay_node(&nodes, "Inventory")
 						.context("inventory node")?;
 				let session = session.get(viewport).copied().context("viewport session")?;
-				let fonts = HudFonts {
-					black: Handle::default(),
-					semibold: Handle::default(),
-					regular: Handle::default(),
-					logo: Handle::default(),
-				};
+				let fonts = HudFonts::default();
 				let mut thumbnails = NoThumbnails;
 				fill_inventory_screen(
 					&mut commands,

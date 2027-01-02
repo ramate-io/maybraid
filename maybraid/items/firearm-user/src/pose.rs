@@ -186,6 +186,11 @@ fn first_person_sight_anchor(eyes: Vec3, rotation: Quat, back: f32) -> Vec3 {
 	eyes + rotation * Vec3::new(-0.10, -0.11, back + 0.09)
 }
 
+fn carry_scale(model: GlobalTransform, shoulder_fit: f32) -> f32 {
+	let stature = model.affine().transform_vector3(Vec3::Y).length();
+	(shoulder_fit * (stature / 1.9).max(1.)).min(2.6)
+}
+
 pub fn pose_held_firearm(
 	users: Query<
 		(&FirearmUser, &PlayerLook, Option<&Visibility>, Option<&damage::Health>),
@@ -280,9 +285,18 @@ pub fn pose_held_firearm(
 		let wearer = children
 			.and_then(|c| c.iter().find(|id| kin.get(*id).is_ok_and(|k| k.has_gun_hands())));
 		trace!("held {:?} wearer={wearer:?}", user.held);
+		let mut held = *held;
 		let first_person = || {
-			let left = named_translation(members, &maps, &current, "eye_socket.L")?;
-			let right = named_translation(members, &maps, &current, "eye_socket.R")?;
+			let eyes = if let Some(actor) = wearer {
+				current
+					.compute_global_transform(actor)
+					.ok()?
+					.transform_point(kin.get(actor).ok()?.sight_origin())
+			} else {
+				let left = named_translation(members, &maps, &current, "eye_socket.L")?;
+				let right = named_translation(members, &maps, &current, "eye_socket.R")?;
+				(left + right) * 0.5
+			};
 			let sight = firearm_landmark_local(
 				user.held,
 				gun_members,
@@ -290,19 +304,19 @@ pub fn pose_held_firearm(
 				&current,
 				"sight_camera_socket",
 			)?;
-			let anchor = first_person_sight_anchor(
-				(left + right) * 0.5,
-				rotation,
-				user.settings.sight_camera_back,
-			);
+			let anchor = first_person_sight_anchor(eyes, rotation, user.settings.sight_camera_back);
 			Some(held.root_translation_for(anchor, rotation, sight))
 		};
 		let translation = if let Some(root) = look.first_person.then(first_person).flatten() {
 			root
 		} else if let Some(actor) = wearer {
-			// Center the two REAL sockets within the smaller Kin reach envelope.
-			// The stock and muzzle stay on the same moving gameplay assembly.
 			let Ok(model) = current.compute_global_transform(actor) else { continue };
+			let Ok(body) = kin.get(actor) else { continue };
+			// The authored mesh fits one bind-space unit. A tall traveler's
+			// wrists can be metres apart in the world. Scale the whole gun
+			// once, before pinning the sockets. First-person optics above
+			// retain their authored angular size.
+			held.scale *= carry_scale(model, body.firearm_scale());
 			let socket =
 				|name| firearm_landmark_local(user.held, gun_members, &maps, &current, name);
 			let (Some(trigger), Some(support)) =
@@ -311,7 +325,7 @@ pub fn pose_held_firearm(
 				continue;
 			};
 			held.root_translation_for(
-				model.transform_point(Vec3::new(-0.014, 0.557, 0.149)),
+				model.transform_point(body.weapon_anchor()),
 				rotation,
 				trigger.lerp(support, 0.55),
 			)
@@ -531,6 +545,14 @@ mod tests {
 			let bone = world.get::<Name>(parent.parent()).unwrap();
 			assert_eq!(Some(bone.as_str()), slot.socket_bone());
 		}
+	}
+
+	#[test]
+	fn world_carry_accounts_for_stature_as_well_as_width() {
+		let height = |s| GlobalTransform::from_scale(Vec3::splat(s));
+		assert_eq!(carry_scale(height(1.9), 1.), 1.);
+		assert_eq!(carry_scale(height(3.8), 1.25), 2.5);
+		assert_eq!(carry_scale(height(5.), 1.5), 2.6);
 	}
 
 	#[test]

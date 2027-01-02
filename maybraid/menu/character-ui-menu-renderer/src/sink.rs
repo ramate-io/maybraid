@@ -427,7 +427,7 @@ impl MaybraidMenuSink {
 		spawn_labeled_row(parent, self.justify.content(), |row| {
 			spawn_hud_text(
 				row,
-				context.fonts.body(PANEL_LABEL_FONT_SIZE),
+				context.fonts.title(PANEL_LABEL_FONT_SIZE - 1.),
 				label,
 				context.face_color(),
 				bevy::text::Justify::Left,

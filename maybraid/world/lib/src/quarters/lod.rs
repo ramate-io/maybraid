@@ -17,6 +17,8 @@ use bevy::{
 };
 use std::sync::Arc;
 use urbanization_developments::quarters::{Detail, Instance};
+#[cfg(target_os = "macos")]
+use {bevy::material::key::ErasedMaterialKey, std::any::TypeId};
 #[path = "lod/catalog.rs"]
 mod catalog;
 #[path = "lod/gpu.rs"]
@@ -27,6 +29,15 @@ use catalog::{Page, Templates};
 pub(super) struct Patch {}
 pub(super) type Surface = ExtendedMaterial<UrbanSurfaceMaterial, Patch>;
 pub(super) type Smooth = ExtendedMaterial<StandardMaterial, Patch>;
+
+// The tint is a uniform. Only the finish affects specialization.
+#[cfg(target_os = "macos")]
+pub(crate) fn porcelain_variant() -> Option<(TypeId, ErasedMaterialKey)> {
+	let props = smooth_finish(Finish::Porcelain)?;
+	let base = smooth_material(Finish::Porcelain, Color::WHITE, props);
+	let data = Smooth { base, ..default() }.bind_group_data();
+	Some((TypeId::of::<Smooth>(), ErasedMaterialKey::new(data)))
+}
 
 impl MaterialExtension for Patch {
 	fn vertex_shader() -> ShaderRef {
@@ -83,23 +94,29 @@ impl Plugin for DistrictPlugin {
 			ExtractResourcePlugin::<Scene>::default(),
 		));
 		app.add_systems(PostUpdate, super::stream.after(TransformSystems::Propagate));
-		let prime = cfg!(target_os = "macos")
-			&& std::env::var_os("MAYBRAID_QUARTER_ROUTE").is_some()
-			&& std::env::var_os("MAYBRAID_QUARTER_NO_PRIME").is_none();
-		if prime {
-			let handle = app
-				.world_mut()
-				.resource_mut::<Assets<character_shaders::ClothingShaderMaterial>>()
-				.add(character_shaders::ClothingShaderMaterial::default());
-			app.insert_resource(WarmClothing(handle));
+		app.add_systems(
+			Update,
+			(super::stairs::drive, super::residents::amble)
+				.in_set(player::MotorRequestStage::Standard)
+				.after(movement_realization::MovementRealizationSystems::Unstick)
+				.before(player::PlayerSystems::Body),
+		);
+		app.add_systems(
+			Update,
+			(super::residents::street_support, super::stairs::bind)
+				.after(mob_scenes::MobSceneSystems::Fulfill)
+				.before(mob_scenes::MobSceneSystems::Surface),
+		);
+		if std::env::var_os("MAYBRAID_HCSG_QUARTER").is_some() {
+			app.add_systems(Last, super::residents::audit);
+		}
+		let trace_pipelines = std::env::var_os("MAYBRAID_QUARTER_PIPELINES").is_some();
+		if trace_pipelines {
+			app.add_systems(Last, trace_first_drop);
 		}
 		if let Some(render) = app.get_sub_app_mut(RenderApp) {
-			if prime {
-				use bevy::render::{Render, RenderSystems};
-				render.add_systems(Render, warm_clothing.in_set(RenderSystems::PrepareViews));
-			}
 			gpu::install(render);
-			if std::env::var_os("MAYBRAID_QUARTER_PIPELINES").is_some() {
+			if trace_pipelines {
 				use bevy::render::{Render, RenderSystems};
 				render.add_systems(
 					Render,
@@ -207,7 +224,7 @@ impl Kit<'_> {
 					NoFrustumCulling,
 				));
 				if let Some(props) = smooth_finish(part.finish_kind()) {
-					let base = super::smooth_material(part, props);
+					let base = super::smooth_material(part.finish_kind(), rgb(part.finish), props);
 					entity.insert(MeshMaterial3d(
 						self.patch_smooth.add(Smooth { base, ..default() }),
 					));
@@ -228,6 +245,25 @@ impl Kit<'_> {
 #[cfg(test)]
 #[path = "lod/tests.rs"]
 mod tests;
+
+// Correlate the first visible loot mesh with queue events in a diagnostic walk.
+// ViewVisibility includes shadow views, which may precede the camera draw.
+fn trace_first_drop(
+	drops: Query<
+		(&ViewVisibility, &crate::stash::StashPolicy),
+		(With<crate::stash::WorldStash>, With<Mesh3d>),
+	>,
+	mut seen: Local<bool>,
+) {
+	if !*seen && drops.iter().any(|(visible, policy)| !policy.persist && visible.get()) {
+		*seen = true;
+		let now = std::time::SystemTime::now()
+			.duration_since(std::time::UNIX_EPOCH)
+			.unwrap()
+			.as_secs_f64();
+		eprintln!("FIRST_DROP {now:.6}");
+	}
+}
 
 // Diagnostic only. Drain the normal synchronous queue immediately before
 // Bevy does so we can distinguish compilation from a page update or GPU wait.
@@ -262,91 +298,4 @@ fn measure_queue(mut cache: ResMut<PipelineCache>, mut frame: Local<usize>) {
 			}
 		}
 	}
-}
-
-// The clothing library can stream in after the first visible character.
-// Keep one material prepared, without introducing geometry into the world.
-#[derive(Resource)]
-struct WarmClothing(#[allow(dead_code)] Handle<character_shaders::ClothingShaderMaterial>);
-
-fn clothing_layout(uv: bool, skin: bool) -> Mesh {
-	let mut mesh = Mesh::new(bevy::mesh::PrimitiveTopology::TriangleList, default())
-		.with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, Vec::<[f32; 3]>::new())
-		.with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, Vec::<[f32; 3]>::new());
-	if uv {
-		mesh.insert_attribute(Mesh::ATTRIBUTE_UV_0, Vec::<[f32; 2]>::new());
-	}
-	if skin {
-		mesh.insert_attribute(
-			Mesh::ATTRIBUTE_JOINT_INDEX,
-			VertexAttributeValues::Uint16x4(Vec::new()),
-		);
-		mesh.insert_attribute(Mesh::ATTRIBUTE_JOINT_WEIGHT, Vec::<[f32; 4]>::new());
-	}
-	mesh
-}
-
-// Specialize the four opaque clothing layouts and their directional shadow
-// variants using the real world view keys, as in world::pipeline_warmup.
-fn warm_clothing(
-	mut commands: Commands,
-	views: Res<bevy::pbr::ViewKeyCache>,
-	lights: Res<bevy::pbr::LightKeyCache>,
-	materials: Res<
-		bevy::render::erased_render_asset::ErasedRenderAssets<bevy::pbr::PreparedMaterial>,
-	>,
-	mut done: Local<bool>,
-) {
-	use bevy::{
-		material::key::{ErasedMaterialPipelineKey, ErasedMeshPipelineKey},
-		pbr::MeshPipelineKey as Key,
-	};
-	if *done {
-		return;
-	}
-	let Some(view) = views.values().copied().find(|k| {
-		k.contains(Key::DISTANCE_FOG | Key::DEPTH_PREPASS)
-			&& k.intersection(Key::VIEW_PROJECTION_RESERVED_BITS)
-				== Key::VIEW_PROJECTION_PERSPECTIVE
-	}) else {
-		return;
-	};
-	let Some(light) = lights.values().copied().find(|k| k.contains(Key::UNCLIPPED_DEPTH_ORTHO))
-	else {
-		return;
-	};
-	let ty = std::any::TypeId::of::<character_shaders::ClothingShaderMaterial>();
-	let Some((_, material)) = materials.iter().find(|(id, _)| id.type_id() == ty) else { return };
-	let props = material.properties.clone();
-	let (Some(base), Some(shadow)) = (props.base_specialize, props.prepass_specialize) else {
-		return;
-	};
-	let triangle = Key::from_primitive_topology_and_strip_index(
-		bevy::mesh::PrimitiveTopology::TriangleList,
-		None,
-	);
-	let forward = view | triangle | props.mesh_pipeline_key_bits.downcast::<Key>();
-	let depth = light | triangle;
-	*done = true;
-	commands.queue(move |world: &mut World| {
-		let key = |bits: Key| ErasedMaterialPipelineKey {
-			mesh_key: ErasedMeshPipelineKey::new(bits),
-			material_key: props.material_key.clone(),
-			type_id: ty,
-		};
-		for uv in [false, true] {
-			for skin in [false, true] {
-				let layout = clothing_layout(uv, skin).get_mesh_vertex_buffer_layout(
-					&mut world.resource_mut::<bevy::mesh::MeshVertexBufferLayouts>(),
-				);
-				if let Err(e) = base(world, key(forward), &layout, &props) {
-					warn!("Clothing warmup failed {e}");
-				}
-				if let Err(e) = shadow(world, &key(depth), &layout, &props) {
-					warn!("Clothing shadow warmup failed {e}");
-				}
-			}
-		}
-		eprintln!("Prepared clothing layouts");
-	});
 }

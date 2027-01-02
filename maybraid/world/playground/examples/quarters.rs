@@ -289,6 +289,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 		}
 	}
 
+	// Optional fixed observer for checking upper patrols while the controller
+	// runs its normal street route. Keep these captures out of walk comparisons.
+	if route.is_some() && hcsg.is_some() {
+		if let Ok(view) = std::env::var("MAYBRAID_QUARTER_OBSERVE") {
+			selected.push(view);
+		}
+	}
 	for kind in QuarterKind::ALL {
 		if hillside || !series.is_empty() {
 			break;
@@ -331,6 +338,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 		q.views.retain(|v| selected.is_empty() || selected.iter().any(|n| n == v.name));
 		if !selected.is_empty() {
 			q.views.sort_by_key(|v| selected.iter().position(|n| n == v.name));
+			if route.is_some() && q.views.len() != selected.len() {
+				return Err("unknown route or observer".into());
+			}
 		}
 		if !q.views.is_empty() {
 			if kind == QuarterKind::Sanctuary
@@ -821,7 +831,7 @@ fn compose(
 		eprintln!("Placed {} parts at {:?}", q.parts.len(), study.site);
 	}
 	let view = if let Some(r) = &route {
-		r.camera()
+		capture.views.get(1).copied().unwrap_or_else(|| r.camera())
 	} else {
 		study
 			.walk

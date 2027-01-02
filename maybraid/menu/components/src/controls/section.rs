@@ -5,7 +5,7 @@ use bevy::ui_widgets::Button;
 
 use crate::theme::{PANEL_VALUE_FONT_SIZE, RIVER_PAPER};
 
-use super::focus::{first_focus_tag, paint_focus_tag, spawn_focus_tag, FocusTag};
+use super::focus::{first_focus_tag, paint_focus_tag, FocusTag};
 use super::hud_menu::{HudMenu, HudMenuItem};
 use super::text::spawn_header_line;
 use super::HudFonts;
@@ -24,7 +24,7 @@ pub struct ActiveOverlayKey(pub Option<&'static str>);
 
 /// Pickable header. `extra` is typically `OpenSelectKey`.
 ///
-/// The tag starts idle; [`sync_hud_focus_tags`] inverts it when the row is
+/// [`sync_hud_focus_tags`] highlights the full row when the row is
 /// hovered, focused, or its overlay is open.
 pub fn spawn_section_header(
 	parent: &mut ChildSpawnerCommands,
@@ -45,26 +45,35 @@ pub fn spawn_section_header(
 			extra,
 			Node {
 				width: Val::Percent(100.0),
-				padding: UiRect::axes(Val::Px(0.0), Val::Px(4.0)),
+				border: UiRect::bottom(px(1)),
 				flex_direction: FlexDirection::Row,
 				justify_content: justify,
 				align_items: AlignItems::Center,
 				..default()
 			},
+			BorderColor::all(crate::theme::RIVER_MIST.with_alpha(0.18)),
 			BackgroundColor(Color::NONE),
 		))
 		.with_children(|row| {
-			spawn_focus_tag(row, color, false, |tag| {
+			row.spawn((
+				FocusTag::new(color),
+				FocusTag::row(),
+				FocusTag::rule(false, false),
+				BackgroundColor(Color::NONE),
+				Pickable::IGNORE,
+			))
+			.with_children(|tag| {
 				spawn_header_line(tag, fonts, label, value, PANEL_VALUE_FONT_SIZE, color);
+				tag.spawn((Text::new("›"), fonts.item(22.), TextColor(color), Pickable::IGNORE));
 			});
 		});
 }
 
-/// Marker on HUD rows that invert a [`FocusTag`] while live.
+/// Marker on HUD rows that highlight a [`FocusTag`] while live.
 #[derive(Component, Debug, Default, Clone, Copy)]
 pub struct CursorRow;
 
-/// Invert the tag while a cursor row is hovered, focused, or its overlay is open.
+/// Highlight the tag while a cursor row is hovered, focused, or its overlay is open.
 pub fn sync_hud_focus_tags(
 	active: Res<ActiveOverlayKey>,
 	rows: Query<
@@ -81,14 +90,16 @@ pub fn sync_hud_focus_tags(
 	tags: Query<(), With<FocusTag>>,
 	tag_idle: Query<&FocusTag>,
 	children: Query<&Children>,
-	mut backgrounds: Query<&mut BackgroundColor, With<FocusTag>>,
+	mut backgrounds: Query<(&mut BackgroundColor, &mut BorderColor), With<FocusTag>>,
 	mut colors: Query<&mut TextColor>,
 ) {
 	for (row_children, item, key, hovered, pressed) in &rows {
 		let focused = item
 			.is_some_and(|item| menus.get(item.menu).is_ok_and(|menu| menu.selected == item.index));
 		let overlay = key.is_some_and(|key| active.0 == Some(key.0));
-		let hovered = hovered.is_some_and(|hovered| hovered.get()) || pressed;
+		// Navigable rows already follow a moving pointer via HudMenu.
+		// A parked pointer over another row must not paint a second selection.
+		let hovered = pressed || (item.is_none() && hovered.is_some_and(|hovered| hovered.get()));
 		let show = focused || overlay || hovered;
 		let Some(tag) = first_focus_tag(row_children, &tags) else {
 			continue;

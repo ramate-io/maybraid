@@ -67,6 +67,14 @@ impl ExchangePlan {
 			rotation: Quat::from_rotation_y(h.yaw),
 			..Quarter::default()
 		};
+		q.landings.push(Landing {
+			at: q.origin,
+			rotation: q.rotation,
+			level: id.level,
+			levels: h.levels,
+			rise: RISE,
+			stairs: Stairs::Shop { width: h.width },
+		});
 		h.fit(&mut q, id.level);
 		q
 	}

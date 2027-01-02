@@ -46,6 +46,9 @@ fn arc(q: &mut Quarter, y: f32, r: f32, depth: f32, yaw: f32, deg: u16, inner: u
 pub(super) fn build(q: &mut Quarter, seed: u32) {
 	let plan = VesperPlan::new(seed);
 	let layout = plan.layout();
+	// Cross the public hall's outer walk on a chord clear of the stairwell.
+	let hall = layout.pods[HALL].at;
+	q.public_walk = Some([hall + v(-6., 0., 7.), hall + v(6., 0., 7.)]);
 	for (i, pod) in layout.pods.iter().copied().enumerate() {
 		q.section(pod.at, pod.yaw, |q| {
 			home::shell(q, pod);

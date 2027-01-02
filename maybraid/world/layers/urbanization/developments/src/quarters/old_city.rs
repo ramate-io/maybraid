@@ -218,6 +218,13 @@ fn market_street(q: &mut Quarter, seed: u32, inhabited: bool) {
 		}
 	});
 	q.hollow = plan;
+	if inhabited {
+		// Use the open side of the bell court, away from the tower and its stairs.
+		// At the lower landings the stair walls crowd the inner lane.
+		let offset = if bell < 5 { 18. } else { 8. };
+		let lane = if top.x > 0. { -offset } else { offset };
+		q.public_walk = Some([v(lane, top.y, end + 1.), v(lane, top.y, end + PLAZA - 1.)]);
+	}
 	if bell == 6 {
 		for side in [-1., 1.] {
 			for i in 0..4 {

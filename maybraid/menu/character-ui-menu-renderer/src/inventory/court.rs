@@ -118,7 +118,7 @@ impl Design<'_> {
 	fn logo(&self, p: &mut ChildSpawnerCommands, bone: bool) {
 		square(
 			p,
-			self.assets.load("menu/inventory/sunmark.png"),
+			self.assets.load(menu_components::theme::COURT_MARK),
 			(5.4, 6.1),
 			5.65,
 			if bone { CLAY } else { GOLD },

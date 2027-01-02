@@ -96,6 +96,9 @@ fn split_dir(left: Entity, right: Entity) -> Vec2 {
 	Vec2::from_angle(unit * core::f32::consts::TAU)
 }
 
+// World XZ steering disk and the vertical interval occupied by the capsule.
+type Agent = (Entity, Vec2, f32, Vec2);
+
 /// Declare overlapping NPC pushes on [`MotorIntent`]. Apply composes them.
 pub(crate) fn declare_npc_soft_bump(
 	poses: Query<
@@ -104,13 +107,20 @@ pub(crate) fn declare_npc_soft_bump(
 	>,
 	mut intents: Query<&mut MotorIntent, (With<Npc>, With<CharacterController>)>,
 ) {
-	let mut agents: Vec<(Entity, Vec2, f32)> = poses
+	let mut agents: Vec<Agent> = poses
 		.iter()
 		.map(|(entity, transform, hull)| {
-			(entity, transform.translation.xz(), hull.map_or(CAPSULE_RADIUS, steering_radius))
+			let half = hull.unwrap_or(&LocomotionCapsule::HUMANOID).half_height();
+			let y = transform.translation.y;
+			(
+				entity,
+				transform.translation.xz(),
+				hull.map_or(CAPSULE_RADIUS, steering_radius),
+				Vec2::new(y - half, y + half),
+			)
 		})
 		.collect();
-	agents.sort_by_key(|(entity, _, _)| entity.to_bits());
+	agents.sort_by_key(|(entity, ..)| entity.to_bits());
 
 	let pushes = separation_pushes(&agents);
 	for (i, push) in pushes.into_iter().enumerate() {
@@ -126,7 +136,7 @@ pub(crate) fn declare_npc_soft_bump(
 
 /// Preserve the original entity-pair order, including floating-point summation
 /// and the deterministic direction chosen for coincident centers.
-fn separation_pushes(agents: &[(Entity, Vec2, f32)]) -> Vec<Vec2> {
+fn separation_pushes(agents: &[Agent]) -> Vec<Vec2> {
 	// Specialize both loops so the pair calculation stays inline even
 	// when an entire pack overlaps in a single bucket.
 	if agents.len() <= 128 {
@@ -136,12 +146,17 @@ fn separation_pushes(agents: &[(Entity, Vec2, f32)]) -> Vec<Vec2> {
 	}
 }
 
-fn accumulate_pushes<const SMALL: bool>(agents: &[(Entity, Vec2, f32)]) -> Vec<Vec2> {
+fn accumulate_pushes<const SMALL: bool>(agents: &[Agent]) -> Vec<Vec2> {
 	let mut pushes = vec![Vec2::ZERO; agents.len()];
 	let bump = SoftBump::default();
 	let apply = |i: usize, j: usize| {
-		let (a, left, ra) = agents[i];
-		let (b, right, rb) = agents[j];
+		let (a, left, ra, ya) = agents[i];
+		let (b, right, rb, yb) = agents[j];
+		// The spatial hash is planar, but occupants on separate storeys
+		// must never push one another off their stair or landing.
+		if ya.y <= yb.x || yb.y <= ya.x {
+			return;
+		}
 		if let Some((l, r)) = bump.pair_push(left, right, ra, rb, a, b) {
 			pushes[i] += l;
 			pushes[j] += r;
@@ -160,7 +175,7 @@ fn accumulate_pushes<const SMALL: bool>(agents: &[(Entity, Vec2, f32)]) -> Vec<V
 	pushes
 }
 
-fn bitset_pairs(agents: &[(Entity, Vec2, f32)], width: f32, mut apply: impl FnMut(usize, usize)) {
+fn bitset_pairs(agents: &[Agent], width: f32, mut apply: impl FnMut(usize, usize)) {
 	// For up to 128 agents, keep one bit per agent in each axis
 	// bucket. Wrapping only adds distant candidates, which pair_push rejects.
 	// Reading low bits first preserves the entity order without sorting.
@@ -168,7 +183,7 @@ fn bitset_pairs(agents: &[(Entity, Vec2, f32)], width: f32, mut apply: impl FnMu
 	let mut rows = [0_u128; 64];
 	let mut cells = [(0, 0); 128];
 	let mut valid = 0_u128;
-	for (i, &(_, center, radius)) in agents.iter().enumerate() {
+	for (i, &(_, center, radius, _)) in agents.iter().enumerate() {
 		if !center.is_finite() || !radius.is_finite() {
 			continue;
 		}
@@ -193,19 +208,19 @@ fn bitset_pairs(agents: &[(Entity, Vec2, f32)], width: f32, mut apply: impl FnMu
 	}
 }
 
-fn grid_pairs(agents: &[(Entity, Vec2, f32)], width: f32, mut apply: impl FnMut(usize, usize)) {
+fn grid_pairs(agents: &[Agent], width: f32, mut apply: impl FnMut(usize, usize)) {
 	let mut heads = bevy::platform::collections::HashMap::with_capacity(agents.len());
 	let mut next = vec![agents.len(); agents.len()];
 	let mut nearby = Vec::new();
 	// Build back-to-front so the linked lists are in entity order. Only
 	// later entities can contribute to this agent's remaining pairs.
-	for (i, &(_, center, radius)) in agents.iter().enumerate().rev() {
+	for (i, &(_, center, radius, _)) in agents.iter().enumerate().rev() {
 		if center.is_finite() && radius.is_finite() {
 			let key = (center / width).floor().as_ivec2();
 			next[i] = heads.insert(key, i).unwrap_or(agents.len());
 		}
 	}
-	for (i, &(_, center, radius)) in agents.iter().enumerate() {
+	for (i, &(_, center, radius, _)) in agents.iter().enumerate() {
 		if !center.is_finite() || !radius.is_finite() {
 			continue;
 		}
@@ -254,12 +269,12 @@ mod tests {
 					} else {
 						Vec2::new((i * 37 % 89) as f32 - 44., (i * 47 % 71) as f32 - 35.) * 0.65
 					};
-					(entity(i + 1), center, if i % 7 == 0 { 2.8 } else { 0.4 })
+					(entity(i + 1), center, if i % 7 == 0 { 2.8 } else { 0.4 }, Vec2::Y)
 				})
 				.collect();
 			let mut expected = vec![Vec2::ZERO; agents.len()];
-			for (i, &(a, p, ra)) in agents.iter().enumerate() {
-				for (j, &(b, q, rb)) in agents.iter().enumerate().skip(i + 1) {
+			for (i, &(a, p, ra, _)) in agents.iter().enumerate() {
+				for (j, &(b, q, rb, _)) in agents.iter().enumerate().skip(i + 1) {
 					if let Some((l, r)) = SoftBump::default().pair_push(p, q, ra, rb, a, b) {
 						expected[i] += l;
 						expected[j] += r;
@@ -271,11 +286,22 @@ mod tests {
 	}
 
 	#[test]
+	fn stacked_agents_only_push_when_their_capsules_overlap() {
+		let mut agents = [
+			(entity(1), Vec2::ZERO, 0.4, Vec2::new(0., 1.8)),
+			(entity(2), Vec2::ZERO, 0.4, Vec2::new(3.8, 5.6)),
+		];
+		assert_eq!(separation_pushes(&agents), [Vec2::ZERO; 2]);
+		agents[1].3 = Vec2::new(0.18, 1.98);
+		assert_ne!(separation_pushes(&agents)[0], Vec2::ZERO);
+	}
+
+	#[test]
 	fn wrapped_buckets_keep_neighbors_and_reject_distant_aliases() {
 		let agents = [
-			(entity(1), Vec2::new(-0.5, -0.5), 0.4),
-			(entity(2), Vec2::new(0.5, 0.5), 0.4),
-			(entity(3), Vec2::new(128.5, 128.5), 0.4),
+			(entity(1), Vec2::new(-0.5, -0.5), 0.4, Vec2::Y),
+			(entity(2), Vec2::new(0.5, 0.5), 0.4, Vec2::Y),
+			(entity(3), Vec2::new(128.5, 128.5), 0.4, Vec2::Y),
 		];
 		let pushes = separation_pushes(&agents);
 		assert_ne!(pushes[0], Vec2::ZERO);
@@ -286,8 +312,9 @@ mod tests {
 	#[test]
 	fn invalid_agents_do_not_poison_pushes() {
 		for n in [4, 129] {
-			let mut agents: Vec<_> =
-				(0..n).map(|i| (entity(i + 1), Vec2::splat(10.0 * i as f32), 0.4)).collect();
+			let mut agents: Vec<_> = (0..n)
+				.map(|i| (entity(i + 1), Vec2::splat(10.0 * i as f32), 0.4, Vec2::Y))
+				.collect();
 			agents[1].1 = Vec2::X;
 			agents[2].1.x = f32::NAN;
 			agents[3].2 = f32::INFINITY;

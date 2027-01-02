@@ -115,7 +115,12 @@ fn bag_mesh() -> Mesh {
 		brass,
 	);
 	piece(soft(), v(0.052, 0.052, 0.027), v(0., 0.395, 0.306), straight, sun);
-	bag.unwrap()
+	// The primitives supply UVs, but the bag is entirely vertex painted.
+	// Match the painted world layout so the first drop can reuse its opaque,
+	// depth and shadow pipelines instead of compiling variants mid-encounter.
+	let mut mesh = bag.unwrap();
+	mesh.remove_attribute(Mesh::ATTRIBUTE_UV_0);
+	mesh
 }
 
 #[test]
@@ -123,4 +128,6 @@ fn bag_is_one_painted_mesh() {
 	let mesh = bag_mesh();
 	assert_eq!(mesh.attribute(Mesh::ATTRIBUTE_COLOR).unwrap().len(), mesh.count_vertices());
 	assert!(mesh.count_vertices() < 2500);
+	assert!(!mesh.contains_attribute(Mesh::ATTRIBUTE_UV_0));
+	assert!(mesh.contains_attribute(Mesh::ATTRIBUTE_NORMAL));
 }

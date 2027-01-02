@@ -229,12 +229,18 @@ fn gallery_roster_is_a_full_screen_rotary_wheel() -> Result<()> {
 
 #[test]
 fn pad_dpad_and_stick_wrap_the_character_wheel() -> Result<()> {
+	let counter = |app: &mut App, label: &str| {
+		assert!(app.world_mut().query::<&Text>().iter(app.world()).any(|t| t.0 == label));
+	};
 	let (mut app, root, _, _) = two_character_app()?;
 	assert_eq!(highlighted_index(&mut app)?, 0);
+	counter(&mut app, "01   /   02");
 	tap_pad(&mut app, GamepadButton::DPadDown)?;
 	assert_eq!(highlighted_index(&mut app)?, 1);
+	counter(&mut app, "02   /   02");
 	tap_pad(&mut app, GamepadButton::DPadDown)?;
 	assert_eq!(highlighted_index(&mut app)?, 0, "down wraps past the last card");
+	counter(&mut app, "01   /   02");
 	tap_pad(&mut app, GamepadButton::DPadUp)?;
 	assert_eq!(highlighted_index(&mut app)?, 1);
 	tap_pad(&mut app, GamepadButton::DPadRight)?;

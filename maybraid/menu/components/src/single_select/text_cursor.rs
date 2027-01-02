@@ -22,10 +22,10 @@ use crate::info::description::TextMenuDescription;
 use crate::theme::{
 	BARLOW_REGULAR, BARLOW_SEMIBOLD, COLUMN_BOTTOM, COLUMN_INSET, CORNER_BOTTOM, CORNER_INSET,
 	DESCRIPTION_FONT_SIZE, DESCRIPTION_PANE_LEFT_PERCENT, FOCUS_TAG_GAP, FOCUS_TAG_PAD_X,
-	FOCUS_TAG_PAD_Y, FOCUS_TAG_RADIUS, ITEM_FONT_SIZE, ITEM_ROW_GAP, OBJECTIVE_MARKER_BORDER,
-	OBJECTIVE_MARKER_FONT_SIZE, OBJECTIVE_MARKER_OFFSET_Y, OBJECTIVE_MARKER_PAD_X,
-	OBJECTIVE_MARKER_PAD_Y, OBJECTIVE_MARKER_RADIUS, RIVER_GOLD, RIVER_MIST, RIVER_PAPER,
-	RIVER_RULE, RIVER_TITLE, TEXT_DEEP_BLUE, TEXT_YELLOW, TILE_FOCUS_PAD,
+	ITEM_FONT_SIZE, ITEM_ROW_GAP, OBJECTIVE_MARKER_BORDER, OBJECTIVE_MARKER_FONT_SIZE,
+	OBJECTIVE_MARKER_OFFSET_Y, OBJECTIVE_MARKER_PAD_X, OBJECTIVE_MARKER_PAD_Y,
+	OBJECTIVE_MARKER_RADIUS, RIVER_GOLD, RIVER_MIST, RIVER_PAPER, RIVER_RULE, RIVER_TITLE,
+	TILE_FOCUS_PAD,
 };
 
 /// Marker on a text-cursor column. Shares [`TextMenu`] selection with the plain column.
@@ -791,7 +791,7 @@ where
 }
 
 fn checkbox_scene(checked: bool) -> impl Scene + 'static {
-	let fill = if checked { TEXT_YELLOW } else { Color::NONE };
+	let fill = if checked { RIVER_GOLD } else { Color::NONE };
 	let mark: Vec<Box<dyn Scene>> = checked
 		.then(|| {
 			Box::new(bsn! {
@@ -804,7 +804,7 @@ fn checkbox_scene(checked: bool) -> impl Scene + 'static {
 						..UiRect::default()
 					},
 				}
-				BorderColor::all(TEXT_DEEP_BLUE)
+				BorderColor::all(crate::theme::RIVER_INK)
 				UiTransform {
 					rotation: Rot2::radians(-std::f32::consts::FRAC_PI_4),
 					..UiTransform::default()
@@ -824,7 +824,7 @@ fn checkbox_scene(checked: bool) -> impl Scene + 'static {
 			align_items: AlignItems::Center,
 			flex_shrink: 0.0,
 		}
-		BorderColor::all(TEXT_YELLOW)
+		BorderColor::all(RIVER_GOLD)
 		BackgroundColor(fill)
 		Pickable::IGNORE
 		Children [ {mark} ]
@@ -880,18 +880,13 @@ fn focus_tag_scene(
 	let tag = FocusTag::new(idle);
 	let fill = FocusTag::fill(focused, locked);
 	bsn! {
-		~{tag}
-		Node {
-			padding: UiRect::axes(px(FOCUS_TAG_PAD_X), px(FOCUS_TAG_PAD_Y)),
-			border_radius: BorderRadius::all(px(FOCUS_TAG_RADIUS)),
-			justify_content: JustifyContent::Center,
-			align_items: AlignItems::Center,
-			flex_shrink: 0.0,
+			~{tag}
+			~{FocusTag::node()}
+	~{FocusTag::rule(focused,locked)}
+	BackgroundColor(fill)
+			Pickable::IGNORE
+			Children [ {children} ]
 		}
-		BackgroundColor(fill)
-		Pickable::IGNORE
-		Children [ {children} ]
-	}
 }
 
 fn cursor_label_scene(label: String, align: TextColumnAlign, color: Color) -> impl Scene {
@@ -1006,10 +1001,10 @@ mod tests {
 	#[test]
 	fn live_tag_hugs_the_label_not_the_row() {
 		use crate::controls::focus::FocusTag;
-		use crate::theme::{FOCUS_TAG_PAD_X, RIVER_INK, RIVER_PAPER};
+		use crate::theme::{FOCUS_TAG_PAD_X, RIVER_GOLD, RIVER_PAPER};
 		assert!(FOCUS_TAG_PAD_X > 0.0);
-		assert_eq!(FocusTag::fill(true, false), crate::theme::RIVER_GOLD);
-		assert_eq!(FocusTag::text(true, false, RIVER_PAPER), RIVER_INK);
+		assert_eq!(FocusTag::fill(true, false), crate::theme::RIVER_FOCUS);
+		assert_eq!(FocusTag::text(true, false, RIVER_PAPER), RIVER_GOLD);
 	}
 
 	#[test]

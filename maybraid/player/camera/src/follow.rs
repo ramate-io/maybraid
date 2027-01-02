@@ -50,6 +50,8 @@ pub(crate) fn follow_character_camera(
 	>,
 	visuals: Query<(&ChildOf, &CharacterMembers), With<PlayerVisual>>,
 	maps: Query<&BoneMap>,
+	kin: Query<&KinAnimated>,
+	children: Query<&Children>,
 	mut transforms: ParamSet<(
 		TransformHelper,
 		Query<
@@ -90,7 +92,32 @@ pub(crate) fn follow_character_camera(
 		let height_scale = stance_height_scale(rest_hull, live_hull);
 		let current = transforms.p0();
 		let Ok(player) = current.compute_global_transform(actor) else { continue };
-		let head = head_camera_translation(actor, &visuals, &maps, &current);
+		// Resolve the same live mesh and bind-space anchor as the gun.
+		// A legacy rig's eye sockets can be behind a traveler's snout.
+		let fitted = children.get(actor).ok().and_then(|visual_ids| {
+			visual_ids.iter().filter(|id| visuals.contains(*id)).find_map(|id| {
+				children.get(id).ok()?.iter().find_map(|child| {
+					let model = kin.get(child).ok()?;
+					if !model.has_gun_hands() {
+						return None;
+					}
+					let world = current.compute_global_transform(child).ok()?;
+					let (lo, hi) = model.preview_bounds(false);
+					let width = world.affine().transform_vector3(Vec3::X * (hi.x - lo.x)).length();
+					let height = world.affine().transform_vector3(Vec3::Y * (hi.y - lo.y)).length();
+					let mut eye = model.sight_origin();
+					if aim.pose.is_none() {
+						// Without an optic, look from between the shoulders. From
+						// the tip of a long snout the entire guard lies behind us.
+						eye.z = 0.;
+					}
+					Some((world.transform_point(eye), Vec2::new(width, height)))
+				})
+			})
+		});
+		let head = fitted
+			.map(|(eye, _)| eye)
+			.or_else(|| head_camera_translation(actor, &visuals, &maps, &current));
 		drop(current);
 		let mut camera = transforms.p1();
 		let Ok((_, _, mut camera_transform, mut controller, follow)) =
@@ -130,7 +157,8 @@ pub(crate) fn follow_character_camera(
 
 		let mut pose = match controller.pov {
 			CameraPov::ThirdPerson => {
-				third_person_pose(player.translation(), yaw, look_rotation, follow, height_scale)
+				let framing = fitted.map_or(*follow, |(_, size)| fitted_follow(*follow, size));
+				third_person_pose(player.translation(), yaw, look_rotation, &framing, height_scale)
 			}
 			CameraPov::FirstPerson => {
 				first_person_pose(player.translation(), head, look_rotation, follow, height_scale)
@@ -193,6 +221,33 @@ fn stance_height_scale(
 		return 1.0;
 	};
 	(live.half_height() / rest.0.half_height().max(1e-4)).clamp(0.15, 1.0)
+}
+
+/// Leave the reticle beside the silhouette and pull back for tall shells.
+/// Scale the vertical offset with distance to preserve the view pitch.
+fn fitted_follow(mut follow: FollowCamera, size: Vec2) -> FollowCamera {
+	let factor = (size.y / 2.15).max(size.x / 1.85).clamp(1., 1.85);
+	follow.distance *= factor;
+	follow.height *= factor;
+	follow.look_height *= factor;
+	let side = follow.shoulder_offset;
+	if side != 0. {
+		follow.shoulder_offset = side.signum() * side.abs().max((size.x * 0.52).min(1.55));
+	}
+	follow
+}
+
+#[test]
+fn shell_clearance_preserves_the_normal_rig_and_shoulder_side() {
+	let follow = FollowCamera::default();
+	let ordinary = fitted_follow(follow, Vec2::new(0.75, 1.9));
+	assert_eq!(ordinary.distance, follow.distance);
+	assert_eq!(ordinary.shoulder_offset, follow.shoulder_offset);
+	let left = FollowCamera { shoulder_offset: -0.7, ..follow };
+	let giant = fitted_follow(left, Vec2::new(2.2, 3.6));
+	assert!(giant.shoulder_offset < -1.1);
+	assert!(giant.distance > 5.5 && giant.look_height > 1.);
+	assert!((giant.height / giant.distance - follow.height / follow.distance).abs() < 1e-5);
 }
 
 fn third_person_pose(

@@ -279,12 +279,65 @@ type FocusRigs<'w, 's> = Query<
 struct FocusRigScene<'w, 's> {
 	roots: Query<'w, 's, &'static CharacterMembers, With<CharacterPreviewRoot>>,
 	rigs: FocusRigs<'w, 's>,
+	kin: Query<
+		'w,
+		's,
+		(&'static ChildOf, &'static characters::kin::KinAnimated, &'static GlobalTransform),
+	>,
 	parents: Query<'w, 's, &'static ChildOf>,
 	locals: Query<'w, 's, &'static Transform, Without<Camera3d>>,
 	transforms: Query<'w, 's, &'static GlobalTransform>,
 }
 
+/// Solve the perspective fit at each corner's own depth. Moving the
+/// camera sideways to leave space for the panel makes the frustum
+/// asymmetric, particularly at narrow aspect ratios.
+fn editor_distance(corners: [Vec3; 8], view: Vec3, aspect: f32, width: f32) -> f32 {
+	let right = Vec3::Y.cross(view).normalize_or(Vec3::X);
+	let up = view.cross(right);
+	let shift = creator_center(width) * 2. - 1.;
+	let tan = (PREVIEW_FOV * 0.5).tan();
+	let fill = 0.82;
+	let horizontal = fill * (1. - shift.abs()).max(0.12);
+	corners
+		.into_iter()
+		.map(|corner| {
+			let depth = corner.dot(view);
+			let x = corner.dot(right) / (tan * aspect) + shift * depth;
+			let y = corner.dot(up) / tan;
+			depth + (x.abs() / horizontal).max(y.abs() / fill)
+		})
+		.fold(0.25, f32::max)
+}
+
 impl FocusRigScene<'_, '_> {
+	/// Fit the actual painted model to the space beside the panel. A legacy
+	/// mouth socket can lie well behind the eyes of a long-faced traveler.
+	fn fitted_frame(
+		&self,
+		head: bool,
+		aspect: f32,
+		width: f32,
+		orbit: &mut PreviewOrbit,
+	) -> Option<FocusFrame> {
+		let (_, model, global) =
+			self.kin.iter().find(|(parent, _, _)| self.roots.contains(parent.parent()))?;
+		let (lo, hi) = model.preview_bounds(head);
+		let look = global.transform_point((lo + hi) * 0.5);
+		let direction = global
+			.affine()
+			.transform_vector3(Vec3::new(if head { 0.30 } else { 0.14 }, 0.045, 1.))
+			.normalize_or(Vec3::Z);
+		let view = orbit.swing(direction);
+		let extent = (hi - lo) * 0.5;
+		let corners = std::array::from_fn(|i| {
+			let sign = |bit| if i & bit == 0 { 1. } else { -1. };
+			global.affine().transform_vector3(extent * Vec3::new(sign(1), sign(2), sign(4)))
+		});
+		let distance = editor_distance(corners, view, aspect, width);
+		Some(FocusFrame::world(look + direction * distance, look))
+	}
+
 	/// Waits until the focus rig and every rig above it are posed and
 	/// socketed, so a head focus never frames a head still parked at the
 	/// character origin.
@@ -523,7 +576,9 @@ fn sync_sun_mural(
 fn setup_lighting(mut commands: Commands) {
 	commands.spawn((
 		CharacterPreviewLight,
-		DirectionalLight { illuminance: 10000.0, shadow_maps_enabled: true, ..default() },
+		// The painted skins are unlit. Avoid allocating shadow cascades
+		// while offscreen portrait cameras are being added and removed.
+		DirectionalLight { illuminance: 10000.0, shadow_maps_enabled: false, ..default() },
 		Transform::from_rotation(Quat::from_euler(EulerRot::XYZ, -PI / 4.0, PI / 4.0, 0.0)),
 	));
 	commands.spawn((
@@ -763,17 +818,7 @@ fn fit_editor_blades(
 		if requested.is_none() {
 			continue;
 		}
-		let hands = std::array::from_fn::<_, 2, _>(|side| {
-			let sign = if side == 0 { 1. } else { -1. };
-			if pair[side].is_none() {
-				return Transform::from_xyz(0.14 * sign, 0.49, 0.11);
-			}
-			Transform::from_xyz(0.16 * sign, if side == 0 { 0.47 } else { 0.59 }, 0.143)
-				.with_rotation(
-					Quat::from_rotation_z(-sign * if side == 0 { 2.50 } else { 2.71 })
-						* Quat::from_rotation_x(0.18),
-				)
-		});
+		let hands = anim.carry(pair.map(|blade| blade.is_some()));
 		anim.wield(hands[0], hands[1], Quat::IDENTITY);
 		for side in 0..2 {
 			let Some(blade) = pair[side].filter(|_| !present[side]) else { continue };
@@ -845,13 +890,15 @@ fn fit_editor_firearm(
 					{
 						if trigger.distance_squared(support) > 1e-6 {
 							grip.rotation =
-								Quat::from_rotation_y(1.29) * Quat::from_rotation_x(0.32);
-							grip.scale = Vec3::splat(0.164);
-							grip.translation = Vec3::new(-0.012, 0.513, 0.161)
+								Quat::from_rotation_y(1.13) * Quat::from_rotation_x(0.21);
+							grip.scale = Vec3::splat(0.164 * anim.firearm_scale());
+							grip.translation = anim.weapon_anchor()
+								+ Vec3::new(0.002, -0.044, 0.012)
 								- grip.rotation * (trigger.lerp(support, 0.5) * grip.scale);
 							anim.aim_at(
 								grip.transform_point(trigger),
 								grip.transform_point(support),
+								grip.rotation,
 							);
 						}
 					}
@@ -1372,9 +1419,28 @@ fn apply_preview_camera_focus(
 	{
 		perspective.fov = frame.vertical_fov(PREVIEW_FOV);
 	}
+	let (aspect, width) = windows.single().ok().map_or((16.0 / 9.0, 1920.0), |window| {
+		(window.width() / window.height().max(1.0), window.width().max(1.0))
+	});
+	let features = overlay.as_ref().is_some_and(|o| o.open == Some("Features"));
+	let fitted = if !inventory_open && !character.is_empty() {
+		let body = overlay
+			.as_ref()
+			.is_some_and(|o| matches!(o.open, Some("Colors" | "Build" | "Dress" | "Armory")));
+		scene.fitted_frame(
+			features || (!body && focus.rig == FocusRig::Head),
+			aspect,
+			width,
+			&mut pending.orbit,
+		)
+	} else {
+		None
+	};
 	let frame = if !firearm_previews.is_empty() {
 		let (camera, look_at) = firearm_preview_camera(PREVIEW_FOV);
 		FocusFrame::world(camera, look_at)
+	} else if let Some(frame) = fitted {
+		frame
 	} else if let Some(frame) = pending.frame {
 		frame
 	} else if pending.world_space {
@@ -1400,17 +1466,11 @@ fn apply_preview_camera_focus(
 		posed.camera_delta.y *= 0.25;
 		posed.camera_delta = posed.camera_delta.normalize_or_zero() * radius;
 	}
-	let Some((mut target, mut look_at)) = posed.place(&mut pending.orbit, &scene.transforms) else {
+	let Some((target, look_at)) = posed.place(&mut pending.orbit, &scene.transforms) else {
 		pending.frame = None;
 		return;
 	};
 	pending.frame = Some(frame);
-	if !character.is_empty() && overlay.is_some_and(|overlay| overlay.open == Some("Features")) {
-		let offset = target.translation - look_at;
-		// Keep the orbit and unmodified full-body frame for Done / Back.
-		look_at.y += offset.length() * (PREVIEW_FOV * 0.5).tan() * 0.36;
-		target.translation = look_at + offset * 0.39;
-	}
 	*transform = target;
 	if !home.is_empty() {
 		let aspect = windows
@@ -1427,9 +1487,6 @@ fn apply_preview_camera_focus(
 			.unwrap_or(16.0 / 9.0);
 		offset_camera_for_inventory_rect(&mut transform, &projection, look_at, aspect, frame);
 	} else if !character.is_empty() {
-		let (aspect, width) = windows.single().ok().map_or((16.0 / 9.0, 1920.0), |window| {
-			(window.width() / window.height().max(1.0), window.width().max(1.0))
-		});
 		offset_camera_for_character_panel(&mut transform, &projection, look_at, aspect, width);
 	}
 	sync_controller_from_transform(&mut controller, &transform);
@@ -1543,6 +1600,39 @@ mod tests {
 	use character_creation_menus::BODY_FOCUS;
 
 	const EPS: f32 = 1e-4;
+
+	#[test]
+	fn long_snout_and_crest_stay_inside_the_available_pane_during_orbit() {
+		let corners = std::array::from_fn(|i| {
+			Vec3::new(
+				if i & 1 == 0 { -0.6 } else { 0.6 },
+				if i & 2 == 0 { -0.5 } else { 0.5 },
+				if i & 4 == 0 { -0.85 } else { 0.85 },
+			)
+		});
+		for (width, height) in [(960., 720.), (1280., 720.), (1920., 1080.)] {
+			let aspect = width / height;
+			for yaw in [-1.4, 0., 0.33, 1.2, 3.14] {
+				let view = Quat::from_euler(EulerRot::YXZ, yaw, 0.26, 0.) * Vec3::Z;
+				let distance = editor_distance(corners, view, aspect, width);
+				let mut camera =
+					Transform::from_translation(view * distance).looking_at(Vec3::ZERO, Vec3::Y);
+				let p = Projection::Perspective(PerspectiveProjection {
+					fov: PREVIEW_FOV,
+					..default()
+				});
+				offset_camera_for_character_panel(&mut camera, &p, Vec3::ZERO, aspect, width);
+				for corner in corners {
+					let point = camera.compute_affine().inverse().transform_point3(corner);
+					assert!(point.z < -0.1);
+					let ndc = point.truncate() / (-point.z * (PREVIEW_FOV * 0.5).tan());
+					let x = (ndc.x / aspect + 1.) * width * 0.5;
+					assert!(x > 0. && x < width - CHARACTER_PANEL_WIDTH);
+					assert!(ndc.y.abs() < 0.85);
+				}
+			}
+		}
+	}
 
 	#[test]
 	fn stamping_gallery_layers_tolerates_retirement_before_apply() -> anyhow::Result<()> {

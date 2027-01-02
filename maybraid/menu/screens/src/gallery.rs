@@ -57,7 +57,9 @@ impl Plugin for GalleryScreenPlugin {
 		app.add_plugins(TextMenuPlugin::<GalleryChoice>::default());
 		add_menu_show_systems(app, apply_show_gallery);
 		app.add_observer(emit_gallery_prompt_on_click)
-			.add_systems(Update, sync_gallery_character_prompts);
+			.add_observer(browse_gallery)
+			.add_systems(Update, sync_gallery_character_prompts)
+			.add_systems(PostUpdate, sync_position);
 	}
 }
 
@@ -125,6 +127,103 @@ fn gallery_rows(
 		.collect()
 }
 
+#[derive(Component, Clone, Default)]
+struct RosterPosition;
+
+#[derive(Component, Clone, Copy)]
+struct Browse(MenuNav);
+
+fn position_label(index: usize, count: usize) -> String {
+	format!("{:02}   /   {count:02}", index + 1)
+}
+
+fn gallery_heading(selected: usize, count: usize) -> impl Scene + 'static {
+	use bevy::text::FontSourceTemplate;
+	use menu_components::theme::{
+		BARLOW_SEMIBOLD, RIVER_GOLD, RIVER_PAPER, RIVER_RULE, RIVER_TITLE,
+	};
+	let mut controls: Vec<Box<dyn Scene>> = Vec::new();
+	if count > 1 {
+		for (direction, glyph) in [(MenuNav::Left, "‹"), (MenuNav::Right, "›")] {
+			if direction == MenuNav::Right {
+				controls.push(Box::new(bsn! {
+					RosterPosition
+					~{Text::new(position_label(selected, count))}
+					TextFont {font: FontSourceTemplate::Handle(BARLOW_SEMIBOLD), font_size: px(20)}
+					TextColor(RIVER_PAPER)
+					Pickable::IGNORE
+				}));
+			}
+			controls.push(Box::new(bsn! {
+				bevy::ui_widgets::Button
+				~{Browse(direction)}
+				Node {
+					width: px(48), height: px(48),
+					justify_content: JustifyContent::Center, align_items: AlignItems::Center,
+				}
+				Children [
+					~{Text::new(glyph)}
+					TextFont {font: FontSourceTemplate::Handle(RIVER_TITLE), font_size: px(34)}
+					TextColor(RIVER_GOLD)
+					Pickable::IGNORE
+				]
+			}));
+		}
+	}
+	bsn! {
+		Node {
+			position_type: PositionType::Absolute, top: percent(2), left: percent(4), right: percent(4),
+			align_items: AlignItems::Center, column_gap: px(12),
+		}
+		ZIndex(200)
+		Pickable::IGNORE
+		Children [
+			ImageNode {image: menu_components::theme::COURT_MARK, color: RIVER_GOLD}
+			Node {width: px(42), height: px(42)} Pickable::IGNORE
+			--
+			~{Text::new("Characters")}
+			TextFont {font: FontSourceTemplate::Handle(RIVER_TITLE), font_size: px(27)}
+			TextColor(RIVER_PAPER) Pickable::IGNORE
+			--
+			Node {height: px(1), flex_grow: 1., margin: UiRect::horizontal(px(10))}
+			BackgroundColor(RIVER_RULE) Pickable::IGNORE
+			--
+			Node {align_items: AlignItems::Center} Pickable::IGNORE Children [ {controls} ]
+		]
+	}
+}
+
+fn browse_gallery(
+	mut click: On<PointerClick>,
+	buttons: Query<&Browse>,
+	parents: Query<&ChildOf>,
+	screens: Query<Entity, With<GalleryScreen>>,
+	menus: Query<Entity, With<TextMenu>>,
+	mut commands: Commands,
+) {
+	let Ok(Browse(nav)) = buttons.get(click.entity) else { return };
+	let Ok(screen) = screens.single() else { return };
+	if let Some(menu) = menus.iter().find(|e| GalleryScreen::owns(screen, *e, &parents)) {
+		click.propagate(false);
+		commands.trigger(MenuNavImpulse::new(menu, *nav));
+	}
+}
+
+fn sync_position(
+	screens: Query<Entity, With<GalleryScreen>>,
+	parents: Query<&ChildOf>,
+	menus: Query<(Entity, &TextMenu), Changed<TextMenu>>,
+	mut labels: Query<&mut Text, With<RosterPosition>>,
+) {
+	let Ok(screen) = screens.single() else { return };
+	let Ok(mut label) = labels.single_mut() else { return };
+	for (entity, menu) in &menus {
+		if GalleryScreen::owns(screen, entity, &parents) {
+			label.0 = position_label(menu.selected, menu.item_count);
+		}
+	}
+}
+
 fn gallery_scene(
 	summaries: &[CharacterSummary],
 	active: Option<CharacterId>,
@@ -132,13 +231,13 @@ fn gallery_scene(
 ) -> impl Scene + 'static {
 	let rows = gallery_rows(summaries, active);
 	let selected = gallery_selected_index(summaries, active);
+	let mut roster = RotaryMenu::rows("Characters", rows)
+		.with_selected(selected)
+		.with_layout(menu_components::RotaryLayout::INVENTORY.with_standing_portraits());
+	roster.header = None;
 	let mut children: Vec<Box<dyn Scene>> = vec![
-		Box::new(
-			RotaryMenu::rows("Characters", rows)
-				.with_selected(selected)
-				.with_layout(menu_components::RotaryLayout::INVENTORY.with_standing_portraits())
-				.scene(),
-		),
+		Box::new(roster.scene()),
+		Box::new(gallery_heading(selected, summaries.len())),
 		Box::new(gallery_action_prompts_scene(device)),
 	];
 	{
@@ -288,6 +387,44 @@ mod tests {
 	use character_model_user::CharacterSummary;
 	use character_persist::CharacterId;
 	use menu_components::{MenuObjectiveKind, RotaryLayout, RotaryMenu};
+
+	#[test]
+	fn arrow_clicks_move_only_the_roster_and_wrap() {
+		use bevy::camera::NormalizedRenderTarget;
+		use bevy::picking::{
+			backend::HitData,
+			pointer::{Location, PointerButton, PointerId},
+		};
+		use bevy::prelude::*;
+		use menu_components::{apply_text_menu_nav, MenuNav, TextMenu};
+
+		let mut world = World::new();
+		world.add_observer(super::browse_gallery);
+		world.add_observer(apply_text_menu_nav);
+		let other = world.spawn(TextMenu::new(2)).id();
+		let screen = world.spawn(super::GalleryScreen).id();
+		let roster = world.spawn((TextMenu::new(9), ChildOf(screen))).id();
+		for (direction, expected) in [(MenuNav::Left, 8), (MenuNav::Right, 0)] {
+			let entity = world.spawn((super::Browse(direction), ChildOf(screen))).id();
+			world.trigger(PointerClick {
+				entity,
+				pointer: Pointer::new(
+					PointerId::Mouse,
+					Location {
+						target: NormalizedRenderTarget::None { width: 800, height: 600 },
+						position: Vec2::ZERO,
+					},
+				),
+				button: PointerButton::Primary,
+				hit: HitData::new(Entity::PLACEHOLDER, 0., None, None),
+				duration: std::time::Duration::ZERO,
+				count: 1,
+			});
+			world.flush();
+			assert_eq!(world.get::<TextMenu>(roster).unwrap().selected, expected);
+			assert_eq!(world.get::<TextMenu>(other).unwrap().selected, 0);
+		}
+	}
 
 	#[test]
 	fn new_is_not_a_roster_row() {

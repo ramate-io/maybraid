@@ -52,6 +52,7 @@ impl Quarter {
 	pub fn ring(plan: RingPlan) -> Self {
 		let mut q = Self::default();
 		q.ring = Some(plan);
+		q.public_walk = Some([v(0., 0., 26.), v(0., 0., 1.)]);
 		match plan.style {
 			RingStyle::Arcade => arcade::build(&mut q, plan),
 			RingStyle::Suspended => suspended(&mut q, plan),

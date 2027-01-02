@@ -65,12 +65,7 @@ fn rebuild(world: &mut World, viewport: Entity) -> Result<()> {
 			      menus: Query<&HudMenu>| {
 				let nodes = fixture.0.menu_nodes();
 				if let Some(node) = find_overlay_node(&nodes, "Inventory") {
-					let fonts = HudFonts {
-						black: default(),
-						semibold: default(),
-						regular: default(),
-						logo: default(),
-					};
+					let fonts = HudFonts::default();
 					fill_inventory_layout(
 						&mut commands,
 						viewport,

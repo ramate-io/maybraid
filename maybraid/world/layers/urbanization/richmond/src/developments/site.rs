@@ -36,27 +36,27 @@ impl From<UrbanDevelopmentKind> for DevelopmentKind {
 	fn from(kind: UrbanDevelopmentKind) -> Self {
 		use UrbanDevelopmentKind as U;
 		match kind {
+			U::Bourse => Self::Quarter(QuarterKind::Bourse),
+			U::Halles => Self::Quarter(QuarterKind::Halles),
+			U::Fold => Self::Quarter(QuarterKind::Fold),
+			U::Choir => Self::Quarter(QuarterKind::Choir),
+			U::Raincourt => Self::Quarter(QuarterKind::Raincourt),
+			U::OldCity => Self::Quarter(QuarterKind::OldCity),
+			U::LoomGate => Self::Quarter(QuarterKind::LoomGate),
+			U::BlackWeir => Self::Quarter(QuarterKind::BlackWeir),
+			U::Meridian => Self::Quarter(QuarterKind::Meridian),
+			U::Eclipse => Self::Quarter(QuarterKind::Eclipse),
 			U::PalmCourt => Self::Quarter(QuarterKind::PalmCourt),
 			U::IronHall => Self::Quarter(QuarterKind::IronHall),
 			U::SaffronExchange => Self::Quarter(QuarterKind::Exchange),
 			U::TwoSuns => Self::Quarter(QuarterKind::Sanctuary),
 			U::Empty => Self::Empty,
-			U::LesHalles => Self::LesHalles,
-			U::ShepherdsVillage => Self::ShepherdsVillage,
-			U::ShepherdsCommune => Self::ShepherdsCommune,
-			U::RingFort => Self::RingFort,
-			U::TempleComplex => Self::TempleComplex,
-			U::SingleHighrise => Self::SingleHighrise,
-			U::SuburbanHomes => Self::SuburbanHomes,
-			U::WizardsTower => Self::WizardsTower,
-			U::SkybridgeBazaar => Self::SkybridgeBazaar,
-			U::OldCityMarket => Self::OldCityMarket,
 		}
 	}
 }
 
 impl DevelopmentKind {
-	/// Original lattice catalog. Quarters are selected by city recipes or explicit sites. Occupancy may still pick [`Self::Empty`].
+	/// Original lattice catalog. Quarters are selected by Discovery recipes or explicit sites. Occupancy may still pick [`Self::Empty`].
 	pub const FILLED: [Self; 10] = [
 		Self::LesHalles,
 		Self::ShepherdsVillage,
