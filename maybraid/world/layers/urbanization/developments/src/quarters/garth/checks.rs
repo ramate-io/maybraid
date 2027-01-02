@@ -280,6 +280,15 @@ fn cistern_stair_reaches_the_aqueduct_walk() -> anyhow::Result<()> {
 	};
 	let mut q = Quarter::default();
 	works.build(&mut q);
+	// The reach arriving from upstream must leave the landing open.
+	GarthWorks::Aqueduct {
+		path: vec![v(0., 12.05, -12.), path[0]].into(),
+		ground: vec![0.; 2].into(),
+		from: WorksEnd::Join,
+		to: WorksEnd::Cistern(0.),
+		seed: 1,
+	}
+	.build(&mut q);
 	q.parts.push(Instance {
 		form: Form::Block,
 		center: v(0., -0.5, 0.),

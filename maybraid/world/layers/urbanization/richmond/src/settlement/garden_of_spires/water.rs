@@ -156,11 +156,14 @@ impl<G: SiteGround> City<'_, G> {
 						WorksEnd::Cistern(y) => WorksEnd::Cistern(y - o.y),
 						e => e,
 					},
-					to,
+					to: match to {
+						WorksEnd::Cistern(y) => WorksEnd::Cistern(y - o.y),
+						e => e,
+					},
 					seed,
 				});
 			};
-		emit(self, 0..=cut, WorksEnd::Source(ground[0]), WorksEnd::Join);
+		emit(self, 0..=cut, WorksEnd::Source(ground[0]), WorksEnd::Cistern(ground[cut]));
 		// Keep each streamed reach near 150 m.
 		let mut i = cut;
 		let mut from = WorksEnd::Cistern(ground[cut]);

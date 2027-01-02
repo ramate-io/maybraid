@@ -20,7 +20,8 @@ pub enum WorksEnd {
 	Join,
 	/// A spring house on high ground. The value is the ground level.
 	Source(f32),
-	/// A cistern tower with a stair from the given ground level.
+	/// A cistern tower with a stair from the given ground level. The reach
+	/// that starts here builds it; a reach ending here only opens its rail.
 	Cistern(f32),
 	/// Hands water to a development's inlet.
 	Handoff,
@@ -362,7 +363,10 @@ fn aqueduct(m: &mut Mason, path: &[Vec3], ground: &[f32], from: WorksEnd, to: Wo
 	let d0 = (path[1] - path[0]).with_y(0.).normalize_or_zero();
 	let d1 = (path[n - 1] - path[n - 2]).with_y(0.).normalize_or_zero();
 	end(m, from, path[0], d0, era, true);
-	end(m, to, path[n - 1], d1, era, false);
+	// The reach leaving a cistern builds its tower and stair.
+	if !matches!(to, WorksEnd::Cistern(_)) {
+		end(m, to, path[n - 1], d1, era, false);
+	}
 }
 
 fn end(m: &mut Mason, kind: WorksEnd, at: Vec3, d: Vec3, era: Era, first: bool) {
@@ -434,6 +438,13 @@ fn end(m: &mut Mason, kind: WorksEnd, at: Vec3, d: Vec3, era: Era, first: bool) 
 						v(path[2].x + 1.3, h * 0.5, run + 2.9),
 						era,
 					);
+					// Guard both ends of the turn and part the two flights.
+					for x in [path[5].x - 1.3, path[2].x + 1.3] {
+						m.parapet(v(x, h * 0.5, run), v(x, h * 0.5, run + 2.9), era);
+					}
+					let o = Vec3::X * 1.5;
+					m.rail(path[5] + o, path[6] + o, 0.9, 0.2, era.wall, era.trim);
+					m.slab([path[5].x + 1.4, path[5].x + 1.6], [-1., h * 0.5], [0., run], era.wall);
 					for s in [1., -1.] {
 						let o = v(s * 1.5, 0., 0.);
 						let (lo, hi) = if s > 0. { (path[1], path[2]) } else { (path[5], path[6]) };
