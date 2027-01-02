@@ -153,6 +153,23 @@ fn firearm_anchor(species: CharacterSpecies, hull: LocomotionCapsule) -> PackedF
 	PackedFirearmPose::at(hull, Vec3::new(-0.014, height, reach))
 }
 
+pub(crate) fn fit_hits(
+	commands: &mut Commands,
+	body: Entity,
+	species: CharacterSpecies,
+	variant: usize,
+	hull: LocomotionCapsule,
+) {
+	if species.is_quadruped() && hull.hit_capsule().is_some() {
+		let half = hull.half_height();
+		commands.entity(body).insert(mesh::hit_shape(
+			Look(species, variant),
+			half + hull.preview_aabb().max.y,
+			half,
+		));
+	}
+}
+
 pub(crate) fn spawn(
 	commands: &mut Commands,
 	body: Entity,
@@ -176,6 +193,7 @@ pub(crate) fn spawn(
 	} else {
 		crate::number::index(recipe.num, 0x4b49_4e00, 3)
 	};
+	fit_hits(commands, body, recipe.species, variant, hull);
 	let mut heading = commands.spawn((
 		Name::new("Kin crowd heading"),
 		ChildOf(body),

@@ -281,8 +281,16 @@ pub fn pose_held_firearm(
 			.and_then(|c| c.iter().find(|id| kin.get(*id).is_ok_and(|k| k.has_gun_hands())));
 		trace!("held {:?} wearer={wearer:?}", user.held);
 		let first_person = || {
-			let left = named_translation(members, &maps, &current, "eye_socket.L")?;
-			let right = named_translation(members, &maps, &current, "eye_socket.R")?;
+			let eyes = if let Some(actor) = wearer {
+				current
+					.compute_global_transform(actor)
+					.ok()?
+					.transform_point(kin.get(actor).ok()?.sight_origin())
+			} else {
+				let left = named_translation(members, &maps, &current, "eye_socket.L")?;
+				let right = named_translation(members, &maps, &current, "eye_socket.R")?;
+				(left + right) * 0.5
+			};
 			let sight = firearm_landmark_local(
 				user.held,
 				gun_members,
@@ -290,11 +298,7 @@ pub fn pose_held_firearm(
 				&current,
 				"sight_camera_socket",
 			)?;
-			let anchor = first_person_sight_anchor(
-				(left + right) * 0.5,
-				rotation,
-				user.settings.sight_camera_back,
-			);
+			let anchor = first_person_sight_anchor(eyes, rotation, user.settings.sight_camera_back);
 			Some(held.root_translation_for(anchor, rotation, sight))
 		};
 		let translation = if let Some(root) = look.first_person.then(first_person).flatten() {
@@ -311,7 +315,7 @@ pub fn pose_held_firearm(
 				continue;
 			};
 			held.root_translation_for(
-				model.transform_point(Vec3::new(-0.014, 0.557, 0.149)),
+				model.transform_point(kin.get(actor).unwrap().weapon_anchor()),
 				rotation,
 				trigger.lerp(support, 0.55),
 			)

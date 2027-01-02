@@ -140,11 +140,17 @@ pub fn controls(menu: &BraidmanMenu, classic: Node, locked: bool) -> Node {
 				cycle("Eyes", s.eyes.label(), Field::KinEyes),
 				cycle("Nose", s.nose.label(), Field::KinNose),
 				cycle("Facial hair", s.beard.label(), Field::KinBeard),
+				cycle("Hair", s.hair.label(), Field::KinHair),
 			]),
 		),
-		cycle("Hair", s.hair.label(), Field::KinHair),
-		cycle("Cape", s.cape.label(), Field::KinCape),
-		cycle("Clasp", s.clasp.label(), Field::KinClasp),
+		if locked {
+			Node::fragment([])
+		} else {
+			Node::fragment([
+				cycle("Cape", s.cape.label(), Field::KinCape),
+				cycle("Clasp", s.clasp.label(), Field::KinClasp),
+			])
+		},
 		Node::section(
 			"Colors",
 			Node::fragment([
@@ -176,6 +182,8 @@ pub fn controls(menu: &BraidmanMenu, classic: Node, locked: bool) -> Node {
 				Node::fragment([
 					cycle("Top", s.upper.label(), Field::KinUpper),
 					cycle("Bottom", s.lower.label(), Field::KinLower),
+					cycle("Cape", s.cape.label(), Field::KinCape),
+					cycle("Clasp", s.clasp.label(), Field::KinClasp),
 				]),
 			)
 		} else {

@@ -3,7 +3,7 @@
 use bevy::prelude::*;
 use bevy::scene::prelude::{bsn, Scene};
 
-use crate::theme::{LOADING_BAR_HEIGHT, LOADING_BAR_WIDTH, TEXT_YELLOW, TEXT_YELLOW_FAINT};
+use crate::theme::{LOADING_BAR_HEIGHT, LOADING_BAR_WIDTH, RIVER_GOLD, RIVER_RULE};
 
 /// Fill of the loading track. [`progress`] is 0..=1.
 #[derive(Component, Debug, Clone, Copy)]
@@ -29,12 +29,12 @@ pub fn loading_bar_scene(progress: f32) -> impl Scene + 'static {
 	let width_percent = fill.progress * 100.0;
 	bsn! {
 		Node {
-			width: px(LOADING_BAR_WIDTH),
+			width: px(LOADING_BAR_WIDTH), max_width: vw(75),
 			height: px(LOADING_BAR_HEIGHT),
 			flex_shrink: 0.0,
 			overflow: Overflow::clip(),
 		}
-		BackgroundColor(TEXT_YELLOW_FAINT)
+		BackgroundColor(RIVER_RULE)
 		Pickable::IGNORE
 		Children [
 			~{fill}
@@ -42,7 +42,7 @@ pub fn loading_bar_scene(progress: f32) -> impl Scene + 'static {
 				width: percent(width_percent),
 				height: percent(100),
 			}
-			BackgroundColor(TEXT_YELLOW)
+			BackgroundColor(RIVER_GOLD)
 			Pickable::IGNORE
 		]
 	}

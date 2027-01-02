@@ -236,3 +236,103 @@ mod tests {
 		assert!(bytes.is_empty());
 	}
 }
+
+/// Compact rest-pose hulls from the same near mesh the crowd shader animates.
+/// Keep the feet separate so a shot under the belly can still pass through.
+/// One shared set per variant, regardless of actor size or current render LOD.
+fn hit_parts(look: Look) -> &'static [avian3d::prelude::Collider] {
+	use avian3d::prelude::Collider;
+	use std::sync::OnceLock;
+	static CACHE: [OnceLock<Vec<Collider>>; CharacterSpecies::VALUES.len() * 3] =
+		[const { OnceLock::new() }; CharacterSpecies::VALUES.len() * 3];
+	let index = look.0 as usize * 3 + look.1;
+	CACHE[index].get_or_init(|| {
+		let mut data = Templates::default().source[index * 2];
+		let hide = Hide::read(&mut data);
+		let mut parts: [Vec<Vec3>; 8] = default();
+		for (p, w) in hide.points.iter().zip(&hide.weights) {
+			let p = Vec3::from_array(*p);
+			if w[2] > 0.2 {
+				parts[0].push(p);
+			}
+			if w[3] > 0.3 {
+				parts[1].push(p);
+			}
+			if w[0] > 0.28 {
+				parts[4 + usize::from(p.x > 0.) + 2 * usize::from(p.z > 0.)].push(p);
+			}
+			// Overlap at the neck, shoulder, hip and tail joints.
+			if w[0] < 0.8 && w[2] < 0.8 && w[3] < 0.75 {
+				if p.z < 0.08 {
+					parts[2].push(p);
+				}
+				if p.z > -0.08 {
+					parts[3].push(p);
+				}
+			}
+		}
+		parts
+			.iter()
+			.filter(|pts| pts.len() >= 4)
+			.filter_map(|pts| {
+				// Sample extrema in the face, edge and corner directions. Bounded
+				// complexity even for the detailed jaws and ornamental crests.
+				let mut shell = Vec::new();
+				for i in 0..27 {
+					let d = Vec3::new(
+						(i % 3) as f32 - 1.,
+						(i / 3 % 3) as f32 - 1.,
+						(i / 9) as f32 - 1.,
+					);
+					if d == Vec3::ZERO {
+						continue;
+					}
+					let p =
+						pts.iter().copied().max_by(|a, b| a.dot(d).total_cmp(&b.dot(d))).unwrap();
+					shell.push(p + d.normalize() * 0.012);
+				}
+				Collider::convex_hull(shell.as_slice())
+			})
+			.collect()
+	})
+}
+
+pub(super) fn hit_shape(look: Look, height: f32, half: f32) -> player::HitVolumeCollider {
+	let shapes = hit_parts(look)
+		.iter()
+		.cloned()
+		.map(|mut part| {
+			part.set_scale(Vec3::splat(height), 6);
+			(-Vec3::Y * half, Quat::IDENTITY, part)
+		})
+		.collect();
+	player::HitVolumeCollider(avian3d::prelude::Collider::compound(shapes))
+}
+
+#[cfg(test)]
+#[test]
+fn every_quadruped_has_a_separate_head_reaching_the_baked_muzzle() {
+	for species in CharacterSpecies::QUADRUPEDS {
+		for i in 0..3 {
+			let look = Look(species, i);
+			let parts = hit_parts(look);
+			assert!(parts.len() >= 7, "{species:?} {i}");
+			let mut data = Templates::default().source[(species as usize * 3 + i) * 2];
+			let hide = Hide::read(&mut data);
+			let tip = hide
+				.points
+				.iter()
+				.zip(&hide.weights)
+				.filter(|(_, w)| w[2] > 0.3)
+				.map(|(p, _)| p[2])
+				.fold(0_f32, f32::max);
+			let head = parts[0].shape().compute_local_aabb();
+			assert!(tip > 0. && head.maxs.z >= tip && head.mins.z > 0., "{species:?} {i}");
+			let world = hit_shape(look, 2., 0.8).0.shape().compute_local_aabb();
+			assert!(
+				world.maxs.z >= tip * 2. && (world.mins.y + 0.8).abs() < 0.04,
+				"{species:?} {i}"
+			);
+		}
+	}
+}

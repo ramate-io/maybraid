@@ -128,6 +128,7 @@ pub(super) struct Traveler {
 	member: u8,
 	skin: Option<Color>,
 	eyes: Color,
+	eye_shape: u8,
 	upper: Cut,
 	lower: Cut,
 	dyes: [ItemColor; 2],
@@ -171,6 +172,11 @@ impl Traveler {
 					member: ($member) % 3,
 					skin: (skin != default()).then(|| skin.color()),
 					eyes: c.colors.eyes.color(),
+					eye_shape: match appearance {
+						Brodler(b) => b.eye as u8,
+						Dui(_) | Lero(_) => 0,
+						_ => $member,
+					},
 					upper: shape.upper,
 					lower: shape.lower,
 					dyes,
@@ -191,6 +197,28 @@ impl Traveler {
 		}
 	}
 
+	/// Offset the entire lower face together, including lip lines and markings.
+	/// Feather at the bridge so that changing the nose leaves the eyes seated.
+	fn muzzle_point(&self, head: Vec3, eye_y: f32, p: Vec3) -> Vec3 {
+		use ConceptSpecies::*;
+		let rise = (eye_y - head.y).max(0.04);
+		let weight = ((eye_y - p.y) / (rise * 0.42)).clamp(0., 1.)
+			* ((p.z - head.z) / (rise * 0.54)).clamp(0., 1.);
+		let (width, length, drop) = match (self.species, self.muzzle) {
+			(Wumbus | Mygr, 0) => (0.74, 1.19, 0.03),
+			(Wumbus, _) => (1.37, 0.76, 0.2),
+			(Mygr, _) => (1.24, 0.88, -0.11),
+			(Spibmom, 0) => (0.82, 1.23, 0.16),
+			(Spibmom, _) => (1.3, 0.83, -0.04),
+			(Lero, 2) => (0.88, 1.04, 0.3),
+			(_, 1) => (1.34, 0.94, 0.04),
+			(_, 2) => (1.16, 1.28, 0.1),
+			(_, 3) => (1.46, 1.48, -0.05),
+			_ => return p,
+		};
+		p + weight
+			* Vec3::new((p.x - head.x) * (width - 1.), -drop * rise, (p.z - head.z) * (length - 1.))
+	}
 	fn mesh(&self, source: &Mesh, fit: &Tailoring, binding: &Binding) -> Option<(Mesh, Paint)> {
 		let regions = &fit.regions;
 		if source.count_vertices() != regions.len() {
@@ -202,7 +230,12 @@ impl Traveler {
 		let original: Vec<_> = source.indices()?.iter().collect();
 		for tri in original.chunks_exact(3) {
 			// Props are part of the studies only. Equipment comes from the bag.
-			if regions[tri[0]] == PROP || (basic && matches!(regions[tri[0]], OUTER | COAT)) {
+			if (self.species == ConceptSpecies::Wumbus
+				&& self.crest == 0
+				&& regions[tri[0]] == CREST)
+				|| regions[tri[0]] == PROP
+				|| (basic && matches!(regions[tri[0]], OUTER | COAT))
+			{
 				continue;
 			}
 			indices.extend(tri.iter().map(|&i| i as u32));
@@ -215,6 +248,15 @@ impl Traveler {
 		};
 		let mut points = points.clone();
 		let head = binding.pivots[2];
+		let mut eye_y = 0.;
+		let mut count = 0.;
+		for (p, &region) in points.iter().zip(regions) {
+			if region == IRIS {
+				eye_y += p[1];
+				count += 1.;
+			}
+		}
+		let eye_y = if count > 0. { eye_y / count } else { head.y + 0.1 };
 		let hips = binding.pivots[0].y;
 		let shoulder = binding.pivots[18].y;
 		let mut colors = match source.attribute(Mesh::ATTRIBUTE_COLOR)? {
@@ -245,11 +287,8 @@ impl Traveler {
 		for (i, ([x, y, z], color)) in points.iter_mut().zip(&mut colors).enumerate() {
 			let zone = regions[i];
 			let joint = binding.records[i * 8];
-			if joint == 2 && zone != CREST {
-				// A single smooth warp carries the lips and face markings with
-				// the muzzle. The rear skull stays seated on the neck.
-				let front = (*z - head.z).max(0.);
-				*z += front * (self.muzzle as f32 * 0.17);
+			if joint == 2 && !matches!(zone, CREST | IRIS) {
+				[*x, *y, *z] = self.muzzle_point(head, eye_y, Vec3::new(*x, *y, *z)).to_array();
 			}
 			// A signed bind-space distance survives interpolation across sparse
 			// triangles. The fragment shader cuts a sharp, contrasting woven edge.
@@ -276,7 +315,16 @@ impl Traveler {
 					*x = head.x + (*x - head.x) * (1. + 0.08 * self.crest as f32);
 					None
 				}
-				IRIS => Some(linear(self.eyes)),
+				IRIS => {
+					*y = eye_y
+						+ (*y - eye_y)
+							* match self.eye_shape {
+								1 => 0.68,
+								2 => 1.22,
+								_ => 1.,
+							};
+					Some(linear(self.eyes))
+				}
 				VEST if basic => Some(top),
 				LEG if self.lower != Cut::Base => Some(bottom),
 				_ => None,
@@ -377,6 +425,19 @@ pub(super) fn assemble(
 mod tests {
 	use super::*;
 	use crate::ConceptSpeciesConfig;
+
+	#[test]
+	fn bovine_muzzle_is_broader_shorter_and_lower_than_canine() {
+		let config = ConceptSpeciesConfig::default_for(ConceptSpecies::Wumbus);
+		let mut look = Traveler::from_appearance(&config.appearance().unwrap());
+		let p = Vec3::new(0.06, 0.03, 0.14);
+		look.muzzle = 0;
+		let canine = look.muzzle_point(Vec3::ZERO, 0.11, p);
+		look.muzzle = 1;
+		let bovine = look.muzzle_point(Vec3::ZERO, 0.11, p);
+		assert!(bovine.x > canine.x * 1.5 && bovine.z < canine.z && bovine.y < canine.y);
+		assert_eq!(look.muzzle_point(Vec3::ZERO, 0.03, p), p);
+	}
 
 	#[test]
 	fn all_player_studies_have_complete_binds() {

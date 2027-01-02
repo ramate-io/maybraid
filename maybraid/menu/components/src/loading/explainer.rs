@@ -4,9 +4,7 @@ use bevy::prelude::*;
 use bevy::scene::prelude::{bsn, Scene};
 use bevy::text::{FontSourceTemplate, LineBreak};
 
-use crate::theme::{
-	BARLOW_REGULAR, LOADING_BAR_WIDTH, LOADING_EXPLAINER_FONT_SIZE, TEXT_YELLOW_FAINT,
-};
+use crate::theme::{BARLOW_REGULAR, LOADING_BAR_WIDTH, LOADING_EXPLAINER_FONT_SIZE, RIVER_MIST};
 
 /// Marker on the loading explainer [`Text`].
 #[derive(Component, Debug, Default, Clone, Copy)]
@@ -22,10 +20,10 @@ impl LoadingExplainer {
 				font: FontSourceTemplate::Handle(BARLOW_REGULAR),
 				font_size: px(LOADING_EXPLAINER_FONT_SIZE),
 			}
-			TextColor(TEXT_YELLOW_FAINT)
+			TextColor(RIVER_MIST)
 			TextLayout::new(Justify::Center, LineBreak::WordBoundary)
 			Node {
-				width: px(LOADING_BAR_WIDTH),
+				width: px(LOADING_BAR_WIDTH), max_width: vw(86),
 			}
 			Pickable::IGNORE
 		}

@@ -88,7 +88,9 @@ pub fn sync_hud_focus_tags(
 		let focused = item
 			.is_some_and(|item| menus.get(item.menu).is_ok_and(|menu| menu.selected == item.index));
 		let overlay = key.is_some_and(|key| active.0 == Some(key.0));
-		let hovered = hovered.is_some_and(|hovered| hovered.get()) || pressed;
+		// Navigable rows already follow a moving pointer via HudMenu.
+		// A parked pointer over another row must not paint a second selection.
+		let hovered = pressed || (item.is_none() && hovered.is_some_and(|hovered| hovered.get()));
 		let show = focused || overlay || hovered;
 		let Some(tag) = first_focus_tag(row_children, &tags) else {
 			continue;

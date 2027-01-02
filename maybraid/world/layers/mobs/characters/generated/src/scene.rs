@@ -226,6 +226,13 @@ pub(crate) fn materialize_character_scenes(
 			if let (Some(looks), Some(assets)) = (&preview, &assets) {
 				if let Some(species) = concept_for(recipe.species) {
 					let member = crate::number::index(recipe.num, 0x4b49_4e00, 3) as u8;
+					crate::brenal::fit_hits(
+						&mut commands,
+						body,
+						recipe.species,
+						member as usize,
+						hull,
+					);
 					if species == characters::ConceptSpecies::Braidman {
 						commands.entity(visual).insert(characters::kin::Assemble {
 							recipe: {

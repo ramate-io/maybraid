@@ -509,7 +509,11 @@ fn tools_catalog(
 						"Whole slot"
 					}
 				} else if hands[side] == Some(index) {
-					"Clear hand"
+					if hands[1 - side].is_some() {
+						"Clear hand"
+					} else {
+						"Equipped"
+					}
 				} else if hands[1 - side] == Some(index) {
 					"Swap hands"
 				} else {

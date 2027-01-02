@@ -334,6 +334,12 @@ fn retire_startup_player(
 
 /// Skip the mesh / material / surface params on the live combat path
 /// ([#1209](https://github.com/ramate-io/maybraid/issues/1209)).
+/// Death takes precedence over a simultaneous pause. First arrival is
+/// independent and may have its own menu policy.
+pub fn death_picker_pending(state: Option<Res<WorldPlayerRespawnState>>) -> bool {
+	state.as_deref().and_then(|s| s.pending.as_ref()).is_some_and(|p| !p.first_life)
+}
+
 fn world_player_respawn_pending(state: Res<WorldPlayerRespawnState>) -> bool {
 	state.pending.is_some()
 }
@@ -1181,6 +1187,28 @@ mod tests {
 			character_items::Inventory::default(),
 		));
 		world
+	}
+
+	#[test]
+	fn only_a_death_takes_over_the_pause_menu() -> anyhow::Result<()> {
+		let mut world = respawn_world(0.3, true, false);
+		assert!(
+			world
+				.run_system_once(death_picker_pending)
+				.map_err(|e| anyhow::anyhow!("{e}"))?
+		);
+		world
+			.resource_mut::<WorldPlayerRespawnState>()
+			.pending
+			.as_mut()
+			.unwrap()
+			.first_life = true;
+		assert!(
+			!world
+				.run_system_once(death_picker_pending)
+				.map_err(|e| anyhow::anyhow!("{e}"))?
+		);
+		Ok(())
 	}
 
 	#[test]

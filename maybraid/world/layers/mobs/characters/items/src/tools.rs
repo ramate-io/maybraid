@@ -132,7 +132,8 @@ impl Inventory {
 		true
 	}
 
-	/// Selecting the same copy clears it. Selecting the opposite copy swaps
+	/// Confirming a solo blade keeps it equipped. In a pair it clears that hand.
+	/// Selecting the opposite copy swaps
 	/// hands, including moving a solo blade into the empty hand.
 	pub fn choose_tool(&mut self, position: usize, hand: ToolHand, index: usize) -> bool {
 		let Some(grip) = self.items.get(index).and_then(InventoryItem::grip) else { return false };
@@ -155,6 +156,9 @@ impl Inventory {
 			hands = [None, None];
 		}
 		if hands[side] == Some(index) {
+			if hands[1 - side].is_none() {
+				return true;
+			}
 			hands[side] = None;
 		} else if hands[1 - side] == Some(index) {
 			hands.swap(0, 1);
@@ -169,6 +173,23 @@ impl Inventory {
 mod tests {
 	use super::*;
 	use crate::{FirearmMesh, Relic};
+	#[test]
+	fn confirming_a_solo_blade_never_promotes_fists() {
+		use ToolHand::{Left, Right};
+		let mut bag = Inventory::with_starter_outfit(vec![
+			InventoryItem::blade(Relic::Skate),
+			InventoryItem::Fisticuffs,
+		]);
+		for hand in [Right, Left, Right] {
+			assert!(bag.choose_tool(0, hand, 0));
+			let old = bag.clone();
+			assert!(bag.choose_tool(0, hand, 0));
+			assert_eq!(old, bag);
+			assert_eq!(bag.primary_blades().unwrap()[hand.index()], Some(Relic::Skate));
+		}
+		assert!(bag.unequip(0));
+		assert!(matches!(bag.primary_weapon(), Some(InventoryItem::Fisticuffs)));
+	}
 	#[test]
 	fn exclusive_tools_reserve_a_whole_slot_and_cycle_with_the_pair() {
 		use ToolHand::*;

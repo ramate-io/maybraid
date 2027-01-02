@@ -33,11 +33,80 @@ pub struct FirstPersonArms;
 // weights in skin.wesl without modifying meshes shared with other actors.
 const ARMS_ONLY: u32 = 1 << 31;
 
+/// Bind-space measurements shared by the held mesh, IK and strike sweep.
+/// Only referenced triangles count (traveler studies contain hidden props).
+#[derive(Default)]
+struct Reach {
+	center: Vec3,
+	spread: f32,
+	eye: Vec3,
+	portrait: (Vec3, f32),
+}
+
+impl Reach {
+	fn measure(mesh: &Mesh, binding: &Binding) -> Self {
+		use bevy::mesh::VertexAttributeValues::{Float32x3, Uint8x4};
+		let shoulder = (binding.pivots[9] + binding.pivots[12]) * 0.5;
+		let head = binding.pivots[2];
+		let mut front = 0.0_f32;
+		let mut nose = head.z;
+		let mut min = head;
+		let mut max = head;
+		if let (Some(Float32x3(points)), Some(Uint8x4(ids))) =
+			(mesh.attribute(Mesh::ATTRIBUTE_POSITION), mesh.attribute(super::gpu::IDS))
+		{
+			let mut sample = |i: usize| {
+				let [_, y, z] = points[i];
+				match ids[i][0] {
+					0 | 1 | 18 if (shoulder.y - 0.21..=shoulder.y + 0.035).contains(&y) => {
+						front = front.max(z)
+					}
+					2 => {
+						let p = Vec3::from_array(points[i]);
+						min = min.min(p);
+						max = max.max(p);
+						nose = nose.max(z);
+					}
+					_ => {}
+				}
+			};
+			if let Some(indices) = mesh.indices() {
+				indices.iter().for_each(sample);
+			} else {
+				for i in 0..points.len() {
+					sample(i);
+				}
+			}
+		}
+		let spread =
+			((binding.pivots[9].x - binding.pivots[12].x).abs() * 0.5 - 0.09).clamp(0., 0.17);
+		let center = Vec3::new(
+			-0.014,
+			(shoulder.y - 0.035 - spread * 0.56).clamp(0.32, 0.67),
+			(front + 0.076).clamp(0.149, 0.47),
+		);
+		let eye = Vec3::new(0., head.y + 0.096, (nose + 0.015).max(center.z - 0.06));
+		let span = max - min;
+		let portrait = (
+			Vec3::new((max.x + min.x) * 0.5, (max.y + min.y) * 0.5, max.z - 0.06),
+			(span.x.max(span.y) * 1.8).clamp(0.49, 1.15),
+		);
+		Self { center, spread, eye, portrait }
+	}
+	fn blade(&self, mut grip: Transform) -> Transform {
+		grip.translation.y += self.center.y - 0.557;
+		grip.translation.z += self.center.z - 0.149;
+		grip.translation.x *= 1. + self.spread * 5.;
+		grip
+	}
+}
+
 /// A weighted look retargeted from an existing body host.
 #[derive(Component)]
 pub struct KinAnimated {
 	modular: bool,
 	grip: Vec3,
+	reach: Reach,
 	// Consumed once per render, so holstering never freezes the last grip.
 	hands: Option<HandPose>,
 	footwork: Option<Box<Footwork>>,
@@ -46,6 +115,33 @@ pub struct KinAnimated {
 }
 
 impl KinAnimated {
+	/// Center and camera distance for a 45 degree editor portrait, in model units.
+	pub fn portrait(&self) -> (Vec3, f32) {
+		self.reach.portrait
+	}
+	pub fn weapon_anchor(&self) -> Vec3 {
+		self.reach.center
+	}
+	pub fn sight_origin(&self) -> Vec3 {
+		self.reach.eye
+	}
+	pub fn fit_blade(&self, grip: Transform) -> Transform {
+		self.reach.blade(grip)
+	}
+
+	/// Relaxed carry with the point clear of the ground and away from the leg.
+	pub fn carry(&self, occupied: [bool; 2]) -> [Transform; 2] {
+		std::array::from_fn(|i| {
+			let sign = [1., -1.][i];
+			self.fit_blade(if occupied[i] {
+				Transform::from_xyz(sign * 0.16, [0.47, 0.59][i], 0.143).with_rotation(
+					Quat::from_rotation_z(-sign * [2.50, 2.71][i]) * Quat::from_rotation_x(0.18),
+				)
+			} else {
+				Transform::from_xyz(sign * 0.14, 0.49, 0.11)
+			})
+		})
+	}
 	pub fn has_gun_hands(&self) -> bool {
 		self.modular
 	}
@@ -128,6 +224,7 @@ pub(super) fn bind(
 			KinAnimated {
 				modular: req.species.family() == crate::ConceptSpeciesFamily::Humanoid,
 				grip: binding.pivots[11],
+				reach: Reach::measure(meshes.get(&look.mesh).unwrap(), binding),
 				hands: None,
 				footwork: None,
 				body,
@@ -242,6 +339,35 @@ pub(super) fn publish(
 mod tests {
 	use super::*;
 	#[test]
+	fn bulky_wearers_clear_the_vest_and_hidden_props_do_not_move_the_sights() {
+		use bevy::mesh::{Indices, PrimitiveTopology};
+		let mut pivots = [Vec3::ZERO; JOINTS];
+		pivots[9] = Vec3::new(-0.25, 0.69, 0.);
+		pivots[12] = Vec3::new(0.25, 0.69, 0.);
+		pivots[2] = Vec3::new(0., 0.74, 0.27);
+		let binding = Binding {
+			pivots,
+			records: vec![1, 2, 2, 1]
+				.into_iter()
+				.flat_map(|id| [id, 0, 0, 0, 255, 0, 0, 0])
+				.collect(),
+		};
+		let mut mesh = Mesh::new(PrimitiveTopology::TriangleList, default())
+			.with_inserted_attribute(
+				Mesh::ATTRIBUTE_POSITION,
+				vec![[0_f32, 0.58, 0.3], [0., 0.8, 0.46], [0., 1., 0.3], [0., 0.58, 1.5]],
+			)
+			.with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, vec![[1_f32; 4]; 4])
+			.with_inserted_indices(Indices::U32(vec![0, 1, 2]));
+		assert!(binding.attach(&mut mesh));
+		let fit = Reach::measure(&mesh, &binding);
+		assert!((0.35..0.4).contains(&fit.center.z));
+		assert!(fit.eye.z > 0.46);
+		let wrist = fit.blade(Transform::from_xyz(-0.16, 0.5, 0.14)).translation;
+		assert!(wrist.z > 0.3 && wrist.x < -0.25);
+	}
+
+	#[test]
 	fn held_poses_follow_their_owner_when_the_buffer_compacts() {
 		let mut app = App::new();
 		let mut buffers = Assets::<ShaderBuffer>::default();
@@ -257,6 +383,7 @@ mod tests {
 					KinAnimated {
 						modular: false,
 						grip: Vec3::ZERO,
+						reach: default(),
 						hands: None,
 						footwork: None,
 						body: Entity::PLACEHOLDER,

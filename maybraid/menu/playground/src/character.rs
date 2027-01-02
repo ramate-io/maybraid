@@ -72,7 +72,7 @@ impl CharacterMenuState {
 /// Snapshot of a saved character when the editor opened (or last saved).
 #[derive(Resource, Clone, Debug, PartialEq)]
 pub struct CharacterEditBaseline {
-	pub kin: Option<characters::kin::KinRecipe>,
+	pub appearance: characters::CharacterAppearance,
 	pub name: String,
 	pub inventory: Inventory,
 	pub lubikans: lubikans::LubikanOrder,
@@ -81,7 +81,7 @@ pub struct CharacterEditBaseline {
 impl CharacterEditBaseline {
 	pub fn capture(menu: &CharacterMenu) -> Self {
 		Self {
-			kin: menu.braidman.kin,
+			appearance: menu.appearance(),
 			name: menu.saved_name(),
 			inventory: menu.inventory.clone().unwrap_or_default(),
 			lubikans: menu.lubikans.clone(),
@@ -89,7 +89,7 @@ impl CharacterEditBaseline {
 	}
 
 	pub fn is_dirty(&self, menu: &CharacterMenu) -> bool {
-		if self.kin != menu.braidman.kin
+		if self.appearance != menu.appearance()
 			|| menu.saved_name() != self.name
 			|| menu.lubikans != self.lubikans
 		{
@@ -103,9 +103,8 @@ impl CharacterEditBaseline {
 
 	/// Put the editor back to the snapshot taken when it opened or last saved.
 	pub fn restore_into(&self, menu: &mut CharacterMenu) {
-		menu.braidman.kin = self.kin;
-		menu.name.clone_from(&self.name);
-		menu.set_inventory(self.inventory.clone());
+		*menu =
+			CharacterMenu::for_saved(self.name.clone(), &self.appearance, self.inventory.clone());
 		menu.lubikans.clone_from(&self.lubikans);
 	}
 
@@ -448,6 +447,16 @@ fn spawn_character_ui_shell(
 							},
 							TextColor(menu_components::RIVER_GOLD),
 							Node { margin: UiRect::new(px(8), px(0), px(0), px(12)), ..default() },
+							Pickable::IGNORE,
+						));
+						shell.spawn((
+							Node {
+								width: percent(100),
+								height: px(1),
+								margin: UiRect::bottom(px(10)),
+								..default()
+							},
+							BackgroundColor(menu_components::theme::RIVER_RULE),
 							Pickable::IGNORE,
 						));
 						viewport = spawn_scroll_pane(
@@ -1491,6 +1500,31 @@ mod tests {
 			baseline.restore_into(&mut edit);
 			assert!(!baseline.is_dirty(&edit));
 		}
+	}
+
+	#[test]
+	fn a_saved_traveler_snout_can_be_saved_or_discarded() {
+		use character_creation_menus::{AssetValue, CharacterField, MenuEvent};
+		use characters::{
+			species::wumbus::{WumbusConfig, WumbusMouthMesh},
+			CharacterAppearance,
+		};
+		let mut config = WumbusConfig::default_preview();
+		config.snout = WumbusMouthMesh::CanineSnout;
+		let mut edit = CharacterMenu::for_saved(
+			"Aster".into(),
+			&CharacterAppearance::Wumbus(config),
+			Inventory::default(),
+		);
+		let original = CharacterEditBaseline::capture(&edit);
+		assert!(edit.apply(MenuEvent::SetAsset(
+			CharacterField::WumbusMouth,
+			AssetValue::WumbusMouth(WumbusMouthMesh::Bovine)
+		)));
+		assert_eq!(save_chrome(&edit, Some(&original)), Some("Save Changes"));
+		original.restore_into(&mut edit);
+		assert_eq!(edit.appearance(), original.appearance);
+		assert_eq!(save_chrome(&edit, Some(&original)), None);
 	}
 
 	#[test]

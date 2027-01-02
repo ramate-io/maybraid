@@ -25,7 +25,7 @@ pub(crate) fn display(
 		let held = users
 			.get(parent.parent())
 			.ok()
-			.and_then(|u| Some((u.guard.hands?, u.guard.blades)));
+			.and_then(|u| Some((u.guard.hands.or(u.guard.carry)?, u.guard.blades)));
 		let mut present = [false; 2];
 		for id in children.into_iter().flat_map(|c| c.iter()) {
 			let Ok((slot, mut tf)) = equipped.get_mut(id) else { continue };

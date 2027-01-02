@@ -279,12 +279,28 @@ type FocusRigs<'w, 's> = Query<
 struct FocusRigScene<'w, 's> {
 	roots: Query<'w, 's, &'static CharacterMembers, With<CharacterPreviewRoot>>,
 	rigs: FocusRigs<'w, 's>,
+	kin: Query<
+		'w,
+		's,
+		(&'static ChildOf, &'static characters::kin::KinAnimated, &'static GlobalTransform),
+	>,
 	parents: Query<'w, 's, &'static ChildOf>,
 	locals: Query<'w, 's, &'static Transform, Without<Camera3d>>,
 	transforms: Query<'w, 's, &'static GlobalTransform>,
 }
 
 impl FocusRigScene<'_, '_> {
+	/// A legacy mouth socket can be inside the painted mesh. Fit the visible
+	/// face and leave a slight three-quarter view to show the snout profile.
+	fn portrait(&self) -> Option<FocusFrame> {
+		let (_, model, global) =
+			self.kin.iter().find(|(parent, _, _)| self.roots.contains(parent.parent()))?;
+		let (center, distance) = model.portrait();
+		let look = global.transform_point(center);
+		let eye = global.transform_point(center + Vec3::new(0.34, 0.04, 1.) * distance);
+		Some(FocusFrame::world(eye, look))
+	}
+
 	/// Waits until the focus rig and every rig above it are posed and
 	/// socketed, so a head focus never frames a head still parked at the
 	/// character origin.
@@ -763,17 +779,7 @@ fn fit_editor_blades(
 		if requested.is_none() {
 			continue;
 		}
-		let hands = std::array::from_fn::<_, 2, _>(|side| {
-			let sign = if side == 0 { 1. } else { -1. };
-			if pair[side].is_none() {
-				return Transform::from_xyz(0.14 * sign, 0.49, 0.11);
-			}
-			Transform::from_xyz(0.16 * sign, if side == 0 { 0.47 } else { 0.59 }, 0.143)
-				.with_rotation(
-					Quat::from_rotation_z(-sign * if side == 0 { 2.50 } else { 2.71 })
-						* Quat::from_rotation_x(0.18),
-				)
-		});
+		let hands = anim.carry(pair.map(|blade| blade.is_some()));
 		anim.wield(hands[0], hands[1], Quat::IDENTITY);
 		for side in 0..2 {
 			let Some(blade) = pair[side].filter(|_| !present[side]) else { continue };
@@ -847,7 +853,8 @@ fn fit_editor_firearm(
 							grip.rotation =
 								Quat::from_rotation_y(1.29) * Quat::from_rotation_x(0.32);
 							grip.scale = Vec3::splat(0.164);
-							grip.translation = Vec3::new(-0.012, 0.513, 0.161)
+							grip.translation = anim.weapon_anchor()
+								+ Vec3::new(0.002, -0.044, 0.012)
 								- grip.rotation * (trigger.lerp(support, 0.5) * grip.scale);
 							anim.aim_at(
 								grip.transform_point(trigger),
@@ -1372,9 +1379,16 @@ fn apply_preview_camera_focus(
 	{
 		perspective.fov = frame.vertical_fov(PREVIEW_FOV);
 	}
+	let portrait = if focus.rig == FocusRig::Head && !inventory_open && !character.is_empty() {
+		scene.portrait()
+	} else {
+		None
+	};
 	let frame = if !firearm_previews.is_empty() {
 		let (camera, look_at) = firearm_preview_camera(PREVIEW_FOV);
 		FocusFrame::world(camera, look_at)
+	} else if let Some(portrait) = portrait {
+		portrait
 	} else if let Some(frame) = pending.frame {
 		frame
 	} else if pending.world_space {

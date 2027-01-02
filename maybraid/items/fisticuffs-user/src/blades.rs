@@ -47,7 +47,8 @@ pub(crate) struct Guard {
 	pub history: crate::contact::History,
 	roll: [f32; 2],
 	chest: Quat,
-	/// Character root space, left first. None immediately retires both weapons.
+	/// Carry is visual only. Only an active guard may sweep a damage volume.
+	pub carry: Option<[Transform; 2]>,
 	pub hands: Option<[Transform; 2]>,
 }
 
@@ -72,9 +73,10 @@ pub(crate) fn pose(
 		let sample = control
 			.and_then(|f| f.payload())
 			.and_then(|s| Some((s.paired_sticks()?, s.delta().as_secs_f32())));
+		let jab = user.state.is_busy();
 		let guard = &mut user.guard;
-		if !active || (sample.is_none() && !status.is_some_and(|s| s.is_frozen())) {
-			if guard.hands.is_some() {
+		if !active || (jab && sample.is_none()) {
+			if guard.hands.is_some() || guard.carry.is_some() {
 				*guard = default();
 			}
 			continue;
@@ -94,7 +96,20 @@ pub(crate) fn pose(
 			.as_ref()
 			.map(|(tf, _)| **tf)
 			.unwrap_or_else(|| Transform::from_xyz(0., -0.95, 0.).with_scale(Vec3::splat(1.9)));
+		if sample.is_none() && !status.is_some_and(|s| s.is_frozen()) {
+			*guard = Guard { blades: *blades, ..default() };
+			if let Some((_, kin)) = &mut model {
+				let hands = kin.carry(blades.map(|b| b.is_some()));
+				kin.wield(hands[0], hands[1], Quat::IDENTITY);
+				guard.carry = Some(hands.map(|mut s| {
+					s.translation = frame.transform_point(s.translation);
+					s
+				}));
+			}
+			continue;
+		}
 		if let Some(([left, right], dt)) = sample {
+			guard.carry = None;
 			let sockets = std::array::from_fn(|i| {
 				let side = [1., -1.][i];
 				if blades[i].is_some() {
@@ -113,6 +128,9 @@ pub(crate) fn pose(
 				guard.chest.slerp(target, 1. - (-16. * dt).exp())
 			};
 			guard.hands = Some(sockets.map(|mut s| {
+				if let Some((_, kin)) = &model {
+					s = kin.fit_blade(s);
+				}
 				s.translation = frame.transform_point(s.translation);
 				s
 			}));

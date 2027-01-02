@@ -146,6 +146,14 @@ impl Plugin for GamePlugin {
 					.chain(),
 			)
 			.add_systems(OnEnter(WorldPause::Playing), apply_shell_look)
+			// Damage retires the player in PostUpdate, after Start can suspend
+			// their source. Resolve both requests before state transitions run.
+			.add_systems(
+				Last,
+				yield_pause_to_respawn
+					.run_if(in_state(GameFlow::World))
+					.run_if(maybraid_world::death_picker_pending),
+			)
 			.add_systems(OnEnter(WorldPause::Menu), (enter_world_menu, apply_shell_look))
 			.add_systems(OnExit(WorldPause::Menu), (exit_world_menu, restore_stashed_world_camera))
 			.add_systems(
@@ -641,6 +649,27 @@ fn configure_pause_menu(
 		{
 			controller.start = MenuStartPolicy::Shell;
 		}
+	}
+}
+
+fn yield_pause_to_respawn(
+	pause: Option<Res<State<WorldPause>>>,
+	mut next: ResMut<NextState<WorldPause>>,
+	primary: Option<Res<PrimaryVirtualPad>>,
+	mut routing: InputRouting,
+) {
+	let Some(current) = pause else {
+		return;
+	};
+	if *current.get() == WorldPause::Menu {
+		// Use the normal exit hooks to release menu captures and camera state.
+		next.set(WorldPause::Playing);
+	} else if matches!(*next, NextState::Pending(WorldPause::Menu)) {
+		*next = NextState::Unchanged;
+	}
+	let source = primary.map_or(InputSource::local_pad(), |pad| InputSource::virtual_pad(pad.0));
+	if routing.has_suspension(source, maybraid_controllers_core::ScopeOwner::pause()) {
+		routing.set_source_paused(source, false);
 	}
 }
 
@@ -1198,6 +1227,32 @@ mod tests {
 			.ok_or_else(|| anyhow::anyhow!("assigned shell route"))?;
 		world.trigger(maybraid_character_controller::ActorIntentEvent { entity: actor, input });
 		world.flush();
+		Ok(())
+	}
+
+	#[test]
+	fn downing_wins_a_same_frame_start_and_releases_only_primary_pause() -> anyhow::Result<()> {
+		use maybraid_controllers_core::InputSource;
+		let (mut world, pad, actor) = start_pressed_world(crate::WorldPause::Playing);
+		let source = InputSource::virtual_pad(pad);
+		let other = InputSource::virtual_pad(world.spawn_empty().id());
+		world.resource_mut::<InputRouter>().set_source_paused(other, true);
+		press_start(&mut world, pad, actor)?;
+		assert!(world.resource::<InputRouter>().is_suspended(source));
+		world
+			.run_system_once(crate::yield_pause_to_respawn)
+			.map_err(|e| anyhow::anyhow!("{e}"))?;
+		assert!(matches!(*world.resource::<NextState<crate::WorldPause>>(), NextState::Unchanged));
+		assert!(!world.resource::<InputRouter>().is_suspended(source));
+		assert!(world.resource::<InputRouter>().is_suspended(other));
+		world.insert_resource(State::new(crate::WorldPause::Menu));
+		world
+			.run_system_once(crate::yield_pause_to_respawn)
+			.map_err(|e| anyhow::anyhow!("{e}"))?;
+		assert!(matches!(
+			*world.resource::<NextState<crate::WorldPause>>(),
+			NextState::Pending(crate::WorldPause::Playing)
+		));
 		Ok(())
 	}
 
