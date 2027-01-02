@@ -655,3 +655,29 @@ fn independent_district_pages_share_one_world_camera() {
 	assert_eq!(scene.pages.len(), 1);
 	assert!(scene.pages.contains_key(&b));
 }
+
+#[test]
+fn material_bounds_cover_rotated_blocks_and_later_rooms() {
+	let mut world = World::new();
+	let owner = world.spawn_empty().id();
+	let mut bounds = HashMap::new();
+	let site =
+		Transform::from_xyz(-9720., 1138., 18680.).with_rotation(Quat::from_rotation_y(0.65));
+	let points = [Vec3::new(-9721., 1140., 18684.), Vec3::new(-9750., 1164., 18680.)];
+	for point in points {
+		let next = local_envelope(Aabb::from_min_max(point - Vec3::ONE, point + Vec3::ONE), site);
+		assert!(extend_owner(&mut bounds, owner, next));
+	}
+	let envelope = bounds[&owner];
+	for point in points {
+		for axis in [Vec3::X, Vec3::Y, Vec3::Z] {
+			for sign in [-1., 1.] {
+				let local = site.compute_affine().inverse().transform_point3(point + axis * sign);
+				assert!((local - Vec3::from(envelope.center))
+					.abs()
+					.cmple(envelope.half_extents.into())
+					.all());
+			}
+		}
+	}
+}
