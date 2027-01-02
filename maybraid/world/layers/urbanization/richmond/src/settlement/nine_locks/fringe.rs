@@ -47,7 +47,8 @@ fn banks<S: SiteGround>(plan: &Plan, land: &mut Land<S>, w: &mut Works) {
 						if w.free(s) {
 							if let Some(g) = land.height(fr.o) {
 								if (g - y).abs() < 5. {
-									w.margin(kind, fr, g.max(c.level), half);
+									// Root the reeds in the terrace graded behind the quay.
+									w.margin(kind, fr, y - 0.8, half);
 									w.taken.push(s);
 								}
 							}
@@ -105,7 +106,7 @@ fn banks<S: SiteGround>(plan: &Plan, land: &mut Land<S>, w: &mut Works) {
 					let fr = Frame { o: st.at + out * (st.half + 4.), axis: out };
 					let s = fr.strip(0., 0., vec2(9., 4.));
 					if let Some(g) = land.height(fr.o) {
-						if w.free(s) && g - st.level < 4. {
+						if w.free(s) && g - st.level < 4. && w.terrace(fr.o, 12.).is_none() {
 							w.margin(MarginKind::Reeds, fr, g, s.half);
 						}
 					}
@@ -159,7 +160,8 @@ fn verges<S: SiteGround>(plan: &Plan, land: &mut Land<S>, w: &mut Works, st: &St
 					let r = kind.radius();
 					let p = on.xz() + inward * (st.half + r + 2. + h.unit(k + 500) * 14.);
 					let s = Strip { p, dir, half: Vec2::splat(r) };
-					if !w.free(s) {
+					// Yards sit on natural ground, clear of the graded banks.
+					if !w.free(s) || w.terrace(p, r + 6.).is_some() {
 						continue;
 					}
 					let Some((lo, hi, None)) = land.survey(grow(s, -r * 0.4)) else { continue };

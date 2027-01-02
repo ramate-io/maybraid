@@ -74,6 +74,7 @@ pub(super) fn build<S: SiteGround>(
 		t += 40.;
 	}
 
+	terraces(plan, w);
 	// Reserve all engineered water and quays first.
 	for c in &plan.cuts {
 		let s = c.strip();
@@ -83,51 +84,12 @@ pub(super) fn build<S: SiteGround>(
 		w.clear(grow(s, 4.));
 		let fr = c.frame();
 		// Cut the bed under the quays so the terrain mesh stays buried.
-		let (e0, e1) = (c.caps[0].min(3.), c.caps[1].min(3.));
+		let (e0, e1) = (c.caps[0].min(3.).max(c.overlap), c.caps[1].min(3.).max(c.overlap));
 		w.pad(
-			fr.strip(0., (c.len() + e1 - e0) * 0.5, vec2(c.half + 3.5, (c.len() + e0 + e1) * 0.5)),
+			fr.strip(0., (c.len() + e1 - e0) * 0.5, vec2(c.half + 2., (c.len() + e0 + e1) * 0.5)),
 			c.level - 3.2,
 			PadParams { berm: 0., ease: 2., round: 0. },
 		);
-		// Level a terrace behind each bank in tiles that stay clear of
-		// every other bed.
-		let clear = |tile: Strip| {
-			!f.strip(0., 0., Vec2::splat(84.)).hits(tile)
-				&& !plan.cuts.iter().any(|o| !std::ptr::eq(o, c) && grow(o.strip(), 3.5).hits(tile))
-		};
-		for i in 0..2 {
-			let depth = c.terrace[i].clamp(10., 24.);
-			let (t0, t1) = (-c.caps[i] - 6., c.len() + c.caps[i] + 6.);
-			let n = ((t1 - t0) / 30.).ceil() as usize;
-			let l = (t1 - t0) / n as f32;
-			for k in 0..n {
-				let t = t0 + l * (k as f32 + 0.5);
-				let y = if c.fall > 0. && t > c.len() - 20. { c.deck() - c.fall } else { c.deck() };
-				for depth in [depth, depth * 0.5, 6.] {
-					let tile = fr.strip(
-						side(i) * (c.half + 3.5 + depth * 0.5),
-						t,
-						vec2(depth * 0.5, l * 0.5),
-					);
-					if clear(tile) {
-						w.pad(tile, y - 0.7, PadParams { berm: 0., ease: 14., round: 0. });
-						break;
-					}
-				}
-			}
-			if c.caps[i] > 1.5 {
-				let z = if i == 0 { -c.caps[0] - 3. } else { c.len() + c.caps[1] + 3. };
-				let n = (c.half / 15.).ceil().max(1.) as usize * 2;
-				let l = 2. * c.half / n as f32;
-				for k in 0..n {
-					let tile = fr.strip(-c.half + l * (k as f32 + 0.5), z, vec2(l * 0.5, 6.));
-					if !clear(tile) {
-						continue;
-					}
-					w.pad(tile, c.deck() - 0.7, PadParams { berm: 0., ease: 14., round: 0. });
-				}
-			}
-		}
 		for i in 0..2 {
 			let q = c.quay[i].max(1.);
 			let qs =
@@ -257,6 +219,73 @@ pub(super) fn build<S: SiteGround>(
 	bridges(plan, w);
 	market(plan, land, w);
 	Some(())
+}
+
+/// Level the ground around every pound just below its quay. Tiles on a
+/// common grid leave no gaps at bends and junctions. A tile that touches
+/// a bed drops to that bed, since overlapping terraces have no priority.
+fn terraces(plan: &Plan, w: &mut Works) {
+	const TILE: f32 = 8.;
+	let f = plan.f;
+	let (mut lo, mut hi) = (Vec2::MAX, Vec2::MIN);
+	for c in &plan.cuts {
+		for p in [c.a, c.b] {
+			let l = f.local(p);
+			lo = lo.min(l - c.half - 40.);
+			hi = hi.max(l + c.half + 40.);
+		}
+	}
+	let beds: Vec<(Strip, f32, f32, f32)> = plan
+		.cuts
+		.iter()
+		.map(|c| {
+			let reach = 10. + c.terrace[0].max(c.terrace[1]).clamp(6., 16.);
+			(grow(c.strip(), 2.), c.level, c.deck(), reach)
+		})
+		.collect();
+	let weir = f.strip(0., 0., Vec2::splat(84.));
+	let n = ((hi - lo) / TILE).ceil();
+	for j in 0..n.y as i32 {
+		let mut run: Option<(i32, i32, f32)> = None;
+		let z = lo.y + (j as f32 + 0.5) * TILE;
+		let flush = |w: &mut Works, run: Option<(i32, i32, f32)>| {
+			if let Some((a, b, y)) = run {
+				let x0 = lo.x + a as f32 * TILE;
+				let x1 = lo.x + (b + 1) as f32 * TILE;
+				let s = f.strip((x0 + x1) * 0.5, z, vec2((x1 - x0) * 0.5, TILE * 0.5));
+				w.terraces.push((s, y));
+				w.pad(s, y, PadParams { berm: 0., ease: 12., round: 0. });
+			}
+		};
+		for i in 0..n.x as i32 {
+			let x = lo.x + (i as f32 + 0.5) * TILE;
+			let tile = f.strip(x, z, Vec2::splat(TILE * 0.5));
+			let mut y = None;
+			if !weir.hits(tile) {
+				let mut best = f32::MAX;
+				for &(s, _, deck, reach) in &beds {
+					let g = gap(s, tile.p);
+					if g < reach && g < best {
+						best = g;
+						y = Some(deck - 0.8);
+					}
+				}
+				for &(s, level, _, _) in &beds {
+					if s.hits(tile) {
+						y = Some(y.map_or(level - 1.2, |y: f32| y.min(level - 1.2)));
+					}
+				}
+			}
+			match (run, y) {
+				(Some((a, _, r)), Some(y)) if (r - y).abs() < 0.01 => run = Some((a, i, r)),
+				_ => {
+					flush(w, run);
+					run = y.map(|y| (i, i, y));
+				}
+			}
+		}
+		flush(w, run);
+	}
 }
 
 /// Local Z of the road along the north apron.

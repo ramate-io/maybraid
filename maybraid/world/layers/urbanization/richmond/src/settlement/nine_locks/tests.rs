@@ -377,6 +377,16 @@ fn check_city(s: &Survey) -> anyhow::Result<()> {
 			}
 		}
 	}
+	// Reeds beside engineered water are rooted in its graded bank.
+	for m in s.works.marks.iter().filter(|m| m.label == "Reeds") {
+		if s.works.terrace(m.at, 0.).is_some() {
+			assert!(
+				s.plan.cuts.iter().any(|c| (m.level - (c.deck() - 0.8)).abs() < 0.01),
+				"seed {seed}: reeds float at {:?}",
+				m.at
+			);
+		}
+	}
 	// Water only falls on its way downstream.
 	let main: Vec<_> = s
 		.plan

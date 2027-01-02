@@ -18,8 +18,10 @@ Each replay waits for the nearby cells to stream in, then re-seats the player on
 
 - The [signature walk](../../../agent/scripts/discovery-nine-locks.jsonl) covers about 1.55 km. It leaves a dye mill on the Freight cut, follows the working quay past a warehouse, crosses the first inhabited bridge and the island, and steps into a waterside house. The second inhabited bridge leads to the Saffron Exchange. The return crosses Black Weir’s downstream footbridge, passes beneath the raised feeder and loops back through the freight yards.
 - The [feeder replay](../../../agent/scripts/discovery-nine-locks-feeder.jsonl) starts at `--start-at=14556.555,-7550.856`. It climbs the south stair to the upper towpath, walks 50 m over the cross road, comes back down and passes under the same arch in both directions. Player Y rises from about 525.7 to 535.3 m.
-- The [loft replay](../../../agent/scripts/discovery-nine-locks-loft.jsonl) starts at `--start-at=14383.12,-7517.65`. It enters a merchant house from the island quay, climbs the switchback stair to the first loft and returns to the quay. Player Y rises from about 525.7 to 528.5 m.
-- The [re-entry replay](../../../agent/scripts/discovery-nine-locks-reentry.jsonl) uses the same start. It enters the house, teleports 1.3 km away so the nearby cells unload, returns and enters again. The district log shows each block admitted a second time with the same seed and part count.
+- The [loft replay](../../../agent/scripts/discovery-nine-locks-loft.jsonl) starts at `--start-at=14692.94,-7254.26`. It enters a merchant house from the Forebay quay, climbs the switchback stair to the loft and returns to the quay. Player Y rises from about 529.3 to 532.1 m.
+- The [re-entry replay](../../../agent/scripts/discovery-nine-locks-reentry.jsonl) starts at `--start-at=14383.12,-7517.65` on the island. It enters a merchant house, teleports 1.3 km away so the nearby cells unload, returns and enters again. The district log shows each block admitted a second time with the same seed and part count.
+
+For the long riverfront, set `MAYBRAID_NINE_LOCKS=3` and start at `--start-at=14268.58,-7793.59`, beside the dye mill on the Wheel basin. The replays above are recorded for seed 2.
 
 ## How the city is planned
 
@@ -27,7 +29,7 @@ The [planner](richmond/src/settlement/nine_locks/plan.rs) traces the natural cha
 
 Even seeds build a tight island-and-basin city. Below the weir the Grand basin splits into the Mercers’ cut and the Freight cut around a 96 m wide island, and the two rejoin in the Lower basin. Odd seeds build a long riverfront. One bank carries the Long quay, the exchange and Orra, while the other holds scattered mills, homes and reed beds. The seed also moves the weir along the valley, picks the leading bank, chooses a Bourse or the Saffron Exchange, and varies bridge positions, lock spacing and the secondary centers.
 
-Water fixes every level. The lowest pound meets the natural river. The core is impounded so that its quays sit near the surrounding banks, and a higher terrace upstream raises the head held by the weir. On seed 2 the weir holds 3.6 m and the downstream lock drops 2.4 m. The abandoned natural channel inside the built reach is filled in.
+Water fixes every level. The lowest pound meets the natural river. The core is impounded so that its quays sit near the surrounding banks, and a higher terrace upstream raises the head held by the weir. On seed 2 the weir holds 3.6 m and the downstream lock drops 2.4 m. The abandoned natural channel inside the built reach is filled in, and a grid of flattened tiles holds the ground around every pound just below its quay.
 
 The [core](richmond/src/settlement/nine_locks/core.rs) places the fixed relationships first:
 
@@ -70,4 +72,6 @@ The kit tests walk every route, door and stair in both directions. The planner t
 - The chosen reach falls only about 1 m across the reservation. Where the impounded head stands above the incoming river, a wheel house at the head wall lifts water into the summit pound. Similar wheels feed the raised feeder and the weir’s head race. The water is static geometry and the locks do not operate.
 - The lantern stages above gatehouses, the rooms over covered passages, roof attics, keeper’s cottages and moored barges are scenery. The Dye Mill keeps its original shell.
 - The island, the forebay and the feeder corridor are straight. Bends between pounds are simple mitred joints.
+- Residents walk the lanes, passages, courts and warehouse halls. They do not enter the houses.
+- Where the natural bank stands well above a quay, the graded terrace ends in a steep earth slope.
 - The city exists only on this one reserved reach. Its streets end inside the reservation.

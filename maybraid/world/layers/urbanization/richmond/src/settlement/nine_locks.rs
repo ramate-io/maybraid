@@ -143,6 +143,8 @@ struct Works {
 	solid: Vec<Strip>,
 	/// Engineered water with its surface level.
 	water: Vec<(Strip, f32)>,
+	/// Level ground graded around the engineered water.
+	terraces: Vec<(Strip, f32)>,
 	marks: Vec<Mark>,
 	ways: Vec<Way>,
 	/// Named places for routes and review.
@@ -173,6 +175,7 @@ impl Works {
 			taken: vec![],
 			solid: vec![],
 			water: vec![],
+			terraces: vec![],
 			marks: vec![],
 			ways: vec![],
 			places: vec![],
@@ -194,6 +197,16 @@ impl Works {
 		let r = bounds(reservation_strip()).inflate(-30.);
 		let b = bounds(s);
 		r.contains(b.min) && r.contains(b.max) && !self.taken.iter().any(|t| t.hits(s))
+	}
+
+	/// Height of the graded terrace at `p`, if one lies within `reach`.
+	fn terrace(&self, p: Vec2, reach: f32) -> Option<f32> {
+		self.terraces
+			.iter()
+			.map(|&(s, y)| (gap(s, p), y))
+			.filter(|&(g, _)| g <= reach)
+			.min_by(|a, b| a.0.total_cmp(&b.0))
+			.map(|(_, y)| y)
 	}
 
 	fn mark(&mut self, role: Role, label: impl Into<String>, s: Strip, level: f32) {
@@ -438,6 +451,14 @@ impl Works {
 			self.cells.push(DistrictSite(datum(c, y, seed), SettlementCell::Liminal(plots)));
 		}
 	}
+}
+
+/// Distance from `p` to the edge of `s`, zero inside.
+fn gap(s: Strip, p: Vec2) -> f32 {
+	let d = p - s.p;
+	(vec2(d.dot(s.dir), d.dot(s.dir.perp())).abs() - s.half)
+		.max(Vec2::ZERO)
+		.length()
 }
 
 fn reservation_strip() -> Strip {

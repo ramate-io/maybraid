@@ -1,46 +1,57 @@
-# Nine Locks: enter a merchant house from the Mercers' cut quay, climb to the first loft and return.
-# Quay Y 524.64, loft Y 527.46.
+# Nine Locks: enter a merchant house from the Forebay quay, climb to its loft and return.
+# A one-loft house keeps a guard across the unused flight, so an overshoot at the stair head stays on the way down.
+# Quay Y 528.24, loft Y 531.06.
 # Requires MAYBRAID_NINE_LOCKS=2 and MAYBRAID_AGENT_DIAGNOSTICS=1.
-{"cmd":"start","xz":[14383.12,-7517.65]}
+{"cmd":"start","xz":[14692.94,-7254.26]}
 {"cmd":"console","line":"diagnostics health 1000000"}
 {"cmd":"console","line":"sky noon"}
 {"cmd":"wait","secs":20}
-{"cmd":"teleport","xz":[14383.12,-7517.65],"y":524.76}
+{"cmd":"teleport","xz":[14692.94,-7254.26],"y":528.36}
 {"cmd":"wait","secs":3}
 {"cmd":"scenario","name":"discovery-nine-locks-loft","mark":"start"}
-{"cmd":"console","line":"diagnostics view -0.782359 -0.14"}
-{"cmd":"goto","xz":[14384.76,-7519.3],"radius":0.2,"timeout":14,"sprint":false}
-{"cmd":"console","line":"diagnostics view -0.777765 -0.14"}
-{"cmd":"goto","xz":[14386.06,-7520.62],"radius":0.2,"timeout":13,"sprint":false}
-{"cmd":"console","line":"diagnostics view -2.350458 -0.14"}
-{"cmd":"goto","xz":[14388.69,-7518.02],"radius":0.2,"timeout":14,"sprint":false}
-{"cmd":"console","line":"diagnostics view -0.778015 -0.14"}
-{"cmd":"goto","xz":[14394.74,-7524.16],"radius":0.2,"timeout":18,"sprint":false}
-{"cmd":"console","line":"diagnostics view 0.785398 -0.14"}
-{"cmd":"goto","xz":[14394.06,-7524.84],"radius":0.2,"timeout":13,"sprint":false}
-{"cmd":"console","line":"diagnostics view 2.362752 -0.14"}
-{"cmd":"goto","xz":[14388.0,-7518.7],"radius":0.2,"timeout":18,"sprint":false}
-{"cmd":"console","line":"diagnostics view 0.791635 -0.14"}
-{"cmd":"goto","xz":[14385.58,-7521.09],"radius":0.2,"timeout":14,"sprint":false}
-{"cmd":"wait","secs":1.5}
-{"cmd":"console","line":"diagnostics view -2.349958 -0.14"}
-{"cmd":"goto","xz":[14388.0,-7518.7],"radius":0.2,"timeout":14,"sprint":false}
-{"cmd":"console","line":"diagnostics view -0.778841 -0.14"}
-{"cmd":"goto","xz":[14389.03,-7519.744],"radius":0.2,"timeout":13,"sprint":false}
-{"cmd":"console","line":"diagnostics view -0.778841 -0.14"}
-{"cmd":"goto","xz":[14394.06,-7524.84],"radius":0.2,"timeout":17,"sprint":false}
-{"cmd":"console","line":"diagnostics view -2.356194 -0.14"}
-{"cmd":"goto","xz":[14394.74,-7524.16],"radius":0.2,"timeout":13,"sprint":false}
-{"cmd":"console","line":"diagnostics view 2.363577 -0.14"}
-{"cmd":"goto","xz":[14393.711,-7523.116],"radius":0.2,"timeout":13,"sprint":false}
-{"cmd":"console","line":"diagnostics view 2.363577 -0.14"}
-{"cmd":"goto","xz":[14388.69,-7518.02],"radius":0.2,"timeout":17,"sprint":false}
-{"cmd":"console","line":"diagnostics view 0.791134 -0.14"}
-{"cmd":"goto","xz":[14386.06,-7520.62],"radius":0.2,"timeout":14,"sprint":false}
+{"cmd":"console","line":"diagnostics view 2.364693 -0.14"}
+{"cmd":"goto","xz":[14691.19,-7252.48],"radius":0.25,"timeout":14,"sprint":false}
+{"cmd":"wait","secs":0.3}
 {"cmd":"console","line":"diagnostics view 2.363828 -0.14"}
-{"cmd":"goto","xz":[14384.76,-7519.3],"radius":0.2,"timeout":13,"sprint":false}
-{"cmd":"console","line":"diagnostics view 2.359234 -0.14"}
-{"cmd":"goto","xz":[14383.12,-7517.65],"radius":0.2,"timeout":14,"sprint":false}
+{"cmd":"goto","xz":[14689.89,-7251.16],"radius":0.25,"timeout":13,"sprint":false}
+{"cmd":"wait","secs":0.3}
+{"cmd":"console","line":"diagnostics view -2.348878 -0.14"}
+{"cmd":"goto","xz":[14694.02,-7247.09],"radius":0.25,"timeout":16,"sprint":false}
+{"cmd":"wait","secs":0.3}
+{"cmd":"console","line":"diagnostics view 2.362698 -0.14"}
+{"cmd":"goto","xz":[14687.91,-7240.9],"radius":0.25,"timeout":18,"sprint":false}
+{"cmd":"wait","secs":0.3}
+{"cmd":"console","line":"diagnostics view 0.800103 -0.14"}
+{"cmd":"goto","xz":[14687.22,-7241.57],"radius":0.25,"timeout":13,"sprint":false}
+{"cmd":"wait","secs":0.3}
+{"cmd":"console","line":"diagnostics view -0.778894 -0.14"}
+{"cmd":"goto","xz":[14693.33,-7247.76],"radius":0.25,"timeout":18,"sprint":false}
+{"cmd":"wait","secs":0.3}
+{"cmd":"console","line":"diagnostics view 0.791817 -0.14"}
+{"cmd":"goto","xz":[14689.41,-7251.63],"radius":0.25,"timeout":16,"sprint":false}
+{"cmd":"wait","secs":0.3}
+{"cmd":"wait","secs":1.5}
+{"cmd":"console","line":"diagnostics view -2.349776 -0.14"}
+{"cmd":"goto","xz":[14693.33,-7247.76],"radius":0.25,"timeout":16,"sprint":false}
+{"cmd":"wait","secs":0.3}
+{"cmd":"console","line":"diagnostics view 2.362698 -0.14"}
+{"cmd":"goto","xz":[14687.22,-7241.57],"radius":0.25,"timeout":18,"sprint":false}
+{"cmd":"wait","secs":0.3}
+{"cmd":"console","line":"diagnostics view -2.341490 -0.14"}
+{"cmd":"goto","xz":[14687.91,-7240.9],"radius":0.25,"timeout":13,"sprint":false}
+{"cmd":"wait","secs":0.3}
+{"cmd":"console","line":"diagnostics view -0.778894 -0.14"}
+{"cmd":"goto","xz":[14694.02,-7247.09],"radius":0.25,"timeout":18,"sprint":false}
+{"cmd":"wait","secs":0.3}
+{"cmd":"console","line":"diagnostics view 0.792715 -0.14"}
+{"cmd":"goto","xz":[14689.89,-7251.16],"radius":0.25,"timeout":16,"sprint":false}
+{"cmd":"wait","secs":0.3}
+{"cmd":"console","line":"diagnostics view -0.777765 -0.14"}
+{"cmd":"goto","xz":[14691.19,-7252.48],"radius":0.25,"timeout":13,"sprint":false}
+{"cmd":"wait","secs":0.3}
+{"cmd":"console","line":"diagnostics view -0.776900 -0.14"}
+{"cmd":"goto","xz":[14692.94,-7254.26],"radius":0.25,"timeout":14,"sprint":false}
+{"cmd":"wait","secs":0.3}
 {"cmd":"wait","secs":1}
 {"cmd":"scenario","name":"discovery-nine-locks-loft","mark":"end"}
 {"cmd":"quit"}

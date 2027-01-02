@@ -74,14 +74,9 @@ pub enum SettlementCell {
 }
 #[derive(Clone, Debug)]
 pub enum Connectivity {
-	Avenue {
-		path: std::sync::Arc<[Vec3]>,
-		half_width: f32,
-	},
+	Avenue { path: std::sync::Arc<[Vec3]>, half_width: f32 },
 	Footpaths(std::sync::Arc<[Vec<Vec3>]>),
-	Street {
-		path: [Vec3; 4],
-	},
+	Street { path: [Vec3; 4] },
 	Perimeter(urbanization_developments::quarters::Promenade),
 	/// Canals, locks, bridges and feeders in the cell's local frame.
 	Waterworks(std::sync::Arc<urbanization_developments::quarters::Waterworks>),
