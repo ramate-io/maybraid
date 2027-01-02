@@ -311,21 +311,42 @@ pub(in crate::quarters) fn routes(plan: &HollowPlan) -> Vec<Vec<Vec3>> {
 			let h = plan.home(id);
 			let k = plan.hash(id);
 			let (n, rise) = h.lofts(k);
-			let start = -h.b + 0.495;
-			let turn = h.b - 0.48;
+			// Homes with a fixed loft count take the guarded alley stairs.
+			let guarded = h.loft_count.is_some();
+			let corner = stairs::Plan::for_home(h, k) == stairs::Plan::Corner;
+			let (start, turn) =
+				if guarded { (-h.b + 0.86, h.b - 0.86) } else { (-h.b + 0.495, h.b - 0.48) };
 			let mut path = vec![h.world(0., 0., -h.b - 1.2), h.world(0., 0.034, start)];
 			let deck = h.raised && ridge::roof(h, k) == ridge::Roof::Terrace;
 			for floor in 0..n + u8::from(deck) {
 				let y = EAVES + f32::from(floor) * rise;
 				let low = if floor == 0 { 0. } else { y - rise };
 				let mid = (low + y) * 0.5;
-				path.extend([
-					h.world(h.a - 0.595, low.max(0.034), start),
-					h.world(h.a - 0.595, mid, turn),
-					h.world(h.a - 1.56, mid, turn),
-					h.world(h.a - 1.56, y, start),
-					h.world(-0.67, y, start),
-				]);
+				if guarded {
+					let lower = h.a - if corner { 0.82 } else { 0.76 };
+					path.extend([h.world(lower, low.max(0.034), start), h.world(lower, mid, turn)]);
+					if corner {
+						let (exit, aisle) = (-h.a + 1.0, h.b - 2.35);
+						path.extend([
+							h.world(exit, y, turn),
+							h.world(exit, y, aisle),
+							h.world(-0.67, y, aisle),
+						]);
+					} else {
+						path.extend([
+							h.world(h.a - 2.03, mid, turn),
+							h.world(h.a - 2.03, y, start),
+						]);
+					}
+				} else {
+					path.extend([
+						h.world(h.a - 0.595, low.max(0.034), start),
+						h.world(h.a - 0.595, mid, turn),
+						h.world(h.a - 1.56, mid, turn),
+						h.world(h.a - 1.56, y, start),
+					]);
+				}
+				path.push(h.world(-0.67, y, start));
 			}
 			path
 		})
