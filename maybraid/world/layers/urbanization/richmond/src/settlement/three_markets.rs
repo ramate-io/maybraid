@@ -221,7 +221,7 @@ impl Works {
 			let salt = seed.wrapping_add(index as u32 * 4051);
 			roads.push(Reach { path, width, route: edge.route, salt });
 		}
-		let occupied = blocks::fit(plan, &roads, ground, developments);
+		let occupied = blocks::fit(plan, &roads, ground, developments, self);
 		let mut lots = Vec::new();
 		for road in roads {
 			let Reach { path, width, route, salt } = road;

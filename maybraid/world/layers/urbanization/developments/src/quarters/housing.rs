@@ -6,11 +6,20 @@ use bevy_math::vec3 as v;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Housing {
 	ShopLane,
+	Arcade,
 	RentalCourt,
 	PalmRow,
 }
 
 impl Housing {
+	pub fn half_depth(self) -> f32 {
+		if self == Self::Arcade {
+			16.
+		} else {
+			32.
+		}
+	}
+
 	/// A street silhouette for distant views.
 	pub fn skyline(self, seed: u32) -> Quarter {
 		self.build(seed, true)
@@ -18,9 +27,11 @@ impl Housing {
 
 	pub(super) fn build(self, seed: u32, distant: bool) -> Quarter {
 		let mut q = Quarter::default();
-		q.block(v(0., -1.6, 0.), v(48., 3.2, 64.), Finish::StreetFlags.tint(0xc8976a));
+		let depth = self.half_depth();
+		let doors = depth - 3.;
+		q.block(v(0., -1.6, 0.), v(48., 3.2, depth * 2.), Finish::StreetFlags.tint(0xc8976a));
 		// Narrow thresholds extend beyond the structural pad onto the road.
-		for z in [-33.5, 33.5] {
+		for z in [-depth - 1.5, depth + 1.5] {
 			q.block(v(0., -0.56, z), v(4.6, 1.12, 3.4), flagstone(0xc6946b));
 		}
 		if self == Self::PalmRow {
@@ -30,7 +41,7 @@ impl Housing {
 		}
 		if distant {
 			for side in [-1., 1.] {
-				for z in [-29., 29.] {
+				for z in [-doors, doors] {
 					q.trees.push(v(side * 5., 0., z));
 				}
 				q.trees.push(v(side * 20., 0., 0.));
@@ -55,15 +66,15 @@ impl Housing {
 			}
 			return q;
 		}
-		q.public_walk = Some([v(0., 0., 29.), v(0., 0., -29.)]);
+		q.public_walk = Some([v(0., 0., doors), v(0., 0., -doors)]);
 		for side in [-1., 1.] {
-			q.block(v(side * 2.55, 0.009, 0.), v(0.18, 0.018, 64.), glaze(0x276766));
-			for z in [-29., 29.] {
+			q.block(v(side * 2.55, 0.009, 0.), v(0.18, 0.018, depth * 2.), glaze(0x276766));
+			for z in [-doors, doors] {
 				q.trees.push(v(side * 5., 0., z));
 			}
 			let at = v(side * 13., 0., 0.);
 			q.section(at, side * FRAC_PI_2, |q| match self {
-				Self::ShopLane => {
+				Self::ShopLane | Self::Arcade => {
 					bazaar::booth_front(q, SeededHash::new(seed), (seed % 4) as usize)
 				}
 				Self::RentalCourt => textiles::rack(q, 0x2b7991),
@@ -83,14 +94,14 @@ mod tests {
 	use super::*;
 	#[test]
 	fn through_passage_survives_furnishing() -> anyhow::Result<()> {
-		for kind in [Housing::ShopLane, Housing::RentalCourt, Housing::PalmRow] {
+		for kind in [Housing::Arcade, Housing::ShopLane, Housing::RentalCourt, Housing::PalmRow] {
 			for seed in [0, 42, 73, u32::MAX] {
 				let mut q = Quarter::generate(QuarterKind::Housing(kind), seed);
 				let outlines = kind.skyline(seed);
 				assert!(outlines.parts.len() < q.parts.len());
 				assert!(outlines.hollow.is_none() && outlines.court.is_none());
 				if let Some(homes) = q.hollow.take() {
-					assert!(homes.rooms().count() >= 12);
+					assert!(homes.rooms().count() >= if kind == Housing::Arcade { 8 } else { 12 });
 					for room in homes.rooms() {
 						q.parts.extend(homes.detail(room).parts);
 					}
@@ -104,7 +115,8 @@ mod tests {
 					}
 				}
 				let survey = survey::Survey::new(q.parts);
-				for z in -70..=70 {
+				let limit = (kind.half_depth() as i32 + 3) * 2;
+				for z in -limit..=limit {
 					for x in [-1.15, 0., 1.15] {
 						let p = v(x, 0., z as f32 * 0.5);
 						assert!(survey.step(p).is_some(), "{kind:?} {seed} {p:?}");

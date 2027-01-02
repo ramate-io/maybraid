@@ -16,7 +16,14 @@ pub(super) struct Edge {
 	pub route: Route,
 }
 
+pub(super) struct Precinct {
+	pub edge: usize,
+	pub side: f32,
+	pub kind: QuarterKind,
+}
+
 pub(super) struct Plan {
+	pub precincts: Vec<Precinct>,
 	pub nodes: Vec<Vec2>,
 	pub edges: Vec<Edge>,
 	pub poles: [Vec2; 3],
@@ -53,8 +60,13 @@ impl Plan {
 		let skew = if h.unit(11) < 0.5 { 1. } else { -1. };
 		let west = center + Vec2::new(-414. - h.unit(0) * 108., skew * (48. + h.unit(3) * 98.));
 		let east = center + Vec2::new(390. + h.unit(1) * 112., -skew * (46. + h.unit(2) * 94.));
-		let mut plan =
-			Self { nodes: Vec::new(), edges: Vec::new(), poles: [center, west, east], strength };
+		let mut plan = Self {
+			precincts: Vec::new(),
+			nodes: Vec::new(),
+			edges: Vec::new(),
+			poles: [center, west, east],
+			strength,
+		};
 		// Fixed mouths let an avenue meet each square head-on. The bend
 		// beyond the landing varies with the next center's offset.
 		let mut inner_nodes = [[0; 2]; 2];
@@ -108,9 +120,23 @@ impl Plan {
 		for (i, s) in [-1., 1.].into_iter().enumerate() {
 			let dir = Vec2::Y * s;
 			let north = plan.node(center + dir * 92.);
-			let cross = plan.branch(north, center + dir * 212., Avenue);
+			// The broader quadrant follows the bend of the main road.
+			// The smaller hall or canal quarter faces the opposite avenue.
+			plan.precincts.push(Precinct {
+				edge: plan.edges.len(),
+				side: -skew,
+				kind: if i == 0 { QuarterKind::Raincourt } else { QuarterKind::Halles },
+			});
+			// Allow the full canal frontage and clearance at the oblique junction.
+			let reach = if i == 0 { 224. } else { 212. };
+			let cross = plan.branch(north, center + dir * reach, Avenue);
 			let west_inner = inner_nodes[0][i];
 			let east_inner = inner_nodes[1][i];
+			plan.precincts.push(Precinct {
+				edge: plan.edges.len() + usize::from(s != skew),
+				side: -s,
+				kind: if i == 0 { QuarterKind::Choir } else { QuarterKind::Sanctuary },
+			});
 			plan.join(west_inner, cross, Street);
 			plan.join(cross, east_inner, Street);
 			let drift = (h.unit(80 + i as u32) - 0.5) * 142.;

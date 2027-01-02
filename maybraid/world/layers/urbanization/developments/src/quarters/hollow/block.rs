@@ -8,17 +8,24 @@ pub(in crate::quarters) fn build(q: &mut Quarter, kind: Housing, seed: u32, dist
 	let hash = SeededHash::new(seed);
 	for (row, z) in [-22., -9., 9., 22.].into_iter().enumerate() {
 		let inner = row == 1 || row == 2;
+		// The shallow arcade keeps the two facing rows and the market passage.
+		if kind == Housing::Arcade && !inner {
+			continue;
+		}
 		let yaw = if row == 0 || row == 2 { 0. } else { PI };
 		for (col, x) in [-18., -8., 8., 18.].into_iter().enumerate() {
 			let id = (row * 4 + col) as u32;
 			// One corner may open onto a planted court.
-			if inner && (col == 0 || col == 3) && hash.unit(520 + id) < 0.35 {
+			if kind != Housing::Arcade
+				&& inner && (col == 0 || col == 3)
+				&& hash.unit(520 + id) < 0.35
+			{
 				q.trees.push(v(x, 0., z));
 				continue;
 			}
 			let style = match (kind, hash.unit(72 + id)) {
 				(Housing::RentalCourt, t) if t < 0.58 => Style::Canal,
-				(Housing::ShopLane, t) if t < 0.43 => Style::Ridge,
+				(Housing::ShopLane | Housing::Arcade, t) if t < 0.43 => Style::Ridge,
 				(_, t) if t < 0.72 => Style::Clock,
 				(_, t) if t < 0.86 => Style::Rain,
 				_ => Style::Canal,
