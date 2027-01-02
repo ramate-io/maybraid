@@ -687,12 +687,12 @@ impl<G: SiteGround> City<'_, G> {
 		}
 		// Trees soften the open ground left between the inner wards.
 		let mut plots = vec![];
-		for i in -22..=22 {
-			for j in -22..=22 {
+		for i in -16..=16 {
+			for j in -16..=16 {
 				let h = SeededHash::new(self.next());
 				let c = self.wards[0].at
-					+ Vec2::new(i as f32 + h.unit(1) - 0.5, j as f32 + h.unit(2) - 0.5) * 22.;
-				if self.plan.density(c).0 < 0.25 {
+					+ Vec2::new(i as f32 + h.unit(1) - 0.5, j as f32 + h.unit(2) - 0.5) * 26.;
+				if self.plan.density(c).0 < 0.4 || h.unit(3) < 0.3 {
 					continue;
 				}
 				let s = rect(c, 0., Copse.half());
@@ -764,6 +764,66 @@ impl<G: SiteGround> City<'_, G> {
 				self.liminal(part.to_vec());
 			}
 		}
+	}
+
+	/// Graded earth only ever rises, and the skirts of neighbouring plots
+	/// lift it over the paving. Sink the bed of every outer road, then cut
+	/// level steps wherever the composed ground still breaks through.
+	pub fn bed_roads(&mut self) {
+		const BED: f32 = 0.35;
+		for form in &mut self.forms {
+			if let PadForm::Grade { height_a, height_b, .. } = form {
+				*height_a -= BED;
+				*height_b -= BED;
+			}
+		}
+		let mut forms = self.forms.clone();
+		for lot in &self.lots {
+			forms.extend(lot_pad(lot).forms);
+		}
+		let pads = PadComplex::from(&PadPlan { height: 0., forms });
+		let mut cuts = vec![];
+		for road in self.roads.iter().filter(|r| !r.level) {
+			for w in road.path.windows(2) {
+				let d = w[1].xz() - w[0].xz();
+				let len = d.length();
+				if len < 0.1 {
+					continue;
+				}
+				let n = (len / 3.).ceil();
+				let side = d.perp() / len;
+				for i in 0..n as usize {
+					let a = w[0].lerp(w[1], i as f32 / n);
+					let b = w[0].lerp(w[1], (i + 1) as f32 / n);
+					let mid = a.midpoint(b);
+					if self.wards.iter().any(|w| holds(grow(w.strip(), 2.5), mid.xz())) {
+						continue;
+					}
+					let mut worst = f32::NEG_INFINITY;
+					for p in [a, mid, b] {
+						for o in [-1.1, 0., 1.1] {
+							let q = p.xz() + side * road.half * o;
+							if let Some(raw) = self.ground.height_at(q.x, q.y) {
+								worst = worst.max(pads.modify_elevation(raw, q.x, q.y) - p.y);
+							}
+						}
+					}
+					if worst < -0.05 {
+						continue;
+					}
+					// Deep cuttings take a wider bank.
+					let ease = (3. + 2. * worst).clamp(3., 10.);
+					cuts.push(PadForm::Flatten {
+						center: mid.xz(),
+						building_half_extents: Vec2::new(road.half + 0.6, len / n / 2. + 0.05),
+						yaw: yaw_to(d),
+						height: a.y.min(b.y) - BED,
+						params: PadParams { berm: 0., ease, round: 0. },
+					});
+				}
+			}
+		}
+		self.forms.extend(cuts);
 	}
 
 	/// The signature walk: in from the east along the service lane, under

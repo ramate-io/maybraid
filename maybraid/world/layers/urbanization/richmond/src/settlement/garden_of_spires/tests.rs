@@ -239,6 +239,34 @@ fn discovery_shelf_holds_both_layouts() -> anyhow::Result<()> {
 	Ok(())
 }
 
+/// The composed ground stays beneath the full width of the paving.
+#[test]
+fn roads_ride_on_the_composed_ground() -> anyhow::Result<()> {
+	let storage = discovery();
+	let mut cx = GenerationContext::new(&storage);
+	let mut ground = GroundCells::<Ground>::generate(&mut cx, crate::column_bounds(reservation()));
+	let f = compose(4, &mut ground).context("plan")?;
+	let s = fit::<Ground>(GardenStudy::City(4), &mut ground).context("fit")?;
+	let pads = Settlement::<Ground>::merge_pads(reservation(), [&s]);
+	let (mut all, mut buried) = (0, 0);
+	for (path, half, _) in &f.roads {
+		for w in path.windows(2) {
+			let side = (w[1] - w[0]).xz().normalize_or_zero().perp() * *half;
+			let p = w[0].lerp(w[1], 0.5);
+			let mut worst = f32::NEG_INFINITY;
+			for q in [p.xz() - side, p.xz(), p.xz() + side] {
+				let raw = ground.height_at(q.x, q.y).context("ground")?;
+				worst = worst.max(pads.modify_elevation(raw, q.x, q.y) - p.y);
+			}
+			ensure!(worst < 0.5, "road at {p} lies {worst} m under the ground");
+			all += 1;
+			buried += usize::from(worst > 0.12);
+		}
+	}
+	ensure!(buried * 100 < all, "{buried} of {all} road reaches lie under the ground");
+	Ok(())
+}
+
 /// Walk the recorded routes over the assembled geometry of the core.
 fn survey_walks(f: &Fitted) -> anyhow::Result<()> {
 	use urbanization_developments::quarters::{survey::Survey, Instance};

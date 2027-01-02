@@ -240,11 +240,11 @@ pub enum Stairs {
 	Shop { width: f32 },
 	Crossing,
 	Drum,
+	/// `(run, width, patrol)`: climbs from the landing toward local +Z.
 	Flight(f32, f32, bool),
 }
 
 impl Stairs {
-	// `Flight(run, width, patrol)` climbs from the landing toward local +Z.
 	/// Thickness marking the visual treads of a [`Stairs::Flight`].
 	pub const FLIGHT_TREAD: f32 = 0.2371;
 }

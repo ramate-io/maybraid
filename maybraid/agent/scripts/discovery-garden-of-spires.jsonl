@@ -1,22 +1,42 @@
 # Garden of Spires, MAYBRAID_GARDEN_OF_SPIRES=4. Approach under the aqueduct, climb the cloisters,
 # cross to the Spire Court, reach the crown gallery and leave by the service side.
 # Requires MAYBRAID_AGENT_DIAGNOSTICS=1.
-{"cmd":"start","xz":[-9836.22,18530.99]}
+{"cmd":"start","xz":[-10104.15,18340.33]}
 {"cmd":"console","line":"diagnostics health 1000000"}
 {"cmd":"console","line":"sky noon"}
 {"cmd":"wait","secs":12}
 {"cmd":"scenario","name":"discovery-garden-of-spires","mark":"start"}
 {"cmd":"scenario","name":"approach","mark":"start"}
-{"cmd":"goto","xz":[-9829.59,18536.38],"radius":1.2,"timeout":16,"sprint":true}
-{"cmd":"goto","xz":[-9822.96,18541.77],"radius":1.2,"timeout":16,"sprint":true}
-{"cmd":"goto","xz":[-9822.39,18554.65],"radius":1.2,"timeout":19,"sprint":true}
-{"cmd":"goto","xz":[-9821.83,18567.54],"radius":1.2,"timeout":19,"sprint":true}
-{"cmd":"goto","xz":[-9821.26,18580.42],"radius":1.2,"timeout":19,"sprint":true}
-{"cmd":"goto","xz":[-9816.88,18587.76],"radius":1.2,"timeout":16,"sprint":true}
-{"cmd":"goto","xz":[-9812.5,18595.09],"radius":1.2,"timeout":16,"sprint":true}
-{"cmd":"goto","xz":[-9794.21,18625.71],"radius":1.2,"timeout":34,"sprint":true}
-{"cmd":"goto","xz":[-9775.92,18656.33],"radius":1.2,"timeout":34,"sprint":true}
-{"cmd":"goto","xz":[-9757.63,18686.95],"radius":1.2,"timeout":34,"sprint":true}
+{"cmd":"goto","xz":[-10092.27,18346.38],"radius":1.2,"timeout":19,"sprint":true}
+{"cmd":"goto","xz":[-10080.39,18352.44],"radius":1.2,"timeout":19,"sprint":true}
+{"cmd":"goto","xz":[-10069.68,18360.37],"radius":1.2,"timeout":19,"sprint":true}
+{"cmd":"goto","xz":[-10058.96,18368.31],"radius":1.2,"timeout":19,"sprint":true}
+{"cmd":"goto","xz":[-10048.25,18376.24],"radius":1.2,"timeout":19,"sprint":true}
+{"cmd":"goto","xz":[-10037.54,18384.18],"radius":1.2,"timeout":19,"sprint":true}
+{"cmd":"goto","xz":[-10026.82,18392.12],"radius":1.2,"timeout":19,"sprint":true}
+{"cmd":"goto","xz":[-10016.11,18400.05],"radius":1.2,"timeout":19,"sprint":true}
+{"cmd":"goto","xz":[-10005.35,18407.92],"radius":1.2,"timeout":19,"sprint":true}
+{"cmd":"goto","xz":[-9994.58,18415.79],"radius":1.2,"timeout":19,"sprint":true}
+{"cmd":"goto","xz":[-9983.82,18423.66],"radius":1.2,"timeout":19,"sprint":true}
+{"cmd":"goto","xz":[-9973.06,18431.53],"radius":1.2,"timeout":19,"sprint":true}
+{"cmd":"goto","xz":[-9962.29,18439.4],"radius":1.2,"timeout":19,"sprint":true}
+{"cmd":"goto","xz":[-9951.53,18447.27],"radius":1.2,"timeout":19,"sprint":true}
+{"cmd":"goto","xz":[-9942.22,18454.85],"radius":1.2,"timeout":18,"sprint":true}
+{"cmd":"goto","xz":[-9932.91,18462.42],"radius":1.2,"timeout":18,"sprint":true}
+{"cmd":"goto","xz":[-9907.31,18483.24],"radius":1.2,"timeout":32,"sprint":true}
+{"cmd":"goto","xz":[-9881.71,18504.06],"radius":1.2,"timeout":32,"sprint":true}
+{"cmd":"goto","xz":[-9856.11,18524.89],"radius":1.2,"timeout":32,"sprint":true}
+{"cmd":"goto","xz":[-9830.51,18545.71],"radius":1.2,"timeout":32,"sprint":true}
+{"cmd":"goto","xz":[-9824.84,18550.32],"radius":1.2,"timeout":15,"sprint":true}
+{"cmd":"goto","xz":[-9819.17,18554.93],"radius":1.2,"timeout":15,"sprint":true}
+{"cmd":"goto","xz":[-9818.42,18565.85],"radius":1.2,"timeout":17,"sprint":true}
+{"cmd":"goto","xz":[-9817.67,18576.77],"radius":1.2,"timeout":17,"sprint":true}
+{"cmd":"goto","xz":[-9816.92,18587.7],"radius":1.2,"timeout":17,"sprint":true}
+{"cmd":"goto","xz":[-9813.17,18593.97],"radius":1.2,"timeout":15,"sprint":true}
+{"cmd":"goto","xz":[-9809.42,18600.24],"radius":1.2,"timeout":15,"sprint":true}
+{"cmd":"goto","xz":[-9792.16,18629.14],"radius":1.2,"timeout":32,"sprint":true}
+{"cmd":"goto","xz":[-9774.89,18658.05],"radius":1.2,"timeout":32,"sprint":true}
+{"cmd":"goto","xz":[-9757.63,18686.95],"radius":1.2,"timeout":32,"sprint":true}
 {"cmd":"goto","xz":[-9789.4,18705.93],"radius":1.2,"timeout":35,"sprint":true}
 {"cmd":"goto","xz":[-9821.16,18724.9],"radius":1.2,"timeout":35,"sprint":true}
 {"cmd":"goto","xz":[-9805.01,18751.94],"radius":1.2,"timeout":31,"sprint":true}
@@ -134,9 +154,9 @@
 {"cmd":"goto","xz":[-9743.65,18813.72],"radius":0.6,"timeout":17,"sprint":false}
 {"cmd":"goto","xz":[-9757.39,18821.92],"radius":0.6,"timeout":21,"sprint":false}
 {"cmd":"goto","xz":[-9761.68,18824.49],"radius":0.6,"timeout":13,"sprint":false}
-{"cmd":"goto","xz":[-9741.68,18857.97],"radius":0.6,"timeout":36,"sprint":false}
-{"cmd":"goto","xz":[-9721.69,18891.46],"radius":0.6,"timeout":36,"sprint":false}
-{"cmd":"goto","xz":[-9701.69,18924.94],"radius":0.6,"timeout":36,"sprint":false}
+{"cmd":"goto","xz":[-9742.71,18856.25],"radius":0.6,"timeout":35,"sprint":false}
+{"cmd":"goto","xz":[-9723.73,18888.02],"radius":0.6,"timeout":35,"sprint":false}
+{"cmd":"goto","xz":[-9704.76,18919.78],"radius":0.6,"timeout":35,"sprint":false}
 {"cmd":"wait","secs":0.5}
 {"cmd":"scenario","name":"return","mark":"end"}
 {"cmd":"wait","secs":1}

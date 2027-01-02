@@ -316,6 +316,7 @@ pub(crate) fn compose(seed: u32, ground: &mut impl SiteGround) -> Option<Fitted>
 	city.infill();
 	city.fringe();
 	city.signature();
+	city.bed_roads();
 	for road in std::mem::take(&mut city.roads) {
 		let low = road.path.iter().map(|p| p.y).fold(f32::INFINITY, f32::min);
 		let o = road.path[road.path.len() / 2].with_y(low);
@@ -338,6 +339,22 @@ pub(crate) fn compose(seed: u32, ground: &mut impl SiteGround) -> Option<Fitted>
 }
 
 fn development<G>(lot: &Lot, cell: Option<Aabb3d>) -> RichmondDevelopment<G> {
+	let pad = lot_pad(lot);
+	let b = bounds(lot.strip()).half_size() + Vec2::splat(5.);
+	RichmondDevelopment::Quarter {
+		cell: cell.unwrap_or_else(|| Aabb3d::new(point(lot.at, 0.), point(b, 1.))),
+		pads: vec![DevelopmentPad::from(&pad)],
+		plan: Box::new(QuarterSite {
+			kind: lot.kind,
+			center: lot.at,
+			yaw: lot.yaw,
+			pad,
+			seed: lot.seed,
+		}),
+	}
+}
+
+fn lot_pad(lot: &Lot) -> PadPlan {
 	let half = lot.kind.reservation();
 	let mut pad = PadPlan::building_skirt(lot.at, half, lot.yaw, lot.y, TIGHT);
 	if let QuarterKind::HangingCloisters(site) = lot.kind {
@@ -364,18 +381,7 @@ fn development<G>(lot: &Lot, cell: Option<Aabb3d>) -> RichmondDevelopment<G> {
 			);
 		}
 	}
-	let b = bounds(lot.strip()).half_size() + Vec2::splat(5.);
-	RichmondDevelopment::Quarter {
-		cell: cell.unwrap_or_else(|| Aabb3d::new(point(lot.at, 0.), point(b, 1.))),
-		pads: vec![DevelopmentPad::from(&pad)],
-		plan: Box::new(QuarterSite {
-			kind: lot.kind,
-			center: lot.at,
-			yaw: lot.yaw,
-			pad,
-			seed: lot.seed,
-		}),
-	}
+	pad
 }
 
 /// One development alone, with a short approach street.
