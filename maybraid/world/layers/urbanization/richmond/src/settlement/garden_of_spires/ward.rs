@@ -137,7 +137,7 @@ impl<G: SiteGround> City<'_, G> {
 		style: StreetStyle,
 	) -> usize {
 		let path = pts.iter().map(|&(x, z)| ward.p(x, z)).collect();
-		let id = self.road(Road { path, half, style, level: true, lined: true });
+		let id = self.road(Road { path, half, style, level: true });
 		ward.roads.push(id);
 		id
 	}

@@ -26,6 +26,8 @@ fn physics() -> App {
 		bevy::asset::AssetPlugin::default(),
 		bevy::mesh::MeshPlugin,
 	));
+	app.finish();
+	app.cleanup();
 	app
 }
 

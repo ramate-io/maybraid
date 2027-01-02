@@ -53,7 +53,7 @@ Use Crossmarket’s land budget across these families. A village family spends m
 | **7. Pilgrim Ascent** | A procession climbs from guest houses and a food market to Two Suns or Vesper. A separate route serves kitchens, hostels and gardens. | Wall only the sacred precinct. Vary the upper approach between a direct stair and a winding ascent. Let lodging taper to rest houses and groves. |
 | **8. Launch Cut** | The Fold spans a trench between repair halls and a freight street. A parallel street links rented rooms, an Iron Hall and a shift square. | A retaining wall ends the industrial side. On the other side, cross smaller workshops, terraced homes and allotments. Vary the number and height of pedestrian crossings. |
 
-## Large settlements • four cities
+## Large settlements • five cities
 
 Each city has one plan. Its main streets pass through districts with different jobs and different peak densities. Major buildings may cluster tightly, while the housing and service streets extend well past the skyline.
 
@@ -63,6 +63,7 @@ Each city has one plan. Its main streets pass through districts with different j
 | **Nine Locks** | A river city with Black Weir at the principal crossing, Orra on the civic bank and a succession of working basins upstream. | Follow quays past warehouses and dye works to canal housing, mill settlements and reed beds. Vary bridge spacing and the length of the built frontage on each bank. |
 | **Crown of the Ridge** | A civic summit overlooks several groups of towers along a contour boulevard. A lower Saffron district trades across the saddle. | Descend through a dense stair district, long townhouse terraces and hillside villages. Shift the skyline between ridges and preserve a ravine as open ground inside the city. |
 | **Meridian Works** | The launching vault and freight interchange face a dense commercial and administrative center. Independent workers’ streets cross the service roads. | Leave the works through warehouses, shift markets, inexpensive housing, parks and garden suburbs. Keep the launch corridor clear and let the quiet side extend farther into the landscape. |
+| **[Garden of Spires](settlements.md#garden-of-spires)** | A principal temple district and subsidiary clusters of Spire Courts rise over attached medinas, temple workshops and Hanging Cloisters. An elevated aqueduct feeds the gardens from a spring house through cisterns, rills and a lower basin. A service lane keeps deliveries apart from worshippers. | Leave the planted square through the pilgrimage market, baths and artisan lanes, then pass nurseries, garden homes, wayside shrines, walled orchards and groves. Gather the spires into one crown or spread them over several temple hills joined by inhabited garden valleys. |
 
 ## Reusable development work
 
@@ -70,6 +71,8 @@ Each city has one plan. Its main streets pass through districts with different j
 2. **Rental courts.** Turn those frontages around a shared wash yard with compact units, a narrow service passage and a second way out.
 3. **Shop lanes.** Put a workshop below living quarters. Widen a bend for stalls and fit small plazas where two streets meet.
 4. **Tower hills.** Give each tower a compact plinth on a contour. Join lobbies at different levels and preserve sightlines through the gaps.
+5. **[Spire Court](developments/src/quarters/garth/spire.rs).** An inhabited temple landmark on a 56 × 64 m corner, wedge or stepped plot. Attached shops ring a deep hall. A switchback climbs to an ambulatory over the hall roof and an open gallery under the crown. One dominant spire with attendants, or two sister spires of unequal age joined by a high gallery. Crowns, finials and attendant pinnacles are closed scenery.
+6. **[Hanging Cloisters](developments/src/quarters/garth/cloister.rs).** Terraced gardens and inhabited galleries on a 56 × 60 m plot, with up to 3 m of rise under the rear terrace. Water enters 9.6 m above the street, runs beside the upper walk and leaves at street level. Courts descend around a bent street, or two wings meet over a forked one. Both types share a 9 m upper threshold for spans owned by the settlement.
 
 A row that owns its circulation can be a Development cell. A short piece of frontage attached to an existing street can be Liminal. A route shared by several plots belongs to Connectivity.
 

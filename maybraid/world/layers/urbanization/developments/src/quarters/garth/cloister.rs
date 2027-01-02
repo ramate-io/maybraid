@@ -247,13 +247,13 @@ impl Plan {
 			Tree(p(14., MID, n - 2.5)),
 			Tree(p(8., MID, n - 2.5)),
 			Workshop(p(17., 0., -12.), 0.),
-			Workshop(p(16., 0., s + 6.), PI),
-			Tree(p(8., 0., 27.)),
-			Tree(p(22.5, 0., 23.)),
-			Bed([11., 20., 26.5, 29.], 0.),
+			Row(p(5.5, 0., HZ - 9.), p(23.5, 0., HZ - 9.), Vec2::NEG_Y, (1, 2)),
 			Walk(p(-25., UPPER, -18.6), p(3., UPPER, -18.6)),
 			Walk(p(8., 0., mid), p(22., 0., mid)),
 		];
+		if b < 3. {
+			self.features.extend([Tree(p(11., 0., s + 3.)), Tree(p(19., 0., s + 3.))]);
+		}
 		self.street = [p(0.5, 0., HZ - 1.), p(0.5, 0., -14.)];
 		self.views = vec![
 			("cloister-below", p(1., 1.7, 6.), p(0., 7., -8.)),
@@ -425,6 +425,7 @@ impl Plan {
 			GateRole::Public,
 			vec![
 				p(0., 0., HZ),
+				p(0., 0., mid),
 				p(0., 0., 29.),
 				p(-6., 0., 29.),
 				p(-6., 0., 28.),
@@ -615,7 +616,7 @@ impl Plan {
 		};
 		let mut count = 0;
 		for i in 0..900u32 {
-			if count >= 22 {
+			if count >= 30 {
 				break;
 			}
 			let x = (m.u(3000 + i * 2) - 0.5) * 2. * (HX - 2.5);
@@ -681,7 +682,7 @@ impl Plan {
 			{
 				continue;
 			}
-			taken.push((p, 2.8));
+			taken.push((p, 2.2));
 			count += 1;
 			if count % 4 == 0 {
 				m.cypress(p, 6.);

@@ -101,7 +101,7 @@ impl<G: SiteGround> City<'_, G> {
 		for w in flat.windows(2) {
 			self.clearings.push(Rect::from_corners(w[0], w[1]).inflate(half + 1.));
 		}
-		Some(self.road(Road { path, half, style, level: false, lined: true }))
+		Some(self.road(Road { path, half, style, level: false }))
 	}
 
 	pub fn link_wards(&mut self) {
@@ -298,9 +298,7 @@ impl<G: SiteGround> City<'_, G> {
 
 	pub fn line_roads(&mut self) {
 		// A few outlying landmarks claim frontage before ordinary blocks.
-		let outer: Vec<usize> = (0..self.roads.len())
-			.filter(|&i| !self.roads[i].level && self.roads[i].lined)
-			.collect();
+		let outer: Vec<usize> = (0..self.roads.len()).filter(|&i| !self.roads[i].level).collect();
 		let mut extras = vec![
 			QuarterKind::HangingCloisters(CloisterSite { form: None, rise: 0 }),
 			QuarterKind::SpireCourt(SpireSite {
@@ -619,7 +617,7 @@ impl<G: SiteGround> City<'_, G> {
 							)
 							.forms,
 						);
-					} else if kind == Orchard {
+					} else {
 						self.forms.extend(
 							PadPlan::building_skirt(
 								c,
@@ -664,21 +662,19 @@ impl<G: SiteGround> City<'_, G> {
 				continue;
 			}
 			let Some((lo, hi, mean)) = self.relief(s) else { continue };
-			if hi - lo > if kind == Grove { 12. } else { 4. } {
+			if hi - lo > if kind == Grove { 8. } else { 4. } {
 				continue;
 			}
-			if kind != Grove {
-				self.forms.extend(
-					PadPlan::building_skirt(
-						c,
-						half,
-						yaw,
-						mean,
-						PadParams { berm: 0., ease: 10., round: 2. },
-					)
-					.forms,
-				);
-			}
+			self.forms.extend(
+				PadPlan::building_skirt(
+					c,
+					half,
+					yaw,
+					mean,
+					PadParams { berm: 0., ease: 10., round: 2. },
+				)
+				.forms,
+			);
 			self.taken.push(s);
 			plots.push((kind, point(c, mean), yaw, half));
 		}
@@ -710,26 +706,45 @@ impl<G: SiteGround> City<'_, G> {
 		let back = ward::BACK;
 		let fore = ward::FORE;
 		let mut approach = vec![];
-		// Begin out on the eastern road when one continues the front street.
+		// Begin among the orchards on the eastern road, passing through an
+		// annex when the road leads into one.
 		let east = w.p(w.half.x, fore);
-		if let Some(r) = self.roads.iter().find(|r| {
-			!r.level
-				&& (r.path[0].distance(east) < 1. || r.path[r.path.len() - 1].distance(east) < 1.)
-		}) {
-			let mut p = r.path.clone();
-			if p[0].distance(east) > 1. {
-				p.reverse();
-			}
-			let mut acc = 0.;
-			for seg in p.windows(2) {
-				acc += seg[0].distance(seg[1]);
-				approach.push(seg[1]);
-				if acc > 220. {
-					break;
+		let leaving = |at: Vec3, level: bool| {
+			self.roads.iter().find_map(|r| {
+				let end = r.path[r.path.len() - 1];
+				if r.level != level {
+					None
+				} else if r.path[0].distance(at) < 1. {
+					Some(r.path.clone())
+				} else if end.distance(at) < 1. {
+					Some(r.path.iter().rev().copied().collect())
+				} else {
+					None
+				}
+			})
+		};
+		let mut out = leaving(east, false).unwrap_or_default();
+		if let Some(&end) = out.last() {
+			let annex = self.wards.iter().any(|a| {
+				a.charge == Charge::Annex && a.exits.iter().any(|e| e.0.distance(end.xz()) < 1.)
+			});
+			if let Some(through) = leaving(end, true).filter(|_| annex) {
+				let far = through[through.len() - 1];
+				if let Some(beyond) = leaving(far, false) {
+					out.push(far);
+					out.extend(beyond.into_iter().skip(1));
 				}
 			}
-			approach.reverse();
 		}
+		let mut acc = 0.;
+		for seg in out.windows(2) {
+			acc += seg[0].distance(seg[1]);
+			approach.push(seg[1]);
+			if acc > 520. || (acc > 260. && self.plan.density(seg[1].xz()).0 < -0.1) {
+				break;
+			}
+		}
+		approach.reverse();
 		let cg = w.l(cgate.xz()).x;
 		approach.extend([
 			east,

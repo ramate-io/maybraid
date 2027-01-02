@@ -1,0 +1,42 @@
+# Garden of Spires, MAYBRAID_GARDEN_OF_SPIRES=4. Climb the cistern stair, walk beside the upper channel and return.
+# Requires MAYBRAID_AGENT_DIAGNOSTICS=1.
+{"cmd":"start","xz":[-10166.72,18829.18]}
+{"cmd":"console","line":"diagnostics health 1000000"}
+{"cmd":"console","line":"sky noon"}
+{"cmd":"wait","secs":12}
+{"cmd":"scenario","name":"discovery-garden-of-spires-aqueduct","mark":"start"}
+{"cmd":"scenario","name":"up","mark":"start"}
+{"cmd":"goto","xz":[-10165.33,18828.62],"radius":0.6,"timeout":11,"sprint":false}
+{"cmd":"goto","xz":[-10150.88,18822.75],"radius":0.6,"timeout":20,"sprint":false}
+{"cmd":"goto","xz":[-10149.5,18822.18],"radius":0.6,"timeout":11,"sprint":false}
+{"cmd":"goto","xz":[-10148.37,18824.96],"radius":0.6,"timeout":12,"sprint":false}
+{"cmd":"goto","xz":[-10149.75,18825.53],"radius":0.6,"timeout":11,"sprint":false}
+{"cmd":"goto","xz":[-10164.2,18831.4],"radius":0.6,"timeout":20,"sprint":false}
+{"cmd":"goto","xz":[-10165.59,18831.96],"radius":0.6,"timeout":11,"sprint":false}
+{"cmd":"goto","xz":[-10164.43,18834.83],"radius":0.6,"timeout":12,"sprint":false}
+{"cmd":"goto","xz":[-10152.25,18829.88],"radius":0.6,"timeout":19,"sprint":false}
+{"cmd":"goto","xz":[-10141.46,18825.5],"radius":0.6,"timeout":18,"sprint":false}
+{"cmd":"goto","xz":[-10130.67,18821.12],"radius":0.6,"timeout":18,"sprint":false}
+{"cmd":"goto","xz":[-10119.88,18816.73],"radius":0.6,"timeout":18,"sprint":false}
+{"cmd":"goto","xz":[-10109.09,18812.35],"radius":0.6,"timeout":18,"sprint":false}
+{"cmd":"wait","secs":0.5}
+{"cmd":"scenario","name":"up","mark":"end"}
+{"cmd":"scenario","name":"down","mark":"start"}
+{"cmd":"goto","xz":[-10119.88,18816.73],"radius":0.6,"timeout":18,"sprint":false}
+{"cmd":"goto","xz":[-10130.67,18821.12],"radius":0.6,"timeout":18,"sprint":false}
+{"cmd":"goto","xz":[-10141.46,18825.5],"radius":0.6,"timeout":18,"sprint":false}
+{"cmd":"goto","xz":[-10152.25,18829.88],"radius":0.6,"timeout":18,"sprint":false}
+{"cmd":"goto","xz":[-10164.43,18834.83],"radius":0.6,"timeout":19,"sprint":false}
+{"cmd":"goto","xz":[-10165.59,18831.96],"radius":0.6,"timeout":12,"sprint":false}
+{"cmd":"goto","xz":[-10164.2,18831.4],"radius":0.6,"timeout":11,"sprint":false}
+{"cmd":"goto","xz":[-10149.75,18825.53],"radius":0.6,"timeout":20,"sprint":false}
+{"cmd":"goto","xz":[-10148.37,18824.96],"radius":0.6,"timeout":11,"sprint":false}
+{"cmd":"goto","xz":[-10149.5,18822.18],"radius":0.6,"timeout":12,"sprint":false}
+{"cmd":"goto","xz":[-10150.88,18822.75],"radius":0.6,"timeout":11,"sprint":false}
+{"cmd":"goto","xz":[-10165.33,18828.62],"radius":0.6,"timeout":20,"sprint":false}
+{"cmd":"goto","xz":[-10166.72,18829.18],"radius":0.6,"timeout":11,"sprint":false}
+{"cmd":"wait","secs":0.5}
+{"cmd":"scenario","name":"down","mark":"end"}
+{"cmd":"wait","secs":1}
+{"cmd":"scenario","name":"discovery-garden-of-spires-aqueduct","mark":"end"}
+{"cmd":"quit"}

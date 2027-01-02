@@ -222,7 +222,14 @@ impl Plan {
 					});
 				}
 				let at = v(c * (H - D / 2.), top + 0.4, s * (H - D / 2.));
-				if (c * s) > 0. && self.site.kind != PrecinctUse::Residences {
+				if c > 0. && s > 0. && self.site.density == 3 && m.u(40) < 0.5 {
+					// A chapel pinnacle carries the skyline into the dense blocks.
+					let shaft = 3. + 5. * m.u(41);
+					let kind =
+						[Crown::Shikhara, Crown::Needle, Crown::Dome][(m.u(42) * 2.99) as usize];
+					let crown = if kind == Crown::Dome { 8. } else { 10. + 8. * m.u(43) };
+					m.attendant(at, 2.6, shaft, crown, kind, self.era);
+				} else if (c * s) > 0. && self.site.kind != PrecinctUse::Residences {
 					m.kiosk(at, 2.6, self.era);
 				} else {
 					m.q.block(at + Vec3::Y * 0.15, v(D - 1., 0.3, D - 1.), TURF);

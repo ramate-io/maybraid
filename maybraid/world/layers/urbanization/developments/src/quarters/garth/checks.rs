@@ -216,15 +216,12 @@ fn spire_forms_differ_and_outrank_the_catalog() -> anyhow::Result<()> {
 	let top = ca.path("climb").and_then(|p| p.last()).context("climb")?;
 	ensure!(top.y >= 20.);
 	for seed in 0..12 {
-		let k = QuarterKind::SpireCourt(SpireSite { rank: SpireRank::Principal, ..default_site() });
+		let k =
+			QuarterKind::SpireCourt(SpireSite { rank: SpireRank::Principal, ..Default::default() });
 		// Meridian, the tallest existing quarter, stands near 110 m.
 		ensure!(k.garth_contract(seed).context("c")?.crown > 150.);
 	}
 	Ok(())
-}
-
-fn default_site() -> SpireSite {
-	SpireSite::default()
 }
 
 #[test]

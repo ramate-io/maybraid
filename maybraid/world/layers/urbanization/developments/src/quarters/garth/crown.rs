@@ -258,7 +258,7 @@ impl Mason {
 			let tiers = (shaft / 9.).ceil().max(1.) as usize;
 			let dh = shaft / tiers as f32;
 			for i in 0..tiers {
-				let w = r * (1. - 0.25 * i as f32 / tiers as f32);
+				let w = r * (1. - 0.3 * i as f32 / tiers as f32);
 				let y = dh * i as f32;
 				m.q.block(
 					v(0., y + dh * 0.5, 0.),
@@ -281,7 +281,13 @@ impl Mason {
 					}
 				});
 			}
-			let top = r * 0.85;
+			let top = r * 0.95;
+			m.within(Vec3::Y * shaft, 0., |m| {
+				m.course(0., 0.8, top * 1.15, top * 1.1, era.trim);
+				m.around(4, 0.5, |m, _| {
+					m.within(v(0., 0.6, top * 0.95), 0., |m| m.bud(top * 0.32, crown * 0.3, era));
+				});
+			});
 			m.within(Vec3::Y * shaft, 0., |m| match kind {
 				Crown::Dome => m.dome(top, crown.max(top * 2.2), era),
 				Crown::Stages => m.stages(top, crown, era),
@@ -291,7 +297,7 @@ impl Mason {
 					m.course(0., c * 0.06, top * 1.15, top * 1.1, era.trim);
 					m.finial(c * 0.85, c * 0.15 / 4.2, era);
 				}
-				Crown::Shikhara => m.bud(top * 1.1, crown, era),
+				Crown::Shikhara => m.bud(top * 1.15, crown, era),
 			});
 		});
 	}
@@ -303,6 +309,7 @@ impl Mason {
 		let stage = h * if kind == Crown::Dome { 0.3 } else { 0.36 };
 		let dh = stage / tiers as f32;
 		let mut w = r;
+		let height = h;
 		for i in 0..tiers {
 			let y = dh * i as f32;
 			let body = dh * 0.86;
@@ -356,10 +363,32 @@ impl Mason {
 					);
 				}
 			});
-			w *= 0.84;
+			w *= 0.9;
 		}
+		// Four shoulder towers lean on the stage and widen its foot.
+		self.around(4, 0.5, |m, _| {
+			m.within(v(0., 0., r * 1.02), 0., |m| {
+				let s = r * 0.3;
+				let shaft = stage * 0.7;
+				m.course(-5., 5., s * 0.35, s * 1.2, era.base);
+				m.q.block(v(0., shaft * 0.3, 0.), v(s * 1.8, shaft * 0.6, s * 1.8), era.base);
+				m.q.block(v(0., shaft * 0.8, 0.), v(s * 1.5, shaft * 0.4, s * 1.5), era.wall);
+				m.q.block(v(0., shaft * 0.6, 0.), v(s * 2.1, 0.8, s * 2.1), era.trim);
+				m.q.block(v(0., shaft, 0.), v(s * 1.8, 0.8, s * 1.8), era.trim);
+				m.q.block(v(0., shaft * 0.8, s * 0.76), v(s * 0.5, shaft * 0.22, 0.2), SHADE);
+				m.within(Vec3::Y * shaft, 0., |m| {
+					let c = (height * 0.3).min(s * 12.);
+					if kind == Crown::Needle {
+						m.course(0., c, s, 0.1, era.glaze);
+						m.course(c * 0.3, 0.6, s * 0.8, s * 0.75, era.metal);
+					} else {
+						m.bud(s * 1.05, c, era);
+					}
+				});
+			});
+		});
 		let rest = h - stage;
-		self.within(Vec3::Y * stage, 0., |m| m.crown(kind, w * 1.08, rest, era));
+		self.within(Vec3::Y * stage, 0., |m| m.crown(kind, w * 1.1, rest, era));
 	}
 
 	/// A low domed kiosk for roofs and gates.

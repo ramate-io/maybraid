@@ -65,8 +65,8 @@ pub(in crate::quarters) fn climbs(plan: &HollowPlan) -> Vec<Vec<Vec3>> {
 		.map(|id| {
 			let h = plan.home(id);
 			let (n, rise) = h.lofts(plan.hash(id));
-			let start = -h.b + 0.495;
-			let turn = h.b - 0.48;
+			let start = -h.b + 0.75;
+			let turn = h.b - 0.75;
 			let mut path = vec![h.world(0., 0., -h.b - 1.0), h.world(0., 0.034, start)];
 			for floor in 0..n {
 				let y = EAVES + f32::from(floor) * rise;

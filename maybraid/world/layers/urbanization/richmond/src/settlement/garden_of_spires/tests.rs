@@ -278,11 +278,13 @@ fn survey_walks(f: &Fitted) -> anyhow::Result<()> {
 		if *name == "aqueduct" {
 			continue;
 		}
-		let walk: Vec<Vec3> = walk
-			.iter()
-			.map(|p| *p - o)
-			.filter(|p| p.y.abs() < 0.01 || *name != "approach")
-			.collect();
+		let walk: Vec<Vec3> = walk.iter().map(|p| *p - o).collect();
+		let from = if *name == "approach" {
+			walk.iter().rposition(|p| p.y.abs() >= 0.01).map_or(0, |i| i + 1)
+		} else {
+			0
+		};
+		let walk = &walk[from..];
 		let mut at = walk[0];
 		'w: for w in walk.windows(2) {
 			let n = (w[0].distance(w[1]) / 0.1).ceil().max(1.) as usize;

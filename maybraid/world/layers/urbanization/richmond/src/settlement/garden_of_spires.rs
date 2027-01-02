@@ -131,8 +131,6 @@ struct Road {
 	style: StreetStyle,
 	/// Inside a level ward.
 	level: bool,
-	/// Whether frontage may line it.
-	lined: bool,
 }
 
 impl Road {
@@ -164,6 +162,7 @@ impl Road {
 
 /// A named place kept for maps and replays.
 #[derive(Clone, Debug)]
+#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) struct Mark {
 	pub name: &'static str,
 	pub at: Vec3,
@@ -188,6 +187,7 @@ struct City<'g, G> {
 }
 
 /// The finished plan, before it becomes a [`Settlement`].
+#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) struct Fitted {
 	pub lots: Vec<Lot>,
 	pub cells: Vec<DistrictSite>,

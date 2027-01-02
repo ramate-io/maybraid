@@ -171,6 +171,8 @@ impl SpireSite {
 		let form = self.form(seed);
 		let plot = self.plot(seed);
 		let era = (h.unit(11) * Era::COUNT as f32) as u32;
+		// The principal temple keeps to pale stone.
+		let era = if self.rank == SpireRank::Principal { [3, 1][(era % 2) as usize] } else { era };
 		let crown = (h.unit(12) * 4.) as u32;
 		let (storeys, total) = match self.rank {
 			SpireRank::Principal => (7, 175. + 15. * h.unit(13)),
@@ -425,7 +427,8 @@ impl Plan {
 		let mut out = Vec::new();
 		let mut add = |at: Vec3, r: f32, s: f32, i: u32| {
 			let s = s * k * (0.85 + 0.3 * h.unit(300 + i));
-			out.push((at, r, s, (s * 0.55 + 6.).min(r * 9.)));
+			let r = r * 1.15;
+			out.push((at, r, s * 0.85, (s * 0.7 + 6.).min(r * 11.)));
 		};
 		add(v(x0 + if self.sisters() { 1.8 } else { 1.2 }, 0., z1 + 1.6), 2.2, 16., 0);
 		add(v(x1 - 1.2, 0., z1 + 1.6), 2.2, 16., 1);
@@ -1041,7 +1044,7 @@ impl Tower {
 					p.push((Lantern(1.5), v(2.8, top + 3.5, 0.), 0.));
 				});
 			}
-			let r = (7.5 + self.height / 28.).min(if self.paired { 9.5 } else { 12. })
+			let r = (8. + self.height / 22.).min(if self.paired { 10. } else { 13.5 })
 				+ if self.crown == Crown::Dome { 1. } else { 0. };
 			// Corbel out beneath the monument.
 			m.within(Vec3::Y * (top + 6.5), 0., |m| {

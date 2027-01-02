@@ -11,8 +11,6 @@ pub enum StreetStyle {
 	Processional,
 	Street,
 	Lane,
-	/// A lane beside a ground rill.
-	Canal,
 }
 
 /// What terminates an aqueduct reach.
@@ -26,8 +24,6 @@ pub enum WorksEnd {
 	Cistern(f32),
 	/// Hands water to a development's inlet.
 	Handoff,
-	/// Drops into a lower basin at the given ground level.
-	Basin(f32),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -44,7 +40,7 @@ pub enum GarthWorks {
 		yaw: f32,
 	},
 	/// `path` follows the water surface; `ground` gives the level under
-	/// each point. `open` marks spans that must stay clear of piers.
+	/// each point.
 	Aqueduct {
 		path: Arc<[Vec3]>,
 		ground: Arc<[f32]>,
@@ -204,7 +200,7 @@ fn pitch(d: Vec3) -> Quat {
 fn street(m: &mut Mason, path: &[Vec3], hw: f32, style: StreetStyle) {
 	let surface = match style {
 		StreetStyle::Processional => Finish::MarketFlags.tint(0xdcc4a0),
-		StreetStyle::Street | StreetStyle::Canal => Finish::StreetFlags.tint(0xc8a882),
+		StreetStyle::Street => Finish::StreetFlags.tint(0xc8a882),
 		StreetStyle::Lane => Finish::StreetFlags.tint(0xb89878),
 	};
 	for w in path.windows(2) {
@@ -227,10 +223,6 @@ fn street(m: &mut Mason, path: &[Vec3], hw: f32, style: StreetStyle) {
 					);
 				}
 				m.q.rot(mid + r * v(0., 0.005, 0.), v(1.2, 0.03, len), r, flagstone(0xead8b8));
-			}
-			StreetStyle::Canal => {
-				m.q.rot(mid + r * v(hw - 0.7, 0.01, 0.), v(0.8, 0.04, len), r, WATER);
-				m.q.rot(mid + r * v(hw - 1.2, 0.015, 0.), v(0.15, 0.04, len), r, tessera(0x2f6f68));
 			}
 			_ => {
 				for s in [-1., 1.] {
@@ -442,25 +434,11 @@ fn end(m: &mut Mason, kind: WorksEnd, at: Vec3, d: Vec3, era: Era, first: bool) 
 						v(path[2].x + 1.3, h * 0.5, run + 2.9),
 						era,
 					);
-					for (x, s) in [(path[2].x, 1.), (path[5].x, -1.)] {
+					for s in [1., -1.] {
 						let o = v(s * 1.5, 0., 0.);
 						let (lo, hi) = if s > 0. { (path[1], path[2]) } else { (path[5], path[6]) };
-						let _ = x;
 						m.rail(lo + o, hi + o, 0.9, 0.2, era.wall, era.trim);
 					}
-				}
-			});
-		}
-		WorksEnd::Basin(g) => {
-			m.within(at.with_y(g), yaw_of(d), |m| {
-				let h = deck - g;
-				m.slab([-2.6, 2.6], [h, h + 1.], [-0.3, 0.], era.wall);
-				m.fall(v(-1.2, h + 0.5, 0.6), 0.6, 1.6, 0.);
-				m.q.cylinder(v(0., -0.6, 7.), 8., 2.6, era.trim);
-				m.q.cylinder(v(0., 0.72, 7.), 7.4, 0.06, WATER);
-				for k in 0..6 {
-					let a = 0.3 + k as f32 * 0.5;
-					m.cypress(v(a.cos() * 10., 0., 7. + a.sin() * 10.), 7.);
 				}
 			});
 		}
