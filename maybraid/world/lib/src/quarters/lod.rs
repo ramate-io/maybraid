@@ -162,6 +162,7 @@ impl Catalog {
 				| QuarterKind::Meridian
 				| QuarterKind::Eclipse
 				| QuarterKind::Sanctuary
+				| QuarterKind::Housing(_)
 				| QuarterKind::Halles
 				| QuarterKind::Bourse
 				| QuarterKind::IronHall

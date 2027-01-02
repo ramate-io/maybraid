@@ -1,0 +1,117 @@
+//! A through passage and a cross court divide each block into four plots.
+//! The same addresses drive distant outlines and inhabited interiors.
+use super::*;
+use bevy_math::vec3 as v;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Housing {
+	ShopLane,
+	RentalCourt,
+	PalmRow,
+}
+
+impl Housing {
+	/// A street silhouette for distant views.
+	pub fn skyline(self, seed: u32) -> Quarter {
+		self.build(seed, true)
+	}
+
+	pub(super) fn build(self, seed: u32, distant: bool) -> Quarter {
+		let mut q = Quarter::default();
+		q.block(v(0., -1.6, 0.), v(48., 3.2, 64.), Finish::StreetFlags.tint(0xc8976a));
+		// Narrow thresholds extend beyond the structural pad onto the road.
+		for z in [-33.5, 33.5] {
+			q.block(v(0., -0.56, z), v(4.6, 1.12, 3.4), flagstone(0xc6946b));
+		}
+		if self == Self::PalmRow {
+			modern::loom::row(&mut q, seed, distant);
+		} else {
+			hollow::block::build(&mut q, self, seed, distant);
+		}
+		if distant {
+			for side in [-1., 1.] {
+				for z in [-29., 29.] {
+					q.trees.push(v(side * 5., 0., z));
+				}
+				q.trees.push(v(side * 20., 0., 0.));
+			}
+			for (i, p) in std::mem::take(&mut q.trees).into_iter().enumerate() {
+				let h = SeededHash::new(seed.wrapping_add(i as u32));
+				let rise = 4.3 + h.unit(50) * 2.7;
+				q.block(p + Vec3::Y * (rise * 0.5), v(0.44, rise, 0.44), 0x5b3b29);
+				for j in 0..3 {
+					let a = j as f32 * 2.1 + h.unit(49) * 3.;
+					let tint = if i % 4 == 1 {
+						[0xc78686, 0xf4c9b3, 0xffdec7]
+					} else {
+						[0x527f50, 0x92b15a, 0xb6c66b]
+					};
+					q.ball(
+						p + v(a.sin() * 1.56, rise + j as f32 * 0.77, a.cos() * 1.56),
+						v(2.45, 1.73, 2.35),
+						tint[j],
+					);
+				}
+			}
+			return q;
+		}
+		q.public_walk = Some([v(0., 0., 29.), v(0., 0., -29.)]);
+		for side in [-1., 1.] {
+			q.block(v(side * 2.55, 0.009, 0.), v(0.18, 0.018, 64.), glaze(0x276766));
+			for z in [-29., 29.] {
+				q.trees.push(v(side * 5., 0., z));
+			}
+			let at = v(side * 13., 0., 0.);
+			q.section(at, side * FRAC_PI_2, |q| match self {
+				Self::ShopLane => {
+					bazaar::booth_front(q, SeededHash::new(seed), (seed % 4) as usize)
+				}
+				Self::RentalCourt => textiles::rack(q, 0x2b7991),
+				Self::PalmRow => {
+					q.cylinder(Vec3::Y * 0.25, 1.92, 0.5, flagstone(0xb68161));
+					q.cylinder(Vec3::Y * 0.5, 1.68, 0.06, Finish::Pool.tint(0x216353));
+				}
+			});
+			q.trees.push(v(side * 20., 0., 0.));
+		}
+		q
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+	#[test]
+	fn through_passage_survives_furnishing() -> anyhow::Result<()> {
+		for kind in [Housing::ShopLane, Housing::RentalCourt, Housing::PalmRow] {
+			for seed in [0, 42, 73, u32::MAX] {
+				let mut q = Quarter::generate(QuarterKind::Housing(kind), seed);
+				let outlines = kind.skyline(seed);
+				assert!(outlines.parts.len() < q.parts.len());
+				assert!(outlines.hollow.is_none() && outlines.court.is_none());
+				if let Some(homes) = q.hollow.take() {
+					assert!(homes.rooms().count() >= 12);
+					for room in homes.rooms() {
+						q.parts.extend(homes.detail(room).parts);
+					}
+				} else {
+					let towers = q.court.take().ok_or_else(|| {
+						anyhow::anyhow!("missing towers for {kind:?} seed {seed}")
+					})?;
+					assert!(towers.floors().count() >= 16);
+					for room in towers.floors() {
+						q.parts.extend(towers.detail(room).parts);
+					}
+				}
+				let survey = survey::Survey::new(q.parts);
+				for z in -70..=70 {
+					for x in [-1.15, 0., 1.15] {
+						let p = v(x, 0., z as f32 * 0.5);
+						assert!(survey.step(p).is_some(), "{kind:?} {seed} {p:?}");
+					}
+				}
+			}
+		}
+		Ok(())
+	}
+}

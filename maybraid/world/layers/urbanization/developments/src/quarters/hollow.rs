@@ -4,6 +4,7 @@
 use super::*;
 use crate::{OldCityMarket, SiteGround};
 use bevy_math::{vec2, vec3 as v, Vec2, Vec3Swizzles};
+pub(super) mod block;
 #[cfg(test)]
 mod checks;
 pub(super) mod chime;

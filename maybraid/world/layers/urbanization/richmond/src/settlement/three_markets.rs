@@ -4,9 +4,10 @@ use super::*;
 use crate::built::{Connectivity, DistrictSite, SettlementCell};
 use procedural_common::SeededHash;
 use urbanization_developments::quarters::{
-	Frontage, MarketCourt, MarketPlot, MarketSquare, QuarterSite,
+	Frontage, MarketCourt, MarketPlot, MarketSquare, QuarterSite, Strip,
 };
 
+mod blocks;
 mod plan;
 use plan::{Plan, Route};
 
@@ -120,7 +121,7 @@ pub(super) fn fit<G: RichmondGround>(
 			});
 		}
 	}
-	works.streets(&plan, &levels, ground, seed)?;
+	works.streets(&plan, &levels, ground, seed, &mut markets)?;
 	let anchor = markets.remove(0);
 	let support = PadComplex::from(&PadPlan { height: levels[0], forms: works.forms });
 	let mut result = Settlement::single(anchor);
@@ -137,13 +138,21 @@ fn point(at: Vec2, y: f32) -> Vec3 {
 	vec3(at.x, y, at.y)
 }
 
+struct Reach {
+	path: Vec<Vec3>,
+	width: f32,
+	route: Route,
+	salt: u32,
+}
+
 impl Works {
-	fn streets(
+	fn streets<G: RichmondGround>(
 		&mut self,
 		plan: &Plan,
 		levels: &[f32],
 		ground: &mut impl SiteGround,
 		seed: u32,
+		developments: &mut Vec<RichmondDevelopment<G>>,
 	) -> Option<()> {
 		let mut nodes = Vec::new();
 		for &p in &plan.nodes {
@@ -157,10 +166,19 @@ impl Works {
 			};
 			nodes.push(point(p, y));
 		}
-		let mut lots = Vec::new();
+		// Lift the junction before a high landing. All its incident
+		// streets must use the same revised height.
+		for edge in &plan.edges {
+			let a = nodes[edge.a];
+			let b = nodes[edge.b];
+			let rise = 0.115 * a.xz().distance(b.xz());
+			nodes[edge.a].y = a.y.max(b.y - rise);
+			nodes[edge.b].y = b.y.max(a.y - rise);
+		}
+		let mut roads = Vec::new();
 		for (index, edge) in plan.edges.iter().enumerate() {
 			let (a, b) = (nodes[edge.a], nodes[edge.b]);
-			let dir = (b - a).xz().normalize();
+
 			let length = a.xz().distance(b.xz());
 			let width = match edge.route {
 				Route::Avenue => 4.5,
@@ -179,6 +197,14 @@ impl Works {
 				}
 				path.push(v);
 			}
+			// Ease troughs without cutting into the original surface.
+			let max_rise = length / steps as f32 * 0.16;
+			for k in 1..steps {
+				path[k].y = path[k].y.max(path[k - 1].y - max_rise);
+			}
+			for k in (1..steps).rev() {
+				path[k].y = path[k].y.max(path[k + 1].y - max_rise);
+			}
 			let pad = PadPlan::graded_polyline(
 				&path.iter().map(|v| v.xz()).collect::<Vec<_>>(),
 				&path.iter().map(|v| v.y).collect::<Vec<_>>(),
@@ -193,6 +219,16 @@ impl Works {
 				self.clearings.push(Rect::from_corners(p.xz(), q.xz()).inflate(width + 0.6));
 			}
 			let salt = seed.wrapping_add(index as u32 * 4051);
+			roads.push(Reach { path, width, route: edge.route, salt });
+		}
+		let occupied = blocks::fit(plan, &roads, ground, developments);
+		let mut lots = Vec::new();
+		for road in roads {
+			let Reach { path, width, route, salt } = road;
+			let steps = path.len() - 1;
+			let (a, b) = (path[0], path[steps]);
+			let dir = (b - a).xz().normalize();
+			let length = a.xz().distance(b.xz());
 			let site = frame(
 				a.midpoint(b).xz(),
 				path.iter().map(|p| p.y).fold(f32::INFINITY, f32::min),
@@ -214,34 +250,22 @@ impl Works {
 					let road = path[k].lerp(path[k + 1], u.fract());
 					let (trade, score) = plan.influence(road.xz());
 					let dense = (score
-						+ match edge.route {
+						+ match route {
 							Route::Avenue => 0.22,
 							Route::Street => 0.,
 							Route::Lane => -0.24,
 						})
 					.clamp(0., 1.);
 					along += 11.6 + (1. - dense) * lot.unit(13) * 6.;
-					if lot.unit(7) > 0.29 + 0.78 * dense {
+					if lot.unit(7) > 0.22 + 0.49 * dense {
 						continue;
 					}
 					let setback = 8. + (1. - dense) * lot.unit(12) * 4.;
 					let pos = road.xz() + normal * (setback + width - 0.25);
-					if plan.poles.iter().any(|p| {
-						let d = (*p - pos).abs();
-						d.x < 61. && d.y < 122.
-					}) || lots.iter().any(|c: &Vec2| c.distance_squared(pos) < 11.5 * 11.5)
+					let lot_bounds = Strip { p: pos, dir, half: Vec2::splat(6.) };
+					if occupied.iter().any(|b| b.hits(lot_bounds))
+						|| lots.iter().any(|c: &Vec2| c.distance_squared(pos) < 11.5 * 11.5)
 					{
-						continue;
-					}
-					if plan.edges.iter().any(|other| {
-						if other.a == edge.a && other.b == edge.b {
-							return false;
-						}
-						let base = nodes[other.a].xz();
-						let delta = nodes[other.b].xz() - base;
-						let t = ((pos - base).dot(delta) / delta.length_squared()).clamp(0., 1.);
-						(base + delta * t).distance_squared(pos) < 13. * 13.
-					}) {
 						continue;
 					}
 					if (height(ground, pos)? - road.y).abs() > 4.5 {
@@ -260,11 +284,7 @@ impl Works {
 					}
 					self.forms.extend(pad.forms);
 					lots.push(pos);
-					let levels = if lot.unit(1) < 0.105 {
-						0
-					} else {
-						1 + (dense * dense * 4.6 + lot.unit(2) * 1.45) as u32
-					};
+					let levels = if lot.unit(1) < 0.26 + dense * 0.53 { 0 } else { 1 };
 					plots.push(MarketPlot::Front(Frontage {
 						at: point(pos, road.y) - origin,
 						yaw,
@@ -290,3 +310,6 @@ impl Works {
 		Some(())
 	}
 }
+
+#[cfg(test)]
+mod tests;

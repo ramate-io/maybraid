@@ -185,12 +185,13 @@ impl<G> Settlement<G> {
 			.chain(self.links.iter().filter_map(|link| link.grade.as_ref().map(|pad| &pad.complex)))
 	}
 
-	/// Production quarters are axis aligned. Leave the ease open to planting.
+	/// Enclose oblique foundations while leaving the ease open to planting.
 	pub fn clearings(&self) -> impl Iterator<Item = Rect> + '_ {
 		let sites = self.members().filter_map(|member| {
 			let RichmondDevelopment::Quarter { plan, .. } = member else { return None };
-			let half = StreetAxis::from_yaw(plan.yaw)
-				.extent(PadParams::market().flatten_half(plan.kind.reservation()));
+			let half = PadParams::market().flatten_half(plan.kind.reservation());
+			let (sin, cos) = plan.yaw.sin_cos();
+			let half = half * cos.abs() + Vec2::new(half.y, half.x) * sin.abs();
 			Some(Rect::from_center_size(plan.center, half * 2.))
 		});
 		sites

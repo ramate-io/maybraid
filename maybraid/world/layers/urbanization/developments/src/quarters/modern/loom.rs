@@ -452,3 +452,61 @@ pub(super) fn boulevard(q: &mut Quarter, h: SeededHash) {
 	}
 	q.court = Some(Box::new(catalog));
 }
+
+/// Two pairs of Palm Court houses share a cross street. Use the ordinary
+/// tower catalog so stairs, floor openings and room demand stay aligned.
+pub(in crate::quarters) fn row(q: &mut Quarter, seed: u32, distant: bool) {
+	let mut catalog = CourtPlan::default();
+	catalog.boulevard = true;
+	let h = SeededHash::new(seed);
+	for (i, side) in [-1., 1.].into_iter().enumerate() {
+		for (j, end) in [-1., 1.].into_iter().enumerate() {
+			let key = (i * 2 + j) as u32;
+			let t = Tower {
+				at: vec3(side * 13., 0.02, end * 16.),
+				yaw: -side * FRAC_PI_2,
+				dye: [JADE, MADDER, INDIGO, 0xb38358][(h.unit(10 + key) * 3.99) as usize],
+				phase: h.unit(key + 20),
+				levels: 4 + (h.unit(key + 40) * 5.) as u8,
+				kind: if h.unit(key + 55) < 0.32 { Kind::Studio } else { Kind::Home },
+				trade: key as u8,
+			};
+			if !distant {
+				catalog.add(q, t);
+				continue;
+			}
+			let height = STOREY * f32::from(t.levels);
+			q.section(t.at, t.yaw, |q| {
+				q.block(Vec3::Y * height * 0.5, vec3(20., height, 12.4), LIME);
+				housing::CourtHouse {
+					floors: usize::from(t.levels),
+					accent: t.dye,
+					phase: t.phase * TAU,
+				}
+				.build(q);
+				for sign in [-1., 1.] {
+					q.block(
+						vec3(0., height * 0.5, 6.22 * sign),
+						vec3(19.8, height * 0.99, 0.12),
+						SHADE,
+					);
+					q.block(
+						vec3(10. * sign, height * 0.5, 0.),
+						vec3(0.18, height * 0.99, 12.4),
+						SHADE,
+					);
+					for level in 1..t.levels {
+						q.block(
+							vec3(0., level as f32 * STOREY, 6.35 * sign),
+							vec3(20., 0.64, 0.75),
+							t.dye,
+						);
+					}
+				}
+			});
+		}
+	}
+	if !distant {
+		q.court = Some(Box::new(catalog));
+	}
+}

@@ -4,6 +4,35 @@ The [Richmond hierarchy](README.md#hierarchy) describes transport networks, sett
 
 See the [proposed settlement catalog](settlement-catalog.md) for standalone sites, eight moderate families and four large cities, using Crossmarket as the moderate reference and Three Markets as the first large performance study.
 
+## Three Markets
+
+[Three Markets](richmond/src/settlement/three_markets.rs) is an opt-in Discovery study on a hillside centered at X −9,720 and Z 18,680. The 1,960 m square reservation protects room for a transition back to countryside. An overlapping authored site takes priority. Leave `MAYBRAID_THREE_MARKETS` unset for ordinary Discovery selection.
+
+On the standard Discovery terrain, run the [west-to-east walk](../../../agent/scripts/discovery-three-markets.jsonl) with a fresh save. The walk starts outside the cloth market and crosses the weighing square and food market before leaving by the eastern road.
+
+```sh
+export MAYBRAID_SAVES="$(mktemp -d)" MAYBRAID_AGENT_EXCLUSIVE=1
+export MAYBRAID_ASSETS="$PWD/maybraid/assets" MAYBRAID_SKY_PHASE=0.56 MAYBRAID_CANOPY_SHADOWS=proxy
+export MAYBRAID_THREE_MARKETS=42 MAYBRAID_FULLSCREEN=1 MAYBRAID_SHADOWS=low
+export MAYBRAID_AGENT_DIAGNOSTICS=1 MAYBRAID_DISTRICT_LOG=1
+export MAYBRAID_VISUAL_STYLE=sharp MAYBRAID_VSYNC=off
+cargo run --locked --release -p maybraid --bin maybraid -- \
+  --start-at=-10611,18492.607 \
+  --agent-script maybraid/agent/scripts/discovery-three-markets.jsonl \
+  --agent-events "$MAYBRAID_SAVES/events.jsonl" --agent-quit
+```
+
+On a 3840 × 2160 display, Sharp draws 3D at 1920 × 1080 and presents it with a full-resolution UI. Native draws directly to the fullscreen window. Borderless fullscreen follows the display even when `MAYBRAID_RESOLUTION` requests a smaller window. Check the active target in the log before comparing runs.
+
+### How the city grows
+
+- The [street plan](richmond/src/settlement/three_markets/plan.rs) varies market positions, turns and relative demand. Try layout seeds 42, 43 and 44 to favor wholesale, cloth and food respectively. The terrain stays fixed. The recorded waypoints apply only to layout 42.
+- Six market developments share three squares. The [block fitter](richmond/src/settlement/three_markets/blocks.rs) claims complete developments along avenues first, then side streets and lanes. A block meets its street at the height of the entrance. Projecting its footprint onto both sets of axes keeps angled blocks clear of one another and the street network. Water and excess relief at the corners veto a site.
+- Seed 42 has 62 shop lanes, 56 rental courts and 20 Palm rows. [Shop lanes and courts](developments/src/quarters/hollow/block.rs) share River Hollow’s stairs and room selection, Dusk Chime timber houses and regional shop styles. Market booths and textile racks occupy the cross courts. [Palm rows](developments/src/quarters/modern/loom.rs) group four towers of four to eight floors around a common walk. Liminal cells fill remaining gaps with small shops, benches, stalls, fountains and planting.
+- [Streaming](../../lib/src/quarters.rs) uses one mesh per distant housing block. At 79 m from its center the block becomes eligible for the full structure, collision, planting and residents. On departure it keeps that detail through 105 m. Floor demand follows the existing River Hollow and Palm Court plans. The nearest pending cell wins each frame. Material owners accumulate the bounds of all their batches, including newly admitted rooms, so camera and shadow passes can skip whole groups safely.
+
+The regular 48 × 64 m housing footprint and abrupt changes in detail remain visible, especially from above. The study tests circulation inside one settlement. Regional roads and general placement of large cities remain separate work.
+
 ## Two scales of placement
 
 Like [Chico’s forest recipes](../vegetation/chico/src/recipe.rs), Richmond selects a composition before generating detailed geometry. [Settlement](richmond/src/settlement.rs) owns a primary [Richmond development](richmond/src/developments.rs), zero or more neighbors and a path to each neighbor. Bourse and Iron Hall expose compatible street entrances at both ends. The Saffron Exchange has two raised causeways. Ring Hall has a single entrance facing local +Z. The other ten quarter types currently stand alone.

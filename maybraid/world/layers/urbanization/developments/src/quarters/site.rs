@@ -19,6 +19,7 @@ impl QuarterKind {
 	pub fn street_entrance(self, positive_z: bool) -> Option<Vec2> {
 		let sign = if positive_z { 1. } else { -1. };
 		match self {
+			Self::Housing(_) => Some(Vec2::new(0., sign * 31.8)),
 			Self::Bourse => Some(Vec2::new(0., sign * 36.5)),
 			Self::IronHall => Some(Vec2::new(-1.4, sign * 36.5)),
 			Self::Halles if positive_z => Some(Vec2::new(0., 32.)),
@@ -30,6 +31,7 @@ impl QuarterKind {
 	/// Half extents of the main structure used to set the street datum.
 	pub fn foundation(self) -> Vec2 {
 		match self {
+			Self::Housing(_) => Vec2::new(24., 32.),
 			Self::Halles | Self::Bourse | Self::IronHall => Vec2::new(32., 39.),
 			Self::Fold => Vec2::splat(71.),
 			Self::Choir => Vec2::splat(64.),
@@ -60,6 +62,7 @@ impl QuarterKind {
 			| Self::PalmCourt
 			| Self::LoomGate
 			| Self::BlackWeir
+			| Self::Housing(_)
 			| Self::OldCity => self.foundation(),
 		}
 	}
