@@ -13,6 +13,8 @@ pub enum Housing {
 	Alley(i8),
 	/// Attached rows with offset passages. Same signed terrace datum as Alley.
 	Medina(i8),
+	/// Hillside development of the Crown of the Ridge.
+	Crown(CrownBlock),
 }
 
 impl Housing {
@@ -29,11 +31,15 @@ impl Housing {
 	pub fn rear_rise(self) -> f32 {
 		match self {
 			Self::Alley(dm) | Self::Medina(dm) => f32::from(dm.clamp(-13, 13)) * 0.1,
+			Self::Crown(block) => block.rise(),
 			_ => 0.,
 		}
 	}
 
 	pub fn half_depth(self) -> f32 {
+		if let Self::Crown(block) = self {
+			return block.half().y;
+		}
 		if self == Self::Arcade {
 			16.
 		} else {
@@ -47,6 +53,9 @@ impl Housing {
 	}
 
 	pub(super) fn build(self, seed: u32, distant: bool) -> Quarter {
+		if let Self::Crown(block) = self {
+			return block.build(seed, distant);
+		}
 		if let Self::Medina(_) = self {
 			return hollow::medina::build(seed, self.rear_rise(), distant);
 		}
@@ -104,7 +113,9 @@ impl Housing {
 				Self::ShopLane | Self::Arcade => {
 					bazaar::booth_front(q, SeededHash::new(seed), (seed % 4) as usize)
 				}
-				Self::RentalCourt | Self::Alley(_) | Self::Medina(_) => textiles::rack(q, 0x2b7991),
+				Self::RentalCourt | Self::Alley(_) | Self::Medina(_) | Self::Crown(_) => {
+					textiles::rack(q, 0x2b7991)
+				}
 				Self::PalmRow => {
 					q.cylinder(Vec3::Y * 0.25, 1.92, 0.5, flagstone(0xb68161));
 					q.cylinder(Vec3::Y * 0.5, 1.68, 0.06, Finish::Pool.tint(0x216353));

@@ -15,6 +15,11 @@ pub use courts::{
 	Commons, Frontage, MarketCourt, MarketPlot, MarketSquare, Outbuilding, Outlying, Promenade,
 	Verge,
 };
+mod crown;
+pub use crown::{
+	segment_distance, CrownBlock, CrownForm, CrownInfill, CrownPlan, CrownRamp, CrownRoute,
+	CrownSpan, CrownStyle, CrownTerrace, CrownWay, CrownWorks, InfillKind, WayKind, CROWN_STOREY,
+};
 mod eclipse;
 mod fold;
 mod furniture;
@@ -260,6 +265,8 @@ pub struct Quarter {
 	pub hollow: Option<HollowPlan>,
 	pub waterfront: Option<Waterfront>,
 	pub river_house: Option<RiverHouse>,
+	/// Smooth collision ramps beneath the thin treads of hillside flights.
+	pub ramps: Vec<CrownRamp>,
 	origin: Vec3,
 	rotation: Quat,
 }

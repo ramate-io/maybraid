@@ -1,6 +1,7 @@
 //! Loom Gate. The unequal pylons and double row of palms retain the
 //! footprint of the pedestrian court. Woven runners shade the walk.
 use super::*;
+pub(in crate::quarters) mod crown;
 mod interior;
 pub(in crate::quarters) mod plan;
 mod rooms;

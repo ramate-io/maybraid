@@ -264,3 +264,8 @@ impl Tower {
 		});
 	}
 }
+
+/// One climbable drum for reuse outside the precinct. The door faces +Z.
+pub(super) fn lone(q: &mut Quarter, levels: u32, crown: SunCrown, main: bool, hash: SeededHash) {
+	Tower { levels, crown, main }.build(q, hash);
+}
