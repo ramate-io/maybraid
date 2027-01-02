@@ -62,11 +62,12 @@ pub(crate) fn pose(
 		Has<Downed>,
 		Option<&Health>,
 		Option<&Children>,
+		Option<&player::PlayerLook>,
 	)>,
 	visuals: Query<&Children, With<CharacterRoot>>,
 	mut models: Query<(&Transform, &mut KinAnimated)>,
 ) {
-	for (mut user, control, status, handler, busy, down, hp, children) in &mut users {
+	for (mut user, control, status, handler, busy, down, hp, children, look) in &mut users {
 		let active = matches!(handler, Some(EquippedItemHandler::Melee(_)))
 			&& !busy && !down
 			&& !hp.is_some_and(|h| h.is_dead());
@@ -99,7 +100,27 @@ pub(crate) fn pose(
 		if sample.is_none() && !status.is_some_and(|s| s.is_frozen()) {
 			*guard = Guard { blades: *blades, ..default() };
 			if let Some((_, kin)) = &mut model {
-				let hands = kin.carry(blades.map(|b| b.is_some()));
+				let occupied = blades.map(|b| b.is_some());
+				let mut hands = kin.carry(occupied);
+				if let Some(look) = look.filter(|l| l.first_person) {
+					// A lowered tip disappears below the first-person frustum.
+					// Raise only occupied hands at rest. LT still uses the same
+					// world-space contact sweep and reach as third person.
+					for (i, hand) in hands.iter_mut().enumerate() {
+						if occupied[i] {
+							let side = [1., -1.][i];
+							let pitch = Quat::from_rotation_x(-look.pitch);
+							let mut eye = kin.sight_origin();
+							eye.z = 0.;
+							let depth = kin.weapon_anchor().z.max(0.23);
+							hand.translation =
+								eye + pitch * Vec3::new(side * depth * 0.72, -depth * 0.53, depth);
+							hand.rotation = pitch
+								* Quat::from_rotation_x(0.72)
+								* Quat::from_rotation_z(-side * 0.25);
+						}
+					}
+				}
 				kin.wield(hands[0], hands[1], Quat::IDENTITY);
 				guard.carry = Some(hands.map(|mut s| {
 					s.translation = frame.transform_point(s.translation);

@@ -10,7 +10,7 @@ use bevy::prelude::*;
 use bevy::scene::prelude::{bsn, Scene};
 
 use crate::icons::maybraid::SpinningIcon;
-use crate::theme::{LOADING_STACK_GAP, RIVER_GOLD, RIVER_PAPER, RIVER_TITLE};
+use crate::theme::{LOADING_STACK_GAP, RIVER_PAPER, RIVER_TITLE};
 use bevy::text::FontSourceTemplate;
 
 /// Marker on the stacked loading chrome.
@@ -37,12 +37,7 @@ impl LoadingStack {
 					justify_content: JustifyContent::Center, align_items: AlignItems::Center,
 				}
 				Pickable::IGNORE
-				Children [
-					~{SpinningIcon {radians_per_sec: 0.22}}
-					ImageNode { image: "menu/inventory/sunmark.png", color: RIVER_GOLD }
-					Node {width: percent(18),height: percent(18)}
-					Pickable::IGNORE
-				]
+				~{SpinningIcon {radians_per_sec: 0.095}}
 			}),
 			Box::new(bsn! {
 				~{Text::new("Maybraid")}

@@ -288,8 +288,8 @@ pub(super) fn aim_hands(
 		// the clavicle slide the last few centimetres instead of locking
 		// the elbow or stretching either arm segment.
 		let reach = axis.length();
-		let glide =
-			if chest.is_some() { (reach - 0.94 * (a + b)).clamp(0., 0.12 * (a + b)) } else { 0. };
+		let limit = if chest.is_some() { 0.12 } else { 0.05 };
+		let glide = (reach - 0.94 * (a + b)).clamp(0., limit * (a + b));
 		let shoulder = shoulder + dir * glide;
 		let distance = (reach - glide).clamp((a - b).abs() + 1e-6, a + b - 1e-6);
 		let along = (a * a - b * b + distance * distance) / (2. * distance);

@@ -8,11 +8,13 @@ use bevy::prelude::*;
 
 use super::hud_menu::HudMenu;
 use crate::single_select::text_menu::TextMenu;
-use crate::theme::{RIVER_INK, RIVER_MIST, RIVER_PAPER};
+use crate::theme::{RIVER_FOCUS, RIVER_GOLD, RIVER_MIST, RIVER_PAPER};
 
 /// Ring size and easing. Inventory and the gallery share this flattened carousel.
 #[derive(Component, Clone, Copy, Debug, PartialEq)]
 pub struct RotaryLayout {
+	/// Stand full figures in a line. Only compact item cards can overlap.
+	pub standing: bool,
 	pub radius: f32,
 	pub front_offset: f32,
 	pub min_scale: f32,
@@ -25,6 +27,7 @@ pub struct RotaryLayout {
 impl RotaryLayout {
 	/// Inventory drawer carousel (flattened ring in the pick pane).
 	pub const INVENTORY: Self = Self {
+		standing: false,
 		radius: 228.0,
 		front_offset: 14.0,
 		min_scale: 0.62,
@@ -42,7 +45,14 @@ impl RotaryLayout {
 
 	/// Same inventory motion, with a standing portrait slot instead of a 56px icon.
 	pub fn with_standing_portraits(self) -> Self {
-		Self { card_width: 288.0, card_height: 415.0, radius: 340.0, front_offset: -14.0, ..self }
+		Self {
+			standing: true,
+			card_width: 288.0,
+			card_height: 415.0,
+			radius: 288.0,
+			front_offset: -14.0,
+			..self
+		}
 	}
 
 	/// Larger inventory cards for character-creation / Starter Kit, where the
@@ -73,6 +83,12 @@ impl RotaryLayout {
 	}
 
 	pub fn angle(self, ordinal: usize, selected: usize, count: usize) -> f32 {
+		if self.standing && count > 1 {
+			// Signed slots relative to the selected portrait, wrapped at the
+			// far end of the roster. The neighbours stay one card away.
+			let offset = (ordinal + count - selected % count) % count;
+			return if offset > count / 2 { offset as f32 - count as f32 } else { offset as f32 };
+		}
 		let count = self.ring_count(count);
 		if count < 2 {
 			return 0.0;
@@ -81,7 +97,11 @@ impl RotaryLayout {
 	}
 
 	pub fn x(self, angle: f32) -> f32 {
-		angle.sin() * self.radius
+		if self.standing {
+			angle * self.radius
+		} else {
+			angle.sin() * self.radius
+		}
 	}
 
 	pub fn y(self, angle: f32) -> f32 {
@@ -89,6 +109,9 @@ impl RotaryLayout {
 	}
 
 	pub fn scale(self, angle: f32) -> f32 {
+		if self.standing {
+			return (1. - 0.28 * angle.abs()).clamp(self.min_scale, 1.);
+		}
 		self.min_scale + (angle.cos() + 1.0) * self.scale_span
 	}
 
@@ -250,7 +273,14 @@ impl RotaryMotion {
 		dt: f32,
 	) {
 		let alpha = layout.ease_alpha(dt);
-		self.step_angle(layout.angle(ordinal, selected, count), alpha);
+		let target = layout.angle(ordinal, selected, count);
+		if layout.standing {
+			// Never slide a wrapped card across the selected portrait.
+			let delta = target - self.angle;
+			self.angle += delta * if delta.abs() > 1.5 { 1. } else { alpha };
+		} else {
+			self.step_angle(target, alpha);
+		}
 		self.step_scale(layout.scale_for(ordinal, selected, count), alpha);
 	}
 }
@@ -294,7 +324,7 @@ impl RotaryCaption {
 
 	pub fn paint(self, selected: bool) -> (Color, Color) {
 		if selected {
-			(RIVER_PAPER, RIVER_INK)
+			(RIVER_FOCUS, RIVER_GOLD)
 		} else {
 			(Color::NONE, RIVER_MIST)
 		}
@@ -316,13 +346,20 @@ pub fn animate_rotary_cards(
 	layouts: Query<&RotaryLayout>,
 	hud: Query<&HudMenu>,
 	text: Query<&TextMenu>,
-	mut cards: Query<(Entity, &mut RotaryCard, &mut RotaryMotion, &mut UiTransform, &mut ZIndex)>,
+	mut cards: Query<(
+		Entity,
+		&mut RotaryCard,
+		&mut RotaryMotion,
+		&mut UiTransform,
+		&mut ZIndex,
+		&mut Visibility,
+	)>,
 	mut labels: Query<(Entity, &mut RotaryCaption, &Children, &mut BackgroundColor)>,
 	caption_groups: Query<&Children, With<RotaryCaptionGroup>>,
 	mut captions: Query<&mut TextColor, With<RotaryCaptionText>>,
 ) {
 	let dt = time.delta_secs();
-	for (entity, mut card, mut motion, mut transform, mut z_index) in &mut cards {
+	for (entity, mut card, mut motion, mut transform, mut z_index, mut visibility) in &mut cards {
 		let Some(menu) = card.bind_menu(entity, &child_of, &layouts) else {
 			continue;
 		};
@@ -333,6 +370,13 @@ pub fn animate_rotary_cards(
 			continue;
 		};
 		motion.ease_to(*layout, card.ordinal, selected, card.count, dt);
+		if layout.standing {
+			visibility.set_if_neq(if motion.angle.abs() > 1.45 {
+				Visibility::Hidden
+			} else {
+				Visibility::Inherited
+			});
+		}
 		layout.apply_transform(&mut transform, &mut z_index, motion.angle, motion.scale);
 	}
 	for (entity, mut label, children, mut background) in &mut labels {
@@ -379,6 +423,20 @@ mod tests {
 		motion.step_angle(std::f32::consts::TAU - 0.1, 1.0);
 		assert!(motion.angle < 0.0, "should wrap backward, got {}", motion.angle);
 		assert!((layout.angle(0, 1, 3) + layout.angle(1, 0, 3)).abs() < 0.001);
+	}
+
+	#[test]
+	fn large_rosters_have_one_neighbour_on_each_side_even_at_wrap() {
+		let layout = RotaryLayout::INVENTORY.with_standing_portraits();
+		for selected in 0..9 {
+			let mut visible: Vec<_> = (0..9)
+				.map(|i| layout.angle(i, selected, 9))
+				.filter(|x| x.abs() <= 1.45)
+				.collect();
+			visible.sort_by(f32::total_cmp);
+			assert_eq!(visible, [-1., 0., 1.]);
+			assert!(layout.x(1.) >= layout.card_width);
+		}
 	}
 
 	#[test]

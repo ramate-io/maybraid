@@ -372,11 +372,11 @@ pub fn sync_hover_tiles(
 		}
 		if live {
 			node.border = UiRect::all(Val::Px(TILE_BORDER));
-			*border = BorderColor::all(if tile.preserve_fill { RIVER_PAPER } else { Color::NONE });
+			*border = BorderColor::all(if tile.preserve_fill { RIVER_PAPER } else { RIVER_GOLD });
 			if !tile.preserve_fill {
-				background.0 = RIVER_PAPER;
+				background.0 = crate::theme::RIVER_FOCUS;
 			}
-			recolor_tile_captions(entity, RIVER_INK, &children, &mut captions);
+			recolor_tile_captions(entity, RIVER_GOLD, &children, &mut captions);
 			continue;
 		}
 		recolor_tile_captions(entity, tile.face, &children, &mut captions);
@@ -466,7 +466,7 @@ mod tests {
 
 	use super::{sync_hover_tiles, tile_caption, tile_grid_columns, tile_node, HoverTile};
 	use crate::controls::hud_menu::{HudMenu, HudMenuItem};
-	use crate::theme::{PANEL_TILE_COLUMNS, RIVER_INK, RIVER_PAPER};
+	use crate::theme::{PANEL_TILE_COLUMNS, RIVER_FOCUS, RIVER_GOLD, RIVER_PAPER};
 
 	#[test]
 	fn short_caption_unchanged() {
@@ -499,12 +499,18 @@ mod tests {
 			))
 			.id();
 		world.run_system_once(sync_hover_tiles)?;
-		assert_eq!(world.get::<BackgroundColor>(tile).map(|color| color.0), Some(RIVER_PAPER));
+		assert_eq!(
+			world.get::<BackgroundColor>(tile).map(|color| color.0),
+			Some(crate::theme::RIVER_FOCUS)
+		);
 
 		world.entity_mut(tile).insert(bevy::ui::Pressed);
 		world.entity_mut(tile).insert(bevy::picking::hover::Hovered(false));
 		world.run_system_once(sync_hover_tiles)?;
-		assert_eq!(world.get::<BackgroundColor>(tile).map(|color| color.0), Some(RIVER_PAPER));
+		assert_eq!(
+			world.get::<BackgroundColor>(tile).map(|color| color.0),
+			Some(crate::theme::RIVER_FOCUS)
+		);
 
 		world.entity_mut(tile).remove::<bevy::ui::Pressed>();
 		world.run_system_once(sync_hover_tiles)?;
@@ -513,7 +519,7 @@ mod tests {
 	}
 
 	#[test]
-	fn focused_tile_has_high_contrast_ink_on_paper() {
+	fn focused_tile_has_high_contrast_gold_on_teal() {
 		let mut world = World::new();
 		let menu = world.spawn(HudMenu { selected: 1, item_count: 2 }).id();
 		let idle = world
@@ -536,12 +542,12 @@ mod tests {
 			.id();
 		world.run_system_once(sync_hover_tiles).expect("hover");
 		assert_eq!(world.get::<BackgroundColor>(idle).expect("idle").0, Color::NONE);
-		assert_eq!(world.get::<BackgroundColor>(focused).expect("focused").0, RIVER_PAPER);
+		assert_eq!(world.get::<BackgroundColor>(focused).expect("focused").0, RIVER_FOCUS);
 		assert_eq!(world.get::<BorderColor>(idle).expect("idle border").top, Color::NONE);
 		let luminance = |c: Color| {
 			let rgb = c.to_linear();
 			0.2126 * rgb.red + 0.7152 * rgb.green + 0.0722 * rgb.blue
 		};
-		assert!((luminance(RIVER_PAPER) + 0.05) / (luminance(RIVER_INK) + 0.05) >= 7.0);
+		assert!((luminance(RIVER_GOLD) + 0.05) / (luminance(RIVER_FOCUS) + 0.05) >= 7.0);
 	}
 }

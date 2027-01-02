@@ -276,6 +276,7 @@ impl Plugin for CharacterScreenPlugin {
 			.add_observer(on_menu_activate)
 			.add_observer(on_menu_focus)
 			.add_observer(on_short_text_change)
+			.add_systems(Update, release_face_focus.in_set(CharacterHudSystems::Input))
 			.add_systems(Update, discover_menu_item_icons.in_set(ItemIconSystems::Discover))
 			.add_systems(
 				Update,
@@ -1438,6 +1439,47 @@ fn on_menu_activate(
 	}
 }
 
+/// Name fields and overlay launchers have no MenuButton payload, so
+/// emit_hud_focus cannot send a MenuFocus for them. A close-up must
+/// still end when the selected row becomes one of these.
+fn release_face_focus(
+	panels: Query<(Entity, &HudMenu), (With<CharacterPanelViewport>, Changed<HudMenu>)>,
+	buttons: Query<&HudMenuItem, With<MenuButton<MenuEvent>>>,
+	menu_state: Res<CharacterMenuState>,
+	mut events: MessageWriter<CharacterMenuEvent<MenuEvent>>,
+) {
+	for (entity, panel) in &panels {
+		if !buttons.iter().any(|item| item.menu == entity && item.index == panel.selected) {
+			events.write(CharacterMenuEvent::CameraFocus(menu_state.0.body_preview_focus()));
+		}
+	}
+}
+
+#[test]
+fn returning_to_the_name_field_releases_the_face_camera() {
+	let mut app = App::new();
+	app.init_resource::<CharacterMenuState>()
+		.add_message::<CharacterMenuEvent<MenuEvent>>()
+		.add_systems(Update, release_face_focus);
+	let menu = app
+		.world_mut()
+		.spawn((CharacterPanelViewport, HudMenu { selected: 1, item_count: 2 }))
+		.id();
+	app.world_mut().spawn((
+		HudMenuItem { index: 1, menu },
+		MenuButton(MenuEvent::Cycle(character_creation_menus::CharacterField::Nose, 1)),
+	));
+	app.update();
+	assert!(app.world().resource::<Messages<CharacterMenuEvent<MenuEvent>>>().is_empty());
+	app.world_mut().get_mut::<HudMenu>(menu).unwrap().selected = 0;
+	app.update();
+	let body = app.world().resource::<CharacterMenuState>().0.body_preview_focus();
+	let mut events = app.world_mut().resource_mut::<Messages<CharacterMenuEvent<MenuEvent>>>();
+	assert!(
+		matches!(events.drain().next(),Some(CharacterMenuEvent::CameraFocus(focus)) if focus==body)
+	);
+}
+
 fn on_menu_focus(
 	focus: On<MenuFocus<MenuEvent>>,
 	menu_state: Res<CharacterMenuState>,
@@ -1447,9 +1489,13 @@ fn on_menu_focus(
 	if screens.is_empty() {
 		return;
 	}
-	if let Some(camera) = menu_state.0.camera_focus_for_event(focus.event().choice) {
-		menu_events.write(CharacterMenuEvent::CameraFocus(camera));
-	}
+	// Rows without a socket (name, swatches, body sliders) must release
+	// the previous face close-up as soon as focus leaves that control.
+	let camera = menu_state
+		.0
+		.camera_focus_for_event(focus.event().choice)
+		.unwrap_or_else(|| menu_state.0.body_preview_focus());
+	menu_events.write(CharacterMenuEvent::CameraFocus(camera));
 }
 
 fn on_short_text_change(

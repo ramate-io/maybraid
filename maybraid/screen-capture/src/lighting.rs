@@ -31,7 +31,7 @@ pub struct CaptureDirectionalLight {
 
 impl CaptureLighting {
 	pub const fn studio() -> Self {
-		Self { preset: CaptureLightingPreset::Studio, revision: 1 }
+		Self { preset: CaptureLightingPreset::Studio, revision: 2 }
 	}
 
 	pub const fn neutral() -> Self {
@@ -70,8 +70,12 @@ impl CaptureLightingPreset {
 
 	fn spawn_specs(self, origin: Vec3) -> Vec<(DirectionalLight, Transform)> {
 		match self {
+			// Editor icon cameras can arrive on the frame the gallery cameras
+			// retire. A shadowed key can then reach the render world without
+			// a cascade for the new view. Studio thumbnails need only the fill
+			// and directional shading.
 			Self::Studio => vec![
-				directional(10000.0, [-PI / 4.0, PI / 4.0, 0.0], origin, true),
+				directional(10000.0, [-PI / 4.0, PI / 4.0, 0.0], origin, false),
 				directional(500.0, [PI / 4.0, -PI / 4.0, 0.0], origin, false),
 			],
 			Self::Neutral => {
@@ -127,6 +131,13 @@ mod tests {
 	use super::*;
 
 	#[test]
+	fn transient_studio_views_need_no_shadow_cascades() {
+		let lights = CaptureLighting::studio().spawn_specs(Vec3::ZERO);
+		assert_eq!(lights.len(), 2);
+		assert!(lights.iter().all(|(key, _)| !key.shadow_maps_enabled));
+	}
+
+	#[test]
 	fn world_preset_changes_cache_key() -> anyhow::Result<()> {
 		let studio = CaptureLighting::studio();
 		let world = CaptureLighting::world(
@@ -134,7 +145,7 @@ mod tests {
 			CaptureDirectionalLight::new(400.0, [0.6, -0.3, 0.0]),
 		);
 		assert_ne!(studio.cache_fragment(), world.cache_fragment());
-		assert_ne!(studio.with_revision(2).cache_fragment(), studio.cache_fragment());
+		assert_ne!(studio.with_revision(1).cache_fragment(), studio.cache_fragment());
 		Ok(())
 	}
 }

@@ -12,9 +12,9 @@ use bevy::ui_widgets::Button;
 
 use crate::controls::focus::{first_focus_tag, paint_focus_tag, FocusTag};
 use crate::theme::{
-	BARLOW_SEMIBOLD, COLUMN_BOTTOM, COLUMN_INSET, CORNER_BOTTOM, CORNER_INSET, FOCUS_TAG_PAD_X,
-	FOCUS_TAG_PAD_Y, FOCUS_TAG_RADIUS, HEADER_FONT_SIZE, HEADER_MARGIN_BOTTOM, ITEM_FONT_SIZE,
-	ITEM_ROW_GAP, RIVER_GOLD, RIVER_MIST, RIVER_PAPER, RIVER_TITLE,
+	BARLOW_SEMIBOLD, COLUMN_BOTTOM, COLUMN_INSET, CORNER_BOTTOM, CORNER_INSET, HEADER_FONT_SIZE,
+	HEADER_MARGIN_BOTTOM, ITEM_FONT_SIZE, ITEM_ROW_GAP, RIVER_GOLD, RIVER_MIST, RIVER_PAPER,
+	RIVER_TITLE,
 };
 use crate::{MenuNav, MenuNavImpulse};
 
@@ -136,18 +136,13 @@ impl TextMenuItem {
 			Pickable::IGNORE
 		})];
 		let children: Vec<Box<dyn Scene>> = vec![Box::new(bsn! {
-			~{tag}
-			Node {
-				padding: UiRect::axes(px(FOCUS_TAG_PAD_X), px(FOCUS_TAG_PAD_Y)),
-				border_radius: BorderRadius::all(px(FOCUS_TAG_RADIUS)),
-				justify_content: JustifyContent::Center,
-				align_items: AlignItems::Center,
-				flex_shrink: 0.0,
-			}
-			BackgroundColor(Color::NONE)
-			Pickable::IGNORE
-			Children [ {label_children} ]
-		})];
+					~{tag}
+					~{FocusTag::node()}
+		~{FocusTag::rule(false,false)}
+		BackgroundColor(Color::NONE)
+					Pickable::IGNORE
+					Children [ {label_children} ]
+				})];
 		bsn! {
 			Button
 			~{bevy::picking::hover::Hovered::default()}
@@ -655,7 +650,7 @@ pub fn sync_text_menu_item_colors(
 	locked: Query<(), With<MenuItemLocked>>,
 	tags: Query<(), With<FocusTag>>,
 	children: Query<&Children>,
-	mut backgrounds: Query<&mut BackgroundColor, With<FocusTag>>,
+	mut backgrounds: Query<(&mut BackgroundColor, &mut BorderColor), With<FocusTag>>,
 	mut colors: Query<&mut TextColor>,
 ) {
 	for (entity, item, item_children) in &items {

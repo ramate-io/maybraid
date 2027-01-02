@@ -17,7 +17,7 @@ use crate::modal::{MenuModal, MenuModalDismiss, MenuModalId, MenuModalLayer, Men
 use crate::single_select::{KeyboardMenuNav, TextMenuInputLock};
 use crate::theme::{
 	menu_list_panel_node, menu_region_wash, HEADER_FONT_SIZE, PANEL_CHIP_GAP, PANEL_ITEM_FONT_SIZE,
-	PANEL_ROW_GAP, PANEL_VALUE_FONT_SIZE, RIVER_INK, RIVER_MIST, RIVER_PAPER,
+	PANEL_ROW_GAP, PANEL_VALUE_FONT_SIZE, RIVER_GOLD, RIVER_MIST, RIVER_PAPER,
 };
 use crate::ScopedMenuSession;
 use crate::{MenuNav, MenuNavImpulse};
@@ -171,8 +171,8 @@ fn spawn_short_text_line(
 	value: &str,
 	editing: bool,
 ) {
-	let face = if editing { RIVER_INK } else { RIVER_PAPER };
-	let value_face = if editing { RIVER_INK } else { RIVER_MIST };
+	let face = if editing { RIVER_GOLD } else { RIVER_PAPER };
+	let value_face = if editing { RIVER_GOLD } else { RIVER_MIST };
 	parent
 		.spawn((
 			Text::new(menu_display_name(label)),
@@ -1200,17 +1200,17 @@ pub fn sync_short_text_pad_focus(
 			}
 			let focused = item.index == menu.selected;
 			if let Ok(mut outline) = outlines.get_mut(entity) {
-				outline.color = if focused { RIVER_INK } else { Color::NONE };
+				outline.color = if focused { RIVER_GOLD } else { Color::NONE };
 			}
 			if let Ok(mut background) = backgrounds.get_mut(entity) {
-				background.0 = if focused { RIVER_PAPER } else { Color::NONE };
+				background.0 = if focused { crate::theme::RIVER_FOCUS } else { Color::NONE };
 			}
 			let Ok(row_children) = children.get(entity) else {
 				continue;
 			};
 			for child in row_children {
 				if let Ok(mut color) = colors.get_mut(*child) {
-					color.0 = if focused { RIVER_INK } else { RIVER_PAPER };
+					color.0 = if focused { RIVER_GOLD } else { RIVER_PAPER };
 				}
 			}
 		}
@@ -1223,7 +1223,7 @@ pub fn sync_short_text_focus_tags(
 	tags: Query<(), With<FocusTag>>,
 	tag_idle: Query<&FocusTag>,
 	children: Query<&Children>,
-	mut backgrounds: Query<&mut BackgroundColor, With<FocusTag>>,
+	mut backgrounds: Query<(&mut BackgroundColor, &mut BorderColor), With<FocusTag>>,
 	mut colors: Query<&mut TextColor>,
 ) {
 	for (field, item, row_children) in &fields {

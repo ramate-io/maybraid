@@ -40,7 +40,8 @@ struct Reach {
 	center: Vec3,
 	spread: f32,
 	eye: Vec3,
-	portrait: (Vec3, f32),
+	portrait: (Vec3, Vec3),
+	body_bounds: (Vec3, Vec3),
 }
 
 impl Reach {
@@ -52,17 +53,21 @@ impl Reach {
 		let mut nose = head.z;
 		let mut min = head;
 		let mut max = head;
+		let mut low = head;
+		let mut high = head;
 		if let (Some(Float32x3(points)), Some(Uint8x4(ids))) =
 			(mesh.attribute(Mesh::ATTRIBUTE_POSITION), mesh.attribute(super::gpu::IDS))
 		{
 			let mut sample = |i: usize| {
 				let [_, y, z] = points[i];
+				let p = Vec3::from_array(points[i]);
+				low = low.min(p);
+				high = high.max(p);
 				match ids[i][0] {
 					0 | 1 | 18 if (shoulder.y - 0.21..=shoulder.y + 0.035).contains(&y) => {
 						front = front.max(z)
 					}
-					2 => {
-						let p = Vec3::from_array(points[i]);
+					2 | 17 => {
 						min = min.min(p);
 						max = max.max(p);
 						nose = nose.max(z);
@@ -80,23 +85,21 @@ impl Reach {
 		}
 		let spread =
 			((binding.pivots[9].x - binding.pivots[12].x).abs() * 0.5 - 0.09).clamp(0., 0.17);
+		// A projecting muzzle and a barrel cannot share the centre line.
+		// Bias the grip toward the trigger shoulder and clear the lower jaw.
 		let center = Vec3::new(
-			-0.014,
-			(shoulder.y - 0.035 - spread * 0.56).clamp(0.32, 0.67),
-			(front + 0.076).clamp(0.149, 0.47),
+			-0.014 - spread * 0.52,
+			(shoulder.y - 0.035 - spread * 0.44).clamp(0.32, 0.67),
+			(front + 0.076 + spread * 0.40).max(0.149),
 		);
 		let eye = Vec3::new(0., head.y + 0.096, (nose + 0.015).max(center.z - 0.06));
-		let span = max - min;
-		let portrait = (
-			Vec3::new((max.x + min.x) * 0.5, (max.y + min.y) * 0.5, max.z - 0.06),
-			(span.x.max(span.y) * 1.8).clamp(0.49, 1.15),
-		);
-		Self { center, spread, eye, portrait }
+		Self { center, spread, eye, portrait: (min, max), body_bounds: (low, high) }
 	}
 	fn blade(&self, mut grip: Transform) -> Transform {
 		grip.translation.y += self.center.y - 0.557;
+		// Keep even the inside of a cross cut in front of the breastplate.
 		grip.translation.z += self.center.z - 0.149;
-		grip.translation.x *= 1. + self.spread * 5.;
+		grip.translation.x *= 1. + self.spread * 6.;
 		grip
 	}
 }
@@ -115,12 +118,22 @@ pub struct KinAnimated {
 }
 
 impl KinAnimated {
-	/// Center and camera distance for a 45 degree editor portrait, in model units.
-	pub fn portrait(&self) -> (Vec3, f32) {
-		self.reach.portrait
+	/// Extents of the visible, fitted skin in bind space. A fixed frame
+	/// avoids following each gesture or breath of the preview animation.
+	pub fn preview_bounds(&self, head: bool) -> (Vec3, Vec3) {
+		if head && (self.reach.portrait.1 - self.reach.portrait.0).length_squared() > 0.001 {
+			self.reach.portrait
+		} else {
+			self.reach.body_bounds
+		}
 	}
 	pub fn weapon_anchor(&self) -> Vec3 {
 		self.reach.center
+	}
+	/// Larger hands need more room between the trigger and forward grip.
+	/// Keep the optic at authored size when it is viewed through the sight.
+	pub fn firearm_scale(&self) -> f32 {
+		1. + self.reach.spread * 3.5
 	}
 	pub fn sight_origin(&self) -> Vec3 {
 		self.reach.eye
@@ -313,6 +326,25 @@ pub(super) fn publish(
 			}
 			if let Some(HandPose::Gun(targets) | HandPose::Melee { targets, .. }) = hands {
 				pose::aim_hands(&mut posed, &binding.pivots, targets, chest);
+				if arms_only && chest.is_none() {
+					// The same gun is held by very different sized hands.
+					// Size the first-person sleeves around the actual sockets,
+					// independent of the world-space scale of the wearer.
+					let scale = (1.65
+						/ root.affine().transform_vector3(Vec3::Y).length().max(0.01))
+					.min(1.) / (1. + state.reach.spread * 5.);
+					for (start, target) in [(9, targets[0]), (12, targets[1])] {
+						let wrist = posed[start + 2].transform_point3(binding.pivots[start + 2]);
+						let resize = Mat4::from_scale_rotation_translation(
+							Vec3::splat(scale),
+							Quat::IDENTITY,
+							target.translation - wrist * scale,
+						);
+						for joint in &mut posed[start..start + 3] {
+							*joint = resize * *joint;
+						}
+					}
+				}
 			}
 			staging.extend_from_slice(&posed);
 		} else {
@@ -361,7 +393,10 @@ mod tests {
 			.with_inserted_indices(Indices::U32(vec![0, 1, 2]));
 		assert!(binding.attach(&mut mesh));
 		let fit = Reach::measure(&mesh, &binding);
-		assert!((0.35..0.4).contains(&fit.center.z));
+		assert!((0.42..0.46).contains(&fit.center.z));
+		assert!(fit.center.x < -0.08);
+		assert_eq!(fit.body_bounds.1.z, 0.46);
+		assert_eq!(fit.portrait.1.y, 1.0);
 		assert!(fit.eye.z > 0.46);
 		let wrist = fit.blade(Transform::from_xyz(-0.16, 0.5, 0.14)).translation;
 		assert!(wrist.z > 0.3 && wrist.x < -0.25);

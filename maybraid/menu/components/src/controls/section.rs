@@ -81,7 +81,7 @@ pub fn sync_hud_focus_tags(
 	tags: Query<(), With<FocusTag>>,
 	tag_idle: Query<&FocusTag>,
 	children: Query<&Children>,
-	mut backgrounds: Query<&mut BackgroundColor, With<FocusTag>>,
+	mut backgrounds: Query<(&mut BackgroundColor, &mut BorderColor), With<FocusTag>>,
 	mut colors: Query<&mut TextColor>,
 ) {
 	for (row_children, item, key, hovered, pressed) in &rows {
