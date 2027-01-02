@@ -1,0 +1,57 @@
+# Nine Locks: enter a merchant house from the Forebay quay, climb to its loft and return.
+# A one-loft house keeps a guard across the unused flight, so an overshoot at the stair head stays on the way down.
+# Quay Y 528.24, loft Y 531.06.
+# Requires MAYBRAID_NINE_LOCKS=2 and MAYBRAID_AGENT_DIAGNOSTICS=1.
+{"cmd":"start","xz":[14692.94,-7254.26]}
+{"cmd":"console","line":"diagnostics health 1000000"}
+{"cmd":"console","line":"sky noon"}
+{"cmd":"wait","secs":20}
+{"cmd":"teleport","xz":[14692.94,-7254.26],"y":528.36}
+{"cmd":"wait","secs":3}
+{"cmd":"scenario","name":"discovery-nine-locks-loft","mark":"start"}
+{"cmd":"console","line":"diagnostics view 2.364693 -0.14"}
+{"cmd":"goto","xz":[14691.19,-7252.48],"radius":0.25,"timeout":14,"sprint":false}
+{"cmd":"wait","secs":0.3}
+{"cmd":"console","line":"diagnostics view 2.363389 -0.14"}
+{"cmd":"goto","xz":[14689.81,-7251.08],"radius":0.25,"timeout":13,"sprint":false}
+{"cmd":"wait","secs":0.3}
+{"cmd":"console","line":"diagnostics view -2.349921 -0.14"}
+{"cmd":"goto","xz":[14693.82,-7247.12],"radius":0.25,"timeout":16,"sprint":false}
+{"cmd":"wait","secs":0.3}
+{"cmd":"console","line":"diagnostics view 2.362872 -0.14"}
+{"cmd":"goto","xz":[14687.87,-7241.09],"radius":0.25,"timeout":18,"sprint":false}
+{"cmd":"wait","secs":0.3}
+{"cmd":"console","line":"diagnostics view 0.790985 -0.14"}
+{"cmd":"goto","xz":[14686.97,-7241.98],"radius":0.25,"timeout":13,"sprint":false}
+{"cmd":"wait","secs":0.3}
+{"cmd":"console","line":"diagnostics view -0.778720 -0.14"}
+{"cmd":"goto","xz":[14692.92,-7248.01],"radius":0.25,"timeout":18,"sprint":false}
+{"cmd":"wait","secs":0.3}
+{"cmd":"console","line":"diagnostics view 0.792411 -0.14"}
+{"cmd":"goto","xz":[14689.33,-7251.55],"radius":0.25,"timeout":15,"sprint":false}
+{"cmd":"wait","secs":0.3}
+{"cmd":"wait","secs":1.5}
+{"cmd":"console","line":"diagnostics view -2.349182 -0.14"}
+{"cmd":"goto","xz":[14692.92,-7248.01],"radius":0.25,"timeout":15,"sprint":false}
+{"cmd":"wait","secs":0.3}
+{"cmd":"console","line":"diagnostics view 2.362872 -0.14"}
+{"cmd":"goto","xz":[14686.97,-7241.98],"radius":0.25,"timeout":18,"sprint":false}
+{"cmd":"wait","secs":0.3}
+{"cmd":"console","line":"diagnostics view -2.350608 -0.14"}
+{"cmd":"goto","xz":[14687.87,-7241.09],"radius":0.25,"timeout":13,"sprint":false}
+{"cmd":"wait","secs":0.3}
+{"cmd":"console","line":"diagnostics view -0.778720 -0.14"}
+{"cmd":"goto","xz":[14693.82,-7247.12],"radius":0.25,"timeout":18,"sprint":false}
+{"cmd":"wait","secs":0.3}
+{"cmd":"console","line":"diagnostics view 0.791672 -0.14"}
+{"cmd":"goto","xz":[14689.81,-7251.08],"radius":0.25,"timeout":16,"sprint":false}
+{"cmd":"wait","secs":0.3}
+{"cmd":"console","line":"diagnostics view -0.778204 -0.14"}
+{"cmd":"goto","xz":[14691.19,-7252.48],"radius":0.25,"timeout":13,"sprint":false}
+{"cmd":"wait","secs":0.3}
+{"cmd":"console","line":"diagnostics view -0.776900 -0.14"}
+{"cmd":"goto","xz":[14692.94,-7254.26],"radius":0.25,"timeout":14,"sprint":false}
+{"cmd":"wait","secs":0.3}
+{"cmd":"wait","secs":1}
+{"cmd":"scenario","name":"discovery-nine-locks-loft","mark":"end"}
+{"cmd":"quit"}

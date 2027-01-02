@@ -19,6 +19,10 @@ pub(super) enum Plan {
 
 impl Plan {
 	pub(super) fn for_home(h: Home, k: SeededHash) -> Self {
+		// A house with a rear exit keeps that wall clear.
+		if h.alley.is_some() {
+			return Self::Switchback;
+		}
 		// Reserve seven full treads across the back plus both landings.
 		if h.loft_count.is_some() && 2. * h.a >= EDGE + EXIT + 7. * 0.52 && k.unit(710) < 0.48 {
 			Self::Corner

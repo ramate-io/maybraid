@@ -60,6 +60,10 @@ The 48 × 32 m arcade keeps two facing rows of four homes, their rooms, a market
 
 In the central 500 m square on seed 42, the development reservations cover 57.7% of the land. To reproduce this measure, clip each rotated development rectangle to the square and sum its area. Use the quarter reservation, including its yards, and exclude street and liminal cells. The first development’s larger HCSG search bounds would count the entire settlement. The study tests circulation inside one settlement. Regional roads and general placement of large cities remain separate work.
 
+## Nine Locks
+
+[Nine Locks](nine-locks.md) is a second opt-in study on a Discovery river reach. Set `MAYBRAID_NINE_LOCKS` to an even seed for the island-and-basin plan or an odd seed for the long riverfront.
+
 ## Two scales of placement
 
 Like [Chico’s forest recipes](../vegetation/chico/src/recipe.rs), Richmond selects a composition before generating detailed geometry. [Settlement](richmond/src/settlement.rs) owns a primary [Richmond development](richmond/src/developments.rs), zero or more neighbors and a path to each neighbor. Bourse and Iron Hall expose compatible street entrances at both ends. The Saffron Exchange has two raised causeways. Ring Hall has a single entrance facing local +Z. The other ten quarter types currently stand alone.

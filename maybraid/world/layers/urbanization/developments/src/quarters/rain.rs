@@ -62,6 +62,13 @@ impl Bank {
 
 impl OrraPlan {
 	pub const LIMIT: usize = 8;
+
+	/// Local X of the four head races where they meet the front edge at Z -46.
+	pub fn races(seed: u32) -> [f32; 4] {
+		let plan = Self(seed);
+		let outer = |i| 26. + plan.bank(i).head * 0.55;
+		[-outer(0), -3.89, 3.89, outer(1)]
+	}
 	fn bank(&self, id: u8) -> Bank {
 		let h = SeededHash::new(self.0);
 		let key = 13 * id as u32;

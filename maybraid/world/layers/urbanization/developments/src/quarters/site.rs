@@ -43,7 +43,7 @@ impl QuarterKind {
 	/// Half extents of the main structure used to set the street datum.
 	pub fn foundation(self) -> Vec2 {
 		match self {
-			Self::Housing(h) => Vec2::new(24., h.half_depth()),
+			Self::Housing(h) => Vec2::new(h.half_width(), h.half_depth()),
 			Self::Halles | Self::Bourse | Self::IronHall => Vec2::new(32., 39.),
 			Self::Fold => Vec2::splat(71.),
 			Self::Choir => Vec2::splat(64.),

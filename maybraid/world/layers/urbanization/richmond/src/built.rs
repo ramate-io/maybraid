@@ -78,6 +78,8 @@ pub enum Connectivity {
 	Footpaths(std::sync::Arc<[Vec<Vec3>]>),
 	Street { path: [Vec3; 4] },
 	Perimeter(urbanization_developments::quarters::Promenade),
+	/// Canals, locks, bridges and feeders in the cell's local frame.
+	Waterworks(std::sync::Arc<urbanization_developments::quarters::Waterworks>),
 }
 
 #[derive(bevy::prelude::Component, Clone, Debug)]
@@ -154,6 +156,7 @@ impl DistrictSite {
 				q.pave_avenue(&local, *half_width);
 			}
 			SettlementCell::Connectivity(Connectivity::Perimeter(walk)) => walk.build(&mut q),
+			SettlementCell::Connectivity(Connectivity::Waterworks(works)) => works.build(&mut q),
 			SettlementCell::Connectivity(Connectivity::Footpaths(trails)) => {
 				let origin = Vec3::new(self.0.center.x, self.0.pad.height, self.0.center.y);
 				let inverse = self.transform().rotation.inverse();
@@ -199,6 +202,9 @@ impl DistrictSite {
 			SettlementCell::Connectivity(
 				Connectivity::Perimeter(_) | Connectivity::Footpaths(_),
 			) => (p.distance(self.0.center), 700.),
+			SettlementCell::Connectivity(Connectivity::Waterworks(works)) => {
+				((p.distance(self.0.center) - works.extent()).max(0.), 700.)
+			}
 			SettlementCell::Development => (p.distance(self.0.center), 700.),
 			SettlementCell::Liminal(_) => (p.distance(self.0.center), 530.),
 			SettlementCell::Connectivity(Connectivity::Street { path }) => {

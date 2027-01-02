@@ -332,7 +332,8 @@ fn settlement_keeps_internal_links_walkable_without_either_market() -> anyhow::R
 				SettlementCell::Connectivity(
 					crate::built::Connectivity::Perimeter(_)
 					| crate::built::Connectivity::Footpaths(_)
-					| crate::built::Connectivity::Avenue { .. },
+					| crate::built::Connectivity::Avenue { .. }
+					| crate::built::Connectivity::Waterworks(_),
 				) => {
 					anyhow::bail!("unexpected connection in a market block")
 				}

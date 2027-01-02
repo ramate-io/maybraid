@@ -38,6 +38,13 @@ pub struct Bank {
 	seed: u32,
 }
 
+impl Bank {
+	/// Seat the mill on a bank that a larger plan has already fitted.
+	pub fn at(at: Vec3, seed: u32) -> Self {
+		Self { at, seed }
+	}
+}
+
 impl Development for DyeHouse {
 	type Plan = Bank;
 

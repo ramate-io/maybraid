@@ -46,6 +46,9 @@ pub use bourse::{OverhangPlan, Wing};
 pub use choir::{HornSkin, PodSkin, VesperPlan, VesperRoom};
 pub use eclipse::{sky_profile, EclipseHall, EclipsePlan, EclipseRoom};
 pub use fold::{FoldPlan, FoldRoom, FoldSkin};
+pub use hollow::{
+	CanalBlock, CanalForm, Feeder, Margin, MarginKind, Pound, Span, SpanKind, Waterworks,
+};
 pub use hollow::{HollowPlan, HollowRoom, RiverHouse, Waterfront};
 pub use meridian::{port_veil, Hull, MeridianPlan, MeridianVault, PortRoom, PORT_EAVE};
 pub use modern::loom::{CourtDeck, CourtPlan, CourtRoom};
