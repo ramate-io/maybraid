@@ -180,6 +180,25 @@ impl WeirPlan {
 		plan
 	}
 
+	/// Local X of the two bank streets, which run from Z -74 to Z 70.
+	pub fn streets(&self) -> [f32; 2] {
+		self.streets
+	}
+
+	/// Local Z of the footbridges across the millrace.
+	pub fn crossings(&self) -> [f32; 5] {
+		self.crossings
+	}
+
+	/// Height of the quays and streets above the datum.
+	pub const QUAY: f32 = QUAY;
+	/// Lip of the highest spillway step, behind the headworks.
+	pub const HEAD: Vec3 = Vec3::new(0., 8.28, -38.4);
+	/// Tail of the millrace where it leaves the lower quays.
+	pub const TAIL: Vec3 = Vec3::new(0., 0.08, 68.5);
+	/// Half width of the millrace.
+	pub const RACE: f32 = 3.5;
+
 	fn link(&mut self, route: Route, a: usize, b: usize, level: u8) {
 		for id in [a, b] {
 			self.plots[id].top = self.plots[id].top.max(level);

@@ -1,0 +1,50 @@
+# Nine Locks feeder crossing: climb the south stair to the upper towpath, walk above the cross road,
+# return and pass beneath the same arch in both directions. Ground Y 524.64, towpath Y 534.30.
+# Requires MAYBRAID_NINE_LOCKS=2 and MAYBRAID_AGENT_DIAGNOSTICS=1.
+{"cmd":"start","xz":[14556.555,-7550.856]}
+{"cmd":"console","line":"diagnostics health 1000000"}
+{"cmd":"console","line":"sky noon"}
+{"cmd":"wait","secs":20}
+{"cmd":"teleport","xz":[14556.555,-7550.856],"y":524.76}
+{"cmd":"wait","secs":3}
+{"cmd":"scenario","name":"discovery-nine-locks-feeder","mark":"start"}
+{"cmd":"console","line":"diagnostics view -0.778691 -0.14"}
+{"cmd":"goto","xz":[14561.471,-7555.839],"radius":0.5,"timeout":17,"sprint":false}
+{"cmd":"console","line":"diagnostics view 0.792105 -0.14"}
+{"cmd":"goto","xz":[14554.78,-7562.441],"radius":0.5,"timeout":18,"sprint":false}
+{"cmd":"console","line":"diagnostics view -0.383489 -0.14"}
+{"cmd":"goto","xz":[14556.2,-7565.96],"radius":0.5,"timeout":15,"sprint":false}
+{"cmd":"console","line":"diagnostics view 0.792421 -0.14"}
+{"cmd":"goto","xz":[14541.86,-7580.1],"radius":0.5,"timeout":25,"sprint":false}
+{"cmd":"console","line":"diagnostics view 0.790093 -0.14"}
+{"cmd":"goto","xz":[14540.79,-7581.16],"radius":0.5,"timeout":13,"sprint":false}
+{"cmd":"console","line":"diagnostics view -0.779749 -0.14"}
+{"cmd":"goto","xz":[14542.55,-7582.94],"radius":0.5,"timeout":14,"sprint":false}
+{"cmd":"console","line":"diagnostics view -2.349498 -0.14"}
+{"cmd":"goto","xz":[14560.346,-7565.381],"radius":0.5,"timeout":29,"sprint":false}
+{"cmd":"goto","xz":[14578.141,-7547.822],"radius":0.5,"timeout":29,"sprint":false}
+{"cmd":"wait","secs":1}
+{"cmd":"console","line":"diagnostics view 0.792095 -0.14"}
+{"cmd":"goto","xz":[14560.346,-7565.381],"radius":0.5,"timeout":29,"sprint":false}
+{"cmd":"goto","xz":[14542.55,-7582.94],"radius":0.5,"timeout":29,"sprint":false}
+{"cmd":"console","line":"diagnostics view 2.361844 -0.14"}
+{"cmd":"goto","xz":[14540.79,-7581.16],"radius":0.5,"timeout":14,"sprint":false}
+{"cmd":"console","line":"diagnostics view -2.351500 -0.14"}
+{"cmd":"goto","xz":[14541.86,-7580.1],"radius":0.5,"timeout":13,"sprint":false}
+{"cmd":"console","line":"diagnostics view -2.349172 -0.14"}
+{"cmd":"goto","xz":[14556.2,-7565.96],"radius":0.5,"timeout":25,"sprint":false}
+{"cmd":"console","line":"diagnostics view 2.758104 -0.14"}
+{"cmd":"goto","xz":[14554.78,-7562.441],"radius":0.5,"timeout":15,"sprint":false}
+{"cmd":"console","line":"diagnostics view -2.349488 -0.14"}
+{"cmd":"goto","xz":[14561.471,-7555.839],"radius":0.5,"timeout":18,"sprint":false}
+{"cmd":"console","line":"diagnostics view -0.778691 -0.14"}
+{"cmd":"goto","xz":[14567.792,-7562.245],"radius":0.5,"timeout":18,"sprint":false}
+{"cmd":"console","line":"diagnostics view -0.778691 -0.14"}
+{"cmd":"goto","xz":[14579.03,-7573.634],"radius":0.5,"timeout":23,"sprint":false}
+{"cmd":"console","line":"diagnostics view 2.362901 -0.14"}
+{"cmd":"goto","xz":[14567.792,-7562.245],"radius":0.5,"timeout":23,"sprint":false}
+{"cmd":"console","line":"diagnostics view 2.362901 -0.14"}
+{"cmd":"goto","xz":[14561.471,-7555.839],"radius":0.5,"timeout":18,"sprint":false}
+{"cmd":"wait","secs":1}
+{"cmd":"scenario","name":"discovery-nine-locks-feeder","mark":"end"}
+{"cmd":"quit"}

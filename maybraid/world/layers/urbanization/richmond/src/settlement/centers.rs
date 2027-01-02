@@ -50,6 +50,17 @@ impl<G: RichmondGround> hcsg::GenerationScheme for Settlement<G> {
 	}
 
 	fn build_with_id(cx: &mut GenerationContext, id: Id) -> Option<(Self, Aabb3d)> {
+		if id == Id::from_cell(nine_locks::reservation()) {
+			let config = cx.get::<DevelopmentConfig>(Id::Universal)?;
+			let authored = cx.get::<crate::AuthoredDevelopments>(Id::Universal).unwrap_or_default();
+			if let Some((cell, seed)) = crate::developments::site::city_site(&config, &authored)
+				.filter(|(cell, _)| *cell == nine_locks::reservation())
+			{
+				let bounds = crate::column_bounds(cell);
+				let mut ground = GroundCells::<G>::generate(cx, bounds);
+				return nine_locks::fit(seed, &mut ground).map(|city| (city, bounds));
+			}
+		}
 		if id == Id::from_cell(three_markets::reservation()) {
 			let config = cx.get::<DevelopmentConfig>(Id::Universal)?;
 			let authored = cx.get::<crate::AuthoredDevelopments>(Id::Universal).unwrap_or_default();

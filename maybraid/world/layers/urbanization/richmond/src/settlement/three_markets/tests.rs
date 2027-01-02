@@ -34,6 +34,7 @@ fn seeded_blocks_have_clear_street_access() -> anyhow::Result<()> {
 				Housing::Arcade => 3,
 				Housing::Alley(_) => 4,
 				Housing::Medina(_) => 5,
+				Housing::Canal(_) => anyhow::bail!("canal block in Three Markets"),
 			}] += 1;
 			let (sin, cos) = site.0.yaw.sin_cos();
 			let axis = Vec2::new(sin, cos);

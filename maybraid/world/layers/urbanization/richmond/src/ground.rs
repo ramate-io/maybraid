@@ -36,6 +36,11 @@ pub trait GroundCell {
 
 	/// Whether the cell's water overlaps `bounds`.
 	fn hydro_overlaps(&self, bounds: Bounds2) -> bool;
+
+	/// Free water surface where the column at `(x, z)` is wet.
+	fn water_surface_at(&self, _x: f32, _z: f32) -> Option<f32> {
+		None
+	}
 }
 
 impl GroundCell for Terrain {
@@ -49,6 +54,17 @@ impl GroundCell for Terrain {
 
 	fn hydro_overlaps(&self, bounds: Bounds2) -> bool {
 		hydro_overlaps_xz(&self.marazion_fills, bounds)
+	}
+
+	fn water_surface_at(&self, x: f32, z: f32) -> Option<f32> {
+		let level = self
+			.marazion_fills
+			.iter()
+			.filter(|fill| fill.inside_horizontal(x, z))
+			.map(|fill| fill.surface_level_at(x, z))
+			.filter(|w| w.is_finite())
+			.reduce(f32::max)?;
+		(level > self.composed_height_at(x, z)).then_some(level)
 	}
 }
 
@@ -108,6 +124,16 @@ impl<G: RichmondGround> SiteGround for GroundCells<G> {
 				x >= bounds.min.x && x <= bounds.max.x && z >= bounds.min.z && z <= bounds.max.z
 			})
 			.map(|cell| cell.composed_height_at(x, z))
+	}
+
+	fn water_surface_at(&mut self, x: f32, z: f32) -> Option<f32> {
+		self.cells
+			.iter()
+			.find(|cell| {
+				let bounds = cell.bounds();
+				x >= bounds.min.x && x <= bounds.max.x && z >= bounds.min.z && z <= bounds.max.z
+			})
+			.and_then(|cell| cell.water_surface_at(x, z))
 	}
 
 	fn hydro_overlaps(&mut self, pad: &PadPlan) -> bool {

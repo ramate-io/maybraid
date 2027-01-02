@@ -11,6 +11,10 @@ pub(super) mod chime;
 mod confluence;
 mod house;
 pub(super) mod lanes;
+mod locks;
+pub use locks::{
+	CanalBlock, CanalForm, Feeder, Margin, MarginKind, Pound, Span, SpanKind, Waterworks,
+};
 mod lodge;
 pub(super) mod medina;
 pub(super) mod pebble;

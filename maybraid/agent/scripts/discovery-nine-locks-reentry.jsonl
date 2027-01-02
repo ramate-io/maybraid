@@ -1,0 +1,35 @@
+# Nine Locks streaming re-entry: enter the merchant house, leave the streaming radius, return and enter again.
+# Requires MAYBRAID_NINE_LOCKS=2 and MAYBRAID_AGENT_DIAGNOSTICS=1.
+# With MAYBRAID_DISTRICT_LOG=1 the same block is admitted twice with the same seed.
+{"cmd":"start","xz":[14383.12,-7517.65]}
+{"cmd":"console","line":"diagnostics health 1000000"}
+{"cmd":"console","line":"sky noon"}
+{"cmd":"wait","secs":20}
+{"cmd":"teleport","xz":[14383.12,-7517.65],"y":524.76}
+{"cmd":"wait","secs":3}
+{"cmd":"scenario","name":"discovery-nine-locks-reentry","mark":"start"}
+{"cmd":"console","line":"diagnostics view -0.782359 -0.14"}
+{"cmd":"goto","xz":[14384.76,-7519.3],"radius":0.3,"timeout":14,"sprint":false}
+{"cmd":"console","line":"diagnostics view -0.777765 -0.14"}
+{"cmd":"goto","xz":[14386.06,-7520.62],"radius":0.3,"timeout":13,"sprint":false}
+{"cmd":"console","line":"diagnostics view 2.363828 -0.14"}
+{"cmd":"goto","xz":[14384.76,-7519.3],"radius":0.3,"timeout":13,"sprint":false}
+{"cmd":"console","line":"diagnostics view 2.359234 -0.14"}
+{"cmd":"goto","xz":[14383.12,-7517.65],"radius":0.3,"timeout":14,"sprint":false}
+{"cmd":"teleport","xz":[13482.635,-8469.984]}
+{"cmd":"wait","secs":15}
+{"cmd":"teleport","xz":[14383.12,-7517.65],"y":524.76}
+{"cmd":"wait","secs":15}
+{"cmd":"teleport","xz":[14383.12,-7517.65],"y":524.76}
+{"cmd":"wait","secs":3}
+{"cmd":"console","line":"diagnostics view -0.782359 -0.14"}
+{"cmd":"goto","xz":[14384.76,-7519.3],"radius":0.3,"timeout":14,"sprint":false}
+{"cmd":"console","line":"diagnostics view -0.777765 -0.14"}
+{"cmd":"goto","xz":[14386.06,-7520.62],"radius":0.3,"timeout":13,"sprint":false}
+{"cmd":"console","line":"diagnostics view 2.363828 -0.14"}
+{"cmd":"goto","xz":[14384.76,-7519.3],"radius":0.3,"timeout":13,"sprint":false}
+{"cmd":"console","line":"diagnostics view 2.359234 -0.14"}
+{"cmd":"goto","xz":[14383.12,-7517.65],"radius":0.3,"timeout":14,"sprint":false}
+{"cmd":"wait","secs":1}
+{"cmd":"scenario","name":"discovery-nine-locks-reentry","mark":"end"}
+{"cmd":"quit"}
