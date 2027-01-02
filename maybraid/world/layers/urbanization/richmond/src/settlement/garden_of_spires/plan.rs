@@ -182,19 +182,19 @@ impl Plan {
 			Layout::Crown => {
 				let half = ward::extent(Charge::Principal, true);
 				let want = center() + Vec2::from_angle(spin) * 60.;
-				let at = best(&plan, want, 160., 120., 0.3, 0., 100).unwrap_or(center());
+				let at = best(&plan, want, 160., 130., 0.3, 0., 100).unwrap_or(center());
 				let yaw = facing(at, 3);
-				plan.seats.push(Seat { at, yaw, charge: Charge::Principal, half, reach: 520. });
+				plan.seats.push(Seat { at, yaw, charge: Charge::Principal, half, reach: 600. });
 				// Annexes cluster around the core, each turned off its axis.
 				// The northern side stays open for the aqueduct.
 				let ah = ward::extent(Charge::Annex, false);
 				let skew = if h.unit(7) < 0.5 { 1. } else { -1. };
 				for (i, (ox, oz, tw)) in
-					[(-1., 0.25, 0.35), (1., 0.35, -0.3), (0.15, 1., 0.45)].into_iter().enumerate()
+					[(-1., 0.1, 0.3), (1., 0.2, -0.3), (0.15, 1., 0.35)].into_iter().enumerate()
 				{
 					let k = 70 + i as u32 * 5;
 					let tw = tw * skew + (h.unit(k) - 0.5) * 0.3;
-					let gap = 30. + 12. * h.unit(k + 1);
+					let gap = 22. + 10. * h.unit(k + 1);
 					let local = if oz >= 1. {
 						Vec2::new(
 							ox * half.x * skew + (h.unit(k + 2) - 0.5) * 60.,
@@ -207,13 +207,13 @@ impl Plan {
 						)
 					};
 					let p = at + turn(yaw, local);
-					if survey.around(p, 70.).is_some_and(|s| s.1 < 16.) {
+					if survey.around(p, 60.).is_some_and(|s| s.1 < 20.) {
 						plan.seats.push(Seat {
 							at: p,
 							yaw: yaw + tw,
 							charge: Charge::Annex,
 							half: ah,
-							reach: 260.,
+							reach: 300.,
 						});
 						plan.links.push((0, plan.seats.len() - 1));
 					}

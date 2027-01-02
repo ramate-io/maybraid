@@ -298,9 +298,9 @@ fn cistern_stair_reaches_the_aqueduct_walk() -> anyhow::Result<()> {
 #[test]
 fn liminal_plots_build() {
 	use GarthPlotKind::*;
-	for kind in
-		[Square, Pocket, Infill, Stalls, Shrine, Orchard, Cottage, Grove, Terrace, Tree, Gate]
-	{
+	for kind in [
+		Square, Pocket, Infill, Stalls, Shrine, Orchard, Cottage, Grove, Terrace, Copse, Tree, Gate,
+	] {
 		for seed in 0..6 {
 			let mut q = Quarter::default();
 			GarthPlot { kind, at: v(3., -2., 5.), yaw: 0.7, half: kind.half(), seed }.build(&mut q);

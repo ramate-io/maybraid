@@ -24,6 +24,8 @@ pub enum GarthPlotKind {
 	Grove,
 	/// A stepped garden terrace.
 	Terrace,
+	/// A few trees softening open ground between wards.
+	Copse,
 	/// A single street tree in a planter.
 	Tree,
 	/// A pilgrim gate spanning the street.
@@ -52,6 +54,7 @@ impl GarthPlotKind {
 			Self::Cottage => vec2(8., 8.),
 			Self::Grove => vec2(12., 12.),
 			Self::Terrace => vec2(12., 8.),
+			Self::Copse => vec2(5., 5.),
 			Self::Tree => vec2(1.5, 1.5),
 			Self::Gate => vec2(8., 2.),
 		}
@@ -127,6 +130,23 @@ impl GarthPlot {
 						);
 					}
 				}
+				m.slab([-w - 0.2, w + 0.2], [3.1, 3.4], [-d - 0.2, d + 0.2], era.accent);
+				for f in 1..floors {
+					let y = 3.2 * f as f32 + 1.6;
+					for s in [-1., 1.] {
+						m.q.block(v(s * w * 0.5, y, d + 0.18), v(1.2, 1.5, 0.1), SHADE);
+						for k in [-1., 1.] {
+							m.q.block(v(s * (w + 0.18), y, k * d * 0.45), v(0.1, 1.5, 1.2), SHADE);
+							m.q.ball(
+								v(s * (w + 0.35), y - 0.9, k * d * 0.45),
+								v(0.25, 0.25, 0.7),
+								matte(LEAVES[f as usize % 3]),
+							);
+						}
+					}
+				}
+				m.q.ball(v(w + 0.3, top * 0.6, 0.), v(0.4, top * 0.4, 1.1), matte(LEAVES[0]));
+				m.q.ball(v(-w - 0.3, top * 0.7, 0.), v(0.4, top * 0.3, 1.0), matte(LEAVES[1]));
 				m.slab([-w - 0.3, w + 0.3], [top, top + 0.3], [-d - 0.3, d + 0.3], era.glaze);
 				m.slab([-w + 0.3, w - 0.3], [top + 0.3, top + 0.5], [-d + 0.3, d - 0.3], TURF);
 				m.shrub(v(-w * 0.4, top + 0.5, 0.), 1.3, 5);
@@ -226,6 +246,13 @@ impl GarthPlot {
 							m.shrub(v(x, y, z0 + hz / 3.), 1., (i * 4 + j) as u32);
 						}
 					}
+				}
+			}
+			Copse => {
+				for i in 0..3 {
+					let a = m.u(10 + i) * TAU;
+					let r = hx * (0.3 + 0.5 * m.u(20 + i));
+					m.tree(v(a.cos() * r, -0.3, a.sin() * r), i);
 				}
 			}
 			Tree => {

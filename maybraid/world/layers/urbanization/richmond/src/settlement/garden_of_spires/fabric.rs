@@ -215,7 +215,7 @@ impl<G: SiteGround> City<'_, G> {
 			for r in mains {
 				let road = self.roads[r].clone();
 				let len = road.length();
-				let mut t = 60. + 30. * self.hash.unit(r as u32 * 13);
+				let mut t = 45. + 30. * self.hash.unit(r as u32 * 13);
 				let mut side = if r % 2 == 0 { 1. } else { -1. };
 				while t < len - 30. {
 					let (at, d) = road.sample(t);
@@ -223,9 +223,9 @@ impl<G: SiteGround> City<'_, G> {
 					let k = self.next();
 					let h = SeededHash::new(k);
 					if dens > if generation == 0 { -0.05 } else { 0.15 } {
-						let ang = side * (1.0 + 0.9 * h.unit(1));
+						let ang = side * (1.15 + 0.8 * h.unit(1));
 						let dir = Vec2::from_angle(ang).rotate(d);
-						let l1 = 70. + 40. * h.unit(2);
+						let l1 = 90. + 40. * h.unit(2);
 						let a = at.xz() + dir * l1;
 						let b = a + Vec2::from_angle((h.unit(3) - 0.5) * 1.2).rotate(dir)
 							* (60. + 50. * h.unit(4));
@@ -233,11 +233,11 @@ impl<G: SiteGround> City<'_, G> {
 						for pts in [vec![at.xz(), a, b], vec![at.xz(), a], vec![at.xz(), flip]] {
 							let clear = pts.windows(2).enumerate().all(|(i, w)| {
 								let from = if i == 0 {
-									w[0] + (w[1] - w[0]).normalize() * 16.
+									w[0] + (w[1] - w[0]).normalize() * 30.
 								} else {
 									w[0]
 								};
-								let s = Strip::between(from, w[1], 22.);
+								let s = Strip::between(from, w[1], 40.);
 								!self.crosses_ward(w[0], w[1], &[])
 									&& !self
 										.roads
@@ -255,7 +255,7 @@ impl<G: SiteGround> City<'_, G> {
 						}
 						side = -side;
 					}
-					t += 100. + 40. * h.unit(5);
+					t += 112. + 30. * h.unit(5);
 				}
 			}
 		}
@@ -309,6 +309,11 @@ impl<G: SiteGround> City<'_, G> {
 		];
 		if self.plan.layout == Layout::Crown {
 			extras.push(QuarterKind::Choir);
+			extras.push(QuarterKind::SpireCourt(SpireSite {
+				form: Some(SpireForm::Sovereign),
+				plot: Some(SpirePlot::Stepped),
+				rank: SpireRank::Minor,
+			}));
 		} else {
 			extras.push(QuarterKind::Raincourt);
 			extras.push(QuarterKind::HangingCloisters(CloisterSite {
@@ -339,7 +344,7 @@ impl<G: SiteGround> City<'_, G> {
 			let road = self.roads[r].clone();
 			let len = road.length();
 			for side in [-1., 1.] {
-				let mut t = 26.;
+				let mut t = 14.;
 				while t < len - 20. {
 					let (at, d) = road.sample(t);
 					let seed = self.next();
@@ -373,6 +378,48 @@ impl<G: SiteGround> City<'_, G> {
 		}
 	}
 
+	/// Press further blocks against the backs of the frontage near the
+	/// core. Each is reached through the lane of the block before it.
+	pub fn backfill(&mut self) {
+		let mut i = 0;
+		while i < self.lots.len() {
+			let lot = self.lots[i].clone();
+			i += 1;
+			let QuarterKind::Garth(p) = lot.kind else { continue };
+			if p.density < 2 || self.wards.iter().any(|w| holds(w.strip(), lot.at)) {
+				continue;
+			}
+			let (dens, charge) = self.plan.density(lot.at);
+			if dens < 0.4 {
+				continue;
+			}
+			let Some((door, n)) = lot.gate(GateRole::Side) else { continue };
+			let seed = self.next();
+			let h = SeededHash::new(seed);
+			let kind = match self.choose(dens.max(0.6), charge, h, true) {
+				k @ QuarterKind::Garth(_) => k,
+				_ => QuarterKind::Garth(Precinct::new(
+					if h.unit(3) < 0.6 { PrecinctUse::Residences } else { PrecinctUse::Workshops },
+					3,
+				)),
+			};
+			// Align the new lane with the old one.
+			let Some(g) = kind.precinct_entrance(seed) else { continue };
+			let yaw = yaw_to(-n);
+			let half = kind.reservation();
+			let at = door.xz() + n * (half.y + 0.3) - turn(yaw, Vec2::new(g.x, 0.));
+			let s = rect(at, yaw, half);
+			if !self.free(grow(s, -0.1)) || self.wards.iter().any(|w| grow(w.strip(), 3.).hits(s)) {
+				continue;
+			}
+			let Some((lo, hi, _)) = self.relief(s) else { continue };
+			if hi - door.y > 7. || door.y - lo > 9. || self.wet(s) {
+				continue;
+			}
+			self.place(Lot::new(kind, seed, at, yaw, door.y));
+		}
+	}
+
 	fn fit_lot(
 		&mut self,
 		kind: QuarterKind,
@@ -397,7 +444,7 @@ impl<G: SiteGround> City<'_, G> {
 		let yaw = yaw_to(-n * front);
 		let at = door.xz() + n * (road.half + setback + half.y) - turn(yaw, Vec2::new(gate.x, 0.));
 		let s = rect(at, yaw, half);
-		if !self.free(grow(s, gap)) || self.wards.iter().any(|w| grow(w.strip(), 6.).hits(s)) {
+		if !self.free(grow(s, gap)) || self.wards.iter().any(|w| grow(w.strip(), 3.).hits(s)) {
 			return false;
 		}
 		let Some((lo, hi, _)) = self.relief(s) else { return false };
@@ -638,6 +685,36 @@ impl<G: SiteGround> City<'_, G> {
 				self.liminal(chunk.to_vec());
 			}
 		}
+		// Trees soften the open ground left between the inner wards.
+		let mut plots = vec![];
+		for i in -22..=22 {
+			for j in -22..=22 {
+				let h = SeededHash::new(self.next());
+				let c = self.wards[0].at
+					+ Vec2::new(i as f32 + h.unit(1) - 0.5, j as f32 + h.unit(2) - 0.5) * 22.;
+				if self.plan.density(c).0 < 0.25 {
+					continue;
+				}
+				let s = rect(c, 0., Copse.half());
+				if !self.free(grow(s, 2.))
+					|| self.wards.iter().any(|w| grow(w.strip(), 6.).hits(s))
+					|| self.wet(s)
+				{
+					continue;
+				}
+				let Some((lo, hi, mean)) = self.relief(s) else { continue };
+				if hi - lo > 3. {
+					continue;
+				}
+				self.taken.push(s);
+				plots.push((Copse, point(c, mean), 0., Copse.half()));
+			}
+		}
+		let tile = |p: Vec3| ((p.x / 200.).floor() as i32, (p.z / 200.).floor() as i32);
+		plots.sort_by_key(|p| tile(p.1));
+		for chunk in plots.chunk_by(|a, b| tile(a.1) == tile(b.1)) {
+			self.liminal(chunk.to_vec());
+		}
 		// Scattered groves and orchards soften the outline.
 		let mut plots = vec![];
 		for i in 0..160 {
@@ -740,7 +817,7 @@ impl<G: SiteGround> City<'_, G> {
 		for seg in out.windows(2) {
 			acc += seg[0].distance(seg[1]);
 			approach.push(seg[1]);
-			if acc > 520. || (acc > 260. && self.plan.density(seg[1].xz()).0 < -0.1) {
+			if acc > 400. || (acc > 240. && self.plan.density(seg[1].xz()).0 < 0.1) {
 				break;
 			}
 		}

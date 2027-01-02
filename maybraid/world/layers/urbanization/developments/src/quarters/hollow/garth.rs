@@ -47,10 +47,19 @@ pub(in crate::quarters) fn raise(q: &mut Quarter, seed: u32, lots: &[Lot], dista
 		})
 		.collect();
 	let plan = HollowPlan { homes, seed, chime: None };
+	let frame = |l: &Lot| bevy_math::Quat::from_rotation_y(l.yaw);
 	for (id, lot) in plan.rooms().zip(lots) {
 		let home = plan.home(id);
+		// A rear wall shared with a neighbour stays plain.
+		let open = [-0.8, 0., 0.8].into_iter().all(|u| {
+			let p = lot.at + frame(lot) * v(u * lot.a, 0., lot.b + 0.8);
+			lots.iter().all(|o| {
+				let d = frame(o).inverse() * (p - o.at);
+				d.y.abs() > 3. || d.x.abs() > o.a || d.z.abs() > o.b
+			})
+		});
 		q.section(home.at, home.yaw, |q| {
-			house(q, home, *lot, plan.hash(id), plan.trade(id), distant)
+			house(q, home, *lot, plan.hash(id), plan.trade(id), distant, open)
 		});
 	}
 	if !distant {
@@ -94,7 +103,7 @@ fn dome(q: &mut Quarter, at: Vec3, r: f32, c: u32) {
 	}
 }
 
-fn house(q: &mut Quarter, h: Home, lot: Lot, k: SeededHash, trade: u32, distant: bool) {
+fn house(q: &mut Quarter, h: Home, lot: Lot, k: SeededHash, trade: u32, distant: bool, open: bool) {
 	let (a, b) = (h.a, h.b);
 	let (n, rise) = h.lofts(k);
 	let roof = EAVES + f32::from(n) * rise;
@@ -128,8 +137,31 @@ fn house(q: &mut Quarter, h: Home, lot: Lot, k: SeededHash, trade: u32, distant:
 		confluence::finish(q, h, Style::Ridge, k, trade, tone);
 		// The rear often faces a street, so dress it as a second front.
 		q.block(v(0., 0.5, b + 0.06), v(2. * a, 1.0, 0.12), ashlar(0x9d8268));
-		q.block(v(0., 1.7, b + 0.04), v(1.3, 1.1, 0.1), SHADOW);
+		q.block(v(0., 1.15, b + 0.1), v(1.5, 2.3, 0.12), trim);
+		q.arc(v(0., 2.3, b + 0.12), v(0.95, 0.5, 0.16), Quat::IDENTITY, 180, 70, ashlar(0xb8a084));
+		q.block(v(-a * 0.55, 1.7, b + 0.06), v(1.2, 1.1, 0.1), SHADOW);
 		q.block(v(0., EAVES, b + 0.08), v(2. * a, 0.18, 0.2), CAP);
+		for i in 0..if open { n } else { 0 } {
+			let y = EAVES + (f32::from(i) + 0.52) * rise;
+			for s in [-1., 1.] {
+				let p = v(s * a * 0.48, y, b + 0.05);
+				q.block(p, v(1.1, 1.4, 0.12), SHADOW);
+				q.arc(p + Vec3::Y * 0.7, v(0.55, 0.4, 0.12), Quat::IDENTITY, 180, 1, SHADOW);
+				q.block(p + v(0., -0.8, 0.12), v(1.4, 0.24, 0.3), CAP);
+				q.ball(
+					p + v(0., -0.62, 0.16),
+					v(0.68, 0.26, 0.22),
+					matte(if k.unit(460 + u32::from(i)) < 0.25 {
+						0xd0607e
+					} else {
+						LEAF[(i % 3) as usize]
+					}),
+				);
+			}
+			if i == 0 {
+				q.block(v(0., y - rise * 0.52, b + 0.06), v(2. * a, 0.14, 0.2), POST);
+			}
+		}
 		if k.unit(450) < 0.7 {
 			let x = (k.unit(451) - 0.5) * a;
 			let len = roof * (0.4 + 0.4 * k.unit(452));

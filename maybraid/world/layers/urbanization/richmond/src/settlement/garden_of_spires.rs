@@ -259,7 +259,8 @@ impl<G: SiteGround> City<'_, G> {
 		let mut out = Vec::new();
 		for (kind, at, yaw, half) in plots {
 			self.plots.push((kind, at, yaw, half));
-			if kind != GarthPlotKind::Grove && kind != GarthPlotKind::Orchard {
+			if !matches!(kind, GarthPlotKind::Grove | GarthPlotKind::Orchard | GarthPlotKind::Copse)
+			{
 				self.clearings.push(bounds(rect(at.xz(), yaw, half)));
 			}
 			let seed = self.next();
@@ -311,6 +312,7 @@ pub(crate) fn compose(seed: u32, ground: &mut impl SiteGround) -> Option<Fitted>
 	city.link_wards();
 	city.fill_wards();
 	city.line_roads();
+	city.backfill();
 	city.infill();
 	city.fringe();
 	city.signature();

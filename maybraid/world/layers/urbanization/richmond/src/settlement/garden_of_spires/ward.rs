@@ -7,10 +7,10 @@ use super::*;
 /// Half extents of a ward's terrace in its own frame.
 pub(super) fn extent(charge: Charge, grand: bool) -> Vec2 {
 	match (charge, grand) {
-		(Charge::Principal, true) => Vec2::new(170., 106.),
+		(Charge::Principal, true) => Vec2::new(164., 162.),
 		(Charge::Principal, false) => Vec2::new(124., 106.),
 		(Charge::Temple, _) => Vec2::new(114., 92.),
-		(Charge::Annex, _) => Vec2::new(60., 68.),
+		(Charge::Annex, _) => Vec2::new(66., 68.),
 		_ => Vec2::new(92., 56.),
 	}
 }
@@ -220,7 +220,10 @@ impl<G: SiteGround> City<'_, G> {
 		let front = FORE + FORE_HALF;
 		let rear = BACK - BACK_HALF;
 		let band = |z, face, x: [f32; 2], depth| Band { z, face, x, depth };
-		let south_depth = hz - front;
+		// The grand core carries a second ring of blocks on outer lanes.
+		let (south_depth, north_depth) =
+			if ward.grand { (64., 66.) } else { (hz - front, hz + rear) };
+		let (outer_s, outer_n) = (front + 67., rear - 69.);
 		ward.bands.push(band(32., 1., [-60., -hx], 66.));
 		ward.bands.push(band(32., 1., [66., hx], 66.));
 		ward.bands.push(band(front, -1., [gate - 16., -hx], south_depth));
@@ -230,19 +233,26 @@ impl<G: SiteGround> City<'_, G> {
 			.as_ref()
 			.and_then(|c| c.inlet())
 			.map_or(50., |i| ward.l(self.lots[cloister].world(i).xz()).x);
-		ward.bands.push(band(rear, 1., [feed_x - 6., -hx], hz + rear));
-		ward.bands.push(band(rear, 1., [feed_x + 6., hx], hz + rear));
+		ward.bands.push(band(rear, 1., [feed_x - 6., -hx], north_depth));
+		ward.bands.push(band(rear, 1., [feed_x + 6., hx], north_depth));
 
 		// The approach leaves the square. Some seeds keep a straight grand
 		// sightline; others turn the way aside through an older lane.
 		let direct = self.hash.unit(k + 3) < 0.5;
 		let south = sz + 16.;
+		let way = if direct {
+			gate
+		} else if self.hash.unit(k + 4) < 0.5 {
+			gate + 19.
+		} else {
+			gate - 19.
+		};
 		if direct {
 			self.ward_road(ward, &[(gate, south), (gate, hz)], 4., StreetStyle::Processional);
 			ward.exits.push((ward.w(gate, hz), turn(ward.yaw, Vec2::Y)));
 		} else {
 			// Leave beside the square along an older lane off the axis.
-			let out = if self.hash.unit(k + 4) < 0.5 { gate + 19. } else { gate - 19. };
+			let out = way;
 			self.ward_road(ward, &[(out, FORE), (out, hz)], 3., StreetStyle::Lane);
 			ward.exits.push((ward.w(out, hz), turn(ward.yaw, Vec2::Y)));
 			if out > gate {
@@ -250,6 +260,21 @@ impl<G: SiteGround> City<'_, G> {
 			} else {
 				ward.bands[2].x[0] = out - 3.;
 			}
+		}
+		if ward.grand {
+			let cross = 130.;
+			self.ward_road(ward, &[(-hx, outer_s), (hx, outer_s)], 3., StreetStyle::Lane);
+			self.ward_road(ward, &[(cross, FORE), (cross, outer_s)], 3., StreetStyle::Lane);
+			self.ward_road(ward, &[(-hx, outer_n), (hx, outer_n)], 3., StreetStyle::Lane);
+			self.ward_road(ward, &[(-cross, BACK), (-cross, outer_n)], 3., StreetStyle::Lane);
+			let (s0, n0) = (outer_s + 3., outer_n - 3.);
+			ward.bands.push(band(s0, -1., [way - 4., -hx], hz - s0));
+			ward.bands.push(band(s0, -1., [way + 4., hx], hz - s0));
+			ward.bands.push(band(n0, 1., [feed_x - 6., -hx], hz + n0));
+			ward.bands.push(band(n0, 1., [feed_x + 6., hx], hz + n0));
+			ward.bands.push(band(front, -1., [cross + 3., hx], south_depth));
+			ward.bands.push(band(rear, 1., [-cross - 3., -hx], north_depth));
+			ward.exits.push((ward.w(hx, outer_s), turn(ward.yaw, Vec2::X)));
 		}
 		// The cloister's outflow runs beside the street to a lower basin.
 		if let Some(out) = self.lots[cloister].contract.as_ref().and_then(|c| c.outlet()) {
@@ -413,12 +438,22 @@ impl<G: SiteGround> City<'_, G> {
 						spire(SpireForm::Sisters, SpireRank::Major),
 						g(ServiceYard),
 						g(Baths),
-						spire(SpireForm::Sovereign, SpireRank::Minor),
+						g(Residences),
+						g(Workshops),
+						g(Market),
+						g(Residences),
+						spire(SpireForm::Sovereign, SpireRank::Major),
 						medina,
 						g(Residences),
 						cloister(CloisterForm::Fork),
-						spire(SpireForm::Sisters, SpireRank::Minor),
 						g(Workshops),
+						spire(SpireForm::Sisters, SpireRank::Minor),
+						g(Baths),
+						medina,
+						g(Residences),
+						g(Workshops),
+						spire(SpireForm::Sovereign, SpireRank::Minor),
+						g(ServiceYard),
 					],
 					(Charge::Principal, false) => vec![
 						medina,
@@ -435,6 +470,7 @@ impl<G: SiteGround> City<'_, G> {
 							medina,
 							g(Workshops),
 							g(lead),
+							spire(SpireForm::Sisters, SpireRank::Minor),
 							g(Residences),
 							g(ServiceYard),
 							g(if wi % 2 == 0 { Baths } else { Market }),
@@ -443,13 +479,20 @@ impl<G: SiteGround> City<'_, G> {
 					(Charge::Annex, _) => {
 						if wi % 2 == 0 {
 							vec![
-								spire(SpireForm::Sisters, SpireRank::Minor),
+								spire(SpireForm::Sisters, SpireRank::Major),
 								medina,
 								g(Workshops),
 								g(Residences),
+								spire(SpireForm::Sovereign, SpireRank::Minor),
 							]
 						} else {
-							vec![cloister(CloisterForm::Cascade), g(Market), medina, g(Baths)]
+							vec![
+								cloister(CloisterForm::Cascade),
+								g(Market),
+								spire(SpireForm::Sovereign, SpireRank::Minor),
+								g(Baths),
+								medina,
+							]
 						}
 					}
 					_ => vec![],
@@ -479,7 +522,14 @@ impl<G: SiteGround> City<'_, G> {
 						let set = if matches!(k, QuarterKind::Housing(_)) { 1. } else { 0. };
 						h.y * 2. + set <= b.depth + 0.01 && h.x * 2. <= room + 0.01
 					};
-					let kind = if let Some(i) = wanted.iter().position(fits) {
+					// Keep temples apart so each reads on its own.
+					let here = ward.w(cursor[bi] + dir * 28., b.z - b.face * 32.);
+					let crowded = self.lots.iter().any(|l| {
+						matches!(l.kind, QuarterKind::SpireCourt(_)) && l.at.distance(here) < 80.
+					});
+					let kind = if let Some(i) = wanted.iter().position(|k| {
+						fits(k) && !(crowded && matches!(k, QuarterKind::SpireCourt(_)))
+					}) {
 						wanted.remove(i)
 					} else {
 						n += 1;
