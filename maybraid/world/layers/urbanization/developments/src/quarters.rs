@@ -17,8 +17,8 @@ pub use courts::{
 };
 mod crown;
 pub use crown::{
-	segment_distance, CrownBlock, CrownForm, CrownInfill, CrownPlan, CrownRamp, CrownRoute, CrownSpan,
-	CrownStyle, CrownTerrace, CrownWay, CrownWorks, InfillKind, WayKind, CROWN_STOREY,
+	segment_distance, CrownBlock, CrownForm, CrownInfill, CrownPlan, CrownRamp, CrownRoute,
+	CrownSpan, CrownStyle, CrownTerrace, CrownWay, CrownWorks, InfillKind, WayKind, CROWN_STOREY,
 };
 mod eclipse;
 mod fold;

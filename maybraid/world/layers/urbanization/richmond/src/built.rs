@@ -205,7 +205,9 @@ impl DistrictSite {
 			SettlementCell::Connectivity(
 				Connectivity::Perimeter(_) | Connectivity::Footpaths(_),
 			) => (p.distance(self.0.center), 700.),
-			SettlementCell::Connectivity(Connectivity::Crown(_)) => (p.distance(self.0.center), 700.),
+			SettlementCell::Connectivity(Connectivity::Crown(_)) => {
+				(p.distance(self.0.center), 700.)
+			}
 			SettlementCell::Development => (p.distance(self.0.center), 700.),
 			SettlementCell::Liminal(_) => (p.distance(self.0.center), 530.),
 			SettlementCell::Connectivity(Connectivity::Street { path }) => {

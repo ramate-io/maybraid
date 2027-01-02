@@ -526,7 +526,8 @@ pub(super) fn fit<G: RichmondGround>(
 			)),
 		));
 	}
-	if let Some(c) = &city.crossing {
+	let crossing = city.crossing.clone();
+	if let Some(c) = &crossing {
 		let l = c.span.half_length;
 		let mut x = -l;
 		while x < l {
@@ -534,7 +535,8 @@ pub(super) fn fit<G: RichmondGround>(
 			clearings.push(Rect::from_center_half_size(a, Vec2::splat(20.)));
 			x += 10.;
 		}
-		// Keep the ground below the public stair.
+		// Cut the ground from under the public stair. Where the stair rides
+		// clear on its piers the hillside is left alone.
 		for [a, b] in c.span.stair()[..8].array_windows().copied() {
 			let n = (a.distance(b) / 4.).ceil().max(1.) as usize;
 			for i in 0..n {
@@ -542,11 +544,21 @@ pub(super) fn fit<G: RichmondGround>(
 					c.world(a.lerp(b, i as f32 / n as f32)),
 					c.world(a.lerp(b, (i + 1) as f32 / n as f32)),
 				);
+				let mid = p.xz().midpoint(q.xz());
+				let along = (q.xz() - p.xz()).normalize_or(Vec2::X);
+				let floor = p.y.min(q.y) - 0.8;
+				let intrudes = [(-3.5, -3.), (3.5, -3.), (-3.5, 3.), (3.5, 3.), (0., 0.)]
+					.iter()
+					.filter_map(|&(s, t)| height(city.ground, mid + along.perp() * s + along * t))
+					.any(|g| g > floor);
+				if !intrudes {
+					continue;
+				}
 				forms.push(PadForm::Flatten {
-					center: p.xz().midpoint(q.xz()),
+					center: mid,
 					building_half_extents: vec2(3.5, p.xz().distance(q.xz()) * 0.5 + 2.),
 					yaw: yaw_of(q.xz() - p.xz()),
-					height: p.y.min(q.y) - 0.8,
+					height: floor,
 					params: CUT,
 				});
 			}

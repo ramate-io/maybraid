@@ -475,6 +475,15 @@ impl CrownSpan {
 			}
 		}
 		cuboid(q, v(-l, y - 0.4, head.z - sw * 0.5), v(head.x, y, head.z + sw * 0.5), FLAGS);
+		// Carry the level walk to the abutment on piers.
+		let mut px = head.x - Self::BAY;
+		while px > -l + 8. {
+			let g = self.ground(px) - 3.;
+			if y - g > 1. {
+				cuboid(q, v(px - 0.5, g, head.z - 1.2), v(px + 0.5, y - 0.4, head.z + 1.2), WALL);
+			}
+			px -= Self::BAY;
+		}
 		cuboid(q, v(-l, y - 0.4, -self.side * w), v(turn.x + 2.5, y, head.z), FLAGS);
 		let g = self.ground(-l + 2.) - 4.;
 		cuboid(

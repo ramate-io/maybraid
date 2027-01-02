@@ -166,7 +166,7 @@ cargo run --locked --release -p maybraid --bin maybraid -- \
   --agent-events "$MAYBRAID_SAVES/events.jsonl" --agent-quit
 ```
 
-Each replay carries its own start position and applies to seed 42.
+Each replay carries its own start position and applies to seed 42. The signature walk starts at X 10,286.2, Z −6,294.65. Waypoints are planar, so compare the player heights in the events file with the heights noted in each replay.
 
 | Replay | Route |
 |---|---|
@@ -203,7 +203,7 @@ The [crossing](developments/src/quarters/crown/works.rs) carries a high footway 
 
 ### Limits
 
-Closed infill volumes, the cistern drum, needle spires, minarets, roof crowns and the high arch between drums are decorative. Water in the aqueduct and baths is visual only. Residents keep to their own circuits and floors. Core rows are straight terraces on a fixed 7.6 m rise, and the direct stair from the crossing to the summit can be steep.
+Closed infill volumes, the wedge at the market fork, the cistern drum, needle spires, minarets, roof crowns and the high arch between drums are decorative. Water in the aqueduct and baths is visual only. Residents keep to their own circuits and floors. Core rows are straight terraces on a fixed 7.6 m rise, and the direct stair from the crossing to the summit can be steep.
 
 To export a plan of the Discovery site as JSON:
 

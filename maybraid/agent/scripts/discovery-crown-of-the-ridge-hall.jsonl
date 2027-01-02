@@ -1,5 +1,6 @@
 # Requires MAYBRAID_CROWN_OF_THE_RIDGE=42 and MAYBRAID_AGENT_DIAGNOSTICS=1 on a fresh save.
 # Two-way walk: enter the through hall from the lower street, climb two storeys, leave by the upper door, walk out onto the high crossing and return the same way.
+# Waypoints are planar, so check the player heights in the events against the y values noted below.
 {"cmd":"start","xz":[10294.93,-6467.09]}
 {"cmd":"console","line":"diagnostics health 1000000"}
 {"cmd":"console","line":"sky noon"}
@@ -7,47 +8,87 @@
 {"cmd":"teleport","xz":[10294.93,-6467.09],"y":680.04}
 {"cmd":"wait","secs":5}
 {"cmd":"scenario","name":"discovery-crown-of-the-ridge-hall","mark":"start"}
-{"cmd":"goto","xz":[10295.27,-6469.56],"radius":1.2,"timeout":16,"sprint":false}
-# Through hall (y=679.7)
-{"cmd":"goto","xz":[10297.06,-6482.44],"radius":0.95,"timeout":21,"sprint":false}
-{"cmd":"goto","xz":[10297.57,-6486.1],"radius":0.95,"timeout":16,"sprint":false}
-{"cmd":"goto","xz":[10292.82,-6486.77],"radius":0.95,"timeout":17,"sprint":false}
-{"cmd":"goto","xz":[10293.19,-6489.44],"radius":0.95,"timeout":16,"sprint":false}
-{"cmd":"goto","xz":[10298.83,-6488.66],"radius":0.95,"timeout":17,"sprint":false}
-{"cmd":"goto","xz":[10299.14,-6490.83],"radius":0.95,"timeout":16,"sprint":false}
-{"cmd":"goto","xz":[10293.49,-6491.62],"radius":0.95,"timeout":17,"sprint":false}
-{"cmd":"goto","xz":[10292.82,-6486.77],"radius":0.95,"timeout":17,"sprint":false}
-{"cmd":"goto","xz":[10293.19,-6489.44],"radius":0.95,"timeout":16,"sprint":false}
-{"cmd":"goto","xz":[10298.83,-6488.66],"radius":0.95,"timeout":17,"sprint":false}
-{"cmd":"goto","xz":[10299.14,-6490.83],"radius":0.95,"timeout":16,"sprint":false}
-{"cmd":"goto","xz":[10293.49,-6491.62],"radius":0.95,"timeout":17,"sprint":false}
-{"cmd":"goto","xz":[10291.02,-6491.96],"radius":0.95,"timeout":16,"sprint":false}
-{"cmd":"goto","xz":[10291.62,-6496.32],"radius":0.95,"timeout":17,"sprint":false}
-{"cmd":"goto","xz":[10294.1,-6514.15],"radius":0.95,"timeout":24,"sprint":false}
+{"cmd":"goto","xz":[10295.27,-6469.57],"radius":1.2,"timeout":20,"sprint":false}
+# Through hall, climb from y=679.7 to y=687.3
+{"cmd":"goto","xz":[10296.38,-6477.49],"radius":0.8,"timeout":15,"sprint":false}
+{"cmd":"wait","secs":0.6}
+{"cmd":"goto","xz":[10297.06,-6482.44],"radius":0.8,"timeout":14,"sprint":false}
+{"cmd":"wait","secs":0.6}
+{"cmd":"goto","xz":[10297.57,-6486.11],"radius":0.8,"timeout":13,"sprint":false}
+{"cmd":"wait","secs":0.6}
+{"cmd":"goto","xz":[10292.42,-6486.82],"radius":0.8,"timeout":14,"sprint":false}
+{"cmd":"wait","secs":0.6}
+{"cmd":"goto","xz":[10292.78,-6489.4],"radius":0.8,"timeout":13,"sprint":false}
+{"cmd":"wait","secs":0.6}
+{"cmd":"goto","xz":[10298.72,-6488.57],"radius":0.8,"timeout":15,"sprint":false}
+{"cmd":"wait","secs":0.6}
+{"cmd":"goto","xz":[10299.05,-6490.95],"radius":0.8,"timeout":13,"sprint":false}
+{"cmd":"wait","secs":0.6}
+{"cmd":"goto","xz":[10293.11,-6491.78],"radius":0.8,"timeout":15,"sprint":false}
+{"cmd":"wait","secs":0.6}
+{"cmd":"goto","xz":[10292.42,-6486.82],"radius":0.8,"timeout":14,"sprint":false}
+{"cmd":"wait","secs":0.6}
+{"cmd":"goto","xz":[10292.78,-6489.4],"radius":0.8,"timeout":13,"sprint":false}
+{"cmd":"wait","secs":0.6}
+{"cmd":"goto","xz":[10298.72,-6488.57],"radius":0.8,"timeout":15,"sprint":false}
+{"cmd":"wait","secs":0.6}
+{"cmd":"goto","xz":[10299.05,-6490.95],"radius":0.8,"timeout":13,"sprint":false}
+{"cmd":"wait","secs":0.6}
+{"cmd":"goto","xz":[10293.11,-6491.78],"radius":0.8,"timeout":15,"sprint":false}
+{"cmd":"wait","secs":0.6}
+{"cmd":"goto","xz":[10291.03,-6492.07],"radius":0.8,"timeout":13,"sprint":false}
+{"cmd":"wait","secs":0.6}
+{"cmd":"goto","xz":[10291.62,-6496.33],"radius":0.8,"timeout":14,"sprint":false}
+{"cmd":"wait","secs":0.6}
+{"cmd":"goto","xz":[10294.1,-6514.15],"radius":0.8,"timeout":20,"sprint":false}
+{"cmd":"wait","secs":0.6}
 {"cmd":"goto","xz":[10294.45,-6516.63],"radius":1.2,"timeout":16,"sprint":false}
+# High street (y=687.3)
+{"cmd":"goto","xz":[10220.46,-6526.92],"radius":2.0,"timeout":52,"sprint":true}
+{"cmd":"goto","xz":[10206.93,-6523.29],"radius":2.0,"timeout":22,"sprint":true}
 # High crossing (y=687.3)
-{"cmd":"goto","xz":[10257.45,-6521.77],"radius":2.0,"timeout":33,"sprint":true}
+{"cmd":"goto","xz":[10163.47,-6511.65],"radius":2.0,"timeout":37,"sprint":true}
 {"cmd":"wait","secs":1}
 # return
-{"cmd":"goto","xz":[10294.45,-6516.63],"radius":1.2,"timeout":33,"sprint":false}
-# Through hall (y=687.3)
-{"cmd":"goto","xz":[10294.1,-6514.15],"radius":0.95,"timeout":16,"sprint":false}
-{"cmd":"goto","xz":[10291.62,-6496.32],"radius":0.95,"timeout":24,"sprint":false}
-{"cmd":"goto","xz":[10291.02,-6491.96],"radius":0.95,"timeout":17,"sprint":false}
-{"cmd":"goto","xz":[10293.49,-6491.62],"radius":0.95,"timeout":16,"sprint":false}
-{"cmd":"goto","xz":[10299.14,-6490.83],"radius":0.95,"timeout":17,"sprint":false}
-{"cmd":"goto","xz":[10298.83,-6488.66],"radius":0.95,"timeout":16,"sprint":false}
-{"cmd":"goto","xz":[10293.19,-6489.44],"radius":0.95,"timeout":17,"sprint":false}
-{"cmd":"goto","xz":[10292.82,-6486.77],"radius":0.95,"timeout":16,"sprint":false}
-{"cmd":"goto","xz":[10293.49,-6491.62],"radius":0.95,"timeout":17,"sprint":false}
-{"cmd":"goto","xz":[10299.14,-6490.83],"radius":0.95,"timeout":17,"sprint":false}
-{"cmd":"goto","xz":[10298.83,-6488.66],"radius":0.95,"timeout":16,"sprint":false}
-{"cmd":"goto","xz":[10293.19,-6489.44],"radius":0.95,"timeout":17,"sprint":false}
-{"cmd":"goto","xz":[10292.82,-6486.77],"radius":0.95,"timeout":16,"sprint":false}
-{"cmd":"goto","xz":[10297.57,-6486.1],"radius":0.95,"timeout":17,"sprint":false}
-{"cmd":"goto","xz":[10297.06,-6482.44],"radius":0.95,"timeout":16,"sprint":false}
-{"cmd":"goto","xz":[10295.27,-6469.56],"radius":1.2,"timeout":21,"sprint":false}
-{"cmd":"goto","xz":[10294.93,-6467.09],"radius":1.2,"timeout":16,"sprint":false}
+# High street (y=687.3)
+{"cmd":"goto","xz":[10206.93,-6523.29],"radius":2.0,"timeout":37,"sprint":true}
+{"cmd":"goto","xz":[10220.46,-6526.92],"radius":2.0,"timeout":22,"sprint":true}
+{"cmd":"goto","xz":[10294.45,-6516.63],"radius":1.2,"timeout":52,"sprint":false}
+{"cmd":"goto","xz":[10294.1,-6514.15],"radius":1.0,"timeout":16,"sprint":false}
+# Through hall, descend from y=687.3 to y=679.7
+{"cmd":"goto","xz":[10291.62,-6496.33],"radius":0.8,"timeout":20,"sprint":false}
+{"cmd":"wait","secs":0.6}
+{"cmd":"goto","xz":[10291.03,-6492.07],"radius":0.8,"timeout":14,"sprint":false}
+{"cmd":"wait","secs":0.6}
+{"cmd":"goto","xz":[10293.11,-6491.78],"radius":0.8,"timeout":13,"sprint":false}
+{"cmd":"wait","secs":0.6}
+{"cmd":"goto","xz":[10299.05,-6490.95],"radius":0.8,"timeout":15,"sprint":false}
+{"cmd":"wait","secs":0.6}
+{"cmd":"goto","xz":[10298.72,-6488.57],"radius":0.8,"timeout":13,"sprint":false}
+{"cmd":"wait","secs":0.6}
+{"cmd":"goto","xz":[10292.78,-6489.4],"radius":0.8,"timeout":15,"sprint":false}
+{"cmd":"wait","secs":0.6}
+{"cmd":"goto","xz":[10292.42,-6486.82],"radius":0.8,"timeout":13,"sprint":false}
+{"cmd":"wait","secs":0.6}
+{"cmd":"goto","xz":[10293.11,-6491.78],"radius":0.8,"timeout":14,"sprint":false}
+{"cmd":"wait","secs":0.6}
+{"cmd":"goto","xz":[10299.05,-6490.95],"radius":0.8,"timeout":15,"sprint":false}
+{"cmd":"wait","secs":0.6}
+{"cmd":"goto","xz":[10298.72,-6488.57],"radius":0.8,"timeout":13,"sprint":false}
+{"cmd":"wait","secs":0.6}
+{"cmd":"goto","xz":[10292.78,-6489.4],"radius":0.8,"timeout":15,"sprint":false}
+{"cmd":"wait","secs":0.6}
+{"cmd":"goto","xz":[10292.42,-6486.82],"radius":0.8,"timeout":13,"sprint":false}
+{"cmd":"wait","secs":0.6}
+{"cmd":"goto","xz":[10297.57,-6486.11],"radius":0.8,"timeout":14,"sprint":false}
+{"cmd":"wait","secs":0.6}
+{"cmd":"goto","xz":[10297.06,-6482.44],"radius":0.8,"timeout":13,"sprint":false}
+{"cmd":"wait","secs":0.6}
+{"cmd":"goto","xz":[10296.38,-6477.49],"radius":0.8,"timeout":14,"sprint":false}
+{"cmd":"wait","secs":0.6}
+{"cmd":"goto","xz":[10295.27,-6469.57],"radius":0.8,"timeout":15,"sprint":false}
+{"cmd":"wait","secs":0.6}
+{"cmd":"goto","xz":[10294.93,-6467.09],"radius":1.2,"timeout":20,"sprint":false}
 {"cmd":"wait","secs":1}
 {"cmd":"scenario","name":"discovery-crown-of-the-ridge-hall","mark":"end"}
 {"cmd":"quit"}
