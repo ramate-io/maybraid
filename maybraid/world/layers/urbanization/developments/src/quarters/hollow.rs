@@ -9,6 +9,7 @@ pub(super) mod block;
 mod checks;
 pub(super) mod chime;
 mod confluence;
+pub(super) mod garth;
 mod house;
 pub(super) mod lanes;
 mod lodge;

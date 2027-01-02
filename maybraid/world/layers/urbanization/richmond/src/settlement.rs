@@ -383,10 +383,12 @@ fn grade(ground: &mut impl SiteGround, a: Vec3, b: Vec3) -> Option<DevelopmentPa
 mod centers;
 mod courts;
 mod footpaths;
+pub(crate) mod garden_of_spires;
 mod lanes;
 mod outskirts;
 mod perimeter;
 pub(crate) mod three_markets;
+pub use garden_of_spires::GardenStudy;
 
 impl<G: RichmondGround> Settlement<G> {
 	/// Filled settlement `id`, or `None` when the site is empty or nothing fits.

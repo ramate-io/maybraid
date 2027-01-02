@@ -163,6 +163,9 @@ impl Catalog {
 				| QuarterKind::Eclipse
 				| QuarterKind::Sanctuary
 				| QuarterKind::Housing(_)
+				| QuarterKind::SpireCourt(_)
+				| QuarterKind::HangingCloisters(_)
+				| QuarterKind::Garth(_)
 				| QuarterKind::Halles
 				| QuarterKind::Bourse
 				| QuarterKind::IronHall

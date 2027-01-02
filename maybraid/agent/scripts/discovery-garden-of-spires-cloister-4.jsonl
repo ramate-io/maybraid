@@ -1,0 +1,64 @@
+# Hanging Cloisters alone, MAYBRAID_GARDEN_OF_SPIRES=cloister:4. Cascade form.
+# Pass below the crossing, climb to the upper walk, descend the service stair and visit a workshop.
+# Requires MAYBRAID_AGENT_DIAGNOSTICS=1.
+{"cmd":"start","xz":[-9719.5,18715.0]}
+{"cmd":"console","line":"diagnostics health 1000000"}
+{"cmd":"console","line":"sky noon"}
+{"cmd":"wait","secs":6}
+{"cmd":"scenario","name":"discovery-garden-of-spires-cloister-4","mark":"start"}
+{"cmd":"scenario","name":"climb","mark":"start"}
+{"cmd":"goto","xz":[-9719.5,18710.0],"radius":0.6,"timeout":13,"sprint":false}
+{"cmd":"goto","xz":[-9719.5,18688.5],"radius":0.6,"timeout":24,"sprint":false}
+{"cmd":"goto","xz":[-9719.5,18667.0],"radius":0.6,"timeout":24,"sprint":false}
+{"cmd":"goto","xz":[-9719.5,18706.5],"radius":0.6,"timeout":36,"sprint":false}
+{"cmd":"goto","xz":[-9726.0,18706.5],"radius":0.6,"timeout":14,"sprint":false}
+{"cmd":"goto","xz":[-9726.0,18695.0],"radius":0.6,"timeout":18,"sprint":false}
+{"cmd":"goto","xz":[-9730.0,18695.0],"radius":0.6,"timeout":13,"sprint":false}
+{"cmd":"goto","xz":[-9730.0,18698.6],"radius":0.6,"timeout":12,"sprint":false}
+{"cmd":"goto","xz":[-9734.0,18698.6],"radius":0.6,"timeout":13,"sprint":false}
+{"cmd":"goto","xz":[-9734.0,18661.4],"radius":0.6,"timeout":35,"sprint":false}
+{"cmd":"goto","xz":[-9726.0,18661.4],"radius":0.6,"timeout":15,"sprint":false}
+{"cmd":"goto","xz":[-9726.0,18671.8],"radius":0.6,"timeout":17,"sprint":false}
+{"cmd":"goto","xz":[-9720.0,18671.8],"radius":0.6,"timeout":14,"sprint":false}
+{"cmd":"wait","secs":0.5}
+{"cmd":"scenario","name":"climb","mark":"end"}
+{"cmd":"scenario","name":"high-approach","mark":"start"}
+{"cmd":"goto","xz":[-9726.0,18671.8],"radius":0.6,"timeout":14,"sprint":false}
+{"cmd":"goto","xz":[-9726.0,18661.4],"radius":0.6,"timeout":17,"sprint":false}
+{"cmd":"goto","xz":[-9746.5,18661.4],"radius":0.6,"timeout":24,"sprint":false}
+{"cmd":"wait","secs":0.5}
+{"cmd":"scenario","name":"high-approach","mark":"end"}
+{"cmd":"scenario","name":"high-approach-back","mark":"start"}
+{"cmd":"goto","xz":[-9726.0,18661.4],"radius":0.6,"timeout":24,"sprint":false}
+{"cmd":"goto","xz":[-9726.0,18671.8],"radius":0.6,"timeout":17,"sprint":false}
+{"cmd":"goto","xz":[-9720.0,18671.8],"radius":0.6,"timeout":14,"sprint":false}
+{"cmd":"wait","secs":0.5}
+{"cmd":"scenario","name":"high-approach-back","mark":"end"}
+{"cmd":"scenario","name":"service-down","mark":"start"}
+{"cmd":"goto","xz":[-9701.0,18672.0],"radius":0.6,"timeout":23,"sprint":false}
+{"cmd":"goto","xz":[-9700.0,18669.0],"radius":0.6,"timeout":12,"sprint":false}
+{"cmd":"goto","xz":[-9694.0,18668.0],"radius":0.6,"timeout":14,"sprint":false}
+{"cmd":"goto","xz":[-9694.0,18683.0],"radius":0.6,"timeout":20,"sprint":false}
+{"cmd":"goto","xz":[-9694.0,18710.0],"radius":0.6,"timeout":28,"sprint":false}
+{"cmd":"wait","secs":0.5}
+{"cmd":"scenario","name":"service-down","mark":"end"}
+{"cmd":"scenario","name":"to-gate","mark":"start"}
+{"cmd":"goto","xz":[-9694.0,18715.0],"radius":0.8,"timeout":13,"sprint":false}
+{"cmd":"goto","xz":[-9719.5,18715.0],"radius":0.8,"timeout":27,"sprint":false}
+{"cmd":"wait","secs":0.5}
+{"cmd":"scenario","name":"to-gate","mark":"end"}
+{"cmd":"scenario","name":"workshop","mark":"start"}
+{"cmd":"goto","xz":[-9719.5,18688.0],"radius":0.6,"timeout":28,"sprint":false}
+{"cmd":"goto","xz":[-9703.0,18688.0],"radius":0.6,"timeout":21,"sprint":false}
+{"cmd":"goto","xz":[-9703.0,18671.0],"radius":0.6,"timeout":21,"sprint":false}
+{"cmd":"wait","secs":0.5}
+{"cmd":"scenario","name":"workshop","mark":"end"}
+{"cmd":"scenario","name":"workshop-back","mark":"start"}
+{"cmd":"goto","xz":[-9703.0,18688.0],"radius":0.6,"timeout":21,"sprint":false}
+{"cmd":"goto","xz":[-9719.5,18688.0],"radius":0.6,"timeout":21,"sprint":false}
+{"cmd":"goto","xz":[-9719.5,18715.0],"radius":0.6,"timeout":28,"sprint":false}
+{"cmd":"wait","secs":0.5}
+{"cmd":"scenario","name":"workshop-back","mark":"end"}
+{"cmd":"wait","secs":1}
+{"cmd":"scenario","name":"discovery-garden-of-spires-cloister-4","mark":"end"}
+{"cmd":"quit"}

@@ -55,7 +55,7 @@ pub use pad::{cell_bounds2, PadComplex, PadNode, PadPrimitive};
 pub use padded::{PaddedTerrain, TerrainWithPads};
 pub use place::{DiscoverablePlace, DiscoverablePlaceLabel, InteriorArea};
 pub use plugin::{register_richmond_plugin, RichmondDevelopmentModelsPlugin};
-pub use settlement::{MarketEnclosure, Settlement, SettlementLink, SettlementRecipe};
+pub use settlement::{GardenStudy, MarketEnclosure, Settlement, SettlementLink, SettlementRecipe};
 pub use storage::column_bounds;
 pub use urbanization_developments::{
 	yaw_about_xz, Development, DevelopmentFinish, DevelopmentFinishRole, PadParams, SiteGround,

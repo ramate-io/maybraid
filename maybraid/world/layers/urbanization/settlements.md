@@ -2,7 +2,7 @@
 
 The [Richmond hierarchy](README.md#hierarchy) describes transport networks, settlements, neighborhoods and individual developments. [RFC 154 §4.7–4.9](../../../../rfc/rfc-000-000-154-generalized-lod/README.md#47-integration-urbanization-loading) asks for stable placement at chunk boundaries and for teardown and re-entry checks across vegetation, buildings and NPCs. The current implementation starts with a smaller unit that already has an owner, the selected guillotine leaf.
 
-See the [proposed settlement catalog](settlement-catalog.md) for standalone sites, eight moderate families and four large cities, using Crossmarket as the moderate reference and Three Markets as the first large performance study.
+See the [proposed settlement catalog](settlement-catalog.md) for standalone sites, eight moderate families and five large cities, using Crossmarket as the moderate reference and Three Markets as the first large performance study.
 
 ## Three Markets
 
@@ -59,6 +59,52 @@ On seed 42, six shared courtyards have 16 connecting footpaths. The paths and Ri
 The 48 × 32 m arcade keeps two facing rows of four homes, their rooms, a market passage and the shop booths. Full blocks occupy 48 × 64 m. The common footprint still repeats from above, especially at the transition to distant detail.
 
 In the central 500 m square on seed 42, the development reservations cover 57.7% of the land. To reproduce this measure, clip each rotated development rectangle to the square and sum its area. Use the quarter reservation, including its yards, and exclude street and liminal cells. The first development’s larger HCSG search bounds would count the entire settlement. The study tests circulation inside one settlement. Regional roads and general placement of large cities remain separate work.
+
+## Garden of Spires
+
+[Garden of Spires](richmond/src/settlement/garden_of_spires.rs) is an opt-in temple city on the same 1,960 m reservation as Three Markets. Set `MAYBRAID_GARDEN_OF_SPIRES` to a layout seed. Even seeds gather the spires into one crown over a dense downtown. Odd seeds spread them over three or four temple hills joined by inhabited valleys. `MAYBRAID_THREE_MARKETS` takes precedence when both are set, and leaving both unset keeps ordinary Discovery.
+
+Run the [signature walk](../../../agent/scripts/discovery-garden-of-spires.jsonl) on seed 4 with a fresh save. It comes in along the northwestern road through an outer quarter, passes below the aqueduct, climbs the Hanging Cloisters, crosses a shared bridge into the principal Spire Court, reaches the crown gallery 31.5 m up and leaves through the service yard.
+
+```sh
+export MAYBRAID_SAVES="$(mktemp -d)" MAYBRAID_AGENT_EXCLUSIVE=1
+export MAYBRAID_ASSETS="$PWD/maybraid/assets" MAYBRAID_SKY_PHASE=0.56
+export MAYBRAID_GARDEN_OF_SPIRES=4 MAYBRAID_AGENT_DIAGNOSTICS=1 MAYBRAID_DISTRICT_LOG=1
+cargo run --locked --release -p maybraid --bin maybraid -- \
+  --start-at=-10104.15,18340.33 \
+  --agent-script maybraid/agent/scripts/discovery-garden-of-spires.jsonl \
+  --agent-events "$MAYBRAID_SAVES/events.jsonl" --agent-quit
+```
+
+| `MAYBRAID_GARDEN_OF_SPIRES` | Replay | Start flag | Route |
+|---|---|---|---|
+| `4` | [Signature walk](../../../agent/scripts/discovery-garden-of-spires.jsonl) | `--start-at=-10104.15,18340.33` | Approach, cloister climb, crown gallery and service return |
+| `4` | [Gate and re-entry](../../../agent/scripts/discovery-garden-of-spires-gate.jsonl) | `--start-at=-9698.27,18760.99` | Square to ambulatory and back, leave the streaming range, return and repeat |
+| `4` | [Aqueduct](../../../agent/scripts/discovery-garden-of-spires-aqueduct.jsonl) | `--start-at=-10214.8,18857.9` | Cistern stair and the walk beside the upper channel, both ways |
+| `3` | [Temple hills](../../../agent/scripts/discovery-garden-of-spires-hills.jsonl) | `--start-at=-9862.76,18921` | Forked cloisters to the sister spires and out by the service side |
+| `spire:4` | [Spire Court, sovereign](../../../agent/scripts/discovery-garden-of-spires-spire-4.jsonl) | `--start-at=-9719,18717` | Full climb both ways, side and service exits |
+| `spire:5` | [Spire Court, sisters](../../../agent/scripts/discovery-garden-of-spires-spire-5.jsonl) | `--start-at=-9731.5,18717` | Full climb, high gallery to the second spire, side and service exits |
+| `cloister:4` | [Hanging Cloisters, cascade](../../../agent/scripts/discovery-garden-of-spires-cloister-4.jsonl) | `--start-at=-9719.5,18715` | Below the channel, up the courts, down the service stair, workshop |
+| `cloister:5` | [Hanging Cloisters, fork](../../../agent/scripts/discovery-garden-of-spires-cloister-5.jsonl) | `--start-at=-9720,18715` | The same sequence over the forked street |
+
+Check player height as well as waypoints. The tower stair repeats its horizontal coordinates on every 4.5 m storey. `spire:N` and `cloister:N` place one development alone at X −9,720, Z 18,680, facing +Z. Even values choose the sovereign spire or the cascade cloister, odd values the sisters or the fork. To export any plan for maps or new replays, run `GARDEN_DUMP=/tmp/plan GARDEN_STUDY=4,3 cargo test -p richmond dump_plan -- --ignored`.
+
+### How the temple city grows
+
+- The [plan](richmond/src/settlement/garden_of_spires/plan.rs) surveys the shelf, keeps 170 m for the fringe and pulls the outline in from water and steep ground before choosing centers. Each center faces downhill so the aqueduct arrives from behind.
+- A [ward](richmond/src/settlement/garden_of_spires/ward.rs) is one level, paved terrace. A Spire Court and a Hanging Cloisters face each other across an 8 m lane, with a processional street in front and a service lane behind. Further developments pack edge to edge along those streets. The crown layout adds a second ring of blocks on outer lanes and up to three annexes turned off its axis. The approach either runs straight to the gate or turns aside through an older lane.
+- Every temple-garden development publishes a [contract](developments/src/quarters/garth.rs) before geometry exists: public, side, service and upper thresholds, grades, clearances, rebates, piers, closed volumes, the water line and named routes. The planner, the tests and the replays read the same contract.
+- [Spire Court](developments/src/quarters/garth/spire.rs) rises through five to seven 4.5 m storeys. The ambulatory over the hall sits at 9 m and the crown gallery at 22.5–31.5 m. Principal crowns reach about 160–190 m, major ones 100–145 m and minor ones 75–106 m. Four crown profiles and five building eras vary the skyline.
+- [Hanging Cloisters](developments/src/quarters/garth/cloister.rs) steps through terraces at 3, 6 and 9 m. Water enters at 9.6 m and leaves at 0.45 m. Outside the wards, the rear 14 m can stand on ground up to 3 m higher.
+- [Ordinary precincts](developments/src/quarters/garth/precinct.rs) share a 48 m plot with a through lane: workshops, pilgrimage markets, baths, nurseries, service yards, residences and garden homes. Houses keep River Hollow stairs and rooms under planted roofs. Attached medinas, alley blocks, rental courts, shop lanes, Vesper and Orra fill other frontage.
+- An [aqueduct](richmond/src/settlement/garden_of_spires/water.rs) runs from a spring house past a cistern with a stair to the cloister inlet. A rill carries the outflow to a basin at the ward edge. Aqueducts, streets, bridges and rills are Connectivity cells. The water is static geometry.
+- Once the plan is fixed, the earth under outer roads sinks 35 cm and level cuts clear any bank that would still cover the paving.
+- After developments claim their land, [liminal plots](developments/src/quarters/garth/plots.rs) close gaps with infill houses, pocket gardens and stalls, and carry the fringe out through shrines, terraces, cottages, walled orchards and groves.
+- Seed 4 has 143 Development, 91 Liminal and 99 Connectivity cells, including eight Spire Courts. Seed 3 has 81, 79 and 77.
+
+Distant developments draw one silhouette mesh each. Spire Courts appear within 2,200 m and other temple-garden developments within 1,300 m. Full structure, collision, planting and residents load within 150 m for spires, 120 m for cloisters and 84 m for precincts. Furnishings for halls, towers and workshops load near the viewer.
+
+Crowns above the gallery, finials, attendant pinnacles, chapel pinnacles, bath domes, market bell towers, precinct corner towers, rooms over gates, solid terrace fill and the upper floors of infill houses are closed scenery. Residents stay within their own development.
 
 ## Two scales of placement
 

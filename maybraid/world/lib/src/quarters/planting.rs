@@ -107,6 +107,9 @@ fn grow(
 			.gpu_authored_plants()
 		}
 		QuarterKind::OldCity => street_trees(&roots, trees.len(), &extent),
+		QuarterKind::SpireCourt(_) | QuarterKind::HangingCloisters(_) | QuarterKind::Garth(_) => {
+			garden(&roots, trees.len(), &extent)
+		}
 	};
 	// Tint the native crowns with the district palette.
 	if matches!(
@@ -141,6 +144,26 @@ fn grow(
 	}
 	let catalog = AuthoredGroveCatalog::from_authored_plants(plants, &grove_gpu_owner_settings())?;
 	Ok(TreeGrove(catalog.field))
+}
+
+/// Temple gardens mix orchard trees with a few taller shade trees.
+/// Saplings stay small enough for roof terraces.
+fn garden(roots: &[Vec3], count: usize, extent: &GroveExtent) -> Vec<AuthoredGrovePlant> {
+	let cells: Vec<_> = roots
+		.iter()
+		.enumerate()
+		.map(|(i, &p)| {
+			let variant = if i % 5 == 2 {
+				OrchardCell::PaleBloomStorybook
+			} else {
+				OrchardCell::FruitingStorybook
+			};
+			let scale = if i < count { 0.95 + (i % 4) as f32 * 0.18 } else { 0.6 };
+			GroveCellVariant::new(variant, p, scale)
+		})
+		.collect();
+	Orchard::from_placements(&cells, Default::default(), extent, WORLD_FOREST_TREE_VARIANTS)
+		.gpu_authored_plants()
 }
 
 fn palms(
