@@ -1,7 +1,7 @@
 //! Plans for each canal development. Lots, passages and fittings are
 //! settled once; the inhabited build, the distant mesh and the planner's
 //! routes all read the same layout.
-use super::house::{hash, party_wall, Lot};
+use super::house::{climb, hash, party_wall, Lot, LANDING};
 use super::*;
 
 const GATE: f32 = 1.7;
@@ -226,6 +226,10 @@ impl Layout {
 			CanalForm::Homes => l.homes(half),
 			CanalForm::Mews => l.mews(half),
 			CanalForm::BridgeShops => l.bridge_shops(half),
+		}
+		for lot in l.lots.iter_mut().filter(|lot| lot.rear) {
+			let h = lot.home;
+			lot.home.alley = Some(Exit::Street(h.world(-0.67, 0., h.b + 1.)));
 		}
 		if l.lead.is_none() && !l.lots.is_empty() {
 			l.lead = Some(0);
@@ -537,24 +541,15 @@ impl Layout {
 		}
 	}
 
-	fn lead_lot(&self) -> Option<Lot> {
-		self.lead.and_then(|i| self.lots.get(i).copied())
-	}
-
 	pub fn visit(&self) -> Vec<Vec3> {
-		let Some(lot) = self.lead_lot() else { return vec![] };
+		let Some((i, lot)) = self.lead.and_then(|i| Some((i, self.lots.get(i)?))) else {
+			return vec![];
+		};
 		let h = lot.home;
-		let start = -h.b + 0.75;
-		let turn = h.b - 0.75;
-		vec![
-			h.world(0., 0., -h.b - 1.1),
-			h.world(0., 0., start),
-			h.world(h.a - 0.6, 0., start),
-			h.world(h.a - 0.6, EAVES * 0.5, turn),
-			h.world(h.a - 1.56, EAVES * 0.5, turn),
-			h.world(h.a - 1.56, EAVES, start),
-			h.world(-0.67, EAVES, start),
-		]
+		let mut path = vec![h.world(0., 0., -h.b - 1.1), h.world(0., 0., -h.b + LANDING)];
+		path.extend(climb(h, hash(self.seed, i), 0., EAVES));
+		path[2].y = h.at.y;
+		path
 	}
 
 	pub fn through(&self) -> Vec<Vec3> {

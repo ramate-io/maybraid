@@ -1,5 +1,5 @@
 use super::blocks::Layout;
-use super::house::{hash, lofts};
+use super::house::{climb, hash, lofts, LANDING};
 use super::*;
 use crate::quarters::survey::Survey;
 
@@ -119,7 +119,11 @@ fn check_block(block: CanalBlock, seed: u32) -> anyhow::Result<()> {
 		let h = lot.home;
 		let (n, rise) = lofts(h, hash(seed, i));
 		assert!(n >= 1, "{what}");
-		let (start, turn) = (-h.b + 0.75, h.b - 0.75);
+		assert!(
+			!lot.rear || stairs::Plan::for_home(h, hash(seed, i)) == stairs::Plan::Switchback,
+			"{what}: corner stair across a rear door"
+		);
+		let start = -h.b + LANDING;
 		let mut path = vec![h.world(0., 0., -h.b - 0.8), h.world(0., 0.034, start)];
 		if lot.rear {
 			walk(&map, &[h.world(-0.67, 0.034, start), h.world(-0.67, 0., h.b + 0.8)], &what)?;
@@ -130,14 +134,7 @@ fn check_block(block: CanalBlock, seed: u32) -> anyhow::Result<()> {
 		for f in 0..n {
 			let y = EAVES + f32::from(f) * rise;
 			let low = if f == 0 { 0. } else { y - rise };
-			let mid = (low + y) * 0.5;
-			path.extend([
-				h.world(h.a - 0.595, low.max(0.034), start),
-				h.world(h.a - 0.595, mid, turn),
-				h.world(h.a - 1.56, mid, turn),
-				h.world(h.a - 1.56, y, start),
-				h.world(-0.67, y, start),
-			]);
+			path.extend(climb(h, hash(seed, i), low, y));
 		}
 		walk(&map, &path, &what)?;
 	}

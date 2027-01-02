@@ -30,6 +30,36 @@ pub(super) fn roof(home: Home, k: SeededHash) -> f32 {
 	EAVES + f32::from(n) * rise
 }
 
+/// Distance of the walking line from the front and rear walls on a landing.
+pub(super) const LANDING: f32 = 0.86;
+
+/// Walk up one storey from the front of the room and back to its aisle.
+pub(super) fn climb(h: Home, k: SeededHash, low: f32, y: f32) -> Vec<Vec3> {
+	let (start, turn) = (-h.b + LANDING, h.b - LANDING);
+	let mid = (low + y) * 0.5;
+	let low = low.max(0.034);
+	let mut path = vec![];
+	if stairs::Plan::for_home(h, k) == stairs::Plan::Corner {
+		let (exit, aisle) = (-h.a + 1.0, h.b - 2.35);
+		path.extend([
+			h.world(h.a - 0.82, low, start),
+			h.world(h.a - 0.82, mid, turn),
+			h.world(exit, y, turn),
+			h.world(exit, y, aisle),
+			h.world(-0.67, y, aisle),
+		]);
+	} else {
+		path.extend([
+			h.world(h.a - 0.76, low, start),
+			h.world(h.a - 0.76, mid, turn),
+			h.world(h.a - 2.03, mid, turn),
+			h.world(h.a - 2.03, y, start),
+		]);
+	}
+	path.push(h.world(-0.67, y, start));
+	path
+}
+
 pub(super) fn hash(seed: u32, i: usize) -> SeededHash {
 	SeededHash::new(seed.wrapping_add(3571 * i as u32))
 }
@@ -164,7 +194,7 @@ impl Lot {
 				let y = floor_y(j);
 				let base = if j == 0 { 0. } else { y - rise };
 				q.section(Vec3::Y * base, 0., |q| {
-					super::super::house::stair(q, h, y - base, j + 1 == n)
+					stairs::Plan::for_home(h, k).build(q, h, y - base, j == 0, j + 1 == n);
 				});
 				let head = (rise - 0.4).min(2.2);
 				let lit = k.unit(400 + u32::from(j)) < 0.35;

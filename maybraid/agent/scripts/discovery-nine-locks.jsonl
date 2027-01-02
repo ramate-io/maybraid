@@ -43,9 +43,9 @@
 {"cmd":"goto","xz":[14205.46,-7692.94],"radius":0.7,"timeout":27,"sprint":true}
 {"cmd":"scenario","name":"discovery-nine-locks-quay-to-home","mark":"end"}
 {"cmd":"scenario","name":"discovery-nine-locks-home","mark":"start"}
-{"cmd":"console","line":"diagnostics view -0.778478 -0.14"}
-{"cmd":"goto","xz":[14208.33,-7695.85],"radius":0.4,"timeout":15,"sprint":false}
-{"cmd":"console","line":"diagnostics view 2.363115 -0.14"}
+{"cmd":"console","line":"diagnostics view -0.778664 -0.14"}
+{"cmd":"goto","xz":[14208.41,-7695.93],"radius":0.4,"timeout":15,"sprint":false}
+{"cmd":"console","line":"diagnostics view 2.362928 -0.14"}
 {"cmd":"goto","xz":[14205.46,-7692.94],"radius":0.4,"timeout":15,"sprint":false}
 {"cmd":"scenario","name":"discovery-nine-locks-home","mark":"end"}
 {"cmd":"scenario","name":"discovery-nine-locks-home-to-market","mark":"start"}

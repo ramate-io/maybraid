@@ -42,7 +42,7 @@ The [fabric fitter](richmond/src/settlement/nine_locks/fabric.rs) then grows str
 
 ## Kit
 
-The [canal kit](developments/src/quarters/hollow/locks.rs) adds `Housing::Canal`, so its blocks use the existing skyline mesh, streaming radii, River Hollow stairs, furnished rooms and resident walks.
+The [canal kit](developments/src/quarters/hollow/locks.rs) adds `Housing::Canal`, so its blocks use the existing skyline mesh, streaming radii, River Hollow stairs, furnished rooms and resident walks. Houses with an inland door always take the switchback stair, which leaves the rear wall clear.
 
 | Form | What it holds |
 |---|---|
@@ -75,3 +75,5 @@ The kit tests walk every route, door and stair in both directions. The planner t
 - Residents walk the lanes, passages, courts and warehouse halls. They do not enter the houses.
 - Where the natural bank stands well above a quay, the graded terrace ends in a steep earth slope.
 - The city exists only on this one reserved reach. Its streets end inside the reservation.
+- Orra’s races join the weir’s tail race below the spillway. They are not fed from the summit pound.
+- Inland streets stop taking developments at 180 in the dense plan and 120 in the riverfront plan.

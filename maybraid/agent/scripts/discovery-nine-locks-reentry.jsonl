@@ -10,9 +10,9 @@
 {"cmd":"scenario","name":"discovery-nine-locks-reentry","mark":"start"}
 {"cmd":"console","line":"diagnostics view -0.782359 -0.14"}
 {"cmd":"goto","xz":[14384.76,-7519.3],"radius":0.3,"timeout":14,"sprint":false}
-{"cmd":"console","line":"diagnostics view -0.777765 -0.14"}
-{"cmd":"goto","xz":[14386.06,-7520.62],"radius":0.3,"timeout":13,"sprint":false}
-{"cmd":"console","line":"diagnostics view 2.363828 -0.14"}
+{"cmd":"console","line":"diagnostics view -0.774568 -0.14"}
+{"cmd":"goto","xz":[14386.13,-7520.7],"radius":0.3,"timeout":13,"sprint":false}
+{"cmd":"console","line":"diagnostics view 2.367024 -0.14"}
 {"cmd":"goto","xz":[14384.76,-7519.3],"radius":0.3,"timeout":13,"sprint":false}
 {"cmd":"console","line":"diagnostics view 2.359234 -0.14"}
 {"cmd":"goto","xz":[14383.12,-7517.65],"radius":0.3,"timeout":14,"sprint":false}
@@ -24,9 +24,9 @@
 {"cmd":"wait","secs":3}
 {"cmd":"console","line":"diagnostics view -0.782359 -0.14"}
 {"cmd":"goto","xz":[14384.76,-7519.3],"radius":0.3,"timeout":14,"sprint":false}
-{"cmd":"console","line":"diagnostics view -0.777765 -0.14"}
-{"cmd":"goto","xz":[14386.06,-7520.62],"radius":0.3,"timeout":13,"sprint":false}
-{"cmd":"console","line":"diagnostics view 2.363828 -0.14"}
+{"cmd":"console","line":"diagnostics view -0.774568 -0.14"}
+{"cmd":"goto","xz":[14386.13,-7520.7],"radius":0.3,"timeout":13,"sprint":false}
+{"cmd":"console","line":"diagnostics view 2.367024 -0.14"}
 {"cmd":"goto","xz":[14384.76,-7519.3],"radius":0.3,"timeout":13,"sprint":false}
 {"cmd":"console","line":"diagnostics view 2.359234 -0.14"}
 {"cmd":"goto","xz":[14383.12,-7517.65],"radius":0.3,"timeout":14,"sprint":false}
