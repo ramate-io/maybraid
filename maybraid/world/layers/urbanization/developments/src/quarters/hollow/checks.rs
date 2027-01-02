@@ -396,15 +396,19 @@ fn alley_shopfronts_and_stairs_reach_every_loft() -> anyhow::Result<()> {
 			for id in plan.rooms() {
 				let h = plan.home(id);
 				let (n, rise) = h.lofts(plan.hash(id));
-				let start = -h.b + 0.495;
-				let turn = h.b - 0.48;
+				let start = -h.b + 0.75;
+				let turn = h.b - 0.75;
 				let end = h.at.z.signum();
 				let mut at = h.at.with_z(if attached {
 					medina::lane(seed, end, h.at.x)
 				} else {
 					Housing::LANDING * end
 				});
-				let mut path = vec![at, h.world(0., 0.034, start)];
+				let mut path = vec![at];
+				if attached && medina::fork(seed, end) && h.axis().z * end > 0. {
+					path.push(h.world(0., 0., -h.b - 1.2));
+				}
+				path.push(h.world(0., 0.034, start));
 				for floor in 0..n {
 					let y = houses::EAVES + f32::from(floor) * rise;
 					let low = if floor == 0 { 0. } else { y - rise };
@@ -428,7 +432,18 @@ fn alley_shopfronts_and_stairs_reach_every_loft() -> anyhow::Result<()> {
 					let y = if end < 0. { 0. } else { kind.rear_rise() };
 					let turn = medina::turn(seed, end);
 					let at = |x| v(x, y, medina::lane(seed, end, x));
-					line(v(0., y, 35. * end), at(0.))?;
+					let entry = v(0., y, 35. * end);
+					if medina::fork(seed, end) {
+						let split = v(0., y, 23.5 * end);
+						line(entry, split)?;
+						for s in [-1., 1.] {
+							let join = v(s * 3.6, y, 20.8 * end);
+							line(split, join)?;
+							line(join, at(s * 8.))?;
+						}
+					} else {
+						line(entry, at(0.))?;
+					}
 					line(at(turn), v(turn, y, Housing::RAMP * end))?;
 					for i in -22..22 {
 						line(at(i as f32), at((i + 1) as f32))?;

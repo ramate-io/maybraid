@@ -122,18 +122,22 @@ pub(super) fn stair(q: &mut Quarter, h: Home, height: f32, top: bool) {
 		if h.style.is_some() { (wood(0x72452f), wood(0xbb7a45)) } else { (JADE, GOLD) };
 	let (a, b, s) = (h.a, h.b, h.side);
 	let inner = a - 2.06;
-	let z = b - 0.85;
+	// The street wall consumes part of the landing. Leave space for
+	// the 0.8 m player capsule to turn between the wall and stair divider.
+	let landing = if h.loft_count.is_some() { 1.42 } else { 0.85 };
+	let half = landing * 0.5;
+	let z = b - landing;
 	q.block(v(-1.03 * s, height - 0.109, 0.), v(2. * a - 2.06, 0.218, 2. * b), WOOD);
-	q.block(v(s * (a - 1.03), height - 0.109, -b + 0.425), v(2.06, 0.218, 0.85), WOOD);
-	q.block(v(s * (a - 1.03), height * 0.5 - 0.106, b - 0.425), v(2.06, 0.212, 0.85), DARK);
+	q.block(v(s * (a - 1.03), height - 0.109, -b + half), v(2.06, 0.218, landing), WOOD);
+	q.block(v(s * (a - 1.03), height * 0.5 - 0.106, b - half), v(2.06, 0.212, landing), DARK);
 	q.block(
-		v(s * inner, height * 0.5, 0.425),
-		v(0.09, height, 2. * b - 0.85),
+		v(s * inner, height * 0.5, half),
+		v(0.09, height, 2. * b - landing),
 		Finish::Cast.tint(0xc58e6a),
 	);
 	if top {
-		q.block(v(s * inner, height + 0.45, 0.425), v(0.084, 0.9, 2. * b - 0.85), rail);
-		q.block(v(s * inner, height + 0.94, 0.425), v(0.13, 0.08, 2. * b - 0.85), cap);
+		q.block(v(s * inner, height + 0.45, half), v(0.084, 0.9, 2. * b - landing), rail);
+		q.block(v(s * inner, height + 0.94, half), v(0.13, 0.08, 2. * b - landing), cap);
 	}
 	let run = 2. * z / 7.;
 	q.group(Detail::Circulation, |q| {
