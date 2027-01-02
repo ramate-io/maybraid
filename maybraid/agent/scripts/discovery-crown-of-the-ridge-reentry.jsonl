@@ -1,0 +1,92 @@
+# Requires MAYBRAID_CROWN_OF_THE_RIDGE=42 and MAYBRAID_AGENT_DIAGNOSTICS=1 on a fresh save.
+# Streaming re-entry: climb through the hall and back, leave the streaming radius, return and repeat the climb.
+{"cmd":"start","xz":[10294.93,-6467.09]}
+{"cmd":"console","line":"diagnostics health 1000000"}
+{"cmd":"console","line":"sky noon"}
+{"cmd":"wait","secs":20}
+{"cmd":"teleport","xz":[10294.93,-6467.09],"y":680.04}
+{"cmd":"wait","secs":5}
+{"cmd":"scenario","name":"discovery-crown-of-the-ridge-reentry","mark":"start"}
+{"cmd":"goto","xz":[10295.27,-6469.56],"radius":1.2,"timeout":16,"sprint":false}
+# Through hall (y=679.7)
+{"cmd":"goto","xz":[10297.06,-6482.44],"radius":0.95,"timeout":21,"sprint":false}
+{"cmd":"goto","xz":[10297.57,-6486.1],"radius":0.95,"timeout":16,"sprint":false}
+{"cmd":"goto","xz":[10292.82,-6486.77],"radius":0.95,"timeout":17,"sprint":false}
+{"cmd":"goto","xz":[10293.19,-6489.44],"radius":0.95,"timeout":16,"sprint":false}
+{"cmd":"goto","xz":[10298.83,-6488.66],"radius":0.95,"timeout":17,"sprint":false}
+{"cmd":"goto","xz":[10299.14,-6490.83],"radius":0.95,"timeout":16,"sprint":false}
+{"cmd":"goto","xz":[10293.49,-6491.62],"radius":0.95,"timeout":17,"sprint":false}
+{"cmd":"goto","xz":[10292.82,-6486.77],"radius":0.95,"timeout":17,"sprint":false}
+{"cmd":"goto","xz":[10293.19,-6489.44],"radius":0.95,"timeout":16,"sprint":false}
+{"cmd":"goto","xz":[10298.83,-6488.66],"radius":0.95,"timeout":17,"sprint":false}
+{"cmd":"goto","xz":[10299.14,-6490.83],"radius":0.95,"timeout":16,"sprint":false}
+{"cmd":"goto","xz":[10293.49,-6491.62],"radius":0.95,"timeout":17,"sprint":false}
+{"cmd":"goto","xz":[10291.02,-6491.96],"radius":0.95,"timeout":16,"sprint":false}
+{"cmd":"goto","xz":[10291.62,-6496.32],"radius":0.95,"timeout":17,"sprint":false}
+{"cmd":"goto","xz":[10294.1,-6514.15],"radius":0.95,"timeout":24,"sprint":false}
+{"cmd":"goto","xz":[10294.45,-6516.63],"radius":1.2,"timeout":16,"sprint":false}
+# Through hall (y=687.3)
+{"cmd":"goto","xz":[10294.1,-6514.15],"radius":0.95,"timeout":16,"sprint":false}
+{"cmd":"goto","xz":[10291.62,-6496.32],"radius":0.95,"timeout":24,"sprint":false}
+{"cmd":"goto","xz":[10291.02,-6491.96],"radius":0.95,"timeout":17,"sprint":false}
+{"cmd":"goto","xz":[10293.49,-6491.62],"radius":0.95,"timeout":16,"sprint":false}
+{"cmd":"goto","xz":[10299.14,-6490.83],"radius":0.95,"timeout":17,"sprint":false}
+{"cmd":"goto","xz":[10298.83,-6488.66],"radius":0.95,"timeout":16,"sprint":false}
+{"cmd":"goto","xz":[10293.19,-6489.44],"radius":0.95,"timeout":17,"sprint":false}
+{"cmd":"goto","xz":[10292.82,-6486.77],"radius":0.95,"timeout":16,"sprint":false}
+{"cmd":"goto","xz":[10293.49,-6491.62],"radius":0.95,"timeout":17,"sprint":false}
+{"cmd":"goto","xz":[10299.14,-6490.83],"radius":0.95,"timeout":17,"sprint":false}
+{"cmd":"goto","xz":[10298.83,-6488.66],"radius":0.95,"timeout":16,"sprint":false}
+{"cmd":"goto","xz":[10293.19,-6489.44],"radius":0.95,"timeout":17,"sprint":false}
+{"cmd":"goto","xz":[10292.82,-6486.77],"radius":0.95,"timeout":16,"sprint":false}
+{"cmd":"goto","xz":[10297.57,-6486.1],"radius":0.95,"timeout":17,"sprint":false}
+{"cmd":"goto","xz":[10297.06,-6482.44],"radius":0.95,"timeout":16,"sprint":false}
+{"cmd":"goto","xz":[10295.27,-6469.56],"radius":1.2,"timeout":21,"sprint":false}
+{"cmd":"goto","xz":[10294.93,-6467.09],"radius":1.2,"timeout":16,"sprint":false}
+# leave the city
+{"cmd":"teleport","xz":[12794.9,-6467.1]}
+{"cmd":"wait","secs":15}
+# return
+{"cmd":"teleport","xz":[10294.93,-6467.09],"y":680.04}
+{"cmd":"wait","secs":25}
+{"cmd":"teleport","xz":[10294.93,-6467.09],"y":680.04}
+{"cmd":"wait","secs":5}
+{"cmd":"goto","xz":[10295.27,-6469.56],"radius":1.2,"timeout":16,"sprint":false}
+# Through hall (y=679.7)
+{"cmd":"goto","xz":[10297.06,-6482.44],"radius":0.95,"timeout":21,"sprint":false}
+{"cmd":"goto","xz":[10297.57,-6486.1],"radius":0.95,"timeout":16,"sprint":false}
+{"cmd":"goto","xz":[10292.82,-6486.77],"radius":0.95,"timeout":17,"sprint":false}
+{"cmd":"goto","xz":[10293.19,-6489.44],"radius":0.95,"timeout":16,"sprint":false}
+{"cmd":"goto","xz":[10298.83,-6488.66],"radius":0.95,"timeout":17,"sprint":false}
+{"cmd":"goto","xz":[10299.14,-6490.83],"radius":0.95,"timeout":16,"sprint":false}
+{"cmd":"goto","xz":[10293.49,-6491.62],"radius":0.95,"timeout":17,"sprint":false}
+{"cmd":"goto","xz":[10292.82,-6486.77],"radius":0.95,"timeout":17,"sprint":false}
+{"cmd":"goto","xz":[10293.19,-6489.44],"radius":0.95,"timeout":16,"sprint":false}
+{"cmd":"goto","xz":[10298.83,-6488.66],"radius":0.95,"timeout":17,"sprint":false}
+{"cmd":"goto","xz":[10299.14,-6490.83],"radius":0.95,"timeout":16,"sprint":false}
+{"cmd":"goto","xz":[10293.49,-6491.62],"radius":0.95,"timeout":17,"sprint":false}
+{"cmd":"goto","xz":[10291.02,-6491.96],"radius":0.95,"timeout":16,"sprint":false}
+{"cmd":"goto","xz":[10291.62,-6496.32],"radius":0.95,"timeout":17,"sprint":false}
+{"cmd":"goto","xz":[10294.1,-6514.15],"radius":0.95,"timeout":24,"sprint":false}
+{"cmd":"goto","xz":[10294.45,-6516.63],"radius":1.2,"timeout":16,"sprint":false}
+# Through hall (y=687.3)
+{"cmd":"goto","xz":[10294.1,-6514.15],"radius":0.95,"timeout":16,"sprint":false}
+{"cmd":"goto","xz":[10291.62,-6496.32],"radius":0.95,"timeout":24,"sprint":false}
+{"cmd":"goto","xz":[10291.02,-6491.96],"radius":0.95,"timeout":17,"sprint":false}
+{"cmd":"goto","xz":[10293.49,-6491.62],"radius":0.95,"timeout":16,"sprint":false}
+{"cmd":"goto","xz":[10299.14,-6490.83],"radius":0.95,"timeout":17,"sprint":false}
+{"cmd":"goto","xz":[10298.83,-6488.66],"radius":0.95,"timeout":16,"sprint":false}
+{"cmd":"goto","xz":[10293.19,-6489.44],"radius":0.95,"timeout":17,"sprint":false}
+{"cmd":"goto","xz":[10292.82,-6486.77],"radius":0.95,"timeout":16,"sprint":false}
+{"cmd":"goto","xz":[10293.49,-6491.62],"radius":0.95,"timeout":17,"sprint":false}
+{"cmd":"goto","xz":[10299.14,-6490.83],"radius":0.95,"timeout":17,"sprint":false}
+{"cmd":"goto","xz":[10298.83,-6488.66],"radius":0.95,"timeout":16,"sprint":false}
+{"cmd":"goto","xz":[10293.19,-6489.44],"radius":0.95,"timeout":17,"sprint":false}
+{"cmd":"goto","xz":[10292.82,-6486.77],"radius":0.95,"timeout":16,"sprint":false}
+{"cmd":"goto","xz":[10297.57,-6486.1],"radius":0.95,"timeout":17,"sprint":false}
+{"cmd":"goto","xz":[10297.06,-6482.44],"radius":0.95,"timeout":16,"sprint":false}
+{"cmd":"goto","xz":[10295.27,-6469.56],"radius":1.2,"timeout":21,"sprint":false}
+{"cmd":"goto","xz":[10294.93,-6467.09],"radius":1.2,"timeout":16,"sprint":false}
+{"cmd":"wait","secs":1}
+{"cmd":"scenario","name":"discovery-crown-of-the-ridge-reentry","mark":"end"}
+{"cmd":"quit"}

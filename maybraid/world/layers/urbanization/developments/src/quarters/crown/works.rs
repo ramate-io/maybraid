@@ -239,7 +239,7 @@ impl CrownWay {
 		// Residents stroll the long level streets of the terraced quarters.
 		let (a, b) = (self.path[0], self.path[self.path.len() - 1]);
 		let len = a.distance(b);
-		if w >= 3.5 && len > 40. && self.grade() < 0.001 && q.court_walks.len() < 2 {
+		if w == 2.5 && len > 40. && self.grade() < 0.001 && q.court_walks.len() < 2 {
 			let dir = (b - a) / len;
 			q.court_walks.push(circuit(a + dir * 8., b - dir * 8., 1.));
 		}

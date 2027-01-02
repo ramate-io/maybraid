@@ -53,8 +53,8 @@ pub(super) fn build(k: &mut Kit) {
 	k.view("lower door", at(-3., 1.7, 16.5), at(0., 4., 6.));
 	k.view("upper door", at(EXIT + 1., rise + 1.7, -20.), at(EXIT, rise + 2.2, -6.));
 	k.view("upper landing", at(EXIT + 0.4, rise + 1.7, -5.2), at(-1., rise + 0.4, 4.));
-	k.view("lookout", at(-1., rise + 1.9, 5.2), at(-4., rise - 9., 40.));
-	k.view("hall interior", at(1.2, S + 1.7, 4.9), at(7., S + 1., -2.5));
+	k.view("lookout", at(-5.9, rise + 2.2, 7.4), at(-5.9, rise - 14., 60.));
+	k.view("hall interior", at(9., S + 1.9, 5.2), at(-3., S + 0.8, -3.));
 	k.top(roof + 12.);
 
 	// Outdoor switchback. Each leg crosses the strip one bay further uphill.
@@ -97,7 +97,7 @@ pub(super) fn build(k: &mut Kit) {
 	} else {
 		k.rail(v(1.8, rise, BACK), v(1.8, rise, ztop));
 	}
-	k.view("switchback", v(20., 1.7, -21.), v(11., rise * 0.6, -8.));
+	k.view("switchback", v(12., rise + 7., -30.), v(12., rise * 0.5, -10.));
 
 	// Attached wing closing the party line.
 	let tone = TONES[(k.h.unit(4) * 5.99) as usize];
@@ -110,6 +110,8 @@ pub(super) fn build(k: &mut Kit) {
 	}
 	k.home(v(10., rise, 8.5), Vec2::Y, vec2(4., 4.4), 2, Dress::Townhouse);
 	k.walk(v(-19., rise, 17.5), v(19., rise, 17.5), 0.7);
+	// Residents on the floor between the two doors.
+	k.walk(at(-8., S, 2.2), at(1.6, S, 2.2), 0.6);
 	k.walk(v(-19., 0., -17.), v(0., 0., -17.), 0.7);
 	k.stall(v(-17., 0., FORE - 1.7), PI, 0);
 	k.stall(v(-1., 0., FORE - 1.7), PI, 1);
@@ -176,6 +178,9 @@ fn hall(q: &mut Quarter, levels: u8, exit: u8, base: u32, dye: u32, seed: u32) {
 				cuboid(q, v(EXIT + 1.4, 0., -6.3), v(10., S, -5.92), wall(base));
 				cuboid(q, v(EXIT - 1.4, 2.9, -6.3), v(EXIT + 1.4, S, -5.92), wall(base));
 				portal(q, v(EXIT, 0., -6.3), PI, 1.4, dye);
+				for x in [-3., 2., 7.] {
+					rear_window(q, x);
+				}
 			} else {
 				cuboid(q, v(-10., 0., -6.3), v(10., S, -5.92), wall(base));
 				if l > exit {
@@ -211,6 +216,18 @@ fn hall(q: &mut Quarter, levels: u8, exit: u8, base: u32, dye: u32, seed: u32) {
 		});
 	}
 	portal(q, v(0., 0., FACE), 0., 1.6, dye);
+}
+
+fn rear_window(q: &mut Quarter, x: f32) {
+	q.instance(Form::Arcade(Arcade::Rear), v(x, 1.9, -6.3), v(3.4, 1.8, 0.3), Quat::IDENTITY, PANE);
+	q.instance(
+		Form::Arcade(Arcade::Frame),
+		v(x, 1.9, -6.4),
+		v(3.4, 1.8, 0.2),
+		Quat::IDENTITY,
+		BRONZE,
+	);
+	q.block(v(x, 0.95, -6.45), v(3.8, 0.14, 0.4), COPE);
 }
 
 /// Framed doorway facing local +Z.

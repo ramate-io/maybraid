@@ -315,7 +315,7 @@ pub(super) fn flight(q: &mut Quarter, a: Vec3, b: Vec3, width: f32, foot: Option
 		for i in 0..n {
 			let y = rise * (i + 1) as f32;
 			let c = if i % 6 == 5 { PAVE } else { FLAGS };
-			q.block(v(0., y - t * 0.5, tread * (i as f32 + 0.5)), v(width, t, tread), c);
+			q.block(v(0., y - t * 0.5, tread * (i as f32 + 0.5)), v(width - 0.1, t, tread), c);
 		}
 	});
 }

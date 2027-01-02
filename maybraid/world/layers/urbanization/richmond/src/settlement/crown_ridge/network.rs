@@ -281,6 +281,12 @@ impl<G: SiteGround> City<'_, G> {
 	/// Route, grade and record a link. Steep reaches become public stairs.
 	pub fn link(&mut self, name: &'static str, a: Vec3, b: Vec3, link: &Link) -> Option<Vec<Vec3>> {
 		let line = self.find(a.xz(), b.xz(), link)?;
+		let run: f32 = line.array_windows().map(|[a, b]| a.distance(*b)).sum();
+		if (b.y - a.y).abs() > run * 0.5 {
+			if let Some(path) = self.switchback(name, a, b, link) {
+				return Some(path);
+			}
+		}
 		let lift = 0.6;
 		let path = self.grade(&line, a.y, b.y, lift);
 		if path.len() < 2 {
@@ -451,6 +457,74 @@ impl<G: SiteGround> City<'_, G> {
 			}
 		}
 		best.map(|b| b.1)
+	}
+
+	/// A zigzag of flights between level landings, for climbs too steep to
+	/// take directly.
+	fn switchback(
+		&mut self,
+		name: &'static str,
+		a: Vec3,
+		b: Vec3,
+		link: &Link,
+	) -> Option<Vec<Vec3>> {
+		let rise = (b.y - a.y).abs();
+		let span = a.xz().distance(b.xz());
+		let dir = (b.xz() - a.xz()) / span;
+		let side = dir.perp();
+		let legs = (((span - 16.) / 16.).floor() as usize).clamp(2, 8);
+		let adv = (span - 16.) / legs as f32;
+		if adv < 10. {
+			return None;
+		}
+		let need = rise / legs as f32 / 0.42 + 8.;
+		let half = ((need * need - adv * adv).max(0.).sqrt() * 0.5).clamp(10., 40.);
+		let mut nodes = vec![a];
+		for i in 0..=legs {
+			let off = match i {
+				0 => 0.,
+				i if i == legs => 0.,
+				i if i % 2 == 1 => half,
+				_ => -half,
+			};
+			let p = a.xz() + dir * (8. + adv * i as f32) + side * off;
+			nodes.push(p3(p, a.y + (b.y - a.y) * i as f32 / legs as f32));
+		}
+		// Share the climb by the length of each flight.
+		let pad = link.half + 1.;
+		let lens: Vec<f32> = nodes[1..]
+			.array_windows()
+			.map(|[p, q]| p.xz().distance(q.xz()) - 2. * pad)
+			.collect();
+		let total: f32 = lens.iter().sum();
+		for (i, len) in lens.iter().enumerate() {
+			nodes[i + 2].y = nodes[i + 1].y + (b.y - a.y) * len / total;
+		}
+		nodes[legs + 1].y = b.y;
+		nodes.push(b);
+		let clear = nodes.array_windows().all(|[p, q]| {
+			let s = Strip::between(p.xz(), q.xz(), 4.);
+			!self.lots.iter().any(|l| l.strip().hits(s))
+		});
+		if !clear {
+			return None;
+		}
+		for &n in &nodes[1..nodes.len() - 1] {
+			self.way("Landing", WayKind::Square, vec![n - Vec3::Y * 0.02], pad);
+		}
+		let mut path = vec![a];
+		for [p, q] in nodes.array_windows().copied() {
+			let d = (q - p).with_y(0.).normalize_or_zero();
+			let seg = if (q.y - p.y).abs() < 0.01 {
+				vec![p, q]
+			} else {
+				vec![p, p + d * pad, q - d * pad, q]
+			};
+			let seg = resample(&seg, 6.);
+			self.way(name, WayKind::Stair, seg.clone(), link.half);
+			path.extend(seg.into_iter().skip(1));
+		}
+		Some(path)
 	}
 
 	pub fn record(&mut self, name: &'static str, path: &[Vec3], link: &Link) {

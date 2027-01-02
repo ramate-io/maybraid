@@ -4,7 +4,7 @@ use super::*;
 use network::Link;
 
 pub(super) const RISE: f32 = 2. * CROWN_STOREY;
-pub(super) const STREET: f32 = 3.5;
+pub(super) const STREET: f32 = 2.5;
 
 /// One row of abutting blocks between two contour streets.
 #[derive(Clone, Debug)]
@@ -167,7 +167,7 @@ fn underpass(profile: &[f32], half: f32, deck: f32) -> Option<(f32, f32)> {
 }
 
 impl<G: SiteGround> City<'_, G> {
-	fn rows(&self, primary: bool) -> Vec<Row> {
+	fn rows(&self, primary: bool, u: Vec2, v: Vec2) -> Vec<Row> {
 		use CrownForm::*;
 		let alt = self.h.unit(301) < 0.5;
 		let lists: Vec<Vec<CrownForm>> = match (self.variant, primary) {
@@ -181,23 +181,33 @@ impl<G: SiteGround> City<'_, G> {
 				vec![Saffron, Through, StairMarket],
 			],
 			(Variant::Twin, true) => {
-				vec![vec![Baths, Through, TowerHill], vec![StairMarket, Saffron]]
+				vec![vec![Baths, Through, TowerHill], vec![Saffron, StairMarket]]
 			}
 			(Variant::Crest, true) => vec![
 				vec![Baths, Through, Saffron, TowerHill, Saffron],
-				vec![StairMarket, TowerHill, Saffron],
+				vec![TowerHill, StairMarket, Saffron],
 			],
 			(Variant::Dominant, false) => {
 				vec![vec![TowerHill, Saffron, StairMarket], vec![Through, Saffron]]
 			}
 			(_, false) => vec![vec![TowerHill, Saffron, Through], vec![StairMarket, Saffron]],
 		};
+		// Line the stair of the block below up with the through hall, so its
+		// upper landing looks down an open sightline.
+		let hand = if right_of(yaw_of(-v)).dot(u) > 0. { 1. } else { -1. };
+		let hall = 12.
+			+ 2. * Baths.half().x
+			+ Through.half().x
+			+ hand * CrownBlock::new(Through, self.style, RISE, 0, false).front(0).x;
 		lists
 			.iter()
 			.enumerate()
 			.map(|(r, f)| {
-				let shift =
-					if r == 0 { 12. } else { 12. + (self.h.unit(310 + r as u32) - 0.2) * 36. };
+				let shift = match r {
+					0 => 12.,
+					1 if primary => hall - f[0].half().x,
+					_ => 12. + (self.h.unit(310 + r as u32) - 0.2) * 36.,
+				};
 				Row::core(f, shift)
 			})
 			.collect()
@@ -209,7 +219,7 @@ impl<G: SiteGround> City<'_, G> {
 			u,
 			v,
 			top,
-			rows: self.rows(primary),
+			rows: self.rows(primary, u, v),
 			anchored: primary,
 			district: if primary { "Downtown" } else { "Saddle market" },
 			rank: if primary && self.variant == Variant::Dominant { 3 } else { 2 },
@@ -344,7 +354,7 @@ impl<G: SiteGround> City<'_, G> {
 			}
 		}
 		hs.sort_by(f32::total_cmp);
-		let y = hs[5] + 0.5;
+		let y = hs[3] + 0.5;
 		self.place(Lot { block, seed, at, y, yaw, district: name })
 	}
 
@@ -481,19 +491,40 @@ impl<G: SiteGround> City<'_, G> {
 			.collect();
 		let (ux, low) = underpass(&profile, site.half, site.deck)?;
 		let base = low;
-		let span = CrownSpan {
+		let mut span = CrownSpan {
 			half_length: site.half,
 			deck: site.deck - base,
 			profile: profile.iter().map(|g| g - base).collect(),
 			under: vec2(ux, 1.),
 			side,
 		};
+		// Lift the lower route until the stair rides clear of the bank.
+		while span.clearance() > 10. {
+			let stair = span.stair();
+			let mut buried = 0f32;
+			for [a, b] in stair[..8].array_windows() {
+				for i in 0..=6 {
+					let p = a.lerp(*b, i as f32 / 6.);
+					if p.y > span.deck - 3. {
+						continue;
+					}
+					let g = self.g(site.mid + site.dir * p.x + ahead * p.z) - base;
+					buried = buried.max(g - p.y);
+				}
+			}
+			let drop = span.deck - span.under.y - 0.5;
+			let need = 20. + (drop - (drop * 0.3).min(4.)) / 0.46;
+			if buried < 1. || ux - need < -site.half {
+				break;
+			}
+			span.under.y += 0.5;
+		}
 		let mut crossing = Crossing { at: site.mid, yaw, base, span, channel: vec![] };
 		self.taken
 			.push(Strip { p: site.mid, dir: site.dir, half: vec2(site.half + 2., 14.) });
 
 		// Lower route along the floor of the cut.
-		let floor = crossing.world(vec3(ux, 1., 0.));
+		let floor = crossing.world(vec3(ux, crossing.span.under.y, 0.));
 		let along = if self.land.h(floor.xz() + ahead * 60.) < self.land.h(floor.xz() - ahead * 60.)
 		{
 			ahead

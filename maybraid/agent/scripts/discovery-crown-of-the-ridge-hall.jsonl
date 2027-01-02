@@ -1,0 +1,53 @@
+# Requires MAYBRAID_CROWN_OF_THE_RIDGE=42 and MAYBRAID_AGENT_DIAGNOSTICS=1 on a fresh save.
+# Two-way walk: enter the through hall from the lower street, climb two storeys, leave by the upper door, walk out onto the high crossing and return the same way.
+{"cmd":"start","xz":[10294.93,-6467.09]}
+{"cmd":"console","line":"diagnostics health 1000000"}
+{"cmd":"console","line":"sky noon"}
+{"cmd":"wait","secs":20}
+{"cmd":"teleport","xz":[10294.93,-6467.09],"y":680.04}
+{"cmd":"wait","secs":5}
+{"cmd":"scenario","name":"discovery-crown-of-the-ridge-hall","mark":"start"}
+{"cmd":"goto","xz":[10295.27,-6469.56],"radius":1.2,"timeout":16,"sprint":false}
+# Through hall (y=679.7)
+{"cmd":"goto","xz":[10297.06,-6482.44],"radius":0.95,"timeout":21,"sprint":false}
+{"cmd":"goto","xz":[10297.57,-6486.1],"radius":0.95,"timeout":16,"sprint":false}
+{"cmd":"goto","xz":[10292.82,-6486.77],"radius":0.95,"timeout":17,"sprint":false}
+{"cmd":"goto","xz":[10293.19,-6489.44],"radius":0.95,"timeout":16,"sprint":false}
+{"cmd":"goto","xz":[10298.83,-6488.66],"radius":0.95,"timeout":17,"sprint":false}
+{"cmd":"goto","xz":[10299.14,-6490.83],"radius":0.95,"timeout":16,"sprint":false}
+{"cmd":"goto","xz":[10293.49,-6491.62],"radius":0.95,"timeout":17,"sprint":false}
+{"cmd":"goto","xz":[10292.82,-6486.77],"radius":0.95,"timeout":17,"sprint":false}
+{"cmd":"goto","xz":[10293.19,-6489.44],"radius":0.95,"timeout":16,"sprint":false}
+{"cmd":"goto","xz":[10298.83,-6488.66],"radius":0.95,"timeout":17,"sprint":false}
+{"cmd":"goto","xz":[10299.14,-6490.83],"radius":0.95,"timeout":16,"sprint":false}
+{"cmd":"goto","xz":[10293.49,-6491.62],"radius":0.95,"timeout":17,"sprint":false}
+{"cmd":"goto","xz":[10291.02,-6491.96],"radius":0.95,"timeout":16,"sprint":false}
+{"cmd":"goto","xz":[10291.62,-6496.32],"radius":0.95,"timeout":17,"sprint":false}
+{"cmd":"goto","xz":[10294.1,-6514.15],"radius":0.95,"timeout":24,"sprint":false}
+{"cmd":"goto","xz":[10294.45,-6516.63],"radius":1.2,"timeout":16,"sprint":false}
+# High crossing (y=687.3)
+{"cmd":"goto","xz":[10257.45,-6521.77],"radius":2.0,"timeout":33,"sprint":true}
+{"cmd":"wait","secs":1}
+# return
+{"cmd":"goto","xz":[10294.45,-6516.63],"radius":1.2,"timeout":33,"sprint":false}
+# Through hall (y=687.3)
+{"cmd":"goto","xz":[10294.1,-6514.15],"radius":0.95,"timeout":16,"sprint":false}
+{"cmd":"goto","xz":[10291.62,-6496.32],"radius":0.95,"timeout":24,"sprint":false}
+{"cmd":"goto","xz":[10291.02,-6491.96],"radius":0.95,"timeout":17,"sprint":false}
+{"cmd":"goto","xz":[10293.49,-6491.62],"radius":0.95,"timeout":16,"sprint":false}
+{"cmd":"goto","xz":[10299.14,-6490.83],"radius":0.95,"timeout":17,"sprint":false}
+{"cmd":"goto","xz":[10298.83,-6488.66],"radius":0.95,"timeout":16,"sprint":false}
+{"cmd":"goto","xz":[10293.19,-6489.44],"radius":0.95,"timeout":17,"sprint":false}
+{"cmd":"goto","xz":[10292.82,-6486.77],"radius":0.95,"timeout":16,"sprint":false}
+{"cmd":"goto","xz":[10293.49,-6491.62],"radius":0.95,"timeout":17,"sprint":false}
+{"cmd":"goto","xz":[10299.14,-6490.83],"radius":0.95,"timeout":17,"sprint":false}
+{"cmd":"goto","xz":[10298.83,-6488.66],"radius":0.95,"timeout":16,"sprint":false}
+{"cmd":"goto","xz":[10293.19,-6489.44],"radius":0.95,"timeout":17,"sprint":false}
+{"cmd":"goto","xz":[10292.82,-6486.77],"radius":0.95,"timeout":16,"sprint":false}
+{"cmd":"goto","xz":[10297.57,-6486.1],"radius":0.95,"timeout":17,"sprint":false}
+{"cmd":"goto","xz":[10297.06,-6482.44],"radius":0.95,"timeout":16,"sprint":false}
+{"cmd":"goto","xz":[10295.27,-6469.56],"radius":1.2,"timeout":21,"sprint":false}
+{"cmd":"goto","xz":[10294.93,-6467.09],"radius":1.2,"timeout":16,"sprint":false}
+{"cmd":"wait","secs":1}
+{"cmd":"scenario","name":"discovery-crown-of-the-ridge-hall","mark":"end"}
+{"cmd":"quit"}

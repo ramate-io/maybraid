@@ -11,6 +11,23 @@ pub(super) fn build(k: &mut Kit) {
 	k.route("summit axis", false, &[v(0., 0., -38.), v(0., 0., 38.)]);
 	k.route("summit cross", false, &[v(-38., 0., -14.), v(38., 0., -14.)]);
 	if k.drawn() {
+		// Buttresses and a cornice break up the exposed plinth.
+		k.q.block(v(0., -0.9, 0.), v(76.8, 0.8, 76.8), COPE);
+		k.q.block(v(0., -1.6, 0.), v(76.4, 0.6, 76.4), TEAL);
+		for i in -4..=4 {
+			let t = i as f32 * 9.;
+			for s in [-1., 1.] {
+				for (x, z, yaw) in [(t, s * 38., 0.), (s * 38., t, FRAC_PI_2)] {
+					// Leave the four approaches clear.
+					if (yaw == 0. && t.abs() < 6.) || (yaw != 0. && (t + 14.).abs() < 7.) {
+						continue;
+					}
+					k.q.section(v(x, 0., z), yaw, |q| {
+						q.batter(v(0., -9., 0.), v(3., 14., 3.), 0.6, DARKWALL);
+					});
+				}
+			}
+		}
 		for s in [-1., 1.] {
 			k.q.block(v(s * 3.2, 0.01, 0.), v(0.4, 0.02, 76.), tessera(0x2c4a78));
 			k.q.block(v(0., 0.01, -14. + s * 3.), v(76., 0.02, 0.4), tessera(0x2c4a78));

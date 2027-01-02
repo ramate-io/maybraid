@@ -17,18 +17,38 @@ pub(in crate::quarters) fn drum(
 ) {
 	let crown = if vanes { SunCrown::Vanes } else { SunCrown::Domes };
 	q.section(at, yaw, |q| {
+		let high = DRUM_STOREY * levels as f32;
 		if !distant {
+			let first = q.parts.len();
 			drums::lone(q, levels, crown, main, hash);
+			// Keep the lantern columns with the crown they carry.
+			let top = q.origin.y + high + 0.3;
+			let mut start = q.parts.len();
+			while start > first && q.parts[start - 1].center.y > top {
+				start -= 1;
+			}
+			let start = start.max(q.details.last().map_or(0, |d| d.parts.end));
+			q.details
+				.push(DetailRange { parts: start..q.parts.len(), layer: Detail::Structure });
 			return;
 		}
-		let high = DRUM_STOREY * levels as f32;
-		let skin = if vanes { 0xe1bb90 } else { 0xbc8757 };
-		q.cone(Vec3::Y * high * 0.5, 4.6, 4.25, high, skin);
+		let skin = if vanes { 0xd8b48c } else { 0xb98760 };
+		q.cone(Vec3::Y * high * 0.5, 4.56, 4.22, high, skin);
 		for i in 0..levels {
 			let y = i as f32 * DRUM_STOREY;
-			q.cylinder(Vec3::Y * (y + 1.8), 4.62 - 0.34 * y / high, 1.5, 0x4a3c3a);
+			let r = 4.56 - 0.34 * y / high;
+			// Slender windows around the drum.
+			for j in 0..4 {
+				let a = (j as f32 + 0.5 * (i % 2) as f32) * TAU / 8.;
+				q.rot(
+					Vec3::Y * (y + 1.9),
+					v(2. * r + 0.12, 1.5, 0.9),
+					Quat::from_rotation_y(a),
+					0x4a3c3a,
+				);
+			}
 			if i % 3 == 2 {
-				q.cylinder(Vec3::Y * (y + 0.4), 5.05, 0.9, 0x154558);
+				q.cylinder(Vec3::Y * (y + DRUM_STOREY - 0.15), r + 0.45, 0.4, 0x2a4a5c);
 			}
 		}
 		q.section(Vec3::Y * high, 0., |q| {
@@ -60,7 +80,13 @@ fn far_shrine(q: &mut Quarter, k: f32) {
 
 /// Ribbed bell crown, 10 m wide and 20 m tall at unit scale.
 pub(in crate::quarters) fn crown(q: &mut Quarter, at: Vec3, k: f32, distant: bool) {
-	q.section(at, 0., |q| if distant { far_shrine(q, k) } else { shrine(q, k) });
+	q.section(at, 0., |q| {
+		if distant {
+			far_shrine(q, k);
+		} else {
+			q.group(Detail::Structure, |q| shrine(q, k));
+		}
+	});
 }
 
 /// The open lapis hall, 28 by 34 m on a 1.2 m stylobate. Steps face +Z.

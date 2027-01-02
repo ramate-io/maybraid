@@ -531,7 +531,7 @@ pub(super) fn fit<G: RichmondGround>(
 		let mut x = -l;
 		while x < l {
 			let a = c.world(vec3(x, 0., 0.)).xz();
-			clearings.push(Rect::from_center_half_size(a, Vec2::splat(12.)));
+			clearings.push(Rect::from_center_half_size(a, Vec2::splat(20.)));
 			x += 10.;
 		}
 		// Keep the ground below the public stair.

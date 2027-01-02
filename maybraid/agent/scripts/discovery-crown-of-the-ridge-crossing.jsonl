@@ -1,0 +1,40 @@
+# Requires MAYBRAID_CROWN_OF_THE_RIDGE=42 and MAYBRAID_AGENT_DIAGNOSTICS=1 on a fresh save.
+# Two-way walk: follow the lower route beneath the high crossing, climb the public stair under the deck to the abutment and return.
+{"cmd":"start","xz":[10110.51,-6516.09]}
+{"cmd":"console","line":"diagnostics health 1000000"}
+{"cmd":"console","line":"sky noon"}
+{"cmd":"wait","secs":20}
+{"cmd":"teleport","xz":[10110.51,-6516.09],"y":673.76}
+{"cmd":"wait","secs":5}
+{"cmd":"scenario","name":"discovery-crown-of-the-ridge-crossing","mark":"start"}
+# Ravine path (y=674.3)
+{"cmd":"goto","xz":[10115.17,-6498.71],"radius":1.0,"timeout":23,"sprint":false}
+# Crossing stair (y=674.3)
+{"cmd":"goto","xz":[10117.68,-6489.34],"radius":0.95,"timeout":19,"sprint":false}
+{"cmd":"goto","xz":[10127.34,-6491.92],"radius":0.95,"timeout":19,"sprint":false}
+{"cmd":"goto","xz":[10129.27,-6492.44],"radius":0.95,"timeout":15,"sprint":false}
+{"cmd":"goto","xz":[10128.88,-6493.89],"radius":0.95,"timeout":15,"sprint":false}
+{"cmd":"goto","xz":[10125.6,-6506.16],"radius":0.95,"timeout":21,"sprint":false}
+{"cmd":"goto","xz":[10125.21,-6507.61],"radius":0.95,"timeout":15,"sprint":false}
+{"cmd":"goto","xz":[10126.66,-6508.0],"radius":0.95,"timeout":15,"sprint":false}
+{"cmd":"goto","xz":[10145.89,-6513.15],"radius":0.95,"timeout":24,"sprint":false}
+{"cmd":"goto","xz":[10202.97,-6528.44],"radius":0.95,"timeout":44,"sprint":false}
+{"cmd":"goto","xz":[10204.52,-6522.65],"radius":0.95,"timeout":17,"sprint":false}
+{"cmd":"wait","secs":1}
+# return
+# Crossing stair (y=687.3)
+{"cmd":"goto","xz":[10202.97,-6528.44],"radius":0.95,"timeout":17,"sprint":false}
+{"cmd":"goto","xz":[10145.89,-6513.15],"radius":0.95,"timeout":44,"sprint":false}
+{"cmd":"goto","xz":[10126.66,-6508.0],"radius":0.95,"timeout":24,"sprint":false}
+{"cmd":"goto","xz":[10125.21,-6507.61],"radius":0.95,"timeout":15,"sprint":false}
+{"cmd":"goto","xz":[10125.6,-6506.16],"radius":0.95,"timeout":15,"sprint":false}
+{"cmd":"goto","xz":[10128.88,-6493.89],"radius":0.95,"timeout":21,"sprint":false}
+{"cmd":"goto","xz":[10129.27,-6492.44],"radius":0.95,"timeout":15,"sprint":false}
+{"cmd":"goto","xz":[10127.34,-6491.92],"radius":0.95,"timeout":15,"sprint":false}
+{"cmd":"goto","xz":[10117.68,-6489.34],"radius":0.95,"timeout":19,"sprint":false}
+# Ravine path (y=674.3)
+{"cmd":"goto","xz":[10115.17,-6498.71],"radius":1.0,"timeout":19,"sprint":false}
+{"cmd":"goto","xz":[10110.51,-6516.09],"radius":1.2,"timeout":23,"sprint":false}
+{"cmd":"wait","secs":1}
+{"cmd":"scenario","name":"discovery-crown-of-the-ridge-crossing","mark":"end"}
+{"cmd":"quit"}

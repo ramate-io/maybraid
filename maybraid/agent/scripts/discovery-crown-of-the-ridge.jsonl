@@ -1,0 +1,121 @@
+# Requires MAYBRAID_CROWN_OF_THE_RIDGE=42 and MAYBRAID_AGENT_DIAGNOSTICS=1 on a fresh save.
+# Signature walk: hillside home, lower market, stair market, through hall, high crossing, civic summit and the independent descent.
+{"cmd":"start","xz":[10286.2,-6294.65]}
+{"cmd":"console","line":"diagnostics health 1000000"}
+{"cmd":"console","line":"sky noon"}
+{"cmd":"wait","secs":20}
+{"cmd":"teleport","xz":[10286.2,-6294.65],"y":652.49}
+{"cmd":"wait","secs":5}
+{"cmd":"scenario","name":"discovery-crown-of-the-ridge","mark":"start"}
+# Hillside home (y=652.2)
+{"cmd":"goto","xz":[10286.93,-6299.9],"radius":0.9,"timeout":17,"sprint":false}
+{"cmd":"goto","xz":[10287.17,-6301.58],"radius":0.9,"timeout":15,"sprint":false}
+{"cmd":"goto","xz":[10287.37,-6303.06],"radius":0.9,"timeout":15,"sprint":false}
+{"cmd":"goto","xz":[10287.17,-6301.58],"radius":0.9,"timeout":15,"sprint":false}
+{"cmd":"goto","xz":[10286.93,-6299.9],"radius":0.9,"timeout":15,"sprint":false}
+{"cmd":"goto","xz":[10286.2,-6294.65],"radius":0.9,"timeout":17,"sprint":false}
+{"cmd":"goto","xz":[10278.87,-6295.67],"radius":0.9,"timeout":18,"sprint":false}
+{"cmd":"goto","xz":[10279.21,-6298.14],"radius":1.2,"timeout":16,"sprint":false}
+# Tenements (y=652.2)
+{"cmd":"goto","xz":[10281.36,-6313.6],"radius":1.2,"timeout":22,"sprint":false}
+{"cmd":"goto","xz":[10283.07,-6325.88],"radius":1.2,"timeout":21,"sprint":false}
+{"cmd":"goto","xz":[10283.62,-6329.84],"radius":1.2,"timeout":16,"sprint":false}
+{"cmd":"goto","xz":[10283.97,-6332.31],"radius":1.2,"timeout":16,"sprint":false}
+{"cmd":"goto","xz":[10237.85,-6338.73],"radius":1.2,"timeout":38,"sprint":false}
+{"cmd":"goto","xz":[10238.19,-6341.2],"radius":1.2,"timeout":16,"sprint":false}
+{"cmd":"goto","xz":[10240.06,-6354.62],"radius":1.2,"timeout":21,"sprint":false}
+{"cmd":"goto","xz":[10242.05,-6368.94],"radius":1.2,"timeout":22,"sprint":false}
+{"cmd":"goto","xz":[10242.6,-6372.9],"radius":1.2,"timeout":16,"sprint":false}
+{"cmd":"goto","xz":[10242.95,-6375.37],"radius":1.2,"timeout":16,"sprint":false}
+{"cmd":"goto","xz":[10246.02,-6374.95],"radius":1.2,"timeout":16,"sprint":false}
+{"cmd":"goto","xz":[10246.37,-6377.42],"radius":1.2,"timeout":16,"sprint":false}
+# Saffron steps (y=664.5)
+{"cmd":"goto","xz":[10247.43,-6385.09],"radius":1.4,"timeout":18,"sprint":false}
+{"cmd":"goto","xz":[10248.57,-6393.27],"radius":1.4,"timeout":19,"sprint":false}
+{"cmd":"goto","xz":[10249.91,-6402.92],"radius":1.4,"timeout":19,"sprint":false}
+{"cmd":"goto","xz":[10251.05,-6411.1],"radius":1.4,"timeout":19,"sprint":false}
+{"cmd":"goto","xz":[10252.43,-6421.0],"radius":1.4,"timeout":19,"sprint":false}
+{"cmd":"goto","xz":[10252.77,-6423.48],"radius":1.2,"timeout":16,"sprint":false}
+{"cmd":"goto","xz":[10323.54,-6413.64],"radius":1.2,"timeout":50,"sprint":false}
+{"cmd":"goto","xz":[10323.89,-6416.11],"radius":1.2,"timeout":16,"sprint":false}
+# Stair market (y=672.1)
+{"cmd":"goto","xz":[10325.84,-6430.18],"radius":1.2,"timeout":22,"sprint":false}
+{"cmd":"goto","xz":[10328.32,-6429.83],"radius":1.2,"timeout":16,"sprint":false}
+{"cmd":"goto","xz":[10356.84,-6425.87],"radius":1.2,"timeout":29,"sprint":false}
+{"cmd":"goto","xz":[10359.81,-6425.45],"radius":1.2,"timeout":16,"sprint":false}
+{"cmd":"goto","xz":[10360.41,-6429.81],"radius":1.2,"timeout":17,"sprint":false}
+{"cmd":"goto","xz":[10357.44,-6430.22],"radius":1.2,"timeout":16,"sprint":false}
+{"cmd":"goto","xz":[10334.66,-6433.39],"radius":1.2,"timeout":26,"sprint":false}
+{"cmd":"goto","xz":[10328.2,-6434.09],"radius":1.2,"timeout":18,"sprint":false}
+{"cmd":"goto","xz":[10330.99,-6440.37],"radius":1.2,"timeout":18,"sprint":false}
+{"cmd":"goto","xz":[10331.68,-6445.32],"radius":1.2,"timeout":17,"sprint":false}
+{"cmd":"goto","xz":[10333.26,-6445.1],"radius":1.2,"timeout":15,"sprint":false}
+{"cmd":"goto","xz":[10345.15,-6443.44],"radius":1.2,"timeout":21,"sprint":false}
+{"cmd":"goto","xz":[10359.01,-6441.52],"radius":1.2,"timeout":21,"sprint":false}
+{"cmd":"goto","xz":[10360.94,-6455.38],"radius":1.2,"timeout":21,"sprint":false}
+{"cmd":"goto","xz":[10361.29,-6457.86],"radius":1.2,"timeout":16,"sprint":false}
+{"cmd":"goto","xz":[10294.93,-6467.09],"radius":1.2,"timeout":48,"sprint":false}
+{"cmd":"goto","xz":[10295.27,-6469.56],"radius":1.2,"timeout":16,"sprint":false}
+# Through hall (y=679.7)
+{"cmd":"goto","xz":[10297.06,-6482.44],"radius":0.95,"timeout":21,"sprint":false}
+{"cmd":"goto","xz":[10297.57,-6486.1],"radius":0.95,"timeout":16,"sprint":false}
+{"cmd":"goto","xz":[10292.82,-6486.77],"radius":0.95,"timeout":17,"sprint":false}
+{"cmd":"goto","xz":[10293.19,-6489.44],"radius":0.95,"timeout":16,"sprint":false}
+{"cmd":"goto","xz":[10298.83,-6488.66],"radius":0.95,"timeout":17,"sprint":false}
+{"cmd":"goto","xz":[10299.14,-6490.83],"radius":0.95,"timeout":16,"sprint":false}
+{"cmd":"goto","xz":[10293.49,-6491.62],"radius":0.95,"timeout":17,"sprint":false}
+{"cmd":"goto","xz":[10292.82,-6486.77],"radius":0.95,"timeout":17,"sprint":false}
+{"cmd":"goto","xz":[10293.19,-6489.44],"radius":0.95,"timeout":16,"sprint":false}
+{"cmd":"goto","xz":[10298.83,-6488.66],"radius":0.95,"timeout":17,"sprint":false}
+{"cmd":"goto","xz":[10299.14,-6490.83],"radius":0.95,"timeout":16,"sprint":false}
+{"cmd":"goto","xz":[10293.49,-6491.62],"radius":0.95,"timeout":17,"sprint":false}
+{"cmd":"goto","xz":[10291.02,-6491.96],"radius":0.95,"timeout":16,"sprint":false}
+{"cmd":"goto","xz":[10291.62,-6496.32],"radius":0.95,"timeout":17,"sprint":false}
+{"cmd":"goto","xz":[10294.1,-6514.15],"radius":0.95,"timeout":24,"sprint":false}
+{"cmd":"goto","xz":[10294.45,-6516.63],"radius":1.2,"timeout":16,"sprint":false}
+# High street (y=687.3)
+{"cmd":"goto","xz":[10220.46,-6526.92],"radius":2.0,"timeout":52,"sprint":true}
+{"cmd":"goto","xz":[10206.93,-6523.29],"radius":2.0,"timeout":22,"sprint":true}
+# High crossing (y=687.3)
+{"cmd":"goto","xz":[10033.07,-6476.71],"radius":2.0,"timeout":104,"sprint":true}
+{"cmd":"goto","xz":[10017.61,-6472.56],"radius":2.0,"timeout":23,"sprint":true}
+# Summit road (y=693.2)
+{"cmd":"goto","xz":[10001.61,-6471.09],"radius":2.0,"timeout":23,"sprint":true}
+{"cmd":"goto","xz":[9985.37,-6477.34],"radius":2.0,"timeout":23,"sprint":true}
+{"cmd":"goto","xz":[9968.75,-6485.62],"radius":2.0,"timeout":24,"sprint":true}
+{"cmd":"goto","xz":[9952.55,-6490.99],"radius":2.0,"timeout":23,"sprint":true}
+{"cmd":"goto","xz":[9935.43,-6497.03],"radius":2.0,"timeout":24,"sprint":true}
+{"cmd":"goto","xz":[9919.31,-6502.81],"radius":2.0,"timeout":23,"sprint":true}
+{"cmd":"goto","xz":[9911.0,-6505.0],"radius":2.0,"timeout":19,"sprint":true}
+# Civic summit (y=733.5)
+{"cmd":"goto","xz":[9899.31,-6507.71],"radius":1.2,"timeout":21,"sprint":false}
+{"cmd":"goto","xz":[9875.93,-6513.13],"radius":1.2,"timeout":27,"sprint":false}
+{"cmd":"goto","xz":[9867.35,-6476.11],"radius":1.2,"timeout":34,"sprint":false}
+{"cmd":"goto","xz":[9864.64,-6464.42],"radius":1.2,"timeout":21,"sprint":false}
+# Descent road (y=731.5)
+{"cmd":"goto","xz":[9875.12,-6454.58],"radius":2.0,"timeout":22,"sprint":true}
+{"cmd":"goto","xz":[9887.29,-6442.71],"radius":2.0,"timeout":23,"sprint":true}
+{"cmd":"goto","xz":[9900.52,-6431.04],"radius":2.0,"timeout":23,"sprint":true}
+{"cmd":"goto","xz":[9915.78,-6422.34],"radius":2.0,"timeout":23,"sprint":true}
+{"cmd":"goto","xz":[9932.19,-6419.69],"radius":2.0,"timeout":23,"sprint":true}
+{"cmd":"goto","xz":[9949.27,-6415.1],"radius":2.0,"timeout":23,"sprint":true}
+{"cmd":"goto","xz":[9962.08,-6408.96],"radius":2.0,"timeout":22,"sprint":true}
+{"cmd":"goto","xz":[9977.81,-6401.56],"radius":2.0,"timeout":23,"sprint":true}
+{"cmd":"goto","xz":[9994.79,-6400.0],"radius":2.0,"timeout":23,"sprint":true}
+{"cmd":"goto","xz":[10011.98,-6397.81],"radius":2.0,"timeout":23,"sprint":true}
+{"cmd":"goto","xz":[10028.75,-6390.62],"radius":2.0,"timeout":24,"sprint":true}
+{"cmd":"goto","xz":[10045.42,-6382.29],"radius":2.0,"timeout":24,"sprint":true}
+{"cmd":"goto","xz":[10062.08,-6373.96],"radius":2.0,"timeout":24,"sprint":true}
+{"cmd":"goto","xz":[10078.75,-6365.62],"radius":2.0,"timeout":24,"sprint":true}
+{"cmd":"goto","xz":[10095.42,-6357.29],"radius":2.0,"timeout":24,"sprint":true}
+{"cmd":"goto","xz":[10112.08,-6348.96],"radius":2.0,"timeout":24,"sprint":true}
+{"cmd":"goto","xz":[10128.75,-6340.62],"radius":2.0,"timeout":24,"sprint":true}
+{"cmd":"goto","xz":[10145.42,-6332.29],"radius":2.0,"timeout":24,"sprint":true}
+{"cmd":"goto","xz":[10162.03,-6323.9],"radius":2.0,"timeout":24,"sprint":true}
+{"cmd":"goto","xz":[10177.94,-6314.87],"radius":2.0,"timeout":24,"sprint":true}
+{"cmd":"goto","xz":[10211.92,-6304.98],"radius":2.0,"timeout":32,"sprint":true}
+# Lower street (y=652.2)
+{"cmd":"goto","xz":[10286.2,-6294.65],"radius":2.0,"timeout":52,"sprint":true}
+{"cmd":"wait","secs":1}
+{"cmd":"scenario","name":"discovery-crown-of-the-ridge","mark":"end"}
+{"cmd":"quit"}

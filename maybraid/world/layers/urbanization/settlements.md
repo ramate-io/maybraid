@@ -152,3 +152,61 @@ A garden path used only by its own houses can stay inside the liminal cell. If i
 3. **Internal circulation.** Connect the entrances of the settlement’s own blocks, reserving road width, drainage, crossings and accessible approaches. Include a loop around a block where it provides a second useful route. Reject unsupported water crossings. Test walking a link in both directions with the two bordering blocks loaded in either order.
 4. **Walls, gates and services.** Try short retaining walls where a full circuit fails. Place drains at low points and service yards on reserved frontage. Preserve a continuous clear walking lane through gates. Verify line of sight, capsule clearance, emergency exits and collision after re-entry.
 5. **Density and cost.** Track lone sites, pairs and larger groups by urbanization recipe. Measure extra pads, collision shapes, admissions, actor counts, frame tails and peak memory. Keep a fixed comparison route beside each denser route, as proposed in [#1743](https://github.com/ramate-io/maybraid/issues/1743). Evaluate the [graded paving study](https://github.com/ramate-io/maybraid/pull/1747) for long roads. Share the same grade between rendering, collision and vegetation. Recheck native frame timing using the [profiling procedure](https://github.com/ramate-io/maybraid/issues/1784).
+
+## Crown of the Ridge
+
+[Crown of the Ridge](richmond/src/settlement/crown_ridge.rs) is an opt-in mountain city ([#1796](https://github.com/ramate-io/maybraid/issues/1796)) on a 1,960 m square reservation centered at X 10,000 and Z −6,700. Set `MAYBRAID_CROWN_OF_THE_RIDGE` to a layout seed. The terrain stays fixed. Leave the variable unset for ordinary Discovery. `MAYBRAID_THREE_MARKETS` takes priority when both are set.
+
+```sh
+export MAYBRAID_SAVES="$(mktemp -d)" MAYBRAID_AGENT_EXCLUSIVE=1
+export MAYBRAID_ASSETS="$PWD/maybraid/assets" MAYBRAID_CROWN_OF_THE_RIDGE=42
+export MAYBRAID_AGENT_DIAGNOSTICS=1 MAYBRAID_DISTRICT_LOG=1 MAYBRAID_VSYNC=off
+cargo run --locked --release -p maybraid --bin maybraid -- \
+  --agent-script maybraid/agent/scripts/discovery-crown-of-the-ridge.jsonl \
+  --agent-events "$MAYBRAID_SAVES/events.jsonl" --agent-quit
+```
+
+Each replay carries its own start position and applies to seed 42.
+
+| Replay | Route |
+|---|---|
+| [Signature walk](../../../agent/scripts/discovery-crown-of-the-ridge.jsonl) | About 1.5 km from a tenement home up through the Saffron steps, the stair market and the through hall, across the high crossing to the civic summit and down an independent road. |
+| [Through hall](../../../agent/scripts/discovery-crown-of-the-ridge-hall.jsonl) | Enter the hall from the lower street, climb two storeys, leave by the upper door, walk onto the crossing and return. |
+| [Crossing](../../../agent/scripts/discovery-crown-of-the-ridge-crossing.jsonl) | Follow the lower route beneath the deck, climb the public stair to the abutment and return. |
+| [Re-entry](../../../agent/scripts/discovery-crown-of-the-ridge-reentry.jsonl) | Climb through the hall and back, teleport 2.5 km away, return and repeat. |
+
+### Layout
+
+The seed modulo three selects the composition.
+
+| Seed | Composition | Skyline |
+|---|---|---|
+| 42 | One dominant summit over a dense downtown of eleven abutting core blocks | Ceremonial stone drums, spires and shaded terraces |
+| 43 | Twin crowns with a smaller downtown and looser neighborhoods | Loom Gate on the first crown, Palm Court on the second |
+| 44 | A long inhabited ridge lined with tower groups | Palm Court |
+
+The [landform reader](richmond/src/settlement/crown_ridge/land.rs) finds the summit, a second peak, the saddle between them and sheltered low ground. The [core planner](richmond/src/settlement/crown_ridge/downtown.rs) then scores candidate cuts together with a ladder of level contour streets hanging from one abutment. Each composition prefers a different side of the crown and a different elevation for the crossing and the saddle market. The civic court sits on the brow facing the crossing, and the ravine below the crossing stays open.
+
+[Outer growth](richmond/src/settlement/crown_ridge/outer.rs) adds tower groups, elevated viaducts, terraced quarters, contour lanes and frontage blocks. Density falls with distance from the centers, stepping from tenements through townhouses and East Ridge to orchard homes. Liminal pieces fill the remaining frontage last. A quarter without a walkable approach is dropped.
+
+### Developments
+
+Every [hillside development](developments/src/quarters/crown.rs) meets its low street at local −Z and its high street at local +Z. One layout drives the earthworks, the routes and the distant silhouette.
+
+- **Through hall.** A shared hall with furnished floors and switchback stairs. The lower door opens on the low street and the upper door, two storeys higher, on the high street. An outdoor switchback climbs beside it.
+- **Stair market.** The lane folds back beneath a footbridge, forks around an acute wedge and leaves through a covered joint.
+- **Tower hill.** Four towers on plinths at three levels, joined by a central stair.
+- **Saffron steps** and **cistern baths.** Merchant houses from the Saffron Exchange, and a cistern that receives the aqueduct.
+- **Stepped frontage.** Tenements, townhouses, East Ridge and orchard homes reuse the River Hollow rooms and stairs.
+
+The [crossing](developments/src/quarters/crown/works.rs) carries a high footway beside an aqueduct. A public stair climbs beneath the deck and a lower route follows the floor of the cut. Piers are phased so that route passes mid-arch. Streets, stairs, viaducts and the crossing are Connectivity cells with their own collision. Thin stair treads ride on smooth collision ramps.
+
+### Limits
+
+Closed infill volumes, the cistern drum, needle spires, minarets, roof crowns and the high arch between drums are decorative. Water in the aqueduct and baths is visual only. Residents keep to their own circuits and floors. Core rows are straight terraces on a fixed 7.6 m rise, and the direct stair from the crossing to the summit can be steep.
+
+To export a plan of the Discovery site as JSON:
+
+```sh
+CROWN_SEED=42,43 CROWN_OUT=/tmp/crown cargo test --locked --release -p richmond export_plan -- --ignored --nocapture
+```
