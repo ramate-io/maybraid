@@ -107,6 +107,8 @@ impl Plugin for WorldLayersPlugin {
 		// Hold Discovery terrain fixed while varying the city plan.
 		developments.three_markets =
 			std::env::var("MAYBRAID_THREE_MARKETS").ok().and_then(|s| s.parse().ok());
+		developments.meridian_works =
+			std::env::var("MAYBRAID_MERIDIAN_WORKS").ok().and_then(|s| s.parse().ok());
 		app.add_plugins((GenerationModePlugin::<Discovery>::initial(), DurhamWorldPlugin {
 			seed: WORLD_SEED,
 		}))

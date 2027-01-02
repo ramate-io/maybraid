@@ -12,6 +12,8 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for how buildings author domain nodes and
 
 See [settlements](settlements.md) for compact market blocks and graded rows, placement rules and plans for roads and walls.
 
+See [Meridian Works](meridian-works.md) for the opt-in industrial city study.
+
 ## Hierarchy
 
 The current planned hierarchy is as follows:

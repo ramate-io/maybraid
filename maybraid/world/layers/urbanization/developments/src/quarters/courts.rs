@@ -31,11 +31,13 @@ pub enum MarketPlot {
 	Green(MarketCourt),
 	Outlying(Outlying),
 	Landing { porch: Vec3, side: f32, seed: u32 },
+	Works(WorksLot),
 }
 
 impl MarketPlot {
 	pub fn build(self, q: &mut Quarter, iron: bool) {
 		match self {
+			Self::Works(lot) => lot.build(q),
 			Self::Square(square) => square.build(q),
 			Self::Commons(plot) => plot.build(q),
 			Self::HallApron { yaw } => q.section(Vec3::ZERO, yaw, commons::hall_apron),

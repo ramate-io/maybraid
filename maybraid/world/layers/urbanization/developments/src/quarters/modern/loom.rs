@@ -510,3 +510,14 @@ pub(in crate::quarters) fn row(q: &mut Quarter, seed: u32, distant: bool) {
 		q.court = Some(Box::new(catalog));
 	}
 }
+
+/// Administrative towers for Meridian Works on the shared floor catalog.
+pub(in crate::quarters) fn works_towers(q: &mut Quarter, towers: &[(Vec3, f32, u8, u32, f32, u8)]) {
+	let mut catalog = CourtPlan::default();
+	catalog.boulevard = true;
+	for &(at, yaw, levels, dye, phase, trade) in towers {
+		let kind = if trade % 2 == 0 { Kind::House } else { Kind::Weaver };
+		catalog.add(q, Tower { at, yaw, dye, phase, levels, kind, trade });
+	}
+	q.court = Some(Box::new(catalog));
+}

@@ -41,6 +41,7 @@ mod textiles;
 #[cfg(test)]
 mod walk;
 mod weir;
+mod works;
 pub use bazaar::{ExchangeGate, ExchangePaving, ExchangePlan, ShopFloor};
 pub use bourse::{OverhangPlan, Wing};
 pub use choir::{HornSkin, PodSkin, VesperPlan, VesperRoom};
@@ -55,6 +56,7 @@ pub use ring::{RingPlan, RingRoom, RingStyle};
 pub use site::QuarterSite;
 pub use souk::MarketTradition;
 pub use weir::{WeirFloor, WeirPlan};
+pub use works::{WorksBlock, WorksLink, WorksLot, WorksSpan, WorksUse};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum QuarterKind {

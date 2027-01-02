@@ -20,7 +20,12 @@ pub(super) enum Plan {
 impl Plan {
 	pub(super) fn for_home(h: Home, k: SeededHash) -> Self {
 		// Reserve seven full treads across the back plus both landings.
-		if h.loft_count.is_some() && 2. * h.a >= EDGE + EXIT + 7. * 0.52 && k.unit(710) < 0.48 {
+		// A ground-floor rear door needs the back wall clear.
+		if h.loft_count.is_some()
+			&& h.court == 0.
+			&& 2. * h.a >= EDGE + EXIT + 7. * 0.52
+			&& k.unit(710) < 0.48
+		{
 			Self::Corner
 		} else {
 			Self::Switchback

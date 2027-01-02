@@ -1,7 +1,7 @@
 use super::*;
 use apron::rail;
 
-pub(super) fn build(q: &mut Quarter, plan: MeridianPlan, vault: MeridianVault) {
+pub(super) fn build(q: &mut Quarter, plan: MeridianPlan, vault: MeridianVault, gate: bool) {
 	let crossings = plan.crossings();
 	let dx = plan.offset();
 	let dz = plan.extension();
@@ -108,6 +108,10 @@ pub(super) fn build(q: &mut Quarter, plan: MeridianPlan, vault: MeridianVault) {
 			if s > 0. {
 				rail(q, v(7.07 - dx, 0., 31.8), v(25. - dx, 0., 31.8));
 				rail(q, v(31. - dx, 0., 31.8), v(47.93, 0., 31.8));
+			} else if gate {
+				let x = FREIGHT_GATE + dx;
+				rail(q, v(s * (7.07 - dx), 0., 31.8), v(x + 5., 0., 31.8));
+				rail(q, v(x - 5., 0., 31.8), v(s * 47.93, 0., 31.8));
 			} else {
 				rail(q, v(s * (7.07 - dx), 0., 31.8), v(s * 47.93, 0., 31.8));
 			}

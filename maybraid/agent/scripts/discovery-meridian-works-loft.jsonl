@@ -1,0 +1,47 @@
+# Meridian Works, MAYBRAID_MERIDIAN_WORKS=42. Requires MAYBRAID_AGENT_DIAGNOSTICS=1.
+# Climb from the street to an upper room of a workers' terrace and come back down. Then leave the streaming radius,
+# return, and cross the shift market and footbridge again to confirm collision was restored.
+{"cmd":"start","xz":[-9690.19,18586.23]}
+{"cmd":"console","line":"diagnostics health 1000000"}
+{"cmd":"console","line":"sky noon"}
+{"cmd":"wait","secs":15}
+{"cmd":"scenario","name":"discovery-meridian-works-loft","mark":"start"}
+{"cmd":"goto","xz":[-9690.19,18583.87],"radius":0.6,"timeout":15,"sprint":false}
+{"cmd":"goto","xz":[-9693.09,18583.87],"radius":0.5,"timeout":15,"sprint":false}
+{"cmd":"goto","xz":[-9693.09,18576.59],"radius":0.6,"timeout":15,"sprint":false}
+{"cmd":"goto","xz":[-9691.82,18576.59],"radius":0.5,"timeout":15,"sprint":false}
+{"cmd":"goto","xz":[-9691.82,18583.87],"radius":0.6,"timeout":15,"sprint":false}
+{"cmd":"goto","xz":[-9689.52,18583.87],"radius":0.7,"timeout":15,"sprint":false}
+{"cmd":"goto","xz":[-9689.52,18580.73],"radius":0.9,"timeout":15,"sprint":false}
+{"cmd":"wait","secs":1}
+{"cmd":"scenario","name":"descend","mark":"start"}
+{"cmd":"goto","xz":[-9689.52,18583.87],"radius":0.7,"timeout":15,"sprint":false}
+{"cmd":"wait","secs":0.5}
+{"cmd":"goto","xz":[-9690.78,18583.87],"radius":0.5,"timeout":15,"sprint":false}
+{"cmd":"wait","secs":0.6}
+{"cmd":"goto","xz":[-9691.82,18583.0],"radius":0.6,"timeout":15,"sprint":false}
+{"cmd":"wait","secs":0.4}
+{"cmd":"goto","xz":[-9691.82,18580.96],"radius":0.7,"timeout":15,"sprint":false}
+{"cmd":"goto","xz":[-9691.82,18576.59],"radius":0.6,"timeout":15,"sprint":false}
+{"cmd":"goto","xz":[-9693.09,18576.59],"radius":0.5,"timeout":15,"sprint":false}
+{"cmd":"goto","xz":[-9693.09,18583.87],"radius":0.6,"timeout":15,"sprint":false}
+{"cmd":"goto","xz":[-9690.19,18583.87],"radius":0.7,"timeout":15,"sprint":false}
+{"cmd":"goto","xz":[-9690.19,18586.13],"radius":0.9,"timeout":15,"sprint":false}
+{"cmd":"wait","secs":1}
+{"cmd":"scenario","name":"away","mark":"start"}
+{"cmd":"teleport","xz":[-9556.9,19511.8]}
+{"cmd":"wait","secs":15}
+{"cmd":"scenario","name":"reentry","mark":"start"}
+{"cmd":"teleport","xz":[-9761.52,18590.73]}
+{"cmd":"wait","secs":20}
+{"cmd":"goto","xz":[-9761.52,18586.23],"radius":1.0,"timeout":15,"sprint":false}
+{"cmd":"goto","xz":[-9761.52,18539.23],"radius":1.0,"timeout":57,"sprint":false}
+{"cmd":"goto","xz":[-9761.52,18532.73],"radius":1.0,"timeout":16,"sprint":false}
+{"cmd":"goto","xz":[-9761.52,18528.93],"radius":1.0,"timeout":15,"sprint":false}
+{"cmd":"goto","xz":[-9761.52,18521.73],"radius":1.0,"timeout":17,"sprint":false}
+{"cmd":"goto","xz":[-9761.52,18499.73],"radius":1.0,"timeout":32,"sprint":false}
+{"cmd":"goto","xz":[-9761.52,18492.53],"radius":1.0,"timeout":17,"sprint":false}
+{"cmd":"goto","xz":[-9761.52,18488.73],"radius":1.0,"timeout":15,"sprint":false}
+{"cmd":"wait","secs":1}
+{"cmd":"scenario","name":"discovery-meridian-works-loft","mark":"end"}
+{"cmd":"quit"}
