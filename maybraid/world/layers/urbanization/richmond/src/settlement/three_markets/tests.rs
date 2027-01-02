@@ -107,3 +107,67 @@ fn downtown_lands_at_seeded_gates_without_displacing_the_markets() -> anyhow::Re
 	}
 	Ok(())
 }
+
+#[test]
+fn commons_link_distinct_rear_doors_at_walkable_grades() -> anyhow::Result<()> {
+	use urbanization_developments::quarters::Commons;
+	for seed in [0, 1, 2, 42, u32::MAX] {
+		let city = fit::<OnTerrain<durham::Durham>>(seed, &mut Slope)
+			.ok_or_else(|| anyhow::anyhow!("no city for {seed}"))?;
+		let cells = city.cells();
+		let mut doors = Vec::new();
+		let mut count = 0;
+		for DistrictSite(site, cell) in &cells {
+			let SettlementCell::Liminal(plots) = cell else {
+				continue;
+			};
+			let Some(MarketPlot::Commons(plot)) = plots.first() else {
+				continue;
+			};
+			let paths = cells
+				.iter()
+				.find_map(|DistrictSite(base, c)| match c {
+					SettlementCell::Connectivity(Connectivity::Footpaths(paths))
+						if site == base =>
+					{
+						Some(paths)
+					}
+					_ => None,
+				})
+				.ok_or_else(|| anyhow::anyhow!("isolated commons {}", site.seed))?;
+			assert!((2..=4).contains(&paths.len()));
+			assert_eq!(paths.len(), plot.gates.iter().flatten().count());
+			for (path, gate) in paths.iter().zip(plot.gates.iter().flatten()) {
+				let [a, b] = path.as_slice() else { anyhow::bail!("expected direct path") };
+				assert!(!doors.contains(a));
+				doors.push(*a);
+				assert!((a.y - b.y).abs() <= a.xz().distance(b.xz()) * 0.136);
+				assert!(
+					b.distance(point(
+						site.center + *gate * (Commons::RADIUS - 0.65),
+						site.pad.height
+					)) < 0.01
+				);
+				assert!(cells.iter().any(|DistrictSite(block, c)| {
+					if block.kind == QuarterKind::Halles && matches!(c, SettlementCell::Development)
+					{
+						let (sin, cos) = block.yaw.sin_cos();
+						let delta = a.xz() - block.center;
+						let half = block.kind.reservation();
+						return (delta.dot(Vec2::new(cos, -sin)).abs() - half.x).abs() < 0.01
+							&& (delta.dot(Vec2::new(sin, cos)) + half.y).abs() < 0.01
+							&& (a.y - block.pad.height).abs() < 0.01;
+					}
+					let QuarterKind::Housing(kind) = block.kind else { return false };
+					let out = Vec2::new(block.yaw.sin(), block.yaw.cos());
+					let rear = block.center + out * (kind.half_depth() + 3.);
+					matches!(c, SettlementCell::Development)
+						&& a.distance(point(rear, block.pad.height)) < 0.01
+				}));
+			}
+			count += 1;
+		}
+		assert!((1..=8).contains(&count), "{seed} has {count} commons");
+	}
+	Ok(())
+}

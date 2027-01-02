@@ -1,6 +1,8 @@
 //! A market's side streets. Each court has a shop lane along the hall,
 //! a cross street at its entrance and, on deeper plots, a residential mews.
 use super::*;
+mod commons;
+pub use commons::{Commons, Verge};
 mod green;
 mod street;
 use bevy_math::{vec3 as v, Rect, Vec2};
@@ -20,6 +22,9 @@ pub use outlying::{Outbuilding, Outlying};
 /// Step a roadside porch to the height of its own turnoff on the ramp.
 #[derive(Debug, Clone, Copy)]
 pub enum MarketPlot {
+	Commons(Commons),
+	HallApron { yaw: f32 },
+	Verge(Verge),
 	Square(MarketSquare),
 	Front(Frontage),
 	Court(MarketCourt),
@@ -32,6 +37,9 @@ impl MarketPlot {
 	pub fn build(self, q: &mut Quarter, iron: bool) {
 		match self {
 			Self::Square(square) => square.build(q),
+			Self::Commons(plot) => plot.build(q),
+			Self::HallApron { yaw } => q.section(Vec3::ZERO, yaw, commons::hall_apron),
+			Self::Verge(plot) => plot.build(q),
 			Self::Front(front) => front.build(q),
 			Self::Court(plot) => plot.frontage(q, iron),
 			Self::Green(plot) => plot.green(q),

@@ -12,7 +12,8 @@ mod choir;
 mod cistern;
 mod courts;
 pub use courts::{
-	Frontage, MarketCourt, MarketPlot, MarketSquare, Outbuilding, Outlying, Promenade,
+	Commons, Frontage, MarketCourt, MarketPlot, MarketSquare, Outbuilding, Outlying, Promenade,
+	Verge,
 };
 mod eclipse;
 mod fold;

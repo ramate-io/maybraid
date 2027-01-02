@@ -8,6 +8,7 @@ use urbanization_developments::quarters::{
 };
 
 mod blocks;
+mod commons;
 mod plan;
 use plan::{Plan, Route};
 
@@ -221,7 +222,8 @@ impl Works {
 			let salt = seed.wrapping_add(index as u32 * 4051);
 			roads.push(Reach { path, width, route: edge.route, salt });
 		}
-		let occupied = blocks::fit(plan, &roads, ground, developments, self);
+		let mut occupied = blocks::fit(plan, &roads, ground, developments, self);
+		commons::fit(plan, developments, ground, self, &mut occupied);
 		let mut lots = Vec::new();
 		for road in roads {
 			let Reach { path, width, route, salt } = road;

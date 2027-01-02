@@ -26,6 +26,8 @@ On a 3840 × 2160 display, Sharp draws 3D at 1920 × 1080 and presents it with a
 
 For a north-to-south check, use the [74-waypoint gate walk](../../../agent/scripts/discovery-three-markets-gates.jsonl) with `--start-at=-9872.4,18436.746` in a separate fresh save. It turns onto the Vesper landing and Orra entrance, passes through both central Bourses, visits Ring Hall and ends inside the Court of the Two Suns. This checks street access. Interior stairs and upper storeys need separate tests.
 
+For a shorter test, use the [58-waypoint commons walk](../../../agent/scripts/discovery-three-markets-commons.jsonl) with `--start-at=-9798.5,18682.25` and the same seed. Pass through the Palm Row, take the path around the flower pool to Ring Hall’s entrance, return along the paved edge and leave by the Rental Court.
+
 ### How the city grows
 
 - The [street plan](richmond/src/settlement/three_markets/plan.rs) varies market positions, turns and relative demand. Try layout seeds 42, 43 and 44 to favor wholesale, cloth and food respectively. The terrain stays fixed. The recorded waypoints apply only to layout 42.
@@ -34,6 +36,14 @@ For a north-to-south check, use the [74-waypoint gate walk](../../../agent/scrip
 - The cloth square to the west pairs Saffron Exchange with an Iron Hall. Two Iron Halls flank the eastern food square. These trades describe the plan. The simulation does not yet assign distinct economies to them.
 - Seed 42 has 58 shop lanes, 53 rental courts, 8 Palm rows and 16 shallow arcades. [Shop lanes and courts](developments/src/quarters/hollow/block.rs) share River Hollow’s stairs and room selection, Dusk Chime timber houses and regional shop styles. Market booths and textile racks occupy the cross courts. [Palm rows](developments/src/quarters/modern/loom.rs) group four towers of four to eight floors around a common walk. Liminal cells fill remaining gaps with small shops, benches, stalls, fountains and planting.
 - [Streaming](../../lib/src/quarters.rs) uses one mesh per distant housing block. At 79 m from its center the block becomes eligible for the full structure, collision, planting and residents. On departure it keeps that detail through 105 m. Floor demand follows the existing River Hollow and Palm Court plans. The nearest pending cell wins each frame. Material owners accumulate the bounds of all their batches, including newly admitted rooms, so camera and shadow passes can skip whole groups safely.
+
+### Between the blocks
+
+After all developments have claimed their land, the [commons fitter](richmond/src/settlement/three_markets/commons.rs) looks for facing rear exits within each market neighborhood. A candidate needs at least two independent approaches, clear of streets and other plots. The fitter checks water, terrain relief and a maximum path grade of 13.5%. A spare entrance can link to the paved edge of Ring Hall. The settlement owns those paths as Connectivity cells.
+
+The [public-space generator](developments/src/quarters/courts/commons.rs) leaves a walk around a shaded well, flower pool or market fountain. It reserves the path mouths before placing stalls, seats, lighting and planting around the rim. The connected paths share their elevations with the ornamental landings beside them. Services and planting share a Liminal cell with their courtyard, so each bench or flower bed can appear without a separate streaming owner. The generator leaves a site alone when no two exits can share it.
+
+On seed 42, six shared courtyards have 17 connecting footpaths. The paths and Ring Hall have 43 small landings between them. These are grouped into seven additional Liminal cells and six Connectivity cells. The original 145 developments retain their locations and elevations.
 
 The 48 × 32 m arcade keeps two facing rows of four homes, their rooms, a market passage and the shop booths. Full blocks occupy 48 × 64 m. Both formats still repeat visibly from above, especially at the transition to distant detail.
 
