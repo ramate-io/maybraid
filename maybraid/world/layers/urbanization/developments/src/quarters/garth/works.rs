@@ -147,6 +147,10 @@ impl GarthWorks {
 				let g = ground - a.y;
 				m.within(a, *yaw, |m| {
 					m.deck([x0, x1], [z0, z1], 0., 0.5, era.wall);
+					// Lap under both thresholds so no seam opens at the joint.
+					for (x, door) in [(0., 0.), (d.x, d.z)] {
+						m.deck([x - 0.4, x + 0.4], [door - 1.3, door + 1.3], -0.03, 0.4, era.wall);
+					}
 					m.deck([x0, x1], [z0 + 0.3, z1 - 0.3], 0.01, 0.02, PALE);
 					for z in [z0 + 0.15, z1 - 0.15] {
 						m.parapet(v(x0, 0., z), v(x1, 0., z), era);

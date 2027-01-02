@@ -1136,6 +1136,13 @@ impl Tower {
 			m.deck([-IN, 0.], [-IN, -RUN], half, 0.4, era.wall);
 			m.flight(v(LB, half, -RUN), v(LB, y + STOREY, RUN), 2.6, None, era.trim);
 			m.slab([-2.85, -2.65], [y, y + STOREY], [-RUN, RUN], era.wall);
+			// Screen the open side of the upper flight from the room.
+			m.rail(v(0.1, half, -RUN), v(0.1, y + STOREY, RUN), 1.0, 0.2, era.wall, era.trim);
+			m.slab([0., 0.2], [y + 0.9, half + 0.9], [-IN, -RUN], era.wall);
+			for j in 0..6 {
+				let (z0, z1) = (-RUN + RUN * j as f32 / 3., -RUN + RUN * (j + 1) as f32 / 3.);
+				m.slab([0.02, 0.18], [y + 0.9, half + STOREY * j as f32 / 12.], [z0, z1], era.wall);
+			}
 			m.light(v(2.8, y + 3.4, 0.), 9000., 10.);
 			let north = self.has(s, Face::North);
 			let south = self.has(s, Face::South);
