@@ -122,9 +122,8 @@ pub(super) fn stair(q: &mut Quarter, h: Home, height: f32, top: bool) {
 		if h.style.is_some() { (wood(0x72452f), wood(0xbb7a45)) } else { (JADE, GOLD) };
 	let (a, b, s) = (h.a, h.b, h.side);
 	let inner = a - 2.06;
-	// The street wall consumes part of the landing. Leave space for
-	// the 0.8 m player capsule to turn between the wall and stair divider.
-	let landing = if h.loft_count.is_some() { 1.42 } else { 0.85 };
+	// Original court houses retain their existing floor opening.
+	let landing = 0.85;
 	let half = landing * 0.5;
 	let z = b - landing;
 	q.block(v(-1.03 * s, height - 0.109, 0.), v(2. * a - 2.06, 0.218, 2. * b), WOOD);
@@ -153,7 +152,9 @@ pub(super) fn stair(q: &mut Quarter, h: Home, height: f32, top: bool) {
 		}
 		for y in [0.42, 0.97] {
 			let z = if h.style.is_some() { z - 0.12 } else { z };
-			q.beam(v((a - 1.08) * s, y, -z), v((a - 1.08) * s, y + height * 0.5, z), 0.064, DARK);
+			let turn = v((a - 1.08) * s, y + height * 0.5, z);
+			q.beam(v((a - 1.08) * s, y, -z), turn, 0.064, DARK);
+			q.beam(turn, v((a - 1.08) * s, y + height, -z), 0.064, DARK);
 		}
 		if top {
 			q.block(v((a - 0.595) * s, height + 0.47, -z), v(0.96, 0.94, 0.075), DARK);

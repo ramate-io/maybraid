@@ -53,14 +53,14 @@ pub(in crate::quarters) fn build(seed: u32, rise: f32, distant: bool) -> Quarter
 				q.court_walks.push(
 					[
 						(-0.5, 29.),
-						(-0.5, 24.),
-						(-3.2, 21.7),
+						(-0.5, 22.95),
+						(-3.2, 20.8),
 						(-6., 18.),
 						(-6., 15.6),
 						(6., 15.6),
 						(6., 18.),
-						(3.2, 21.7),
-						(0.5, 24.),
+						(3.2, 20.8),
+						(0.5, 22.95),
 						(0.5, 29.),
 					]
 					.map(|(x, z)| v(x, y, end * z)),
@@ -73,8 +73,18 @@ pub(in crate::quarters) fn build(seed: u32, rise: f32, distant: bool) -> Quarter
 			}
 			// A dark gutter holds the curve together at the little squares.
 			for i in -12..12 {
-				let at = |x: f32| v(x, y - 0.07, lane(seed, end, x));
-				q.beam(at(2. * i as f32), at(2. * (i + 1) as f32), 0.16, flagstone(0x927158));
+				// Lay the inset strip flat. A rolled square beam exposes a
+				// corner above the paving on the sharper bends.
+				let at = |x: f32| v(x, y - 0.02, lane(seed, end, x));
+				let a = at(2. * i as f32);
+				let b = at(2. * (i + 1) as f32);
+				let d = b - a;
+				q.rot(
+					a.midpoint(b),
+					v(d.length(), 0.052, 0.16),
+					Quat::from_rotation_y(-d.z.atan2(d.x)),
+					flagstone(0x927158),
+				);
 			}
 		}
 	}
